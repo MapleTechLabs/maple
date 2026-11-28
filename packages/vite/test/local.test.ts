@@ -15,7 +15,8 @@ const http = require("node:http")
 const fs = require("node:fs")
 const args = process.argv.slice(2)
 const record = process.env.FAKE_MAPLE_RECORD
-fs.appendFileSync(record, JSON.stringify({ pid: process.pid, args }) + "\\n")
+const env = { bindHost: process.env.MAPLE_LOCAL_BIND_HOST ?? null, token: process.env.MAPLE_LOCAL_ACCESS_TOKEN ?? null }
+fs.appendFileSync(record, JSON.stringify({ pid: process.pid, args, env }) + "\\n")
 if (process.env.FAKE_MAPLE_EXIT) {
 	console.error("the store was not closed cleanly")
 	process.exit(78)
@@ -36,6 +37,7 @@ process.on("SIGTERM", () => {
 interface Row {
 	readonly pid: number
 	readonly args?: Array<string>
+	readonly env?: { readonly bindHost: string | null; readonly token: string | null }
 	readonly stopped?: boolean
 }
 
@@ -46,6 +48,13 @@ let servers: Array<ViteDevServer> = []
 let others: Array<Server> = []
 let errors: Array<string> = []
 const vitest = process.env.VITEST
+const SCRUBBED = [
+	"MAPLE_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_ENDPOINT",
+	"MAPLE_LOCAL_BIND_HOST",
+	"MAPLE_LOCAL_ACCESS_TOKEN",
+] as const
+const killedPids: Array<number> = []
 
 const recorded = (): Array<Row> =>
 	existsSync(record)
@@ -96,6 +105,9 @@ beforeEach(() => {
 	process.env.FAKE_MAPLE_RECORD = record
 	// The plugin stays out of Vitest runs; these tests are the exception.
 	delete process.env.VITEST
+	Arr.forEach(SCRUBBED, (name) => {
+		delete process.env[name]
+	})
 	delete process.env.FAKE_MAPLE_EXIT
 	errors = []
 })
@@ -105,7 +117,8 @@ afterEach(async () => {
 	Arr.forEach(others, (server) => server.close())
 	// Let the release grace run out so no fake outlives its test.
 	if (process.env.FAKE_MAPLE_EXIT === undefined)
-		await waitFor(() => stops().length >= starts().length).catch(() => undefined)
+		await waitFor(() => stops().length + killedPids.length >= starts().length).catch(() => undefined)
+	killedPids.length = 0
 	servers = []
 	others = []
 	process.env.VITEST = vitest
@@ -121,6 +134,10 @@ describe("mapleLocal", () => {
 
 		expect(args).toEqual([
 			"start",
+			"--host",
+			"127.0.0.1",
+			"--advertise-host",
+			"127.0.0.1",
 			"--port",
 			port,
 			"--data-dir",
@@ -188,6 +205,87 @@ describe("mapleLocal", () => {
 		writeFileSync(
 			join(root, ".maple/local/maple-server.json"),
 			JSON.stringify({ pid: 4242, url, dataDir }),
+		)
+
+		const server = await startVite({})
+		expect(await browserEndpoint(server)).toBe(JSON.stringify(url))
+		expect(starts()).toEqual([])
+	})
+
+	it("keeps a replacement server when the first start failed and Vite restarts", async () => {
+		process.env.FAKE_MAPLE_EXIT = "1"
+		const server = await startVite({})
+		await waitFor(() => errors.length > 0)
+		delete process.env.FAKE_MAPLE_EXIT
+		await server.restart()
+		await waitFor(() => starts().length === 2)
+		await new Promise((r) => setTimeout(r, 2_500))
+		expect(stops()).toEqual([])
+	})
+
+	it("starts a new server on restart when the old one was killed", async () => {
+		const server = await startVite({})
+		await waitFor(() => starts().length > 0)
+		const pid = starts()[0]?.pid ?? 0
+		process.kill(pid, "SIGKILL")
+		killedPids.push(pid)
+		await new Promise((r) => setTimeout(r, 300))
+		await server.restart()
+		await waitFor(() => starts().length === 2)
+		expect(starts()[1]?.pid).not.toBe(pid)
+	})
+
+	it("keeps the server on loopback and open whatever the shell says", async () => {
+		process.env.MAPLE_LOCAL_BIND_HOST = "0.0.0.0"
+		process.env.MAPLE_LOCAL_ACCESS_TOKEN = "a-token-of-sixteen-chars"
+		await startVite({})
+		await waitFor(() => starts().length > 0)
+		expect(starts()[0]?.env).toEqual({ bindHost: null, token: null })
+	})
+
+	it("puts the dev process's endpoint variables back once the server stops", async () => {
+		process.env.MAPLE_ENDPOINT = "https://ingest.example.com"
+		const server = await startVite({})
+		await waitFor(() => starts().length > 0)
+		expect(process.env.MAPLE_ENDPOINT).toMatch(/^http:\/\/127\.0\.0\.1:/)
+		await server.close()
+		await waitFor(() => stops().length > 0)
+		expect(process.env.MAPLE_ENDPOINT).toBe("https://ingest.example.com")
+		expect(process.env.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined()
+	})
+
+	it("refuses to serve the store's files from the dev server", async () => {
+		const server = await startVite({})
+		await waitFor(() => starts().length > 0)
+		mkdirSync(join(root, ".maple/local"), { recursive: true })
+		writeFileSync(join(root, ".maple/local/data.maintenance-token"), "secret")
+		await server.listen()
+		const base = server.resolvedUrls?.local[0] ?? ""
+		const status = (path: string) => fetch(new URL(path, base)).then((r) => r.status)
+		expect(await status("/.maple/local/data.maintenance-token")).toBe(403)
+		expect(await status("/%2Emaple/local/data.maintenance-token")).toBe(403)
+		expect(await status(`/@fs${root}/.maple/local/data.maintenance-token`)).toBe(403)
+		expect(await status("/src/main.js")).toBe(200)
+	})
+
+	it("reuses a running server that guards its routes with an access token", async () => {
+		process.env.MAPLE_LOCAL_ACCESS_TOKEN = "a-token-of-sixteen-chars"
+		const dataDir = join(root, ".maple/local/data")
+		const running = createHttpServer((req, res) => {
+			if (req.headers.authorization !== "Bearer a-token-of-sixteen-chars") {
+				res.statusCode = 401
+				return res.end()
+			}
+			res.end(JSON.stringify({ service: "maple-local", pid: 4243, dataDir }))
+		})
+		others.push(running)
+		await new Promise<void>((resolve) => running.listen(0, "127.0.0.1", resolve))
+		const address = running.address()
+		const url = `http://127.0.0.1:${typeof address === "object" && address !== null ? (address satisfies AddressInfo).port : 0}`
+		mkdirSync(dataDir, { recursive: true })
+		writeFileSync(
+			join(root, ".maple/local/maple-server.json"),
+			JSON.stringify({ pid: 4243, url, dataDir }),
 		)
 
 		const server = await startVite({})

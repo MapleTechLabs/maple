@@ -15,7 +15,7 @@ import {
 	Schema,
 	String as Str,
 } from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import type { Logger, Plugin, ViteDevServer } from "vite"
 
 export interface MapleLocalOptions {
@@ -95,10 +95,30 @@ const choosePort = (options: MapleLocalOptions, key: string) =>
 		? listenOn(options.port)
 		: listenOn(preferredPort(key)).pipe(Effect.catch(() => listenOn(0)))
 
-const fetchStatus = (url: string) =>
+const ACCESS_TOKEN_ENV = "MAPLE_LOCAL_ACCESS_TOKEN"
+/** Settings a shell may carry for a shared `maple start`; this server is loopback-only and open. */
+const STRIPPED_ENV = [
+	"MAPLE_LOCAL_BIND_HOST",
+	"MAPLE_LOCAL_ADVERTISE_HOST",
+	ACCESS_TOKEN_ENV,
+	"MAPLE_LOCAL_INGEST_KEY",
+] as const
+
+const isLoopbackUrl = (url: string) =>
+	URL.canParse(url) && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname)
+
+/** `token` is sent only to a loopback URL, and redirects are never followed. */
+const fetchStatus = (url: string, token: Option.Option<string> = Option.none()) =>
 	Effect.gen(function* () {
 		const client = yield* HttpClient.HttpClient
-		const response = yield* client.get(`${url}/local/status`)
+		const request = HttpClientRequest.get(`${url}/local/status`)
+		const response = yield* client
+			.execute(
+				Option.isSome(token) && isLoopbackUrl(url)
+					? HttpClientRequest.bearerToken(request, token.value)
+					: request,
+			)
+			.pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }))
 		if (response.status !== 200) return Option.none()
 		const body = yield* response.json
 		const status = yield* Schema.decodeUnknownEffect(LocalStatus)(body)
@@ -123,7 +143,9 @@ const findRunning = (dataDir: string) =>
 		const discovery = decodeDiscovery(text)
 		if (Option.isNone(discovery)) return Option.none<string>()
 		const url = Str.replace(/\/+$/, "")(discovery.value.url)
-		const status = yield* fetchStatus(url)
+		// A server started with an access token guards /local/status too.
+		const token = yield* Config.option(Config.String(ACCESS_TOKEN_ENV))
+		const status = yield* fetchStatus(url, token)
 		const sameStore = Option.exists(
 			status,
 			(s) =>
@@ -133,6 +155,7 @@ const findRunning = (dataDir: string) =>
 	}).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
 interface Running {
+	readonly key: string
 	readonly url: string
 	/** Undefined for a server this process found already running: it is not ours to stop. */
 	readonly child: ChildProcess | undefined
@@ -237,12 +260,16 @@ const openLog = (logPath: string) =>
 		catch: (cause) => startError(`could not open ${logPath}: ${String(cause)}`),
 	})
 
-/** The dev server's environment, without the update check a child has no terminal to show. */
-const childEnv = (): NodeJS.ProcessEnv => ({
+/** The dev server's environment, without the update check a child has no terminal to show and
+ * without settings that would move this server off loopback or lock it. */
+const childEnv = (): NodeJS.ProcessEnv => {
 	// @effect-diagnostics-next-line processEnv:off -- the child inherits the dev server's environment
-	...process.env,
-	MAPLE_NO_UPDATE_CHECK: "1",
-})
+	const env: NodeJS.ProcessEnv = { ...process.env, MAPLE_NO_UPDATE_CHECK: "1" }
+	Arr.forEach(STRIPPED_ENV, (name) => {
+		delete env[name]
+	})
+	return env
+}
 
 const startServer = (options: MapleLocalOptions, root: string, key: string) =>
 	Effect.gen(function* () {
@@ -260,7 +287,8 @@ const startServer = (options: MapleLocalOptions, root: string, key: string) =>
 		const log = yield* openLog(logPath)
 		const store = memory ? ["--in-memory"] : ["--data-dir", dataDir]
 		// The log file, not a pipe: the server outlives this process while it shuts down.
-		const child = spawn(command, ["start", "--port", String(port), ...store, "--offline"], {
+		const loopback = ["--host", "127.0.0.1", "--advertise-host", "127.0.0.1"]
+		const child = spawn(command, ["start", ...loopback, "--port", String(port), ...store, "--offline"], {
 			cwd: root,
 			stdio: ["ignore", log.fd, log.fd],
 			env: childEnv(),
@@ -274,14 +302,14 @@ const startServer = (options: MapleLocalOptions, root: string, key: string) =>
 			Effect.flatMap((exit) => Deferred.done(ready, exit)),
 			Effect.forkDetach,
 		)
-		return { url, child, ready, refs: 0, pendingStop: undefined } satisfies Running
+		return { key, url, child, ready, refs: 0, pendingStop: undefined } satisfies Running
 	})
 
-const adopt = (url: string) =>
+const adopt = (key: string, url: string) =>
 	Effect.gen(function* () {
 		const ready = yield* Deferred.make<void, MapleLocalStartError>()
 		yield* Deferred.succeed(ready, undefined)
-		return { url, child: undefined, ready, refs: 0, pendingStop: undefined } satisfies Running
+		return { key, url, child: undefined, ready, refs: 0, pendingStop: undefined } satisfies Running
 	})
 
 const acquire = (options: MapleLocalOptions, root: string) =>
@@ -290,38 +318,80 @@ const acquire = (options: MapleLocalOptions, root: string) =>
 		const dataDir = resolve(root, options.dataDir ?? ".maple/local/data")
 		const key = memory ? `memory:${root}` : dataDir
 		const existing = registry.get(key)
-		if (existing !== undefined && existing.child?.exitCode == null) {
+		const child = existing?.child
+		// A server stopped by a signal has only `signalCode` set.
+		const alive = child === undefined || (child.exitCode === null && child.signalCode === null)
+		if (existing !== undefined && alive) {
 			if (existing.pendingStop !== undefined) yield* Fiber.interrupt(existing.pendingStop)
 			existing.pendingStop = undefined
 			existing.refs += 1
-			return { key, running: existing }
+			return existing
 		}
 		const adopted = memory ? Option.none<string>() : yield* findRunning(dataDir)
 		const running: Running = Option.isSome(adopted)
-			? yield* adopt(adopted.value)
+			? yield* adopt(key, adopted.value)
 			: yield* startServer(options, root, key)
 		running.refs += 1
 		registry.set(key, running)
-		return { key, running }
+		return running
 	})
 
-const release = (key: string) =>
+/** Releases one dev server's lease on exactly the server it acquired, which a restart may have
+ * replaced in the registry. */
+const release = (running: Running) =>
 	Effect.gen(function* () {
-		const running = registry.get(key)
-		if (running === undefined) return
 		running.refs -= 1
 		if (running.refs > 0) return
 		running.pendingStop = yield* Effect.sleep(RELEASE_GRACE).pipe(
 			Effect.andThen(
 				Effect.sync(() => {
 					if (running.refs > 0) return
-					registry.delete(key)
+					if (registry.get(running.key) === running) registry.delete(running.key)
 					running.child?.kill("SIGTERM")
+					if (registry.size === 0) restoreServerEnv()
 				}),
 			),
 			Effect.forkDetach,
 		)
 	})
+
+const ENDPOINT_ENV = ["MAPLE_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"] as const
+/** The endpoint variables as they were before the first override, restored when it ends. */
+let savedServerEnv: Option.Option<ReadonlyArray<readonly [string, string | undefined]>> = Option.none()
+
+const setServerEnv = (url: string) => {
+	if (Option.isNone(savedServerEnv))
+		// @effect-diagnostics-next-line processEnv:off -- remembers the dev process's own endpoint settings
+		savedServerEnv = Option.some(Arr.map(ENDPOINT_ENV, (name) => [name, process.env[name]] as const))
+	Arr.forEach(ENDPOINT_ENV, (name) => {
+		// @effect-diagnostics-next-line processEnv:off -- hands the URL to server code in this process
+		process.env[name] = url
+	})
+}
+
+function restoreServerEnv() {
+	if (Option.isNone(savedServerEnv)) return
+	Arr.forEach(savedServerEnv.value, ([name, value]) => {
+		// @effect-diagnostics-next-line processEnv:off -- puts back the dev process's own endpoint settings
+		if (value === undefined) delete process.env[name]
+		// @effect-diagnostics-next-line processEnv:off -- puts back the dev process's own endpoint settings
+		else process.env[name] = value
+	})
+	savedServerEnv = Option.none()
+}
+
+/** Requests for the store, its log and its tokens. Vite serves files under its root, and a
+ * plugin's `server.fs.deny` would replace Vite's own list, so this refuses them first. */
+const isStorePath = (url: string | undefined, storeDirs: ReadonlyArray<string>) => {
+	const pathname = Str.split(url ?? "", "?")[0] ?? ""
+	const decoded = Effect.runSync(
+		Effect.try({ try: () => decodeURIComponent(pathname), catch: () => pathname }).pipe(
+			Effect.orElseSucceed(() => pathname),
+		),
+	)
+	const segments = Str.split(Str.replace(/\\/g, "/")(decoded), "/")
+	return Arr.contains(segments, ".maple") || Arr.some(storeDirs, (dir) => Str.includes(dir)(decoded))
+}
 
 /** Runs one of this module's programs from a plugin hook, with the environment as it is now. */
 const runHook = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
@@ -353,12 +423,12 @@ const printUrl = (logger: Logger, url: string) =>
 export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 	// Each resolved config holds one reference until its dev server closes. A restart resolves the
 	// config again, often with this same plugin object, before the old server closes.
-	const held: Array<string> = []
+	const held: Array<Running> = []
 	const failures: Array<MapleLocalStartError> = []
 	let closeHookSeen = false
 	const releaseOne = async () => {
-		const key = held.shift()
-		if (key !== undefined) await runHook(release(key))
+		const running = held.shift()
+		if (running !== undefined) await runHook(release(running))
 	}
 	return {
 		name: "maple:local",
@@ -374,14 +444,10 @@ export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 				failures.push(result.failure)
 				return
 			}
-			const { key, running } = result.success
-			held.push(key)
-			if (options.serverEnv !== false) {
-				// @effect-diagnostics-next-line processEnv:off -- hands the URL to server code in this process
-				process.env.MAPLE_ENDPOINT = running.url
-				// @effect-diagnostics-next-line processEnv:off -- hands the URL to server code in this process
-				process.env.OTEL_EXPORTER_OTLP_ENDPOINT = running.url
-			}
+			const running = result.success
+			held.push(running)
+			if (options.serverEnv === false) restoreServerEnv()
+			else setServerEnv(running.url)
 			return { define: { "import.meta.env.VITE_MAPLE_ENDPOINT": encodeJson(running.url) } }
 		},
 		configureServer(server: ViteDevServer) {
@@ -391,8 +457,17 @@ export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 				logger.error(`[maple] the local server was not started: ${failure.message}`)
 				return
 			}
-			const running = registry.get(held[held.length - 1] ?? "")
+			const running = held[held.length - 1]
 			if (running === undefined) return
+			const root = server.config.root
+			const storeDir = dirname(resolve(root, options.dataDir ?? ".maple/local/data"))
+			const storeDirs =
+				Str.startsWith(root)(storeDir) && storeDir !== root ? [Str.slice(root.length)(storeDir)] : []
+			server.middlewares.use((req, res, next) => {
+				if (!isStorePath(req.url, storeDirs)) return next()
+				res.statusCode = 403
+				res.end()
+			})
 			const printUrls = server.printUrls.bind(server)
 			server.printUrls = () => {
 				printUrls()
