@@ -170,8 +170,12 @@ start, the dev server keeps running and prints the end of that log.
 | `command`   | The Maple CLI to run. Defaults to `MAPLE_BIN`, then `maple` on PATH.                              |
 | `serverEnv` | Set `false` to leave `MAPLE_ENDPOINT` and `OTEL_EXPORTER_OTLP_ENDPOINT` in the dev process alone. |
 
-Query the store from a terminal with the CLI's `--data-dir`-aware commands, for example
-`maple traces`, which find the server through `.maple/local/maple-server.json`.
+To query this project's server from a terminal, point the CLI at it with `MAPLE_LOCAL_URL`, for
+example `MAPLE_LOCAL_URL=http://127.0.0.1:41122 maple traces`. Without it, the CLI looks for servers
+started from `~/.maple`.
+
+`MAPLE_ENDPOINT` and `OTEL_EXPORTER_OTLP_ENDPOINT` are process-wide. When one process runs dev
+servers for two projects, the first project keeps them and the second logs a warning.
 
 ## Docs
 

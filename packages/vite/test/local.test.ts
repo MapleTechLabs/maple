@@ -292,4 +292,29 @@ describe("mapleLocal", () => {
 		expect(await browserEndpoint(server)).toBe(JSON.stringify(url))
 		expect(starts()).toEqual([])
 	})
+
+	it("leaves the endpoint variables to the first project when a second one shares the process", async () => {
+		const first = await startVite({})
+		await waitFor(() => starts().length > 0)
+		const firstEndpoint = process.env.MAPLE_ENDPOINT
+		const warnings: Array<string> = []
+		const other = mkdtempSync(join(tmpdir(), "maple-vite-local-other-"))
+		const logger = createLogger("silent")
+		logger.warn = (message) => warnings.push(message)
+		const second = await createServer({
+			root: other,
+			configFile: false,
+			customLogger: logger,
+			server: { port: 0, ws: false },
+			plugins: [mapleLocal({ command: fake })],
+		})
+		servers.push(second)
+		await waitFor(() => starts().length === 2)
+		expect(process.env.MAPLE_ENDPOINT).toBe(firstEndpoint)
+		expect(warnings[0]).toContain(firstEndpoint ?? "")
+		await Promise.all([first.close(), second.close()])
+		servers = []
+		await waitFor(() => stops().length === 2)
+		rmSync(other, { recursive: true, force: true })
+	})
 })

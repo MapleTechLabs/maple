@@ -348,7 +348,7 @@ const release = (running: Running) =>
 					if (running.refs > 0) return
 					if (registry.get(running.key) === running) registry.delete(running.key)
 					running.child?.kill("SIGTERM")
-					if (registry.size === 0) restoreServerEnv()
+					if (envOwner === running) restoreServerEnv()
 				}),
 			),
 			Effect.forkDetach,
@@ -358,15 +358,22 @@ const release = (running: Running) =>
 const ENDPOINT_ENV = ["MAPLE_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"] as const
 /** The endpoint variables as they were before the first override, restored when it ends. */
 let savedServerEnv: Option.Option<ReadonlyArray<readonly [string, string | undefined]>> = Option.none()
+/** The server the variables point at. The process has one set, so only one project gets them. */
+let envOwner: Running | undefined
 
-const setServerEnv = (url: string) => {
+/** Points the endpoint variables at `running`, unless another project's live server holds them. */
+const setServerEnv = (running: Running): boolean => {
+	if (envOwner !== undefined && envOwner.key !== running.key && registry.get(envOwner.key) === envOwner)
+		return false
+	envOwner = running
 	if (Option.isNone(savedServerEnv))
 		// @effect-diagnostics-next-line processEnv:off -- remembers the dev process's own endpoint settings
 		savedServerEnv = Option.some(Arr.map(ENDPOINT_ENV, (name) => [name, process.env[name]] as const))
 	Arr.forEach(ENDPOINT_ENV, (name) => {
 		// @effect-diagnostics-next-line processEnv:off -- hands the URL to server code in this process
-		process.env[name] = url
+		process.env[name] = running.url
 	})
+	return true
 }
 
 function restoreServerEnv() {
@@ -378,6 +385,7 @@ function restoreServerEnv() {
 		else process.env[name] = value
 	})
 	savedServerEnv = Option.none()
+	envOwner = undefined
 }
 
 /** Requests for the store, its log and its tokens. Vite serves files under its root, and a
@@ -425,6 +433,7 @@ export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 	// config again, often with this same plugin object, before the old server closes.
 	const held: Array<Running> = []
 	const failures: Array<MapleLocalStartError> = []
+	const envNotices: Array<string> = []
 	let closeHookSeen = false
 	const releaseOne = async () => {
 		const running = held.shift()
@@ -446,8 +455,13 @@ export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 			}
 			const running = result.success
 			held.push(running)
-			if (options.serverEnv === false) restoreServerEnv()
-			else setServerEnv(running.url)
+			if (options.serverEnv === false) {
+				if (envOwner?.key === running.key) restoreServerEnv()
+			} else if (!setServerEnv(running)) {
+				envNotices.push(
+					`MAPLE_ENDPOINT and OTEL_EXPORTER_OTLP_ENDPOINT already point at ${envOwner?.url ?? "another project's server"} for another project in this process; server code here reports there. Set its endpoint yourself to ${running.url}.`,
+				)
+			}
 			return { define: { "import.meta.env.VITE_MAPLE_ENDPOINT": encodeJson(running.url) } }
 		},
 		configureServer(server: ViteDevServer) {
@@ -459,6 +473,7 @@ export const mapleLocal = (options: MapleLocalOptions = {}): Plugin => {
 			}
 			const running = held[held.length - 1]
 			if (running === undefined) return
+			Arr.forEach(envNotices.splice(0), (notice) => logger.warn(`[maple] ${notice}`))
 			const root = server.config.root
 			const storeDir = dirname(resolve(root, options.dataDir ?? ".maple/local/data"))
 			const storeDirs =
