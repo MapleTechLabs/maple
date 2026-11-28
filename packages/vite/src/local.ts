@@ -319,8 +319,18 @@ const acquire = (options: MapleLocalOptions, root: string) =>
 		const key = memory ? `memory:${root}` : dataDir
 		const existing = registry.get(key)
 		const child = existing?.child
-		// A server stopped by a signal has only `signalCode` set.
-		const alive = child === undefined || (child.exitCode === null && child.signalCode === null)
+		// A server stopped by a signal has only `signalCode` set. One another process started is ours
+		// only to use, so ask its discovery file again whether it still runs.
+		const stillRunning =
+			existing !== undefined && child === undefined
+				? yield* findRunning(dataDir)
+				: Option.none<string>()
+		const alive =
+			existing === undefined
+				? false
+				: child === undefined
+					? Option.contains(stillRunning, existing.url)
+					: child.exitCode === null && child.signalCode === null
 		if (existing !== undefined && alive) {
 			if (existing.pendingStop !== undefined) yield* Fiber.interrupt(existing.pendingStop)
 			existing.pendingStop = undefined

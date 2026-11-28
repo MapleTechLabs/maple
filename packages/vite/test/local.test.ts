@@ -317,4 +317,26 @@ describe("mapleLocal", () => {
 		await waitFor(() => stops().length === 2)
 		rmSync(other, { recursive: true, force: true })
 	})
+
+	it("starts its own server on restart once a reused server has gone", async () => {
+		const dataDir = join(root, ".maple/local/data")
+		const running = createHttpServer((_, res) =>
+			res.end(JSON.stringify({ service: "maple-local", pid: 4244, dataDir })),
+		)
+		await new Promise<void>((resolve) => running.listen(0, "127.0.0.1", resolve))
+		const address = running.address()
+		const url = `http://127.0.0.1:${typeof address === "object" && address !== null ? (address satisfies AddressInfo).port : 0}`
+		mkdirSync(dataDir, { recursive: true })
+		writeFileSync(
+			join(root, ".maple/local/maple-server.json"),
+			JSON.stringify({ pid: 4244, url, dataDir }),
+		)
+
+		const server = await startVite({})
+		expect(await browserEndpoint(server)).toBe(JSON.stringify(url))
+		await new Promise<void>((resolve) => running.close(() => resolve()))
+		await server.restart()
+		await waitFor(() => starts().length === 1)
+		expect(await browserEndpoint(server)).not.toBe(JSON.stringify(url))
+	})
 })
