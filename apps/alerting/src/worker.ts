@@ -16,7 +16,7 @@ import {
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
+import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
@@ -51,7 +51,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("alerting", stack),
 		workersDev: false,
-		build: { pure: WORKER_PURE_OPTIONS },
+		build: { pure: WORKER_PURE_OPTIONS, output: WORKER_SOURCE_MAP_OUTPUT },
 		// Ticks run in the fetch handler (`./tick-dispatch.ts`), which gets 30 s CPU by default where
 		// an hourly cron got 15 min. The paid-plan ceiling keeps the long ticks within budget.
 		limits: { cpuMs: 300_000 },

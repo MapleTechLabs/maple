@@ -47,7 +47,11 @@ import { createAwsSecurityBaseline } from "@maple/infra/security-baseline"
 import { optionalPlain, plainWithDefault, requiredPlain } from "@maple/infra/env"
 import * as Portless from "@maple/alchemy-portless"
 import { DEV_PROCESS_APPS, selectedDevApps, type DevApp } from "@maple/infra/dev-urls"
-import { selfMapleProviders, uploadWebSourceMaps } from "@maple/infra/self-source-maps"
+import {
+	selfMapleProviders,
+	uploadWebSourceMaps,
+	uploadWorkerSourceMaps,
+} from "@maple/infra/self-source-maps"
 import MapleAiLive, { MapleAi } from "./apps/ai/src/worker.ts"
 import Alerting from "./apps/alerting/src/worker.ts"
 import OrgEraser from "./apps/org-eraser/src/worker.ts"
@@ -452,6 +456,8 @@ export default Alchemy.Stack(
 
 		const alerting = yield* Effect.provideService(Alerting, AiWorker, ai)
 		yield* serveWorker("alerting", alerting)
+		if (!isDevServer)
+			yield* uploadWorkerSourceMaps({ fqn: "alerting", service: "alerting", after: alerting.versionId })
 
 		// Erases deleted orgs' data on a cron; never served, it alone holds the warehouse delete token.
 		const orgEraser = yield* OrgEraser
