@@ -275,6 +275,20 @@ supervisor retrying a failing `--in-memory` start still backs off. A run
 killed with `kill -9` leaves its temp directory behind, and the next
 `--in-memory` start deletes every such directory whose server is gone.
 
+### Vite dev servers
+
+`mapleLocal()` in `@maple-dev/vite` (`packages/vite/src/local.ts`) runs
+`maple start --offline` beside `vite dev`, one server per project: the store is
+`<root>/.maple/local/data` (or `--in-memory` with `mode: "memory"`) and the
+port is derived from the store path, falling back to any free port. Its output
+goes to the store's `maple.log`, not a pipe, so a server still checkpointing
+after Vite exits never writes to a closed pipe. A Vite restart keeps the
+server (references are counted per resolved config and released on Vite 8's
+`closeServer` hook, or `server.close()` before it, after a 2s grace); the last
+close sends SIGTERM. A server already running on the same store, found through
+its `maple-server.json`, is reused and never stopped. The browser reaches the
+server directly: loopback origins already pass the CORS check.
+
 ### Service map rollup
 
 `service_map_edges_hourly` has no materialized view: an edge needs a

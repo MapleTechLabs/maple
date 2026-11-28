@@ -1,5 +1,6 @@
 /**
- * `@maple-dev/vite`: source maps for Maple from any Vite build, no infrastructure tool needed.
+ * `@maple-dev/vite`: source maps for Maple from any Vite build, no infrastructure tool needed, and
+ * a Maple local server beside `vite dev` (`mapleLocal`).
  *
  * @example
  * ```typescript
@@ -20,6 +21,7 @@ import type { Plugin } from "vite"
 import { SourceMapUploadError, type UploadSummary, uploadSourceMaps } from "./upload"
 
 export { SourceMapUploadError, type UploadSummary }
+export { mapleLocal, MapleLocalStartError, type MapleLocalOptions } from "./local"
 
 /** The Maple API the maps go to when neither `apiUrl` nor `MAPLE_API_URL` is set. */
 export const DEFAULT_API_URL = "https://api.maple.dev"
