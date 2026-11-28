@@ -92,6 +92,20 @@ Your exporter posts to `/v1/traces`, `/v1/logs` and `/v1/metrics`. The server wr
 
 For custom spans, log correlation and framework auto-instrumentation, follow the guide for your language in [Instrument your application](/docs/instrumentation). Anything you can send to hosted Maple flows into the local server unchanged.
 
+### Vite projects
+
+`mapleLocal()` from [`@maple-dev/vite`](https://www.npmjs.com/package/@maple-dev/vite) starts a server with `vite dev` and stops it with the dev server. Each project gets its own store in `.maple/local` and its own port, so it never mixes with `~/.maple/data` or another project:
+
+```typescript
+// vite.config.ts
+import { mapleLocal } from "@maple-dev/vite"
+import { defineConfig } from "vite"
+
+export default defineConfig({ plugins: [mapleLocal()] })
+```
+
+The dashboard link appears under Vite's own URLs. Pass `import.meta.env.VITE_MAPLE_ENDPOINT` to the browser SDK as `endpoint`; server code Vite runs gets `OTEL_EXPORTER_OTLP_ENDPOINT`. `mode: "memory"` keeps telemetry for one run only.
+
 ## 4. Open the dashboard
 
 The banner links to the dashboard. There are two ways to serve it:
