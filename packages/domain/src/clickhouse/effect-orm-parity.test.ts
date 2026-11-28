@@ -98,6 +98,8 @@ const KNOWN_DIFFERENCES = {
 	search_console_daily: "ENGINE = ReplacingMergeTree(IngestedAt)",
 	audit_trail_events: "ENGINE = ReplacingMergeTree(Version)",
 	cost_daily: "ENGINE = ReplacingMergeTree(IngestedAt)",
+	// On purpose: partitioned in Tinybird only (`TINYBIRD_ONLY_PARTITIONS`).
+	service_usage: "PARTITION BY toYYYYMM(Hour)",
 } satisfies Record<string, string>
 
 /**

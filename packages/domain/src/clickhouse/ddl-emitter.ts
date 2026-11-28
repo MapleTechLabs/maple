@@ -343,9 +343,16 @@ const withSelfManagedRetention = (parsed: ParsedDatasourceSchema): ParsedDatasou
 		: { ...parsed, partitionKey: day, ttl: `${day} + INTERVAL ${days} DAY` }
 }
 
+/**
+ * Tables partitioned only in Tinybird, where one partition per table made a rebuild's cleanup too
+ * large to commit. Self-managed ClickHouse keeps them unpartitioned, as its existing tables are.
+ */
+const TINYBIRD_ONLY_PARTITIONS: ReadonlySet<string> = new Set(["service_usage"])
+
 export const emitCreateTable = (datasource: ResourceContent, options?: EmitterOptions): string => {
 	const opts = resolve(options)
-	const parsed = withSelfManagedRetention(parseDatasource(datasource.content))
+	const emitted = withSelfManagedRetention(parseDatasource(datasource.content))
+	const parsed = TINYBIRD_ONLY_PARTITIONS.has(datasource.name) ? { ...emitted, partitionKey: "" } : emitted
 
 	const ifNotExists = opts.ifNotExists ? "IF NOT EXISTS " : ""
 	const tableRef = qualified(datasource.name, opts.database)

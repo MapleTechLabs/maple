@@ -360,7 +360,10 @@ export const serviceUsage = defineDatasource("service_usage", {
 	},
 	// A rebuild refills from the live table: the source tables keep 14 to 90 days, this one 365.
 	forwardQuery: `SELECT *`,
+	// Monthly in Tinybird only: one partition made a rebuild's cleanup too large to commit there
+	// (`TINYBIRD_ONLY_PARTITIONS`).
 	engine: engine.summingMergeTree({
+		partitionKey: "toYYYYMM(Hour)",
 		sortingKey: ["OrgId", "ServiceName", "Hour"],
 		ttl: "Hour + INTERVAL 365 DAY",
 	}),
