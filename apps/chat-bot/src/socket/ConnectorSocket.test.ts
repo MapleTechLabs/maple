@@ -82,6 +82,9 @@ class FakeWebSocket {
 		this.readyState = FakeWebSocket.OPEN
 		for (const listener of this.listeners.get("open") ?? []) listener({})
 	}
+	drop(code: number): void {
+		for (const listener of this.listeners.get("close") ?? []) listener({ code, reason: "gone" })
+	}
 }
 
 const objectState = (stored: Map<string, unknown> = new Map()) => {
@@ -204,5 +207,28 @@ describe("ConnectorSocket", () => {
 		vi.setSystemTime(Number(state.stored.get("reconnectAt")))
 		await socket.alarm()
 		expect(FakeWebSocket.opened).toHaveLength(2)
+	})
+
+	it("clears the failure count once a connection is established, even if it ends in eviction", async () => {
+		const stored = evicted()
+		stored.set("attempt", 6)
+		stored.set("reconnectAt", NOW - 1)
+		const state = objectState(stored)
+		const first = new ConnectorSocket(state, ENV, relays, [fakeConnector])
+
+		await first.ensureConnected(TEST_SOCKET_ID)
+		FakeWebSocket.opened[0]?.open()
+		await Promise.all(state.pending)
+		expect(state.stored.has("reconnectAt")).toBe(false)
+		vi.setSystemTime(NOW + 60_000)
+		await first.alarm()
+
+		// Evicted with no directive; the next activation's socket fails at once.
+		const second = new ConnectorSocket(state, ENV, relays, [fakeConnector])
+		await second.alarm()
+		FakeWebSocket.opened[1]?.drop(1_006)
+		await Promise.all(state.pending)
+
+		expect(state.stored.get("attempt")).toBe(1)
 	})
 })

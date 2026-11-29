@@ -441,8 +441,10 @@ describe("ChatSession turn slot transitions", () => {
 		Arr.filter(session.since(0), (event) => event.type === "turn-end" && event.messageId === messageId)
 
 	it("reads a stale claim without expiring it; only a transition does", () => {
-		const { session } = makeSession()
-		const turn = begin(session)!.turnMessageId
+		const { state, session: evicted } = makeSession()
+		const turn = begin(evicted)!.turnMessageId
+		// A fresh activation: no fiber backs the claim, so its age is what judges it.
+		const session = new ChatSession(state, {})
 		outliveClaim()
 
 		assert.isFalse(session.running())
@@ -777,16 +779,37 @@ describe("ChatSession abort interrupts the running turn", () => {
 		assert.strictEqual(runs[0]?.signal?.reason, "user")
 	})
 
-	it("interrupts a turn whose claim went stale", async () => {
-		const { session, runs } = recording()
-		begin(session, "u1")
-		const span = interruptedSpan(runs[0]?.signal)
+	it("never expires a turn this activation is still running, however long it runs", () => {
+		const { session, runs, state } = recording()
+		const turn = begin(session, "u1")!.turnMessageId
+		vi.useFakeTimers({ toFake: ["Date"] })
+		const heartbeats = Math.ceil(TURN_STALE_MS / 30_000) + 10
+		Arr.forEach(Arr.range(1, heartbeats), () => {
+			vi.setSystemTime(Date.now() + 30_000)
+			session.alarm()
+		})
+
+		assert.isTrue(session.holdsTurn(turn), "the run keeps writing past the ceiling")
+		assert.isFalse(runs[0]?.signal?.aborted)
+		assert.lengthOf(state.alarms, heartbeats + 1, "the heartbeat keeps re-arming")
+		assert.isFalse(
+			Arr.some(session.since(0), (event) => event.type === "turn-end"),
+			"no turn-end for a live turn",
+		)
+	})
+
+	it("still expires a claim no live fiber backs once it outlives the ceiling", () => {
+		const { session, state } = recording()
+		const turn = begin(session, "u1")!.turnMessageId
+		const revived = recording(state)
 		outliveClaim()
 
-		assert.isFalse(session.running())
-		session.alarm()
+		revived.session.alarm()
 
-		assert.strictEqual((await span)?.attributes.get("maple.chat.abort_reason"), "stale")
+		assert.isFalse(revived.session.running())
+		assert.lengthOf(revived.runs, 0, "a stale claim is released, not resumed")
+		const last = revived.session.since(0).at(-1)
+		assert.strictEqual(last?.type === "turn-end" ? last.messageId : undefined, turn)
 	})
 
 	it("never interrupts a newer turn on behalf of an older one", () => {
