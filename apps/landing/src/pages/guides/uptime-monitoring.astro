@@ -363,7 +363,7 @@ const articleJsonLd = {
                     </div>
 
                     <p>
-                        Each HTTP check sends a <code>traceparent</code> header. When the service is instrumented, a failed check opens as the trace your service recorded for that request, so the probe and the traces from the earlier sections end up in one view. A down monitor can also drive a component on a <a href="/docs/alerting/status-pages">status page</a>.
+                        Each HTTP check sends a <code>traceparent</code> header. When the service is instrumented, a failed check opens as the trace your service recorded for that request, so the probe and the traces from the earlier sections end up in one view. A down monitor can also drive a component on a <a href="/docs/alerting/status-pages">status page</a> (see <a href="/features/uptime-monitoring">uptime monitoring</a> and <a href="/features/status-pages">status pages</a> for an overview of both).
                     </p>
                     <p>
                         Checks run from one location per region: US East for organizations in the US region, Frankfurt for the EU. That covers whether the endpoint answers from the internet. It does not show that users on another continent are cut off, which needs probers in several regions.
@@ -410,7 +410,7 @@ const articleJsonLd = {
                         </p>
                         <div class="mt-6 flex flex-wrap gap-3">
                             <a href="/docs/alerting/uptime-monitoring" class="guide-button guide-button--primary">Set up uptime monitoring</a>
-                            <a href="/docs/getting-started/introduction" class="guide-button">Instrument an application</a>
+                            <a href="/docs/instrumentation" class="guide-button">Instrument an application</a>
                         </div>
                     </div>
                 </section>

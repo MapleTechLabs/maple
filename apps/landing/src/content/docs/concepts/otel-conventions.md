@@ -13,7 +13,7 @@ Maple stores every OTel attribute you send verbatim. A curated set gets special 
 
 ## Sending data
 
-This page covers what to put on your telemetry. Endpoints, authentication headers, content types and the standard `OTEL_*` environment variables are in the [Ingest API reference](/docs/reference/ingest). To set up an SDK, start at [Instrument your application](/docs/instrumentation).
+This page covers what to put on your telemetry. Endpoints, authentication headers, content types and the standard `OTEL_*` environment variables are in the [Ingest API reference](/docs/reference/ingest). To set up an SDK, start at [Instrument your application](/docs/instrumentation). For how OTLP works on the wire (HTTP versus gRPC, protobuf versus JSON, retries), read the [OTLP guide](/guides/otlp).
 
 ## Service identity
 
@@ -140,7 +140,7 @@ Maple draws an edge when a `Client` or `Producer` span in one service has a chil
 - The callee is instrumented, so it records its own `Server` or `Consumer` span.
 - The caller propagates trace context (the `traceparent` header), so the callee's span becomes a child of the client span.
 
-Instrumented HTTP and RPC clients do both for you.
+Instrumented HTTP and RPC clients do both for you. The [context propagation guide](/guides/opentelemetry-context-propagation) covers the cases they miss, such as message queues and custom transports.
 
 ```text
 api:    GET /v1/users  (span.kind=Client, span_id=a1)
@@ -368,6 +368,8 @@ Resource attributes appear in chips only if they're in the promoted set (`deploy
 ## Metrics
 
 Maple accepts OTLP metrics at `/v1/metrics`: sums (counters), gauges, histograms and exponential histograms. Summary data points are not supported and are dropped at ingest.
+
+Every unique combination of attribute values on a metric is its own time series. Keep IDs, raw URLs and other unbounded values off metric attributes; the [metric cardinality guide](/guides/metric-cardinality) shows how to find and fix them.
 
 For exact RED (rate, error, duration) metrics alongside sampled traces, derive metrics from every span with the Collector's SpanMetrics connector before sampling. See [Exact counts with SpanMetrics](/docs/concepts/sampling-throughput#exact-counts-with-spanmetrics).
 
