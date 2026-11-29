@@ -845,7 +845,7 @@ export const features: Feature[] = [
 			meters: [],
 			retention: m.feat_plan_ret_cost,
 			limit: m.feat_plan_limit_cost,
-			docs: null,
+			docs: "/docs/cost/overview",
 		},
 		faq: [
 			{ question: m.feat_cost_faq_1_q, answer: m.feat_cost_faq_1_a },

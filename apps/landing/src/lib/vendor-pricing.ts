@@ -28,7 +28,7 @@ export const VENDORS = [
 export type Vendor = (typeof VENDORS)[number]
 
 /** Month the list prices were last checked against the vendors' pages. */
-export const PRICES_VERIFIED = "2026-09"
+export const PRICES_VERIFIED = "2026-11"
 
 export interface SliderConfig {
 	key: string
@@ -370,14 +370,16 @@ const datadog = (values: Record<string, number>): Estimate => {
 
 const grafana = (values: Record<string, number>): Estimate => {
 	// Published pay-as-you-go: $19/mo platform fee, metrics $6.50 per 1k active
-	// series beyond 10k free, logs & traces $0.55/GB ($0.05 process + $0.40
-	// write + $0.10 retain for the plan's 30 days) beyond 50 GB free each, $8
-	// per active user beyond 3 free.
+	// series beyond 10k free, logs & traces $0.05/GB processed on every GB plus
+	// $0.40/GB written beyond 50 GB free each (Grafana's invoice docs: the
+	// allowance offsets writes only, and retain bills only past the plan's 30
+	// days), $8 per active user beyond 3 free.
 	const platformFee = 19
 	const metricSeriesK = values.metricSeries
 	const metricsOverage = Math.max(0, metricSeriesK - 10) * 6.5
-	const logsOverage = Math.max(0, values.logVolume - 50) * 0.55
-	const tracesOverage = Math.max(0, values.traceVolume - 50) * 0.55
+	const perGb = (gb: number) => gb * 0.05 + Math.max(0, gb - 50) * 0.4
+	const logsOverage = perGb(values.logVolume)
+	const tracesOverage = perGb(values.traceVolume)
 	const userCost = Math.max(0, values.teamSize - 3) * 8
 
 	return {
@@ -385,8 +387,8 @@ const grafana = (values: Record<string, number>): Estimate => {
 		breakdown: [
 			{ label: "Platform fee", value: platformFee, detail: "Base plan" },
 			{ label: "Metrics", value: metricsOverage, detail: `${metricSeriesK}k series (10k free)` },
-			{ label: "Logs", value: logsOverage, detail: `${values.logVolume} GB (50 GB free)` },
-			{ label: "Traces", value: tracesOverage, detail: `${values.traceVolume} GB (50 GB free)` },
+			{ label: "Logs", value: logsOverage, detail: `${values.logVolume} GB (50 GB written free)` },
+			{ label: "Traces", value: tracesOverage, detail: `${values.traceVolume} GB (50 GB written free)` },
 			{ label: "Users", value: userCost, detail: `${values.teamSize} users × $8 (3 free)` },
 		],
 	}
@@ -734,7 +736,7 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
  */
 export const vendorCaveat = {
 	grafana:
-		"Grafana bills active series at one data point a minute, so the Maple estimate converts 1k series to about 4.32 GB a month at 0.1 KB per decoded data point. Grafana's $0.55/GB is process, write and retain at the plan's 30 days.",
+		"Grafana bills active series at one data point a minute, so the Maple estimate converts 1k series to about 4.32 GB a month at 0.1 KB per decoded data point. Grafana logs and traces are $0.05/GB processed on every GB plus $0.40/GB written past 50 GB free; retention past the plan's 30 days is not modeled.",
 	datadog:
 		"Trace volume is estimated at about 25 GB of spans per APM host a month. Datadog log indexing assumes 1 KB per event with 15% of events indexed.",
 	"new-relic":
@@ -747,7 +749,7 @@ export const vendorCaveat = {
 	"better-stack":
 		"Better Stack is modeled on pay-as-you-go in its Europe region, its cheapest: logs and traces at $0.10/GB ingested plus $0.05/GB a month retained for 30 days, metrics at $0.50/GB a month retained, less the free tier. US rates are 50% higher and not modeled, which favors Better Stack. Bundles, query boost, Responder licenses for on-call and uptime, and the SSO and audit log add-ons are not modeled. Better Stack meters metrics by uncompressed stored size, mapped one to one onto Maple's decoded OTLP bytes.",
 	honeycomb:
-		"Honeycomb is modeled on the 2026 Pro rate, $3.00 per million events from $150 for 50M, with metric data points included at five per event. Pro is sold in four fixed tiers up to 750M and the estimate prices the exact volume instead of the next tier up; span events and links, which Honeycomb also counts as events, are not modeled. Both favor Honeycomb. Legacy Pro plans at $1.30 per million run until December 31, 2026. The Maple estimate converts at 1 KB per span or log record and 0.1 KB per metric data point; wide events shift the ratio toward Honeycomb.",
+		"Honeycomb is modeled on the 2026 Pro rate, $3.00 per million events from $150 for 50M, with metric data points included at five per event. Pro is sold in four fixed tiers up to 750M and the estimate prices the exact volume instead of the next tier up; span events and links, which Honeycomb also counts as events, are not modeled. Both favor Honeycomb. Legacy Pro plans at $1.30 per million keep that rate until December 31, 2026; after it, Honeycomb moves each one to the closest 2026 tier at its next billing boundary, unless the team locked legacy pricing for one annual term at a 20% increase. The Maple estimate converts at 1 KB per span or log record and 0.1 KB per metric data point; wide events shift the ratio toward Honeycomb.",
 } satisfies Record<Vendor, string>
 
 export const MAPLE_PRICING_NOTE =

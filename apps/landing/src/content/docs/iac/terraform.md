@@ -35,7 +35,7 @@ terraform {
   required_providers {
     maple = {
       source  = "mapletechlabs/maple"
-      version = "~> 0.1"
+      version = "~> 0.2"
     }
   }
 }
@@ -154,4 +154,4 @@ Reading ingest keys needs a key created by an org admin.
 
 ## Removing things
 
-`terraform destroy`, or deleting a resource from the configuration, deletes the dashboard, rule, destination, monitor or scrape target in Maple and revokes an API key. Removing an optional attribute from the configuration clears it in Maple, except for the attributes marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value.
+`terraform destroy`, or deleting a resource from the configuration, deletes the dashboard, rule, destination, monitor, status page or scrape target in Maple and revokes an API key. Removing an optional attribute from the configuration clears it in Maple, except for the attributes marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value. A few status page attributes are the exception: they reset to a fixed default instead.

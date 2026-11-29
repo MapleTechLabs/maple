@@ -1,6 +1,6 @@
 ---
 title: "Alchemy resources"
-description: "Every Maple resource the Alchemy provider manages: props, outputs and lifecycle for dashboards, alert rules, alert destinations, uptime monitors, status pages, API keys and ingest keys."
+description: "Every Maple resource the Alchemy provider manages: props, outputs and lifecycle for dashboards, alert rules, alert destinations, uptime monitors, status pages, source map uploads, API keys and ingest keys."
 group: "Infrastructure as Code"
 order: 2
 icon: "alchemy"
@@ -16,6 +16,7 @@ This page lists the resources `@maple-dev/alchemy` manages. If you are new to th
 | [`Maple.AlertRule`](#maplealertrule)               | Create, update in place, delete. Ownership-tagged per stack         | `ruleId`        |
 | [`Maple.UptimeMonitor`](#mapleuptimemonitor)       | Create, update in place, delete. Changing `config.type` replaces it | `monitorId`     |
 | [`Maple.StatusPage`](#maplestatuspage)             | Create, update in place, delete                                     | `statusPageId`  |
+| [`Maple.SourceMaps`](#maplesourcemaps)             | Upload when the maps change. Delete removes nothing                 | `uploaded`      |
 | [`Maple.ApiKey`](#mapleapikey)                     | Create, roll, revoke. Any other prop change replaces the key        | `secret`        |
 | [`Maple.IngestKeys`](#mapleingestkeys)             | Read-only singleton                                                 | `privateKey`    |
 
@@ -85,6 +86,7 @@ Effect.gen(function* () {
 - Channel secrets (`integration_key`, `signing_secret`, `webhook_url`, `bot_token`, `token`) are write-only: the API never returns them. Pass them as `Redacted` values so they stay out of logs and plan output. Because they cannot be read back, the provider re-sends them on every update.
 - Changing `type` replaces the destination with a new ID.
 - Slack and other chat-connector destinations depend on integrations linked in Maple, so manage them in [Notification destinations](/docs/alerting/notification-destinations), not here.
+- `microsoft-teams`, `incident-io` and `linear` are available here and in the API, but not in the [Terraform](/docs/iac/terraform-resources#maple_alert_destination) or [Pulumi](/docs/iac/pulumi) providers.
 - Deleting a destination that rules still reference fails with a conflict. When the rules live in the same stack, Alchemy deletes them first.
 
 Outputs: `destinationId` (`dest_…`), `name`, `type`, `enabled`, `channelLabel` (the non-secret channel handle, such as a Telegram chat ID, or `null`).
@@ -232,6 +234,46 @@ The props are the page's [config document](https://api.maple.dev/v2/docs) (`PUT 
 
 Outputs: `statusPageId` (`stp_…`), `name`, `slug`, `components` (`{ componentId, name }[]`, for incidents posted through the API), `customDomain` (`{ hostname, cnameTarget, dnsRecords }` or `null`), `configVersion`. Incidents are operational and are not declared here. See [Status pages](/docs/alerting/status-pages).
 
+## Maple.SourceMaps
+
+Uploads a build's JavaScript source maps so [error stacks show original source](/docs/errors/source-maps). Pair it with the `mapleSourceMaps()` Vite plugin from the `@maple-dev/alchemy/vite` subpath, which gives each built JS file a debug id and moves its maps out of the deployed output into `.maple/sourcemaps/<output folder>`:
+
+```typescript
+// vite.config.ts
+import { mapleSourceMaps } from "@maple-dev/alchemy/vite"
+import { defineConfig } from "vite"
+
+export default defineConfig({ plugins: [mapleSourceMaps()] })
+```
+
+```typescript
+// alchemy.run.ts
+Effect.gen(function* () {
+	const web = yield* Cloudflare.Website.Vite("web")
+	yield* Maple.SourceMaps("web-sourcemaps", {
+		dir: ".maple/sourcemaps/client",
+		service: "web",
+		release: process.env.GITHUB_SHA,
+		after: web.hash,
+	})
+})
+```
+
+| Prop        | Type                      | Notes                                                                                                                    |
+| ----------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `dir`       | `string`                  | Required. The plugin's maps directory, or any build output where each JS file has its map beside it                      |
+| `service`   | `string`                  | Required. The `service.name` the code reports                                                                            |
+| `release`   | `string`                  | The `service.version` the code reports. Maps without a debug id are skipped without it. Required with `matchBy: "release"` |
+| `urlPrefix` | `string`                  | The path the files are served under, prepended to each file path, such as `static/`                                     |
+| `after`     | `unknown`                 | Any value from the build, such as the Website's `hash`. Orders the upload after the build. Not uploaded                  |
+| `matchBy`   | `"debugId" \| "release"`  | `"debugId"` (default) uploads each map under its file's debug id. `"release"` matches by service, release and path       |
+
+- A deploy uploads only when the maps on disk, or `service`, `release`, `urlPrefix` or `matchBy`, changed. A deploy that skipped the build finds no maps, logs a warning and keeps the last upload's outputs.
+- Deleting the resource deletes no maps: errors from earlier releases still need them. Maple removes maps no stack has used for 90 days.
+- The Vite plugin takes `mapsDir` (where the maps go) and `environments` (default `["client"]`). It runs in Node and needs the optional `@effect/platform-node` and `vite` peer dependencies.
+
+Outputs: `uploaded` (maps sent by the last upload), `debugIds`, `digest`.
+
 ## Maple.ApiKey
 
 ```typescript
@@ -291,4 +333,4 @@ Outputs: `publicKey`, `privateKey` (both `Redacted`), `publicRotatedAt`, `privat
 
 The client retries `429` and `5xx` responses with bounded exponential backoff and honors `retry_after_seconds` from the [error envelope](/docs/reference/api#errors). The API allows 600 requests per 60 seconds per key, which a large stack stays well under.
 
-Failures surface as typed errors in Effect's error channel. An API failure is tagged with the server's own `@maple/http/…` error tag and carries the HTTP `status` and the [error body](/docs/reference/api#errors) (`type`, `code`, `message`). `Maple.MapleErrorTags` has the tags to `catchTag` on. Client-side failures are `MapleApiTransportError`, `MapleApiResponseDecodeError`, `MapleApiProtocolError` and `MapleApiRequestEncodingError`. Rule ownership conflicts are `MapleAlertRuleOwnershipError`, and invalid or reserved rule tags are `MapleAlertRuleTagsError`.
+Failures surface as typed errors in Effect's error channel. An API failure is tagged with the server's own `@maple/http/…` error tag and carries the HTTP `status` and the [error body](/docs/reference/api#errors) (`type`, `code`, `message`). `Maple.MapleErrorTags` has the tags to `catchTag` on. Client-side failures are `MapleApiTransportError`, `MapleApiResponseDecodeError`, `MapleApiProtocolError` and `MapleApiRequestEncodingError`. Rule ownership conflicts are `MapleAlertRuleOwnershipError`, and invalid or reserved rule tags are `MapleAlertRuleTagsError`. Changing a deployed dashboard's `dashboardId` fails with `MapleDashboardIdentityError` (declare a separate resource instead), and a `Maple.SourceMaps` directory or manifest that cannot be read fails with `MapleSourceMapsReadError`.

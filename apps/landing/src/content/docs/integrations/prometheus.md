@@ -77,6 +77,7 @@ Use the ingest host of your organization's [region](/docs/reference/regions). To
 
 ## Next steps
 
+- [Prometheus API and Grafana](/docs/reference/prometheus): query these metrics back with PromQL, from Grafana or any Prometheus client.
 - [WarpStream](/docs/integrations/warpstream): scrape WarpStream Agents or the hosted Prometheus endpoint.
 - [PlanetScale](/docs/integrations/planetscale): branch metrics discovered automatically.
 - [Alert rules](/docs/alerting/alert-rules): alert on a scraped metric.

@@ -7,7 +7,7 @@ order: 12
 
 A role is a named set of permissions, and a permission allows one kind of action, such as managing alerts or reading the audit log. Each member of an organization holds exactly one role.
 
-This page covers the four built-in roles, how to make your own custom roles, how to give a role to a member, and what happens to a member's credentials when their role changes.
+This page covers the four built-in roles, how to make your own custom roles, how to limit a role to some namespaces, how to give a role to a member, and what happens to a member's credentials when their role changes. Restricted [API keys](/docs/reference/authentication#api-keys) are limited by the role of the member who creates them, so this page also tells you what a key can be given.
 
 ## Built-in roles
 
@@ -36,9 +36,13 @@ The role editor lists permissions in groups. This table shows what each group co
 | Alerting and detection | Manage alerts, on-call schedules, SLOs and budgets, uptime monitors and error notifications; configure anomaly detection and AI triage                                            |
 | Status pages           | Edit status pages, control who can view them, manage break-glass tokens                                                                                                           |
 | Ingestion and data     | View public ingest key, view and roll ingest keys, manage sources, ingest rules, attribute mappings and scrape targets, connect and query data sources, manage the data warehouse |
-| Integrations and code  | Manage integrations, configure code review, turn on automatic PR approval, open the Security Center, run code security audits                                                     |
+| Integrations and code  | Manage integrations, configure code review, turn on automatic PR approval, open the Security Center, upload source maps, run code security audits                                 |
 | Keys and AI providers  | Create restricted API keys, manage all API keys, manage model provider keys, see every MCP connection                                                                             |
-| Organization           | Manage the organization, members, roles, billing and single sign-on; read the audit log                                                                                           |
+| Organization           | Manage the organization, members, roles, billing and single sign-on; read the audit log; triage agent feedback                                                                    |
+
+Some of these, such as **Turn on automatic PR approval**, can't go in a custom role; see [Permissions only Admin can have](#permissions-only-admin-can-have). A custom role's editor lists only the permissions it can be given.
+
+One more permission, **Read telemetry in chosen namespaces**, is never ticked by hand. A role gets it in place of **Read telemetry** when you limit it to namespaces; see [Limit a role to namespaces](#limit-a-role-to-namespaces).
 
 The editor marks some permissions **Sensitive**: they cover billing, keys and other credentials, public sharing and organization-wide settings. Give them only to roles that need them.
 
@@ -99,8 +103,42 @@ These permissions can't be given to a custom role. Only members with the Admin r
 | Manage all API keys       | A full-access API key can do everything an Admin can       |
 | Manage single sign-on     | SCIM group mappings can assign the Admin role              |
 | Manage the data warehouse | It decides where all your telemetry is stored and read     |
+| Turn on automatic PR approval | Maple's approval counts toward a branch's required reviews |
+| Triage agent feedback     | Reads feedback from every organization. It only does anything in Maple's own organization |
 
 Duplicating the Admin role gives you every other permission. Some permissions that no built-in role below Admin holds can go in a custom role, such as **Manage billing**, **Read the audit log** and **Manage model provider keys**.
+
+## Limit a role to namespaces
+
+A custom role can be limited to some `service.namespace` values, so its members read telemetry only from those namespaces. Use it when a team should see its own services and not the rest of the organization's. Built-in roles always read every namespace.
+
+1. Open the custom role from **Settings → Roles**.
+2. Turn on **Limit to namespaces**.
+3. Under **Namespaces**, choose from the namespaces reported in the last 7 days, or type a namespace's exact name.
+4. Click **Save role**.
+
+A role can name up to 20 namespaces, each up to 64 characters of letters, digits, spaces and `. _ : / @ + -`. A namespace matches the `service.namespace` resource attribute exactly. Telemetry sent without `service.namespace` is in no namespace, so a limited role never reads it. See [OpenTelemetry conventions](/docs/concepts/otel-conventions) for setting the attribute.
+
+### What changes in the permissions
+
+A limited role holds **Read telemetry in chosen namespaces** in place of **Read telemetry**. Every permission that needs Read telemetry is marked **Needs every namespace** in the editor and can't be ticked, and neither can **Manage billing**, which reads the whole organization's usage. What's left are the permissions listed under [Read telemetry comes with most permissions](#read-telemetry-comes-with-most-permissions), apart from billing.
+
+### What a limited role can see
+
+Members on a limited role can open:
+
+- **Traces**: the trace list and trace detail.
+- **Logs**.
+- **Services**: the service list and the **Overview** tab of a service.
+
+Everything else that shows telemetry stays closed to them, because it reads data that isn't tagged by namespace or that covers every namespace: errors, the **Metrics** page, the other tabs of a service, alerts and incidents, investigations, dashboards, the service map, session replays, product analytics, raw SQL, the telemetry endpoints of the REST API, the MCP server and Maple AI. If your organization stores telemetry in its own ClickHouse warehouse, a limited role can read none of it.
+
+A few things to know:
+
+- The trace list starts from each trace's root span. A trace that starts in another namespace isn't listed, even when some of its spans are in the role's namespaces.
+- A trace opened by its ID shows only the spans from the role's namespaces. Spans from other namespaces are left out, not redacted in place, so a member can still learn that a trace ID exists and when it happened.
+- Members still open **Settings** and see what every member sees there, including the member list, the role list (with each role's namespaces) and the organization's billing usage totals.
+- The Slack and Hazel chat bots don't know who is asking. With answering questions turned on, they answer anyone in the channel from every namespace, a limited member included.
 
 ## Assign a role to a member
 

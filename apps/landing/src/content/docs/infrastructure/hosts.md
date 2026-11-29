@@ -16,7 +16,7 @@ The [Docker agent](/docs/infrastructure/docker) collects per-container metrics, 
 
 ## Prerequisites
 
-- The [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) distribution (`otelcol-contrib`) on the host. It includes the `host_metrics` receiver and the `resource_detection` processor.
+- The [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) distribution (`otelcol-contrib`) v0.153.0 or later on the host (older releases need the previous component names, see the notes below). It includes the `host_metrics` receiver and the `resource_detection` processor.
 - A private ingest key (`maple_sk_…`) from **Settings → Ingestion**.
 
 ## Configure the Collector
@@ -53,7 +53,7 @@ exporters:
         endpoint: https://ingest.maple.dev
         compression: gzip
         headers:
-            x-maple-ingest-key: ${env:MAPLE_INGEST_KEY}
+            Authorization: Bearer ${env:MAPLE_INGEST_KEY}
 
 service:
     pipelines:
@@ -74,7 +74,7 @@ Notes on the config:
 - **The three `*.utilization` metrics must be enabled.** The `host_metrics` receiver leaves them off by default. The Hosts page reads them for CPU and memory, and the Host Metrics dashboard template reads them for filesystems. DSK on the Hosts page reads `system.filesystem.usage`, which is on by default, and the filesystem utilization metric when it is there.
 - **`resource_detection` sets `host.name`.** Maple keys each host on `host.name`. The `system` detector also sets `os.type` and `host.arch`, which the detail page shows. Add a cloud detector (`ec2`, `gcp` or `azure`) to fill in `cloud.provider` and `cloud.region`.
 - **EU organizations** use `https://ingest.eu.maple.dev` as the endpoint.
-- **Older Collector releases use the previous names:** `hostmetrics`, `resourcedetection` and `otlphttp`.
+- **The component names need a recent Collector.** `otelcol-contrib` v0.153.0 or later accepts `host_metrics`, `resource_detection` and `otlp_http` (`otlp_http` arrived in v0.144.0, `host_metrics` in v0.151.0, `resource_detection` in v0.153.0). On an older release, use the previous names: `hostmetrics`, `resourcedetection` and `otlphttp`. Newer releases still accept those as deprecated aliases.
 
 If you already run a Collector on the host for application telemetry, add the `host_metrics` receiver and a `metrics` pipeline to it instead of running a second one.
 

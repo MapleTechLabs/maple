@@ -384,7 +384,7 @@ export const guideCategories: GuideCategory[] = [
 			{
 				href: "/guides/sentry-pricing",
 				icon: "CreditCardIcon",
-				title: "Sentry pricing in 2026",
+				title: "Sentry pricing, explained",
 				description:
 					"Plans, per-unit rates for errors, spans and replays, and two worked monthly bills.",
 			},
@@ -405,7 +405,7 @@ export const guideCategories: GuideCategory[] = [
 			{
 				href: "/guides/honeycomb-pricing",
 				icon: "CreditCardIcon",
-				title: "Honeycomb pricing in 2026",
+				title: "Honeycomb pricing, explained",
 				description:
 					"The free plan, the new $3.00 per million Pro rate, what counts as an event, and three worked bills.",
 			},

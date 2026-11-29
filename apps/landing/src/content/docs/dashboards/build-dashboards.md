@@ -19,7 +19,7 @@ On **Dashboards**, pick one of three starting points:
 
 - **Create dashboard** opens an empty dashboard named "Untitled Dashboard". Click the name to rename it.
 - **Browse templates** opens **Start from a template**. See [Templates](#templates).
-- **Import** loads a dashboard from a JSON file exported from Maple.
+- **Import** loads a dashboard from a JSON file: a Maple export, a Grafana dashboard or a Perses dashboard. See [Import a Grafana dashboard](#import-a-grafana-dashboard).
 
 <figure class="shot">
   <img src="/screenshots/docs/dashboards-01-list.webp" alt="The Dashboards list with a search box, All and Favorites tabs, tag and sort filters, and rows showing each dashboard's name, description, widget count, data sources and last update, next to Browse templates, Import and Create Dashboard buttons." loading="lazy" />
@@ -43,6 +43,30 @@ Pick a template to see a live preview on your own data and what it needs. Some t
 
 If the data a template needs is not arriving yet, the panel links to the setup for it. **Create it anyway** creates the dashboard now. Its widgets stay empty until the data arrives, then fill in on their own.
 
+## Import a Grafana dashboard
+
+Click **Import** on **Dashboards** and pick the dashboard's JSON file. Maple accepts the bare dashboard JSON, the `{ dashboard, meta }` response from Grafana's API, and an "Export for sharing externally" file.
+
+What converts:
+
+- **Panels**: Time series and Graph become line or bar charts, and Bar chart, Stat, Gauge, Bar gauge, Table, Pie chart, Histogram, Heatmap and Text panels become their Maple widgets. Text panels are shown as Markdown.
+- **Queries**: Prometheus queries (and other PromQL data sources) become [PromQL widgets](#promql-widgets) over your Maple metrics. ClickHouse SQL becomes a Raw SQL widget. A query with no data source type is read as PromQL if it has an expression, or as ClickHouse if it has SQL.
+- **Layout**: panel positions and sizes, and rows as sections.
+- **Variables**: Custom, Constant and Text box variables, and Query variables that list label values from Prometheus.
+- **Time range**: relative ranges such as `now-6h`. Others fall back to the last 6 hours.
+
+What does not convert, or converts with a change:
+
+- Panels that query Loki, Tempo, Elasticsearch, InfluxDB or another data source Maple cannot run, logs panels, library panels and panel types Maple cannot draw become placeholders.
+- A PromQL heatmap of buckets over time becomes a placeholder.
+- A panel with several queries keeps only the first. The others are named in the report.
+- Transformations, field overrides, repeating panels and rows, and instant queries are not carried over. Instant queries are charted over the time range.
+- Interval variables are not imported: references to them use `$__interval` in PromQL and `$__interval_s` in SQL. Ad hoc filter and data source variables are not imported. A query variable Maple cannot run becomes a text box.
+
+When anything changed, a report lists how many panels converted and every warning before you open the dashboard. The same list stays on the dashboard as a notice until someone dismisses it.
+
+To query Maple from Grafana itself instead, add Maple as a Prometheus data source. See [Prometheus API and Grafana](/docs/reference/prometheus).
+
 ## Add widgets
 
 In edit mode, click **Add widget**. The picker offers these widget types:
@@ -65,12 +89,25 @@ Most types come with presets you can start from. Pick one, then edit its query.
 
 ### Queries
 
-A widget's editor has two tabs:
+A widget's editor has three **Source** tabs:
 
 - **Query builder** reads **Traces**, **Logs**, **Metrics** or **Product events**. Pick an aggregation, add filters and a group-by, and combine queries with a formula.
 - **Raw SQL** runs your own SQL. The query must reference `$__orgFilter` and `$__timeFilter(…)` (or compare a column against `$__startTime`), so each refresh reads only the dashboard's time range. See the [SQL reference](/docs/reference/sql).
+- **PromQL** runs a PromQL query over your metrics. See [PromQL widgets](#promql-widgets).
 
-The preview updates as you edit. Save the widget to put it on the dashboard.
+List, Note and Paths widgets have no source tabs. The preview updates as you edit. Save the widget to put it on the dashboard.
+
+### PromQL widgets
+
+The **PromQL** tab has three fields:
+
+- **PromQL query**, for example `sum by (job) (rate(http_requests_total[$__rate_interval]))`. The editor highlights the query, shows parse errors as you type, and suggests metric names, labels and functions.
+- **Legend**, a series name template such as `{{job}}`.
+- **Min step (s)**, the smallest step between points.
+
+Click **Run preview** to run the query. Dashboard variables work as `$name`, `${name}` or `[[name]]`, and the Grafana built-ins work too: `$__interval` and `$__rate_interval` are filled from the step, `$__range` from the dashboard's time range.
+
+Metric and label names follow the Prometheus translation of OpenTelemetry names: dots become underscores, a unit suffix is added, and monotonic sums end in `_total`. See [Prometheus API and Grafana](/docs/reference/prometheus#metric-and-label-names) for the rules and the supported PromQL.
 
 ### Arrange and manage widgets
 

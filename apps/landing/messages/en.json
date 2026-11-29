@@ -1116,7 +1116,7 @@
 	"cmp_gf_query_maple": "One visual builder across every signal, SQL through the API and the MCP server when you want it.",
 	"cmp_gf_query_them": "PromQL for metrics, LogQL for logs, TraceQL for traces.",
 	"cmp_gf_pricing_maple": "$39 a month with 100 GB per signal included, then $0.30 per GB. No per-user fee.",
-	"cmp_gf_pricing_them": "Free tier, then $19 a month plus $8 per active user, $6.50 per thousand active metric series, and $0.55 per GB of logs and traces: $0.05 to process, $0.40 to write and $0.10 to retain for the 30 days.",
+	"cmp_gf_pricing_them": "Free tier, then $19 a month plus $8 per active user, $6.50 per thousand active metric series, and $0.45 per GB of logs and traces: $0.05 to process every GB and $0.40 to write each GB past the free 50 GB, with 30 days of retention included.",
 	"cmp_gf_seats_maple": "Unlimited. Every engineer, on-call responder and manager gets a login.",
 	"cmp_gf_seats_them": "$8 per active user beyond the three included on Pro.",
 	"cmp_gf_setup_maple": "Point an OTLP exporter at Maple and traces start arriving.",

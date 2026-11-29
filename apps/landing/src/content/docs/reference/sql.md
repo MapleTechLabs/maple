@@ -149,13 +149,20 @@ A rejected query returns `400` with one of these codes: `MissingOrgFilter`, `Inv
 | Limit               | Value                                                                                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Query text          | 32,768 characters                                                                                                                          |
-| Rows returned       | 1,000. More is an error, not a silent cut: aggregate or add a `LIMIT`.                                                                     |
+| Rows returned       | 1,000. See [Row limit](#row-limit)                                                                                                         |
 | Result size         | 5 MB of JSON, 64,000 characters per cell                                                                                                   |
 | Execution time      | 10 seconds for dashboards and `run_sql`; 5 to 25 seconds for alerts, by [check interval](/docs/alerting/rule-evaluation#query-time-limits) |
 | Raw-SQL alert rules | Must use `$__timeFilter(…)`                                                                                                                |
 | Dashboard widgets   | New or edited SQL must use `$__timeFilter(…)` or a lower bound on `$__startTime`                                                           |
 
 Your query is wrapped in an outer `LIMIT`, so `WITH TOTALS`, `LIMIT BY` and `WITH FILL` in the outermost query are discarded.
+
+### Row limit
+
+What happens past 1,000 rows depends on where the query runs:
+
+- **SQL widgets and raw-SQL alert rules**: a result over 1,000 rows is an error, not a silent cut. Aggregate or add a `LIMIT`.
+- **MCP `run_sql`**: the query stops at 1,000 rows without an error. The tool adds a notice that it stopped at the row cap and more rows may exist, unless your own `LIMIT` is 1,000 or less. The agent is shown at most 100 of the rows, with a note giving the total.
 
 ## Related
 

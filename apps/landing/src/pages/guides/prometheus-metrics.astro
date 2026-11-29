@@ -227,7 +227,7 @@ datasources:
 const mistakes = [
     ["Charting a raw counter", "A counter only tells you something through its rate. Plotted raw it is a line that climbs, then drops to zero whenever the process restarts."],
     ["Summing before rate", "Write <code>sum(rate(x[5m]))</code>, not <code>rate(sum(x)[5m])</code>. <code>rate()</code> detects restarts per series, and summing first hides them."],
-    ["A label for every user", "Every distinct label value is a new time series. User IDs, emails or full URLs in labels can grow one metric into millions of series."],
+    ["A label for every user", "Every distinct label value is a new time series. User IDs, emails or full URLs in labels can grow one metric into millions of series. The <a href=\"/guides/metric-cardinality\">metric cardinality guide</a> shows how to find and fix them."],
     ["Averaging summary quantiles", "A p99 from five processes cannot be averaged into a service p99. Use a histogram and compute the percentile across all of them."],
     ["Units missing from names", "Base units go in the name: <code>_seconds</code>, <code>_bytes</code>, and <code>_total</code> for counters. <code>http_request_duration_seconds</code> needs no comment."],
     ["A rate window that is too short", "<code>rate()</code> needs at least two samples in its window. With a 15 s scrape interval, <code>[1m]</code> is the shortest safe window."],

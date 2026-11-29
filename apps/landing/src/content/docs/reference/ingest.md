@@ -1,6 +1,6 @@
 ---
 title: "Ingest API"
-description: "The OTLP ingest endpoint: paths, authentication, content types, compression, request limits, status codes, and how to retry."
+description: "The OTLP ingest endpoint: paths, profiles, health checks, authentication, content types, compression, request limits, status codes, and how to retry."
 group: "Reference"
 order: 3
 ---
@@ -23,12 +23,31 @@ Every signal reaches Maple through one OTLP gateway. Any OpenTelemetry SDK or Co
 | `POST /v1/traces`           | OTLP `ExportTraceServiceRequest`                                                   |
 | `POST /v1/logs`             | OTLP `ExportLogsServiceRequest`                                                    |
 | `POST /v1/metrics`          | OTLP `ExportMetricsServiceRequest`                                                 |
+| `POST /v1/profiles`         | OTLP [profiles](#profiles) `ExportProfilesServiceRequest` (development version 1)  |
 | `POST /v1/prometheus/write` | Prometheus [remote write](/docs/integrations/prometheus#remote-write) 1.0          |
 | `POST /v1/events`           | [Product events](/docs/product-events/api)                                         |
 | `POST /v1/sessionReplays/*` | Session replay chunks, sent by the [browser SDK](/docs/session-replay/browser-sdk) |
 | `POST /v1/sessionEvents`    | Session timeline events, sent by the browser SDK                                   |
 
 Use the ingest host of your organization's [region](/docs/reference/regions). A key from one region is rejected by the other.
+
+The gateway also answers two unauthenticated health checks:
+
+| Path          | Answers                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| `GET /health` | `200 OK` while the gateway process is running                                                       |
+| `GET /ready`  | `200 READY` once the gateway can look up ingest keys, `503` until then. Use it as a readiness probe |
+
+### Integration endpoints
+
+Some integrations send data to their own paths on the same host. Maple sets these up when you connect the integration, so you do not call them yourself.
+
+| Path                                                 | Set up by                                                                         |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `POST /v1/logpush/gcp/{id}`                          | [Google Cloud](/docs/integrations/gcp) log forwarding (Pub/Sub push)              |
+| `POST /v1/logpush/vercel`, `/v1/vercel/ai-gateway`, `/v1/vercel/{drain}` | [Vercel](/docs/integrations/vercel) drains                    |
+| `POST /v1/firehose/aws/{id}`                         | [AWS](/docs/integrations/aws) metric streams (Firehose delivery stream)           |
+| `POST /v1/logpush/cloudflare/http_requests/{id}`     | Cloudflare Logpush jobs created before the [Cloudflare](/docs/integrations/cloudflare) integration moved to OAuth. New connections do not use it |
 
 A standard exporter appends the signal path itself:
 
@@ -61,7 +80,7 @@ Failures come back as gRPC status codes instead of HTTP ones:
 
 The status message says what went wrong.
 
-Product events, session replays and session events are HTTP only.
+Product events, session replays, session events and profiles are HTTP only.
 
 ## Authentication
 
@@ -92,9 +111,13 @@ For compression, send `Content-Encoding: gzip`. Omit the header (or send `identi
 
 `/v1/prometheus/write` is the exception: its body is always a snappy-compressed `prometheus.WriteRequest`, as the remote write protocol defines. It also reads the ingest key from the basic-auth password, for senders that authenticate that way.
 
+## Profiles
+
+`/v1/profiles` (also served at `/v1development/profiles`) takes the OTLP profiles signal, which OpenTelemetry still marks as in development. Send protobuf or JSON, optionally gzip, with the same keys as other signals. If the sender sets the `otlp-profiles-development-version` header, it must be `1`; any other version gets `400`. An organization whose plan does not include profiles gets `402`. The Profiles tabs in the dashboard are in early access; contact support to turn them on.
+
 ## Browsers
 
-The gateway answers CORS preflights from any origin, so a browser can export directly. Allowed request headers are `Authorization`, `Content-Type`, `Content-Encoding`, `x-maple-ingest-key` and the `x-maple-*` headers the browser SDK sends. No response headers are exposed to scripts, so browser code cannot read `Retry-After`; back off on a fixed schedule instead.
+The gateway answers CORS preflights from any origin, so a browser can export directly. Allowed request headers are `Authorization`, `Content-Type`, `Content-Encoding`, `x-maple-ingest-key`, the `x-maple-*` headers the browser SDK sends, and the W3C trace context headers `traceparent`, `tracestate` and `baggage`, which fetch instrumentation may add to every request. No response headers are exposed to scripts, so browser code cannot read `Retry-After`; back off on a fixed schedule instead.
 
 ## Status codes
 
@@ -137,6 +160,7 @@ A successful request returns `200`: the batch is accepted and durably queued. Ch
 | `413`  | `ingest_payload_too_large`      | `@maple/ingest/PayloadTooLarge`        | Body over 20 MiB compressed, or over 160 MiB once decompressed                                            | No. Send smaller batches                 |
 | `413`  | `ingest_row_expansion`          | `@maple/ingest/RowExpansion`           | The stored rows would be more than 512 times the decompressed batch (see [Batching](#batching))           | No. Shorten shared attributes            |
 | `413`  | `ingest_rows_exceed_queue`      | `@maple/ingest/RowsExceedQueue`        | The stored rows would be more than your organization's ingest queue holds (1 GiB)                         | No. Send smaller batches                 |
+| `413`  | `ingest_rules_scan_budget`      | `@maple/ingest/IngestRulesScanBudget`  | Your organization's [ingest rules](/docs/reference/limits#ingest-rules) need more scanning than one request may use | No. Send smaller batches |
 | `415`  | `ingest_unsupported_media_type` | `@maple/ingest/UnsupportedMediaType`   | Unknown `Content-Type` or `Content-Encoding`                                                              | No. Fix the exporter config              |
 | `400`  | `ingest_bad_request`            | `@maple/ingest/BadRequest`             | Invalid gzip, a body that is not valid OTLP, or a malformed product event, session event or replay header | No                                       |
 | `400`  | `ingest_replay_body_not_gzip`   | `@maple/ingest/ReplayBodyNotGzip`      | A session replay chunk that is not a gzip stream                                                          | No                                       |
@@ -147,6 +171,7 @@ A successful request returns `200`: the batch is accepted and durably queued. Ch
 | `503`  | `ingest_queue_unavailable`      | `@maple/ingest/QueueUnavailable`       | The batch could not be written to the durable queue (see [Batching](#batching) for large batches)         | Yes, after 5 s                           |
 | `503`  | `ingest_collector_unavailable`  | `@maple/ingest/CollectorUnavailable`   | An upstream collector failed or its response could not be read                                            | Yes, after 5 s                           |
 | `503`  | `ingest_request_timeout`        | `@maple/ingest/RequestTimeout`         | The request took longer than 30 seconds                                                                   | Yes, after 5 s                           |
+| `503`  | `ingest_rules_unavailable`      | `@maple/ingest/IngestRulesUnavailable` | Your organization's ingest rules could not be loaded. The batch is refused rather than stored without them | Yes, after 5 s                           |
 | `503`  | `ingest_decode_busy`            | `@maple/ingest/DecodeBusy`             | The gateway is busy with other requests. Nothing was written                                              | Yes, after 1 s                           |
 | `503`  | `ingest_encode_failed`          | `@maple/ingest/PayloadEncodeFailed`    | The batch could not be encoded for storage. Resending the same batch fails the same way                   | No. Contact support                      |
 | `500`  | `ingest_internal_error`         | `@maple/ingest/InternalError`          | Unexpected gateway error                                                                                  | No. Contact support                      |
@@ -170,6 +195,9 @@ The queue room for a batch's rows is reserved before its first piece is stored, 
 
 ## Related
 
+- [OTLP guide](/guides/otlp): how the protocol works and how to export it
+- [OpenTelemetry Collector guide](/guides/opentelemetry-collector): run a Collector in front of Maple
+- [Sampling guide](/guides/opentelemetry-sampling): send less data without losing the traces that matter
 - [OpenTelemetry conventions](/docs/concepts/otel-conventions): the attributes Maple reads from what you send
 - [Instrumentation guides](/docs/instrumentation): per-language exporter setup
 - [Limits](/docs/reference/limits): query ranges, SQL and API rate limits

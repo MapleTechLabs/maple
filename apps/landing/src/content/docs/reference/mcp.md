@@ -85,6 +85,7 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 | `compare_log_patterns` | read   | Log templates that are new, gone, or whose share doubled or halved between two windows, such as before and after a deploy                     |
 | `compare_operations`   | read   | A service's operations that are new, gone, or whose share, error rate or p95 changed between two windows, such as before and after a deploy   |
 | `query_data`           | read   | Aggregate traces, logs, metrics or product events into a time series or top-N breakdown                                                       |
+| `query_promql`         | read   | Run a PromQL query over your metrics, over a window or at one instant. Returns up to 20 series; see the [Prometheus API](/docs/reference/prometheus) |
 | `run_sql`              | read   | Run one read-only ClickHouse `SELECT`. The model sees the first 100 rows and the full row count; see the [SQL reference](/docs/reference/sql) |
 
 ### Errors
@@ -200,6 +201,10 @@ The write tools here need the org admin or engineer role.
 | `get_agent_session_transcript` | read   | One agent session step by step: prompts, replies, tool calls and results, sub-agents |
 | `get_agent_tools_overview`     | read   | Calls, failures and latency per agent tool, compared with the previous window        |
 | `get_agent_tool_error`         | read   | One agent tool failure group with affected sessions and sample calls                 |
+| `list_evaluations`             | read   | LLM evaluators that scored your agent traffic, with score count, pass rate and mean score |
+| `get_evaluation_scores`        | read   | One evaluator's scores, failing first, with the graded trace and its agent session   |
+
+`list_evaluations` and `get_evaluation_scores` read LLM evaluations, which are in early access. Contact support to turn them on; until then they report that evaluations are not enabled.
 
 ### Setup
 
@@ -212,6 +217,10 @@ The write tools here need the org admin or engineer role.
 | `manage_ingest_source`                | write  | Pause, resume, rename, limit or delete an ingest source                                                |
 | `ingest_freshness`                    | read   | Newest received timestamp per signal, with its lag                                                     |
 | `ingest_usage`                        | read   | Spans, log records and metric data points ingested per service, with org totals                        |
+| `get_ingest_setup`                    | write  | The ingest endpoint for your region, the public ingest key and the setup guide link. Creates the ingest keys on first use and never returns the private key |
+| `onboarding_status_update`            | write  | Report setup progress to the onboarding run started from Maple's connect step, so the dashboard shows each stage live |
+
+`get_ingest_setup` and `onboarding_status_update` need the **Connect devices and clients** permission.
 
 ### Ingest rules
 

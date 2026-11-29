@@ -71,6 +71,12 @@ Join clauses with `AND`. Supported keys and operators:
 
 You can use up to 5 filters per attribute map (span or resource). The dialog shows a warning for any clause the list cannot apply.
 
+### Saved views
+
+The **Views** button keeps the page's filters, sort and time range under a name. The trace open in the side sheet is not part of the view. Click **Views → Save view…**, enter a **Name**, and tick **Share with organization** to let everyone in the organization open it. Only you can change a view you saved.
+
+When you change an open view, the button shows **Edited**. The menu then offers **Update view** (your own views only), **Save as new…** and **Discard changes**. Rename, share or delete your own view from the same menu. Admins, and any [role](/docs/reference/roles) that can manage members, can also delete a shared view.
+
 ## Inspect a trace
 
 The trace page header shows the environment, the commit SHA (from `vcs.ref.head.revision`), the error state and the HTTP status. If the trace produced [product events](/docs/product-events/overview), they appear in a **Product events** panel.
