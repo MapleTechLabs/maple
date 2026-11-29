@@ -306,6 +306,14 @@ const command = Command.make(
 			await signIn.close()
 		})
 
+		// The thread set's folder is gitignored, so a fresh checkout has none.
+		yield* fs
+			.makeDirectory(set.outDir, { recursive: true })
+			.pipe(
+				Effect.mapError(
+					(cause) => new CaptureError({ message: `create ${set.outDir}: ${cause.message}` }),
+				),
+			)
 		yield* Effect.forEach(shots, (shot) => capture(context, flags.web, shot, anchor, set), {
 			discard: true,
 		})
