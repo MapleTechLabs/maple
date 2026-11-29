@@ -213,6 +213,24 @@ describe("createSyncBackoff", () => {
 			)
 			expect(answers).toEqual(Array.from({ length: 5 }, () => ["processed", {}]))
 		})
+
+		it("credits a bodyless 204 between malformed responses", async () => {
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			expect(await round(backoff, malformed)).toEqual({})
+			await fetchReportingProgress(
+				() => Promise.resolve(new Response(null, { status: 204 })),
+				backoff,
+			)("https://sync.test/v1/shape")
+			expect(await round(backoff, malformed)).toEqual({})
+		})
+
+		it("never credits a POST subset snapshot to the stream", async () => {
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const snapshot = fetchReportingProgress(() => Promise.resolve(valid()), backoff)
+			expect(await round(backoff, malformed)).toEqual({})
+			await (await snapshot("https://sync.test/v1/shape", { method: "POST", body: "{}" })).text()
+			expect(await round(backoff, malformed)).toBeUndefined()
+		})
 	})
 })
 

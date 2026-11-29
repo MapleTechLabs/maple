@@ -237,11 +237,20 @@ export function fetchReportingProgress(
 	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead" | "onRequest">,
 ): typeof fetch {
 	return (input, init) => {
-		// Subset snapshots run beside the stream loop, so their requests and reads say nothing about it.
-		const snapshot = Str.includes("subset__")(input instanceof Request ? input.url : String(input))
+		// Subset snapshots (GET with subset__ params, or POST) run beside the stream loop, which only
+		// sends GETs, so their requests and reads say nothing about it.
+		const method = init?.method ?? (input instanceof Request ? input.method : "GET")
+		const url = input instanceof Request ? input.url : String(input)
+		const snapshot = Str.toUpperCase(method) !== "GET" || Str.includes("subset__")(url)
 		if (!snapshot) backoff.onRequest()
 		return fetchClient(input, init).then((response) => {
-			if (!response.ok || response.body === null || snapshot) return response
+			if (!response.ok || snapshot) return response
+			// A bodyless ok (a live 204) has nothing to parse, so it is read and processed at once.
+			if (response.body === null) {
+				backoff.onResponseStarted()
+				backoff.onResponseRead()
+				return response
+			}
 			const reader = response.body.getReader()
 			let started = false
 			// highWaterMark 0: pull runs only when the client reads, never ahead of it.
