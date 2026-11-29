@@ -1,7 +1,7 @@
 import { FetchError } from "@electric-sql/client"
 import { Effect } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { COLLECTION_SYNC_FAILED_EVENT, createSyncBackoff } from "./collection"
+import { COLLECTION_SYNC_FAILED_EVENT, createSyncBackoff, fetchReportingOk } from "./collection"
 
 const config = {
 	initialDelayMs: 1,
@@ -133,5 +133,34 @@ describe("createSyncBackoff", () => {
 		expect(await fail(onError)).toBeUndefined()
 		onFetchOk()
 		expect(await fail(onError)).toBeUndefined()
+	})
+
+	it("restores the budget only once an ok response's body has been read in full", async () => {
+		let resets = 0
+		const body = (fail: boolean) =>
+			new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode("[{"))
+					if (fail) controller.error(new TypeError("connection closed"))
+					else controller.close()
+				},
+			})
+		const respondWith = (fail: boolean) =>
+			fetchReportingOk(
+				() => Promise.resolve(new Response(body(fail), { status: 200 })),
+				() => {
+					resets += 1
+				},
+			)
+
+		const broken = await respondWith(true)("https://sync.test/v1/shape")
+		expect(resets).toBe(0)
+		await expect(broken.text()).rejects.toThrow()
+		expect(resets).toBe(0)
+
+		const whole = await respondWith(false)("https://sync.test/v1/shape")
+		expect(resets).toBe(0)
+		expect(await whole.text()).toBe("[{")
+		expect(resets).toBe(1)
 	})
 })

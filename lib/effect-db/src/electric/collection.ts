@@ -202,12 +202,20 @@ export function createSyncBackoff(
 	return { onError, onFetchOk }
 }
 
-/** Wraps a fetch so every ok response reports to `onOk`. */
-function fetchReportingOk(fetchClient: typeof fetch, onOk: () => void): typeof fetch {
+/**
+ * Wraps a fetch so an ok response reports to `onOk` once its whole body has been read.
+ * Headers arrive first, so a body that fails mid-download still counts against the budget.
+ */
+export function fetchReportingOk(fetchClient: typeof fetch, onOk: () => void): typeof fetch {
 	return (input, init) =>
 		fetchClient(input, init).then((response) => {
-			if (response.ok) onOk()
-			return response
+			if (!response.ok) return response
+			if (response.body === null) {
+				onOk()
+				return response
+			}
+			const reported = response.body.pipeThrough(new TransformStream({ flush: () => onOk() }))
+			return new Response(reported, response)
 		})
 }
 
