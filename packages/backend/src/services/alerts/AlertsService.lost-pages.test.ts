@@ -827,6 +827,7 @@ describe("AlertsService pages that outlive their incident", () => {
 describe("AlertsService pages that land after their incident changed", () => {
 	const fixedTime = 1_710_000_400_000
 	const incidentId = "00000000-0000-4000-8000-000000000601"
+	const newerIncidentId = "00000000-0000-4000-8000-000000000604"
 
 	/**
 	 * A PagerDuty incident with one queued page. `resolveWhileSending` resolves the incident while
@@ -839,21 +840,49 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly resolveWhileSending: boolean
 		/** An all-clear for this destination is already waiting in the outbox. */
 		readonly resolveQueued?: boolean
+		readonly destination?: "pagerduty" | "webhook"
+		/** Another worker takes the page's claim while it is at the provider. */
+		readonly loseClaimWhileSending?: boolean
+		/** A newer open incident under the same key has already paged this destination. */
+		readonly newerPageLanded?: boolean
+		/** Recording the delivery on the resolved incident fails. */
+		readonly failIncidentBookkeeping?: boolean
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
 		const dedupKeys: Array<string> = []
+		const bodies: Array<Record<string, unknown>> = []
+		const isWebhook = setup.destination === "webhook"
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-			const body: { readonly event_action?: string; readonly dedup_key?: string } = JSON.parse(
-				requestBodyText(init?.body),
-			)
-			actions.push(body.event_action ?? "unknown")
+			const body: Record<string, unknown> & {
+				readonly event_action?: string
+				readonly dedup_key?: string
+			} = JSON.parse(requestBodyText(init?.body))
+			const action = isWebhook
+				? (new Headers(init?.headers).get("x-maple-event-type") ?? "unknown")
+				: (body.event_action ?? "unknown")
+			actions.push(action)
 			dedupKeys.push(body.dedup_key ?? "")
-			if (setup.resolveWhileSending && body.event_action === "trigger") {
+			bodies.push(body)
+			const isPage = action === "trigger" || action === "renotify"
+			if (setup.resolveWhileSending && isPage) {
 				await executeSql(
 					testDb,
 					"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
 					[incidentId, new Date(fixedTime)],
+				)
+			}
+			// Only one incident per group can be open: the newer one opens once this one resolved.
+			if (setup.newerPageLanded === true && isPage) {
+				await executeSql(testDb, "update alert_incidents set status = 'open' where id = $1", [
+					newerIncidentId,
+				])
+			}
+			if (setup.loseClaimWhileSending === true && isPage) {
+				await executeSql(
+					testDb,
+					"update alert_delivery_events set claimed_by = 'another-worker' where delivery_key = 'late-page'",
+					[],
 				)
 			}
 			return new Response("{}", { status: 202 })
@@ -863,17 +892,19 @@ describe("AlertsService pages that land after their incident changed", () => {
 			const alerts = yield* alertServices
 			const orgId = asOrgId("org_late_page")
 			const userId = asUserId("user_late_page")
-			const destination = yield* alerts.createDestination(
-				orgId,
-				userId,
-				adminGrants,
-				new PagerDutyAlertDestinationConfig({
-					type: "pagerduty",
-					name: "On-call",
-					enabled: true,
-					integrationKey: "abcdefghijklmnopqrstuvwxyz012345",
-				}),
-			)
+			const destination = isWebhook
+				? yield* webhook(alerts, orgId, userId, "team")
+				: yield* alerts.createDestination(
+						orgId,
+						userId,
+						adminGrants,
+						new PagerDutyAlertDestinationConfig({
+							type: "pagerduty",
+							name: "On-call",
+							enabled: true,
+							integrationKey: "abcdefghijklmnopqrstuvwxyz012345",
+						}),
+					)
 			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
 			// Break the rule's stored query so the tick queues nothing of its own.
 			yield* Effect.promise(() =>
@@ -921,6 +952,58 @@ describe("AlertsService pages that land after their incident changed", () => {
 					}),
 				}),
 			)
+			if (setup.newerPageLanded === true) {
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO alert_incidents
+					   (id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+					    comparator, threshold, first_triggered_at, last_triggered_at, dedupe_key,
+					    last_delivered_event_type, last_notified_at, created_at, updated_at)
+					 VALUES ($1, $2, $3, 'k2', 'Checkout error rate', '__total__', 'error_rate', 'critical', 'resolved',
+					    'gt', 5, $4, $4, 'dedupe-late', 'trigger', $4, $4, $4)`,
+						[newerIncidentId, orgId, rule.id, new Date(fixedTime - 1_000)],
+					),
+				)
+				yield* Effect.promise(() =>
+					insertDeliveryEventRow(testDb, {
+						id: "00000000-0000-4000-8000-000000000605",
+						orgId,
+						incidentId: newerIncidentId,
+						ruleId: rule.id,
+						destinationId: destination.id,
+						deliveryKey: "newer-page",
+						eventType: "trigger",
+						attemptNumber: 1,
+						status: "success",
+						scheduledAt: fixedTime - 1_000,
+						payloadJson: JSON.stringify({ eventType: "trigger", incidentId: newerIncidentId }),
+					}),
+				)
+			}
+			if (setup.failIncidentBookkeeping === true) {
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE FUNCTION refuse_resolved_incident_write() RETURNS trigger AS $$
+						 BEGIN
+						   IF OLD.status <> 'open' AND NEW.updated_at IS DISTINCT FROM OLD.updated_at THEN
+						     RAISE EXCEPTION 'incident write refused';
+						   END IF;
+						   RETURN NEW;
+						 END $$ LANGUAGE plpgsql`,
+						[],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE TRIGGER refuse_resolved_incident_write BEFORE UPDATE ON alert_incidents
+						 FOR EACH ROW EXECUTE FUNCTION refuse_resolved_incident_write()`,
+						[],
+					),
+				)
+			}
 			if (setup.resolveQueued === true) {
 				yield* Effect.promise(() =>
 					insertDeliveryEventRow(testDb, {
@@ -952,9 +1035,19 @@ describe("AlertsService pages that land after their incident changed", () => {
 					[incidentId],
 				),
 			)
+			const lateResolve = yield* Effect.promise(() =>
+				queryFirstRow<{ status: string; providerMessage: string | null }>(
+					testDb,
+					`select status, provider_message as "providerMessage" from alert_delivery_events
+					 where incident_id = $1 and event_type = 'resolve'`,
+					[incidentId],
+				),
+			)
 			return {
 				actions,
 				dedupKeys,
+				bodies,
+				lateResolve,
 				lastDelivered: incident?.lastDelivered ?? null,
 				lastNotifiedAt: incident?.lastNotifiedAt?.getTime() ?? null,
 			}
@@ -1007,6 +1100,64 @@ describe("AlertsService pages that land after their incident changed", () => {
 			assert.deepStrictEqual(actions, ["trigger"])
 			assert.strictEqual(lastDelivered, "trigger")
 			assert.strictEqual(lastNotifiedAt, fixedTime)
+		}),
+	)
+
+	it.effect("resolves a late page whose worker lost its claim before recording it", () =>
+		Effect.gen(function* () {
+			const { actions } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				loseClaimWhileSending: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+		}),
+	)
+
+	it.effect("resolves a late page when recording it on the incident fails", () =>
+		Effect.gen(function* () {
+			const { actions } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				failIncidentBookkeeping: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+		}),
+	)
+
+	it.effect("holds a late all-clear back while a newer incident's page holds the same key", () =>
+		Effect.gen(function* () {
+			const { actions, lateResolve } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				newerPageLanded: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger"])
+			assert.strictEqual(lateResolve?.status, "success")
+			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
+		}),
+	)
+
+	it.effect("sends a late webhook all-clear as a lifecycle CloudEvent", () =>
+		Effect.gen(function* () {
+			const { actions, bodies } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				destination: "webhook",
+			})
+			assert.deepStrictEqual(actions, ["renotify", "resolve"])
+			const resolve = bodies[1]
+			assert.strictEqual(resolve?.eventType, "resolve")
+			assert.strictEqual(resolve?.dedupeKey, "dedupe-late")
+			assert.deepInclude(resolve?.event, { type: "dev.maple.alert.lifecycle.resolve.v1" })
 		}),
 	)
 

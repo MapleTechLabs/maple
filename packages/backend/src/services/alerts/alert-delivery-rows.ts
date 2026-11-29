@@ -64,22 +64,6 @@ export const acknowledgeDeliveryEventRow = (
 	destinationId: AlertDestinationId,
 	nowMs: number,
 	id: string,
-): AlertDeliveryEventRow => followUpDeliveryEventRow(incident, destinationId, "acknowledge", nowMs, id)
-
-/** The all-clear owed to a destination whose page landed after `incident` resolved. */
-export const lateResolveDeliveryEventRow = (
-	incident: AlertIncidentRow,
-	destinationId: AlertDestinationId,
-	nowMs: number,
-	id: string,
-): AlertDeliveryEventRow => followUpDeliveryEventRow(incident, destinationId, "resolve", nowMs, id)
-
-const followUpDeliveryEventRow = (
-	incident: AlertIncidentRow,
-	destinationId: AlertDestinationId,
-	eventType: "acknowledge" | "resolve",
-	nowMs: number,
-	id: string,
 ): AlertDeliveryEventRow =>
 	queuedDeliveryEventRow({
 		id,
@@ -87,9 +71,9 @@ const followUpDeliveryEventRow = (
 		incidentId: incident.id,
 		ruleId: incident.ruleId,
 		destinationId,
-		eventType,
+		eventType: "acknowledge",
 		payload: {
-			eventType,
+			eventType: "acknowledge",
 			incidentId: incident.id,
 			incidentStatus: incident.status,
 			dedupeKey: incident.dedupeKey,
@@ -103,6 +87,30 @@ const followUpDeliveryEventRow = (
 			},
 		},
 		scheduledAt: nowMs,
-		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, eventType, nowMs),
+		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", nowMs),
+		attemptNumber: 1,
+	})
+
+/**
+ * The all-clear owed to a destination whose page landed after `incident` resolved. `payload` is the
+ * canonical resolve payload (CloudEvent included), since a webhook sends it verbatim.
+ */
+export const lateResolveDeliveryEventRow = (
+	incident: AlertIncidentRow,
+	destinationId: AlertDestinationId,
+	payload: Record<string, unknown>,
+	nowMs: number,
+	id: string,
+): AlertDeliveryEventRow =>
+	queuedDeliveryEventRow({
+		id,
+		orgId: incident.orgId,
+		incidentId: incident.id,
+		ruleId: incident.ruleId,
+		destinationId,
+		eventType: "resolve",
+		payload,
+		scheduledAt: nowMs,
+		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "resolve", nowMs),
 		attemptNumber: 1,
 	})
