@@ -756,7 +756,11 @@ describe("status transitions", () => {
 		),
 	)
 
-	const importLateStart = (status: "scheduled" | "completed", slug: string) =>
+	const importLateStart = (
+		status: "scheduled" | "completed",
+		slug: string,
+		minutesAgo: ReadonlyArray<number> = [90],
+	) =>
 		withReconciler(({ testDb, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
@@ -783,16 +787,18 @@ describe("status transitions", () => {
 					)
 				const database = yield* Database
 				const scope = { orgId: ORG, pageId, componentIds: [] }
-				yield* database.execute((db) =>
-					importEntry(
-						db,
-						scope,
-						entry({
-							id: SecureRandom.uuidV4Unsafe(),
-							at: NOW - 90 * 60_000,
-							incidentId: id,
-							status: "in_progress",
-						}),
+				yield* Effect.forEach(minutesAgo, (minutes) =>
+					database.execute((db) =>
+						importEntry(
+							db,
+							scope,
+							entry({
+								id: SecureRandom.uuidV4Unsafe(),
+								at: NOW - minutes * 60_000,
+								incidentId: id,
+								status: "in_progress",
+							}),
+						),
 					),
 				)
 				const [row] = yield* incidentsOf(testDb, pageId)
@@ -815,6 +821,21 @@ describe("status transitions", () => {
 					["dashboard", "scheduled"],
 					["break_glass", "in_progress"],
 					["auto", "completed"],
+				],
+			})
+		}),
+	)
+
+	it.effect("two late starts imported in order never reopen maintenance completed since", () =>
+		Effect.gen(function* () {
+			const result = yield* importLateStart("completed", "acme-late-starts-done", [110, 100])
+			assert.deepStrictEqual(result, {
+				afterImport: "completed",
+				advanced: 0,
+				updates: [
+					["dashboard", "completed"],
+					["break_glass", "in_progress"],
+					["break_glass", "in_progress"],
 				],
 			})
 		}),

@@ -186,14 +186,16 @@ const applyToIncident = (db: MapleDb, scope: PageScope, entry: StatusPageOverlay
 						status,
 						impact: entry.impact ?? existing.impact,
 						resolvedAt: isResolved(status) ? (existing.resolvedAt ?? entry.at) : null,
-						updatedAt: entry.at,
+						// Never moves back: an older entry must not make a newer change look stale.
+						updatedAt: Math.max(existing.updatedAt, entry.at),
 						...(entry.title === null ? undefined : { title: entry.title }),
 					})
-					// Compare-and-set on the status read: a concurrent manual post or sweep retries this.
+					// Compare-and-set on what was read: any concurrent post or sweep retries this.
 					.where(($) => [
 						$.orgId.eq(scope.orgId),
 						$.id.eq(existing.id),
 						$.status.eq(existing.status),
+						$.updatedAt.eq(existing.updatedAt),
 					])
 					.returning("id"),
 			)
