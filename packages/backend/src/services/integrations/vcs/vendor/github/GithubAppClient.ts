@@ -1697,8 +1697,8 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 
 			/**
 			 * Hide this App's earlier comments that start with `prefix` as outdated, all but the one
-			 * carrying `keep`. Already hidden ones are skipped, so a push costs one call per newly
-			 * outdated comment. Answers how many it hid.
+			 * carrying `keep` and any posted after it. Already hidden ones are skipped, so a push costs
+			 * one call per newly outdated comment. Answers how many it hid.
 			 */
 			const minimizeEarlierComments = Effect.fn("GithubAppClient.minimizeEarlierComments")(function* (
 				externalInstallationId: string,
@@ -1711,7 +1711,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				const config = yield* resolveConfig
 				const token = yield* mintInstallationToken(externalInstallationId)
 				const base = `${config.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
-				const earlier = yield* Stream.paginate(1, (page: number) =>
+				const matching = yield* Stream.paginate(1, (page: number) =>
 					Effect.gen(function* () {
 						const response = yield* authedGet(
 							config,
@@ -1734,10 +1734,17 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					Stream.filter(
 						(comment) =>
 							String(comment.performed_via_github_app?.id ?? "") === config.appId &&
-							Str.startsWith(prefix)(comment.body ?? "") &&
-							!Str.includes(keep)(comment.body ?? ""),
+							Str.startsWith(prefix)(comment.body ?? ""),
 					),
 					Stream.runCollect,
+				)
+				// Only comments posted before the kept one: a newer review's comment stays shown.
+				const kept = Arr.filter(matching, (comment) => Str.includes(keep)(comment.body ?? ""))
+				const keptId =
+					kept.length === 0 ? Infinity : Math.max(...Arr.map(kept, (comment) => comment.id))
+				const earlier = Arr.filter(
+					matching,
+					(comment) => comment.id < keptId && !Str.includes(keep)(comment.body ?? ""),
 				)
 				const ids = Arr.flatMap(earlier, (comment) =>
 					comment.node_id === undefined ? [] : [comment.node_id],

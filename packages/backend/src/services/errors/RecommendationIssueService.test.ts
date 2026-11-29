@@ -58,13 +58,13 @@ const layerFor = (testDb: TestDb, database: Layer.Layer<Database>) =>
 		Layer.provide(Layer.succeed(WarehouseQueryService, noSpanKeys)),
 	)
 
-const seedOpenIssue = (testDb: TestDb) =>
+const seedOpenIssue = (testDb: TestDb, status = "open") =>
 	Effect.promise(() =>
 		executeSql(
 			testDb,
 			`INSERT INTO org_recommendation_issues (id, org_id, number, recommendation_key, kind, source_key, canonical_key, status, usage_count)
-			 VALUES ($1, $2, 1, 'rename:http.status_code', 'rename', 'http.status_code', 'http.response.status_code', 'open', 10)`,
-			[ISSUE, ORG],
+			 VALUES ($1, $2, 1, 'rename:http.status_code', 'rename', 'http.status_code', 'http.response.status_code', $3, 10)`,
+			[ISSUE, ORG, status],
 		),
 	)
 
@@ -118,5 +118,55 @@ describe("RecommendationIssueService reconcile", () => {
 			assert.strictEqual(resolved?.status, "resolved")
 			assert.isNotNull(resolved?.resolved_at)
 		}).pipe(Effect.provide(layerFor(testDb, testDb.layer)))
+	})
+})
+
+describe("RecommendationIssueService dismiss and reopen", () => {
+	it.effect("refuses to dismiss or reopen an issue reconcile applied", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* seedOpenIssue(testDb, "applied")
+			const service = yield* RecommendationIssueService
+			const dismissed = yield* Effect.flip(service.dismiss(tenant, ISSUE))
+			assert.strictEqual(dismissed._tag, "@maple/http/errors/RecommendationIssueTransitionError")
+			const reopened = yield* Effect.flip(service.reopen(tenant, ISSUE))
+			assert.strictEqual(reopened._tag, "@maple/http/errors/RecommendationIssueTransitionError")
+			assert.strictEqual((yield* issueState(testDb))?.status, "applied")
+		}).pipe(Effect.provide(layerFor(testDb, testDb.layer)))
+	})
+
+	it.effect("refuses to reopen a resolved issue and accepts a repeated dismiss", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* seedOpenIssue(testDb, "resolved")
+			const service = yield* RecommendationIssueService
+			const reopened = yield* Effect.flip(service.reopen(tenant, ISSUE))
+			assert.strictEqual(reopened._tag, "@maple/http/errors/RecommendationIssueTransitionError")
+			yield* Effect.promise(() =>
+				executeSql(testDb, "UPDATE org_recommendation_issues SET status = 'open' WHERE id = $1", [
+					ISSUE,
+				]),
+			)
+			yield* service.dismiss(tenant, ISSUE)
+			const again = yield* service.dismiss(tenant, ISSUE)
+			assert.strictEqual(again.issues[0]?.status, "dismissed")
+		}).pipe(Effect.provide(layerFor(testDb, testDb.layer)))
+	})
+
+	it.effect("a reconcile that applies the issue after dismiss read it wins", () => {
+		const testDb = createTestDb(trackedDbs)
+		const applyMidDismiss = Effect.promise(() =>
+			executeSql(testDb, "UPDATE org_recommendation_issues SET status = 'applied' WHERE id = $1", [
+				ISSUE,
+			]),
+		).pipe(Effect.asVoid)
+		// Calls: dismiss's read of the issue, then its status update.
+		const database = racingDatabase(testDb, 2, applyMidDismiss)
+		return Effect.gen(function* () {
+			yield* seedOpenIssue(testDb)
+			const refused = yield* Effect.flip((yield* RecommendationIssueService).dismiss(tenant, ISSUE))
+			assert.strictEqual(refused._tag, "@maple/http/errors/RecommendationIssueTransitionError")
+			assert.strictEqual((yield* issueState(testDb))?.status, "applied")
+		}).pipe(Effect.provide(layerFor(testDb, database)))
 	})
 })
