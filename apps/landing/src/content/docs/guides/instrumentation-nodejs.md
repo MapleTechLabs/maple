@@ -52,7 +52,7 @@ import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto"
 register()
 
 // OTEL_EXPORTER_OTLP_ENDPOINT switches to Maple Local (http://127.0.0.1:4318) without a code change.
-const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "https://ingest.maple.dev").replace(/\/$/, "") // EU: https://ingest.eu.maple.dev
+const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://ingest.maple.dev").replace(/\/$/, "") // EU: https://ingest.eu.maple.dev
 const MAPLE_KEY = "YOUR_INGEST_KEY"
 
 const headers = { authorization: `Bearer ${MAPLE_KEY}` }

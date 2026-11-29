@@ -47,7 +47,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 # OTEL_EXPORTER_OTLP_ENDPOINT switches to Maple Local (http://127.0.0.1:4318) without a code change.
-MAPLE_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://ingest.maple.dev").rstrip("/")  # EU: https://ingest.eu.maple.dev
+MAPLE_ENDPOINT = (os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or "https://ingest.maple.dev").rstrip("/")  # EU: https://ingest.eu.maple.dev
 MAPLE_KEY = "YOUR_INGEST_KEY"
 HEADERS = {"authorization": f"Bearer {MAPLE_KEY}"}
 

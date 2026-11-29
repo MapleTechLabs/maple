@@ -127,10 +127,11 @@ import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
+import java.util.Optional;
 
 public final class Telemetry {
-    private static final String MAPLE_ENDPOINT = System.getenv().getOrDefault(
-        "OTEL_EXPORTER_OTLP_ENDPOINT", "https://ingest.maple.dev").replaceAll("/+$", ""); // EU: https://ingest.eu.maple.dev
+    private static final String MAPLE_ENDPOINT = Optional.ofNullable(System.getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+        .filter(v -> !v.isEmpty()).orElse("https://ingest.maple.dev").replaceAll("/+$", ""); // EU: https://ingest.eu.maple.dev
     private static final String MAPLE_AUTH = "Bearer YOUR_INGEST_KEY";
 
     public static OpenTelemetrySdk init() {

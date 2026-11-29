@@ -85,7 +85,9 @@ func initTelemetry(ctx context.Context) (func(context.Context) error, error) {
 		// OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES override the values above.
 		resource.WithFromEnv(),
 	)
-	if err != nil {
+	if errors.Is(err, resource.ErrPartialResource) {
+		log.Printf("telemetry resource: %v", err) // a malformed OTEL_RESOURCE_ATTRIBUTES entry; keep the rest
+	} else if err != nil {
 		return nil, err
 	}
 

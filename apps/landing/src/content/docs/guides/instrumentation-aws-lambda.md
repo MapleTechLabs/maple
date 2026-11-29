@@ -6,7 +6,7 @@ order: 15
 navLabel: "AWS Lambda"
 ---
 
-This guide adds the OpenTelemetry Lambda layer to a Node.js or Python function, so each invocation becomes a trace in Maple with spans for the AWS SDK calls, HTTP requests and database queries it makes. It needs no code change.
+This guide adds the OpenTelemetry Lambda layer to a Node.js or Python function, so each invocation becomes a trace in Maple with spans for the AWS SDK calls and HTTP requests it makes, plus database queries once you enable their instrumentation. It needs no code change.
 
 To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill. To check an existing setup, use [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit).
 
@@ -59,11 +59,11 @@ Without `OTEL_SERVICE_NAME`, the Python layer uses the function name. Both layer
 
 ### Node.js
 
-The layer starts the OpenTelemetry Node.js SDK with the AWS SDK and Lambda instrumentations, plus a default set: `http`, `dns`, `net`, `express`, `graphql`, `grpc`, `hapi`, `ioredis`, `koa`, `mongodb`, `mysql`, `pg` and `redis`. Other bundled instrumentations, such as `undici`, `pino`, `winston` and `mysql2`, are off until you name them. Both variables take package names without the `@opentelemetry/instrumentation-` prefix:
+The layer starts the OpenTelemetry Node.js SDK with the AWS SDK and Lambda instrumentations, plus only `http`, `dns` and `net` by default. Database, framework and logging instrumentations such as `pg`, `mysql2`, `ioredis`, `mongodb`, `express`, `undici` and `pino` are bundled but off until you name them. `OTEL_NODE_ENABLED_INSTRUMENTATIONS` replaces the default list, so keep `http` in it. Both variables take package names without the `@opentelemetry/instrumentation-` prefix:
 
 ```bash
-OTEL_NODE_ENABLED_INSTRUMENTATIONS="http,undici,pg"   # only these
-OTEL_NODE_DISABLED_INSTRUMENTATIONS="dns,net"         # all defaults except these
+OTEL_NODE_ENABLED_INSTRUMENTATIONS="http,undici,pg"   # only these, for query spans from pg
+OTEL_NODE_DISABLED_INSTRUMENTATIONS="dns,net"         # the defaults except these
 ```
 
 The layer ignores `OTEL_EXPORTER_OTLP_PROTOCOL`, so leave it at `http/protobuf`.

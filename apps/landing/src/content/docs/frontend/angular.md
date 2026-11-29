@@ -348,6 +348,9 @@ Without source maps, browser errors show minified stacks, such as `Kc` at `index
     ```
 
 3. Delete the `.map` files from `dist/acme-web/browser` before you deploy if you do not want them served.
+4. If the app uses Angular's service worker, regenerate `ngsw.json` after injecting, because `inject` changes the files it lists hashes for: `npx ngsw-config dist/acme-web/browser ngsw-config.json`.
+
+`inject` rewrites the built scripts. With `subresourceIntegrity` on in `angular.json`, the `integrity` hashes in `index.html` no longer match and the browser refuses to load the app. In that case skip `inject` and match by release instead: run only `upload` with `--service` and `--release`, and set `serviceVersion` in `init()` to the same release.
 
 `upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI: the token is an API key with the **Source maps** write scope, from **Settings → Keys**. Set `--service` to the `serviceName` you pass to `init()`. Matching by debug id needs `@maple-dev/browser` 0.17.0 or later. Replace `acme-web` in the path with your project's name. The [Source maps](/docs/errors/source-maps#upload-with-the-cli) page has every flag.
 

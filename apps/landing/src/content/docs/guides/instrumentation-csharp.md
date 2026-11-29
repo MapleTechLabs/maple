@@ -39,8 +39,9 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var MapleEndpoint = (Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")
-    ?? "https://ingest.maple.dev").TrimEnd('/'); // EU: https://ingest.eu.maple.dev
+var otlpEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+var MapleEndpoint = (string.IsNullOrEmpty(otlpEndpoint)
+    ? "https://ingest.maple.dev" : otlpEndpoint).TrimEnd('/'); // EU: https://ingest.eu.maple.dev
 const string MapleHeaders = "Authorization=Bearer YOUR_INGEST_KEY";
 
 void ConfigureMaple(OtlpExporterOptions opts, string path)
