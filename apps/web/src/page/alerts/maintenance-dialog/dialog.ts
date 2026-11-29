@@ -522,7 +522,9 @@ const toggled = <A>(values: ReadonlyArray<A>, value: A): ReadonlyArray<A> =>
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
 		GotDialogMessage: ({ message: child }) =>
-			model.isSaving ? { model } : liftDialog(model, Dialog.update(model.dialog, child)),
+			model.isSaving && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.dialog, child)),
 		ReadZones: ({ zones }) => ({ model: { ...model, zones } }),
 		ChangedName: ({ value }) => unlessSaving(model, () => ({ ...model, name: value })),
 		ChangedReason: ({ value }) => unlessSaving(model, () => ({ ...model, reason: value })),

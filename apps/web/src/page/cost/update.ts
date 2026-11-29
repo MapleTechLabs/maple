@@ -696,7 +696,8 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		},
 		// A save in flight keeps the dialog: its answer decides whether it closes.
 		GotAddDialogMessage: ({ message: inner }) => {
-			if (model.sourceWrite === "Saving" || model.request.isSending) return { model }
+			if ((model.sourceWrite === "Saving" || model.request.isSending) && Dialog.isDismissal(inner))
+				return { model }
 			const step = Dialog.update(model.addDialog, inner)
 			const lifted = liftAddDialog(model, step)
 			return step.outMessage?._tag === "Closed"
@@ -947,7 +948,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				: liftRemoveDialog({ ...model, removeTarget: target }, Dialog.open(model.removeDialog))
 		},
 		GotRemoveDialogMessage: ({ message: inner }) =>
-			model.sourceWrite === "Removing"
+			model.sourceWrite === "Removing" && Dialog.isDismissal(inner)
 				? { model }
 				: liftRemoveDialog(model, Dialog.update(model.removeDialog, inner)),
 		ClickedConfirmRemove: () => {

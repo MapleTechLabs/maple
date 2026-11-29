@@ -176,7 +176,9 @@ export const update = (model: Model, message: Message): Return =>
 		GotDialogMessage: ({ message: child }) => {
 			if (child._tag === "PressedEscape" && model.isEscapeConsumed)
 				return { model: { ...model, isEscapeConsumed: false } }
-			return model.isSaving ? { model } : liftDialog(model, Dialog.update(model.dialog, child))
+			return model.isSaving && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.dialog, child))
 		},
 		GotNameMessage: ({ message: child }) => ({
 			model: { ...model, name: Field.update(model.name, child).model },

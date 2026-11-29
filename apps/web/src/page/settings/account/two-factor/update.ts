@@ -180,7 +180,9 @@ export const update = (model: Model, message: Message): Return =>
 			}),
 		ClickedRemove: () => liftDisable(model, Dialog.open(model.disableDialog)),
 		GotDisableDialogMessage: ({ message: child }) =>
-			model.isBusy ? { model } : liftDisable(model, Dialog.update(model.disableDialog, child)),
+			model.isBusy && Dialog.isDismissal(child)
+				? { model }
+				: liftDisable(model, Dialog.update(model.disableDialog, child)),
 		ClickedConfirmRemove: () =>
 			model.isBusy ? { model } : { model: { ...model, isBusy: true }, commands: [DisableTotp()] },
 		CompletedDisable: ({ result }) =>

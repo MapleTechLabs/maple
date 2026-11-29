@@ -193,7 +193,7 @@ export const updateCatalog = (model: Model, message: Message): Return => {
 		case "ClickedDelete":
 			return liftDelete(model, Dialog.open(model.deleteDialog))
 		case "GotDeleteDialogMessage":
-			return model.isDeleting
+			return model.isDeleting && Dialog.isDismissal(message.message)
 				? { model }
 				: liftDelete(model, Dialog.update(model.deleteDialog, message.message))
 		case "ClickedConfirmDelete":
