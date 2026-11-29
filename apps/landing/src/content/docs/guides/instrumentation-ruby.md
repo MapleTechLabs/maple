@@ -71,7 +71,7 @@ Because nothing in the initializer names an endpoint, switching to [Maple Local]
 
 An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API, so keeping it in committed deploy config is fine for private code. In a public repository, keep it in your secret store.
 
-`OTEL_SERVICE_NAME` overrides the `service_name` set in the initializer, so you can drop that line once the variable is set everywhere.
+A `service_name` set in the initializer wins over `OTEL_SERVICE_NAME`. To configure it from the environment, drop that line or read the variable yourself: `c.service_name = ENV.fetch("OTEL_SERVICE_NAME", "my-rails-app")`.
 
 The Ruby exporter speaks OTLP over HTTP with protobuf encoding only. Leave `OTEL_EXPORTER_OTLP_PROTOCOL` unset or set it to `http/protobuf`; with `grpc` the SDK logs a warning and exports nothing. To compress batches, set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`.
 
@@ -254,6 +254,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 - **`please add opentelemetry-exporter-otlp to your Gemfile` in the log.** The exporter gem is missing from the bundle, so spans are not exported.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Set `OTEL_LOG_LEVEL=debug` to print the SDK's export errors. For a quick local check, set `OTEL_TRACES_EXPORTER=console` to print spans to stdout instead of sending them. Scripts that exit right away must call `OpenTelemetry.tracer_provider.shutdown` first.
+
+Job linking, Puma forking and logs with trace IDs are covered in [OpenTelemetry for Ruby on Rails](/guides/rails-opentelemetry).
 
 ## Next steps
 
