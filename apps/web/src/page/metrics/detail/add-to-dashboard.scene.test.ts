@@ -1,6 +1,7 @@
 import { Result, Array as Arr } from "effect"
 import { expect as expectView, given, Mount, role, scene, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
+import * as Animation from "@foldkit/ui/animation"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as AddToDashboard from "./add-to-dashboard"
@@ -194,6 +195,28 @@ describe("add to dashboard", () => {
 			context,
 		).model
 		expect(outside.dialog.isOpen).toBe(true)
+	})
+
+	test("a pick before the open transition settles still lets the dialog finish opening", () => {
+		const opened = AddToDashboard.open(AddToDashboard.init()).model
+		expect(opened.dialog.animation.transitionState).toBe("EnterStart")
+		const picked = AddToDashboard.update(
+			opened,
+			AddToDashboard.Message.ClickedDashboard({ dashboardId: "dash_1" }),
+			{ ...context, draft: cpu },
+		).model
+		const painted = AddToDashboard.update(
+			picked,
+			AddToDashboard.Message.GotDialogMessage({
+				message: Dialog.Message.GotAnimationMessage({
+					message: Animation.Message.CompletedWaitForPaint({
+						generation: opened.dialog.animation.transitionGeneration,
+					}),
+				}),
+			}),
+			context,
+		).model
+		expect(painted.dialog.animation.transitionState).toBe("EnterAnimating")
 	})
 
 	test("a create answer with no create in flight does not navigate", () => {

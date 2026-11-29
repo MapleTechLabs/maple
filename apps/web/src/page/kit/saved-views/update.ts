@@ -279,11 +279,11 @@ export const update = (model: Model, message: Message, explorer: Explorer): Retu
 		},
 		// A dialog stays open while its write is out, so its answer has somewhere to land.
 		GotFormDialogMessage: ({ message: inner }) =>
-			isFormPending(model.form)
+			isFormPending(model.form) && Dialog.isDismissal(inner)
 				? { model }
 				: liftFormDialog(model, Dialog.update(model.formDialog, inner)),
 		GotDeleteDialogMessage: ({ message: inner }) =>
-			model.delete?._tag === "Deleting"
+			model.delete?._tag === "Deleting" && Dialog.isDismissal(inner)
 				? { model }
 				: liftDeleteDialog(model, Dialog.update(model.deleteDialog, inner)),
 		CompletedFetchViews: ({ revision, result }) =>

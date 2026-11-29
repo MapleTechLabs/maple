@@ -222,7 +222,9 @@ type Context = Readonly<{
 export const update = (model: Model, message: Message, context: Context): Return =>
 	Message.match<Return>(message, {
 		GotDialogMessage: ({ message: child }) =>
-			model.busy._tag === "Idle" ? liftDialog(model, Dialog.update(model.dialog, child)) : { model },
+			model.busy._tag !== "Idle" && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.dialog, child)),
 		UpdatedDashboards: ({ orgId, dashboards }) =>
 			orgId === context.orgId ? { model: { ...model, dashboards } } : { model },
 		ChangedNewName: ({ value }) => ({ model: { ...model, newName: value } }),
