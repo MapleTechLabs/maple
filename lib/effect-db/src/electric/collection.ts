@@ -82,8 +82,8 @@ export interface SyncBackoff {
 	readonly onError: OnErrorHandler
 	/** An ok response's body was read in full; it still has to be parsed and applied. */
 	readonly onResponseRead: () => void
-	/** The client asks for more, so the response read before it was processed. */
-	readonly onRequest: () => void
+	/** The client began reading a later body, so it applied the response read before it. */
+	readonly onResponseStarted: () => void
 }
 
 /**
@@ -127,7 +127,7 @@ export function createSyncBackoff(
 	}
 
 	// Stopped stays terminal; a Retrying stream whose last response was processed starts over.
-	const onRequest = () => {
+	const onResponseStarted = () => {
 		if (!responsePending) return
 		responsePending = false
 		if (state._tag !== "Retrying" || state === initial) return
@@ -212,31 +212,42 @@ export function createSyncBackoff(
 		return {}
 	}
 
-	return { onError, onResponseRead, onRequest }
+	return { onError, onResponseRead, onResponseStarted }
 }
 
 /**
- * Wraps a fetch to report each request, and each ok response once its whole body has been read.
- * Headers arrive first, so a body that fails mid-download still counts against the budget.
+ * Wraps a fetch to report when the client starts reading an ok body and when it has read all of it.
+ * Prefetched chunks skip the wrapper when consumed, so the body read, not the request, marks progress.
  */
 export function fetchReportingProgress(
 	fetchClient: typeof fetch,
-	backoff: Pick<SyncBackoff, "onRequest" | "onResponseRead">,
+	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead">,
 ): typeof fetch {
-	return (input, init) => {
-		backoff.onRequest()
-		return fetchClient(input, init).then((response) => {
-			if (!response.ok) return response
-			if (response.body === null) {
-				backoff.onResponseRead()
-				return response
-			}
-			const reported = response.body.pipeThrough(
-				new TransformStream({ flush: () => backoff.onResponseRead() }),
+	return (input, init) =>
+		fetchClient(input, init).then((response) => {
+			// Subset snapshots run beside the stream loop, so their reads say nothing about it.
+			const snapshot = Str.includes("subset__")(input instanceof Request ? input.url : String(input))
+			if (!response.ok || response.body === null || snapshot) return response
+			const reader = response.body.getReader()
+			let started = false
+			// highWaterMark 0: pull runs only when the client reads, never ahead of it.
+			const reported = new ReadableStream<Uint8Array>(
+				{
+					pull: (controller) => {
+						if (!started) backoff.onResponseStarted()
+						started = true
+						return reader.read().then((chunk) => {
+							if (!chunk.done) return controller.enqueue(chunk.value)
+							controller.close()
+							backoff.onResponseRead()
+						})
+					},
+					cancel: (reason) => reader.cancel(reason),
+				},
+				{ highWaterMark: 0 },
 			)
 			return new Response(reported, response)
 		})
-	}
 }
 
 type InferSchemaOutput<T> = T extends StandardSchemaV1
