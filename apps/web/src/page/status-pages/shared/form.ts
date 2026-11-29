@@ -31,7 +31,9 @@ import {
 	STATUS_PAGE_IMAGE_TYPES,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	isStatusPageImageDataUrl,
+	incidentTransitionIssue,
 } from "@maple/domain/status-page"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { closingStatus, STATUSES_OF_KIND } from "./derive"
 import { slugIssue } from "./slug"
@@ -388,6 +390,18 @@ export const UpdateForm = Schema.Struct({
 export type UpdateForm = typeof UpdateForm.Type
 
 /** The next status along, or the closing one for Resolve. */
+/** Why the API refuses moving the incident to this status at `nowMs`, or null: the rule `postUpdate` applies. */
+export const updateStatusIssue = (
+	incident: Pick<V2StatusPageIncident, "kind" | "status" | "scheduled_start" | "scheduled_end">,
+	status: StatusPageIncidentStatus,
+	nowMs: number,
+): string | null =>
+	incidentTransitionIssue(incident.kind, incident.status, status, {
+		scheduledStart: incident.scheduled_start === null ? null : toEpochMs(incident.scheduled_start),
+		scheduledEnd: incident.scheduled_end === null ? null : toEpochMs(incident.scheduled_end),
+		now: nowMs,
+	})
+
 export const updateFormFor = (
 	incident: {
 		readonly id: StatusPageIncidentId

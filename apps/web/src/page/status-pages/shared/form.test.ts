@@ -15,9 +15,10 @@ import {
 	settingsPayload,
 	themeFormOf,
 	updateFormFor,
+	updateStatusIssue,
 } from "./form"
 import { incidentId } from "./test-pages"
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 const saved: SettingsForm = {
 	name: "Acme!",
@@ -154,6 +155,31 @@ describe("theme settings", () => {
 		const lowContrast = { ...saved.theme, text: "#777777", background: "#ffffff" }
 		expect(hasSettingsIssues({ ...saved, theme: { ...lowContrast, appearance: "light" } })).toBe(true)
 		expect(hasSettingsIssues({ ...saved, theme: lowContrast })).toBe(false)
+	})
+})
+
+describe("update statuses the API would refuse", () => {
+	const nowMs = Date.UTC(2026, 9, 1, 12)
+	const ended = {
+		kind: "maintenance" as const,
+		scheduled_start: "2026-10-01T10:00:00.000Z",
+		scheduled_end: "2026-10-01T11:00:00.000Z",
+	}
+	const offered = (incident: Parameters<typeof updateStatusIssue>[0]) =>
+		Arr.filter(
+			["scheduled", "in_progress", "completed"] as const,
+			(status) => updateStatusIssue(incident, status, nowMs) === null,
+		)
+
+	it("offers only Completed once a maintenance window has ended", () => {
+		expect(offered({ ...ended, status: "completed" })).toEqual(["completed"])
+		expect(offered({ ...ended, status: "scheduled" })).toEqual(["scheduled", "completed"])
+	})
+
+	it("keeps in progress open past the end when it already is, and everything while the window runs", () => {
+		expect(offered({ ...ended, status: "in_progress" })).toEqual(["in_progress", "completed"])
+		const running = { ...ended, scheduled_end: "2026-10-01T13:00:00.000Z", status: "completed" as const }
+		expect(offered(running)).toEqual(["in_progress", "completed"])
 	})
 })
 

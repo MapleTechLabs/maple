@@ -275,7 +275,22 @@ export const importEntry = (db: MapleDb, scope: PageScope, entry: StatusPageOver
 			// Still racing after the retries: the key stays in KV and the next run imports it.
 			Effect.catchTags({
 				"@maple/backend/status-pages/StatusPageOverlayImportRaced": () => Effect.succeed(false),
-				"@maple/backend/status-pages/StatusPageImportStatusRaced": () => Effect.succeed(false),
+				// Not a duplicate import: the incident kept changing, so say so before the next run tries again.
+				"@maple/backend/status-pages/StatusPageImportStatusRaced": (error) =>
+					Effect.annotateCurrentSpan({
+						"maple.status_page.import_status_raced": error.entryId,
+					}).pipe(
+						Effect.andThen(
+							Effect.logWarning("Status page overlay import lost every status race").pipe(
+								Effect.annotateLogs({
+									"maple.status_page.id": scope.pageId,
+									"maple.status_page.entry_id": error.entryId,
+									"maple.status_page.race_retries": STATUS_RACE_RETRIES,
+								}),
+							),
+						),
+						Effect.as(false),
+					),
 			}),
 		)
 

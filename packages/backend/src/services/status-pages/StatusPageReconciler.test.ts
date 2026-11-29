@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Option, Array as Arr, DateTime } from "effect"
+import { Effect, Layer, Logger, Option, References, Array as Arr, DateTime } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { overlayIncidentId, StatusPageKeys, type StatusPageOverlayEntry } from "@maple/domain/status-page"
@@ -693,6 +693,64 @@ describe("status transitions", () => {
 				assert.deepStrictEqual(
 					Arr.map(yield* updatesOf(testDb, id), (u) => u.status),
 					["resolved", "resolved"],
+				)
+			}).pipe(Effect.provide(testDb.layer)),
+		),
+	)
+
+	it.effect("an import that loses every status race logs a warning and stays for the next run", () =>
+		withReconciler(({ testDb }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, { id: pageId, slug: "acme-cas-lost" })
+				const id = SecureRandom.uuidV4Unsafe()
+				yield* seedIncident(testDb, {
+					id,
+					pageId,
+					title: "Errors",
+					status: "resolved",
+					startedAt: NOW - HOUR,
+				})
+				// Every read sees it investigating, so each compare-and-set misses.
+				const staleAlways = (db: MapleDb): MapleDb => ({
+					...db,
+					run: (query, params) =>
+						db
+							.run(query, params)
+							.pipe(
+								Effect.map((rows) =>
+									Arr.map(rows, (row) =>
+										Object.assign({}, row, { status: "investigating" }),
+									),
+								),
+							),
+				})
+				const logs: Array<readonly [unknown, unknown]> = []
+				const recorder = Logger.make(({ fiber, message }) => {
+					logs.push([message, fiber.getRef(References.CurrentLogAnnotations)])
+				})
+				const database = yield* Database
+				const entryId = SecureRandom.uuidV4Unsafe()
+				const imported = yield* database
+					.execute((db) =>
+						importEntry(
+							staleAlways(db),
+							{ orgId: ORG, pageId, componentIds: [] },
+							entry({ id: entryId, at: NOW, incidentId: id, status: null }),
+						),
+					)
+					.pipe(Effect.provideService(Logger.CurrentLoggers, new Set([recorder])))
+				assert.isFalse(imported)
+				assert.deepStrictEqual(
+					Arr.map(yield* updatesOf(testDb, id), (u) => u.source),
+					["dashboard"],
+				)
+				assert.deepStrictEqual(
+					Arr.map(logs, ([message, annotations]) => [
+						message,
+						Object.assign({}, annotations)["maple.status_page.entry_id"],
+					]),
+					[[["Status page overlay import lost every status race"], entryId]],
 				)
 			}).pipe(Effect.provide(testDb.layer)),
 		),
