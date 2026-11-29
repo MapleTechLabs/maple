@@ -102,7 +102,7 @@ export const billVendors = (): ReadonlyArray<BillVendor> => [
 			free: "50 GB logs/traces, 10k series",
 			perHost: m.bill_v_none(),
 			perSeat: "$8+ / active-user / mo",
-			ingest: "$0.55 / GB",
+			ingest: "$0.05 / GB processed + $0.40 / GB written",
 			retention: "30d logs/traces · 13mo metrics",
 			otel: m.bill_v_yes(),
 			license: "AGPL components",
