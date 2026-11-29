@@ -48,6 +48,7 @@ import { filtersRail } from "./view-filters"
 import { figuresRow } from "./view-figures"
 import { sourcesSection } from "./view-sources"
 import { breakdownTable } from "./view-table"
+import { linksPanel } from "./view-links"
 import * as LinkDialogView from "./link-dialog-view"
 import { betaNotice } from "./kit/beta-notice"
 
@@ -253,7 +254,13 @@ const sharedFailure = (model: Model): LoadFailure | undefined => {
 const content = (h: H, model: Model): ReadonlyArray<Html> => {
 	const failure = sharedFailure(model)
 	return failure === undefined
-		? [figuresRow(h, model), toolbar(h, model), dailyChart(h, model), breakdownTable(h, model)]
+		? [
+				figuresRow(h, model),
+				toolbar(h, model),
+				dailyChart(h, model),
+				breakdownTable(h, model),
+				...linksPanel(h, model),
+			]
 		: [
 				toolbar(h, model),
 				errorState(h, { failure, title: "Couldn't load cost", onRetry: Message.ClickedRetry() }),

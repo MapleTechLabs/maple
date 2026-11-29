@@ -125,12 +125,16 @@ const DRILL_ORDER = {
 
 /**
  * The dimensions the cost on the page does not split by, which the rail and a drill-down leave
- * out. Only resources can be missing: no provider names one for every charge, and some for none.
+ * out. Resources and services can be missing: no provider names a resource for every charge, and a
+ * service needs one of its own or a link.
  */
 export const unsplitDimensions = (
 	facets: Readonly<Record<CostGroupBy, ReadonlyArray<Readonly<{ key: string }>>>> | undefined,
 ): ReadonlyArray<CostGroupBy> =>
-	facets !== undefined && Arr.some(facets.resource, (row) => row.key !== "") ? [] : ["resource"]
+	Arr.filter(
+		["resource", "service"] as const,
+		(dimension) => facets === undefined || !Arr.some(facets[dimension], (row) => row.key !== ""),
+	)
 
 /**
  * The grouping a row's click switches to, or the current one when every next step is narrowed.

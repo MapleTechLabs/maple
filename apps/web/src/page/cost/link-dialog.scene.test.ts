@@ -248,4 +248,61 @@ describe("linking cost to a service", () => {
 			expectView(role("button", { name: "Link" })).not.toExist(),
 		)
 	})
+	test("a link whose row is gone from the table stays listed, to change or remove", () => {
+		const gone = Schema.decodeSync(CostServiceLinkListResponse)({
+			links: [
+				...Schema.encodeSync(CostServiceLinkListResponse)(LINKS).links,
+				{
+					id: "0190f2b3-0000-4000-8000-000000000003",
+					match: "resource",
+					value: "retired-project",
+					serviceName: "legacy-api",
+					updatedAt: NOW,
+				},
+			],
+		})
+		scene(
+			{ update: pageUpdate, view },
+			given(populated({ groupBy: "region" }, gone)),
+			resolveTheme,
+			expectView(role("table", { name: "Service links" })).toExist(),
+			expectView(text("retired-project")).toExist(),
+			expectView(role("button", { name: "legacy-api" })).toExist(),
+		)
+	})
+
+	test("the rail offers the services cost splits by, and none when nothing is linked", () => {
+		const facets = (service: ReadonlyArray<string>) => {
+			const model = populated({ groupBy: "resource" })
+			const rows = (keys: ReadonlyArray<string>) =>
+				Arr.map(keys, (key) => ({ key, cost: 1, previousCost: 0 }))
+			return pageUpdate(
+				model,
+				Message.CompletedLoadFacets({
+					key: model.facets.key ?? "",
+					result: Result.succeed({
+						cloud_service: rows(["Functions"]),
+						provider: rows(["vercel"]),
+						service_category: rows(["Compute"]),
+						region: rows(["iad1"]),
+						resource: rows(["example-web"]),
+						account: rows(["team_1"]),
+						service: rows(service),
+					}),
+				}),
+			).model
+		}
+		scene(
+			{ update: pageUpdate, view },
+			given(facets(["storefront", ""])),
+			resolveTheme,
+			expectView(role("checkbox", { name: "storefront" })).toExist(),
+		)
+		scene(
+			{ update: pageUpdate, view },
+			given(facets([""])),
+			resolveTheme,
+			expectView(role("checkbox", { name: "storefront" })).not.toExist(),
+		)
+	})
 })
