@@ -226,6 +226,9 @@ loop in verification without a human ever seeing it.
 - **A pull request link is verified once.** GitHub reports `merged: true` on every event after the
   merge, so a later edit or a redelivery must not reopen a settled check. The guard is on the link
   row, so unlinking a PR and linking it again is a new link and verifies again.
+- **A link's PR state only moves forward.** Webhooks and attach both write through
+  `applyPullRequestState`: `merged` is final, and a view older than the stored provider
+  `updated_at` is dropped, so a late `closed` or a summary read before the merge changes nothing.
 - **One verification row cannot starve the rest.** The tick reads due rows least recently
   touched first. A row whose issue or link is gone is settled as `abandoned`. One whose
   occurrences cannot be read is touched and goes to the back of the queue with its window

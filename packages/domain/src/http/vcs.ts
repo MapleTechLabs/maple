@@ -561,6 +561,8 @@ export const PullRequestEventJob = Schema.Struct({
 	merged: Schema.Boolean,
 	mergeCommitSha: Schema.NullOr(Schema.String),
 	mergedAtMs: Schema.NullOr(Schema.Number),
+	/** GitHub's `updated_at`, which orders events that arrive out of order. Absent on older jobs. */
+	updatedAtMs: Schema.optionalKey(Schema.Number),
 	deliveryId: Schema.optionalKey(Schema.String),
 	// The commits the review runs against. `optionalKey` so a job queued before
 	// these fields existed still decodes; the review trigger skips a job without a head.

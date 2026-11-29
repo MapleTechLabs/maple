@@ -35,6 +35,7 @@ export const fixVerificationPullRequestHandler: PullRequestEventHandler<IssueFix
 								merged: job.merged,
 								mergeCommitSha: job.mergeCommitSha,
 								mergedAtMs: job.mergedAtMs,
+								providerUpdatedAtMs: job.updatedAtMs ?? null,
 							})
 							.pipe(
 								Effect.flatMap((outcome) =>

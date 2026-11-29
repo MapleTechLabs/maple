@@ -283,11 +283,18 @@ export const upsertAlertIssue: (
 				yield* raiseDetectorSeverity(input.orgId, fingerprintHash, input.timestamp)
 		}
 
+		// Same guard as the scheduler's own link: an incident keeps the issue it was first linked
+		// to, and one that resolved meanwhile is not linked late.
 		yield* database.execute((db) =>
 			db.run(
 				PG.update(AlertIncidents)
 					.set({ errorIssueId: issueId, updatedAt: input.timestamp })
-					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)]),
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.id.eq(input.incidentId),
+						$.status.eq("open"),
+						$.errorIssueId.isNull(),
+					]),
 			),
 		)
 

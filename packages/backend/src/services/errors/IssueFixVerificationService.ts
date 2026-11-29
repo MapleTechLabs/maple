@@ -126,6 +126,8 @@ export interface PullRequestEventInput {
 	readonly merged: boolean
 	readonly mergeCommitSha: string | null
 	readonly mergedAtMs: number | null
+	/** The provider's `updated_at` for the PR, when the event carried one. */
+	readonly providerUpdatedAtMs?: number | null
 }
 
 export interface PullRequestEventOutcome {
@@ -246,6 +248,70 @@ const make: Effect.Effect<
 	const newPullRequestId = () => decodePullRequestIdSync(randomUUID())
 	const newVerificationId = () => decodeVerificationIdSync(randomUUID())
 	const isoFromMs = (ms: number) => decodeDateTimeSync(new Date(ms).toISOString())
+
+	/**
+	 * The one way a provider's view of a PR reaches its link rows, from a webhook or an attach.
+	 * Merged is final, and a view older than the stored one (provider `updated_at`) is dropped.
+	 */
+	const applyPullRequestState = (
+		pr: {
+			readonly orgId: OrgId
+			readonly provider: "github"
+			readonly repoFullName: string
+			readonly number: number
+			/** Only this issue's link; every link to the PR when absent. */
+			readonly issueId?: ErrorIssueId
+		},
+		seen: {
+			readonly state: PullRequestLinkState
+			readonly title: string | null
+			readonly authorLogin: string | null
+			readonly mergedAtMs: number | null
+			readonly mergeCommitSha: string | null
+			readonly providerUpdatedAtMs: number | null
+			readonly externalRepoId?: string
+		},
+		nowMs: number,
+	) => {
+		const seenAt = seen.providerUpdatedAtMs
+		return dbExecute((db) =>
+			db.run(
+				PG.update(ErrorIssuePullRequests)
+					.set({
+						state: seen.state,
+						title: seen.title,
+						authorLogin: seen.authorLogin,
+						mergedAt: seen.mergedAtMs,
+						mergeCommitSha: seen.mergeCommitSha,
+						...(seenAt === null ? undefined : { providerUpdatedAt: seenAt }),
+						...(seen.externalRepoId === undefined
+							? undefined
+							: { externalRepoId: seen.externalRepoId }),
+						updatedAt: nowMs,
+					})
+					.where(($) => {
+						const notOlder =
+							seenAt === null
+								? undefined
+								: PG.or($.providerUpdatedAt.isNull(), $.providerUpdatedAt.lte(seenAt))
+						return [
+							$.orgId.eq(pr.orgId),
+							$.provider.eq(pr.provider),
+							$.repoFullName.eq(pr.repoFullName),
+							$.number.eq(pr.number),
+							pr.issueId === undefined ? undefined : $.issueId.eq(pr.issueId),
+							// A merge always lands on an unmerged link; once merged, only a newer merged view does.
+							seen.state === "merged"
+								? notOlder === undefined
+									? undefined
+									: PG.or($.state.neq("merged"), notOlder)
+								: $.state.neq("merged"),
+							seen.state === "merged" ? undefined : notOlder,
+						]
+					}),
+			),
+		)
+	}
 
 	const rowToDocument = (
 		row: ErrorIssuePullRequestRow,
@@ -419,6 +485,7 @@ const make: Effect.Effect<
 		readonly state?: PullRequestLinkState
 		readonly mergedAtMs?: number | null
 		readonly mergeCommitSha?: string | null
+		readonly providerUpdatedAtMs?: number | null
 		readonly nowMs: number
 	}) {
 		const now = input.nowMs
@@ -454,28 +521,20 @@ const make: Effect.Effect<
 		// too, not just the one it may have just inserted. Re-attaching a PR is then
 		// a repair for a link whose `pull_request` webhook was missed or never sent:
 		// without this the conflict path would leave a merged PR recorded as `open`
-		// forever, since the insert wrote nothing.
+		// forever, since the insert wrote nothing. Guarded like the webhook, so a summary read before
+		// a merge landed cannot move the link back to open.
 		if (input.state !== undefined) {
-			const state = input.state
-			yield* dbExecute((db) =>
-				db.run(
-					PG.update(ErrorIssuePullRequests)
-						.set({
-							title: input.title ?? null,
-							authorLogin: input.authorLogin ?? null,
-							state,
-							mergedAt: input.mergedAtMs ?? null,
-							mergeCommitSha: input.mergeCommitSha ?? null,
-							updatedAt: now,
-						})
-						.where(($) => [
-							$.orgId.eq(input.orgId),
-							$.issueId.eq(input.issueId),
-							$.provider.eq(input.provider),
-							$.repoFullName.eq(input.repoFullName),
-							$.number.eq(input.number),
-						]),
-				),
+			yield* applyPullRequestState(
+				input,
+				{
+					state: input.state,
+					title: input.title ?? null,
+					authorLogin: input.authorLogin ?? null,
+					mergedAtMs: input.mergedAtMs ?? null,
+					mergeCommitSha: input.mergeCommitSha ?? null,
+					providerUpdatedAtMs: input.providerUpdatedAtMs ?? null,
+				},
+				now,
 			)
 		}
 
@@ -540,6 +599,8 @@ const make: Effect.Effect<
 						state: summary.value.state,
 						mergedAtMs: summary.value.mergedAtMs,
 						mergeCommitSha: summary.value.mergeCommitSha,
+						// The lookup answers 0 for a timestamp it could not read.
+						providerUpdatedAtMs: summary.value.updatedAtMs > 0 ? summary.value.updatedAtMs : null,
 					}
 				: undefined),
 			nowMs,
@@ -911,8 +972,7 @@ const make: Effect.Effect<
 					]),
 			),
 		)
-		const [firstLink, ...restLinks] = links
-		if (firstLink === undefined) {
+		if (links.length === 0) {
 			return { linksAutoCreated, verificationsOpened: 0, linksUpdated: 0 }
 		}
 
@@ -922,27 +982,20 @@ const make: Effect.Effect<
 			: input.action === "closed"
 				? "closed"
 				: "open"
-		yield* dbExecute((db) =>
-			db.run(
-				PG.update(ErrorIssuePullRequests)
-					.set({
-						state: nextState,
-						title: input.title ?? null,
-						authorLogin: input.authorLogin ?? null,
-						externalRepoId: input.externalRepoId,
-						mergedAt: input.mergedAtMs,
-						mergeCommitSha: input.mergeCommitSha,
-						updatedAt: nowMs,
-					})
-					.where(($) => [
-						$.id.in_(firstLink.id, ...Arr.map(restLinks, (link) => link.id)),
-						// A GitHub merge is irreversible, so a non-merged event reaching a
-						// link already marked merged can only be a stale or out-of-order
-						// queue delivery — never let it regress the state or null the merge
-						// metadata a verification window was opened from.
-						input.merged ? undefined : $.state.neq("merged"),
-					]),
-			),
+		// A stale or out-of-order delivery (a non-merge after the merge, a `closed` older than a
+		// `reopened`) changes nothing: the merge metadata a verification window opened from stays.
+		yield* applyPullRequestState(
+			input,
+			{
+				state: nextState,
+				title: input.title ?? null,
+				authorLogin: input.authorLogin ?? null,
+				mergedAtMs: input.mergedAtMs,
+				mergeCommitSha: input.mergeCommitSha,
+				providerUpdatedAtMs: input.providerUpdatedAtMs ?? null,
+				externalRepoId: input.externalRepoId,
+			},
+			nowMs,
 		)
 
 		if (!input.merged) {

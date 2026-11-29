@@ -2,7 +2,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain/http"
-import { AlertIncidentId, AlertRuleId } from "@maple/primitives"
+import { AlertIncidentId, AlertRuleId, ErrorIssueId } from "@maple/primitives"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, ErrorIssueEvents, ErrorIssues } from "@maple/db/tables"
@@ -376,6 +376,63 @@ describe("upsertAlertIssue", () => {
 				baseInput({ incidentId: INCIDENT_2, severity: "critical", timestamp: T0 + 100_000 }),
 			)
 			assert.strictEqual((yield* loadIssue)[0]?.severity, "low")
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
+	it.effect("never relinks an incident that already has an issue or has resolved", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const database = yield* Database
+			const otherIssue = Schema.decodeSync(ErrorIssueId)("44444444-4444-4444-8444-444444444444")
+			const incident = (
+				id: AlertIncidentId,
+				status: "open" | "resolved",
+				errorIssueId: ErrorIssueId | null,
+			) => ({
+				id,
+				orgId: ORG,
+				ruleId: RULE_1,
+				incidentKey: id,
+				ruleName: "High p95 latency",
+				groupKey: "checkout",
+				signalType: "p95_latency",
+				severity: "warning" as const,
+				status,
+				comparator: "gte",
+				threshold: 800,
+				firstTriggeredAt: T0,
+				lastTriggeredAt: T0,
+				dedupeKey: `${ORG}:${RULE_1}:checkout:${id}`,
+				errorIssueId,
+				createdAt: T0,
+				updatedAt: T0,
+			})
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertIncidents).values([
+						incident(INCIDENT_1, "open", otherIssue),
+						incident(INCIDENT_2, "resolved", null),
+					]),
+				),
+			)
+
+			const first = yield* upsertAlertIssue(baseInput())
+			const second = yield* upsertAlertIssue(baseInput({ incidentId: INCIDENT_2, timestamp: T0 + 1 }))
+			assert.isNotNull(first.issueId)
+			assert.strictEqual(second.issueId, first.issueId)
+
+			const incidents = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidents)
+						.select("id", "errorIssueId")
+						.where(($) => [$.orgId.eq(ORG)])
+						.orderBy(["id", "asc"]),
+				),
+			)
+			assert.deepStrictEqual(incidents, [
+				{ id: INCIDENT_1, errorIssueId: otherIssue },
+				{ id: INCIDENT_2, errorIssueId: null },
+			])
 		}).pipe(Effect.provide(makeLayer())),
 	)
 

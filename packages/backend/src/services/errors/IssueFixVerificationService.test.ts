@@ -441,6 +441,25 @@ describe("linkPullRequest hydration", () => {
 			}).pipe(Effect.provide(layer))
 		}),
 	)
+
+	it.effect("never moves a merged link back to open from a summary read before the merge", () =>
+		// Attach read the PR while open, the merge webhook landed, then attach wrote its stale view.
+		Effect.gen(function* () {
+			const layer = makeLayer({ pullRequest: () => summary({ state: "open" }) })
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				yield* service.onPullRequestEvent(mergeEvent())
+
+				const again = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				expect(again.state).toBe("merged")
+				expect(again.mergeCommitSha).toBe("abc123")
+				expect(again.mergedAt).not.toBeNull()
+				expect((yield* readVerification(issueId))?.status).toBe("waiting")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
 })
 
 describe("suggestRepository", () => {
@@ -745,6 +764,26 @@ describe("onPullRequestEvent — merge", () => {
 				const links = yield* service.listPullRequests(ORG, issueId)
 				expect(links.pullRequests[0]?.state).toBe("merged")
 				expect(links.pullRequests[0]?.mergeCommitSha).toBe("abc123")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("an out-of-order close older than a reopen leaves the link open", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				const unmerged = { merged: false, mergedAtMs: null, mergeCommitSha: null }
+				yield* service.onPullRequestEvent(
+					mergeEvent({ ...unmerged, action: "reopened", providerUpdatedAtMs: 2_000_000 }),
+				)
+				yield* service.onPullRequestEvent(
+					mergeEvent({ ...unmerged, action: "closed", providerUpdatedAtMs: 1_000_000 }),
+				)
+				const links = yield* service.listPullRequests(ORG, issueId)
+				expect(links.pullRequests[0]?.state).toBe("open")
 			}).pipe(Effect.provide(layer))
 		}),
 	)
