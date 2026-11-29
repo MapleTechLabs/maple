@@ -2,7 +2,7 @@
 title: "Billing and plans"
 description: "Maple's Startup plan and the 14-day free trial, what each signal includes and costs past its allowance, AI credits, profiles, overage caps, add-ons, and how to change or cancel your plan."
 group: "Reference"
-order: 11
+order: 11.5
 ---
 
 Maple bills by usage on one self-serve plan, **Startup**, with add-ons on top. Every new organization starts on a free trial. Manage billing under **Settings → Billing & usage**; changing the plan, caps or add-ons needs the **Manage billing** permission, which only the Admin role holds by default (see [Roles and permissions](/docs/reference/roles)).
