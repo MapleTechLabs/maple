@@ -20,6 +20,7 @@ export {
 	setActiveTraceIdProvider,
 	startEventSink,
 } from "./events/events-sink"
+export { stopEventSink } from "./events/stop-sink"
 export type { IdentifyInput, MapleIdentity, ResolvedIdentity, TraitValue } from "./identity/identity"
 export { normalizeIdentity } from "./identity/identity"
 export type { SessionMetaRowInput } from "./events/meta-row"
