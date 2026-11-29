@@ -1443,21 +1443,6 @@ SELECT
         ORDER BY inWindow DESC, cost DESC, previousCost DESC, currency ASC
         FORMAT JSON
 
--- builder:cost:costSourceCoverageQuery:default  [8dac47d3]
-SELECT
-          cost_daily.SourceId AS sourceId,
-          min(cost_daily.Date) AS firstDate,
-          max(cost_daily.Date) AS lastDate,
-          max(cost_daily.IngestedAt) AS lastPulledAt
-        FROM cost_daily
-        WHERE cost_daily.OrgId = 'org_sql_catalog'
-          AND cost_daily.Date >= '2026-10-01 00:00:00'
-          AND cost_daily.Date <= '2026-10-30 00:00:00'
-          AND cost_daily.SourceId IN ('0f6f2c1e-7a55-4c0e-9a3b-0d2c7e5b9a11')
-        GROUP BY sourceId
-        ORDER BY sourceId ASC
-        FORMAT JSON
-
 -- builder:cost:costTimeseriesQuery:byCloudServiceTopKeys  [92e3d568]
 SELECT
           latest.date AS date,
@@ -4564,54 +4549,6 @@ SELECT
         WHERE ranked.exemplarRank <= 3) AS per_bucket) AS covered
         WHERE exemplarRank = 1 OR coverRank <= 500) AS kept
         ORDER BY value DESC
-
--- builder:person-properties:personPropertiesQuery:groups  [c68acf32]
-SELECT
-          person_properties.Id AS id,
-          person_properties.Key AS key,
-          ifNull(multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ), '') AS value,
-          max(person_properties.LastSeen) AS lastSeen
-        FROM person_properties
-        WHERE person_properties.OrgId = 'org_sql_catalog'
-          AND person_properties.Kind = 'group'
-          AND person_properties.Id IN ('acme', 'globex')
-        GROUP BY id, key
-        HAVING multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ) IS NOT NULL
-        ORDER BY id ASC, key ASC
-        LIMIT 5000
-        FORMAT JSON
-
--- builder:person-properties:personPropertiesQuery:user  [4a77904f]
-SELECT
-          person_properties.Id AS id,
-          person_properties.Key AS key,
-          ifNull(multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ), '') AS value,
-          max(person_properties.LastSeen) AS lastSeen
-        FROM person_properties
-        WHERE person_properties.OrgId = 'org_sql_catalog'
-          AND person_properties.Kind = 'user'
-          AND person_properties.Id IN ('user_a')
-        GROUP BY id, key
-        HAVING multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ) IS NOT NULL
-        ORDER BY id ASC, key ASC
-        LIMIT 5000
-        FORMAT JSON
 
 -- builder:person-properties:personPropertyKeysQuery:user  [2e94188c]
 SELECT

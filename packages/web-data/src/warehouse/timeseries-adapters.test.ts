@@ -25,9 +25,9 @@ vi.mock("./metrics", () => ({
 }))
 
 import {
-	getCustomChartServiceDetail,
 	getCustomChartServiceSparklines,
 	getOverviewTimeSeries,
+	getServiceDetailOverview,
 } from "./custom-charts"
 import { getServiceApdexTimeSeries } from "./services"
 
@@ -47,27 +47,32 @@ describe("timeseries adapters", () => {
 
 	it.effect("fills overview/detail buckets without flattening existing points", () =>
 		Effect.gen(function* () {
-			const bucket = "2026-01-01T00:00:00.000Z"
+			const points = [
+				{
+					bucket: "2026-01-01T00:00:00.000Z",
+					series: {
+						count: 10,
+						error_rate: 2,
+						p50_duration: 11,
+						p95_duration: 20,
+						p99_duration: 30,
+						apdex: 0.92,
+					},
+				},
+			]
 
 			executeQueryEngineMock.mockImplementation((operation: string) => {
 				if (Str.includes("spanMetricsCalls")(operation)) return emptyTs()
-				if (Str.includes("allMetrics")(operation)) {
-					return tsResponse([
-						{
-							bucket,
-							series: {
-								count: 10,
-								error_rate: 2,
-								p50_duration: 11,
-								p95_duration: 20,
-								p99_duration: 30,
-								apdex: 0.92,
-							},
-						},
-					])
-				}
+				if (Str.includes("allMetrics")(operation)) return tsResponse(points)
 				return emptyTs()
 			})
+			runWarehouseQueryMock.mockReturnValue(
+				Effect.succeed({
+					timeseries: { result: { kind: "timeseries", source: "traces", data: points } },
+					releases: [],
+					environments: [],
+				}),
+			)
 
 			const overview = yield* getOverviewTimeSeries({
 				data: {
@@ -75,7 +80,7 @@ describe("timeseries adapters", () => {
 					endTime: "2026-01-01 00:25:00",
 				},
 			})
-			const detail = yield* getCustomChartServiceDetail({
+			const detail = yield* getServiceDetailOverview({
 				data: {
 					serviceName: "checkout",
 					startTime: "2026-01-01 00:00:00",
