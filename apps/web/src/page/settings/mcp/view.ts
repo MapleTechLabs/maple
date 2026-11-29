@@ -1,11 +1,10 @@
 import * as Policy from "@maple/domain/policy"
-import { cn } from "@maple/ui/lib/utils"
 import { mcpUrl } from "../../../platform/mcp-url"
 import { claudeCodeCommand, isMcpClient, type McpClient, mcpClientConfig } from "../../kit/mcp-client-config"
 import { REPLAY_BLOCK_CLASS } from "../../kit/replay-privacy"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Submodel } from "foldkit"
-import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { copyableField } from "@maple/views/ui/copyable-field"
 import { inlineCode } from "@maple/views/ui/inline-code"
@@ -133,13 +132,12 @@ const oauthNote = (h: H, model: Model): Html =>
 				[
 					"Client without OAuth?",
 					" ",
-					button(
+					textLink(
 						h,
 						{
-							variant: "link",
 							size: "xs",
-							className: cn("h-auto p-0 align-baseline text-xs", INLINE_LINK_CLASS),
-							attributes: [h.OnClick(Message.ClickedCreateMcpKey())],
+							className: "align-baseline underline-offset-4",
+							onClick: Message.ClickedCreateMcpKey(),
 						},
 						["Create an MCP key"],
 					),

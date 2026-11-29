@@ -221,7 +221,8 @@ const regionChip = (h: H, region: string): Html => {
 			{
 				tone: "muted",
 				isMono: true,
-				className: "ml-1 text-3xs",
+				size: "3xs",
+				className: "ml-1",
 				onClick: Message.ClickedClearRegion(),
 			},
 			["Clear all"],

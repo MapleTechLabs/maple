@@ -238,7 +238,7 @@ export const anomalySidebar = (h: H, input: SidebarInput): Html => {
 							pill: true,
 							size: "sm",
 							variant: triageChip.variant,
-							className: cn(META_CHIP_CLASS, "w-fit font-medium"),
+							className: cn(META_CHIP_CLASS, "w-fit"),
 						},
 						[triageChip.label],
 					),

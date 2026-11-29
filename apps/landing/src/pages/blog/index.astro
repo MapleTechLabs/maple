@@ -26,14 +26,12 @@ const pageDescription =
     {/* ── Header ─────────────────────────────────────────────── */}
     <section class="relative overflow-hidden pt-[19px]">
         <div
-            class="pointer-events-none absolute inset-0"
-            aria-hidden="true"
-            style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 70% 60% at 30% 20%, black, transparent);"
+            class="line-grid-veil" aria-hidden="true" style="--veil-mask: radial-gradient(ellipse 70% 60% at 30% 20%, black, transparent)"
         >
         </div>
 
         <div class="shell relative pt-24 pb-10 md:pt-28 md:pb-14">
-            <div class="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.02em]">
+            <div class="inline-flex items-center gap-2 font-mono text-[11px]">
                 <span class="text-fg-muted">~/maple/blog</span>
                 <span class="text-primary">$</span>
                 <span class="text-fg-muted">ls posts/</span>
@@ -50,11 +48,11 @@ const pageDescription =
                     aria-label="Blog stats"
                 >
                     <li class="flex min-w-[92px] flex-col border-r border-border px-3 py-[7px]">
-                        <span class="font-mono text-[9px] uppercase tracking-[0.12em] text-fg-muted">posts</span>
+                        <span class="font-mono text-[9px] uppercase tracking-overline text-fg-muted">posts</span>
                         <span class="mt-0.5 font-mono text-[13px] tabular-nums text-foreground">{String(total).padStart(2, "0")}</span>
                     </li>
                     <li class="flex min-w-[92px] flex-col px-3 py-[7px]">
-                        <span class="font-mono text-[9px] uppercase tracking-[0.12em] text-fg-muted">latest</span>
+                        <span class="font-mono text-[9px] uppercase tracking-overline text-fg-muted">latest</span>
                         <span class="mt-0.5 font-mono text-[13px] tabular-nums text-foreground">{latest ? formatDate(latest) : "—"}</span>
                     </li>
                 </ul>
@@ -80,9 +78,9 @@ const pageDescription =
                     </div>
                     <p class="mt-4 text-sm text-foreground">No posts published yet. The first writeups are on the way.</p>
                     <div class="mt-3.5 inline-flex items-center gap-2.5 font-mono text-xs text-fg-muted">
-                        <a href="/docs" class="transition-colors hover:text-primary">read the docs</a>
+                        <a href="/docs" class="hover:text-primary">read the docs</a>
                         <span aria-hidden="true">·</span>
-                        <a href="/roadmap" class="transition-colors hover:text-primary">see the roadmap</a>
+                        <a href="/roadmap" class="hover:text-primary">see the roadmap</a>
                     </div>
                 </div>
             ) : (
@@ -90,7 +88,7 @@ const pageDescription =
                     {featured && <PostCard post={featured} variant="featured" />}
                     {rest.length > 0 && (
                         <div class="mt-14 md:mt-20">
-                            <h2 class="m-0 mb-2 font-display text-xl font-semibold tracking-[-0.015em] text-foreground">All posts</h2>
+                            <h2 class="m-0 mb-2 font-display text-xl font-semibold text-foreground">All posts</h2>
                             <div class="border-b border-border">
                                 {rest.map((post, i) => (
                                     <PostCard post={post} variant="row" first={i === 0} />

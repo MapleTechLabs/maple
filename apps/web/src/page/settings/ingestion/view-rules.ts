@@ -162,8 +162,8 @@ const recommendationRow = (h: H, model: Model, issue: V2Recommendation): Html =>
 					{
 						href: `/recommendations/${encodeURIComponent(issue.id)}`,
 						tone: "inherit",
-						className:
-							"block text-sm break-words underline-offset-4 decoration-muted-foreground/40",
+						size: "sm",
+						className: "block break-words underline-offset-4 decoration-muted-foreground/40",
 					},
 					sentence(h, issue),
 				),
@@ -231,7 +231,7 @@ export const recommendationsSection = (h: H, model: Model): ReadonlyArray<Html> 
 			},
 			[
 				rows.length === 0
-					? emptyMessage(h, { className: "flex flex-col items-center gap-2 text-sm" }, [
+					? emptyMessage(h, { size: "sm", className: "flex flex-col items-center gap-2" }, [
 							h.p(
 								[],
 								[
@@ -292,13 +292,11 @@ const mappingRow = (h: H, model: Model, mapping: V2AttributeMapping): Html => {
 					badge(h, { variant: OPERATION_BADGE[mapping.operation], size: "sm" }, [
 						OPERATION_LABELS[mapping.operation],
 					]),
-					inlineCode(
-						h,
-						{ variant: "plain", className: "text-muted-foreground min-w-0 break-all" },
-						[mapping.source_key],
-					),
+					inlineCode(h, { variant: "plain", tone: "muted", className: "min-w-0 break-all" }, [
+						mapping.source_key,
+					]),
 					icon(h, "ArrowRightIcon", { size: 12, className: "text-muted-foreground shrink-0" }),
-					inlineCode(h, { variant: "plain", className: "text-foreground min-w-0 break-all" }, [
+					inlineCode(h, { variant: "plain", tone: "foreground", className: "min-w-0 break-all" }, [
 						mapping.target_key,
 					]),
 				],

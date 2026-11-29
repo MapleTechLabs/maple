@@ -155,7 +155,8 @@ const taxIdsEditor = (h: H, model: Model, profile: BillingProfile): Html =>
 													{
 														size: "icon-xs",
 														label: `Remove ${taxIdLabel(taxId.type)} ${taxId.value}`,
-														className: "ml-auto text-muted-foreground",
+														variant: "ghost-muted",
+														className: "ml-auto",
 														isDisabled: model.removingTaxIds.includes(taxId.id),
 														attributes: [
 															h.OnClick(Message.ClickedRemoveTax({ taxId })),

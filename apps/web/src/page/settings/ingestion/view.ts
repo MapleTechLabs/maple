@@ -86,10 +86,9 @@ const statusBanner = (h: H, model: Model): Html => {
 					linkButton(
 						h,
 						{
-							variant: "ghost",
+							variant: "ghost-muted",
 							size: "sm",
-							className:
-								"text-muted-foreground hover:text-foreground active:text-foreground gap-1.5",
+							className: "gap-1.5",
 							href: "/traces",
 						},
 						["Explore traces", icon(h, "ArrowRightIcon")],
@@ -152,11 +151,10 @@ const pointerRow = (
 	hstack(h, { gap: "2", align: "center", className: "text-muted-foreground px-4 py-2.5 text-xs" }, [
 		icon(h, options.icon, { size: 12, className: "shrink-0" }),
 		h.span([h.Class("grow font-prose")], [options.text]),
-		textLink(
-			h,
-			{ href: options.href, tone: "inherit", className: "text-foreground shrink-0 whitespace-nowrap" },
-			[options.link, icon(h, "ChevronRightIcon", { size: 12 })],
-		),
+		textLink(h, { href: options.href, tone: "foreground", className: "shrink-0 whitespace-nowrap" }, [
+			options.link,
+			icon(h, "ChevronRightIcon", { size: 12 }),
+		]),
 	])
 
 /** The pointer to `/sources` under the keys. */

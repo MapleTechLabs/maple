@@ -8,6 +8,8 @@ import {
 } from "./textarea.styles"
 import type { Html, HtmlBuilder, TextareaAttribute } from "foldkit/html"
 
+// `Textarea`: a multi-line text input in the kit's input frame.
+
 export type TextareaOptions<Message> = Readonly<{
 	/** Base UI's `useId` on the field control. */
 	id: string

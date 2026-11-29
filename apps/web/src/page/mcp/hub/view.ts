@@ -238,7 +238,7 @@ const clockStamp = (h: H, epochMs: number, timeZone: string, nowMs: number): Htm
 
 const serverTitle = (h: H, name: string, description: Description): Html =>
 	vstack(h, { gap: "1" }, [
-		pageTitle(h, { title: name, className: "leading-8" }, [
+		pageTitle(h, { title: name, leading: "row" }, [
 			serviceDot(h, {
 				serviceName: name,
 				size: "lg",
@@ -532,7 +532,7 @@ const sessionView = (h: H, model: Model, service: string, sessionId: string, tim
 		h,
 		{
 			titleContent: vstack(h, { gap: "1", shrink: true }, [
-				pageTitle(h, { title, className: "truncate font-mono leading-8" }, [title]),
+				pageTitle(h, { title, leading: "row", mono: true }, [title]),
 				pageDescription(h, description, "text-sm"),
 				...(data === undefined || data.user === null
 					? []
@@ -608,7 +608,7 @@ const toolView = (h: H, model: Model, service: string, tool: string, timeZone: s
 		h,
 		{
 			titleContent: vstack(h, { gap: "1" }, [
-				pageTitle(h, { title: tool, className: "font-mono leading-8" }, [tool]),
+				pageTitle(h, { title: tool, leading: "row", mono: true }, [tool]),
 				pageDescription(h, description, "text-sm"),
 			]),
 			actions: timeActions(h, model),

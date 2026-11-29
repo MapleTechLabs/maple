@@ -322,7 +322,7 @@ const tag = (h: HtmlBuilder<Message>, doc: SearchDoc): Html =>
 	h.span(
 		[
 			h.Class(
-				"ms-auto shrink-0 whitespace-nowrap border border-current/25 px-1.5 py-0.5 font-medium text-[9px] text-current/70 uppercase leading-none tracking-wider",
+				"ms-auto shrink-0 whitespace-nowrap border border-current/25 px-1.5 py-0.5 font-medium text-[9px] text-current/70 uppercase leading-none tracking-caption",
 			),
 		],
 		[doc.sdk ?? doc.group],
@@ -489,7 +489,7 @@ const palette = (
 					[
 						h.Type("button"),
 						h.Class(
-							"ms-auto hidden rounded-md px-2 py-1 text-fg/75 transition-colors hover:text-fg [@media(hover:none)]:inline-flex",
+							"ms-auto hidden rounded-md px-2 py-1 text-fg/75 hover:text-fg [@media(hover:none)]:inline-flex",
 						),
 						...close,
 					],
@@ -504,7 +504,7 @@ const palette = (
 
 // Focus ring as the kit's buttons draw it (`buttonStyles`), shown for keyboard focus only.
 const TRIGGER_CLASS =
-	"flex h-7 items-center gap-2 rounded-lg border border-border px-2 text-fg-muted text-xs outline-none transition-colors hover:border-fg-muted/40 hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background sm:w-56"
+	"flex h-7 items-center gap-2 rounded-lg border border-border px-2 text-fg-muted text-xs outline-none hover:border-fg-muted/40 hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background sm:w-56"
 
 const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	h.submodel({
@@ -512,6 +512,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 		model: model.dialog,
 		view: dialogView,
 		viewInputs: {
+			ariaLabel: "Search the docs",
 			className: "max-h-[calc(100dvh-6rem)] sm:max-h-105",
 			toView: ({ trigger, portal }) =>
 				h.div(
@@ -533,7 +534,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 								h.kbd(
 									[
 										h.Class(
-											"ml-auto hidden font-mono font-medium text-[10px] text-fg-muted/70 tracking-widest sm:inline",
+											"ml-auto hidden font-mono font-medium text-[10px] text-fg-muted/70 sm:inline",
 										),
 									],
 									["⌘K"],

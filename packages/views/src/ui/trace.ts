@@ -14,7 +14,8 @@ import {
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { icon } from "./icon"
 
-// A list of agent tool-call lines.
+// `Trace`: an agent run's tool calls as a list of lines, each with an icon, a title, a description
+// and an optional collapsible body.
 
 export type TraceStatus = "running" | "error" | "pending"
 type Children = ReadonlyArray<Html | string>

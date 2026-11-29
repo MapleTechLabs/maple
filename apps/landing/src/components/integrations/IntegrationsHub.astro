@@ -70,7 +70,7 @@ const fillers = (count: number) => {
 						data-hub-search
 						placeholder={m.intg_search_placeholder()}
 						autocomplete="off"
-						class="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg placeholder:text-fg-muted transition-colors focus:border-fg-muted/60 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+						class="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg placeholder:text-fg-muted focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 [&::-webkit-search-cancel-button]:appearance-none"
 					/>
 				</label>
 
@@ -82,7 +82,7 @@ const fillers = (count: number) => {
 									<a
 										href={`#${category.id}`}
 										data-hub-rail-link
-										class="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border px-2.5 text-[12.5px] text-fg-muted transition-colors hover:bg-bg-elevated hover:text-fg aria-[current=true]:bg-bg-elevated aria-[current=true]:text-fg lg:flex lg:border-transparent"
+										class="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border px-2.5 text-[12.5px] text-fg-muted hover:bg-bg-elevated hover:text-fg aria-[current=true]:bg-bg-elevated aria-[current=true]:text-fg lg:flex lg:border-transparent"
 									>
 										<PixelIcon name={category.icon} class="size-3.5 shrink-0" />
 										{category.title()}
@@ -103,7 +103,7 @@ const fillers = (count: number) => {
 							data-hub-category
 							class="scroll-mt-24"
 						>
-							<h2 class="font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl">
+							<h2 class="font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 								{category.title()}
 							</h2>
 							<p class="mt-3 max-w-[62ch] text-sm leading-relaxed text-fg-muted">{category.lede()}</p>
@@ -116,7 +116,7 @@ const fillers = (count: number) => {
 										<li data-hub-tile data-search={`${name} ${hint} ${tile.keywords ?? ""}`.toLowerCase()} class="flex bg-bg">
 											<a
 												href={tileHref(locale, tile)}
-												class="flex w-full items-start gap-3.5 p-5 transition-colors hover:bg-bg-elevated"
+												class="flex w-full items-start gap-3.5 p-5 hover:bg-bg-elevated"
 											>
 												<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated">
 													{"lang" in tile.icon ? (
@@ -145,7 +145,7 @@ const fillers = (count: number) => {
 
 				<p data-hub-empty hidden class="rounded-xl border border-border bg-bg-elevated px-6 py-5 text-[13px] leading-relaxed text-fg-muted">
 					{m.intg_search_empty()}
-					<a href="/docs/getting-started/quickstart" class="ml-1 text-primary transition-colors hover:text-fg">
+					<a href="/docs/getting-started/quickstart" class="ml-1 text-primary hover:text-fg">
 						{m.intg_otel_link()}
 					</a>
 				</p>
@@ -170,14 +170,14 @@ const fillers = (count: number) => {
 						</div>
 					</div>
 					<div class="flex shrink-0 flex-wrap gap-x-5 gap-y-2 text-[12.5px]">
-						<a href="/docs/getting-started/quickstart" class="text-primary transition-colors hover:text-fg">
+						<a href="/docs/getting-started/quickstart" class="text-primary hover:text-fg">
 							{m.intg_otel_link()}
 						</a>
 						<a
 							href="https://github.com/MapleTechLabs/maple/issues"
 							target="_blank"
 							rel="noopener noreferrer"
-							class="text-fg-muted transition-colors hover:text-fg"
+							class="text-fg-muted hover:text-fg"
 						>
 							{m.intg_request_link()}
 						</a>

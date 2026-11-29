@@ -5,6 +5,8 @@ import { badge } from "./display"
 import { icon, type IconName } from "./icon"
 import { statusDot } from "./status-dot"
 
+// `ErrorCountPill`: a failure count as a toned pill, led by a dot or its kind's glyph.
+
 export type ErrorCountPillOptions<Message> = Readonly<{
 	count: number
 	/** The singular noun after the count ("error", the default); `null` draws the count alone. */
@@ -33,7 +35,10 @@ const alignedLabel = <Message>(h: HtmlBuilder<Message>, count: number, noun: str
 	)
 
 /** `ErrorCountPill`: a failure count as a toned pill, led by a dot or its kind's glyph. */
-export const errorCountPill = <Message>(h: HtmlBuilder<Message>, options: ErrorCountPillOptions<Message>): Html => {
+export const errorCountPill = <Message>(
+	h: HtmlBuilder<Message>,
+	options: ErrorCountPillOptions<Message>,
+): Html => {
 	const tone = options.tone ?? "crit"
 	const noun = options.noun === undefined ? "error" : options.noun
 	return badge(

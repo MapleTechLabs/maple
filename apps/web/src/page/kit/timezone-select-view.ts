@@ -63,7 +63,6 @@ export const zoneListView = Submodel.defineView<Combobox.Model, Combobox.Message
 			anchorSelector: `#${inputs.triggerId}`,
 			positionSelector: `#${inputs.anchorId}`,
 			className: "w-(--anchor-width)",
-			positionerClassName: "z-60",
 			nestedIn: inputs.popoverId,
 			listClassName: "max-h-80 overflow-y-auto p-1.5",
 			// The zones group follows the pinned one: `[[role=group]+&]` draws its top rule.

@@ -87,7 +87,8 @@ const meterRow = (h: H, label: string, fraction: number): Html => {
 		),
 		meter(h, {
 			value: clamped,
-			className: "h-[3px] flex-1 rounded-2xs",
+			corners: "hairline",
+			className: "h-[3px] flex-1",
 			fillClassName: BAR_FILL[level],
 		}),
 		h.span(

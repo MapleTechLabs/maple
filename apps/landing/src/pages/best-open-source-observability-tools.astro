@@ -63,7 +63,7 @@ const itemListJsonLd = {
     <section class="py-12 md:py-16">
         <div class="shell">
             <p class="max-w-3xl text-sm md:text-base text-fg-muted leading-relaxed">{methodology}</p>
-            <p class="mt-6 text-[11px] text-fg-muted uppercase tracking-wider">Last updated: {lastUpdated}</p>
+            <p class="mt-6 text-[11px] text-fg-muted uppercase tracking-caption">Last updated: {lastUpdated}</p>
         </div>
     </section>
 
@@ -71,7 +71,7 @@ const itemListJsonLd = {
     <section class="pb-8">
         <div class="shell">
             <div class="border border-border">
-                <div class="border-b border-border px-5 py-3 text-[11px] uppercase tracking-wider text-primary">
+                <div class="border-b border-border px-5 py-3 text-[11px] uppercase tracking-caption text-primary">
                     At a glance
                 </div>
                 <ul class="divide-y divide-border">
@@ -79,7 +79,7 @@ const itemListJsonLd = {
                         <li class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 px-5 py-3">
                             <a
                                 href={`#${tool.slug}`}
-                                class="shrink-0 sm:w-64 text-sm font-medium text-fg hover:text-primary transition-colors"
+                                class="shrink-0 sm:w-64 text-sm font-medium text-fg hover:text-primary"
                             >
                                 {tool.rank}. {tool.name}
                             </a>
@@ -114,7 +114,7 @@ const itemListJsonLd = {
 
                         <div class="mt-6 grid gap-6 sm:grid-cols-2">
                             <div>
-                                <h3 class="text-[11px] uppercase tracking-wider text-fg-muted mb-2">Strengths</h3>
+                                <h3 class="text-[11px] uppercase tracking-caption text-fg-muted mb-2">Strengths</h3>
                                 <ul class="space-y-1.5">
                                     {tool.pros.map((p) => (
                                         <li class="flex gap-2 text-sm text-fg-muted">
@@ -124,7 +124,7 @@ const itemListJsonLd = {
                                 </ul>
                             </div>
                             <div>
-                                <h3 class="text-[11px] uppercase tracking-wider text-fg-muted mb-2">Trade-offs</h3>
+                                <h3 class="text-[11px] uppercase tracking-caption text-fg-muted mb-2">Trade-offs</h3>
                                 <ul class="space-y-1.5">
                                     {tool.cons.map((c) => (
                                         <li class="flex gap-2 text-sm text-fg-muted">
@@ -147,17 +147,17 @@ const itemListJsonLd = {
                                 href={tool.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="text-fg hover:text-primary transition-colors"
+                                class="text-fg hover:text-primary"
                             >
                                 Visit {tool.name} ↗
                             </a>
                             {tool.comparePath && (
-                                <a href={tool.comparePath} class="text-fg-muted hover:text-primary transition-colors">
+                                <a href={tool.comparePath} class="text-fg-muted hover:text-primary">
                                     Maple vs {tool.name.split(" ")[0]}
                                 </a>
                             )}
                             {tool.alternativesPath && (
-                                <a href={tool.alternativesPath} class="text-fg-muted hover:text-primary transition-colors">
+                                <a href={tool.alternativesPath} class="text-fg-muted hover:text-primary">
                                     {tool.name.split(" ")[0]} alternatives
                                 </a>
                             )}

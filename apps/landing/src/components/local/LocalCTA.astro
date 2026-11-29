@@ -14,7 +14,7 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 <section class="border-t border-border bg-bg">
 	<div class="mx-auto max-w-6xl px-6 py-24 text-center md:py-32">
 		<h2
-			class="mx-auto max-w-[22ch] font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg sm:text-4xl md:text-5xl"
+			class="mx-auto max-w-[22ch] font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg sm:text-4xl md:text-5xl"
 		>
 			Start on localhost. Stay there as long as you like.
 		</h2>
@@ -35,7 +35,7 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 		<div class="mt-8 flex flex-wrap items-center justify-center gap-3">
 			<a
 				href="/docs/local-mode"
-				class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+				class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
 			>
 				Read the docs
 			</a>
@@ -43,7 +43,7 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 				href="https://github.com/MapleTechLabs/maple"
 				target="_blank"
 				rel="noopener noreferrer"
-				class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg transition-colors hover:bg-bg-elevated"
+				class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg hover:bg-bg-elevated"
 			>
 				View on GitHub
 			</a>
@@ -51,7 +51,7 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 
 		<p class="mx-auto mt-14 max-w-[58ch] text-[13px] leading-relaxed text-fg-muted">
 			Shipping to production later? The same CLI and the same endpoint swap work against
-			<a href="/" class="text-fg underline decoration-border underline-offset-4 transition-colors hover:decoration-fg">Maple Cloud</a>.
+			<a href="/" class="text-fg underline decoration-border underline-offset-4 hover:decoration-fg">Maple Cloud</a>.
 			<code class="font-mono text-fg">maple auth login</code> switches a command over and
 			<code class="font-mono text-fg">--local</code> switches it back. Entirely optional.
 		</p>
@@ -95,7 +95,6 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 		border-radius: calc(var(--radius-lg) - 4px);
 		padding: 5px 10px;
 		cursor: pointer;
-		transition: color 140ms ease, background-color 140ms ease;
 	}
 	.lcta__copy:hover {
 		color: var(--foreground);

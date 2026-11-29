@@ -2,7 +2,27 @@ export const panelToneStyles = {
 	default: "bg-card",
 	muted: "bg-surface-sunken",
 	background: "bg-background",
+	/** The faint wash, for a status strip on the page. */
+	faint: "bg-surface-faint",
+	/** An inset well inside a card. */
+	well: "bg-surface-well",
+	// A toned box: its tone's `-a1` wash; pair it with the same `edge`.
+	crit: "bg-severity-error-a1",
+	warn: "bg-severity-warn-a1",
+	live: "bg-primary-a1",
 } as const
+
+/** The frame's edge: the hairline, the quieter `border-subtle`, or a tone's `-a3` edge. */
+export const panelEdgeStyles = {
+	default: "",
+	subtle: "border-border-subtle",
+	crit: "border-severity-error-a3",
+	warn: "border-severity-warn-a3",
+	live: "border-primary-a3",
+} as const
+
+/** Rows split by the quieter hairline. */
+export const panelDividedStyles = "divide-y divide-border-subtle"
 
 export const panelPaddingStyles = {
 	sm: "p-3",

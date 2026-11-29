@@ -532,11 +532,7 @@ const toolsPanel = <M>(h: HtmlBuilder<M>, data: McpSessionResponse, options: Ses
 				toolTableBody(
 					h,
 					tools.length === 0
-						? [
-								emptyMessage(h, { className: "py-8 font-mono" }, [
-									"No tool calls in this session",
-								]),
-							]
+						? [emptyMessage(h, { mono: true }, ["No tool calls in this session"])]
 						: Arr.map(tools, (tool) => toolRow(h, tool, max, options)),
 				),
 			]),

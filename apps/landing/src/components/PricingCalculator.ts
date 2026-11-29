@@ -170,12 +170,12 @@ const breakdownCard = (
 		[
 			h.div(
 				[h.Class("mb-4")],
-				[h.span([h.Class(`text-[10px] uppercase tracking-wider ${card.nameClass}`)], [card.name])],
+				[h.span([h.Class(`text-[10px] uppercase tracking-caption ${card.nameClass}`)], [card.name])],
 			),
 			h.div(
 				[
 					h.Class(
-						`mb-4 font-mono text-3xl font-medium tabular-nums tracking-[-0.02em] ${card.totalClass} md:text-4xl`,
+						`mb-4 font-mono text-3xl font-medium tabular-nums tracking-tight ${card.totalClass} md:text-4xl`,
 					),
 				],
 				[formatCurrency(card.estimate.total), perMonth(h, "text-sm font-normal text-fg-muted")],
@@ -209,13 +209,13 @@ const compactTotal = (h: H, label: string, labelClass: string, totalClass: strin
 		[h.Class("bg-bg-elevated px-6 py-5 md:px-8")],
 		[
 			h.dt(
-				[h.Class(`font-mono text-[10px] font-medium uppercase tracking-[0.14em] ${labelClass}`)],
+				[h.Class(`font-mono text-[10px] font-medium uppercase tracking-overline ${labelClass}`)],
 				[label],
 			),
 			h.dd(
 				[
 					h.Class(
-						`mt-2 font-mono text-2xl font-medium tabular-nums tracking-[-0.02em] ${totalClass} md:text-3xl`,
+						`mt-2 font-mono text-2xl font-medium tabular-nums tracking-tight ${totalClass} md:text-3xl`,
 					),
 				],
 				[formatCurrency(total), perMonth(h, "ml-1 text-xs font-normal text-fg-muted")],
@@ -253,7 +253,7 @@ const compactView = (
 							h.dt(
 								[
 									h.Class(
-										"font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-fg-muted",
+										"font-mono text-[10px] font-medium uppercase tracking-overline text-fg-muted",
 									),
 								],
 								["Difference"],
@@ -293,7 +293,7 @@ const savingsCallout = (h: H, name: string, savings: number, savingsPct: number)
 							h.div(
 								[
 									h.Class(
-										"font-mono text-2xl font-medium tabular-nums tracking-[-0.02em] text-primary md:text-3xl",
+										"font-mono text-2xl font-medium tabular-nums tracking-tight text-primary md:text-3xl",
 									),
 								],
 								[`Save ${formatCurrency(savings)}/month`],
@@ -316,7 +316,7 @@ const savingsCallout = (h: H, name: string, savings: number, savingsPct: number)
 						[
 							h.Href(APP_SIGN_UP_URL),
 							h.Class(
-								"inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90",
+								"inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground hover:bg-primary/90",
 							),
 						],
 						["Start free trial"],
@@ -342,7 +342,7 @@ export const calculatorView = (model: Model, h: H): Html => {
 				[h.Class("space-y-5 p-6 md:p-8")],
 				[
 					h.div(
-						[h.Class("text-[10px] uppercase tracking-wider text-fg-muted")],
+						[h.Class("text-[10px] uppercase tracking-caption text-fg-muted")],
 						["Adjust your usage"],
 					),
 					...sliders,

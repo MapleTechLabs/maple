@@ -2,7 +2,7 @@ import { type RequestKey, requestKey } from "@maple/views/data/request-key"
 
 // One cache key per integration status read: `/integrations` and the provider pages share each read.
 
-export const INTEGRATION_STATUS_OPERATION = {
+const INTEGRATION_STATUS_OPERATION = {
 	cloudflare: "integrations.cloudflareStatus",
 	railway: "integrations.railwayStatus",
 	vercel: "integrations.vercelStatus",

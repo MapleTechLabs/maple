@@ -15,14 +15,14 @@ const locale = Astro.currentLocale ?? "en";
 	<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated">
 		<Icon name="MapleMark" size={20} class="text-primary" />
 	</span>
-	<span class="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted" aria-hidden="true">vs</span>
+	<span class="shrink-0 font-mono text-[10px] uppercase tracking-overline text-fg-muted" aria-hidden="true">vs</span>
 	<ul class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 		{
 			competitors.map((competitor) => (
 				<li>
 					<a
 						href={comparePath(locale, competitor.slug)}
-						class="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-elevated transition-colors hover:border-fg-muted"
+						class="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-elevated hover:border-fg-muted"
 						aria-label={competitor.navLabel()}
 						title={competitor.name}
 					>

@@ -62,6 +62,8 @@ export const kitPopover = (h: H, model: Popover.Model): Html =>
 		view: Popover.view,
 		viewInputs: {
 			className: "w-72",
+			hasTitle: true,
+			hasDescription: true,
 			toView: ({ trigger, withTrigger }) =>
 				itemRow(h, withTrigger(button(h, { variant: "outline", attributes: trigger }, ["Share"]))),
 			toContent: () => [

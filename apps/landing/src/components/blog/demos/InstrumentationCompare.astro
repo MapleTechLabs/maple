@@ -189,10 +189,6 @@ const panels = [
 		border-radius: 8px;
 		padding: 6px 11px;
 		cursor: pointer;
-		transition:
-			color 140ms ease,
-			border-color 140ms ease,
-			background-color 140ms ease;
 	}
 	.icmp__opt:hover .icmp__optlabel {
 		color: var(--foreground);
@@ -204,7 +200,7 @@ const panels = [
 		background: color-mix(in oklab, var(--primary) 12%, transparent);
 	}
 	.icmp__radio:focus-visible + .icmp__optlabel {
-		outline: 2px solid var(--primary);
+		outline: 2px solid var(--ring);
 		outline-offset: 2px;
 	}
 

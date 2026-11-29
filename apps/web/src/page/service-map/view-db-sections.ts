@@ -64,8 +64,8 @@ const hyperdriveOrigin = (h: H, config: HyperdriveNodeInfo): Html => {
 			h,
 			{
 				href: hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: config.matched.name, search: {} })),
-				tone: "inherit",
-				className: "flex min-w-0 gap-1.5 text-foreground",
+				tone: "foreground",
+				className: "flex min-w-0 gap-1.5",
 			},
 			[
 				icon(h, "PlanetScaleIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
@@ -236,8 +236,9 @@ const branchRows = (h: H, model: Model, planetscale: PlanetScaleNodeMetrics): Re
 					panel(
 						h,
 						{
+							edge: "subtle",
 							className:
-								"flex-row items-center justify-between gap-2 border-border-subtle px-2.5 py-2 text-xs opacity-70",
+								"flex-row items-center justify-between gap-2 px-2.5 py-2 text-xs opacity-70",
 						},
 						[
 							hstack(h, { gap: "1.5", shrink: true }, [
@@ -305,8 +306,10 @@ export const queryActivity = (
 			h,
 			{
 				dashed: true,
-				className:
-					"flex h-44 flex-col items-center justify-center gap-1.5 border-border-subtle bg-surface-faint text-xs",
+				edge: "subtle",
+				fill: "faint",
+				size: "xs",
+				className: "flex h-44 flex-col items-center justify-center gap-1.5",
 			},
 			[
 				"No database query spans in this window",

@@ -121,7 +121,7 @@ const section = <M>(h: HtmlBuilder<M>, title: string, children: ReadonlyArray<Ht
 	h.div([h.Class("space-y-1.5")], [eyebrow(h, { as: "div" }, [title]), ...children])
 
 const fieldChip = <M>(h: HtmlBuilder<M>, label: string, value: string): Html =>
-	badge(h, { variant: "outline", className: "gap-1 font-normal" }, [
+	badge(h, { variant: "outline", weight: "normal", className: "gap-1" }, [
 		typography(h, { tone: "muted" }, [label]),
 		typography(h, { mono: true }, [value]),
 	])
@@ -286,7 +286,7 @@ const addWidget = <M>(h: HtmlBuilder<M>, obj: Input): Html => {
 		[h.Class("space-y-3")],
 		[
 			heading(h, "PlusIcon", ["Add widget"], asString(obj.dashboard_id) ?? EMPTY_VALUE),
-			panel(h, { tone: "background", className: "border-border-subtle bg-surface-well p-2" }, [
+			panel(h, { tone: "well", edge: "subtle", className: "p-2" }, [
 				hstack(h, { gap: "2" }, [
 					icon(h, vizIcon(visualization), {
 						className: "size-4 shrink-0 text-muted-foreground",
@@ -402,9 +402,7 @@ const reorderWidgets = <M>(h: HtmlBuilder<M>, obj: Input): Html => {
 				: [
 						hstack(h, { gap: "1", align: "stretch", wrap: true }, [
 							...Arr.map(preview, (id) =>
-								inlineCode(h, { className: "px-1.5 py-0.5 text-3xs text-muted-foreground" }, [
-									id,
-								]),
+								inlineCode(h, { tone: "muted", className: "px-1.5 py-0.5 text-3xs" }, [id]),
 							),
 							...(overflow > 0
 								? [

@@ -54,8 +54,10 @@ export const investigationChip = <M>(
 			tone: "muted",
 			onClick: options.onOpen,
 			clickOptions: { defaultAction: "Prevent", propagation: "Stop" },
+			weight: "medium",
+			size: "2xs",
 			className: cn(
-				"max-w-full gap-1.5 rounded-sm text-2xs font-medium whitespace-nowrap focus-visible:rounded-sm",
+				"max-w-full gap-1.5 rounded-sm whitespace-nowrap focus-visible:rounded-sm",
 				options.className,
 			),
 			attributes: [

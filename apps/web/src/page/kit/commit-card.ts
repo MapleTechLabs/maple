@@ -35,8 +35,8 @@ export const firstLine = (message: string): string =>
 	)
 
 /** The hover card's timings: the fetch arms after 20 ms, the card opens after 200 ms. */
-export const ARM_DELAY_MS = 20
-export const OPEN_DELAY_MS = 200
+const ARM_DELAY_MS = 20
+const OPEN_DELAY_MS = 200
 
 export const CommitDetail = Schema.Struct({
 	provider: Schema.String,
@@ -54,8 +54,8 @@ export type CommitDetail = typeof CommitDetail.Type
 /** A failed lookup keeps its error tag (`describeError`). */
 export const CommitFailure = Schema.Struct({ tag: Schema.String })
 export type CommitFailure = typeof CommitFailure.Type
-export const CommitDetailData = AsyncData.Schema(CommitDetail, CommitFailure)
-export type CommitDetailData = AsyncData.AsyncData<CommitDetail, CommitFailure>
+const CommitDetailData = AsyncData.Schema(CommitDetail, CommitFailure)
+type CommitDetailData = AsyncData.AsyncData<CommitDetail, CommitFailure>
 
 const errorTag = (error: unknown): string =>
 	Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" ? error._tag : ""

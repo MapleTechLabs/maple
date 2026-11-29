@@ -79,7 +79,7 @@ const statusLine = (run: V2OnboardingAgentRun): string =>
 		: STATUS_LINES[run.status]
 
 /** The run's stages, one row each, under a line on where the run stands. */
-export const agentProgress = <M>(h: HtmlBuilder<M>, run: V2OnboardingAgentRun): Html =>
+const agentProgress = <M>(h: HtmlBuilder<M>, run: V2OnboardingAgentRun): Html =>
 	liveChecklist(h, {
 		title: "Agent progress",
 		summary: run.status === "completed" ? h.span([], completedSummary(h, run)) : statusLine(run),

@@ -134,7 +134,7 @@ const environmentBadge = (h: HtmlBuilder<Message>, environment: string): Html =>
 
 const namespaceLabel = (h: HtmlBuilder<Message>, namespace: string): Html =>
 	namespace === NO_NAMESPACE
-		? badge(h, { variant: "secondary", className: "text-muted-foreground" }, ["No namespace"])
+		? badge(h, { variant: "muted" }, ["No namespace"])
 		: badge(h, { variant: "secondary" }, [namespace])
 
 const sparkline = (
@@ -199,7 +199,8 @@ const deployCell = (h: HtmlBuilder<Message>, ctx: TableContext, service: Service
 						meter(h, {
 							value: info.rollout.percentage,
 							max: 100,
-							className: "h-[3px] w-10 shrink-0 bg-muted",
+							track: "muted",
+							className: "h-[3px] w-10 shrink-0",
 							fillClassName: "bg-primary",
 						}),
 						typography(h, { size: "3xs", tone: "primary", mono: true }, [
@@ -276,8 +277,9 @@ const serviceRow = (
 					h,
 					{
 						href: serviceHref(ctx.model, service),
-						tone: "inherit",
-						className: "flex max-w-full gap-1.5 font-medium text-foreground",
+						tone: "foreground",
+						weight: "medium",
+						className: "flex max-w-full gap-1.5",
 						attributes: [h.Title(service.serviceName)],
 					},
 					[

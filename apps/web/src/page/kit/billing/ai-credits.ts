@@ -33,7 +33,7 @@ import { formatCredits } from "./usage"
 // repository and pull request, for the AI credits page.
 
 /** Names for the `source` each AI credit charge is tracked with. */
-export const AI_SOURCE_LABELS = {
+const AI_SOURCE_LABELS = {
 	chat: "Chat",
 	triage: "Investigations",
 	review: "Code review",

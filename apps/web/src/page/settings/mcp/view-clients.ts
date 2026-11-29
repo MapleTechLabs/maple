@@ -58,9 +58,9 @@ const connectionRow = (h: H, connection: V2McpConnection, inputs: Inputs): Html 
 		button(
 			h,
 			{
-				variant: "ghost",
+				variant: "destructive-ghost",
 				size: "sm",
-				className: "shrink-0 text-destructive",
+				className: "shrink-0",
 				attributes: [h.OnClick(Message.ClickedRevoke({ connectionId: connection.id }))],
 			},
 			["Revoke"],

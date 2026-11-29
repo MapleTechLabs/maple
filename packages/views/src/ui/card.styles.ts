@@ -4,7 +4,7 @@ export const cardStyles =
 export const cardHeaderStyles =
 	"grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 p-4 in-[[data-slot=card]:has(>[data-slot=card-panel])]:pb-3 has-data-[slot=card-action]:grid-cols-[1fr_auto]"
 
-export const cardTitleStyles = "font-semibold text-lg leading-none"
+export const cardTitleStyles = "font-semibold text-title leading-none"
 
 export const cardDescriptionStyles = "text-muted-foreground text-sm"
 

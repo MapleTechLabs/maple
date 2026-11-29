@@ -355,7 +355,8 @@ const referenceLink = (h: H, label: string, url: string): Html =>
 		h,
 		{
 			href: url,
-			className: "block truncate font-normal",
+			weight: "normal",
+			className: "block truncate",
 			attributes: Str.startsWith("/")(url) ? [] : [h.Rel("noreferrer"), h.Target("_blank")],
 		},
 		[label],
@@ -387,7 +388,8 @@ export const investigationMeta = (h: H, model: Model, investigation: V2Investiga
 								{
 									href: `/errors/issues/${issueId}`,
 									isMono: true,
-									className: "block max-w-60 truncate font-normal",
+									weight: "normal",
+									className: "block max-w-60 truncate",
 									attributes: [h.Title(issueId)],
 								},
 								[issueId],
@@ -470,8 +472,9 @@ export const evidenceChips = (h: H, item: EvidenceItem, place: ChipPlace, trigge
 							inlineCode(
 								h,
 								{
+									size: "2xs",
 									className:
-										"px-1.5 py-0.5 text-2xs text-primary hover:bg-surface-strong active:bg-surface-strong",
+										"px-1.5 py-0.5 text-primary hover:bg-surface-strong active:bg-surface-strong",
 								},
 								[shortId(traceId, "generic", { ellipsis: true })],
 							),
@@ -481,7 +484,7 @@ export const evidenceChips = (h: H, item: EvidenceItem, place: ChipPlace, trigge
 				...Arr.map(item.logPatterns, (pattern) =>
 					inlineCode(
 						h,
-						{ className: "bg-surface-strong px-1.5 py-0.5 text-2xs text-muted-foreground" },
+						{ size: "2xs", tone: "muted", className: "bg-surface-strong px-1.5 py-0.5" },
 						[pattern],
 					),
 				),
@@ -505,7 +508,7 @@ const causeRecap = (h: H, investigation: V2Investigation): ReadonlyArray<Html> =
 			},
 			[
 				h.span([h.AriaHidden(true), h.Class("h-full w-[3px] shrink-0 self-stretch bg-primary")]),
-				eyebrow(h, { className: "shrink-0 pl-4 text-primary" }, ["Cause"]),
+				eyebrow(h, { tone: "primary", className: "shrink-0 pl-4" }, ["Cause"]),
 				h.p([h.Class("min-w-0 flex-1 text-sm text-foreground")], [cause]),
 			],
 		),
@@ -520,7 +523,7 @@ export const evidenceTab = (h: H, investigation: V2Investigation, trigger: TipTr
 	if (evidence.length === 0)
 		return vstack(h, { gap: "6", className: "shrink-0" }, [
 			...causeRecap(h, investigation),
-			emptyMessage(h, { className: "py-10 text-sm" }, [
+			emptyMessage(h, { size: "sm", className: "py-10" }, [
 				investigation.status === "investigating"
 					? "Evidence appears here as the lenses report."
 					: investigation.status === "inconclusive"

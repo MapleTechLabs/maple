@@ -149,8 +149,8 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs): Html =>
 					h,
 					{
 						variant: "outline",
-						size: "xs",
-						className: "font-mono text-2xs sm:text-2xs",
+						size: "2xs",
+						mono: true,
 						href: hrefOf(AppRoute.AgentSessions({ search: { tools: [inputs.tool] } })),
 					},
 					[
@@ -176,7 +176,7 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs): Html =>
 						? [skeletonList(h, { rows: 3, rowClassName: "h-[46px]", className: "gap-1.5 py-3" })]
 						: inputs.rows.length === 0
 							? [
-									emptyMessage(h, { className: "py-12 font-mono" }, [
+									emptyMessage(h, { mono: true, className: "py-12" }, [
 										"No sessions called ",
 										inputs.tool,
 										" in this window",

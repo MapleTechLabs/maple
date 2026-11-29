@@ -3,7 +3,7 @@ import { Array as Arr } from "effect"
 // The coding-agent prompts that point at the setup guides maple.dev serves.
 
 /** The agent setup guide maple.dev serves (`skills/maple-onboard/SKILL.md`). */
-export const AGENT_SETUP_GUIDE_URL = "https://maple.dev/SKILL.md"
+const AGENT_SETUP_GUIDE_URL = "https://maple.dev/SKILL.md"
 
 /** The Users page's empty state prompt: the `maple-identify-users` skill, served by maple.dev. */
 export const IDENTIFY_USERS_PROMPT =

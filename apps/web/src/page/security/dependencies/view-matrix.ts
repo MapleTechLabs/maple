@@ -178,7 +178,8 @@ const expansion = (
 									h,
 									{
 										tone: "muted",
-										className: "ml-5 text-xs",
+										size: "xs",
+										className: "ml-5",
 										onClick: Message.ClickedShowAllRepositories({ key: row.key }),
 									},
 									[`Show all ${countLabel(steps.length, "repository", "repositories")}`],
@@ -342,9 +343,7 @@ const scanProblems = (h: H, repositories: ReadonlyArray<DependencyScanRepository
 					typography(h, { size: "xs", tone: "muted" }, [
 						`${countLabel(count, "repository", "repositories")} could not be read in full.`,
 					]),
-					textLink(h, { href: dependenciesHref(null, "repositories"), className: "text-xs" }, [
-						"See which",
-					]),
+					textLink(h, { size: "xs", href: dependenciesHref(null, "repositories") }, ["See which"]),
 				]),
 			]
 }

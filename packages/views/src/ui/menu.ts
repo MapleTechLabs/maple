@@ -16,8 +16,8 @@ import * as Tooltip from "./tooltip"
  */
 
 /** What the update needs to know about a highlightable entry: what it does, and its value. */
-export const ItemKind = Schema.Literals(["Item", "Submenu", "Checkbox", "Radio"])
-export type ItemKind = typeof ItemKind.Type
+const ItemKind = Schema.Literals(["Item", "Submenu", "Checkbox", "Radio"])
+type ItemKind = typeof ItemKind.Type
 
 /** A disabled item stays reachable by arrows (Base UI's empty `disabledIndices`) but never runs. */
 export const ItemRef = Schema.Struct({
@@ -47,13 +47,13 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const SUBMENU_DELAY = Duration.millis(100)
+const SUBMENU_DELAY = Duration.millis(100)
 
 export const itemId = (id: string, index: number): string => `${id}-item-${index}`
 export const subItemId = (id: string, index: number): string => `${id}-sub-item-${index}`
 export const subPopupId = (id: string): string => `${id}-sub-popup`
 export const subPortalId = (id: string): string => `${id}-sub-portal`
-export const itemTooltipId = (id: string): string => `${id}-item-tooltip`
+const itemTooltipId = (id: string): string => `${id}-item-tooltip`
 export const itemTooltipTriggerId = (id: string, index: number): string => `${id}-item-${index}-tooltip`
 
 /** `<DropdownMenuContent>`'s defaults: below the trigger, start-aligned. */

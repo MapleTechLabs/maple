@@ -17,7 +17,7 @@ const pathWithoutLocale = Astro.url.pathname
 <div class="relative" data-language-switcher>
     <button
         type="button"
-        class="flex items-center gap-1.5 text-xs text-fg-muted hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-muted"
+        class="flex items-center gap-1.5 text-xs text-fg-muted hover:text-foreground px-2 py-1 rounded-md hover:bg-muted"
         aria-label="Change language"
         data-switcher-trigger
     >
@@ -31,12 +31,12 @@ const pathWithoutLocale = Astro.url.pathname
             <path d="m6 9 6 6 6-6"></path>
         </svg>
     </button>
-    <div class="absolute right-0 bottom-full mb-1 bg-bg border border-border rounded-lg shadow-lg py-1 min-w-[120px] hidden" data-switcher-menu>
+    <div class="absolute right-0 bottom-full mb-1 bg-bg border border-border rounded-lg shadow-popup py-1 min-w-[120px] hidden" data-switcher-menu>
         {locales.map((locale) => (
             <a
                 href={getRelativeLocaleUrl(locale.code, pathWithoutLocale)}
                 class:list={[
-                    "block px-3 py-1.5 text-xs transition-colors",
+                    "block px-3 py-1.5 text-xs",
                     locale.code === currentLocale
                         ? "text-primary font-medium"
                         : "text-fg-muted hover:text-foreground hover:bg-muted",

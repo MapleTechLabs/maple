@@ -68,9 +68,7 @@ export const KIND_LABEL = {
 /** A URL without its scheme, as the list shows it. */
 export const bareUrl = (url: string): string => Str.replace(/^https?:\/\//u, "")(url)
 
-export const heartbeatScheduleLabel = (
-	config: Extract<UptimeMonitor["config"], { type: "heartbeat" }>,
-): string =>
+const heartbeatScheduleLabel = (config: Extract<UptimeMonitor["config"], { type: "heartbeat" }>): string =>
 	config.schedule.type === "interval"
 		? `Every ${formatEvery(config.schedule.seconds)}`
 		: `Cron ${config.schedule.expression} (${config.schedule.timezone})`

@@ -1,14 +1,20 @@
 import { cn } from "@maple/ui/lib/utils"
-import { eyebrowVariants } from "./eyebrow.styles"
+import { eyebrowSizeStyles, eyebrowToneStyles, eyebrowVariants } from "./eyebrow.styles"
 import type { VariantProps } from "@maple/ui/lib/variants"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 import { icon, type IconName } from "./icon"
 
+// `Eyebrow`: the small label over a group, column or stat, sentence case by default, or an
+// uppercase `mono` machine tag.
+
 export { eyebrowVariants }
 
 export interface EyebrowOptions<Message> {
 	readonly variant?: VariantProps<typeof eyebrowVariants>["variant"]
+	/** The ink, when the label carries a state; the variant's grey otherwise. */
+	readonly tone?: keyof typeof eyebrowToneStyles
+	readonly size?: keyof typeof eyebrowSizeStyles
 	readonly as?: "span" | "div" | "p" | "ul" | "h2" | "h3" | "h4" | "h5"
 	readonly className?: string
 	readonly attributes?: ReadonlyArray<Attribute<Message>>
@@ -47,6 +53,8 @@ export const eyebrow = <Message>(
 		h.Class(
 			cn(
 				eyebrowVariants({ variant: options.variant }),
+				options.tone === undefined ? undefined : eyebrowToneStyles[options.tone],
+				eyebrowSizeStyles[options.size ?? "default"],
 				options.icon !== undefined && (isInline ? "inline-flex" : "flex"),
 				options.icon !== undefined && "items-center gap-1.5",
 				options.className,

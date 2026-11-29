@@ -68,9 +68,10 @@ const versionItem = (
 										h,
 										{
 											variant: "label",
+											tone: isPreviewing ? "primary" : "subtle",
 											className: isPreviewing
-												? "text-primary"
-												: "text-foreground-subtle group-hover:text-foreground-soft",
+												? undefined
+												: "group-hover:text-foreground-soft",
 										},
 										[KIND_LABEL[version.changeKind]],
 									),
@@ -79,8 +80,9 @@ const versionItem = (
 												badge(
 													h,
 													{
-														variant: "tag",
-														className: "bg-primary-a2 text-primary",
+														variant: "live",
+														size: "xs",
+														caps: true,
 													},
 													["Current"],
 												),
@@ -195,7 +197,8 @@ export const historyPanel = (h: H, model: Model, clock: Clock): Html => {
 				{
 					label: "Close history panel",
 					size: "icon-xs",
-					className: "ml-auto text-muted-foreground hover:text-foreground active:text-foreground",
+					variant: "ghost-muted",
+					className: "ml-auto",
 					attributes: [h.OnClick(Message.ClickedCloseHistory())],
 				},
 				[icon(h, "XmarkIcon")],

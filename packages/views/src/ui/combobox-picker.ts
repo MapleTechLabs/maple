@@ -27,6 +27,8 @@ export type ComboboxPickerInputs = Readonly<{
 	renderItem?: (h: HtmlBuilder<Message>, value: string) => ReadonlyArray<Html | string>
 	itemClassName?: (value: string) => string | undefined
 	triggerClassName?: string
+	/** The trigger's size; `default` matches a Select beside it. */
+	triggerSize?: "sm" | "default"
 	/** The list's width: its own (`fixed`, the default) or the trigger's, for a picker filling a form field. */
 	popupWidth?: "fixed" | "trigger"
 	/** Places the trigger and, while open, the list portal. */
@@ -43,7 +45,7 @@ export const comboboxPicker = Submodel.defineView<Model, Message, ComboboxPicker
 			h,
 			{
 				variant: "outline",
-				size: "sm",
+				size: inputs.triggerSize ?? "default",
 				className: cn("min-w-0 max-w-full justify-between font-normal", inputs.triggerClassName),
 				slot: "combobox-trigger",
 				attributes: [
@@ -65,12 +67,14 @@ export const comboboxPicker = Submodel.defineView<Model, Message, ComboboxPicker
 				h.span(
 					[
 						h.Class(
-							cn("min-w-0 truncate", inputs.isPlaceholder === true && "text-muted-foreground"),
+							cn("min-w-0 truncate", inputs.isPlaceholder === true && "text-foreground-subtle"),
 						),
 					],
 					inputs.trigger,
 				),
-				icon(h, "ChevronDownIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
+				icon(h, "ChevronExpandYIcon", {
+					className: "-me-1 size-4 shrink-0 text-muted-foreground sm:size-3.5",
+				}),
 			],
 		)
 		const header = h.div(
@@ -112,13 +116,8 @@ export const comboboxPicker = Submodel.defineView<Model, Message, ComboboxPicker
 								inputs.popupWidth === "trigger" ? "w-(--anchor-width)" : "w-90",
 								"max-w-[calc(100vw-2rem)] overflow-hidden",
 							),
-							positionerClassName: "z-60",
 							listClassName: "max-h-72 overflow-y-auto p-1",
-							itemClassName: (value) =>
-								cn(
-									"min-h-7 grid-cols-[1rem_minmax(0,1fr)] text-xs",
-									inputs.itemClassName?.(value),
-								),
+							itemClassName: (value) => cn("min-h-7 text-xs", inputs.itemClassName?.(value)),
 							renderItem: (value) => inputs.renderItem?.(h, value) ?? [value],
 							trigger: { returnFocusId: triggerId, header },
 						}),

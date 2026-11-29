@@ -223,7 +223,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 			h.div(
 				[
 					h.Class(
-						"border-border bg-bg-elevated text-fg-muted flex justify-between gap-4 border-t px-3.5 py-2.5 text-[10px] uppercase tracking-wider",
+						"border-border bg-bg-elevated text-fg-muted flex justify-between gap-4 border-t px-3.5 py-2.5 text-[10px] uppercase tracking-caption",
 					),
 				],
 				[h.span([], ["checkout-api · 1m buckets"]), h.span([], ["same spans as the trace view"])],

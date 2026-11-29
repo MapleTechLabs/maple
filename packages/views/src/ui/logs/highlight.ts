@@ -9,10 +9,7 @@ const MAX_MATCHES = 40
  * Occurrences of `query` in `text` as alternating plain/match segments: one case-insensitive
  * substring, like the backend's `Body ILIKE`.
  */
-export const splitOnMatches = (
-	text: string,
-	query: string,
-): ReadonlyArray<{ text: string; match: boolean }> => {
+const splitOnMatches = (text: string, query: string): ReadonlyArray<{ text: string; match: boolean }> => {
 	const needle = Str.toLowerCase(Str.trim(query))
 	if (needle === "") return [{ text, match: false }]
 	const haystack = Str.toLowerCase(text)

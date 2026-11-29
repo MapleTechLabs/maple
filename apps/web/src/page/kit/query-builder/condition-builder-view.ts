@@ -136,6 +136,7 @@ const fieldPicker = (
 			isPlaceholder: row.key === "",
 			...(row.key === "" ? undefined : { tooltip: row.key }),
 			triggerClassName: "w-full max-w-80",
+			triggerSize: "sm",
 			renderItem: (itemH, value) => {
 				const item = byValue.get(value)
 				return item === undefined

@@ -97,7 +97,7 @@ const checksRows = (
 	nowMs: number,
 ): Html =>
 	checks.length === 0
-		? emptyMessage(h, { className: "rounded-md border bg-surface-well px-3 py-6" }, [
+		? emptyMessage(h, { bordered: true, fill: "well", size: "xs", className: "px-3 py-6" }, [
 				"The first scrape runs shortly after you save. Use Test to check the endpoint now.",
 			])
 		: panel(h, { tone: "background" }, [
@@ -263,9 +263,8 @@ export const targetDetails = (h: H, model: Model, target: V2ScrapeTarget, timeZo
 						button(
 							h,
 							{
-								variant: "ghost",
+								variant: "destructive-ghost",
 								size: "sm",
-								className: "text-destructive",
 								isDisabled: isManaged || isLocked,
 								attributes: [
 									h.OnClick(

@@ -343,7 +343,8 @@ const headerActions = (h: H, model: Model, inputs: ModalInputs): Html => {
 			{
 				variant: "outline",
 				size: "sm",
-				className: "font-mono text-2xs sm:text-2xs",
+				mono: true,
+				className: "text-2xs sm:text-2xs",
 				href: hrefOf(AppRoute.AgentSessions({ search: { tools: [inputs.tool], hasErrors: true } })),
 			},
 			[

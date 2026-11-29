@@ -23,6 +23,7 @@ import {
 import { spanTooltipContent } from "./span-tooltip"
 import { serviceLabel } from "../ui/service-label"
 import { hstack } from "../ui/stack"
+import { statusDot } from "../ui/status-dot"
 import { typography } from "../ui/typography"
 import { stripClass } from "../ui/rule"
 
@@ -36,11 +37,7 @@ const MINIMAP_ROW = 4
 
 const px = (value: number): string => `${value}px`
 
-const errorDot = <M>(h: HtmlBuilder<M>): Html =>
-	h.span([
-		h.AriaHidden(true),
-		h.Class("size-2.5 shrink-0 rounded-dot bg-severity-error [corner-shape:squircle]"),
-	])
+const errorDot = <M>(h: HtmlBuilder<M>): Html => statusDot(h, { tone: "crit", size: "xl" })
 
 const header = <M>(h: HtmlBuilder<M>, focused: Option.Option<SpanNode>, onReset: M): Html =>
 	hstack(h, { align: "center", justify: "between", className: stripClass("bar") }, [
@@ -131,7 +128,7 @@ const barClass = (
 	cn(
 		"absolute flex items-center overflow-hidden px-2 text-left font-mono text-2xs font-medium cursor-pointer transition-[filter,box-shadow] duration-100",
 		"hover:brightness-125 active:brightness-125 hover:z-10 active:z-10",
-		bar.span.statusCode === "Error" && "bg-severity-error text-on-fill",
+		bar.span.statusCode === "Error" && "bg-destructive-solid text-on-fill",
 		Option.contains(focusedId, bar.span.spanId) &&
 			"ring-2 ring-foreground ring-offset-1 ring-offset-background",
 		Option.contains(selectedId, bar.span.spanId) &&
@@ -284,7 +281,7 @@ const body = <M>(
 		[
 			hstack(
 				h,
-				{ align: "end", className: "sticky top-0 z-10 h-10 border-b bg-background/95 px-3 pb-2" },
+				{ align: "end", className: "sticky top-0 z-10 h-10 border-b bg-background px-3 pb-2" },
 				Arr.map(TICKS, (pct) =>
 					h.div(
 						[

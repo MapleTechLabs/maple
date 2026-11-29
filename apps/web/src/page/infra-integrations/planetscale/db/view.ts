@@ -237,7 +237,8 @@ const filterChipRail = (h: H, model: Model): ReadonlyArray<Html> => {
 				{
 					tone: "muted",
 					isMono: true,
-					className: "ml-1 text-3xs",
+					size: "3xs",
+					className: "ml-1",
 					onClick: Message.ClickedClearFilters(),
 				},
 				["Clear all"],

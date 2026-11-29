@@ -14,7 +14,7 @@ import type { MetricKeys } from "./metrics-body"
 // org's metrics for what was searched, and each picked metric's own keys.
 
 /** One metric picker entry: `name::type`, its label, and whether a sum is monotonic. */
-export const MetricOptionSchema = Schema.Struct({
+const MetricOptionSchema = Schema.Struct({
 	value: Schema.String,
 	label: Schema.String,
 	isMonotonic: Schema.Boolean,

@@ -316,7 +316,7 @@ const createdContent = (h: H, model: Model): ReadonlyArray<Html> => {
 			[
 				hstack(h, { gap: "1.5", wrap: true }, [
 					typography(h, { size: "sm", tone: "foreground", weight: "medium" }, [created.name]),
-					inlineCode(h, { variant: "plain", className: "text-2xs tracking-tight" }, [
+					inlineCode(h, { variant: "plain", size: "2xs", className: "tracking-tight" }, [
 						created.key_prefix,
 						"…",
 					]),

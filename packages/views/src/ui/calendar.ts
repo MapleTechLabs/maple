@@ -4,9 +4,8 @@ import * as Calendar from "foldkit/calendar"
 import * as Dom from "foldkit/dom"
 import { defineMessageUnion } from "foldkit/message"
 
-// Single mode: react-day-picker's state as a Submodel. The view is `calendar-view.ts`.
-// @foldkit/ui's Calendar is an activedescendant grid with a focusable table and ARIA rows that
-// react-day-picker does not render, so the DOM is ours; the date math is foldkit/calendar.
+// A single-date month calendar as a Submodel: the focused day, the selected day and keyboard moves.
+// The view is `calendar-view.ts`; the date math is foldkit/calendar.
 
 export const CalendarDate = Calendar.CalendarDate
 export type CalendarDate = Calendar.CalendarDate

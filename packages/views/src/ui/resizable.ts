@@ -11,13 +11,12 @@ import type { Html } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 
 /**
- * `react-resizable-panels` 4 (`@maple/ui/resizable`): one panel group, sizes in percent. Dragging
- * a handle moves the boundary between its two panels (the Mount turns pointer moves into
- * percent deltas from the drag start); arrows move it by 5, Home and End to the ends.
+ * `Resizable`: panels split by drag handles, sizes in percent of the group. Dragging a handle moves
+ * the boundary between its two panels; arrows move it by 5, Home and End to the ends.
  */
 
-export const Orientation = Schema.Literals(["horizontal", "vertical"])
-export type Orientation = typeof Orientation.Type
+const Orientation = Schema.Literals(["horizontal", "vertical"])
+type Orientation = typeof Orientation.Type
 
 export const Drag = Schema.Struct({ handleIndex: Schema.Number, startLayout: Schema.Array(Schema.Number) })
 
@@ -31,10 +30,10 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const KEYBOARD_STEP = 5
+const KEYBOARD_STEP = 5
 
 export const panelId = (id: string, index: number): string => `${id}-panel-${index}`
-export const handleId = (id: string, index: number): string => `${id}-handle-${index}`
+const handleId = (id: string, index: number): string => `${id}-handle-${index}`
 
 export const init = (id: string, orientation: Orientation, layout: ReadonlyArray<number>): Model => ({
 	id,

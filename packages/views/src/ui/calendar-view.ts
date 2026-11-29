@@ -7,8 +7,8 @@ import { defineView } from "foldkit/submodel"
 import { type CalendarDate, DayKey, gridWeeks, isoDay, Message, type Model, tabbableDay } from "./calendar"
 import { icon } from "./icon"
 
-// react-day-picker's DOM for `<Calendar mode="single">` (en-US): rdp-* classes, Maple's
-// `calendarClassNames`, the same ARIA labels. Day cells set one `class` attribute (S4).
+// The single-date calendar's month grid. It keeps react-day-picker's rdp-* classes and ARIA
+// labels; day cells set one `class` attribute (S4).
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const MONTH_NAMES = [

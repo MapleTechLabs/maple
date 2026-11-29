@@ -12,7 +12,8 @@ import {
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { rowFocusAttributes } from "./row-focus"
 
-// Icon + title + meta + trailing row.
+// `ListRow`: the standard list row (icon, title, meta, trailing), a link with `href`, with the
+// selection lane.
 
 type Child = Html | string
 

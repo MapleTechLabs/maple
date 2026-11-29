@@ -10,6 +10,9 @@ import {
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 
+// `ScrollArea`: a scroll region with the kit's thin custom scrollbar; `scrollRegion` is the plain
+// native one.
+
 /** Base UI hides the viewport's native scrollbar with this class and an injected rule (styles.css). */
 const DISABLE_SCROLLBAR = "base-ui-disable-scrollbar"
 

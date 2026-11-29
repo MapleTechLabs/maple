@@ -107,7 +107,7 @@ export const sidebarMenuStyles = "flex w-full min-w-0 flex-col gap-1"
 export const sidebarMenuItemStyles = "group/menu-item relative"
 
 export const sidebarMenuBadgeStyles = [
-	"pointer-events-none absolute right-1 flex h-5 min-w-5 select-none items-center justify-center rounded-lg px-1 font-medium text-sidebar-foreground text-xs tabular-nums",
+	"pointer-events-none absolute right-1 flex h-5 min-w-5 select-none items-center justify-center rounded-sm px-1 font-medium text-sidebar-foreground text-xs tabular-nums",
 	"peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[active=true]/menu-button:text-sidebar-accent-foreground",
 	"peer-data-[size=sm]/menu-button:top-1",
 	"peer-data-[size=default]/menu-button:top-1.5",

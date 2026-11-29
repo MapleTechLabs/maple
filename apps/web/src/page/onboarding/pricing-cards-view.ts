@@ -6,7 +6,7 @@ import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button, linkButton } from "@maple/views/ui/button"
 import { card, cardDescription, cardFooter, cardHeader, cardPanel, cardTitle } from "@maple/views/ui/card"
-import { badge, separator } from "@maple/views/ui/display"
+import { badge, subtleSeparator } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow, eyebrowVariants } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
@@ -135,13 +135,7 @@ const planCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 					...(isActive
 						? [badge(h, { variant: "secondary", size: "xs" }, ["Current"])]
 						: highlight !== null
-							? [
-									badge(
-										h,
-										{ variant: "secondary", size: "xs", className: "text-primary" },
-										[highlight],
-									),
-								]
+							? [badge(h, { variant: "live", size: "xs" }, [highlight])]
 							: []),
 				]),
 				hstack(h, { gap: "1", align: "baseline", className: "mt-3" }, [
@@ -163,7 +157,7 @@ const planCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 				h,
 				[
 					...(features.length > 0 ? [dataIncluded(h, features, true)] : []),
-					separator(h, "horizontal", "bg-border-subtle"),
+					subtleSeparator(h, "horizontal"),
 					platformFeatures(h, getPlanSlug(plan)),
 				],
 				CARD_PANEL_CLASS,
@@ -236,7 +230,7 @@ const enterpriseCard = (h: H): Html =>
 				h,
 				[
 					dataIncluded(h, ENTERPRISE_DATA_FEATURES, false),
-					separator(h, "horizontal", "bg-border-subtle"),
+					subtleSeparator(h, "horizontal"),
 					platformFeatures(h, "enterprise"),
 				],
 				CARD_PANEL_CLASS,

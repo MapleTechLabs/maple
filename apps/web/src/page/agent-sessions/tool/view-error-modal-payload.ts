@@ -142,10 +142,9 @@ const argumentsBlock = (
 			action: button(
 				h,
 				{
-					variant: "ghost",
-					size: "xs",
-					className:
-						"font-mono text-2xs text-muted-foreground hover:text-foreground active:text-foreground sm:text-2xs",
+					mono: true,
+					variant: "ghost-muted",
+					size: "2xs",
 					attributes: [h.OnClick(Message.ClickedCopyArguments({ text: row.arguments }))],
 				},
 				[copyLabel],
@@ -185,8 +184,7 @@ const argumentsBlock = (
 								h,
 								{
 									variant: "outline",
-									size: "xs",
-									className: "text-2xs sm:text-2xs",
+									size: "2xs",
 									attributes: [h.OnClick(Message.ToggledFullArguments())],
 								},
 								[isFull ? "Shorten" : "Show full payload"],
@@ -241,11 +239,9 @@ export const sampleBody = (h: H, model: Model, row: ToolErrorOccurrenceRow): Htm
 								"rounded-md border border-severity-error-a3 bg-severity-error/[0.07] px-3 py-2 font-mono",
 						},
 						[
-							eyebrow(
-								h,
-								{ variant: "label", className: "shrink-0 leading-4 text-severity-error" },
-								["What's wrong"],
-							),
+							eyebrow(h, { variant: "label", tone: "error", className: "shrink-0 leading-4" }, [
+								"What's wrong",
+							]),
 							typography(h, { size: "xs", tone: "soft", className: "leading-4" }, [
 								typography(h, { tone: "foreground", weight: "medium" }, [hint.subject]),
 								" ",

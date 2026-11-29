@@ -1,6 +1,7 @@
-import { getHttpInfo, HTTP_METHOD_COLORS } from "@maple/ui/lib/http"
+import { getHttpInfo } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
+import { httpMethodBadge } from "./http-method-badge"
 import { middleTruncate } from "./middle-truncate"
 
 // An HTTP span's method and route as one label.
@@ -51,17 +52,7 @@ export const httpSpanLabel = <M>(h: HtmlBuilder<M>, options: HttpSpanLabelOption
 			h.Title(`${isClient ? "Outgoing → " : ""}${route}`),
 		],
 		[
-			h.span(
-				[
-					h.Class(
-						cn(
-							"shrink-0 inline-flex items-center gap-0.5 rounded-sm px-1 py-0.5 text-3xs font-semibold leading-none text-on-fill",
-							HTTP_METHOD_COLORS[info.method] ?? "bg-http-options",
-						),
-					),
-				],
-				[...(isClient ? [outgoingGlyph(h)] : []), info.method],
-			),
+			httpMethodBadge(h, { method: info.method, leading: isClient ? outgoingGlyph(h) : undefined }),
 			middleTruncate(h, { text: route, tail: 16, className: options.textClassName }),
 		],
 	)

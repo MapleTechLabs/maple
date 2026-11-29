@@ -87,7 +87,6 @@ export const customizeControls = <M>(
 					{
 						size: "sm",
 						variant: "ghost",
-						className: "text-xs",
 						isDisabled: isLocked || model.worldState !== "ready" || model.isFailed,
 						attributes: [h.OnClick(toMessage(Message.ClickedCustomize()))],
 					},
@@ -141,7 +140,6 @@ export const customizeControls = <M>(
 			{
 				size: "sm",
 				variant: "default",
-				className: "text-xs",
 				attributes: [h.OnClick(toMessage(Message.ClickedDoneCustomizing()))],
 			},
 			["Done"],

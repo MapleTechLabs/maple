@@ -3,7 +3,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { label } from "@maple/views/ui/label"
 import { heading } from "@maple/views/ui/heading"
 import { alert, alertDescription } from "@maple/views/ui/alert"
-import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import * as Checkbox from "@maple/views/ui/checkbox"
 import { formDialog } from "@maple/views/ui/form-dialog"
 import { icon } from "@maple/views/ui/icon"
@@ -53,23 +53,18 @@ const accountSection = (h: H, account: ZoneChoice, query: string, isMulti: boole
 	const watched = Arr.filter(account.zones, (zone) => zone.watched).length
 	const switchInputId = `cf-zones-new-${account.accountId}`
 	const selectLink = (label: string, value: boolean) =>
-		button(
+		textLink(
 			h,
 			{
-				variant: "link",
 				size: "xs",
-				className: "h-auto p-0 text-xs font-normal",
+				weight: "normal",
 				isDisabled: shown.length === 0,
-				attributes: [
-					h.OnClick(
-						toHub(
-							CloudflareMessage.ClickedSetAccountZones({
-								accountId: account.accountId,
-								watched: value,
-							}),
-						),
-					),
-				],
+				onClick: toHub(
+					CloudflareMessage.ClickedSetAccountZones({
+						accountId: account.accountId,
+						watched: value,
+					}),
+				),
 			},
 			[label],
 		)

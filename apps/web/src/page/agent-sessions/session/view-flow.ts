@@ -121,7 +121,7 @@ const laneLabel = (h: H, lane: FlowLane): Html => {
 			h.div(
 				[h.Class("pointer-events-none w-28 text-xs")],
 				[
-					eyebrow(h, { as: "p", className: "text-primary" }, ["Turn ", String(lane.turn.index)]),
+					eyebrow(h, { as: "p", tone: "primary" }, ["Turn ", String(lane.turn.index)]),
 					h.p(
 						[
 							h.Class(

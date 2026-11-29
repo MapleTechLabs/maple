@@ -138,7 +138,7 @@ const spendTile = (h: H, model: Model): Html => {
 			value: "Unavailable",
 			valueClassName: "text-base",
 			compact: true,
-			action: textLink(h, { tone: "muted", className: "text-2xs", onClick: Message.ClickedRetry() }, [
+			action: textLink(h, { size: "2xs", tone: "muted", onClick: Message.ClickedRetry() }, [
 				"Try again",
 			]),
 			subline: "Couldn't load the spend limit",
@@ -163,12 +163,7 @@ const spendTile = (h: H, model: Model): Html => {
 		action: gatedControl(h, model, "security_audit:run", (isDisabled) =>
 			textLink(
 				h,
-				{
-					tone: "muted",
-					className: "text-2xs",
-					onClick: Message.ClickedSpendAndModels(),
-					isDisabled,
-				},
+				{ size: "2xs", tone: "muted", onClick: Message.ClickedSpendAndModels(), isDisabled },
 				["Edit limit"],
 			),
 		),
@@ -618,11 +613,7 @@ const topFindingsPanel = (h: H, model: Model, targets: ReadonlyArray<SecurityAud
 			title: "Open leads",
 			action: textLink(
 				h,
-				{
-					tone: "muted",
-					className: "text-xs",
-					href: hrefOf(AppRoute.SecurityCodeFindings({ search: {} })),
-				},
+				{ size: "xs", tone: "muted", href: hrefOf(AppRoute.SecurityCodeFindings({ search: {} })) },
 				["All findings"],
 			),
 		}),

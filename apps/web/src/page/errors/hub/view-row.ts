@@ -67,41 +67,43 @@ type H = HtmlBuilder<Message>
 
 /** The column labels; the select lane carries the page-wide checkbox once rows exist. */
 export const signalHeader = (h: H, selection: HeaderSelection | null): Html =>
-	eyebrow(
-		h,
-		{ as: "div", className: cn(ROW_SHELL, "h-7 border-b border-border-subtle bg-surface-sunken") },
-		[
-			h.span(
-				[h.Class(cn(LANE.select, "flex items-center justify-center"))],
-				selection === null
-					? []
-					: Checkbox.view(h, {
-							model: { isChecked: selection === "all" },
-							toParentMessage: () => Message.ToggledAllRows(),
-							id: "errors-select-all",
-							inputId: "errors-select-all-input",
-							isIndeterminate: selection === "some",
-							ariaLabel: selection === "all" ? "Deselect all errors" : "Select all errors",
-						}),
-			),
-			h.span([h.Class(LANE.severity)], []),
-			h.span([h.Class(LANE.identity)], ["Issue"]),
-			activityHeader(h, "Activity"),
-			h.span(
-				[h.Class(LANE.volume)],
-				[h.span([h.Class(LANE.spark)], ["Trend · 24h"]), h.span([h.Class(LANE.count)], ["Events"])],
-			),
-			h.span([h.Class(LANE.service)], ["Service"]),
-			h.span([h.Class(LANE.state)], ["Status"]),
-			// The avatar lane is narrower than its label: the label runs left into Status's spare width,
-			// so it only shows where that lane does.
-			h.span(
-				[h.Class(cn(LANE.actor, "flex justify-end whitespace-nowrap"))],
-				[h.span([h.Class("hidden @3xl/page:inline")], ["Assignee"])],
-			),
-			h.span([h.Class(cn(LANE.lastSeen, "text-right"))], ["Last seen"]),
-		],
+	h.div(
+		[h.Class("h-7 border-b border-border-subtle bg-surface-sunken")],
+		[signalHeaderLabels(h, selection)],
 	)
+
+const signalHeaderLabels = (h: H, selection: HeaderSelection | null): Html =>
+	eyebrow(h, { as: "div", className: cn(ROW_SHELL, "h-full") }, [
+		h.span(
+			[h.Class(cn(LANE.select, "flex items-center justify-center"))],
+			selection === null
+				? []
+				: Checkbox.view(h, {
+						model: { isChecked: selection === "all" },
+						toParentMessage: () => Message.ToggledAllRows(),
+						id: "errors-select-all",
+						inputId: "errors-select-all-input",
+						isIndeterminate: selection === "some",
+						ariaLabel: selection === "all" ? "Deselect all errors" : "Select all errors",
+					}),
+		),
+		h.span([h.Class(LANE.severity)], []),
+		h.span([h.Class(LANE.identity)], ["Issue"]),
+		activityHeader(h, "Activity"),
+		h.span(
+			[h.Class(LANE.volume)],
+			[h.span([h.Class(LANE.spark)], ["Trend · 24h"]), h.span([h.Class(LANE.count)], ["Events"])],
+		),
+		h.span([h.Class(LANE.service)], ["Service"]),
+		h.span([h.Class(LANE.state)], ["Status"]),
+		// The avatar lane is narrower than its label: the label runs left into Status's spare width,
+		// so it only shows where that lane does.
+		h.span(
+			[h.Class(cn(LANE.actor, "flex justify-end whitespace-nowrap"))],
+			[h.span([h.Class("hidden @3xl/page:inline")], ["Assignee"])],
+		),
+		h.span([h.Class(cn(LANE.lastSeen, "text-right"))], ["Last seen"]),
+	])
 
 /** The activity lane's slots, so the header and skeleton keep the rows' widths. */
 const activityHeader = (h: H, label = ""): Html =>

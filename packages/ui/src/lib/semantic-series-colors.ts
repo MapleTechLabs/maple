@@ -1,5 +1,5 @@
 import { getIdentityColorBySlot, getIdentitySlot, IDENTITY_SLOT_COUNT } from "./colors"
-import { HTTP_METHOD_HEX } from "./http"
+import { HTTP_METHOD_SERIES_HEX } from "./http"
 import { SEVERITY_COLORS } from "./severity"
 import { Option, String as Str } from "effect"
 
@@ -71,7 +71,7 @@ function detectColor(key: string): string | null {
 	const severity = SEVERITY_COLORS[Str.toUpperCase(lower)]
 	if (severity) return severity
 
-	const method = HTTP_METHOD_HEX[Str.toUpperCase(lower)]
+	const method = HTTP_METHOD_SERIES_HEX[Str.toUpperCase(lower)]
 	if (method) return method
 
 	if (lower in AGGREGATE_COLORS) return AGGREGATE_COLORS[lower] ?? null

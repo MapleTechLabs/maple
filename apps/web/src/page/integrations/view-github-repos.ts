@@ -46,7 +46,9 @@ const repoLink = (h: H, repo: GithubRepoSummary): Html =>
 			{
 				href: repo.htmlUrl,
 				tone: "inherit",
-				className: "group max-w-full truncate text-sm font-medium",
+				weight: "medium",
+				size: "sm",
+				className: "group max-w-full truncate",
 				attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 			},
 			[
@@ -345,9 +347,9 @@ export const repositoriesPanels = (
 									h,
 									{
 										href: "https://github.com/settings/installations",
-										tone: "inherit",
-										className:
-											"inline font-medium underline hover:text-foreground active:text-foreground",
+										tone: "muted",
+										weight: "medium",
+										className: "inline underline",
 										attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 									},
 									["Maple GitHub App"],

@@ -112,7 +112,7 @@ const expansion = (
 						{
 							variant: "outline",
 							size: "sm",
-							className: "h-6.5 gap-1.5 text-xs",
+							className: "h-6.5 gap-1.5",
 							href: `${hrefOf(AppRoute.Trace({ traceId: span.traceId, search: {} }))}${orderedSearch(
 								[
 									["t", span.timestamp],

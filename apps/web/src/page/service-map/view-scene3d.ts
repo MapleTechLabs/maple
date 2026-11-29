@@ -153,7 +153,7 @@ const perspectiveBar = <M>(
 			{
 				size: "sm",
 				variant: "ghost",
-				className: "ml-auto text-xs",
+				className: "ml-auto",
 				attributes: [
 					h.AriaPressed(String(flowing)),
 					h.OnClick(toMessage(Message.ClickedTraffic({ isFlowing: flowing }))),

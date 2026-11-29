@@ -1,5 +1,5 @@
 import * as Animation from "@foldkit/ui/animation"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Dom, Update } from "foldkit"
 import { Align, Side } from "./position"
 
@@ -20,6 +20,27 @@ export const popupId = (id: string): string => `${id}-popup`
 export const triggerId = (id: string): string => `${id}-trigger`
 export const portalId = (id: string): string => `${id}-portal`
 
+/**
+ * Escape on a hover-opened popup's trigger stops there while the trigger is marked
+ * `data-popup-open`, so an enclosing dialog stays open (`containEscape` for the trigger).
+ */
+export const containTriggerEscape = (triggerElementId: string): Stream.Stream<never> =>
+	Stream.callback<never>(() =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const trigger = document.getElementById(triggerElementId)
+				const onKeyDown = (event: KeyboardEvent) => {
+					if (event.key === "Escape" && trigger?.hasAttribute("data-popup-open") === true) {
+						event.stopPropagation()
+					}
+				}
+				trigger?.addEventListener("keydown", onKeyDown)
+				return { trigger, onKeyDown }
+			}),
+			({ trigger, onKeyDown }) => Effect.sync(() => trigger?.removeEventListener("keydown", onKeyDown)),
+		).pipe(Effect.andThen(Effect.never)),
+	)
+
 export const initPopup = (
 	id: string,
 	options: Readonly<{ isOpen?: boolean; side: Side; align: Align }>,
@@ -34,16 +55,18 @@ export const initPopup = (
 /**
  * Lifts the Animation transition into a component whose Model embeds `PopupState` fields and
  * whose Message has `GotAnimationMessage`: show/hide on open/close, wait for the exit transition.
+ * `exitSelector` names the element that carries the exit transition when it is not the popup.
  */
 export const makeTransition = <Model extends PopupState, Message>(
 	toParentMessage: (message: Animation.Message) => Message,
 	commandName: string,
+	exitSelector: (id: string) => string = (id) => `#${CSS.escape(popupId(id))}`,
 ) => {
 	const WaitForExit = Command.define(commandName, {
 		args: { id: Schema.String, generation: Schema.Number },
 		messages: [Animation.Message.EndedAnimation],
 		execute: ({ id, generation }) =>
-			Dom.waitForAnimationSettled(`#${CSS.escape(popupId(id))}`).pipe(
+			Dom.waitForAnimationSettled(exitSelector(id)).pipe(
 				Effect.as(Animation.Message.EndedAnimation({ generation })),
 			),
 	})

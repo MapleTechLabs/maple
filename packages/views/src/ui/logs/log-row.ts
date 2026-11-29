@@ -16,6 +16,8 @@ import type { CopyStatus } from "../copy-button"
 import { logRowExpanded } from "./log-row-expanded"
 import type { Density } from "./viewer"
 
+// One virtualized log row in the stream, placed at its offset.
+
 /** The handlers a row raises, so the row view stays independent of the stream's Message union. */
 export interface RowEvents<Message> {
 	readonly clickedRow: (index: number) => Message

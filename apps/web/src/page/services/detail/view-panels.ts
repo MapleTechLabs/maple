@@ -42,7 +42,7 @@ export const PANEL_ROW_CLASS = "gap-2.5 rounded-sm px-2 text-sm"
 
 /** Jumps from an Overview card to the full tab. */
 export const viewAllButton = (h: H, onClick: Message): Html =>
-	textLink(h, { className: "text-xs", onClick }, ["View all →"])
+	textLink(h, { size: "xs", onClick }, ["View all →"])
 
 const PANEL_LIMIT = 5
 const SPARKLINE_MODEL = Chart.init()

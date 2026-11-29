@@ -201,7 +201,7 @@ const diagnosed = <M>(h: HtmlBuilder<M>, investigation: V2Investigation): Html =
 		h,
 		"bg-primary",
 		[
-			eyebrow(h, { as: "div", className: "text-primary" }, ["Suspected cause"]),
+			eyebrow(h, { as: "div", tone: "primary" }, ["Suspected cause"]),
 			verdictHeading(h, heading ?? ""),
 			body(h, heading, report.summary),
 			mechanism(h, heading, report.suspectedCause),
@@ -354,7 +354,7 @@ const investigating = <M>(h: HtmlBuilder<M>, investigation: V2Investigation, now
 		h,
 		"bg-primary",
 		[
-			eyebrow(h, { as: "div", className: "flex flex-wrap items-center gap-2 text-primary" }, [
+			eyebrow(h, { as: "div", tone: "primary", className: "flex flex-wrap items-center gap-2" }, [
 				hstack(h, { gap: "1.5", as: "span" }, [statusDot(h, { tone: "live" }), "Investigating"]),
 			]),
 			verdictHeading(h, "Maple is gathering evidence."),
@@ -380,7 +380,7 @@ const failed = <M>(h: HtmlBuilder<M>, investigation: V2Investigation, nowMs: num
 		h,
 		"bg-severity-error",
 		[
-			eyebrow(h, { as: "div", className: "text-severity-error" }, ["No diagnosis"]),
+			eyebrow(h, { as: "div", tone: "error" }, ["No diagnosis"]),
 			verdictHeading(h, "The pass ended without a diagnosis"),
 			typography(h, { size: "sm", tone: "muted", as: "p", className: "leading-6" }, [
 				"No report was recorded. Retry to run the pass again.",
@@ -397,9 +397,10 @@ const failed = <M>(h: HtmlBuilder<M>, investigation: V2Investigation, nowMs: num
 							badge(
 								h,
 								{
+									variant: "crit",
 									size: "xs",
 									mono: true,
-									className: "mt-0.5 bg-severity-error-a2 text-severity-error",
+									className: "mt-0.5",
 								},
 								["reason"],
 							),
@@ -472,7 +473,7 @@ const inconclusive = <M>(h: HtmlBuilder<M>, investigation: V2Investigation): Htm
 		h,
 		"bg-severity-warn",
 		[
-			eyebrow(h, { as: "div", className: "flex flex-wrap items-center gap-2 text-severity-warn" }, [
+			eyebrow(h, { as: "div", tone: "warning", className: "flex flex-wrap items-center gap-2" }, [
 				"Partial result",
 				typography(h, { tone: "faint", attributes: [h.AriaHidden(true)] }, ["·"]),
 				h.span([], ["No cause established"]),

@@ -222,6 +222,12 @@ export type ViewInputs = Readonly<{
 	bare?: Readonly<{ positionerClassName: string; popupClassName: string }>
 	/** Placed against this element while the trigger is hidden. */
 	fallbackAnchorSelector?: string | undefined
+	/** The content renders `popoverTitle`, which then names the popup. */
+	hasTitle?: boolean
+	/** The content renders `popoverDescription`, which then describes the popup. */
+	hasDescription?: boolean
+	/** The popup's name when it has no `popoverTitle`. */
+	ariaLabel?: string
 }>
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
@@ -284,12 +290,11 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 					focusGuard(h, "inside"),
 					h.div(
 						[
-							...(inputs.bare === undefined
-								? [
-										h.AriaDescribedBy(descriptionId(model.id)),
-										h.AriaLabelledBy(titleId(model.id)),
-									]
+							...(inputs.hasDescription === true
+								? [h.AriaDescribedBy(descriptionId(model.id))]
 								: []),
+							...(inputs.hasTitle === true ? [h.AriaLabelledBy(titleId(model.id))] : []),
+							...(inputs.ariaLabel === undefined ? [] : [h.AriaLabel(inputs.ariaLabel)]),
 							h.Class(inputs.bare?.popupClassName ?? cn(popoverPopupStyles, inputs.className)),
 							...placement,
 							h.DataAttribute("base-ui-focusable", ""),

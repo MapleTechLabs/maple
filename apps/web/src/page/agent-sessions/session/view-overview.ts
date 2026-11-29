@@ -9,7 +9,7 @@ import { formatDuration, formatNumber } from "@maple/ui/lib/format"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import { separator } from "@maple/views/ui/display"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
@@ -93,7 +93,7 @@ const ledgerHeader = (h: H, summary: SessionSummary): Html => {
 }
 
 const ledgerColumns = (h: H, axis: SessionAxis): Html =>
-	eyebrow(h, { as: "div", className: "flex items-end gap-4 border-border border-b pb-2" }, [
+	eyebrow(h, { as: "div", className: "flex items-end gap-4 border-b pb-2" }, [
 		h.span([h.Class(LEDGER_NAME)], ["Tool"]),
 		h.span([h.Class(LEDGER_COUNT)], ["Calls"]),
 		h.span([h.Class(LEDGER_COUNT)], ["Fail"]),
@@ -181,13 +181,13 @@ const failedCallRow = (h: H, model: Model, event: SessionToolCall, sessionStartM
 			...(event.errorDetail === undefined
 				? []
 				: [typography(h, { size: "xs", tone: "muted", className: "min-w-0" }, [event.errorDetail])]),
-			button(
+			textLink(
 				h,
 				{
-					variant: "link",
-					size: "sm",
-					className: "ml-auto h-auto p-0 text-xs",
-					attributes: [h.AriaHasPopup("dialog"), h.OnClick(openSpan(model, event.spanId))],
+					size: "xs",
+					className: "ml-auto",
+					onClick: openSpan(model, event.spanId),
+					attributes: [h.AriaHasPopup("dialog")],
 				},
 				["Open span", icon(h, "ArrowRightIcon")],
 			),

@@ -80,9 +80,9 @@ const toolGroup = (h: H, group: McpToolGroup, isOpen: boolean, isShowingAll: boo
 								button(
 									h,
 									{
-										variant: "ghost",
+										variant: "ghost-muted",
 										size: "xs",
-										className: "-ml-2 mt-1 text-muted-foreground",
+										className: "-ml-2 mt-1",
 										attributes: [
 											h.OnClick(Message.ClickedShowAllTools({ groupId: group.id })),
 										],

@@ -58,7 +58,7 @@ const jsonLd = {
 };
 
 const backLink =
-    "inline-flex items-center gap-1.5 font-mono text-xs text-fg-muted transition-colors hover:text-primary";
+    "inline-flex items-center gap-1.5 font-mono text-xs text-fg-muted hover:text-primary";
 ---
 
 <Layout title={pageTitle} description={description} image={cover} ogType="article" alternates={["en"]}>
@@ -82,11 +82,11 @@ const backLink =
                             <span aria-hidden="true">←</span> all customer stories
                         </a>
 
-                        <div class="mt-[22px] flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs tabular-nums tracking-[0.02em] text-fg-muted">
+                        <div class="mt-[22px] flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs tabular-nums text-fg-muted">
                             {customer && (
                                 <span class="inline-flex items-center gap-2 text-fg">
                                     {Logo && <Logo class="h-5 w-auto" />}
-                                    <span class="font-display text-sm font-semibold tracking-[-0.01em]">{customer.data.name}</span>
+                                    <span class="font-display text-sm font-semibold">{customer.data.name}</span>
                                 </span>
                             )}
                             <span aria-hidden="true" class="opacity-50">·</span>
@@ -95,7 +95,7 @@ const backLink =
                             <span>{minutes} min read</span>
                         </div>
 
-                        <h1 class="mt-3.5 font-display text-[clamp(30px,4.5vw,44px)] font-semibold leading-[1.08] tracking-[-0.025em] text-balance text-foreground">
+                        <h1 class="mt-3.5 font-display text-[clamp(30px,4.5vw,44px)] font-semibold leading-[1.08] tracking-tight text-balance text-foreground">
                             {title}
                         </h1>
                         <p class="mt-5 font-display text-[17px] leading-[1.65] text-pretty text-fg-muted">{description}</p>
@@ -114,7 +114,7 @@ const backLink =
                             >
                                 {highlights.map((h) => (
                                     <li class="flex flex-col gap-1.5 bg-card px-4 py-5 md:px-5">
-                                        <span class="font-display text-[clamp(22px,3vw,30px)] font-semibold leading-none tracking-[-0.02em] tabular-nums text-foreground">{h.value}</span>
+                                        <span class="font-display text-[clamp(22px,3vw,30px)] font-semibold leading-none tracking-tight tabular-nums text-foreground">{h.value}</span>
                                         <span class="text-xs leading-snug text-fg-muted">{h.label}</span>
                                     </li>
                                 ))}
@@ -129,7 +129,7 @@ const backLink =
 
                         {hasToc && (
                             <details class="group mt-10 border border-border lg:hidden">
-                                <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted [&::-webkit-details-marker]:hidden">
+                                <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-mono text-[10px] uppercase tracking-overline text-fg-muted [&::-webkit-details-marker]:hidden">
                                     On this page
                                     <span class="transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
                                 </summary>
@@ -150,7 +150,7 @@ const backLink =
                             <button
                                 type="button"
                                 data-copy-link
-                                class="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-mono text-xs text-fg-muted transition-colors hover:text-primary"
+                                class="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-mono text-xs text-fg-muted hover:text-primary"
                             >
                                 <span data-copy-label>copy link</span>
                                 <span aria-hidden="true">⌁</span>
@@ -174,7 +174,7 @@ const backLink =
                 <div class="mb-[22px] flex items-center gap-3">
                     <span class="font-mono text-xs text-primary">#</span>
                     <span class="h-px w-9 shrink-0 bg-border" aria-hidden="true"></span>
-                    <h2 class="m-0 font-display text-xl font-semibold tracking-[-0.015em] text-foreground">More customer stories</h2>
+                    <h2 class="m-0 font-display text-xl font-semibold text-foreground">More customer stories</h2>
                 </div>
                 <div class="grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
                     {readNext.map((s) => (

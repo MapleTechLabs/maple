@@ -35,12 +35,10 @@ const progressChip = (h: H, completed: number, total: number): Html =>
 		h,
 		{
 			pill: true,
-			size: "xs",
+			size: "dense",
 			mono: true,
-			className: cn(
-				"text-2xs font-semibold sm:text-2xs",
-				completed === total ? "bg-primary text-primary-foreground" : "bg-primary-a2 text-primary",
-			),
+			variant: completed === total ? "default" : "live",
+			weight: "semibold",
 		},
 		[String(completed), "/", String(total)],
 	)
@@ -86,7 +84,8 @@ const rewardCallout = (h: H, checklist: V2OnboardingChecklist): Html =>
 					h,
 					{
 						label: "Got it",
-						className: "-mt-1 shrink-0 text-muted-foreground",
+						variant: "ghost-muted",
+						className: "-mt-1 shrink-0",
 						attributes: [h.OnClick(Message.ClickedGotIt())],
 					},
 					[icon(h, "XmarkIcon")],
@@ -199,8 +198,8 @@ export const checklistPanel = (h: H, model: Model, checklist: V2OnboardingCheckl
 						meter(h, {
 							value: progress,
 							minVisible: 0,
-							className: "bg-primary-a2",
-							fillClassName: "bg-primary",
+							tone: "live",
+							track: "tone",
 						}),
 					],
 				),

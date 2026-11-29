@@ -126,7 +126,8 @@ export const windowRow = (
 						{
 							href: windowSilencesHref(window.id),
 							tone: "muted",
-							className: "self-start text-xs",
+							size: "xs",
+							className: "self-start",
 						},
 						["Occurrences"],
 					),

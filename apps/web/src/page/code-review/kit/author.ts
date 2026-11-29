@@ -9,7 +9,8 @@ export const authorAvatar = <M>(h: HtmlBuilder<M>, login: string, className?: st
 	avatarFallback(
 		h,
 		{
-			className: cn("size-[18px] text-4xs", className),
+			size: "xs",
+			className: cn("size-[18px]", className),
 			imageUrl: `https://github.com/${encodeURIComponent(login)}.png?size=64`,
 		},
 		Str.toUpperCase(Str.slice(0, 1)(login)),

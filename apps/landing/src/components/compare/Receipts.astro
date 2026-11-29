@@ -63,9 +63,9 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 		{/* The heading shares its row with the overview's totals: the volumes the plan meters, as the app shows them. */}
 		<div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_30rem] lg:items-start lg:gap-16">
 			<div class="min-w-0">
-				<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cmp_price_eyebrow()}</p>
+				<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_price_eyebrow()}</p>
 				<h2
-					class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+					class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 				>
 					{m.cmp_price_title()}
 				</h2>
@@ -75,7 +75,7 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 		</div>
 
 		<p class="mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12.5px]">
-			<span class="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-fg-muted">{m.cmp_price_workload()}</span>
+			<span class="font-mono text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_price_workload()}</span>
 			<span class="font-mono text-fg">{workload}</span>
 		</p>
 
@@ -85,7 +85,7 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 					<article class="flex flex-col bg-bg p-6 md:p-8" aria-label={`${receipt.name} estimate`}>
 						<h3
 							class:list={[
-								"font-mono text-[10px] font-medium uppercase tracking-[0.14em]",
+								"font-mono text-[10px] font-medium uppercase tracking-overline",
 								receipt.accent ? "text-primary" : "text-fg-muted",
 							]}
 						>
@@ -94,7 +94,7 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 						<p class="mt-4 flex items-baseline gap-2">
 							<span
 								class:list={[
-									"font-mono text-4xl font-medium tabular-nums tracking-[-0.03em] md:text-5xl",
+									"font-mono text-4xl font-medium tabular-nums tracking-tight md:text-5xl",
 									receipt.accent ? "text-primary" : "text-fg",
 								]}
 							>
@@ -115,7 +115,7 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 									</tr>
 								))}
 								<tr class="border-t border-border">
-									<th scope="row" class="pt-3 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-fg-muted">
+									<th scope="row" class="pt-3 text-left text-[11px] font-medium uppercase tracking-overline text-fg-muted">
 										Total
 									</th>
 									<td class="pt-3 text-right font-mono tabular-nums text-fg">
@@ -139,7 +139,7 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 		</p>
 
 		<div id="calculator" class="mt-14 scroll-mt-28 md:mt-16">
-			<p class="mb-4 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cmp_price_adjust()}</p>
+			<p class="mb-4 text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_price_adjust()}</p>
 			<PricingCalculator competitor={vendor} compact client:visible />
 		</div>
 
@@ -148,34 +148,3 @@ const money = (amount: number) => (amount === 0 ? m.cmp_price_free() : formatLin
 		</p>
 	</div>
 </section>
-
-<style is:global>
-	/* The calculator island's range inputs: same rules the pricing page carries. */
-	.slider-input::-webkit-slider-thumb {
-		-webkit-appearance: none;
-		appearance: none;
-		width: 14px;
-		height: 14px;
-		border-radius: 9999px;
-		background: var(--primary);
-		cursor: pointer;
-		position: relative;
-		z-index: 2;
-	}
-	.slider-input::-moz-range-thumb {
-		width: 14px;
-		height: 14px;
-		border-radius: 9999px;
-		border: none;
-		background: var(--primary);
-		cursor: pointer;
-		position: relative;
-		z-index: 2;
-	}
-	.slider-input:focus {
-		outline: none;
-	}
-	.slider-input:focus-visible::-webkit-slider-thumb {
-		box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 35%, transparent);
-	}
-</style>

@@ -11,8 +11,8 @@ import { statusDot } from "@maple/views/ui/status-dot"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 
-// Sentence cards: a form that reads top to bottom as one sentence ("When ... Alert when ...
-// Notify ... Name"), each card a clause. No numbers: a status dot on a rail joins them.
+// Sentence cards: a form that reads top to bottom as one sentence, each card a clause joined by a
+// status rail ("When ... Alert when ... Notify ... Name"). No numbers: a status dot marks each card.
 
 export type SentenceCardStatus = "done" | "missing"
 

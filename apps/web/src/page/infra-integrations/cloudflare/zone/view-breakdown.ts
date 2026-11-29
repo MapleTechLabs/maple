@@ -229,7 +229,8 @@ const stored = (
 							{
 								tone: "muted",
 								isMono: true,
-								className: "ml-auto text-3xs",
+								size: "3xs",
+								className: "ml-auto",
 								onClick: Message.ClickedSearchLive(),
 							},
 							["Search all ", dimension.noun, " in Cloudflare"],
@@ -437,8 +438,7 @@ export const breakdownPanel = (
 										variant: "meta",
 										size: "xs",
 										mono: true,
-										className:
-											"bg-surface-well font-normal hover:text-foreground active:text-foreground",
+										weight: "normal",
 										onClick: Message.ClickedLeaveLive(),
 									},
 									["live", icon(h, "XmarkIcon")],

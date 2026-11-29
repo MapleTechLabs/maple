@@ -71,7 +71,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					titleContent: vstack(h, { gap: "1" }, [
-						pageTitle(h, { className: "leading-8" }, ["Templates"]),
+						pageTitle(h, { leading: "row" }, ["Templates"]),
 						...(isLoaded && metrics !== null ? [summary(h, readyCount, listed.length)] : []),
 					]),
 					fill: true,

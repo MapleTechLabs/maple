@@ -179,11 +179,11 @@ const issueIdCopy = (h: H, model: Model, id: string): Html =>
 	button(
 		h,
 		{
-			variant: "ghost",
+			variant: "ghost-muted",
 			size: "xs",
+			mono: true,
 			slot: "tooltip-trigger",
-			className:
-				"group/copy -mr-1.5 px-1.5 font-mono tabular-nums text-muted-foreground hover:text-foreground active:text-foreground",
+			className: "group/copy -mr-1.5 px-1.5 tabular-nums",
 			attributes: [
 				h.OnClick(
 					Message.GotIssueIdCopyMessage({ message: CopyButton.Message.ClickedCopy({ text: id }) }),

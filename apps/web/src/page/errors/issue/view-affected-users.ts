@@ -42,7 +42,7 @@ const userList = (h: H, users: ErrorIssueAffectedUsersResponse["users"], search:
 					{
 						href: affectedUserHref(user.userId, search),
 						isMono: true,
-						className: "min-w-0 text-xs",
+						className: "min-w-0",
 						attributes: [h.Title(user.userId)],
 					},
 					[

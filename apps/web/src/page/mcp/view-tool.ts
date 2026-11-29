@@ -215,11 +215,7 @@ const failures = <M>(h: HtmlBuilder<M>, data: McpToolDetail, options: ToolBodyOp
 				toolTableBody(
 					h,
 					data.errorGroups.length === 0
-						? [
-								emptyMessage(h, { className: "py-8 font-mono" }, [
-									"No failed calls in this window",
-								]),
-							]
+						? [emptyMessage(h, { mono: true }, ["No failed calls in this window"])]
 						: Arr.map(data.errorGroups, (group) => errorRow(h, group, data.errors, options)),
 				),
 			]),

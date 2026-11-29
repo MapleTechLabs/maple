@@ -104,7 +104,8 @@ const identityBar = (h: H, model: IdentityView, session: ReplayDetail, timeZone:
 					href: session.urlInitial,
 					tone: "muted",
 					isMono: true,
-					className: "hidden min-w-0 max-w-64 gap-1.5 text-xs sm:inline-flex",
+					size: "xs",
+					className: "hidden min-w-0 max-w-64 gap-1.5 sm:inline-flex",
 					attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 				},
 				[

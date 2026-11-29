@@ -105,7 +105,7 @@ export const historyTab = (
 													{
 														variant: "outline",
 														className:
-															"min-w-0 max-w-[160px] shrink justify-start text-xs",
+															"min-w-0 max-w-[160px] shrink justify-start",
 														attributes: [h.Title(groupKey)],
 													},
 													[typography(h, { truncate: true }, [groupKey])],
@@ -113,7 +113,8 @@ export const historyTab = (
 												meter(h, {
 													value: count,
 													max: maxContributorCount,
-													className: "h-2 flex-1 bg-muted",
+													track: "muted",
+													className: "h-2 flex-1",
 													fillClassName:
 														count === maxContributorCount
 															? "bg-severity-error"
@@ -283,7 +284,9 @@ const incidentRow = (
 						h,
 						{
 							href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: {} })),
-							className: "text-xs font-normal underline-offset-4",
+							weight: "normal",
+							size: "xs",
+							className: "underline-offset-4",
 						},
 						["View"],
 					)

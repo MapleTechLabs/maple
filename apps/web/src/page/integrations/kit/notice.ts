@@ -7,7 +7,7 @@ export const integrationNotice = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{ message: Html | string; action?: Html | undefined }>,
 ): Html =>
-	panel(h, { padded: true, className: "flex-row items-center justify-between gap-4 text-sm" }, [
-		typography(h, { tone: "muted" }, [options.message]),
+	panel(h, { padded: true, className: "flex-row items-center justify-between gap-4" }, [
+		typography(h, { size: "sm", tone: "muted" }, [options.message]),
 		...(options.action === undefined ? [] : [options.action]),
 	])

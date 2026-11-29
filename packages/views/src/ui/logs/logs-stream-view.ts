@@ -15,6 +15,8 @@ import { findableLayers } from "../../lib/findable"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
 import { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE, VirtualizeLogStream } from "./virtualize"
 
+// The logs stream as drawn: the column header with pinned attribute columns and the virtualized rows.
+
 export interface ViewInputs {
 	readonly wrap: boolean
 	readonly density: Density

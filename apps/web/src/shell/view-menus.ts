@@ -272,7 +272,7 @@ const clerkUserMenu = (
 		menuGroup(h, labelId, [
 			menuLabel(h, labelId, [
 				hstack(h, { gap: "2", align: "center", className: "py-1 text-left text-sm" }, [
-					userAvatar(h, initialsFrom(name), "size-8 rounded-md text-xs", {
+					userAvatar(h, initialsFrom(name), "size-8", {
 						url: userImageOf(clerk),
 						label: name,
 					}),

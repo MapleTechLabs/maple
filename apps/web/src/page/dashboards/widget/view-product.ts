@@ -1,7 +1,5 @@
-import { queryBadgeColor } from "@maple/query-engine/query-builder"
 import { FUNNEL_SESSION_DIMENSION_LABEL, QUERY_BUILDER_DATA_SOURCES } from "@maple/query-model"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import {
 	FUNNEL_KEY_BY_OPTIONS,
 	FUNNEL_SESSION_DIMENSIONS,
@@ -10,7 +8,7 @@ import {
 import { parseProductEventsFilterClause } from "./funnel-filters"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
-import { badge } from "@maple/views/ui/display"
+import { queryBadge } from "../../kit/query-badge"
 import { filterChip } from "@maple/views/ui/filter-chip"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
@@ -82,17 +80,7 @@ export const panelShell = (
 								},
 								[icon(h, isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon")],
 							),
-							badge(
-								h,
-								{
-									variant: "outline",
-									className: cn(
-										"font-mono text-2xs text-on-fill border-0 shrink-0",
-										queryBadgeColor(0),
-									),
-								},
-								["A"],
-							),
+							queryBadge(h, 0, "A"),
 							...parts,
 							h.div([h.Class("flex-1")], []),
 							button(h, { variant: "ghost", size: "xs", isDisabled: true }, ["Remove"]),

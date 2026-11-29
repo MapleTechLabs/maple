@@ -30,10 +30,10 @@ const breadcrumbLd = docsBreadcrumbLd(
     { name: title, slug },
 );
 
-const linkClass = "whitespace-nowrap transition-colors hover:text-fg";
+const linkClass = "whitespace-nowrap hover:text-fg";
 ---
 
-<nav aria-label="Breadcrumb" class="mb-5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+<nav aria-label="Breadcrumb" class="mb-5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] font-medium uppercase tracking-overline text-fg-muted">
     <a href="/docs" class={linkClass}>Docs</a>
     <span class="text-border" aria-hidden="true">/</span>
     {groupHref ? <a href={groupHref} class={linkClass}>{group}</a> : <span class="whitespace-nowrap">{group}</span>}

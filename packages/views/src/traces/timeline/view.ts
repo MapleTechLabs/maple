@@ -200,7 +200,7 @@ const body = (
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	if (model.rootSpans.length === 0)
-		return emptyMessage(h, { className: "border p-8 text-sm" }, ["No spans found for this trace"])
+		return emptyMessage(h, { bordered: true, className: "p-8" }, ["No spans found for this trace"])
 	const sidebarWidth = effectiveSidebarWidth(model)
 	const bars = barsOf(model)
 	const matches = computeSearchMatches(bars, model.searchQuery)

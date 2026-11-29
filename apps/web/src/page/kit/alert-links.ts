@@ -5,6 +5,8 @@ import type { AlertRuleSearch, AlertsCreateSearch, AlertsHubSearch, AlertsTab } 
 
 const decodeRuleId = Schema.decodeUnknownOption(AlertRuleId)
 
+// URLs into the alerts pages: a rule, an incident, a hub tab with its filters and the create page.
+
 /** A rule's page. Derived rows carry the id as a plain string; one that is not a rule id links home. */
 export const ruleHref = (rawRuleId: string, search: typeof AlertRuleSearch.Type = {}): string =>
 	Option.match(decodeRuleId(rawRuleId), {

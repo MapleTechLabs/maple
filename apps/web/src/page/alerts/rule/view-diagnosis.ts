@@ -17,6 +17,7 @@ import { worstState } from "@maple/web-data/alerts/rule-status"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button, linkButton } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import { card } from "@maple/views/ui/card"
 import { icon } from "@maple/views/ui/icon"
 import { pressable } from "@maple/views/ui/pressable"
@@ -153,14 +154,14 @@ export const diagnosisPanel = (h: H, model: Model, inputs: DiagnosisInputs): Htm
 							),
 							...(hasHiddenSteps
 								? [
-										button(
+										textLink(
 											h,
 											{
-												variant: "link",
-												size: "xs",
-												className:
-													"mt-1.5 text-muted-foreground hover:text-foreground active:text-foreground",
-												attributes: [h.OnClick(Message.ClickedShowAllStages())],
+												tone: "muted",
+												size: "ui",
+												weight: "medium",
+												className: "mt-1.5",
+												onClick: Message.ClickedShowAllStages(),
 											},
 											[
 												icon(h, "ChevronDownIcon", {
@@ -248,20 +249,15 @@ const stageRow = (h: H, model: Model, stage: DiagnosisStage): Html => {
 											h.li(
 												[],
 												[
-													button(
+													textLink(
 														h,
 														{
-															variant: "link",
-															size: "xs",
-															className:
-																"text-foreground-subtle hover:text-foreground active:text-foreground",
-															attributes: [
-																h.OnClick(
-																	Message.ClickedShowAllEvidence({
-																		stageId: stage.id,
-																	}),
-																),
-															],
+															tone: "muted",
+															size: "ui",
+															weight: "medium",
+															onClick: Message.ClickedShowAllEvidence({
+																stageId: stage.id,
+															}),
 														},
 														["+", String(hiddenEvidence), " more"],
 													),

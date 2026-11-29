@@ -22,8 +22,8 @@ import { agentSetupPrompt } from "./onboard-skill"
  * the run's stages are read back while the connect step polls.
  */
 
-export const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
-export type AgentSurface = typeof AgentSurface.Type
+const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
+type AgentSurface = typeof AgentSurface.Type
 
 export const Model = Schema.Struct({
 	surface: AgentSurface,
@@ -64,8 +64,8 @@ export const init = (surface: AgentSurface): Model => ({
  * write in the gesture (a `ClipboardItem` holding the pending prompt), `not_attempted` where it has
  * no `ClipboardItem`, so the prompt is written once it exists.
  */
-export const ClipboardOutcome = Schema.Literals(["written", "refused", "not_attempted"])
-export type ClipboardOutcome = typeof ClipboardOutcome.Type
+const ClipboardOutcome = Schema.Literals(["written", "refused", "not_attempted"])
+type ClipboardOutcome = typeof ClipboardOutcome.Type
 
 export const Message = defineMessageUnion({
 	ClickedCopyPrompt: { publicKey: Schema.String },

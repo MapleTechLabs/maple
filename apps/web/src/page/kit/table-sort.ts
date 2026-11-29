@@ -35,7 +35,7 @@ export const isNumericString = (value: unknown): value is string =>
 	typeof value === "string" && Str.trim(value) !== "" && Number.isFinite(Number(value))
 
 /** `compareValues`: numeric when both sides are numbers (or numeric strings), else text. */
-export const compareValues = (a: unknown, b: unknown, dir: SortDir): number => {
+const compareValues = (a: unknown, b: unknown, dir: SortDir): number => {
 	const numeric =
 		(typeof a === "number" && typeof b === "number") || (isNumericString(a) && isNumericString(b))
 	if (numeric) {

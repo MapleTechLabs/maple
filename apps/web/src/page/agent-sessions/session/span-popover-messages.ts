@@ -4,7 +4,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { tryParseJson } from "@maple/views/lib/display-text"
-import { separator } from "@maple/views/ui/display"
+import { subtleSeparator } from "@maple/views/ui/display"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
@@ -221,7 +221,7 @@ const messageBlock = (h: H, model: Model, message: SpanMessage, span: AiSessionS
 						),
 					]
 				: []),
-			separator(h, "horizontal", "min-w-4 flex-1 bg-border-subtle"),
+			subtleSeparator(h, "horizontal", "min-w-4 flex-1"),
 			...(hasText ? [viewSwitch(h, { rendered, isRaw, rawKey: `${key}:raw` })] : []),
 		]),
 		vstack(
@@ -279,7 +279,7 @@ const systemMessageRow = (h: H, model: Model, message: SpanMessage, key: string)
 	const isOpen = disclosed(model.openRows, key, false)
 	const isRaw = disclosed(model.openRows, `${key}:raw`, false)
 	const text = collapsedText(message.parts)
-	return panel(h, { tone: "muted", className: "border-border-subtle" }, [
+	return panel(h, { tone: "muted", edge: "subtle" }, [
 		pressable(
 			h,
 			{

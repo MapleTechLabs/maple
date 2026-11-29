@@ -1,6 +1,8 @@
 import { formatCurrency } from "@maple/domain/format"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 
+// Usage and credit amounts as billing shows them: GB, counts, quote units and credits.
+
 const usageFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 type SizeUnit = "MB" | "GB" | "TB"

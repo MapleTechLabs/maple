@@ -167,7 +167,7 @@ export const issuesCard = (
 			topRepositories(analytics, "findings"),
 			search,
 		),
-		textLink(h, { href, tone: "muted", className: "self-center text-sm underline-offset-4" }, [
+		textLink(h, { href, tone: "muted", size: "sm", className: "self-center underline-offset-4" }, [
 			"See all issues caught",
 			icon(h, "ArrowRightIcon", { size: 14 }),
 		]),

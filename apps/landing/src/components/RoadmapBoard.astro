@@ -55,9 +55,9 @@ const shippedItems = sorted
 			<div class="flex items-center justify-between gap-3 px-4 md:px-5 py-2.5 border-b border-border">
 				<div class="flex items-center gap-2">
 					<div class="w-1.5 h-1.5 rounded-full bg-chart-3"></div>
-					<span class="font-mono text-[11px] uppercase tracking-[0.15em] text-fg-muted">build.progress</span>
+					<span class="font-mono text-[11px] uppercase tracking-overline text-fg-muted">build.progress</span>
 				</div>
-				<span class="font-mono text-[11px] tracking-wider text-fg-muted">
+				<span class="font-mono text-[11px] text-fg-muted">
 					<span class="text-chart-2 font-medium">{shippedCount}</span> / {total} shipped
 				</span>
 			</div>
@@ -85,7 +85,7 @@ const shippedItems = sorted
 						<div class="bg-bg-elevated px-4 py-3.5">
 							<div class="flex items-center gap-2 mb-2">
 								<div class={`w-2 h-2 rounded-full ${STATUS[k].dot}`} />
-								<span class="font-mono text-[10px] uppercase tracking-[0.12em] text-fg-muted">{STATUS[k].label}</span>
+								<span class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">{STATUS[k].label}</span>
 							</div>
 							<div class={`font-display text-3xl md:text-4xl font-semibold tabular-nums leading-none ${STATUS[k].text}`}>
 								{String(counts[k]).padStart(2, "0")}
@@ -100,7 +100,7 @@ const shippedItems = sorted
 		<div class="mb-6 flex items-baseline gap-4">
 			<h2 class="font-display text-xl md:text-2xl font-semibold tracking-tight text-fg">In flight</h2>
 			<div class="flex-1 border-t border-border"></div>
-			<span class="font-mono text-[10px] uppercase tracking-[0.12em] text-fg-muted">now · next · later</span>
+			<span class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">now · next · later</span>
 		</div>
 
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-px bg-border border border-border mb-16 md:mb-20">
@@ -114,7 +114,7 @@ const shippedItems = sorted
 
 						<div class="flex items-center gap-2.5">
 							<div class={`w-2 h-2 rounded-full ${s.dot}`} />
-							<span class={`font-mono text-[11px] uppercase tracking-[0.15em] font-medium ${s.text}`}>{lane.kicker}</span>
+							<span class={`font-mono text-[11px] uppercase tracking-overline font-medium ${s.text}`}>{lane.kicker}</span>
 							<span class="font-mono text-[10px] text-fg-muted">[{items.length}]</span>
 						</div>
 						<p class="mt-1.5 mb-5 text-[12px] text-fg-muted">{lane.blurb}</p>
@@ -122,11 +122,11 @@ const shippedItems = sorted
 						<div class="space-y-3">
 							{items.map((item, i) => (
 								<article
-									class="roadmap-reveal border border-border bg-bg-elevated p-4 transition-colors duration-200 hover:border-fg-muted/40"
+									class="roadmap-reveal border border-border bg-bg-elevated p-4 hover:border-fg-muted/40"
 									style={`animation-delay:${laneIdx * 90 + i * 70}ms`}
 								>
 									<div class="flex items-center justify-between gap-2 mb-2.5">
-										<span class={`font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 border ${categoryStyles[item.data.category] ?? "border-border text-fg-muted"}`}>
+										<span class={`font-mono text-[10px] uppercase tracking-caption px-1.5 py-0.5 border ${categoryStyles[item.data.category] ?? "border-border text-fg-muted"}`}>
 											{item.data.category}
 										</span>
 										{item.data.quarter && <span class="font-mono text-[10px] text-fg-muted">{item.data.quarter}</span>}
@@ -148,20 +148,20 @@ const shippedItems = sorted
 		<div class="mb-6 flex items-baseline gap-4">
 			<h2 class="font-display text-xl md:text-2xl font-semibold tracking-tight text-fg">Shipped</h2>
 			<div class="flex-1 border-t border-border"></div>
-			<span class="font-mono text-[10px] uppercase tracking-[0.12em] text-chart-2">{shippedItems.length} features</span>
+			<span class="font-mono text-[10px] uppercase tracking-overline text-chart-2">{shippedItems.length} features</span>
 		</div>
 
 		<div class="grid grid-cols-1 md:grid-cols-2 gap-px bg-border border border-border">
 			{shippedItems.map((item, i) => (
 				<div
-					class="roadmap-reveal flex items-center gap-3.5 bg-bg px-4 md:px-5 py-3.5 transition-colors duration-200 hover:bg-bg-elevated"
+					class="roadmap-reveal flex items-center gap-3.5 bg-bg px-4 md:px-5 py-3.5 hover:bg-bg-elevated"
 					style={`animation-delay:${i * 45}ms`}
 				>
 					<svg viewBox="0 0 16 16" fill="none" class="shrink-0 w-3.5 h-3.5 text-chart-2" aria-hidden="true">
 						<path d="M3.5 8.5l2.8 2.8L12.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
 					</svg>
 					<h3 class="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{item.data.title}</h3>
-					<span class={`hidden sm:inline-block shrink-0 font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 border ${categoryStyles[item.data.category] ?? "border-border text-fg-muted"}`}>
+					<span class={`hidden sm:inline-block shrink-0 font-mono text-[10px] uppercase tracking-caption px-1.5 py-0.5 border ${categoryStyles[item.data.category] ?? "border-border text-fg-muted"}`}>
 						{item.data.category}
 					</span>
 					<span class="shrink-0 font-mono text-[11px] text-fg-muted tabular-nums">{item.data.shipped_date}</span>

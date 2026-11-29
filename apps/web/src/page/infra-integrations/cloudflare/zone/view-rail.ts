@@ -16,7 +16,7 @@ type H = HtmlBuilder<Message>
 const railLink = (h: H, name: IconName, tab: ZoneTab, children: ReadonlyArray<string>): Html =>
 	textLink(
 		h,
-		{ onClick: Message.ClickedTab({ tab }), isMono: true, className: "gap-1.5 text-left text-xs" },
+		{ onClick: Message.ClickedTab({ tab }), isMono: true, size: "xs", className: "gap-1.5 text-left" },
 		[icon(h, name, { className: "size-3.5 shrink-0" }), ...children],
 	)
 
