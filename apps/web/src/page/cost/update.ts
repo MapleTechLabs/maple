@@ -39,6 +39,7 @@ import {
 	FetchCostBreakdown,
 	FetchCostFacets,
 	type FacetsInput,
+	FetchCostServiceLinks,
 	FetchCostSources,
 	FetchCostTimeseries,
 	FetchCostTotals,
@@ -72,6 +73,7 @@ import {
 } from "./derive"
 import { CREDENTIAL_SOURCES } from "./credential-sources"
 import { gcpConnectorOf } from "./gcp-export"
+import * as LinkDialog from "./link-dialog"
 import { Message } from "./message"
 import { type AddStep, type Model, planetScaleStepOf, type Search, vercelStepOf } from "./model"
 import { COST_PROVIDERS, type CredentialProvider, isCredentialProvider } from "./providers"
@@ -228,6 +230,8 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 		githubRefusal: null,
 		removeDialog: Dialog.init("cost-remove-source", "alert-dialog"),
 		removeTarget: null,
+		serviceLinks: AsyncData.Loading(),
+		linkDialog: LinkDialog.init("cost-link-service"),
 		sourceWrite: "Idle",
 	}
 	return chain<Model, Message>(
@@ -240,6 +244,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 					Message.GotFilterSectionsMessage({ message }),
 				),
 				...(isClerkAuthEnabled ? [ReadCostGrants()] : []),
+				FetchCostServiceLinks(),
 			],
 		},
 		(next) => requestSources(next, context, "Load"),
@@ -255,6 +260,24 @@ const liftAddDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Re
 	model: { ...model, addDialog: step.model },
 	commands: Command.mapMessages(step.commands ?? [], (message) => Message.GotAddDialogMessage({ message })),
 })
+
+/** The link dialog's step; a saved or removed link reads the links and the cost again. */
+const liftLinkDialog = (model: Model, step: LinkDialog.Return, context: PageContext): Return => {
+	const lifted: Return = {
+		model: { ...model, linkDialog: step.model },
+		commands: Command.mapMessages(step.commands ?? [], (message) =>
+			Message.GotLinkDialogMessage({ message }),
+		),
+	}
+	if (step.outMessage === undefined) return lifted
+	// A read in flight was sent before the write: the re-read supersedes it.
+	const reread = requestData(lifted.model, context, "Supersede")
+	return {
+		model: reread.model,
+		commands: [...(lifted.commands ?? []), ...(reread.commands ?? []), FetchCostServiceLinks()],
+		outMessage: toast("success", step.outMessage.toast),
+	}
+}
 
 const liftRemoveDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Return => ({
 	model: { ...model, removeDialog: step.model },
@@ -562,10 +585,19 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				timePreset: undefined,
 			}),
 		// `Load` asks again only for a read that failed; one that answered keeps its data.
-		ClickedRetry: () =>
-			chain<Model, Message>(requestSources(model, context, "Load"), (next) =>
+		ClickedRetry: () => {
+			const retried = chain<Model, Message>(requestSources(model, context, "Load"), (next) =>
 				requestData(next, context, "Load"),
-			),
+			)
+			// The links are asked for again only when their read failed: one that answered stands.
+			return AsyncData.isFailure(model.serviceLinks)
+				? {
+						...retried,
+						model: { ...retried.model, serviceLinks: AsyncData.Loading() },
+						commands: [...(retried.commands ?? []), FetchCostServiceLinks()],
+					}
+				: retried
+		},
 		// The defaults stay out of the URL.
 		PickedGroupBy: ({ groupBy }) =>
 			navigate(model, {
@@ -616,6 +648,13 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			}
 		},
 		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants } }),
+		CompletedLoadServiceLinks: ({ result }) => ({
+			model: { ...model, serviceLinks: AsyncData.settle(model.serviceLinks, result) },
+		}),
+		ClickedLinkRow: ({ target }) =>
+			liftLinkDialog(model, LinkDialog.open(model.linkDialog, target), context),
+		GotLinkDialogMessage: ({ message: inner }) =>
+			liftLinkDialog(model, LinkDialog.update(model.linkDialog, inner), context),
 		ClickedAddSource: () => openAdd(model, "pick"),
 		PickedProvider: ({ provider }) => ({ model: { ...clearedDialog(model), addStep: provider } }),
 		ClickedBackToProviders: () =>

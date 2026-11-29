@@ -1576,6 +1576,24 @@ const costFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "cost",
+		name: "costBreakdownQuery",
+		label: "byServiceWithLinks",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.costBreakdownQuery({
+					...costRead,
+					dimension: "service",
+					serviceLinks: [
+						{ match: "resource", value: "web", serviceName: "storefront" },
+						{ match: "cloud_service", value: "AWS Lambda", serviceName: "checkout" },
+						{ match: "account", value: "123456789012", serviceName: "platform" },
+					],
+				}),
+				costWindow,
+			),
+	},
+	{
+		module: "cost",
 		name: "costSourceCoverageQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.costSourceCoverageQuery(costFilters), costWindow),

@@ -52,6 +52,7 @@ import { OnCallOverrides, OnCallSchedules } from "./oncall-schedules"
 import { AwsConnections } from "./aws-connections"
 import { CloudSecurityFindings, CloudSecurityServiceStates } from "./cloud-security"
 import { CostSources } from "./cost-sources"
+import { CostServiceLinks } from "./cost-service-links"
 import { GcpConnectors } from "./gcp-connectors"
 import { GcpCostExports } from "./gcp-cost-exports"
 import { GcpResources } from "./gcp-resources"
@@ -164,6 +165,7 @@ export * from "./escalation-chains"
 export * from "./oncall-schedules"
 export * from "./aws-connections"
 export * from "./cost-sources"
+export * from "./cost-service-links"
 export * from "./ad-conversions"
 export * from "./cookieless-visitors"
 export * from "./gcp-connectors"
@@ -273,6 +275,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	CloudSecurityFindings,
 	CloudSecurityServiceStates,
 	CostSources,
+	CostServiceLinks,
 	Investigations,
 	LinearFeatureSettings,
 	LiveActivities,

@@ -30,13 +30,15 @@ export const perDimension = <A>(of: (dimension: CostGroupBy) => A): Readonly<Rec
 	region: of("region"),
 	resource: of("resource"),
 	account: of("account"),
+	service: of("service"),
 })
 
 export const DEFAULT_GROUP_BY: CostGroupBy = "cloud_service"
 
 /** Each dimension's name in the control, the chips and the table, and what an empty key reads as. */
 export const DIMENSIONS = {
-	cloud_service: { label: "Service", noun: "service", empty: "Unassigned" },
+	// The provider's own product (EC2, Workers, a model): what its bill names.
+	cloud_service: { label: "Cloud service", noun: "cloud service", empty: "Unassigned" },
 	provider: { label: "Provider", noun: "provider", empty: "No provider" },
 	service_category: { label: "Category", noun: "category", empty: "Uncategorized" },
 	region: { label: "Region", noun: "region", empty: "No region" },
@@ -44,6 +46,8 @@ export const DIMENSIONS = {
 	resource: { label: "Resource", noun: "resource", empty: "No resource" },
 	// The account the connection reads, which for a management account bills its members' cost too.
 	account: { label: "Connected account", noun: "connected account", empty: "No account" },
+	// The telemetry service the cost belongs to: its provider's attribution, else the org's links.
+	service: { label: "Service", noun: "service", empty: "Unassigned" },
 } as const satisfies Record<CostGroupBy, Readonly<{ label: string; noun: string; empty: string }>>
 
 export const groupByOf = (search: Search): CostGroupBy => search.groupBy ?? DEFAULT_GROUP_BY
@@ -116,16 +120,21 @@ const DRILL_ORDER = {
 	region: ["cloud_service", "resource", "account"],
 	resource: ["cloud_service", "region", "account"],
 	account: ["cloud_service", "region", "resource"],
+	service: ["cloud_service", "resource", "region"],
 } as const satisfies Record<CostGroupBy, ReadonlyArray<CostGroupBy>>
 
 /**
  * The dimensions the cost on the page does not split by, which the rail and a drill-down leave
- * out. Only resources can be missing: no provider names one for every charge, and some for none.
+ * out. Resources and services can be missing: no provider names a resource for every charge, and a
+ * service needs one of its own or a link.
  */
 export const unsplitDimensions = (
 	facets: Readonly<Record<CostGroupBy, ReadonlyArray<Readonly<{ key: string }>>>> | undefined,
 ): ReadonlyArray<CostGroupBy> =>
-	facets !== undefined && Arr.some(facets.resource, (row) => row.key !== "") ? [] : ["resource"]
+	Arr.filter(
+		["resource", "service"] as const,
+		(dimension) => facets === undefined || !Arr.some(facets[dimension], (row) => row.key !== ""),
+	)
 
 /**
  * The grouping a row's click switches to, or the current one when every next step is narrowed.

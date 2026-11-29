@@ -154,6 +154,9 @@ export type AwsConnectionId = Schema.Schema.Type<typeof AwsConnectionId>
 export const CostSourceId = MapleUuidId("@maple/CostSourceId", "Cost Source ID")
 export type CostSourceId = Schema.Schema.Type<typeof CostSourceId>
 
+export const CostServiceLinkId = MapleUuidId("@maple/CostServiceLinkId", "Cost Service Link ID")
+export type CostServiceLinkId = Schema.Schema.Type<typeof CostServiceLinkId>
+
 export const SavedViewId = MapleUuidId("@maple/SavedViewId", "Saved View ID")
 export type SavedViewId = Schema.Schema.Type<typeof SavedViewId>
 

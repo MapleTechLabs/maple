@@ -136,6 +136,14 @@ export const FetchCostFacets = Command.define("FetchCostFacets", {
 		).pipe(settleTo((result) => Message.CompletedLoadFacets({ key, result }))),
 })
 
+/** The org's service links: a Postgres read, nothing from the warehouse. */
+export const FetchCostServiceLinks = Command.define("FetchCostServiceLinks", {
+	messages: [Message.CompletedLoadServiceLinks],
+	execute: Effect.flatMap(MapleInternalApiClient, (client) => client.costServiceLinks.list()).pipe(
+		settleTo((result) => Message.CompletedLoadServiceLinks({ result })),
+	),
+})
+
 export const ReadCostGrants = Command.define("ReadCostGrants", {
 	messages: [Message.CompletedReadGrants],
 	execute: Effect.map(readGrants, (grants) => Message.CompletedReadGrants({ grants })),

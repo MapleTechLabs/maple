@@ -23,22 +23,17 @@ export const PERIODS = {
 	year: { label: "Yearly", noun: "year" },
 } as const satisfies Record<CostBudgetPeriod, Readonly<{ label: string; noun: string }>>
 
-/** Every dimension a budget can be narrowed by: the Cost page's, then the two only the API sets. */
-export const BUDGET_DIMENSIONS: ReadonlyArray<CostDimension> = [...COST_GROUP_BYS, "usage_type", "service"]
+/** Every dimension a budget can be narrowed by: the Cost page's, then the one only the API sets. */
+export const BUDGET_DIMENSIONS: ReadonlyArray<CostDimension> = [...COST_GROUP_BYS, "usage_type"]
 
 const dimensionLabel = (dimension: CostDimension): string =>
-	dimension === "usage_type"
-		? "Usage type"
-		: dimension === "service"
-			? "Telemetry service"
-			: DIMENSIONS[dimension].label
+	dimension === "usage_type" ? "Usage type" : DIMENSIONS[dimension].label
 
 const valueLabel = (
 	dimension: CostDimension,
 	value: string,
 	sources: ReadonlyArray<CostSourceSummary>,
-): string =>
-	dimension === "usage_type" || dimension === "service" ? value : keyLabel(dimension, value, sources)
+): string => (dimension === "usage_type" ? value : keyLabel(dimension, value, sources))
 
 /** One value of a budget's slice, as a chip or a line names it. */
 type ScopeEntry = Readonly<{ dimension: CostDimension; value: string; label: string }>

@@ -240,8 +240,8 @@ describe("cost page", () => {
 			given(loading),
 			resolveTheme,
 			expectView(text("Group by")).toExist(),
-			expectView(text("Cost by service")).toExist(),
-			expectView(role("columnheader", { name: "Service" })).toExist(),
+			expectView(text("Cost by cloud service")).toExist(),
+			expectView(role("columnheader", { name: "Cloud service" })).toExist(),
 			expectView(role("columnheader", { name: "Previous period" })).toExist(),
 			expectView(text("No cost source yet")).not.toExist(),
 		)
@@ -1661,12 +1661,12 @@ describe("cost page", () => {
 			requestsThisMonth: 0,
 		})
 		const byRegion = answered(entered({ groupBy: "region" }, [source(), planetScale]).model)
-		// Under Service, a region's lowercase key would read as a PlanetScale database.
+		// Under Cloud service, a region's lowercase key would read as a PlanetScale database.
 		scene(
 			{ update: pageUpdate, view },
 			given(routeChanged(byRegion, { search: { groupBy: "cloud_service" } }, context).model),
 			resolveTheme,
-			expectView(role("columnheader", { name: "Service" })).toExist(),
+			expectView(role("columnheader", { name: "Cloud service" })).toExist(),
 			expectView(role("link", { name: "north-1" })).not.toExist(),
 		)
 		scene(

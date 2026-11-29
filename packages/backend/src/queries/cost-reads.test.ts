@@ -165,6 +165,31 @@ const insertSources = (testDb: TestDb, sources: ReadonlyArray<SourceFixture>) =>
 		),
 	)
 
+interface LinkFixture {
+	readonly orgId?: string
+	readonly match: "resource" | "cloud_service" | "account"
+	readonly value: string
+	readonly serviceName: string
+}
+
+const insertLinks = (testDb: TestDb, links: ReadonlyArray<LinkFixture>) =>
+	Effect.forEach(links, (link, index) =>
+		Effect.promise(() =>
+			executeSql(
+				testDb,
+				`INSERT INTO cost_service_links (id, org_id, match, value, service_name, created_at, updated_at, updated_by)
+				 VALUES ($1, $2, $3, $4, $5, now(), now(), 'user_cost_reads')`,
+				[
+					`0190f2b3-0000-7000-8000-1000000000${Str.padStart(2, "0")(String(index))}`,
+					link.orgId ?? ORG,
+					link.match,
+					link.value,
+					link.serviceName,
+				],
+			),
+		),
+	)
+
 /** The reads over `testDb` and a fake warehouse. */
 const makeHarness = (testDb: TestDb, rows: Partial<Record<QueryKind, Rows>> = {}) =>
 	Effect.gen(function* () {
@@ -855,4 +880,57 @@ describe("makeCostReads", () => {
 			}).pipe(Effect.provide(testDb.layer))
 		},
 	)
+	it.effect(
+		"applies the org's service links on a read by service, and leaves every other read as it was",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				yield* insertSources(testDb, [{ id: SOURCE_A }])
+				yield* insertLinks(testDb, [
+					{ match: "resource", value: "web", serviceName: "storefront" },
+					{ match: "account", value: "000000000000", serviceName: "platform" },
+					{ orgId: OTHER_ORG, match: "resource", value: "theirs", serviceName: "intruder" },
+				])
+				const { reads, statements } = yield* makeHarness(testDb, { currencies: USD_THEN_EUR })
+				yield* reads.breakdown(tenant, new CostBreakdownRequest({ ...WINDOW, groupBy: "service" }))
+				const [byService] = moneyReads(statements)
+				expect(byService).toContain(
+					"arrayElement(['platform', 'storefront'], transform(cost_daily.ResourceId, ['web'], [2], transform(cost_daily.AccountId, ['000000000000'], [1], 0)))",
+				)
+				expect(byService).not.toContain("theirs")
+
+				yield* reads.totals(
+					tenant,
+					new CostTotalsRequest({ ...WINDOW, filters: { service: ["storefront"] } }),
+				)
+				expect(moneyReads(statements)[1]).toContain("transform(cost_daily.ResourceId")
+
+				yield* reads.breakdown(
+					tenant,
+					new CostBreakdownRequest({ ...WINDOW, groupBy: "cloud_service" }),
+				)
+				yield* reads.totals(tenant, new CostTotalsRequest(WINDOW))
+				expect(Arr.filter(statements.slice(4), (sql) => Str.includes("transform(")(sql))).toEqual([])
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
+
+	it.effect("reads by service again once a link changes, where the same window alone is cached", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* insertSources(testDb, [{ id: SOURCE_A }])
+			yield* TestClock.setTime(Date.parse(NOW))
+			const { warehouse } = makeWarehouse({ currencies: USD_THEN_EUR })
+			const { engine, computed } = makeCachingQueryEngine()
+			const reads = makeCostReads({ warehouse, queryEngine: engine, database: yield* Database })
+			const request = new CostBreakdownRequest({ ...WINDOW, groupBy: "service" })
+			yield* reads.breakdown(tenant, request)
+			yield* reads.breakdown(tenant, request)
+			expect(computed).toEqual(["costCurrencies", "costBreakdown"])
+
+			yield* insertLinks(testDb, [{ match: "resource", value: "web", serviceName: "storefront" }])
+			yield* reads.breakdown(tenant, request)
+			expect(computed).toEqual(["costCurrencies", "costBreakdown", "costCurrencies", "costBreakdown"])
+		}).pipe(Effect.provide(testDb.layer))
+	})
 })

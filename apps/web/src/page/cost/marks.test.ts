@@ -417,10 +417,11 @@ describe("cost filter rail", () => {
 		const without = unsplitDimensions(
 			perDimension((dimension) => (dimension === "resource" ? [row("")] : [row("x")])),
 		)
+		// Before the rail's read answers, neither resources nor services are known to split anything.
 		expect([withProjects, without, unsplitDimensions(undefined)]).toEqual([
 			[],
 			["resource"],
-			["resource"],
+			["resource", "service"],
 		])
 
 		const service: ActiveFilter = { dimension: "cloud_service", value: "Function Duration" }
