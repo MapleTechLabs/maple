@@ -283,13 +283,32 @@ export const upsertAlertIssue: (
 				yield* raiseDetectorSeverity(input.orgId, fingerprintHash, input.timestamp)
 		}
 
+		// Same guard as the scheduler's own link: an incident keeps the issue it was first linked
+		// to, and one that resolved meanwhile is not linked late.
 		yield* database.execute((db) =>
 			db.run(
 				PG.update(AlertIncidents)
 					.set({ errorIssueId: issueId, updatedAt: input.timestamp })
-					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)]),
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.id.eq(input.incidentId),
+						$.status.eq("open"),
+						$.errorIssueId.isNull(),
+					]),
 			),
 		)
+		// Triage only the issue the incident is linked to, so the investigation and the link agree.
+		const linkedRows = yield* database.execute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("errorIssueId")
+					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)])
+					.limit(1),
+			),
+		)
+		if (linkedRows[0]?.errorIssueId !== issueId) {
+			return { issueId, action, triage: null }
+		}
 
 		const triage: MaybeEnqueueTriageInput = {
 			orgId: input.orgId,

@@ -16,7 +16,9 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	Array as Arr,
 	ConfigProvider,
+	Deferred,
 	Effect,
+	Fiber,
 	Layer,
 	Option,
 	Order,
@@ -67,7 +69,26 @@ interface World {
 	apiThrottled: boolean
 	/** When set, the SQL driver answers one row holding this text. */
 	wideCell: string | null
+	/** Parks the next SQL test or catalog call until released, to interleave it with an update. */
+	holdTest: Hold | null
+	holdCatalog: Hold | null
 }
+
+interface Hold {
+	readonly entered: Deferred.Deferred<void>
+	readonly release: Deferred.Deferred<void>
+}
+
+const makeHold = Effect.all({ entered: Deferred.make<void>(), release: Deferred.make<void>() })
+
+/** Answers once the hold (if any) is released; the answer was decided when the call started. */
+const heldBy = <A, E>(hold: Hold | null, answer: Effect.Effect<A, E>) =>
+	hold === null
+		? answer
+		: Deferred.succeed(hold.entered, undefined).pipe(
+				Effect.andThen(Deferred.await(hold.release)),
+				Effect.andThen(answer),
+			)
 
 const table = (name: string, fields: CatalogEntry["fields"]): CatalogEntry => ({
 	name,
@@ -97,6 +118,8 @@ const makeWorld = (): World => ({
 	apiCalls: 0,
 	apiThrottled: false,
 	wideCell: null,
+	holdTest: null,
+	holdCatalog: null,
 })
 
 const secretOf = (connection: DriverConnection) =>
@@ -121,13 +144,25 @@ const sqlDriver = (world: World) =>
 					}),
 		test: (connection) => {
 			world.seenSecrets.push(secretOf(connection))
-			return world.testFails
-				? Effect.fail(
-						new DataSourceConnectionError({ message: "connection refused", reason: "refused" }),
-					)
-				: Effect.succeed({ warnings: ["The user can write"] })
+			const hold = world.holdTest
+			world.holdTest = null
+			return heldBy(
+				hold,
+				world.testFails
+					? Effect.fail(
+							new DataSourceConnectionError({
+								message: "connection refused",
+								reason: "refused",
+							}),
+						)
+					: Effect.succeed({ warnings: ["The user can write"] }),
+			)
 		},
-		catalog: () => Effect.succeed(world.sqlCatalog),
+		catalog: () => {
+			const hold = world.holdCatalog
+			world.holdCatalog = null
+			return heldBy(hold, Effect.succeed(world.sqlCatalog))
+		},
 		prepare: (connection, query, request, catalog) => {
 			world.prepared.push({ request, entries: Arr.map(catalog.entries, (entry) => entry.name) })
 			world.planned.push(catalog)
@@ -730,6 +765,56 @@ describe("ExternalDataSourceService", () => {
 			expect(Arr.map(yield* service.list(OTHER_ORG, { agent: false }), (s) => s.name)).toEqual([
 				"shop-prod",
 			])
+		}).pipe(Effect.provide(makeLayer(world)))
+	})
+
+	it.effect("drops a failed test of the old connection that finishes after an update", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			const service = yield* ExternalDataSourceService
+			const created = yield* service.create(ORG, USER, shopProd)
+			world.testFails = true
+			const hold = yield* makeHold
+			world.holdTest = hold
+			const staleTest = yield* Effect.forkChild(service.test(ORG, created.id))
+			yield* Deferred.await(hold.entered)
+
+			world.testFails = false
+			yield* TestClock.setTime(1_000)
+			yield* service.update(ORG, USER, created.id, {
+				connection: { ...shopProd.connection, password: "sk_new_working_password" },
+			})
+			yield* Deferred.succeed(hold.release, undefined)
+			expect(yield* Fiber.join(staleTest)).toMatchObject({ ok: false })
+
+			expect(yield* service.get(ORG, "shop-prod", { agent: false })).toMatchObject({
+				status: "ok",
+				lastError: null,
+			})
+		}).pipe(Effect.provide(makeLayer(world)))
+	})
+
+	it.effect("drops a catalog read from the old connection that finishes after an update", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			const service = yield* ExternalDataSourceService
+			const created = yield* service.create(ORG, USER, shopProd)
+			world.sqlCatalog = { ...world.sqlCatalog, entries: [table("old.leftover", [])] }
+			const hold = yield* makeHold
+			world.holdCatalog = hold
+			const staleRefresh = yield* Effect.forkChild(service.refreshCatalog(ORG, created.id))
+			yield* Deferred.await(hold.entered)
+
+			world.sqlCatalog = { ...world.sqlCatalog, entries: [table("new.events", [])] }
+			yield* TestClock.setTime(1_000)
+			yield* service.update(ORG, USER, created.id, {
+				connection: { ...shopProd.connection, url: "https://ch-new.example.com:8443" },
+			})
+			yield* Deferred.succeed(hold.release, undefined)
+			yield* Fiber.join(staleRefresh)
+
+			const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
+			expect(Arr.map(view.entries, (entry) => entry.name)).toEqual(["new.events"])
 		}).pipe(Effect.provide(makeLayer(world)))
 	})
 
