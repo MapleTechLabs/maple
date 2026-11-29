@@ -141,26 +141,29 @@ export const makeExecuteBatcher = <E>(
 			)
 		}
 
+		// Queueing runs uninterruptibly (dispatch forks, so it is brief): an interrupt then lands only
+		// in the await, whose handler withdraws the query if it has not gone out.
 		const enqueue = (payload: QueryEngineExecuteRequest) =>
-			Effect.gen(function* () {
-				const settled = yield* Deferred.make<QueryEngineExecuteResponse, ExecuteFailure<E>>()
-				const entry: Pending<E> = { payload, settled }
-				const size = yield* Ref.modify(state, (current): [number, State<E>] => {
-					const pending = [...current.pending, entry]
-					return [pending.length, { ...current, pending }]
-				})
-				// A full batch has nothing to gain from waiting out the window.
-				yield* size >= QUERY_ENGINE_BATCH_MAX ? flush(null) : schedule
-				// An interrupted caller (a newer command took over) withdraws its query if it has not gone out.
-				return yield* Deferred.await(settled).pipe(
-					Effect.onInterrupt(() =>
-						Ref.update(state, (current) => ({
-							...current,
-							pending: Arr.filter(current.pending, (queued) => queued !== entry),
-						})),
-					),
-				)
-			})
+			Effect.uninterruptibleMask((restore) =>
+				Effect.gen(function* () {
+					const settled = yield* Deferred.make<QueryEngineExecuteResponse, ExecuteFailure<E>>()
+					const entry: Pending<E> = { payload, settled }
+					const size = yield* Ref.modify(state, (current): [number, State<E>] => {
+						const pending = [...current.pending, entry]
+						return [pending.length, { ...current, pending }]
+					})
+					// A full batch has nothing to gain from waiting out the window.
+					yield* size >= QUERY_ENGINE_BATCH_MAX ? flush(null) : schedule
+					return yield* restore(Deferred.await(settled)).pipe(
+						Effect.onInterrupt(() =>
+							Ref.update(state, (current) => ({
+								...current,
+								pending: Arr.filter(current.pending, (queued) => queued !== entry),
+							})),
+						),
+					)
+				}),
+			)
 
 		const executeAlone = (payload: QueryEngineExecuteRequest) =>
 			Effect.gen(function* () {
