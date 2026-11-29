@@ -506,6 +506,9 @@ The billing API facts, which hold for either credential:
 - Rows: the product family (`Workers`, `R2`, `D1` ...) is `CloudService`, the priced metric is
   `UsageType`, the region is `global`, and the category comes from a small map of the families.
   Rows with no billed and no list cost are left out.
+- Rows of a product billed per zone carry `ZoneName` (else `ZoneId`) as the resource, type `zone`,
+  so the zone can be linked to its service. Usage measured for the whole account (Workers, R2, D1,
+  KV) names no zone, and the API has no finer resource: no script, bucket or database.
 - Live: usage rows do not include plan fees. `GET /accounts/{id}/subscriptions` (paged) lists them
   with `price`, `frequency` and `current_period_start`. Each paid subscription becomes a purchase
   row (`CloudService` "Subscriptions", the rate plan as `UsageType`, the zone as the resource) on
