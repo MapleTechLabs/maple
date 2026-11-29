@@ -1286,6 +1286,26 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 			const update = (orgId: OrgId, reviewId: PrReviewId, values: PG.UpdateSetOf<typeof PrReviews>) =>
 				updateWhere(orgId, reviewId, undefined, values)
 
+			/** A write for one completed attempt; a no-op once the row was reclaimed for a new one. */
+			const updateAttempt = (
+				orgId: OrgId,
+				reviewId: PrReviewId,
+				commentAttempt: number,
+				values: PG.UpdateSetOf<typeof PrReviews>,
+			) =>
+				dbExecute((db) =>
+					db.run(
+						PG.update(PrReviews)
+							.set(values)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(reviewId),
+								$.status.eq("completed"),
+								$.commentAttempt.eq(commentAttempt),
+							]),
+					),
+				)
+
 			const toTracked = (row: PrReviewFindingRow): TrackedFinding => ({
 				id: row.id,
 				handle: row.handle,
@@ -3290,23 +3310,36 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				})
 				// From an active state only. A review superseded while its completion call was in
 				// flight stays `skipped`, and its stale findings never reach the pull request.
-				const stored = yield* updateWhere(orgId, reviewId, ACTIVE_STATUSES, {
-					status: "completed",
-					reportJson: report,
-					heldBack: heldBackHere,
-					score,
-					model: request.model ?? null,
-					inputTokens: request.inputTokens ?? null,
-					outputTokens: request.outputTokens ?? null,
-					finishedAt: nowMs,
-					updatedAt: nowMs,
-					...(Option.isNone(repository)
-						? { publishError: "repository is no longer connected" }
-						: Option.isNone(installation)
-							? { publishError: "installation is no longer connected" }
-							: undefined),
-				})
-				if (!stored) {
+				const storedRows = yield* dbExecute((db) =>
+					db.run(
+						PG.update(PrReviews)
+							.set({
+								status: "completed",
+								reportJson: report,
+								heldBack: heldBackHere,
+								score,
+								model: request.model ?? null,
+								inputTokens: request.inputTokens ?? null,
+								outputTokens: request.outputTokens ?? null,
+								finishedAt: nowMs,
+								updatedAt: nowMs,
+								...(Option.isNone(repository)
+									? { publishError: "repository is no longer connected" }
+									: Option.isNone(installation)
+										? { publishError: "installation is no longer connected" }
+										: undefined),
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(reviewId),
+								$.status.in_(...ACTIVE_STATUSES),
+							])
+							.returning("commentAttempt"),
+					),
+				)
+				// The attempt this submission completed; later writes are guarded on it.
+				const attempt = storedRows[0]?.commentAttempt
+				if (attempt === undefined) {
 					yield* Effect.annotateCurrentSpan({
 						"maple.pr_review.published": false,
 						"maple.pr_review.stale_submission": review.status,
@@ -3431,7 +3464,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				const ref = { externalRepoId: repo.externalRepoId, owner: repo.owner, name: repo.name }
 				const provider = yield* providers.resolve(repo.provider).pipe(Effect.result)
 				if (Result.isFailure(provider)) {
-					yield* update(orgId, reviewId, {
+					yield* updateAttempt(orgId, reviewId, attempt, {
 						publishError: Str.slice(0, 500)(provider.failure.message),
 						updatedAt: nowMs,
 					})
@@ -3468,7 +3501,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					}
 					const publicationInput = {
 						reviewId,
-						commentAttempt: yield* commentAttemptOf(orgId, reviewId),
+						commentAttempt: attempt,
 						repositoryUrl: repo.htmlUrl,
 						isPrivate: repo.isPrivate,
 						number: review.number,
@@ -3498,7 +3531,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 							"[PrReview] could not publish the review to the provider",
 						).pipe(Effect.annotateLogs({ orgId, reviewId, error: published.failure.message }))
 						yield* Effect.annotateCurrentSpan({ "maple.pr_review.published": false })
-						yield* update(orgId, reviewId, {
+						yield* updateAttempt(orgId, reviewId, attempt, {
 							publishError: Str.slice(0, 500)(published.failure.message),
 							updatedAt: nowMs,
 						})
@@ -3508,7 +3541,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						}
 					} else {
 						yield* Effect.annotateCurrentSpan({ "maple.pr_review.published": true })
-						yield* update(orgId, reviewId, {
+						yield* updateAttempt(orgId, reviewId, attempt, {
 							checkRunUrl: published.success.checkRunUrl,
 							commentUrl: published.success.commentUrl,
 							reviewUrl: published.success.reviewUrl,
