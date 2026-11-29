@@ -4,9 +4,7 @@ import {
 	claimReplaySample,
 	clearPendingChunk,
 	clearPendingEvents,
-	clearSessionSink,
 	configurePrivacy,
-	getActiveSink,
 	getSession,
 	hasConsent,
 	isLikelyBot,
@@ -17,6 +15,7 @@ import {
 	rotateSession,
 	setVisitorTracking,
 	startEventSink,
+	stopEventSink,
 	type SessionEventSink,
 	type MetadataSessionHandle,
 } from "@maple/browser-session"
@@ -121,13 +120,13 @@ export const startClientSession = (config: ClientSessionConfig): ClientSessionHa
 		const replayShutdown = previous.replay?.shutdown({ flush })
 		const metadataShutdown = previous.metadata?.shutdown({ flush })
 		const currentSessionId = previous.replay?.sessionId ?? previous.metadata?.sessionId
-		const liveSink = getActiveSink()
-		const sink =
-			liveSink && currentSessionId && liveSink.sessionId === currentSessionId ? liveSink : previous.sink
-		if (flush) await sink.flush(true)
-		sink.stop()
-		if (sink !== previous.sink) previous.sink.stop()
-		if (currentSessionId) clearSessionSink(currentSessionId)
+		// Detach before awaiting the flush: events emitted during it queue for the next sink.
+		await stopEventSink({
+			sink: previous.sink,
+			sessionId: currentSessionId,
+			clearSessionId: currentSessionId,
+			flush,
+		})
 		await Promise.all([replayShutdown, metadataShutdown])
 	}
 

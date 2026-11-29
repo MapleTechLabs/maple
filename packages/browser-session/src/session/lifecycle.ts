@@ -102,6 +102,19 @@ export interface SessionLifecycleHandle {
 	readonly shutdown: (options?: { readonly flush?: boolean }) => Promise<void>
 }
 
+/**
+ * Where the current run is. Running: capture started, `active` posted, heartbeat
+ * armed. Paused: tab hidden, `ended` posted, capture kept until `pauseTimer`
+ * ends it. Stopped: shut down for good.
+ */
+type RunState =
+	| { readonly _tag: "Idle" }
+	| { readonly _tag: "Running"; readonly heartbeat: ReturnType<typeof setInterval> }
+	| { readonly _tag: "Paused"; readonly pauseTimer: ReturnType<typeof setTimeout> }
+	| { readonly _tag: "Stopped" }
+
+const isHidden = (): boolean => browserDocument()?.visibilityState === "hidden"
+
 /** Session tallies as of one metadata row. */
 interface SessionCounts {
 	readonly clickCount: number
@@ -120,14 +133,7 @@ export function startSessionLifecycle(
 	if (typeof window === "undefined") return undefined
 
 	let current = getSession()
-	let stopped = false
-	/** Whether a run is live: capture started, `active` posted, heartbeat armed. */
-	let running = false
-	/** A live run whose tab is hidden: `ended` posted, heartbeat off, capture kept. */
-	let paused = false
-	/** Ends a paused run once its session would have gone idle, so a hidden tab does not record for long. */
-	let pauseTimer: ReturnType<typeof setTimeout> | undefined
-	let heartbeat: ReturnType<typeof setInterval> | undefined
+	let state: RunState = { _tag: "Idle" }
 	let clickCountBase = 0
 	let errorCountBase = 0
 	let sinkClickCountAtStart = 0
@@ -190,12 +196,29 @@ export function startSessionLifecycle(
 		return counts
 	}
 
-	const post = (status: "active" | "ended", keepalive: boolean): void => {
+	/** What the last `ended` row carried, so a paused run's teardown re-posts only when it changed. */
+	let endedFingerprint: string | undefined
+
+	const post = (status: "active" | "ended", keepalive: boolean, onlyIfChanged = false): void => {
 		const record = liveRecord()
+		const counts = countsFor(record)
+		const traceIds = status === "ended" ? options.getTraceIds?.(record.id) : undefined
+		const identity = options.getIdentity?.()
+		const recorded = isRecorded()
+		const fingerprint = JSON.stringify([
+			record.id,
+			record.lastUrl,
+			counts,
+			traceIds,
+			identity,
+			recorded,
+			record.replayTrigger,
+		])
+		if (onlyIfChanged && fingerprint === endedFingerprint) return
 		// Unknown only for a session this document never wrote; a guessed version could lose argMax.
 		const version = nextMetaVersion(record.id)
 		if (version === undefined) return
-		const counts = countsFor(record)
+		endedFingerprint = status === "ended" ? fingerprint : undefined
 		const visitorId = rowVisitorId()
 		// Tracking off (or cookieless) means no persisted claim: billing falls back
 		// to one charge per session record; the gateway dedupes cookieless visits.
@@ -209,7 +232,7 @@ export function startSessionLifecycle(
 				version,
 				status,
 				serviceName: options.serviceName,
-				identity: options.getIdentity?.(),
+				identity,
 				captureUserEmail: options.captureUserEmail,
 				environment: options.environment,
 				serviceVersion: options.serviceVersion,
@@ -223,8 +246,8 @@ export function startSessionLifecycle(
 				clickCount: counts.clickCount,
 				pageViews: counts.pageViews,
 				errorCount: counts.errorCount,
-				traceIds: status === "ended" ? options.getTraceIds?.(record.id) : undefined,
-				recorded: isRecorded(),
+				traceIds,
+				recorded,
 				replayTrigger: record.replayTrigger,
 				billableStart,
 			}),
@@ -232,90 +255,90 @@ export function startSessionLifecycle(
 		)
 	}
 
-	const stopHeartbeat = (): void => {
-		if (heartbeat === undefined) return
-		clearInterval(heartbeat)
-		heartbeat = undefined
+	/** The one place the run state changes; it disarms the timer of the state being left. */
+	const enter = (next: RunState): void => {
+		if (state._tag === "Running") clearInterval(state.heartbeat)
+		if (state._tag === "Paused") clearTimeout(state.pauseTimer)
+		state = next
 	}
 
-	const clearPauseTimer = (): void => {
-		if (pauseTimer !== undefined) clearTimeout(pauseTimer)
-		pauseTimer = undefined
+	const heartbeatTick = (): void => {
+		if (typeof document !== "undefined" && document.visibilityState !== "visible") return
+		// A visible tab nobody is using still crosses the idle window. Ending the
+		// session here is the whole point of that window: heartbeating it instead
+		// stretches one abandoned tab into an hours-long session whose duration is
+		// wall-clock rather than active time, and whose `ended` row only lands
+		// when the tab is finally closed. Dormant is the correct state until real
+		// activity rotates the session, which re-arms this lifecycle through the
+		// rotation listener below.
+		//
+		// Expiry is judged on the *persisted* record, not the one captured when
+		// the run started: `lastActivityAt` is bumped by user input (and, in the
+		// Effect SDK's standalone mode, by spans), and none of those writes reach
+		// the captured object.
+		if (isSessionExpired(liveRecord())) {
+			void endRun({ flush: true, keepalive: false })
+			return
+		}
+		post("active", false)
+	}
+
+	const enterRunning = (): void =>
+		enter({ _tag: "Running", heartbeat: setInterval(heartbeatTick, HEARTBEAT_INTERVAL_MS) })
+
+	/** Post `ended` and keep capture until the session would have gone idle, so a hidden tab does not record for long. */
+	const enterPaused = (): void => {
+		post("ended", true)
+		const idleIn = liveRecord().lastActivityAt + IDLE_TIMEOUT_MS - Date.now()
+		const pauseTimer = setTimeout(
+			() => void endRun({ flush: true, keepalive: false }),
+			Math.max(0, idleIn) + 1_000,
+		)
+		enter({ _tag: "Paused", pauseTimer })
 	}
 
 	const startRun = (): void => {
-		if (stopped || running) return
-		running = true
+		if (state._tag !== "Idle") return
 		const record = liveRecord()
 		// A session minted by idle rotation mid-page has no sampling decision yet;
 		// it takes this page's mode so its later loads agree with it.
 		adoptReplayDecision(record.id, isRecorded(), hooks.buffered?.())
 		rebaseCounts(record)
 		hooks.onStart?.(record)
-		post("active", false)
-		startHeartbeat()
-	}
-
-	const startHeartbeat = (): void => {
-		stopHeartbeat()
-		heartbeat = setInterval(() => {
-			if (typeof document !== "undefined" && document.visibilityState !== "visible") return
-			// A visible tab nobody is using still crosses the idle window. Ending the
-			// session here is the whole point of that window: heartbeating it instead
-			// stretches one abandoned tab into an hours-long session whose duration is
-			// wall-clock rather than active time, and whose `ended` row only lands
-			// when the tab is finally closed. Dormant is the correct state until real
-			// activity rotates the session — which re-arms this lifecycle through the
-			// rotation listener below.
-			//
-			// Expiry is judged on the *persisted* record, not the one captured when
-			// the run started: `lastActivityAt` is bumped by user input (and, in the
-			// Effect SDK's standalone mode, by spans), and none of those writes reach
-			// the captured object.
-			if (isSessionExpired(liveRecord())) {
-				void endRun({ flush: true, keepalive: false })
-				return
-			}
+		// A run started in a hidden tab (a background span rotating the session)
+		// gets no visibilitychange until shown, so it starts paused, as a hide would leave it.
+		if (isHidden()) enterPaused()
+		else {
 			post("active", false)
-		}, HEARTBEAT_INTERVAL_MS)
+			enterRunning()
+		}
 	}
 
-	const endRun = (suspend: SessionSuspendOptions): Promise<void> | void => {
-		if (!running) return
-		running = false
-		stopHeartbeat()
-		clearPauseTimer()
-		// A paused run already posted its `ended` row when the tab was hidden.
-		if (suspend.flush && !paused) post("ended", suspend.keepalive)
-		paused = false
+	const endRun = (
+		suspend: SessionSuspendOptions,
+		next: RunState = { _tag: "Idle" },
+	): Promise<void> | void => {
+		if (state._tag !== "Running" && state._tag !== "Paused") return
+		// A paused run posted `ended` when hidden; re-post only if trace ids or counts moved since.
+		const alreadyEnded = state._tag === "Paused"
+		enter(next)
+		if (suspend.flush) post("ended", suspend.keepalive, alreadyEnded)
 		return hooks.onSuspend?.(suspend)
 	}
 
 	const pauseRun = (onPause: NonNullable<SessionLifecycleHooks["onPause"]>): void => {
-		if (!running || paused) return
-		paused = true
-		stopHeartbeat()
-		post("ended", true)
+		if (state._tag !== "Running") return
+		enterPaused()
 		void onPause({ keepalive: true })
-		const idleIn = liveRecord().lastActivityAt + IDLE_TIMEOUT_MS - Date.now()
-		pauseTimer = setTimeout(
-			() => {
-				pauseTimer = undefined
-				void endRun({ flush: true, keepalive: false })
-			},
-			Math.max(0, idleIn) + 1_000,
-		)
 	}
 
 	const resumeRun = (): void => {
-		clearPauseTimer()
-		paused = false
 		post("active", false)
-		startHeartbeat()
+		enterRunning()
 	}
 
 	const stopRotationListener = onSessionRotate((previous, next) => {
-		if (stopped || previous.id !== current.id) return
+		if (state._tag === "Stopped" || previous.id !== current.id) return
 		// Not keepalive: rotation is discovered by activity in a live tab, never on
 		// the way out, and the keepalive budget is shared with the unload writes.
 		void endRun({ flush: true, keepalive: false })
@@ -343,7 +366,7 @@ export function startSessionLifecycle(
 			getSession()
 			return
 		}
-		if (paused) resumeRun()
+		if (state._tag === "Paused") resumeRun()
 		else startRun()
 	}
 
@@ -372,16 +395,18 @@ export function startSessionLifecycle(
 		announce: () => {
 			// While hidden the row already reads `ended`; an update must not reopen it,
 			// since no heartbeat or later `ended` would follow.
-			if (running) post(paused ? "ended" : "active", false)
+			if (state._tag === "Running") post("active", false)
+			else if (state._tag === "Paused") post("ended", false)
 		},
 		shutdown: async (shutdownOptions) => {
-			if (stopped) return
-			stopped = true
+			if (state._tag === "Stopped") return
 			stopRotationListener()
 			visibilityTarget?.removeEventListener("visibilitychange", onVisibilityChange)
 			pageHideTarget?.removeEventListener("pagehide", onPageHide)
 			const flush = shutdownOptions?.flush ?? true
-			await endRun({ flush, keepalive: flush })
+			const ending = endRun({ flush, keepalive: flush }, { _tag: "Stopped" })
+			enter({ _tag: "Stopped" })
+			await ending
 		},
 	}
 }
