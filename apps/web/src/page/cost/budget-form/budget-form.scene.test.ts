@@ -435,6 +435,22 @@ describe("cost budget editor", () => {
 		)
 	})
 
+	// A failed session read is neither: the editor waits, and a later answer decides.
+	test("a session that could not be read refuses no one", () => {
+		const unread = fold(init().model, [() => Message.CompletedReadGrants({ orgId: ORG, grants: null })])
+		scene(
+			{ update: pageUpdate, view },
+			given(unread),
+			expectView(text(Policy.denialFor("slos:manage").message)).not.toExist(),
+		)
+		scene(
+			{ update: pageUpdate, view },
+			given(fold(unread, [grantsRead(ENGINEER), destinations, options])),
+			expectView(text(Policy.denialFor("slos:manage").message)).not.toExist(),
+			expectView(create).toExist(),
+		)
+	})
+
 	test("a write the API refuses for the viewer's role replaces the form", () => {
 		const filled = fold(fresh(), [typed("name", "x"), typed("amount", "1"), () => Message.ClickedSave()])
 		const refusals = [

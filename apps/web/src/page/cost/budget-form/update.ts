@@ -153,7 +153,10 @@ const save = (model: Model): Return =>
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedReadGrants: (answer) => ({
-			model: acceptGrants(model, context.orgId, answer, { isGrantsRead: true }),
+			// A session that could not be read leaves access unknown rather than denied.
+			model: acceptGrants(model, context.orgId, answer, {
+				isGrantsRead: model.isGrantsRead || answer.grants !== null,
+			}),
 		}),
 		CompletedFetchExisting: ({ key, result }) => {
 			const existing = Keyed.accept(model.existing, key, result)

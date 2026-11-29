@@ -282,7 +282,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 
 export const updateFlow = (model: Model, message: Message, context: PageContext): FlowReturn =>
 	Message.match<FlowReturn>(message, {
-		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants } }),
+		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants: grants ?? model.grants } }),
 		ClickedPushPlatform: ({ platform }) => ({
 			model,
 			outMessage: navigate(hrefOf(Routes.SourcesNew({ search: { platform } }))),

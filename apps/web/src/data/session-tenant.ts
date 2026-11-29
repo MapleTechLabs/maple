@@ -1,6 +1,6 @@
 import type { CurrentTenant } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Context, Deferred, Effect, Layer, Option, type Scope, SynchronizedRef } from "effect"
+import { Context, Deferred, Effect, Layer, Option, Schedule, type Scope, SynchronizedRef } from "effect"
 import { MapleApiClient } from "../platform/api-clients"
 import { SessionBearer } from "../platform/session-bearer"
 
@@ -66,10 +66,32 @@ export class SessionTenant extends Context.Service<
 	).pipe(Layer.provide([MapleApiClient.layer, SessionBearer.layer]))
 }
 
-/** Every permission the session holds (a custom role's included); none when the session read fails. */
-export const readGrants: Effect.Effect<ReadonlyArray<Policy.Permission>, never, SessionTenant> = Effect.gen(
-	function* () {
-		const session = yield* (yield* SessionTenant).get
-		return session.permissions
-	},
-).pipe(Effect.orElseSucceed((): ReadonlyArray<Policy.Permission> => []))
+/** A failed read is asked again twice, so one transient failure does not decide the page. */
+const SESSION_RETRY = { schedule: Schedule.exponential("400 millis"), times: 2 }
+
+/**
+ * Every permission the session holds (a custom role's included), or `null` when the session could
+ * not be read: not yet known, which a page must not take for a denial.
+ */
+export const sessionGrantsOf = <E, R>(
+	read: Effect.Effect<Tenant, E, R>,
+): Effect.Effect<ReadonlyArray<Policy.Permission> | null, never, R> =>
+	read.pipe(
+		Effect.retry(SESSION_RETRY),
+		Effect.map((session): ReadonlyArray<Policy.Permission> | null => session.permissions),
+		Effect.orElseSucceed(() => null),
+	)
+
+/** {@link sessionGrantsOf} the shared session read. */
+export const readSessionGrants: Effect.Effect<ReadonlyArray<Policy.Permission> | null, never, SessionTenant> =
+	sessionGrantsOf(
+		Effect.gen(function* () {
+			return yield* (yield* SessionTenant).get
+		}),
+	)
+
+/** {@link readSessionGrants} with a failed read as no grants, for callers that read `[]` as unknown. */
+export const readGrants: Effect.Effect<ReadonlyArray<Policy.Permission>, never, SessionTenant> = Effect.map(
+	readSessionGrants,
+	(grants) => grants ?? [],
+)

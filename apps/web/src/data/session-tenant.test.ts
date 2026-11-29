@@ -1,8 +1,10 @@
 import * as Policy from "@maple/domain/policy"
 import { CurrentTenant } from "@maple/domain/http"
-import { Effect, Ref, Schema } from "effect"
+import { Effect, Fiber, Ref, Schema } from "effect"
+import { it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
 import { describe, expect, test } from "vitest"
-import { makeSessionTenantCache } from "./session-tenant"
+import { makeSessionTenantCache, sessionGrantsOf } from "./session-tenant"
 
 const tenant = Schema.decodeSync(CurrentTenant.TenantSchema)({
 	orgId: "org_parity",
@@ -47,4 +49,36 @@ describe("session read", () => {
 		})
 		expect(read.permissions).toEqual(["telemetry:read", "alerts:manage"])
 	})
+})
+
+describe("session grants", () => {
+	const flaky = (failures: number) =>
+		Effect.gen(function* () {
+			const reads = yield* Ref.make(0)
+			const read = Effect.flatMap(
+				Ref.updateAndGet(reads, (count) => count + 1),
+				(count) => (count <= failures ? Effect.fail("network blip") : Effect.succeed(tenant)),
+			)
+			return { reads, read }
+		})
+
+	it.effect("a transient failure is asked again and answers with the session's grants", () =>
+		Effect.gen(function* () {
+			const { reads, read } = yield* flaky(1)
+			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))
+			yield* TestClock.adjust("10 seconds")
+			expect(yield* Fiber.join(fiber)).toEqual(Policy.allPermissions)
+			expect(yield* Ref.get(reads)).toBe(2)
+		}),
+	)
+
+	it.effect("a session that never answers is unknown, not a session without grants", () =>
+		Effect.gen(function* () {
+			const { reads, read } = yield* flaky(10)
+			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))
+			yield* TestClock.adjust("10 seconds")
+			expect(yield* Fiber.join(fiber)).toBeNull()
+			expect(yield* Ref.get(reads)).toBe(3)
+		}),
+	)
 })
