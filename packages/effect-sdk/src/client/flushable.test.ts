@@ -9,7 +9,17 @@ import {
 	setConsent,
 } from "@maple/browser-session"
 import { markReported, onErrorRecorded, resetPageForTests, type SpanLink, wasReported } from "@maple/sdk-core"
-import { Deferred, Effect, Fiber, Metric, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Deferred,
+	Effect,
+	Fiber,
+	Metric,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import { afterEach, expect, vi } from "vitest"
@@ -93,6 +103,33 @@ const spanNames = (calls: ReadonlyArray<FetchCall>): Array<string> =>
 			).spans,
 			(span) => span.name,
 		),
+	)
+
+const LogsBody = Schema.Struct({
+	resourceLogs: Schema.Array(
+		Schema.Struct({
+			scopeLogs: Schema.Array(
+				Schema.Struct({
+					logRecords: Schema.Array(
+						Schema.Struct({
+							body: Schema.optionalKey(Schema.Struct({ stringValue: Schema.String })),
+						}),
+					),
+				}),
+			),
+		}),
+	),
+})
+
+const logMessages = (calls: ReadonlyArray<FetchCall>): Array<string> =>
+	Arr.flatMap(
+		Arr.filter(calls, (c: FetchCall) => Str.endsWith("/v1/logs")(c.url)),
+		(c: FetchCall) =>
+			Arr.flatMap(Schema.decodeUnknownSync(LogsBody)(c.body).resourceLogs, (r) =>
+				Arr.flatMap(r.scopeLogs, (s) =>
+					Arr.flatMap(s.logRecords, (l) => (l.body === undefined ? [] : [l.body.stringValue])),
+				),
+			),
 	)
 
 /** The `ErrorEvent` / `PromiseRejectionEvent` fields the global error handlers read. */
@@ -895,6 +932,37 @@ describe("MapleFlush.make (client)", () => {
 		await telemetry.dispose()
 		expect(spanNames(calls)).toEqual(["before"])
 		expect(Arr.some(calls, (call) => Str.endsWith("/v1/logs")(call.url))).toBe(false)
+	})
+
+	it("never sends a batch whose POST failed after consent was withdrawn and granted again", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {})
+		const held = pendingResponses()
+		let holding = true
+		const { calls, restore: rf } = setupFetch(() =>
+			holding ? held.responder() : new Response(null, { status: 200 }),
+		)
+		restore = rf
+		setConsent(true)
+		const telemetry = make({ ...baseConfig, privacy: { requireConsent: true } })
+		const record = (name: string) =>
+			Effect.runPromise(
+				Effect.logInfo(name).pipe(Effect.withSpan(name), Effect.provide(telemetry.layer)),
+			)
+
+		await record("before-withdrawal")
+		const flushing = telemetry.flush()
+		await tick()
+		holding = false
+		setConsent(false)
+		setConsent(true)
+		held.rejectAll()
+		await flushing
+		await record("after-regrant")
+		await telemetry.dispose()
+
+		// The first pair is the failed POST; nothing from before the withdrawal goes out again.
+		expect(spanNames(calls)).toEqual(["before-withdrawal", "after-regrant"])
+		expect(logMessages(calls)).toEqual(["before-withdrawal", "after-regrant"])
 	})
 
 	it("during a cooldown a hidden tab sends nothing, and pagehide still sends", async () => {

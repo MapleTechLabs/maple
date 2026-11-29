@@ -505,7 +505,7 @@ describe("makeSpanBuffer restore", () => {
 			assert.isDefined(oldest)
 			assert.isDefined(newest)
 
-			buffer.restore([oldest, ...Array.from({ length: 10_000 }, () => newest)])
+			buffer.restore([oldest, ...Array.from({ length: 10_000 }, () => newest)], buffer.epoch())
 			const restored = buffer.drain()
 			assert.strictEqual(restored.length, 10_000)
 			assert.strictEqual(restored[0]?.name, "http.server GET")

@@ -201,7 +201,11 @@ export const fetchTransport: FlushTransport = { post }
 const flushSignal = async <A>(args: {
 	readonly url: string
 	readonly headers: Record<string, string>
-	readonly buffer: { readonly drain: () => Array<A>; readonly restore: (items: ReadonlyArray<A>) => void }
+	readonly buffer: {
+		readonly drain: () => Array<A>
+		readonly epoch: () => number
+		readonly restore: (items: ReadonlyArray<A>, drainedAt: number) => void
+	}
 	readonly body: (items: ReadonlyArray<A>) => unknown
 	readonly state: SignalState
 	readonly signal: string
@@ -214,6 +218,8 @@ const flushSignal = async <A>(args: {
 	// Silent: the failure line already announced the cooldown, and this runs on every flush tick.
 	if (!ignoreCooldown && state.disabledUntil > 0 && Date.now() < state.disabledUntil) return
 	state.disabledUntil = 0
+	// A purge (consent withdrawn) while the POST is out bumps the epoch, so a failed batch stays dropped.
+	const drainedAt = buffer.epoch()
 	const batch = buffer.drain()
 	if (batch.length === 0) return
 	// Asked per signal, right before the split: the room depends on what the
@@ -250,7 +256,10 @@ const flushSignal = async <A>(args: {
 		return
 	}
 	// One restore, back in drain order.
-	buffer.restore(Arr.flatMap(failed.reverse(), ({ chunk }) => chunk))
+	buffer.restore(
+		Arr.flatMap(failed.reverse(), ({ chunk }) => chunk),
+		drainedAt,
+	)
 	state.disabledUntil = Date.now() + COOLDOWN_MS
 	state.failures += 1
 	// Once per outage: an endpoint a browser blocks fails every cooldown for the whole session.

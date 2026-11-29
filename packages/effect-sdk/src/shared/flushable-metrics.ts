@@ -3,7 +3,9 @@ import { Context, Layer, Metric } from "effect"
 export interface MetricBuffer {
 	readonly layer: Layer.Layer<never>
 	readonly drain: () => Array<Metric.Metric.Snapshot>
-	readonly restore: (items: ReadonlyArray<Metric.Metric.Snapshot>) => void
+	/** Always 0: a revoke is terminal, so no purge can precede a restore. */
+	readonly epoch: () => number
+	readonly restore: (items: ReadonlyArray<Metric.Metric.Snapshot>, drainedAt: number) => void
 	readonly setDisabled: (value: boolean) => void
 	/** Refuse new samples but keep pending ones for the final drain. */
 	readonly seal: () => void
@@ -63,6 +65,7 @@ export const makeMetricBuffer = (): MetricBuffer => {
 			state = { _tag: state._tag, dirty: false }
 			return [...Metric.snapshotUnsafe(snapshotContext)]
 		},
+		epoch: () => 0,
 		restore: (items) => {
 			if (items.length > 0 && (state._tag === "Capturing" || state._tag === "Sealed")) {
 				state = { _tag: state._tag, dirty: true }

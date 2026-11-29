@@ -50,7 +50,9 @@ export interface SpanBuffer {
 		options?: CaptureExceptionOptions,
 	) => CapturedExceptionSpan | undefined
 	readonly drain: () => Array<OtlpSpan>
-	readonly restore: (items: ReadonlyArray<OtlpSpan>) => void
+	/** Bumped on every purge; a batch drained under an older epoch is not taken back. */
+	readonly epoch: () => number
+	readonly restore: (items: ReadonlyArray<OtlpSpan>, drainedAt: number) => void
 	readonly setDisabled: (value: boolean) => void
 	/** Refuse new spans but keep the buffered ones for the final drain. */
 	readonly seal: () => void
@@ -140,6 +142,7 @@ export const makeMapleTracer = (
 export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	let buffer: Array<OtlpSpan> = []
 	let capture: CaptureState = "Open"
+	let epoch = 0
 	const filter = resolveSpanFilter(options)
 	const encode = makeSpanEncoder(filter)
 
@@ -176,6 +179,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		if (holdsItems(capture)) return
 		buffer = []
 		unsettled = []
+		epoch += 1
 	}
 
 	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection)
@@ -210,8 +214,9 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 			buffer = []
 			return items
 		},
-		restore: (items) => {
-			if (!holdsItems(capture) || items.length === 0) return
+		epoch: () => epoch,
+		restore: (items, drainedAt) => {
+			if (!holdsItems(capture) || drainedAt !== epoch || items.length === 0) return
 			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
 		},
 		setDisabled: (value) => transition(value ? "disable" : "enable"),

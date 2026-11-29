@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Deferred, Effect, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { afterEach, expect, vi } from "vitest"
 import { make, makeHandle, MapleEvents } from "./events.js"
@@ -278,6 +278,51 @@ describe("MapleEvents (server)", () => {
 			yield* events.flush
 			expect(posts).toHaveLength(1)
 			expect(warn).toHaveBeenCalledTimes(1)
+		}),
+	)
+
+	it.effect("closing during a POST waits for it, then sends the rest once", () =>
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<void>()
+			const released = yield* Deferred.make<void>()
+			const posts: Array<Array<unknown>> = []
+			const client = HttpClient.make((request) => {
+				const body = request.body
+				const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+				posts.push(
+					Arr.map(
+						Arr.filter(Str.split("\n")(text), (line) => line.length > 0),
+						(line) => parseLine(line).name,
+					),
+				)
+				const answer = Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+				)
+				return posts.length === 1
+					? Deferred.succeed(started, undefined).pipe(
+							Effect.andThen(Deferred.await(released)),
+							Effect.andThen(answer),
+						)
+					: answer
+			})
+			const scope = yield* Scope.make()
+			const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+				Effect.provideService(HttpClient.HttpClient, client),
+				Scope.provide(scope),
+			)
+			yield* Effect.forEach(["a", "b"], (name) => events.track(name), { discard: true })
+			yield* Deferred.await(started)
+			yield* events.track("c")
+
+			const closing = yield* Effect.forkChild(Scope.close(scope, undefined as never))
+			yield* Effect.yieldNow
+			yield* Effect.yieldNow
+			expect(closing.pollUnsafe()).toBeUndefined()
+			expect(posts).toHaveLength(1)
+
+			yield* Deferred.succeed(released, undefined)
+			yield* Fiber.join(closing)
+			expect(posts).toEqual([["a", "b"], ["c"]])
 		}),
 	)
 

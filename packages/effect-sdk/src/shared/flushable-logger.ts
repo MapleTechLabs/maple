@@ -11,7 +11,9 @@ import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from ".
 export interface LogBuffer {
 	readonly loggerLayer: Layer.Layer<never>
 	readonly drain: () => Array<LogRecord>
-	readonly restore: (items: ReadonlyArray<LogRecord>) => void
+	/** Bumped on every purge; a batch drained under an older epoch is not taken back. */
+	readonly epoch: () => number
+	readonly restore: (items: ReadonlyArray<LogRecord>, drainedAt: number) => void
 	/** Buffer a record that did not come through an Effect logger, e.g. a web vital. */
 	readonly push: (record: SignalLogRecord) => void
 	readonly setDisabled: (value: boolean) => void
@@ -25,9 +27,12 @@ const MAX_BUFFER = 10_000
 export const makeLogBuffer = (options: { readonly excludeLogSpans?: boolean } = {}): LogBuffer => {
 	let buffer: Array<LogRecord> = []
 	let capture: CaptureState = "Open"
+	let epoch = 0
 	const transition = (event: CaptureEvent): void => {
 		capture = nextCapture(capture, event)
-		if (!holdsItems(capture)) buffer = []
+		if (holdsItems(capture)) return
+		buffer = []
+		epoch += 1
 	}
 	const excludeLogSpans = options.excludeLogSpans ?? false
 
@@ -44,8 +49,9 @@ export const makeLogBuffer = (options: { readonly excludeLogSpans?: boolean } = 
 			buffer = []
 			return items
 		},
-		restore: (items) => {
-			if (!holdsItems(capture) || items.length === 0) return
+		epoch: () => epoch,
+		restore: (items, drainedAt) => {
+			if (!holdsItems(capture) || drainedAt !== epoch || items.length === 0) return
 			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
 		},
 		push: (record) => {
