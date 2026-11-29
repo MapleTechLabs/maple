@@ -170,6 +170,7 @@ const wranglerDeploy = `- name: Deploy and upload source maps
     maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
   env:
     CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+    CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     MAPLE_API_URL: https://api.maple.dev # EU: https://api.eu.maple.dev
     MAPLE_API_TOKEN: \${{ secrets.MAPLE_API_TOKEN }}`;
 
@@ -177,7 +178,7 @@ const uploadFirst = `npx wrangler deploy --dry-run --outdir dist --var COMMIT_SH
 maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
 npx wrangler deploy --var COMMIT_SHA:$GITHUB_SHA`;
 
-const curlUpload = `curl -X POST "https://api.maple.dev/v2/source_maps?minified_path=index.js&service=my-worker&version=$GITHUB_SHA" \\
+const curlUpload = `curl --fail-with-body -X POST "$MAPLE_API_URL/v2/source_maps?minified_path=index.js&service=my-worker&version=$GITHUB_SHA" \\
   -H "Authorization: Bearer $MAPLE_API_TOKEN" \\
   -H "Content-Type: application/json" \\
   --data-binary @dist/index.js.map`;
@@ -511,7 +512,7 @@ const faqs = [
         <p>
             This builds twice. With Wrangler 4.169.0, two builds of the same source gave a byte-identical <code>index.js</code> and identical mappings, so the map from the first build fits the second. Check that on your own project before relying on it.
         </p>
-        <p>Without the CLI, one request per map does the upload:</p>
+        <p>Without the CLI, one request per map does the upload. <code>MAPLE_API_URL</code> is your region's API, <code>https://api.maple.dev</code> or <code>https://api.eu.maple.dev</code>, and <code>--fail-with-body</code> makes CI fail on a rejected upload:</p>
         <Code code={curlUpload} lang="shell" />
 
         <h3 id="map-size" class="scroll-mt-24">The 10 MiB cap and sourcesContent</h3>

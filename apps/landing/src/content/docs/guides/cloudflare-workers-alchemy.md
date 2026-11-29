@@ -76,7 +76,7 @@ The SDK sets `service.version` from the first of:
 2. `service.version` in `attributes` or in the `OTEL_RESOURCE_ATTRIBUTES` env var.
 3. A commit SHA in the Worker's env: `COMMIT_SHA`, `RAILWAY_GIT_COMMIT_SHA`, `VERCEL_GIT_COMMIT_SHA`, `CF_PAGES_COMMIT_SHA` or `RENDER_GIT_COMMIT`.
 
-The Worker above binds `COMMIT_SHA` from `GITHUB_SHA` at deploy time, so its spans carry the commit as `service.version`. The upload in the next step uses the same `GITHUB_SHA`. If you use your own release ids instead of commits, bind that value as `COMMIT_SHA` and upload under the same value. A deploy without `GITHUB_SHA` fails on the `Config.String` read. Set it for local deploys too, for example `GITHUB_SHA=$(git rev-parse HEAD)`.
+The Worker above binds `COMMIT_SHA` from `GITHUB_SHA` at deploy time, so its spans carry the commit as `service.version`. The upload in the next step uses the same `GITHUB_SHA`. If you use your own release ids instead of commits, bind that value as `COMMIT_SHA` and upload under the same value. A deploy without `GITHUB_SHA` fails on the `Config.String` read. Set it for local deploys too, for example `export GITHUB_SHA=$(git rev-parse HEAD)` before `alchemy deploy`.
 
 ## 3. Upload the Worker's source maps
 

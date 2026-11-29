@@ -277,7 +277,7 @@ const faqs = [
             The <code>props</code> effect above uses the third. It reads <code>GITHUB_SHA</code> at deploy time and binds it as <code>COMMIT_SHA</code>, so the Worker's spans carry the commit as <code>service.version</code>. The read sits behind the <code>__ALCHEMY_RUNTIME__</code> check because <code>props</code> is also part of the deployed bundle, where there is no <code>GITHUB_SHA</code> to read.
         </p>
         <p>
-            A deploy without <code>GITHUB_SHA</code> fails on the <code>Config.String</code> read. Set it for local deploys too, for example <code>GITHUB_SHA=$(git rev-parse HEAD)</code>. If you use your own release ids instead of commits, bind that value as <code>COMMIT_SHA</code> and upload under the same value.
+            A deploy without <code>GITHUB_SHA</code> fails on the <code>Config.String</code> read. Set it for local deploys too, for example <code>export GITHUB_SHA=$(git rev-parse HEAD)</code> before <code>alchemy deploy</code>. If you use your own release ids instead of commits, bind that value as <code>COMMIT_SHA</code> and upload under the same value.
         </p>
         <p>
             A deploy where only the commit changed still gets maps. Reading Alchemy 2.0.0-beta.87, a changed <code>env</code> value counts as a change to the Worker, and updating the Worker bundles it again, so the maps are on disk for the upload. We read that in the source and have not measured it in a deploy.
