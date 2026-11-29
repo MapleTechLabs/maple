@@ -105,7 +105,7 @@ use OpenTelemetry\SDK\Trace\Sampler\ParentBased;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessorBuilder;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 
-$endpoint = getenv('OTEL_EXPORTER_OTLP_ENDPOINT') ?: 'https://ingest.maple.dev'; // EU: https://ingest.eu.maple.dev
+$endpoint = rtrim(getenv('OTEL_EXPORTER_OTLP_ENDPOINT') ?: 'https://ingest.maple.dev', '/'); // EU: https://ingest.eu.maple.dev
 $headers = ['Authorization' => 'Bearer YOUR_INGEST_KEY'];
 $transport = fn (string $path) => (new OtlpHttpTransportFactory())
     ->create($endpoint . $path, 'application/x-protobuf', $headers);
@@ -316,13 +316,13 @@ foreach ([Globals::tracerProvider(), Globals::meterProvider(), Globals::loggerPr
 }
 ```
 
-Stop workers with `SIGTERM` (for Messenger, `messenger:stop-workers`) so the shutdown functions run. A process killed with `SIGKILL` or a fatal error that ends PHP abruptly loses whatever was not flushed.
+Stop workers through their graceful stop mechanism, such as `messenger:stop-workers` for Symfony Messenger. A custom CLI worker should handle `SIGTERM` with `pcntl_signal()` and leave its loop normally so PHP runs the shutdown functions. An unhandled `SIGTERM`, a `SIGKILL` or a fatal error that ends PHP abruptly loses whatever was not flushed.
 
 ## Local mode and Docker
 
 To send to [Maple Local](/docs/local-mode) on the same machine, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` and drop the `Authorization` header. Maple Local accepts OTLP over HTTP on port `4318`, as protobuf or JSON.
 
-From a container, the exporter must reach back to the host. Maple Local binds `127.0.0.1` by default, which a container cannot reach, so start it with `maple start --host 0.0.0.0` and point the exporter at `http://host.docker.internal:4318`. A non-loopback bind exposes ingest, the UI and queries to your network without authentication, so do this only on a trusted network. See the [CLI reference](/docs/reference/cli#maple-start). On Linux hosts where `host.docker.internal` does not resolve, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service in `docker-compose.yml`.
+From a container, the exporter must reach back to the host. Maple Local binds `127.0.0.1` by default, which a container cannot reach, so start it with `maple start --host 0.0.0.0` and point the exporter at `http://host.docker.internal:4318`. A non-loopback bind exposes ingest, the UI and queries to your network unless you also set `MAPLE_LOCAL_INGEST_KEY` and `MAPLE_LOCAL_ACCESS_TOKEN` (each at least 16 characters). Set both, and send the ingest key in the exporter's `Authorization` header. See the [CLI reference](/docs/reference/cli#maple-start). On Linux hosts where `host.docker.internal` does not resolve, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service in `docker-compose.yml`.
 
 ## Verify
 

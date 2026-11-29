@@ -67,6 +67,7 @@ impl Telemetry {
 
 pub fn init() -> Result<Telemetry, Box<dyn std::error::Error>> {
     let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").unwrap_or_else(|_| MAPLE_ENDPOINT.into());
+    let endpoint = endpoint.trim_end_matches('/');
     let headers = HashMap::from([("Authorization".to_string(), format!("Bearer {MAPLE_KEY}"))]);
 
     let resource = Resource::builder()

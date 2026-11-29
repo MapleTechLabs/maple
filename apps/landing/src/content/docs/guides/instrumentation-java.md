@@ -130,7 +130,7 @@ import io.opentelemetry.sdk.trace.samplers.Sampler;
 
 public final class Telemetry {
     private static final String MAPLE_ENDPOINT = System.getenv().getOrDefault(
-        "OTEL_EXPORTER_OTLP_ENDPOINT", "https://ingest.maple.dev"); // EU: https://ingest.eu.maple.dev
+        "OTEL_EXPORTER_OTLP_ENDPOINT", "https://ingest.maple.dev").replaceAll("/+$", ""); // EU: https://ingest.eu.maple.dev
     private static final String MAPLE_AUTH = "Bearer YOUR_INGEST_KEY";
 
     public static OpenTelemetrySdk init() {

@@ -101,7 +101,7 @@ import io.opentelemetry.sdk.trace.export.BatchSpanProcessor
 import io.opentelemetry.sdk.trace.samplers.Sampler
 
 private val MAPLE_ENDPOINT =
-    System.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") ?: "https://ingest.maple.dev" // EU: https://ingest.eu.maple.dev
+    (System.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") ?: "https://ingest.maple.dev").trimEnd('/') // EU: https://ingest.eu.maple.dev
 private const val MAPLE_AUTH = "Bearer YOUR_INGEST_KEY"
 
 object Telemetry {

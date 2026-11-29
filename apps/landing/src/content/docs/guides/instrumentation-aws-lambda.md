@@ -28,6 +28,8 @@ Replace `<region>` with your function's region. A layer can only be used in the 
 
 Add the layer to the function. The next step sets `AWS_LAMBDA_EXEC_WRAPPER`, which makes the runtime start your handler through the layer's wrapper.
 
+`--layers` replaces the function's whole layer list. If the function already uses layers, list them first, in their current order, then the OpenTelemetry ARN. To see the current list, run `aws lambda get-function-configuration --function-name my-function --query 'Layers[].Arn'`. The console's **Add a layer** action appends instead.
+
 ```bash
 aws lambda update-function-configuration \
   --function-name my-function \
@@ -101,7 +103,7 @@ processors:
 
 exporters:
   otlphttp:
-    endpoint: "https://ingest.maple.dev"
+    endpoint: "https://ingest.maple.dev" # EU: https://ingest.eu.maple.dev
     headers:
       authorization: "Bearer ${env:MAPLE_INGEST_KEY}"
 

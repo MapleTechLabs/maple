@@ -243,7 +243,17 @@ const app = new Hono()
 app.use(httpInstrumentationMiddleware({ serviceName: "my-node-app" }))
 ```
 
-The middleware only creates spans. It uses the SDK that `tracing.mjs` started. For Hono on Cloudflare Workers, see [Cloudflare Workers](/docs/guides/instrumentation-cloudflare-workers).
+The middleware starts its own server span named after the matched route, alongside the one the `http` instrumentation creates. To get one server span per request, turn off incoming request spans in `tracing.mjs` and keep outgoing ones:
+
+```javascript
+instrumentations: [
+  getNodeAutoInstrumentations({
+    "@opentelemetry/instrumentation-http": { disableIncomingRequestInstrumentation: true },
+  }),
+],
+```
+
+The middleware uses the SDK that `tracing.mjs` started. For Hono on Cloudflare Workers, see [Cloudflare Workers](/docs/guides/instrumentation-cloudflare-workers).
 
 ### NestJS
 
