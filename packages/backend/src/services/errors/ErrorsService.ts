@@ -63,6 +63,7 @@ import {
 	resolveGroupingSiblings,
 	warehouseGroupingReads,
 } from "@maple/backend/services/errors/grouping-keys"
+import { SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-lifecycle"
 import { STALE_MS, sweepAbandonedInvestigations } from "@maple/backend/services/errors/investigation-stale"
 import {
 	EarlyPromotionsPerDay,
@@ -1066,9 +1067,9 @@ const make: Effect.Effect<
 						.select()
 						.where(($) => [
 							$.orgId.eq(orgId),
-							$.workflowState.eq("wontfix"),
+							$.workflowState.in_(...SYSTEM_WORKFLOW_MOVES.wake.from),
 							$.snoozeUntil.isNotNull(),
-							// Strict, unlike the `<=` every other snooze check uses (see `issueReopenFor`).
+							// Strict, unlike the `<=` every other snooze check uses (see `snoozeHolds`).
 							$.snoozeUntil.lt(nowMs),
 						]),
 				)
@@ -1258,7 +1259,7 @@ const make: Effect.Effect<
 		).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 
 		const woken = yield* Effect.forEach(preamble.wakeCandidates, (row) =>
-			applyTransition(orgId, systemActor.id, row, "triage", {
+			applyTransition(orgId, systemActor.id, row, SYSTEM_WORKFLOW_MOVES.wake.to, {
 				payload: { viaSnoozeWakeup: true },
 				timestamp: nowMs,
 				snoozeElapsedBy: nowMs,

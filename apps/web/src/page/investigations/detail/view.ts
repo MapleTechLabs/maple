@@ -2,10 +2,9 @@ import type { AiCardGate } from "@maple/domain/billing"
 import { primaryKind } from "./update"
 import { aiCardAction, aiCardNotice } from "../../kit/billing/ai-card-gate"
 import {
-	type InvestigationStatus,
+	canRestartInvestigation,
 	MANUAL_INVESTIGATION_TRANSITIONS,
-	RESTARTABLE_INVESTIGATION_STATUSES,
-} from "@maple/domain/http"
+} from "@maple/domain/investigation-lifecycle"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import {
 	investigationHeadline,
@@ -93,12 +92,8 @@ const headerActions = (
 	const status = investigation.status
 	const isBusy = model.busy !== null
 	// The server's own rules: a run in flight can be neither resolved nor restarted.
-	const manualMoves: ReadonlyArray<InvestigationStatus> = MANUAL_INVESTIGATION_TRANSITIONS[status]
-	const restartable: ReadonlyArray<InvestigationStatus> = RESTARTABLE_INVESTIGATION_STATUSES
-	const canResolve = manualMoves.includes("resolved")
-	// A run whose start never claimed it (no `started_at`) is not in flight and can be restarted.
-	const canRestart =
-		restartable.includes(status) || (status === "investigating" && investigation.started_at === null)
+	const canResolve = MANUAL_INVESTIGATION_TRANSITIONS[status].includes("resolved")
+	const canRestart = canRestartInvestigation({ status, startedAt: investigation.started_at })
 	const primary =
 		status === "failed"
 			? { label: "Run again", variant: "default" as const }
