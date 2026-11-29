@@ -810,7 +810,11 @@ describe("Error issue severity, policies, and read models", () => {
 				makeErrorsLayer(undefined, undefined, undefined, () =>
 					Arr.makeBy(1001, (i) => ({
 						fingerprintHash: String(i + 1),
-						lastSeen: "2026-11-05 10:00:00",
+						// Distinct and falling, as the query's lastSeen DESC order returns them.
+						lastSeen: new Date(Date.UTC(2026, 10, 5, 10) - i * 1000)
+							.toISOString()
+							.replace("T", " ")
+							.slice(0, 19),
 					})),
 				),
 			),
