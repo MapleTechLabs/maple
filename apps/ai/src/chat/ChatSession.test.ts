@@ -693,6 +693,61 @@ describe("ChatSession eviction recovery", () => {
 		assert.strictEqual(revived.runs[0]?.sessionId, "org_test:prr-reply_1")
 	})
 
+	/** A missed heartbeat leaves the claim to go stale; expiring it must still settle the row. */
+	it("settles a pull request reply whose claim went stale before the alarm found it", () => {
+		const { session, state } = recording()
+		const orphaned = session.beginTurn({
+			sessionId: "org_test:prr-reply_1",
+			messageId: "kickoff",
+			text: "Answer the comment",
+			tenant: TENANT,
+			origin: { kind: "autonomous" },
+		})!.turnMessageId
+
+		const revived = recording(state)
+		outliveClaim()
+		revived.session.alarm()
+
+		assert.isFalse(revived.session.running())
+		assert.lengthOf(revived.runs, 1)
+		assert.deepEqual(revived.runs[0]?.abandoned, { attempts: 1, fileFindings: false })
+		assert.strictEqual(revived.runs[0]?.messageId, orphaned)
+	})
+
+	it("settles a stale review's row when a new turn expires its claim", () => {
+		const { session, state } = recording()
+		const orphaned = beginReview(session)!.turnMessageId
+
+		const revived = recording(state)
+		outliveClaim()
+		const next = beginReview(revived.session)
+
+		assert.isDefined(next)
+		const settled = Arr.filter(revived.runs, (run) => run.abandoned !== undefined)
+		assert.lengthOf(settled, 1)
+		assert.strictEqual(settled[0]?.messageId, orphaned)
+		assert.deepEqual(settled[0]?.abandoned, { attempts: 1, fileFindings: false })
+	})
+
+	it("retries arming the heartbeat when setAlarm fails", async () => {
+		const base = makeFakeDurableObjectState()
+		let failures = 1
+		const state = {
+			...base,
+			storage: {
+				...base.storage,
+				setAlarm: (scheduledTime: number) =>
+					failures-- > 0
+						? Promise.reject(new Error("storage busy"))
+						: base.storage.setAlarm(scheduledTime),
+			},
+		}
+		const { session } = recording(state)
+		beginReview(session)
+		// The turn itself never settles, so wait on the alarm rather than on everything pending.
+		await vi.waitFor(() => assert.lengthOf(base.alarms, 1, "armed after one failed attempt"))
+	})
+
 	/** A person writing into a reply's session retries their own message, like any chat turn. */
 	it("does not record a person's evicted turn on a reply session as abandoned", () => {
 		const { session, state } = recording()

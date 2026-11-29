@@ -76,6 +76,8 @@ const handleList = (findings: ReadonlyArray<{ readonly handle: string }>) =>
 export const PR_REPLY_DAILY_CEILING = 100
 
 const ACTIVE: ReadonlyArray<PrReviewReplyStatus> = ["queued", "running"]
+/** What a reply records when its turn ended mid-post: some of the answer may be on the pull request. */
+const POSTING_INTERRUPTED = "interrupted while posting the answer"
 const KICKOFF_TEXT_CHARS = 4_000
 const MAX_EDITS = 40
 const MAX_EDIT_CHARS = 100_000
@@ -936,7 +938,34 @@ export class PrReviewConversationService extends Context.Service<
 			"PrReviewConversationService.submitReply",
 		)(function* (orgId, replyId, body, settle) {
 			const row = yield* getReply(orgId, replyId)
-			if (!ACTIVE.includes(row.status)) return "This reply is already settled; nothing was posted."
+			// Claim before any side effect: a retried call, or a `failReply`, then finds the reply taken.
+			const claimed = yield* updateReply(orgId, replyId, ACTIVE, {
+				status: "posting",
+				updatedAt: yield* Clock.currentTimeMillis,
+			})
+			if (!claimed) return "This reply is already settled; nothing was posted."
+			return yield* postClaimed(orgId, row, body, settle).pipe(
+				// Cut short mid-post: what was pushed or posted stays, so the reply closes without a retry notice.
+				Effect.onError(() =>
+					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+						updateReply(orgId, replyId, ["posting"], {
+							status: "completed",
+							error: POSTING_INTERRUPTED,
+							updatedAt: nowMs,
+						}),
+					).pipe(Effect.ignore),
+				),
+			)
+		})
+
+		/** The side effects of a reply `submitReply` claimed, then the settle that releases the claim. */
+		const postClaimed = Effect.fn("PrReviewConversationService.postClaimed")(function* (
+			orgId: OrgId,
+			row: PrReviewReplyRow,
+			body: string,
+			settle: ReplySettlement | undefined,
+		) {
+			const replyId = row.id
 			const fix = row.command === "fix" ? yield* commitFix(orgId, row) : { note: "", commitSha: null }
 			// A fix that staged edits and did not push them says why in its note; one with no edits says nothing.
 			const fixFailed = row.command === "fix" && fix.commitSha === null && fix.note !== ""
@@ -949,11 +978,12 @@ export class PrReviewConversationService extends Context.Service<
 			// Only an answer people can read closes findings; one that failed to post leaves them open.
 			if (Option.isSome(url)) yield* settled.apply
 			const nowMs = yield* Clock.currentTimeMillis
-			yield* updateReply(orgId, replyId, ACTIVE, {
+			// Only this call holds the claim, so a `completed` here is its own, settled by an interrupt.
+			yield* updateReply(orgId, replyId, ["posting", "completed"], {
 				status: "completed",
 				replyUrl: Option.getOrNull(url),
 				commitSha: fix.commitSha,
-				...(Option.isNone(url) ? { error: "the answer could not be posted" } : undefined),
+				error: Option.isNone(url) ? "the answer could not be posted" : null,
 				updatedAt: nowMs,
 			})
 			yield* Effect.annotateCurrentSpan({
@@ -985,7 +1015,15 @@ export class PrReviewConversationService extends Context.Service<
 				error,
 				updatedAt: nowMs,
 			})
-			if (!settled) return
+			if (!settled) {
+				// Evicted mid-post: the answer or its commit may be out, so close it without "couldn't finish".
+				yield* updateReply(orgId, replyId, ["posting"], {
+					status: "completed",
+					error: `${POSTING_INTERRUPTED}: ${error}`,
+					updatedAt: nowMs,
+				})
+				return
+			}
 			const url = yield* post(
 				orgId,
 				row,

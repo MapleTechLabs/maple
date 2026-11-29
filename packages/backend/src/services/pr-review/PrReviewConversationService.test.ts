@@ -15,9 +15,9 @@ import {
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Effect, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { PrReviewFindings } from "@maple/db/tables"
+import { PrReviewFindings, PrReviewReplies } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -94,6 +94,8 @@ const layerFor = (
 		readonly livePr?: { current: PullRequestHead }
 		/** Present and true: posting an answer fails. */
 		readonly postFails?: { value: boolean }
+		/** Present: posting signals it started, then never returns. */
+		readonly postHangs?: Deferred.Deferred<void>
 		readonly files?: Readonly<Record<string, string>>
 	} = {},
 ) => {
@@ -136,19 +138,21 @@ const layerFor = (
 		fetchChangesSince: unused,
 		fetchPullRequestHead: () => Effect.sync(() => options.livePr?.current ?? options.pr ?? head()),
 		postPullRequestReply: (_installation, _repo, input) =>
-			options.postFails?.value === true
-				? Effect.die("GitHub is down")
-				: Effect.sync(() => {
-						recorded.posted.push({
-							body: input.body,
-							...(input.threadRootId === undefined
-								? undefined
-								: { threadRootId: input.threadRootId }),
-						})
-						return {
-							url: `https://github.com/octo/repo/pull/612#reply-${recorded.posted.length}`,
-						}
-					}),
+			options.postHangs !== undefined
+				? Effect.andThen(Deferred.succeed(options.postHangs, undefined), Effect.never)
+				: options.postFails?.value === true
+					? Effect.die("GitHub is down")
+					: Effect.sync(() => {
+							recorded.posted.push({
+								body: input.body,
+								...(input.threadRootId === undefined
+									? undefined
+									: { threadRootId: input.threadRootId }),
+							})
+							return {
+								url: `https://github.com/octo/repo/pull/612#reply-${recorded.posted.length}`,
+							}
+						}),
 		reactToComment: (_installation, _repo, input) =>
 			Effect.sync(() => {
 				recorded.reactions.push(`${input.commentId}:${input.content}`)
@@ -442,6 +446,90 @@ describe("PrReviewConversationService", () => {
 				"duplicate",
 			)
 		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("posts once when the same answer is submitted twice at the same time", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const answers = yield* Effect.all(
+				[
+					conversations.submitReply(orgId, outcome.replyId!, "First."),
+					conversations.submitReply(orgId, outcome.replyId!, "First."),
+				],
+				{ concurrency: "unbounded" },
+			)
+			assert.lengthOf(recorded.posted, 1)
+			assert.sameMembers(answers, [
+				"Reply posted.",
+				"This reply is already settled; nothing was posted.",
+			])
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("closes a reply evicted mid-post without telling the pull request it failed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const replyId = outcome.replyId!
+			// The object went down after the claim: what it pushed or posted is unknown.
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(PrReviewReplies)
+						.set({ status: "posting" })
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			yield* conversations.failReply(orgId, replyId, "interrupted: evicted")
+			assert.lengthOf(recorded.posted, 0, 'no "couldn\'t finish" next to a real answer')
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [
+				{ status: "completed", error: "interrupted while posting the answer: interrupted: evicted" },
+			])
+			// And a late answer from the dead attempt posts nothing.
+			yield* conversations.submitReply(orgId, replyId, "Late.")
+			assert.lengthOf(recorded.posted, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("closes a reply whose post was interrupted, and keeps it closed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const postHangs = Deferred.makeUnsafe<void>()
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const replyId = outcome.replyId!
+			// The turn is aborted while the answer is being posted.
+			const submitting = yield* Effect.forkChild(conversations.submitReply(orgId, replyId, "Answer."))
+			yield* Deferred.await(postHangs)
+			yield* Fiber.interrupt(submitting)
+			yield* conversations.failReply(orgId, replyId, "the turn failed")
+			assert.lengthOf(recorded.posted, 0)
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [{ status: "completed", error: "interrupted while posting the answer" }])
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { postHangs })))
 	})
 
 	it.effect("settles the open findings an answer names, and says so", () => {

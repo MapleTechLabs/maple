@@ -34,7 +34,17 @@
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { Effect, FileSystem, Layer, Option, Path, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	Effect,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Schedule,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+} from "effect"
 import {
 	ChatTurnOrigin as ChatTurnOriginSchema,
 	ChatTurnTenant,
@@ -170,6 +180,8 @@ const CHAT_TURN_FAILED = "Maple couldn't complete this response."
  * for 15 minutes per operation, shorter than {@link TURN_STALE_MS}; the alarm covers the rest.
  */
 const TURN_HEARTBEAT_MS = 30 * 1000
+/** Retries of a failed `setAlarm` before the heartbeat is logged as unarmed. */
+const HEARTBEAT_ARM_RETRIES = 3
 
 /**
  * How many times an evicted turn is started again before it is given up.
@@ -592,7 +604,7 @@ export class ChatSession {
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
 		if (Option.isNone(origin)) return undefined
-		this.transition({ _tag: "Expire" })
+		this.expireStale()
 		const cursor = this.cursor()
 		// The assistant's message needs an id of its OWN. Reusing the user's meant `history()` found
 		// the user message when opening the assistant one, so every text delta was appended to the
@@ -779,8 +791,7 @@ export class ChatSession {
 			case "Idle":
 				return
 			case "Stale":
-				this.transition({ _tag: "Expire" })
-				return
+				return this.expireStale()
 			case "Held":
 				return this.recoverEvictedTurn(slot.messageId)
 		}
@@ -827,21 +838,38 @@ export class ChatSession {
 			return
 		}
 		if (!this.endTurn(messageId, TURN_FAILED)) return
-		if (Option.isSome(turn) && settlesWhenAbandoned(turn.value)) {
-			const input = {
-				...this.turnRunInput(messageId, turn.value),
-				abandoned: { attempts: Math.min(resumes, MAX_TURN_RESUMES) + 1, fileFindings: false },
-			}
-			this.ctx.waitUntil(
-				Effect.runPromise(
-					attempt("Failed to record an abandoned turn", () => this.runner(input)).pipe(
-						Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
-							Effect.logError("[chat.turn] Failed to record an abandoned turn", error.cause),
-						),
+		if (Option.isSome(turn)) this.settleAbandoned(messageId, turn.value, resumes)
+	}
+
+	/**
+	 * Release a stale claim. Its fiber is as gone as an evicted one's, so a review or reply it held
+	 * is settled the same way; else the row stays `running` and its check run in progress.
+	 */
+	private expireStale(): void {
+		const row = this.sessionRow()
+		if (!this.transition({ _tag: "Expire" })) return
+		const messageId = row.running_message_id
+		if (messageId === null || row.running_input === null) return
+		const turn = decodeTurnInput(row.running_input)
+		if (Option.isSome(turn)) this.settleAbandoned(messageId, turn.value, row.running_resumes ?? 0)
+	}
+
+	/** Run a released turn once more, only to settle the rows nothing else would move off `running`. */
+	private settleAbandoned(messageId: string, turn: TurnInput, resumes: number): void {
+		if (!settlesWhenAbandoned(turn)) return
+		const input = {
+			...this.turnRunInput(messageId, turn),
+			abandoned: { attempts: Math.min(resumes, MAX_TURN_RESUMES) + 1, fileFindings: false },
+		}
+		this.ctx.waitUntil(
+			Effect.runPromise(
+				attempt("Failed to record an abandoned turn", () => this.runner(input)).pipe(
+					Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
+						Effect.logError("[chat.turn] Failed to record an abandoned turn", error.cause),
 					),
 				),
-			)
-		}
+			),
+		)
 	}
 
 	private turnRunInput(messageId: string, turn: TurnInput): RunChatSessionTurnInput {
@@ -879,10 +907,17 @@ export class ChatSession {
 
 	private armHeartbeat(): void {
 		const scheduledTime = Date.now() + TURN_HEARTBEAT_MS
+		// Without the alarm an evicted turn is only found once its claim goes stale, so retry and log.
 		this.ctx.waitUntil(
 			Effect.runPromise(
-				Effect.ignore(
-					attempt("Could not arm the heartbeat", () => this.ctx.storage.setAlarm(scheduledTime)),
+				attempt("Could not arm the heartbeat", () => this.ctx.storage.setAlarm(scheduledTime)).pipe(
+					Effect.retry({
+						times: HEARTBEAT_ARM_RETRIES,
+						schedule: Schedule.exponential("100 millis"),
+					}),
+					Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
+						Effect.logError("[chat.turn] Could not arm the heartbeat", error.cause),
+					),
 				),
 			),
 		)
