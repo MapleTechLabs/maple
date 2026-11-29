@@ -25,12 +25,13 @@ If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkth
 | [`maple sourcemaps inject`](#maple-sourcemaps-inject-dir) · [`upload`](#maple-sourcemaps-upload-dir)                                                              | Add debug ids to a build, upload its source maps             |
 | [`maple logs`](#maple-logs) · [`log-patterns`](#maple-log-patterns) · [`log-diff`](#maple-log-diff)                                                               | Search logs, or cluster them into templates                  |
 | [`maple attributes keys`](#maple-attributes-keys) · [`values`](#maple-attributes-values-key)                                                                      | Discover attribute keys and their values                     |
-| [`maple metrics`](#maple-metrics) · [`metrics show`](#maple-metrics-show-metric-name) · [`query`](#maple-query-sql)                                               | List metrics, read one over time, run read-only SQL          |
+| [`maple metrics`](#maple-metrics) · [`metrics show`](#maple-metrics-show-metric-name) · [`metrics exemplars`](#maple-metrics-exemplars-metric-name) · [`query`](#maple-query-sql) | List metrics, read one over time, find the traces behind its peaks, run read-only SQL |
 | [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                          | Run PromQL over metrics, list the names it can select        |
 | [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                         | Your apps' end users and product events (remote mode)        |
 | [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                           | Bucketed metrics, top-N breakdowns, two windows side by side |
 | [`maple auth …`](#maple-auth-login) · [`whoami`](#maple-whoami) · [`use`](#maple-use-localremoteauto)                                                             | Sign in to a workspace, see the resolved backend, pin one    |
 | [`maple onboarding …`](#maple-onboarding)                                                                                                                         | Report a coding agent's Maple setup to the onboarding run    |
+| [`maple api <method> <path>`](#maple-api-method-path) · [`get`](#maple-api-method-path) · [`post`](#maple-api-method-path) · [`put`](#maple-api-method-path) · [`patch`](#maple-api-method-path) | Send any request to the Maple API as the signed-in user      |
 
 ## Global flags
 
@@ -356,6 +357,20 @@ One metric's values over time, per service. Monotonic counters are shown as a pe
 maple metrics show http.server.request.count --since 1h
 ```
 
+### `maple metrics exemplars <metric-name>`
+
+List the traces behind a metric's highest values: the exemplars SDKs record alongside data points, mostly on histograms. Open one with [`maple trace <trace-id>`](#maple-trace-trace-id). Works in local and remote mode.
+
+- **`<metric-name>`**: the exact metric name, from `maple metrics`
+- `--bucket <seconds>`: the bucket size exemplars are ranked within, default about 30 buckets over the window
+- `--per-bucket <n>`: exemplars kept per bucket, highest value first, from 1 to 20 (default 3)
+- Flags: `--since` / `--start` / `--end`, `--service`, `--env`, `--limit`
+
+```bash
+maple metrics exemplars http.server.request.duration --since 1h --format table
+maple metrics exemplars http.server.request.duration -s checkout --per-bucket 1
+```
+
 ### `maple promql '<query>'`
 
 Run a PromQL query over your metrics, in local and remote mode. Metric names are Prometheus-style, translated from OTel: `http.server.request.duration` in seconds is `http_server_request_duration_seconds`, its histogram reads as `_bucket`, `_count` and `_sum`, and `job` is the service name. The [Prometheus API](/docs/reference/prometheus) describes the name translation in full.
@@ -570,6 +585,30 @@ A refused key or a bad request fails at once. Network and server errors are retr
 maple onboarding report instrument_app active --note "Instrumenting 2 services"
 maple onboarding verify --service checkout-api --env development
 maple onboarding report prepare_production completed --run-status completed
+```
+
+## Raw API requests
+
+### `maple api <method> <path>`
+
+Send a request to any Maple API endpoint as the signed-in user and print the response. JSON is pretty-printed, other bodies are printed as they arrive, and a server-sent event stream is passed through while it stays open. Requests always go to the hosted workspace from `maple auth login` (or `MAPLE_API_URL` and `MAPLE_API_TOKEN`); `--local` is refused.
+
+`maple get`, `maple post`, `maple put` and `maple patch` are shorthands for `maple api` with that method. `DELETE` is only available as `maple api delete`, because `maple delete` removes local telemetry.
+
+- **`<method>`**: `GET`, `POST`, `PUT`, `PATCH` or `DELETE`, in any case
+- **`<path>`**: the API path, such as `/v2/services`. Only a path is accepted, never a full URL, so the stored token cannot be sent to another host
+- `--data`/`-d <field>`, repeatable: `key=value` for a string, `key:=<json>` for a number, boolean or array, and brackets for nesting (`metadata[team]=core`, `ids[]=a`). Fields become the query string for `GET` and `DELETE`, and a JSON body otherwise
+- `--input <file>`: a raw JSON request body from a file, or `-` for standard input, instead of `-d`
+- `--header`/`-H <header>`, repeatable: an extra request header, such as `-H "Idempotency-Key: abc"`. `Authorization` is refused; the stored login supplies it
+- `--include`/`-i`: print the response status and headers to stderr
+
+A response outside the `2xx` range exits with an error that names the status and the API's error message. Redirects are reported, not followed.
+
+```bash
+maple get /v2/services
+maple get /v2/dashboards -d limit=5
+maple post /v2/dashboards -d name="Checkout" --include
+maple api delete /v2/dashboards/dash_…
 ```
 
 ## Server endpoints

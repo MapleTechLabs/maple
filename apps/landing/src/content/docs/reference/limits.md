@@ -44,7 +44,7 @@ See [Product events API](/docs/product-events/api). An event that breaks a limit
 
 | Field                                | Limit                                      | Over the limit |
 | ------------------------------------ | ------------------------------------------ | -------------- |
-| Event name                           | 128 bytes; no `$` prefix except `$screen`  | Dropped        |
+| Event name                           | 128 bytes; no `$` prefix except `$screen`, `$identify` and `$groupidentify` | Dropped        |
 | Event timestamp                      | 30 days in the past to 1 day in the future | Dropped        |
 | User, visitor, session and group IDs | 256 bytes                                  | Truncated      |
 | Page path                            | 1 KiB                                      | Truncated      |
@@ -54,16 +54,30 @@ See [Product events API](/docs/product-events/api). An event that breaks a limit
 
 ## Queries
 
-The dashboard, the API and the MCP tools share these limits. Queries time out after **30 seconds**.
+The dashboard, the API and the MCP tools share these limits.
 
-| Query                                   | Longest time range |
-| --------------------------------------- | ------------------ |
-| Charts and time series                  | 32 days            |
-| Trace and log lists                     | 7 days             |
-| Breakdowns (top-N by service, route, …) | 32 days            |
-| Breakdowns with no filter               | 24 hours           |
-| Attribute and metric discovery          | 30 days            |
-| Log pattern mining                      | 24 hours           |
+| Query                                                        | Longest time range |
+| ------------------------------------------------------------ | ------------------ |
+| Charts and time series                                       | 367 days           |
+| Trace and log lists                                          | 7 days             |
+| Breakdowns (top-N by service, route, …)                      | 32 days            |
+| Breakdowns over product events                               | 93 days            |
+| Breakdowns with no filter (product events are exempt)        | 24 hours           |
+| Attribute and metric discovery                               | 30 days            |
+| Log pattern mining                                           | 24 hours           |
+| Other queries                                                | 32 days            |
+| Samples one [PromQL](/docs/reference/prometheus) query reads | 400 days           |
+
+Raw traces and logs are kept for 30 days, so a chart wider than that reads the hourly rollups. See [Retention](/docs/reference/retention).
+
+Each kind of query has its own time limit:
+
+| Query                                                       | Times out after |
+| ----------------------------------------------------------- | --------------- |
+| Aggregations, such as charts, time series and breakdowns    | 30 seconds      |
+| Row lists, such as trace and log lists                      | 15 seconds      |
+| Raw SQL                                                     | 10 seconds      |
+| Discovery and quick lookups, such as attribute value pickers | 5 seconds       |
 
 A time series returns at most **1,500 points**. Bucket width is chosen from the range, from 1 minute up to 1 day.
 
@@ -74,7 +88,7 @@ See [SQL reference](/docs/reference/sql).
 | Limit          | Value                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Query text     | 32,768 characters                                                                                                           |
-| Rows returned  | 1,000 (more is an error)                                                                                                    |
+| Rows returned  | 1,000. More is an error in dashboards, alert rules and the API. The MCP `run_sql` tool returns the first 1,000 and says it stopped at the cap |
 | Result size    | 5 MB of JSON; 64,000 characters per cell                                                                                    |
 | Execution time | 10 seconds; 5 to 25 seconds inside an alert rule, by its [check interval](/docs/alerting/rule-evaluation#query-time-limits) |
 
@@ -84,7 +98,7 @@ See [SQL reference](/docs/reference/sql).
 | ------------------------- | ------------------------------------------------------------------- |
 | Enabled rules             | 100 per organization. Uptime monitor and SLO rules do not count     |
 | Evaluation window         | 1 minute to 24 hours                                                |
-| Check interval            | 1 to 60 minutes. Auto is a fifth of the window, from 1 to 5 minutes |
+| Check interval            | 1, 5, 10, 15, 30 or 60 minutes. Auto is a fifth of the window, from 1 to 5 minutes |
 | Groups per raw-SQL alert  | 100                                                                 |
 | Tags per rule             | 20, up to 32 characters each                                        |
 | Notification template     | 4,000 characters for the title and for the body                     |
