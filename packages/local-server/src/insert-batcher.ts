@@ -59,6 +59,7 @@ export class InsertBatcher {
 	#queue: QueuedExport[] = []
 	#queuedBytes = 0
 	#timer: ReturnType<typeof setTimeout> | undefined
+	#closed = false
 
 	constructor(db: Pick<Chdb, "exec">) {
 		this.#db = db
@@ -69,6 +70,15 @@ export class InsertBatcher {
 		const batcher = new InsertBatcher(db)
 		db.beforeEachStatement(() => batcher.flush())
 		return batcher
+	}
+
+	/**
+	 * Commit everything queued and refuse later exports. Runs before chDB closes, so an
+	 * accepted export never meets a closed connection on the next tick.
+	 */
+	close(): void {
+		this.#closed = true
+		this.flush()
 	}
 
 	/** Succeeds with the rows committed once they all are; fails at the first insert that fails. */
@@ -86,6 +96,13 @@ export class InsertBatcher {
 				Result.fail(failed(0, { datasource: unknown.value.datasource, cause: "no insert mapping" })),
 			)
 		if (batches.length === 0) return Promise.resolve(Result.succeed(0))
+		const first = batches[0]
+		if (this.#closed && first !== undefined)
+			return Promise.resolve(
+				Result.fail(
+					failed(0, { datasource: first.datasource, cause: "local server is shutting down" }),
+				),
+			)
 		const { promise, resolve } = Promise.withResolvers<Result.Result<number, LocalInsertError>>()
 		// Each export inserts its datasources in name order, the one order flush can keep
 		// for every export at once, so its rows before a failed insert are always the same.
