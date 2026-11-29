@@ -77,14 +77,17 @@ type BackoffState =
 	| { readonly _tag: "Retrying"; readonly retryCount: number; readonly delayMs: number }
 	| { readonly _tag: "Stopped" }
 
-/** A stream's backoff: the onError handler, and the hook a successful fetch calls. */
+/** A stream's backoff: the onError handler, and the hooks its fetch client calls. */
 export interface SyncBackoff {
 	readonly onError: OnErrorHandler
-	readonly onFetchOk: () => void
+	/** An ok response's body was read in full; it still has to be parsed and applied. */
+	readonly onResponseRead: () => void
+	/** The client asks for more, so the response read before it was processed. */
+	readonly onRequest: () => void
 }
 
 /**
- * Creates an onError handler with exponential backoff. A successful fetch restores the
+ * Creates an onError handler with exponential backoff. A processed response restores the
  * budget, so a stream that recovers between intermittent errors never runs it out.
  */
 export function createSyncBackoff(
@@ -96,6 +99,8 @@ export function createSyncBackoff(
 	const initial: BackoffState = { _tag: "Retrying", retryCount: 0, delayMs: backoffConfig.initialDelayMs }
 	let state: BackoffState = initial
 	let resetTimeout: ReturnType<typeof setTimeout> | null = null
+	// A read response the client has not yet reported an error for.
+	let responsePending = false
 
 	// Read through a call: another onError may change `state` across an await.
 	const current = (): BackoffState => state
@@ -117,14 +122,22 @@ export function createSyncBackoff(
 		cancelReset()
 	}
 
-	// Stopped stays terminal; a Retrying stream that fetched fine starts over.
-	const onFetchOk = () => {
+	const onResponseRead = () => {
+		responsePending = true
+	}
+
+	// Stopped stays terminal; a Retrying stream whose last response was processed starts over.
+	const onRequest = () => {
+		if (!responsePending) return
+		responsePending = false
 		if (state._tag !== "Retrying" || state === initial) return
 		state = initial
 		cancelReset()
 	}
 
 	const onError: OnErrorHandler = async (error) => {
+		// Parsing or applying the read response failed, so it must not restore the budget.
+		responsePending = false
 		if (state._tag === "Stopped") return
 		const retryCount = state.retryCount + 1
 		state = { ...state, retryCount }
@@ -199,24 +212,31 @@ export function createSyncBackoff(
 		return {}
 	}
 
-	return { onError, onFetchOk }
+	return { onError, onResponseRead, onRequest }
 }
 
 /**
- * Wraps a fetch so an ok response reports to `onOk` once its whole body has been read.
+ * Wraps a fetch to report each request, and each ok response once its whole body has been read.
  * Headers arrive first, so a body that fails mid-download still counts against the budget.
  */
-export function fetchReportingOk(fetchClient: typeof fetch, onOk: () => void): typeof fetch {
-	return (input, init) =>
-		fetchClient(input, init).then((response) => {
+export function fetchReportingProgress(
+	fetchClient: typeof fetch,
+	backoff: Pick<SyncBackoff, "onRequest" | "onResponseRead">,
+): typeof fetch {
+	return (input, init) => {
+		backoff.onRequest()
+		return fetchClient(input, init).then((response) => {
 			if (!response.ok) return response
 			if (response.body === null) {
-				onOk()
+				backoff.onResponseRead()
 				return response
 			}
-			const reported = response.body.pipeThrough(new TransformStream({ flush: () => onOk() }))
+			const reported = response.body.pipeThrough(
+				new TransformStream({ flush: () => backoff.onResponseRead() }),
+			)
 			return new Response(reported, response)
 		})
+	}
 }
 
 type InferSchemaOutput<T> = T extends StandardSchemaV1
@@ -321,11 +341,11 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 		? {
 				...config.shapeOptions,
 				onError: backoff.onError,
-				fetchClient: fetchReportingOk(
+				fetchClient: fetchReportingProgress(
 					config.shapeOptions.fetchClient ??
 						// @effect-diagnostics-next-line globalFetch:off -- the sync client takes a plain fetch function
 						((input, init) => globalThis.fetch(input, init)),
-					backoff.onFetchOk,
+					backoff,
 				),
 			}
 		: config.shapeOptions

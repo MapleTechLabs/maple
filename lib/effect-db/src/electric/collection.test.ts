@@ -1,7 +1,7 @@
 import { FetchError } from "@electric-sql/client"
-import { Effect } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { COLLECTION_SYNC_FAILED_EVENT, createSyncBackoff, fetchReportingOk } from "./collection"
+import { COLLECTION_SYNC_FAILED_EVENT, createSyncBackoff, fetchReportingProgress } from "./collection"
 
 const config = {
 	initialDelayMs: 1,
@@ -110,7 +110,7 @@ describe("createSyncBackoff", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
 			failures += 1
 		})
-		const { onError, onFetchOk } = createSyncBackoff(
+		const { onError, onResponseRead, onRequest } = createSyncBackoff(
 			"alerts",
 			{ ...config, resetTimeoutMs: 1_000_000 },
 			undefined,
@@ -120,7 +120,8 @@ describe("createSyncBackoff", () => {
 			Effect.forEach(Array.from({ length: 5 }), () =>
 				Effect.promise(async () => {
 					expect(await fail(onError)).toEqual({})
-					onFetchOk()
+					onResponseRead()
+					onRequest()
 				}),
 			),
 		)
@@ -128,15 +129,16 @@ describe("createSyncBackoff", () => {
 	})
 
 	it("stays stopped when a fetch succeeds after the budget is spent", async () => {
-		const { onError, onFetchOk } = createSyncBackoff("alerts", config, undefined)
+		const { onError, onResponseRead, onRequest } = createSyncBackoff("alerts", config, undefined)
 		expect(await fail(onError)).toEqual({})
 		expect(await fail(onError)).toBeUndefined()
-		onFetchOk()
+		onResponseRead()
+		onRequest()
 		expect(await fail(onError)).toBeUndefined()
 	})
 
 	it("restores the budget only once an ok response's body has been read in full", async () => {
-		let resets = 0
+		let reads = 0
 		const body = (fail: boolean) =>
 			new ReadableStream<Uint8Array>({
 				start(controller) {
@@ -146,21 +148,50 @@ describe("createSyncBackoff", () => {
 				},
 			})
 		const respondWith = (fail: boolean) =>
-			fetchReportingOk(
-				() => Promise.resolve(new Response(body(fail), { status: 200 })),
-				() => {
-					resets += 1
+			fetchReportingProgress(() => Promise.resolve(new Response(body(fail), { status: 200 })), {
+				onRequest: () => {},
+				onResponseRead: () => {
+					reads += 1
 				},
-			)
+			})
 
 		const broken = await respondWith(true)("https://sync.test/v1/shape")
-		expect(resets).toBe(0)
+		expect(reads).toBe(0)
 		await expect(broken.text()).rejects.toThrow()
-		expect(resets).toBe(0)
+		expect(reads).toBe(0)
 
 		const whole = await respondWith(false)("https://sync.test/v1/shape")
-		expect(resets).toBe(0)
+		expect(reads).toBe(0)
 		expect(await whole.text()).toBe("[{")
-		expect(resets).toBe(1)
+		expect(reads).toBe(1)
+	})
+
+	describe("through the fetch client", () => {
+		const malformed = () =>
+			new Response("[{not json", { status: 200, headers: { "electric-offset": "0_0" } })
+		const valid = () => new Response("[]", { status: 200, headers: { "electric-offset": "0_0" } })
+
+		/** One client round: request, read the body, and report the parse failure if it is bad JSON. */
+		const round = async (backoff: ReturnType<typeof createSyncBackoff>, response: () => Response) => {
+			const fetchClient = fetchReportingProgress(() => Promise.resolve(response()), backoff)
+			const text = await (await fetchClient("https://sync.test/v1/shape")).text()
+			const parsed = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))(text)
+			return Option.isNone(parsed) ? fail(backoff.onError) : "processed"
+		}
+
+		it("keeps counting malformed 200 responses and stops at maxRetries", async () => {
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			expect(await round(backoff, malformed)).toEqual({})
+			expect(await round(backoff, malformed)).toBeUndefined()
+		})
+
+		it("restores the budget once the client requests again after a processed response", async () => {
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			expect(await round(backoff, malformed)).toEqual({})
+			expect(await round(backoff, valid)).toBe("processed")
+			expect(await round(backoff, malformed)).toEqual({})
+			expect(await round(backoff, valid)).toBe("processed")
+			expect(await round(backoff, malformed)).toEqual({})
+		})
 	})
 })
