@@ -150,6 +150,17 @@ impl WalStoreConfig {
                 fence.as_millis()
             ));
         }
+        // A tick is the interval plus its request. One failed heartbeat and its
+        // retry must both end before the fence, so a single miss never holds exports.
+        let one_miss = self.heartbeat_interval * 2 + self.timeout * 3;
+        if one_miss >= fence {
+            return Err(format!(
+                "INGEST_WAL_S3_HEARTBEAT_SECS ({} s) is too long: two heartbeats plus three \
+                 INGEST_WAL_S3_TIMEOUT_MS must fit in half of INGEST_WAL_S3_ORPHAN_AFTER_SECS ({} ms)",
+                self.heartbeat_interval.as_secs(),
+                fence.as_millis()
+            ));
+        }
         Ok(())
     }
 }
@@ -246,6 +257,9 @@ pub struct WalSegmentStore {
     fence_after: Duration,
     /// A claimer rewrote our owner key. Permanent for this boot.
     claimed: AtomicBool,
+    /// A heartbeat answered with its ETag. No segment uploads before, so a key a
+    /// lost first answer left and a claimer released held nothing to recover.
+    heartbeat_confirmed: AtomicBool,
     /// Segments a PUT was started for and not yet deleted, by lane key, and
     /// whether one confirmed it landed. A claimer may recover any of them, so all
     /// are fenced; only confirmed ones are ceded to it.
@@ -287,6 +301,7 @@ impl WalSegmentStore {
             live_since: std::sync::Mutex::new(None),
             fence_after: fence_after(cfg.orphan_after),
             claimed: AtomicBool::new(false),
+            heartbeat_confirmed: AtomicBool::new(false),
             uploaded: std::sync::Mutex::new(HashMap::new()),
         }
     }
@@ -392,9 +407,15 @@ impl WalSegmentStore {
         result.map_err(PutSegmentError::Store)
     }
 
-    /// Whether `put_segment` would send a request right now.
+    /// Whether `put_segment` would send a request right now. Held until a
+    /// heartbeat confirms, since only then is every later one `If-Match`.
     pub fn upload_fence(&self) -> SegmentFence {
-        self.fence(Instant::now())
+        match self.fence(Instant::now()) {
+            SegmentFence::Live if !self.heartbeat_confirmed.load(Ordering::Acquire) => {
+                SegmentFence::Hold
+            }
+            fence => fence,
+        }
     }
 
     /// Drop a segment whose frames have exported. Missing is success — the
@@ -541,7 +562,14 @@ impl WalSegmentStore {
         if !body.starts_with(ours.as_bytes()) {
             return Ok(false);
         }
-        *etag = listed.etag;
+        // Never back to `None`: that would make the next write `If-None-Match`,
+        // which recreates the key after a claimer released it.
+        let Some(listed_etag) = listed.etag else {
+            return Err(S3Error::Transport(
+                "owner key listed without an ETag".to_owned(),
+            ));
+        };
+        *etag = Some(listed_etag);
         Ok(true)
     }
 
@@ -558,6 +586,7 @@ impl WalSegmentStore {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *live_since = Some(live_since.map_or(started, |since| since.max(started)));
+        self.heartbeat_confirmed.store(true, Ordering::Release);
     }
 
     fn mark_claimed(&self) {
@@ -1060,6 +1089,26 @@ mod tests {
         assert!(cfg(Duration::from_secs(10), Duration::from_secs(20))
             .validate()
             .is_err());
+    }
+
+    #[test]
+    fn one_missed_heartbeat_and_its_retry_fit_before_the_fence() {
+        let cfg = |heartbeat_interval| WalStoreConfig {
+            endpoint: "http://127.0.0.1:1".to_owned(),
+            bucket: "b".to_owned(),
+            region: "us-east-1".to_owned(),
+            prefix: "wal".to_owned(),
+            timeout: Duration::from_secs(10),
+            orphan_after: DEFAULT_ORPHAN_AFTER,
+            heartbeat_interval,
+            ship_grace: DEFAULT_SHIP_GRACE,
+        };
+        assert!(cfg(DEFAULT_HEARTBEAT_INTERVAL).validate().is_ok());
+        assert!(cfg(Duration::from_secs(130)).validate().is_ok());
+        // Fence at 300s: 2 * 135 + 3 * 10 = 300 leaves no room for the retry.
+        assert!(cfg(Duration::from_secs(135)).validate().is_err());
+        let error = cfg(Duration::from_secs(400)).validate().unwrap_err();
+        assert!(error.contains("INGEST_WAL_S3_HEARTBEAT_SECS"));
     }
 
     #[test]

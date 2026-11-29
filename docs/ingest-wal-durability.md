@@ -158,7 +158,8 @@ compare-and-swap as well: each heartbeat is `If-Match` on the owner's previous w
 for the first), and a claimer that won `claims/<owner>` rewrites the owner key `If-Match` on the
 version it listed before recovering anything. Exactly one side wins. A claimer that gets 412 gives its
 claim back. An owner whose heartbeat gets 412 or 404 reads the key; if the body is not one of its own
-writes, it is claimed. Separately, once half the orphan window passes with no heartbeat landing, the
+writes, it is claimed. Nothing uploads until one heartbeat has answered with its ETag, so a first
+heartbeat whose answer was lost can only recreate a released key that covered no segment. Separately, once half the orphan window passes with no heartbeat landing, the
 owner is **fenced**: it holds the export of every frame from a segment it started uploading, and
 uploads nothing more, until a heartbeat lands. Segments it never uploaded keep exporting, so an object
 store outage does not stall the pipeline. A held frame older than `INGEST_QUEUE_MAX_AGE_SECS` is
@@ -166,7 +167,9 @@ still shed (audit trail frames excepted), so it does not wait for a heartbeat ei
 while fenced waits in the shipper without spending upload attempts and ships once the fence lifts,
 unless it exports first. The other half of the window covers a peer's clock skew and a request
 already on the wire, which is why `INGEST_WAL_S3_TIMEOUT_MS` must stay below half of
-`INGEST_WAL_S3_ORPHAN_AFTER_SECS` (startup refuses otherwise). A claimed owner moves its cursor past
+`INGEST_WAL_S3_ORPHAN_AFTER_SECS` (startup refuses otherwise). Startup also refuses an
+`INGEST_WAL_S3_HEARTBEAT_SECS` where two heartbeat intervals plus three timeouts do not fit in that half,
+so one failed heartbeat and its retry both end before the fence. A claimed owner moves its cursor past
 the frames of segments whose upload it saw succeed, leaving them to the claimer; a segment whose PUT
 failed may not have landed, so the owner still exports it (a possible duplicate, never a loss). It
 then stops heartbeating and uploading. The shutdown flush of a fenced owner first tries one bounded

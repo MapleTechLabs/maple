@@ -2988,6 +2988,10 @@ impl ShardedWal {
                   context to be readable"
     )]
     async fn recover_orphans(&self, cfg: &TinybirdConfig, store: &WalSegmentStore) {
+        // Uploads wait for a confirmed heartbeat; without one recovery re-ships nothing.
+        if let Err(error) = store.heartbeat().await {
+            warn!(error = %error, "Failed the first WAL owner heartbeat before recovery");
+        }
         let now = Utc::now();
         let owners = match store.stale_owners(now).await {
             Ok(owners) => owners,
@@ -10934,7 +10938,9 @@ mod tests {
         let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
 
         let wal = ShardedWal::open(&cfg).expect("open WAL");
-        wal.attach_object_store(&test_wal_store(&endpoint));
+        let store = test_wal_store(&endpoint);
+        store.heartbeat().await.expect("heartbeat");
+        wal.attach_object_store(&store);
         let store_owner = wal.store.get().unwrap().owner().to_owned();
         let frame = wal_test_frame(200);
 
@@ -11030,6 +11036,7 @@ mod tests {
 
         let wal = ShardedWal::open(&cfg).expect("open WAL");
         let store = test_wal_store_with_grace(&endpoint, grace);
+        store.heartbeat().await.expect("heartbeat");
         let owner = store.owner().to_owned();
         wal.attach_object_store(&store);
         let frame = wal_test_frame(200);
@@ -11175,6 +11182,7 @@ mod tests {
         let wal = ShardedWal::open(&cfg).expect("open WAL");
         // No shipper, so only the flush can remove the object.
         let store = test_wal_store(&endpoint);
+        store.heartbeat().await.expect("heartbeat");
         let owner = store.owner().to_owned();
 
         let frame = wal_test_frame(200);
@@ -11212,6 +11220,7 @@ mod tests {
 
         let wal = ShardedWal::open(&cfg).expect("open WAL");
         let store = test_wal_store(&endpoint);
+        store.heartbeat().await.expect("heartbeat");
         let owner = store.owner().to_owned();
         wal.attach_object_store(&store);
         let frame = wal_test_frame(200);
@@ -11242,6 +11251,7 @@ mod tests {
         let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
         let wal = ShardedWal::open(&cfg).expect("open WAL");
         let store = test_wal_store(&endpoint);
+        store.heartbeat().await.expect("heartbeat");
         let owner = store.owner().to_owned();
         let (events, receiver) = mpsc::channel(8);
         tokio::spawn(run_segment_shipper(wal.lanes.clone(), store, receiver));
@@ -11420,6 +11430,55 @@ mod tests {
         );
         assert!(owner.heartbeat().await.expect("heartbeat"));
         assert!(!owner.is_claimed());
+    }
+
+    #[tokio::test]
+    async fn a_key_released_after_a_lost_first_heartbeat_covers_no_upload() {
+        // A first heartbeat that landed unanswered leaves no ETag, so the next one is
+        // If-None-Match and recreates the key once a claimer released it.
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store(&endpoint);
+        let owner_key = format!("wal/v1/owners/{}", owner.owner());
+        bucket.fail_puts_under("wal/v1/owners/");
+        assert!(owner.heartbeat().await.is_err());
+        bucket.put_aged(
+            &owner_key,
+            format!("heartbeat {} lost-answer", owner.owner()).into_bytes(),
+            chrono::Duration::hours(1),
+        );
+        assert!(matches!(
+            owner
+                .put_segment("shard-000-tinybird", 7, b"frames".to_vec())
+                .await,
+            Err(PutSegmentError::Fenced)
+        ));
+        bucket.heal_puts();
+
+        let peer = test_wal_store(&endpoint);
+        let claim = peer
+            .claim(owner.owner(), Utc::now())
+            .await
+            .unwrap()
+            .expect("claim");
+        assert_eq!(
+            peer.release_owner(&claim).await.unwrap(),
+            ClaimRelease::Released
+        );
+        assert!(
+            bucket.keys().iter().all(|key| !key.contains("/segments/")),
+            "the claimer had nothing to recover: {:?}",
+            bucket.keys()
+        );
+
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        owner
+            .put_segment("shard-000-tinybird", 7, b"frames".to_vec())
+            .await
+            .expect("upload once a heartbeat confirmed");
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 7),
+            SegmentFence::Live
+        );
     }
 
     #[tokio::test]
