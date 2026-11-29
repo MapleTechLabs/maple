@@ -81,6 +81,39 @@ pub enum SegmentFence {
     Claimed,
 }
 
+/// Why `put_segment` did not store a segment.
+#[derive(Debug)]
+pub enum PutSegmentError {
+    /// No request was sent: the owner cannot prove it is alive. Retry once a heartbeat lands.
+    Fenced,
+    /// No request was sent: another task claimed this owner and recovers its segments.
+    Claimed,
+    /// The PUT itself failed; the object may still have landed.
+    Store(S3Error),
+}
+
+impl PutSegmentError {
+    pub fn error_kind(&self) -> &'static str {
+        match self {
+            Self::Fenced => "wal_owner_fenced",
+            Self::Claimed => "wal_owner_claimed",
+            Self::Store(error) => error.error_kind(),
+        }
+    }
+}
+
+impl std::fmt::Display for PutSegmentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fenced => f.write_str("this WAL owner cannot prove it is alive; not uploading"),
+            Self::Claimed => f.write_str("this WAL owner was claimed by another task"),
+            Self::Store(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PutSegmentError {}
+
 /// Body prefix of every heartbeat this owner writes. A claimer's fencing write
 /// carries another, which is how a refused heartbeat tells the two apart.
 const HEARTBEAT_BODY: &str = "heartbeat";
@@ -287,19 +320,11 @@ impl WalSegmentStore {
         lane_key: &str,
         seq: u64,
         bytes: Vec<u8>,
-    ) -> Result<(), S3Error> {
-        match self.fence(Instant::now()) {
+    ) -> Result<(), PutSegmentError> {
+        match self.upload_fence() {
             SegmentFence::Live => {}
-            SegmentFence::Hold => {
-                return Err(S3Error::Transport(
-                    "this WAL owner cannot prove it is alive; not uploading".to_owned(),
-                ))
-            }
-            SegmentFence::Claimed => {
-                return Err(S3Error::Transport(
-                    "this WAL owner was claimed by another task".to_owned(),
-                ))
-            }
+            SegmentFence::Hold => return Err(PutSegmentError::Fenced),
+            SegmentFence::Claimed => return Err(PutSegmentError::Claimed),
         }
         let first_attempt = self
             .uploaded_segments()
@@ -320,7 +345,12 @@ impl WalSegmentStore {
                 lane.insert(seq);
             }
         }
-        result
+        result.map_err(PutSegmentError::Store)
+    }
+
+    /// Whether `put_segment` would send a request right now.
+    pub fn upload_fence(&self) -> SegmentFence {
+        self.fence(Instant::now())
     }
 
     /// Drop a segment whose frames have exported. Missing is success — the

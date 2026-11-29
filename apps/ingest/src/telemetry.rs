@@ -16,7 +16,9 @@ use crate::otel::{
 use crate::outbound;
 use crate::retention::{RetentionSignal, MAX_RETENTION_DAYS};
 use crate::row_budget::{self, json_len, RowEstimate, RowPiece, RowPlan};
-use crate::wal_store::{ClaimRelease, OrphanedSegment, OwnerClaim, SegmentFence, WalSegmentStore};
+use crate::wal_store::{
+    ClaimRelease, OrphanedSegment, OwnerClaim, PutSegmentError, SegmentFence, WalSegmentStore,
+};
 use bytes::Bytes;
 use chrono::Utc;
 use crc32fast::Hasher as Crc32;
@@ -3501,10 +3503,18 @@ fn run_segment_shipper(
                     let Some(lane_ref) = lanes.get(ship.lane) else {
                         continue;
                     };
-                    if ship_sealed_segment(lane_ref, &store, ship.seq).await {
-                        continue;
-                    }
-                    let attempts = ship.attempts + 1;
+                    let attempts = match ship_sealed_segment(lane_ref, &store, ship.seq).await {
+                        ShipOutcome::Done => continue,
+                        // Nothing was sent, so no attempt is spent. Exporting the segment ends the wait.
+                        ShipOutcome::Fenced => {
+                            pending.push(PendingShip {
+                                due: tokio::time::Instant::now() + UPLOAD_FENCE_RECHECK,
+                                ..ship
+                            });
+                            continue;
+                        }
+                        ShipOutcome::Failed => ship.attempts + 1,
+                    };
                     if attempts < SEGMENT_SHIP_ATTEMPTS {
                         pending.push(PendingShip {
                             due: tokio::time::Instant::now() + SEGMENT_SHIP_RETRY_DELAY,
@@ -3526,26 +3536,43 @@ fn run_segment_shipper(
     }
 }
 
-/// Upload one sealed segment, unless it exported first. False when the upload
-/// failed and is worth another attempt.
-async fn ship_sealed_segment(lane: &WalLane, store: &WalSegmentStore, seq: u64) -> bool {
+#[derive(Debug, Eq, PartialEq)]
+enum ShipOutcome {
+    /// Uploaded, or no longer owed (exported, gone, or ceded to a claimer).
+    Done,
+    /// Refused before any request while this owner cannot prove it is alive.
+    Fenced,
+    /// The PUT failed and is worth another attempt.
+    Failed,
+}
+
+/// Upload one sealed segment, unless it exported first.
+async fn ship_sealed_segment(lane: &WalLane, store: &WalSegmentStore, seq: u64) -> ShipOutcome {
     // Only reached when the segment's `Exported` event was dropped or is still queued.
     if lane.is_exported(seq) {
         metrics::wal_ship_skipped(lane.shard, lane.destination.as_str());
-        return true;
+        return ShipOutcome::Done;
+    }
+    // Checked before reading the segment, so a long fence does not re-read it every second.
+    match store.upload_fence() {
+        SegmentFence::Live => {}
+        SegmentFence::Hold => return ShipOutcome::Fenced,
+        SegmentFence::Claimed => return ShipOutcome::Done,
     }
     let Some(bytes) = lane.read_segment(seq) else {
-        return true;
+        return ShipOutcome::Done;
     };
     let len = bytes.len() as u64;
     match store.put_segment(&lane.lane_key, seq, bytes).await {
         Ok(()) => {
             metrics::wal_segment_shipped(lane.shard, lane.destination.as_str(), len);
-            true
+            ShipOutcome::Done
         }
-        Err(error) => {
+        Err(PutSegmentError::Fenced) => ShipOutcome::Fenced,
+        Err(PutSegmentError::Claimed) => ShipOutcome::Done,
+        Err(PutSegmentError::Store(error)) => {
             report_ship_failure(lane, seq, &error);
-            false
+            ShipOutcome::Failed
         }
     }
 }
@@ -11357,6 +11384,53 @@ mod tests {
             owner.segment_fence("shard-000-tinybird", 3),
             SegmentFence::Live
         );
+    }
+
+    #[tokio::test]
+    async fn a_segment_sealed_while_fenced_is_uploaded_once_a_heartbeat_lands() {
+        // A fenced refusal sends nothing, so it must not spend the shipper's three attempts.
+        let queue_dir = unique_test_dir("wal-ship-fenced");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, 240);
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let store = test_wal_store_orphaned_after(&endpoint, Duration::from_millis(400));
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        bucket.fail_puts_under("wal/v1/owners/");
+        assert!(store.heartbeat().await.is_err());
+        sleep(Duration::from_millis(250)).await;
+        assert_eq!(store.upload_fence(), SegmentFence::Hold);
+
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let (events, receiver) = mpsc::channel(8);
+        tokio::spawn(run_segment_shipper(
+            wal.lanes.clone(),
+            Arc::clone(&store),
+            receiver,
+        ));
+        let frame = wal_test_frame(200);
+        let (sealed, _, _) = wal.append(0, &frame).await.expect("append a");
+        wal.append(0, &frame).await.expect("append b");
+        events
+            .send(SegmentEvent::Sealed {
+                lane: 0,
+                seq: sealed,
+            })
+            .await
+            .unwrap();
+
+        // Longer than three one-second retries, which used to leave it local-only.
+        sleep(SEGMENT_SHIP_RETRY_DELAY * (SEGMENT_SHIP_ATTEMPTS + 1)).await;
+        let key = format!(
+            "wal/v1/segments/{}/shard-000-tinybird/{sealed:012}.seg",
+            store.owner()
+        );
+        assert_eq!(bucket.get(&key), None, "nothing ships while fenced");
+
+        bucket.heal_puts();
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        wait_for("the fenced segment to ship", || bucket.get(&key).is_some()).await;
+
+        drop(std::fs::remove_dir_all(queue_dir));
     }
 
     #[tokio::test]

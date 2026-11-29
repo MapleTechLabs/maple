@@ -152,6 +152,21 @@ shipped since recovery listed it keeps the markers), then the heartbeat, retired
 deleted inside that lease. S3 has no conditional multi-key delete, so the lease is what bounds the
 deletes; a holder would have to stall for 30 minutes between its renewal and its deletes to race a successor.
 
+**Owner fencing.** A live owner whose heartbeat PUTs fail for the orphan window looks dead, and a
+claimer would export its uploaded segments while it exports them too. So the owner key is
+compare-and-swap as well: each heartbeat is `If-Match` on the owner's previous write (`If-None-Match`
+for the first), and a claimer that won `claims/<owner>` rewrites the owner key `If-Match` on the
+version it listed before recovering anything. Exactly one side wins. A claimer that gets 412 gives its
+claim back. An owner whose heartbeat gets 412 or 404 reads the key; if the body is not one of its own
+writes, it is claimed. Separately, once half the orphan window passes with no heartbeat landing, the
+owner is **fenced**: it holds the export of every frame from a segment it started uploading, and
+uploads nothing more, until a heartbeat lands. Segments it never uploaded keep exporting, so an object
+store outage does not stall the pipeline. A segment sealed while fenced waits in the shipper without
+spending upload attempts and ships once the fence lifts, unless it exports first. The other half of
+the window covers a peer's clock skew and a request already on the wire. A claimed owner moves its
+cursor past the frames of segments it uploaded, leaving them to the claimer, and stops heartbeating
+and uploading.
+
 **Shipping gaps.** A full shipper channel drops a segment event rather than block an append. A lane
 seals in sequence, so when a `Sealed` arrives past the one the shipper expected, it ships the skipped
 segments too. A shipper already holding 1024 segments (the store has stopped answering) takes no
