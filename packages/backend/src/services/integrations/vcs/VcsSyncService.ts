@@ -1564,19 +1564,21 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 								"gone",
 								startedAt,
 							)
-							const applied = Option.isSome(result) && result.value.applied
+							const transition = Option.match(result, {
+								onNone: () => "missing",
+								onSome: (r) => (r.applied ? r.status : "stale_ignored"),
+							})
 							yield* Effect.annotateCurrentSpan({
 								"vcs.process.outcome": "handled",
 								"vcs.process.reason": "installation_gone",
-								"vcs.installation.transition": Option.match(result, {
-									onNone: () => "missing",
-									onSome: (r) => (r.applied ? r.status : "stale_ignored"),
-								}),
+								"vcs.installation.transition": transition,
 							})
 							yield* Effect.logWarning(
-								applied
-									? "[VCS] VCS installation reported gone by provider, marked disconnected"
-									: "[VCS] VCS installation reported gone by provider, ignored as older than its status",
+								transition === "missing"
+									? "[VCS] VCS installation reported gone by provider, row no longer exists"
+									: transition === "stale_ignored"
+										? "[VCS] VCS installation reported gone by provider, ignored as older than its status"
+										: "[VCS] VCS installation reported gone by provider, marked disconnected",
 							).pipe(
 								Effect.annotateLogs({
 									provider: installation.provider,
