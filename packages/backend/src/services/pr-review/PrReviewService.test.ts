@@ -123,6 +123,8 @@ const layerFor = (
 		readonly duringThreadRead?: { current: Effect.Effect<void> }
 		/** Runs while the review is published, to land a concurrent write mid-publish. */
 		readonly duringPublish?: { current: Effect.Effect<void> }
+		/** Runs while a provider is resolved, to land a concurrent write before a status notice. */
+		readonly duringResolve?: { current: Effect.Effect<void> }
 		readonly resolvedThreads?: Array<string>
 		/** Present: pushes are debounced through this queue, which records what it was sent. */
 		readonly queued?: Array<{ readonly job: VcsSyncJob; readonly delaySeconds: number | undefined }>
@@ -310,7 +312,8 @@ const layerFor = (
 	}
 	const registry = Layer.succeed(VcsProviderRegistry, {
 		ids: ["github"],
-		resolve: () => Effect.succeed(provider),
+		resolve: () =>
+			Effect.suspend(() => options.duringResolve?.current ?? Effect.void).pipe(Effect.as(provider)),
 	} satisfies VcsProviderRegistryApi)
 	const workerEnv =
 		options.withWorkerEnv === false
@@ -1025,6 +1028,35 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			assert.isNull(row.commentUrl)
 			assert.isNull(row.publishError)
 		}).pipe(Effect.provide(layerFor(testDb, { duringPublish })))
+	})
+
+	it.effect("a partial review's notice stays off the comment of a repeat that reclaimed it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const comments: Array<string> = []
+		const duringResolve = { current: Effect.void }
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			// The repeat reclaims the row after the partial completed and before its notice is posted.
+			duringResolve.current = Effect.gen(function* () {
+				const row = yield* reviews.getReview(orgId, first.reviewId!)
+				if (Option.getOrThrow(row).status !== "completed") return
+				duringResolve.current = Effect.void
+				yield* reviews.reviewNow(orgId, job())
+			}).pipe(Effect.orDie)
+			yield* reviews.submitReview(
+				orgId,
+				first.reviewId!,
+				new SubmitPrReviewRequest({ report: report([]), partial: true }),
+			)
+			const latest = (attempt: number) =>
+				Arr.findLast(comments, (body) =>
+					Str.startsWith(prReviewCommentMarker(first.reviewId!, attempt))(body),
+				).pipe(Option.getOrThrow)
+			assert.include(latest(0), PR_REVIEW_FAILURE_COPY.ended_early)
+			assert.notInclude(latest(1), PR_REVIEW_FAILURE_COPY.ended_early)
+		}).pipe(Effect.provide(layerFor(testDb, { comments, duringResolve })))
 	})
 
 	it.effect("deletes a superseded review's comment instead of leaving it reviewing", () => {

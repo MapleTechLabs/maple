@@ -1728,6 +1728,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 			 * Put a status notice on the review's own comment and its check run, so the
 			 * review shows as running in CI. Best effort, each on its own: a review that cannot say
 			 * it started still runs, and its finished result replaces both anyway.
+			 * `attempt`: the comment to write, when the caller holds one; else the row's current one.
 			 */
 			const postReviewStatus = (
 				orgId: OrgId,
@@ -1735,13 +1736,16 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				repo: VcsRepo,
 				number: number,
 				notice: PrReviewStatusNotice,
+				attempt?: number,
 			) =>
 				Effect.gen(function* () {
 					const target = yield* upstreamFor(orgId, repo)
 					if (Option.isNone(target)) return
 					const { provider, installation, ref } = target.value
-					const attempt = yield* commentAttemptOf(orgId, reviewId)
-					const marker = prReviewCommentMarker(reviewId, attempt)
+					const marker = prReviewCommentMarker(
+						reviewId,
+						attempt ?? (yield* commentAttemptOf(orgId, reviewId)),
+					)
 					const warn = (what: string) =>
 						Effect.catchCause((cause: Cause.Cause<unknown>) =>
 							Effect.logWarning(`[PrReview] could not post the review status ${what}`).pipe(
@@ -3473,11 +3477,19 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				// An early end gets the retry notice, not a half review that reads as finished. The partial
 				// report stays stored for the review page.
 				if (request.partial === true) {
-					yield* postReviewStatus(orgId, reviewId, repo, review.number, {
-						kind: "failed",
-						headSha: review.headSha,
-						reason: request.partialReason ?? "ended_early",
-					})
+					// Its own comment: a repeat that reclaimed the row already wrote a newer one.
+					yield* postReviewStatus(
+						orgId,
+						reviewId,
+						repo,
+						review.number,
+						{
+							kind: "failed",
+							headSha: review.headSha,
+							reason: request.partialReason ?? "ended_early",
+						},
+						attempt,
+					)
 					// A review of the same head asked for again may end early after an approval; what it
 					// saw is unknown, so the approval goes.
 					if (config.autoApprove === true) {
