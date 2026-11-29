@@ -19,7 +19,8 @@ const pageTitle = "API Latency: Debug p99 with OpenTelemetry | Maple";
 const pageDescription =
     "Measure API latency correctly, separate network delay from server time, and trace a p99 regression to the release and operation that caused it.";
 const published = "2026-08-08";
-const updatedLabel = "August 8, 2026";
+const updated = "2026-11-29";
+const updatedLabel = "November 29, 2026";
 
 const toc = [
     ["definition", "Define the latency clock"],
@@ -62,7 +63,7 @@ const articleJsonLd = {
     headline: "When API p99 jumps but p50 doesn't",
     description: pageDescription,
     datePublished: published,
-    dateModified: published,
+    dateModified: updated,
     author: Option.match(author, {
         onNone: () => ({ "@type": "Person", name: CONTRIBUTORS.makisuo.name }),
         onSome: (person) => authorPerson(person, Astro.site),
@@ -114,7 +115,7 @@ const articleJsonLd = {
                             onNone: () => <span>By {CONTRIBUTORS.makisuo.name}</span>,
                             onSome: (person) => <span>By <a href={authorHref(person)} class="underline underline-offset-2 transition-colors hover:text-fg">{person.name}</a></span>,
                         })}
-                        <time datetime={published}>Updated {updatedLabel}</time>
+                        <time datetime={updated}>Updated {updatedLabel}</time>
                     </div>
                 </div>
 
@@ -221,7 +222,7 @@ total:    0.389s</code></pre>
                         <li>Record a route template such as <code>/orders/&#123;orderId&#125;</code>, not raw paths such as <code>/orders/847291</code>.</li>
                     </ul>
                     <p>
-                        There is no universal “good” p99. The target comes from the user journey and its service-level objective. A synchronous checkout and a background export should not share a threshold.
+                        There is no universal “good” p99. The target comes from the user journey and its service-level objective. A synchronous checkout and a background export should not share a threshold. If you want one score per route instead of a percentile, <a href="/guides/what-is-apdex">Apdex</a> buckets each request as satisfied, tolerating, or frustrated against a target you set.
                     </p>
                 </section>
 
@@ -242,7 +243,7 @@ deployment.environment.name=production
 service.version=def456</code></pre>
 
                     <p>
-                        <code>service.name</code> gives the request an owner. The environment separates production from staging. <code>service.version</code> turns “latency started around 14:05” into a comparison between the code before and after a release.
+                        <code>service.name</code> gives the request an owner. The environment separates production from staging. <code>service.version</code> turns “latency started around 14:05” into a comparison between the code before and after a release. Maple also reads the commit SHA from <code>vcs.ref.head.revision</code> and draws each deploy as a marker on the service charts (see <a href="/docs/concepts/otel-conventions#deployment-and-version-tracking">OpenTelemetry conventions</a>).
                     </p>
                     <p>
                         Metrics and traces answer different parts of the investigation. A histogram summarizes the population and should drive the alert. A trace preserves the order and duration of work inside one request. Deriving metrics from spans can connect the two, but a sampled set of traces is not automatically a statistically safe latency dataset.
@@ -256,7 +257,7 @@ service.version=def456</code></pre>
                         Sorting every trace by duration and opening the worst one feels efficient. It can send a team after a rare cold start while the actual regression is a release-specific database loop.
                     </p>
                     <p>
-                        Preserve the incident window first. Compare the affected route with its own baseline, group it by <code>service.version</code>, region, or instance, and only then choose slow traces from the group that moved. A few minutes of scoping keeps an odd outlier from being mistaken for the cause.
+                        Preserve the incident window first (the <a href="/guides/incident-response">incident response guide</a> covers the steps around the investigation). Compare the affected route with its own baseline, group it by <code>service.version</code>, region, or instance, and only then choose slow traces from the group that moved. A few minutes of scoping keeps an odd outlier from being mistaken for the cause.
                     </p>
 
                     <div class="guide-table-wrap">
@@ -314,7 +315,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_SERVICE_NAME="order-service"</code></pre>
                         <p>
-                            Local mode needs no API key. Hosted Maple uses <code>https://ingest.maple.dev</code> with an <code>Authorization=Bearer ...</code> OTLP header. The <a href="/docs/getting-started/introduction">language guides</a> cover automatic instrumentation and custom spans.
+                            Local mode needs no API key. Hosted Maple uses <code>https://ingest.maple.dev</code> (or <code>https://ingest.eu.maple.dev</code> for EU orgs) with an <code>Authorization=Bearer ...</code> OTLP header. The <a href="/docs/instrumentation">language guides</a> cover automatic instrumentation and custom spans.
                         </p>
                     </div>
 
@@ -360,7 +361,7 @@ deployment.environment.name = "production"
 service.version = "def456"
 http.route = "/checkout"
 duration &gt; 200ms</code></pre>
-                                <p>The waterfall shows repeated database child spans. Sequential repetition indicates an N+1 pattern; long waits before otherwise fast queries point to connection-pool or database concurrency limits.</p>
+                                <p>The waterfall shows repeated database child spans. Sequential repetition indicates an N+1 pattern; long waits before otherwise fast queries point to connection-pool or database concurrency limits. The <a href="/docs/explore/traces">Traces docs</a> cover filtering and the waterfall view.</p>
                             </div>
                         </li>
                     </ol>

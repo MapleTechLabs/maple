@@ -627,6 +627,9 @@ const articleJsonLd = {
                         <li>Lines written inside an active span get <span class="trace-field">trace_id</span>, <span class="trace-field">span_id</span> and <span class="trace-field">trace_flags</span> fields.</li>
                         <li>Pino's output is split in two: one copy goes to your destination or transport as before, the other to the OpenTelemetry log SDK, which batches the records and exports them over OTLP. This needs Pino 7 or later.</li>
                     </ul>
+                    <p>
+                        How the trace ID reaches the line, and what breaks it across queues and custom transports, is covered in <a href="/guides/opentelemetry-context-propagation">context propagation and trace IDs in logs</a>.
+                    </p>
 
                     <h3 id="otel-setup" class="scroll-mt-24"><span class="stage-dot" style={`--stage: ${stages.otel.color}`}></span>Start the OpenTelemetry SDK</h3>
                     <p>
@@ -688,7 +691,7 @@ const articleJsonLd = {
                     <div class="guide-maple">
                         <p class="guide-kicker">Set it up in Maple</p>
                         <h3>Send your Node.js telemetry</h3>
-                        <p>The SDK setup, environment variables and troubleshooting are in the docs.</p>
+                        <p>The SDK setup, environment variables and troubleshooting are in the docs. For what Maple does with the logs once they arrive, see <a href="/features/log-management">log management</a>.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
                             <a href="/docs/guides/instrumentation-nodejs#log-correlation" class="guide-button guide-button--primary">Node.js instrumentation</a>
                             <a href="/docs/explore/logs" class="guide-button">Logs in Maple</a>
