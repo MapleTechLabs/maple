@@ -7,12 +7,12 @@ icon: "pulumi"
 navLabel: "Pulumi"
 ---
 
-The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alert rules and their destinations, uptime monitors, scrape targets and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources and the same validation, and it talks to the same public [v2 API](/docs/reference/api).
+The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alert rules and their destinations, uptime monitors, status pages, scrape targets and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources and the same validation, and it talks to the same public [v2 API](/docs/reference/api).
 
 |            |                                                                                 |
 | ---------- | ------------------------------------------------------------------------------- |
-| TypeScript | [`@maple-dev/pulumi`](https://www.npmjs.com/package/@maple-dev/pulumi)          |
-| Go         | `github.com/MapleTechLabs/pulumi-maple/sdk/go/maple`, 0.2.0 or later            |
+| TypeScript | [`@maple-dev/pulumi`](https://www.npmjs.com/package/@maple-dev/pulumi), 0.3.0 or later |
+| Go         | `github.com/MapleTechLabs/pulumi-maple/sdk/go/maple`, 0.3.0 or later            |
 | Pulumi     | 3.0 or later                                                                    |
 | Source     | [MapleTechLabs/pulumi-maple](https://github.com/MapleTechLabs/pulumi-maple)     |
 | Fields     | [Terraform resources](/docs/iac/terraform-resources), with names in `camelCase` |
@@ -126,11 +126,12 @@ The rule shows up under **Alerts** in Maple. Change it in the program and run `p
 | `maple.AlertDestination` | [`maple_alert_destination`](/docs/iac/terraform-resources#maple_alert_destination) |
 | `maple.AlertRule`        | [`maple_alert_rule`](/docs/iac/terraform-resources#maple_alert_rule)               |
 | `maple.UptimeMonitor`    | [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor)       |
+| `maple.StatusPage`       | [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page)             |
 | `maple.ScrapeTarget`     | [`maple_scrape_target`](/docs/iac/terraform-resources#maple_scrape_target)         |
 | `maple.ApiKey`           | [`maple_api_key`](/docs/iac/terraform-resources#maple_api_key)                     |
 | `maple.getIngestKeys`    | [`maple_ingest_keys`](/docs/iac/terraform-resources#maple_ingest_keys) (function)  |
 
-Every field is the Terraform attribute in `camelCase`: `signal_type` is `signalType`, `destination_ids` is `destinationIds`. The [Terraform resource reference](/docs/iac/terraform-resources) lists each field, which fields are required and which take Maple's default when left out. Your editor shows the same through the SDK's types.
+Every field is the Terraform attribute in `camelCase`: `signal_type` is `signalType`, `destination_ids` is `destinationIds`, `group_by` is `groupBy`. Version 0.1.0 named that last field `groupBies`; 0.2.0 fixed it. `maple.StatusPage` needs 0.3.0 or later. The [Terraform resource reference](/docs/iac/terraform-resources) lists each field, which fields are required and which take Maple's default when left out. Your editor shows the same through the SDK's types.
 
 ## Bring existing configuration under Pulumi
 

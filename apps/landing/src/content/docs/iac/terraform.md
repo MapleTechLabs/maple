@@ -35,7 +35,7 @@ terraform {
   required_providers {
     maple = {
       source  = "mapletechlabs/maple"
-      version = "~> 0.1"
+      version = "~> 0.2"
     }
   }
 }
