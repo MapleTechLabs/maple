@@ -2903,7 +2903,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								$.incidentId.in_(...newerIds),
 								$.destinationId.eq(row.destinationId),
 								$.eventType.in_("trigger", "renotify"),
-								$.status.eq("success"),
+								// A claimed page may already be at the provider, so it holds the key too.
+								$.status.in_("success", "processing"),
 							])
 							.limit(1),
 					),
@@ -3365,16 +3366,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					)
 					yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
 
-					const held = yield* finalizeClaimedDelivery(row.id, claimTime, {
-						status: "success",
-						attemptedAt: claimTime,
-						providerMessage: result.providerMessage,
-						providerReference: result.providerReference,
-						responseCode: result.responseCode,
-						errorMessage: null,
-					})
-					// The page landed even when this worker no longer holds its claim. A late ticket was
-					// already filed as resolved; any other page needs its all-clear.
+					// The page landed whatever happens to its claim or its own row, so this runs first. A
+					// late ticket was already filed as resolved; any other page needs its all-clear.
 					if (staleReason === undefined) {
 						yield* resolveLatePage(row, deliveryEnd).pipe(
 							Effect.retry({ times: 2 }),
@@ -3383,6 +3376,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							}),
 						)
 					}
+					const held = yield* finalizeClaimedDelivery(row.id, claimTime, {
+						status: "success",
+						attemptedAt: claimTime,
+						providerMessage: result.providerMessage,
+						providerReference: result.providerReference,
+						responseCode: result.responseCode,
+						errorMessage: null,
+					})
 					if (!held) return
 
 					yield* clearDestinationFailureStreak(row.destinationId, claimTime)
@@ -3652,6 +3653,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 											? `${SKIPPED_POST_PREFIX} alert notifications are off for this ${posted.connectorName} workspace`
 											: `Delivered to ${posted.connectorName} #${channelName} in a digest of ${sendable.length}`,
 									providerReference: posted.messageId,
+									posted: posted.messageId !== null,
 								}),
 						}),
 						Effect.catchDefect((defect) =>
@@ -3673,10 +3675,29 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					destinationRow: AlertDestinationRow,
 					claimed: ReadonlyArray<AlertDeliveryEventRow>,
 					claimTime: number,
-					result: { readonly providerMessage: string; readonly providerReference: string | null },
+					result: {
+						readonly providerMessage: string
+						readonly providerReference: string | null
+						readonly posted: boolean
+					},
 				) {
 					yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, claimed.length)
 					const landedAt = yield* now
+					// Before any row is finalized, so a failed write cannot strand a later row's all-clear.
+					// A digest the workspace skipped reached nobody and needs none.
+					if (result.posted)
+						yield* Effect.forEach(
+							claimed,
+							(row) =>
+								resolveLatePage(row, landedAt).pipe(
+									Effect.retry({ times: 2 }),
+									isolate(
+										"A page that landed after its incident resolved could not be resolved",
+										{ deliveryKey: row.deliveryKey },
+									),
+								),
+							{ discard: true },
+						)
 					yield* Effect.forEach(
 						claimed,
 						(row) =>
@@ -3699,14 +3720,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										),
 									)
 								}
-								// The page landed even when this worker no longer holds its claim.
-								yield* resolveLatePage(row, landedAt).pipe(
-									Effect.retry({ times: 2 }),
-									isolate(
-										"A page that landed after its incident resolved could not be resolved",
-										{ deliveryKey: row.deliveryKey },
-									),
-								)
 							}),
 						{ discard: true },
 					)
@@ -4505,7 +4518,17 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									updated.length > 0 && catchUp
 										? yield* db.run(
 												PG.update(AlertIncidents)
-													.set({ silencedAt: null, lastNotifiedAt: timestamp })
+													.set(($) => ({
+														silencedAt: null,
+														// Never behind a delivery that stamped the incident since the prefetch.
+														lastNotifiedAt: PG.greatest(
+															$.lastNotifiedAt,
+															PG.typedValue(
+																AlertIncidents.columns.lastNotifiedAt,
+																timestamp,
+															),
+														),
+													}))
 													.where(($) => [
 														$.id.eq(openIncident.id),
 														$.status.eq("open"),

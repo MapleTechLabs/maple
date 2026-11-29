@@ -12,7 +12,13 @@ import {
 	type AlertSilenceMatchers,
 } from "@maple/domain/http"
 import { Schema } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { type AlertsServiceApi } from "./AlertsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AlertIncidentAckService } from "./AlertIncidentAckService"
@@ -165,6 +171,45 @@ describe("alert silences", () => {
 			assert.strictEqual(incident?.silenceId, created.id)
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect(
+		"keeps a later notification time when the catch-up goes out after a delivery stamped it",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
+			const sent: Array<string> = []
+			const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+				sent.push(new Headers(init?.headers).get("x-maple-event-type") ?? "")
+				return new Response("ok", { status: 200 })
+			}) as typeof fetch
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const silences = yield* AlertSilencesService
+				yield* createRule(alerts)
+				const created = yield* silence({ services: ["checkout"] })
+				yield* ticks(alerts, 2)
+				yield* silences.end(orgId, userId, adminGrants, created.id)
+				// A delivery finishing out of order stamped the incident ahead of the next tick.
+				const later = (yield* Clock.currentTimeMillis) + 10 * 60_000
+				yield* Effect.promise(() =>
+					executeSql(testDb, "update alert_incidents set last_notified_at = $1", [new Date(later)]),
+				)
+				yield* tick(alerts)
+
+				const incident = yield* Effect.promise(() =>
+					queryFirstRow<{ lastNotifiedAt: Date | null; silencedAt: Date | null }>(
+						testDb,
+						`select last_notified_at as "lastNotifiedAt", silenced_at as "silencedAt" from alert_incidents`,
+						[],
+					),
+				)
+				assert.deepStrictEqual(sent, ["trigger"])
+				assert.isNull(incident?.silencedAt ?? null)
+				assert.strictEqual(incident?.lastNotifiedAt?.getTime(), later)
+			}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
+		},
+	)
 
 	it.effect("sends the all-clear to whoever was paged before the silence began", () => {
 		const { state, sent, layer } = setup()

@@ -845,6 +845,10 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly loseClaimWhileSending?: boolean
 		/** A newer open incident under the same key has already paged this destination. */
 		readonly newerPageLanded?: boolean
+		/** The newer incident's page is claimed by another worker and still on its way out. */
+		readonly newerPageInFlight?: boolean
+		/** Writing the page's own success row fails after the provider accepted it. */
+		readonly failPageFinalize?: boolean
 		/** Recording the delivery on the resolved incident fails. */
 		readonly failIncidentBookkeeping?: boolean
 	}) => {
@@ -979,6 +983,40 @@ describe("AlertsService pages that land after their incident changed", () => {
 						scheduledAt: fixedTime - 1_000,
 						payloadJson: JSON.stringify({ eventType: "trigger", incidentId: newerIncidentId }),
 					}),
+				)
+				if (setup.newerPageInFlight === true) {
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`update alert_delivery_events
+							 set status = 'processing', claimed_by = 'another-worker', claimed_at = $1, claim_expires_at = $2
+							 where delivery_key = 'newer-page'`,
+							[new Date(fixedTime - 1_000), new Date(fixedTime + 3_600_000)],
+						),
+					)
+				}
+			}
+			if (setup.failPageFinalize === true) {
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE FUNCTION refuse_page_success() RETURNS trigger AS $$
+						 BEGIN
+						   IF NEW.delivery_key = 'late-page' AND NEW.status = 'success' THEN
+						     RAISE EXCEPTION 'delivery write refused';
+						   END IF;
+						   RETURN NEW;
+						 END $$ LANGUAGE plpgsql`,
+						[],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE TRIGGER refuse_page_success BEFORE UPDATE ON alert_delivery_events
+						 FOR EACH ROW EXECUTE FUNCTION refuse_page_success()`,
+						[],
+					),
 				)
 			}
 			if (setup.failIncidentBookkeeping === true) {
@@ -1141,6 +1179,37 @@ describe("AlertsService pages that land after their incident changed", () => {
 			assert.deepStrictEqual(actions, ["trigger"])
 			assert.strictEqual(lateResolve?.status, "success")
 			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
+		}),
+	)
+
+	it.effect("holds a late all-clear back while a newer incident's page is still on its way out", () =>
+		Effect.gen(function* () {
+			const { actions, lateResolve } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				newerPageLanded: true,
+				newerPageInFlight: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger"])
+			assert.strictEqual(lateResolve?.status, "success")
+			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
+		}),
+	)
+
+	it.effect("resolves a late page when writing its own delivery row fails", () =>
+		Effect.gen(function* () {
+			const { actions, dedupKeys } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				failPageFinalize: true,
+			})
+			// The retry finds the incident resolved and does not page again.
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			assert.strictEqual(dedupKeys[1], dedupKeys[0])
 		}),
 	)
 
