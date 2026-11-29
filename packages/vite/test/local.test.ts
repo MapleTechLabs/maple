@@ -340,6 +340,36 @@ describe("mapleLocal", () => {
 		expect(await browserEndpoint(server)).not.toBe(JSON.stringify(url))
 	})
 
+	it("drops a reused server that another dev server found gone while this one was still asking", async () => {
+		const dataDir = join(root, ".maple/local/data")
+		// After the first answer, the next one is slow but says it runs; later ones say it has gone.
+		let answered = 0
+		const running = createHttpServer((_, res) => {
+			answered += 1
+			const body = JSON.stringify({ service: "maple-local", pid: 4245, dataDir })
+			if (answered === 1) return res.end(body)
+			if (answered === 2) return setTimeout(() => res.end(body), 500)
+			res.statusCode = 404
+			res.end()
+		})
+		others.push(running)
+		await new Promise<void>((resolve) => running.listen(0, "127.0.0.1", resolve))
+		const address = running.address()
+		const url = `http://127.0.0.1:${typeof address === "object" && address !== null ? (address satisfies AddressInfo).port : 0}`
+		mkdirSync(dataDir, { recursive: true })
+		writeFileSync(
+			join(root, ".maple/local/maple-server.json"),
+			JSON.stringify({ pid: 4245, url, dataDir }),
+		)
+
+		const [first, second] = await Promise.all([startVite({}), startVite({})])
+		expect(await browserEndpoint(first)).toBe(JSON.stringify(url))
+		await Promise.all([first.restart(), second.restart()])
+		await waitFor(() => starts().length === 1)
+		expect(await browserEndpoint(first)).not.toBe(JSON.stringify(url))
+		expect(await browserEndpoint(second)).toBe(await browserEndpoint(first))
+	}, 15_000)
+
 	it("starts one server when two dev servers in one process start on the same store at once", async () => {
 		const [first, second] = await Promise.all([startVite({}), startVite({})])
 		await waitFor(() => starts().length > 0)

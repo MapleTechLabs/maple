@@ -387,6 +387,11 @@ const acquire = (
 			// A failed shared start already cleared its claim, so retry with this caller's own options.
 			return yield* Deferred.await(existing.result).pipe(Effect.catch(() => acquire(options, root)))
 		}
+		// A `Stopping` entry takes no new leases, even one an edit left registered.
+		if (existing.state === "Stopping") {
+			registry.delete(key)
+			return yield* acquire(options, root)
+		}
 		const child = existing.child
 		if (child !== undefined) {
 			// A server stopped by a signal has only `signalCode` set.
@@ -398,7 +403,8 @@ const acquire = (
 		// still runs, holding a lease meanwhile.
 		yield* lease(existing)
 		const stillRunning = yield* findRunning(dataDir)
-		if (Option.contains(stillRunning, existing.url)) return existing
+		// Another acquisition may have invalidated it while this one asked.
+		if (existing.state === "Running" && Option.contains(stillRunning, existing.url)) return existing
 		existing.refs -= 1
 		existing.state = "Stopping"
 		if (registry.get(key) === existing) registry.delete(key)

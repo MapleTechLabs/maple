@@ -79,6 +79,22 @@ describe("createBackoffOnError", () => {
 		expect(failures).toBe(1)
 	})
 
+	it("does not resume a retry whose backoff sleep an auth failure interrupted", async () => {
+		const target = new EventTarget()
+		vi.stubGlobal("window", target)
+		let failures = 0
+		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
+			failures += 1
+		})
+		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
+		const sleeping = onError(networkError())
+		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
+		expect(await onError(unauthorized)).toBeUndefined()
+		await vi.advanceTimersByTimeAsync(config.maxDelayMs)
+		expect(await sleeping).toBeUndefined()
+		expect(failures).toBe(1)
+	})
+
 	it("stays stopped after a schema validation error", async () => {
 		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
 		const schemaError = Object.assign(new Error("bad row"), { name: "SchemaValidationError" })
