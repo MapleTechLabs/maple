@@ -201,6 +201,7 @@ maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
       maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
   env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       MAPLE_API_URL: https://api.maple.dev # EU: https://api.eu.maple.dev
       MAPLE_API_TOKEN: ${{ secrets.MAPLE_API_TOKEN }}
 ```
@@ -209,10 +210,10 @@ The upload exits non-zero when nothing uploads or an upload fails, so CI stops t
 
 ### Without the CLI
 
-`POST /v2/source_maps` takes the map as the request body:
+`POST /v2/source_maps` takes the map as the request body. Set `MAPLE_API_URL` to your region's API, `https://api.maple.dev` or `https://api.eu.maple.dev`; `--fail-with-body` makes CI fail on a rejected upload:
 
 ```bash
-curl -X POST "https://api.maple.dev/v2/source_maps?minified_path=index.js&service=my-worker&version=$GITHUB_SHA" \
+curl --fail-with-body -X POST "$MAPLE_API_URL/v2/source_maps?minified_path=index.js&service=my-worker&version=$GITHUB_SHA" \
   -H "Authorization: Bearer $MAPLE_API_TOKEN" \
   -H "Content-Type: application/json" \
   --data-binary @dist/index.js.map
