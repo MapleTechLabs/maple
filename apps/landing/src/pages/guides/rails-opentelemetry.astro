@@ -545,6 +545,7 @@ const faqs = [
             Ruby's logs signal is usable but not stable. As of November 2026 the logs SDK, the OTLP logs exporter and the <code>Logger</code> bridge are all 0.x, and none is part of <code>opentelemetry-instrumentation-all</code>:
         </p>
         <Code code={otelLogs} lang="ruby" />
+        <p>No other wiring is needed: requiring <code>opentelemetry-logs-sdk</code> patches <code>OpenTelemetry::SDK.configure</code>, which then builds the logger provider and an OTLP log exporter (<code>OTEL_LOGS_EXPORTER</code> defaults to <code>otlp</code>). That is why the requires must come before <code>configure</code>.</p>
         <ul class="guide-list">
             <li>The bridge patches Ruby's <code>Logger</code>, so everything written through <code>Rails.logger</code> also becomes an OTLP log record sent to <code>/v1/logs</code>.</li>
             <li>Each record carries the innermost span's ID, so a SQL debug line points at the query's span.</li>

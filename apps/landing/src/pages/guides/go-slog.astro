@@ -341,8 +341,7 @@ func TestPlaceLogsOrderID(t *testing.T) {
 
 	var line map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
-		t.Fatalf("not one JSON line: %v
-%s", err, buf.String())
+		t.Fatalf("not one JSON line: %v\n%s", err, buf.String())
 	}
 	// JSON numbers decode to float64.
 	if line["msg"] != "order placed" || line["order_id"] != float64(4182) {
@@ -435,6 +434,9 @@ func main() {
 		// Pass the request context so this line joins the same trace.
 		logger.InfoContext(r.Context(), "order loaded", "order_id", r.PathValue("id"))
 		w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /boom", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
 	})
 
 	// otelhttp is outermost: it starts the span the logger then reads from ctx.
