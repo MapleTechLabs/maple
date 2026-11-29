@@ -27,6 +27,8 @@ const BUDGET = {
 	 * 38.5 since 2026-11: the OpenTelemetry JS SDK, instrumentations and OTLP
 	 * transformer were replaced by in-house code (only `@opentelemetry/api` is left),
 	 * and eager fell 46.12 → 37.25 kB.
+	 * 39 since 2026-11: main measured 38.20 kB; the session event sink lifecycle and the
+	 * offline queue stop, which keep rows from being lost or sent twice, add ~0.46 kB.
 	 *
 	 * 47 since 2026-10: main already measured 45.26 kB; the SDK hardening pass
 	 * (surrogate-safe text, UUID fallback, consent purge, wider URL redaction,
@@ -41,7 +43,7 @@ const BUDGET = {
 	 * code, the rest chunk-split overhead now that a second chunk shares the OTel
 	 * core). Was 38 for navigation spans.
 	 */
-	eager: 38.5,
+	eager: 39,
 	/**
 	 * Every page load, after `init()`, off the critical path: the logs pipeline,
 	 * document timing, `web-vitals` (~3.3 kB), breadcrumbs,
@@ -93,8 +95,10 @@ const BUDGET = {
 	 * guard against older copies) measured 26.07 kB.
 	 * 35.5 since 2026-11: main measured 34.97 kB; `maple.exception.debug_ids` (source map debug
 	 * ids on every exception event, on the capture path) adds ~0.2 kB.
+	 * 36 since 2026-11: main measured 35.31 kB; the session event sink lifecycle (rotation
+	 * handoff, per-part upload outcomes) and the offline queue stop add ~0.48 kB.
 	 */
-	firstParty: 35.5,
+	firstParty: 36,
 }
 
 /** How close to a ceiling counts as worth warning about. */
