@@ -740,6 +740,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					provider: VcsProviderClient,
 					installation: VcsInstallation,
 					job: InstallationSyncJob,
+					startedAt: number,
 				) {
 					yield* Effect.annotateCurrentSpan({
 						"vcs.installation.sync_reason": job.reason,
@@ -749,8 +750,9 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					})
 					// Status-transition reasons change the gate's answer for subsequent jobs
 					// rather than processing data themselves.
-					// A job enqueued before events carried a time counts as happening now.
-					const eventAt = job.eventAt ?? (yield* Clock.currentTimeMillis)
+					// A job enqueued before events carried a time counts as starting now, the same
+					// time its own `gone` verdict would carry.
+					const eventAt = job.eventAt ?? startedAt
 					if (job.reason === "suspend" || job.reason === "deleted") {
 						const result = yield* repo.transitionInstallationStatus(
 							installation.id,
@@ -1502,7 +1504,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				// decision-making for its job. No kind-specific branching lives here.
 				const run = Match.value(job).pipe(
 					Match.discriminator("kind")("installation-sync", (job) =>
-						handleInstallationSync(provider, installation, job),
+						handleInstallationSync(provider, installation, job, startedAt),
 					),
 					Match.discriminator("kind")("sync-commits", (job) =>
 						handleSyncCommits(provider, installation, job),
@@ -1557,24 +1559,29 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 										"The GitHub installation is no longer available. Reconnect to retry.",
 								})
 							}
+							const result = yield* repo.transitionInstallationStatus(
+								installation.id,
+								"gone",
+								startedAt,
+							)
+							const applied = Option.isSome(result) && result.value.applied
 							yield* Effect.annotateCurrentSpan({
 								"vcs.process.outcome": "handled",
 								"vcs.process.reason": "installation_gone",
-								"vcs.installation.transition": "disconnected",
-							}).pipe(
-								Effect.andThen(
-									repo.transitionInstallationStatus(installation.id, "gone", startedAt),
-								),
-								Effect.flatMap(() =>
-									Effect.logWarning(
-										"[VCS] VCS installation reported gone by provider — marked disconnected",
-									).pipe(
-										Effect.annotateLogs({
-											provider: installation.provider,
-											externalInstallationId: installation.externalInstallationId,
-										}),
-									),
-								),
+								"vcs.installation.transition": Option.match(result, {
+									onNone: () => "missing",
+									onSome: (r) => (r.applied ? r.status : "stale_ignored"),
+								}),
+							})
+							yield* Effect.logWarning(
+								applied
+									? "[VCS] VCS installation reported gone by provider, marked disconnected"
+									: "[VCS] VCS installation reported gone by provider, ignored as older than its status",
+							).pipe(
+								Effect.annotateLogs({
+									provider: installation.provider,
+									externalInstallationId: installation.externalInstallationId,
+								}),
 							)
 						}),
 					),

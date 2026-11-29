@@ -56,6 +56,7 @@ import {
 } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { WorkflowEventSink } from "@maple/backend/services/integrations/vcs/WorkflowEventSink"
 import { AuditEventSink } from "@maple/backend/services/integrations/vcs/AuditEventSink"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { clampQueueDelaySeconds } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import {
@@ -1552,6 +1553,72 @@ describe("VcsRepository", () => {
 			assert.ok(Schema.is(VcsRepoDecodeError)(findError(exit)))
 		}).pipe(Effect.provide(repoLayer(testDb)))
 	})
+
+	it.effect(
+		"a status transition that loses the race to a concurrent writer decides again on the new row",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			// Runs `write` once, right after the next statement, so the transition's read goes stale.
+			let pendingWrite: string | null = null
+			const racingDb = Layer.effect(
+				Database,
+				Effect.gen(function* () {
+					const inner = yield* Database
+					return {
+						execute: (fn) =>
+							inner.execute(fn).pipe(
+								Effect.tap(() => {
+									const write = pendingWrite
+									if (write === null) return Effect.void
+									pendingWrite = null
+									return Effect.promise(() => executeSql(testDb, write))
+								}),
+							),
+					} satisfies DatabaseApi
+				}),
+			).pipe(Layer.provide(testDb.layer))
+			const layer = VcsRepository.layer.pipe(Layer.provide(racingDb), Layer.provide(testEnv()))
+			return Effect.gen(function* () {
+				const repo = yield* VcsRepository
+				const installation = yield* repo.upsertInstallation({
+					orgId: asOrgId("org_race"),
+					provider: "github",
+					externalInstallationId: "77",
+					accountLogin: "octo",
+					accountType: "organization",
+					externalAccountId: "100",
+					accountAvatarUrl: null,
+					repositorySelection: "all",
+					installedByUserId: asUserId("user_1"),
+				})
+				yield* repo.transitionInstallationStatus(installation.id, "created", 1_000)
+				const markOf = () =>
+					Effect.promise(() =>
+						queryFirstRow<{ status: string; ms: number }>(
+							testDb,
+							`SELECT status, (extract(epoch FROM status_changed_at) * 1000)::float8 AS ms FROM vcs_installations WHERE id = $1`,
+							[installation.id],
+						),
+					)
+
+				// An older suspend lands between the read and the write: the retry still applies the delete.
+				pendingWrite = `UPDATE vcs_installations SET status = 'suspended', status_changed_at = to_timestamp(2) WHERE id = '${installation.id}'`
+				const applied = expectSome(
+					yield* repo.transitionInstallationStatus(installation.id, "deleted", 3_000),
+				)
+				assert.deepStrictEqual([applied.applied, applied.status], [true, "disconnected"])
+				assert.deepStrictEqual(yield* markOf(), { status: "disconnected", ms: 3_000 })
+
+				// A newer reactivation lands in between: the retry sees it and drops the older delete.
+				pendingWrite = `UPDATE vcs_installations SET status = 'active', status_changed_at = to_timestamp(6) WHERE id = '${installation.id}'`
+				const ignored = expectSome(
+					yield* repo.transitionInstallationStatus(installation.id, "deleted", 4_000),
+				)
+				assert.deepStrictEqual([ignored.applied, ignored.status], [false, "active"])
+				assert.deepStrictEqual(yield* markOf(), { status: "active", ms: 6_000 })
+			}).pipe(Effect.provide(layer))
+		},
+	)
 
 	it.effect(
 		"purgeInstallation deletes the installation with its repos + commits, leaving other installations intact",
