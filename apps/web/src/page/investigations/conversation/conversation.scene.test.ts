@@ -224,6 +224,8 @@ describe("chat conversation", () => {
 			).model
 		const refusedA = answerA(Result.fail(TURN_IN_FLIGHT_MESSAGE))
 		expect(refusedA.status).toBe("submitted")
+		// No retry is offered under B, whose send would block it.
+		expect(refusedA.failedSend).toBeNull()
 		// A's own tail is not adopted, so its `turn-end` cannot settle B.
 		const acceptedA = answerA(Result.succeed({ cursor: 3, messageId: "a" }))
 		expect(acceptedA.stream).toBeNull()

@@ -283,7 +283,8 @@ const step = (model: Model, message: Message): Return =>
 						...model,
 						status: isSuperseded ? model.status : "ready",
 						messages: Arr.filter(model.messages, (entry) => entry.id !== localId),
-						failedSend: { message: text, error },
+						// A stopped send must not offer a retry that the newer send would block.
+						failedSend: isSuperseded ? model.failedSend : { message: text, error },
 					},
 				}),
 			})
