@@ -77,15 +77,22 @@ type BackoffState =
 	| { readonly _tag: "Retrying"; readonly retryCount: number; readonly delayMs: number }
 	| { readonly _tag: "Stopped" }
 
+/** A stream's backoff: the onError handler, and the hook a successful fetch calls. */
+export interface SyncBackoff {
+	readonly onError: OnErrorHandler
+	readonly onFetchOk: () => void
+}
+
 /**
- * Creates an onError handler with exponential backoff.
+ * Creates an onError handler with exponential backoff. A successful fetch restores the
+ * budget, so a stream that recovers between intermittent errors never runs it out.
  */
-export function createBackoffOnError(
+export function createSyncBackoff(
 	collectionId: string | undefined,
 	backoffConfig: Required<BackoffConfig>,
 	runtime: ManagedRuntime.ManagedRuntime<unknown, unknown> | undefined,
 	userOnError?: OnErrorHandler,
-): OnErrorHandler {
+): SyncBackoff {
 	const initial: BackoffState = { _tag: "Retrying", retryCount: 0, delayMs: backoffConfig.initialDelayMs }
 	let state: BackoffState = initial
 	let resetTimeout: ReturnType<typeof setTimeout> | null = null
@@ -110,7 +117,14 @@ export function createBackoffOnError(
 		cancelReset()
 	}
 
-	return async (error) => {
+	// Stopped stays terminal; a Retrying stream that fetched fine starts over.
+	const onFetchOk = () => {
+		if (state._tag !== "Retrying" || state === initial) return
+		state = initial
+		cancelReset()
+	}
+
+	const onError: OnErrorHandler = async (error) => {
 		if (state._tag === "Stopped") return
 		const retryCount = state.retryCount + 1
 		state = { ...state, retryCount }
@@ -184,6 +198,17 @@ export function createBackoffOnError(
 
 		return {}
 	}
+
+	return { onError, onFetchOk }
+}
+
+/** Wraps a fetch so every ok response reports to `onOk`. */
+function fetchReportingOk(fetchClient: typeof fetch, onOk: () => void): typeof fetch {
+	return (input, init) =>
+		fetchClient(input, init).then((response) => {
+			if (response.ok) onOk()
+			return response
+		})
 }
 
 type InferSchemaOutput<T> = T extends StandardSchemaV1
@@ -281,14 +306,18 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 		? { ...DEFAULT_BACKOFF_CONFIG, ...(typeof config.backoff === "object" ? config.backoff : undefined) }
 		: DEFAULT_BACKOFF_CONFIG
 
-	const modifiedSyncOptions = backoffEnabled
+	const backoff = backoffEnabled
+		? createSyncBackoff(config.id, backoffConfig, config.runtime, config.shapeOptions.onError)
+		: undefined
+	const modifiedSyncOptions = backoff
 		? {
 				...config.shapeOptions,
-				onError: createBackoffOnError(
-					config.id,
-					backoffConfig,
-					config.runtime,
-					config.shapeOptions.onError,
+				onError: backoff.onError,
+				fetchClient: fetchReportingOk(
+					config.shapeOptions.fetchClient ??
+						// @effect-diagnostics-next-line globalFetch:off -- the sync client takes a plain fetch function
+						((input, init) => globalThis.fetch(input, init)),
+					backoff.onFetchOk,
 				),
 			}
 		: config.shapeOptions

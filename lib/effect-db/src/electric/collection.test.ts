@@ -1,6 +1,7 @@
 import { FetchError } from "@electric-sql/client"
+import { Effect } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { COLLECTION_SYNC_FAILED_EVENT, createBackoffOnError } from "./collection"
+import { COLLECTION_SYNC_FAILED_EVENT, createSyncBackoff } from "./collection"
 
 const config = {
 	initialDelayMs: 1,
@@ -13,7 +14,7 @@ const config = {
 
 const networkError = () => new FetchError(503, "unavailable", undefined, {}, "https://sync.test/v1/shape")
 
-describe("createBackoffOnError", () => {
+describe("createSyncBackoff", () => {
 	beforeEach(() => {
 		vi.useFakeTimers()
 		vi.spyOn(console, "log").mockImplementation(() => {})
@@ -26,14 +27,14 @@ describe("createBackoffOnError", () => {
 	})
 
 	/** One onError call, with the backoff sleep run out. */
-	const fail = async (onError: ReturnType<typeof createBackoffOnError>) => {
+	const fail = async (onError: ReturnType<typeof createSyncBackoff>["onError"]) => {
 		const answer = onError(networkError())
 		await vi.advanceTimersByTimeAsync(config.maxDelayMs)
 		return answer
 	}
 
 	it("retries within the budget, then stops for good", async () => {
-		const onError = createBackoffOnError("alerts", config, undefined)
+		const { onError } = createSyncBackoff("alerts", config, undefined)
 		expect(await fail(onError)).toEqual({})
 		expect(await fail(onError)).toBeUndefined()
 
@@ -43,7 +44,7 @@ describe("createBackoffOnError", () => {
 	})
 
 	it("restores the budget once a stream has gone quiet for the reset timeout", async () => {
-		const onError = createBackoffOnError("alerts", config, undefined)
+		const { onError } = createSyncBackoff("alerts", config, undefined)
 		expect(await fail(onError)).toEqual({})
 		await vi.advanceTimersByTimeAsync(config.resetTimeoutMs)
 		expect(await fail(onError)).toEqual({})
@@ -56,7 +57,7 @@ describe("createBackoffOnError", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, (event) => {
 			if (event instanceof CustomEvent) failed.push(event.detail)
 		})
-		const onError = createBackoffOnError("alerts", config, undefined)
+		const { onError } = createSyncBackoff("alerts", config, undefined)
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
 		expect(failed).toEqual([{ collectionId: "alerts" }])
@@ -69,7 +70,7 @@ describe("createBackoffOnError", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
 			failures += 1
 		})
-		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
+		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, undefined)
 		expect(await fail(onError)).toEqual({})
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
@@ -86,7 +87,7 @@ describe("createBackoffOnError", () => {
 		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
 			failures += 1
 		})
-		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
+		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, undefined)
 		const sleeping = onError(networkError())
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
@@ -96,9 +97,41 @@ describe("createBackoffOnError", () => {
 	})
 
 	it("stays stopped after a schema validation error", async () => {
-		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
+		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, undefined)
 		const schemaError = Object.assign(new Error("bad row"), { name: "SchemaValidationError" })
 		expect(await onError(schemaError)).toBeUndefined()
+		expect(await fail(onError)).toBeUndefined()
+	})
+
+	it("restores the budget after a successful fetch, so intermittent errors never stop a healthy stream", async () => {
+		const target = new EventTarget()
+		vi.stubGlobal("window", target)
+		let failures = 0
+		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
+			failures += 1
+		})
+		const { onError, onFetchOk } = createSyncBackoff(
+			"alerts",
+			{ ...config, resetTimeoutMs: 1_000_000 },
+			undefined,
+		)
+		// Fail, then sync fine, many times over: more errors than the budget of one.
+		await Effect.runPromise(
+			Effect.forEach(Array.from({ length: 5 }), () =>
+				Effect.promise(async () => {
+					expect(await fail(onError)).toEqual({})
+					onFetchOk()
+				}),
+			),
+		)
+		expect(failures).toBe(0)
+	})
+
+	it("stays stopped when a fetch succeeds after the budget is spent", async () => {
+		const { onError, onFetchOk } = createSyncBackoff("alerts", config, undefined)
+		expect(await fail(onError)).toEqual({})
+		expect(await fail(onError)).toBeUndefined()
+		onFetchOk()
 		expect(await fail(onError)).toBeUndefined()
 	})
 })
