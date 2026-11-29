@@ -4055,6 +4055,24 @@ fn release_org_queue_bytes(
     }
 }
 
+/// One batch's state across fenced passes: frames already acknowledged or
+/// shed, and the shed totals its span reports.
+struct BatchProgress {
+    acked: Vec<bool>,
+    shed_frames: usize,
+    shed_rows: usize,
+}
+
+impl From<Vec<bool>> for BatchProgress {
+    fn from(acked: Vec<bool>) -> Self {
+        Self {
+            acked,
+            shed_frames: 0,
+            shed_rows: 0,
+        }
+    }
+}
+
 struct ExportWorker {
     /// This worker's lane (`lane_index(shard, destination)`). Drives one channel,
     /// one WAL file, and exactly one destination.
@@ -4129,10 +4147,10 @@ impl ExportWorker {
             let span_handle = span.clone();
             let exported = async {
                 // Frames a post already acknowledged; a fenced pass resumes without them.
-                let mut acked = vec![false; frames.len()];
+                let mut progress = BatchProgress::from(vec![false; frames.len()]);
                 loop {
                     // Fenced mid-export: wait out the fence and send the rest again.
-                    if self.export_and_mark(&frames, &mut acked).await? == ExportPass::Done {
+                    if self.export_and_mark(&frames, &mut progress).await? == ExportPass::Done {
                         return Ok::<(), String>(());
                     }
                 }
@@ -4158,8 +4176,13 @@ impl ExportWorker {
     async fn export_and_mark(
         &self,
         frames: &[QueuedFrame],
-        acked: &mut [bool],
+        progress: &mut BatchProgress,
     ) -> Result<ExportPass, String> {
+        let BatchProgress {
+            acked,
+            shed_frames: batch_shed_frames,
+            shed_rows: batch_shed_rows,
+        } = progress;
         if frames.is_empty() {
             return Ok(ExportPass::Done);
         }
@@ -4241,9 +4264,12 @@ impl ExportWorker {
         }
 
         if shed_frames > 0 {
+            // The batch span carries the batch's total across fenced passes.
+            *batch_shed_frames += shed_frames;
+            *batch_shed_rows += shed_rows;
             let span = tracing::Span::current();
-            span.record("maple.ingest.shed_frames", shed_frames);
-            span.record("maple.ingest.shed_rows", shed_rows);
+            span.record("maple.ingest.shed_frames", *batch_shed_frames);
+            span.record("maple.ingest.shed_rows", *batch_shed_rows);
             warn!(
                 shard = self.shard,
                 lane = self.lane,
@@ -11714,7 +11740,7 @@ mod tests {
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
         let pass = tokio::time::timeout(
             Duration::from_secs(5),
-            worker.export_and_mark(&frames, &mut [true, false]),
+            worker.export_and_mark(&frames, &mut vec![true, false].into()),
         )
         .await
         .expect("the acked frame does not hold the batch")
@@ -11743,7 +11769,7 @@ mod tests {
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
         let pass = tokio::time::timeout(
             Duration::from_secs(5),
-            worker.export_and_mark(&frames, &mut [false]),
+            worker.export_and_mark(&frames, &mut vec![false].into()),
         )
         .await
         .expect("a stale held batch is not waited on")
@@ -11754,6 +11780,43 @@ mod tests {
             "the stale frame is shed, not sent"
         );
         assert_eq!(wal.backlog_bytes(), 0);
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn a_resumed_pass_adds_to_the_batch_shed_totals() {
+        // A frame shed before the fence must stay in the batch's totals.
+        let (tinybird, _imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("wal-shed-totals");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird;
+        cfg.queue_max_age = Duration::from_millis(100);
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        let mut frame = wal_test_frame(0);
+        frame.payload = Bytes::from_static(b"{\"x\":1}\n");
+        wal.append(0, &frame).await.expect("append");
+        wal.append(0, &frame).await.expect("append");
+        wal.seal_all();
+        let frames = wal.replay(0).await.expect("replay");
+        assert_eq!(frames.len(), 2);
+        let rows = frames[0].row_count;
+        sleep(Duration::from_millis(150)).await;
+
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        let mut progress = BatchProgress {
+            acked: vec![true, false],
+            shed_frames: 1,
+            shed_rows: rows,
+        };
+        let pass = worker
+            .export_and_mark(&frames, &mut progress)
+            .await
+            .expect("export");
+        assert_eq!(pass, ExportPass::Done);
+        assert_eq!(progress.shed_frames, 2);
+        assert_eq!(progress.shed_rows, rows + frames[1].row_count);
 
         drop(std::fs::remove_dir_all(queue_dir));
     }
@@ -11774,7 +11837,7 @@ mod tests {
         sleep(Duration::from_millis(250)).await;
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
         let export = tokio::spawn(async move {
-            let mut acked = vec![false; frames.len()];
+            let mut acked = BatchProgress::from(vec![false; frames.len()]);
             worker.export_and_mark(&frames, &mut acked).await
         });
         sleep(Duration::from_millis(300)).await;
@@ -11862,7 +11925,7 @@ mod tests {
             Duration::from_millis(50),
         ));
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
-        let mut acked = vec![false; frames.len()];
+        let mut acked = BatchProgress::from(vec![false; frames.len()]);
         let pass = tokio::time::timeout(
             Duration::from_secs(5),
             worker.export_and_mark(&frames, &mut acked),
@@ -11918,7 +11981,7 @@ mod tests {
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
         assert_eq!(
             worker
-                .export_and_mark(&frames, &mut [false])
+                .export_and_mark(&frames, &mut vec![false].into())
                 .await
                 .expect("export"),
             ExportPass::Done
