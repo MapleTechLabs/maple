@@ -98,7 +98,7 @@ The command on **Infrastructure → Hosts → Add host → Kubernetes** includes
 
 The **Install a collector** dialog's **Kubernetes** tab has an **Install with** toggle: **Helm**, **Alchemy** or **Terraform**. Alchemy and Terraform each give you a file to save (without your key) and a command to deploy it that carries your key. Both install the same `maple-k8s-infra` chart, pinned to version `0.6.0`, into the `maple` namespace, and both target your current `kubectl` context. Copy the snippets from the dialog: they include the EU endpoint when your organization needs it.
 
-Both deploy commands carry the key, so your shell history keeps it. To avoid that, set the variable without echoing it first (`read -rs TF_VAR_maple_ingest_key && export TF_VAR_maple_ingest_key`, or `MAPLE_INGEST_KEY` for Alchemy) and drop the assignment from the command.
+The dialog's deploy commands put the key on the command line, so your shell history keeps it. The commands below read it with `read -rs` instead, which does not echo it or save it to history. Paste the key when the shell waits for input.
 
 Both leave pod auto-instrumentation off (`autoInstrumentation.enabled=false` and `autoInstrumentation.operator.enabled=false`), so the [Service map Infrastructure tab](#service-map-infrastructure-tab) env-var injection is not available. The collectors are unaffected. The chart's `Instrumentation` resource fails a first install before the operator's CRDs exist, and Alchemy renders charts without the Helm install hooks the operator needs. Use the Helm command if you want auto-instrumentation.
 
@@ -132,7 +132,8 @@ The file in the dialog also declares the `helm` provider and the `kubeconfig`, `
 ```bash
 test -f maple.auto.tfvars || { context="$(kubectl config current-context)" &&
   printf 'kubeconfig = "%s"\nkube_context = "%s"\n' "${KUBECONFIG:-$HOME/.kube/config}" "$context" > maple.auto.tfvars; }
-terraform init && TF_VAR_maple_ingest_key=YOUR_INGEST_KEY terraform apply
+read -rs TF_VAR_maple_ingest_key && export TF_VAR_maple_ingest_key
+terraform init && terraform apply
 ```
 
 The state file holds the ingest key. Keep `terraform.tfstate` out of git, or use an encrypted backend.
@@ -151,7 +152,8 @@ The stack reads the key from `MAPLE_INGEST_KEY` and the kubeconfig context from 
 export KUBE_CONTEXT="$(kubectl config current-context)"
 kubectl --context "$KUBE_CONTEXT" create namespace maple --dry-run=client -o yaml \
   | kubectl --context "$KUBE_CONTEXT" apply -f -
-MAPLE_INGEST_KEY=YOUR_INGEST_KEY bunx alchemy deploy maple.ts --stage maple
+read -rs MAPLE_INGEST_KEY && export MAPLE_INGEST_KEY
+bunx alchemy deploy maple.ts --stage maple
 ```
 
 The stack remembers the kubeconfig file and context, so a later destroy reaches the same cluster. The namespace is made by the deploy command, not the stack, so a destroy leaves it in place. Alchemy's state keeps the ingest key: keep `.alchemy/` private.

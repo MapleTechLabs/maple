@@ -218,7 +218,7 @@ Change a threshold and redeploy, and the rule is updated in place. Remove the ru
 | [`Maple.AlertRule`](/docs/iac/alchemy-resources#maplealertrule)               | Alert rules on any signal, delivering to destinations                                             |
 | [`Maple.UptimeMonitor`](/docs/iac/alchemy-resources#mapleuptimemonitor)       | HTTP, TCP, DNS, multi-step and heartbeat monitors                                                 |
 | [`Maple.StatusPage`](/docs/iac/alchemy-resources#maplestatuspage)             | Status pages: settings, theme, components, visibility, password and custom domain                 |
-| [`Maple.SourceMaps`](/docs/iac/alchemy-resources#maplesourcemaps)             | Source map uploads after the build when the maps change, with the `@maple-dev/alchemy/vite` plugin |
+| [`Maple.SourceMaps`](/docs/iac/alchemy-resources#maplesourcemaps)             | Source map uploads after the build when the maps or their upload settings (`service`, `release`, `urlPrefix`, `matchBy`) change, with the `@maple-dev/alchemy/vite` plugin |
 | [`Maple.ApiKey`](/docs/iac/alchemy-resources#mapleapikey)                     | Scoped API keys, with rotation                                                                    |
 | [`Maple.IngestKeys`](/docs/iac/alchemy-resources#mapleingestkeys)             | Your organization's ingest keys, as outputs (read-only)                                           |
 
