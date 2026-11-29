@@ -15,8 +15,7 @@ import { Message as IntegrationMessage } from "../../integrations/embed"
 
 export const Message = defineMessageUnion({
 	ReadClock: { nowMs: Schema.Number },
-	/** `null`: the session could not be read, so the grants are still unknown. */
-	CompletedReadGrants: { grants: Schema.NullOr(Schema.Array(Policy.PermissionName)) },
+	CompletedReadGrants: { grants: Schema.Array(Policy.PermissionName) },
 	CompletedFetchList: { key: Schema.String, result: Schema.Result(SourceList, LoadFailure) },
 	CompletedFetchUsage: { key: Schema.String, result: Schema.Result(V2SourceUsage, LoadFailure) },
 	...ChartEnvMessages,

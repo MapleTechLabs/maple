@@ -11,8 +11,7 @@ import * as Setup from "../kit/setup"
 import { DataIntegration, Message as IntegrationMessage } from "../../integrations/embed"
 
 export const Message = defineMessageUnion({
-	/** `null`: the session could not be read, so the grants are still unknown. */
-	CompletedReadGrants: { grants: Schema.NullOr(Schema.Array(Policy.PermissionName)) },
+	CompletedReadGrants: { grants: Schema.Array(Policy.PermissionName) },
 	ClickedPushPlatform: { platform: PushSourcePlatform },
 	ClickedIntegration: { integration: DataIntegration },
 	ChangedSearch: { value: Schema.String },

@@ -472,8 +472,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 	Message.match<Return>(message, {
 		ReadClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
 		// A member sent to Settings lands on the overview, which reads its usage then.
-		CompletedReadGrants: ({ grants }) =>
-			loadUsage(withTabState({ ...model, grants: grants ?? model.grants }, context), context),
+		CompletedReadGrants: ({ grants }) => loadUsage(withTabState({ ...model, grants }, context), context),
 		CompletedFetchList: ({ key, result }) =>
 			andThen(
 				loadUsage(

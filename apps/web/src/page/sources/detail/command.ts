@@ -6,7 +6,7 @@ import { Command } from "foldkit"
 import { baseKey } from "@maple/views/data/keyed"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { V2SourceUpdateParams } from "@maple/domain/http/v2"
-import { readSessionGrants } from "../../../data/session-tenant"
+import { readGrants } from "../../../data/session-tenant"
 import { loadSources, loadSourceUsage, resumeSource } from "../kit/data"
 import { ExpiryChoice, expiresAtOf } from "../kit/rules"
 import { Message } from "./message"
@@ -17,7 +17,7 @@ export const ReadSourceClock = readClock("ReadSourceClock", Message.ReadClock)
 
 export const ReadSourceGrants = Command.define("ReadSourceGrants", {
 	messages: [Message.CompletedReadGrants],
-	execute: Effect.map(readSessionGrants, (grants) => Message.CompletedReadGrants({ grants })),
+	execute: Effect.map(readGrants, (grants) => Message.CompletedReadGrants({ grants })),
 })
 
 export const FetchSourceList = Command.define("FetchSourceDetailList", {
