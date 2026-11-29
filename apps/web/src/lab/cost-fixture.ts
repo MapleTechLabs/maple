@@ -5,9 +5,11 @@ import {
 	type CostBreakdownSortBy,
 	CostSourcesResponse,
 	CostTimeseriesResponse,
+	type CostServiceLink,
 	CostTotalsResponse,
 	GithubCostInstallations,
 } from "@maple/domain/http"
+import { CostServiceLinkId } from "@maple/primitives"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import type { CostGroupBy } from "../page/cost/derive"
 import { CredentialProvider, isCredentialProvider } from "../page/cost/providers"
@@ -24,6 +26,8 @@ const ESTIMATED_DAYS = 2
 const DAY_MS = 86_400_000
 
 type Line = Readonly<Record<CostGroupBy | "usage_type", string> & { daily: number; drift: number }>
+/** A line as its provider bills it: its service comes from the org's links. */
+type Raw = Omit<Line, "service">
 
 const line = (
 	cloud_service: string,
@@ -32,7 +36,7 @@ const line = (
 	usage_type: string,
 	daily: number,
 	drift: number,
-): Line => ({
+): Raw => ({
 	cloud_service,
 	provider: "aws",
 	service_category,
@@ -47,7 +51,7 @@ const line = (
 /** The OpenRouter account the lab's source reads: a personal account's user id. */
 const LAB_OPENROUTER_ACCOUNT = "user_2labExampleAccount0000000000"
 
-const modelLine = (model: string, servedBy: string, daily: number, drift: number): Line => ({
+const modelLine = (model: string, servedBy: string, daily: number, drift: number): Raw => ({
 	cloud_service: model,
 	provider: "openrouter",
 	service_category: "AI and Machine Learning",
@@ -67,13 +71,7 @@ const LAB_GITHUB_OTHER_ORG = "example-labs"
 const LAB_GITHUB_OTHER_INSTALLATION = "0190f2b3-0000-4000-8000-00000000e062"
 
 /** `repository` is the row's resource; a seat product names none. */
-const githubLine = (
-	product: string,
-	sku: string,
-	repository: string,
-	daily: number,
-	drift: number,
-): Line => ({
+const githubLine = (product: string, sku: string, repository: string, daily: number, drift: number): Raw => ({
 	cloud_service: product,
 	provider: "github",
 	service_category: "Developer Tools",
@@ -100,7 +98,7 @@ const productLine = (
 	project: string,
 	daily: number,
 	drift: number,
-): Line => ({
+): Raw => ({
 	cloud_service: product,
 	provider: "vercel",
 	service_category: category,
@@ -121,7 +119,7 @@ const cloudflareLine = (
 	metric: string,
 	daily: number,
 	drift: number,
-): Line => ({
+): Raw => ({
 	cloud_service: product,
 	provider: "cloudflare",
 	service_category: category,
@@ -143,7 +141,7 @@ const anthropicLine = (
 	workspace: string,
 	daily: number,
 	drift: number,
-): Line => ({
+): Raw => ({
 	cloud_service: service,
 	provider: "anthropic",
 	service_category: "AI and Machine Learning",
@@ -159,13 +157,7 @@ const anthropicLine = (
 const LAB_OPENAI_ORGANIZATION = "org-LabExampleOrganization00"
 
 /** A model's daily OpenAI spend in one project. */
-const openAiLine = (
-	model: string,
-	lineItem: string,
-	project: string,
-	daily: number,
-	drift: number,
-): Line => ({
+const openAiLine = (model: string, lineItem: string, project: string, daily: number, drift: number): Raw => ({
 	cloud_service: `openai/${model}`,
 	provider: "openai",
 	service_category: "AI and Machine Learning",
@@ -178,7 +170,7 @@ const openAiLine = (
 })
 
 /** A Morph model's daily spend. */
-const morphLine = (model: string, daily: number, drift: number): Line => ({
+const morphLine = (model: string, daily: number, drift: number): Raw => ({
 	cloud_service: "morph",
 	provider: "morph",
 	service_category: "AI and Machine Learning",
@@ -197,7 +189,7 @@ export const LAB_PLANETSCALE_ORGANIZATION = "example-data"
  * A day's share of a branch's monthly invoice line: the database is the service, the SKU the
  * usage type, the database's branch the resource.
  */
-const branchLine = (database: string, branch: string, sku: string, daily: number, drift: number): Line => ({
+const branchLine = (database: string, branch: string, sku: string, daily: number, drift: number): Raw => ({
 	cloud_service: database,
 	provider: "planetscale",
 	service_category: "Databases",
@@ -210,7 +202,7 @@ const branchLine = (database: string, branch: string, sku: string, daily: number
 })
 
 /** `daily` is the charge per day today; `drift` how much it grew or shrank over the last 30 days. */
-const LINES: ReadonlyArray<Line> = [
+const RAW_LINES: ReadonlyArray<Raw> = [
 	line("Example Compute", "Compute", "north-1", "north-1:instance-hours", 61.2, 0.18),
 	line("Example Compute", "Compute", "west-2", "west-2:instance-hours", 22.4, -0.06),
 	line("Example Containers", "Compute", "north-1", "north-1:task-hours", 34.9, 0.31),
@@ -295,6 +287,49 @@ const LINES: ReadonlyArray<Line> = [
 	branchLine("example-search", "main", "PS_10_AWS_ARM", 1.3, 0.0),
 ]
 
+/** The lab org's service links, as the Cost page lists them. */
+const LAB_LINK_RULES: ReadonlyArray<Pick<CostServiceLink, "match" | "value" | "serviceName">> = [
+	{ match: "resource", value: "example-web", serviceName: "storefront" },
+	{ match: "resource", value: "example-docs", serviceName: "docs" },
+	{ match: "resource", value: "example-orders/main", serviceName: "orders-api" },
+	{ match: "resource", value: "example-api", serviceName: "orders-api" },
+	{ match: "resource", value: "wrkspc_example_agents", serviceName: "support-agent" },
+	{ match: "resource", value: "proj_ExampleSupport", serviceName: "support-agent" },
+	{ match: "cloud_service", value: "Workers", serviceName: "edge-gateway" },
+	{ match: "cloud_service", value: "Durable Objects", serviceName: "edge-gateway" },
+	{ match: "cloud_service", value: "Example Containers", serviceName: "checkout-api" },
+	{ match: "cloud_service", value: "Example Database", serviceName: "checkout-api" },
+]
+
+export const LAB_SERVICE_LINKS: ReadonlyArray<CostServiceLink> = Arr.map(LAB_LINK_RULES, (link, index) => ({
+	...link,
+	id: Schema.decodeSync(CostServiceLinkId)(
+		`0190f2b3-0000-4000-8000-${Str.padStart(12, "0")(String(index))}`,
+	),
+	updatedAt: LAB_NOW_MS,
+}))
+
+/** A line's service as the API resolves it: its resource's link, else its cloud service's, else its account's. */
+export const linkedServiceOf = (
+	entry: Pick<Raw, "resource" | "cloud_service" | "account">,
+	links: ReadonlyArray<CostServiceLink>,
+): string => {
+	const linked = (match: CostServiceLink["match"], value: string) =>
+		Arr.findFirst(links, (link) => link.match === match && link.value === value).pipe(
+			Option.map((link) => link.serviceName),
+		)
+	return linked("resource", entry.resource).pipe(
+		Option.orElse(() => linked("cloud_service", entry.cloud_service)),
+		Option.orElse(() => linked("account", entry.account)),
+		Option.getOrElse(() => ""),
+	)
+}
+
+const LINES: ReadonlyArray<Line> = Arr.map(RAW_LINES, (entry) => ({
+	...entry,
+	service: linkedServiceOf(entry, LAB_SERVICE_LINKS),
+}))
+
 /** The day `offset` days before the lab's today, as `YYYY-MM-DD`. */
 const dayAt = (offset: number): string =>
 	Str.slice(0, 10)(new Date(LAB_TODAY_MS - offset * DAY_MS).toISOString())
@@ -316,6 +351,7 @@ const matches = (entry: Line, filters: CostFilters | undefined): boolean =>
 			"usage_type",
 			"resource",
 			"account",
+			"service",
 		] as const,
 		(dimension) => {
 			const values = filters?.[dimension] ?? []

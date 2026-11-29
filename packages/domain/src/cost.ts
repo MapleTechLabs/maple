@@ -77,5 +77,36 @@ export const CostFilters = Schema.Struct({
 } satisfies Record<CostDimension, Schema.Top>)
 export type CostFilters = typeof CostFilters.Type
 
+/**
+ * The field of a cost row a service link matches, most specific first: a row takes the service of
+ * its resource's link, else of its cloud service's, else of its account's.
+ */
+export const CostLinkMatch = Schema.Literals(["resource", "cloud_service", "account"])
+export type CostLinkMatch = typeof CostLinkMatch.Type
+
+/** Links an org can hold. Each one is inlined into every read that groups or filters by service. */
+export const COST_SERVICE_LINKS_MAX = 500
+
+/**
+ * The longest service name a link takes. With `COST_SERVICE_LINKS_MAX` values of
+ * `COST_FILTER_MAX_VALUE_LENGTH`, it keeps a read's inlined links well under ClickHouse's 256 KiB
+ * `max_query_size`.
+ */
+export const COST_SERVICE_NAME_MAX_LENGTH = 120
+
+/** A telemetry service as `cost_daily` and the trace tables name it. */
+export const CostServiceName = Schema.Trim.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(COST_SERVICE_NAME_MAX_LENGTH),
+)
+
+/** What a cost read applies: rows whose `match` field is `value` belong to `serviceName`. */
+export const CostServiceLinkRule = Schema.Struct({
+	match: CostLinkMatch,
+	value: Schema.String,
+	serviceName: Schema.String,
+})
+export type CostServiceLinkRule = typeof CostServiceLinkRule.Type
+
 /** An ISO 4217 code as the providers bill it. The query inlines it, so nothing else gets through. */
 export const CostCurrency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u))

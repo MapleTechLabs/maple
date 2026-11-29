@@ -650,6 +650,7 @@ export const COST_GROUP_BYS = [
 	"region",
 	"resource",
 	"account",
+	"service",
 ] as const
 
 /**
@@ -666,6 +667,7 @@ export const CostSearch = Schema.Struct({
 	region: OptionalStringArrayParam,
 	resource: OptionalStringArrayParam,
 	account: OptionalStringArrayParam,
+	service: OptionalStringArrayParam,
 })
 
 /**
@@ -680,6 +682,7 @@ export const CostBudgetNewSearch = Schema.Struct({
 	region: OptionalStringArrayParam,
 	resource: OptionalStringArrayParam,
 	account: OptionalStringArrayParam,
+	service: OptionalStringArrayParam,
 })
 export type CostBudgetNewSearch = typeof CostBudgetNewSearch.Type
 

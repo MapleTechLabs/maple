@@ -314,8 +314,8 @@ describe("cost budget editor", () => {
 		])
 	})
 
-	// The API takes two dimensions the form's menu does not offer.
-	test("an edit shows and keeps the filters only the API can set", () => {
+	// The API takes a dimension the form's menu does not offer: it shows and stays beside the rest.
+	test("an edit shows and keeps a filter only the API can set, beside a service", () => {
 		const narrowed = {
 			...EDITED,
 			filters: { ...EDITED.filters, usage_type: ["BoxUsage"], service: ["checkout"] },
@@ -327,7 +327,7 @@ describe("cost budget editor", () => {
 			{ update: pageUpdate, view },
 			given(model),
 			expectView(text("Usage type: BoxUsage")).toExist(),
-			expectView(role("button", { name: "Remove Telemetry service: checkout" })).toExist(),
+			expectView(role("button", { name: "Remove Service: checkout" })).toExist(),
 		)
 	})
 

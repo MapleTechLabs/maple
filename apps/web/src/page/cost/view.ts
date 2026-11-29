@@ -48,6 +48,7 @@ import { filtersRail } from "./view-filters"
 import { figuresRow } from "./view-figures"
 import { sourcesSection } from "./view-sources"
 import { breakdownTable } from "./view-table"
+import * as LinkDialogView from "./link-dialog-view"
 import { betaNotice } from "./kit/beta-notice"
 
 const DAY_SECONDS = 24 * 60 * 60
@@ -392,6 +393,13 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					]),
 					addSourceDialog(h, model, sourcesOf(model)),
 					removeSourceDialog(h, model),
+					h.submodel({
+						slotId: "cost-link-dialog",
+						model: model.linkDialog,
+						view: LinkDialogView.view,
+						toParentMessage: (message) => Message.GotLinkDialogMessage({ message }),
+						viewInputs: { slotId: "cost-link-dialog-popup" },
+					}),
 				],
 			),
 		],

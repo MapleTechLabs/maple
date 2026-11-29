@@ -207,6 +207,8 @@ export const keyMark = (
 			const provider = accountProvider(key, sources)
 			return provider === undefined ? glyph("IdBadgeIcon") : providerMark(provider)
 		}
+		case "service":
+			return glyph("ServerIcon")
 	}
 }
 

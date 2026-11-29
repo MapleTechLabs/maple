@@ -188,6 +188,8 @@ export const AuditResources = {
 	cost_source_key: { verbs: ["updated", "deleted"] },
 	/** A cost source that reads through a connection the org already has; which one is in `metadata`. */
 	cost_source: { verbs: ["created", "deleted"] },
+	/** Which telemetry service a resource, cloud service or account's cost counts toward. */
+	cost_service_link: { verbs: ["updated", "deleted"] },
 	/**
 	 * Org membership, learned from Clerk's webhook; the web app changes members
 	 * in Clerk directly, so nothing reaches Maple's own API. The member is the
@@ -317,6 +319,7 @@ export const AuditResourceLabels = {
 	code_review: "Code review",
 	cost_source_key: "Cost source key",
 	cost_source: "Cost source",
+	cost_service_link: "Cost service link",
 	member: "Member",
 	organization: "Organization",
 	role: "Role",
@@ -485,6 +488,8 @@ export const AuditActionLabels = {
 	"cost_source_key.deleted": "Removed cost source key",
 	"cost_source.created": "Added cost source",
 	"cost_source.deleted": "Removed cost source",
+	"cost_service_link.updated": "Linked cost to a service",
+	"cost_service_link.deleted": "Removed a cost service link",
 	"member.added": "Added member",
 	"member.role_changed": "Changed member role",
 	"member.removed": "Removed member",

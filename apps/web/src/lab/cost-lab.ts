@@ -30,6 +30,7 @@ import {
 	FacetsInput,
 	FetchCostBreakdown,
 	FetchCostFacets,
+	FetchCostServiceLinks,
 	FetchCostSources,
 	FetchCostTimeseries,
 	FetchCostTotals,
@@ -55,6 +56,10 @@ import {
 	WindowInput,
 } from "../page/cost/command"
 import * as FeatureRequest from "../page/kit/feature-request"
+import * as LinkDialog from "../page/cost/link-dialog"
+import * as Combobox from "@maple/views/ui/combobox"
+import { CostLinkMatch } from "@maple/domain/cost"
+import { CostServiceLinkId } from "@maple/primitives"
 import { Message as CostMessage } from "../page/cost/message"
 import { Model as CostModel, type Search } from "../page/cost/model"
 import { CredentialProvider } from "../page/cost/providers"
@@ -68,6 +73,7 @@ import {
 	LAB_SOURCES,
 	LAB_TODAY,
 	LAB_PLANETSCALE_ORGANIZATION,
+	LAB_SERVICE_LINKS,
 	LAB_VERCEL_TEAM,
 	LabCredentialChange,
 	type LabSourceChanges,
@@ -98,6 +104,9 @@ export const LabState = Schema.Literals([
 	"by-provider",
 	"cloudflare",
 	"by-resource",
+	"by-service",
+	"link-service",
+	"change-link",
 	"add-source",
 	"add-source-added",
 	"add-source-search",
@@ -180,13 +189,15 @@ const searchFor = (state: LabState): Search =>
 		? { groupBy: "region", cloud_service: ["Example Compute"] }
 		: state === "by-provider"
 			? { groupBy: "provider" }
-			: state === "by-resource"
+			: state === "by-resource" || state === "link-service" || state === "change-link"
 				? { groupBy: "resource" }
-				: state === "cloudflare"
-					? { provider: ["cloudflare"] }
-					: state === "model-vendors"
-						? { provider: ["anthropic", "openai"], groupBy: "cloud_service" }
-						: {}
+				: state === "by-service"
+					? { groupBy: "service" }
+					: state === "cloudflare"
+						? { provider: ["cloudflare"] }
+						: state === "model-vendors"
+							? { provider: ["anthropic", "openai"], groupBy: "cloud_service" }
+							: {}
 
 /** The states that start with nothing connected, so the dialog offers every provider. */
 const startsEmpty = (state: LabState): boolean =>
@@ -331,6 +342,30 @@ const openingOf = (state: LabState): ReadonlyArray<CostMessage> => {
 					}),
 				}),
 				...(state === "gcp-refused" ? [CostMessage.SubmittedGcpExport()] : []),
+			]
+		case "link-service":
+			return [
+				CostMessage.ClickedLinkRow({
+					target: { match: "resource", value: "example-site", label: "example-site", link: null },
+				}),
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.GotServiceMessage({
+						message: Combobox.Message.ChangedInput({ value: "marketing-site" }),
+					}),
+				}),
+			]
+		case "change-link":
+			return [
+				CostMessage.ClickedLinkRow({
+					target: {
+						match: "resource",
+						value: "example-web",
+						label: "example-web",
+						link: Option.getOrNull(
+							Arr.findFirst(LAB_SERVICE_LINKS, (link) => link.value === "example-web"),
+						),
+					},
+				}),
 			]
 		// Without Clerk the page starts with every permission: the member states take them away.
 		case "member":
@@ -501,6 +536,20 @@ const breakdownArgs = argsOf(BreakdownInput)
 const installationArgs = Schema.decodeUnknownOption(Schema.Struct({ installationId: VcsInstallationId }))
 const readArgs = Schema.decodeUnknownOption(Schema.Struct({ request: Schema.Number }))
 const facetsArgs = argsOf(FacetsInput)
+const linkArgs = Schema.decodeUnknownOption(
+	Schema.Struct({ match: CostLinkMatch, value: Schema.String, serviceName: Schema.String }),
+)
+/** The services the lab's traces name, as the link dialog suggests them. */
+const LAB_TRACED_SERVICES = [
+	"checkout-api",
+	"docs",
+	"edge-gateway",
+	"marketing-site",
+	"orders-api",
+	"storefront",
+	"support-agent",
+]
+const LAB_NEW_LINK_ID = Schema.decodeSync(CostServiceLinkId)("0190f2b3-0000-4000-8000-0000000000ff")
 
 /** A read's answer: the fixture's, or the outage in the `error` state. */
 const settled = <A>(state: LabState, value: () => A): Result.Result<A, typeof failure> =>
@@ -587,6 +636,34 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 								}).rows,
 						),
 					),
+				}),
+			)
+		case FetchCostServiceLinks.name:
+			return Option.some(
+				CostMessage.CompletedLoadServiceLinks({
+					result: Result.succeed({ links: LAB_SERVICE_LINKS }),
+				}),
+			)
+		case "FetchCostLinkServiceNames":
+			return Option.some(
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.CompletedFetchServices({
+						result: Result.succeed(LAB_TRACED_SERVICES),
+					}),
+				}),
+			)
+		case LinkDialog.PutCostServiceLink.name:
+			return Option.map(linkArgs(command.args), (args) =>
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.CompletedSave({
+						result: Result.succeed({ ...args, id: LAB_NEW_LINK_ID, updatedAt: LAB_NOW_MS }),
+					}),
+				}),
+			)
+		case LinkDialog.RemoveCostServiceLink.name:
+			return Option.some(
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.CompletedRemove({ result: Result.succeed(undefined) }),
 				}),
 			)
 		case ReadCostGrants.name:
