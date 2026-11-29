@@ -34,6 +34,16 @@ describe("aiZoneRoutes", () => {
 		}
 	})
 
+	it("leaves a query-bearing /mcp to api's forward rather than claiming /mcp-x with a wildcard", () => {
+		const routes = aiZoneRoutes(HOST)
+		const routed = (path: string) => Arr.some(routes, (route) => routeMatches(route.pattern, HOST, path))
+		expect([routed("/mcp?client=desktop"), routed("/mcp-x"), isAiRoutedPath("/mcp")]).toEqual([
+			false,
+			false,
+			true,
+		])
+	})
+
 	it("claims paths on the api host only", () => {
 		const routes = aiZoneRoutes(HOST)
 		expect(Arr.some(routes, (route) => routeMatches(route.pattern, "app-pr-7.maple.dev", "/mcp"))).toBe(

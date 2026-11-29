@@ -12,7 +12,11 @@ const PATH_PREFIXES = ["/mcp/", "/api/chat/", "/internal/chat/", "/internal/mcp/
 export const isAiRoutedPath = (path: string): boolean =>
 	Arr.contains(EXACT_PATHS, path) || Arr.some(PATH_PREFIXES, (prefix) => Str.startsWith(prefix)(path))
 
-/** {@link isAiRoutedPath} as zone route patterns on `apiHost`; the zone is inferred from the hostname. */
+/**
+ * {@link isAiRoutedPath} as zone route patterns on `apiHost`; the zone is inferred from the hostname.
+ * `/mcp?…` matches no route (Cloudflare matches the query too, and `/mcp*` would claim `/mcp-x`), so
+ * it reaches api, whose forward still hands it to maple-ai: 45 of 80k `/mcp` calls in 3 days, 2026-11-29.
+ */
 export const aiZoneRoutes = (apiHost: string): Array<{ pattern: string }> => [
 	...Arr.map(EXACT_PATHS, (path) => ({ pattern: `${apiHost}${path}` })),
 	...Arr.map(PATH_PREFIXES, (prefix) => ({ pattern: `${apiHost}${prefix}*` })),
