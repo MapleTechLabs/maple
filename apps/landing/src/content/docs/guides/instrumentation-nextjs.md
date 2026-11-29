@@ -233,6 +233,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Check that `instrumentation.ts` is in the project root, or in `src/` for a `src` layout, and not inside `app/` or `pages/`. On Next.js 13.4 and 14, check that `experimental.instrumentationHook` is set.
 
+For span names per router feature, propagation and the errors people hit, see the [Next.js OpenTelemetry guide](/guides/nextjs-opentelemetry).
+
 ## Next steps
 
 - [Explore traces](/docs/explore/traces)

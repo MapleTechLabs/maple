@@ -1,0 +1,815 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "setup", text: "Minimal setup" },
+    { depth: 2, slug: "output", text: "What a request produces" },
+    { depth: 2, slug: "versions", text: ".NET 8 and 9 support" },
+    { depth: 2, slug: "instrumentation", text: "Instrumentation packages" },
+    { depth: 2, slug: "database", text: "EF Core and SqlClient" },
+    { depth: 2, slug: "custom-spans", text: "Custom spans with ActivitySource" },
+    { depth: 2, slug: "metrics", text: "Built-in metrics" },
+    { depth: 2, slug: "logs", text: "Logs with TraceId and SpanId" },
+    { depth: 2, slug: "filtering", text: "Filter health checks" },
+    { depth: 2, slug: "production", text: "Production configuration" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 3, slug: "no-traces", text: "No traces at all" },
+    { depth: 3, slug: "activity-null", text: "Activity is null" },
+    { depth: 3, slug: "grpc-vs-http", text: "gRPC vs http/protobuf" },
+    { depth: 3, slug: "exporter-conflict", text: "NotSupportedException at startup" },
+    { depth: 2, slug: "local-and-zero-code", text: "Aspire dashboard and zero-code" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const install = String.raw`dotnet add package OpenTelemetry.Extensions.Hosting
+dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
+dotnet add package OpenTelemetry.Instrumentation.AspNetCore
+dotnet add package OpenTelemetry.Instrumentation.Http
+dotnet add package OpenTelemetry.Instrumentation.Runtime`;
+
+const program = String.raw`using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation())
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddRuntimeInstrumentation())
+    .WithLogging()
+    .UseOtlpExporter();
+
+var app = builder.Build();
+
+app.MapGet("/orders/{id}", (string id) => Results.Ok(new { id }));
+
+app.Run();`;
+
+const envMinimal = String.raw`export OTEL_SERVICE_NAME="checkout"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+
+dotnet run`;
+
+const consoleExporter = String.raw`// dotnet add package OpenTelemetry.Exporter.Console
+.WithTracing(tracing => tracing
+    .AddAspNetCoreInstrumentation()
+    .AddHttpClientInstrumentation()
+    .AddConsoleExporter())`;
+
+const consoleOutput = String.raw`Activity.TraceId:            103cb8251fdcb8b574852f87c1c76a14
+Activity.SpanId:             28d78436842b367d
+Activity.TraceFlags:         Recorded, RandomTraceId
+Activity.DisplayName:        GET /orders/{id}
+Activity.Kind:               Server
+Activity.Duration:           00:00:00.0087850
+Activity.Tags:
+    http.request.method: GET
+    server.address: 127.0.0.1
+    server.port: 5199
+    url.scheme: http
+    url.path: /orders/42
+    network.protocol.version: 1.1
+    http.route: /orders/{id}
+    http.response.status_code: 200
+Instrumentation scope (ActivitySource):
+    Name: Microsoft.AspNetCore
+Resource associated with Activity:
+    telemetry.sdk.name: opentelemetry
+    telemetry.sdk.language: dotnet
+    telemetry.sdk.version: 1.21.0
+    service.name: unknown_service:dotnet`;
+
+const net8Warning = String.raw`warning : System.Diagnostics.DiagnosticSource 11.0.0 doesn't support net8.0 and
+has not been tested with it. Consider upgrading your TargetFramework to net10.0
+or later.`;
+
+const database = String.raw`// EF Core (any relational provider). The package is prerelease:
+// dotnet add package OpenTelemetry.Instrumentation.EntityFrameworkCore --prerelease
+.WithTracing(tracing => tracing
+    .AddAspNetCoreInstrumentation()
+    .AddEntityFrameworkCoreInstrumentation())
+
+// Raw ADO.NET or Dapper on SQL Server:
+// dotnet add package OpenTelemetry.Instrumentation.SqlClient
+.WithTracing(tracing => tracing
+    .AddAspNetCoreInstrumentation()
+    .AddSqlClientInstrumentation())`;
+
+const efOutput = String.raw`# default
+Activity.DisplayName:        main
+    db.system: sqlite
+    db.name: main
+    db.statement: SELECT COUNT(*) FROM "Orders" AS "o"
+
+# OTEL_SEMCONV_STABILITY_OPT_IN=database
+Activity.DisplayName:        SELECT
+    db.system.name: sqlite
+    db.namespace: main
+    db.query.text: SELECT COUNT(*) FROM "Orders" AS "o"
+    db.query.summary: SELECT`;
+
+const customSpan = String.raw`using System.Diagnostics;
+
+public static class Telemetry
+{
+    public const string SourceName = "Checkout.Orders";
+    public static readonly ActivitySource Source = new(SourceName);
+}
+
+public class OrderService(PaymentClient payments)
+{
+    public async Task<Receipt> PlaceOrderAsync(Order order)
+    {
+        // Null when nothing listens to the source or the trace is not sampled.
+        using var activity = Telemetry.Source.StartActivity("PlaceOrder");
+        activity?.SetTag("order.id", order.Id);
+        activity?.SetTag("order.item_count", order.Items.Count);
+
+        try
+        {
+            return await payments.ChargeAsync(order);
+        }
+        catch (Exception ex)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.AddException(ex);
+            throw;
+        }
+    }
+}`;
+
+const addSource = String.raw`.WithTracing(tracing => tracing
+    .AddSource(Telemetry.SourceName)   // or a wildcard: "Checkout.*"
+    .AddAspNetCoreInstrumentation()
+    .AddHttpClientInstrumentation())`;
+
+const currentActivity = String.raw`app.MapGet("/orders/{id}", (string id) =>
+{
+    // Adds a tag to the request span ASP.NET Core already started.
+    Activity.Current?.SetTag("order.id", id);
+    return Results.Ok(new { id });
+});`;
+
+const meters = String.raw`.WithMetrics(metrics => metrics
+    .AddMeter("Microsoft.AspNetCore.Hosting")
+    .AddMeter("Microsoft.AspNetCore.Server.Kestrel")
+    .AddMeter("System.Net.Http")
+    .AddMeter("Checkout.Orders"))   // your own Meter`;
+
+const logging = String.raw`builder.Services.AddOpenTelemetry()
+    .WithLogging(
+        logging => { },
+        options =>
+        {
+            options.IncludeFormattedMessage = true;
+            options.IncludeScopes = true;
+        })
+    .UseOtlpExporter();
+
+app.MapGet("/orders/{id}", (string id, ILogger<Program> logger) =>
+{
+    // Exported with the TraceId and SpanId of the request span.
+    logger.LogInformation("Loading order {OrderId}", id);
+    return Results.Ok(new { id });
+});`;
+
+const logRecord = String.raw`LogRecord.TraceId:                 1f99af4e82f9a0cedf641f5dfb3907de
+LogRecord.SpanId:                  cfc841452fa77bac
+LogRecord.CategoryName:            Program
+LogRecord.Severity:                Info
+LogRecord.FormattedMessage:        Loading order 42
+LogRecord.Body:                    Loading order {OrderId}
+LogRecord.Attributes (Key:Value):
+    OrderId: 42`;
+
+const jsonConsole = String.raw`// Console logs as JSON, with TraceId and SpanId in the Scopes array.
+builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);`;
+
+const jsonOutput = String.raw`{"EventId":0,"LogLevel":"Information","Category":"Program",
+ "Message":"Loading order 42",
+ "State":{"OrderId":"42","{OriginalFormat}":"Loading order {OrderId}"},
+ "Scopes":[{"Message":"SpanId:d92cc05c05060221, TraceId:3b5f1fbd8cf9e6a0213e9e5507d16cec, ParentId:0000000000000000",
+            "SpanId":"d92cc05c05060221",
+            "TraceId":"3b5f1fbd8cf9e6a0213e9e5507d16cec",
+            "ParentId":"0000000000000000"}, ...]}`;
+
+const filter = String.raw`builder.Services.AddHealthChecks();
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation(options =>
+        {
+            // false = no span for this request, or for anything it calls.
+            options.Filter = context =>
+                !context.Request.Path.StartsWithSegments("/healthz");
+        })
+        .AddHttpClientInstrumentation(options =>
+        {
+            options.FilterHttpRequestMessage = request =>
+                request.RequestUri?.Host != "169.254.169.254";
+        }));
+
+var app = builder.Build();
+app.MapHealthChecks("/healthz");`;
+
+const resource = String.raw`using OpenTelemetry.Resources;
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource
+        .AddService(
+            serviceName: "checkout",
+            serviceNamespace: "shop",
+            serviceVersion: "1.4.2")
+        .AddAttributes(new Dictionary<string, object>
+        {
+            ["deployment.environment.name"] =
+                builder.Environment.EnvironmentName.ToLowerInvariant(),
+        }))`;
+
+const envProd = String.raw`# Identity
+OTEL_SERVICE_NAME=checkout
+OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.2,deployment.environment.name=production
+
+# Export
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_COMPRESSION=gzip
+
+# Keep 10% of new traces, follow the caller's decision otherwise
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.1
+
+# Span batching (these are the defaults) and metric interval
+OTEL_BSP_SCHEDULE_DELAY=5000
+OTEL_BSP_MAX_QUEUE_SIZE=2048
+OTEL_BSP_MAX_EXPORT_BATCH_SIZE=512
+OTEL_METRIC_EXPORT_INTERVAL=60000`;
+
+const selfDiagnostics = String.raw`export OTEL_DOTNET_SELF_DIAGNOSTICS_SINKS=stdout,stderr
+export OTEL_LOG_LEVEL=warn`;
+
+const mismatchError = String.raw`[Error] OpenTelemetry-Exporter-OpenTelemetryProtocol: HTTP request to
+http://127.0.0.1:4318/opentelemetry.proto.collector.trace.v1.TraceService/Export failed.
+Exception: System.Net.Http.HttpRequestException: The HTTP/2 server sent invalid data
+on the connection. HTTP/2 error code 'PROTOCOL_ERROR' (0x1). (HttpProtocolError)`;
+
+const refusedError = String.raw`[Warning] OpenTelemetry-Exporter-OpenTelemetryProtocol: Transient HTTP error occurred
+when communicating with
+http://localhost:4317/opentelemetry.proto.collector.trace.v1.TraceService/Export.
+Exception: System.Net.Http.HttpRequestException: Connection refused (localhost:4317)`;
+
+const httpInCode = String.raw`using OpenTelemetry.Exporter;
+
+// Base URL: /v1/traces, /v1/metrics and /v1/logs are appended.
+.UseOtlpExporter(OtlpExportProtocol.HttpProtobuf, new Uri("http://localhost:4318"));
+
+// Per-signal exporter: the path is yours to write.
+.AddOtlpExporter(options =>
+{
+    options.Protocol = OtlpExportProtocol.HttpProtobuf;
+    options.Endpoint = new Uri("http://localhost:4318/v1/traces");
+})`;
+
+const conflictError = String.raw`System.NotSupportedException: Signal-specific AddOtlpExporter methods and the
+cross-cutting UseOtlpExporter method being invoked on the same IServiceCollection
+is not supported.`;
+
+const aspire = String.raw`docker run --rm -d --name aspire-dashboard \
+  -p 18888:18888 -p 4317:18889 -p 4318:18890 \
+  mcr.microsoft.com/aspire/dashboard:latest`;
+
+const zeroCode = String.raw`# After running otel-dotnet-auto-install.sh from the project's releases page
+. $HOME/.otel-dotnet-auto/instrument.sh
+
+OTEL_SERVICE_NAME=checkout \
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES=Checkout.Orders \
+dotnet run`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME="checkout"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
+
+const faqs = [
+    {
+        question: "How do I add OpenTelemetry to an ASP.NET Core app?",
+        answer:
+            "Install OpenTelemetry.Extensions.Hosting, OpenTelemetry.Exporter.OpenTelemetryProtocol and the AspNetCore and Http instrumentation packages. In Program.cs call builder.Services.AddOpenTelemetry(), enable WithTracing, WithMetrics and WithLogging, and finish with UseOtlpExporter(). The exporter reads its endpoint from OTEL_EXPORTER_OTLP_ENDPOINT.",
+    },
+    {
+        question: "Why is my Activity null in .NET?",
+        answer:
+            "ActivitySource.StartActivity returns null when nothing listens to that source, or when the sampler dropped the trace. Register the source name with AddSource on the tracer provider, check that the name matches exactly, and keep the null-conditional operator (activity?.SetTag) because a sampled-out request still returns null.",
+    },
+    {
+        question: "What is the difference between Activity and a span in .NET?",
+        answer:
+            "They are the same thing. .NET had System.Diagnostics.Activity before OpenTelemetry existed, so the OpenTelemetry .NET SDK uses Activity as its span type and ActivitySource as its tracer. Tags are attributes and ActivityEvent is a span event.",
+    },
+    {
+        question: "Does the .NET OTLP exporter use gRPC or HTTP by default?",
+        answer:
+            "gRPC, sending to http://localhost:4317. To use OTLP over HTTP, set OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf and point the endpoint at port 4318. The zero-code automatic instrumentation is different: it defaults to http/protobuf.",
+    },
+    {
+        question: "Which .NET versions does OpenTelemetry support?",
+        answer:
+            "As of November 2026, the OpenTelemetry .NET 1.21 packages ship builds for .NET 10, .NET 11 and netstandard2.0, and the core SDK also targets .NET Framework 4.6.2. A .NET 8 or 9 app restores the netstandard2.0 build, compiles with warnings and loses route-based span names. On .NET 8 or 9, pin the 1.20 packages, which still include net8.0 builds.",
+    },
+    {
+        question: "Is OpenTelemetry built into .NET?",
+        answer:
+            "The instrumentation APIs are. ActivitySource and Activity for spans and Meter for metrics live in System.Diagnostics, and ASP.NET Core and HttpClient already emit through them. Collecting and exporting that data is not built in: the OpenTelemetry SDK and the OTLP exporter are NuGet packages you add and register with AddOpenTelemetry().",
+    },
+    {
+        question: "How do I exclude health checks from ASP.NET Core traces?",
+        answer:
+            "Set the Filter option of AddAspNetCoreInstrumentation to a function that returns false for the health check path, for example context => !context.Request.Path.StartsWithSegments(\"/healthz\"). The request span and its child spans are then not recorded.",
+    },
+];
+
+// Diagram data: stage colors, the setup pipeline, and one real request's spans
+// (start offset and duration in ms, as the console exporter printed them).
+const C = { server: "var(--chart-1)", internal: "var(--chart-2)", client: "var(--chart-3)", ok: "var(--chart-2)", bad: "var(--destructive)", muted: "var(--muted-foreground)" };
+const pipeline = [
+    { api: "ActivitySource", signal: "spans", enable: "WithTracing()", batch: "batch: 5 s or 512", path: "/v1/traces", color: C.server },
+    { api: "Meter", signal: "metrics", enable: "WithMetrics()", batch: "export every 60 s", path: "/v1/metrics", color: C.internal },
+    { api: "ILogger", signal: "logs", enable: "WithLogging()", batch: "batch: 5 s or 512", path: "/v1/logs", color: C.client },
+];
+const spanTree = [
+    { name: "GET /place/{id}", scope: "Server, Microsoft.AspNetCore", depth: 0, start: 0, ms: 123.4, color: C.server },
+    { name: "PlaceOrder", scope: "Internal, Checkout.Orders", depth: 1, start: 1.3, ms: 120.4, color: C.internal },
+    { name: "main", scope: "Client, EntityFrameworkCore", depth: 2, start: 86.9, ms: 9.1, color: C.client },
+    { name: "GET", scope: "Client, System.Net.Http", depth: 2, start: 103.5, ms: 12.6, color: C.client },
+    { name: "GET /orders/{id}", scope: "Server, Microsoft.AspNetCore", depth: 3, start: 114.2, ms: 1.0, color: C.server },
+];
+---
+
+<GuidePage
+    pageTitle="ASP.NET Core OpenTelemetry: traces, metrics and logs | Maple"
+    description="Set up OpenTelemetry in ASP.NET Core: .NET tracing with AddOpenTelemetry and UseOtlpExporter, EF Core spans, ActivitySource, metrics, logs and common fixes."
+    title="OpenTelemetry for ASP.NET Core and .NET"
+    lede="Tracing, metrics and logs for a .NET web app, from a Program.cs that works to the reasons traces go missing. Tested with ASP.NET Core 10 and OpenTelemetry .NET 1.21 (November 2026)."
+    category="Frameworks"
+    readMinutes={11}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section id="setup" class="scroll-mt-24">
+        <h2>Minimal setup</h2>
+        <p>Three steps give you traces, metrics and logs over <a href="/guides/otlp">OTLP</a>. Add the packages:</p>
+        <Code code={install} lang="shell" />
+        <p>Register OpenTelemetry in <code>Program.cs</code>, before <code>builder.Build()</code>:</p>
+        <Code title="Program.cs" code={program} lang="csharp" />
+        <p>Point the exporter at a Collector or backend and run:</p>
+        <Code code={envMinimal} lang="shell" />
+        <figure class="flow" aria-label="How the setup fits together. Spans come from ActivitySource and are enabled by WithTracing, which batches them every 5 seconds or 512 items. Metrics come from Meter and are enabled by WithMetrics, exported every 60 seconds. Logs come from ILogger and are enabled by WithLogging, batched every 5 seconds or 512 items. All three go through the single exporter added by UseOtlpExporter, which uses gRPC on port 4317 by default or http/protobuf, and posts to /v1/traces, /v1/metrics and /v1/logs.">
+            <svg viewBox="0 0 760 250" aria-hidden="true">
+                <defs>
+                    <marker id="pipe-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                        <path d="M0,0 L8,4 L0,8 z" class="flow__arrow" />
+                    </marker>
+                </defs>
+                {pipeline.map((row, i) => (
+                    <g transform={`translate(0 ${10 + i * 85})`} style={`--stage: ${row.color}`}>
+                        <rect x="0" y="0" width="160" height="60" rx="8" class="flow__box" />
+                        <text x="80" y="26" text-anchor="middle" class="flow__title">{row.api}</text>
+                        <text x="80" y="45" text-anchor="middle" class="flow__mono">{row.signal}</text>
+                        <line x1="160" y1="30" x2="200" y2="30" marker-end="url(#pipe-arrow)" class="flow__line" />
+                        <rect x="206" y="0" width="190" height="60" rx="8" class="flow__box flow__box--stage" />
+                        <text x="301" y="26" text-anchor="middle" class="flow__title">{row.enable}</text>
+                        <text x="301" y="45" text-anchor="middle" class="flow__mono flow__mono--stage">{row.batch}</text>
+                        <line x1="396" y1="30" x2="436" y2="30" marker-end="url(#pipe-arrow)" class="flow__line" />
+                        <line x1="602" y1="30" x2="632" y2="30" marker-end="url(#pipe-arrow)" class="flow__line" />
+                        <rect x="638" y="8" width="122" height="44" rx="8" class="flow__box flow__box--filled" />
+                        <text x="699" y="35" text-anchor="middle" class="flow__mono flow__mono--strong">{row.path}</text>
+                    </g>
+                ))}
+                <rect x="442" y="10" width="160" height="230" rx="8" class="flow__box" />
+                <text x="522" y="112" text-anchor="middle" class="flow__title">UseOtlpExporter()</text>
+                <text x="522" y="134" text-anchor="middle" class="flow__mono">gRPC :4317 (default)</text>
+                <text x="522" y="151" text-anchor="middle" class="flow__mono">or http/protobuf :4318</text>
+            </svg>
+            <figcaption>One exporter call serves every signal you enabled. Batch sizes are the SDK defaults.</figcaption>
+        </figure>
+        <p>
+            Leave the variables out and two defaults apply: the exporter sends gRPC to <code>http://localhost:4317</code>, and the service is named <code>unknown_service:dotnet</code>.
+        </p>
+    </section>
+
+    <section id="output" class="scroll-mt-24">
+        <h2>What a request produces</h2>
+        <p>The console exporter shows each span before a backend exists. It works next to <code>UseOtlpExporter()</code>:</p>
+        <Code code={consoleExporter} lang="csharp" />
+        <p>A request to <code>/orders/42</code> prints this (start time trimmed):</p>
+        <Code code={consoleOutput} output />
+        <ul class="guide-list">
+            <li><strong>A span is an <code>Activity</code>.</strong> <code>System.Diagnostics.Activity</code> is the .NET span type.</li>
+            <li><strong>The name is the route template.</strong> <code>GET /orders/&#123;id&#125;</code>, not the URL, so every order shares one span name and one <code>http.route</code>.</li>
+            <li><strong>A 4xx is not an error.</strong> A <code>404</code> leaves the status unset. An unhandled exception gives a <code>500</code>, status <code>Error</code> and <code>error.type</code> set to the exception type.</li>
+            <li><strong>Query strings are redacted.</strong> <code>?token=abc</code> is recorded as <code>?token=Redacted</code>.</li>
+        </ul>
+    </section>
+
+    <section id="versions" class="scroll-mt-24">
+        <h2>.NET 8 and 9 support</h2>
+        <p>
+            Which package line to install depends on your target framework. As of November 2026, the 1.21 packages ship builds for .NET 10, .NET 11 and <code>netstandard2.0</code>. The <code>net8.0</code> and <code>net9.0</code> builds that 1.20 had are gone.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>On .NET 8, tested</th><th>Packages 1.21</th><th>Packages 1.20</th></tr></thead>
+                <tbody>
+                    <tr><td>Build</td><td>15 warnings</td><td>Clean</td></tr>
+                    <tr><td>Spans exported</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><td>Request span name</td><td><code>GET</code></td><td><code>GET /orders/&#123;id&#125;</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>The 1.21 warnings come from the 11.0 runtime libraries the packages depend on:</p>
+        <Code code={net8Warning} output />
+        <p>
+            On .NET 8 or 9, pin the 1.20 line (<code>OpenTelemetry.Extensions.Hosting</code> 1.20.1, <code>OpenTelemetry.Instrumentation.AspNetCore</code> 1.20.2). The snippets in this guide compile against both lines.
+        </p>
+    </section>
+
+    <section id="instrumentation" class="scroll-mt-24">
+        <h2>Instrumentation packages</h2>
+        <p>
+            Each library has its own NuGet package and an <code>Add...Instrumentation()</code> call. Check the release status first: <code>dotnet add package</code> refuses a prerelease-only package unless you pass <code>--prerelease</code>.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Library</th><th>Package</th><th>Release status</th></tr></thead>
+                <tbody>
+                    <tr><td>ASP.NET Core</td><td><code>OpenTelemetry.Instrumentation.AspNetCore</code></td><td>Stable</td></tr>
+                    <tr><td><code>HttpClient</code></td><td><code>OpenTelemetry.Instrumentation.Http</code></td><td>Stable</td></tr>
+                    <tr><td>SqlClient</td><td><code>OpenTelemetry.Instrumentation.SqlClient</code></td><td>Stable</td></tr>
+                    <tr><td>Runtime metrics</td><td><code>OpenTelemetry.Instrumentation.Runtime</code></td><td>Stable</td></tr>
+                    <tr><td>Entity Framework Core</td><td><code>OpenTelemetry.Instrumentation.EntityFrameworkCore</code></td><td>Prerelease (beta)</td></tr>
+                    <tr><td>gRPC client</td><td><code>OpenTelemetry.Instrumentation.GrpcNetClient</code></td><td>Prerelease (beta)</td></tr>
+                    <tr><td>StackExchange.Redis</td><td><code>OpenTelemetry.Instrumentation.StackExchangeRedis</code></td><td>Prerelease (beta)</td></tr>
+                    <tr><td>Process metrics</td><td><code>OpenTelemetry.Instrumentation.Process</code></td><td>Prerelease (rc)</td></tr>
+                    <tr><td>PostgreSQL (Npgsql)</td><td><code>Npgsql.OpenTelemetry</code></td><td>Stable, versioned with Npgsql</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Since .NET 9, <code>HttpClient</code> writes its own span attributes, and <code>AddHttpClientInstrumentation()</code> subscribes to them. Client spans are named after the method alone (<code>GET</code>) with the target in <code>url.full</code>.
+        </p>
+        <p>
+            ASP.NET Core reads the W3C <code>traceparent</code> header and <code>HttpClient</code> writes it, so two instrumented .NET services join one trace with no code. The <a href="/guides/opentelemetry-context-propagation">context propagation guide</a> covers where that breaks.
+        </p>
+    </section>
+
+    <section id="database" class="scroll-mt-24">
+        <h2>EF Core and SqlClient</h2>
+        <p>Database spans come from one of two packages, depending on how you query:</p>
+        <Code code={database} lang="csharp" />
+        <p>
+            The EF Core package traces relational providers, not Cosmos DB. By default the beta writes the older attribute names and uses the database name as the span name. <code>OTEL_SEMCONV_STABILITY_OPT_IN=database</code> switches it to the current conventions. Both, from a SQLite test:
+        </p>
+        <Code code={efOutput} output />
+        <ul class="guide-list">
+            <li><strong>SqlClient</strong> covers <code>Microsoft.Data.SqlClient</code> and <code>System.Data.SqlClient</code>, and documents the current names (<code>db.system.name</code>, <code>db.namespace</code>, <code>db.query.text</code>) with no opt-in. Not run for this guide, since it needs a SQL Server.</li>
+            <li><strong>Parameter values</strong> are not recorded unless you opt in through <code>OTEL_DOTNET_EXPERIMENTAL_SQLCLIENT_ENABLE_TRACE_DB_QUERY_PARAMETERS</code> or the EF Core equivalent. Leave that off in production: parameters hold emails, tokens and card numbers.</li>
+            <li><strong>Both packages on SQL Server</strong> can give two spans for one query, one per layer. Pick one, or use the <code>Filter</code> option both have.</li>
+            <li><strong>PostgreSQL</strong> has its own package from the driver: add <code>Npgsql.OpenTelemetry</code> and call <code>.AddNpgsql()</code> on the tracing builder.</li>
+        </ul>
+    </section>
+
+    <section id="custom-spans" class="scroll-mt-24">
+        <h2>Custom spans with ActivitySource</h2>
+        <p>
+            Your own spans use types .NET already has: an <code>ActivitySource</code> is the tracer, an <code>Activity</code> is the span, tags are attributes. Create one static source per component and start activities from it:
+        </p>
+        <Code title="OrderService.cs" code={customSpan} lang="csharp" />
+        <p>Then register the source. This is the step people miss:</p>
+        <Code code={addSource} lang="csharp" />
+        <p>
+            Without <code>AddSource</code>, <code>StartActivity</code> returns <code>null</code> and nothing fails. With it, the span joins the request's trace. One request from the test app, whose handler also runs an EF Core query and an <code>HttpClient</code> call:
+        </p>
+        <figure class="flow" aria-label="The span tree of one GET /place/7 request from the test app, as a waterfall. The root is the server span GET /place/{id} from Microsoft.AspNetCore, 123.4 milliseconds. Inside it is the custom span PlaceOrder from the Checkout.Orders source, 120.4 milliseconds. PlaceOrder has two children: the EF Core client span named main, 9.1 milliseconds, and the HttpClient client span named GET, 12.6 milliseconds. The HttpClient span has one child, the server span GET /orders/{id}, 1.0 millisecond.">
+            <svg viewBox="0 0 760 262" aria-hidden="true">
+                {[0, 50, 100].map((ms) => (
+                    <g>
+                        <line x1={320 + ms * 3.404} y1="24" x2={320 + ms * 3.404} y2="256" class="flow__grid" />
+                        <text x={320 + ms * 3.404 + 4} y="16" class="flow__mono">{ms} ms</text>
+                    </g>
+                ))}
+                {spanTree.map((s, i) => (
+                    <g transform={`translate(0 ${30 + i * 46})`} style={`--stage: ${s.color}`}>
+                        {s.depth > 0 && <path d={`M${s.depth * 18 - 4},-6 V20 H${s.depth * 18 + 6}`} class="flow__elbow" />}
+                        <text x={12 + s.depth * 18} y="18" class="flow__mono flow__mono--strong">{s.name}</text>
+                        <text x={12 + s.depth * 18} y="34" class="flow__mono flow__mono--small">{s.scope}</text>
+                        <text x="306" y="25" text-anchor="end" class="flow__mono">{s.ms.toFixed(1)} ms</text>
+                        <rect x={320 + s.start * 3.404} y="10" width={Math.max(s.ms * 3.404, 4)} height="20" rx="4" class="flow__bar" />
+                    </g>
+                ))}
+            </svg>
+            <figcaption>Span names, scopes and durations as the console exporter printed them. <code>PlaceOrder</code> is the only span written by hand.</figcaption>
+        </figure>
+        <ul class="guide-list">
+            <li><strong>Nesting is automatic.</strong> The new activity becomes <code>Activity.Current</code>, so calls made inside it are recorded as its children.</li>
+            <li><strong>Errors are explicit.</strong> <code>SetStatus(ActivityStatusCode.Error)</code> marks the span as failed and <code>AddException</code> attaches an <code>exception</code> event with type, message and stack trace. Do this for exceptions only, never for a handled <code>404</code> or validation failure.</li>
+        </ul>
+        <p>To add a tag to the request span that already exists, skip the new span and use the current activity:</p>
+        <Code code={currentActivity} lang="csharp" />
+    </section>
+
+    <section id="metrics" class="scroll-mt-24">
+        <h2>Built-in metrics in .NET 8 and later</h2>
+        <p>
+            Request and connection metrics need no code of yours. Since .NET 8, ASP.NET Core and <code>HttpClient</code> publish them under OpenTelemetry semantic convention names. <code>AddAspNetCoreInstrumentation()</code> and <code>AddHttpClientInstrumentation()</code> on the metrics builder subscribe to these meters:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Meter</th><th>What it reports</th></tr></thead>
+                <tbody>
+                    <tr><td><code>Microsoft.AspNetCore.Hosting</code></td><td><code>http.server.request.duration</code>, <code>http.server.active_requests</code></td></tr>
+                    <tr><td><code>Microsoft.AspNetCore.Server.Kestrel</code></td><td><code>kestrel.active_connections</code>, <code>kestrel.connection.duration</code>, <code>kestrel.queued_connections</code></td></tr>
+                    <tr><td><code>Microsoft.AspNetCore.Routing</code></td><td>Route match attempts</td></tr>
+                    <tr><td><code>Microsoft.AspNetCore.Diagnostics</code></td><td>Exceptions seen by the exception handler</td></tr>
+                    <tr><td><code>Microsoft.AspNetCore.RateLimiting</code></td><td>Leases, queue length and wait time</td></tr>
+                    <tr><td><code>System.Net.Http</code></td><td><code>http.client.request.duration</code>, <code>http.client.open_connections</code>, <code>http.client.request.time_in_queue</code></td></tr>
+                    <tr><td><code>System.Net.NameResolution</code></td><td>DNS lookup duration</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>To take only some of them, skip the instrumentation call and name the meters. The same call registers a <code>Meter</code> of your own:</p>
+        <Code code={meters} lang="csharp" />
+        <p>
+            Build latency and error rate charts from <code>http.server.request.duration</code>. It is a histogram in seconds, tagged with <code>http.route</code>, <code>http.request.method</code> and <code>http.response.status_code</code>. The route tag is the template, so cardinality is bounded by your endpoint count.
+        </p>
+    </section>
+
+    <section id="logs" class="scroll-mt-24">
+        <h2>Logs with TraceId and SpanId</h2>
+        <p>
+            Logs written inside a request carry that request's trace and span IDs with no extra code. <code>WithLogging()</code> adds an OpenTelemetry provider to the normal pipeline, and your code keeps using <code>ILogger</code>:
+        </p>
+        <Code code={logging} lang="csharp" />
+        <p>The exported record, printed by the console log exporter:</p>
+        <Code code={logRecord} output />
+        <ul class="guide-list">
+            <li><strong><code>IncludeFormattedMessage</code></strong> exports the rendered text next to the template. Off by default.</li>
+            <li><strong><code>IncludeScopes</code></strong> exports values from <code>logger.BeginScope</code>. Off by default.</li>
+            <li><strong>Placeholders become attributes.</strong> <code>OrderId</code> is exported either way, which is the reason to use message templates rather than string interpolation.</li>
+            <li><strong>Levels still come from <code>appsettings.json</code>.</strong> A record filtered out there never reaches the exporter. Other providers, such as the console, keep working.</li>
+        </ul>
+        <p>
+            For the IDs in console output too, turn on scopes. The host already adds <code>TraceId</code>, <code>SpanId</code> and <code>ParentId</code> to every log scope, and the default formatter hides them:
+        </p>
+        <Code code={jsonConsole} lang="csharp" />
+        <Code code={jsonOutput} output />
+        <p>
+            <strong>Using Serilog?</strong> You can keep it. Either pass <code>writeToProviders: true</code> to <code>AddSerilog</code> or <code>UseSerilog</code>, so Serilog events also reach the OpenTelemetry provider that <code>WithLogging()</code> registered. Or add <code>Serilog.Sinks.OpenTelemetry</code> and call <code>WriteTo.OpenTelemetry()</code>, which sends OTLP itself and copies <code>TraceId</code> and <code>SpanId</code> from <code>Activity.Current</code>. The sink also defaults to gRPC on <code>http://localhost:4317</code>. Both are taken from the packages' docs (sink 4.3.0, <code>Serilog.AspNetCore</code> 11.0.0) and were not run here.
+        </p>
+    </section>
+
+    <section id="filtering" class="scroll-mt-24">
+        <h2>Filter health checks</h2>
+        <p>
+            Probes that hit <code>/healthz</code> every few seconds fill the trace list and tell you nothing. The <code>Filter</code> option drops them:
+        </p>
+        <Code title="Program.cs" code={filter} lang="csharp" />
+        <ul class="guide-list">
+            <li><strong>Children go too.</strong> When <code>Filter</code> returns <code>false</code>, the request span and, with the default sampler, its children are not recorded. A health check that queries the database leaves no orphan span.</li>
+            <li><strong>Keep it cheap.</strong> The filter runs for every request.</li>
+            <li><strong>Outgoing calls</strong> have <code>FilterHttpRequestMessage</code>, for polling clients and metadata endpoints.</li>
+            <li><strong>Metrics are unaffected.</strong> Health checks still count in <code>http.server.request.duration</code>, under their own route.</li>
+        </ul>
+        <p>
+            On the same options, <code>RecordException = true</code> stores unhandled exceptions on the request span and <code>EnrichWithHttpRequest</code> adds tags from the request.
+        </p>
+    </section>
+
+    <section id="production" class="scroll-mt-24">
+        <h2>Production configuration</h2>
+        <p>
+            Production adds a service identity, a sampler, batch limits, a clean shutdown and a destination. Start with identity: <code>service.name</code>, <code>service.version</code> and <code>deployment.environment.name</code> are how a backend groups telemetry, compares releases and separates staging from production.
+        </p>
+        <Code code={resource} lang="csharp" />
+        <p>The same attributes can come from three places. When they disagree, the higher row wins:</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Source</th><th>Tested result</th></tr></thead>
+                <tbody>
+                    <tr><td><code>ConfigureResource</code> in code</td><td>With <code>OTEL_SERVICE_NAME=fromenv</code> also set, the resource said <code>service.name: checkout</code></td></tr>
+                    <tr><td><code>OTEL_SERVICE_NAME</code>, <code>OTEL_RESOURCE_ATTRIBUTES</code></td><td>Used when code does not set the key. Extra keys are merged in.</td></tr>
+                    <tr><td><code>builder.AddOpenTelemetry()</code> on the host builder</td><td>Seeds <code>service.name: app</code> and <code>deployment.environment.name: production</code> from the host</td></tr>
+                    <tr><td>Nothing</td><td><code>service.name: unknown_service:dotnet</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            The third row means calling <code>AddOpenTelemetry()</code> on <code>builder</code> instead of <code>builder.Services</code>. <code>AddService</code> also generates a random <code>service.instance.id</code> per process.
+        </p>
+        <p>The SDK and <code>UseOtlpExporter()</code> read the rest from the environment:</p>
+        <Code title=".env" code={envProd} lang="shell" />
+        <ul class="guide-list">
+            <li><strong>Sampling.</strong> The default records every new trace and follows the caller's decision when there is one. The two sampler variables keep about one new trace in ten. That decision is made at the first span, before the request can fail. To keep every error and slow trace, sample in a Collector (see the <a href="/guides/opentelemetry-sampling">sampling guide</a>).</li>
+            <li><strong>Batching.</strong> Spans and logs leave from a background thread every 5 seconds or 512 items, from a queue of 2048. A full queue drops new spans rather than blocking a request, so raise the queue size first for a bursty service. Metrics are exported every 60 seconds.</li>
+            <li><strong>Shutdown.</strong> The host owns the providers and flushes them when it stops. In a test, an app sent SIGTERM one second after a request still delivered its traces, logs and metrics. A killed process loses its queue. A console app using <code>Sdk.CreateTracerProviderBuilder()</code> must dispose the provider itself.</li>
+            <li><strong>Destination.</strong> An <a href="/guides/opentelemetry-collector">OpenTelemetry Collector</a> next to the app keeps keys, retries and tail sampling out of your process. Sending straight to a backend is one less thing to run.</li>
+        </ul>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems</h2>
+        <p>
+            Most failures here are silent, because the SDK never throws into your request path. An app exporting to the wrong port logs nothing by default. Turn on self-diagnostics first:
+        </p>
+        <Code code={selfDiagnostics} lang="shell" />
+        <p>
+            <code>OTEL_LOG_LEVEL</code> alone prints nothing, because no sink is enabled. At <code>warn</code> you also get a harmless line per unsubscribed framework meter.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Symptom</th><th>Usual cause</th><th>Fix</th></tr></thead>
+                <tbody>
+                    <tr><td>Request spans appear, your own spans do not</td><td>The <code>ActivitySource</code> name is not registered</td><td><code>.AddSource("Your.Source")</code></td></tr>
+                    <tr><td><code>NullReferenceException</code> on <code>activity.SetTag</code></td><td><code>StartActivity</code> returned <code>null</code></td><td>Use <code>activity?.</code> everywhere</td></tr>
+                    <tr><td>Nothing arrives, no error in the app</td><td>gRPC exporter pointed at an HTTP port, or the reverse</td><td>Match <code>OTEL_EXPORTER_OTLP_PROTOCOL</code> to the port</td></tr>
+                    <tr><td>Traces arrive, logs or metrics do not</td><td>That signal was never enabled</td><td>Add <code>WithLogging()</code> or <code>WithMetrics(...)</code></td></tr>
+                    <tr><td>Service is named <code>unknown_service:dotnet</code></td><td>No service name set</td><td><code>OTEL_SERVICE_NAME</code> or <code>AddService</code></td></tr>
+                    <tr><td>Spans are named <code>GET</code> with no route</td><td>1.21 packages on .NET 8 or 9</td><td>Pin the 1.20 packages</td></tr>
+                    <tr><td>Only some requests have traces</td><td>A ratio sampler, here or in the calling service</td><td>Check <code>OTEL_TRACES_SAMPLER</code> on both sides</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3 id="no-traces" class="scroll-mt-24">No traces at all</h3>
+        <p>Work from the app outward:</p>
+        <ul class="guide-list">
+            <li><strong>Is tracing enabled?</strong> <code>UseOtlpExporter()</code> exports only the signals you turned on. No <code>WithTracing(...)</code>, nothing to export.</li>
+            <li><strong>Is anything producing spans?</strong> <code>WithTracing()</code> with no instrumentation and no <code>AddSource</code> listens to nothing.</li>
+            <li><strong>Does the console exporter print them?</strong> Then the SDK is fine and the problem is the endpoint, the protocol or a header.</li>
+            <li><strong>Did the environment variables reach the process?</strong> A variable exported in your shell is not set in a container, a systemd unit or an IIS app pool.</li>
+            <li><strong>Is a parent telling you not to sample?</strong> A request whose <code>traceparent</code> sampled flag is <code>00</code> is not recorded under the default sampler. A caller sampling at 0% turns your traces off too.</li>
+        </ul>
+        <p>With nothing listening on the default port, self-diagnostics shows each failed export:</p>
+        <Code code={refusedError} output />
+
+        <h3 id="activity-null" class="scroll-mt-24">Activity is null</h3>
+        <p><code>ActivitySource.StartActivity</code> returns <code>null</code> for two reasons, and only the first is a bug:</p>
+        <figure class="flow flow--narrow" aria-label="Why StartActivity returns null. First question: is the source name registered with AddSource? If no, the result is null because nothing listens to the source. If yes, second question: is the trace sampled? If no, the result is null, because the sampler dropped it or the incoming traceparent flag was 00. If yes, StartActivity returns an Activity that is recorded and exported.">
+            <svg viewBox="0 0 520 318" aria-hidden="true">
+                <defs>
+                    <marker id="null-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                        <path d="M0,0 L8,4 L0,8 z" class="flow__arrow" />
+                    </marker>
+                </defs>
+                <rect x="20" y="6" width="250" height="44" rx="8" class="flow__box" />
+                <text x="145" y="33" text-anchor="middle" class="flow__mono flow__mono--strong">StartActivity("PlaceOrder")</text>
+                <line x1="145" y1="50" x2="145" y2="82" marker-end="url(#null-arrow)" class="flow__line" />
+
+                <rect x="20" y="88" width="250" height="56" rx="8" class="flow__box" />
+                <text x="145" y="112" text-anchor="middle" class="flow__title">Source registered?</text>
+                <text x="145" y="131" text-anchor="middle" class="flow__mono">AddSource("Checkout.Orders")</text>
+                <line x1="270" y1="116" x2="344" y2="116" marker-end="url(#null-arrow)" class="flow__line" />
+                <text x="307" y="108" text-anchor="middle" class="flow__mono">no</text>
+                <rect x="350" y="88" width="150" height="56" rx="8" class="flow__box flow__box--filled" style={`--stage: ${C.bad}`} />
+                <text x="425" y="112" text-anchor="middle" class="flow__title">null</text>
+                <text x="425" y="131" text-anchor="middle" class="flow__mono">nothing listens</text>
+                <line x1="145" y1="144" x2="145" y2="180" marker-end="url(#null-arrow)" class="flow__line" />
+                <text x="157" y="167" class="flow__mono">yes</text>
+
+                <rect x="20" y="186" width="250" height="56" rx="8" class="flow__box" />
+                <text x="145" y="210" text-anchor="middle" class="flow__title">Trace sampled?</text>
+                <text x="145" y="229" text-anchor="middle" class="flow__mono">sampler, or parent traceparent</text>
+                <line x1="270" y1="214" x2="344" y2="214" marker-end="url(#null-arrow)" class="flow__line" />
+                <text x="307" y="206" text-anchor="middle" class="flow__mono">no</text>
+                <rect x="350" y="186" width="150" height="56" rx="8" class="flow__box flow__box--filled" style={`--stage: ${C.muted}`} />
+                <text x="425" y="210" text-anchor="middle" class="flow__title">null</text>
+                <text x="425" y="229" text-anchor="middle" class="flow__mono">normal, not recorded</text>
+                <line x1="145" y1="242" x2="145" y2="262" marker-end="url(#null-arrow)" class="flow__line" />
+                <text x="157" y="257" class="flow__mono">yes</text>
+
+                <rect x="20" y="268" width="250" height="44" rx="8" class="flow__box flow__box--filled" style={`--stage: ${C.ok}`} />
+                <text x="145" y="295" text-anchor="middle" class="flow__title">Activity, recorded and exported</text>
+            </svg>
+            <figcaption>Both <code>null</code> paths were reproduced: by removing <code>AddSource</code>, and by sending a <code>traceparent</code> ending in <code>-00</code> with the source registered.</figcaption>
+        </figure>
+        <ul class="guide-list">
+            <li><strong>Never remove the <code>?.</code> operators.</strong> A sampled-out request returns <code>null</code> in a correct setup.</li>
+            <li><strong>Keep the source name in one constant</strong> and use it in both <code>new ActivitySource(...)</code> and <code>AddSource</code>. For a library you do not control, <code>AddSource("Vendor.*")</code> catches all of its sources.</li>
+            <li><strong><code>Activity.Current</code> flows with the async context.</strong> It is still set inside a <code>Task.Run</code> started from a request, and <code>null</code> in a hosted service or timer callback. Start your own activity there.</li>
+        </ul>
+
+        <h3 id="grpc-vs-http" class="scroll-mt-24">gRPC vs http/protobuf</h3>
+        <p>
+            The .NET exporter defaults to gRPC, while most hosted endpoints and copied examples use HTTP on 4318. Set only the endpoint and the exporter speaks gRPC to an HTTP port, failing every export in the background. With self-diagnostics on:
+        </p>
+        <Code code={mismatchError} output />
+        <p>
+            The gRPC service name in the URL is the giveaway. Set the protocol too, with <code>OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</code> or in code:
+        </p>
+        <Code code={httpInCode} lang="csharp" />
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Where the URL is set</th><th>How it is used</th></tr></thead>
+                <tbody>
+                    <tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>Base URL. <code>/v1/traces</code>, <code>/v1/metrics</code>, <code>/v1/logs</code> are appended.</td></tr>
+                    <tr><td><code>UseOtlpExporter(protocol, uri)</code></td><td>Base URL, same as above.</td></tr>
+                    <tr><td><code>Endpoint</code> in <code>AddOtlpExporter</code> options</td><td>Used as written. Given <code>http://localhost:4318</code>, the exporter posted traces to <code>/</code>.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>The <a href="/guides/otlp">OTLP guide</a> explains each export status code.</p>
+
+        <h3 id="exporter-conflict" class="scroll-mt-24">NotSupportedException at startup</h3>
+        <p>
+            <code>UseOtlpExporter()</code> cannot be mixed with per-signal <code>AddOtlpExporter()</code> calls, and can only be called once. The host fails to start with:
+        </p>
+        <Code code={conflictError} output />
+        <p>
+            It usually follows pasting a snippet that ends in <code>.AddOtlpExporter()</code> into an app that already uses <code>UseOtlpExporter()</code>. Use the per-signal calls only when signals go to different endpoints.
+        </p>
+    </section>
+
+    <section id="local-and-zero-code" class="scroll-mt-24">
+        <h2>Aspire dashboard and zero-code instrumentation</h2>
+        <p>
+            Two optional tools: a local viewer, and instrumentation that needs no code. Neither was run for this guide, so the commands come from each project's docs.
+        </p>
+        <p>
+            <strong>The .NET Aspire dashboard</strong> shows traces, metrics and structured logs from one container, without the rest of Aspire:
+        </p>
+        <Code code={aspire} lang="shell" />
+        <p>
+            The UI is at <code>http://localhost:18888</code>, with OTLP on host ports 4317 (gRPC) and 4318 (HTTP). Data is held in memory, so keep it to development.
+        </p>
+        <p>
+            <strong>The OpenTelemetry .NET automatic instrumentation</strong> attaches through a CLR profiler and a startup hook. It instruments ASP.NET Core, <code>HttpClient</code>, SqlClient, EF Core and other libraries with no package references:
+        </p>
+        <Code code={zeroCode} lang="shell" />
+        <ul class="guide-list">
+            <li>Its exporter default is <code>http/protobuf</code> on port 4318, not gRPC.</li>
+            <li>Your own sources still need registering, through <code>OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES</code>.</li>
+            <li>Configuration is environment variables only, so there is no place for a <code>Filter</code> callback.</li>
+            <li>Do not run it on an app that already calls <code>AddOpenTelemetry()</code>. You can get duplicate spans or conflicting package versions.</li>
+        </ul>
+        <p>Use it for services you cannot rebuild. For one you own, the code setup gives more control.</p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            Maple accepts OTLP directly, so the setup above needs no code change. Set the endpoint and pass your ingest key as a bearer token. Keep the protocol line: without it the .NET exporter uses gRPC.
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-trace-waterfall.webp" data-zoomable alt="A trace in Maple shown as a timeline waterfall: a POST /api/checkout request crossing 6 services in 15 spans, with the failing span marked as an error." width="2880" height="1620" loading="lazy" />
+            <figcaption>The span tree from this guide, as a backend draws it: one row per span, nested by parent, errors marked.</figcaption>
+        </figure>
+        <p>
+            The <a href="/docs/guides/instrumentation-csharp">Maple .NET instrumentation docs</a> cover setting the same values in code.
+        </p>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://opentelemetry.io/docs/languages/dotnet/" target="_blank" rel="noopener noreferrer">OpenTelemetry .NET documentation</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/README.md" target="_blank" rel="noopener noreferrer">OTLP exporter for .NET: UseOtlpExporter and environment variables</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-dotnet-contrib/blob/main/src/OpenTelemetry.Instrumentation.AspNetCore/README.md" target="_blank" rel="noopener noreferrer">ASP.NET Core instrumentation: filter, enrich and metrics</a></li>
+            <li><a href="https://learn.microsoft.com/aspnet/core/log-mon/metrics/built-in" target="_blank" rel="noopener noreferrer">Microsoft Learn: ASP.NET Core built-in metrics</a></li>
+            <li><a href="https://learn.microsoft.com/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs" target="_blank" rel="noopener noreferrer">Microsoft Learn: adding distributed tracing instrumentation</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/docs/troubleshooting/README.md" target="_blank" rel="noopener noreferrer">OpenTelemetry .NET troubleshooting and self-diagnostics</a></li>
+            <li><a href="https://opentelemetry.io/docs/zero-code/dotnet/" target="_blank" rel="noopener noreferrer">OpenTelemetry .NET zero-code instrumentation</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style is:global>
+    .guide-prose .flow { margin: 1.75rem 0 2rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .guide-prose .flow svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .guide-prose .flow--narrow svg { min-width: 440px; max-width: 520px; margin: 0 auto; }
+    .guide-prose .flow figcaption { margin-top: 0.9rem; font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+    .guide-prose .flow__box { fill: var(--background); stroke: var(--border); }
+    .guide-prose .flow__box--stage { stroke: color-mix(in oklab, var(--stage) 65%, transparent); }
+    .guide-prose .flow__box--filled { fill: color-mix(in oklab, var(--stage) 16%, var(--background)); stroke: var(--stage); }
+    .guide-prose .flow__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .guide-prose .flow__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .guide-prose .flow__mono--small { font-size: 10px; }
+    .guide-prose .flow__mono--strong { fill: var(--foreground); font-size: 12px; }
+    .guide-prose .flow__mono--stage { fill: color-mix(in oklab, var(--stage) 75%, var(--foreground)); }
+    .guide-prose .flow__line { stroke: var(--muted-foreground); stroke-width: 1.5; }
+    .guide-prose .flow__arrow { fill: var(--muted-foreground); }
+    .guide-prose .flow__grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
+    .guide-prose .flow__elbow { fill: none; stroke: var(--border); stroke-width: 1.5; }
+    .guide-prose .flow__bar { fill: color-mix(in oklab, var(--stage) 55%, var(--background)); stroke: var(--stage); }
+</style>
