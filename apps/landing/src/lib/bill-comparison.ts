@@ -99,7 +99,7 @@ export const billVendors = (): ReadonlyArray<BillVendor> => [
 		link: m.bill_link_vs_gf(),
 		cells: {
 			base: "$19 / mo",
-			free: "50 GB logs/traces, 10k series",
+			free: "50 GB logs/traces written, 10k series",
 			perHost: m.bill_v_none(),
 			perSeat: "$8+ / active-user / mo",
 			ingest: "$0.05 / GB processed + $0.40 / GB written",
