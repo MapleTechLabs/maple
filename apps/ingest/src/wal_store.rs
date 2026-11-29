@@ -16,12 +16,14 @@
 //! sequence number is never reused across boots and a claim can never race a
 //! live writer for the same key.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use tokio::time::Instant;
 use tracing::warn;
 
 use crate::aws::{CredentialsProvider, PutCondition, S3Client, S3Error, S3Object};
@@ -67,6 +69,60 @@ const CLAIM_RENEW_EVERY: Duration = Duration::from_secs(5 * 60);
 /// marker is already written by then and alone makes the owner claimable.
 const RETIRE_HEARTBEAT_WAIT: Duration = Duration::from_secs(2);
 
+/// How long the shutdown flush waits on one heartbeat to lift a fence, so a
+/// heartbeat that only lapsed does not leave the tail local-only.
+const SHUTDOWN_HEARTBEAT_WAIT: Duration = Duration::from_secs(5);
+
+/// Whether this owner may still export the frames of a segment it uploaded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SegmentFence {
+    /// Not uploaded, or uploaded while this owner can prove it is alive.
+    Live,
+    /// Uploaded, and no heartbeat has landed for long enough that a peer may
+    /// soon judge this owner dead. Wait for one before exporting.
+    Hold,
+    /// Another task claimed this owner and recovers what it uploaded.
+    Claimed,
+}
+
+/// Why `put_segment` did not store a segment.
+#[derive(Debug)]
+pub enum PutSegmentError {
+    /// No request was sent: the owner cannot prove it is alive. Retry once a heartbeat lands.
+    Fenced,
+    /// No request was sent: another task claimed this owner and recovers its segments.
+    Claimed,
+    /// The PUT itself failed; the object may still have landed.
+    Store(S3Error),
+}
+
+impl PutSegmentError {
+    pub fn error_kind(&self) -> &'static str {
+        match self {
+            Self::Fenced => "wal_owner_fenced",
+            Self::Claimed => "wal_owner_claimed",
+            Self::Store(error) => error.error_kind(),
+        }
+    }
+}
+
+impl std::fmt::Display for PutSegmentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fenced => f.write_str("this WAL owner cannot prove it is alive; not uploading"),
+            Self::Claimed => f.write_str("this WAL owner was claimed by another task"),
+            Self::Store(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PutSegmentError {}
+
+/// Body prefix of every heartbeat this owner writes. A claimer's fencing write
+/// carries another, which is how a refused heartbeat tells the two apart.
+const HEARTBEAT_BODY: &str = "heartbeat";
+const CLAIM_FENCE_BODY: &str = "claimed-by";
+
 #[derive(Clone, Debug)]
 pub struct WalStoreConfig {
     pub endpoint: String,
@@ -79,6 +135,34 @@ pub struct WalStoreConfig {
     pub heartbeat_interval: Duration,
     /// See `DEFAULT_SHIP_GRACE`. Zero uploads a segment as soon as it seals.
     pub ship_grace: Duration,
+}
+
+impl WalStoreConfig {
+    /// A segment PUT admitted just before the fence must end before a peer may
+    /// claim, or it can land after the claimer's listing and be recovered by nobody.
+    pub fn validate(&self) -> Result<(), String> {
+        let fence = fence_after(self.orphan_after);
+        if self.timeout >= fence {
+            return Err(format!(
+                "INGEST_WAL_S3_TIMEOUT_MS ({} ms) must be below half of \
+                 INGEST_WAL_S3_ORPHAN_AFTER_SECS ({} ms)",
+                self.timeout.as_millis(),
+                fence.as_millis()
+            ));
+        }
+        // A tick is the interval plus its request. One failed heartbeat and its
+        // retry must both end before the fence, so a single miss never holds exports.
+        let one_miss = self.heartbeat_interval * 2 + self.timeout * 3;
+        if one_miss >= fence {
+            return Err(format!(
+                "INGEST_WAL_S3_HEARTBEAT_SECS ({} s) is too long: two heartbeats plus three \
+                 INGEST_WAL_S3_TIMEOUT_MS must fit in half of INGEST_WAL_S3_ORPHAN_AFTER_SECS ({} ms)",
+                self.heartbeat_interval.as_secs(),
+                fence.as_millis()
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// This task's hold on one dead owner, fenced by the ETag of its last write to
@@ -162,8 +246,24 @@ pub struct WalSegmentStore {
     /// before its PUT, so none starts once retire has begun.
     retired: AtomicBool,
     /// Held across a heartbeat PUT. `retire` takes it before deleting the owner
-    /// key, so an in-flight heartbeat cannot land after the delete.
-    heartbeat_lock: tokio::sync::Mutex<()>,
+    /// key, so an in-flight heartbeat cannot land after the delete. Holds the
+    /// ETag of our last heartbeat write, which the next one is `If-Match` on.
+    heartbeat_lock: tokio::sync::Mutex<Option<String>>,
+    /// Start of the newest heartbeat known to have landed (the first attempt
+    /// until one does). The owner key's `LastModified` is never older than this.
+    live_since: std::sync::Mutex<Option<Instant>>,
+    /// Past `live_since + fence_after` this owner holds what it uploaded, well
+    /// before `orphan_after` lets a peer claim it.
+    fence_after: Duration,
+    /// A claimer rewrote our owner key. Permanent for this boot.
+    claimed: AtomicBool,
+    /// A heartbeat answered with its ETag. No segment uploads before, so a key a
+    /// lost first answer left and a claimer released held nothing to recover.
+    heartbeat_confirmed: AtomicBool,
+    /// Segments a PUT was started for and not yet deleted, by lane key, and
+    /// whether one confirmed it landed. A claimer may recover any of them, so all
+    /// are fenced; only confirmed ones are ceded to it.
+    uploaded: std::sync::Mutex<HashMap<String, HashMap<u64, bool>>>,
 }
 
 impl std::fmt::Debug for WalSegmentStore {
@@ -197,7 +297,12 @@ impl WalSegmentStore {
             ship_grace: cfg.ship_grace,
             flushing: AtomicBool::new(false),
             retired: AtomicBool::new(false),
-            heartbeat_lock: tokio::sync::Mutex::new(()),
+            heartbeat_lock: tokio::sync::Mutex::new(None),
+            live_since: std::sync::Mutex::new(None),
+            fence_after: fence_after(cfg.orphan_after),
+            claimed: AtomicBool::new(false),
+            heartbeat_confirmed: AtomicBool::new(false),
+            uploaded: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -211,6 +316,21 @@ impl WalSegmentStore {
 
     pub fn begin_shutdown_flush(&self) {
         self.flushing.store(true, Ordering::Release);
+    }
+
+    /// Before the shutdown flush: if fenced, try one bounded heartbeat. It is
+    /// `If-Match` like any other, so a claim still wins and nothing ships after it.
+    pub async fn lift_fence_for_shutdown(&self) -> SegmentFence {
+        if self.upload_fence() == SegmentFence::Hold {
+            match tokio::time::timeout(SHUTDOWN_HEARTBEAT_WAIT, self.heartbeat()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => {
+                    warn!(error = %error, "WAL heartbeat failed before the shutdown flush");
+                }
+                Err(_) => warn!("WAL heartbeat timed out before the shutdown flush"),
+            }
+        }
+        self.upload_fence()
     }
 
     /// Whether a segment the shipper never uploaded may be in the bucket anyway.
@@ -243,34 +363,239 @@ impl WalSegmentStore {
 
     /// Ship one sealed segment. Overwrites unconditionally: the only writer for
     /// this key is this process, and a retry of a partial PUT must win.
+    ///
+    /// Recorded as uploaded before the PUT, since a failed one may still land;
+    /// a first attempt the store refused outright is forgotten again.
+    /// Refused once fenced: past that a peer may claim us before the PUT lands.
     pub async fn put_segment(
         &self,
         lane_key: &str,
         seq: u64,
         bytes: Vec<u8>,
-    ) -> Result<(), S3Error> {
+    ) -> Result<(), PutSegmentError> {
+        match self.upload_fence() {
+            SegmentFence::Live => {}
+            SegmentFence::Hold => return Err(PutSegmentError::Fenced),
+            SegmentFence::Claimed => return Err(PutSegmentError::Claimed),
+        }
+        let first_attempt = {
+            let mut uploaded = self.uploaded_segments();
+            let lane = uploaded.entry(lane_key.to_owned()).or_default();
+            let first = !lane.contains_key(&seq);
+            lane.entry(seq).or_insert(false);
+            first
+        };
         let key = self.segment_key(&self.owner, lane_key, seq);
-        self.s3.put(&key, bytes, false).await
+        let result = self.s3.put(&key, bytes, false).await;
+        let mut uploaded = self.uploaded_segments();
+        let lane = uploaded.entry(lane_key.to_owned()).or_default();
+        match &result {
+            Ok(()) => {
+                lane.insert(seq, true);
+            }
+            // A 4xx means the object was not stored; an earlier attempt may have been.
+            Err(error) if first_attempt && is_definite_rejection(error) => {
+                if lane.get(&seq) == Some(&false) {
+                    lane.remove(&seq);
+                }
+            }
+            // Re-recorded in case a concurrent rejected attempt forgot it.
+            Err(_) => {
+                lane.entry(seq).or_insert(false);
+            }
+        }
+        result.map_err(PutSegmentError::Store)
+    }
+
+    /// Whether `put_segment` would send a request right now. Held until a
+    /// heartbeat confirms, since only then is every later one `If-Match`.
+    pub fn upload_fence(&self) -> SegmentFence {
+        match self.fence(Instant::now()) {
+            SegmentFence::Live if !self.heartbeat_confirmed.load(Ordering::Acquire) => {
+                SegmentFence::Hold
+            }
+            fence => fence,
+        }
     }
 
     /// Drop a segment whose frames have exported. Missing is success — the
-    /// upload may simply never have happened.
+    /// upload may simply never have happened. Once claimed the object is the
+    /// claimer's to recover and delete, so it is left alone.
     pub async fn delete_segment(&self, lane_key: &str, seq: u64) -> Result<(), S3Error> {
+        if self.is_claimed() {
+            return Ok(());
+        }
+        if let Some(lane) = self.uploaded_segments().get_mut(lane_key) {
+            lane.remove(&seq);
+        }
         let key = self.segment_key(&self.owner, lane_key, seq);
         self.s3.delete(&key).await
     }
 
-    /// Refresh this owner's heartbeat. Liveness is the object's `LastModified`,
-    /// so the body carries nothing. Returns `false`, writing nothing, once retired.
+    fn uploaded_segments(&self) -> std::sync::MutexGuard<'_, HashMap<String, HashMap<u64, bool>>> {
+        self.uploaded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Another task claimed this owner; it never heartbeats or ships again.
+    pub fn is_claimed(&self) -> bool {
+        self.claimed.load(Ordering::Acquire)
+    }
+
+    /// Whether the frames of `seq` on `lane_key` may be exported by this owner now.
+    pub fn segment_fence(&self, lane_key: &str, seq: u64) -> SegmentFence {
+        let fence = self.fence(Instant::now());
+        if fence == SegmentFence::Live {
+            return fence;
+        }
+        let confirmed = self
+            .uploaded_segments()
+            .get(lane_key)
+            .and_then(|lane| lane.get(&seq).copied());
+        match (fence, confirmed) {
+            (_, None) => SegmentFence::Live,
+            // A failed PUT may not have landed, so the claimer may never see it:
+            // exporting it here risks a duplicate, ceding it risks a loss.
+            (SegmentFence::Claimed, Some(false)) => SegmentFence::Live,
+            (fence, Some(_)) => fence,
+        }
+    }
+
+    fn fence(&self, now: Instant) -> SegmentFence {
+        let live_since = *self
+            .live_since
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        fence_state(self.is_claimed(), live_since, now, self.fence_after)
+    }
+
+    /// Resolves once this owner can no longer prove it is alive. An export of
+    /// uploaded frames races this, so none is still sending when a peer may claim.
+    pub async fn until_fenced(&self) {
+        loop {
+            let now = Instant::now();
+            if self.fence(now) != SegmentFence::Live {
+                return;
+            }
+            let live_since = *self
+                .live_since
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Before the first heartbeat no owner key exists, so nobody can claim us.
+            let due = live_since.map_or(now + self.fence_after, |since| since + self.fence_after);
+            tokio::time::sleep_until(due.max(now + Duration::from_millis(1))).await;
+        }
+    }
+
+    /// Refresh this owner's heartbeat. Liveness is the object's `LastModified`.
+    /// Returns `false`, writing nothing, once retired or claimed.
+    ///
+    /// Each write is `If-Match` on our previous one (the first `If-None-Match`),
+    /// so a claimer that rewrote the key makes it fail and we learn of the claim.
     pub async fn heartbeat(&self) -> Result<bool, S3Error> {
-        let _guard = self.heartbeat_lock.lock().await;
-        if self.retired.load(Ordering::Acquire) {
+        let mut etag = self.heartbeat_lock.lock().await;
+        // A second pass only after adopting an ETag our own unanswered write left.
+        for _ in 0..2 {
+            if self.retired.load(Ordering::Acquire) || self.is_claimed() {
+                return Ok(false);
+            }
+            let started = Instant::now();
+            self.note_heartbeat_attempt(started);
+            let key = self.owner_key(&self.owner);
+            let condition = etag
+                .as_deref()
+                .map_or(PutCondition::Absent, PutCondition::Matches);
+            let body = format!("{HEARTBEAT_BODY} {} {}", self.owner, uuid::Uuid::new_v4());
+            match self.s3.put_with(&key, body.into_bytes(), condition).await {
+                Ok(Some(written)) => {
+                    *etag = Some(written);
+                    self.confirm_heartbeat(started);
+                    return Ok(true);
+                }
+                // Landed, but the next write cannot be fenced on it; it gets a
+                // 412 and the key's body shows the write was ours.
+                Ok(None) => {
+                    return Err(S3Error::Transport(
+                        "heartbeat PUT returned no ETag".to_owned(),
+                    ))
+                }
+                Err(error) if matches!(error.status(), Some(404 | 412)) => {
+                    if !self.adopt_own_heartbeat(&key, &mut etag).await? {
+                        self.mark_claimed();
+                        return Ok(false);
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(S3Error::Transport(
+            "heartbeat ETag kept moving; retrying on the next tick".to_owned(),
+        ))
+    }
+
+    /// After a refused heartbeat: `true` (taking its ETag) if the key still
+    /// holds a write of ours whose answer was lost, `false` if a claimer took it.
+    async fn adopt_own_heartbeat(
+        &self,
+        key: &str,
+        etag: &mut Option<String>,
+    ) -> Result<bool, S3Error> {
+        // Listed before the body is read, so the listed version is never newer
+        // than the body: at worst an older ETag of ours, which fails once more.
+        let Some(listed) = self
+            .s3
+            .list(key, 1)
+            .await?
+            .into_iter()
+            .find(|object| object.key == key)
+        else {
+            // Only a claimer's release deletes the key of an owner still beating.
+            return Ok(false);
+        };
+        let body = match self.s3.get(key).await {
+            Ok(body) => body,
+            Err(error) if error.status() == Some(404) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let ours = format!("{HEARTBEAT_BODY} {} ", self.owner);
+        if !body.starts_with(ours.as_bytes()) {
             return Ok(false);
         }
-        self.s3
-            .put(&self.owner_key(&self.owner), Vec::new(), false)
-            .await?;
+        // Never back to `None`: that would make the next write `If-None-Match`,
+        // which recreates the key after a claimer released it.
+        let Some(listed_etag) = listed.etag else {
+            return Err(S3Error::Transport(
+                "owner key listed without an ETag".to_owned(),
+            ));
+        };
+        *etag = Some(listed_etag);
         Ok(true)
+    }
+
+    fn note_heartbeat_attempt(&self, started: Instant) {
+        self.live_since
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert(started);
+    }
+
+    fn confirm_heartbeat(&self, started: Instant) {
+        let mut live_since = self
+            .live_since
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *live_since = Some(live_since.map_or(started, |since| since.max(started)));
+        self.heartbeat_confirmed.store(true, Ordering::Release);
+    }
+
+    fn mark_claimed(&self) {
+        if !self.claimed.swap(true, Ordering::AcqRel) {
+            warn!(
+                owner = self.owner,
+                "Another task claimed this WAL owner; leaving the segments it uploaded to it"
+            );
+        }
     }
 
     /// Mark this owner as gone for good, so a successor claims whatever we
@@ -290,7 +615,7 @@ impl WalSegmentStore {
             .await?;
         // The delete does wait, so a heartbeat in flight cannot land after it and
         // recreate the key. A stuck one leaves the key; a successor deletes it on release.
-        let Ok(_guard) = tokio::time::timeout(heartbeat_wait, self.heartbeat_lock.lock()).await
+        let Ok(_etag) = tokio::time::timeout(heartbeat_wait, self.heartbeat_lock.lock()).await
         else {
             warn!("A WAL heartbeat is still in flight; leaving the owner key to the successor");
             return Ok(());
@@ -327,6 +652,79 @@ impl WalSegmentStore {
     /// evidently died before finishing; the takeover is `If-Match` on the expired
     /// claim's ETag, so of two tasks taking over the same claim only one wins.
     pub async fn claim(
+        &self,
+        owner: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<OwnerClaim>, S3Error> {
+        let Some(claim) = self.claim_marker(owner, now).await? else {
+            return Ok(None);
+        };
+        match self.fence_owner(owner, now).await {
+            Ok(true) => Ok(Some(claim)),
+            fenced => {
+                // The owner is alive after all (or we cannot tell): give the claim back,
+                // only the version we wrote; a taker of an expired one keeps its own.
+                drop(
+                    self.s3
+                        .delete_if_match(&self.claim_key(owner), &claim.etag())
+                        .await,
+                );
+                fenced.map(|_| None)
+            }
+        }
+    }
+
+    /// Rewrite a claimed owner's heartbeat key, `If-Match` on the stale version,
+    /// so a live owner whose heartbeats only failed to land learns of the claim
+    /// on its next one. `false` when the owner turned out to be alive.
+    async fn fence_owner(&self, owner: &str, now: DateTime<Utc>) -> Result<bool, S3Error> {
+        let key = self.owner_key(owner);
+        let Some(current) = self
+            .s3
+            .list(&key, 1)
+            .await?
+            .into_iter()
+            .find(|object| object.key == key)
+        else {
+            // Retired and deleted, or already released: nothing writes it again.
+            return Ok(true);
+        };
+        let retired = self.retired_key(owner);
+        if self
+            .s3
+            .list(&retired, 1)
+            .await?
+            .iter()
+            .any(|object| object.key == retired)
+        {
+            return Ok(true);
+        }
+        if !is_older_than(&current, now, self.orphan_after) {
+            // Fresh only because an earlier claimer fenced it (a takeover), or alive.
+            return match self.s3.get(&key).await {
+                Ok(body) => Ok(body.starts_with(CLAIM_FENCE_BODY.as_bytes())),
+                Err(error) if error.status() == Some(404) => Ok(true),
+                Err(error) => Err(error),
+            };
+        }
+        let Some(etag) = current.etag else {
+            return Ok(false);
+        };
+        let body = format!("{CLAIM_FENCE_BODY} {} {}", self.owner, uuid::Uuid::new_v4());
+        match self
+            .s3
+            .put_with(&key, body.into_bytes(), PutCondition::Matches(&etag))
+            .await
+        {
+            Ok(_) => Ok(true),
+            // A heartbeat landed since the listing: the owner is alive.
+            Err(error) if error.status() == Some(412) => Ok(false),
+            Err(error) if error.status() == Some(404) => Ok(true),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn claim_marker(
         &self,
         owner: &str,
         now: DateTime<Utc>,
@@ -442,7 +840,7 @@ impl WalSegmentStore {
         work: impl Future<Output = T>,
     ) -> T {
         let mut work = std::pin::pin!(work);
-        let mut renew = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        let mut renew = tokio::time::interval_at(Instant::now() + every, every);
         renew.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -510,8 +908,42 @@ impl WalSegmentStore {
         self.s3.delete(&self.owner_key(&claim.owner)).await?;
         self.s3.delete(&self.retired_key(&claim.owner)).await?;
         // The claim goes last: until it does, no other task re-claims the owner.
-        self.s3.delete(&self.claim_key(&claim.owner)).await?;
-        Ok(ClaimRelease::Released)
+        match self
+            .s3
+            .delete_if_match(&self.claim_key(&claim.owner), &claim.etag())
+            .await
+        {
+            Ok(()) => Ok(ClaimRelease::Released),
+            Err(error) if error.status() == Some(412) => Ok(ClaimRelease::Lost),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// The store answered and did not store the object. A 5xx or a lost answer may still have.
+fn is_definite_rejection(error: &S3Error) -> bool {
+    matches!(error.status(), Some(400..=499))
+}
+
+/// Half of `orphan_after`: the margin covers a peer's clock running ahead of
+/// the store's, and an export or segment PUT already on the wire at the deadline.
+fn fence_after(orphan_after: Duration) -> Duration {
+    orphan_after / 2
+}
+
+fn fence_state(
+    claimed: bool,
+    live_since: Option<Instant>,
+    now: Instant,
+    fence_after: Duration,
+) -> SegmentFence {
+    if claimed {
+        return SegmentFence::Claimed;
+    }
+    match live_since {
+        Some(since) if now.saturating_duration_since(since) >= fence_after => SegmentFence::Hold,
+        // No heartbeat attempted yet means no owner key, so nobody can claim us.
+        _ => SegmentFence::Live,
     }
 }
 
@@ -615,6 +1047,68 @@ mod tests {
             ),
             vec!["dead", "just-retired"]
         );
+    }
+
+    #[test]
+    fn an_owner_fences_itself_well_before_a_peer_may_claim_it() {
+        let fence_after = fence_after(DEFAULT_ORPHAN_AFTER);
+        assert!(fence_after < DEFAULT_ORPHAN_AFTER);
+        let since = Instant::now();
+        let at = |elapsed| fence_state(false, Some(since), since + elapsed, fence_after);
+        assert_eq!(at(Duration::from_secs(60)), SegmentFence::Live);
+        assert_eq!(at(fence_after), SegmentFence::Hold);
+        assert_eq!(
+            fence_state(false, None, since + DEFAULT_ORPHAN_AFTER, fence_after),
+            SegmentFence::Live,
+            "before any heartbeat there is no owner key to claim"
+        );
+        assert_eq!(
+            fence_state(true, Some(since), since, fence_after),
+            SegmentFence::Claimed
+        );
+    }
+
+    #[test]
+    fn a_segment_put_must_end_before_the_owner_fences() {
+        let cfg = |timeout, orphan_after| WalStoreConfig {
+            endpoint: "http://127.0.0.1:1".to_owned(),
+            bucket: "b".to_owned(),
+            region: "us-east-1".to_owned(),
+            prefix: "wal".to_owned(),
+            timeout,
+            orphan_after,
+            heartbeat_interval: DEFAULT_HEARTBEAT_INTERVAL,
+            ship_grace: DEFAULT_SHIP_GRACE,
+        };
+        assert!(cfg(Duration::from_secs(10), DEFAULT_ORPHAN_AFTER)
+            .validate()
+            .is_ok());
+        assert!(cfg(Duration::from_secs(300), DEFAULT_ORPHAN_AFTER)
+            .validate()
+            .is_err());
+        assert!(cfg(Duration::from_secs(10), Duration::from_secs(20))
+            .validate()
+            .is_err());
+    }
+
+    #[test]
+    fn one_missed_heartbeat_and_its_retry_fit_before_the_fence() {
+        let cfg = |heartbeat_interval| WalStoreConfig {
+            endpoint: "http://127.0.0.1:1".to_owned(),
+            bucket: "b".to_owned(),
+            region: "us-east-1".to_owned(),
+            prefix: "wal".to_owned(),
+            timeout: Duration::from_secs(10),
+            orphan_after: DEFAULT_ORPHAN_AFTER,
+            heartbeat_interval,
+            ship_grace: DEFAULT_SHIP_GRACE,
+        };
+        assert!(cfg(DEFAULT_HEARTBEAT_INTERVAL).validate().is_ok());
+        assert!(cfg(Duration::from_secs(130)).validate().is_ok());
+        // Fence at 300s: 2 * 135 + 3 * 10 = 300 leaves no room for the retry.
+        assert!(cfg(Duration::from_secs(135)).validate().is_err());
+        let error = cfg(Duration::from_secs(400)).validate().unwrap_err();
+        assert!(error.contains("INGEST_WAL_S3_HEARTBEAT_SECS"));
     }
 
     #[test]

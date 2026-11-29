@@ -152,6 +152,29 @@ shipped since recovery listed it keeps the markers), then the heartbeat, retired
 deleted inside that lease. S3 has no conditional multi-key delete, so the lease is what bounds the
 deletes; a holder would have to stall for 30 minutes between its renewal and its deletes to race a successor.
 
+**Owner fencing.** A live owner whose heartbeat PUTs fail for the orphan window looks dead, and a
+claimer would export its uploaded segments while it exports them too. So the owner key is
+compare-and-swap as well: each heartbeat is `If-Match` on the owner's previous write (`If-None-Match`
+for the first), and a claimer that won `claims/<owner>` rewrites the owner key `If-Match` on the
+version it listed before recovering anything. Exactly one side wins. A claimer that gets 412 gives its
+claim back. An owner whose heartbeat gets 412 or 404 reads the key; if the body is not one of its own
+writes, it is claimed. Nothing uploads until one heartbeat has answered with its ETag, so a first
+heartbeat whose answer was lost can only recreate a released key that covered no segment. Separately, once half the orphan window passes with no heartbeat landing, the
+owner is **fenced**: it holds the export of every frame from a segment it started uploading, and
+uploads nothing more, until a heartbeat lands. Segments it never uploaded keep exporting, so an object
+store outage does not stall the pipeline. A held frame older than `INGEST_QUEUE_MAX_AGE_SECS` is
+still shed (audit trail frames excepted), so it does not wait for a heartbeat either. A segment sealed
+while fenced waits in the shipper without spending upload attempts and ships once the fence lifts,
+unless it exports first. The other half of the window covers a peer's clock skew and a request
+already on the wire, which is why `INGEST_WAL_S3_TIMEOUT_MS` must stay below half of
+`INGEST_WAL_S3_ORPHAN_AFTER_SECS` (startup refuses otherwise). Startup also refuses an
+`INGEST_WAL_S3_HEARTBEAT_SECS` where two heartbeat intervals plus three timeouts do not fit in that half,
+so one failed heartbeat and its retry both end before the fence. A claimed owner moves its cursor past
+the frames of segments whose upload it saw succeed, leaving them to the claimer; a segment whose PUT
+failed may not have landed, so the owner still exports it (a possible duplicate, never a loss). It
+then stops heartbeating and uploading. The shutdown flush of a fenced owner first tries one bounded
+heartbeat; if that does not land, the unexported tail stays local-only.
+
 **Shipping gaps.** A full shipper channel drops a segment event rather than block an append. A lane
 seals in sequence, so when a `Sealed` arrives past the one the shipper expected, it ships the skipped
 segments too. A shipper already holding 1024 segments (the store has stopped answering) takes no
@@ -181,7 +204,7 @@ has an S3 gateway endpoint and no NAT, so this traffic is free.
 | `INGEST_WAL_S3_PREFIX`            | `wal`                               | Key prefix inside the bucket                            |
 | `INGEST_WAL_S3_ORPHAN_AFTER_SECS` | 600                                 | How stale a heartbeat must be to be claimable           |
 | `INGEST_WAL_S3_HEARTBEAT_SECS`    | 60                                  | Owner heartbeat interval                                |
-| `INGEST_WAL_S3_TIMEOUT_MS`        | 10000                               | Per-request timeout                                     |
+| `INGEST_WAL_S3_TIMEOUT_MS`        | 10000                               | Per-request timeout; below half the orphan window       |
 | `INGEST_WAL_S3_SHIP_GRACE_MS`     | 5000                                | Wait before uploading a sealed segment; 0 ships at seal |
 | `INGEST_SHUTDOWN_DRAIN_SECS`      | 90                                  | Must stay inside the task's 120s `stopTimeout`          |
 | `INGEST_QUEUE_MAX_AGE_SECS`       | 300                                 | Age past which a queued frame is shed; 0 disables       |

@@ -506,7 +506,17 @@ impl S3Client {
     }
 
     pub async fn delete(&self, key: &str) -> Result<(), S3Error> {
-        match self.send("DELETE", key, "", Vec::new(), Vec::new()).await {
+        self.delete_with(key, Vec::new()).await
+    }
+
+    /// DELETE only while the key is still the version with this ETag (412 when it changed).
+    pub async fn delete_if_match(&self, key: &str, etag: &str) -> Result<(), S3Error> {
+        self.delete_with(key, vec![("if-match".to_owned(), format!("\"{etag}\""))])
+            .await
+    }
+
+    async fn delete_with(&self, key: &str, headers: Vec<(String, String)>) -> Result<(), S3Error> {
+        match self.send("DELETE", key, "", headers, Vec::new()).await {
             // S3 answers 204 for a key that was never there; treat an explicit
             // 404 the same way so a re-run of a half-finished cleanup is a no-op.
             Err(S3Error::Status { status: 404, .. }) | Ok(_) => Ok(()),
