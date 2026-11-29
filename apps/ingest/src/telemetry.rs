@@ -4154,13 +4154,7 @@ impl ExportWorker {
         // Shed, not drop-and-forget: a shed frame still advances the cursor and
         // releases its org bytes below, because leaving it in the WAL would keep
         // the very backlog this is cutting.
-        // An audit event is a record, not a reading that ages out: a late one is still
-        // evidence, and its volume is bounded per org at the accept path.
-        let is_stale = |frame: &QueuedFrame| {
-            !max_age.is_zero()
-                && frame.signal != TelemetrySignal::AuditTrail
-                && now.duration_since(frame.enqueued_at) > max_age
-        };
+        let is_stale = |frame: &QueuedFrame| self.is_stale(frame, now);
         let mut shed_frames = 0usize;
         let mut shed_rows = 0usize;
 
@@ -4239,9 +4233,10 @@ impl ExportWorker {
         let segments: Vec<u64> = frames
             .iter()
             .enumerate()
-            .filter(|(index, _)| {
+            .filter(|(index, frame)| {
                 !acked.get(*index).copied().unwrap_or(false)
                     && !ceded.get(*index).copied().unwrap_or(false)
+                    && !is_stale(frame)
             })
             .map(|(_, frame)| frame.segment)
             .collect();
@@ -4335,8 +4330,18 @@ impl ExportWorker {
         Ok(ExportPass::Done)
     }
 
+    /// Past the lane's max queue age a frame is shed, held or not.
+    /// An audit event is a record, not a reading that ages out: a late one is still
+    /// evidence, and its volume is bounded per org at the accept path.
+    fn is_stale(&self, frame: &QueuedFrame, now: Instant) -> bool {
+        let max_age = self.cfg.queue_max_age;
+        !max_age.is_zero()
+            && frame.signal != TelemetrySignal::AuditTrail
+            && now.duration_since(frame.enqueued_at) > max_age
+    }
+
     /// Hold the batch while any frame is in a segment this owner uploaded and
-    /// cannot prove it is alive. Returns the store and lane key to watch during
+    /// cannot prove it is alive. A stale frame does not hold it; it is shed. Returns the store and lane key to watch during
     /// the export, and per frame whether a claimer took it over.
     async fn wait_for_upload_fence(
         &self,
@@ -4352,7 +4357,12 @@ impl ExportWorker {
                 .iter()
                 .map(|frame| store.segment_fence(&lane.lane_key, frame.segment))
                 .collect();
-            if !fences.contains(&SegmentFence::Hold) {
+            let now = Instant::now();
+            let holding = fences
+                .iter()
+                .zip(frames)
+                .any(|(fence, frame)| *fence == SegmentFence::Hold && !self.is_stale(frame, now));
+            if !holding {
                 let ceded = fences
                     .iter()
                     .map(|fence| *fence == SegmentFence::Claimed)
@@ -11470,6 +11480,38 @@ mod tests {
         let frames = wal.replay(0).await.expect("replay");
         assert_eq!(frames.len(), 1);
         (queue_dir, cfg, wal, frames)
+    }
+
+    #[tokio::test]
+    async fn a_held_batch_still_sheds_frames_past_the_max_queue_age() {
+        // Otherwise a long object store outage stops the lane draining until its WAL fills.
+        let (tinybird, mut imports) = spawn_fake_tinybird().await;
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let store = test_wal_store_orphaned_after(&endpoint, Duration::from_millis(400));
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        let (queue_dir, mut cfg, wal, frames) =
+            uploaded_wal("wal-fence-shed", &tinybird, &store).await;
+        cfg.queue_max_age = Duration::from_millis(100);
+
+        bucket.fail_puts_under("wal/v1/owners/");
+        assert!(store.heartbeat().await.is_err());
+        sleep(Duration::from_millis(250)).await;
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        let pass = tokio::time::timeout(
+            Duration::from_secs(5),
+            worker.export_and_mark(&frames, &mut [false]),
+        )
+        .await
+        .expect("a stale held batch is not waited on")
+        .expect("export");
+        assert_eq!(pass, ExportPass::Done);
+        assert!(
+            imports.try_recv().is_err(),
+            "the stale frame is shed, not sent"
+        );
+        assert_eq!(wal.backlog_bytes(), 0);
+
+        drop(std::fs::remove_dir_all(queue_dir));
     }
 
     #[tokio::test]
