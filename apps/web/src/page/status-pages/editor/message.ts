@@ -138,7 +138,7 @@ export const Message = defineMessageUnion({
 	CompletedSaveIncident: { result: LoadOutcome(V2StatusPageIncident) },
 	ClickedDeleteIncident: { incidentId: StatusPageIncidentId },
 	ClickedConfirmDeleteIncident: {},
-	CompletedDeleteIncident: { result: LoadOutcome(Schema.Void) },
+	CompletedDeleteIncident: { incidentId: StatusPageIncidentId, result: LoadOutcome(Schema.Void) },
 	GotDeleteIncidentDialogMessage: { message: Dialog.Message },
 	// Live
 	GotUrlCopyMessage: { message: CopyButton.Message },

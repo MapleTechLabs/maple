@@ -309,11 +309,12 @@ describe("alert rule editor: anomaly rules", () => {
 		])
 		const sending = pageUpdate(draft, Message.ClickedSendTest())
 		expect(sending.commands?.[0]?.name).toBe("RunAlertRuleTest")
+		const key = sending.model.test?.key ?? ""
 		const failed = pageUpdate(
 			sending.model,
 			Message.CompletedTest({
 				isSending: true,
-				key: "",
+				key,
 				result: Result.fail({
 					title: "Alert provider rejected the request",
 					message: "The alert provider rejected the request.",
@@ -325,14 +326,40 @@ describe("alert rule editor: anomaly rules", () => {
 			description: "The alert provider rejected the request.",
 		})
 		const dryRun = pageUpdate(
-			draft,
+			pageUpdate(draft, Message.ClickedDryRun()).model,
 			Message.CompletedTest({
 				isSending: false,
-				key: "",
+				key,
 				result: Result.fail({ title: "Bad", message: "The query timed out." }),
 			}),
 		)
 		expect(dryRun.outMessage).toMatchObject({ title: "Couldn't preview rule" })
+	})
+
+	test("a test answer for a form other than the one in flight is dropped, with no toast", () => {
+		const draft = run(opened({ template: "anomaly", serviceName: "checkout" }), [
+			Message.ChangedField({ field: "name", value: "Checkout anomalies" }),
+		])
+		const running = pageUpdate(draft, Message.ClickedDryRun()).model
+		const stale = pageUpdate(
+			running,
+			Message.CompletedTest({
+				isSending: false,
+				key: "an-older-form",
+				result: Result.fail({ title: "Bad", message: "The query timed out." }),
+			}),
+		)
+		expect(stale.outMessage).toBeUndefined()
+		expect(stale.model.test).toEqual(running.test)
+		const idle = pageUpdate(
+			draft,
+			Message.CompletedTest({
+				isSending: false,
+				key: running.test?.key ?? "",
+				result: Result.fail({ title: "Bad", message: "The query timed out." }),
+			}),
+		)
+		expect(idle.outMessage).toBeUndefined()
 	})
 
 	test("a tiered threshold rule keeps one destination on both tiers and saves", () => {

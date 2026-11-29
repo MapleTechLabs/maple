@@ -1,3 +1,4 @@
+import * as Dialog from "@maple/views/ui/dialog"
 import { OrgId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
 import { Timestamp, type V2AwsConnection, type V2AwsIntegration } from "@maple/domain/http/v2"
@@ -676,17 +677,24 @@ describe("aws card", () => {
 		expect(names(dismissed.commands)).toEqual(["WriteAwsRemovedStacks"])
 	})
 
-	test("a disconnect that lands after another was opened leaves that one alone", () => {
+	test("while a disconnect is out its dialog stays open on its account, and its answer closes it", () => {
 		const other = Schema.decodeSync(AwsConnectionId)("028f2b3c-4d5e-4f70-8192-a3b4c5d6e7f8")
 		const confirming = pageUpdate(
 			withStatus(entered(), [connection(), connection({ id: other })]),
 			awsMsg(AwsMessage.ClickedAwsDisconnect({ id: connectionId })),
 		).model
 		const sent = pageUpdate(confirming, awsMsg(AwsMessage.ConfirmedAwsDisconnect())).model
+		const escaped = pageUpdate(
+			sent,
+			awsMsg(AwsMessage.GotAwsDisconnectDialogMessage({ message: Dialog.Message.PressedEscape() })),
+		).model
+		expect(escaped.awsCard.disconnectDialog.isOpen).toBe(true)
 		const reopened = pageUpdate(
-			pageUpdate(sent, awsMsg(AwsMessage.ClickedAwsSetup({ id: other }))).model,
+			pageUpdate(escaped, awsMsg(AwsMessage.ClickedAwsSetup({ id: other }))).model,
 			awsMsg(AwsMessage.ClickedAwsDisconnect({ id: other })),
 		).model
+		expect(reopened.awsCard.disconnect).toEqual({ _tag: "Disconnecting", id: connectionId })
+		expect(names(pageUpdate(reopened, awsMsg(AwsMessage.ConfirmedAwsDisconnect())).commands)).toEqual([])
 		const done = pageUpdate(
 			reopened,
 			awsMsg(
@@ -701,8 +709,8 @@ describe("aws card", () => {
 				}),
 			),
 		).model
-		expect(done.awsCard.disconnectId).toBe(other)
-		expect(done.awsCard.disconnectDialog.isOpen).toBe(true)
+		expect(done.awsCard.disconnect).toEqual({ _tag: "Confirming", id: connectionId })
+		expect(done.awsCard.disconnectDialog.isOpen).toBe(false)
 		expect(done.awsCard.setupId).toBe(other)
 	})
 

@@ -1269,7 +1269,9 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		},
 		ClickedConfirmDeleteDestination: () => confirmDelete(model),
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.confirmDeleteId !== null && model.deletingDestinationIds.includes(model.confirmDeleteId)
+			model.confirmDeleteId !== null &&
+			model.deletingDestinationIds.includes(model.confirmDeleteId) &&
+			Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
 		FailedLoadProviderLogo: ({ type }) =>
@@ -1329,7 +1331,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ClickedConfirmDeleteChain: () => confirmDeleteChain(model),
 		CompletedDeleteChain: ({ chainId, result }) => deletedChain(model, context, chainId, result),
 		GotDeleteChainDialogMessage: ({ message: child }) =>
-			model.deletingChainId !== null
+			model.deletingChainId !== null && Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteChainDialog(model, Dialog.update(model.deleteChainDialog, child)),
 		CompletedFetchSchedules: ({ key, readAtMs, result }) => ({
@@ -1347,7 +1349,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		CompletedDeleteSchedule: ({ scheduleId, result }) =>
 			deletedSchedule(model, context, scheduleId, result),
 		GotDeleteScheduleDialogMessage: ({ message: child }) =>
-			model.deletingScheduleId !== null
+			model.deletingScheduleId !== null && Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteScheduleDialog(model, Dialog.update(model.deleteScheduleDialog, child)),
 		ClickedRetrySlos: () => {
@@ -1440,7 +1442,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ClickedConfirmDeleteWindow: () => confirmDeleteWindow(model),
 		CompletedDeleteWindow: ({ result }) => deletedWindow(model, context, result),
 		GotDeleteWindowDialogMessage: ({ message: child }) =>
-			model.deletingWindowId !== null
+			model.deletingWindowId !== null && Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteWindowDialog(model, Dialog.update(model.deleteWindowDialog, child)),
 		ClickedClearWindowFilter: () => ({
@@ -1449,7 +1451,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		}),
 		ClickedConfirmDeleteMonitor: () => confirmDeleteMonitor(model),
 		GotDeleteMonitorDialogMessage: ({ message: child }) =>
-			model.deletingMonitorId !== null
+			model.deletingMonitorId !== null && Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteMonitorDialog(model, Dialog.update(model.deleteMonitorDialog, child)),
 		CompletedDeleteMonitor: ({ result }) => {

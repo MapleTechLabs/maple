@@ -197,7 +197,7 @@ export const DeleteIncident = Command.define("DeleteStatusPageIncident", {
 	execute: ({ incidentId }) =>
 		deleteIncident(incidentId).pipe(
 			Effect.result,
-			Effect.map((result) => Message.CompletedDeleteIncident({ result })),
+			Effect.map((result) => Message.CompletedDeleteIncident({ incidentId, result })),
 		),
 })
 

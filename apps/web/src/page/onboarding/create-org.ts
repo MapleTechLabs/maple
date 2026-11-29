@@ -3,6 +3,7 @@ import { UnauthorizedError } from "@maple/domain/http"
 import { Cause, Effect, Option, Schema, String as Str } from "effect"
 import { Command, Mount, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
+import { defineTaggedUnion } from "foldkit/schema"
 import { suggestOrganizationName } from "./onboarding-org-name"
 import { currentRegion } from "../../platform/region"
 import {
@@ -24,20 +25,28 @@ import { startDitherField } from "@maple/views/ui/dither-field"
 // `/org-required`: a signed-in user with no organization names their first one (the name guessed from
 // their email), picks its region, or joins an organization that already invited them.
 
+/**
+ * One thing at a time. `Created`: Clerk made the org but `setActive` has not landed; it keeps the
+ * name and region it was made with, so Create only retries opening that org, in its own region.
+ */
+export const Phase = defineTaggedUnion({
+	Idle: {},
+	Creating: { name: Schema.String, region: MapleRegion },
+	Created: { orgId: Schema.String, name: Schema.String, region: MapleRegion, isOpening: Schema.Boolean },
+	Joining: { id: Schema.String },
+	Opening: { id: Schema.String },
+})
+export type Phase = typeof Phase.Type
+
 export const Model = Schema.TaggedStruct("OrgRequired", {
 	name: Schema.String,
 	/** The work domain the suggested name came from, for the hint under the field. */
 	suggestedFrom: Schema.NullOr(Schema.String),
 	region: MapleRegion,
-	isCreating: Schema.Boolean,
+	phase: Phase,
 	errorMessage: Schema.NullOr(Schema.String),
 	/** `null` until Clerk answers; a failed read shows none. */
 	invitations: Schema.NullOr(Schema.Array(UserInvitation)),
-	joiningId: Schema.NullOr(Schema.String),
-	/** An org the user already belongs to, being opened (`setActive` then its region's app). */
-	openingId: Schema.NullOr(Schema.String),
-	/** Created, but not opened yet (Clerk refused `setActive`): Create retries opening it, never a second org. */
-	createdOrgId: Schema.NullOr(Schema.String),
 	/** Clerk could not list the invitations, so their absence says nothing. */
 	invitationsError: Schema.NullOr(Schema.String),
 })
@@ -144,50 +153,72 @@ export const init = (maybeUser: Option.Option<ClerkUser>): Result => {
 			name: suggestion.name,
 			suggestedFrom: suggestion.domain,
 			region: currentRegion,
-			isCreating: false,
+			phase: Phase.Idle(),
 			errorMessage: null,
 			invitations: null,
-			joiningId: null,
-			openingId: null,
-			createdOrgId: null,
 			invitationsError: null,
 		}),
 		commands: [LoadInvitations()],
 	}
 }
 
-const isBusy = (model: Model): boolean =>
-	model.isCreating || model.joiningId !== null || model.openingId !== null
+/** A write or a page leave is out: every other action waits for it. */
+export const isBusy = (phase: Phase): boolean =>
+	phase._tag === "Created" ? phase.isOpening : phase._tag !== "Idle"
+
+/** The name and region are fixed once a create starts, and stay so for the org it made. */
+export const isOrgFixed = (phase: Phase): boolean => phase._tag === "Creating" || phase._tag === "Created"
 
 export const update = (model: Model, message: Message): Result =>
 	Message.match<Result>(message, {
-		ChangedName: ({ value }) => ({ model: { ...model, name: value, errorMessage: null } }),
-		PickedRegion: ({ region }) => (isBusy(model) ? { model } : { model: { ...model, region } }),
-		SubmittedCreate: () =>
-			isBusy(model) || Str.trim(model.name) === ""
+		ChangedName: ({ value }) =>
+			isOrgFixed(model.phase) ? { model } : { model: { ...model, name: value, errorMessage: null } },
+		PickedRegion: ({ region }) =>
+			isBusy(model.phase) || isOrgFixed(model.phase) ? { model } : { model: { ...model, region } },
+		SubmittedCreate: () => {
+			const { phase } = model
+			if (isBusy(phase)) return { model }
+			if (phase._tag === "Created")
+				return {
+					model: { ...model, phase: { ...phase, isOpening: true }, errorMessage: null },
+					commands: [LeaveFor({ orgId: phase.orgId, targetUrl: createdTargetOf(phase.region) })],
+				}
+			const name = Str.trim(model.name)
+			return name === ""
 				? { model }
 				: {
-						model: { ...model, isCreating: true, errorMessage: null },
-						commands: [
-							model.createdOrgId === null
-								? CreateOrganization({ name: model.name, region: model.region })
-								: LeaveFor({
-										orgId: model.createdOrgId,
-										targetUrl: createdTargetOf(model.region),
-									}),
-						],
+						model: {
+							...model,
+							phase: Phase.Creating({ name: model.name, region: model.region }),
+							errorMessage: null,
+						},
+						commands: [CreateOrganization({ name: model.name, region: model.region })],
+					}
+		},
+		SucceededCreate: ({ orgId }) => {
+			const { phase } = model
+			if (phase._tag !== "Creating") return { model }
+			return {
+				model: {
+					...model,
+					name: phase.name,
+					region: phase.region,
+					phase: Phase.Created({ orgId, name: phase.name, region: phase.region, isOpening: true }),
+				},
+				commands: [LeaveFor({ orgId, targetUrl: createdTargetOf(phase.region) })],
+			}
+		},
+		FailedCreate: ({ message: failure }) =>
+			model.phase._tag !== "Creating"
+				? { model }
+				: {
+						model: {
+							...model,
+							phase: Phase.Idle(),
+							errorMessage:
+								Str.trim(failure) || "Couldn't create your organization. Try again.",
+						},
 					},
-		SucceededCreate: ({ orgId }) => ({
-			model: { ...model, createdOrgId: orgId },
-			commands: [LeaveFor({ orgId, targetUrl: createdTargetOf(model.region) })],
-		}),
-		FailedCreate: ({ message: failure }) => ({
-			model: {
-				...model,
-				isCreating: false,
-				errorMessage: Str.trim(failure) || "Couldn't create your organization. Try again.",
-			},
-		}),
 		LoadedInvitations: ({ invitations }) => ({
 			model: { ...model, invitations, invitationsError: null },
 		}),
@@ -199,34 +230,45 @@ export const update = (model: Model, message: Message): Result =>
 			},
 		}),
 		ClickedJoin: ({ invitationId }) =>
-			isBusy(model)
+			isBusy(model.phase) || model.phase._tag === "Created"
 				? { model }
 				: {
-						model: { ...model, joiningId: invitationId, errorMessage: null },
+						model: { ...model, phase: Phase.Joining({ id: invitationId }), errorMessage: null },
 						commands: [JoinInvitation({ invitationId })],
 					},
 		// An invited org may live in another region: the reload lands on its wrong-region notice, one click from there.
-		SucceededJoin: ({ orgId }) => ({ model, commands: [LeaveFor({ orgId, targetUrl: null })] }),
-		FailedJoin: ({ message: failure }) => ({
-			model: {
-				...model,
-				joiningId: null,
-				errorMessage: Str.trim(failure) || "Couldn't join that organization. Try again.",
-			},
-			// Accepted in another tab: the re-read drops the row, and the org shows up among the user's own.
-			commands: [LoadInvitations()],
-		}),
-		ClickedOpen: ({ orgId, targetUrl }) =>
-			isBusy(model)
+		SucceededJoin: ({ orgId }) =>
+			model.phase._tag !== "Joining"
+				? { model }
+				: { model, commands: [LeaveFor({ orgId, targetUrl: null })] },
+		FailedJoin: ({ message: failure }) =>
+			model.phase._tag !== "Joining"
 				? { model }
 				: {
-						model: { ...model, openingId: orgId, errorMessage: null },
+						model: {
+							...model,
+							phase: Phase.Idle(),
+							errorMessage: Str.trim(failure) || "Couldn't join that organization. Try again.",
+						},
+						// Accepted in another tab: the re-read drops the row, and the org shows up among the user's own.
+						commands: [LoadInvitations()],
+					},
+		ClickedOpen: ({ orgId, targetUrl }) =>
+			isBusy(model.phase) || model.phase._tag === "Created"
+				? { model }
+				: {
+						model: { ...model, phase: Phase.Opening({ id: orgId }), errorMessage: null },
 						commands: [LeaveFor({ orgId, targetUrl })],
 					},
 		ClickedSignOut: () => ({ model, commands: [SignOut()] }),
 		CompletedLeave: () => ({ model }),
+		// A created org stays the one Create opens; anything else goes back to idle.
 		FailedLeave: ({ message: failure }) => ({
-			model: { ...model, isCreating: false, joiningId: null, openingId: null, errorMessage: failure },
+			model: {
+				...model,
+				phase: model.phase._tag === "Created" ? { ...model.phase, isOpening: false } : Phase.Idle(),
+				errorMessage: failure,
+			},
 		}),
 		CompletedMountDitherField: () => ({ model }),
 	})

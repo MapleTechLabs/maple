@@ -148,7 +148,9 @@ export const update = (model: Model, message: Message): Return =>
 			if (child._tag === "PressedEscape" && model.isEscapeConsumed) {
 				return { model: { ...model, isEscapeConsumed: false } }
 			}
-			return model.write !== "Idle" ? { model } : liftDialog(model, Dialog.update(model.dialog, child))
+			return model.write !== "Idle" && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.dialog, child))
 		},
 		GotServiceMessage: ({ message: child }) => {
 			const step = Combobox.update(model.service, child)

@@ -526,7 +526,7 @@ export const deleteIncidentDialog = (model: Model, step: ReturnType<typeof Dialo
 }
 
 export const askDeleteIncident = (model: Model, incidentId: StatusPageIncidentId): Return =>
-	Arr.some(incidentsOf(model), (incident) => incident.id === incidentId)
+	!model.isDeletingIncident && Arr.some(incidentsOf(model), (incident) => incident.id === incidentId)
 		? deleteIncidentDialog(
 				{ ...model, confirmDeleteIncidentId: incidentId },
 				Dialog.open(model.deleteIncidentDialog),
@@ -543,13 +543,13 @@ export const confirmDeleteIncident = (model: Model): Return => {
 /** A deleted incident leaves the page: its panel closes and the list is read again. */
 export const deletedIncident = (
 	model: Model,
+	removedId: StatusPageIncidentId,
 	result: Result.Result<void, LoadFailure>,
 	context: PageContext,
 ): Return => {
 	const settled = { ...model, isDeletingIncident: false }
 	return Result.match(result, {
 		onSuccess: (): Return => {
-			const removedId = model.confirmDeleteIncidentId
 			const removed = Arr.findFirst(incidentsOf(model), (row) => row.id === removedId)
 			const closed = deleteIncidentDialog(settled, Dialog.close(settled.deleteIncidentDialog))
 			const isShown =

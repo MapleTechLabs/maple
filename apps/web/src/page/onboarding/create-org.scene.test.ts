@@ -1,5 +1,6 @@
 import { OrgId } from "@maple/domain"
-import { Option } from "effect"
+import { MapleRegion } from "@maple/domain/organization-regions"
+import { Array as Arr, Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import {
 	click,
@@ -14,7 +15,7 @@ import {
 	text,
 	type,
 } from "foldkit/scene"
-import { describe, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import { currentRegion } from "../../platform/region"
 import type { ClerkOrganization } from "../../platform/clerk"
 import {
@@ -127,6 +128,33 @@ describe("create your first organization", () => {
 			Command.expectExact(LeaveFor({ orgId: "org_acme", targetUrl: null })),
 			Command.resolve(LeaveFor, Message.CompletedLeave()),
 		)
+	})
+
+	test("a created org reopens in the region it was made in, whatever is picked after", () => {
+		const other =
+			MapleRegion.literals[0] === currentRegion ? MapleRegion.literals[1] : MapleRegion.literals[0]
+		const created = Arr.reduce(
+			[
+				Message.SubmittedCreate(),
+				Message.SucceededCreate({ orgId: "org_acme" }),
+				Message.FailedLeave({ message: "Couldn't open that organization." }),
+				Message.PickedRegion({ region: other }),
+				Message.ChangedName({ value: "Other" }),
+			],
+			init(user).model,
+			(model, message) => update(model, message).model,
+		)
+		expect(created.region).toBe(currentRegion)
+		expect(created.name).toBe("Acme")
+		expect(update(created, Message.SubmittedCreate()).commands).toMatchObject([
+			{ name: "OpenFirstOrganization", args: { orgId: "org_acme", targetUrl: null } },
+		])
+	})
+
+	test("a create answer with no create out is dropped", () => {
+		const idle = init(user).model
+		expect(update(idle, Message.SucceededCreate({ orgId: "org_acme" })).commands ?? []).toEqual([])
+		expect(update(idle, Message.FailedCreate({ message: "late" })).model.errorMessage).toBeNull()
 	})
 
 	test("a failed invitation read says so instead of looking like none", () => {
