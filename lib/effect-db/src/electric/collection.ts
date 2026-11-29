@@ -5,7 +5,7 @@ import { BTreeIndex } from "@tanstack/db"
 import type { ElectricCollectionUtils, Txid } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import { Effect, type ManagedRuntime, Random, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, type ManagedRuntime, Random, Schema, String as Str } from "effect"
 import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
@@ -77,18 +77,38 @@ type BackoffState =
 	| { readonly _tag: "Retrying"; readonly retryCount: number; readonly delayMs: number }
 	| { readonly _tag: "Stopped" }
 
+/** A stream's backoff: the onError handler, and the hooks its fetch client calls. */
+export interface SyncBackoff {
+	readonly onError: OnErrorHandler
+	/** An ok response's body was read in full; it still has to be parsed and applied. */
+	readonly onResponseRead: () => void
+	/** The client began reading a later body, so it applied the response read before it. */
+	readonly onResponseStarted: () => void
+	/** The client sent a request (a retry, the next poll, or a prefetch). */
+	readonly onRequest: () => void
+}
+
 /**
- * Creates an onError handler with exponential backoff.
+ * Creates an onError handler with exponential backoff. A processed response restores the
+ * budget, so a stream that recovers between intermittent errors never runs it out.
  */
-export function createBackoffOnError(
+export function createSyncBackoff(
 	collectionId: string | undefined,
 	backoffConfig: Required<BackoffConfig>,
 	runtime: ManagedRuntime.ManagedRuntime<unknown, unknown> | undefined,
 	userOnError?: OnErrorHandler,
-): OnErrorHandler {
+): SyncBackoff {
 	const initial: BackoffState = { _tag: "Retrying", retryCount: 0, delayMs: backoffConfig.initialDelayMs }
 	let state: BackoffState = initial
 	let resetTimeout: ReturnType<typeof setTimeout> | null = null
+	// Credit for the last fully read ok body. Invariants:
+	// - "read": its parse or apply may still fail, so an onError now discards the credit
+	//   (malformed 200s keep counting and stop at maxRetries).
+	// - "requested": the client sent a request since, so it processed that body; an onError now
+	//   is a transport failure and restores the budget before counting itself.
+	// - Starting the next body redeems the credit too, which covers prefetched chunks that
+	//   skip the wrapper. Subset snapshots never touch it, and Stopped stays terminal.
+	let credit: "none" | "read" | "requested" = "none"
 
 	// Read through a call: another onError may change `state` across an await.
 	const current = (): BackoffState => state
@@ -110,7 +130,27 @@ export function createBackoffOnError(
 		cancelReset()
 	}
 
-	return async (error) => {
+	const onResponseRead = () => {
+		credit = "read"
+	}
+	const onRequest = () => {
+		if (credit === "read") credit = "requested"
+	}
+
+	// Stopped stays terminal; a Retrying stream whose last response was processed starts over.
+	const redeem = () => {
+		credit = "none"
+		if (state._tag !== "Retrying" || state === initial) return
+		state = initial
+		cancelReset()
+	}
+	const onResponseStarted = () => {
+		if (credit !== "none") redeem()
+	}
+
+	const onError: OnErrorHandler = async (error) => {
+		if (credit === "requested") redeem()
+		credit = "none"
 		if (state._tag === "Stopped") return
 		const retryCount = state.retryCount + 1
 		state = { ...state, retryCount }
@@ -183,6 +223,61 @@ export function createBackoffOnError(
 		}
 
 		return {}
+	}
+
+	return { onError, onResponseRead, onResponseStarted, onRequest }
+}
+
+/** Only a query parameter named `subset__*` marks a snapshot, not the text in a table name or filter. */
+const hasSubsetParam = (url: string): boolean =>
+	Arr.some(
+		Arr.fromIterable(new URL(url, "http://localhost").searchParams.keys()),
+		Str.startsWith("subset__"),
+	)
+
+/**
+ * Wraps a fetch to report when the client starts reading an ok body and when it has read all of it.
+ * Prefetched chunks skip the wrapper when consumed, so the body read, not the request, marks progress.
+ */
+export function fetchReportingProgress(
+	fetchClient: typeof fetch,
+	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead" | "onRequest">,
+): typeof fetch {
+	return (input, init) => {
+		// Subset snapshots (GET with subset__ params, or POST) run beside the stream loop, which only
+		// sends GETs, so their requests and reads say nothing about it.
+		const method = init?.method ?? (input instanceof Request ? input.method : "GET")
+		const url = input instanceof Request ? input.url : String(input)
+		const snapshot = Str.toUpperCase(method) !== "GET" || hasSubsetParam(url)
+		if (!snapshot) backoff.onRequest()
+		return fetchClient(input, init).then((response) => {
+			if (!response.ok || snapshot) return response
+			// A bodyless ok (a live 204) has nothing to parse, so it is read and processed at once.
+			if (response.body === null) {
+				backoff.onResponseStarted()
+				backoff.onResponseRead()
+				return response
+			}
+			const reader = response.body.getReader()
+			let started = false
+			// highWaterMark 0: pull runs only when the client reads, never ahead of it.
+			const reported = new ReadableStream<Uint8Array>(
+				{
+					pull: (controller) => {
+						if (!started) backoff.onResponseStarted()
+						started = true
+						return reader.read().then((chunk) => {
+							if (!chunk.done) return controller.enqueue(chunk.value)
+							controller.close()
+							backoff.onResponseRead()
+						})
+					},
+					cancel: (reason) => reader.cancel(reason),
+				},
+				{ highWaterMark: 0 },
+			)
+			return new Response(reported, response)
+		})
 	}
 }
 
@@ -281,14 +376,18 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 		? { ...DEFAULT_BACKOFF_CONFIG, ...(typeof config.backoff === "object" ? config.backoff : undefined) }
 		: DEFAULT_BACKOFF_CONFIG
 
-	const modifiedSyncOptions = backoffEnabled
+	const backoff = backoffEnabled
+		? createSyncBackoff(config.id, backoffConfig, config.runtime, config.shapeOptions.onError)
+		: undefined
+	const modifiedSyncOptions = backoff
 		? {
 				...config.shapeOptions,
-				onError: createBackoffOnError(
-					config.id,
-					backoffConfig,
-					config.runtime,
-					config.shapeOptions.onError,
+				onError: backoff.onError,
+				fetchClient: fetchReportingProgress(
+					config.shapeOptions.fetchClient ??
+						// @effect-diagnostics-next-line globalFetch:off -- the sync client takes a plain fetch function
+						((input, init) => globalThis.fetch(input, init)),
+					backoff,
 				),
 			}
 		: config.shapeOptions
