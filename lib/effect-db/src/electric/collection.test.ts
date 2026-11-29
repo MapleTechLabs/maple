@@ -61,4 +61,28 @@ describe("createBackoffOnError", () => {
 		expect(await onError(unauthorized)).toBeUndefined()
 		expect(failed).toEqual([{ collectionId: "alerts" }])
 	})
+
+	it("stays stopped after an auth failure, even once an earlier reset timer fires", async () => {
+		const target = new EventTarget()
+		vi.stubGlobal("window", target)
+		let failures = 0
+		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
+			failures += 1
+		})
+		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
+		expect(await fail(onError)).toEqual({})
+		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
+		expect(await onError(unauthorized)).toBeUndefined()
+
+		await vi.advanceTimersByTimeAsync(config.resetTimeoutMs * 2)
+		expect(await fail(onError)).toBeUndefined()
+		expect(failures).toBe(1)
+	})
+
+	it("stays stopped after a schema validation error", async () => {
+		const onError = createBackoffOnError("alerts", { ...config, maxRetries: 5 }, undefined)
+		const schemaError = Object.assign(new Error("bad row"), { name: "SchemaValidationError" })
+		expect(await onError(schemaError)).toBeUndefined()
+		expect(await fail(onError)).toBeUndefined()
+	})
 })

@@ -90,6 +90,8 @@ export function createBackoffOnError(
 	let state: BackoffState = initial
 	let resetTimeout: ReturnType<typeof setTimeout> | null = null
 
+	// Read through a call: another onError may change `state` across an await.
+	const current = (): BackoffState => state
 	const cancelReset = () => {
 		if (resetTimeout !== null) clearTimeout(resetTimeout)
 		resetTimeout = null
@@ -101,6 +103,11 @@ export function createBackoffOnError(
 			resetTimeout = null
 			if (state._tag === "Retrying") state = initial
 		}, backoffConfig.resetTimeoutMs)
+	}
+	// Terminal: a reset scheduled by an earlier retry must not revive a stopped stream.
+	const stop = () => {
+		state = { _tag: "Stopped" }
+		cancelReset()
 	}
 
 	return async (error) => {
@@ -116,6 +123,7 @@ export function createBackoffOnError(
 				collectionId,
 				status: 401,
 			})
+			stop()
 			dispatchSyncFailed(collectionId)
 			return
 		}
@@ -126,14 +134,13 @@ export function createBackoffOnError(
 				collectionId,
 				errorName,
 			})
+			stop()
 			dispatchSyncFailed(collectionId)
 			return
 		}
 
 		if (retryCount > backoffConfig.maxRetries) {
-			// A reset scheduled by an earlier retry must not revive a spent budget.
-			state = { _tag: "Stopped" }
-			cancelReset()
+			stop()
 			logVia(runtime, Effect.logError("Max retries exceeded, stopping sync"), {
 				collectionId,
 				maxRetries: backoffConfig.maxRetries,
@@ -162,10 +169,10 @@ export function createBackoffOnError(
 
 		await Effect.runPromise(Effect.sleep(delay))
 
-		if (state._tag === "Retrying") {
-			const delayMs = Math.min(state.delayMs * backoffConfig.multiplier, backoffConfig.maxDelayMs)
-			state = { ...state, delayMs }
-		}
+		// Another error may have stopped the stream during the sleep.
+		if (current()._tag === "Stopped") return
+		const delayMs = Math.min(state.delayMs * backoffConfig.multiplier, backoffConfig.maxDelayMs)
+		state = { ...state, delayMs }
 		scheduleReset()
 
 		if (userOnError) {
