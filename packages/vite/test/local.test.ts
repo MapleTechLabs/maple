@@ -354,4 +354,32 @@ describe("mapleLocal", () => {
 		await waitFor(() => stops().length > 0)
 		expect(stops()).toHaveLength(1)
 	}, 15_000)
+
+	it("lets a second dev server start on its own free port when the shared start's port is taken", async () => {
+		const taken = createHttpServer()
+		others.push(taken)
+		await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve))
+		const address = taken.address()
+		const takenPort =
+			typeof address === "object" && address !== null ? (address satisfies AddressInfo).port : 0
+		const free = createHttpServer()
+		await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve))
+		const freeAddress = free.address()
+		const freePort =
+			typeof freeAddress === "object" && freeAddress !== null
+				? (freeAddress satisfies AddressInfo).port
+				: 0
+		await new Promise<void>((resolve) => free.close(() => resolve()))
+
+		const [first, second] = await Promise.all([
+			startVite({ port: takenPort }),
+			startVite({ port: freePort }),
+		])
+		await waitFor(() => starts().length > 0)
+		const args = starts()[0]?.args ?? []
+		expect(args[args.indexOf("--port") + 1]).toBe(String(freePort))
+		expect(starts()).toHaveLength(1)
+		expect(await browserEndpoint(second)).toBe(JSON.stringify(`http://127.0.0.1:${freePort}`))
+		expect(await browserEndpoint(first)).not.toBe(JSON.stringify(`http://127.0.0.1:${takenPort}`))
+	}, 15_000)
 })

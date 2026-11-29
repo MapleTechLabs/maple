@@ -384,7 +384,8 @@ const acquire = (
 		if (existing === undefined) return yield* startFor(options, root, key, dataDir)
 		if (existing._tag === "Starting") {
 			existing.refs += 1
-			return yield* Deferred.await(existing.result)
+			// A failed shared start already cleared its claim, so retry with this caller's own options.
+			return yield* Deferred.await(existing.result).pipe(Effect.catch(() => acquire(options, root)))
 		}
 		const child = existing.child
 		if (child !== undefined) {
