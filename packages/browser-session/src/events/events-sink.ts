@@ -1,7 +1,8 @@
 import { startBaselineCapture } from "../capture/baseline"
 import { formatCHDateTime } from "./meta-row"
 import type { IngestConfig } from "../platform/transport"
-import { postSessionEvents } from "../platform/transport"
+import type { SessionEventsPart } from "../platform/transport"
+import { postSessionEventParts } from "../platform/transport"
 import { approximateSize } from "../platform/approximate-size"
 import { patchMethod } from "../capture/patch"
 import { markActivity, noteNavigation } from "../session/session"
@@ -113,6 +114,45 @@ const SINK_KEY = "__MAPLE_SESSION_EVENT_SINK__"
 interface SinkHolder {
 	sessionId: string
 	sink: SessionEventSink
+	/**
+	 * Stop the sink and pass every row it still holds, now or once its POSTs answer, to `heir`.
+	 * Absent on a holder published by an SDK copy that predates it.
+	 */
+	retire?: (heir: Heir) => void
+	/** Endpoint and key the rows were collected for: a heir must post to the same one. */
+	channel?: string
+}
+
+type Row = Record<string, unknown>
+
+/**
+ * What a rotated-out sink still owes ingest, with the backoff ingest asked of it.
+ * `unsent` rows were never attempted, so they keep their one retry.
+ */
+interface Leftovers {
+	readonly retry: ReadonlyArray<Row>
+	readonly resend: ReadonlyArray<Row>
+	readonly unsent: ReadonlyArray<Row>
+	readonly retryAt: number
+	readonly retriesInARow: number
+}
+
+type Heir = (leftovers: Leftovers) => void
+
+/**
+ * `Stopping`: stopped, with POSTs still in flight whose unsent rows go to `heir`
+ * (the next session's sink), or are dropped when there is none. `Stopped` keeps
+ * its heir to forward a rotated-out predecessor's late rows. Nothing is ever
+ * re-queued on a stopped sink: no flush would send it.
+ */
+type Lifecycle =
+	| { readonly _tag: "Running" }
+	| { readonly _tag: "Stopping"; readonly heir: Heir | undefined }
+	| { readonly _tag: "Stopped"; readonly heir: Heir | undefined }
+
+/** Rows only ever leave on the channel that collected them, never another init's tenant. */
+function channelOf(config: IngestConfig): string {
+	return JSON.stringify([config.endpoint, config.ingestKey ?? ""])
 }
 
 function holder(): Record<string, SinkHolder | undefined> {
@@ -135,22 +175,21 @@ export function getActiveSink(): SessionEventSink | undefined {
 export function startEventSink(config: IngestConfig, sessionId: string): SessionEventSink {
 	const existing = holder()[SINK_KEY]
 	if (existing && existing.sessionId === sessionId) return existing.sink
-	// A rotated session means a new sink; drain the old one first so its tail
-	// isn't lost.
-	if (existing) {
-		void existing.sink.flush()
-		existing.sink.stop()
-	}
 
+	let lifecycle: Lifecycle = { _tag: "Running" }
+	/** POSTs of either kind awaiting an answer: `Stopping` becomes `Stopped` once they all have. */
+	let postsInFlight = 0
 	let buffer: BufferedEvent[] = []
 	let bufferBytes = 0
 	// Rows whose POST got no response. The next non-keepalive flush sends them
 	// once more, unchanged, so this only holds what failed since the previous
-	// one. A sink that is stopped or unloaded before that flush drops them.
-	let retry: Array<Record<string, unknown>> = []
+	// one. An unload drops them; a session rotation hands them to the next sink.
+	let retry: Array<Row> = []
 	// Rows ingest answered 429 or 5xx for: certainly not stored, so unlike `retry`
 	// they may ride a keepalive flush and survive `pagehide`. Also sent once more.
-	let resend: Array<Record<string, unknown>> = []
+	let resend: Array<Row> = []
+	/** A predecessor's rows that were never attempted: sent as first attempts, ahead of `buffer`. */
+	let inherited: Array<Row> = []
 	/** The one non-keepalive POST in flight, and whether a flush was asked for meanwhile. */
 	let inFlight: Promise<void> | undefined
 	let flushAgain = false
@@ -181,38 +220,119 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 	const pageTarget = typeof globalThis.addEventListener === "function" ? globalThis : undefined
 	for (const type of PAGE_TRANSITIONS) pageTarget?.addEventListener(type, onPageTransition)
 
+	/** Re-queue rows a POST did not get stored: here while running, else to the heir. */
+	const requeue = (rows: {
+		readonly retry: ReadonlyArray<Row>
+		readonly resend: ReadonlyArray<Row>
+	}): void => {
+		if (lifecycle._tag === "Running") {
+			retry = [...rows.retry, ...retry]
+			resend = [...rows.resend, ...resend]
+		} else if (
+			lifecycle._tag === "Stopping" &&
+			(rows.retry.length + rows.resend.length > 0 || backingOff())
+		) {
+			lifecycle.heir?.({ ...rows, unsent: [], retryAt, retriesInARow })
+		}
+	}
+
+	const backingOff = (): boolean => Date.now() < retryAt
+
+	// A POST still in flight needs the page transitions counted until it answers.
+	const detachPageTarget = (): void => {
+		for (const type of PAGE_TRANSITIONS) pageTarget?.removeEventListener(type, onPageTransition)
+	}
+
+	const stopWith = (heir: Heir | undefined): void => {
+		if (lifecycle._tag !== "Running") return
+		lifecycle = postsInFlight > 0 ? { _tag: "Stopping", heir } : { _tag: "Stopped", heir }
+		if (lifecycle._tag === "Stopped") detachPageTarget()
+		// What has not been sent yet is the heir's to send, under the same backoff.
+		const unsent = [...inherited, ...buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))]
+		// The backoff goes along even with no rows: ingest asked the page, not this sink, to wait.
+		if (heir && (retry.length + resend.length + unsent.length > 0 || backingOff()))
+			heir({ retry, resend, unsent, retryAt, retriesInARow })
+		inherited = []
+		buffer = []
+		bufferBytes = 0
+		retry = []
+		resend = []
+	}
+
 	const send = async (keepalive: boolean): Promise<void> => {
+		if (lifecycle._tag !== "Running") return
 		// None while backing off; the page leaving overrides it.
-		if (!keepalive && Date.now() < retryAt) return
-		const fresh = buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))
+		if (!keepalive && backingOff()) return
+		const fresh = [...inherited, ...buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))]
 		// Rows that got no answer never ride a keepalive flush: on the way out there
 		// is no telling a lost batch from one whose answer the page did not wait for.
 		const rows = keepalive ? [...resend, ...fresh] : [...retry, ...resend, ...fresh]
 		if (rows.length === 0) return
 		if (!keepalive) retry = []
 		resend = []
+		inherited = []
 		buffer = []
 		bufferBytes = 0
 		const transitionsAtSend = pageTransitions
-		const outcome = await postSessionEvents(config, rows, keepalive)
-		if (outcome === "refused") {
+		postsInFlight++
+		const parts = await postSessionEventParts(config, rows, keepalive)
+		settle(parts, fresh, keepalive, transitionsAtSend)
+		postAnswered()
+	}
+
+	/** `Stopping` ends with the last POST's answer. */
+	const postAnswered = (): void => {
+		postsInFlight--
+		if (lifecycle._tag !== "Stopping" || postsInFlight > 0) return
+		lifecycle = { _tag: "Stopped", heir: lifecycle.heir }
+		detachPageTarget()
+	}
+
+	const settle = (
+		parts: ReadonlyArray<SessionEventsPart<Row>>,
+		fresh: ReadonlyArray<Row>,
+		keepalive: boolean,
+		transitionsAtSend: number,
+	): void => {
+		if (parts.some(({ outcome }) => outcome === "refused")) {
 			refused = true
 			buffer = []
 			bufferBytes = 0
 			retry = []
+			inherited = []
 			return
 		}
-		if (outcome === "retry") {
+		if (parts.some(({ outcome }) => outcome === "retry")) {
 			retriesInARow++
 			retryAt = Date.now() + Math.min(MAX_RETRY_BACKOFF_MS, RETRY_BACKOFF_MS * 2 ** (retriesInARow - 1))
 		} else {
 			retriesInARow = 0
 		}
-		// Only the rows on their first attempt: an unreachable endpoint must not
-		// turn into a POST every interval. A 429/5xx was not stored, keepalive or not.
-		if (outcome === "retry") resend = [...fresh, ...resend]
-		else if (!keepalive && outcome === "failed" && pageTransitions === transitionsAtSend)
-			retry = [...fresh, ...retry]
+		// Only the rows on their first attempt, and only from the parts that were
+		// not stored: a split keepalive batch can be half accepted. An unreachable
+		// endpoint must not turn into a POST every interval. A 429/5xx was not stored.
+		const firstAttempt = new Set(fresh)
+		const firstIn = (answer: SessionEventsPart<Row>["outcome"]): Array<Row> =>
+			parts.flatMap(({ outcome, rows }) =>
+				outcome === answer ? rows.filter((row) => firstAttempt.has(row)) : [],
+			)
+		const failed = !keepalive && pageTransitions === transitionsAtSend ? firstIn("failed") : []
+		requeue({ retry: failed, resend: firstIn("retry") })
+	}
+
+	/** Take over a rotated-out sink's rows; ahead of this sink's own, they are older. */
+	const adopt: Heir = (leftovers) => {
+		// Rotated again meanwhile: the rows go on to this sink's own heir.
+		if (lifecycle._tag !== "Running") {
+			lifecycle.heir?.(leftovers)
+			return
+		}
+		retry = [...leftovers.retry, ...retry]
+		resend = [...leftovers.resend, ...resend]
+		inherited = [...leftovers.unsent, ...inherited]
+		retryAt = Math.max(retryAt, leftovers.retryAt)
+		retriesInARow = Math.max(retriesInARow, leftovers.retriesInARow)
+		void flush()
 	}
 
 	// One POST at a time: an error loop filling the buffer every few hundred
@@ -299,37 +419,57 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		}
 	}
 
-	// Navigation is observed by the sink rather than by a capture module: page
-	// views have to be counted even when replay is unsampled, and one owner of
-	// the history patch avoids double-counting SPA transitions.
-	const stopNavigation = installNavigationObserver((url) => {
-		emit({ type: "navigation", url })
-	})
-	// Errors and clicks are counted on the same terms, and for the same reason —
-	// see `startBaselineCapture`. Console and network capture stay on the sampled
-	// replay path.
-	const stopBaselineCapture = startBaselineCapture(emit, config.maskAllText, config.isErrorNoise)
-
 	const flushTimer = setInterval(() => void flush(), FLUSH_INTERVAL_MS)
+	let stopNavigation = (): void => {}
+	let stopBaselineCapture = (): void => {}
 
 	const sink: SessionEventSink = {
 		sessionId,
 		emit,
 		flush,
-		stop: () => {
-			clearInterval(flushTimer)
-			for (const type of PAGE_TRANSITIONS) pageTarget?.removeEventListener(type, onPageTransition)
-			stopNavigation()
-			stopBaselineCapture()
-			if (holder()[SINK_KEY]?.sink === sink) holder()[SINK_KEY] = undefined
-		},
+		stop: () => retire(undefined),
 		getPageViews: () => pageViews,
 		getClickCount: () => clickCount,
 		getErrorCount: () => errorCount,
 		ignoreUrl: (url: string) => url.startsWith(`${config.endpoint}/v1/`),
 	}
 
-	holder()[SINK_KEY] = { sessionId, sink }
+	function retire(heir: Heir | undefined): void {
+		stopWith(heir)
+		clearInterval(flushTimer)
+		stopNavigation()
+		stopBaselineCapture()
+		if (holder()[SINK_KEY]?.sink === sink) holder()[SINK_KEY] = undefined
+	}
+
+	// Published before anything is emitted: a listener's `track()` during the initial
+	// navigation must reach this sink, not the predecessor, which would rotate again.
+	const channel = channelOf(config)
+	holder()[SINK_KEY] = { sessionId, sink, retire, channel }
+	// A rotated session's sink hands its tail to this one, which sends it under
+	// the backoff ingest asked for rather than dropping it on a stopped sink.
+	if (existing?.retire && existing.channel === channel) existing.retire(adopt)
+	else if (existing) {
+		// An older SDK copy's sink, or another channel's: it flushes and stops on its own.
+		void existing.sink.flush()
+		existing.sink.stop()
+	}
+
+	// Navigation is observed by the sink rather than by a capture module: page
+	// views have to be counted even when replay is unsampled, and one owner of
+	// the history patch avoids double-counting SPA transitions.
+	stopNavigation = installNavigationObserver((url) => {
+		emit({ type: "navigation", url })
+	})
+	// Errors and clicks are counted on the same terms, and for the same reason:
+	// see `startBaselineCapture`. Console and network capture stay on the sampled
+	// replay path.
+	stopBaselineCapture = startBaselineCapture(emit, config.maskAllText, config.isErrorNoise)
+	// A listener may have stopped this sink during its initial navigation, before these existed.
+	if (lifecycle._tag !== "Running") {
+		stopNavigation()
+		stopBaselineCapture()
+	}
 	drainPending(sink)
 	return sink
 }
