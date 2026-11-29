@@ -101,6 +101,7 @@ interface TargetIncident {
 	readonly resolvedAt: number | null
 	readonly scheduledStart: number | null
 	readonly scheduledEnd: number | null
+	readonly updatedAt: number
 }
 
 const targetColumns = PG.from(StatusPageIncidents).select(($) => ({
@@ -111,6 +112,7 @@ const targetColumns = PG.from(StatusPageIncidents).select(($) => ({
 	resolvedAt: $.resolvedAt,
 	scheduledStart: $.scheduledStart,
 	scheduledEnd: $.scheduledEnd,
+	updatedAt: $.updatedAt,
 }))
 
 /** The real incident an entry targets, if it still exists on this page. */
@@ -162,17 +164,22 @@ const applyToIncident = (db: MapleDb, scope: PageScope, entry: StatusPageOverlay
 		if (Option.isSome(target)) {
 			const existing = target.value
 			const now = yield* Clock.currentTimeMillis
-			// Null keeps the current value; a refused change (other lifecycle, a reopen the
-			// maintenance sweep would advance at once) keeps the status but still posts the words.
-			const status =
+			const allowedAt = (at: number) =>
 				entry.status !== null &&
 				incidentTransitionIssue(existing.kind, existing.status, entry.status, {
 					scheduledStart: existing.scheduledStart,
 					scheduledEnd: existing.scheduledEnd,
-					now,
+					now: at,
 				}) === null
+			// Judged when posted, so a late import keeps a valid start; a change that only held
+			// then reaches the row only if nothing touched it since. A refused one still posts its words.
+			const allowedWhenPosted = allowedAt(Math.min(entry.at, now))
+			const status =
+				entry.status !== null &&
+				(allowedAt(now) || (allowedWhenPosted && existing.updatedAt <= entry.at))
 					? entry.status
 					: existing.status
+			const recordedStatus = entry.status !== null && allowedWhenPosted ? entry.status : status
 			const written = yield* db.run(
 				PG.update(StatusPageIncidents)
 					.set({
@@ -195,7 +202,7 @@ const applyToIncident = (db: MapleDb, scope: PageScope, entry: StatusPageOverlay
 					message: `Incident ${existing.id} changed while importing entry ${entry.id}`,
 					entryId: entry.id,
 				})
-			return { incidentId: existing.id, status }
+			return { incidentId: existing.id, status: recordedStatus }
 		}
 		// No target (or it is gone): open an incident rather than lose the customer's words.
 		const id = StatusPageIncidentId.make(randomUUID())

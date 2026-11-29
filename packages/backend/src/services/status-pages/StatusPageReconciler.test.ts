@@ -697,4 +697,82 @@ describe("status transitions", () => {
 			}).pipe(Effect.provide(testDb.layer)),
 		),
 	)
+
+	const importLateStart = (status: "scheduled" | "completed", slug: string) =>
+		withReconciler(({ testDb, reconciler }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, { id: pageId, slug })
+				const id = SecureRandom.uuidV4Unsafe()
+				// A 2h-ago to 1h-ago window; the operator started it 90 minutes ago, imported only now.
+				yield* seedIncident(testDb, {
+					id,
+					pageId,
+					title: "Database upgrade",
+					kind: "maintenance",
+					status,
+					startedAt: NOW - 2 * HOUR,
+					resolvedAt: status === "completed" ? NOW - HOUR : null,
+					scheduledStart: NOW - 2 * HOUR,
+					scheduledEnd: NOW - HOUR,
+				})
+				if (status === "completed")
+					yield* Effect.promise(() =>
+						executeSql(testDb, `UPDATE status_page_incidents SET updated_at = $2 WHERE id = $1`, [
+							id,
+							DateTime.formatIso(DateTime.makeUnsafe(NOW - HOUR)),
+						]),
+					)
+				const database = yield* Database
+				const scope = { orgId: ORG, pageId, componentIds: [] }
+				yield* database.execute((db) =>
+					importEntry(
+						db,
+						scope,
+						entry({
+							id: SecureRandom.uuidV4Unsafe(),
+							at: NOW - 90 * 60_000,
+							incidentId: id,
+							status: "in_progress",
+						}),
+					),
+				)
+				const [row] = yield* incidentsOf(testDb, pageId)
+				const advanced = yield* reconciler.advanceMaintenance
+				return {
+					afterImport: row?.status,
+					advanced,
+					updates: Arr.map(yield* updatesOf(testDb, id), (u) => [u.source, u.status]),
+				}
+			}).pipe(Effect.provide(testDb.layer)),
+		)
+
+	it.effect("a start posted inside the window but imported after it still starts the maintenance", () =>
+		Effect.gen(function* () {
+			const result = yield* importLateStart("scheduled", "acme-late-start")
+			assert.deepStrictEqual(result, {
+				afterImport: "in_progress",
+				advanced: 1,
+				updates: [
+					["dashboard", "scheduled"],
+					["break_glass", "in_progress"],
+					["auto", "completed"],
+				],
+			})
+		}),
+	)
+
+	it.effect("a late-imported start records its words but never reopens maintenance completed since", () =>
+		Effect.gen(function* () {
+			const result = yield* importLateStart("completed", "acme-late-start-done")
+			assert.deepStrictEqual(result, {
+				afterImport: "completed",
+				advanced: 0,
+				updates: [
+					["dashboard", "completed"],
+					["break_glass", "in_progress"],
+				],
+			})
+		}),
+	)
 })

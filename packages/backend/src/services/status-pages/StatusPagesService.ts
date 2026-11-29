@@ -1580,11 +1580,12 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 				const body = yield* validateUpdateBody(input.body)
 				const componentIds =
 					input.componentIds === undefined ? undefined : [...new Set(input.componentIds)]
-				const now = yield* Clock.currentTimeMillis
 				yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
 							const current = yield* findIncident(db, orgId, incidentId)
+							// Read per attempt: a retry after a concurrent sweep judges against the time now.
+							const now = yield* Clock.currentTimeMillis
 							const issue = incidentTransitionIssue(
 								current.kind,
 								current.status,
