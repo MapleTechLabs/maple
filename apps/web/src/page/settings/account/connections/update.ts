@@ -160,7 +160,9 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedDisconnect: ({ provider, accountId }) =>
 			liftRemove({ ...model, removing: { accountId, provider } }, Dialog.open(model.removeDialog)),
 		GotRemoveDialogMessage: ({ message: child }) =>
-			model.busy !== null ? { model } : liftRemove(model, Dialog.update(model.removeDialog, child)),
+			model.busy !== null && Dialog.isDismissal(child)
+				? { model }
+				: liftRemove(model, Dialog.update(model.removeDialog, child)),
 		ClickedConfirmDisconnect: () => {
 			const removing = model.removing
 			if (removing === null || model.busy !== null) return { model }

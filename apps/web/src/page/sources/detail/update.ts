@@ -522,11 +522,11 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			}),
 		// A pending dialog ignores Escape and Cancel.
 		GotRollDialogMessage: ({ message: inner }) =>
-			model.busy === "roll"
+			model.busy === "roll" && Dialog.isDismissal(inner)
 				? { model }
 				: liftDialog(model, "rollDialog", Dialog.update(model.rollDialog, inner)),
 		GotDeleteDialogMessage: ({ message: inner }) =>
-			model.busy === "delete"
+			model.busy === "delete" && Dialog.isDismissal(inner)
 				? { model }
 				: liftDialog(model, "deleteDialog", Dialog.update(model.deleteDialog, inner)),
 		ConfirmedRoll: () =>

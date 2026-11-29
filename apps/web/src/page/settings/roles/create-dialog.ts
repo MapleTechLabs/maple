@@ -137,7 +137,9 @@ const canSubmit = (model: Model): boolean =>
 export const update = (model: Model, message: Message, entries: ReadonlyArray<RoleEntry>): Return =>
 	Message.match<Return>(message, {
 		GotDialogMessage: ({ message: child }) =>
-			model.isCreating ? { model } : liftDialog(model, Dialog.update(model.dialog, child)),
+			model.isCreating && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.dialog, child)),
 		ChangedName: ({ value }) => ({ model: { ...model, name: value, error: null } }),
 		ChangedDescription: ({ value }) => ({ model: { ...model, description: value } }),
 		GotTemplateMessage: ({ message: child }) => {

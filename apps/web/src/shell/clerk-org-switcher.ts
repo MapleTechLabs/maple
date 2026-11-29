@@ -141,7 +141,9 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 	Message.match<UpdateReturn>(message, {
 		GotMenuMessage: ({ message: child }) => updateMenu(model, child),
 		GotCreateDialogMessage: ({ message: child }) =>
-			model.isCreating ? { model } : withDialog(model, Dialog.update(model.createDialog, child)),
+			model.isCreating && Dialog.isDismissal(child)
+				? { model }
+				: withDialog(model, Dialog.update(model.createDialog, child)),
 		ChangedOrganizationName: ({ value }) => ({ model: modifyFields(model, { name: () => value }) }),
 		GotRegionMessage: ({ message: child }) => {
 			if (model.isCreating) return { model }
