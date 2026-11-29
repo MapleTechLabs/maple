@@ -824,6 +824,221 @@ describe("AlertsService pages that outlive their incident", () => {
 	)
 })
 
+describe("AlertsService pages that land after their incident changed", () => {
+	const fixedTime = 1_710_000_400_000
+	const incidentId = "00000000-0000-4000-8000-000000000601"
+
+	/**
+	 * A PagerDuty incident with one queued page. `resolveWhileSending` resolves the incident while
+	 * the page is at the pager, after its stale check passed, as a tick that won the race would.
+	 */
+	const run = (setup: {
+		readonly eventType: "trigger" | "renotify"
+		readonly lastDeliveredEventType: string | null
+		readonly lastNotifiedAt: number | null
+		readonly resolveWhileSending: boolean
+		/** An all-clear for this destination is already waiting in the outbox. */
+		readonly resolveQueued?: boolean
+	}) => {
+		const testDb = createTestDb(trackedDbs)
+		const actions: Array<string> = []
+		const dedupKeys: Array<string> = []
+		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+			const body: { readonly event_action?: string; readonly dedup_key?: string } = JSON.parse(
+				requestBodyText(init?.body),
+			)
+			actions.push(body.event_action ?? "unknown")
+			dedupKeys.push(body.dedup_key ?? "")
+			if (setup.resolveWhileSending && body.event_action === "trigger") {
+				await executeSql(
+					testDb,
+					"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
+					[incidentId, new Date(fixedTime)],
+				)
+			}
+			return new Response("{}", { status: 202 })
+		}) as typeof fetch
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_late_page")
+			const userId = asUserId("user_late_page")
+			const destination = yield* alerts.createDestination(
+				orgId,
+				userId,
+				adminGrants,
+				new PagerDutyAlertDestinationConfig({
+					type: "pagerduty",
+					name: "On-call",
+					enabled: true,
+					integrationKey: "abcdefghijklmnopqrstuvwxyz012345",
+				}),
+			)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			// Break the rule's stored query so the tick queues nothing of its own.
+			yield* Effect.promise(() =>
+				executeSql(testDb, "update alert_rules set query_spec_json = $1::jsonb where id = $2", [
+					"{}",
+					rule.id,
+				]),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO alert_incidents
+				   (id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+				    comparator, threshold, first_triggered_at, last_triggered_at, dedupe_key,
+				    last_delivered_event_type, last_notified_at, created_at, updated_at)
+				 VALUES ($1, $2, $3, 'k', 'Checkout error rate', '__total__', 'error_rate', 'warning', 'open',
+				    'gt', 5, $4, $4, 'dedupe-late', $5, $6, $4, $4)`,
+					[
+						incidentId,
+						orgId,
+						rule.id,
+						new Date(fixedTime - 120_000),
+						setup.lastDeliveredEventType,
+						setup.lastNotifiedAt === null ? null : new Date(setup.lastNotifiedAt),
+					],
+				),
+			)
+			yield* Effect.promise(() =>
+				insertDeliveryEventRow(testDb, {
+					id: "00000000-0000-4000-8000-000000000602",
+					orgId,
+					incidentId,
+					ruleId: rule.id,
+					destinationId: destination.id,
+					deliveryKey: "late-page",
+					eventType: setup.eventType,
+					attemptNumber: 1,
+					status: "queued",
+					scheduledAt: fixedTime - 500,
+					payloadJson: JSON.stringify({
+						eventType: setup.eventType,
+						incidentId,
+						dedupeKey: "dedupe-late",
+						rule: { id: rule.id, name: "Checkout error rate", severity: "warning" },
+					}),
+				}),
+			)
+			if (setup.resolveQueued === true) {
+				yield* Effect.promise(() =>
+					insertDeliveryEventRow(testDb, {
+						id: "00000000-0000-4000-8000-000000000603",
+						orgId,
+						incidentId,
+						ruleId: rule.id,
+						destinationId: destination.id,
+						deliveryKey: "resolve-waiting",
+						eventType: "resolve",
+						attemptNumber: 1,
+						status: "queued",
+						// Due only after the page, so the page lands first.
+						scheduledAt: fixedTime + 30_000,
+						payloadJson: JSON.stringify({ eventType: "resolve", incidentId }),
+					}),
+				)
+			}
+			// Creating the destination pinged the pager; only what follows is under test.
+			actions.length = 0
+			dedupKeys.length = 0
+			yield* alerts.runSchedulerTick()
+			yield* ticks(alerts, 2)
+			const incident = yield* Effect.promise(() =>
+				queryFirstRow<{ lastDelivered: string | null; lastNotifiedAt: Date | null }>(
+					testDb,
+					`select last_delivered_event_type as "lastDelivered", last_notified_at as "lastNotifiedAt"
+					 from alert_incidents where id = $1`,
+					[incidentId],
+				),
+			)
+			return {
+				actions,
+				dedupKeys,
+				lastDelivered: incident?.lastDelivered ?? null,
+				lastNotifiedAt: incident?.lastNotifiedAt?.getTime() ?? null,
+			}
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+					fetch: fetchImpl,
+				}),
+			),
+		)
+	}
+
+	it.effect("resolves a reminder that landed after its flap-suppressed incident resolved", () =>
+		Effect.gen(function* () {
+			// Flap-suppressed: an inherited anchor and nothing delivered, so the resolve itself sent nothing.
+			const { actions, dedupKeys, lastDelivered } = yield* run({
+				eventType: "renotify",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+			// The all-clear closes the alert the reminder just opened.
+			assert.strictEqual(dedupKeys[1], dedupKeys[0])
+			assert.strictEqual(lastDelivered, "resolve")
+		}),
+	)
+
+	it.effect("sends one all-clear when one is already waiting to go out after the page", () =>
+		Effect.gen(function* () {
+			const { actions } = yield* run({
+				eventType: "trigger",
+				lastDeliveredEventType: "trigger",
+				lastNotifiedAt: fixedTime - 60_000,
+				resolveWhileSending: true,
+				resolveQueued: true,
+			})
+			assert.deepStrictEqual(actions, ["trigger", "resolve"])
+		}),
+	)
+
+	it.effect("sends no all-clear for a page delivered while the incident stays open", () =>
+		Effect.gen(function* () {
+			const { actions, lastDelivered, lastNotifiedAt } = yield* run({
+				eventType: "trigger",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: null,
+				resolveWhileSending: false,
+			})
+			assert.deepStrictEqual(actions, ["trigger"])
+			assert.strictEqual(lastDelivered, "trigger")
+			assert.strictEqual(lastNotifiedAt, fixedTime)
+		}),
+	)
+
+	it.effect("keeps a later notification time when an earlier claim finishes last", () =>
+		Effect.gen(function* () {
+			const later = fixedTime + 600_000
+			const { lastDelivered, lastNotifiedAt } = yield* run({
+				eventType: "trigger",
+				lastDeliveredEventType: "renotify",
+				lastNotifiedAt: later,
+				resolveWhileSending: false,
+			})
+			assert.strictEqual(lastNotifiedAt, later)
+			assert.strictEqual(lastDelivered, "renotify")
+		}),
+	)
+
+	it.effect("records that someone was told even when the anchor is ahead of the claim", () =>
+		Effect.gen(function* () {
+			const later = fixedTime + 600_000
+			const { lastDelivered, lastNotifiedAt } = yield* run({
+				eventType: "trigger",
+				lastDeliveredEventType: null,
+				lastNotifiedAt: later,
+				resolveWhileSending: false,
+			})
+			assert.strictEqual(lastNotifiedAt, later)
+			assert.strictEqual(lastDelivered, "trigger")
+		}),
+	)
+})
+
 describe("AlertsService reminders and acknowledgements", () => {
 	const TICKS = 36
 

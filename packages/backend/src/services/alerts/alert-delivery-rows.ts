@@ -64,6 +64,22 @@ export const acknowledgeDeliveryEventRow = (
 	destinationId: AlertDestinationId,
 	nowMs: number,
 	id: string,
+): AlertDeliveryEventRow => followUpDeliveryEventRow(incident, destinationId, "acknowledge", nowMs, id)
+
+/** The all-clear owed to a destination whose page landed after `incident` resolved. */
+export const lateResolveDeliveryEventRow = (
+	incident: AlertIncidentRow,
+	destinationId: AlertDestinationId,
+	nowMs: number,
+	id: string,
+): AlertDeliveryEventRow => followUpDeliveryEventRow(incident, destinationId, "resolve", nowMs, id)
+
+const followUpDeliveryEventRow = (
+	incident: AlertIncidentRow,
+	destinationId: AlertDestinationId,
+	eventType: "acknowledge" | "resolve",
+	nowMs: number,
+	id: string,
 ): AlertDeliveryEventRow =>
 	queuedDeliveryEventRow({
 		id,
@@ -71,9 +87,9 @@ export const acknowledgeDeliveryEventRow = (
 		incidentId: incident.id,
 		ruleId: incident.ruleId,
 		destinationId,
-		eventType: "acknowledge",
+		eventType,
 		payload: {
-			eventType: "acknowledge",
+			eventType,
 			incidentId: incident.id,
 			incidentStatus: incident.status,
 			dedupeKey: incident.dedupeKey,
@@ -87,6 +103,6 @@ export const acknowledgeDeliveryEventRow = (
 			},
 		},
 		scheduledAt: nowMs,
-		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", nowMs),
+		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, eventType, nowMs),
 		attemptNumber: 1,
 	})

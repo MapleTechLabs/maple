@@ -177,6 +177,7 @@ import {
 } from "./alert-escalation-runs"
 import {
 	acknowledgeDeliveryEventRow,
+	lateResolveDeliveryEventRow,
 	queuedDeliveryEventRow,
 	SKIPPED_POST_PREFIX,
 } from "./alert-delivery-rows"
@@ -2729,6 +2730,107 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			})
 
 			/**
+			 * Records a delivered notification on its incident. Deliveries finish out of order, so an
+			 * earlier claim never moves `lastNotifiedAt` back or overwrites a later event type; the
+			 * first delivery still records one, which is what marks the incident as having told someone.
+			 */
+			const recordIncidentDelivery = (row: AlertDeliveryEventRow, claimTime: number) => {
+				const incidentId = row.incidentId
+				if (incidentId === null || row.eventType === "acknowledge") return Effect.void
+				const columns = AlertIncidents.columns
+				return dbExecute((db) =>
+					db.run(
+						PG.update(AlertIncidents)
+							.set(($) => ({
+								lastDeliveredEventType: PG.caseWhen(
+									[
+										[
+											PG.or(
+												$.lastDeliveredEventType.isNull(),
+												$.lastNotifiedAt.isNull(),
+												$.lastNotifiedAt.lte(claimTime),
+											),
+											PG.typedValue(columns.lastDeliveredEventType, row.eventType),
+										],
+									],
+									$.lastDeliveredEventType,
+								),
+								lastNotifiedAt: PG.greatest(
+									$.lastNotifiedAt,
+									PG.typedValue(columns.lastNotifiedAt, claimTime),
+								),
+								updatedAt: claimTime,
+							}))
+							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId)]),
+					),
+				).pipe(Effect.asVoid)
+			}
+
+			/**
+			 * A page that landed after its incident resolved (it passed the stale check, then the resolve
+			 * won the race). The all-clear, if any, did not cover it, so one is queued for its destination
+			 * unless a resolve sent or claimed after the page landed, or still waiting, already will.
+			 */
+			const resolveLatePage = Effect.fn("AlertsService.resolveLatePage")(function* (
+				row: AlertDeliveryEventRow,
+				landedAt: number,
+			) {
+				const incidentId = row.incidentId
+				if (incidentId === null || (row.eventType !== "trigger" && row.eventType !== "renotify"))
+					return
+				const queued = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const resolved = yield* db.run(
+								PG.from(AlertIncidents)
+									.select()
+									.where(($) => [
+										$.orgId.eq(row.orgId),
+										$.id.eq(incidentId),
+										$.status.neq("open"),
+									])
+									.limit(1),
+							)
+							const incident = Arr.head(resolved)
+							if (Option.isNone(incident)) return false
+							const covering = yield* db.run(
+								PG.from(AlertDeliveryEvents)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(row.orgId),
+										$.incidentId.eq(incidentId),
+										$.destinationId.eq(row.destinationId),
+										$.eventType.eq("resolve"),
+										PG.or(
+											$.status.eq("queued"),
+											PG.and($.status.eq("processing"), $.claimedAt.gte(landedAt)),
+											PG.and($.status.eq("success"), $.attemptedAt.gte(landedAt)),
+										),
+									])
+									.limit(1),
+							)
+							if (covering.length > 0) return false
+							const nowMs = yield* now
+							yield* db.run(
+								PG.insertInto(AlertDeliveryEvents)
+									.values(
+										lateResolveDeliveryEventRow(
+											incident.value,
+											row.destinationId,
+											nowMs,
+											makeUuid(),
+										),
+									)
+									.onConflictDoNothing(),
+							)
+							return true
+						}),
+					),
+				)
+				yield* Effect.annotateCurrentSpan("maple.alert.late_page_resolve_queued", queued)
+			})
+
+			/**
 			 * The pages among `rows` that must no longer go out, with why: a trigger or reminder whose
 			 * incident resolved (or is gone), and an escalation step whose incident was acknowledged.
 			 * Read now, not from the claim batch, which can be a drain old.
@@ -3193,18 +3295,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					}
 
 					// An acknowledgement is not a notification: it must not restart the reminder clock.
-					if (row.incidentId && row.eventType !== "acknowledge") {
-						const incidentId = row.incidentId
-						yield* dbExecute((db) =>
-							db.run(
-								PG.update(AlertIncidents)
-									.set({
-										lastDeliveredEventType: row.eventType,
-										lastNotifiedAt: claimTime,
-										updatedAt: claimTime,
-									})
-									.where(($) => [$.id.eq(incidentId)]),
-							),
+					yield* recordIncidentDelivery(row, claimTime)
+					// A late ticket was already filed as resolved; any other page needs its all-clear.
+					if (staleReason === undefined) {
+						yield* resolveLatePage(row, deliveryEnd).pipe(
+							Effect.retry({ times: 2 }),
+							isolate("A page that landed after its incident resolved could not be resolved", {
+								deliveryKey: row.deliveryKey,
+							}),
 						)
 					}
 
@@ -3476,6 +3574,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					result: { readonly providerMessage: string; readonly providerReference: string | null },
 				) {
 					yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, claimed.length)
+					const landedAt = yield* now
 					yield* Effect.forEach(
 						claimed,
 						(row) =>
@@ -3488,17 +3587,13 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									responseCode: null,
 									errorMessage: null,
 								})
-								const incidentId = row.incidentId
-								if (!held || incidentId === null) return
-								yield* dbExecute((db) =>
-									db.run(
-										PG.update(AlertIncidents)
-											.set({
-												lastDeliveredEventType: row.eventType,
-												lastNotifiedAt: claimTime,
-												updatedAt: claimTime,
-											})
-											.where(($) => [$.id.eq(incidentId)]),
+								if (!held) return
+								yield* recordIncidentDelivery(row, claimTime)
+								yield* resolveLatePage(row, landedAt).pipe(
+									Effect.retry({ times: 2 }),
+									isolate(
+										"A page that landed after its incident resolved could not be resolved",
+										{ deliveryKey: row.deliveryKey },
 									),
 								)
 							}),
@@ -4247,7 +4342,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							Effect.gen(function* () {
 								const updated = yield* db.run(
 									PG.update(AlertIncidents)
-										.set({
+										.set(($) => ({
 											// A rule edit can remap the severity without a transition.
 											...(severity !== openIncident.severity
 												? {
@@ -4266,12 +4361,20 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 											updatedAt: timestamp,
 											// A silenced reminder moves no anchor: nobody heard it. A catch-up moves it
 											// in its own conditional write below.
-											lastNotifiedAt:
-												lifecycle.advanceNotificationAnchor &&
-												silence === null &&
-												!catchUp
-													? timestamp
-													: openIncident.lastNotifiedAt,
+											// Written only when it advances, and never behind a delivery's own stamp.
+											...(lifecycle.advanceNotificationAnchor &&
+											silence === null &&
+											!catchUp
+												? {
+														lastNotifiedAt: PG.greatest(
+															$.lastNotifiedAt,
+															PG.typedValue(
+																AlertIncidents.columns.lastNotifiedAt,
+																timestamp,
+															),
+														),
+													}
+												: undefined),
 											// Any other page sent now (an escalation) settles what a silence held back.
 											...(notifyEvent !== null && !catchUp
 												? { silencedAt: null }
@@ -4281,7 +4384,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 											...(silence !== null && planned !== null && !owed
 												? { silenceId: silence.id, silencedAt: timestamp }
 												: undefined),
-										})
+										}))
 										.where(($) => [$.id.eq(openIncident.id), $.status.eq("open")])
 										.returning("id", "acknowledgedAt"),
 								)
