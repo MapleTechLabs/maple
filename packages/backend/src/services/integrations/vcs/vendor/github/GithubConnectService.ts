@@ -349,6 +349,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				stateRow: OAuthAuthStateRow,
 				detail: Effect.Success<ReturnType<GithubAppClient["Service"]["getInstallation"]>>,
 				isSameOrgReconnect: boolean,
+				observedAt: number,
 			) {
 				const account = detail.account
 				if (account === null) {
@@ -382,6 +383,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 							externalInstallationId: installationId,
 							reason: isSameOrgReconnect ? "updated" : "created",
 							requestId,
+							eventAt: observedAt,
 						})
 						.pipe(
 							Effect.tapError(() =>
@@ -553,6 +555,8 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					)
 				}
 
+				// Dated before the lookup, so a deletion GitHub records after it is the newer event.
+				const observedAt = yield* Clock.currentTimeMillis
 				const detail = yield* githubApp.getInstallation(installationId).pipe(
 					Effect.tapError((error) =>
 						Effect.annotateCurrentSpan({
@@ -611,7 +615,13 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 						)
 					}
 				}
-				return yield* bindInstallation(installationId, stateRow, detail, isSameOrgReconnect)
+				return yield* bindInstallation(
+					installationId,
+					stateRow,
+					detail,
+					isSameOrgReconnect,
+					observedAt,
+				)
 			})
 
 			// One installation the user can see: a connectable choice, an account whose org
@@ -767,6 +777,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					)
 				}
 				const existing = yield* ownedInstallation(stateRow.orgId, installationId)
+				const observedAt = yield* Clock.currentTimeMillis
 				const detail = yield* githubApp.getInstallation(installationId).pipe(
 					Effect.tapError(() =>
 						Effect.annotateCurrentSpan({
@@ -777,7 +788,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					),
 					Effect.mapError(fromGithubError),
 				)
-				yield* bindInstallation(installationId, stateRow, detail, Option.isSome(existing))
+				yield* bindInstallation(installationId, stateRow, detail, Option.isSome(existing), observedAt)
 				return { connected: true }
 			})
 

@@ -66,6 +66,8 @@ export const VcsInstallations = PG.table("vcs_installations", {
 		}),
 		status: PG.column(PG.brand(PG.text, VcsInstallStatus), { default: "active" }),
 		suspendedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "suspended_at" }),
+		/** When the newest status event applied: an older, redelivered event is ignored. */
+		statusChangedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "status_changed_at" }),
 		/** Opt-out: finished CI workflow runs become traces unless the org turns this off. */
 		ciTracesEnabled: PG.column(PG.bool, { name: "ci_traces_enabled", default: true }),
 		/** Opt-out: organization, member and repository changes go to the Security audit log. */

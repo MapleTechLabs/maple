@@ -56,6 +56,7 @@ import {
 } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { WorkflowEventSink } from "@maple/backend/services/integrations/vcs/WorkflowEventSink"
 import { AuditEventSink } from "@maple/backend/services/integrations/vcs/AuditEventSink"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { clampQueueDelaySeconds } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import {
@@ -1552,6 +1553,72 @@ describe("VcsRepository", () => {
 			assert.ok(Schema.is(VcsRepoDecodeError)(findError(exit)))
 		}).pipe(Effect.provide(repoLayer(testDb)))
 	})
+
+	it.effect(
+		"a status transition that loses the race to a concurrent writer decides again on the new row",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			// Runs `write` once, right after the next statement, so the transition's read goes stale.
+			let pendingWrite: string | null = null
+			const racingDb = Layer.effect(
+				Database,
+				Effect.gen(function* () {
+					const inner = yield* Database
+					return {
+						execute: (fn) =>
+							inner.execute(fn).pipe(
+								Effect.tap(() => {
+									const write = pendingWrite
+									if (write === null) return Effect.void
+									pendingWrite = null
+									return Effect.promise(() => executeSql(testDb, write))
+								}),
+							),
+					} satisfies DatabaseApi
+				}),
+			).pipe(Layer.provide(testDb.layer))
+			const layer = VcsRepository.layer.pipe(Layer.provide(racingDb), Layer.provide(testEnv()))
+			return Effect.gen(function* () {
+				const repo = yield* VcsRepository
+				const installation = yield* repo.upsertInstallation({
+					orgId: asOrgId("org_race"),
+					provider: "github",
+					externalInstallationId: "77",
+					accountLogin: "octo",
+					accountType: "organization",
+					externalAccountId: "100",
+					accountAvatarUrl: null,
+					repositorySelection: "all",
+					installedByUserId: asUserId("user_1"),
+				})
+				yield* repo.transitionInstallationStatus(installation.id, "created", 1_000)
+				const markOf = () =>
+					Effect.promise(() =>
+						queryFirstRow<{ status: string; ms: number }>(
+							testDb,
+							`SELECT status, (extract(epoch FROM status_changed_at) * 1000)::float8 AS ms FROM vcs_installations WHERE id = $1`,
+							[installation.id],
+						),
+					)
+
+				// An older suspend lands between the read and the write: the retry still applies the delete.
+				pendingWrite = `UPDATE vcs_installations SET status = 'suspended', status_changed_at = to_timestamp(2) WHERE id = '${installation.id}'`
+				const applied = expectSome(
+					yield* repo.transitionInstallationStatus(installation.id, "deleted", 3_000),
+				)
+				assert.deepStrictEqual([applied.applied, applied.status], [true, "disconnected"])
+				assert.deepStrictEqual(yield* markOf(), { status: "disconnected", ms: 3_000 })
+
+				// A newer reactivation lands in between: the retry sees it and drops the older delete.
+				pendingWrite = `UPDATE vcs_installations SET status = 'active', status_changed_at = to_timestamp(6) WHERE id = '${installation.id}'`
+				const ignored = expectSome(
+					yield* repo.transitionInstallationStatus(installation.id, "deleted", 4_000),
+				)
+				assert.deepStrictEqual([ignored.applied, ignored.status], [false, "active"])
+				assert.deepStrictEqual(yield* markOf(), { status: "active", ms: 6_000 })
+			}).pipe(Effect.provide(layer))
+		},
+	)
 
 	it.effect(
 		"purgeInstallation deletes the installation with its repos + commits, leaving other installations intact",
@@ -4786,6 +4853,142 @@ describe("VcsSyncService orchestrator", () => {
 			},
 		)
 	}
+
+	// Queue jobs can be retried or reordered: a status event older than the last applied
+	// one is ignored, while a newer one (a real reconnect) still applies.
+	const statusJob = (
+		reason: "created" | "updated" | "unsuspend" | "suspend" | "deleted",
+		eventAt: number,
+	) =>
+		Schema.encodeSync(VcsSyncJob)({
+			kind: "installation-sync",
+			provider: "github",
+			externalInstallationId: "42",
+			reason,
+			eventAt,
+		})
+
+	it.effect("a late 'created' processed after 'deleted' does not revive the installation", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* svc.processMessage(statusJob("deleted", 2_000))
+			yield* svc.processMessage(statusJob("created", 1_000))
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "disconnected")
+			assert.strictEqual(sent.length, 0)
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+	})
+
+	it.effect("a reconnect newer than 'deleted' revives the installation and re-syncs", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* svc.processMessage(statusJob("deleted", 1_000))
+			yield* svc.processMessage(statusJob("updated", 2_000))
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "active")
+			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+	})
+
+	for (const [first, second, expected] of [
+		[{ reason: "unsuspend", at: 2_000 }, { reason: "suspend", at: 1_000 }, "active"],
+		[{ reason: "suspend", at: 2_000 }, { reason: "unsuspend", at: 1_000 }, "suspended"],
+	] as const) {
+		it.effect(`swapped ${second.reason}/${first.reason} ends in the newer state (${expected})`, () => {
+			const testDb = createTestDb(trackedDbs)
+			const sent: Array<VcsSyncJob> = []
+			return Effect.gen(function* () {
+				const svc = yield* VcsSyncService
+				const repo = yield* VcsRepository
+				yield* seedInstallation(repo, asOrgId("org_orch"))
+				yield* svc.processMessage(statusJob(first.reason, first.at))
+				yield* svc.processMessage(statusJob(second.reason, second.at))
+				const inst = yield* repo.resolveInstallation("github", "42")
+				assert.ok(Option.isSome(inst))
+				assert.strictEqual(inst.value.status, expected)
+			}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+		})
+	}
+
+	it.effect("a connect superseded by a newer 'deleted' settles its repository discovery as failed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			const installation = yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* repo.upsertInstallation({
+				...installation,
+				repositoryDiscovery: { _tag: "Pending", requestId: "connect-1" },
+			})
+			yield* svc.processMessage(statusJob("deleted", 2_000))
+			yield* svc.processMessage({
+				kind: "installation-sync",
+				provider: "github",
+				externalInstallationId: "42",
+				reason: "created",
+				requestId: "connect-1",
+				eventAt: 1_000,
+			})
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "disconnected")
+			const discovery = yield* discoveryOf(repo)
+			assert.strictEqual(discovery?._tag, "Failed")
+			assert.strictEqual(discovery?.requestId, "connect-1")
+			assert.strictEqual(sent.length, 0)
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+	})
+
+	// The gone verdict is dated when its job started, so a reactivation sent while the
+	// provider call was in flight is newer and still applies.
+	it.effect("a delayed 'gone' verdict does not make a newer reactivation stale", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		const reached = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* seedRepo(repo)
+			const running = yield* Effect.forkChild(
+				svc.processMessage(Schema.encodeSync(VcsSyncJob)(backfillJob)),
+			)
+			yield* Effect.promise(() => reached.promise)
+			yield* TestClock.adjust(Duration.millis(2_000))
+			release.resolve()
+			yield* Fiber.join(running)
+			const gone = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(gone))
+			assert.strictEqual(gone.value.status, "disconnected")
+			yield* svc.processMessage(statusJob("unsuspend", 1_000))
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "active")
+		}).pipe(
+			Effect.provide(
+				orchestratorLayer(testDb, {
+					sent,
+					onFetchCommits: () => {
+						reached.resolve()
+						return release.promise
+					},
+					fetchCommitsError: new VcsInstallationGoneError({ message: "installation gone" }),
+				}),
+			),
+		)
+	})
 
 	// Deleting a branch that has no local row is a reported no-op: no failure, no queue
 	// work, and crucially no retarget even if the (absent) name equals the tracked one.
