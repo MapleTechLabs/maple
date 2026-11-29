@@ -9,7 +9,7 @@ import { AsyncData, Command, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import type { Resources } from "../../platform/resources"
-import { recentServiceNames } from "../alerts/shared/services"
+import { readRecentServiceNames } from "../alerts/shared/services"
 
 // The dialog that links a row of the Cost page (a resource, a cloud service or an account) to the
 // telemetry service its cost belongs to. The service names come from the last day's traces, read
@@ -70,7 +70,7 @@ export type Return = Update.ReturnWithOutMessage<Model, Message, OutMessage, Res
 
 const FetchServiceNames = Command.define("FetchCostLinkServiceNames", {
 	messages: [Message.CompletedFetchServices],
-	execute: recentServiceNames.pipe(settleTo((result) => Message.CompletedFetchServices({ result }))),
+	execute: readRecentServiceNames.pipe(settleTo((result) => Message.CompletedFetchServices({ result }))),
 })
 
 export const PutCostServiceLink = Command.define("PutCostServiceLink", {
