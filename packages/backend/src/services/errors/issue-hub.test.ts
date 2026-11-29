@@ -115,6 +115,7 @@ describe("upsertAlertIssue", () => {
 			const result = yield* upsertAlertIssue(baseInput())
 			assert.strictEqual(result.action, "created")
 			assert.isNotNull(result.issueId)
+			assert.strictEqual(result.triage?.issueId, result.issueId)
 
 			const issues = yield* loadIssue
 			assert.lengthOf(issues, 1)
@@ -420,6 +421,9 @@ describe("upsertAlertIssue", () => {
 			const second = yield* upsertAlertIssue(baseInput({ incidentId: INCIDENT_2, timestamp: T0 + 1 }))
 			assert.isNotNull(first.issueId)
 			assert.strictEqual(second.issueId, first.issueId)
+			// Neither incident is linked to this issue, so neither may start its investigation.
+			assert.isNull(first.triage)
+			assert.isNull(second.triage)
 
 			const incidents = yield* database.execute((db) =>
 				db.run(

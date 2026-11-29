@@ -150,6 +150,7 @@ const PullRequestPayload = Schema.Struct({
 		merge_commit_sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		merged_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		updated_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		state: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		draft: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 		// The review's inputs. Optional so a payload that omits them (or a fixture
 		// written before they were read) still maps to the issue-link job.
@@ -835,6 +836,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 						mergeCommitSha: pr.merge_commit_sha ?? null,
 						mergedAtMs,
 						...(updatedAtMs === null ? undefined : { updatedAtMs }),
+						...(pr.state === "open" || pr.state === "closed" ? { prState: pr.state } : undefined),
 						...(headSha === undefined ? undefined : { headSha }),
 						...(baseSha === undefined ? undefined : { baseSha }),
 						...(pr.head?.ref === undefined ? undefined : { headRef: pr.head.ref }),

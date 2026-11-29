@@ -128,6 +128,8 @@ export interface PullRequestEventInput {
 	readonly mergedAtMs: number | null
 	/** The provider's `updated_at` for the PR, when the event carried one. */
 	readonly providerUpdatedAtMs?: number | null
+	/** The provider's own open/closed state, when the event carried one. */
+	readonly prState?: "open" | "closed"
 }
 
 export interface PullRequestEventOutcome {
@@ -274,7 +276,7 @@ const make: Effect.Effect<
 		nowMs: number,
 	) => {
 		const seenAt = seen.providerUpdatedAtMs
-		return dbExecute((db) =>
+		const changed = dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssuePullRequests)
 					.set({
@@ -308,9 +310,11 @@ const make: Effect.Effect<
 								: $.state.neq("merged"),
 							seen.state === "merged" ? undefined : notOlder,
 						]
-					}),
+					})
+					.returning(($) => ({ id: $.id })),
 			),
 		)
+		return Effect.map(changed, (rows) => rows.length)
 	}
 
 	const rowToDocument = (
@@ -506,6 +510,8 @@ const make: Effect.Effect<
 						state: input.state ?? "open",
 						mergedAt: input.mergedAtMs ?? null,
 						mergeCommitSha: input.mergeCommitSha ?? null,
+						providerUpdatedAt:
+							input.state === undefined ? null : (input.providerUpdatedAtMs ?? null),
 						linkSource: input.source,
 						linkedByActorId: input.actorId,
 						createdAt: now,
@@ -632,11 +638,7 @@ const make: Effect.Effect<
 		// that would have opened the verification window, so open it here or the
 		// issue waits in `in_review` for a webhook that is never coming.
 		if (row.state === "merged") {
-			yield* openMergedVerifications(orgId, [row], {
-				mergedAtMs: row.mergedAt ?? nowMs,
-				mergeCommitSha: row.mergeCommitSha,
-				nowMs,
-			})
+			yield* openMergedVerifications(orgId, [row], nowMs)
 		}
 
 		const response = yield* hydrateLinks(orgId, [row])
@@ -807,16 +809,7 @@ const make: Effect.Effect<
 	 * sit in `in_review` forever.
 	 */
 	const openMergedVerifications = Effect.fn("IssueFixVerificationService.openMergedVerifications")(
-		function* (
-			orgId: OrgId,
-			links: ReadonlyArray<ErrorIssuePullRequestRow>,
-			merge: {
-				readonly mergedAtMs: number
-				readonly mergeCommitSha: string | null
-				readonly nowMs: number
-			},
-		) {
-			const { mergedAtMs, mergeCommitSha, nowMs } = merge
+		function* (orgId: OrgId, links: ReadonlyArray<ErrorIssuePullRequestRow>, nowMs: number) {
 			const systemActor = yield* actors.ensureSystemActor(orgId)
 
 			// One issue's problem must not cost the others. The API doc on
@@ -829,6 +822,9 @@ const make: Effect.Effect<
 			const openForLink = Effect.fn("IssueFixVerificationService.openForLink")(function* (
 				link: (typeof links)[number],
 			) {
+				// The stored merge, not a delivery's payload: the window runs from when the PR really merged.
+				const mergedAtMs = link.mergedAt ?? nowMs
+				const mergeCommitSha = link.mergeCommitSha
 				// One live verification per issue, and one verification per link, ever.
 				// GitHub sends `merged: true` on every later action, so an edit to a
 				// merged PR or a redelivery must not reopen a window that already settled.
@@ -902,6 +898,20 @@ const make: Effect.Effect<
 		},
 	)
 
+	const selectPullRequestLinks = (pr: PullRequestEventInput) =>
+		dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIssuePullRequests)
+					.select()
+					.where(($) => [
+						$.orgId.eq(pr.orgId),
+						$.provider.eq(pr.provider),
+						$.repoFullName.eq(pr.repoFullName),
+						$.number.eq(pr.number),
+					]),
+			),
+		)
+
 	const onPullRequestEvent: IssueFixVerificationServiceApi["onPullRequestEvent"] = Effect.fn(
 		"IssueFixVerificationService.onPullRequestEvent",
 	)(function* (input) {
@@ -960,31 +970,19 @@ const make: Effect.Effect<
 		const linksAutoCreated = Arr.filter(autoLinked, Boolean).length
 
 		// Every link pointing at this PR, however it was created.
-		const links = yield* dbExecute((db) =>
-			db.run(
-				PG.from(ErrorIssuePullRequests)
-					.select()
-					.where(($) => [
-						$.orgId.eq(input.orgId),
-						$.provider.eq(input.provider),
-						$.repoFullName.eq(input.repoFullName),
-						$.number.eq(input.number),
-					]),
-			),
-		)
+		const links = yield* selectPullRequestLinks(input)
 		if (links.length === 0) {
 			return { linksAutoCreated, verificationsOpened: 0, linksUpdated: 0 }
 		}
 
 		// `closed` on GitHub covers both outcomes; `merged` is what separates them.
+		// The PR's own state wins over the action: an `edited` on a closed PR keeps it closed.
 		const nextState: PullRequestLinkState = input.merged
 			? "merged"
-			: input.action === "closed"
-				? "closed"
-				: "open"
+			: (input.prState ?? (input.action === "closed" ? "closed" : "open"))
 		// A stale or out-of-order delivery (a non-merge after the merge, a `closed` older than a
 		// `reopened`) changes nothing: the merge metadata a verification window opened from stays.
-		yield* applyPullRequestState(
+		const linksUpdated = yield* applyPullRequestState(
 			input,
 			{
 				state: nextState,
@@ -999,16 +997,19 @@ const make: Effect.Effect<
 		)
 
 		if (!input.merged) {
-			return { linksAutoCreated, verificationsOpened: 0, linksUpdated: links.length }
+			return { linksAutoCreated, verificationsOpened: 0, linksUpdated }
 		}
 
-		const verificationsOpened = yield* openMergedVerifications(input.orgId, links, {
-			mergedAtMs: input.mergedAtMs ?? nowMs,
-			mergeCommitSha: input.mergeCommitSha,
+		// Re-read so each verification opens from the merge as stored, even when this
+		// delivery changed nothing (a retry after a verification insert failed).
+		const merged = yield* selectPullRequestLinks(input)
+		const verificationsOpened = yield* openMergedVerifications(
+			input.orgId,
+			Arr.filter(merged, (link) => link.state === "merged"),
 			nowMs,
-		})
+		)
 
-		return { linksAutoCreated, verificationsOpened, linksUpdated: links.length }
+		return { linksAutoCreated, verificationsOpened, linksUpdated }
 	})
 
 	const refuteOnPostMergeOccurrence: IssueFixVerificationServiceApi["refuteOnPostMergeOccurrence"] =

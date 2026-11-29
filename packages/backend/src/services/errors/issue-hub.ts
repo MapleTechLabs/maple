@@ -297,6 +297,18 @@ export const upsertAlertIssue: (
 					]),
 			),
 		)
+		// Triage only the issue the incident is linked to, so the investigation and the link agree.
+		const linkedRows = yield* database.execute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("errorIssueId")
+					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)])
+					.limit(1),
+			),
+		)
+		if (linkedRows[0]?.errorIssueId !== issueId) {
+			return { issueId, action, triage: null }
+		}
 
 		const triage: MaybeEnqueueTriageInput = {
 			orgId: input.orgId,
