@@ -12,7 +12,7 @@ Point any OpenTelemetry exporter at the server and send the ingest key as a Bear
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://maple.example.com
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<ingest key>"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
 
 The server takes OTLP over HTTP, as protobuf or JSON. It does not take gRPC, which some SDKs (Java, .NET) use by default, so set the protocol explicitly.

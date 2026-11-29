@@ -320,6 +320,40 @@ export default defineNuxtPlugin(() => {
 
 A page load is then one trace: `ssr /projects/:id()`, the server render's `fetch` and API spans under it, and the browser's `pageload /projects/:id()` as its child. Each reload is a new trace. Leave the tag out of prerendered or CDN-cached pages, or every visitor joins the trace the page was rendered in.
 
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. `@maple-dev/vite` gives each built file a debug id, keeps the maps out of the deployed output and uploads them during the build. It needs Vite 6 or later and `@maple-dev/browser` 0.17.0 or later.
+
+```bash
+npm install -D @maple-dev/vite
+```
+
+```ts
+// vite.config.ts
+import { mapleSourceMaps } from "@maple-dev/vite"
+
+export default defineConfig({
+	plugins: [
+		// ...your existing plugins
+		mapleSourceMaps({ service: "acme-web" }),
+	],
+})
+```
+
+In CI, set `MAPLE_API_KEY` for the build step: an API key with the **Source maps** write scope, from **Settings → Keys**. Without it, the plugin keeps the maps in `.maple/sourcemaps` and uploads nothing, so add `.maple` to `.gitignore`. Set `service` to the `serviceName` you pass to `init()`. The plugin only processes the browser bundle. Every option is on the [Source maps](/docs/errors/source-maps#upload-with-the-vite-plugin) page.
+
+Nuxt builds the client bundle into `.output/public`. Turn on hidden client maps with `sourcemap: { client: "hidden" }` in `nuxt.config.ts`, then follow the [CLI steps](/docs/errors/source-maps#upload-with-the-cli) on `.output/public`.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that `src/main.ts` imports `./maple` on its first line, and that `VITE_MAPLE_INGEST_KEY` was set when you built: Vite inlines it at build time. In Nuxt, check that the plugin is `app/plugins/maple.client.ts` and that `NUXT_PUBLIC_MAPLE_INGEST_KEY` is set.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
+
 ## Next steps
 
 - [Browser SDK reference](/docs/session-replay/browser-sdk): sampling, consent, masking, logs and URL redaction.

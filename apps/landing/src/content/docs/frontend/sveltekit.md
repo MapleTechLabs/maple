@@ -226,6 +226,39 @@ export const handle: Handle = ({ event, resolve }) => {
 
 The `pageload` span becomes a child of `sveltekit.handle.root`. Every reload gets a new trace, because SvelteKit computes the `ETag` after `transformPageChunk`. Don't add the tag to pages a CDN caches, or every visitor joins the same trace. Without server tracing, the placeholder becomes an empty string and the page load starts a trace of its own.
 
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. `@maple-dev/vite` gives each built file a debug id, keeps the maps out of the deployed output and uploads them during the build. It needs Vite 6 or later and `@maple-dev/browser` 0.17.0 or later. Add it next to `sveltekit()` in `vite.config.ts`.
+
+```bash
+npm install -D @maple-dev/vite
+```
+
+```ts
+// vite.config.ts
+import { mapleSourceMaps } from "@maple-dev/vite"
+
+export default defineConfig({
+	plugins: [
+		sveltekit({ adapter: adapter(), tracing: { server: true } }),
+		mapleSourceMaps({ service: "acme-web" }),
+	],
+})
+```
+
+In CI, set `MAPLE_API_KEY` for the build step: an API key with the **Source maps** write scope, from **Settings → Keys**. Without it, the plugin keeps the maps in `.maple/sourcemaps` and uploads nothing, so add `.maple` to `.gitignore`. Set `service` to the `serviceName` you pass to `init()`. The plugin only processes the browser bundle. Every option is on the [Source maps](/docs/errors/source-maps#upload-with-the-vite-plugin) page.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that the file is `src/hooks.client.ts`, not `hooks.server.ts`, and that it calls `MapleBrowser.init()` at the top level.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
+- **The page load starts its own trace.** It joins the server render only when the page carries the server's `traceparent`; see [Join the page load to the server render](#join-the-page-load-to-the-server-render). Outgoing `fetch()` calls from `load` functions on the server are propagated by the server's OpenTelemetry SDK, not by `propagateTraceHeaderCorsUrls`.
+
 ## Next steps
 
 - [Frontend tracing overview](/docs/frontend): every framework guide.
