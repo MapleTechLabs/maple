@@ -10,6 +10,7 @@ import { ITEM, viewItem } from "./update"
 // sent through the page's own update.
 
 const decodeViewId = Schema.decodeSync(SavedViewId)
+const decodeRequest = Schema.decodeUnknownSync(Schema.Struct({ requestId: Schema.Number }))
 const VIEWER = Schema.decodeSync(UserId)("user_ana")
 
 /** One of the viewer's own private views, as the API lists it; `suffix` is two hex digits. */
@@ -75,9 +76,14 @@ export const viewsDriver = <Model>(send: (model: Model, message: Message) => Ste
 		/** "Rename…" through to the API's answer. */
 		renamed: (model: Model, view: SavedView, name: string): Model => {
 			const typed = send(pick(model, ITEM.rename).model, Message.ChangedName({ value: name })).model
+			const submitted = send(typed, Message.SubmittedForm())
+			const { requestId } = decodeRequest(sentNamed(submitted.commands, "RenameSavedView")[0]?.args)
 			return send(
-				send(typed, Message.SubmittedForm()).model,
-				Message.CompletedRenameView({ result: Result.succeed({ ...view, name }) }),
+				submitted.model,
+				Message.CompletedRenameView({
+					requestId,
+					result: Result.succeed({ ...view, name }),
+				}),
 			).model
 		},
 		/** "Delete…" confirmed: the request it sends. */

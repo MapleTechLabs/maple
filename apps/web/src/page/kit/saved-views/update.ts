@@ -5,7 +5,16 @@ import { Array as Arr, Option, Order, Result, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Resources } from "../../../platform/resources"
 import { CreateView, DeleteView, FetchViews, RenameView, SetViewVisibility, UpdateViewState } from "./command"
-import { activeViewOf, type Form, Message, type Model, OutMessage, type SavedView } from "./model"
+import {
+	activeViewOf,
+	Delete,
+	Form,
+	isFormPending,
+	Message,
+	type Model,
+	OutMessage,
+	type SavedView,
+} from "./model"
 import type { Explorer } from "./state"
 
 // The Views control's steps: what a menu pick does, the save and rename form, and the writes they send.
@@ -92,8 +101,9 @@ const forceRefetch = (model: Model, explorer: Explorer): Return => ({
 	commands: [FetchViews({ surface: explorer.surface, revision: model.revision })],
 })
 
+// A write still out keeps its dialog: a second one would race its answer.
 const openForm = (model: Model, form: Form): Return =>
-	liftFormDialog({ ...model, form }, Dialog.open(model.formDialog))
+	isFormPending(model.form) ? { model } : liftFormDialog({ ...model, form }, Dialog.open(model.formDialog))
 
 const opened = (step: Return, view: SavedView, explorer: Explorer): Return => ({
 	...step,
@@ -115,14 +125,10 @@ const selected = (step: Return, value: string, explorer: Explorer): Return => {
 		case ITEM.save:
 		case ITEM.saveAsNew:
 			return withCommands(
-				openForm(model, {
-					mode: "save",
-					viewId: null,
-					name: "",
-					isShared: false,
-					error: null,
-					isPending: false,
-				}),
+				openForm(
+					model,
+					Form.Editing({ mode: "save", viewId: null, name: "", isShared: false, error: null }),
+				),
 				step.commands ?? [],
 			)
 		case ITEM.update:
@@ -137,22 +143,24 @@ const selected = (step: Return, value: string, explorer: Explorer): Return => {
 			return active === null || !active.view.isOwner
 				? step
 				: withCommands(
-						openForm(model, {
-							mode: "rename",
-							viewId: active.view.id,
-							name: active.view.name,
-							isShared: active.view.visibility === "org",
-							error: null,
-							isPending: false,
-						}),
+						openForm(
+							model,
+							Form.Editing({
+								mode: "rename",
+								viewId: active.view.id,
+								name: active.view.name,
+								isShared: active.view.visibility === "org",
+								error: null,
+							}),
+						),
 						step.commands ?? [],
 					)
 		case ITEM.delete:
-			return active === null || !active.view.canDelete
+			return active === null || !active.view.canDelete || model.delete?._tag === "Deleting"
 				? step
 				: withCommands(
 						liftDeleteDialog(
-							{ ...model, deleteTarget: active.view, deleteError: null },
+							{ ...model, delete: Delete.Confirming({ view: active.view, error: null }) },
 							Dialog.open(model.deleteDialog),
 						),
 						step.commands ?? [],
@@ -177,10 +185,24 @@ const toggledShare = (step: Return, explorer: Explorer): Return => {
 }
 
 const submitted = (model: Model, explorer: Explorer): Return => {
-	const name = Str.trim(model.form.name)
-	if (name === "" || name.length > SAVED_VIEW_NAME_MAX_LENGTH || model.form.isPending) return { model }
-	const pending: Model = { ...model, form: { ...model.form, error: null, isPending: true } }
-	if (model.form.mode === "save") {
+	const form = model.form
+	const name = Str.trim(form.name)
+	if (name === "" || name.length > SAVED_VIEW_NAME_MAX_LENGTH || form._tag === "Submitting")
+		return { model }
+	const requestId = model.lastRequestId + 1
+	const pending: Model = {
+		...model,
+		lastRequestId: requestId,
+		form: Form.Submitting({
+			mode: form.mode,
+			viewId: form.viewId,
+			name: form.name,
+			isShared: form.isShared,
+			error: null,
+			requestId,
+		}),
+	}
+	if (form.mode === "save") {
 		return {
 			model: pending,
 			commands: [
@@ -188,20 +210,21 @@ const submitted = (model: Model, explorer: Explorer): Return => {
 					surface: explorer.surface,
 					name,
 					state: explorer.current,
-					visibility: model.form.isShared ? "org" : "private",
+					visibility: form.isShared ? "org" : "private",
+					requestId,
 				}),
 			],
 		}
 	}
 	return Option.match(
-		Arr.findFirst(model.views ?? [], (view) => view.id === model.form.viewId),
+		Arr.findFirst(model.views ?? [], (view) => view.id === form.viewId),
 		{
 			// Deleted elsewhere since the dialog opened: nothing left to rename.
 			onNone: () => liftFormDialog(model, Dialog.close(model.formDialog)),
 			onSome: (view) =>
 				view.name === name
 					? liftFormDialog(model, Dialog.close(model.formDialog))
-					: { model: pending, commands: [RenameView({ viewId: view.id, name })] },
+					: { model: pending, commands: [RenameView({ viewId: view.id, name, requestId })] },
 		},
 	)
 }
@@ -209,12 +232,24 @@ const submitted = (model: Model, explorer: Explorer): Return => {
 /** A write the form was waiting on: the view lands in the list and the dialog closes, or it says why not. */
 const settledForm = (
 	model: Model,
+	requestId: number,
 	result: Result.Result<SavedView, { readonly message: string }>,
 	isNowActive: boolean,
-): Return =>
-	Result.match(result, {
+): Return => {
+	const form = model.form
+	if (form._tag !== "Submitting" || form.requestId !== requestId) {
+		// Not the write this dialog waits on: its view still lands in the list.
+		return Result.match(result, {
+			onSuccess: (view) => ({
+				model: isNowActive ? withView(model, view) : withWrittenView(model, view),
+			}),
+			onFailure: () => ({ model }),
+		})
+	}
+	const fields = { mode: form.mode, viewId: form.viewId, name: form.name, isShared: form.isShared }
+	return Result.match(result, {
 		onSuccess: (view) => {
-			const settled = { ...model, form: { ...model.form, isPending: false, error: null } }
+			const settled = { ...model, form: Form.Editing({ ...fields, error: null }) }
 			// A new view is added; a renamed one only while it is still listed.
 			const next = isNowActive ? withView(settled, view) : withWrittenView(settled, view)
 			return liftFormDialog(
@@ -223,9 +258,10 @@ const settledForm = (
 			)
 		},
 		onFailure: (failure) => ({
-			model: { ...model, form: { ...model.form, isPending: false, error: failure.message } },
+			model: { ...model, form: Form.Editing({ ...fields, error: failure.message }) },
 		}),
 	})
+}
 
 export const update = (model: Model, message: Message, explorer: Explorer): Return =>
 	Message.match<Return>(message, {
@@ -241,10 +277,15 @@ export const update = (model: Model, message: Message, explorer: Explorer): Retu
 				? toggledShare(next, explorer)
 				: next
 		},
+		// A dialog stays open while its write is out, so its answer has somewhere to land.
 		GotFormDialogMessage: ({ message: inner }) =>
-			liftFormDialog(model, Dialog.update(model.formDialog, inner)),
+			isFormPending(model.form)
+				? { model }
+				: liftFormDialog(model, Dialog.update(model.formDialog, inner)),
 		GotDeleteDialogMessage: ({ message: inner }) =>
-			liftDeleteDialog(model, Dialog.update(model.deleteDialog, inner)),
+			model.delete?._tag === "Deleting"
+				? { model }
+				: liftDeleteDialog(model, Dialog.update(model.deleteDialog, inner)),
 		CompletedFetchViews: ({ revision, result }) =>
 			// Sent before a save, share or delete here: its rows are older than the list on screen.
 			revision !== model.revision
@@ -259,14 +300,18 @@ export const update = (model: Model, message: Message, explorer: Explorer): Retu
 						}),
 					}),
 		ChangedName: ({ value }) => ({
-			model: { ...model, form: { ...model.form, name: value, error: null } },
+			model: isFormPending(model.form)
+				? model
+				: { ...model, form: { ...model.form, name: value, error: null } },
 		}),
 		ToggledShared: () => ({
-			model: { ...model, form: { ...model.form, isShared: !model.form.isShared } },
+			model: isFormPending(model.form)
+				? model
+				: { ...model, form: { ...model.form, isShared: !model.form.isShared } },
 		}),
 		SubmittedForm: () => submitted(model, explorer),
-		CompletedCreateView: ({ result }) => settledForm(model, result, true),
-		CompletedRenameView: ({ result }) => settledForm(model, result, false),
+		CompletedCreateView: ({ requestId, result }) => settledForm(model, requestId, result, true),
+		CompletedRenameView: ({ requestId, result }) => settledForm(model, requestId, result, false),
 		CompletedUpdateView: ({ action, viewId, sharedBefore, result }) =>
 			Result.match(result, {
 				// The page's view is left as it is: the person may have picked another while this was out.
@@ -286,27 +331,42 @@ export const update = (model: Model, message: Message, explorer: Explorer): Retu
 				}),
 			}),
 		ConfirmedDelete: () =>
-			model.deleteTarget === null || model.isDeleting
+			model.delete?._tag !== "Confirming" || !model.deleteDialog.isOpen
 				? { model }
 				: {
-						model: { ...model, isDeleting: true, deleteError: null },
-						commands: [DeleteView({ viewId: model.deleteTarget.id })],
+						model: { ...model, delete: Delete.Deleting({ view: model.delete.view }) },
+						commands: [DeleteView({ viewId: model.delete.view.id })],
 					},
-		CompletedDeleteView: ({ viewId, result }) =>
-			Result.match(result, {
-				onSuccess: () =>
-					liftDeleteDialog(
-						{
-							...model,
-							isDeleting: false,
-							revision: model.revision + 1,
-							views: Arr.filter(model.views ?? [], (view) => view.id !== viewId),
-							activeViewId: model.activeViewId === viewId ? null : model.activeViewId,
-						},
-						Dialog.close(model.deleteDialog),
-					),
-				onFailure: (failure) => ({
-					model: { ...model, isDeleting: false, deleteError: failure.message },
-				}),
-			}),
+		CompletedDeleteView: ({ viewId, result }) => {
+			const current = model.delete
+			const isAwaited = current?._tag === "Deleting" && current.view.id === viewId
+			return Result.match(result, {
+				onSuccess: () => {
+					const removed: Model = {
+						...model,
+						revision: model.revision + 1,
+						views: Arr.filter(model.views ?? [], (view) => view.id !== viewId),
+						activeViewId: model.activeViewId === viewId ? null : model.activeViewId,
+					}
+					return isAwaited
+						? liftDeleteDialog(
+								{
+									...removed,
+									delete: Delete.Confirming({ view: current.view, error: null }),
+								},
+								Dialog.close(model.deleteDialog),
+							)
+						: { model: removed }
+				},
+				onFailure: (failure) =>
+					isAwaited
+						? {
+								model: {
+									...model,
+									delete: Delete.Confirming({ view: current.view, error: failure.message }),
+								},
+							}
+						: { model },
+			})
+		},
 	})

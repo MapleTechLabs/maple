@@ -207,6 +207,30 @@ describe("chat conversation", () => {
 		expect(ended.messages[1]?.parts[0]).toMatchObject({ text: "Hello" })
 	})
 
+	test("a send stopped and followed by another leaves the composer locked when its answer lands", () => {
+		const sendingA = step(ready(), Message.ClickedSuggestion({ text: "A" })).model
+		const stopped = step(sendingA, Message.ClickedStop()).model
+		const sendingB = step(stopped, Message.ClickedSuggestion({ text: "B" })).model
+		expect(sendingB.status).toBe("submitted")
+		const answerA = (result: Result.Result<{ cursor: number; messageId: string }, string>) =>
+			step(
+				sendingB,
+				Message.CompletedPostMessage({
+					generation: sendingA.generation,
+					localId: `local-${sendingA.generation}`,
+					text: "A",
+					result,
+				}),
+			).model
+		const refusedA = answerA(Result.fail(TURN_IN_FLIGHT_MESSAGE))
+		expect(refusedA.status).toBe("submitted")
+		// A's own tail is not adopted, so its `turn-end` cannot settle B.
+		const acceptedA = answerA(Result.succeed({ cursor: 3, messageId: "a" }))
+		expect(acceptedA.stream).toBeNull()
+		expect(acceptedA.status).toBe("submitted")
+		expect(acceptedA.messages[0]?.id).toBe("a")
+	})
+
 	test("a lost stream surfaces as the turn's error", () => {
 		const sending = step(ready(), Message.ClickedSuggestion({ text: "Hi" })).model
 		const accepted = step(

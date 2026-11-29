@@ -154,7 +154,7 @@ describe("saved views control", () => {
 		).model
 		const created = update(
 			refreshing,
-			Message.CompletedCreateView({ result: Result.succeed(MINE_TOO) }),
+			Message.CompletedCreateView({ requestId: 1, result: Result.succeed(MINE_TOO) }),
 			explorer,
 		).model
 		const late = update(
@@ -312,12 +312,19 @@ describe("saved views control", () => {
 		expect(sent(submitted.commands)).toEqual([
 			{
 				name: CreateView.name,
-				args: { surface: "logs", name: "Warnings", state: { search: WARNINGS }, visibility: "org" },
+				args: {
+					surface: "logs",
+					name: "Warnings",
+					state: { search: WARNINGS },
+					visibility: "org",
+					requestId: 1,
+				},
 			},
 		])
 		const created = update(
 			submitted.model,
 			Message.CompletedCreateView({
+				requestId: 1,
 				result: Result.succeed({ ...MINE_TOO, visibility: "org" }),
 			}),
 			explorer,
@@ -343,6 +350,7 @@ describe("saved views control", () => {
 		const refused = update(
 			submitted,
 			Message.CompletedCreateView({
+				requestId: 1,
 				result: Result.fail(toLoadFailure('You already have a view named "Errors"')),
 			}),
 			explorer,
@@ -385,11 +393,14 @@ describe("saved views control", () => {
 			explorer,
 		)
 		expect(sent(submitted.commands)).toEqual([
-			{ name: RenameView.name, args: { viewId: MINE.id, name: "Production errors" } },
+			{ name: RenameView.name, args: { viewId: MINE.id, name: "Production errors", requestId: 1 } },
 		])
 		const renamed = update(
 			submitted.model,
-			Message.CompletedRenameView({ result: Result.succeed({ ...MINE, name: "Production errors" }) }),
+			Message.CompletedRenameView({
+				requestId: 1,
+				result: Result.succeed({ ...MINE, name: "Production errors" }),
+			}),
 			explorer,
 		).model
 		expect(Arr.map(renamed.views ?? [], (view) => view.name)).toEqual(["Production errors", "Warnings"])
@@ -501,7 +512,7 @@ describe("saved views control", () => {
 			explorer,
 		).model
 		expect(refused.deleteDialog.isOpen).toBe(true)
-		expect(refused.deleteError).not.toBeNull()
+		expect(refused.delete).toMatchObject({ _tag: "Confirming", error: expect.any(String) })
 		expect(Arr.map(refused.views ?? [], (view) => view.name)).toEqual(["Errors"])
 	})
 
@@ -540,5 +551,85 @@ describe("saved views control", () => {
 			explorer,
 		).model
 		expect(settled.activeViewId).toBe(MINE_TOO.id)
+	})
+
+	test("a save in flight keeps its dialog: Escape and a second save do nothing until it answers", () => {
+		const explorer = explorerOf(WARNINGS)
+		const opened = pick(loaded([MINE], explorer), ITEM.save, explorer).model
+		const first = update(
+			update(opened, Message.ChangedName({ value: "Warnings" }), explorer).model,
+			Message.SubmittedForm(),
+			explorer,
+		).model
+		const escaped = update(
+			first,
+			Message.GotFormDialogMessage({ message: Dialog.Message.PressedEscape() }),
+			explorer,
+		)
+		expect(escaped.model.formDialog.isOpen).toBe(true)
+		const again = pick(escaped.model, ITEM.save, explorer)
+		expect(names(again.commands)).not.toContain(CreateView.name)
+		expect(update(again.model, Message.SubmittedForm(), explorer).commands ?? []).toEqual([])
+		scene(
+			sceneOf(explorer),
+			given(again.model),
+			dialogMounted,
+			expectView(role("textbox", { name: "Name" })).toHaveValue("Warnings"),
+		)
+	})
+
+	test("an answer for an earlier save leaves a later dialog and its pending write alone", () => {
+		const explorer = explorerOf(WARNINGS)
+		const save = (model: Model, name: string) =>
+			update(
+				update(pick(model, ITEM.save, explorer).model, Message.ChangedName({ value: name }), explorer)
+					.model,
+				Message.SubmittedForm(),
+				explorer,
+			).model
+		const first = save(loaded([MINE], explorer), "Warnings")
+		const refused = update(
+			first,
+			Message.CompletedCreateView({ requestId: 1, result: Result.fail(toLoadFailure("Taken")) }),
+			explorer,
+		).model
+		const second = save(
+			update(
+				refused,
+				Message.GotFormDialogMessage({ message: Dialog.Message.PressedEscape() }),
+				explorer,
+			).model,
+			"Warnings 2",
+		)
+		// A duplicate answer for the first write arrives while the second is out.
+		const stale = update(
+			second,
+			Message.CompletedCreateView({ requestId: 1, result: Result.fail(toLoadFailure("Taken")) }),
+			explorer,
+		).model
+		expect(stale.formDialog.isOpen).toBe(true)
+		expect(stale.form).toMatchObject({ _tag: "Submitting", requestId: 2, error: null })
+	})
+
+	test("a delete in flight keeps its dialog and its view until it answers", () => {
+		const explorer = explorerOf(ERRORS)
+		const confirmed = update(
+			pick(loaded([MINE, MINE_TOO], explorer), ITEM.delete, explorer).model,
+			Message.ConfirmedDelete(),
+			explorer,
+		).model
+		const escaped = update(
+			confirmed,
+			Message.GotDeleteDialogMessage({ message: Dialog.Message.PressedEscape() }),
+			explorer,
+		).model
+		expect(escaped.deleteDialog.isOpen).toBe(true)
+		expect(escaped.delete).toMatchObject({ _tag: "Deleting", view: { id: MINE.id } })
+		scene(
+			sceneOf(explorer),
+			given(escaped),
+			dialogMounted,
+			expectView(role("alertdialog", { name: 'Delete "Errors"?' })).toExist(),
+		)
 	})
 })

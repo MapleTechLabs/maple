@@ -6,6 +6,7 @@ import * as Menu from "@maple/views/ui/menu"
 import { ToastType } from "@maple/views/ui/toast"
 import { Array as Arr, Option, Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
+import { defineTaggedUnion } from "foldkit/schema"
 import type { Explorer } from "./state"
 
 // The Views control an explorer embeds (`/logs`, `/traces`, `/metrics`): its menu, the views it
@@ -15,17 +16,31 @@ import type { Explorer } from "./state"
 export const SavedView = Schema.Struct(SavedViewResponse.fields)
 export type SavedView = typeof SavedView.Type
 
-/** The save and rename dialog's fields; kept while it closes, so its text does not blank. */
-export const Form = Schema.Struct({
+const formFields = {
 	mode: Schema.Literals(["save", "rename"]),
 	/** The view a rename is for; `null` while saving a new one. */
 	viewId: Schema.NullOr(Schema.String),
 	name: Schema.String,
 	isShared: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
-	isPending: Schema.Boolean,
+}
+
+/**
+ * The save and rename dialog; kept while it closes, so its text does not blank. `Submitting`
+ * holds the id its write answers with: any other answer is for a dialog already gone.
+ */
+export const Form = defineTaggedUnion({
+	Editing: formFields,
+	Submitting: { ...formFields, requestId: Schema.Number },
 })
 export type Form = typeof Form.Type
+
+/** The delete dialog's view, kept while it closes; `Deleting` holds the dialog open until it answers. */
+export const Delete = defineTaggedUnion({
+	Confirming: { view: SavedView, error: Schema.NullOr(Schema.String) },
+	Deleting: { view: SavedView },
+})
+export type Delete = typeof Delete.Type
 
 export const Model = Schema.Struct({
 	menu: Menu.Model,
@@ -39,17 +54,17 @@ export const Model = Schema.Struct({
 	activeViewId: Schema.NullOr(Schema.String),
 	formDialog: Dialog.Model,
 	form: Form,
+	/** The last id handed to a save or rename write. */
+	lastRequestId: Schema.Number,
 	deleteDialog: Dialog.Model,
-	/** The view the delete dialog asks about; kept while it closes. */
-	deleteTarget: Schema.NullOr(SavedView),
-	isDeleting: Schema.Boolean,
-	deleteError: Schema.NullOr(Schema.String),
+	/** `null` until a delete is first asked for. */
+	delete: Schema.NullOr(Delete),
 	/** An "Update view" or a share toggle is in flight: one write at a time. */
 	isWriting: Schema.Boolean,
 })
 export type Model = typeof Model.Type
 
-const NO_FORM: Form = { mode: "save", viewId: null, name: "", isShared: false, error: null, isPending: false }
+const NO_FORM: Form = Form.Editing({ mode: "save", viewId: null, name: "", isShared: false, error: null })
 
 /** `id` prefixes the control's element ids, one per page. */
 export const init = (id: string): Model => ({
@@ -61,15 +76,15 @@ export const init = (id: string): Model => ({
 	activeViewId: null,
 	formDialog: Dialog.init(`${id}-form`, "dialog"),
 	form: NO_FORM,
+	lastRequestId: 0,
 	deleteDialog: Dialog.init(`${id}-delete`, "alert-dialog"),
-	deleteTarget: null,
-	isDeleting: false,
-	deleteError: null,
+	delete: null,
 	isWriting: false,
 })
 
 const fetched = { revision: Schema.Number, result: Schema.Result(Schema.Array(SavedView), LoadFailure) }
 const written = { result: Schema.Result(SavedView, LoadFailure) }
+const formWritten = { requestId: Schema.Number, ...written }
 
 export const Message = defineMessageUnion({
 	GotMenuMessage: { message: Menu.Message },
@@ -79,8 +94,8 @@ export const Message = defineMessageUnion({
 	ChangedName: { value: Schema.String },
 	ToggledShared: {},
 	SubmittedForm: {},
-	CompletedCreateView: written,
-	CompletedRenameView: written,
+	CompletedCreateView: formWritten,
+	CompletedRenameView: formWritten,
 	/**
 	 * "Update view" or the share toggle on `viewId`; `action` names which for the failure toast,
 	 * and `sharedBefore` is the visibility a refused toggle goes back to.
@@ -135,3 +150,5 @@ export const remembered = (model: Model, explorer: Explorer): Model => {
 		? model
 		: { ...model, activeViewId: active.view.id }
 }
+
+export const isFormPending = (form: Form): boolean => form._tag === "Submitting"
