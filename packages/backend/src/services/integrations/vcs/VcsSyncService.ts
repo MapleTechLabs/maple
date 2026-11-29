@@ -749,11 +749,19 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					})
 					// Status-transition reasons change the gate's answer for subsequent jobs
 					// rather than processing data themselves.
+					// A job enqueued before events carried a time counts as happening now.
+					const eventAt = job.eventAt ?? (yield* Clock.currentTimeMillis)
 					if (job.reason === "suspend" || job.reason === "deleted") {
-						const status = job.reason === "suspend" ? "suspended" : "disconnected"
-						yield* repo.markInstallationStatus(installation.id, status)
+						const result = yield* repo.transitionInstallationStatus(
+							installation.id,
+							job.reason,
+							eventAt,
+						)
 						yield* Effect.annotateCurrentSpan({
-							"vcs.installation.transition": status,
+							"vcs.installation.transition": Option.match(result, {
+								onNone: () => "missing",
+								onSome: (r) => (r.applied ? r.status : "stale_ignored"),
+							}),
 							"vcs.installation_sync.outcome": "handled",
 							"vcs.installation_sync.reason": job.reason,
 						})
@@ -772,11 +780,20 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					// removed on GitHub.
 					const reactivates =
 						job.reason === "unsuspend" || job.reason === "created" || job.reason === "updated"
-					if (reactivates && installation.status !== "active") {
-						// Reflect the new status on the entity we already hold rather than re-reading it.
-						yield* repo.markInstallationStatus(installation.id, "active")
-						active = new VcsInstallation({ ...installation, status: "active", suspendedAt: null })
-						yield* Effect.annotateCurrentSpan({ "vcs.installation.transition": "active" })
+					if (reactivates) {
+						// Always recorded, even when already active, so an older suspend/deleted stays stale.
+						const result = yield* repo.transitionInstallationStatus(
+							installation.id,
+							job.reason,
+							eventAt,
+						)
+						if (Option.isSome(result)) {
+							const { status, suspendedAt, applied } = result.value
+							active = new VcsInstallation({ ...installation, status, suspendedAt })
+							yield* Effect.annotateCurrentSpan({
+								"vcs.installation.transition": applied ? status : "stale_ignored",
+							})
+						}
 					}
 
 					if (!(yield* ensureProcessable(active, job.kind))) {
@@ -1533,7 +1550,10 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 								"vcs.process.reason": "installation_gone",
 								"vcs.installation.transition": "disconnected",
 							}).pipe(
-								Effect.andThen(repo.markInstallationStatus(installation.id, "disconnected")),
+								Effect.andThen(Clock.currentTimeMillis),
+								Effect.flatMap((now) =>
+									repo.transitionInstallationStatus(installation.id, "gone", now),
+								),
 								Effect.flatMap(() =>
 									Effect.logWarning(
 										"[VCS] VCS installation reported gone by provider — marked disconnected",

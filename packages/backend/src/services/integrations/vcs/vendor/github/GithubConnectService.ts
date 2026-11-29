@@ -382,6 +382,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 							externalInstallationId: installationId,
 							reason: isSameOrgReconnect ? "updated" : "created",
 							requestId,
+							eventAt: yield* Clock.currentTimeMillis,
 						})
 						.pipe(
 							Effect.tapError(() =>

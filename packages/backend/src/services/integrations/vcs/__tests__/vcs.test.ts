@@ -4787,6 +4787,72 @@ describe("VcsSyncService orchestrator", () => {
 		)
 	}
 
+	// Queue jobs can be retried or reordered: a status event older than the last applied
+	// one is ignored, while a newer one (a real reconnect) still applies.
+	const statusJob = (
+		reason: "created" | "updated" | "unsuspend" | "suspend" | "deleted",
+		eventAt: number,
+	) =>
+		Schema.encodeSync(VcsSyncJob)({
+			kind: "installation-sync",
+			provider: "github",
+			externalInstallationId: "42",
+			reason,
+			eventAt,
+		})
+
+	it.effect("a late 'created' processed after 'deleted' does not revive the installation", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* svc.processMessage(statusJob("deleted", 2_000))
+			yield* svc.processMessage(statusJob("created", 1_000))
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "disconnected")
+			assert.strictEqual(sent.length, 0)
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+	})
+
+	it.effect("a reconnect newer than 'deleted' revives the installation and re-syncs", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* svc.processMessage(statusJob("deleted", 1_000))
+			yield* svc.processMessage(statusJob("updated", 2_000))
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "active")
+			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+	})
+
+	for (const [first, second, expected] of [
+		[{ reason: "unsuspend", at: 2_000 }, { reason: "suspend", at: 1_000 }, "active"],
+		[{ reason: "suspend", at: 2_000 }, { reason: "unsuspend", at: 1_000 }, "suspended"],
+	] as const) {
+		it.effect(`swapped ${second.reason}/${first.reason} ends in the newer state (${expected})`, () => {
+			const testDb = createTestDb(trackedDbs)
+			const sent: Array<VcsSyncJob> = []
+			return Effect.gen(function* () {
+				const svc = yield* VcsSyncService
+				const repo = yield* VcsRepository
+				yield* seedInstallation(repo, asOrgId("org_orch"))
+				yield* svc.processMessage(statusJob(first.reason, first.at))
+				yield* svc.processMessage(statusJob(second.reason, second.at))
+				const inst = yield* repo.resolveInstallation("github", "42")
+				assert.ok(Option.isSome(inst))
+				assert.strictEqual(inst.value.status, expected)
+			}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+		})
+	}
+
 	// Deleting a branch that has no local row is a reported no-op: no failure, no queue
 	// work, and crucially no retarget even if the (absent) name equals the tracked one.
 	it.effect("branch-event delete of an absent branch is a no-op (no retarget)", () => {

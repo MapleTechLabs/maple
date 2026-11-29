@@ -453,6 +453,8 @@ export const InstallationSyncJob = Schema.Struct({
 	/** Only this connect's job may acknowledge its repository discovery. */
 	requestId: Schema.optionalKey(Schema.String),
 	deliveryId: Schema.optionalKey(Schema.String),
+	/** When the event happened (epoch ms), so a retried or reordered status event can't undo a newer one. */
+	eventAt: Schema.optionalKey(Schema.Number),
 })
 export type InstallationSyncJob = Schema.Schema.Type<typeof InstallationSyncJob>
 

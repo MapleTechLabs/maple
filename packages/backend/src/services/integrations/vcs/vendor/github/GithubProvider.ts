@@ -49,7 +49,12 @@ import type {
 } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { anchorComments } from "@maple/backend/services/integrations/vcs/diff-anchors"
-import { githubAuditEvent, githubForcedBranch, githubRuleSuiteAuditEvent } from "./github-audit-events"
+import {
+	deliveryTimeMs,
+	githubAuditEvent,
+	githubForcedBranch,
+	githubRuleSuiteAuditEvent,
+} from "./github-audit-events"
 import { type FileChange, rangeDiffPaths } from "@maple/backend/services/integrations/vcs/range-diff"
 import {
 	type GithubApiCommit,
@@ -1207,7 +1212,12 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					// webhook's receive span (both carry `vcs.webhook.delivery_id`). Every
 					// webhook-origin job kind (installation-sync / push / branch-event) carries
 					// the optional field; Schema strips it from any kind that doesn't.
-					return deliveryId ? Arr.map(jobs, (job) => ({ ...job, deliveryId })) : jobs
+					const stamped = deliveryId ? Arr.map(jobs, (job) => ({ ...job, deliveryId })) : jobs
+					// Status events carry GitHub's send time, which a redelivery keeps, to order them.
+					const eventAt = deliveryId ? deliveryTimeMs(deliveryId, now) : now
+					return Arr.map(stamped, (job) =>
+						job.kind === "installation-sync" ? { ...job, eventAt } : job,
+					)
 				}).pipe(
 					Effect.withSpan("GithubProvider.webhookToJobs", {
 						attributes: {
