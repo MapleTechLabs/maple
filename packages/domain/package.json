@@ -47,6 +47,7 @@
 		"./cancellation-review": "./src/cancellation-review.ts",
 		"./dashboard-shares": "./src/dashboard-shares.ts",
 		"./electric-shapes": "./src/electric-shapes.ts",
+		"./error-issue-lifecycle": "./src/error-issue-lifecycle.ts",
 		"./error-issues": "./src/error-issues.ts",
 		"./errors/js-stack": "./src/errors/js-stack.ts",
 		"./escalation-chains": "./src/escalation-chains.ts",

@@ -126,7 +126,10 @@ somebody _choose_ a state: the web state picker, the bulk bar, and the `transiti
 MCP tool, which rejects them with an explanation.
 
 The source of truth is `WORKFLOW_TRANSITIONS` in
-`packages/domain/src/http/errors.ts`. The MCP tool description is rendered from it at registration
+`packages/domain/src/http/errors.ts`. The moves Maple makes by itself (a fixed issue regressing, a snooze waking)
+and the snooze rule they share (`snoozeHolds`, `issueReopenFor`) live in
+`packages/domain/src/error-issue-lifecycle.ts`, whose tests hold every one of them to an edge of
+that table. The MCP tool description is rendered from it at registration
 time by `describeWorkflowTransitions()`, so the rules an agent is told can never drift from the
 rules the server enforces.
 

@@ -33,6 +33,7 @@ import { FINGERPRINT_VERSION } from "@maple/domain/tinybird/fingerprint"
 import { loadOrgGrouping, pinGroupingKeys } from "./grouping-keys"
 import { foldIssues } from "./issue-fold"
 import { MAX_TRACKED_VERSIONS, mergeVersions } from "./issue-versions"
+import { snoozeHolds, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-lifecycle"
 import { regressedColumns } from "./issue-reopen"
 import { Array as Arr, Context, Effect, Order, Schema } from "effect"
 
@@ -314,7 +315,7 @@ export const isRegression = (
 	prior: Pick<ErrorIssueRow, "workflowState" | "resolvedAt" | "resolvedVersionsJson">,
 	row: Pick<ErrorTickScanRow, "lastSeenMs" | "serviceVersions">,
 ): boolean => {
-	if (prior.workflowState !== "done") return false
+	if (!Arr.contains(SYSTEM_WORKFLOW_MOVES.regress.from, prior.workflowState)) return false
 
 	const resolvedAtMs = prior.resolvedAt
 	if (resolvedAtMs !== null && row.lastSeenMs < resolvedAtMs + REGRESSION_GRACE_MS) return false
@@ -954,7 +955,11 @@ export const applyRegressions = (
 			tx.run(
 				PG.update(ErrorIssues)
 					.set(($) => regressedColumns($.regressionCount.add(1), input.windowEndMs))
-					.where(($) => [$.orgId.eq(input.orgId), $.id.in_(...chunk), $.workflowState.eq("done")])
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.id.in_(...chunk),
+						$.workflowState.in_(...SYSTEM_WORKFLOW_MOVES.regress.from),
+					])
 					.returning("id"),
 			),
 		)
@@ -976,10 +981,7 @@ export const applyRegressions = (
 		)
 		const stillSuppressed = Arr.filter(
 			current,
-			(row) =>
-				row.workflowState === "done" ||
-				(row.workflowState === "wontfix" &&
-					(row.snoozeUntil === null || row.snoozeUntil > input.windowEndMs)),
+			(row) => row.workflowState === "done" || snoozeHolds(row, input.windowEndMs),
 		)
 		return { reopened: reopenedIds, stillSuppressed: new Set(Arr.map(stillSuppressed, (row) => row.id)) }
 	})
@@ -1080,12 +1082,7 @@ export const persistErrorTickWindow = (
 
 				// `wontfix` suppresses the issue until its snooze elapses; a null snooze
 				// means suppressed indefinitely.
-				if (
-					prior?.workflowState === "wontfix" &&
-					(prior.snoozeUntil == null || prior.snoozeUntil > input.windowEndMs)
-				) {
-					continue
-				}
+				if (prior !== undefined && snoozeHolds(prior, input.windowEndMs)) continue
 				const regression = prior !== undefined && isRegression(prior, row)
 				// An occurrence on a resolved issue that is NOT a regression is an old
 				// client still running the pre-fix build. Its counters are still truthful
