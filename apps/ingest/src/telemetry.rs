@@ -4094,9 +4094,11 @@ impl ExportWorker {
             }
             let span_handle = span.clone();
             let exported = async {
+                // Frames a post already acknowledged; a fenced pass resumes without them.
+                let mut acked = vec![false; frames.len()];
                 loop {
-                    // Fenced mid-export: wait out the fence and send the batch again.
-                    if self.export_and_mark(&frames).await? == ExportPass::Done {
+                    // Fenced mid-export: wait out the fence and send the rest again.
+                    if self.export_and_mark(&frames, &mut acked).await? == ExportPass::Done {
                         return Ok::<(), String>(());
                     }
                 }
@@ -4119,7 +4121,11 @@ impl ExportWorker {
                   cursor — splitting it would thread the frame slice and the shed counters \
                   through helpers that have no meaning apart from it"
     )]
-    async fn export_and_mark(&self, frames: &[QueuedFrame]) -> Result<ExportPass, String> {
+    async fn export_and_mark(
+        &self,
+        frames: &[QueuedFrame],
+        acked: &mut [bool],
+    ) -> Result<ExportPass, String> {
         if frames.is_empty() {
             return Ok(ExportPass::Done);
         }
@@ -4158,10 +4164,15 @@ impl ExportWorker {
         let mut shed_frames = 0usize;
         let mut shed_rows = 0usize;
 
-        let mut by_tinybird: BTreeMap<(String, Option<u16>), Vec<&QueuedFrame>> = BTreeMap::new();
-        let mut by_clickhouse: BTreeMap<(String, String), Vec<&QueuedFrame>> = BTreeMap::new();
+        let mut by_tinybird: BTreeMap<(String, Option<u16>), Vec<(usize, &QueuedFrame)>> =
+            BTreeMap::new();
+        let mut by_clickhouse: BTreeMap<(String, String), Vec<(usize, &QueuedFrame)>> =
+            BTreeMap::new();
         let mut ceded_frames = 0usize;
         for (index, frame) in frames.iter().enumerate() {
+            if acked.get(index).copied().unwrap_or(false) {
+                continue;
+            }
             // The claimer recovers these from the bucket; exporting them too is a duplicate.
             if ceded.get(index).copied().unwrap_or(false) {
                 ceded_frames += 1;
@@ -4186,13 +4197,13 @@ impl ExportWorker {
                     by_tinybird
                         .entry((frame.datasource.clone(), frame.retention_days))
                         .or_default()
-                        .push(frame);
+                        .push((index, frame));
                 }
                 ExportDestination::ClickHouse => {
                     by_clickhouse
                         .entry((frame.org_id.clone(), frame.datasource.clone()))
                         .or_default()
-                        .push(frame);
+                        .push((index, frame));
                 }
             }
         }
@@ -4224,13 +4235,33 @@ impl ExportWorker {
 
         let start = Instant::now();
         let first_signal = frames[0].signal;
+        // Frames left to send this pass; the fence only watches their segments.
+        let segments: Vec<u64> = frames
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                !acked.get(*index).copied().unwrap_or(false)
+                    && !ceded.get(*index).copied().unwrap_or(false)
+            })
+            .map(|(_, frame)| frame.segment)
+            .collect();
+        let mut ack = |indices: Vec<usize>| {
+            for index in indices {
+                if let Some(done) = acked.get_mut(index) {
+                    *done = true;
+                }
+            }
+        };
         let posts = async {
-            for ((datasource, retention_days), frames) in by_tinybird {
+            for ((datasource, retention_days), group) in by_tinybird {
+                let (indices, frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
                 let (body, rows) = combine_frames(frames);
                 self.post_tinybird(&datasource, retention_days, body, rows)
                     .await?;
+                ack(indices);
             }
-            for ((org_id, datasource), frames) in by_clickhouse {
+            for ((org_id, datasource), group) in by_clickhouse {
+                let (indices, frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
                 let (body, rows) = combine_frames(frames);
                 let outcome = self
                     .post_clickhouse(&org_id, &datasource, body, rows)
@@ -4246,18 +4277,13 @@ impl ExportWorker {
                         "Advancing WAL cursor after terminal ClickHouse export drop"
                     );
                 }
+                ack(indices);
             }
             Ok::<(), String>(())
         };
         match fence_watch {
             // No export of uploaded frames may still be running once a peer can claim them.
             Some((store, lane_key)) => {
-                let segments: Vec<u64> = frames
-                    .iter()
-                    .zip(&ceded)
-                    .filter(|(_, ceded)| !**ceded)
-                    .map(|(frame, _)| frame.segment)
-                    .collect();
                 tokio::select! {
                     posted = posts => posted?,
                     () = until_uploads_fenced(&store, &lane_key, &segments) => {
@@ -10545,6 +10571,8 @@ mod tests {
             requests: Arc<StdMutex<Vec<String>>>,
             /// PUTs to keys under this prefix answer 500.
             failing_puts: Arc<StdMutex<Option<String>>>,
+            /// PUTs to keys under this prefix answer 403, storing nothing.
+            rejected_puts: Arc<StdMutex<Option<String>>>,
             /// PUTs to keys under this prefix never answer.
             stalled_puts: Arc<StdMutex<Option<String>>>,
             /// PUTs to keys under this prefix answer after the delay.
@@ -10563,6 +10591,11 @@ mod tests {
 
             pub(super) fn heal_puts(&self) {
                 *self.failing_puts.lock().unwrap() = None;
+                *self.rejected_puts.lock().unwrap() = None;
+            }
+
+            pub(super) fn reject_puts_under(&self, prefix: &str) {
+                *self.rejected_puts.lock().unwrap() = Some(prefix.to_owned());
             }
 
             pub(super) fn stall_puts_under(&self, prefix: &str) {
@@ -10636,6 +10669,10 @@ mod tests {
                     let failing = state.failing_puts.lock().unwrap().clone();
                     if failing.is_some_and(|prefix| key.starts_with(&prefix)) {
                         return (StatusCode::INTERNAL_SERVER_ERROR, none, Vec::new());
+                    }
+                    let rejected = state.rejected_puts.lock().unwrap().clone();
+                    if rejected.is_some_and(|prefix| key.starts_with(&prefix)) {
+                        return (StatusCode::FORBIDDEN, none, Vec::new());
                     }
                     // Real S3 refuses a PUT without Content-Length (411
                     // MissingContentLength); accepting one hid the heartbeat bug.
@@ -11312,6 +11349,83 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn an_upload_the_store_refused_is_not_left_to_a_claimer() {
+        // A 403 stores nothing, so a claimer cannot recover it; ceding it lost the frames.
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store(&endpoint);
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        bucket.reject_puts_under("wal/v1/segments/");
+        assert!(owner
+            .put_segment("shard-000-tinybird", 4, b"frames".to_vec())
+            .await
+            .is_err());
+        bucket.heal_puts();
+        bucket.fail_puts_under("wal/v1/segments/");
+        assert!(owner
+            .put_segment("shard-000-tinybird", 5, b"frames".to_vec())
+            .await
+            .is_err());
+        bucket.heal_puts();
+
+        bucket.age(
+            &format!("wal/v1/owners/{}", owner.owner()),
+            chrono::Duration::hours(1),
+        );
+        let peer = test_wal_store(&endpoint);
+        assert!(peer
+            .claim(owner.owner(), Utc::now())
+            .await
+            .unwrap()
+            .is_some());
+        assert!(!owner.heartbeat().await.expect("heartbeat"));
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 4),
+            SegmentFence::Live,
+            "the owner still exports what the store refused"
+        );
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 5),
+            SegmentFence::Claimed,
+            "a 5xx may have stored it, so the claimer owns it"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_owner_stops_uploading_once_its_heartbeat_lapses() {
+        // A late upload could land after a claimer's last listing and be skipped by both.
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store_orphaned_after(&endpoint, Duration::from_millis(400));
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        bucket.fail_puts_under("wal/v1/owners/");
+        assert!(owner.heartbeat().await.is_err());
+        sleep(Duration::from_millis(250)).await;
+
+        assert!(owner
+            .put_segment("shard-000-tinybird", 6, b"frames".to_vec())
+            .await
+            .is_err());
+        assert!(
+            !bucket
+                .requests()
+                .iter()
+                .any(|request| request.starts_with("PUT ") && request.contains("/segments/")),
+            "no segment PUT is sent while fenced"
+        );
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 6),
+            SegmentFence::Live,
+            "the segment stays local, so its frames still export"
+        );
+
+        bucket.heal_puts();
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        owner
+            .put_segment("shard-000-tinybird", 6, b"frames".to_vec())
+            .await
+            .expect("upload once live again");
+    }
+
     /// One lane's export worker over `wal`, posting to `endpoint`.
     fn fencing_export_worker(cfg: TinybirdConfig, wal: Arc<ShardedWal>) -> ExportWorker {
         let (_, receiver) = mpsc::channel(1);
@@ -11347,6 +11461,8 @@ mod tests {
         let (seq, _, _) = wal.append(0, &frame).await.expect("append");
         wal.seal_all();
         let bytes = wal.lanes[0].read_segment(seq).expect("segment");
+        // Opening the WAL can outlast a short test fence; uploads need a fresh heartbeat.
+        assert!(store.heartbeat().await.expect("heartbeat"));
         store
             .put_segment("shard-000-tinybird", seq, bytes)
             .await
@@ -11371,7 +11487,10 @@ mod tests {
         ));
         sleep(Duration::from_millis(250)).await;
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
-        let export = tokio::spawn(async move { worker.export_and_mark(&frames).await });
+        let export = tokio::spawn(async move {
+            let mut acked = vec![false; frames.len()];
+            worker.export_and_mark(&frames, &mut acked).await
+        });
         sleep(Duration::from_millis(300)).await;
         assert!(imports.try_recv().is_err(), "nothing is sent while fenced");
         assert!(wal.backlog_bytes() > 0);
@@ -11386,6 +11505,102 @@ mod tests {
         assert!(
             imports.try_recv().is_ok(),
             "exported once the owner is live"
+        );
+        assert_eq!(wal.backlog_bytes(), 0);
+        heartbeats.abort();
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn a_fenced_export_resumes_without_resending_acknowledged_posts() {
+        // Logs post fine, traces are throttled until the fence stops the pass.
+        let throttle_traces = Arc::new(AtomicBool::new(true));
+        let (tx, mut imports) = mpsc::unbounded_channel::<String>();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let tinybird = format!("http://{}", listener.local_addr().unwrap());
+        let throttle = Arc::clone(&throttle_traces);
+        let app = Router::new().route(
+            "/v0/events",
+            post(move |Query(query): Query<HashMap<String, String>>| {
+                let name = query.get("name").cloned().unwrap_or_default();
+                let throttled = name == "traces" && throttle.load(Ordering::SeqCst);
+                if !throttled {
+                    drop(tx.send(name));
+                }
+                async move {
+                    if throttled {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    } else {
+                        StatusCode::OK
+                    }
+                }
+            }),
+        );
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let store = test_wal_store_orphaned_after(&endpoint, Duration::from_millis(400));
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        let queue_dir = unique_test_dir("wal-fence-resume");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird;
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        drop(wal.store.set(Arc::clone(&store)));
+        let mut seq = 0;
+        for datasource in ["logs", "traces"] {
+            let mut frame = wal_test_frame(0);
+            frame.datasource = datasource.to_owned();
+            frame.payload = Bytes::from_static(b"{\"x\":1}\n");
+            seq = wal.append(0, &frame).await.expect("append").0;
+        }
+        wal.seal_all();
+        let bytes = wal.lanes[0].read_segment(seq).expect("segment");
+        // Opening the WAL can outlast a short test fence; uploads need a fresh heartbeat.
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        store
+            .put_segment("shard-000-tinybird", seq, bytes)
+            .await
+            .expect("upload");
+        let frames = wal.replay(0).await.expect("replay");
+        assert_eq!(frames.len(), 2);
+
+        bucket.fail_puts_under("wal/v1/owners/");
+        let heartbeats = tokio::spawn(run_owner_heartbeat(
+            Arc::clone(&store),
+            Duration::from_millis(50),
+        ));
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        let mut acked = vec![false; frames.len()];
+        let pass = tokio::time::timeout(
+            Duration::from_secs(5),
+            worker.export_and_mark(&frames, &mut acked),
+        )
+        .await
+        .expect("the fence stops the pass")
+        .expect("export");
+        assert_eq!(pass, ExportPass::Fenced);
+        assert_eq!(imports.try_recv().ok().as_deref(), Some("logs"));
+
+        throttle_traces.store(false, Ordering::SeqCst);
+        bucket.heal_puts();
+        let pass = tokio::time::timeout(
+            Duration::from_secs(5),
+            worker.export_and_mark(&frames, &mut acked),
+        )
+        .await
+        .expect("the export resumes")
+        .expect("export");
+        assert_eq!(pass, ExportPass::Done);
+        assert_eq!(imports.try_recv().ok().as_deref(), Some("traces"));
+        assert!(
+            imports.try_recv().is_err(),
+            "logs are not sent a second time"
         );
         assert_eq!(wal.backlog_bytes(), 0);
         heartbeats.abort();
@@ -11416,7 +11631,10 @@ mod tests {
 
         let worker = fencing_export_worker(cfg, Arc::clone(&wal));
         assert_eq!(
-            worker.export_and_mark(&frames).await.expect("export"),
+            worker
+                .export_and_mark(&frames, &mut [false])
+                .await
+                .expect("export"),
             ExportPass::Done
         );
         sleep(Duration::from_millis(100)).await;

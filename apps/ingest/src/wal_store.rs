@@ -279,25 +279,48 @@ impl WalSegmentStore {
     /// Ship one sealed segment. Overwrites unconditionally: the only writer for
     /// this key is this process, and a retry of a partial PUT must win.
     ///
-    /// Recorded as uploaded before the PUT, since a failed one may still land.
-    /// Refused once claimed: the claimer may already have listed this owner.
+    /// Recorded as uploaded before the PUT, since a failed one may still land;
+    /// a first attempt the store refused outright is forgotten again.
+    /// Refused once fenced: past that a peer may claim us before the PUT lands.
     pub async fn put_segment(
         &self,
         lane_key: &str,
         seq: u64,
         bytes: Vec<u8>,
     ) -> Result<(), S3Error> {
-        if self.is_claimed() {
-            return Err(S3Error::Transport(
-                "this WAL owner was claimed by another task".to_owned(),
-            ));
+        match self.fence(Instant::now()) {
+            SegmentFence::Live => {}
+            SegmentFence::Hold => {
+                return Err(S3Error::Transport(
+                    "this WAL owner cannot prove it is alive; not uploading".to_owned(),
+                ))
+            }
+            SegmentFence::Claimed => {
+                return Err(S3Error::Transport(
+                    "this WAL owner was claimed by another task".to_owned(),
+                ))
+            }
         }
-        self.uploaded_segments()
+        let first_attempt = self
+            .uploaded_segments()
             .entry(lane_key.to_owned())
             .or_default()
             .insert(seq);
         let key = self.segment_key(&self.owner, lane_key, seq);
-        self.s3.put(&key, bytes, false).await
+        let result = self.s3.put(&key, bytes, false).await;
+        let mut uploaded = self.uploaded_segments();
+        let lane = uploaded.entry(lane_key.to_owned()).or_default();
+        match &result {
+            // A 4xx means the object was not stored; an earlier attempt may have been.
+            Err(error) if first_attempt && is_definite_rejection(error) => {
+                lane.remove(&seq);
+            }
+            // Re-recorded in case a concurrent rejected attempt forgot it.
+            _ => {
+                lane.insert(seq);
+            }
+        }
+        result
     }
 
     /// Drop a segment whose frames have exported. Missing is success — the
@@ -780,8 +803,13 @@ impl WalSegmentStore {
     }
 }
 
+/// The store answered and did not store the object. A 5xx or a lost answer may still have.
+fn is_definite_rejection(error: &S3Error) -> bool {
+    matches!(error.status(), Some(400..=499))
+}
+
 /// Half of `orphan_after`: the margin covers a peer's clock running ahead of
-/// the store's and an export request already on the wire at the deadline.
+/// the store's, and an export or segment PUT already on the wire at the deadline.
 fn fence_after(orphan_after: Duration) -> Duration {
     orphan_after / 2
 }
