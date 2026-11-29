@@ -138,6 +138,127 @@ describe("AlertsService delivery lease freshness", () => {
 	})
 })
 
+describe("AlertsService delivery that outlived its claim", () => {
+	const INCIDENT_ID = "00000000-0000-4000-8000-000000000391"
+
+	// The send outlives the lease: another worker reclaims the row mid-send.
+	const runTakenOverDelivery = (orgSuffix: string, status: number) => {
+		const fixedTime = 1_710_000_420_000
+		const testDb = createTestDb(trackedDbs)
+		const orgId = asOrgId(`org_claim_lost_${orgSuffix}`)
+		const userId = asUserId(`user_claim_lost_${orgSuffix}`)
+		let sends = 0
+		const fetchImpl = (async () => {
+			sends += 1
+			await executeSql(
+				testDb,
+				`update alert_delivery_events set claimed_by = 'another-worker'
+				 where delivery_key = 'claim-lost' and attempt_number = 1`,
+				[],
+			)
+			return new Response(status === 200 ? "ok" : "unavailable", { status })
+		}) as typeof fetch
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* alertServices
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "update alert_rules set query_spec_json = $1::jsonb where id = $2", [
+					"{}",
+					rule.id,
+				]),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`insert into alert_incidents (
+					   id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+					   severity, status, comparator, threshold, first_triggered_at,
+					   last_triggered_at, dedupe_key, created_at, updated_at
+					 ) values (
+					   $1, $2, $3, $1, 'Rule', 'checkout', 'error_rate', 'critical', 'open',
+					   'gt', 5, now(), now(), 'claim-lost', now(), now()
+					 )`,
+					[INCIDENT_ID, orgId, rule.id],
+				),
+			)
+			yield* Effect.promise(() =>
+				insertDeliveryEventRow(testDb, {
+					id: "00000000-0000-4000-8000-000000000392",
+					orgId,
+					incidentId: INCIDENT_ID,
+					ruleId: rule.id,
+					destinationId: destination.id,
+					deliveryKey: "claim-lost",
+					eventType: "test",
+					attemptNumber: 1,
+					status: "queued",
+					scheduledAt: fixedTime - 10,
+					payloadJson: JSON.stringify({
+						eventType: "test",
+						incidentId: INCIDENT_ID,
+						incidentStatus: "open",
+						dedupeKey: "claim-lost",
+						observed: { value: 0, sampleCount: 0 },
+					}),
+				}),
+			)
+			yield* alerts.runSchedulerTick()
+
+			const attempts = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					`select count(*)::int as count from alert_delivery_events where delivery_key = 'claim-lost'`,
+					[],
+				),
+			)
+			const incident = yield* Effect.promise(() =>
+				queryFirstRow<{ lastNotifiedAt: Date | null }>(
+					testDb,
+					`select last_notified_at as "lastNotifiedAt" from alert_incidents where id = $1`,
+					[INCIDENT_ID],
+				),
+			)
+			const original = yield* Effect.promise(() =>
+				queryFirstRow<{ status: string; claimedBy: string | null }>(
+					testDb,
+					`select status, claimed_by as "claimedBy" from alert_delivery_events
+					 where delivery_key = 'claim-lost' and attempt_number = 1`,
+					[],
+				),
+			)
+			return { sends, attempts: attempts?.count, incident, original }
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+					fetch: fetchImpl,
+				}),
+			),
+		)
+	}
+
+	it.effect("a failed send whose claim was taken over queues no retry", () =>
+		Effect.gen(function* () {
+			const result = yield* runTakenOverDelivery("fail", 503)
+			assert.strictEqual(result.sends, 1)
+			// The new owner decides the row's outcome and any retry.
+			assert.strictEqual(result.attempts, 1)
+			assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+		}),
+	)
+
+	it.effect("a successful send whose claim was taken over does not stamp the incident", () =>
+		Effect.gen(function* () {
+			const result = yield* runTakenOverDelivery("ok", 200)
+			assert.strictEqual(result.sends, 1)
+			assert.strictEqual(result.incident?.lastNotifiedAt, null)
+			assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+		}),
+	)
+})
+
 describe("AlertsService delivery drain across destinations", () => {
 	it.effect("a slow destination costs its own rows, not another destination's page", () => {
 		const fixedTime = 1_710_000_450_000

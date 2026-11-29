@@ -114,8 +114,11 @@ const make: Effect.Effect<EscalationServiceApi, never, Database | NotificationDi
 								...(!(deliveryResults === undefined)
 									? { deliveryResultsJson: deliveryResults }
 									: undefined),
-								// A requeue releases the lease so the next tick can retry at once.
-								...(status === "queued" ? { claimedAt: null } : { processedAt: timestamp }),
+								// A requeue releases the lease so the next tick can retry at once, and
+								// drops the processedAt the pre-dispatch "sent" flip stamped.
+								...(status === "queued"
+									? { claimedAt: null, processedAt: null }
+									: { processedAt: timestamp }),
 							})
 							.where(($) => [
 								$.orgId.eq(claim.row.orgId),

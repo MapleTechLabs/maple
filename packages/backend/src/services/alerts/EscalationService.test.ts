@@ -421,6 +421,8 @@ describe("EscalationService.runEscalationTick", () => {
 			let rows = yield* loadEscalations
 			assert.strictEqual(rows[0]?.status, "queued")
 			assert.strictEqual(rows[0]?.attempts, 1)
+			// A requeued row is not processed: the pre-dispatch flip's stamp must not survive it.
+			assert.strictEqual(rows[0]?.processedAt, null)
 			assert.deepStrictEqual(rows[0]?.deliveryResultsJson, [
 				{
 					destinationId: DESTINATION_ID,
