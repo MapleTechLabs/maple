@@ -43,6 +43,7 @@ Use your public key from **Settings → Ingestion**. Without one, the agent uses
 - **Backend spans in the same trace.** Requests carry a W3C `traceparent` header: same-origin automatically, cross-origin for the URLs you list in `tracing.propagateTraceHeaderCorsUrls`.
 - **Caught errors.** Errors the framework's error boundaries catch are reported once, next to uncaught errors, on the [Errors](/docs/errors/overview) page.
 - **Server render joined.** The `pageload` span becomes a child of the server's span when the HTML response carries a `Server-Timing: traceparent;desc="…"` entry or a `<meta name="traceparent">` tag. The server needs OpenTelemetry to write either; each guide shows where.
+- **Readable stack traces.** Upload your build's [source maps](/docs/errors/source-maps) and browser errors show your original files and functions instead of minified code. Each guide has an "Upload source maps" step for its bundler.
 - **Session replay.** Every span carries the session id, so a trace links to the [recording](/docs/session-replay/replays).
 
 ## Limits

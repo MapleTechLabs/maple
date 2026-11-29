@@ -42,6 +42,8 @@ java \
 
 For an EU organization, use `https://ingest.eu.maple.dev`. The endpoint is the base URL: the agent appends `/v1/traces`, `/v1/logs` and `/v1/metrics` itself.
 
+A `-Dotel.*` system property wins over the matching environment variable. To send to [Maple Local](/docs/local-mode) during development, drop the `-Dotel.exporter.otlp.endpoint` flag and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`, or point the flag at that address.
+
 The agent (version 2.x) exports traces, metrics and logs over OTLP by default, so there is no separate metrics or logs setup. `http/protobuf` is already its default protocol. Setting it explicitly does no harm and documents what you expect.
 
 ## Environment variables
@@ -53,7 +55,7 @@ export JAVA_TOOL_OPTIONS="-javaagent:/opt/opentelemetry-javaagent.jar"
 export OTEL_SERVICE_NAME="my-kotlin-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-kotlin-app"
 ```
 
@@ -82,7 +84,6 @@ dependencies {
 
 ```kotlin
 // Telemetry.kt
-import io.opentelemetry.api.OpenTelemetry
 import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator
 import io.opentelemetry.context.propagation.ContextPropagators
@@ -97,12 +98,14 @@ import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader
 import io.opentelemetry.sdk.resources.Resource
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor
+import io.opentelemetry.sdk.trace.samplers.Sampler
 
-private const val MAPLE_ENDPOINT = "https://ingest.maple.dev" // EU: https://ingest.eu.maple.dev
+private val MAPLE_ENDPOINT =
+    (System.getenv("OTEL_EXPORTER_OTLP_ENDPOINT").takeUnless { it.isNullOrEmpty() } ?: "https://ingest.maple.dev").trimEnd('/') // EU: https://ingest.eu.maple.dev
 private const val MAPLE_AUTH = "Bearer YOUR_INGEST_KEY"
 
 object Telemetry {
-    fun init(): OpenTelemetry {
+    fun init(): OpenTelemetrySdk {
         val resource = Resource.getDefault().merge(
             Resource.create(
                 Attributes.builder()
@@ -115,6 +118,7 @@ object Telemetry {
 
         val tracerProvider = SdkTracerProvider.builder()
             .setResource(resource)
+            .setSampler(Sampler.parentBased(Sampler.alwaysOn()))
             .addSpanProcessor(
                 BatchSpanProcessor.builder(
                     OtlpHttpSpanExporter.builder()
@@ -162,7 +166,9 @@ object Telemetry {
 }
 ```
 
-The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off.
+The endpoint comes from `OTEL_EXPORTER_OTLP_ENDPOINT` when it is set, with Maple's cloud URL as the fallback, and the code appends each signal path. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` to send to [Maple Local](/docs/local-mode). Maple Local ignores the `Authorization` header unless you started it with an ingest key of its own.
+
+The example puts the key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. That is fine for private code. In a public repository, read the key from an environment variable or your secret store instead.
 
 Call `Telemetry.init()` once, first thing in `main`. It registers the SDK globally, so calling it a second time throws.
 
@@ -205,6 +211,37 @@ Spring Boot apps in Kotlin work the same as Java apps. Use the agent, or for Gra
 ```kotlin
 implementation(platform("io.opentelemetry.instrumentation:opentelemetry-instrumentation-bom:2.16.0"))
 implementation("io.opentelemetry.instrumentation:opentelemetry-spring-boot-starter")
+```
+
+## Sampling
+
+The SDK keeps every trace by default. To keep a share of them, use a parent-based ratio sampler. With the agent, set it through the environment (or the matching `-Dotel.traces.sampler` properties):
+
+```bash
+export OTEL_TRACES_SAMPLER=parentbased_traceidratio
+export OTEL_TRACES_SAMPLER_ARG=0.1   # keep 10% of new traces
+```
+
+With the manual SDK, which does not read these variables, change the sampler in `Telemetry.init()`:
+
+```kotlin
+.setSampler(Sampler.parentBased(Sampler.traceIdRatioBased(0.1)))
+```
+
+The ratio applies to traces that start in this service. A request that arrives with a `traceparent` header follows the caller's decision, so a trace is kept or dropped as a whole across services. Sampling changes how Maple counts requests, so read [Sampling and throughput](/docs/concepts/sampling-throughput) before you lower the ratio.
+
+## Shutdown and flush
+
+Spans, logs and metrics are exported in batches, so the last ones are still in memory when the process stops. The agent flushes them on a normal JVM exit. With the manual SDK, the shutdown hook in `Telemetry.init()` calls `sdk.close()`, which flushes and stops every provider. A hook does not run on `kill -9` or a crash, so a process killed that way loses its last batch.
+
+In a short-lived job, flush before the end of `main` instead of waiting for the hook:
+
+```kotlin
+fun main() {
+    Telemetry.init().use {
+        runJob()
+    }
+}
 ```
 
 ## Custom spans
@@ -298,8 +335,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `otel.exporter.otlp.headers` it is written `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
-- **Wrong path or port.** Maple's [ingest API](/docs/reference/ingest) accepts `http/protobuf` and `grpc` on port 443, so never add `:4317` or `:4318`. The agent endpoint is the base URL, while `setEndpoint` in the manual SDK takes the full signal path (`/v1/traces`).
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `otel.exporter.otlp.headers` it is written `Authorization=Bearer YOUR_INGEST_KEY`, and in `OTEL_EXPORTER_OTLP_HEADERS` it is `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **Wrong path or port.** Maple's [ingest API](/docs/reference/ingest) accepts `http/protobuf` and `grpc` on port 443, so never add `:4317` or `:4318` to the cloud endpoint. [Maple Local](/docs/local-mode) accepts OTLP over HTTP only, on port `4318`, so keep `http/protobuf` when you send to it. The agent endpoint is the base URL, while `setEndpoint` in the manual SDK takes the full signal path (`/v1/traces`).
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Check the startup log for a line from the OpenTelemetry agent; if it is missing, the `-javaagent` flag is not reaching the JVM. Add `-Dotel.javaagent.debug=true` to print spans and export errors.
 

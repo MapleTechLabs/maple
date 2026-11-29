@@ -202,26 +202,19 @@ Add the same effect to `global-error.tsx`, which replaces the whole document whe
 
 ## Join the page load to the server render
 
-The `pageload` span joins the server's trace when the page carries a `<meta name="traceparent">` tag. Next.js renders one with its experimental `clientTraceMetadata` option, from the trace that `instrumentation.ts` sets up:
+The `pageload` span joins the server's trace when the page carries a `<meta name="traceparent">` tag. Next.js renders one from the trace that `instrumentation.ts` sets up, with its experimental `clientTraceMetadata` option.
+
+Set up the server first: follow [Next.js instrumentation](/docs/guides/instrumentation-nextjs#configure) and copy its `src/instrumentation.ts`, which sends traces, logs and metrics with the private key (`maple_sk_…`) and sets `deployment.environment.name`. Then add the one browser-specific piece: if the server renders with `fetch()` calls to your own APIs on other origins, list them in `instrumentationConfig`, so those calls carry `traceparent` too:
 
 ```ts
-// src/instrumentation.ts
-import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel"
-
-export function register() {
-	registerOTel({
-		serviceName: "acme-next",
-		traceExporter: new OTLPHttpProtoTraceExporter({
-			url: "https://ingest.maple.dev/v1/traces", // EU: https://ingest.eu.maple.dev/v1/traces
-			headers: { authorization: `Bearer ${process.env.MAPLE_INGEST_KEY}` }, // private key, maple_sk_...
-		}),
-		instrumentationConfig: {
-			// Server-side fetch() only sends traceparent to these origins
-			fetch: { propagateContextUrls: [/^https:\/\/api\.acme\.com\//] },
-		},
-	})
-}
+// src/instrumentation.ts, in the registerOTel() call from the server guide
+instrumentationConfig: {
+	// Server-side fetch() only sends traceparent to these origins
+	fetch: { propagateContextUrls: [/^https:\/\/api\.acme\.com\//] },
+},
 ```
+
+Turn on the meta tag:
 
 ```ts
 // next.config.ts, in the config object
@@ -254,6 +247,33 @@ In `next dev`, Strict Mode runs effects twice, so requests started in an effect 
 - `redirect()` during a client navigation gives an unnamed `navigate` span for the old path, ended as interrupted, then `navigate /new-route`. A redirect on a page load is an HTTP redirect, so there's one `pageload` for the target.
 - A URL that matches no route is `/_not-found`. A `<Link>` to one makes Next.js reload the page: the `navigate` span ends as interrupted, and the new document reports `pageload /_not-found`. `notFound()` in a matched route keeps that route's template.
 - Templates are rebuilt from param values, so a static segment with the same value as a param, like `/users/settings/settings` for `/users/[name]/settings`, can be named wrong. An optional catch-all `[[...slug]]` is named `[...slug]`.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. Next.js builds with webpack or Turbopack, not Vite, so use the Maple CLI.
+
+1. Emit browser source maps: set `productionBrowserSourceMaps: true` in `next.config.ts`. Next.js writes each map next to its chunk under `.next/static`.
+2. After the build, add debug ids and upload the maps with the [Maple CLI](/docs/reference/cli) 0.6.0 or later:
+
+    ```bash
+    maple sourcemaps inject .next/static
+    maple sourcemaps upload .next/static --service acme-web
+    ```
+
+3. Delete the `.map` files from `.next/static` before you deploy if you do not want them served.
+
+`upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI: the token is an API key with the **Source maps** write scope, from **Settings → Keys**. Set `--service` to the `serviceName` you pass to `init()`. Matching by debug id needs `@maple-dev/browser` 0.17.0 or later. On a host that builds for you, such as Vercel, run the two commands in your `build` script after `next build`, so they run on the files that get deployed. The [Source maps](/docs/errors/source-maps#upload-with-the-cli) page has every flag.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that the file is named `instrumentation-client.ts` and sits next to `instrumentation.ts` (in `src/` if you use one), and that `NEXT_PUBLIC_MAPLE_INGEST_KEY` was set when you built: Next.js inlines it at build time.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
+- **The page load starts its own trace.** Static (prerendered) pages carry no `traceparent` meta tag, so their `pageload` cannot join a server trace. For dynamic routes, check that `clientTraceMetadata` is on. Server-side `fetch()` calls to APIs on other origins are listed in `propagateContextUrls` in `instrumentation.ts`, not in `propagateTraceHeaderCorsUrls`; see [Join the page load to the server render](#join-the-page-load-to-the-server-render).
 
 ## Next steps
 

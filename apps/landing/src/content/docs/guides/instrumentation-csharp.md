@@ -39,7 +39,9 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
-const string MapleEndpoint = "https://ingest.maple.dev"; // EU: https://ingest.eu.maple.dev
+var otlpEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+var MapleEndpoint = (string.IsNullOrEmpty(otlpEndpoint)
+    ? "https://ingest.maple.dev" : otlpEndpoint).TrimEnd('/'); // EU: https://ingest.eu.maple.dev
 const string MapleHeaders = "Authorization=Bearer YOUR_INGEST_KEY";
 
 void ConfigureMaple(OtlpExporterOptions opts, string path)
@@ -75,7 +77,9 @@ app.Run();
 
 With `HttpProtobuf`, an `Endpoint` you set in code must include the signal path (`/v1/traces`, `/v1/metrics`, `/v1/logs`). The exporter's default protocol is gRPC, which needs the base URL without a signal path, so the example sets `HttpProtobuf` on each exporter to keep the paths. Maple accepts either protocol on port 443.
 
-The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. To keep the key out of source, use [environment variables](#environment-variables) instead.
+An `Endpoint` set in code wins over the environment variable, so the example reads `OTEL_EXPORTER_OTLP_ENDPOINT` itself, falls back to Maple's cloud URL, and appends each signal path. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` to send to [Maple Local](/docs/local-mode). Maple Local accepts OTLP over HTTP only, so keep `HttpProtobuf`; the gRPC default does not work there.
+
+The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. That is fine for private code. In a public repository, keep the key in an environment variable or your secret store, as in [Environment variables](#environment-variables).
 
 For a console app or worker without a host, build the providers directly, with the same `ConfigureMaple` helper, and dispose them on exit:
 
@@ -102,7 +106,7 @@ using var meterProvider = Sdk.CreateMeterProviderBuilder()
 export OTEL_SERVICE_NAME="my-dotnet-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-dotnet-app"
 ```
 
@@ -199,6 +203,39 @@ activity?.SetTag("db.query.text", "SELECT * FROM users WHERE id = @id");
 
 `db.system.name` and `db.namespace` draw the database node on the [service map](/docs/explore/service-map). `db.query.text` groups statements into query shapes, so record it with placeholders, not bound values. See [Database queries](/docs/concepts/otel-conventions#database-queries) for the full list.
 
+## Sampling
+
+The SDK keeps every trace by default. To keep a share of them, set a parent-based ratio sampler through the environment:
+
+```bash
+export OTEL_TRACES_SAMPLER=parentbased_traceidratio
+export OTEL_TRACES_SAMPLER_ARG=0.1   # keep 10% of new traces
+```
+
+Or set it in code, which overrides the variables:
+
+```csharp
+.WithTracing(tracing => tracing
+    .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(0.1)))
+    // ...
+)
+```
+
+The ratio applies to traces that start in this service. A request that arrives with a `traceparent` header follows the caller's decision, so a trace is kept or dropped as a whole across services. Sampling changes how Maple counts requests, so read [Sampling and throughput](/docs/concepts/sampling-throughput) before you lower the ratio.
+
+## Shutdown and flush
+
+Spans, logs and metrics are exported in batches, so the last ones are still in memory when the process stops. With `AddOpenTelemetry()` the host owns the providers and disposes them on a graceful shutdown (`Ctrl+C`, `SIGTERM`, or `app.StopAsync()`), which flushes what is left. Give the host enough time: if your platform kills the process soon after `SIGTERM`, raise `HostOptions.ShutdownTimeout` and the platform's grace period.
+
+Without a host, the providers flush when they are disposed. The `using var` declarations in the console example dispose them when `Main` returns. To flush earlier, for example before a job exits with an error code, call `ForceFlush()`:
+
+```csharp
+tracerProvider.ForceFlush();
+meterProvider.ForceFlush();
+```
+
+A process killed with `SIGKILL` or one that crashes loses its last batch.
+
 ## Log correlation
 
 With `WithLogging()` configured, `ILogger<T>` records are exported as OpenTelemetry log records. Records written during an active activity carry its trace and span IDs, so Maple links each log line to its trace:
@@ -223,8 +260,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. `OtlpExporterOptions.Headers` and `OTEL_EXPORTER_OTLP_HEADERS` both take `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
-- **Wrong path or port.** Maple accepts OTLP over HTTP and gRPC on port 443, so never add `:4317`. With `HttpProtobuf`, an endpoint set in code needs the full signal path; the environment variable takes only the base URL. With gRPC (the .NET default), use the base URL with no path.
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. `OtlpExporterOptions.Headers` takes `Authorization=Bearer YOUR_INGEST_KEY`, and `OTEL_EXPORTER_OTLP_HEADERS` takes `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **Wrong path or port.** Maple accepts OTLP over HTTP and gRPC on port 443, so never add `:4317` to the cloud endpoint. [Maple Local](/docs/local-mode) takes OTLP over HTTP only, on port `4318`. With `HttpProtobuf`, an endpoint set in code needs the full signal path; the environment variable takes only the base URL. With gRPC (the .NET default), use the base URL with no path.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Custom spans only export when their `ActivitySource` name is registered with `AddSource`, and custom metrics when their `Meter` name is registered with `AddMeter`. In console apps, dispose the providers before exit so the last batch is sent.
 

@@ -81,12 +81,17 @@ Everything else, including bind and advertise hosts, checkpoint cadence and reco
 
 ## 3. Send telemetry
 
-Point your app at the server. No auth header is needed locally, and most exporters default to protobuf, so this is usually all it takes:
+Point your app at the server. No auth header is needed locally:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_SERVICE_NAME="my-service"
 ```
+
+Maple Local accepts OTLP over HTTP on port 4318 only. OTLP over gRPC is only accepted by hosted Maple. Set `OTEL_EXPORTER_OTLP_PROTOCOL` explicitly, because some SDKs default to gRPC: the Python `opentelemetry-instrument` wrapper is one.
+
+An exporter whose endpoint is set in code ignores `OTEL_EXPORTER_OTLP_ENDPOINT`. The setup code in the language guides reads the variable and falls back to the cloud endpoint, so it follows this switch. If your own code hard-codes `https://ingest.maple.dev`, change it the same way. An ingest key or `Authorization` header your code still sends is accepted and ignored, unless you set `MAPLE_LOCAL_INGEST_KEY` (see [Reaching it from another machine](#reaching-it-from-another-machine)).
 
 Your exporter posts to `/v1/traces`, `/v1/logs` and `/v1/metrics`. The server writes each batch to the embedded ClickHouse store in `~/.maple/data`, and the dashboard and the CLI read it back through `POST /local/query`.
 

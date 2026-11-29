@@ -108,6 +108,10 @@ Both `traces` and `logs` accept two more keys:
 }
 ```
 
+## Sampling
+
+The Workers runtime records the spans, so the OpenTelemetry sampler variables (`OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`) do not apply. Sample with `head_sampling_rate` under `traces` instead, as shown above. Cloudflare decides per invocation, so each kept invocation arrives as a whole trace. Sampling changes how Maple counts requests; see [Sampling and throughput](/docs/concepts/sampling-throughput) for how Maple estimates throughput from sampled spans and what it needs to weight them.
+
 ## Verify
 
 1. Send a few requests to the Worker.
