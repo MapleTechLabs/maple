@@ -327,7 +327,7 @@ const body = (h: H, model: Model): Html =>
 				? []
 				: [
 						h.div(
-							[h.Class("max-h-64 space-y-1 overflow-y-auto")],
+							[h.Class("space-y-1")],
 							Arr.map(model.dashboards, (d) => choiceRow(h, d, model.busy)),
 						),
 					]),
@@ -388,7 +388,7 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ metricName: s
 							" as a chart widget.",
 						]),
 					]),
-					body(h, model),
+					DialogView.dialogPanel(h, "dialog", model.dialog.id, [body(h, model)]),
 				],
 			},
 		}),
