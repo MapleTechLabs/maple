@@ -3495,7 +3495,20 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						const retryPayload = yield* parseDeliveryPayload(row.payloadJson).pipe(
 							// Validate known fields, but retain the original object so additive
 							// payload fields (including the CloudEvent) survive every retry.
-							Effect.orElseSucceed(() => ({})),
+							// An unreadable one still retries, on rule-row defaults, and says so.
+							Effect.catch((error) =>
+								Effect.logWarning(
+									"Alert delivery retry payload unreadable, retrying without it",
+								).pipe(
+									Effect.annotateLogs({
+										deliveryId: row.id,
+										deliveryKey: row.deliveryKey,
+										ruleId: row.ruleId,
+										errorMessage: error.message,
+									}),
+									Effect.as({}),
+								),
+							),
 						)
 						// An all-clear whose rule went while it was on its way out still carries links
 						// to what is gone; its retry points at the alerts list, as a kept one does.

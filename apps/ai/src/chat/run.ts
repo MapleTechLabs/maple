@@ -66,13 +66,14 @@ export const promptFromHistory = (history: ReadonlyArray<ChatMessage>): Readonly
 	// Bounded here as well as by the policy's context limit. Compaction acts once a request crosses
 	// the limit; this keeps the *first* request of a long conversation from being the one that does.
 	// Walk backwards so the newest turns are the ones kept — the tail is what the next turn needs.
-	const kept: Array<ChatMessage> = []
+	const kept: Array<Pick<ChatMessage, "role" | "text">> = []
 	let chars = 0
 	for (const message of Arr.reverse(spoken)) {
 		if (kept.length >= MAX_REPLAYED_MESSAGES) break
 		if (chars + message.text.length > MAX_REPLAYED_CHARS && kept.length > 0) break
-		chars += message.text.length
-		kept.push(message)
+		const text = kept.length === 0 ? clipReplayedText(message.text) : message.text
+		chars += text.length
+		kept.push({ role: message.role, text })
 	}
 	kept.reverse()
 
@@ -80,6 +81,17 @@ export const promptFromHistory = (history: ReadonlyArray<ChatMessage>): Readonly
 		role: message.role === "user" ? ("user" as const) : ("assistant" as const),
 		content: [{ type: "text" as const, text: message.text }],
 	}))
+}
+
+/**
+ * The newest message alone over the replay budget keeps its head and tail: a context preamble
+ * leads and the ask trails, so the middle is what goes.
+ */
+const clipReplayedText = (text: string): string => {
+	if (text.length <= MAX_REPLAYED_CHARS) return text
+	const half = Math.floor((MAX_REPLAYED_CHARS - 64) / 2)
+	const omitted = text.length - half * 2
+	return `${Str.slice(0, half)(text)}\n\n[${omitted} characters omitted]\n\n${Str.slice(-half)(text)}`
 }
 
 /** The `n` of a program call's `<program call id>#<n>`: the order the program made its calls in. */

@@ -3,7 +3,7 @@ import { AuthorizationUnavailableError, OrgId, RoleName, UserId } from "@maple/d
 import * as Policy from "@maple/domain/policy"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { ConfigProvider, Effect, Layer, Schema } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
 import { Env } from "@maple/backend/platform/Env"
@@ -11,7 +11,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { connectorSessionId } from "@maple/domain/chat-session"
+import { connectorSessionId, MAX_CHAT_SEND_TEXT_CHARS } from "@maple/domain/chat-session"
 import { ChatConnectorId, ChatConversationKey } from "@maple/primitives"
 import { ChatSessionsRouter } from "./chat-sessions.http"
 
@@ -198,6 +198,26 @@ describe("ChatSessionsRouter", () => {
 					assert.strictEqual(turns[0]?.tenant.orgId, ORG)
 					assert.strictEqual(turns[0]?.text, "hello")
 					assert.strictEqual(body.messageId, turns[0]?.messageId)
+				}),
+			)
+		})
+	})
+
+	it.effect("answers 400 to a message over the length cap and starts no turn", () => {
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		return Effect.gen(function* () {
+			const key = yield* mintSession(testDb)
+			yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const auth = { authorization: `Bearer ${key}` }
+					const tooLong = yield* send(handler, auth, Str.repeat(MAX_CHAT_SEND_TEXT_CHARS + 1)("x"))
+					assert.strictEqual(tooLong.status, 400)
+					assert.strictEqual(turns.length, 0)
+					const atCap = yield* send(handler, auth, Str.repeat(MAX_CHAT_SEND_TEXT_CHARS)("x"))
+					assert.strictEqual(atCap.status, 202)
 				}),
 			)
 		})
