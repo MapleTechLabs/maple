@@ -334,7 +334,8 @@ const body = (h: H, model: Model): Html =>
 			hstack(h, { gap: "2" }, [
 				input(h, {
 					id: "metric-add-to-dashboard-name",
-					className: "h-8 flex-1 text-sm",
+					size: "sm",
+					className: "flex-1",
 					attributes: [
 						h.Value(model.newName),
 						h.Placeholder("New dashboard name…"),
