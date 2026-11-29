@@ -49,7 +49,7 @@ export const errorSectionView = <M>(h: HtmlBuilder<M>, options: ErrorSectionOpti
 		: capForDisplay(body.full)
 	const { prompt } = options
 	// The crit alert's frame; `block` drops its icon grid, the banner lays out its own rows.
-	return alert(h, { variant: "crit", role: null, className: "mx-3 my-2 block" }, [
+	return alert(h, { variant: "crit", role: null, className: "mx-3 my-2 block w-auto" }, [
 		h.div(
 			[h.Class("flex min-w-0 items-center gap-2")],
 			[
