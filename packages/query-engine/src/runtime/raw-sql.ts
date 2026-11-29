@@ -96,6 +96,53 @@ const replaceFirstLiteral = (text: string, search: string, replacement: string):
 	})
 
 /**
+ * Take `;` out of string literals and comments. Tinybird's SQL endpoint splits the text
+ * on every `;` before parsing, so `'a;b'` reached it as an unclosed string. In a string
+ * the `\x3B` escape reads back as `;`; in a comment the character is dropped. Quoted
+ * identifiers are left alone: the gate refuses escapes in them. Same lexing rules as
+ * `maskLiteralsAndComments`, so every `;` the validator accepted as hidden is handled.
+ */
+export const escapeHiddenSemicolons = (sql: string): string => {
+	if (!Str.includes(";")(sql)) return sql
+	let out = ""
+	let i = 0
+	const at = (index: number) => Option.getOrElse(Str.charAt(sql, index), () => "")
+	const copyUntil = (end: number, semicolon: string) => {
+		out += replaceAllLiteral(Str.slice(i, end)(sql), ";", semicolon)
+		i = end
+	}
+	while (i < sql.length) {
+		const ch = at(i)
+		const next = at(i + 1)
+		if (ch === "-" && next === "-") {
+			const newline = Option.getOrElse(Str.indexOf("\n")(Str.slice(i)(sql)), () => sql.length - i)
+			copyUntil(i + newline, " ")
+		} else if (ch === "/" && next === "*") {
+			const close = Option.getOrElse(Str.indexOf("*/")(Str.slice(i + 2)(sql)), () => sql.length)
+			copyUntil(Math.min(i + 2 + close + 2, sql.length), " ")
+		} else if (ch === "'" || ch === '"' || ch === "`") {
+			out += ch
+			i += 1
+			while (i < sql.length) {
+				const c = at(i)
+				if (c === "\\") {
+					out += Str.slice(i, i + 2)(sql)
+					i += 2
+					continue
+				}
+				out += ch === "'" && c === ";" ? "\\x3B" : c
+				i += 1
+				if (c === ch) break
+			}
+		} else {
+			out += ch
+			i += 1
+		}
+	}
+	return out
+}
+
+/**
  * Validate and expand a raw query without accessing the warehouse.
  *
  * Static validation is `rawSqlIssue` in `@maple/domain` — shared with every
@@ -170,7 +217,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	// modifiers attached to the inner result (`WITH TOTALS`, `LIMIT BY`,
 	// `WITH FILL`) are discarded by the outer SELECT.
 	return {
-		sql: `SELECT * FROM (\n${Str.trim(inlineNestedCteReads(splitTerminalClauses(sql).body))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? MAX_RAW_SQL_RESULT_ROWS : RAW_SQL_FETCH_ROW_LIMIT}`,
+		sql: `SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlineNestedCteReads(splitTerminalClauses(sql).body)))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? MAX_RAW_SQL_RESULT_ROWS : RAW_SQL_FETCH_ROW_LIMIT}`,
 		granularitySeconds: granularity,
 	} satisfies PreparedRawSql
 })

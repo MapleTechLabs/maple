@@ -1083,6 +1083,58 @@ describe("v2 alerts over HTTP", () => {
 		await harness.dispose()
 	})
 
+	const rawPreview = {
+		rule: {
+			name: "Raw preview",
+			severity: "warning",
+			signal_type: "raw_query",
+			raw_query_sql:
+				"SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			raw_query_reducer: "max",
+			comparator: "gt",
+			threshold: 10,
+			window_minutes: 5,
+			destination_ids: [],
+		},
+		start_time: "2026-01-01T00:00:00.000Z",
+		end_time: "2026-01-01T00:30:00.000Z",
+	}
+
+	it("previews a raw SQL rule for a role that runs SQL but cannot manage alerts", async () => {
+		let warehouseCalls = 0
+		const harness = makeHarness({
+			...warehouseStub,
+			rawSqlQuery: () => {
+				warehouseCalls += 1
+				return Effect.succeed([{ value: 42 }])
+			},
+		})
+		const key = await harness.bootstrapKey(undefined, ["telemetry:read", "query:sql"])
+		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
+		expect(response.status).toBe(200)
+		expect(warehouseCalls).toBeGreaterThan(0)
+
+		const save = await harness.request("POST", "/v2/alerts/rules", key.secret, rawPreview.rule)
+		expect(save.status).toBe(403)
+		await harness.dispose()
+	})
+
+	it("refuses a raw SQL preview to a role that reads telemetry but cannot run SQL", async () => {
+		let warehouseCalls = 0
+		const harness = makeHarness({
+			...warehouseStub,
+			rawSqlQuery: () => {
+				warehouseCalls += 1
+				return Effect.succeed([{ value: 42 }])
+			},
+		})
+		const key = await harness.bootstrapKey(undefined, ["telemetry:read", "alerts:manage"])
+		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
+		expect(response.status).toBe(403)
+		expect(warehouseCalls).toBe(0)
+		await harness.dispose()
+	})
+
 	const errorRatePreview = {
 		rule: {
 			name: "Error rate preview",
