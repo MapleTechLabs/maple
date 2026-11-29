@@ -1,5 +1,14 @@
 # @maple-dev/alchemy
 
+## 0.8.2
+
+### Patch Changes
+
+- Updated dependencies [edb4a4c]
+- Updated dependencies [c50dd39]
+- Updated dependencies [c50dd39]
+    - @maple-dev/effect-sdk@0.17.1
+
 ## 0.8.1
 
 ### Patch Changes

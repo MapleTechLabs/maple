@@ -1,5 +1,11 @@
 # @maple-dev/vite
 
+## 0.1.1
+
+### Patch Changes
+
+- 1cd98c2: `mapleLocal()` starts one local server when two dev servers in the same process start on the same store at once, and no longer hands out a reused server that a release had just dropped.
+
 ## 0.1.0
 
 ### Minor Changes
