@@ -103,6 +103,28 @@ export const guideCategories: GuideCategory[] = [
 		],
 	},
 	{
+		id: "cloudflare-workers",
+		icon: "CloudflareIcon",
+		title: "Cloudflare Workers",
+		description: "Tracing a Worker and mapping its bundled error stacks back to source.",
+		guides: [
+			{
+				href: "/guides/cloudflare-workers-tracing",
+				icon: "CloudflareIcon",
+				title: "Cloudflare Workers tracing with OpenTelemetry",
+				description:
+					"OTLP destinations for the native export, the OpenTelemetry JS SDK with Wrangler, and source maps.",
+			},
+			{
+				href: "/guides/effect-alchemy-cloudflare-workers-tracing",
+				icon: "AlchemyIcon",
+				title: "Effect and Alchemy on Cloudflare Workers: OpenTelemetry tracing",
+				description:
+					"One layer for traces, one stack resource for source maps, and destinations created from the stack.",
+			},
+		],
+	},
+	{
 		// A series: guide-series.ts holds the reading order.
 		id: "product-analytics",
 		icon: "ChartBarTrendUpIcon",

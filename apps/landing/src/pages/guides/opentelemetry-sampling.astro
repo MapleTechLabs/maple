@@ -207,6 +207,9 @@ const faqs = [
         <p>
             We ran the JavaScript version (SDK 2.12) against 10,000 traces of two spans each. It kept 984 traces, about the 10% asked for, and every kept child span belonged to a kept root. That is the behaviour you want: fewer traces, none of them broken.
         </p>
+        <p>
+            Not every runtime is sampled through these variables. On Cloudflare Workers the runtime's own OTLP export has a <code>head_sampling_rate</code> setting per Worker. See <a href="/guides/cloudflare-workers-tracing">Cloudflare Workers tracing with OpenTelemetry</a>, or <a href="/guides/effect-alchemy-cloudflare-workers-tracing">the Effect and Alchemy version</a>.
+        </p>
 
         <h3 id="collector-probabilistic" class="scroll-mt-24">Head-style sampling in the Collector</h3>
         <p>

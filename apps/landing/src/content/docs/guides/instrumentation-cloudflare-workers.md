@@ -26,7 +26,7 @@ Metrics are not exported this way. For Worker request counts, error rates and CP
 
 ## Prerequisites
 
-- A Cloudflare account on the **Workers Paid** plan. OTLP export is not available on Workers Free. Cloudflare bills exported events beyond the included allowance; see Cloudflare's [pricing for exported events](https://developers.cloudflare.com/workers/observability/exporting-opentelemetry-data/).
+- A Cloudflare account. Cloudflare's export docs name no plan requirement, as of November 29, 2026. From December 1, 2026, the logs and traces Cloudflare stores count toward the account's [Observability pricing](https://developers.cloudflare.com/observability/pricing/) on Free and Paid plans. Set `persist` to `false` (see [Optional settings](#optional-settings)) to export without storing them.
 - Permission to edit Workers Observability settings in the Cloudflare dashboard.
 - An ingest key from **Settings → Ingestion** in Maple. Use the private key (`maple_sk_…`). It is stored in Cloudflare and never reaches the browser.
 - Your organization's ingest endpoint: `https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for EU organizations.
@@ -35,8 +35,8 @@ Metrics are not exported this way. For Worker request counts, error rates and CP
 
 A destination carries one signal, so create two: one for traces and one for logs.
 
-1. In the Cloudflare dashboard, open **Workers & Pages → Observability**, then the **Destinations** tab.
-2. Click **Add destination** and fill in:
+1. In the Cloudflare dashboard, go to **Observability → Destinations**. This is at the account level, not inside a Worker.
+2. Select **Add destination** and fill in:
 
     | Field            | Value                                     |
     | ---------------- | ----------------------------------------- |
@@ -45,7 +45,7 @@ A destination carries one signal, so create two: one for traces and one for logs
     | OTLP endpoint    | `https://ingest.maple.dev/v1/traces`      |
     | Custom headers   | `Authorization`: `Bearer YOUR_INGEST_KEY` |
 
-3. Save, then add a second destination for logs:
+3. Select **Save**. Cloudflare sends a test export before it saves, so a wrong key or endpoint fails here. Then add a second destination for logs:
 
     | Field            | Value                                     |
     | ---------------- | ----------------------------------------- |
@@ -90,7 +90,7 @@ enabled = true
 destinations = ["maple-logs"]
 ```
 
-Deploy with `wrangler deploy`. Export starts with the next invocation.
+Deploy with `wrangler deploy`. Cloudflare says events may take several minutes to reach the destination.
 
 ### Optional settings
 
@@ -126,7 +126,7 @@ The Worker also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **Nothing arrives.** Check that the destination names in the Wrangler config match the dashboard exactly, that the Worker was redeployed after the change, and that the destination is enabled in **Observability → Destinations**.
+- **Nothing arrives.** Check that the destination names in the Wrangler config match the dashboard exactly, that the Worker was redeployed after the change, and the destination's status in **Observability → Destinations**. **Never run** means Cloudflare has delivered nothing yet. **Error** means it could not deliver: check the endpoint and the header.
 - **`401` from the destination.** The key is wrong, was copied from the other region, or the header is malformed. The header name is `Authorization` and the value is `Bearer ` followed by the key. See [Ingest API status codes](/docs/reference/ingest#status-codes).
 - **Traces arrive but logs do not (or the reverse).** Each destination handles one signal. Check that the traces destination uses `/v1/traces` with type **Traces**, and the logs destination uses `/v1/logs` with type **Logs**.
 - **The Worker has no Cloudflare edge section on the service map.** With the [Cloudflare integration](/docs/integrations/cloudflare) connected, Maple matches the traced service to the script by service name or `faas.name`. Both come from Cloudflare, so this only breaks if the script was renamed.
@@ -135,5 +135,6 @@ The Worker also appears on the **Services** page once its first spans arrive.
 
 - [Cloudflare integration](/docs/integrations/cloudflare): Worker metrics, zones, Queues and Durable Objects.
 - [Effect SDK on Cloudflare Workers](/docs/sdks/effect-cloudflare): your own spans, logs and metrics from inside the Worker.
+- Guides: [Cloudflare Workers tracing with OpenTelemetry](/guides/cloudflare-workers-tracing) and [Effect and Alchemy on Cloudflare Workers](/guides/effect-alchemy-cloudflare-workers-tracing).
 - [Explore traces](/docs/explore/traces)
 - [Create alert rules](/docs/alerting/alert-rules)
