@@ -10,7 +10,7 @@ An **investigation** is Maple AI working out what happened. One agent reads the 
 
 Every investigation is listed under **Investigations** in the sidebar. Each one opens in its own workspace with the diagnosis, the evidence, a chat for follow-up questions and the full transcript.
 
-An investigation is one agent pass, capped at 15 minutes. It ends when the agent files its diagnosis. After that it stays open for your questions.
+An investigation is one agent pass. A run past 15 minutes that has recorded no progress for 5 minutes is marked failed. It ends when the agent files its diagnosis. After that it stays open for your questions.
 
 ## Start an investigation
 
@@ -123,7 +123,7 @@ Each investigation, and each follow-up question, uses AI credits. A model call i
 - With your own OpenRouter key under **Settings → AI → Model provider**, OpenRouter bills the tokens and Maple stops charging AI credits.
 - Maple AI needs a card on file during a free trial, and an active plan afterwards. Until then, the **Investigations** page shows **Add a card to turn on Maple AI** or **Maple AI needs an active plan** in place of the question box.
 
-The daily auto-triage limits count manual starts too, but never refuse them. When an automatic limit is reached, the **Investigations** page says so (for example, **Today's investigation limit is reached**) with a link to raise it. High and critical incidents can still start from the reserve.
+The daily auto-triage limits count manual starts too, but never refuse them. When an automatic limit is reached, the **Investigations** page says so (for example, **Today's investigation limit is reached**) with a link to raise it. Ordinary automatic starts stop at 70% of each limit. The last 30% is kept for high and critical incidents, which stop only at the full limit.
 
 ## Permissions
 

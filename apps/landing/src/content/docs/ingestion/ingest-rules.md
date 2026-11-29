@@ -58,7 +58,7 @@ A rule looks at one record at a time: a span, a log record or a metric data poin
 
 A drop rule removes the records its conditions match.
 
-**Keep a sample** keeps a share of the matches, from 0 to 100 percent. 0 drops every match. Sampling follows the trace id, so every span and log of a trace gets the same answer and kept traces stay whole. A record without a trace id is kept at random.
+**Keep a sample** keeps a share of the matches, from 0 to 100 percent. 0 drops every match. Sampling follows the trace id, so every span and log of a trace that the rule matches gets the same answer. A kept trace stays whole only when the rule matches all of its records: a rule that matches some spans by name drops just those. A record without a trace id is kept at random.
 
 - Metrics can only be dropped entirely. A drop rule that includes metrics must keep 0%.
 - When several drop rules match one record, it survives only if every one of them keeps it.
@@ -123,7 +123,7 @@ Parsing never changes what you are billed: a log is metered on the size it was s
 
 1. **Drop rules run first**, against each record as it arrived.
 2. **Redact rules run next**, in list order, on the records that survived. Each one sees the output of the one before. Their conditions are also checked against the record as it arrived.
-3. **Parse rules run last**, in list order, on the redacted logs. A parse step only ever reads redacted text, so a secret masked in the body is masked in everything parsed from it. Each parse rule's conditions see the log as redaction and earlier parse rules left it.
+3. **Parse rules run last**, in list order, on the redacted logs. A parse step only ever reads redacted text, so a secret masked in the body is masked in everything parsed from it. Each parse rule's conditions see the body and attributes as redaction and earlier parse rules left them, but resource attributes as they arrived (resource redaction is applied afterwards).
 4. Redact rules that cover **Attributes** or **Log body** then run once more over the attributes parsing wrote, so key and detector rules reach them too.
 
 Drop and redact conditions never see a value parsing produces. To redact a parsed value, rely on step 4 instead of a condition.

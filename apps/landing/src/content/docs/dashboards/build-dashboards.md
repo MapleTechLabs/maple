@@ -105,7 +105,7 @@ The **PromQL** tab has three fields:
 - **Legend**, a series name template such as `{{job}}`.
 - **Min step (s)**, the smallest step between points.
 
-Click **Run preview** to run the query. Dashboard variables work as `$name`, `${name}` or `[[name]]`, and the Grafana built-ins such as `$__interval`, `$__rate_interval` and `$__range` are filled from the step.
+Click **Run preview** to run the query. Dashboard variables work as `$name`, `${name}` or `[[name]]`, and the Grafana built-ins work too: `$__interval` and `$__rate_interval` are filled from the step, `$__range` from the dashboard's time range.
 
 Metric and label names follow the Prometheus translation of OpenTelemetry names: dots become underscores, a unit suffix is added, and monotonic sums end in `_total`. See [Prometheus API and Grafana](/docs/reference/prometheus#metric-and-label-names) for the rules and the supported PromQL.
 

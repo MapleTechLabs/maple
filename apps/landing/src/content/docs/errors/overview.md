@@ -35,7 +35,7 @@ Minified browser code renames functions and files on every deploy. Upload [sourc
 
 ### Set the grouping yourself
 
-When the automatic grouping splits one bug into several issues, or merges two, set a `maple.fingerprint` attribute on the error span or its exception event. Every error in a service with the same value becomes one issue. Use a fixed name for the failure, never a per-request value. `{{default}}` in the value keeps the automatic grouping and splits it further. See [Set the grouping yourself](/docs/errors/grouping#set-the-grouping-yourself) for the details and examples.
+When the automatic grouping splits one bug into several issues, or merges two, set a `maple.fingerprint` attribute on the error span or its exception event. Every error in a service with the same value becomes one issue, unless the value contains `{{default}}`: that keeps the automatic grouping and splits it further. Use a fixed name for the failure, never a per-request value. See [Set the grouping yourself](/docs/errors/grouping#set-the-grouping-yourself) for the details and examples.
 
 ### When a fingerprint becomes an issue
 

@@ -84,7 +84,7 @@ A cap limits paid overage for one feature. Set caps in the **Usage** table under
 
 The row then shows where usage stops. Once a feature reaches its cap, new data for that feature is rejected (ingest answers `402`) until the cycle resets or you raise the cap. For AI credits, AI features pause instead. Caps are per feature, so a logs cap never stops traces.
 
-The **This cycle** panel shows **Spent so far**, a **Projected** total at this cycle's daily rate, and a **Maximum invoice**: the base plan plus every overage cap. Maximum invoice reads **Uncapped** while any paid feature has no cap, and **Set caps** opens the cap editor on the first feature without one.
+The **This cycle** panel shows **Spent so far**, a **Projected** total at this cycle's daily rate, and a **Maximum invoice**: the plan and its active add-ons plus every overage cap. Maximum invoice reads **Uncapped** while any paid feature has no cap, and **Set caps** opens the cap editor on the first feature without one.
 
 The panel's chart shows cumulative spend by feature over the cycle, and **Cost breakdown** splits the amount spent so far into the plan, each add-on and usage overage. Amounts exclude taxes and credits.
 

@@ -19,12 +19,14 @@ The fingerprint combines five things:
 - The organization.
 - The service (`service.name`).
 - The exception type.
-- The top 3 stack frames, with line numbers, URL origins, bundle hashes, memory addresses, and minified function names removed. When the stack has frames from your own code, frames from dependencies (`node_modules`, `site-packages`, Go modules, Cargo crates and similar) and the runtime are skipped, so an error thrown inside a library groups by the code of yours that called it.
+- The top 3 stack frames (only the first for a namespaced type such as `@acme/http/errors/Unauthorized` that has a message), with line numbers, URL origins, bundle hashes, memory addresses, and minified function names removed. When the stack has frames from your own code, frames from dependencies (`node_modules`, `site-packages`, Go modules, Cargo crates and similar) and the runtime are skipped, so an error thrown inside a library groups by the code of yours that called it.
 - A message signature: the first 120 characters of the message after emails, URLs, quoted values, IDs, and numbers are replaced with placeholders. IDs inside a URL path are replaced too, so one failing endpoint is one issue however many customers hit it. JSON messages are normalized by key.
 
 The message is the span's status message, or the exception's own message when the span has none. An error span with no exception or message, and no type beyond an HTTP status code, is fingerprinted by the span that failed, and its issue is titled with the span name.
 
 The environment is not part of the fingerprint, so the same bug in staging and production is one issue.
+
+A [`maple.fingerprint`](#set-the-grouping-yourself) value replaces the type, frames and message. With `{{default}}`, the rest of the value is added to them instead, so two errors that differ only in that value get two fingerprints.
 
 ## The grouping key
 

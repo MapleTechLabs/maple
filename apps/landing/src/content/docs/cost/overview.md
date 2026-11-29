@@ -89,7 +89,7 @@ Cloudflare cost uses an API token of its own, not the Cloudflare integration's O
 2. Under **Account Resources**, pick the one account. Set an expiry if you want one.
 3. Create the token and paste it into **API token**.
 
-Maple refuses a token it finds can read more than billing. It reads daily charges by product, plus plan fees. Cloudflare's newest day trails today by one day.
+Maple refuses a token it finds can read account members, Workers scripts, audit logs or zones. It does not check for other permissions, so give the token **Billing: Read** only. It reads daily charges by product, plus plan fees. Cloudflare's newest day trails today by one day.
 
 ### Vercel
 
@@ -111,7 +111,7 @@ GitHub cost reads an organization's billing usage report through the GitHub App 
 - Only organization accounts have a billing report; personal accounts can't be added.
 - The organization must be on GitHub's enhanced billing platform.
 
-Maple reads daily billed usage by product, SKU and repository. Usage a plan allowance or a public repository made free still shows its list cost.
+Maple reads daily billed usage by product, SKU and repository. Usage a plan allowance or a public repository made free counts as zero billed.
 
 ### OpenRouter
 

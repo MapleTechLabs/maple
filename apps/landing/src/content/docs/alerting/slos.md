@@ -37,7 +37,7 @@ A new SLO defaults to availability, a 99.9% target, a 30-day window and alerting
 
 ## The error budget
 
-The error budget is the share of events the target allows to be bad: `100% - target`. A 99.9% target leaves 0.1% of events, which over 30 days is about 43 minutes of full outage.
+The error budget is the share of events the target allows to be bad: `100% - target`. A 99.9% target leaves 0.1% of events, which over 30 days is about 43 minutes of full outage if traffic is steady. The budget counts events, not time: requests that never reach your service during an outage send no spans and use none of it.
 
 **Error budget left** compares the bad events in the window with that allowance:
 

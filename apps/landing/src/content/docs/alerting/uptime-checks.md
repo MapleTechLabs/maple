@@ -130,6 +130,7 @@ When the certificate is 14 days or less from expiring, or has expired, the monit
 - The warning does not put the monitor down and does not change its status on a [status page](/docs/alerting/status-pages).
 - It reminds its destinations once a day while it stays open, and resolves once a check reads a renewed certificate.
 - Only the certificate of the configured host counts. After a redirect to another host, that host's certificate is not read.
+- A certificate that fails verification, such as one already expired when the monitor first checks it, is never read. The check fails and the monitor goes down instead.
 - Changing the monitor's HTTPS origin forgets the stored certificate until the next check.
 
 ## Find a failed check's trace

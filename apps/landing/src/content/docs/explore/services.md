@@ -105,9 +105,9 @@ Maple compares a deploy's first 30 minutes with the 30 minutes before it, and gi
 | **Slower**     | p95 latency rose by at least a quarter and at least 10 ms.                                                |
 | **Verifying**  | The 30 minutes are not up yet. The badge counts the minutes, for example **Verifying 12/30 min**.         |
 | **Clean**      | No change worth flagging.                                                                                 |
-| **Not judged** | Fewer than 50 spans on one side of the deploy, so there is too little traffic to compare.                 |
+| **Not judged** | Fewer than 50 spans on one side of the deploy, so there is too little traffic to compare, or its minutes have aged out of the rollup. |
 
-A deploy is flagged **Errors up** or **Slower** as soon as the change shows, before its 30 minutes are up.
+Both sides need at least 50 spans before a deploy can be flagged. A deploy is flagged **Errors up** or **Slower** as soon as the change shows, before its 30 minutes are up.
 
 The newest flagged deploy, or else one still verifying, appears in a banner at the top of the **Overview** tab, such as "Errors up since this deploy" with the before and after figures and how many open issues first appeared since. **What changed** opens its drawer.
 
