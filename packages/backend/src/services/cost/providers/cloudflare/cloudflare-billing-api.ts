@@ -172,6 +172,9 @@ export const UsageRow = Schema.Struct({
 	ListCost: Schema.Number,
 	ConsumedQuantity: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 	ConsumedUnit: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	// On a product billed per zone; usage measured for the whole account (Workers, R2, D1) has none.
+	ZoneId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	ZoneName: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type UsageRow = typeof UsageRow.Type
 
