@@ -45,7 +45,9 @@ On the Enterprise plan, an organization can keep traces, logs, metrics, session 
 | ------------------------------------------------------------ | -------------------- |
 | Alert rule checks (each evaluation, with its observed value) | 365 days             |
 | Organization audit log (**Settings → Audit log**)            | 6 years (2,190 days) |
-| Audit events from connected tools, such as a Vercel team's [audit log drain](/docs/integrations/vercel) | 400 days |
+| Audit events from connected tools stored in Maple's audit trail, such as a Vercel team's [audit log drain](/docs/integrations/vercel) | 400 days |
+
+Audit events that arrive as logs instead are kept for 30 days, like other logs.
 
 ## Maple Local
 

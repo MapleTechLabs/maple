@@ -73,7 +73,7 @@ Create API keys under **Settings → Keys**, or with `POST /v2/api_keys`. When y
 
 The key is shown once, when it is created. Store it then; Maple keeps only a hash. You can revoke a key or roll it (issue a new secret and revoke the old one) from the same page or with `POST /v2/api_keys/{id}/roll`.
 
-A restricted key carries scopes of the form `<family>:read` or `<family>:write`, where the family is the first path segment under `/v2` (`dashboards`, `alerts`, `traces`, …). `write` implies `read`. The full list of families is in the [API reference](/docs/reference/api#scope-families). A member without **Manage all API keys** can only grant those families, and only the ones their [role](/docs/reference/roles) lets them use. A request outside a key's scopes fails with `403` and `code: "insufficient_scope"`.
+A restricted key carries scopes of the form `<family>:read` or `<family>:write`, where the family is the first path segment under `/v2` (`dashboards`, `alerts`, `traces`, …). `write` implies `read`. The full list of families is in the [API reference](/docs/reference/api#scope-families). A member without **Manage all API keys** can only grant those families, and only the ones their [role](/docs/reference/roles) lets them use. A request outside a key's scopes fails with `403` and `code: "insufficient_scope"`, except `GET` and `POST /v2/agent_feedback`, which [accept any key](/docs/reference/api#scope-families).
 
 `maple auth login` also creates an API key, described as "Created by maple auth login". The key is not limited to scopes, but it acts with the role of the member who approved the login. It expires after 90 days. See [Using the CLI with hosted Maple](/docs/reference/cli#using-the-cli-with-hosted-maple).
 

@@ -98,6 +98,8 @@ The command on **Infrastructure → Hosts → Add host → Kubernetes** includes
 
 The **Install a collector** dialog's **Kubernetes** tab has an **Install with** toggle: **Helm**, **Alchemy** or **Terraform**. Alchemy and Terraform each give you a file to save (without your key) and a command to deploy it that carries your key. Both install the same `maple-k8s-infra` chart, pinned to version `0.6.0`, into the `maple` namespace, and both target your current `kubectl` context. Copy the snippets from the dialog: they include the EU endpoint when your organization needs it.
 
+Both deploy commands carry the key, so your shell history keeps it. To avoid that, set the variable without echoing it first (`read -rs TF_VAR_maple_ingest_key && export TF_VAR_maple_ingest_key`, or `MAPLE_INGEST_KEY` for Alchemy) and drop the assignment from the command.
+
 Both leave pod auto-instrumentation off (`autoInstrumentation.enabled=false` and `autoInstrumentation.operator.enabled=false`), so the [Service map Infrastructure tab](#service-map-infrastructure-tab) env-var injection is not available. The collectors are unaffected. The chart's `Instrumentation` resource fails a first install before the operator's CRDs exist, and Alchemy renders charts without the Helm install hooks the operator needs. Use the Helm command if you want auto-instrumentation.
 
 ### Terraform

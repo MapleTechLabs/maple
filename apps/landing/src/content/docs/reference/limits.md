@@ -68,7 +68,7 @@ The dashboard, the API and the MCP tools share these limits.
 | Other queries                                                | 32 days            |
 | Samples one [PromQL](/docs/reference/prometheus) query reads | 400 days           |
 
-Raw traces and logs are kept for 30 days, so a chart wider than that reads the hourly rollups. See [Retention](/docs/reference/retention).
+Raw traces and logs are kept for 30 days by default, so a chart wider than that reads the hourly rollups. Enterprise organizations can set a custom period. See [Retention](/docs/reference/retention).
 
 Each kind of query has its own time limit:
 
@@ -88,7 +88,7 @@ See [SQL reference](/docs/reference/sql).
 | Limit          | Value                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Query text     | 32,768 characters                                                                                                           |
-| Rows returned  | 1,000. More is an error in dashboards, alert rules and the API. The MCP `run_sql` tool returns the first 1,000 and says it stopped at the cap |
+| Rows returned  | 1,000. More is an error in dashboards, alert rules and the API. The MCP `run_sql` tool fetches up to 1,000, shows the first 100 with the total count, and says when it stopped at the cap |
 | Result size    | 5 MB of JSON; 64,000 characters per cell                                                                                    |
 | Execution time | 10 seconds; 5 to 25 seconds inside an alert rule, by its [check interval](/docs/alerting/rule-evaluation#query-time-limits) |
 
