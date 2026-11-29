@@ -196,12 +196,29 @@ export function startSessionLifecycle(
 		return counts
 	}
 
-	const post = (status: "active" | "ended", keepalive: boolean): void => {
+	/** What the last `ended` row carried, so a paused run's teardown re-posts only when it changed. */
+	let endedFingerprint: string | undefined
+
+	const post = (status: "active" | "ended", keepalive: boolean, onlyIfChanged = false): void => {
 		const record = liveRecord()
+		const counts = countsFor(record)
+		const traceIds = status === "ended" ? options.getTraceIds?.(record.id) : undefined
+		const identity = options.getIdentity?.()
+		const recorded = isRecorded()
+		const fingerprint = JSON.stringify([
+			record.id,
+			record.lastUrl,
+			counts,
+			traceIds,
+			identity,
+			recorded,
+			record.replayTrigger,
+		])
+		if (onlyIfChanged && fingerprint === endedFingerprint) return
 		// Unknown only for a session this document never wrote; a guessed version could lose argMax.
 		const version = nextMetaVersion(record.id)
 		if (version === undefined) return
-		const counts = countsFor(record)
+		endedFingerprint = status === "ended" ? fingerprint : undefined
 		const visitorId = rowVisitorId()
 		// Tracking off (or cookieless) means no persisted claim: billing falls back
 		// to one charge per session record; the gateway dedupes cookieless visits.
@@ -215,7 +232,7 @@ export function startSessionLifecycle(
 				version,
 				status,
 				serviceName: options.serviceName,
-				identity: options.getIdentity?.(),
+				identity,
 				captureUserEmail: options.captureUserEmail,
 				environment: options.environment,
 				serviceVersion: options.serviceVersion,
@@ -229,8 +246,8 @@ export function startSessionLifecycle(
 				clickCount: counts.clickCount,
 				pageViews: counts.pageViews,
 				errorCount: counts.errorCount,
-				traceIds: status === "ended" ? options.getTraceIds?.(record.id) : undefined,
-				recorded: isRecorded(),
+				traceIds,
+				recorded,
 				replayTrigger: record.replayTrigger,
 				billableStart,
 			}),
@@ -302,10 +319,10 @@ export function startSessionLifecycle(
 		next: RunState = { _tag: "Idle" },
 	): Promise<void> | void => {
 		if (state._tag !== "Running" && state._tag !== "Paused") return
-		// A paused run already posted its `ended` row when the tab was hidden.
+		// A paused run posted `ended` when hidden; re-post only if trace ids or counts moved since.
 		const alreadyEnded = state._tag === "Paused"
 		enter(next)
-		if (suspend.flush && !alreadyEnded) post("ended", suspend.keepalive)
+		if (suspend.flush) post("ended", suspend.keepalive, alreadyEnded)
 		return hooks.onSuspend?.(suspend)
 	}
 

@@ -532,6 +532,40 @@ describe("a session rotated while the tab is hidden", () => {
 		vi.advanceTimersByTime(HEARTBEAT)
 		expect(statuses()).toEqual(["active", "active"])
 	})
+
+	it("posts a final ended row with trace ids collected while paused when the tab closes", async () => {
+		const traceIds: string[] = ["trace-1"]
+		const handle = startSessionLifecycle(
+			{ serviceName: "web", getTraceIds: () => [...traceIds] },
+			{ recorded: false, post: (row, keepalive) => void posted.push({ row, keepalive }) },
+		)
+		setVisibility("hidden")
+		vi.advanceTimersByTime(31 * MINUTE)
+		getSession()
+		await flushMicrotasks()
+		const second = handle!.sessionId
+		posted = []
+
+		// Another background span lands on the paused run, then the tab closes without being shown.
+		traceIds.push("trace-2")
+		windowListeners.dispatch("pagehide")
+		expect(posted.map((p) => [p.row.session_id, p.row.status, p.keepalive])).toEqual([
+			[second, "ended", true],
+		])
+		expect(last().trace_ids).toEqual(["trace-1", "trace-2"])
+	})
+
+	it("does not re-post an unchanged ended row when a paused run stops", async () => {
+		start()
+		setVisibility("hidden")
+		vi.advanceTimersByTime(31 * MINUTE)
+		getSession()
+		await flushMicrotasks()
+		posted = []
+
+		windowListeners.dispatch("pagehide")
+		expect(posted).toEqual([])
+	})
 })
 
 describe("row contents", () => {
