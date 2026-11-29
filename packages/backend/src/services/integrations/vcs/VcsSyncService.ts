@@ -797,6 +797,16 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					}
 
 					if (!(yield* ensureProcessable(active, job.kind))) {
+						// A newer suspend/delete superseded this connect: settle its discovery so the
+						// dashboard offers a reconnect instead of waiting forever.
+						if (job.requestId !== undefined) {
+							yield* repo.finishRepositoryDiscovery(installation.id, {
+								_tag: "Failed",
+								requestId: job.requestId,
+								message:
+									"The GitHub installation is no longer available. Reconnect to retry.",
+							})
+						}
 						yield* Effect.annotateCurrentSpan({
 							"vcs.installation_sync.outcome": "skipped",
 							"vcs.installation_sync.reason": "installation_not_processable",
@@ -1405,6 +1415,8 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 			})
 
 			const processMessage = Effect.fn("VcsSyncService.processMessage")(function* (raw: unknown) {
+				// A provider "gone" verdict is as old as the calls that produced it, not as the handler.
+				const startedAt = yield* Clock.currentTimeMillis
 				const jobOpt = yield* decodeJob(raw).pipe(
 					Effect.asSome,
 					Effect.catch((cause) =>
@@ -1550,9 +1562,8 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 								"vcs.process.reason": "installation_gone",
 								"vcs.installation.transition": "disconnected",
 							}).pipe(
-								Effect.andThen(Clock.currentTimeMillis),
-								Effect.flatMap((now) =>
-									repo.transitionInstallationStatus(installation.id, "gone", now),
+								Effect.andThen(
+									repo.transitionInstallationStatus(installation.id, "gone", startedAt),
 								),
 								Effect.flatMap(() =>
 									Effect.logWarning(

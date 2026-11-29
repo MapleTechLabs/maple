@@ -4853,6 +4853,76 @@ describe("VcsSyncService orchestrator", () => {
 		})
 	}
 
+	it.effect("a connect superseded by a newer 'deleted' settles its repository discovery as failed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			const installation = yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* repo.upsertInstallation({
+				...installation,
+				repositoryDiscovery: { _tag: "Pending", requestId: "connect-1" },
+			})
+			yield* svc.processMessage(statusJob("deleted", 2_000))
+			yield* svc.processMessage({
+				kind: "installation-sync",
+				provider: "github",
+				externalInstallationId: "42",
+				reason: "created",
+				requestId: "connect-1",
+				eventAt: 1_000,
+			})
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "disconnected")
+			const discovery = yield* discoveryOf(repo)
+			assert.strictEqual(discovery?._tag, "Failed")
+			assert.strictEqual(discovery?.requestId, "connect-1")
+			assert.strictEqual(sent.length, 0)
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
+	})
+
+	// The gone verdict is dated when its job started, so a reactivation sent while the
+	// provider call was in flight is newer and still applies.
+	it.effect("a delayed 'gone' verdict does not make a newer reactivation stale", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		const reached = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* seedRepo(repo)
+			const running = yield* Effect.forkChild(
+				svc.processMessage(Schema.encodeSync(VcsSyncJob)(backfillJob)),
+			)
+			yield* Effect.promise(() => reached.promise)
+			yield* TestClock.adjust(Duration.millis(2_000))
+			release.resolve()
+			yield* Fiber.join(running)
+			const gone = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(gone))
+			assert.strictEqual(gone.value.status, "disconnected")
+			yield* svc.processMessage(statusJob("unsuspend", 1_000))
+			const inst = yield* repo.resolveInstallation("github", "42")
+			assert.ok(Option.isSome(inst))
+			assert.strictEqual(inst.value.status, "active")
+		}).pipe(
+			Effect.provide(
+				orchestratorLayer(testDb, {
+					sent,
+					onFetchCommits: () => {
+						reached.resolve()
+						return release.promise
+					},
+					fetchCommitsError: new VcsInstallationGoneError({ message: "installation gone" }),
+				}),
+			),
+		)
+	})
+
 	// Deleting a branch that has no local row is a reported no-op: no failure, no queue
 	// work, and crucially no retarget even if the (absent) name equals the tracked one.
 	it.effect("branch-event delete of an absent branch is a no-op (no retarget)", () => {
