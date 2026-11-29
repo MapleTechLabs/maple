@@ -1363,6 +1363,7 @@ export interface ErrorFingerprintsOpts {
 
 export interface ErrorFingerprintsOutput {
 	readonly fingerprintHash: string
+	readonly lastSeen: DateTime.Utc
 }
 
 /**
@@ -1370,12 +1371,14 @@ export interface ErrorFingerprintsOutput {
  * window. Backs the issue list's deployment-environment filter: the Postgres
  * `error_issues` rows carry no environment (a fingerprint spans environments),
  * so the filter intersects against the fingerprints the warehouse actually
- * observed in the selected environment.
+ * observed in the selected environment. Most recently seen first, so a
+ * truncated set keeps the issues the list (sorted by last seen) shows first.
  */
 export function errorFingerprintsQuery(opts: ErrorFingerprintsOpts) {
 	return from(Datasources.errorEventsByTime)
 		.select(($) => ({
 			fingerprintHash: CH.toString_($.FingerprintHash),
+			lastSeen: CH.max_($.Timestamp),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1389,6 +1392,7 @@ export function errorFingerprintsQuery(opts: ErrorFingerprintsOpts) {
 				: undefined,
 		])
 		.groupBy("fingerprintHash")
+		.orderBy(["lastSeen", "desc"], ["fingerprintHash", "asc"])
 		.limit(opts.limit ?? 1000)
 		.format("JSON")
 }

@@ -1631,9 +1631,10 @@ SELECT
         GROUP BY fingerprintHash
         FORMAT JSON
 
--- builder:errors:errorFingerprintsQuery:envFiltered  [5954d669]
+-- builder:errors:errorFingerprintsQuery:envFiltered  [10ddf259]
 SELECT
-          toString(error_events_by_time.FingerprintHash) AS fingerprintHash
+          toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
+          max(error_events_by_time.Timestamp) AS lastSeen
         FROM error_events_by_time
         WHERE error_events_by_time.OrgId = 'org_sql_catalog'
           AND error_events_by_time.Timestamp >= '2026-01-01 10:30:00'
@@ -1641,6 +1642,7 @@ SELECT
           AND error_events_by_time.ServiceName IN ('api')
           AND error_events_by_time.DeploymentEnv IN ('production')
         GROUP BY fingerprintHash
+        ORDER BY lastSeen DESC, fingerprintHash ASC
         LIMIT 1000
         FORMAT JSON
 

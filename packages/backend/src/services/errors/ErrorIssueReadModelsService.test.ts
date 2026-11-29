@@ -45,7 +45,7 @@ const DEBUG_ID = "6c5e2b1a-1f2e-4d3c-8b7a-0123456789ab"
 
 /** What the warehouse holds for the issue detail reads, by query context. */
 const WAREHOUSE_ROWS = new Map<string, ReadonlyArray<Record<string, unknown>>>([
-	["errorIssueEnvFingerprints", [{ fingerprintHash: "fp-checkout" }]],
+	["errorIssueEnvFingerprints", [{ fingerprintHash: "fp-checkout", lastSeen: "2026-11-05 10:00:00" }]],
 	["errorIssueTimeseries", [{ bucket: "2026-11-05 10:00:00", count: 4 }]],
 	[
 		"errorIssueSampleTraces",
