@@ -13,6 +13,7 @@ import {
 } from "@maple/domain/status-page"
 import { verifyStatusPagePassword } from "@maple/domain/status-page-access"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { StatusPagesService, type CreateStatusPageIncidentInput } from "./StatusPagesService"
 
 const trackedDbs: TestDb[] = []
@@ -27,6 +28,50 @@ const DAY = 86_400_000
 
 const makeLayer = (testDb: TestDb) =>
 	Layer.effect(StatusPagesService, StatusPagesService.make).pipe(Layer.provide(testDb.layer))
+
+/**
+ * The service over a database whose first read after `arm` sees `stale` fields, as a read
+ * just before a concurrent write would; `onStaleRead` runs as that read returns.
+ */
+const makeStaleReadLayer = (testDb: TestDb) => {
+	let pending: { stale: Record<string, unknown>; onStaleRead: Effect.Effect<void> } | null = null
+	const staleDb = Layer.effect(
+		Database,
+		Effect.gen(function* () {
+			const database = yield* Database
+			return {
+				execute: (fn) =>
+					database.execute((db) =>
+						fn({
+							...db,
+							run: (query, params) => {
+								const armed = pending
+								pending = null
+								const fresh = db.run(query, params)
+								return armed === null
+									? fresh
+									: fresh.pipe(
+											Effect.tap(() => armed.onStaleRead),
+											Effect.map((rows) =>
+												Arr.map(rows, (row) => Object.assign({}, row, armed.stale)),
+											),
+										)
+							},
+						}),
+					),
+			}
+		}),
+	)
+	const arm = (stale: Record<string, unknown>, onStaleRead: Effect.Effect<void> = Effect.void) =>
+		Effect.sync(() => {
+			pending = { stale, onStaleRead }
+		})
+	const layer = Layer.effect(StatusPagesService, StatusPagesService.make).pipe(
+		Layer.provide(staleDb),
+		Layer.provide(testDb.layer),
+	)
+	return { layer, arm }
+}
 
 const seedMonitor = (testDb: TestDb, orgId: OrgId, id: UptimeMonitorId) =>
 	Effect.promise(() =>
@@ -443,6 +488,85 @@ describe("StatusPagesService", () => {
 			const crossOrg = yield* Effect.flip(service.getIncident(OTHER_ORG, incident.id))
 			assert.strictEqual(crossOrg._tag, "@maple/http/errors/StatusPageIncidentNotFoundError")
 		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("a post that read a stale status retries on the current row instead of overwriting it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const { layer, arm } = makeStaleReadLayer(testDb)
+		return Effect.gen(function* () {
+			const service = yield* StatusPagesService
+			const page = yield* createPage("acme")
+			const incident = yield* service.createIncident(ORG, page.id, {
+				kind: "incident",
+				title: "Errors",
+				impact: "major",
+				status: "investigating",
+				body: "Looking",
+				componentIds: [],
+				source: "dashboard",
+			})
+			const resolved = yield* service.postUpdate(ORG, incident.id, {
+				status: "resolved",
+				body: "Fixed",
+				source: "api",
+			})
+			yield* TestClock.adjust("1 minute")
+			// Read before the resolve committed; a blind write would stamp a new end time.
+			yield* arm({ status: "investigating", resolvedAt: null })
+			const posted = yield* service.postUpdate(ORG, incident.id, {
+				status: "resolved",
+				body: "Confirmed",
+				source: "api",
+			})
+			assert.deepStrictEqual(
+				[posted.status, posted.resolvedAt, posted.updates.length],
+				["resolved", resolved.resolvedAt, 3],
+			)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("a post racing the sweep's completion is judged at retry time and never reopens it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const { layer, arm } = makeStaleReadLayer(testDb)
+		return Effect.gen(function* () {
+			const now = Date.UTC(2026, 10, 11, 15)
+			yield* TestClock.setTime(now)
+			const service = yield* StatusPagesService
+			const page = yield* createPage("acme")
+			const maintenance = yield* service.createIncident(ORG, page.id, {
+				kind: "maintenance",
+				title: "Database upgrade",
+				impact: "none",
+				status: "scheduled",
+				body: "Planned",
+				componentIds: [],
+				source: "dashboard",
+				scheduledStart: now + 60_000,
+				scheduledEnd: now + 120_000,
+			})
+			yield* service.postUpdate(ORG, maintenance.id, {
+				status: "in_progress",
+				body: "Started",
+				source: "dashboard",
+			})
+			yield* service.postUpdate(ORG, maintenance.id, {
+				status: "completed",
+				body: "Done",
+				source: "api",
+			})
+			// The post read in progress; the window ends before its write, which then finds it completed.
+			yield* arm({ status: "in_progress" }, TestClock.adjust("5 minutes"))
+			const refused = yield* Effect.flip(
+				service.postUpdate(ORG, maintenance.id, {
+					status: "in_progress",
+					body: "Still going",
+					source: "dashboard",
+				}),
+			)
+			assert.include(refused.message, "window has ended")
+			const current = yield* service.getIncident(ORG, maintenance.id)
+			assert.deepStrictEqual([current.status, current.updates.length], ["completed", 3])
+		}).pipe(Effect.provide(layer))
 	})
 
 	it.effect("lists an org's incidents across pages, filtered by state and paged newest first", () => {

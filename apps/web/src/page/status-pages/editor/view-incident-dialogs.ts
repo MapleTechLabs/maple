@@ -49,6 +49,7 @@ import {
 	localToIso,
 	updateBodyLengthIssue,
 	type UpdateForm,
+	updateStatusIssue,
 } from "../shared/form"
 import { Message } from "./message"
 import type { ComposeStep, Model } from "./model"
@@ -690,9 +691,11 @@ const updateWrite = (
 							className: "self-start",
 							value: form.status,
 							onChange: (value) => Message.ChangedUpdateField({ field: "status", value }),
+							// A status the API would refuse stays shown, locked with the reason.
 							options: Arr.map(STATUSES_OF_KIND[form.kind], (status) => ({
 								value: status,
 								label: INCIDENT_STATUS_LABEL[status],
+								lockedReason: updateStatusIssue(incident, status, time.nowMs) ?? undefined,
 							})),
 						}),
 						...(form.status === closingStatus(form.kind)
