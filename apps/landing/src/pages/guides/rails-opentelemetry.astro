@@ -66,8 +66,8 @@ const useSpecific = String.raw`OpenTelemetry::SDK.configure do |c|
   c.use "OpenTelemetry::Instrumentation::Sidekiq", { propagation_style: :child }
 end`;
 
-const consoleRun = String.raw`$ OTEL_TRACES_EXPORTER=console bin/rails server
-$ curl localhost:3000/orders/1`;
+const consoleRun = String.raw`OTEL_TRACES_EXPORTER=console bin/rails server`;
+const consoleRequest = String.raw`curl localhost:3000/orders/1`;
 
 const serverSpanAttrs = String.raw`name: "GET /orders/:id"   kind: server
 http.request.method        "GET"
@@ -362,7 +362,9 @@ const faqs = [
         <p>
             With no endpoint set, the exporter posts to <code>http://localhost:4318/v1/traces</code>, the default port of a local <a href="/guides/opentelemetry-collector">Collector</a>. To see spans before you have anywhere to send them, print them:
         </p>
-        <Code code={consoleRun} lang="console" />
+        <Code code={consoleRun} lang="shell" />
+        <p>Then, in a second terminal:</p>
+        <Code code={consoleRequest} lang="shell" />
         <p>
             <code>c.service_name</code> wins over <code>OTEL_SERVICE_NAME</code> when both are set, which is why the initializer reads the variable itself. With neither, the service is called <code>unknown_service</code>.
         </p>

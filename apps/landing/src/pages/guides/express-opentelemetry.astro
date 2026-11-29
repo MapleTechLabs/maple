@@ -238,8 +238,9 @@ const loadOrders = [
     },
 ];
 
-const scopes: Record<string, string> = { http: "var(--chart-1)", express: "var(--chart-2)", router: "var(--chart-4)" };
-const spanTree: Array<[number, string, string]> = [
+const scopes = { http: "var(--chart-1)", express: "var(--chart-2)", router: "var(--chart-4)" };
+type Scope = keyof typeof scopes;
+const spanTree: Array<[number, string, Scope]> = [
     [0, "GET /orders/:id", "http"],
     [1, "middleware - patched", "router"],
     [2, "middleware - jsonParser", "express"],
@@ -249,20 +250,21 @@ const spanTree: Array<[number, string, string]> = [
     [3, "request handler", "express"],
     [4, "request handler - /orders/:id", "router"],
 ];
-const quietTree: Array<[number, string, string]> = [
+const quietTree: Array<[number, string, Scope]> = [
     [0, "GET /orders/:id", "http"],
     [1, "request handler", "express"],
 ];
 
-const kinds: Record<string, { label: string; color: string }> = {
+const kinds = {
     server: { label: "server", color: "var(--chart-1)" },
     handler: { label: "handler", color: "var(--chart-2)" },
     redis: { label: "Redis", color: "var(--chart-5)" },
     pg: { label: "Postgres", color: "var(--chart-3)" },
     fetch: { label: "fetch", color: "var(--chart-4)" },
 };
+type Kind = keyof typeof kinds;
 // depth, span name, start offset (ms), duration (ms), kind
-const waterfall: Array<[number, string, number, number, string]> = [
+const waterfall: Array<[number, string, number, number, Kind]> = [
     [0, "GET /orders/:id", 0, 52.8, "server"],
     [1, "request handler", 2, 51.3, "handler"],
     [2, "get", 2, 0.6, "redis"],

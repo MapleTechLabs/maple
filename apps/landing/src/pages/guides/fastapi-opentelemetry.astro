@@ -237,13 +237,14 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
 
 // One color per span source, shared by the three diagrams.
-const scopes: Record<string, string> = {
+const scopes = {
     fastapi: "var(--chart-1)",
     db: "var(--chart-2)",
     http: "var(--chart-3)",
     app: "var(--chart-4)",
     lost: "var(--chart-5)",
 };
+type Scope = keyof typeof scopes;
 
 // One measured GET /orders/42: start offset and duration in ms.
 const wfSpans = [
@@ -256,7 +257,7 @@ const wfSpans = [
     { name: "price order", depth: 2, start: 43.26, dur: 11.66, scope: "app" },
     { name: "load recommendations", depth: 2, start: 43.27, dur: 11.69, scope: "app" },
     { name: "fastapi.serialization", depth: 1, start: 55.13, dur: 0.01, scope: "fastapi" },
-];
+] satisfies ReadonlyArray<{ scope: Scope }>;
 const wfX0 = 230;
 const wfWidth = 440;
 const wfScale = wfWidth / 55.49;
@@ -277,7 +278,7 @@ const wf = {
         { scope: "db", label: "instrumentation.sqlalchemy", x: 90 },
         { scope: "http", label: "instrumentation.httpx", x: 300 },
         { scope: "app", label: "orders (your tracer)", x: 480 },
-    ],
+    ] satisfies ReadonlyArray<{ scope: Scope }>,
 };
 
 const faqs = [
