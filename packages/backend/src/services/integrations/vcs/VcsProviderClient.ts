@@ -278,7 +278,7 @@ export interface VcsProviderClient {
 
 	/**
 	 * Hide this App's earlier comments whose body starts with `prefix` as outdated, all but the one
-	 * carrying `keep`, so a pull request shows only its latest review. Answers how many it hid.
+	 * carrying `keep` and any posted after it, so a pull request shows only its latest review. Answers how many it hid.
 	 */
 	readonly hideEarlierComments: (
 		installation: VcsInstallation,
