@@ -4202,6 +4202,10 @@ impl ExportWorker {
             if is_stale(frame) {
                 shed_frames += 1;
                 shed_rows += frame.row_count;
+                // Counted once: a fenced pass that resumes must not shed or meter it again.
+                if let Some(done) = acked.get_mut(index) {
+                    *done = true;
+                }
                 metrics::queue_age_shed(
                     &frame.org_id,
                     frame.destination.as_str(),
