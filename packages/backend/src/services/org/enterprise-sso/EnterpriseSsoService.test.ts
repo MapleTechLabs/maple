@@ -1609,6 +1609,45 @@ describe("EnterpriseSsoService", () => {
 		)
 	})
 
+	it.effect("resets a re-added domain that reused the record a removal is deleting", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				yield* verifiedDomain(world.dns, "acme.com")
+				const [id, record] = [...world.clerk.orgDomains][0] ?? ["", { orgId: "", name: "" }]
+				// While this removal deletes the record, another removal sees it already gone, and the
+				// domain is re-added and verified, reusing the record that still exists.
+				world.clerk.onDeleteDomain = () => {
+					world.clerk.onDeleteDomain = () => {
+						world.clerk.onDeleteDomain = null
+						world.clerk.orgDomains.delete(id)
+						return Promise.resolve()
+					}
+					return runPromise(
+						Effect.gen(function* () {
+							yield* sso.removeDomain(ORG, "acme.com")
+							world.clerk.orgDomains.set(id, record)
+							const reused = yield* verifiedDomain(world.dns, "acme.com")
+							assert.strictEqual(reused.domains[0]?.status, "verified")
+						}),
+					).then(() => undefined)
+				}
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+				assert.strictEqual((yield* sso.get(ORG)).domains[0]?.status, "pending")
+
+				const again = yield* verifiedDomain(world.dns, "acme.com")
+				assert.strictEqual(again.domains[0]?.status, "verified")
+				assert.strictEqual(world.clerk.orgDomains.size, 1)
+			}),
+		)
+	})
+
 	it.effect("never leaves a domain verified on a provider record cleanup deleted", () => {
 		const testDb = createTestDb(trackedDbs)
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }

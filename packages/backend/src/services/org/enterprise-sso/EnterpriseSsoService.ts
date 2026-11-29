@@ -809,6 +809,24 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				const ownedId = existing.clerkDomainOwned ? existing.clerkDomainId : null
 				if (ownedId !== null) {
 					yield* deleteProviderDomain(orgId, ownedId).pipe(Effect.mapError(fromClerk))
+					// A re-added row that reused the record during the delete goes back to pending.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({
+									status: "pending",
+									clerkDomainId: null,
+									clerkDomainOwned: false,
+									verifiedAt: null,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.clerkDomainId.eq(ownedId),
+									$.challenge.neq(existing.challenge),
+								]),
+						),
+					)
 				}
 				// The challenge pins the row that was read; a re-added replacement is left alone.
 				const deleted = yield* dbExecute((db) =>
