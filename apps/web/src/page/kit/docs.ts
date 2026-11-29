@@ -61,6 +61,7 @@ export const DOCS = {
 	warpstream: "/docs/integrations/warpstream",
 	github: "/docs/integrations/github",
 	slack: "/docs/integrations/slack",
+	cost: "/docs/cost/overview",
 } as const
 
 export type DocsPage = keyof typeof DOCS

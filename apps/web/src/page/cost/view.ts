@@ -31,6 +31,9 @@ import { typography } from "@maple/views/ui/typography"
 import { COST_GROUP_BYS } from "../../route/search"
 import type { PageViewInputs } from "../contract"
 import { dashboardPage } from "../kit/dashboard-page"
+import { docsUrl } from "../kit/docs"
+import { docsLink } from "../kit/signal-empty-state"
+import { docsLink as kitDocsLink } from "@maple/views/ui/docs-link"
 import { pageTime } from "../kit/page-time"
 import { DAY_RANGE_PRESET_VALUES } from "../kit/time-controls"
 import { activeFilters, DIMENSIONS, groupByOf, hasSynced, keyLabel, perDimension } from "./derive"
@@ -83,7 +86,7 @@ const onRamp = (
 					emptyMedia(h, { variant: "icon" }, [icon(h, "CircleDollarIcon")]),
 					emptyTitle(h, ["No cost source yet"]),
 					emptyDescription(h, [
-						"Add a source and Maple reads what it bills each day: an AWS account by service, region and account, an OpenRouter account by model, a GitHub organization by product and repository, a Vercel team by product and project, a Cloudflare account by product, a PlanetScale organization by database and branch, an Anthropic or OpenAI organization by model and workspace or project, a Morph organization by member, a Google Cloud billing account by project, service and resource.",
+						"Connect a cloud or AI provider and see what it bills each day, next to your telemetry.",
 					]),
 					// A save would be refused: say which permission it needs, and offer no form.
 					...(!options.cannotManage
@@ -92,10 +95,17 @@ const onRamp = (
 				],
 				"max-w-md",
 			),
-			// Shown once the grants are read: enabled for who may add one, else locked with who can.
-			...(options.canManage || options.cannotManage
-				? [emptyContent(h, [emptyActions(h, [addSourceButton(h, options)])], "max-w-md")]
-				: []),
+			emptyContent(
+				h,
+				[
+					emptyActions(h, [
+						// Shown once the grants are read: enabled for who may add one, else locked with who can.
+						...(options.canManage || options.cannotManage ? [addSourceButton(h, options)] : []),
+						docsLink(h, "cost"),
+					]),
+				],
+				"max-w-md",
+			),
 		],
 		emptyFrameClass("dashed"),
 	)
@@ -194,6 +204,11 @@ const firstSync = (h: H, sources: ReadonlyArray<CostSourceSummary>): Html => {
 									: "Each source below is paused. Turn the Cost module back on for its connection to read its cost.",
 					]),
 				],
+				"max-w-md",
+			),
+			emptyContent(
+				h,
+				[kitDocsLink(h, docsUrl("cost", "how-fresh-the-numbers-are"), "How syncing works")],
 				"max-w-md",
 			),
 		],
