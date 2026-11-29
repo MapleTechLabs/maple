@@ -8,6 +8,8 @@ navLabel: "Overview"
 
 **MCP servers** lists every service that answers MCP requests. For each one it shows the tools agents call, the clients calling them, why calls fail, and the sessions and users behind the calls. Maple reads the spans your server emits under the [OpenTelemetry MCP conventions](https://semconv.com/domains/mcp). There is no separate SDK and no second call to make.
 
+This page is about monitoring an MCP server you run. To connect an agent to Maple itself, see [Maple MCP server](/docs/reference/mcp).
+
 ## What Maple reads
 
 Every request is a `SERVER` span carrying `mcp.method.name`.

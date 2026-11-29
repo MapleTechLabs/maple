@@ -1,6 +1,6 @@
 ---
 title: "Services"
-description: "Latency percentiles, error rate, throughput, and Apdex for every service that sends traces, with a detail page per service for its endpoints, operations, and dependencies."
+description: "Latency percentiles, error rate, throughput, and Apdex for every service that sends traces, with a detail page per service for its endpoints, operations, dependencies, and deploys."
 group: "Explore"
 order: 4
 ---
@@ -38,11 +38,13 @@ Click a row to open the service, scoped to that row's environment.
 
 ## Service detail
 
-The header has an environment switcher (**All environments** or one environment) and a **Create alert** button. The page has four tabs.
+The header has an environment switcher (**All environments** or one environment) and a **Create alert** button. The page has four tabs: **Overview**, **API**, **Operations** and **Dependencies**. A role limited to namespaces sees only **Overview**.
 
 ### Overview
 
-Four charts: **Latency**, **Throughput** (requests per second), **Apdex** and **Error Rate**. Deploys appear as commit markers on every chart.
+The tab opens with the deploy that needs a look, if any (see [Deploys](#deploys)). Below it, a strip shows **Requests**, **Error rate**, **p95 latency** and **Apdex** in the latest complete time bucket, each with its value over the whole window underneath.
+
+Four charts follow: **Latency**, **Throughput** (requests per second), **Apdex** and **Error rate**. Deploys appear as commit markers on every chart. Hover a marker to see the commit. A marker turns red or amber when that deploy was flagged.
 
 <figure class="shot">
   <img src="/screenshots/docs/services-02-detail.webp" alt="The overview tab of the maple-api service: Latency, Throughput, Apdex and Error Rate charts over 12 hours with commit markers along the top, and a Top operations list below." loading="lazy" />
@@ -59,13 +61,15 @@ Apdex = (satisfied + 0.5 × tolerating) / total. See [Apdex alerts](/docs/alerti
 
 Panels below the charts:
 
+- **Open issues**: [error issues](/docs/errors/overview) for this service from the latest 90 days. An issue that first appeared after a deploy in the window is tagged **new since** that commit.
+- **Recent deploys**: each deploy in the window with its commit, author and verdict. See [Deploys](#deploys).
 - **Top operations**, with **View all** to open the **Operations** tab.
-- **Open issues**: [error issues](/docs/errors/overview) for this service from the latest 90 days.
-- **Recent deploys**.
-- **Ingest this window**: logs, spans and metrics this service sent in the time range.
 - **Uptime**: the [uptime checks](/docs/alerting/uptime-monitoring) attached to this service, each with its recent results and pass rate. **Open in Alerts** opens the **Uptime** tab. Hidden when no check watches the service.
-- **Runs on**: where the service runs. Platform resources from connected integrations come first, then Kubernetes workloads with their pod count, CPU and memory.
-- **Talks to**: the services and databases it calls.
+- **Source maps**: the newest release you uploaded [source maps](/docs/errors/source-maps) for, with its **Files** count, when it was **Uploaded**, and when a map **Last mapped a stack**. The header links the GitHub repository when the commit resolved through the [GitHub integration](/docs/integrations/github). Hidden when the service has no source maps.
+- **Footprint**, in three sections:
+  - **Runs on**: where the service runs. Platform resources from connected integrations come first, then Kubernetes workloads with their pod count, CPU and memory.
+  - **Talks to**: the services and databases it calls.
+  - **Ingest this window**: logs, spans and metrics this service sent in the time range.
 
 ### API
 
@@ -86,6 +90,40 @@ Every span name the service handles, with **Calls /s**, **Errors**, **p50** and 
 Everything this service calls, with **Calls /s**, **Errors** and **p95**. Each row has a type badge: **Service**, **Database**, **HTTP**, **Queue** or **RPC**. The header highlights the **Busiest**, **Most errors** and **Slowest p95** dependency. Click a row to open the traces for those calls.
 
 Dependencies come from spans with kind `Client` or `Producer`. See [Service map](/docs/explore/service-map) for how Maple identifies the target of a call.
+
+## Deploys
+
+Maple detects a deploy when spans from a new `vcs.ref.head.revision` appear for a service. Each commit in each environment is its own deploy: a commit shipped to staging and later to production gets two verdicts. Deploys replace the former Releases pages, and old Releases links open the service page instead.
+
+### Deploy verdicts
+
+Maple compares a deploy's first 30 minutes with the 30 minutes before it, and gives it one verdict:
+
+| Verdict        | Meaning                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| **Errors up**  | The error rate at least doubled and rose by at least half a percentage point (from zero, half a point is enough). |
+| **Slower**     | p95 latency rose by at least a quarter and at least 10 ms.                                                |
+| **Verifying**  | The 30 minutes are not up yet. The badge counts the minutes, for example **Verifying 12/30 min**.         |
+| **Clean**      | No change worth flagging.                                                                                 |
+| **Not judged** | Fewer than 50 spans on one side of the deploy, so there is too little traffic to compare.                 |
+
+A deploy is flagged **Errors up** or **Slower** as soon as the change shows, before its 30 minutes are up.
+
+The newest flagged deploy, or else one still verifying, appears in a banner at the top of the **Overview** tab, such as "Errors up since this deploy" with the before and after figures and how many open issues first appeared since. **What changed** opens its drawer.
+
+**Recent deploys** lists flagged deploys first, then the newest. It shows eight rows, and the button below expands it to at most 50. Connect the [GitHub integration](/docs/integrations/github) to show each commit's message and author instead of only its SHA.
+
+### The deploy drawer
+
+Click a deploy in **Recent deploys**, or **What changed** in the banner, to open its drawer. It shows:
+
+- The commit, its author, environment and verdict.
+- **Requests**, **Error rate** and **p95 latency** after the deploy, each against the 30 minutes before it.
+- **Operations it moved**: each busy operation after the deploy against the same operation before it, worst change first. Each is tagged **Errors up**, **Slower**, **Faster**, **New**, **Steady** or **Few before** (it ran too rarely before to compare). The counts cover every version serving after the deploy, not only this one.
+- **Open issues first seen since** the deploy.
+- **Also shipped to**: other services and environments the same commit reached, each with its own verdict. Click one to open that service with the deploy's drawer.
+
+**Traces after the deploy** opens the [trace list](/docs/explore/traces) for this service and environment over the minutes after the deploy.
 
 ## Query services from an assistant
 
