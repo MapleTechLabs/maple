@@ -181,8 +181,11 @@ export interface ClerkSsoGatewayApi {
 	/** False outside Clerk mode (self-hosted): there is no IdP integration to configure. */
 	readonly available: boolean
 	readonly listRoles: Effect.Effect<ReadonlyArray<{ id: string; key: string }>, ClerkRequestError>
-	/** Creates the organization domain, or finds it when the org already has it, and returns its id. */
-	readonly ensureOrgDomain: (orgId: OrgId, domain: string) => Effect.Effect<string, ClerkRequestError>
+	/** Creates the organization domain, or finds it when the org already has it; `created` says which. */
+	readonly ensureOrgDomain: (
+		orgId: OrgId,
+		domain: string,
+	) => Effect.Effect<{ readonly id: string; readonly created: boolean }, ClerkRequestError>
 	/** Marks DNS ownership proven; Maple checked the TXT record itself. */
 	readonly verifyOrgDomainOwnership: (
 		orgId: OrgId,
@@ -417,7 +420,7 @@ export const makeClerkSsoGateway = (api: ClerkApi | undefined): ClerkSsoGatewayA
 					verified: true,
 				}),
 			).pipe(
-				Effect.map((d) => d.id),
+				Effect.map((d) => ({ id: d.id, created: true })),
 				// Already on the org (the Domains tab added it): reuse that one.
 				Effect.catchIf(
 					(error) => error.status === 422 || error.status === 409 || error.status === 400,
@@ -426,7 +429,10 @@ export const makeClerkSsoGateway = (api: ClerkApi | undefined): ClerkSsoGatewayA
 							Effect.flatMap((domains) =>
 								Option.match(
 									Arr.findFirst(domains, (d) => d.name === domain),
-									{ onNone: () => Effect.fail(error), onSome: (d) => Effect.succeed(d.id) },
+									{
+										onNone: () => Effect.fail(error),
+										onSome: (d) => Effect.succeed({ id: d.id, created: false }),
+									},
 								),
 							),
 						),

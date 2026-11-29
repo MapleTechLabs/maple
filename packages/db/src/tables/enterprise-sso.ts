@@ -19,6 +19,11 @@ export const OrgSsoDomains = PG.table("org_sso_domains", {
 		status: PG.brand(PG.text, SsoDomainStatus),
 		/** The Clerk organization domain, created once ownership is proven. */
 		clerkDomainId: PG.column(PG.nullable(PG.text), { name: "clerk_domain_id" }),
+		/**
+		 * True when SSO verification created that Clerk record, so removing the domain deletes it.
+		 * A reused one (the Domains tab added it) and rows from before this column stay in Clerk.
+		 */
+		clerkDomainOwned: PG.column(PG.bool, { name: "clerk_domain_owned", default: false }),
 		verifiedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "verified_at" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		createdBy: PG.column(PG.brand(PG.text, UserId), { name: "created_by" }),
