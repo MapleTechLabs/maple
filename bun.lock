@@ -1048,6 +1048,7 @@
     },
     "packages/sourcemaps": {
       "name": "@maple/sourcemaps",
+      "version": "0.0.0",
       "dependencies": {
         "@effect/platform-node": "catalog:effect",
         "effect": "catalog:effect",

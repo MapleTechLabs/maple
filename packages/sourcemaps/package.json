@@ -1,5 +1,6 @@
 {
 	"name": "@maple/sourcemaps",
+	"version": "0.0.0",
 	"private": true,
 	"description": "Debug-id injection, map relocation, upload planning and the Vite plugin core for built JavaScript, shared by the Maple CLI, @maple-dev/alchemy and @maple-dev/vite. Private: consumers bundle it.",
 	"type": "module",
