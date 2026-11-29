@@ -122,7 +122,7 @@ const base = {
 	</svg>
 )}
 
-{(name === "Agent Sessions" || name === "AI Frameworks") && (
+{(name === "Agent Sessions" || name === "AI Frameworks" || name === "Investigations") && (
 	<svg class={className} {...base}>
 		<path d="M3 4H21V16H13L8 21V16H3V4Z" />
 		<path d="M8 9H8.01" />
@@ -131,7 +131,7 @@ const base = {
 	</svg>
 )}
 
-{name === "Dashboards" && (
+{(name === "Dashboards" || name === "Cost") && (
 	<svg class={className} {...base}>
 		<path d="M3 3H10V12H3V3Z" />
 		<path d="M14 3H21V8H14V3Z" />
@@ -157,7 +157,7 @@ const base = {
 	</svg>
 )}
 
-{(name === "Integrations" || name === "AI Gateways") && (
+{(name === "Integrations" || name === "AI Gateways" || name === "Ingestion") && (
 	<svg class={className} {...base}>
 		<path d="M16 2V7" />
 		<path d="M8 2V7" />

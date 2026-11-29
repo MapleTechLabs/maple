@@ -27,19 +27,17 @@ See [Errors and exceptions](/docs/concepts/otel-conventions#errors-and-exception
 
 ## How errors are grouped
 
-The fingerprint combines five things:
+Grouping happens in two steps. Each error span gets a fingerprint from the organization, the service, the exception type, its top 3 stack frames (your own code first) and a normalized message, so IDs and numbers in a message do not split it. A grouping key then merges fingerprints that are the same bug, for example the same specific error type and message thrown from different places. The environment is not part of either, so the same bug in staging and production is one issue.
 
-- The organization.
-- The service (`service.name`).
-- The exception type.
-- The top 3 stack frames, with line numbers, URL origins, bundle hashes, memory addresses, and minified function names removed.
-- A message signature: the first 120 characters of the message after emails, URLs, quoted values, IDs, and numbers are replaced with placeholders. IDs inside a URL path are replaced too, so one failing endpoint is one issue however many customers hit it. JSON messages are normalized by key.
-
-The message is the span's status message, or the exception's own message when the span has none. An error span with no exception or message, and no type beyond an HTTP status code, is grouped by the span that failed, and its issue is titled with the span name.
-
-The environment is not part of the fingerprint, so the same bug in staging and production is one issue.
+You can change the result: set `maple.fingerprint` in code, add grouping rules for your organization, merge issues, or split a fingerprint back out. The **Grouping** tab on an issue page explains why each fingerprint is there. See [Error grouping](/docs/errors/grouping) for the full rules.
 
 Minified browser code renames functions and files on every deploy. Upload [source maps](/docs/errors/source-maps) so stacks show your original code and browser errors group on it.
+
+### Set the grouping yourself
+
+When the automatic grouping splits one bug into several issues, or merges two, set a `maple.fingerprint` attribute on the error span or its exception event. Every error in a service with the same value becomes one issue, unless the value contains `{{default}}`: that keeps the automatic grouping and splits it further. Use a fixed name for the failure, never a per-request value. See [Set the grouping yourself](/docs/errors/grouping#set-the-grouping-yourself) for the details and examples.
+
+### When a fingerprint becomes an issue
 
 A new fingerprint becomes an issue on its first occurrence, usually within a minute of the error. This holds while your organization has opened fewer than 10 error issues in the last 24 hours. When several new fingerprints arrive in the same minute, they share the slots that are left, oldest first.
 
@@ -56,36 +54,6 @@ Issues come from three sources. The **Source** filter names them:
 - **Exceptions**: fingerprinted errors from spans.
 - **Alert rules**: opened by an [alert rule](/docs/alerting/alert-rules), one per rule and group.
 - **Integrations**: raised by a connected system, such as a [PlanetScale](/docs/integrations/planetscale) event.
-
-### Set the grouping yourself
-
-When the automatic grouping splits one bug into several issues, or merges two, set a `maple.fingerprint` attribute on the error span or on its exception event. Every error in a service that carries the same value becomes one issue, whatever its stack or message. The type, message and stack still show on the issue as usual.
-
-```ts
-import { trace } from "@opentelemetry/api"
-
-const span = trace.getActiveSpan()
-span?.setAttribute("maple.fingerprint", "checkout-payment-declined")
-span?.recordException(error)
-```
-
-With Effect, annotate the span the error fails:
-
-```ts
-import { Effect } from "effect"
-
-const charge = Effect.gen(function* () {
-	yield* Effect.annotateCurrentSpan("maple.fingerprint", "checkout-payment-declined")
-	// ...
-})
-```
-
-- The value is scoped to the organization and the service: the same value in two services is two issues.
-- A value on the exception event wins over one on the span.
-- Surrounding whitespace is ignored, and only the first 200 characters count.
-- An empty or whitespace-only value counts as unset. When the exception event's value is unset, the span's value applies. With neither set, Maple groups the error automatically.
-- Use a fixed name for the failure, never an ID or other per-request value, or every occurrence becomes its own issue.
-- Adding the attribute starts a new issue for those errors. The issue they had before stops receiving occurrences.
 
 ## Issue states
 
@@ -256,13 +224,14 @@ The [MCP server](/docs/reference/mcp) covers the whole workflow:
 
 - **Errors show in traces but no issue appears.** The errors check runs every minute, so allow a minute or two. If your organization opened 10 or more error issues in the last 24 hours, a new fingerprint needs 3 occurrences to become an issue. Also check that the span status is `Error`, and that a 4xx span carries an exception.
 - **Many issues titled "Unknown Error".** Your spans set status `Error` without an exception. Record the exception on the span.
-- **One bug is split across many issues.** The message differs in a way the normalizer does not catch, or the stack differs in its top 3 frames. Put variable data in attributes instead of the exception message.
+- **One bug is split across many issues.** Open the issue's **Grouping** tab to see which rule keyed it. Put variable data in attributes instead of the exception message, or merge the issues. See [Error grouping](/docs/errors/grouping#troubleshooting).
 - **A fixed issue keeps regressing.** Old instances are still running. Set `service.version` on your services so occurrences from pre-fix builds do not count as regressions.
 - **No notifications arrive.** The policy has no destinations by default. Check it with `get_error_notification_policy` and add one with `update_error_notification_policy`.
 
 ## Next steps
 
 - [Traces](/docs/explore/traces): inspect the requests behind an occurrence.
+- [Error grouping](/docs/errors/grouping): grouping rules, merging and the Grouping tab.
 - [Source maps](/docs/errors/source-maps): readable stacks for minified browser code.
 - [Notification destinations](/docs/alerting/notification-destinations): set up Slack, email, and webhooks.
 - [GitHub](/docs/integrations/github): attach pull requests and verify fixes.

@@ -51,11 +51,36 @@ The **Top values** panel ranks values of one attribute. Choose it with **Break d
 
 The side panel shows the type, the unit and whether a sum is monotonic. It also shows **Datapoints in range**, **First seen**, **Last seen**, how many services emit the metric, and each attribute key with its usage count.
 
+## Exemplars
+
+An exemplar is one recorded observation linked to the trace and span that produced it. OpenTelemetry SDKs record exemplars on histograms and sums when a sampled span is active.
+
+The **Exemplars** panel below the chart lists the traces recorded with the highest values in the time range, with **Time**, **Value**, **Service** and **Trace**. It shows the 10 highest. Click a row to open that trace with the span selected.
+
+On a histogram or gauge, the line chart also draws a dot for the highest exemplar in each time bucket. Hover a dot for its value, service, time and trace, and click it to open the trace. Dots appear only when the line reads in the metric's own unit, so not for `sum`, `increase` or `count`.
+
+## Histogram distributions
+
+A histogram or exponential histogram has a **Line** and **Distribution** toggle above the chart. **Distribution** replaces the line with a heatmap of the histogram's buckets:
+
+- Time runs across, and value buckets run up, labelled by their upper bound (for example `≤ 250ms`).
+- Each cell's color is how many observations fell in that bucket in that time slot, on a log scale, so a few outliers stay visible next to the bulk of the traffic.
+
+Click a cell to list the exemplars recorded in it in the **Exemplars** panel. Click **Show all**, or the cell again, to go back to every exemplar.
+
 ## Save and share
 
 - **Add to dashboard** adds the chart to an existing dashboard, or creates one with **Create & add**.
 - **Create alert** opens a new [alert rule](/docs/alerting/alert-rules) with this query filled in.
 - **Copy link** copies a URL that restores the aggregation, filter, grouping and step.
+
+### Saved views
+
+The **Views** button keeps the page's query and time range under a name. Click **Views → Save view…**, enter a **Name**, and tick **Share with organization** to let everyone in the organization open it. Only you can change a view you saved.
+
+The metrics list and each metric's page share one list of views. A view saved on a metric's page opens that metric.
+
+When you change an open view, the button shows **Edited**. The menu then offers **Update view** (your own views only), **Save as new…** and **Discard changes**. Rename, share or delete your own view from the same menu. Admins, and any [role](/docs/reference/roles) that can manage members, can also delete a shared view.
 
 ## Query metrics from an assistant
 

@@ -16,7 +16,7 @@ You manage rules under **Alerts → Rules** in the sidebar. Creating, editing an
 
 ## Create a rule
 
-1. Open **Alerts** and click **New rule**. To start from a service, open the service and click **Create alert**, which fills in the service. The arrow next to **New rule** also offers **Anomaly rule**, **Uptime check** and **SLO**.
+1. Open **Alerts** and click **New rule**. To start from a service, open the service and click **Create alert**, which fills in the service. The arrow next to **New rule** also offers **Anomaly rule**, **Uptime check** and **SLO** (see [SLOs](/docs/alerting/slos)).
 2. **Start with a template** opens first. Pick a template, or **Start blank**. Every field a template sets stays editable.
 3. Fill in the four cards of the editor: **When** (what to watch), **Alert when**, **Notify** and **Name**. A complete card closes to a one-line summary; click it to open it again.
 4. Check the chart above the cards. It replays the rule against past data as you edit.
