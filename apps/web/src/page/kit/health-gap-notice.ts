@@ -2,8 +2,8 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { alert, alertDescription, alertTitle } from "@maple/views/ui/alert"
 
-// Service health is the overview joined with firing alerts and baseline anomalies. A failed one of
-// the two reads as none, so the page is not held back; this says which one is missing.
+// A notice that service health is partial because firing alerts or baseline anomalies failed to
+// load. A failed input reads as none, so the page is not held back; this says which one is missing.
 
 /** The health input that failed to load: firing alerts, baseline anomalies, or both. */
 export type HealthGap = "alerts" | "anomalies" | "both"

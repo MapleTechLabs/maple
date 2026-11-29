@@ -12,6 +12,8 @@ import { FetchCorrelationSeries, operationOf, type SeriesRequest } from "./comma
 import { Message, type Model } from "./model"
 import { Array as Arr } from "effect"
 
+// The infra correlation panel's update: chart reads per slot and the linked cursor.
+
 export type Return = Readonly<{
 	model: Model
 	commands?: ReadonlyArray<Command.Command<Message, never, Resources>>

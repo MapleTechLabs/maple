@@ -141,7 +141,8 @@ export const emptyNotice = <M>(h: HtmlBuilder<M>, title: string, body: string): 
 			{
 				as: "p",
 				variant: "label",
-				className: "flex items-center gap-1.5 text-foreground-subtle",
+				tone: "subtle",
+				className: "flex items-center gap-1.5",
 			},
 			[h.span([], [title])],
 		),
@@ -268,7 +269,8 @@ const suggestionPills = <M>(
 				{
 					variant: "outline",
 					size: "sm",
-					className: "max-w-[min(100%,24rem)] cursor-pointer rounded-full px-3.5",
+					shape: "pill",
+					className: "max-w-[min(100%,24rem)] cursor-pointer px-3.5",
 					attributes: [h.Title(suggestion), h.OnClick(suggestions.onSelect(suggestion))],
 				},
 				[typography(h, { truncate: true, className: "min-w-0" }, [suggestion])],

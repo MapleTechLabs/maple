@@ -51,7 +51,9 @@ const tiles = (h: H): ReadonlyArray<Html> => [
 				inlineCode(
 					h,
 					{
-						className: "min-w-0 truncate whitespace-nowrap text-2xs text-muted-foreground",
+						size: "2xs",
+						tone: "muted",
+						className: "min-w-0 truncate whitespace-nowrap",
 					},
 					[template.summary],
 				),

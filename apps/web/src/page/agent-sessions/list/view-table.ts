@@ -254,7 +254,9 @@ const sessionCell = (h: H, row: DisplayRow, context: RowContext): Html => {
 					{
 						href,
 						tone: "inherit",
-						className: "block min-w-0 truncate text-sm font-medium focus-visible:underline",
+						weight: "medium",
+						size: "sm",
+						className: "block min-w-0 truncate focus-visible:underline",
 						attributes: triggerAttributes(
 							h,
 							row.agentNames.length > 0

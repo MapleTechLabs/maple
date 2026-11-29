@@ -30,9 +30,9 @@ const facts = [
 	<div class="shell py-14 md:py-20">
 		<div class="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
 			<div class="min-w-0">
-				<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.status_themes_eyebrow()}</p>
+				<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.status_themes_eyebrow()}</p>
 				<h2
-					class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+					class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 				>
 					{m.status_themes_title()}
 				</h2>
@@ -165,9 +165,6 @@ const facts = [
 		border-radius: 7px;
 		font-size: 13px;
 		color: var(--muted-foreground);
-		transition:
-			background-color 150ms,
-			color 150ms;
 	}
 	.spt-tab:hover {
 		color: var(--foreground);
@@ -177,7 +174,7 @@ const facts = [
 		color: var(--foreground);
 	}
 	.spt-tab:focus-visible {
-		outline: 2px solid var(--primary);
+		outline: 2px solid var(--ring);
 		outline-offset: 1px;
 	}
 

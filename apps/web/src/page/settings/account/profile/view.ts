@@ -26,8 +26,11 @@ const userAvatar = (h: H, name: string): Html =>
 	avatarFallback(
 		h,
 		{
-			className: "bg-muted size-full rounded-md text-sm",
-			fallbackClassName: `rounded-[inherit] font-medium ${warmAvatarTone(name)}`,
+			corners: "square",
+			fill: "muted",
+			size: "lg",
+			className: "size-full",
+			fallbackClassName: `font-medium ${warmAvatarTone(name)}`,
 		},
 		initialsFrom(name),
 	)

@@ -173,7 +173,9 @@ const kindChip = <M>(h: HtmlBuilder<M>, kind: FailureKind, isRow: boolean): Html
 		],
 	)
 
-const alertRegion = <M>(h: HtmlBuilder<M>) => [h.Role("alert"), h.AriaLive("polite"), h.AriaAtomic(true)]
+// A failure is an alert (assertive); the quiet variant is the `status` line. No `aria-live`
+// override, which would contradict the role.
+const alertRegion = <M>(h: HtmlBuilder<M>) => [h.Role("alert"), h.AriaAtomic(true)]
 
 const AutoRetryMessage = defineMessageUnion({ ElapsedAutoRetry: {} })
 

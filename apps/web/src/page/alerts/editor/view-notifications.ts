@@ -156,9 +156,9 @@ const chainPicker = (
 					textLink(
 						h,
 						{
+							size: "xs",
 							href: newChainHref(),
 							tone: "muted",
-							className: "text-xs",
 							attributes: [h.Target("_blank"), h.Rel("noopener")],
 						},
 						["Create a chain"],
@@ -222,13 +222,7 @@ const messageTemplate = (h: H, model: NotificationsView, form: NotificationsForm
 						"Message template",
 					]),
 					...(hasTemplate && !isOpen
-						? [
-								badge(
-									h,
-									{ pill: true, size: "xs", className: "bg-primary-a2 text-primary" },
-									["Customized"],
-								),
-							]
+						? [badge(h, { variant: "live", pill: true, size: "xs" }, ["Customized"])]
 						: []),
 				],
 			),
@@ -428,9 +422,9 @@ const variables = (h: H): Html =>
 						h,
 						{
 							variant: "outline",
-							size: "xs",
-							className:
-								"font-mono text-3xs text-muted-foreground hover:text-foreground active:text-foreground sm:text-3xs",
+							size: "2xs",
+							mono: true,
+							className: "text-muted-foreground hover:text-foreground active:text-foreground",
 							attributes: [h.OnClick(Message.ClickedTemplateVariable({ key: variable.key }))],
 						},
 						[variable.key],

@@ -247,8 +247,9 @@ const urlOptions = (h: H, model: Model, context: PageContext): Html => {
 							inlineCode(
 								h,
 								{
-									className:
-										"col-start-3 w-fit max-w-full truncate px-1.5 text-2xs text-muted-foreground",
+									size: "2xs",
+									tone: "muted",
+									className: "col-start-3 w-fit max-w-full truncate px-1.5",
 								},
 								[option.example],
 							),

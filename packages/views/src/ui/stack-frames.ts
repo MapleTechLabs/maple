@@ -16,7 +16,7 @@ export type StackFrameRow =
 type Run = Readonly<{ start: number; inApp: boolean; frames: ReadonlyArray<StackFrame> }>
 
 /** The frames as rows, top of stack first: consecutive library frames fold into one row. */
-export const stackFrameRows = (frames: ReadonlyArray<StackFrame>): ReadonlyArray<StackFrameRow> => {
+const stackFrameRows = (frames: ReadonlyArray<StackFrame>): ReadonlyArray<StackFrameRow> => {
 	const none: ReadonlyArray<Run> = []
 	const runs = Arr.reduce(frames, none, (acc, frame, index) =>
 		Option.match(Arr.last(acc), {
@@ -39,7 +39,7 @@ export const stackFrameRows = (frames: ReadonlyArray<StackFrame>): ReadonlyArray
 }
 
 /** The row open on load: the top in-app frame, when it carries code context. */
-export const defaultOpenFrameKey = (frames: ReadonlyArray<StackFrame>): string | null =>
+const defaultOpenFrameKey = (frames: ReadonlyArray<StackFrame>): string | null =>
 	Option.match(
 		Arr.findFirstIndex(frames, (frame) => frame.in_app),
 		{
@@ -49,7 +49,7 @@ export const defaultOpenFrameKey = (frames: ReadonlyArray<StackFrame>): string |
 	)
 
 /** Whether a row is open: its default, flipped when its key is in `toggled`. */
-export const isStackRowOpen = (
+const isStackRowOpen = (
 	frames: ReadonlyArray<StackFrame>,
 	toggled: ReadonlyArray<string>,
 	key: string,

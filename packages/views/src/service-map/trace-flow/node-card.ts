@@ -15,6 +15,7 @@ import { serviceLabel } from "../../ui/service-label"
 import { typography, typographyClass } from "../../ui/typography"
 import { toneBoxClass } from "../../ui/tone-box"
 import { hstack, vstack } from "../../ui/stack"
+import { badge as kitBadge } from "../../ui/display"
 import { Array as Arr, String as Str } from "effect"
 
 const HANDLE_CLASSES = "!opacity-0 !w-0 !h-0 !min-w-0 !min-h-0"
@@ -112,7 +113,7 @@ const missingCard = <M>(
 		[
 			h.Class(
 				cn(
-					"relative w-[280px] rounded-lg border-2 border-dashed border-foreground-faint bg-card/50",
+					"relative w-[280px] rounded-lg border-2 border-dashed border-foreground-faint bg-surface-well",
 					"flex flex-col gap-1 px-3 py-2",
 					isSelected && "ring-2 ring-primary ring-offset-2 ring-offset-background",
 				),
@@ -184,12 +185,15 @@ export const flowSpanNode = <M>(
 			[
 				...(isCombined
 					? [
-							h.span(
-								[
-									h.Class(
-										"absolute -top-2 -right-2 rounded-full border bg-muted px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-muted-foreground shadow-raised",
-									),
-								],
+							kitBadge(
+								h,
+								{
+									variant: "muted",
+									pill: true,
+									size: "xs",
+									mono: true,
+									className: "absolute -top-2 -right-2",
+								},
 								["×", String(count)],
 							),
 						]

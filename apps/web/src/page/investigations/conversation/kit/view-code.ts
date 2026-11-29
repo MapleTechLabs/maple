@@ -70,7 +70,7 @@ const actionsBar = <M>(h: HtmlBuilder<M>, slot: string, children: ReadonlyArray<
 				gap: "2",
 				align: "center",
 				className:
-					"pointer-events-auto shrink-0 rounded-md border border-sidebar bg-sidebar/80 px-1.5 py-1 supports-[backdrop-filter]:bg-sidebar/70 supports-[backdrop-filter]:backdrop-blur",
+					"pointer-events-auto shrink-0 rounded-md border bg-surface-float px-1.5 py-1 backdrop-blur-sm",
 				attributes: [h.DataAttribute("streamdown", slot)],
 			},
 			children,

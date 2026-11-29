@@ -7,6 +7,7 @@ import { Message } from "./message"
 import type { Model } from "./model"
 import { typography } from "@maple/views/ui/typography"
 import { hstack } from "@maple/views/ui/stack"
+import { statusDot } from "@maple/views/ui/status-dot"
 import { Array as Arr } from "effect"
 import { pressable } from "@maple/views/ui/pressable"
 
@@ -41,10 +42,9 @@ export const footer = (h: H, model: Model): Html =>
 					textLink(
 						h,
 						{
-							tone: "muted",
+							tone: "subtle",
 							onClick: Message.ClickedShortcuts(),
-							className:
-								"gap-1.5 text-foreground-subtle hover:text-foreground-soft active:text-foreground-soft hover:no-underline active:no-underline",
+							className: "gap-1.5 hover:no-underline active:no-underline",
 						},
 						[kbd(h, HINT_KBD, ["?"]), "all shortcuts"],
 					),
@@ -66,15 +66,7 @@ export const footer = (h: H, model: Model): Html =>
 						}),
 					),
 					hstack(h, { gap: "1", className: "shrink-0" }, [
-						h.span(
-							[
-								h.AriaHidden(true),
-								h.Class(
-									"size-2 shrink-0 rounded-dot bg-severity-error [corner-shape:squircle]",
-								),
-							],
-							[],
-						),
+						statusDot(h, { tone: "crit", size: "lg" }),
 						typography(h, { weight: "medium" }, ["Error"]),
 					]),
 				],

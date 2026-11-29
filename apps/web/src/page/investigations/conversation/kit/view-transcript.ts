@@ -310,8 +310,8 @@ const jumpButton = <M>(
 				{
 					size: "sm",
 					variant: "outline",
-					className:
-						"absolute bottom-4 start-4 max-w-[45%] rounded-full bg-background shadow-raised",
+					shape: "pill",
+					className: "absolute bottom-4 start-4 max-w-[45%] bg-background shadow-raised",
 					attributes: [h.OnMount(mount)],
 				},
 				[icon(h, "PulseIcon"), typography(h, { truncate: true }, ["Jump to diagnosis"])],

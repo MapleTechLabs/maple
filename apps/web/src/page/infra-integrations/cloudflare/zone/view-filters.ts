@@ -139,8 +139,9 @@ export const filterPopover = (h: H, model: Model, filters: CloudflareFilters): H
 							h,
 							{
 								variant: "outline",
-								size: "xs",
-								className: "h-6 border-dashed font-mono text-2xs font-normal",
+								size: "2xs",
+								mono: true,
+								className: "h-6 border-dashed",
 								attributes: [...trigger],
 							},
 							["+ Filter"],

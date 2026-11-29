@@ -4,12 +4,16 @@ import { ROW_FOCUSED_CLASS } from "./row-focus"
 
 // The 2px left lane a selectable row draws its selection in, reserved on every row and painted
 // only on the selected one so contents never shift as selection moves (the sidebar's idiom).
-export const ROW_LANE =
-	"relative before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:transition-colors"
+export const ROW_LANE = "relative before:absolute before:inset-y-0 before:left-0 before:w-0.5"
 
 /** Lane + tint for a selected row, transparent lane otherwise. */
 export function rowSelectedClass(selected: boolean | undefined): string {
-	return cn(ROW_LANE, selected ? "bg-surface-strong before:bg-primary" : "before:bg-transparent")
+	return cn(
+		ROW_LANE,
+		selected
+			? "bg-surface-strong hover:bg-surface-strong active:bg-surface-strong before:bg-primary"
+			: "before:bg-transparent",
+	)
 }
 
 export const listRowVariants = variants(

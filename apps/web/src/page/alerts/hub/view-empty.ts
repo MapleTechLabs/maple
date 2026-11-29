@@ -182,7 +182,7 @@ const svgAttrs = <M>(h: HtmlBuilder<M>, entries: Readonly<Record<string, string>
 /** A steady signal below the dashed threshold a rule would place. */
 const quietMonitor = <M>(h: HtmlBuilder<M>): Html =>
 	h.div(
-		[h.Class("relative w-full max-w-[300px] overflow-hidden rounded-md border bg-card/50 p-4")],
+		[h.Class("relative w-full max-w-[300px] overflow-hidden rounded-md border bg-surface-well p-4")],
 		[
 			h.svg(
 				svgAttrs(h, {

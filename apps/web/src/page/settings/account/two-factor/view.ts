@@ -35,7 +35,7 @@ const authenticatorSection = (h: H, model: Model, user: AccountUser): Html =>
 						icon(h, "CircleCheckIcon", { size: 12 }),
 						"Enabled",
 					])
-				: badge(h, { variant: "outline", className: "text-muted-foreground" }, ["Not set up"]),
+				: badge(h, { variant: "meta" }, ["Not set up"]),
 		},
 		[
 			user.totpEnabled

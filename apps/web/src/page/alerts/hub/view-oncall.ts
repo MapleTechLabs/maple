@@ -104,8 +104,8 @@ const scheduleRow = (h: H, model: Model, schedule: V2OnCallSchedule, nowMs: numb
 							h,
 							{
 								href: scheduleHref(schedule.id),
-								tone: "muted",
-								className: "min-w-0 text-foreground",
+								tone: "foreground",
+								className: "min-w-0",
 							},
 							[
 								typography(h, { size: "sm", weight: "medium", truncate: true }, [

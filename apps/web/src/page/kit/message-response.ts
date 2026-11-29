@@ -4,8 +4,8 @@ import { Option, Array as Arr, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { iconButton } from "@maple/views/ui/icon-button"
 
-// Lightweight markdown laid out with Streamdown's element classes. The parser loads on first use,
-// never at startup.
+// Markdown for agent replies, reviews and investigations, laid out with Streamdown's element
+// classes. The parser loads on first use, never at startup.
 // TODO(markdown-table): tables are drawn with Streamdown's own table classes, not Maple's table kit.
 export { ParsedMarkdown, parseMarkdownTexts } from "./markdown"
 
@@ -120,7 +120,7 @@ const codeBlock = <M>(
 					h.div(
 						[
 							h.Class(
-								"pointer-events-auto flex shrink-0 items-center gap-2 rounded-md border border-sidebar bg-sidebar/80 px-1.5 py-1 supports-[backdrop-filter]:bg-sidebar/70 supports-[backdrop-filter]:backdrop-blur",
+								"pointer-events-auto flex shrink-0 items-center gap-2 rounded-md border bg-surface-float px-1.5 py-1 backdrop-blur-sm",
 							),
 							h.DataAttribute("streamdown", "code-block-actions"),
 						],

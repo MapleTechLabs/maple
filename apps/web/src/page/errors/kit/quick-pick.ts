@@ -6,6 +6,7 @@ import { defineMessageUnion } from "foldkit/message"
 import { bareInput } from "@maple/views/ui/bare-input"
 import { commandEmpty, commandListbox, commandOption } from "@maple/views/ui/command"
 import { kbd } from "@maple/views/ui/display"
+import { anchoredPopupMotion } from "@maple/views/ui/overlay/motion"
 import { icon } from "@maple/views/ui/icon"
 import * as Popover from "@maple/views/ui/popover"
 import { scrollArea } from "@maple/views/ui/scroll-area"
@@ -278,8 +279,8 @@ export const view = <M>(h: HtmlBuilder<M>, options: ViewOptions<M>): Html =>
 			bare: {
 				positionerClassName: "isolate z-55 outline-none",
 				popupClassName: cn(
-					"w-60 origin-(--transform-origin) overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popup ring-1 ring-foreground/10 outline-none",
-					"duration-100 transition-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+					"w-60 overflow-hidden rounded-xl border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none",
+					anchoredPopupMotion,
 				),
 			},
 			toContent: () => content(h, options),

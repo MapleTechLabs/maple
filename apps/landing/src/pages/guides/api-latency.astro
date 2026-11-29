@@ -93,14 +93,12 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 80% 72% at 24% 28%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true" style="--veil-mask: radial-gradient(ellipse 80% 72% at 24% 28%, black, transparent)"
             >
             </div>
             <div class="shell relative grid gap-12 pb-16 pt-20 md:pb-24 md:pt-28 lg:grid-cols-[minmax(0,0.9fr)_minmax(430px,1.1fr)] lg:items-center lg:gap-16">
                 <div>
-                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                         <span class="border border-primary/40 px-2 py-1 text-primary">API performance</span>
                         <span>14 min read</span>
                     </div>
@@ -113,7 +111,7 @@ const articleJsonLd = {
                     <div class="mt-7 flex flex-wrap gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
                         {Option.match(author, {
                             onNone: () => <span>By {CONTRIBUTORS.makisuo.name}</span>,
-                            onSome: (person) => <span>By <a href={authorHref(person)} class="underline underline-offset-2 transition-colors hover:text-fg">{person.name}</a></span>,
+                            onSome: (person) => <span>By <a href={authorHref(person)} class="underline underline-offset-2 hover:text-fg">{person.name}</a></span>,
                         })}
                         <time datetime={updated}>Updated {updatedLabel}</time>
                     </div>

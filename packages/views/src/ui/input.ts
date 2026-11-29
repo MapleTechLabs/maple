@@ -9,6 +9,8 @@ import {
 } from "./input.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
+// `Input`: the single-line text input, in the kit's sizes, carrying its field's state as data attributes.
+
 /** Base UI's field state, which it mirrors as data attributes on every field part. */
 export type FieldState = Readonly<{
 	isInvalid: boolean

@@ -2,9 +2,8 @@ import type { ChipTone } from "@maple/ui/lib/log-attributes"
 import type { Attribute, HtmlBuilder } from "foldkit/html"
 
 /**
- * The class list as one `class` attribute. `h.Class` turns it into a class object that the differ
- * applies token by token (`classList.add` per class) on every created element: for virtualized rows
- * with 40-token Tailwind lists that was ~1.2ms of every scroll frame (S4 profile).
+ * Fast class attribute for virtualized log rows (one attribute, not a class object). `h.Class` adds
+ * classes token by token on every created element, ~1.2ms of every scroll frame (S4 profile).
  */
 export const rowClass = <Message>(h: HtmlBuilder<Message>, value: string): Attribute<Message> =>
 	h.Attribute("class", value)

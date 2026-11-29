@@ -185,7 +185,7 @@ export const timestamp = <M>(h: HtmlBuilder<M>, options: TimestampOptions): Html
 				...timestampTrigger(h, { epochMs, timeZone: options.timeZone, nowMs: options.nowMs }),
 			]),
 			h.Class(
-				cn("cursor-default", options.mono === true && "font-mono tabular-nums", options.className),
+				cn("cursor-default tabular-nums", options.mono === true && "font-mono", options.className),
 			),
 			h.Attribute("datetime", new Date(epochMs).toISOString()),
 			h.DataAttribute("slot", "tooltip-trigger"),

@@ -5,36 +5,32 @@ import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
 // The Alert callout: a toned box with an icon, title, description and an action.
 
-// The shared `info` variant reuses the green severity hue of `ok`; info reads blue here. `done`
-// keeps its shared tinted variant; its glyph is what sets it apart from info.
-const variantOverride = (variant: AlertOptions["variant"]): string | undefined =>
-	variant === "info"
-		? "border-severity-debug-a3 bg-severity-debug-a1 [&>svg]:text-severity-debug"
-		: undefined
-
 type Children = ReadonlyArray<Html | string>
+
+// A crit alert interrupts and a warning is announced politely; other tones are static callouts.
+const roleOfVariant = (variant: AlertOptions["variant"]): string | null =>
+	variant === "crit" ? "alert" : variant === "warn" ? "status" : null
+
+const roleOf = (options: AlertOptions): string | null =>
+	options.role === undefined ? roleOfVariant(options.variant) : options.role
 
 export type AlertOptions = VariantProps<typeof alertVariants> & {
 	readonly className?: string
-	/** `role` override (`role="status"` for a progress or informational notice). */
-	readonly role?: string
+	/** Defaults: crit `"alert"`, warn `"status"`, others none; `null` for no role. */
+	readonly role?: string | null
 }
 
-export const alert = <M>(h: HtmlBuilder<M>, options: AlertOptions, children: Children): Html =>
-	h.div(
+export const alert = <M>(h: HtmlBuilder<M>, options: AlertOptions, children: Children): Html => {
+	const role = roleOf(options)
+	return h.div(
 		[
-			h.Class(
-				cn(
-					alertVariants({ size: options.size, variant: options.variant }),
-					variantOverride(options.variant),
-					options.className,
-				),
-			),
+			h.Class(cn(alertVariants({ size: options.size, variant: options.variant }), options.className)),
 			h.DataAttribute("slot", "alert"),
-			h.Role(options.role ?? "alert"),
+			...(role === null ? [] : [h.Role(role)]),
 		],
 		children,
 	)
+}
 
 const part =
 	(styles: string, slot: string) =>

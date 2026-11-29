@@ -39,10 +39,10 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const HOVER_DELAY = Duration.millis(50)
+const HOVER_DELAY = Duration.millis(50)
 
 export const triggerIdOf = (id: string, value: string): string => `${id}-trigger-${value}`
-export const viewportId = (id: string): string => `${id}-viewport`
+const viewportId = (id: string): string => `${id}-viewport`
 export const rootId = (id: string): string => `${id}-root`
 const guardId = (id: string, place: "before" | "after" | "popup-start" | "popup-end"): string =>
 	`${id}-guard-${place}`
@@ -80,7 +80,7 @@ export const WaitHoverDelay = Command.define("WaitHoverDelay", {
 })
 
 /** Escape hands focus back to the trigger, as Base UI's menu does. */
-export const FocusTrigger = Command.define("FocusNavigationMenuTrigger", {
+const FocusTrigger = Command.define("FocusNavigationMenuTrigger", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusTrigger],
 	execute: ({ id }) =>

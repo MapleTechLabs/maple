@@ -1,6 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
 import {
 	panelBodyStyles,
+	panelDividedStyles,
+	panelEdgeStyles,
 	panelHeaderActionStyles,
 	panelHeaderDividedStyles,
 	panelHeaderStyles,
@@ -23,6 +25,9 @@ export const panel = <M>(
 	options: {
 		readonly padded?: boolean | "sm"
 		readonly tone?: PanelTone
+		readonly edge?: keyof typeof panelEdgeStyles
+		/** Hairlines between the panel's rows. */
+		readonly divided?: boolean
 		readonly className?: string
 		/** Props spread after the panel's own (a `ref` target marker, an id). */
 		readonly attributes?: ReadonlyArray<Attribute<M>>
@@ -36,6 +41,8 @@ export const panel = <M>(
 			cn(
 				panelStyles,
 				panelToneStyles[options.tone ?? "default"],
+				panelEdgeStyles[options.edge ?? "default"],
+				options.divided === true && panelDividedStyles,
 				options.padded === "sm"
 					? panelPaddingStyles.sm
 					: options.padded === true
@@ -76,7 +83,7 @@ const titleRow = <M>(h: HtmlBuilder<M>, options: PanelHeaderOptions): Html =>
 	h.div(
 		[h.Class(panelHeaderTitleRowStyles)],
 		[
-			panelTitle(h, options.title === undefined ? [] : [options.title]),
+			...(options.title === undefined ? [] : [panelTitle(h, [options.title])]),
 			...(options.scope ? [options.scope] : []),
 		],
 	)

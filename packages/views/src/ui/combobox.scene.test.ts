@@ -13,6 +13,7 @@ import {
 	Mount,
 	role,
 	scene,
+	selector,
 	type,
 	withViewInputs,
 } from "foldkit/scene"
@@ -56,8 +57,11 @@ const opened = () => [
 	Command.resolve(Animation.WaitForAnimationSettled, Animation.Message.EndedAnimation({ generation: 1 })),
 ]
 
+/** The popup stays mounted, its motion frame marked as ending, until the exit wait settles. */
 const exited = (id: string, generation: number) => [
 	Command.resolve(Animation.WaitForPaint, Animation.Message.CompletedWaitForPaint({ generation })),
+	expect(selector("[data-popup-frame]")).toHaveAttr("data-ending-style"),
+	expect(role("listbox")).toExist(),
 	Command.resolve(
 		WaitForComboboxExit({ id, generation }),
 		Animation.Message.EndedAnimation({ generation }),

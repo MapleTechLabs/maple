@@ -211,7 +211,7 @@ const tiles = (h: HtmlBuilder<Message>, model: Model): Html =>
 					h.Class("border-border flex flex-col gap-1 border-r px-4 py-3 last:border-r-0"),
 				],
 				[
-					h.span([h.Class("text-fg-muted text-[10px] uppercase tracking-wider")], [tile.label]),
+					h.span([h.Class("text-fg-muted text-[10px] uppercase tracking-caption")], [tile.label]),
 					h.span([h.Class("text-fg text-lg font-medium tabular-nums")], [tile.value]),
 				],
 			),

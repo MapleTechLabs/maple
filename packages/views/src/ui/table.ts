@@ -26,8 +26,8 @@ import { withHint } from "./eyebrow"
 import { icon } from "./icon"
 import { Array as Arr } from "effect"
 
-// The Table and its parts. Rows and cells repeat, so they set one class attribute (S4) instead of
-// `h.Class`.
+// The row table: table, head, body, rows, sortable heads and the truncating, wrapping and numeric
+// cells, plus `divTableHead` for flex-cell tables. Rows and cells set one class attribute (S4).
 
 type Children = ReadonlyArray<Html | string>
 export type TableVariant = "default" | "card" | "bare"

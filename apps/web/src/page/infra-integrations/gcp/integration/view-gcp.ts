@@ -29,7 +29,7 @@ type H = HtmlBuilder<Message>
 /** A removed connection whose cleanup script was never seen to run. */
 const cleanupPanels = (h: H, model: Model): ReadonlyArray<Html> =>
 	Arr.map(model.gcpCard.removed, (entry) =>
-		panel(h, { className: "gap-3 border-severity-warn-a3 bg-severity-warn-a1 px-4 py-3" }, [
+		panel(h, { tone: "warn", edge: "warn", className: "gap-3 px-4 py-3" }, [
 			h.div(
 				[],
 				[

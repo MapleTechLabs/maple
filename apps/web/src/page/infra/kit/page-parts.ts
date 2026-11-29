@@ -57,7 +57,8 @@ export const pageHeroParts = <M>(
 					h,
 					{
 						title: typeof options.title === "string" ? options.title : undefined,
-						className: "min-w-0 leading-8 text-foreground",
+						leading: "row",
+						className: "min-w-0",
 					},
 					[options.title],
 				),

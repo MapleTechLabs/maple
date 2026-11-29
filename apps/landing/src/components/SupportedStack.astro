@@ -117,11 +117,11 @@ const groups: { title: string; body: string; link: string; href: string; chips: 
 
 <section class="border-t border-border py-16 md:py-32">
 	<div class="mx-auto max-w-5xl px-6">
-		<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+		<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 			{m.stack_eyebrow()}
 		</p>
 		<h2
-			class="mt-4 max-w-[24ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-4xl"
+			class="mt-4 max-w-[24ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-4xl"
 		>
 			{m.stack_heading()}
 		</h2>
@@ -162,7 +162,7 @@ const groups: { title: string; body: string; link: string; href: string; chips: 
 						</ul>
 
 						<div class="mt-auto pt-5">
-							<a href={g.href} class="text-[12.5px] text-primary transition-colors hover:text-fg">
+							<a href={g.href} class="text-[12.5px] text-primary hover:text-fg">
 								{g.link}
 							</a>
 						</div>
@@ -190,7 +190,7 @@ const groups: { title: string; body: string; link: string; href: string; chips: 
 					<p class="mt-1 max-w-[70ch] text-[12.5px] leading-relaxed text-fg-muted">{m.stack_otel_body()}</p>
 				</div>
 			</div>
-			<a href="/docs" class="shrink-0 text-[12.5px] text-primary transition-colors hover:text-fg">
+			<a href="/docs" class="shrink-0 text-[12.5px] text-primary hover:text-fg">
 				{m.stack_otel_link()}
 			</a>
 		</div>

@@ -28,6 +28,9 @@ import { iconNode } from "./icon-node"
 import { scrollArea } from "./scroll-area"
 import { focusGuard, isMounted, stateAttributes } from "./overlay/transition"
 
+// The dialog and sheet DOM: the popup, scrim and portal, plus header, title, description, panel
+// and footer parts.
+
 export type SheetSide = "right" | "left" | "top" | "bottom"
 
 /** A sheet's dim: `dialog` blurs and darkens the page, `panel` only dims it lightly. */
@@ -165,6 +168,8 @@ export type ViewInputs = Readonly<{
 	isPopupFocused?: boolean
 	/** `false`: closing does not hand focus back (focus ends on the body). */
 	isReturningFocus?: boolean
+	/** The popup's name when it renders no title (the command palette: "Command palette"). */
+	ariaLabel?: string
 }>
 
 const slotPrefix = (kind: Kind) => kind
@@ -272,6 +277,9 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 												h.AriaLabelledBy(titleId(model.id)),
 											]
 										: []),
+									...(inputs.ariaLabel === undefined
+										? []
+										: [h.AriaLabel(inputs.ariaLabel)]),
 									h.Class(parts.popup),
 									h.DataAttribute("base-ui-focusable", ""),
 									...state,

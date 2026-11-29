@@ -454,8 +454,8 @@ const setupGuide = (h: H, page: "prometheus" | "warpstream"): Html =>
 		h,
 		{
 			href: docsUrl(page),
-			tone: "inherit",
-			className: "inline text-foreground underline hover:no-underline active:no-underline",
+			tone: "foreground",
+			className: "inline underline hover:no-underline active:no-underline",
 			attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 		},
 		["Setup guide"],

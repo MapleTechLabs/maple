@@ -3,7 +3,7 @@
 // first delay on every failure and never reached the cap.
 
 const POLL_DELAYS_MS = [5_000, 10_000, 20_000, 30_000]
-export const MAX_POLL_ATTEMPTS = 6
+const MAX_POLL_ATTEMPTS = 6
 /** A budget untouched this long belongs to an earlier outage: the next failure starts over. */
 export const RESUME_WINDOW_MS = 60_000
 

@@ -49,7 +49,8 @@ const activityRow = (h: H, event: EventEntry, clock: Clock): Html => {
 								onClick: Message.SelectedBranch({ branch: event.branchName }),
 								tone: "muted",
 								isMono: true,
-								className: "block min-w-0 max-w-[40%] truncate text-2xs",
+								size: "2xs",
+								className: "block min-w-0 max-w-[40%] truncate",
 								attributes: [h.Title(event.branchName)],
 							},
 							[event.branchName],
@@ -143,7 +144,7 @@ export const activitySection = (
 }
 
 const insightsNotice = (h: H, children: ReadonlyArray<Html | string>): Html =>
-	emptyMessage(h, { dashed: true, className: "bg-surface-faint px-3 py-4 text-xs" }, children)
+	emptyMessage(h, { dashed: true, fill: "faint", size: "xs", className: "px-3 py-4" }, children)
 
 export const topQueries = (
 	h: H,

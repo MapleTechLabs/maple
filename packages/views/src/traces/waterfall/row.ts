@@ -2,7 +2,7 @@ import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
 import { CLOUDFLARE_ACCENT_CLASS } from "@maple/ui/lib/cloud-platforms/accents"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { formatDuration } from "@maple/ui/lib/format"
-import { getHttpInfo, HTTP_METHOD_COLORS, httpStatusTone } from "@maple/ui/lib/http"
+import { getHttpInfo, httpStatusTone } from "@maple/ui/lib/http"
 import { getSpanKindLabel } from "@maple/ui/lib/span-kind"
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import { severityTone, TONE_COLOR, TONE_FILL, TONE_SOFT } from "@maple/ui/lib/tone"
@@ -10,6 +10,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
+import { httpMethodBadge } from "@maple/views/ui/http-method-badge"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { pressable } from "@maple/views/ui/pressable"
@@ -209,8 +210,10 @@ const missingRow = (h: HtmlBuilder<Message>, row: TreeRow, ctx: RowContext): Htm
 				badge(
 					h,
 					{
-						variant: "outline",
-						className: "shrink-0 font-mono text-3xs px-1.5 border-dashed text-muted-foreground",
+						variant: "meta",
+						size: "xs",
+						mono: true,
+						className: "shrink-0 px-1.5 border-dashed",
 					},
 					["missing"],
 				),
@@ -340,17 +343,7 @@ const nameLabel = (h: HtmlBuilder<Message>, span: SpanNodeData, httpInfo: HttpIn
 			attributes: [h.Title(route)],
 		},
 		[
-			h.span(
-				[
-					h.Class(
-						cn(
-							"px-1 py-0.5 rounded-sm text-3xs font-semibold text-on-fill shrink-0 leading-none hidden @min-[500px]:inline-flex",
-							HTTP_METHOD_COLORS[httpInfo.method] ?? "bg-muted-foreground",
-						),
-					),
-				],
-				[httpInfo.method],
-			),
+			httpMethodBadge(h, { method: httpInfo.method, className: "hidden @min-[500px]:inline-flex" }),
 			typography(h, { truncate: true }, [route]),
 		],
 	)
@@ -457,10 +450,8 @@ const rightSection = (
 					h,
 					{
 						variant: "outline",
-						className: cn(
-							"text-3xs justify-center font-medium px-1.5 shrink-0",
-							BAD_OUTCOME_STYLE,
-						),
+						size: "xs",
+						className: cn("justify-center px-1.5 shrink-0", BAD_OUTCOME_STYLE),
 						attributes: [h.Title(`${platform?.label ?? ""} outcome`)],
 					},
 					[bad.value],

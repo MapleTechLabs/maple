@@ -48,7 +48,7 @@ export const errorSection = (h: H, model: Model, input: ErrorSectionInput): Html
 		[
 			hstack(h, { gap: "2", shrink: true }, [
 				icon(h, "CircleWarningIcon", { size: 14, className: "shrink-0 text-severity-error" }),
-				eyebrow(h, { variant: "label", className: "shrink-0 text-severity-error" }, ["Error"]),
+				eyebrow(h, { variant: "label", tone: "error", className: "shrink-0" }, ["Error"]),
 				...(input.badge === undefined || input.badge === ""
 					? []
 					: [
@@ -143,7 +143,8 @@ export const errorSection = (h: H, model: Model, input: ErrorSectionInput): Html
 							{
 								tone: "muted",
 								onClick: Message.ToggledErrorExpanded(),
-								className: "mt-1 rounded-sm text-2xs",
+								size: "2xs",
+								className: "mt-1 rounded-sm",
 								attributes: [h.AriaExpanded(model.isErrorExpanded)],
 							},
 							[model.isErrorExpanded ? "Show less" : "Show more"],

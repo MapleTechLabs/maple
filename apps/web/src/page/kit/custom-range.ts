@@ -98,7 +98,7 @@ export const readToday = (timeZone: string) =>
 const TIME_INPUT = /^(\d{2}):(\d{2})$/
 
 /** `parseTimeInput`: the `HH:mm` a time input holds, or none. */
-export const parseTimeInput = (input: string): Option.Option<{ hours: number; minutes: number }> => {
+const parseTimeInput = (input: string): Option.Option<{ hours: number; minutes: number }> => {
 	const match = TIME_INPUT.exec(input)
 	if (match === null) return Option.none()
 	const hours = Number(match[1])
@@ -109,7 +109,7 @@ export const parseTimeInput = (input: string): Option.Option<{ hours: number; mi
 type Range = { maybeFrom: Option.Option<CalendarDate>; maybeTo: Option.Option<CalendarDate> }
 
 /** Adds a day to the range (`addToRange` with `min = 0`, not required). */
-export const addToRange = (range: Range, date: CalendarDate): Range => {
+const addToRange = (range: Range, date: CalendarDate): Range => {
 	const span = (start: CalendarDate, end: CalendarDate): Range => ({
 		maybeFrom: Option.some(start),
 		maybeTo: Option.some(end),

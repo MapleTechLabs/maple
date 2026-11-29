@@ -74,10 +74,11 @@ const textToneOf = (severity: FiringRule["severity"]) => (severity === "critical
 
 // Anomalies are hints, not pages: a quiet link to the inbox, never a tinted card of their own.
 const anomalyLink = <M>(h: HtmlBuilder<M>, count: number): Html =>
-	textLink(h, { href: alertsHref({ signal: "anomaly" }), tone: "muted", className: "shrink-0 text-xs" }, [
-		statusDot(h, { tone: "warn" }),
-		`${count} ${pluralize(count, "open anomaly", "open anomalies")} →`,
-	])
+	textLink(
+		h,
+		{ href: alertsHref({ signal: "anomaly" }), tone: "muted", size: "xs", className: "shrink-0" },
+		[statusDot(h, { tone: "warn" }), `${count} ${pluralize(count, "open anomaly", "open anomalies")} →`],
+	)
 
 /** A firing rule: its name to its page, then its severity and, past one, its open groups. */
 const ruleItem = <M>(h: HtmlBuilder<M>, rule: FiringRule): Html =>
@@ -123,7 +124,7 @@ const firingStrip = <M>(
 								? [
 										textLink(
 											h,
-											{ href: inbox, tone: "muted", className: "shrink-0 text-xs" },
+											{ href: inbox, tone: "muted", size: "xs", className: "shrink-0" },
 											[`+${rest} more`],
 										),
 									]
@@ -132,7 +133,7 @@ const firingStrip = <M>(
 					]),
 					hstack(h, { gap: "4", className: "ml-auto" }, [
 						...(summary.anomalyCount > 0 ? [anomalyLink(h, summary.anomalyCount)] : []),
-						textLink(h, { href: inbox, tone: "muted", className: "shrink-0 text-xs" }, [
+						textLink(h, { href: inbox, tone: "muted", size: "xs", className: "shrink-0" }, [
 							`${firingShare(summary)} →`,
 						]),
 					]),

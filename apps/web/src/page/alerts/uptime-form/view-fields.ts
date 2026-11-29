@@ -301,8 +301,8 @@ const assertionRow = (h: H, row: AssertionDraft, index: number): Html => {
 		iconButton(
 			h,
 			{
+				variant: "ghost-muted",
 				label: `Remove check ${index + 1}`,
-				className: "text-muted-foreground",
 				attributes: [h.OnClick(Message.RemovedAssertion({ id: row.id }))],
 			},
 			[icon(h, "XmarkIcon")],
@@ -328,9 +328,9 @@ export const assertionsSection = (h: H, model: Model): Html =>
 				button(
 					h,
 					{
-						variant: "ghost",
+						variant: "ghost-muted",
 						size: "xs",
-						className: "-ml-2 text-muted-foreground",
+						className: "-ml-2",
 						attributes: [h.OnClick(Message.AddedAssertion())],
 					},
 					[icon(h, "PlusIcon"), "Add check"],

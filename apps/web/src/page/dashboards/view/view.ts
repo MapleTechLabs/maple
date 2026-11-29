@@ -1,6 +1,5 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -78,10 +77,8 @@ const title = (h: H, model: Model, name: string): Html => {
 		h,
 		{
 			title: shown,
-			className: cn(
-				!isReadOnly && "cursor-pointer hover:text-foreground-soft active:text-foreground-soft",
-				isBlank && "text-muted-foreground",
-			),
+			renamable: !isReadOnly,
+			placeholder: isBlank,
 			attributes: [
 				h.Role("button"),
 				h.Tabindex(0),
@@ -156,7 +153,7 @@ const blankDashboard = (h: H, model: Model, isReadOnly: boolean): Html =>
 						h.div(
 							[
 								h.Class(
-									`${className} flex items-center justify-center rounded-md border border-dashed border-border bg-card/40`,
+									`${className} flex items-center justify-center rounded-md border border-dashed border-border bg-surface-well`,
 								),
 							],
 							[icon(h, glyph, { size: 16, className: "text-foreground-faint" })],

@@ -65,8 +65,8 @@ const callerRow = (h: H, model: Model, caller: SupabaseProjectCaller, spark: Spa
 						}),
 					),
 					tone: "inherit",
-					className:
-						"flex w-0 min-w-40 flex-1 gap-2 text-xs hover:text-primary active:text-primary",
+					size: "xs",
+					className: "flex w-0 min-w-40 flex-1 gap-2 hover:text-primary active:text-primary",
 				},
 				[
 					statusDot(h, { tone: "custom", className: "bg-chart-1" }),
@@ -113,8 +113,8 @@ const noCallers = (h: H): Html =>
 			h,
 			{
 				href: docsUrl("instrumentation"),
-				tone: "inherit",
-				className: "inline underline hover:text-foreground active:text-foreground",
+				tone: "muted",
+				className: "inline underline",
 				attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 			},
 			["Instrument a service"],

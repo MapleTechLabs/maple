@@ -148,6 +148,8 @@ export const linkIssueDialog = (
 		viewInputs: {
 			hasTrigger: false,
 			isReturningFocus: false,
+			hasTitle: false,
+			ariaLabel: "Link an issue",
 			toView: ({ portal }) => portal,
 			toContent: () =>
 				model.linkDialog.isOpen
@@ -203,15 +205,11 @@ export const linkIssueDialog = (
 											? "Showing issues across all services"
 											: `Scoped to ${incident.serviceName}`,
 									]),
-									textLink(
-										h,
-										{ className: "text-xs", onClick: Message.ToggledLinkScope() },
-										[
-											model.linkAllServices
-												? `Only ${incident.serviceName}`
-												: "Search all services",
-										],
-									),
+									textLink(h, { size: "xs", onClick: Message.ToggledLinkScope() }, [
+										model.linkAllServices
+											? `Only ${incident.serviceName}`
+											: "Search all services",
+									]),
 								],
 							),
 							commandHiddenInput(h, model.linkCombobox),

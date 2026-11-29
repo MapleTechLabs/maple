@@ -63,6 +63,7 @@ export const delta = <M>(h: HtmlBuilder<M>, options: DeltaOptions): Html => {
 		],
 		[
 			h.span([h.AriaHidden(true)], [flat ? "→" : rose ? "↑" : "↓"]),
+			h.span([h.Class("sr-only")], [flat ? "Flat " : rose ? "Up " : "Down "]),
 			magnitude,
 			...(options.suffix !== undefined && options.suffix !== ""
 				? [h.span([h.Class(deltaSuffixStyles)], [options.suffix])]

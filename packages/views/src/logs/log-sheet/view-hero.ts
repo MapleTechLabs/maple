@@ -62,7 +62,8 @@ export const logTextButton = (
 	className: string | undefined,
 	onClick: Message,
 	children: ReadonlyArray<Html | string>,
-): Html => textLink(h, { tone: "muted", onClick, className: cn("flex gap-1 text-3xs", className) }, children)
+): Html =>
+	textLink(h, { tone: "muted", onClick, size: "3xs", className: cn("flex gap-1", className) }, children)
 
 const severityTrigger = (h: H, log: LogRecord): Html =>
 	hstack(

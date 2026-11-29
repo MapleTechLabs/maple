@@ -33,7 +33,7 @@ const providerRow = (h: H, model: Model, user: AccountUser, provider: (typeof PR
 		label: hstack(h, { gap: "1.5", as: "span" }, [
 			provider.label,
 			...(account !== undefined && !account.isVerified
-				? [badge(h, { variant: "outline", className: "text-muted-foreground" }, ["Incomplete"])]
+				? [badge(h, { variant: "meta" }, ["Incomplete"])]
 				: []),
 		]),
 		description: typography(h, { truncate: true, className: "block" }, [

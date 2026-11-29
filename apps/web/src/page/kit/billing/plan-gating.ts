@@ -15,8 +15,8 @@ type Subscription = BillingSubscription
 
 type Balance = BillingBalance
 
-// A plan from the live `listPlans` catalog — the source of truth for which plans
-// are currently offered and for per-feature overage rates. `getOrCreateCustomer`
+// A plan from the live `listPlans` catalog, the source of truth for which plans
+// are offered and their overage rates. `getOrCreateCustomer`
 // does NOT expand `subscription.plan`, so neither legacy detection nor overage
 // rates can rely on it; both read the catalog instead.
 export type { CatalogPlan }
@@ -256,7 +256,7 @@ export function getAiCardGate(customer: Customer | null | undefined): AiCardGate
 }
 
 /** The trial's last days, when the banner asks for a card. */
-export const TRIAL_ENDING_DAYS = 3
+const TRIAL_ENDING_DAYS = 3
 
 /**
  * What the trial banner says, most urgent first: a signal at its cap (its ingest is refused), the

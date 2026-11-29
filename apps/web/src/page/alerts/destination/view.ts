@@ -569,8 +569,8 @@ const telegramFields = (h: H, model: Model, isEditing: boolean): ReadonlyArray<H
 							h,
 							{
 								variant: "ghost",
-								size: "xs",
-								className: "px-2 text-2xs",
+								size: "2xs",
+								className: "px-2",
 								isDisabled: !isTokenReady,
 								isLoading: model.isDetectingChats,
 								attributes: [
@@ -651,8 +651,8 @@ const fieldHelper = (h: H, type: AlertDestinationType): ReadonlyArray<Html> => {
 					h,
 					{
 						href: provider.docsUrl,
+						size: "2xs",
 						tone: "muted",
-						className: "text-2xs",
 						attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 					},
 					[provider.docsLabel ?? "Docs", " ↗"],

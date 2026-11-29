@@ -1,7 +1,7 @@
 import { variants } from "@maple/ui/lib/variants"
 
 export const itemVariants = variants(
-	"[a]:hover:bg-surface-sunken [a]:active:bg-surface-sunken rounded-xl border text-xs w-full group/item focus-visible:border-ring focus-visible:ring-ring/24 flex items-center flex-wrap outline-none duration-100 focus-visible:ring-[3px] [a]:transition-colors",
+	"[a]:hover:bg-surface-sunken [a]:active:bg-surface-sunken rounded-md border text-xs w-full group/item focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset flex items-center flex-wrap outline-none",
 	{
 		variants: {
 			variant: {
@@ -9,13 +9,13 @@ export const itemVariants = variants(
 				outline: "border-border",
 				muted: "bg-surface-sunken border-transparent",
 				// Raised panel row on the page surface (integration headers, linked resources).
-				card: "rounded-lg border-border-subtle bg-card",
+				card: "border-border-subtle bg-card",
 				// Row inside a `divide-y` list: no frame of its own.
 				flush: "rounded-none border-transparent",
 			},
 			size: {
 				default: "gap-2.5 px-3 py-2.5",
-				sm: "gap-2.5 px-3 py-2.5",
+				sm: "gap-2 px-2.5 py-2",
 				xs: "gap-2 px-2.5 py-2 [[data-slot=dropdown-menu-content]_&]:p-0",
 				// Page-level rows at body text size.
 				lg: "gap-3 px-4 py-3 text-sm",
@@ -51,9 +51,9 @@ export const itemContentStyles =
 	"gap-1 group-data-[size=xs]/item:gap-0 group-data-[size=lg]/item:gap-0.5 flex min-w-0 flex-[1_1_12rem] flex-col [&+[data-slot=item-content]]:flex-none"
 
 export const itemTitleStyles =
-	"gap-2 text-xs group-data-[size=lg]/item:text-sm font-medium underline-offset-4 line-clamp-1 flex w-fit max-w-full items-center"
+	"gap-2 text-xs group-data-[size=lg]/item:text-sm font-medium underline-offset-2 line-clamp-1 flex w-fit max-w-full items-center"
 
 export const itemDescriptionStyles =
-	"text-muted-foreground text-left text-xs/relaxed group-data-[size=xs]/item:text-xs/relaxed [&>a:hover]:text-primary line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-4"
+	"text-muted-foreground text-left text-xs/relaxed group-data-[size=xs]/item:text-xs/relaxed [&>a:hover]:text-primary line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-2"
 
 export const itemActionsStyles = "gap-2 flex items-center"

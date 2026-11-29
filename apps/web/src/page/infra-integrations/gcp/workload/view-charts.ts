@@ -180,8 +180,7 @@ export const workloadCharts = (
 							},
 						}),
 					),
-					tone: "inherit",
-					className: "text-foreground-subtle hover:text-foreground active:text-foreground",
+					tone: "muted",
 					attributes: [
 						h.AriaLabel(`Open ${metric.name} in the metrics explorer`),
 						h.Title(`Open ${metric.name} in the metrics explorer`),

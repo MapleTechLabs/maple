@@ -278,7 +278,7 @@ export const toolColor = (index: number): string =>
 	TOOL_COLORS[index % TOOL_COLORS.length] ?? "var(--chart-2)"
 
 export const attr = <M>(h: HtmlBuilder<M>, name: string): Html =>
-	inlineCode(h, { variant: "chip", className: "rounded-sm text-2xs" }, [name])
+	inlineCode(h, { variant: "chip", size: "2xs" }, [name])
 
 /** The muted mono note on the right of a heading. */
 export const headingNote = <M>(h: HtmlBuilder<M>, text: string): Html =>
@@ -350,7 +350,9 @@ export const durationMeterCell = <M>(
 			max: options.max,
 			minVisible: 3,
 			fillClassName: options.isFailed ? "bg-severity-error" : "bg-primary",
-			className: "hidden w-28 shrink-0 rounded-xs bg-muted @min-[560px]/panel:block",
+			track: "muted",
+			corners: "bar",
+			className: "hidden w-28 shrink-0 @min-[560px]/panel:block",
 		}),
 		h.span(
 			[h.Class("w-14 text-right font-mono text-xs tabular-nums")],

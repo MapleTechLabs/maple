@@ -41,7 +41,7 @@ const statusPill = (h: H, model: Model): Html => {
 	const services = realServices(model)
 	const isConnected = services.length > 0
 	if (!isConnected && model.isOverviewFailed) {
-		return badge(h, { pill: true, variant: "meta", className: "gap-1.5 text-2xs sm:text-2xs" }, [
+		return badge(h, { pill: true, variant: "meta", size: "dense", className: "gap-1.5" }, [
 			statusDot(h, { tone: "neutral" }),
 			"Status unknown",
 		])
@@ -50,7 +50,8 @@ const statusPill = (h: H, model: Model): Html => {
 		h,
 		{
 			pill: true,
-			className: cn("gap-1.5 text-2xs sm:text-2xs", toneBoxClass(isConnected ? "info" : "primary")),
+			size: "dense",
+			className: cn("gap-1.5", toneBoxClass(isConnected ? "info" : "primary")),
 		},
 		isConnected
 			? [statusDot(h, { tone: "ok" }), `Connected · ${countLabel(services.length, "service")}`]
@@ -79,8 +80,9 @@ const keysUnavailable = (h: H): Html =>
 				h,
 				{
 					href: hrefOf(AppRoute.Settings({ search: { tab: "ingestion" } })),
-					tone: "inherit",
-					className: "font-medium text-foreground underline hover:no-underline active:no-underline",
+					tone: "foreground",
+					weight: "medium",
+					className: "underline hover:no-underline active:no-underline",
 					attributes: [h.AriaLabel("Ingestion settings")],
 				},
 				[
@@ -200,7 +202,7 @@ const mcpCard = (h: H, model: Model): Html =>
 		[
 			hstack(h, { gap: "2", align: "baseline", justify: "between" }, [
 				eyebrow(h, { variant: "label" }, ["Connect your own agent · MCP"]),
-				textLink(h, { href: settingsHref("mcp"), tone: "muted", className: "shrink-0 text-xs" }, [
+				textLink(h, { href: settingsHref("mcp"), tone: "muted", size: "xs", className: "shrink-0" }, [
 					"All clients",
 					icon(h, "ArrowRightIcon", { size: 12 }),
 				]),
@@ -309,6 +311,8 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
 		viewInputs: {
 			// Wide enough to cover the page header actions under it, not leave a sliver of one showing.
 			className: "w-[27.5rem] max-w-[calc(100vw-1rem)]",
+			hasTitle: true,
+			hasDescription: true,
 			toContent: () => (model.popover.isOpen ? connectPanel(h, model) : []),
 			toView: ({ trigger, withTrigger }) =>
 				h.div(

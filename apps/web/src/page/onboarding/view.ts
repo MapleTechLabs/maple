@@ -137,7 +137,7 @@ const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, l
 			withTrigger(
 				button(
 					h,
-					{ variant: "outline", size: "sm", className: "pl-1.5 text-xs", attributes: trigger },
+					{ variant: "outline", size: "sm", className: "pl-1.5", attributes: trigger },
 					AccountMenu.orgTriggerChildren(h, orgName),
 				),
 			),

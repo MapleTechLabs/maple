@@ -84,7 +84,7 @@ const header = (
 		[
 			vstack(h, { gap: "1.5", shrink: true, grow: true }, [
 				hstack(h, { gap: "3", align: "baseline", shrink: true }, [
-					pageTitle(h, { title: model.toolName, className: "font-mono" }, [model.toolName]),
+					pageTitle(h, { title: model.toolName, mono: true }, [model.toolName]),
 					...(totals.description === undefined
 						? []
 						: [

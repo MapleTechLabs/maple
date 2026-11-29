@@ -73,7 +73,7 @@ export const WriteAttributeClipboard = Command.define("WriteAttributeClipboard",
 		),
 })
 
-export const WaitAttributeCopyStatus = Command.define("WaitAttributeCopyStatus", {
+const WaitAttributeCopyStatus = Command.define("WaitAttributeCopyStatus", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedCopyStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyStatus({ generation })),

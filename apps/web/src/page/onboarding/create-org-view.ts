@@ -46,8 +46,8 @@ const header = (h: H, email: string | null): Html =>
 			textLink(
 				h,
 				{
-					tone: "muted",
-					className: "shrink-0 text-foreground underline-offset-4",
+					tone: "foreground",
+					className: "shrink-0 underline-offset-4",
 					onClick: Message.ClickedSignOut(),
 				},
 				["Sign out"],
@@ -159,9 +159,8 @@ const orgRow = (h: H, options: OrgRowOptions): Html =>
 		button(
 			h,
 			{
-				variant: "ghost",
+				variant: "ghost-primary",
 				size: "sm",
-				className: "text-primary",
 				isLoading: options.isLoading,
 				isDisabled: options.isDisabled,
 				attributes: [h.OnClick(options.onClick), h.AriaLabel(options.actionLabel)],

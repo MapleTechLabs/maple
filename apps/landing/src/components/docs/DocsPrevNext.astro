@@ -28,9 +28,9 @@ const context = (doc: Doc) => {
 
 const single = !prev || !next;
 const cardClass =
-    "group flex items-center gap-3 rounded-lg border border-border p-4 transition-colors hover:border-fg-muted/40 hover:bg-bg-elevated focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary";
-const chevronClass = "h-4 w-4 shrink-0 text-fg-muted transition-[color,transform] duration-200 group-hover:text-primary motion-reduce:transition-none";
-const eyebrowClass = "block text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted";
+    "group flex items-center gap-3 rounded-lg border border-border p-4 hover:border-fg-muted/40 hover:bg-bg-elevated focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+const chevronClass = "h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 group-hover:text-primary motion-reduce:transition-none";
+const eyebrowClass = "block text-[10px] font-medium uppercase tracking-overline text-fg-muted";
 ---
 
 {(prev || next) && (

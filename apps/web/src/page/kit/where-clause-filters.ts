@@ -57,7 +57,7 @@ const MATCH_MODE_OPERATORS = {
 } as const satisfies Record<AttributeMatchMode, readonly [string, string]>
 
 /** The where-clause operator an attribute filter entry reads back as. */
-export function attributeFilterOperator(entry: Pick<AttributeFilterEntry, "matchMode" | "negated">): string {
+function attributeFilterOperator(entry: Pick<AttributeFilterEntry, "matchMode" | "negated">): string {
 	if (!entry.matchMode) return entry.negated ? "!=" : "="
 	const [positive, negative] = MATCH_MODE_OPERATORS[entry.matchMode]
 	return entry.negated ? negative : positive

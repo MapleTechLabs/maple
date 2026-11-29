@@ -22,7 +22,7 @@ const STRIP = {
 	/** A list's head band: its column labels, or a note above its rows. */
 	head: "border-b px-4 py-2",
 	/** A panel's or sheet's title band, taller than `head`. */
-	header: "border-b px-4 py-3",
+	header: "border-b px-4 py-2.5",
 	/** A sunken band above an editor or a list: its toolbar or label row. */
 	bar: "border-b bg-surface-sunken px-3 py-2",
 	/** A panel's foot band: a toggle or a "load more" under its rows. */
@@ -35,7 +35,7 @@ const STRIP = {
 	hoverRow:
 		"border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-surface-sunken active:bg-surface-sunken",
 	/** A 44px loading row of a list, the last one unruled. */
-	skeletonRow: "h-11 border-b px-4 last:border-b-0",
+	skeletonRow: "h-11 border-b border-border-subtle px-4 last:border-b-0",
 	/** A row ruled off above with a dashed hairline (a query's add-on row). */
 	dashed: "border-t border-dashed pt-1",
 	/** A small bordered box inside a section (a finding's evidence, one restriction). */
@@ -67,7 +67,13 @@ export const dividedList = <M>(
 ): Html => {
 	const attributes = [
 		...(options.attributes ?? []),
-		h.Class(cn("divide-y divide-border-subtle", (options.bordered ?? true) && "rounded-md border", options.className)),
+		h.Class(
+			cn(
+				"divide-y divide-border-subtle",
+				(options.bordered ?? true) && "rounded-md border",
+				options.className,
+			),
+		),
 	]
 	switch (options.as) {
 		case "ul":

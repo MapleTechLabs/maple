@@ -25,8 +25,8 @@ const { eyebrow, title, lede, surface, label, link, class: className = "" } = As
 	<div class="shell py-16 md:py-24">
 		<div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between md:gap-10">
 			<div class="min-w-0">
-				<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{eyebrow}</p>
-				<h2 class="mt-4 max-w-[26ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl">
+				<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{eyebrow}</p>
+				<h2 class="mt-4 max-w-[26ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 					{title}
 				</h2>
 				{lede && <p class="mt-4 max-w-[62ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">{lede}</p>}
@@ -35,7 +35,7 @@ const { eyebrow, title, lede, surface, label, link, class: className = "" } = As
 				link && (
 					<a
 						href={link.href}
-						class="group inline-flex shrink-0 items-center gap-1.5 text-[13px] text-fg-muted transition-colors hover:text-fg"
+						class="group inline-flex shrink-0 items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg"
 					>
 						{link.label}
 						<span aria-hidden="true">→</span>

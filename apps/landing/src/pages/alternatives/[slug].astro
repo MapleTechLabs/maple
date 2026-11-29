@@ -112,7 +112,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 			</p>
 
 			<h2
-				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl"
+				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
 			>
 				The short answer
 			</h2>
@@ -130,13 +130,13 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 			</dl>
 
 			<h2
-				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl"
+				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
 			>
 				At a glance
 			</h2>
 			<div class="mt-8 overflow-x-auto rounded-xl border border-border">
 				<table class="w-full min-w-[760px] border-collapse text-left text-[13px]">
-					<thead class="bg-bg-deep text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+					<thead class="bg-bg-deep text-[10px] uppercase tracking-overline text-fg-muted">
 						<tr>
 							<th scope="col" class="px-4 py-3 font-medium">Tool</th>
 							<th scope="col" class="px-4 py-3 font-medium">Pick it if</th>
@@ -182,7 +182,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 					page.alternatives.map((alt) => (
 						<article id={alt.id} class:list={["scroll-mt-28 bg-bg p-6 md:p-8", fullRow.has(alt.id) && "lg:col-span-2"]}>
 							<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-								<h2 class="font-display text-xl font-medium tracking-[-0.01em] text-fg md:text-2xl">{alt.name}</h2>
+								<h2 class="font-display text-xl font-medium text-fg md:text-2xl">{alt.name}</h2>
 								{alt.ours && <span class="text-[11px] text-fg-muted">Built by us</span>}
 							</div>
 							<p class="mt-2 text-[13px] text-fg">Pick it if: {alt.pickIf}</p>
@@ -190,7 +190,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 
 							<div class="mt-6 grid gap-6 sm:grid-cols-2">
 								<div>
-									<h3 class="mb-2 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">Strengths</h3>
+									<h3 class="mb-2 text-[10px] font-medium uppercase tracking-overline text-fg-muted">Strengths</h3>
 									<ul class="space-y-1.5">
 										{alt.pros.map((pro) => (
 											<li class="flex gap-2 text-[13px] text-fg-muted">
@@ -201,7 +201,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 									</ul>
 								</div>
 								<div>
-									<h3 class="mb-2 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">Trade-offs</h3>
+									<h3 class="mb-2 text-[10px] font-medium uppercase tracking-overline text-fg-muted">Trade-offs</h3>
 									<ul class="space-y-1.5">
 										{alt.cons.map((con) => (
 											<li class="flex gap-2 text-[13px] text-fg-muted">
@@ -254,9 +254,9 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 
 	<section class="border-t border-border bg-bg">
 		<div class="shell py-16 md:py-24">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">Before you switch</p>
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">Before you switch</p>
 			<h2
-				class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl"
+				class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
 			>
 				When to stay on {page.vendor}
 			</h2>
@@ -274,9 +274,9 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 
 	<section id="sources" class="scroll-mt-28 border-t border-border bg-bg">
 		<div class="shell py-14 md:py-20">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cmp_sources_eyebrow()}</p>
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_sources_eyebrow()}</p>
 			<h2
-				class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl"
+				class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
 			>
 				Where the vendor facts come from
 			</h2>

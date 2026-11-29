@@ -1,6 +1,8 @@
 import { String as Str } from "effect"
 import { ONBOARDING_TEST_TRACE_SERVICE } from "@maple/domain/onboarding-checklist"
 
+// Tells the org's own services from demo services and onboarding's test trace.
+
 /** The service onboarding's "Send test trace" reports as. */
 export const TEST_TRACE_SERVICE = ONBOARDING_TEST_TRACE_SERVICE
 

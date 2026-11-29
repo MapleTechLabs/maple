@@ -18,7 +18,12 @@ function* walk(dir: string): Generator<string> {
 	for (const entry of readdirSync(dir).sort()) {
 		const path = join(dir, entry)
 		if (statSync(path).isDirectory()) yield* walk(path)
-		else if (entry.endsWith(".ts") && !/\.(test|generated|styles)\.ts$/.test(entry)) yield path
+		else if (
+			entry.endsWith(".ts") &&
+			!/\.(test|generated|styles)\.ts$/.test(entry) &&
+			!/^test-|-test-rows\.ts$/.test(entry)
+		)
+			yield path
 	}
 }
 
@@ -29,15 +34,20 @@ const firstSentence = (comment: string) => {
 		.map((line) => line.replace(/^\s*(\*|\/\/)\s?/, "").trim())
 		.filter((line) => line !== "" && !line.startsWith("@"))
 		.join(" ")
-	const end = text.search(/\.(\s|$)/)
-	const sentence = (end === -1 ? text : text.slice(0, end + 1)).replaceAll("—", ",")
+	// A full stop ends the sentence; an ellipsis does not.
+	const end = text.search(/(?<!\.)\.(?!\.)(\s|$)/)
+	const sentence = (end === -1 ? text : text.slice(0, end + 1)).replace(/\s*—\s*/g, ", ")
 	return sentence.length > 180 ? `${sentence.slice(0, 177).trimEnd()}...` : sentence
 }
 
-const describe = (source: string) => {
+// Modules with no header comment before their first export; `--check` fails on them.
+const missingHeaders: string[] = []
+
+const describe = (file: string, source: string) => {
 	const beforeExports = source.slice(0, Math.max(source.search(/^export /m), 0))
 	const header = beforeExports.match(/(?:^\/\*\*[\s\S]*?\*\/|(?:^\/\/.*\n)+)/m)?.[0]
 	if (header !== undefined) return firstSentence(header)
+	missingHeaders.push(file)
 	const docOnExport = source.match(
 		/(\/\*\*(?:(?!\*\/)[\s\S])*\*\/)\s*\nexport (?:const|function) [a-z]/,
 	)?.[1]
@@ -55,7 +65,7 @@ for (const kitRoot of KIT_ROOTS) {
 		const stateful = exports.includes("update")
 		const names = exports.filter((name) => !PLUMBING.has(name))
 		if (names.length === 0 && !stateful) continue
-		const description = describe(source)
+		const description = describe(relative(root, file), source)
 		const parts = [
 			`\`${relative(root, file)}\``,
 			names.map((name) => `\`${name}\``).join(", "),
@@ -74,6 +84,12 @@ ${lines.join("\n")}
 `
 
 if (process.argv.includes("--check")) {
+	if (missingHeaders.length > 0) {
+		console.error(
+			`Kit modules without a header comment: give each one a 1-3 line comment before its first export, its first sentence the index line:\n${missingHeaders.map((file) => `  ${file}`).join("\n")}`,
+		)
+		process.exit(1)
+	}
 	if (readFileSync(indexFile, "utf8") !== content) {
 		console.error("packages/views/src/ui/INDEX.md is stale. Run `bun run ui:index` and commit it.")
 		process.exit(1)

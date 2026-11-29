@@ -7,7 +7,10 @@ import {
 	emptyMediaStackRightStyles,
 	emptyMediaStyles,
 	emptyMediaVariants,
+	emptyMessageBorderedStyles,
 	emptyMessageDashedStyles,
+	emptyMessageFillStyles,
+	emptyMessageSizeStyles,
 	emptyMessageStyles,
 	emptyStyles,
 	emptyTitleStyles,
@@ -57,7 +60,21 @@ export const emptyMedia = <M>(
 /** The compact in-panel "nothing here" line; `dashed` frames it as a placeholder box. */
 export const emptyMessage = <M>(
 	h: HtmlBuilder<M>,
-	options: { readonly dashed?: boolean; readonly className?: string },
+	options: {
+		readonly dashed?: boolean
+		/** A solid frame, for a message in place of a whole table or chart. */
+		readonly bordered?: boolean
+		/** The frame on the quieter `border-subtle` hairline. */
+		readonly edge?: "default" | "subtle"
+		readonly fill?: keyof typeof emptyMessageFillStyles
+		/** The type size; `xs`, or `sm` in a frame, by default. */
+		readonly size?: keyof typeof emptyMessageSizeStyles
+		/** Machine text: a tool or method name in the message. */
+		readonly mono?: boolean
+		/** A message that runs to sentences: a looser line. */
+		readonly prose?: boolean
+		readonly className?: string
+	},
 	children: Children,
 ): Html =>
 	h.div(
@@ -66,6 +83,12 @@ export const emptyMessage = <M>(
 				cn(
 					emptyMessageStyles,
 					options.dashed === true && emptyMessageDashedStyles,
+					options.bordered === true && emptyMessageBorderedStyles,
+					options.edge === "subtle" && "border-border-subtle",
+					options.fill === undefined ? undefined : emptyMessageFillStyles[options.fill],
+					options.size === undefined ? undefined : emptyMessageSizeStyles[options.size],
+					options.mono === true && "font-mono",
+					options.prose === true && "leading-relaxed",
 					options.className,
 				),
 			),

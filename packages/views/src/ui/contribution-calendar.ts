@@ -5,7 +5,8 @@ import { typography } from "./typography"
 import { tooltipTrigger, type TriggerOptions } from "./tooltip-host"
 import { Array as Arr, String as Str } from "effect"
 
-// One cell per day, a column per week; levels on the amber heatmap ramp.
+// A year of daily activity as a heatmap grid, one cell per day, a column per week. Levels use the
+// amber heatmap ramp.
 
 export type ContributionLevel = 0 | 1 | 2 | 3 | 4
 

@@ -152,7 +152,8 @@ const picks = (popup: HTMLElement, triggerId: string): Stream.Stream<ColorPicker
 					const { x, y } = ratioAt(area, event)
 					pick({ ...state.hsv, saturation: x, value: 1 - y })
 				}
-				const pickHue = (event: PointerEvent) => pick({ ...state.hsv, hue: ratioAt(hue, event).x * 360 })
+				const pickHue = (event: PointerEvent) =>
+					pick({ ...state.hsv, hue: ratioAt(hue, event).x * 360 })
 				const dragging = (target: HTMLElement, onPoint: (event: PointerEvent) => void) => ({
 					down: (event: PointerEvent) => {
 						if (event.button !== 0) return
@@ -191,7 +192,9 @@ const picks = (popup: HTMLElement, triggerId: string): Stream.Stream<ColorPicker
 				}
 				const onPresetClick = (event: MouseEvent) => {
 					const preset =
-						event.target instanceof Element ? event.target.closest("[data-color-picker-preset]") : null
+						event.target instanceof Element
+							? event.target.closest("[data-color-picker-preset]")
+							: null
 					const color = preset?.getAttribute("data-color-picker-preset")
 					if (color != null) pickHex(color)
 				}
@@ -295,7 +298,7 @@ export type ColorPickerOptions<M> = Readonly<{
 }>
 
 const TRIGGER =
-	"relative size-8 shrink-0 cursor-pointer rounded-sm border bg-transparent p-0.5 outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
+	"relative size-8 shrink-0 cursor-pointer rounded-sm border bg-transparent p-0.5 outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
 const POPUP =
 	"inset-auto m-0 w-60 overflow-visible rounded-lg border bg-popover p-3 text-popover-foreground shadow-popup outline-none transition-[opacity,scale] duration-100 starting:scale-98 starting:opacity-0"
 const SLIDER_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -380,7 +383,12 @@ export const colorPicker = <M>(h: HtmlBuilder<M>, options: ColorPickerOptions<M>
 							),
 							h.div(
 								[
-									h.Class(cn("relative h-3 w-full cursor-pointer touch-none rounded-full", SLIDER_FOCUS)),
+									h.Class(
+										cn(
+											"relative h-3 w-full cursor-pointer touch-none rounded-full",
+											SLIDER_FOCUS,
+										),
+									),
 									h.Style({ background: HUE_RAIL }),
 									h.Role("slider"),
 									h.AriaLabel("Hue"),
@@ -391,16 +399,26 @@ export const colorPicker = <M>(h: HtmlBuilder<M>, options: ColorPickerOptions<M>
 								],
 								[
 									h.span([
-										h.Class(cn(THUMB, "top-1/2 left-(--color-picker-hue-x) bg-(--color-picker-hue)")),
+										h.Class(
+											cn(
+												THUMB,
+												"top-1/2 left-(--color-picker-hue-x) bg-(--color-picker-hue)",
+											),
+										),
 										h.Style({ "border-color": WHITE }),
 									]),
 								],
 							),
 							h.div(
-								[h.Class("flex items-center gap-2"), h.DataAttribute("slot", "color-picker-hex")],
+								[
+									h.Class("flex items-center gap-2"),
+									h.DataAttribute("slot", "color-picker-hex"),
+								],
 								[
 									h.span([
-										h.Class("size-8 shrink-0 rounded-sm border bg-(--color-picker-color)"),
+										h.Class(
+											"size-8 shrink-0 rounded-sm border bg-(--color-picker-color)",
+										),
 									]),
 									input(h, {
 										id: `${options.id}-hex`,
@@ -420,7 +438,11 @@ export const colorPicker = <M>(h: HtmlBuilder<M>, options: ColorPickerOptions<M>
 								? []
 								: [
 										h.div(
-											[h.Class("flex flex-wrap gap-1.5"), h.AriaLabel("Presets"), h.Role("group")],
+											[
+												h.Class("flex flex-wrap gap-1.5"),
+												h.AriaLabel("Presets"),
+												h.Role("group"),
+											],
 											Arr.map(presets, (preset) =>
 												h.button(
 													[
@@ -428,7 +450,7 @@ export const colorPicker = <M>(h: HtmlBuilder<M>, options: ColorPickerOptions<M>
 														h.Type("button"),
 														h.AriaLabel(preset),
 														h.Class(
-															"size-5 cursor-pointer rounded-xs border outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring",
+															"size-5 cursor-pointer rounded-xs border outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
 														),
 														h.Style({ "background-color": preset }),
 														h.DataAttribute("color-picker-preset", preset),

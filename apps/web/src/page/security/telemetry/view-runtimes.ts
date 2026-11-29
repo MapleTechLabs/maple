@@ -408,7 +408,9 @@ const advisoryRow = (h: H, advisory: RuntimeAdvisory): Html =>
 		textLink(
 			h,
 			{
-				className: "shrink-0 font-mono text-xs",
+				isMono: true,
+				size: "xs",
+				className: "shrink-0",
 				href: advisory.url,
 				attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 			},
@@ -484,7 +486,7 @@ const upgradeItem = (h: H, upgrade: CriticalUpgrade): Html => {
 }
 
 const upgradesPanel = (h: H, upgrades: ReadonlyArray<CriticalUpgrade>): Html =>
-	panel(h, { className: "overflow-hidden border-severity-error-a3" }, [
+	panel(h, { edge: "crit", className: "overflow-hidden" }, [
 		panelHeader(h, {
 			className: "bg-severity-error-a1",
 			title: hstack(h, { gap: "2", as: "span" }, [

@@ -11,6 +11,8 @@ import { Message } from "./logs-stream-message"
 import { hoverCardContentStyles } from "../hover-card.styles"
 import { CHIP_FILTER_ACTION_CLASS } from "./styles"
 
+// The hover card a log's attribute chip opens: the full value and filter actions.
+
 /** Base UI PreviewCard positioning for `side="bottom" align="start"`, offsets 4, collision padding 5. */
 const SIDE_OFFSET = 4
 const ALIGN_OFFSET = 4

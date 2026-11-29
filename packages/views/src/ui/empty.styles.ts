@@ -28,10 +28,10 @@ export const emptyMediaStackLeftStyles =
 export const emptyMediaStackRightStyles =
 	"pointer-events-none absolute bottom-px origin-bottom-right translate-x-0.5 rotate-10 scale-84 shadow-none"
 
-export const emptyTitleStyles = "font-heading font-semibold text-xl"
+export const emptyTitleStyles = "font-display font-semibold text-xl tracking-tight"
 
 export const emptyDescriptionStyles =
-	"text-muted-foreground text-sm [&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4 [[data-slot=empty-title]+&]:mt-1"
+	"text-muted-foreground text-sm [&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-2 [[data-slot=empty-title]+&]:mt-1"
 
 export const emptyContentStyles =
 	"flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm"
@@ -39,3 +39,11 @@ export const emptyContentStyles =
 export const emptyMessageStyles = "px-4 py-8 text-center text-muted-foreground text-xs"
 
 export const emptyMessageDashedStyles = "rounded-md border border-dashed text-sm"
+
+/** A solid frame, for a message that stands in for a whole table or chart. */
+export const emptyMessageBorderedStyles = "rounded-md border text-sm"
+
+export const emptyMessageSizeStyles = { "2xs": "text-2xs", xs: "text-xs", sm: "text-sm" } as const
+
+/** `faint` a wash on the page or a card, `well` an inset well. */
+export const emptyMessageFillStyles = { faint: "bg-surface-faint", well: "bg-surface-well" } as const

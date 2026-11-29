@@ -15,8 +15,10 @@ export const tableHeaderStyles =
 export const tableHeaderStickyStyles =
 	"sticky top-0 z-10 bg-background [&_tr]:border-0 [&_th]:shadow-rule-bottom"
 
+// Card cells stay on `bg-card`; hover and selection lay the row washes over it as an image, so the
+// translucent wash tints the card, not the page showing through.
 export const tableBodyStyles =
-	"relative in-data-[variant=card]:rounded-xl in-data-[variant=card]:shadow-raised before:pointer-events-none before:absolute before:inset-px not-in-data-[variant=card]:before:hidden before:rounded-xl-inset before:shadow-control [&_tr:last-child]:border-0 in-data-[variant=card]:*:[tr]:border-0 in-data-[variant=card]:*:[tr]:*:[td]:border-b in-data-[variant=card]:*:[tr]:*:[td]:bg-card in-data-[variant=card]:*:[tr]:first:*:[td]:first:rounded-ss-xl in-data-[variant=card]:*:[tr]:*:[td]:first:border-s in-data-[variant=card]:*:[tr]:first:*:[td]:border-t in-data-[variant=card]:*:[tr]:last:*:[td]:last:rounded-ee-xl in-data-[variant=card]:*:[tr]:*:[td]:last:border-e in-data-[variant=card]:*:[tr]:first:*:[td]:last:rounded-se-xl in-data-[variant=card]:*:[tr]:last:*:[td]:first:rounded-es-xl in-data-[variant=card]:*:[tr]:hover:*:[td]:bg-[color-mix(in_srgb,var(--card),var(--color-black)_2%)] in-data-[variant=card]:*:[tr]:active:*:[td]:bg-[color-mix(in_srgb,var(--card),var(--color-black)_2%)] in-data-[variant=card]:*:[tr]:data-[state=selected]:*:[td]:bg-[color-mix(in_srgb,var(--card),var(--color-black)_4%)] dark:in-data-[variant=card]:*:[tr]:data-[state=selected]:*:[td]:bg-[color-mix(in_srgb,var(--card),var(--color-white)_4%)] dark:in-data-[variant=card]:*:[tr]:hover:*:[td]:bg-[color-mix(in_srgb,var(--card),var(--color-white)_2%)] dark:in-data-[variant=card]:*:[tr]:active:*:[td]:bg-[color-mix(in_srgb,var(--card),var(--color-white)_2%)]"
+	"relative in-data-[variant=card]:rounded-md in-data-[variant=card]:shadow-raised before:pointer-events-none before:absolute before:inset-px not-in-data-[variant=card]:before:hidden before:rounded-md-inset before:shadow-control [&_tr:last-child]:border-0 in-data-[variant=card]:*:[tr]:border-0 in-data-[variant=card]:*:[tr]:*:[td]:border-b in-data-[variant=card]:*:[tr]:*:[td]:bg-card in-data-[variant=card]:*:[tr]:first:*:[td]:first:rounded-ss-md in-data-[variant=card]:*:[tr]:*:[td]:first:border-s in-data-[variant=card]:*:[tr]:first:*:[td]:border-t in-data-[variant=card]:*:[tr]:last:*:[td]:last:rounded-ee-md in-data-[variant=card]:*:[tr]:*:[td]:last:border-e in-data-[variant=card]:*:[tr]:first:*:[td]:last:rounded-se-md in-data-[variant=card]:*:[tr]:last:*:[td]:first:rounded-es-md in-data-[variant=card]:*:[tr]:*:[td]:bg-linear-to-r in-data-[variant=card]:*:[tr]:hover:*:[td]:from-surface-sunken in-data-[variant=card]:*:[tr]:hover:*:[td]:to-surface-sunken in-data-[variant=card]:*:[tr]:active:*:[td]:from-surface-sunken in-data-[variant=card]:*:[tr]:active:*:[td]:to-surface-sunken in-data-[variant=card]:*:[tr]:data-[state=selected]:*:[td]:from-surface-strong in-data-[variant=card]:*:[tr]:data-[state=selected]:*:[td]:to-surface-strong"
 
 // Body rows divide on the subtle hairline so the header rule reads as the stronger line. The hover is
 // unprefixed so a row's own `hover:bg-*` merges over it (card rows paint their cells instead).
@@ -43,7 +45,7 @@ export const tableRowLinkStyles =
 // A group row's one header cell. In a card table it carries the card's side borders (and the top
 // edge when it is the first row), which the card only draws on `td`.
 export const tableGroupCellStyles =
-	"bg-surface-sunken py-1 text-left font-normal in-data-[variant=card]:border-x in-data-[variant=card]:border-b in-data-[variant=card]:[tr:first-child>&]:rounded-t-xl in-data-[variant=card]:[tr:first-child>&]:border-t"
+	"bg-surface-sunken py-1 text-left font-normal in-data-[variant=card]:border-x in-data-[variant=card]:border-b in-data-[variant=card]:[tr:first-child>&]:rounded-t-md in-data-[variant=card]:[tr:first-child>&]:border-t"
 
 // A row's name when it is the row's link: one medium line that truncates.
 export const tableRowNameLinkStyles = "block truncate text-sm font-medium"

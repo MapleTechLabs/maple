@@ -208,9 +208,9 @@ const addOnUpsell = (h: H, model: Model, inputs: Inputs, current: OpenRouterKeyD
 							button(
 								h,
 								{
-									variant: "ghost",
+									variant: "destructive-ghost",
 									size: "sm",
-									className: "shrink-0 text-destructive-foreground",
+									className: "shrink-0",
 									isDisabled: model.keyWrite !== "Idle",
 									attributes: [h.OnClick(Message.ClickedRemoveKey())],
 								},
@@ -287,9 +287,8 @@ const keyPanel = (
 						button(
 							h,
 							{
-								variant: "ghost",
+								variant: "destructive-ghost",
 								size: "sm",
-								className: "text-destructive-foreground",
 								isDisabled: model.keyWrite !== "Idle",
 								attributes: [h.OnClick(Message.ClickedRemoveKey())],
 							},

@@ -287,7 +287,7 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number): 
 
 const namespaceLabel = (h: H, namespace: string): Html =>
 	namespace === NO_NAMESPACE
-		? badge(h, { variant: "secondary", className: "text-muted-foreground" }, ["No namespace"])
+		? badge(h, { variant: "muted" }, ["No namespace"])
 		: badge(h, { variant: "secondary" }, [namespace])
 
 const groupHeader = (h: H, [namespace, monitors]: MonitorGroup): Html =>

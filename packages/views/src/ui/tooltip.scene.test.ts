@@ -1,8 +1,19 @@
 import * as Animation from "@foldkit/ui/animation"
 import { inertHtml as ih } from "foldkit/html"
-import { Command, expect, given, hover, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
+import {
+	Command,
+	expect,
+	given,
+	hover,
+	keydown,
+	Mount,
+	role,
+	scene,
+	text,
+	withViewInputs,
+} from "foldkit/scene"
 import { expect as assert, describe, test } from "vitest"
-import { init, Message, MountTooltip, update, view, WaitOpenDelay } from "./tooltip"
+import { init, Message, MountTooltip, update, view, WaitForTooltipExit, WaitOpenDelay } from "./tooltip"
 import { Array as Arr } from "effect"
 
 /** Tooltip: opens after the open delay, closes at once when the pointer leaves. */
@@ -66,6 +77,27 @@ describe("tooltip scene", () => {
 			Mount.resolve(MountTooltip, Message.CompletedMountTooltip()),
 			expect(role("presentation")).toHaveAttr("data-closed", ""),
 			expect(label).toExist(),
+		)
+	})
+
+	test("Escape on the focused trigger closes an open tooltip", () => {
+		scene(
+			config,
+			given(init(ID, { isOpen: true })),
+			Mount.resolve(MountTooltip, Message.CompletedMountTooltip()),
+			keydown(trigger, "Escape"),
+			expect(role("presentation")).toHaveAttr("data-closed", ""),
+			expect(trigger).not.toHaveAttr("data-popup-open", ""),
+			Command.resolve(
+				Animation.WaitForPaint,
+				Animation.Message.CompletedWaitForPaint({ generation: 1 }),
+			),
+			Command.resolve(
+				WaitForTooltipExit({ id: ID, generation: 1 }),
+				Animation.Message.EndedAnimation({ generation: 1 }),
+			),
+			Mount.expectEnded(MountTooltip),
+			expect(label).toBeAbsent(),
 		)
 	})
 

@@ -1,34 +1,44 @@
-export const dropdownMenuPositionerStyles = "isolate z-50 outline-none"
+import { anchoredPopupMotion } from "./overlay/motion"
 
-export const dropdownMenuContentStyles =
-	"transition-[opacity,scale] duration-150 ease-out starting:scale-95 starting:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 data-ending-style:duration-100 ring-foreground/10 bg-popover text-popover-foreground min-w-32 rounded-xl shadow-popup ring-1 z-50 max-h-(--available-height) w-(--anchor-width) origin-(--transform-origin) overflow-x-hidden overflow-y-auto outline-none data-closed:overflow-hidden"
+export const dropdownMenuPositionerStyles = "isolate z-55 outline-none"
 
-export const dropdownMenuLabelStyles = "text-muted-foreground px-2 py-2 text-xs data-[inset]:pl-8"
+/** Menu surface: the border and inner highlight the rest of the popup family draws. */
+const MENU_SURFACE =
+	"relative rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control"
 
-export const dropdownMenuItemStyles =
-	"focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive-a2 dark:data-[variant=destructive]:focus:bg-destructive-a3 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:text-destructive not-data-[variant=destructive]:focus:**:text-accent-foreground gap-2 rounded-md px-2 py-2 text-xs [&_svg:not([class*='size-'])]:size-3.5 group/dropdown-menu-item relative flex cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+// `starting:` covers `menuPopup`, which renders without Base UI's transition attributes.
+export const dropdownMenuContentStyles = `${anchoredPopupMotion} starting:scale-96 starting:opacity-0 motion-reduce:starting:scale-100 ${MENU_SURFACE} min-w-32 max-h-(--available-height) w-(--anchor-width) overflow-x-hidden overflow-y-auto outline-none data-closed:overflow-hidden`
 
-export const dropdownMenuSubTriggerStyles =
-	"focus:bg-accent focus:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground gap-2 rounded-md px-2 py-2 text-xs [&_svg:not([class*='size-'])]:size-3.5 data-popup-open:bg-accent data-popup-open:text-accent-foreground flex cursor-default items-center outline-hidden select-none data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+export const dropdownMenuLabelStyles =
+	"px-2 py-1.5 font-medium text-muted-foreground text-xs data-[inset]:pl-8"
+
+/** The row metrics every menu row shares: the select and combobox row size, 13px chrome. */
+const MENU_ROW =
+	"relative flex min-h-8 cursor-default select-none items-center gap-2 rounded-lg py-1 text-base outline-hidden sm:min-h-7 sm:text-ui [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+
+export const dropdownMenuItemStyles = `group/dropdown-menu-item ${MENU_ROW} px-2 data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive-a2 dark:data-[variant=destructive]:data-highlighted:bg-destructive-a3 data-[variant=destructive]:data-highlighted:text-destructive data-[variant=destructive]:*:[svg]:text-destructive data-disabled:pointer-events-none data-disabled:opacity-64 data-[inset]:pl-8`
+
+/** For an item whose parent does not track the highlight (`isHighlighted` unset): focus marks it. */
+export const dropdownMenuItemFocusHighlightStyles =
+	"focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-[variant=destructive]:focus:bg-destructive-a2 dark:data-[variant=destructive]:focus:bg-destructive-a3 data-[variant=destructive]:focus:text-destructive"
+
+export const dropdownMenuSubTriggerStyles = `${MENU_ROW} px-2 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:**:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground data-[inset]:pl-8`
 
 export const dropdownMenuSubTriggerIconStyles = "ml-auto"
 
-export const dropdownMenuSubContentStyles =
-	"transition-[opacity,scale] duration-150 ease-out starting:scale-95 starting:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 data-ending-style:duration-100 ring-foreground/10 bg-popover text-popover-foreground min-w-[96px] rounded-xl shadow-popup ring-1 w-auto"
+// Submenus open and close in one frame, as Linear and macOS do: no enter scale to mirror on exit.
+export const dropdownMenuSubContentStyles = "transition-none min-w-[96px] w-auto"
 
-export const dropdownMenuCheckboxItemStyles =
-	"focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground gap-2 rounded-md py-2 pr-8 pl-2 text-xs [&_svg:not([class*='size-'])]:size-3.5 relative flex cursor-default items-center outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+export const dropdownMenuCheckboxItemStyles = `${MENU_ROW} pr-8 pl-2 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:**:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-64`
 
-export const dropdownMenuRadioItemStyles =
-	"focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground gap-2 rounded-md py-2 pr-8 pl-2 text-xs [&_svg:not([class*='size-'])]:size-3.5 relative flex cursor-default items-center outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+export const dropdownMenuRadioItemStyles = dropdownMenuCheckboxItemStyles
 
 export const dropdownMenuCheckboxItemIndicatorStyles =
-	"pointer-events-none absolute right-2 flex items-center justify-center pointer-events-none"
+	"pointer-events-none absolute right-2 flex items-center justify-center"
 
-export const dropdownMenuRadioItemIndicatorStyles =
-	"pointer-events-none absolute right-2 flex items-center justify-center pointer-events-none"
+export const dropdownMenuRadioItemIndicatorStyles = dropdownMenuCheckboxItemIndicatorStyles
 
-export const dropdownMenuSeparatorStyles = "bg-border -mx-1 h-px"
+export const dropdownMenuSeparatorStyles = "bg-border -mx-1 my-1 h-px"
 
 export const dropdownMenuShortcutStyles =
-	"text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground ml-auto text-xs tracking-overline"
+	"text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground group-data-highlighted/dropdown-menu-item:text-accent-foreground ml-auto text-xs tracking-overline"

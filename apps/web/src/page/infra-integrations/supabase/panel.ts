@@ -38,7 +38,7 @@ export const sectionPanel = <M>(
 	])
 
 export const panelLink = <M>(h: HtmlBuilder<M>, href: string, label: string): Html =>
-	textLink(h, { href, tone: "muted", className: "text-2xs" }, [`${label} →`])
+	textLink(h, { size: "2xs", href, tone: "muted" }, [`${label} →`])
 
 export const panelMeta = <M>(h: HtmlBuilder<M>, text: string, className?: string): Html =>
 	h.span(

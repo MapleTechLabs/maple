@@ -16,7 +16,7 @@ export const lockedControl = <Message>(
 	h.span(
 		[
 			h.Class(
-				`inline-flex max-w-full cursor-not-allowed *:pointer-events-none *:grayscale ${options.className ?? ""}`,
+				`inline-flex max-w-full cursor-not-allowed rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background *:pointer-events-none *:grayscale ${options.className ?? ""}`,
 			),
 			h.Tabindex(0),
 			h.Role("group"),

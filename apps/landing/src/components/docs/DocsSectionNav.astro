@@ -18,13 +18,13 @@ const sections = await getDocSections(currentSlug);
             href={s.href}
             aria-current={s.active ? "page" : undefined}
             class:list={[
-                "group relative flex items-center gap-2 whitespace-nowrap px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary",
+                "group relative flex items-center gap-2 whitespace-nowrap px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
                 s.active ? "font-medium text-fg" : "text-fg-muted hover:text-fg",
             ]}
         >
             <DocsCategoryIcon
                 name={s.icon}
-                class:list={["h-3.5 w-3.5 shrink-0 transition-colors", s.active ? "text-primary" : "text-fg-muted/70 group-hover:text-fg-muted"]}
+                class:list={["h-3.5 w-3.5 shrink-0", s.active ? "text-primary" : "text-fg-muted/70 group-hover:text-fg-muted"]}
             />
             <span>{s.label}</span>
             <span

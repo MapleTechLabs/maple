@@ -59,7 +59,8 @@ export const loadIndicator = (h: H, model: Model, progress: LoadProgress, classN
 			meter(h, {
 				value: fraction ?? 1 / 3,
 				fillClassName: "bg-primary/70",
-				className: "h-0.5 w-40 bg-muted",
+				track: "muted",
+				className: "h-0.5 w-40",
 			}),
 		],
 	)

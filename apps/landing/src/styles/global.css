@@ -40,6 +40,8 @@
 	--bg-deep: oklch(0.165 0.007 67);
 	--amber-deep: oklch(0.55 0.16 55);
 	--amber-soft: oklch(0.78 0.12 65);
+	/* The product's /infra dot texture, shared by the placeholder body and the hero veil. */
+	--dot-grid: radial-gradient(var(--border) 1px, transparent 1px);
 }
 
 @theme inline {
@@ -105,7 +107,7 @@
 	align-items: center;
 	justify-content: center;
 	padding: 24px;
-	background-image: radial-gradient(var(--border) 1px, transparent 1px);
+	background-image: var(--dot-grid);
 	background-size: 16px 16px;
 }
 .media-frame__note {
@@ -134,82 +136,9 @@
 }
 .media-frame__spec {
 	font-size: 10px;
-	letter-spacing: 0.06em;
+	letter-spacing: var(--tracking-caption);
 	text-transform: uppercase;
-	color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
-}
-
-/* App mock interactive sidebar — CSS-only tab switching */
-.mock-radio {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border: 0;
-}
-
-.app-mock .mock-view {
-	display: none;
-}
-
-/* Topbar breadcrumb follows the active tab */
-.app-mock .mock-crumb {
-	display: none;
-}
-
-.app-mock:has(.mock-radio-map:checked) .mock-crumb-map,
-.app-mock:has(.mock-radio-overview:checked) .mock-crumb-overview,
-.app-mock:has(.mock-radio-services:checked) .mock-crumb-services,
-.app-mock:has(.mock-radio-traces:checked) .mock-crumb-traces,
-.app-mock:has(.mock-radio-logs:checked) .mock-crumb-logs,
-.app-mock:has(.mock-radio-metrics:checked) .mock-crumb-metrics {
-	display: inline;
-}
-
-.app-mock:has(.mock-radio-map:checked) .mock-view-map,
-.app-mock:has(.mock-radio-overview:checked) .mock-view-overview,
-.app-mock:has(.mock-radio-services:checked) .mock-view-services,
-.app-mock:has(.mock-radio-traces:checked) .mock-view-traces,
-.app-mock:has(.mock-radio-logs:checked) .mock-view-logs,
-.app-mock:has(.mock-radio-metrics:checked) .mock-view-metrics {
-	display: block;
-}
-
-/* Mobile: the sidebar (the only tab switcher) is hidden below md, and the
-   Service Map graph doesn't fit a phone — pin the mock to the Overview
-   dashboard regardless of the checked radio. */
-@media (max-width: 767px) {
-	.app-mock .mock-view,
-	.app-mock .mock-crumb {
-		display: none !important;
-	}
-	.app-mock .mock-view-overview {
-		display: block !important;
-	}
-	.app-mock .mock-crumb-overview {
-		display: inline !important;
-	}
-}
-
-.app-mock:has(.mock-radio-map:checked) nav .mock-nav-map,
-.app-mock:has(.mock-radio-overview:checked) nav .mock-nav-overview,
-.app-mock:has(.mock-radio-services:checked) nav .mock-nav-services,
-.app-mock:has(.mock-radio-traces:checked) nav .mock-nav-traces,
-.app-mock:has(.mock-radio-logs:checked) nav .mock-nav-logs,
-.app-mock:has(.mock-radio-metrics:checked) nav .mock-nav-metrics {
-	background-color: var(--muted);
-	color: var(--foreground);
-}
-
-.app-mock:has(.mock-radio-map:checked) nav .mock-nav-map svg,
-.app-mock:has(.mock-radio-overview:checked) nav .mock-nav-overview svg,
-.app-mock:has(.mock-radio-services:checked) nav .mock-nav-services svg,
-.app-mock:has(.mock-radio-traces:checked) nav .mock-nav-traces svg,
-.app-mock:has(.mock-radio-logs:checked) nav .mock-nav-logs svg,
-.app-mock:has(.mock-radio-metrics:checked) nav .mock-nav-metrics svg {
-	opacity: 1;
+	color: var(--muted-foreground);
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -229,7 +158,6 @@
 	color: var(--primary-foreground);
 	border-bottom: 1px solid color-mix(in oklab, var(--primary-foreground) 35%, transparent);
 	padding-bottom: 1px;
-	transition: border-color 160ms ease;
 }
 .drenched-amber .ink-link:hover {
 	border-bottom-color: var(--primary-foreground);
@@ -243,23 +171,6 @@
 }
 .drenched-amber .ink-button:hover {
 	background: color-mix(in oklab, var(--primary-foreground) 88%, var(--primary));
-}
-
-/* Cross-bar grain motif on drenched sections (subtle horizontal scan). */
-.drenched-amber::before {
-	content: "";
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-	background-image: linear-gradient(
-		to bottom,
-		transparent 0,
-		transparent 23px,
-		color-mix(in oklab, var(--primary-foreground) 4%, transparent) 23px,
-		color-mix(in oklab, var(--primary-foreground) 4%, transparent) 24px
-	);
-	background-size: 100% 24px;
-	mix-blend-mode: multiply;
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -346,7 +257,7 @@
 	align-items: center;
 	height: 24px;
 	cursor: pointer;
-	border-radius: 2px;
+	border-radius: var(--radius-cell);
 }
 .hero-tab:focus-visible {
 	outline: 2px solid var(--ring);
@@ -358,18 +269,17 @@
 	width: var(--hero-seg-idle);
 	overflow: hidden;
 	border-radius: 999px;
-	background: var(--border);
+	background: var(--ring);
 	transition:
 		width var(--hero-swap) var(--hero-ease),
-		height 200ms ease-out,
-		background-color 200ms ease-out;
+		height 200ms ease-out;
 }
 .hero-tab[data-on] .hero-seg {
 	width: var(--hero-seg-active);
 }
 .hero-tab:hover .hero-seg {
 	height: 6px;
-	background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+	background: var(--foreground);
 }
 .hero-seg__fill {
 	display: block;
@@ -427,10 +337,64 @@
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
-	background-image: radial-gradient(var(--border) 1px, transparent 1px);
+	background-image: var(--dot-grid);
 	background-size: 16px 16px;
 	-webkit-mask-image: radial-gradient(ellipse 70% 50% at 50% 28%, black, transparent);
 	mask-image: radial-gradient(ellipse 70% 50% at 50% 28%, black, transparent);
+}
+
+/* Line-grid veil: the 60px hairline grid behind page headers and the bottom CTA.
+   A host can move the fade with `style="--veil-mask: radial-gradient(...)"`. */
+.line-grid-veil {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	--line-grid-ink: color-mix(in oklab, var(--foreground) 4%, transparent);
+	background-image:
+		linear-gradient(to right, var(--line-grid-ink) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--line-grid-ink) 1px, transparent 1px);
+	background-size: 60px 60px;
+	-webkit-mask-image: var(--veil-mask, radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent));
+	mask-image: var(--veil-mask, radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent));
+}
+
+/* Range inputs in the pricing calculator island (pricing and compare pages). */
+.slider-input::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 14px;
+	height: 14px;
+	border-radius: 9999px;
+	background: var(--primary);
+	cursor: pointer;
+	position: relative;
+	z-index: 2;
+}
+.slider-input::-moz-range-thumb {
+	width: 14px;
+	height: 14px;
+	border-radius: 9999px;
+	border: none;
+	background: var(--primary);
+	cursor: pointer;
+	position: relative;
+	z-index: 2;
+}
+/* One rule per engine: a selector list holding an unknown pseudo-element is dropped whole. */
+.slider-input::-webkit-slider-thumb:hover {
+	filter: brightness(1.1);
+}
+.slider-input::-moz-range-thumb:hover {
+	filter: brightness(1.1);
+}
+.slider-input:focus {
+	outline: none;
+}
+.slider-input:focus-visible::-webkit-slider-thumb {
+	box-shadow: 0 0 0 2px var(--ring);
+}
+.slider-input:focus-visible::-moz-range-thumb {
+	box-shadow: 0 0 0 2px var(--ring);
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -474,14 +438,18 @@
    no blur, deep-ink background, generous padding, monospace inset.
    Radius matches the rest of the design system's top-level frames.
    ────────────────────────────────────────────────────────────── */
-.live-frame {
+.live-frame,
+.story-frame {
 	background: var(--bg-deep);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-xl);
 	overflow: hidden;
+}
+.live-frame {
 	font-family: var(--font-mono);
 }
-.live-frame__head {
+.live-frame__head,
+.story-frame__head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -489,8 +457,9 @@
 	padding: 10px 14px;
 	border-bottom: 1px solid var(--border);
 	background: var(--bg-elevated);
+	font-family: var(--font-mono);
 	font-size: 10px;
-	letter-spacing: 0.04em;
+	letter-spacing: var(--tracking-caption);
 	text-transform: uppercase;
 	color: var(--muted-foreground);
 }
@@ -550,7 +519,7 @@
 .waterfall-stage {
 	position: relative;
 	opacity: var(--frame-opacity, 1);
-	transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+	transition: opacity 320ms var(--ease-out);
 }
 .waterfall-row {
 	position: relative;
@@ -569,7 +538,7 @@
 .waterfall-row .span-name {
 	position: relative;
 	color: var(--foreground);
-	transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+	transition: color 160ms var(--ease-out);
 }
 .waterfall-row .span-name.is-active {
 	color: var(--primary);
@@ -586,15 +555,15 @@
 	transform: scaleX(0);
 	transform-origin: left center;
 	transition:
-		opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
-		transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+		opacity 160ms var(--ease-out),
+		transform 160ms var(--ease-out);
 }
 .waterfall-row .span-name.is-active::after {
 	opacity: 1;
 	transform: scaleX(1);
 }
 .waterfall-row .span-dur {
-	transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+	transition: color 160ms var(--ease-out);
 }
 .waterfall-row .span-dur.is-active {
 	color: var(--primary);
@@ -603,7 +572,7 @@
 	position: relative;
 	height: 8px;
 	background: color-mix(in oklab, var(--bg-elevated) 80%, transparent);
-	border-radius: 2px;
+	border-radius: var(--radius-cell);
 	overflow: hidden;
 }
 .waterfall-row .span-bar {
@@ -611,11 +580,11 @@
 	top: 0;
 	bottom: 0;
 	background: var(--service-color, var(--primary));
-	border-radius: 2px;
+	border-radius: var(--radius-cell);
 	transform-origin: left center;
 	transform: scaleX(var(--bar-progress, 1));
 	will-change: transform;
-	transition: box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+	transition: box-shadow 180ms var(--ease-out);
 }
 .waterfall-row .span-bar.is-active {
 	box-shadow: 0 0 0 1px var(--primary);
@@ -642,13 +611,13 @@
 	bottom: -14px;
 	font-size: 10px;
 	font-family: var(--font-mono);
-	letter-spacing: 0.04em;
+	letter-spacing: var(--tracking-caption);
 	text-transform: uppercase;
 	color: var(--primary);
 	opacity: 0;
 	pointer-events: none;
 	transform: translateY(-2px);
-	animation: slowest-reveal 1300ms cubic-bezier(0.22, 1, 0.36, 1);
+	animation: slowest-reveal 1300ms var(--ease-out);
 }
 @keyframes slowest-reveal {
 	0% {
@@ -680,7 +649,7 @@
 	will-change: transform;
 	background: color-mix(in oklab, var(--primary) 60%, transparent);
 	opacity: var(--cursor-opacity, 0);
-	transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+	transition: opacity 200ms var(--ease-out);
 	pointer-events: none;
 }
 .trace-cursor::before {
@@ -719,7 +688,6 @@
 .svc-map-edge-label {
 	font-family: var(--font-mono);
 	font-size: 9px;
-	letter-spacing: 0.02em;
 	fill: var(--foreground);
 }
 .svc-map-node-label {
@@ -732,14 +700,14 @@
 	font-family: var(--font-mono);
 	font-size: 8px;
 	font-weight: 600;
-	letter-spacing: 0.06em;
+	letter-spacing: var(--tracking-caption);
 	fill: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
 }
 .svc-map-metric-cap {
 	font-family: var(--font-mono);
 	font-size: 8px;
 	font-weight: 500;
-	letter-spacing: 0.06em;
+	letter-spacing: var(--tracking-caption);
 	text-transform: uppercase;
 	fill: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
 }
@@ -760,9 +728,6 @@
 }
 .svc-map-health--warn {
 	fill: var(--severity-warn);
-}
-.svc-map-health--error {
-	fill: var(--severity-error);
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -785,7 +750,8 @@
 	background: var(--primary);
 	vertical-align: -0.15em;
 	margin-left: 2px;
-	animation: mcp-caret-blink 1.05s steps(1) infinite;
+	/* Blinks a few times from when it is added, then rests: no forever-blinking cursor. */
+	animation: mcp-caret-blink 1.05s steps(1) 6;
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -805,7 +771,7 @@
 }
 .roadmap-seg {
 	transform-origin: left center;
-	animation: roadmap-seg-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	animation: roadmap-seg-grow 700ms var(--ease-out) both;
 	will-change: transform;
 }
 @keyframes roadmap-reveal {
@@ -819,7 +785,7 @@
 	}
 }
 .roadmap-reveal {
-	animation: roadmap-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	animation: roadmap-reveal 520ms var(--ease-out) both;
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -827,7 +793,7 @@
    Two copies of the logo list laid out in a row; the belt translates
    left by exactly one copy's width (-50%) and loops seamlessly. A CSS
    mask fades both edges (works over any background), and the belt
-   pauses while the strip is hovered.
+   pauses while the strip is hovered or holds keyboard focus.
    ────────────────────────────────────────────────────────────── */
 @keyframes logo-marquee {
 	0% {
@@ -850,7 +816,7 @@
 	animation: logo-marquee 42s linear infinite;
 	will-change: transform;
 }
-.logo-marquee:hover .logo-marquee__belt {
+.logo-marquee:is(:hover, :focus-within) .logo-marquee__belt {
 	animation-play-state: paused;
 }
 .logo-cell {
@@ -862,7 +828,6 @@
 	padding: 0 clamp(30px, 4.5vw, 60px);
 	white-space: nowrap;
 	color: var(--muted-foreground);
-	transition: color 200ms ease;
 }
 .logo-cell:hover {
 	color: var(--foreground);
@@ -901,32 +866,11 @@
    ────────────────────────────────────────────────────────────── */
 [data-scrollstory] {
 	--story-swap: 520ms;
-	--story-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--story-ease: var(--ease-out);
 }
 
-/* The pinned frame. Same construction as .live-frame — deep-ink body,
-   elevated head, hairline border — so it reads as one of the page's live
-   artifacts rather than a new kind of box. */
-.story-frame {
-	background: var(--bg-deep);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-xl);
-	overflow: hidden;
-}
-.story-frame__head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 16px;
-	padding: 10px 14px;
-	border-bottom: 1px solid var(--border);
-	background: var(--bg-elevated);
-	font-family: var(--font-mono);
-	font-size: 10px;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--muted-foreground);
-}
+/* The pinned frame shares .live-frame's rules above (deep-ink body, elevated
+   head, hairline border), so it reads as one of the page's live artifacts. */
 /* All four routes share one grid cell, so the head keeps its width when
    /alerts becomes /traces and the trace id beside it never shifts. */
 .story-frame__route {
@@ -1063,8 +1007,7 @@
 	z-index: 1;
 	transition:
 		background-color var(--story-swap) var(--story-ease),
-		border-color var(--story-swap) var(--story-ease),
-		box-shadow var(--story-swap) var(--story-ease);
+		border-color var(--story-swap) var(--story-ease);
 }
 .story-steps [data-step][data-passed] .story-node {
 	background: var(--amber-deep);
@@ -1073,7 +1016,6 @@
 .story-steps [data-step][data-on] .story-node {
 	background: var(--primary);
 	border-color: var(--primary);
-	box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 14%, transparent);
 }
 
 /* .op-key is the same token wearing a different hat: the mono key gutter that
@@ -1086,7 +1028,7 @@
 	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 500;
-	letter-spacing: 0.14em;
+	letter-spacing: var(--tracking-overline);
 	text-transform: uppercase;
 	color: var(--muted-foreground);
 }
@@ -1141,7 +1083,6 @@
 	[data-scrollstory] .story-steps [data-step][data-on] .story-node {
 		background: var(--background) !important;
 		border-color: var(--border) !important;
-		box-shadow: none !important;
 	}
 	[data-scrollstory] .story-steps [data-step][data-on] .story-surface {
 		color: var(--muted-foreground) !important;
@@ -1206,7 +1147,7 @@
 }
 
 /* ──────────────────────────────────────────────────────────────
-   Docs prose styling (unchanged — used by docs pages, not landing).
+   Docs, blog and changelog prose plumbing.
    ────────────────────────────────────────────────────────────── */
 .docs-content h2 {
 	@apply text-lg font-semibold text-fg mt-10 mb-4;
@@ -1221,7 +1162,7 @@
 }
 
 .docs-content a {
-	@apply text-primary underline underline-offset-2 hover:text-fg transition-colors;
+	@apply text-primary underline underline-offset-2 hover:text-fg;
 }
 
 .docs-content ul {
@@ -1259,7 +1200,7 @@
 }
 
 .docs-content .code-copy {
-	@apply absolute top-2 right-2 font-mono text-[10px] uppercase tracking-[0.08em] text-fg-muted rounded-[5px] border border-border px-2 py-[3px] cursor-pointer transition-colors;
+	@apply absolute top-2 right-2 font-mono text-[10px] uppercase tracking-caption text-fg-muted rounded-md border border-border px-2 py-[3px] cursor-pointer;
 	background: color-mix(in oklab, var(--bg-elevated) 85%, var(--background));
 	opacity: 0;
 }
@@ -1296,13 +1237,13 @@
 	right: 0.5rem;
 	padding: 3px 8px;
 	border: 1px solid transparent;
-	border-radius: 5px;
+	border-radius: var(--radius-md);
 	font-family: var(--font-mono, ui-monospace, monospace);
 	font-size: 10px;
 	line-height: normal;
-	letter-spacing: 0.08em;
+	letter-spacing: var(--tracking-caption);
 	text-transform: uppercase;
-	color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+	color: var(--muted-foreground);
 	background: color-mix(in oklab, var(--bg-elevated) 85%, var(--background));
 	pointer-events: none;
 	transition: opacity 150ms ease;
@@ -1321,8 +1262,8 @@
 }
 
 .docs-content .code-copy.is-done {
-	color: var(--chart-3);
-	border-color: color-mix(in oklab, var(--chart-3) 55%, var(--border));
+	color: var(--success);
+	border-color: color-mix(in oklab, var(--success) 55%, var(--border));
 }
 
 /* Docs tab groups: <LanguageTabs> and the package-manager switchers that
@@ -1344,17 +1285,13 @@
 	gap: 7px;
 	height: 32px;
 	padding: 0 11px 0 9px;
-	border-radius: 8px;
+	border-radius: var(--radius-lg);
 	border: 1px solid var(--border);
 	background: transparent;
 	color: var(--muted-foreground);
 	font: inherit;
 	font-size: 13px;
 	cursor: pointer;
-	transition:
-		color 150ms ease,
-		background-color 150ms ease,
-		border-color 150ms ease;
 }
 
 .lt__tab:hover {
@@ -1369,7 +1306,7 @@
 }
 
 .lt__tab:focus-visible {
-	outline: 2px solid var(--primary);
+	outline: 2px solid var(--ring);
 	outline-offset: 2px;
 }
 
@@ -1457,7 +1394,7 @@
 }
 
 .docs-content th {
-	@apply text-left text-[10px] text-fg uppercase tracking-wider font-medium p-2 border-b border-border;
+	@apply text-left text-[10px] text-fg uppercase tracking-caption font-medium p-2 border-b border-border;
 }
 
 .docs-content td {
@@ -1528,7 +1465,7 @@
 }
 
 .docs-content .deploy-button {
-	@apply mt-2 mb-6 inline-flex h-10 items-center gap-2.5 rounded-lg border border-border bg-bg-elevated px-4 text-sm font-medium text-fg no-underline transition-colors hover:border-fg-muted/40 hover:text-fg;
+	@apply mt-2 mb-6 inline-flex h-10 items-center gap-2.5 rounded-lg border border-border bg-bg-elevated px-4 text-sm font-medium text-fg no-underline hover:border-fg-muted/40 hover:text-fg;
 }
 
 .docs-content .deploy-button svg {
@@ -1553,7 +1490,7 @@
 
 /* Labels are small sans caps, like table headers, so values carry the weight. */
 .docs-content .spec-list dt {
-	@apply text-[10.5px] font-medium uppercase tracking-[0.08em] text-fg-muted;
+	@apply text-[10.5px] font-medium uppercase tracking-caption text-fg-muted;
 	font-family: var(--font-display);
 }
 
@@ -1594,11 +1531,11 @@
 }
 
 .docs-prose h2 {
-	@apply text-[22px] tracking-[-0.02em] mt-12 mb-4;
+	@apply text-[22px] tracking-tight mt-12 mb-4;
 }
 
 .docs-prose h3 {
-	@apply text-[17px] tracking-[-0.01em] mt-9 mb-3;
+	@apply text-[17px] mt-9 mb-3;
 }
 
 .docs-prose h4 {
@@ -1625,7 +1562,7 @@
 }
 
 .docs-prose:where(#docs-main *) th {
-	@apply px-2 py-2.5 tracking-[0.08em] whitespace-nowrap;
+	@apply px-2 py-2.5 tracking-caption whitespace-nowrap;
 	font-family: var(--font-display);
 }
 
@@ -1859,7 +1796,7 @@
 	background: none;
 	font-family: var(--font-display);
 	font-size: 10.5px;
-	letter-spacing: 0.08em;
+	letter-spacing: var(--tracking-caption);
 	line-height: 1;
 	opacity: 1;
 }
@@ -1868,7 +1805,6 @@
 	top: 0.375rem;
 	right: 0.5rem;
 	font-family: var(--font-display);
-	letter-spacing: 0.06em;
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -1908,13 +1844,13 @@
 
 .blog-content h2 {
 	font-family: var(--font-display);
-	@apply text-[27px] leading-[1.2] tracking-[-0.02em] mt-16 mb-5 xl:text-[30px];
+	@apply text-[27px] leading-[1.2] tracking-tight mt-16 mb-5 xl:text-[30px];
 	text-wrap: balance;
 }
 
 .blog-content h3 {
 	font-family: var(--font-display);
-	@apply text-[21px] leading-[1.3] tracking-[-0.015em] mt-11 mb-4;
+	@apply text-[21px] leading-[1.3] mt-11 mb-4;
 }
 
 .blog-content :is(h2, h3) {
@@ -2009,7 +1945,7 @@ div.docs-content.blog-content > :is(figure.shot, .live-frame, .full) {
 }
 
 .blog-content pre .line.diff.add {
-	background: color-mix(in oklab, var(--chart-3) 14%, transparent);
+	background: color-mix(in oklab, var(--success) 14%, transparent);
 }
 
 .blog-content pre .line.diff.remove {
@@ -2047,14 +1983,14 @@ div.docs-content.blog-content > :is(figure.shot, .live-frame, .full) {
 	overflow-wrap: anywhere;
 }
 
-/* details/summary toggle arrow for mobile nav */
-details[open] > summary .details-open\:rotate-180 {
-	transform: rotate(180deg);
+/* Smooth scroll, unless the reader asked for less motion. The padding keeps
+   anchor targets clear of the fixed nav. */
+@media (prefers-reduced-motion: no-preference) {
+	html {
+		scroll-behavior: smooth;
+	}
 }
-
-/* Smooth scroll. The padding keeps anchor targets clear of the fixed nav. */
 html {
-	scroll-behavior: smooth;
 	scroll-padding-top: 5rem;
 }
 

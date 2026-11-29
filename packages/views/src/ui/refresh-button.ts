@@ -5,6 +5,8 @@ import { button } from "./button"
 import { icon } from "./icon"
 import { tooltipTrigger } from "./tooltip-host"
 
+// `RefreshButton`: a refresh button whose icon spins and which disables while the reload is pending.
+
 export type RefreshButtonOptions<Message> = Readonly<{
 	onRefresh: Message
 	isPending?: boolean

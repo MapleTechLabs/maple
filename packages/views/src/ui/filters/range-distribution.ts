@@ -3,6 +3,8 @@ import type { RangePreset } from "./range-filter-section"
 import type { RangeBucket } from "./range-histogram"
 import { Array as Arr, Option } from "effect"
 
+// A range filter's histogram buckets and its p50/p95 presets, from the warehouse's counts.
+
 /** One non-empty log bucket as the warehouse counts it: its floor, in the control's unit. */
 export interface LogBucketCount {
 	readonly floor: number

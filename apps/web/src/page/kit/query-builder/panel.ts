@@ -24,6 +24,8 @@ import { Message, type Model, OutMessage } from "./panel-message"
 import { type PanelInputs, whereStep } from "./where"
 import { Array as Arr, Option, String as Str } from "effect"
 
+// One `QueryPanel`'s update: its draft edits, where editors and condition builder.
+
 export * from "./panel-message"
 export type { PanelInputs } from "./where"
 export { operatorSelectId }

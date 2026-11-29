@@ -15,7 +15,7 @@ import { hstack } from "@maple/views/ui/stack"
 
 // The account actions in the onboarding header: the org switcher and the user menu.
 
-const AVATAR_CLASS = "size-5 rounded-md text-3xs"
+const AVATAR_CLASS = "size-5"
 export const LOG_OUT = "log-out"
 
 /** Initials on the name's warm tile (no image in a stubbed or fresh account). */
@@ -23,8 +23,11 @@ const userAvatar = <M>(h: HtmlBuilder<M>, name: string): Html =>
 	avatarFallback(
 		h,
 		{
-			className: `bg-muted ${AVATAR_CLASS}`,
-			fallbackClassName: `rounded-[inherit] font-medium ${warmAvatarTone(name)}`,
+			corners: "square",
+			fill: "muted",
+			size: "sm",
+			className: AVATAR_CLASS,
+			fallbackClassName: `font-medium ${warmAvatarTone(name)}`,
 		},
 		initialsFrom(name),
 	)

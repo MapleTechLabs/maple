@@ -215,7 +215,7 @@ export const zoneBoard = (
 				onSort: toHub(CloudflareMessage.ClickedZoneSort({ key })),
 			},
 		})
-	return panel(h, { className: cn("@container border-border-subtle", className) }, [
+	return panel(h, { edge: "subtle", className: cn("@container", className) }, [
 		panelHeader(h, {
 			className: "gap-2 border-border-subtle pl-4 pr-2.5",
 			children: [
@@ -313,13 +313,13 @@ export const workersCard = (
 	)
 	const expanded = model.cloudflareCard.workersExpanded
 	const visible = expanded ? scripts : scripts.slice(0, WORKERS_COLLAPSED_COUNT)
-	return panel(h, { className: "h-fit border-border-subtle lg:w-72 lg:shrink-0 xl:w-80" }, [
+	return panel(h, { edge: "subtle", className: "h-fit lg:w-72 lg:shrink-0 xl:w-80" }, [
 		panelHeader(h, {
 			className: "border-border-subtle py-3",
 			children: [heading(h, { level: 3, variant: "section" }, ["Workers"])],
 			action: textLink(
 				h,
-				{ href: hrefOf(AppRoute.ServiceMap({ search: {} })), tone: "muted", className: "text-xs" },
+				{ size: "xs", href: hrefOf(AppRoute.ServiceMap({ search: {} })), tone: "muted" },
 				["View on map →"],
 			),
 		}),
@@ -387,16 +387,14 @@ export const workersCard = (
 					),
 					...(scripts.length > WORKERS_COLLAPSED_COUNT
 						? [
-								button(
+								textLink(
 									h,
 									{
-										variant: "link",
-										size: "xs",
-										className:
-											"h-auto justify-start p-0 pb-1 pt-2.5 text-2xs font-normal text-muted-foreground hover:text-foreground active:text-foreground",
-										attributes: [
-											h.OnClick(toHub(CloudflareMessage.ClickedWorkersExpand())),
-										],
+										tone: "muted",
+										size: "2xs",
+										weight: "normal",
+										className: "justify-start pb-1 pt-2.5",
+										onClick: toHub(CloudflareMessage.ClickedWorkersExpand()),
 									},
 									[
 										expanded

@@ -7,7 +7,7 @@ live in `packages/views` too. The design rules are in `docs/design-rules.md`; th
 ## Build from the kit
 
 1. **Look first.** Read `packages/views/src/ui/INDEX.md` (generated, one line per kit module), then the module.
-   Check the lab (`src/lab`) for how a component looks.
+   Check the lab (`src/lab`) for how a component looks, if it has an entry.
 2. **Use it.** Call the kit component, even when a raw element looks quicker. A missing variant or
    option goes into the kit component, not a class string at the call site.
 3. **Nothing fits? Build it in the kit.** If you are about to write the same markup or class
@@ -39,7 +39,8 @@ Type and flex layout go through the kit too: `typography` (ui/typography: `size`
 `weight`, `mono`, `numeric`, `truncate`) for a run of text, and `hstack` / `vstack` (ui/stack:
 `gap`, `align`, `justify`, `wrap`, `shrink`, `grow`) for a flex row or column. Write
 `typography(h, { size: "xs", tone: "muted" }, [...])`, not `h.span([h.Class("text-xs
-text-muted-foreground")], [...])`. `className` on them is for what the options don't cover.
+text-muted-foreground")], [...])`. `className` on them is layout only (margins, `min-w-0`,
+`shrink-0`); a missing size or tone becomes an option.
 
 `bun run ui:patterns:check` (CI) fails when a class string spreads to more page files: every
 string in 3+ files is counted in `scripts/ui-class-patterns.json`, which only shrinks. The message

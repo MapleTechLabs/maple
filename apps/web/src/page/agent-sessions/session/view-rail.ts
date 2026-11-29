@@ -18,6 +18,7 @@ import {
 	type TimeBandKind,
 } from "./span-visuals"
 import { sectionHeading } from "../../kit/section-heading"
+import { badge } from "@maple/views/ui/display"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
@@ -129,7 +130,9 @@ const costSection = (h: H, summary: SessionSummary, detect: (model: string) => D
 												max: topModelCost,
 												minVisible: 0,
 												fillClassName: "bg-primary",
-												className: "w-full rounded-xs bg-muted",
+												track: "muted",
+												corners: "bar",
+												className: "w-full",
 											}),
 										]
 									: []),
@@ -217,19 +220,17 @@ const agentsSection = (h: H, summary: SessionSummary): Html =>
 									}),
 								]
 							: []),
-						h.span(
-							[
-								h.Class(
-									cn(
-										"min-w-0 truncate rounded-sm px-2 py-0.5 font-mono text-2xs",
-										index === 0
-											? "bg-primary-a2 text-primary"
-											: "bg-muted text-muted-foreground",
-									),
-								),
-								h.Title(name),
-							],
-							[name],
+						badge(
+							h,
+							{
+								variant: index === 0 ? "live" : "muted",
+								size: "dense",
+								mono: true,
+								weight: "normal",
+								className: "min-w-0 px-2",
+								attributes: [h.Title(name)],
+							},
+							[typography(h, { truncate: true }, [name])],
 						),
 					],
 				),

@@ -39,9 +39,7 @@ export const securitySeverityBadge = <M>(
 ): Html => {
 	const level = issueSeverityOf(severity)
 	return level === null
-		? badge(h, { variant: "muted", className: cn("text-muted-foreground", className) }, [
-				SECURITY_SEVERITY_LABEL[severity],
-			])
+		? badge(h, { variant: "muted", className }, [SECURITY_SEVERITY_LABEL[severity]])
 		: severityBadge(h, level, className)
 }
 
@@ -52,7 +50,7 @@ export const advisorySeverityBadge = <M>(
 	className?: string,
 ): Html =>
 	severity === "unknown"
-		? badge(h, { variant: "muted", className: cn("text-muted-foreground", className) }, ["Unrated"])
+		? badge(h, { variant: "muted", className }, ["Unrated"])
 		: securitySeverityBadge(h, severity, className)
 
 /** A still loading block: the skeleton's surface without its sweep. */

@@ -93,7 +93,9 @@ const variantsSection = (
 						max,
 						minVisible: 4,
 						tone: "crit",
-						className: "w-12 shrink-0 rounded-xs bg-muted",
+						track: "muted",
+						corners: "bar",
+						className: "w-12 shrink-0",
 					}),
 					h.span(
 						[h.Class("w-7 shrink-0 text-right tabular-nums text-foreground")],
@@ -200,7 +202,7 @@ const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorD
 			{
 				variant: "mono",
 				as: "div",
-				className: "flex h-8 shrink-0 items-center gap-3 border-y border-border px-4",
+				className: "flex h-8 shrink-0 items-center gap-3 border-y px-4",
 			},
 			[
 				h.span([h.Class("grow")], ["Session"]),
@@ -384,7 +386,9 @@ const breakdown = (
 						max,
 						minVisible: 4,
 						fillClassName: "bg-muted-foreground",
-						className: "w-14 shrink-0 rounded-xs bg-muted",
+						track: "muted",
+						corners: "bar",
+						className: "w-14 shrink-0",
 					}),
 					h.span(
 						[

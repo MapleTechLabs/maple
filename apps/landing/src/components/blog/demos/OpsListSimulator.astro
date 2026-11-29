@@ -176,10 +176,6 @@ const fmt = new Intl.NumberFormat("en-US");
 		border-radius: 8px;
 		padding: 6px 11px;
 		cursor: pointer;
-		transition:
-			color 140ms ease,
-			border-color 140ms ease,
-			background-color 140ms ease;
 	}
 	.ops__opt:hover .ops__optlabel {
 		color: var(--foreground);
@@ -191,7 +187,7 @@ const fmt = new Intl.NumberFormat("en-US");
 		background: color-mix(in oklab, var(--primary) 12%, transparent);
 	}
 	.ops__radio:focus-visible + .ops__optlabel {
-		outline: 2px solid var(--primary);
+		outline: 2px solid var(--ring);
 		outline-offset: 2px;
 	}
 

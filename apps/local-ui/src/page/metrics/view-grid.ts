@@ -88,13 +88,7 @@ const footer = (h: H, entry: MetricEntry, services: string): Html => {
 				? serviceLabel(h, { serviceName: only, dot: "sm" })
 				: typography(h, { truncate: true, className: "min-w-0" }, [services]),
 			hstack(h, { gap: "1.5", align: "center", as: "span", className: "shrink-0" }, [
-				...(unit
-					? [
-							badge(h, { variant: "outline", size: "xs", mono: true, className: "text-4xs" }, [
-								unit,
-							]),
-						]
-					: []),
+				...(unit ? [badge(h, { variant: "outline", size: "xs", mono: true }, [unit])] : []),
 				isCounter(entry) ? "rate" : "avg",
 			]),
 		],

@@ -19,7 +19,7 @@ import { Array as Arr } from "effect"
 // The Kubernetes metric chart and the detail-chart wrappers around it: one metric at a time, 280
 // tall, series legend, in a chart card.
 
-export const K8S_CHART_HEIGHT = 280
+const K8S_CHART_HEIGHT = 280
 
 /** The series legend above the plot. */
 const k8sSeriesSummary = (h: HtmlBuilder<Chart.Message>, info: InfraSeriesInfo, className = "mb-3"): Html =>

@@ -84,7 +84,7 @@ export const aiProductIcon = (h: H, product: string, size = 16, className?: stri
 }
 
 export const aiEmpty = (h: H, children: ReadonlyArray<Html | string>): Html =>
-	emptyMessage(h, { className: "px-6 leading-relaxed" }, children)
+	emptyMessage(h, { prose: true, className: "px-6" }, children)
 
 const crawlLine = (
 	h: H,

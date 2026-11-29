@@ -49,12 +49,12 @@ const termSetJsonLd = {
         </header>
 
         <section class="mt-12 md:mt-16" aria-labelledby="terms">
-            <h2 id="terms" class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">Terms</h2>
+            <h2 id="terms" class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">Terms</h2>
             <dl class="mt-4 divide-y divide-border border-y border-border">
                 {glossaryTerms.map((term) => (
                     <div class="grid gap-1.5 py-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10">
                         <dt>
-                            <a href={`/glossary/${term.slug}`} class="text-[15px] font-medium text-fg underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/40">
+                            <a href={`/glossary/${term.slug}`} class="text-[15px] font-medium text-fg underline decoration-border underline-offset-4 hover:text-primary hover:decoration-primary/40">
                                 {term.term}
                             </a>
                         </dt>
@@ -66,11 +66,11 @@ const termSetJsonLd = {
 
         {series && (
             <section class="mt-12" aria-labelledby="series">
-                <h2 id="series" class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">Go deeper: {series.title}</h2>
+                <h2 id="series" class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">Go deeper: {series.title}</h2>
                 <ol class="mt-4 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
                     {seriesGuides.map((guide, index) => (
                         <li>
-                            <a href={guide.href} class="flex h-full flex-col rounded-xl border border-border p-4 transition-colors hover:border-primary/40">
+                            <a href={guide.href} class="flex h-full flex-col rounded-xl border border-border p-4 hover:border-primary/40">
                                 <span class="text-[12px] text-fg-muted">Part {index + 1} of {seriesGuides.length}</span>
                                 <span class="mt-1 text-[14px] font-medium text-fg">{guide.title}</span>
                                 <span class="mt-1.5 text-[13px] leading-relaxed text-fg-muted">{guide.description}</span>

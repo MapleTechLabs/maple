@@ -4,6 +4,8 @@ import { icon, type IconName } from "@maple/views/ui/icon"
 import { hstackClass } from "@maple/views/ui/stack"
 import { String as Str } from "effect"
 
+// `platformLabel`: an OS, CPU architecture or cloud name with its mark, as hosts and devices list it.
+
 export type PlatformKind = "os" | "arch" | "cloud"
 
 type Known = Readonly<{ icon?: IconName; label: string; color?: string }>

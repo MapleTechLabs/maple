@@ -230,8 +230,8 @@ const mutedError = <M>(
 						h,
 						{
 							variant: "outline",
-							size: "xs",
-							className: "mt-1 gap-1 text-3xs",
+							size: "2xs",
+							className: "mt-1 gap-1",
 							attributes: [h.OnClick(narrowRange)],
 						},
 						[icon(h, "ClockIcon"), NARROW_RANGE_LABEL],
@@ -244,8 +244,8 @@ const mutedError = <M>(
 						h,
 						{
 							variant: "outline",
-							size: "xs",
-							className: "mt-1 gap-1 text-3xs",
+							size: "2xs",
+							className: "mt-1 gap-1",
 							attributes: [h.OnClick(configure)],
 						},
 						[icon(h, "PencilIcon"), "Edit"],
@@ -303,8 +303,8 @@ export const chartRuntimeFailedState = <M>(h: HtmlBuilder<M>, reloadPage: M | nu
 						h,
 						{
 							variant: "outline",
-							size: "xs",
-							className: "mt-1 text-3xs",
+							size: "2xs",
+							className: "mt-1",
 							attributes: [h.OnClick(reloadPage)],
 						},
 						["Reload page"],

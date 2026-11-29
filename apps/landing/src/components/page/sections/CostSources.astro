@@ -12,9 +12,9 @@ const locale = Astro.currentLocale ?? "en";
 <section class="border-t border-border bg-bg">
 	<div class="shell py-14 md:py-20">
 		<div class="mb-10 max-w-2xl md:mb-14">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cost_sources_eyebrow()}</p>
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cost_sources_eyebrow()}</p>
 			<h2
-				class="mt-4 font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+				class="mt-4 font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 			>
 				{m.cost_sources_title({ count: String(COST_SOURCES.length) })}
 			</h2>

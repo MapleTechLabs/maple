@@ -58,19 +58,15 @@ export type SessionsListOptions<M> = Readonly<{
 }>
 
 export const columnHeader = <M>(h: HtmlBuilder<M>): Html =>
-	eyebrow(
-		h,
-		{ as: "div", className: "hidden items-center gap-4 border-b border-border px-3 py-1.5 @2xl:flex" },
-		[
-			h.span([h.Class("min-w-0 flex-1")], ["User"]),
-			h.span([h.Class(COLUMNS.org)], ["Org"]),
-			h.span([h.Class(COLUMNS.tags)], ["Tags"]),
-			h.span([h.Class(COLUMNS.activity)], ["Activity"]),
-			h.span([h.Class(COLUMNS.device)], ["Device"]),
-			h.span([h.Class(COLUMNS.signals)], ["Signals"]),
-			h.span([h.Class(COLUMNS.time)], ["Started"]),
-		],
-	)
+	eyebrow(h, { as: "div", className: "hidden items-center gap-4 border-b px-3 py-1.5 @2xl:flex" }, [
+		h.span([h.Class("min-w-0 flex-1")], ["User"]),
+		h.span([h.Class(COLUMNS.org)], ["Org"]),
+		h.span([h.Class(COLUMNS.tags)], ["Tags"]),
+		h.span([h.Class(COLUMNS.activity)], ["Activity"]),
+		h.span([h.Class(COLUMNS.device)], ["Device"]),
+		h.span([h.Class(COLUMNS.signals)], ["Signals"]),
+		h.span([h.Class(COLUMNS.time)], ["Started"]),
+	])
 
 export const livePill = <M>(h: HtmlBuilder<M>, isCompact: boolean): Html =>
 	badge(
@@ -79,7 +75,8 @@ export const livePill = <M>(h: HtmlBuilder<M>, isCompact: boolean): Html =>
 			variant: "ok",
 			pill: true,
 			size: isCompact ? "xs" : "default",
-			className: isCompact ? "tracking-caption" : "gap-1.5",
+			caps: isCompact,
+			className: isCompact ? undefined : "gap-1.5",
 		},
 		[statusDot(h, { tone: "ok" }), isCompact ? "LIVE" : "Live"],
 	)

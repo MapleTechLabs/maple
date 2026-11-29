@@ -37,7 +37,8 @@ const spanScopeBanner = (h: HtmlBuilder<Message>, filters: TraceFilters): Html =
 						h,
 						{
 							variant: "outline",
-							className: "max-w-64 truncate font-mono text-xs",
+							mono: true,
+							className: "max-w-64 truncate",
 							attributes: [h.Title(filters.span)],
 						},
 						[filters.span],

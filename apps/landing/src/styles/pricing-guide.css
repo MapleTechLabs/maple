@@ -98,7 +98,6 @@
 	text-decoration: underline;
 	text-decoration-color: color-mix(in oklab, var(--primary) 42%, transparent);
 	text-underline-offset: 3px;
-	transition: color 150ms ease;
 }
 .pricing-guide a:not(.guide-button):hover {
 	color: var(--foreground);
@@ -554,9 +553,6 @@
 	font-weight: 550;
 	color: var(--foreground);
 	text-decoration: none;
-	transition:
-		background-color 150ms ease,
-		border-color 150ms ease;
 }
 .pricing-guide .guide-button:hover {
 	border-color: var(--primary);

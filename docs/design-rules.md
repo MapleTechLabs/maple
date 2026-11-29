@@ -3,7 +3,8 @@
 The rules the dashboard (`apps/web`), Maple Local (`apps/local-ui`) and their kit (`packages/views`,
 `packages/ui`) follow. Tokens live in
 `packages/ui/src/styles/tokens.css`; the `maple/*` lint rules named below enforce them in CI
-(`scripts/oxlint-plugins/design-rules.mjs`). A rule you need to break gets a new token, not an
+(`scripts/oxlint-plugins/design-rules.mjs`, `ui-kit-rules.mjs` and `consistency-rules.mjs`, registered
+in `maple.mjs`). A rule you need to break gets a new token, not an
 exception at the call site.
 
 ## Build from the kit
@@ -166,5 +167,6 @@ left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY
 - A failed load offers "Try again" (the kit error-state's label), never "Retry".
 - A picker with no hits says "No {noun} match" ("No matches" without a noun).
 - Apostrophes are straight (`'`).
-- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `kit/signal-empty-state.ts`).
+- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/ui/signal-empty-state.ts`).
 - Search placeholders end in "…": "Search services…".
+- A loading line ends in an ellipsis character: "Loading…", not "Loading...".

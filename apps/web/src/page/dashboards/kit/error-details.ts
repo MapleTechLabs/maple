@@ -32,8 +32,7 @@ export const errorDetailsPopover = <M>(h: HtmlBuilder<M>, inputs: ErrorDetailsIn
 							h,
 							{
 								variant: "ghost",
-								size: "xs",
-								className: "h-5 text-3xs",
+								size: "2xs",
 								attributes: [...trigger],
 							},
 							["Details"],

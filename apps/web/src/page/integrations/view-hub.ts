@@ -41,7 +41,7 @@ export const integrationsSummary = (h: H, model: Model): Html | undefined => {
 	const rows = hubRowsOf(model)
 	const connected = Arr.filter(rows.connected, (row) => row.overview.kind === "connected").length
 	if (rows.loading > 0 || connected === 0) return undefined
-	return badge(h, { variant: "meta", pill: true, className: "gap-1.5 px-2.5 font-normal" }, [
+	return badge(h, { variant: "meta", pill: true, weight: "normal", className: "gap-1.5 px-2.5" }, [
 		statusDot(h, { tone: "ok" }),
 		`${connected} connected`,
 	])
@@ -237,7 +237,7 @@ const firstStatusFailure = (model: Model): LoadFailure | null =>
 /** The hub's title and its one-line description, tight under the `<h1>` like every page header. */
 export const hubTitle = (h: H): Html =>
 	vstack(h, { gap: "1" }, [
-		pageTitle(h, { className: "leading-8" }, ["Integrations"]),
+		pageTitle(h, { leading: "row" }, ["Integrations"]),
 		pageDescription(
 			h,
 			[
@@ -353,17 +353,13 @@ export const integrationCatalog = (h: H, model: Model, onSelect: Select): Html =
 											? "Nothing needs attention."
 											: "Nothing connected here yet.",
 									])
-								: panel(
-										h,
-										{ className: "divide-y divide-border-subtle border-border-subtle" },
-										[
-											...Arr.map(shown, (row) =>
-												connectedRow(h, row, onSelect, model.nowMs),
-											),
-											// `makeBy` makes at least one, so no reads in flight must draw none.
-											...(loading > 0 ? Arr.makeBy(loading, () => skeletonRow(h)) : []),
-										],
-									),
+								: panel(h, { edge: "subtle", divided: true }, [
+										...Arr.map(shown, (row) =>
+											connectedRow(h, row, onSelect, model.nowMs),
+										),
+										// `makeBy` makes at least one, so no reads in flight must draw none.
+										...(loading > 0 ? Arr.makeBy(loading, () => skeletonRow(h)) : []),
+									]),
 						]),
 					]
 				: []),

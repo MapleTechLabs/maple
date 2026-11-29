@@ -1,7 +1,6 @@
 import type { AnomalyIncidentId } from "@maple/domain/http"
 import type { V2AnomalyIncident, V2AnomalyIncidentTimeseries } from "@maple/domain/http/v2"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { SIGNAL_LABEL, deviation, formatSignalValue } from "@maple/web-data/anomalies/format"
 import { META_CHIP_CLASS, TRIAGE_STATUS_CHIP } from "@maple/views/lib/anomaly-display"
 import { Array as Arr } from "effect"
@@ -115,7 +114,7 @@ const loaded = <M>(h: HtmlBuilder<M>, inputs: AnomalyEvidenceInputs<M>, wire: V2
 								pill: true,
 								size: "sm",
 								variant: triage.variant,
-								className: cn(META_CHIP_CLASS, "font-medium"),
+								className: META_CHIP_CLASS,
 							},
 							[triage.label],
 						),

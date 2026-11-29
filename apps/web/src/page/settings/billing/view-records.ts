@@ -18,7 +18,7 @@ import { panel } from "@maple/views/ui/panel"
 import { skeleton, skeletonList } from "@maple/views/ui/skeleton"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
 import { errorState } from "@maple/views/ui/error-state"
-import { INLINE_LINK_CLASS, settingsSection } from "../../kit/settings-section"
+import { settingsSection } from "../../kit/settings-section"
 import { taxIdValue, view as detailsDialogView } from "./details/view"
 import { canManage, Message, type Model } from "./model"
 import { denialReason, gatedControl } from "../../kit/session-grants"
@@ -120,9 +120,9 @@ const invoiceRow = (
 							textLink(
 								h,
 								{
+									size: "xs",
 									href: url,
 									tone: "primary",
-									className: "text-xs",
 									attributes: [
 										h.AriaLabel(`${unpaid ? "Pay" : "View"} invoice from ${date}`),
 										h.Rel("noopener noreferrer"),
@@ -182,16 +182,12 @@ export const invoicesSection = (h: H, model: Model, timeZone: string, nowMs: num
 						canManage(model)
 							? [
 									"You can still view them in the ",
-									button(
+									textLink(
 										h,
 										{
-											variant: "link",
 											size: "xs",
-											className: cn(
-												"h-auto p-0 align-baseline text-xs",
-												INLINE_LINK_CLASS,
-											),
-											attributes: [h.OnClick(Message.ClickedManageBilling())],
+											className: "align-baseline underline-offset-4",
+											onClick: Message.ClickedManageBilling(),
 										},
 										["billing portal"],
 									),
@@ -250,7 +246,6 @@ export const invoicesSection = (h: H, model: Model, timeZone: string, nowMs: num
 						{
 							variant: "link",
 							size: "sm",
-							className: "text-primary",
 							attributes: [h.OnClick(Message.ClickedManageBilling())],
 						},
 						[

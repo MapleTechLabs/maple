@@ -23,7 +23,7 @@ import { Stream, Array as Arr } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
-import { badge, separator } from "@maple/views/ui/display"
+import { badge, separator, subtleSeparator } from "@maple/views/ui/display"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
@@ -71,7 +71,7 @@ const axisGrid = (h: H, ticks: ReadonlyArray<AxisTick>): ReadonlyArray<Html> =>
 				h.Class("absolute inset-y-0"),
 				h.Style({ left: `${tick.fraction * 100}%` }),
 			],
-			[separator(h, "vertical", "h-full bg-border-subtle")],
+			[subtleSeparator(h, "vertical", "h-full")],
 		),
 	)
 
@@ -143,7 +143,7 @@ const turnToggle = (h: H, row: Extract<WaterfallRow, { kind: "turn" }>, isCollap
 				size: 12,
 				className: "shrink-0 text-muted-foreground",
 			}),
-			eyebrow(h, { className: "shrink-0 text-primary" }, [
+			eyebrow(h, { tone: "primary", className: "shrink-0" }, [
 				`${row.turn.anchorKind === "trace" ? "Segment" : "Turn"} ${row.turn.index}`,
 			]),
 			typography(h, { tone: "muted", truncate: true, className: "min-w-0" }, [
@@ -393,7 +393,7 @@ const ruler = (
 				{
 					variant: "label",
 					as: "div",
-					className: "flex h-7 items-center border-border border-b px-2.5",
+					className: "flex h-7 items-center border-b px-2.5",
 				},
 				[
 					h.span([h.Class(COL_SPAN)], ["Span"]),
