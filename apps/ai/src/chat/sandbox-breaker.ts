@@ -7,7 +7,7 @@
  * missed two waits, further sandbox calls for that repository are refused at once.
  */
 import type { SandboxError } from "@maple/backend/services/sandbox/contract"
-import { Effect, Ref, String as Str } from "effect"
+import { Array as Arr, Effect, Ref, String as Str } from "effect"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { fromSandboxError } from "../mcp/lib/source-errors"
 import type { McpToolResult } from "../mcp/tools/types"
@@ -16,11 +16,15 @@ import type { McpToolResult } from "../mcp/tools/types"
 export const MAX_CHECKOUT_WAITS = 2
 
 interface RepositoryState {
-	readonly missedWaits: number
+	/**
+	 * Missed clone waits per ref spelling. A success clears only its own ref, and the trip counts them
+	 * all: a branch and its SHA may be one clone, and three minutes are gone either way.
+	 */
+	readonly missedWaits: ReadonlyMap<string, number>
 	readonly down: boolean
 }
 
-const UP: RepositoryState = { missedWaits: 0, down: false }
+const UP: RepositoryState = { missedWaits: new Map(), down: false }
 
 const isSandboxTool = (name: string): boolean => Str.startsWith("sandbox_")(name)
 
@@ -33,6 +37,12 @@ const repositoryOf = (input: unknown): string | undefined =>
 		? Str.toLowerCase(Str.trim(input.repository))
 		: undefined
 
+/** The checkout a call reads; no ref is the repository's tracked branch. */
+const refOf = (input: unknown): string =>
+	typeof input === "object" && input !== null && "ref" in input && typeof input.ref === "string"
+		? Str.trim(input.ref)
+		: ""
+
 const refused = (repository: string): McpToolResult => ({
 	isError: true,
 	content: [
@@ -44,14 +54,19 @@ const refused = (repository: string): McpToolResult => ({
 	failureCategory: "unavailable",
 })
 
-const next = (state: RepositoryState, result: McpToolResult): RepositoryState => {
+const next = (state: RepositoryState, ref: string, result: McpToolResult): RepositoryState => {
 	// Down is final for the turn: a call that started before the trip may still succeed after it.
 	if (state.down) return state
-	if (result.isError !== true) return UP
+	if (result.isError !== true) {
+		const missedWaits = new Map(state.missedWaits)
+		missedWaits.delete(ref)
+		return { ...state, missedWaits }
+	}
 	if (result.failureCategory === "unavailable") return { ...state, down: true }
 	if (result.failureCategory === "not_ready") {
-		const missedWaits = state.missedWaits + 1
-		return { missedWaits, down: missedWaits >= MAX_CHECKOUT_WAITS }
+		const missedWaits = new Map(state.missedWaits).set(ref, (state.missedWaits.get(ref) ?? 0) + 1)
+		const missed = Arr.reduce(Arr.fromIterable(missedWaits.values()), 0, (sum, n) => sum + n)
+		return { missedWaits, down: missed >= MAX_CHECKOUT_WAITS }
 	}
 	return state
 }
@@ -67,7 +82,7 @@ export const withSandboxBreaker = (executor: McpToolExecutorApi): Effect.Effect<
 			return Effect.gen(function* () {
 				if ((yield* Ref.get(states)).get(repository)?.down === true) return refused(repository)
 				const result = yield* executor.execute(tenant, name, input, surface)
-				yield* update(repository, (state) => next(state, result))
+				yield* update(repository, (state) => next(state, refOf(input), result))
 				return result
 			})
 		}

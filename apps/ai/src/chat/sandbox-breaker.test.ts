@@ -94,6 +94,52 @@ describe("withSandboxBreaker", () => {
 		assert.strictEqual(calls.length, 2 + MAX_CHECKOUT_WAITS)
 	})
 
+	it("does not let a ready ref reset the missed waits of a ref still cloning", async () => {
+		const calls: string[] = []
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const executor = yield* withSandboxBreaker(
+					scripted([failed("not_ready"), ok, failed("not_ready"), ok], calls),
+				)
+				const atRef = (ref: string) =>
+					executor.execute(
+						tenant,
+						"sandbox_grep",
+						{ repository: "octo/shop", pattern: "x", ref },
+						"chat",
+					)
+				yield* atRef("abc123")
+				yield* atRef("main")
+				yield* atRef("abc123")
+				yield* atRef("main")
+			}),
+		)
+		// The second missed wait on abc123 trips the repository, so the last call never runs.
+		assert.strictEqual(calls.length, 3)
+	})
+
+	it("counts a branch and its SHA waiting on one clone against the same budget", async () => {
+		const calls: string[] = []
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const executor = yield* withSandboxBreaker(
+					scripted([failed("not_ready"), failed("not_ready")], calls),
+				)
+				const atRef = (ref: string | undefined) =>
+					executor.execute(
+						tenant,
+						"sandbox_grep",
+						{ repository: "octo/shop", pattern: "x", ref },
+						"chat",
+					)
+				yield* atRef(undefined)
+				yield* atRef("abc123")
+				yield* atRef("abc123")
+			}),
+		)
+		assert.strictEqual(calls.length, MAX_CHECKOUT_WAITS)
+	})
+
 	it("stays down when a call that started before the trip succeeds after it", async () => {
 		const calls: string[] = []
 		await Effect.runPromise(
