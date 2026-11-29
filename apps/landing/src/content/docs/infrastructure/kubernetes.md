@@ -1,6 +1,6 @@
 ---
 title: "Kubernetes infrastructure"
-description: "Deploy Maple's Kubernetes infrastructure collector with Helm to stream host, kubelet and cluster metrics, and wire the service map's Infrastructure tab to your workloads."
+description: "Deploy Maple's Kubernetes infrastructure collector with Helm, Terraform or Alchemy to stream host, kubelet and cluster metrics, and wire the service map's Infrastructure tab to your workloads."
 group: "Infrastructure"
 order: 2
 ---
@@ -93,6 +93,66 @@ With Helm, add:
 ```
 
 The command on **Infrastructure → Hosts → Add host → Kubernetes** includes this flag when your organization is in the EU region.
+
+## Install with Terraform or Alchemy
+
+The **Install a collector** dialog's **Kubernetes** tab has an **Install with** toggle: **Helm**, **Alchemy** or **Terraform**. Alchemy and Terraform each give you a file to save (without your key) and a command to deploy it that carries your key. Both install the same `maple-k8s-infra` chart, pinned to version `0.6.0`, into the `maple` namespace, and both target your current `kubectl` context. Copy the snippets from the dialog: they include the EU endpoint when your organization needs it.
+
+Both leave pod auto-instrumentation off (`autoInstrumentation.enabled=false` and `autoInstrumentation.operator.enabled=false`), so the [Service map Infrastructure tab](#service-map-infrastructure-tab) env-var injection is not available. The collectors are unaffected. The chart's `Instrumentation` resource fails a first install before the operator's CRDs exist, and Alchemy renders charts without the Helm install hooks the operator needs. Use the Helm command if you want auto-instrumentation.
+
+### Terraform
+
+`maple.tf` uses the `hashicorp/helm` provider (`~> 3.0`) and a `helm_release`:
+
+```hcl
+resource "helm_release" "maple_k8s_infra" {
+  name             = "maple-k8s-infra"
+  repository       = "oci://ghcr.io/mapletechlabs/charts"
+  chart            = "maple-k8s-infra"
+  version          = "0.6.0"
+  namespace        = "maple"
+  create_namespace = true
+
+  values = [yamlencode({
+    global              = { clusterName = "production" }
+    autoInstrumentation = { enabled = false, operator = { enabled = false } }
+  })]
+
+  set_sensitive = [{
+    name  = "maple.ingestKey.value"
+    value = var.maple_ingest_key
+  }]
+}
+```
+
+The file in the dialog also declares the `helm` provider and the `kubeconfig`, `kube_context` and `maple_ingest_key` variables. The apply command writes your kubeconfig path and current context to `maple.auto.tfvars` on the first run and leaves it alone after that, so later plans and destroys reach the same cluster. Install into another cluster from its own directory and state.
+
+```bash
+test -f maple.auto.tfvars || { context="$(kubectl config current-context)" &&
+  printf 'kubeconfig = "%s"\nkube_context = "%s"\n' "${KUBECONFIG:-$HOME/.kube/config}" "$context" > maple.auto.tfvars; }
+terraform init && TF_VAR_maple_ingest_key=YOUR_INGEST_KEY terraform apply
+```
+
+The state file holds the ingest key. Keep `terraform.tfstate` out of git, or use an encrypted backend.
+
+### Alchemy
+
+`maple.ts` is an Alchemy stack with one `Kubernetes.HelmChart` from `@alchemy.run/kubernetes`. It is written for Alchemy `2.0.0-beta.87` and needs the `helm` CLI:
+
+```bash
+bun add alchemy@2.0.0-beta.87 @alchemy.run/kubernetes@2.0.0-beta.87 effect@^4.1.4
+```
+
+The stack reads the key from `MAPLE_INGEST_KEY` and the kubeconfig context from `KUBE_CONTEXT`. If `KUBECONFIG` is set, it must name a single file, the one that defines that context. The deploy command sets the context, creates the `maple` namespace and deploys:
+
+```bash
+export KUBE_CONTEXT="$(kubectl config current-context)"
+kubectl --context "$KUBE_CONTEXT" create namespace maple --dry-run=client -o yaml \
+  | kubectl --context "$KUBE_CONTEXT" apply -f -
+MAPLE_INGEST_KEY=YOUR_INGEST_KEY bunx alchemy deploy maple.ts --stage maple
+```
+
+The stack remembers the kubeconfig file and context, so a later destroy reaches the same cluster. The namespace is made by the deploy command, not the stack, so a destroy leaves it in place. Alchemy's state keeps the ingest key: keep `.alchemy/` private.
 
 ## What gets collected
 

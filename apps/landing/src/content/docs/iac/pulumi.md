@@ -193,4 +193,4 @@ Rotation is the one difference from Terraform, which rolls the key in place. Pul
 
 ## Removing things
 
-`pulumi destroy`, or deleting a resource from the program, deletes the dashboard, rule, destination, monitor or scrape target in Maple and revokes an API key. Removing an optional field clears it in Maple, except for the fields marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value.
+`pulumi destroy`, or deleting a resource from the program, deletes the dashboard, rule, destination, monitor or scrape target in Maple and revokes an API key. Removing an optional field clears it in Maple, except for the fields marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value (a few status page fields reset to a fixed default instead).
