@@ -714,13 +714,35 @@ describe("ChatSession eviction recovery", () => {
 		assert.strictEqual(revived.runs[0]?.messageId, orphaned)
 	})
 
-	it("settles a stale review's row when a new turn expires its claim", () => {
+	/** The new kickoff serves the same (requeued) review row; settling the old claim would fail it. */
+	it("leaves a stale review's row to the new review kickoff that expires its claim", () => {
+		const { session, state } = recording()
+		beginReview(session)
+
+		const revived = recording(state)
+		outliveClaim()
+		const next = beginReview(revived.session)
+
+		assert.isDefined(next)
+		assert.lengthOf(
+			Arr.filter(revived.runs, (run) => run.abandoned !== undefined),
+			0,
+		)
+	})
+
+	it("settles a stale review's row when a person's turn expires its claim", () => {
 		const { session, state } = recording()
 		const orphaned = beginReview(session)!.turnMessageId
 
 		const revived = recording(state)
 		outliveClaim()
-		const next = beginReview(revived.session)
+		const next = revived.session.beginTurn({
+			sessionId: REVIEW_SESSION,
+			messageId: "u1",
+			text: "why this finding?",
+			tenant: TENANT,
+			origin: APP,
+		})
 
 		assert.isDefined(next)
 		const settled = Arr.filter(revived.runs, (run) => run.abandoned !== undefined)

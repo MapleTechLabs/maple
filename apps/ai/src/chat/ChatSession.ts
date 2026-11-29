@@ -257,7 +257,7 @@ const encodeTurnInput = Schema.encodeSync(Schema.fromJsonString(TurnInput))
  * against a second report; a person's chat turn is theirs to retry, and an investigation already
  * has its own abandoned-run sweep.
  */
-const resumable = (input: TurnInput): boolean =>
+const resumable = (input: Pick<TurnInput, "sessionId" | "origin">): boolean =>
 	input.origin.kind === "autonomous" && chatSessionKind(input.sessionId).mode === "pr-review"
 
 /**
@@ -604,7 +604,7 @@ export class ChatSession {
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
 		if (Option.isNone(origin)) return undefined
-		this.expireStale()
+		this.expireStale({ sessionId: input.sessionId, origin: origin.value })
 		const cursor = this.cursor()
 		// The assistant's message needs an id of its OWN. Reusing the user's meant `history()` found
 		// the user message when opening the assistant one, so every text delta was appended to the
@@ -845,13 +845,17 @@ export class ChatSession {
 	 * Release a stale claim. Its fiber is as gone as an evicted one's, so a review or reply it held
 	 * is settled the same way; else the row stays `running` and its check run in progress.
 	 */
-	private expireStale(): void {
+	private expireStale(next?: Pick<TurnInput, "sessionId" | "origin">): void {
 		const row = this.sessionRow()
 		if (!this.transition({ _tag: "Expire" })) return
 		const messageId = row.running_message_id
 		if (messageId === null || row.running_input === null) return
 		const turn = decodeTurnInput(row.running_input)
-		if (Option.isSome(turn)) this.settleAbandoned(messageId, turn.value, row.running_resumes ?? 0)
+		if (Option.isNone(turn)) return
+		// A new review kickoff on this session serves the same (possibly requeued) row and settles it
+		// itself; failing it here would fail the new attempt.
+		if (next !== undefined && resumable(turn.value) && resumable(next)) return
+		this.settleAbandoned(messageId, turn.value, row.running_resumes ?? 0)
 	}
 
 	/** Run a released turn once more, only to settle the rows nothing else would move off `running`. */
