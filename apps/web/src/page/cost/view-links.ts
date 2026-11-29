@@ -51,6 +51,9 @@ export const linksPanel = (h: H, model: Model): ReadonlyArray<Html> => {
 										size: "xs",
 										className: "max-w-full",
 										attributes: [
+											h.AriaLabel(
+												`Change the service of ${label}: ${link.serviceName}`,
+											),
 											h.Title(`Change the service of ${label}`),
 											h.OnClick(
 												Message.ClickedLinkRow({

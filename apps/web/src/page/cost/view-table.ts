@@ -74,11 +74,14 @@ const linkMatchOf = (dimension: CostGroupBy): CostLinkMatch | undefined =>
 		? LINK_MATCH[dimension]
 		: undefined
 
-/** The org's links when the table's rows can carry one; null when its grouping cannot. */
+/**
+ * The org's links when the table's rows can carry one; null when its grouping cannot, or while
+ * the links are unread (a pending or failed read is not an org with no links).
+ */
 const rowLinksOf = (model: Model, dimension: CostGroupBy): ReadonlyArray<CostServiceLink> | null =>
 	linkMatchOf(dimension) === undefined
 		? null
-		: (Option.getOrUndefined(AsyncData.getData(model.serviceLinks))?.links ?? [])
+		: Option.getOrNull(Option.map(AsyncData.getData(model.serviceLinks), (response) => response.links))
 
 const head = (h: H, dimension: CostGroupBy, sort: CostBreakdownSortBy, isLinkable: boolean): Html => {
 	const sortable = (key: CostBreakdownSortBy, label: string, className?: string) =>
@@ -279,6 +282,12 @@ const linkCell = (
 					size: "xs",
 					className: "max-w-full",
 					attributes: [
+						// Every row's button reads alike: its name says which row it links.
+						h.AriaLabel(
+							link === null
+								? `Link ${label} to a service`
+								: `Change the service of ${label}: ${link.serviceName}`,
+						),
 						h.Title(
 							link === null ? `Link ${label} to a service` : `Change the service of ${label}`,
 						),

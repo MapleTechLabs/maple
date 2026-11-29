@@ -12,6 +12,7 @@ import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colo
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/ui/dialog"
 import { Array as Arr, Option, Result, Schema } from "effect"
+import { AsyncData } from "foldkit"
 import { expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { PageOutMessage, type PageContext } from "../contract"
@@ -134,9 +135,10 @@ describe("linking cost to a service", () => {
 			given(populated({ groupBy: "resource" })),
 			resolveTheme,
 			expectView(role("columnheader", { name: "Service" })).toExist(),
-			expectView(role("button", { name: "storefront" })).toExist(),
+			expectView(role("button", { name: "Change the service of example-web: storefront" })).toExist(),
 			// example-docs is the only row with a link to make: "No resource" has no key to match.
-			expectView(role("button", { name: "Link" })).toExist(),
+			expectView(role("button", { name: "Link example-docs to a service" })).toExist(),
+			expectView(role("button", { name: "Link No resource to a service" })).not.toExist(),
 		)
 	})
 
@@ -234,8 +236,10 @@ describe("linking cost to a service", () => {
 			given(viewer),
 			resolveTheme,
 			expectView(text("storefront")).toExist(),
-			expectView(role("button", { name: "storefront" })).not.toExist(),
-			expectView(role("button", { name: "Link" })).not.toExist(),
+			expectView(
+				role("button", { name: "Change the service of example-web: storefront" }),
+			).not.toExist(),
+			expectView(role("button", { name: "Link example-docs to a service" })).not.toExist(),
 		)
 	})
 
@@ -245,7 +249,8 @@ describe("linking cost to a service", () => {
 			given(populated({ groupBy: "service" })),
 			resolveTheme,
 			expectView(text("Cost by service")).toExist(),
-			expectView(role("button", { name: "Link" })).not.toExist(),
+			expectView(role("columnheader", { name: "Service" })).toExist(),
+			expectView(role("button", { name: "Link storefront to a service" })).not.toExist(),
 		)
 	})
 	test("a link whose row is gone from the table stays listed, to change or remove", () => {
@@ -267,7 +272,9 @@ describe("linking cost to a service", () => {
 			resolveTheme,
 			expectView(role("table", { name: "Service links" })).toExist(),
 			expectView(text("retired-project")).toExist(),
-			expectView(role("button", { name: "legacy-api" })).toExist(),
+			expectView(
+				role("button", { name: "Change the service of retired-project: legacy-api" }),
+			).toExist(),
 		)
 	})
 
@@ -304,5 +311,25 @@ describe("linking cost to a service", () => {
 			resolveTheme,
 			expectView(role("checkbox", { name: "storefront" })).not.toExist(),
 		)
+	})
+	test("while the links are unread the table claims no link, and Try again reads a failed read again", () => {
+		const unread = populated({ groupBy: "resource" })
+		const pending = { ...unread, serviceLinks: AsyncData.Loading() }
+		scene(
+			{ update: pageUpdate, view },
+			given(pending),
+			resolveTheme,
+			expectView(role("columnheader", { name: "Resource" })).toExist(),
+			expectView(role("button", { name: "Link example-docs to a service" })).not.toExist(),
+		)
+		const failed = pageUpdate(
+			pending,
+			Message.CompletedLoadServiceLinks({ result: Result.fail(toLoadFailure("unread")) }),
+		).model
+		const retried = pageUpdate(failed, Message.ClickedRetry())
+		expect(Arr.map(retried.commands ?? [], ({ name }) => name)).toContain("FetchCostServiceLinks")
+		// A read that answered is not asked for again.
+		const answered = pageUpdate(unread, Message.ClickedRetry())
+		expect(Arr.map(answered.commands ?? [], ({ name }) => name)).not.toContain("FetchCostServiceLinks")
 	})
 })

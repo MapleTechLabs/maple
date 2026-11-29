@@ -325,10 +325,9 @@ export const linkedServiceOf = (
 	)
 }
 
-const LINES: ReadonlyArray<Line> = Arr.map(RAW_LINES, (entry) => ({
-	...entry,
-	service: linkedServiceOf(entry, LAB_SERVICE_LINKS),
-}))
+/** The lines with the services the org's links resolve them to. */
+const linesWith = (links: ReadonlyArray<CostServiceLink>): ReadonlyArray<Line> =>
+	Arr.map(RAW_LINES, (entry) => ({ ...entry, service: linkedServiceOf(entry, links) }))
 
 /** The day `offset` days before the lab's today, as `YYYY-MM-DD`. */
 const dayAt = (offset: number): string =>
@@ -364,11 +363,13 @@ type Request = Readonly<{
 	filters: CostFilters | undefined
 	/** Providers the lab's reader removed: their lines are in no read, whatever the filters say. */
 	without?: ReadonlyArray<CostProvider>
+	/** The links as the reader left them; the lab's own when absent. */
+	links?: ReadonlyArray<CostServiceLink>
 }>
 
 /** Each matching line with its charge on every day of the window (oldest first) and of the period before. */
 const windowOf = (request: Request) =>
-	Arr.flatMap(LINES, (entry, index) =>
+	Arr.flatMap(linesWith(request.links ?? LAB_SERVICE_LINKS), (entry, index) =>
 		matches(entry, request.filters) && !Arr.contains(request.without ?? [], entry.provider)
 			? [
 					{
@@ -649,6 +650,8 @@ export type LabSourceChanges = Readonly<{
 	github: Readonly<Record<string, boolean>>
 	vercel: boolean | null
 	planetScale: boolean | null
+	/** The org's service links as the reader left them; the lab's own when absent. */
+	links?: ReadonlyArray<CostServiceLink>
 }>
 
 /**

@@ -584,10 +584,19 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				timePreset: undefined,
 			}),
 		// `Load` asks again only for a read that failed; one that answered keeps its data.
-		ClickedRetry: () =>
-			chain<Model, Message>(requestSources(model, context, "Load"), (next) =>
+		ClickedRetry: () => {
+			const retried = chain<Model, Message>(requestSources(model, context, "Load"), (next) =>
 				requestData(next, context, "Load"),
-			),
+			)
+			// The links are asked for again only when their read failed: one that answered stands.
+			return AsyncData.isFailure(model.serviceLinks)
+				? {
+						...retried,
+						model: { ...retried.model, serviceLinks: AsyncData.Loading() },
+						commands: [...(retried.commands ?? []), FetchCostServiceLinks()],
+					}
+				: retried
+		},
 		// The defaults stay out of the URL.
 		PickedGroupBy: ({ groupBy }) =>
 			navigate(model, {
