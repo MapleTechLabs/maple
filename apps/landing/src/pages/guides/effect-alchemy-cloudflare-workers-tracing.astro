@@ -1,0 +1,475 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "requirements", text: "What you need" },
+    { depth: 2, slug: "trace", text: "Trace with OpenTelemetry" },
+    { depth: 2, slug: "release", text: "Report the release" },
+    { depth: 2, slug: "bundled-stacks", text: "Why the stack names the bundle" },
+    { depth: 2, slug: "source-maps", text: "Upload source maps with Alchemy" },
+    { depth: 3, slug: "matching", text: "Service, release and path" },
+    { depth: 3, slug: "map-size", text: "Maps over 10 MiB" },
+    { depth: 2, slug: "destinations", text: "Do you need a destination?" },
+    { depth: 3, slug: "destinations-alchemy", text: "Create destinations with Alchemy" },
+    { depth: 3, slug: "destinations-dashboard", text: "Or in the dashboard" },
+    { depth: 2, slug: "verify", text: "Verify and debug" },
+];
+
+const install = `npm install @maple-dev/alchemy`;
+
+const mapleFile = `// src/maple.ts
+import * as Maple from "@maple-dev/alchemy"
+
+export const Ingest = Maple.IngestKeys("ingest")`;
+
+const worker = `// src/worker.ts
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { Telemetry } from "@maple-dev/alchemy/telemetry"
+import { Config, Effect } from "effect"
+import { HttpServerResponse } from "effect/http"
+import { Ingest } from "./maple.ts"
+
+export const SERVICE_NAME = "api"
+
+// Plan-time only: the deployed bundle folds __ALCHEMY_RUNTIME__ to true and skips the env read.
+const props = Effect.gen(function* () {
+  if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
+  const release = yield* Config.String("GITHUB_SHA")
+  return { main: import.meta.url, env: { COMMIT_SHA: release } }
+})
+
+export default Cloudflare.Worker(
+  "api",
+  props,
+  Effect.gen(function* () {
+    const fetch = Effect.succeed(HttpServerResponse.text("Hello from Maple"))
+    return { fetch }
+  }).pipe(Effect.provide(Telemetry({ serviceName: SERVICE_NAME, ingestKey: Ingest }))),
+)`;
+
+const bundledStack = `Error: plan not found
+    at resolvePlan (file:///bundle/index-D3yLFpFl.js:1874:31887)
+    at file:///bundle/index-D3yLFpFl.js:2210:40212`;
+
+const stack = `// alchemy.run.ts
+import * as Alchemy from "alchemy"
+import * as Bundle from "alchemy/Bundle"
+import { Stack } from "alchemy/Stack"
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Maple from "@maple-dev/alchemy"
+import { Effect, Layer } from "effect"
+import Api, { SERVICE_NAME } from "./src/worker.ts"
+
+export default Alchemy.Stack(
+  "my-app",
+  {
+    providers: Layer.mergeAll(Cloudflare.providers(), Maple.providers()),
+    state: Cloudflare.state(),
+  },
+  Effect.gen(function* () {
+    const api = yield* Api
+
+    const stack = yield* Stack
+    const dir = yield* Bundle.outputDirectory({ stack: stack.name, stage: stack.stage, fqn: "api" })
+    yield* Maple.SourceMaps("api-sourcemaps", {
+      dir,
+      service: SERVICE_NAME,
+      release: process.env.GITHUB_SHA,
+      matchBy: "release",
+      after: api.versionId,
+    })
+
+    return { url: api.url }
+  }),
+)`;
+
+const deploy = `- run: npx alchemy deploy --stage prod --yes
+  env:
+    CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+    CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    MAPLE_API_KEY: \${{ secrets.MAPLE_API_KEY }}`;
+
+const excludeSources = `return {
+  main: import.meta.url,
+  env: { COMMIT_SHA: release },
+  build: { output: { sourcemapExcludeSources: true } },
+}`;
+
+const destinationsFile = `// src/destinations.ts
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Output from "alchemy/Output"
+import { Effect, Redacted } from "effect"
+import { Ingest } from "./maple.ts"
+
+export const Destinations = Effect.gen(function* () {
+  const ingest = yield* Ingest
+  // The same private ingest key Telemetry binds, as the header Cloudflare sends.
+  const authorization = Output.map(Output.asOutput(ingest.privateKey), (key) =>
+    Redacted.make(\`Bearer \${Redacted.value(key)}\`),
+  )
+
+  const traces = yield* Cloudflare.Workers.ObservabilityDestination("maple-traces", {
+    name: "maple-traces",
+    url: "https://ingest.maple.dev/v1/traces", // EU: https://ingest.eu.maple.dev/v1/traces
+    headers: { authorization },
+    logpushDataset: "opentelemetry-traces",
+  })
+  const logs = yield* Cloudflare.Workers.ObservabilityDestination("maple-logs", {
+    name: "maple-logs",
+    url: "https://ingest.maple.dev/v1/logs", // EU: https://ingest.eu.maple.dev/v1/logs
+    headers: { authorization },
+    logpushDataset: "opentelemetry-logs",
+  })
+
+  return { traces, logs }
+})`;
+
+const observabilityProps = `// src/worker.ts
+import { Destinations } from "./destinations.ts"
+
+const props = Effect.gen(function* () {
+  if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
+  const release = yield* Config.String("GITHUB_SHA")
+  const { traces, logs } = yield* Destinations
+  return {
+    main: import.meta.url,
+    env: { COMMIT_SHA: release },
+    observability: {
+      enabled: true,
+      traces: { enabled: true, destinations: [traces.slug] },
+      logs: { enabled: true, invocationLogs: true, destinations: [logs.slug] },
+    },
+  }
+})`;
+
+const observabilityByName = `observability: {
+  enabled: true,
+  traces: { enabled: true, destinations: ["maple-traces"] },
+  logs: { enabled: true, invocationLogs: true, destinations: ["maple-logs"] },
+}`;
+
+const faqs = [
+    {
+        question: "How do I trace a Cloudflare Worker written with Effect over OpenTelemetry?",
+        answer:
+            "Provide a telemetry layer on the Worker. With Alchemy and Maple that is Telemetry from @maple-dev/alchemy/telemetry: it records a server span for each request, attaches Effect logs and spans to it, and flushes after the response. A failure in the handler becomes an exception event with the stack trace on the span.",
+    },
+    {
+        question: "Does an Effect Worker need a Workers Observability destination?",
+        answer:
+            "Not for its own traces, logs or errors. The Telemetry layer exports those from inside the Worker straight to the ingest endpoint. A destination is still useful when you also want the spans the Workers runtime records itself, such as binding calls and outbound fetch calls, or console output.",
+    },
+    {
+        question: "Can Alchemy create Workers Observability destinations?",
+        answer:
+            "Yes. @alchemy.run/cloudflare has a Cloudflare.Workers.ObservabilityDestination resource that takes a name, the OTLP url, headers and a logpushDataset of opentelemetry-traces or opentelemetry-logs. A Worker references a destination by its slug in the observability prop, under traces.destinations or logs.destinations.",
+    },
+    {
+        question: "How do I upload a Cloudflare Worker's source maps with Alchemy?",
+        answer:
+            "Declare a Maple.SourceMaps resource in the stack. Point dir at the Worker's bundle directory from Bundle.outputDirectory, set service to the Worker's service name and release to the commit, set matchBy to release, and pass after: api.versionId so the upload runs after the Worker's build. It uploads on each deploy where the maps or the release changed.",
+    },
+    {
+        question: "Where does Alchemy write a Worker's source maps?",
+        answer:
+            "Alchemy bundles the Worker with hidden source maps into .alchemy/bundles/<stack>-<stage>-<worker id>. Each .map file sits beside its JS file and no sourceMappingURL comment ships. Bundle.outputDirectory returns that path.",
+    },
+    {
+        question: "How does an Alchemy Worker report its release?",
+        answer:
+            "Bind the commit into the Worker's env as COMMIT_SHA in the props effect, reading GITHUB_SHA at deploy time. The Effect SDK reports it as service.version. Pass the same value as release to Maple.SourceMaps, because the two must be equal for a frame to find its map.",
+    },
+    {
+        question: "How do I make an Alchemy Worker's source map smaller?",
+        answer:
+            "Set build.output.sourcemapExcludeSources to true in the Worker's props. That leaves sourcesContent out of the map and keeps the file, function and line mapping. Maple refuses a map over 10 MiB.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Effect + Alchemy Cloudflare Workers tracing | Maple"
+    description="Trace an Effect Worker deployed with Alchemy over OpenTelemetry, upload its source maps on deploy, and create Workers Observability destinations in code."
+    title="Effect and Alchemy on Cloudflare Workers: OpenTelemetry tracing"
+    lede="One layer traces an Effect Worker over OTLP. One resource in the Alchemy stack uploads its source maps, so error stacks name your files. Destinations for Cloudflare's own spans are optional, and Alchemy can create those too."
+    category="Cloudflare Workers"
+    readMinutes={10}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            A <strong>Cloudflare Worker</strong> has no long-lived process, so nothing exports spans in the background unless the runtime is asked to wait. It also ships as a bundle, so an error's stack trace names a position in a file like <code>index-D3yLFpFl.js</code>, not the file you wrote.
+        </p>
+        <p>
+            With Effect and Alchemy both problems are solved in the code you already have. The Worker gets a telemetry layer that exports OpenTelemetry data over OTLP, and the stack that deploys it uploads the bundle's source maps. This guide walks through both, then covers when a Workers Observability destination is worth adding. The examples send to Maple.
+        </p>
+        <div class="guide-callout">
+            <p class="guide-kicker">Not using Effect or Alchemy?</p>
+            <p>
+                For a plain Worker deployed with Wrangler, see <a href="/guides/cloudflare-workers-tracing">Cloudflare Workers tracing with OpenTelemetry</a>. It uses the OpenTelemetry JS SDK and the native OTLP export.
+            </p>
+        </div>
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>The <code>Telemetry</code> layer records a server span per request and flushes after the response. You write no flush code.</li>
+                <li>It exports from inside the Worker, so tracing needs no Workers Observability destination.</li>
+                <li>Inside a running Worker, <code>error.stack</code> always points at the bundle. The backend needs its own copy of the map.</li>
+                <li><code>Maple.SourceMaps</code> uploads the maps Alchemy already writes. The release must equal the Worker's <code>service.version</code>.</li>
+                <li>Keep each map under 10 MiB. <code>sourcemapExcludeSources</code> is usually enough.</li>
+                <li>A destination adds the runtime's own spans for bindings and subrequests. Alchemy can create it with <code>Cloudflare.Workers.ObservabilityDestination</code>.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="requirements" class="scroll-mt-24">
+        <h2>What you need</h2>
+        <ul class="guide-list">
+            <li>An Alchemy stack that deploys the Worker, with <code>alchemy</code> and <code>@alchemy.run/cloudflare</code> 2.0.0-beta.84 or later and <code>effect</code> 4. Earlier betas have no <code>Bundle.outputDirectory</code>, which the source map upload uses. This guide was written against 2.0.0-beta.87.</li>
+            <li><code>@maple-dev/alchemy</code> 0.8.0 or later.</li>
+            <li>A Maple API key from <strong>Settings → Keys</strong>, set as <code>MAPLE_API_KEY</code> where you run <code>alchemy deploy</code>. It must belong to an org admin, because <code>Maple.IngestKeys</code> reads the organization's ingest keys. It carries both the <code>ingest_keys:read</code> and <code>source_maps:write</code> scopes, or no scopes at all, which is full access.</li>
+            <li>A release id for each deploy that both the Worker and the upload can read. This guide uses the git commit, which GitHub Actions sets as <code>GITHUB_SHA</code>.</li>
+        </ul>
+        <Code code={install} lang="shell" />
+        <p>
+            For an EU organization, also set <code>MAPLE_API_URL=https://api.eu.maple.dev</code> for the deploy and pass <code>endpoint: "https://ingest.eu.maple.dev"</code> to <code>Telemetry</code>.
+        </p>
+    </section>
+
+    <section id="trace" class="scroll-mt-24">
+        <h2>Trace an Effect Worker with OpenTelemetry</h2>
+        <p>
+            The Effect SDK records spans and logs and sends them as OTLP over HTTP. On an Alchemy Worker it comes as one layer, <code>Telemetry</code>. Declare the ingest key as a resource, then provide the layer:
+        </p>
+        <Code title="src/maple.ts" code={mapleFile} lang="typescript" />
+        <Code title="src/worker.ts" code={worker} lang="typescript" />
+        <p>
+            <code>Telemetry</code> records a server span for each request, attaches Effect logs and spans to it, and flushes after the response. A failure in the handler becomes an <code>exception</code> event with <code>exception.stacktrace</code> on the span, which is what Maple turns into an issue.
+        </p>
+        <p>Three details:</p>
+        <ul class="guide-list">
+            <li><strong>The key is bound for you.</strong> <code>ingestKey: Ingest</code> binds the organization's private ingest key onto the Worker as the <code>MAPLE_INGEST_KEY</code> secret at deploy time. If that secret is already set another way, call <code>Telemetry</code> without <code>ingestKey</code>.</li>
+            <li><strong>Import from the subpath.</strong> <code>Telemetry</code> is exported from <code>@maple-dev/alchemy/telemetry</code>, not from the package root.</li>
+            <li><strong>Your spans join the request.</strong> Anything you wrap in <code>Effect.withSpan</code> inside the handler is a child of the request's server span.</li>
+        </ul>
+        <p>
+            Every SDK option is listed in <a href="/docs/sdks/effect-cloudflare">Effect SDK on Cloudflare Workers</a>.
+        </p>
+    </section>
+
+    <section id="release" class="scroll-mt-24">
+        <h2>Report the release as service.version</h2>
+        <p>
+            Source maps are matched by release, so the Worker has to say which release it is. The SDK sets <code>service.version</code> from the first of:
+        </p>
+        <ol class="guide-list">
+            <li>The <code>serviceVersion</code> option.</li>
+            <li><code>service.version</code> in <code>attributes</code> or in the <code>OTEL_RESOURCE_ATTRIBUTES</code> env var.</li>
+            <li>A commit SHA in the Worker's env: <code>COMMIT_SHA</code>, <code>RAILWAY_GIT_COMMIT_SHA</code>, <code>VERCEL_GIT_COMMIT_SHA</code>, <code>CF_PAGES_COMMIT_SHA</code> or <code>RENDER_GIT_COMMIT</code>.</li>
+        </ol>
+        <p>
+            The <code>props</code> effect above uses the third. It reads <code>GITHUB_SHA</code> at deploy time and binds it as <code>COMMIT_SHA</code>, so the Worker's spans carry the commit as <code>service.version</code>. The read sits behind the <code>__ALCHEMY_RUNTIME__</code> check because <code>props</code> is also part of the deployed bundle, where there is no <code>GITHUB_SHA</code> to read.
+        </p>
+        <p>
+            A deploy without <code>GITHUB_SHA</code> fails on the <code>Config.String</code> read. Set it for local deploys too, for example <code>GITHUB_SHA=$(git rev-parse HEAD)</code>. If you use your own release ids instead of commits, bind that value as <code>COMMIT_SHA</code> and upload under the same value.
+        </p>
+        <p>
+            A deploy where only the commit changed still gets maps. Reading Alchemy 2.0.0-beta.87, a changed <code>env</code> value counts as a change to the Worker, and updating the Worker bundles it again, so the maps are on disk for the upload. We read that in the source and have not measured it in a deploy.
+        </p>
+    </section>
+
+    <section id="bundled-stacks" class="scroll-mt-24">
+        <h2>Why the stack trace names the Alchemy bundle</h2>
+        <p>
+            Alchemy deploys the Worker as a bundle: your files, Effect and every other dependency in a few JavaScript files with hashed names. A failure's stack is built from what is running, so it names the bundle:
+        </p>
+        <Code title="Illustrative" code={bundledStack} output />
+        <p>
+            The stack on the span's <code>exception</code> event is that same string. The backend has to map it back, with a map you upload. The <a href="/guides/cloudflare-workers-tracing#bundled-stacks">Wrangler guide</a> explains why Cloudflare's own source map upload does not change this.
+        </p>
+    </section>
+
+    <section id="source-maps" class="scroll-mt-24">
+        <h2>Upload a Worker's source maps with Alchemy</h2>
+        <p>
+            Alchemy bundles the Worker with source maps on and hidden: each <code>.map</code> file sits beside its JS file and no <code>sourceMappingURL</code> comment ships. It writes the bundle to <code>.alchemy/bundles/&lt;stack&gt;-&lt;stage&gt;-&lt;worker id&gt;</code>, and <code>Bundle.outputDirectory</code> returns that path. Point <code>Maple.SourceMaps</code> at it:
+        </p>
+        <Code title="alchemy.run.ts" code={stack} lang="typescript" />
+        <ul class="guide-list">
+            <li><code>fqn</code> is the Worker's id, the first argument to <code>Cloudflare.Worker</code>, for a Worker declared at the top level of the stack. For a Worker inside a namespace it is the namespace path and the id joined with <code>/</code>.</li>
+            <li><code>service</code> is the <code>serviceName</code> you passed to <code>Telemetry</code>.</li>
+            <li><code>matchBy: "release"</code> is required, because Worker telemetry reports no debug ids.</li>
+            <li><code>after: api.versionId</code> orders the upload after the Worker's build and deploy.</li>
+        </ul>
+        <p>
+            Deploy from CI with the API key in the environment. GitHub Actions sets <code>GITHUB_SHA</code> itself. <code>--yes</code> approves the plan, which a deploy without a terminal needs:
+        </p>
+        <Code code={deploy} lang="yaml" />
+        <p>
+            The resource uploads only when the maps, service, release, prefix or <code>matchBy</code> changed. A deploy that skips an unchanged build finds no maps on disk, logs a warning and uploads nothing. The next deploy that builds uploads them. Removing the resource deletes no maps, because errors from earlier releases still need them.
+        </p>
+        <div class="guide-callout">
+            <p class="guide-kicker">Not yet confirmed end to end</p>
+            <p>
+                This upload mirrors the setup Maple runs on one of its own Workers. We have not yet confirmed a mapped stack from that Worker in production, so run the <a href="#verify">verify steps</a> after your first deploy.
+            </p>
+        </div>
+
+        <h3 id="matching" class="scroll-mt-24">What has to line up: service, release and path</h3>
+        <p>
+            Worker telemetry reports no debug ids, so Maple picks a map by three values. Each has one source on the Worker and one on the upload:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Value</th><th>On the error</th><th>On the upload</th></tr></thead>
+                <tbody>
+                    <tr><td>Service</td><td><code>service.name</code>, from <code>serviceName</code></td><td><code>service</code></td></tr>
+                    <tr><td>Release</td><td><code>service.version</code>, from <code>COMMIT_SHA</code></td><td><code>release</code></td></tr>
+                    <tr><td>Path</td><td>The file path in the stack frame</td><td>The JS file's path inside the bundle directory</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Service and release both come from values you set, and both sides here read <code>GITHUB_SHA</code>. A Worker deployed without <code>COMMIT_SHA</code> reports no <code>service.version</code> and gets no mapped frames, whatever was uploaded.
+        </p>
+        <p>
+            Each JS file uploads under its path inside the bundle directory, such as <code>index-D3yLFpFl.js</code>, and Maple matches a frame whose path ends with that. On one of Maple's own Workers, production frames read <code>file:///bundle/scheduled-D3yLFpFl.js:1874:31887</code>, which ends with the uploaded path, so no <code>urlPrefix</code> is set. That is one Worker. Check yours in the issue's <strong>Raw</strong> stack, and set <code>urlPrefix</code> if the path there has a directory the uploaded one lacks. The matching rules are covered in more depth in the <a href="/guides/cloudflare-workers-tracing#matching">Wrangler guide</a>.
+        </p>
+
+        <h3 id="map-size" class="scroll-mt-24">Maps over 10 MiB: sourcemapExcludeSources</h3>
+        <p>
+            Maple refuses a map over 10 MiB, and <code>Maple.SourceMaps</code> skips such a map with a warning. An Effect Worker bundles many dependencies and can pass that size. Leave the embedded source files out in the Worker's props:
+        </p>
+        <Code code={excludeSources} lang="typescript" />
+        <p>
+            Frames still map to your file, function and line, but the issue page shows no code around the line. On one of Maple's own Workers this took the main chunk's map from 12.8 MB to 2.7 MB.
+        </p>
+    </section>
+
+    <section id="destinations" class="scroll-mt-24">
+        <h2>Do you need a Workers Observability destination?</h2>
+        <p>
+            Cloudflare can export a Worker's telemetry by itself. You create a <strong>destination</strong>, a named OTLP endpoint with its headers, and the Workers runtime sends the spans and logs it records there. That is a second, separate source from the <code>Telemetry</code> layer.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>You want</th><th>Destination needed?</th></tr></thead>
+                <tbody>
+                    <tr><td>A trace per request, with your Effect spans and logs</td><td>No. <code>Telemetry</code> exports them from inside the Worker</td></tr>
+                    <tr><td>Errors as issues, with source mapped stacks</td><td>No. The stack and <code>service.version</code> come from the SDK</td></tr>
+                    <tr><td>Spans the runtime records itself: binding calls such as KV, R2 and Durable Objects, and outbound <code>fetch</code> calls</td><td>Yes, a traces destination</td></tr>
+                    <tr><td><code>console</code> output and Cloudflare's invocation log for each request</td><td>Yes, a logs destination</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            So the layer alone is a complete setup. Add destinations when you want the runtime's view next to your own. Before you do:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Error noise.</strong> The runtime marks any non-2xx response as an error span, including a 404 from a bot.</li>
+            <li><strong>Service name.</strong> Cloudflare names the service after the Worker script, not after your <code>serviceName</code>.</li>
+            <li><strong>Billing.</strong> Cloudflare's export docs name no plan requirement, as of November 29, 2026. From December 1, 2026, the copy of logs and traces that Cloudflare stores counts toward the account's Observability usage, on Free and Paid plans. See <a href="https://developers.cloudflare.com/observability/pricing/" target="_blank" rel="noopener noreferrer">Cloudflare's pricing page</a>. Set <code>persist: false</code> on <code>traces</code> and <code>logs</code> to export without storing that copy.</li>
+        </ul>
+        <p>
+            Alchemy also ships its own <code>Cloudflare.Telemetry()</code> layer. Its source comments say it turns runtime traces on and mirrors <code>Effect.withSpan</code> into them. We have not tried it, alone or next to Maple's <code>Telemetry</code>.
+        </p>
+        <p>
+            We have not verified that the native export carries <code>exception.stacktrace</code> or lets you set <code>service.version</code>, and we have not verified that its spans share a trace ID with the SDK's. Treat it as an addition to the layer, not a replacement for it.
+        </p>
+
+        <h3 id="destinations-alchemy" class="scroll-mt-24">Create the destinations with Alchemy</h3>
+        <p>
+            Alchemy has a resource for this, <code>Cloudflare.Workers.ObservabilityDestination</code>. A destination carries one signal, so declare two. The header takes the private key from the same <code>Ingest</code> resource that <code>Telemetry</code> uses, so there is no second secret to manage:
+        </p>
+        <Code title="src/destinations.ts" code={destinationsFile} lang="typescript" />
+        <ul class="guide-list">
+            <li><code>url</code> is the full signal URL, ending in <code>/v1/traces</code> or <code>/v1/logs</code>.</li>
+            <li><code>logpushDataset</code> picks the signal: <code>opentelemetry-traces</code> or <code>opentelemetry-logs</code>.</li>
+            <li><code>name</code> and <code>logpushDataset</code> cannot change after creation. Changing either replaces the destination. <code>url</code>, <code>headers</code> and <code>enabled</code> update in place.</li>
+            <li>Cloudflare sends a test <code>POST</code> to the URL on create and on every update, and the endpoint has to answer 2xx. <code>skipPreflightCheck: true</code> skips the test on create only.</li>
+            <li>Destinations belong to the Cloudflare account. If one with the same name already exists and this stack did not create it, the deploy refuses to take it over unless you run it with <code>--adopt</code>.</li>
+        </ul>
+        <p>
+            Then reference them from the Worker's <code>observability</code> prop, by slug. Alchemy's field names are the Cloudflare API's in camelCase, so the optional keys are <code>headSamplingRate</code> and <code>persist</code>.
+        </p>
+        <Code title="src/worker.ts" code={observabilityProps} lang="typescript" />
+        <p>
+            Without an <code>observability</code> prop, Alchemy turns Workers Logs on and leaves traces off.
+        </p>
+
+        <div class="guide-callout">
+            <p class="guide-kicker">What Maple runs, and what it does not</p>
+            <p>
+                Maple's own stack creates a traces and a logs destination with this resource. Its asset Workers export logs through the logs destination and keep runtime traces off, because Cloudflare marks every non-2xx response as an error span and bot 404s would fill the error list. So the logs half of this example is a pattern we run, and the traces half is not. We have not deployed the example as printed, including the header built from <code>Ingest.privateKey</code>, so read the first deploy's plan.
+            </p>
+        </div>
+
+        <h3 id="destinations-dashboard" class="scroll-mt-24">Or create them in the Cloudflare dashboard</h3>
+        <p>
+            Destinations are account-wide, so one stack should own them. If several stacks or stages deploy to the same account, or the destinations already exist, create them once in the Cloudflare dashboard under the account-level <strong>Observability → Destinations</strong>. The <a href="/guides/cloudflare-workers-tracing#create-destinations">Wrangler guide</a> has the fields and the common failures. Then list them in each Worker's props:
+        </p>
+        <Code code={observabilityByName} lang="typescript" />
+        <p>
+            Alchemy takes a destination's slug, which Cloudflare derives from the name. Maple's destination named <code>maple-workers-logs</code> has that same string as its slug, so a lowercase, hyphenated name is the safe choice.
+        </p>
+    </section>
+
+    <section id="verify" class="scroll-mt-24">
+        <h2>Verify and debug</h2>
+        <ol class="guide-list">
+            <li>Deploy, then check the log for <code>Uploaded N source map(s) for api</code>.</li>
+            <li>List the maps with <code>GET /v2/source_maps?service=api&amp;version=&lt;commit&gt;</code>.</li>
+            <li>Make the Worker fail in a way that becomes an issue, for example a handler that dies with an error and answers 500.</li>
+            <li>In <strong>Explore → Traces</strong>, open the request's span. The span has an <code>exception</code> event, and its resource has <code>service.version</code> equal to the commit.</li>
+            <li>Open the issue in <strong>Errors</strong>. The stack trace shows <strong>Source mapped</strong> or <strong>Partly source mapped</strong>, with your original file, function and line on each mapped frame. <strong>Raw</strong> shows the stack as the Worker sent it.</li>
+        </ol>
+        <p>When a step fails:</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Symptom</th><th>Cause</th></tr></thead>
+                <tbody>
+                    <tr><td><code>Skipped the source map for …: it is over 10 MiB</code></td><td>Set <code>build.output.sourcemapExcludeSources: true</code> on the Worker</td></tr>
+                    <tr><td>A skipped map that says <code>matchBy: "release"</code> needs a release</td><td><code>release</code> was empty. With the props above a missing <code>GITHUB_SHA</code> fails the deploy earlier, on the <code>Config.String</code> read, so this only appears if the Worker gets its release another way</td></tr>
+                    <tr><td><code>No source maps in …</code></td><td>The Worker's build did not run in this deploy, or <code>fqn</code> does not name the Worker. Check that the bundle directory exists after a deploy that rebuilt the Worker</td></tr>
+                    <tr><td>Frames stay bundled</td><td><code>service.version</code> on the error differs from the uploaded release or is missing, or <code>service.name</code> differs from <code>service</code>. Compare the span's resource attributes with the <code>GET /v2/source_maps</code> listing</td></tr>
+                    <tr><td>Service and release match, frames still bundled</td><td>A frame's path in the <strong>Raw</strong> stack does not end with an uploaded path. Set <code>urlPrefix</code> to the part that is missing</td></tr>
+                    <tr><td>No issue to look at</td><td>The error never became an issue, such as a 4xx span with no exception attached. Fail with an error so the span carries an <code>exception</code> event</td></tr>
+                    <tr><td>Frames map but show no code</td><td>The map has no <code>sourcesContent</code>, which is expected with <code>sourcemapExcludeSources: true</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="guide-maple">
+            <p class="guide-kicker">Maple</p>
+            <h3>Set it up step by step</h3>
+            <p>The docs have this setup as a reference page, with every SDK option and the other resources Alchemy can manage next to the Worker.</p>
+            <div class="mt-6 flex flex-wrap gap-3">
+                <a href="/docs/guides/cloudflare-workers-alchemy" class="guide-button guide-button--primary">Worker with Alchemy and Effect</a>
+                <a href="/docs/iac/alchemy" class="guide-button">Alchemy</a>
+                <a href="/docs/errors/source-maps" class="guide-button">Source maps</a>
+            </div>
+        </div>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://developers.cloudflare.com/observability/export/opentelemetry/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Export to OpenTelemetry destinations</a></li>
+            <li><a href="https://developers.cloudflare.com/workers/observability/opentelemetry-export/" target="_blank" rel="noopener noreferrer">Cloudflare docs: OpenTelemetry export for Workers</a></li>
+            <li><a href="https://developers.cloudflare.com/observability/pricing/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Observability pricing</a></li>
+            <li><a href="https://opentelemetry.io/docs/specs/semconv/exceptions/exceptions-spans/" target="_blank" rel="noopener noreferrer">OpenTelemetry: Semantic conventions for exceptions on spans</a></li>
+            <li><a href="/guides/cloudflare-workers-tracing">Guide: Cloudflare Workers tracing with OpenTelemetry (Wrangler)</a></li>
+            <li><a href="/docs/guides/cloudflare-workers-alchemy">Maple docs: Cloudflare Worker with Alchemy and Effect</a></li>
+            <li><a href="/docs/sdks/effect-cloudflare">Maple docs: Effect SDK on Cloudflare Workers</a></li>
+            <li><a href="/docs/iac/alchemy">Maple docs: Alchemy</a></li>
+            <li><a href="/docs/guides/instrumentation-cloudflare-workers">Maple docs: Cloudflare Workers instrumentation (native export)</a></li>
+            <li><a href="/docs/errors/source-maps">Maple docs: Source maps</a></li>
+        </ul>
+    </section>
+</GuidePage>
