@@ -339,4 +339,19 @@ describe("mapleLocal", () => {
 		await waitFor(() => starts().length === 1)
 		expect(await browserEndpoint(server)).not.toBe(JSON.stringify(url))
 	})
+
+	it("starts one server when two dev servers in one process start on the same store at once", async () => {
+		const [first, second] = await Promise.all([startVite({}), startVite({})])
+		await waitFor(() => starts().length > 0)
+		await new Promise((r) => setTimeout(r, 500))
+		expect(starts()).toHaveLength(1)
+		expect(await browserEndpoint(second)).toBe(await browserEndpoint(first))
+
+		await first.close()
+		await new Promise((r) => setTimeout(r, 2_500))
+		expect(stops()).toEqual([])
+		await second.close()
+		await waitFor(() => stops().length > 0)
+		expect(stops()).toHaveLength(1)
+	}, 15_000)
 })

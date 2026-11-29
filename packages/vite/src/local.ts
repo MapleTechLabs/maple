@@ -155,6 +155,7 @@ const findRunning = (dataDir: string) =>
 	}).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
 interface Running {
+	readonly _tag: "Running"
 	readonly key: string
 	readonly url: string
 	/** Undefined for a server this process found already running: it is not ours to stop. */
@@ -163,11 +164,21 @@ interface Running {
 	readonly ready: Deferred.Deferred<void, MapleLocalStartError>
 	refs: number
 	pendingStop: Fiber.Fiber<void> | undefined
+	/** `Stopping` once the grace stop has fired: it left the registry and takes no new leases. */
+	state: "Running" | "Stopping"
+}
+
+/** Holds the key while one acquirer starts or adopts a server; the others wait on `result`. */
+interface Starting {
+	readonly _tag: "Starting"
+	/** Leases taken while starting, handed to the server once it is up. */
+	refs: number
+	readonly result: Deferred.Deferred<Running, MapleLocalStartError>
 }
 
 // Shared across plugin instances: a Vite restart reloads the config and makes a new plugin, but this
 // module stays loaded from node_modules.
-const registry = new Map<string, Running>()
+const registry = new Map<string, Starting | Running>()
 
 let exitHookInstalled = false
 const stopOnExit = () => {
@@ -175,7 +186,9 @@ const stopOnExit = () => {
 	exitHookInstalled = true
 	// SIGTERM lets the server checkpoint and close its store; it carries on after this process exits.
 	process.once("exit", () =>
-		Arr.forEach(Arr.fromIterable(registry.values()), (r) => r.child?.kill("SIGTERM")),
+		Arr.forEach(Arr.fromIterable(registry.values()), (r) => {
+			if (r._tag === "Running") r.child?.kill("SIGTERM")
+		}),
 	)
 }
 
@@ -302,48 +315,93 @@ const startServer = (options: MapleLocalOptions, root: string, key: string) =>
 			Effect.flatMap((exit) => Deferred.done(ready, exit)),
 			Effect.forkDetach,
 		)
-		return { key, url, child, ready, refs: 0, pendingStop: undefined } satisfies Running
+		return {
+			_tag: "Running",
+			key,
+			url,
+			child,
+			ready,
+			refs: 0,
+			pendingStop: undefined,
+			state: "Running",
+		} satisfies Running
 	})
 
 const adopt = (key: string, url: string) =>
 	Effect.gen(function* () {
 		const ready = yield* Deferred.make<void, MapleLocalStartError>()
 		yield* Deferred.succeed(ready, undefined)
-		return { key, url, child: undefined, ready, refs: 0, pendingStop: undefined } satisfies Running
+		return {
+			_tag: "Running",
+			key,
+			url,
+			child: undefined,
+			ready,
+			refs: 0,
+			pendingStop: undefined,
+			state: "Running",
+		} satisfies Running
 	})
 
-const acquire = (options: MapleLocalOptions, root: string) =>
+/** Takes a lease on `running` before any yield, so a grace stop that fires meanwhile keeps it. */
+const lease = (running: Running) =>
+	Effect.gen(function* () {
+		running.refs += 1
+		const pending = running.pendingStop
+		running.pendingStop = undefined
+		if (pending !== undefined) yield* Fiber.interrupt(pending)
+		return running
+	})
+
+/** Claims `key` with a `Starting` entry, then starts or adopts its server. */
+const startFor = (options: MapleLocalOptions, root: string, key: string, dataDir: string) =>
+	Effect.gen(function* () {
+		const starting: Starting = { _tag: "Starting", refs: 1, result: Deferred.makeUnsafe() }
+		registry.set(key, starting)
+		const exit = yield* Effect.gen(function* () {
+			const adopted = options.mode === "memory" ? Option.none<string>() : yield* findRunning(dataDir)
+			return Option.isSome(adopted)
+				? yield* adopt(key, adopted.value)
+				: yield* startServer(options, root, key)
+		}).pipe(Effect.exit)
+		if (exit._tag === "Success") {
+			exit.value.refs = starting.refs
+			if (registry.get(key) === starting) registry.set(key, exit.value)
+		} else if (registry.get(key) === starting) registry.delete(key)
+		yield* Deferred.done(starting.result, exit)
+		return yield* exit
+	})
+
+const acquire = (
+	options: MapleLocalOptions,
+	root: string,
+): Effect.Effect<Running, MapleLocalStartError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const memory = options.mode === "memory"
 		const dataDir = resolve(root, options.dataDir ?? ".maple/local/data")
 		const key = memory ? `memory:${root}` : dataDir
 		const existing = registry.get(key)
-		const child = existing?.child
-		// A server stopped by a signal has only `signalCode` set. One another process started is ours
-		// only to use, so ask its discovery file again whether it still runs.
-		const stillRunning =
-			existing !== undefined && child === undefined
-				? yield* findRunning(dataDir)
-				: Option.none<string>()
-		const alive =
-			existing === undefined
-				? false
-				: child === undefined
-					? Option.contains(stillRunning, existing.url)
-					: child.exitCode === null && child.signalCode === null
-		if (existing !== undefined && alive) {
-			if (existing.pendingStop !== undefined) yield* Fiber.interrupt(existing.pendingStop)
-			existing.pendingStop = undefined
+		if (existing === undefined) return yield* startFor(options, root, key, dataDir)
+		if (existing._tag === "Starting") {
 			existing.refs += 1
-			return existing
+			return yield* Deferred.await(existing.result)
 		}
-		const adopted = memory ? Option.none<string>() : yield* findRunning(dataDir)
-		const running: Running = Option.isSome(adopted)
-			? yield* adopt(key, adopted.value)
-			: yield* startServer(options, root, key)
-		running.refs += 1
-		registry.set(key, running)
-		return running
+		const child = existing.child
+		if (child !== undefined) {
+			// A server stopped by a signal has only `signalCode` set.
+			if (child.exitCode === null && child.signalCode === null) return yield* lease(existing)
+			existing.state = "Stopping"
+			return yield* startFor(options, root, key, dataDir)
+		}
+		// One another process started is ours only to use, so ask its discovery file again whether it
+		// still runs, holding a lease meanwhile.
+		yield* lease(existing)
+		const stillRunning = yield* findRunning(dataDir)
+		if (Option.contains(stillRunning, existing.url)) return existing
+		existing.refs -= 1
+		existing.state = "Stopping"
+		if (registry.get(key) === existing) registry.delete(key)
+		return yield* acquire(options, root)
 	})
 
 /** Releases one dev server's lease on exactly the server it acquired, which a restart may have
@@ -356,6 +414,7 @@ const release = (running: Running) =>
 			Effect.andThen(
 				Effect.sync(() => {
 					if (running.refs > 0) return
+					running.state = "Stopping"
 					if (registry.get(running.key) === running) registry.delete(running.key)
 					running.child?.kill("SIGTERM")
 					if (envOwner === running) restoreServerEnv()
