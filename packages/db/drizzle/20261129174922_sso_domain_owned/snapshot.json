@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "991b5efc86d1ed209d2951b93f6f792ed1a442789d3291b8d9dd34e9112d1376",
+	"id": "1172a8aecaefd354801051987dc89c6050ceeb428e46aa29a6c32432d4c7c42b",
 	"prevIds": [
-		"716a04c73406d311602299cafcd2f7848f3712ddee2676b74d5ba3a651804576"
+		"63cb3a20cb3103ed829799951f0f3ad9c8d9dcca01d5e121ddc116deb5691942"
 	],
 	"entities": [
 		{
@@ -9366,8 +9366,18 @@
 		{
 			"kind": "column",
 			"table": "error_issue_pull_requests",
-			"name": "link_source",
+			"name": "provider_updated_at",
 			"position": 13,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "error_issue_pull_requests",
+			"name": "link_source",
+			"position": 14,
 			"type": "text",
 			"notNull": true,
 			"default": null,
@@ -9377,7 +9387,7 @@
 			"kind": "column",
 			"table": "error_issue_pull_requests",
 			"name": "linked_by_actor_id",
-			"position": 14,
+			"position": 15,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -9387,7 +9397,7 @@
 			"kind": "column",
 			"table": "error_issue_pull_requests",
 			"name": "created_at",
-			"position": 15,
+			"position": 16,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -9397,7 +9407,7 @@
 			"kind": "column",
 			"table": "error_issue_pull_requests",
 			"name": "updated_at",
-			"position": 16,
+			"position": 17,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
