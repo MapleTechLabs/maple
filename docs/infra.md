@@ -10,9 +10,12 @@ order not to break the code; incidents, measurements and retired designs live in
 `apps/ai` hosts every agent surface: the MCP transport and its tools, and the `ChatSession`
 Durable Object, which runs every investigation (its autonomous pass and the follow-up
 conversation on its page), pull request review, and the Slack/Discord bot's threads.
-`apps/api` keeps the hostname and forwards `/mcp`, `/api/chat/*` and `/internal/chat/*` to it
-over a service binding, so the OAuth issuer and the RFC 8707 resource identifiers never move
-off api's origin.
+Those paths stay on api's hostname, so the OAuth issuer and the RFC 8707 resource identifiers
+never move off api's origin. On deployed stages maple-ai claims them as zone routes on that
+hostname (`@maple/infra/ai-routes`), which Cloudflare runs ahead of api's custom domain, so a
+`/mcp` call never wakes an api isolate. Where no route exists (dev stages, api's workers.dev URL)
+`apps/api` forwards the same paths over its service binding, and the security audit's writes
+always go that way, since a route cannot match a method.
 
 Two things a future change here needs to know:
 

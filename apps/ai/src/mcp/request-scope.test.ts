@@ -160,7 +160,6 @@ const isolate = async () => {
 			),
 		)
 		return {
-			builtHeader: response.headers.get("x-maple-ai-mcp-tools-built"),
 			body: await response.json(),
 		}
 	}
@@ -207,17 +206,14 @@ describe("MCP tool calls on one isolate", () => {
 })
 
 describe("MCP tools from the generated descriptors", () => {
-	it("lists what the registry generates, and builds the tool graph on the first call only", async () => {
+	it("lists what the registry generates, and calls through the generated tool graph", async () => {
 		const { callTool, send } = await isolate()
 
 		const listed = await send("list", "tools/list", {})
-		const first = await send("first", "tools/call", { name: "list_dashboards", arguments: {} })
-		const second = await send("second", "tools/call", { name: "list_dashboards", arguments: {} })
 
-		expect({
-			tools: Schema.decodeUnknownSync(ToolsListBody)(listed.body).result.tools,
-			built: [listed.builtHeader, first.builtHeader, second.builtHeader],
-		}).toEqual({ tools: await Effect.runPromise(listMcpTools), built: [null, "1", null] })
+		expect(Schema.decodeUnknownSync(ToolsListBody)(listed.body).result.tools).toEqual(
+			await Effect.runPromise(listMcpTools),
+		)
 		// Decoding, typed failures and rendering still run through the registry on a call.
 		const invalid = await callTool("invalid", "get_dashboard", {})
 		const missing = await callTool("missing", "get_dashboard", { dashboard_id: "dsh_missing" })

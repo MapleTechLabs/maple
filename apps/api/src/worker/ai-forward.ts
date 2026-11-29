@@ -1,36 +1,29 @@
 /**
  * Forwarding the agent surfaces to maple-ai.
  *
- * The api keeps the hostname and hands `/mcp` and the chat paths to the AI
- * Worker over a service binding, which is what keeps `/mcp`'s OAuth issuer and
- * its RFC 8707 resource identifiers on this origin — moving them would
- * invalidate every registered MCP client.
+ * maple-ai serves `/mcp` and the chat paths on api's hostname, which is what
+ * keeps `/mcp`'s OAuth issuer and its RFC 8707 resource identifiers on this
+ * origin. Deployed stages reach it by zone route (`@maple/infra/ai-routes`);
+ * this forward over the service binding covers the rest.
  *
  * Its own module because the path predicate is the contract between the two
  * Workers and is worth testing without building a route graph. The binding
  * itself arrives already narrowed, as the `AiWorkerFetcher` port.
  */
-import { ISOLATE_AGE_HEADER, ISOLATE_ORDINAL_HEADER, MCP_TOOLS_BUILT_HEADER } from "@maple/infra/isolate-age"
+import { isAiRoutedPath } from "@maple/infra/ai-routes"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Option, String as Str } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
 
 /**
- * The paths maple-ai serves.
- *
- * `/mcp` is matched exactly rather than by prefix so a future `/mcp-something`
- * on this origin is not silently swallowed. Kept in step with
- * `MapleAiApi` and the AI Worker's raw routers: anything this misses 404s from
- * api's own router, and anything it over-matches never reaches api's routes at
- * all.
+ * The paths maple-ai serves. On deployed stages a zone route sends all but the
+ * security audit straight to maple-ai, so this forward carries them only where no
+ * route exists (dev stages, workers.dev). Routes cannot match a method, so the
+ * security audit's writes always come through here.
  */
 export const forwardsToAi = (method: string, path: string): boolean =>
-	path === "/mcp" ||
-	Str.startsWith("/mcp/")(path) ||
-	Str.startsWith("/api/chat/")(path) ||
-	Str.startsWith("/internal/chat/")(path) ||
-	Str.startsWith("/internal/mcp/")(path) ||
+	isAiRoutedPath(path) ||
 	(Str.startsWith("/api/security-audit/")(path) && !servesSecurityAuditRead(method, path))
 
 /**
@@ -50,34 +43,6 @@ export const aiUnavailableResponse = (): HttpServerResponse.HttpServerResponse =
 /** The W3C header carrying this hop's span, sampled flag included, as `apps/web`'s fetch wrapper writes it. */
 const traceparentOf = (span: { readonly traceId: string; readonly spanId: string }): string =>
 	`00-${span.traceId}-${span.spanId}-01`
-
-const headerNumber = (response: HttpServerResponse.HttpServerResponse, name: string): Option.Option<number> =>
-	Option.filter(Option.fromNullishOr(response.headers[name]).pipe(Option.map(Number)), Number.isFinite)
-
-/**
- * maple-ai's isolate stamp, moved from its response onto this span. A cold maple-ai isolate's
- * startup CPU shows only here, since workerd's clock stands still while maple-ai's span runs.
- * So does the CPU of the `/mcp` request that built maple-ai's tool executor.
- */
-const recordAiIsolate = (response: HttpServerResponse.HttpServerResponse) =>
-	Effect.gen(function* () {
-		const ordinal = headerNumber(response, ISOLATE_ORDINAL_HEADER)
-		const ageMs = headerNumber(response, ISOLATE_AGE_HEADER)
-		if (Option.isSome(ordinal) && Option.isSome(ageMs)) {
-			yield* Effect.annotateCurrentSpan({
-				"maple.ai.isolate.request_ordinal": ordinal.value,
-				"maple.ai.isolate.age_ms": ageMs.value,
-			})
-		}
-		if (response.headers[MCP_TOOLS_BUILT_HEADER] === "1") {
-			yield* Effect.annotateCurrentSpan("maple.ai.mcp.tools_built", true)
-		}
-		return response.pipe(
-			HttpServerResponse.removeHeader(ISOLATE_ORDINAL_HEADER),
-			HttpServerResponse.removeHeader(ISOLATE_AGE_HEADER),
-			HttpServerResponse.removeHeader(MCP_TOOLS_BUILT_HEADER),
-		)
-	})
 
 /**
  * Forward one request to maple-ai and answer with its response.
@@ -117,10 +82,7 @@ export const forwardToAi = (
 				return new Request(web, { headers })
 			},
 		})
-		const response = yield* Cloudflare.fromCloudflareFetcher(fetcher).fetch(
-			HttpServerRequest.fromWeb(forwarded),
-		)
-		return yield* recordAiIsolate(response)
+		return yield* Cloudflare.fromCloudflareFetcher(fetcher).fetch(HttpServerRequest.fromWeb(forwarded))
 	}).pipe(
 		Effect.catch((error) =>
 			Effect.logError("Forwarding to the AI worker failed", error).pipe(

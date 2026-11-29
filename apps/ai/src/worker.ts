@@ -1,9 +1,11 @@
 /**
  * The AI Worker (alchemy single-module form): the MCP server, the chat agent and
- * its Durable Object, which share the tool registry in-process. api forwards
- * `/mcp` and chat here so the OAuth issuer and resource ids stay on api's origin.
+ * its Durable Object, which share the tool registry in-process. `/mcp` and chat are
+ * served on api's hostname, by zone route where it has one, so the OAuth issuer and
+ * resource ids stay on api's origin.
  * Heavy graphs stay behind dynamic imports (startup CPU limit, error 10021).
  */
+import { aiZoneRoutes } from "@maple/infra/ai-routes"
 import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
@@ -42,8 +44,10 @@ const props = Effect.gen(function* () {
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("ai", stack),
-		// No public hostname: reached only over api's service binding.
+		// No hostname of its own. Its paths on api's hostname run here by zone route, ahead of
+		// api's custom domain, so they skip api's isolate; stages without one go through api's forward.
 		workersDev: false,
+		...(stack.domains.api !== undefined && { routes: aiZoneRoutes(stack.domains.api) }),
 		// Same as api: keeps DB graph init off the first Postgres dial (docs/infra.md).
 		build: { output: { strictExecutionOrder: false } },
 		// A security-audit Workflow step is one agent run that parses up to 20 minutes of streamed
