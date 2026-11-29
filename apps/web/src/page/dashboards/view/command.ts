@@ -256,6 +256,8 @@ export const WatchGridHandles = Mount.defineStream("WatchDashboardGridHandles", 
 						if (!(event instanceof KeyboardEvent)) return
 						const target = handleCellOf(element, event.target, GRIP)
 						if (target === null) return
+						// A move the model ended (edit mode left, grip unmounted without a blur) frees the session.
+						if (!element.hasAttribute("data-keyboard-moving")) session.pickedUp = ""
 						const isPickKey = event.key === " " || event.key === "Enter"
 						if (session.pickedUp === "" ? !isPickKey : session.pickedUp !== target.widgetId)
 							return

@@ -41,7 +41,7 @@ import {
 	SaveRefreshInterval,
 	SaveTimeRange,
 } from "./command"
-import { cancelStaleGesture, gestureStep } from "./gesture"
+import { cancelStaleGesture, endMovesOutsideEdit, gestureStep } from "./gesture"
 import { receiveLayoutWrite, retryLayoutWrite, settleLayoutWrite } from "./layout-commit"
 import { Message } from "./message"
 import type { Model, Snapshot } from "./model"
@@ -152,7 +152,10 @@ const isRangeMoved = (before: Model, after: Model): boolean => {
 }
 
 /** A `var-*` change re-plans the tiles that read the variable; a `range` change reads the clock first. */
-export const routeChanged = (model: Model, route: Route, context: PageContext): Return => {
+export const routeChanged = (model: Model, route: Route, context: PageContext): Return =>
+	endMovesOutsideEdit(routeStep(model, route, context), context)
+
+const routeStep = (model: Model, route: Route, context: PageContext): Return => {
 	const next = { ...model, search: route.search }
 	if (isRangeMoved(model, next))
 		return { model: { ...next, clockRead: "Navigation" }, commands: [ReadClock()] }
@@ -579,6 +582,9 @@ const titleSubmit = (model: Model, context: PageContext): Return => {
 }
 
 export const update = (model: Model, message: Message, context: PageContext): Return =>
+	endMovesOutsideEdit(updateStep(model, message, context), context)
+
+const updateStep = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		UpdatedDashboard: (updated) =>
 			updated.orgId === context.orgId
