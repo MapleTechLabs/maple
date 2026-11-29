@@ -187,9 +187,6 @@ export const TrackAgentEvent = Command.define("TrackOnboardingAgentEvent", {
 export const isRunOpen = (run: V2OnboardingAgentRun): boolean =>
 	run.status === "waiting_for_agent" || run.status === "in_progress"
 
-/** The connect step's poll reads the run only while one is open. */
-export const isPolling = (model: Model): boolean => model.run !== null && isRunOpen(model.run)
-
 /**
  * Whether a poll reads the run: an open one, or none known yet until a read says there is none
  * (a failed read retries; a 404 waits for a copy, so the console is not a 404 every 5 seconds).
