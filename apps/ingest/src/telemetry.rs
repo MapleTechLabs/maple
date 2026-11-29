@@ -16,7 +16,7 @@ use crate::otel::{
 use crate::outbound;
 use crate::retention::{RetentionSignal, MAX_RETENTION_DAYS};
 use crate::row_budget::{self, json_len, RowEstimate, RowPiece, RowPlan};
-use crate::wal_store::{ClaimRelease, OrphanedSegment, OwnerClaim, WalSegmentStore};
+use crate::wal_store::{ClaimRelease, OrphanedSegment, OwnerClaim, SegmentFence, WalSegmentStore};
 use bytes::Bytes;
 use chrono::Utc;
 use crc32fast::Hasher as Crc32;
@@ -3370,6 +3370,32 @@ async fn run_owner_heartbeat(store: Arc<WalSegmentStore>, interval: Duration) {
     }
 }
 
+/// What one export pass did with its batch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ExportPass {
+    Done,
+    /// Stopped before advancing the cursor; the batch is sent again.
+    Fenced,
+}
+
+/// How often a held export rechecks whether the owner's heartbeat landed.
+const UPLOAD_FENCE_RECHECK: Duration = Duration::from_secs(1);
+
+/// Resolves once the owner is fenced and one of `segments` was uploaded. A
+/// segment can be uploaded mid-export, so a fence alone is checked again later.
+async fn until_uploads_fenced(store: &WalSegmentStore, lane_key: &str, segments: &[u64]) {
+    loop {
+        store.until_fenced().await;
+        if segments
+            .iter()
+            .any(|seq| store.segment_fence(lane_key, *seq) != SegmentFence::Live)
+        {
+            return;
+        }
+        sleep(UPLOAD_FENCE_RECHECK).await;
+    }
+}
+
 /// Uploads tried for one sealed segment before it is left local-only.
 const SEGMENT_SHIP_ATTEMPTS: u32 = 3;
 
@@ -4067,7 +4093,15 @@ impl ExportWorker {
                 span.add_link(link);
             }
             let span_handle = span.clone();
-            if let Err(error) = self.export_and_mark(frames).instrument(span).await {
+            let exported = async {
+                loop {
+                    // Fenced mid-export: wait out the fence and send the batch again.
+                    if self.export_and_mark(&frames).await? == ExportPass::Done {
+                        return Ok::<(), String>(());
+                    }
+                }
+            };
+            if let Err(error) = exported.instrument(span).await {
                 // The WAL cursor did not advance and the batch is gone from memory:
                 // it is exported again only if a restart replays the lane before a
                 // later batch moves the cursor past it. A destination drop is Ok.
@@ -4085,9 +4119,9 @@ impl ExportWorker {
                   cursor — splitting it would thread the frame slice and the shed counters \
                   through helpers that have no meaning apart from it"
     )]
-    async fn export_and_mark(&self, frames: Vec<QueuedFrame>) -> Result<(), String> {
+    async fn export_and_mark(&self, frames: &[QueuedFrame]) -> Result<ExportPass, String> {
         if frames.is_empty() {
-            return Ok(());
+            return Ok(ExportPass::Done);
         }
         // A lane only ever carries one destination, so the cursor (a single
         // offset per lane) tracks a single export stream. This invariant is what
@@ -4099,6 +4133,7 @@ impl ExportWorker {
             "lane {} received a frame for the wrong destination",
             self.lane
         );
+        let (fence_watch, ceded) = self.wait_for_upload_fence(frames).await;
         // Oldest frame first: one sample per batch rather than per frame, and the
         // oldest is the number that says how far behind this lane is.
         let now = Instant::now();
@@ -4125,7 +4160,13 @@ impl ExportWorker {
 
         let mut by_tinybird: BTreeMap<(String, Option<u16>), Vec<&QueuedFrame>> = BTreeMap::new();
         let mut by_clickhouse: BTreeMap<(String, String), Vec<&QueuedFrame>> = BTreeMap::new();
-        for frame in &frames {
+        let mut ceded_frames = 0usize;
+        for (index, frame) in frames.iter().enumerate() {
+            // The claimer recovers these from the bucket; exporting them too is a duplicate.
+            if ceded.get(index).copied().unwrap_or(false) {
+                ceded_frames += 1;
+                continue;
+            }
             if is_stale(frame) {
                 shed_frames += 1;
                 shed_rows += frame.row_count;
@@ -4171,27 +4212,65 @@ impl ExportWorker {
             );
         }
 
+        if ceded_frames > 0 {
+            warn!(
+                shard = self.shard,
+                lane = self.lane,
+                destination = self.destination.as_str(),
+                frames = ceded_frames,
+                "Leaving WAL frames to the task that claimed this owner"
+            );
+        }
+
         let start = Instant::now();
         let first_signal = frames[0].signal;
-        for ((datasource, retention_days), frames) in by_tinybird {
-            let (body, rows) = combine_frames(frames);
-            self.post_tinybird(&datasource, retention_days, body, rows)
-                .await?;
-        }
-        for ((org_id, datasource), frames) in by_clickhouse {
-            let (body, rows) = combine_frames(frames);
-            let outcome = self
-                .post_clickhouse(&org_id, &datasource, body, rows)
-                .await?;
-            if outcome == ClickHouseExportOutcome::Dropped {
-                // Direct ClickHouse ingest is fail-closed to the chosen destination:
-                // after the retry budget, a ClickHouse-routed batch is metered and
-                // intentionally dropped rather than replayed forever or sent to Tinybird.
-                warn!(
-                    org_id,
-                    datasource, rows, "Advancing WAL cursor after terminal ClickHouse export drop"
-                );
+        let posts = async {
+            for ((datasource, retention_days), frames) in by_tinybird {
+                let (body, rows) = combine_frames(frames);
+                self.post_tinybird(&datasource, retention_days, body, rows)
+                    .await?;
             }
+            for ((org_id, datasource), frames) in by_clickhouse {
+                let (body, rows) = combine_frames(frames);
+                let outcome = self
+                    .post_clickhouse(&org_id, &datasource, body, rows)
+                    .await?;
+                if outcome == ClickHouseExportOutcome::Dropped {
+                    // Direct ClickHouse ingest is fail-closed to the chosen destination:
+                    // after the retry budget, a ClickHouse-routed batch is metered and
+                    // intentionally dropped rather than replayed forever or sent to Tinybird.
+                    warn!(
+                        org_id,
+                        datasource,
+                        rows,
+                        "Advancing WAL cursor after terminal ClickHouse export drop"
+                    );
+                }
+            }
+            Ok::<(), String>(())
+        };
+        match fence_watch {
+            // No export of uploaded frames may still be running once a peer can claim them.
+            Some((store, lane_key)) => {
+                let segments: Vec<u64> = frames
+                    .iter()
+                    .zip(&ceded)
+                    .filter(|(_, ceded)| !**ceded)
+                    .map(|(frame, _)| frame.segment)
+                    .collect();
+                tokio::select! {
+                    posted = posts => posted?,
+                    () = until_uploads_fenced(&store, &lane_key, &segments) => {
+                        warn!(
+                            shard = self.shard,
+                            lane = self.lane,
+                            "Stopping a WAL export: this owner can no longer prove it is alive"
+                        );
+                        return Ok(ExportPass::Fenced);
+                    }
+                }
+            }
+            None => posts.await?,
         }
 
         // The batch drained a contiguous run of this lane, so the furthest
@@ -4216,7 +4295,7 @@ impl ExportWorker {
         // Released even when the cursor write failed: the frames leave memory
         // here either way, and holding their bytes would throttle the org on a
         // queue that no longer exists.
-        for frame in &frames {
+        for frame in frames {
             release_org_queue_bytes(&self.org_queue_bytes, &frame.org_id, frame.queued_bytes);
         }
         marked?;
@@ -4227,7 +4306,43 @@ impl ExportWorker {
             start.elapsed().as_secs_f64(),
             exported_bytes,
         );
-        Ok(())
+        Ok(ExportPass::Done)
+    }
+
+    /// Hold the batch while any frame is in a segment this owner uploaded and
+    /// cannot prove it is alive. Returns the store and lane key to watch during
+    /// the export, and per frame whether a claimer took it over.
+    async fn wait_for_upload_fence(
+        &self,
+        frames: &[QueuedFrame],
+    ) -> (Option<(Arc<WalSegmentStore>, String)>, Vec<bool>) {
+        let (Some(store), Some(lane)) = (self.wal.store.get(), self.wal.lanes.get(self.lane))
+        else {
+            return (None, Vec::new());
+        };
+        let mut held = false;
+        loop {
+            let fences: Vec<SegmentFence> = frames
+                .iter()
+                .map(|frame| store.segment_fence(&lane.lane_key, frame.segment))
+                .collect();
+            if !fences.contains(&SegmentFence::Hold) {
+                let ceded = fences
+                    .iter()
+                    .map(|fence| *fence == SegmentFence::Claimed)
+                    .collect();
+                return (Some((Arc::clone(store), lane.lane_key.clone())), ceded);
+            }
+            if !held {
+                held = true;
+                warn!(
+                    shard = self.shard,
+                    lane = self.lane,
+                    "Holding WAL frames this owner uploaded until a heartbeat lands"
+                );
+            }
+            sleep(UPLOAD_FENCE_RECHECK).await;
+        }
     }
 
     #[hotpath::measure]
@@ -10446,6 +10561,10 @@ mod tests {
                 *self.failing_puts.lock().unwrap() = Some(prefix.to_owned());
             }
 
+            pub(super) fn heal_puts(&self) {
+                *self.failing_puts.lock().unwrap() = None;
+            }
+
             pub(super) fn stall_puts_under(&self, prefix: &str) {
                 *self.stalled_puts.lock().unwrap() = Some(prefix.to_owned());
             }
@@ -10619,6 +10738,30 @@ mod tests {
                 orphan_after: Duration::from_secs(600),
                 heartbeat_interval: Duration::from_secs(60),
                 ship_grace,
+            },
+            Arc::new(crate::aws::CredentialsProvider::from_static(
+                "test-key".to_owned(),
+                "test-secret".to_owned(),
+            )),
+        ))
+    }
+
+    /// A store whose owner fences itself after `orphan_after / 2` without a heartbeat.
+    fn test_wal_store_orphaned_after(
+        endpoint: &str,
+        orphan_after: Duration,
+    ) -> Arc<WalSegmentStore> {
+        Arc::new(WalSegmentStore::new(
+            Client::new(),
+            &crate::wal_store::WalStoreConfig {
+                endpoint: endpoint.to_owned(),
+                bucket: "maple-wal-test".to_owned(),
+                region: "us-east-1".to_owned(),
+                prefix: "wal".to_owned(),
+                timeout: Duration::from_secs(5),
+                orphan_after,
+                heartbeat_interval: Duration::from_secs(60),
+                ship_grace: Duration::ZERO,
             },
             Arc::new(crate::aws::CredentialsProvider::from_static(
                 "test-key".to_owned(),
@@ -11044,6 +11187,246 @@ mod tests {
         let later = Utc::now() + chrono::Duration::minutes(10);
         assert!(booting.claim("renewed", later).await.unwrap().is_none());
         assert!(booting.claim("idle", later).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_claim_fences_a_live_owner_whose_heartbeats_stopped_landing() {
+        // A live owner whose heartbeat PUTs failed for the orphan window used to
+        // never learn it was claimed, and kept exporting what the claimer recovered.
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store(&endpoint);
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        owner
+            .put_segment("shard-000-tinybird", 7, b"frames".to_vec())
+            .await
+            .expect("upload");
+        let owner_key = format!("wal/v1/owners/{}", owner.owner());
+        bucket.age(&owner_key, chrono::Duration::hours(1));
+
+        let peer = test_wal_store(&endpoint);
+        assert!(peer
+            .claim(owner.owner(), Utc::now())
+            .await
+            .unwrap()
+            .is_some());
+
+        assert!(
+            !owner.heartbeat().await.expect("heartbeat"),
+            "the next heartbeat finds the claim"
+        );
+        assert!(owner.is_claimed());
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 7),
+            SegmentFence::Claimed
+        );
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 8),
+            SegmentFence::Live,
+            "a segment never uploaded is still the owner's to export"
+        );
+        assert!(owner
+            .put_segment("shard-000-tinybird", 9, b"frames".to_vec())
+            .await
+            .is_err());
+        owner
+            .delete_segment("shard-000-tinybird", 7)
+            .await
+            .expect("delete");
+        assert!(
+            bucket
+                .get(&format!(
+                    "wal/v1/segments/{}/shard-000-tinybird/000000000007.seg",
+                    owner.owner()
+                ))
+                .is_some(),
+            "the claimer's segment is not deleted under it"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claim_backs_off_an_owner_whose_heartbeat_is_fresh() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store(&endpoint);
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+
+        let peer = test_wal_store(&endpoint);
+        assert!(peer
+            .claim(owner.owner(), Utc::now())
+            .await
+            .unwrap()
+            .is_none());
+        assert!(
+            bucket
+                .get(&format!("wal/v1/claims/{}", owner.owner()))
+                .is_none(),
+            "the claim is given back"
+        );
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        assert!(!owner.is_claimed());
+    }
+
+    #[tokio::test]
+    async fn a_heartbeat_whose_answer_was_lost_is_not_mistaken_for_a_claim() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store(&endpoint);
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        // Our own write landed but its ETag never reached us.
+        let owner_key = format!("wal/v1/owners/{}", owner.owner());
+        bucket.put_aged(
+            &owner_key,
+            format!("heartbeat {} lost-answer", owner.owner()).into_bytes(),
+            chrono::Duration::zero(),
+        );
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        assert!(!owner.is_claimed());
+    }
+
+    #[tokio::test]
+    async fn an_owner_holds_uploaded_segments_once_its_heartbeat_lapses() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let owner = test_wal_store_orphaned_after(&endpoint, Duration::from_millis(400));
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        owner
+            .put_segment("shard-000-tinybird", 3, b"frames".to_vec())
+            .await
+            .expect("upload");
+
+        bucket.fail_puts_under("wal/v1/owners/");
+        assert!(owner.heartbeat().await.is_err());
+        sleep(Duration::from_millis(250)).await;
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 3),
+            SegmentFence::Hold,
+            "past half the orphan window, uploaded frames wait"
+        );
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 4),
+            SegmentFence::Live
+        );
+
+        bucket.heal_puts();
+        assert!(owner.heartbeat().await.expect("heartbeat"));
+        assert_eq!(
+            owner.segment_fence("shard-000-tinybird", 3),
+            SegmentFence::Live
+        );
+    }
+
+    /// One lane's export worker over `wal`, posting to `endpoint`.
+    fn fencing_export_worker(cfg: TinybirdConfig, wal: Arc<ShardedWal>) -> ExportWorker {
+        let (_, receiver) = mpsc::channel(1);
+        ExportWorker {
+            lane: lane_index(0, ExportDestination::Tinybird),
+            shard: 0,
+            destination: ExportDestination::Tinybird,
+            clickhouse_breakers: Arc::new(ClickHouseBreakerRegistry::new(cfg.clickhouse_breaker)),
+            cfg: Arc::new(cfg),
+            wal,
+            org_queue_bytes: Arc::new(DashMap::new()),
+            clickhouse_targets: None,
+            http: Client::new().into(),
+            clickhouse_http: Client::new().into(),
+            receiver,
+        }
+    }
+
+    /// A WAL whose sealed segment was uploaded, and the frames it replays.
+    async fn uploaded_wal(
+        name: &str,
+        tinybird: &str,
+        store: &Arc<WalSegmentStore>,
+    ) -> (PathBuf, TinybirdConfig, Arc<ShardedWal>, Vec<QueuedFrame>) {
+        let queue_dir = unique_test_dir(name);
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird.to_owned();
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        drop(wal.store.set(Arc::clone(store)));
+        let mut frame = wal_test_frame(0);
+        frame.payload = Bytes::from_static(b"{\"x\":1}\n");
+        let (seq, _, _) = wal.append(0, &frame).await.expect("append");
+        wal.seal_all();
+        let bytes = wal.lanes[0].read_segment(seq).expect("segment");
+        store
+            .put_segment("shard-000-tinybird", seq, bytes)
+            .await
+            .expect("upload");
+        let frames = wal.replay(0).await.expect("replay");
+        assert_eq!(frames.len(), 1);
+        (queue_dir, cfg, wal, frames)
+    }
+
+    #[tokio::test]
+    async fn an_export_of_uploaded_frames_waits_for_the_heartbeat_to_land() {
+        let (tinybird, mut imports) = spawn_fake_tinybird().await;
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let store = test_wal_store_orphaned_after(&endpoint, Duration::from_millis(400));
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        let (queue_dir, cfg, wal, frames) = uploaded_wal("wal-fence-hold", &tinybird, &store).await;
+
+        bucket.fail_puts_under("wal/v1/owners/");
+        let heartbeats = tokio::spawn(run_owner_heartbeat(
+            Arc::clone(&store),
+            Duration::from_millis(50),
+        ));
+        sleep(Duration::from_millis(250)).await;
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        let export = tokio::spawn(async move { worker.export_and_mark(&frames).await });
+        sleep(Duration::from_millis(300)).await;
+        assert!(imports.try_recv().is_err(), "nothing is sent while fenced");
+        assert!(wal.backlog_bytes() > 0);
+
+        bucket.heal_puts();
+        let pass = tokio::time::timeout(Duration::from_secs(5), export)
+            .await
+            .expect("the export resumes")
+            .unwrap()
+            .expect("export");
+        assert_eq!(pass, ExportPass::Done);
+        assert!(
+            imports.try_recv().is_ok(),
+            "exported once the owner is live"
+        );
+        assert_eq!(wal.backlog_bytes(), 0);
+        heartbeats.abort();
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn a_claimed_owner_leaves_its_uploaded_frames_to_the_claimer() {
+        let (tinybird, mut imports) = spawn_fake_tinybird().await;
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let store = test_wal_store(&endpoint);
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        let (queue_dir, cfg, wal, frames) =
+            uploaded_wal("wal-fence-ceded", &tinybird, &store).await;
+
+        bucket.age(
+            &format!("wal/v1/owners/{}", store.owner()),
+            chrono::Duration::hours(1),
+        );
+        let peer = test_wal_store(&endpoint);
+        assert!(peer
+            .claim(store.owner(), Utc::now())
+            .await
+            .unwrap()
+            .is_some());
+        assert!(!store.heartbeat().await.expect("heartbeat"));
+
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        assert_eq!(
+            worker.export_and_mark(&frames).await.expect("export"),
+            ExportPass::Done
+        );
+        sleep(Duration::from_millis(100)).await;
+        assert!(
+            imports.try_recv().is_err(),
+            "the claimer exports them, not us"
+        );
+        assert_eq!(wal.backlog_bytes(), 0, "the cursor still moves past them");
+
+        drop(std::fs::remove_dir_all(queue_dir));
     }
 
     #[tokio::test]
