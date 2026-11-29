@@ -75,4 +75,14 @@ describeWithChdb("span-metrics calls hourly rate", () => {
 		])
 		for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
 	})
+	test("a past window ending mid-hour reads no samples past its end", () => {
+		// Samples run to 15:30, past this window: hour 14 would read up to 14:59 over 60s.
+		const rows = rates(`${DAY} 11:00:00`, `${DAY} 14:01:00`, 3600)
+		expect(Arr.map(rows, (r) => r.bucket)).toEqual([
+			`${DAY} 11:00:00`,
+			`${DAY} 12:00:00`,
+			`${DAY} 13:00:00`,
+		])
+		for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
+	})
 })

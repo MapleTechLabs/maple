@@ -1169,8 +1169,9 @@ function metricsTimeseriesRateFromSpanMetricsCallsHourly(
 		param.int("bucketSeconds"),
 	)
 	const previousBucket = CH.intervalSub(bucket, param.int("bucketSeconds"))
-	// Every hour that starts before endTime, so the last (partial) bucket reads all of its hours.
-	const rangeEnd = CH.toDateTime(utcSecondsParam("endTime"))
+	// Only hours that end by endTime: an hour's value is its last sample, which can lie past a
+	// mid-hour endTime. The read and the divisor below both stop here.
+	const rangeEnd = CH.toStartOfHour(CH.toDateTime(utcSecondsParam("endTime")))
 	// The same start bound for the CTE columns below, which decode as `DateTime.Utc`.
 	const bucketUtc = CH.toStartOfInterval(
 		CH.toDateTime(utcSecondsParam("startTime")),
@@ -1266,8 +1267,8 @@ function metricsTimeseriesRateFromSpanMetricsCallsHourly(
 							)
 			const increase = CH.sumIf($.delta, $.delta.gte(0))
 			const bucketStart = CH.toStartOfInterval($.Hour, param.int("bucketSeconds"))
-			// Whole hours are read from the bucket start up to endTime, so the last bucket
-			// covers only up to endTime: divide by that, not the full width.
+			// Whole hours are read from the bucket start up to the last whole hour before
+			// endTime, so the last bucket covers only that: divide by it, not the full width.
 			const coveredSeconds = CH.least_(
 				CH.toUnixTimestamp(bucketStart).add(param.int("bucketSeconds")),
 				CH.toUnixTimestamp(rangeEnd),
