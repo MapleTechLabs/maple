@@ -66,6 +66,7 @@ impl Telemetry {
 }
 
 pub fn init() -> Result<Telemetry, Box<dyn std::error::Error>> {
+    let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").unwrap_or_else(|_| MAPLE_ENDPOINT.into());
     let headers = HashMap::from([("Authorization".to_string(), format!("Bearer {MAPLE_KEY}"))]);
 
     let resource = Resource::builder()
@@ -84,7 +85,7 @@ pub fn init() -> Result<Telemetry, Box<dyn std::error::Error>> {
         .with_batch_exporter(
             SpanExporter::builder()
                 .with_http()
-                .with_endpoint(format!("{MAPLE_ENDPOINT}/v1/traces"))
+                .with_endpoint(format!("{endpoint}/v1/traces"))
                 .with_headers(headers.clone())
                 .build()?,
         )
@@ -98,7 +99,7 @@ pub fn init() -> Result<Telemetry, Box<dyn std::error::Error>> {
         .with_periodic_exporter(
             MetricExporter::builder()
                 .with_http()
-                .with_endpoint(format!("{MAPLE_ENDPOINT}/v1/metrics"))
+                .with_endpoint(format!("{endpoint}/v1/metrics"))
                 .with_headers(headers.clone())
                 .build()?,
         )
@@ -110,7 +111,7 @@ pub fn init() -> Result<Telemetry, Box<dyn std::error::Error>> {
         .with_batch_exporter(
             LogExporter::builder()
                 .with_http()
-                .with_endpoint(format!("{MAPLE_ENDPOINT}/v1/logs"))
+                .with_endpoint(format!("{endpoint}/v1/logs"))
                 .with_headers(headers)
                 .build()?,
         )
@@ -150,7 +151,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. To keep the key out of source, use [environment variables](#environment-variables) instead.
+The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. That is fine for private code. In a public repository, keep the key in an environment variable or your secret store, as in [Environment variables](#environment-variables).
+
+`init` reads the endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT` when it is set, with Maple's cloud URL as the fallback, and appends each signal path. An endpoint passed to `with_endpoint` wins over the variable, which is why the code reads it itself. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` to send to [Maple Local](/docs/local-mode). Maple Local ignores the `Authorization` header unless you started it with an ingest key of its own.
 
 ## Environment variables
 
@@ -160,7 +163,7 @@ When you build an exporter without `with_endpoint` and `with_headers`, it reads 
 export OTEL_SERVICE_NAME="my-rust-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-rust-app"
 ```
 
@@ -208,6 +211,28 @@ let client = ClientBuilder::new(reqwest::Client::new())
 ```
 
 `reqwest-tracing` injects the trace context into outgoing requests. Its `opentelemetry_0_31` feature must match your `opentelemetry` version; change both together when you upgrade.
+
+## Sampling
+
+The SDK keeps every trace by default. To keep a share of them, set a parent-based ratio sampler. `SdkTracerProvider::builder()` reads the standard variables:
+
+```bash
+export OTEL_TRACES_SAMPLER=parentbased_traceidratio
+export OTEL_TRACES_SAMPLER_ARG=0.1   # keep 10% of new traces
+```
+
+Or set it in code, which overrides the variables:
+
+```rust
+use opentelemetry_sdk::trace::Sampler;
+
+let tracer_provider = SdkTracerProvider::builder()
+    .with_sampler(Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(0.1))))
+    // ...
+    .build();
+```
+
+The ratio applies to traces that start in this service. A request that arrives with a `traceparent` header follows the caller's decision, so a trace is kept or dropped as a whole across services. Sampling changes how Maple counts requests, so read [Sampling and throughput](/docs/concepts/sampling-throughput) before you lower the ratio.
 
 ## Custom spans
 
@@ -300,8 +325,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `OTEL_EXPORTER_OTLP_HEADERS` it is written `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
-- **Wrong path or port.** Maple accepts OTLP over HTTP and gRPC on port 443. This guide uses `.with_http()`. `.with_tonic()` also works with the base URL and no port, but needs one of the crate's TLS features. With HTTP, `with_endpoint` takes the full URL including `/v1/traces`; `OTEL_EXPORTER_OTLP_ENDPOINT` takes only the base URL.
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `OTEL_EXPORTER_OTLP_HEADERS` it is written `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **Wrong path or port.** Maple accepts OTLP over HTTP and gRPC on port 443. This guide uses `.with_http()`. `.with_tonic()` also works with the base URL and no port, but needs one of the crate's TLS features. [Maple Local](/docs/local-mode) accepts OTLP over HTTP only, on port `4318`, so keep `.with_http()` for local development. With HTTP, `with_endpoint` takes the full URL including `/v1/traces`; `OTEL_EXPORTER_OTLP_ENDPOINT` takes only the base URL.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Shut the providers down before the process exits so buffered data is sent. If the build fails with trait errors between `tracing-opentelemetry` and `opentelemetry`, the versions do not match.
 
