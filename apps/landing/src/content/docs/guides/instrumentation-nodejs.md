@@ -317,6 +317,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** `tracing.mjs` must load before the modules it instruments, so use `--import` rather than importing it from your app. A process that exits right away can lose its last batch; call `sdk.shutdown()` before exit, as the `SIGTERM` handler above does. Set `OTEL_LOG_LEVEL=debug` to print export errors to the console.
 
+Running Express? The [OpenTelemetry for Express guide](/guides/express-opentelemetry) covers load order, ESM and middleware span noise.
+
 ## Next steps
 
 - [Explore traces](/docs/explore/traces)

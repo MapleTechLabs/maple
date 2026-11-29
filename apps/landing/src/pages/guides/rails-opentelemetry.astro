@@ -1,0 +1,716 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "quick-start", text: "Minimal setup" },
+    { depth: 2, slug: "install", text: "Gems and versions" },
+    { depth: 2, slug: "initializer", text: "Initializer options" },
+    { depth: 2, slug: "spans", text: "What gets traced" },
+    { depth: 3, slug: "span-naming", text: "Request span names" },
+    { depth: 3, slug: "database", text: "Database spans" },
+    { depth: 3, slug: "http-clients", text: "Net::HTTP and Faraday" },
+    { depth: 2, slug: "custom-spans", text: "Custom spans and exceptions" },
+    { depth: 2, slug: "sidekiq", text: "Sidekiq and Active Job" },
+    { depth: 2, slug: "logs", text: "Logs with trace_id" },
+    { depth: 2, slug: "puma", text: "Puma and forking" },
+    { depth: 2, slug: "production", text: "Production settings" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const gemfile = String.raw`# Gemfile
+gem "opentelemetry-sdk"
+gem "opentelemetry-exporter-otlp"
+gem "opentelemetry-instrumentation-all"`;
+
+const initializer = String.raw`# config/initializers/opentelemetry.rb
+require "opentelemetry/sdk"
+require "opentelemetry/exporter/otlp"
+require "opentelemetry/instrumentation/all"
+
+OpenTelemetry::SDK.configure do |c|
+  c.service_name = ENV.fetch("OTEL_SERVICE_NAME", "shop")
+  c.use_all
+end
+
+# The SDK has no exit hook of its own. Send the last batch on shutdown.
+at_exit { OpenTelemetry.tracer_provider.shutdown }`;
+
+const quickEnv = String.raw`export OTEL_SERVICE_NAME="shop"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"`;
+
+const useAllOptions = String.raw`OpenTelemetry::SDK.configure do |c|
+  c.service_name = ENV.fetch("OTEL_SERVICE_NAME", "shop")
+  c.use_all(
+    # Keep health checks out of your traces.
+    "OpenTelemetry::Instrumentation::Rack" => { untraced_endpoints: ["/up"] },
+    # One span per template, partial and layout is a lot. Off until you need it.
+    "OpenTelemetry::Instrumentation::ActionView" => { enabled: false },
+    # No Redis spans outside a request or job (Sidekiq's own polling).
+    "OpenTelemetry::Instrumentation::Redis" => { trace_root_spans: false },
+    "OpenTelemetry::Instrumentation::Sidekiq" => {
+      span_naming: :job_class,
+      propagation_style: :child
+    }
+  )
+end`;
+
+const useSpecific = String.raw`OpenTelemetry::SDK.configure do |c|
+  c.use "OpenTelemetry::Instrumentation::Rack", { untraced_endpoints: ["/up"] }
+  c.use "OpenTelemetry::Instrumentation::ActionPack"
+  c.use "OpenTelemetry::Instrumentation::ActiveRecord"
+  c.use "OpenTelemetry::Instrumentation::Net::HTTP"
+  c.use "OpenTelemetry::Instrumentation::PG", { db_statement: :obfuscate }
+  c.use "OpenTelemetry::Instrumentation::Sidekiq", { propagation_style: :child }
+end`;
+
+const consoleRun = String.raw`OTEL_TRACES_EXPORTER=console bin/rails server`;
+const consoleRequest = String.raw`curl localhost:3000/orders/1`;
+
+const serverSpanAttrs = String.raw`name: "GET /orders/:id"   kind: server
+http.request.method        "GET"
+http.route                 "/orders/:id"
+url.path                   "/orders/1"
+http.response.status_code  200
+code.namespace             "OrdersController"
+code.function              "show"`;
+
+const spanNamingClass = String.raw`c.use_all(
+  "OpenTelemetry::Instrumentation::ActionPack" => { span_naming: :class }
+)`;
+
+const customSpan = String.raw`# app/models/shipping_quote.rb
+class ShippingQuote
+  Tracer = OpenTelemetry.tracer_provider.tracer("shop.shipping", "1.0.0")
+
+  def call(order)
+    Tracer.in_span("shipping.quote", attributes: { "order.id" => order.id }) do |span|
+      rate = order.total_cents > 5000 ? 0 : 499
+      span.set_attribute("shipping.rate_cents", rate)
+      span.add_event("rate.computed")
+      rate
+    end
+  end
+end`;
+
+const recordException = String.raw`def show
+  @rate = RateService.fetch(order)
+rescue Faraday::TimeoutError => e
+  span = OpenTelemetry::Trace.current_span
+  span.record_exception(e, attributes: { "order.id" => order.id })
+  span.status = OpenTelemetry::Trace::Status.error("rate service timeout")
+  render plain: "try again later", status: :service_unavailable
+end`;
+
+const logTags = String.raw`# config/initializers/log_trace.rb
+Rails.application.config.log_tags = [
+  :request_id,
+  ->(_request) {
+    ctx = OpenTelemetry::Trace.current_span.context
+    "trace_id=#{ctx.hex_trace_id} span_id=#{ctx.hex_span_id}" if ctx.valid?
+  }
+]`;
+
+const logTagsOutput = String.raw`[b4e164cd-01bf-47da-98fe-0354ef28aac4] [trace_id=19bd5d306884558ae674d10283bbe348 span_id=1be3995503386c11] Processing by OrdersController#show as */*
+[b4e164cd-01bf-47da-98fe-0354ef28aac4] [trace_id=19bd5d306884558ae674d10283bbe348 span_id=1be3995503386c11] loaded order 1`;
+
+const lograge = String.raw`# config/initializers/lograge.rb
+Rails.application.configure do
+  config.lograge.enabled = true
+  config.lograge.formatter = Lograge::Formatters::Json.new
+  config.lograge.custom_options = lambda do |_event|
+    ctx = OpenTelemetry::Trace.current_span.context
+    ctx.valid? ? { trace_id: ctx.hex_trace_id, span_id: ctx.hex_span_id } : {}
+  end
+end`;
+
+const logrageOutput = String.raw`{"method":"GET","path":"/orders/1","format":"*/*","controller":"OrdersController","action":"show","status":200,"duration":23.76,"view":3.07,"db":0.91,"trace_id":"bf5fccc60f9894c4e20ffab2f53db011","span_id":"8d91381ce0a2b530"}`;
+
+const otelLogs = String.raw`# Gemfile
+gem "opentelemetry-logs-sdk"
+gem "opentelemetry-exporter-otlp-logs"
+gem "opentelemetry-instrumentation-logger"
+
+# config/initializers/opentelemetry.rb, above OpenTelemetry::SDK.configure
+require "opentelemetry-logs-sdk"
+require "opentelemetry/exporter/otlp_logs"
+require "opentelemetry/instrumentation/logger"`;
+
+const pumaConfig = String.raw`# config/puma.rb
+workers ENV.fetch("WEB_CONCURRENCY", 2)
+preload_app!
+# No before_worker_boot hook is needed for OpenTelemetry.`;
+
+const prodEnv = String.raw`export OTEL_SERVICE_NAME="shop"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=1.4.2"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://collector:4318"
+export OTEL_EXPORTER_OTLP_COMPRESSION="gzip"
+
+# Keep 10% of new traces, and follow the caller's decision when there is one.
+export OTEL_TRACES_SAMPLER="parentbased_traceidratio"
+export OTEL_TRACES_SAMPLER_ARG="0.1"
+
+# Batch span processor. These are the defaults.
+export OTEL_BSP_SCHEDULE_DELAY=5000
+export OTEL_BSP_MAX_QUEUE_SIZE=2048
+export OTEL_BSP_MAX_EXPORT_BATCH_SIZE=512`;
+
+const runnerFlush = String.raw`# lib/tasks/import.rake
+task import_orders: :environment do
+  tracer = OpenTelemetry.tracer_provider.tracer("shop.tasks")
+  tracer.in_span("import_orders") { OrderImport.run }
+ensure
+  OpenTelemetry.tracer_provider.shutdown
+end`;
+
+const testEnv = String.raw`# Turn the SDK off in tests
+OTEL_SDK_DISABLED=true bin/rails test
+
+# Or keep spans but export nothing
+OTEL_TRACES_EXPORTER=none bin/rails test`;
+
+const disableEnv = String.raw`# Module name, upper case, "::" becomes "_". ActionView has no underscore.
+export OTEL_RUBY_INSTRUMENTATION_ACTIONVIEW_ENABLED=false`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME="shop"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`;
+
+const spanRows = [
+    { depth: 0, name: "GET /orders/:id", kind: "server", by: "Rack + Action Pack", color: "var(--chart-1)" },
+    { depth: 1, name: "Order query", kind: "internal", by: "Active Record", color: "var(--chart-2)" },
+    { depth: 1, name: "shipping.quote", kind: "internal", by: "your code", color: "var(--chart-3)" },
+    { depth: 1, name: "render_layout.action_view", kind: "internal", by: "Action View", color: "var(--chart-4)" },
+    { depth: 2, name: "render_template.action_view", kind: "internal", by: "Action View", color: "var(--chart-4)" },
+    { depth: 3, name: "render_collection.action_view", kind: "internal", by: "Action View", color: "var(--chart-4)" },
+];
+
+// Sidekiq diagram: one color per trace.
+const jobColors = ["var(--chart-1)", "var(--chart-2)"];
+const jobBoxes = [
+    { name: "GET /orders/enqueue", kind: "server" },
+    { name: "ReceiptJob publish", kind: "producer" },
+    { name: "ReceiptJob process", kind: "consumer" },
+    { name: "Order query", kind: "internal" },
+];
+const jobPanels = [
+    {
+        title: "propagation_style: :link",
+        note: "default, two traces",
+        traces: [
+            { label: "trace 4bf92f35", x1: 15, x2: 345, color: 0 },
+            { label: "trace ee1806e8", x1: 375, x2: 705, color: 1 },
+        ],
+        boxColors: [0, 0, 1, 1],
+        arrows: [
+            { color: 0, dashed: false, label: "" },
+            { color: 1, dashed: true, label: "span link" },
+            { color: 1, dashed: false, label: "" },
+        ],
+    },
+    {
+        title: "propagation_style: :child",
+        note: "one trace",
+        traces: [{ label: "trace 942e66e4", x1: 15, x2: 705, color: 0 }],
+        boxColors: [0, 0, 0, 0],
+        arrows: [
+            { color: 0, dashed: false, label: "" },
+            { color: 0, dashed: false, label: "parent" },
+            { color: 0, dashed: false, label: "" },
+        ],
+    },
+];
+
+const faqs = [
+    {
+        question: "How do I add OpenTelemetry to a Rails app?",
+        answer:
+            "Add opentelemetry-sdk, opentelemetry-exporter-otlp and opentelemetry-instrumentation-all to the Gemfile, then create config/initializers/opentelemetry.rb that calls OpenTelemetry::SDK.configure with c.use_all. Set OTEL_EXPORTER_OTLP_ENDPOINT to your Collector or backend. Requests, Active Record queries, outgoing HTTP calls and Sidekiq jobs are traced with no further code.",
+    },
+    {
+        question: "Does OpenTelemetry Ruby support auto-instrumentation?",
+        answer:
+            "Yes, in two forms. The usual one is in-process: opentelemetry-instrumentation-all plus c.use_all in an initializer patches Rails, Active Record, HTTP clients and Sidekiq with no changes to your application code. There is also a zero-code gem, opentelemetry-auto-instrumentation, loaded with RUBYOPT=\"-r opentelemetry-auto-instrumentation\" and installed with gem install rather than the Gemfile. As of November 2026 it is at version 0.1.0, so the initializer is the safer choice for production.",
+    },
+    {
+        question: "Does OpenTelemetry Ruby support logs and metrics?",
+        answer:
+            "Traces are stable. Logs and metrics ship as separate gems that are still on 0.x versions: opentelemetry-logs-sdk with opentelemetry-exporter-otlp-logs, and opentelemetry-metrics-sdk with opentelemetry-exporter-otlp-metrics. They work, but their APIs can still change. Many teams keep writing logs to stdout with a trace_id field and let a Collector ship them.",
+    },
+    {
+        question: "Does OpenTelemetry work with Puma in cluster mode?",
+        answer:
+            "Yes, with no extra hook. The batch span processor notices that the process ID changed and restarts its export thread in each forked worker, including with preload_app!. Add an at_exit hook that calls OpenTelemetry.tracer_provider.shutdown so a worker sends its last batch when it stops.",
+    },
+    {
+        question: "Why are my Sidekiq jobs in a different trace than the request?",
+        answer:
+            "That is the default. The Sidekiq instrumentation uses propagation_style :link, so a job starts a new trace with a span link back to the span that enqueued it. Set propagation_style to :child to make the job a child span in the request's trace.",
+    },
+    {
+        question: "Why do I see no spans from rails console, a runner or a rake task?",
+        answer:
+            "Spans are exported in batches every 5 seconds by a background thread, and the Ruby SDK does not flush on exit by itself. A short process ends before the first export. Call OpenTelemetry.tracer_provider.shutdown before the process exits, or register it with at_exit in the initializer.",
+    },
+    {
+        question: "Does the Ruby OTLP exporter support gRPC?",
+        answer:
+            "No. opentelemetry-exporter-otlp sends OTLP over HTTP with protobuf encoding. If OTEL_EXPORTER_OTLP_PROTOCOL is set to grpc, the SDK logs a warning and exports nothing. Leave the variable unset or use http/protobuf, and point the endpoint at port 4318.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Rails OpenTelemetry: setup, Sidekiq, Puma and logs | Maple"
+    description="Set up OpenTelemetry tracing in Ruby on Rails: gems, the initializer, Active Record and Sidekiq spans, logs with trace_id, Puma forking and common fixes."
+    title="OpenTelemetry for Ruby on Rails: tracing setup"
+    lede="Three gems and one initializer trace every request, query, outgoing call and background job. Here is the setup, what each span looks like, and the fixes for the usual problems. Tested with Rails 8.1 and OpenTelemetry Ruby SDK 1.13 (November 2026)."
+    category="Frameworks"
+    readMinutes={12}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            <strong>OpenTelemetry for Rails</strong> is three gems and one initializer. The SDK hooks into Rack, Action Pack, Active Record, your HTTP clients and your job queue, and sends spans over <a href="/guides/otlp">OTLP</a> to any backend that speaks it.
+        </p>
+    </section>
+
+    <section id="quick-start" class="scroll-mt-24">
+        <h2>Minimal setup</h2>
+        <p>Three steps give you a traced app. Add the gems and run <code>bundle install</code>:</p>
+        <Code code={gemfile} lang="ruby" />
+        <p>Create one initializer. It runs in every Rails process: web, console, runners, rake tasks and Sidekiq.</p>
+        <Code code={initializer} lang="ruby" />
+        <p>Tell the exporter where to send spans, then start the app:</p>
+        <Code code={quickEnv} lang="shell" />
+        <p>One request to a page that loads a record and renders a template now produces this trace:</p>
+        <figure class="rfig" aria-label="The span tree of one GET /orders/1 request. The root is a server span named GET /orders/:id from Rack and Action Pack. Under it are three children: an internal span Order query from Active Record, an internal span shipping.quote from the app's own tracer, and render_layout.action_view from Action View. The layout span contains render_template.action_view, which contains render_collection.action_view.">
+            <svg viewBox="0 0 720 250" aria-hidden="true">
+                <text x="16" y="20" class="rfig__sub">SPAN</text>
+                <text x="400" y="20" class="rfig__sub">KIND</text>
+                <text x="500" y="20" class="rfig__sub">CREATED BY</text>
+                <line x1="0" y1="32" x2="720" y2="32" class="rfig__rule" />
+                <path d="M24,62 V164 M24,92 H38 M24,126 H38 M24,160 H38 M46,172 V194 H60 M68,206 V228 H82" class="rfig__line" />
+                {spanRows.map((r, i) => (
+                    <g style={`--c: ${r.color}`}>
+                        <circle cx={24 + r.depth * 22} cy={54 + i * 34} r="4.5" class="rfig__dot" />
+                        <text x={38 + r.depth * 22} y={58 + i * 34} class="rfig__title">{r.name}</text>
+                        <text x="400" y={58 + i * 34} class="rfig__sub">{r.kind}</text>
+                        <text x="500" y={58 + i * 34} class="rfig__sub rfig__tone">{r.by}</text>
+                    </g>
+                ))}
+            </svg>
+        </figure>
+        <p class="rfig-caption"><code>shipping.quote</code> is a custom span, covered below.</p>
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>Request spans are named <code>GET /orders/:id</code>. The controller and action are in <code>code.namespace</code> and <code>code.function</code>.</li>
+                <li><code>c.use "OpenTelemetry::Instrumentation::Rails"</code> alone traces nothing. Use <code>use_all</code> or name each instrumentation.</li>
+                <li>Puma cluster mode works without a fork hook. The <code>at_exit</code> shutdown is what sends the last batch.</li>
+                <li>Sidekiq jobs start their own trace by default. Use <code>propagation_style: :child</code> for one trace.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="install" class="scroll-mt-24">
+        <h2>Gems and versions</h2>
+        <p>What each gem does, and which releases to pin on an older Ruby or Rails.</p>
+        <ul class="guide-list">
+            <li><strong><code>opentelemetry-sdk</code></strong> is the tracer, the sampler and the batch processor.</li>
+            <li><strong><code>opentelemetry-exporter-otlp</code></strong> sends spans as OTLP over HTTP with protobuf encoding. Ruby has no gRPC exporter.</li>
+            <li><strong><code>opentelemetry-instrumentation-all</code></strong> depends on every instrumentation gem the project ships, around 50. Each one does nothing unless its library is loaded.</li>
+        </ul>
+        <p>
+            For a shorter dependency list, swap the last gem for <code>opentelemetry-instrumentation-rails</code> (the Action and Active libraries) and add what else you use: <code>opentelemetry-instrumentation-rack</code>, <code>-pg</code>, <code>-net_http</code>, <code>-faraday</code>, <code>-redis</code>, <code>-sidekiq</code>.
+        </p>
+        <p>
+            As of November 2026 the current releases need Ruby 3.3 and Rails 7.1. On an older Ruby, Bundler resolves to the last release that supports it:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Ruby</th><th>sdk</th><th>exporter-otlp</th><th>instrumentation-all</th><th>instrumentation-rails</th></tr></thead>
+                <tbody>
+                    <tr><td>3.3 and newer</td><td>1.13.x</td><td>0.37.x</td><td>0.102.x</td><td>0.42.x</td></tr>
+                    <tr><td>3.2</td><td>1.10.0</td><td>0.32.0</td><td>0.91.0</td><td>0.40.0</td></tr>
+                    <tr><td>3.1</td><td>1.10.0</td><td>0.32.0</td><td>0.85.0</td><td>0.38.0</td></tr>
+                    <tr><td>3.0</td><td>1.7.0</td><td>0.29.1</td><td>0.71.1</td><td>0.34.1</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            The Rails floor is not a gem dependency, so Bundler will not catch it. An instrumentation that finds an older Rails logs that it was not installed and traces nothing. Pin <code>opentelemetry-instrumentation-rails</code> yourself:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Rails 7.1 and newer:</strong> 0.42.x</li>
+            <li><strong>Rails 7.0:</strong> 0.38.0, even when your Ruby is new</li>
+            <li><strong>Rails 6.1:</strong> 0.34.1</li>
+        </ul>
+    </section>
+
+    <section id="initializer" class="scroll-mt-24">
+        <h2>Initializer options</h2>
+        <p>
+            How to choose which instrumentations load and how to configure them. <code>use_all</code> installs every instrumentation whose library is present, and the SDK logs one line per instrumentation at boot with its options.
+        </p>
+        <p>
+            With no endpoint set, the exporter posts to <code>http://localhost:4318/v1/traces</code>, the default port of a local <a href="/guides/opentelemetry-collector">Collector</a>. To see spans before you have anywhere to send them, print them:
+        </p>
+        <Code code={consoleRun} lang="shell" />
+        <p>Then, in a second terminal:</p>
+        <Code code={consoleRequest} lang="shell" />
+        <p>
+            <code>c.service_name</code> wins over <code>OTEL_SERVICE_NAME</code> when both are set, which is why the initializer reads the variable itself. With neither, the service is called <code>unknown_service</code>.
+        </p>
+
+        <h3>Options with use_all and use</h3>
+        <p>
+            <code>use_all</code> takes a hash keyed by instrumentation class name. Each value is that instrumentation's options, and <code>enabled: false</code> turns one off. A production starting point:
+        </p>
+        <Code code={useAllOptions} lang="ruby" />
+        <p>To install only what you name, call <code>c.use</code> once per instrumentation:</p>
+        <Code code={useSpecific} lang="ruby" />
+        <div class="guide-callout">
+            <p class="guide-kicker">Trap</p>
+            <p>
+                <code>c.use "OpenTelemetry::Instrumentation::Rails"</code> on its own installs nothing useful. The Rails gem only loads the Action Pack, Action View, Active Record, Active Job and Active Support gems, and <code>c.use</code> needs each one named. Without Rack and Action Pack there are no request spans, so every query and outgoing call becomes its own one-span trace.
+            </p>
+        </div>
+    </section>
+
+    <section id="spans" class="scroll-mt-24">
+        <h2>What gets traced</h2>
+        <p>The spans each library produces, with the names and kinds you will see in a trace view.</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Library</th><th>Span</th><th>Kind</th></tr></thead>
+                <tbody>
+                    <tr><td>Rack + Action Pack</td><td><code>GET /orders/:id</code>, one per request</td><td>server</td></tr>
+                    <tr><td>Active Record</td><td><code>Order query</code>, <code>Order#save</code> and other model operations</td><td>internal</td></tr>
+                    <tr><td>pg, mysql2, trilogy</td><td>One per SQL statement, with the statement text</td><td>client</td></tr>
+                    <tr><td>Action View</td><td><code>render_template.action_view</code>, <code>render_partial</code>, <code>render_collection</code>, <code>render_layout</code></td><td>internal</td></tr>
+                    <tr><td>Net::HTTP</td><td><code>GET</code> plus a <code>connect</code> span for a new connection</td><td>client</td></tr>
+                    <tr><td>Faraday</td><td><code>GET</code></td><td>client</td></tr>
+                    <tr><td>Redis</td><td>The command, such as <code>SET</code> or <code>PIPELINED</code></td><td>client</td></tr>
+                    <tr><td>Active Job</td><td><code>default publish</code> on <code>perform_later</code>, <code>default process</code> on run</td><td>producer, consumer</td></tr>
+                    <tr><td>Action Mailer</td><td><code>process.action_mailer</code> when the mail is built, <code>deliver.action_mailer</code> when it is sent</td><td>internal</td></tr>
+                    <tr><td>Sidekiq</td><td><code>default publish</code> on enqueue, <code>default process</code> on run</td><td>producer, consumer</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3 id="span-naming" class="scroll-mt-24">Request span names: route, not controller#action</h3>
+        <p>
+            There is one span per request. Rack opens it when the request arrives, and Action Pack renames it and adds the controller once Rails has routed it:
+        </p>
+        <Code code={serverSpanAttrs} output />
+        <p>
+            The name is the HTTP method and the route pattern, so <code>/orders/1</code> and <code>/orders/2</code> group together. Older versions used <code>OrdersController#show</code>. If your dashboards depend on that, ask for it:
+        </p>
+        <Code code={spanNamingClass} lang="ruby" />
+        <ul class="guide-list">
+            <li><strong>No matching route:</strong> the span keeps the name <code>GET</code>.</li>
+            <li><strong>500:</strong> span status is error.</li>
+            <li><strong>404 from <code>ActiveRecord::RecordNotFound</code>:</strong> the exception is recorded as an event and the status stays unset.</li>
+        </ul>
+
+        <h3 id="database" class="scroll-mt-24">Database spans</h3>
+        <p>Two layers trace the database, and they answer different questions.</p>
+        <ul class="guide-list">
+            <li><strong>Active Record</strong> wraps model operations: spans like <code>Order query</code>, with no attributes. It shows which model was loaded.</li>
+            <li><strong>The driver</strong> (<code>pg</code>, <code>mysql2</code>, <code>trilogy</code>) creates a client span per statement with the SQL in <code>db.statement</code>. Literal values become <code>?</code> by default (<code>db_statement: :obfuscate</code>). <code>:omit</code> drops the statement and <code>:include</code> keeps it raw, customer data included.</li>
+            <li><strong>SQLite</strong> has no driver instrumentation. A fresh <code>rails new</code> gets Active Record spans and no SQL.</li>
+        </ul>
+        <p>
+            Attribute names mix two generations of the semantic conventions, and <code>OTEL_SEMCONV_STABILITY_OPT_IN</code> controls only part of it:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Instrumentation</th><th>Default attributes</th><th>Opt-in</th></tr></thead>
+                <tbody>
+                    <tr><td>Rack, Net::HTTP, Faraday</td><td>Stable: <code>http.request.method</code>, <code>url.path</code></td><td><code>old</code> and <code>http/dup</code> still work, both deprecated</td></tr>
+                    <tr><td>pg, mysql2, Redis</td><td>Old: <code>db.system</code>, <code>db.statement</code></td><td>None in these versions</td></tr>
+                    <tr><td>Trilogy</td><td>Old: <code>db.system</code>, <code>db.statement</code></td><td><code>database</code> gives <code>db.system.name</code> and <code>db.query.text</code>; <code>database/dup</code> emits both</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3 id="http-clients" class="scroll-mt-24">Net::HTTP and Faraday</h3>
+        <p>
+            Outgoing calls get a client span named after the method, with <code>server.address</code>, <code>url.path</code> or <code>url.full</code>, and <code>http.response.status_code</code>. The instrumentation also injects the <code>traceparent</code> header, which lets the next service continue the trace. See <a href="/guides/opentelemetry-context-propagation">context propagation</a>.
+        </p>
+        <ul class="guide-list">
+            <li>Faraday on its default Net::HTTP adapter produces one span, not two. Set <code>enable_internal_instrumentation: true</code> on Faraday for both.</li>
+            <li>To skip hosts such as a metadata endpoint, set <code>untraced_hosts</code> on <code>OpenTelemetry::Instrumentation::Net::HTTP</code>.</li>
+        </ul>
+    </section>
+
+    <section id="custom-spans" class="scroll-mt-24">
+        <h2>Custom spans and exceptions</h2>
+        <p>
+            Auto-instrumentation shows time spent in libraries. For your own code, get a tracer once and wrap the work in <code>in_span</code>:
+        </p>
+        <Code code={customSpan} lang="ruby" />
+        <p>
+            The span becomes a child of the current span, so in a controller it lands under the request.
+        </p>
+        <p>
+            If the block raises, <code>in_span</code> records the exception as an event, sets the status to error and re-raises. Do it by hand only when you rescue the error yourself, because a rescued exception never reaches the instrumentation:
+        </p>
+        <Code code={recordException} lang="ruby" />
+        <p>
+            In a controller, <code>OpenTelemetry::Trace.current_span</code> is the request span. Keep error status for 5xx responses and unhandled exceptions. A declined card or a validation failure answered with a 4xx is the server working as designed: call <code>record_exception</code> if the exception is worth keeping, and leave the status alone.
+        </p>
+    </section>
+
+    <section id="sidekiq" class="scroll-mt-24">
+        <h2>Sidekiq and Active Job</h2>
+        <p>
+            Workers are traced with no extra setup, because the Sidekiq process runs the same initializer. Enqueueing creates a producer span, running the job creates a consumer span, and the trace context travels in the job payload. <code>propagation_style</code> decides how the two relate:
+        </p>
+        <figure class="rfig" aria-label="Two ways a Sidekiq job relates to the request that enqueued it. With propagation_style link, the default, there are two traces. Trace 4bf92f35 holds the server span GET /orders/enqueue and the producer span ReceiptJob publish. Trace ee1806e8 holds the consumer span ReceiptJob process and its child Order query. A span link joins the consumer back to the producer. With propagation_style child there is one trace, 942e66e4: GET /orders/enqueue, then ReceiptJob publish, then ReceiptJob process as its child, then Order query.">
+            <svg viewBox="0 0 720 300" aria-hidden="true">
+                <defs>
+                    {jobColors.map((c, i) => (
+                        <marker id={`rfig-arrow-${i}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <path d="M0,0 L8,4 L0,8 z" style={`fill: ${c}`} />
+                        </marker>
+                    ))}
+                </defs>
+                {jobPanels.map((p, pi) => (
+                    <g transform={`translate(0, ${pi * 152})`}>
+                        <text x="15" y="18" class="rfig__head">{p.title}</text>
+                        <text x="705" y="18" text-anchor="end" class="rfig__sub">{p.note}</text>
+                        {p.traces.map((t) => (
+                            <g style={`--c: ${jobColors[t.color]}`}>
+                                <line x1={t.x1} y1="40" x2={t.x2} y2="40" class="rfig__line" />
+                                <text x={t.x1} y="34" class="rfig__sub rfig__tone">{t.label}</text>
+                            </g>
+                        ))}
+                        {jobBoxes.map((b, i) => (
+                            <g style={`--c: ${jobColors[p.boxColors[i]]}`}>
+                                <rect x={11 + i * 180} y="52" width="158" height="58" rx="8" class="rfig__box" />
+                                <text x={90 + i * 180} y="77" text-anchor="middle" class="rfig__title">{b.name}</text>
+                                <text x={90 + i * 180} y="96" text-anchor="middle" class="rfig__sub">{b.kind}</text>
+                            </g>
+                        ))}
+                        {p.arrows.map((a, i) => (
+                            <g style={`--c: ${jobColors[a.color]}`}>
+                                <line x1={169 + i * 180} y1="81" x2={189 + i * 180} y2="81" marker-end={`url(#rfig-arrow-${a.color})`} class:list={["rfig__line", a.dashed && "rfig__dash"]} />
+                                {a.label && <text x={180 + i * 180} y="128" text-anchor="middle" class="rfig__sub rfig__tone">{a.label}</text>}
+                            </g>
+                        ))}
+                    </g>
+                ))}
+                <line x1="0" y1="146" x2="720" y2="146" class="rfig__rule" />
+            </svg>
+        </figure>
+        <p class="rfig-caption">Trace IDs from two real runs. The first two spans come from the web process, the last two from Sidekiq.</p>
+        <ul class="guide-list">
+            <li><strong><code>:link</code></strong> (default) keeps request traces short. A job that runs an hour later does not stretch the request's trace.</li>
+            <li><strong><code>:child</code></strong> puts the job under the request.</li>
+            <li><strong><code>:none</code></strong> starts a new trace with no link.</li>
+        </ul>
+        <p>
+            Spans are named after the queue by default (<code>default process</code>). <code>span_naming: :job_class</code> gives <code>ReceiptJob process</code>. Active Job has the same two options: set them on <code>OpenTelemetry::Instrumentation::ActiveJob</code> if you enqueue through <code>perform_later</code>.
+        </p>
+    </section>
+
+    <section id="logs" class="scroll-mt-24">
+        <h2>Logs with trace_id</h2>
+        <p>
+            A trace ID on a log line takes you from an error message to the request that produced it. Rails has three ways to add one, from least to most setup.
+        </p>
+        <h3>Tagged logging</h3>
+        <p>
+            <code>config.log_tags</code> accepts a proc. Rack's instrumentation runs before the Rails logger middleware, so the request span is already current:
+        </p>
+        <Code code={logTags} lang="ruby" />
+        <Code code={logTagsOutput} output />
+        <p>
+            Tags are computed once per request, so every line carries the request span's ID, even inside child spans.
+        </p>
+        <h3>Lograge</h3>
+        <p>If you use <code>lograge</code> for one JSON line per request, add the IDs as custom options:</p>
+        <Code code={lograge} lang="ruby" />
+        <Code code={logrageOutput} lang="json" />
+        <h3>OpenTelemetry logs</h3>
+        <p>
+            Ruby's logs signal is usable but not stable. As of November 2026 the logs SDK, the OTLP logs exporter and the <code>Logger</code> bridge are all 0.x, and none is part of <code>opentelemetry-instrumentation-all</code>:
+        </p>
+        <Code code={otelLogs} lang="ruby" />
+        <p>No other wiring is needed: requiring <code>opentelemetry-logs-sdk</code> patches <code>OpenTelemetry::SDK.configure</code>, which then builds the logger provider and an OTLP log exporter (<code>OTEL_LOGS_EXPORTER</code> defaults to <code>otlp</code>). That is why the requires must come before <code>configure</code>.</p>
+        <ul class="guide-list">
+            <li>The bridge patches Ruby's <code>Logger</code>, so everything written through <code>Rails.logger</code> also becomes an OTLP log record sent to <code>/v1/logs</code>.</li>
+            <li>Each record carries the innermost span's ID, so a SQL debug line points at the query's span.</li>
+            <li>In development the body includes ANSI colour codes until you turn <code>colorize_logging</code> off.</li>
+        </ul>
+        <p>
+            To keep 0.x gems out of the request path, write JSON to stdout with <code>trace_id</code> and let a Collector's <code>filelog</code> receiver ship the lines.
+        </p>
+    </section>
+
+    <section id="puma" class="scroll-mt-24">
+        <h2>Puma cluster mode and forking</h2>
+        <p>
+            Forking servers need no hook. A background thread started in the parent does not exist in the child, and the SDK handles that itself: the batch span processor stores the process ID, and when a span finishes under a different ID it clears the inherited buffer and starts a new export thread.
+        </p>
+        <figure class="rfig" aria-label="Timeline of Puma in cluster mode with preload_app. The Puma master, process ID 72920, runs the initializer, which configures the SDK and registers the at_exit hook, and then forks two workers. Resource attributes are fixed in the master, so process.pid is 72920 on every worker's spans. In worker 0 and worker 1, the first finished span makes the batch processor notice the new process ID and start a new export thread. On SIGTERM each worker runs the inherited at_exit hook and sends its last batch.">
+            <svg viewBox="-2 0 724 262" aria-hidden="true">
+                <defs>
+                    <marker id="rfig-fork-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                        <path d="M0,0 L8,4 L0,8 z" style="fill: var(--chart-2)" />
+                    </marker>
+                </defs>
+                <g style="--c: var(--chart-1)">
+                    <text x="0" y="46" class="rfig__head">Puma master</text>
+                    <text x="0" y="64" class="rfig__sub">pid 72920</text>
+                    <rect x="112" y="22" width="176" height="58" rx="8" class="rfig__box" />
+                    <text x="200" y="47" text-anchor="middle" class="rfig__head">Initializer runs</text>
+                    <text x="200" y="66" text-anchor="middle" class="rfig__sub">SDK.configure + at_exit</text>
+                    <line x1="288" y1="51" x2="310" y2="51" class="rfig__line" />
+                    <rect x="310" y="22" width="110" height="58" rx="8" class="rfig__box" />
+                    <text x="365" y="47" text-anchor="middle" class="rfig__head">fork</text>
+                    <text x="365" y="66" text-anchor="middle" class="rfig__sub">preload_app!</text>
+                    <text x="440" y="46" class="rfig__sub rfig__tone">process.pid = 72920</text>
+                    <text x="440" y="63" class="rfig__sub">on every worker's spans</text>
+                </g>
+                <g style="--c: var(--chart-2)">
+                    <path d="M365,80 V222" class="rfig__line" />
+                    {[0, 1].map((w) => (
+                        <g transform={`translate(0, ${w * 86})`}>
+                            <text x="0" y="131" class="rfig__head">Worker {w}</text>
+                            <text x="0" y="149" class="rfig__sub">pid {72971 + w}</text>
+                            <line x1="365" y1="136" x2="394" y2="136" marker-end="url(#rfig-fork-arrow)" class="rfig__line" />
+                            <rect x="400" y="107" width="150" height="58" rx="8" class="rfig__box" />
+                            <text x="475" y="132" text-anchor="middle" class="rfig__head">New PID seen</text>
+                            <text x="475" y="151" text-anchor="middle" class="rfig__sub">new export thread</text>
+                            <line x1="550" y1="136" x2="564" y2="136" marker-end="url(#rfig-fork-arrow)" class="rfig__line" />
+                            <rect x="570" y="107" width="150" height="58" rx="8" class="rfig__box rfig__box--filled" />
+                            <text x="645" y="132" text-anchor="middle" class="rfig__head">SIGTERM</text>
+                            <text x="645" y="151" text-anchor="middle" class="rfig__sub">at_exit: last batch</text>
+                        </g>
+                    ))}
+                </g>
+            </svg>
+        </figure>
+        <p class="rfig-caption">Process IDs from a run with two workers and <code>preload_app!</code>. Both workers exported.</p>
+        <Code code={pumaConfig} lang="ruby" />
+        <p>
+            The same applies to Unicorn and Passenger. Resource attributes are computed once, in the master, so every worker reports the master's <code>process.pid</code>. Do not use it to tell workers apart.
+        </p>
+    </section>
+
+    <section id="production" class="scroll-mt-24">
+        <h2>Production settings</h2>
+        <p>Keep deployment details out of the initializer and set them in the environment:</p>
+        <Code code={prodEnv} lang="shell" />
+        <ul class="guide-list">
+            <li><strong>Resource attributes.</strong> Every backend filters on <code>service.name</code> and <code>deployment.environment.name</code>. Add <code>service.version</code> to compare releases.</li>
+            <li><strong>Sampling.</strong> The default, <code>parentbased_always_on</code>, keeps everything. <code>parentbased_traceidratio</code> keeps a share of new traces and respects an upstream service's decision. The <a href="/guides/opentelemetry-sampling">sampling guide</a> covers moving the decision into a Collector.</li>
+            <li><strong>Batching.</strong> Spans wait in a queue of 2048 and leave in batches of 512 every 5 seconds. A full queue drops its oldest spans, so raise the size or cut span volume.</li>
+            <li><strong>Shutdown.</strong> The SDK does not flush on <code>SIGTERM</code> by itself. Without the <code>at_exit</code> line, a Puma worker stopped by a deploy exits with up to 5 seconds of spans in memory. With it, forked workers inherit the hook and send their last batch.</li>
+            <li><strong>Protocol.</strong> Leave <code>OTEL_EXPORTER_OTLP_PROTOCOL</code> unset. The Ruby exporter only does <code>http/protobuf</code>.</li>
+            <li><strong>Kill switch.</strong> <code>OTEL_SDK_DISABLED=true</code> turns the SDK into a no-op without a code deploy.</li>
+        </ul>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems</h2>
+        <p>The errors and gaps people hit most, each with its fix.</p>
+
+        <h3>No spans from rails console, a runner or a rake task</h3>
+        <p>
+            The process ended before the first 5-second export. The <code>at_exit</code> hook in the initializer fixes this for every process type. A task can also flush explicitly:
+        </p>
+        <Code code={runnerFlush} lang="ruby" />
+
+        <h3>"Unable to export 1 spans" in tests and development</h3>
+        <p>
+            The exporter could not reach the endpoint. On a laptop that is usually the default <code>localhost:4318</code> with nothing listening. Turn the export off where you do not want it:
+        </p>
+        <Code code={testEnv} lang="shell" />
+
+        <h3>"The grpc transport protocol is not supported"</h3>
+        <p>
+            Something set <code>OTEL_EXPORTER_OTLP_PROTOCOL=grpc</code>. The SDK warns once at boot and exports nothing. Unset it and use port 4318, not 4317. The <a href="/guides/otlp#grpc-vs-http">OTLP guide</a> explains the two transports.
+        </p>
+
+        <h3>Sidekiq jobs are not linked to the request</h3>
+        <p>
+            They are, by a span link, which many trace views show less prominently than a parent. Set <code>propagation_style: :child</code> on Sidekiq, and on Active Job if you use it. If there is no link at all, check that the web process and the worker both run the initializer.
+        </p>
+
+        <h3>Sidekiq floods the backend with Redis spans</h3>
+        <p>
+            Sidekiq polls Redis constantly, and each command outside a job becomes a one-span trace (<code>INFO</code>, <code>SSCAN</code>, <code>PIPELINED</code>). Set <code>trace_root_spans: false</code> on the Redis instrumentation.
+        </p>
+
+        <h3>Too many Action View spans</h3>
+        <p>
+            Every template, partial, collection and layout is a span, and nested partials can produce hundreds per page. Disable the instrumentation with <code>enabled: false</code>, or from the environment:
+        </p>
+        <Code code={disableEnv} lang="shell" />
+        <p>
+            The name comes from the Ruby module, not the gem: <code>ACTIONVIEW</code>, <code>ACTIVERECORD</code>. The underscored form is silently ignored.
+        </p>
+
+        <h3>Health checks fill the trace list</h3>
+        <p>
+            Add the path to <code>untraced_endpoints</code> on the Rack instrumentation. For patterns, <code>untraced_requests</code> takes a lambda that receives the Rack env and returns true to skip.
+        </p>
+
+        <h3>The service shows up as unknown_service</h3>
+        <p>
+            Neither <code>c.service_name</code> nor <code>OTEL_SERVICE_NAME</code> was set in that process. Sidekiq and cron containers often miss it.
+        </p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            Maple accepts OTLP directly, so the initializer stays as it is. Set the endpoint and pass your ingest key in the <code>Authorization</code> header. There is no protocol line because Ruby has no gRPC exporter: it always sends <code>http/protobuf</code>.
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-trace-waterfall.webp" data-zoomable alt="A trace waterfall in Maple for a POST /api/checkout request: 15 spans across 6 services on a timeline, with the failing span marked as an error." width="2880" height="1620" loading="lazy" />
+            <figcaption>A Rails request with its queries and outgoing calls shows up as a waterfall like this.</figcaption>
+        </figure>
+        <p>
+            The <a href="/docs/guides/instrumentation-ruby">Ruby instrumentation doc</a> covers Sinatra, plain Ruby scripts and the EU endpoint.
+        </p>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://opentelemetry.io/docs/languages/ruby/" target="_blank" rel="noopener noreferrer">OpenTelemetry docs: Ruby</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-ruby-contrib/tree/main/instrumentation" target="_blank" rel="noopener noreferrer">opentelemetry-ruby-contrib: instrumentation gems and their options</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-ruby/tree/main/exporter/otlp" target="_blank" rel="noopener noreferrer">opentelemetry-ruby: OTLP exporter</a></li>
+            <li><a href="https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/" target="_blank" rel="noopener noreferrer">OpenTelemetry specification: SDK environment variables</a></li>
+            <li><a href="https://github.com/sidekiq/sidekiq/wiki/Middleware" target="_blank" rel="noopener noreferrer">Sidekiq wiki: Middleware</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style>
+    .rfig { margin: 1.75rem 0 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .rfig svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .rfig__box { fill: var(--background); stroke: color-mix(in oklab, var(--c) 65%, transparent); }
+    .rfig__box--filled { fill: color-mix(in oklab, var(--c) 16%, var(--background)); stroke: var(--c); }
+    .rfig__head { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .rfig__title { fill: var(--foreground); font-family: var(--font-mono); font-size: 12px; }
+    .rfig__sub { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .rfig__tone { fill: color-mix(in oklab, var(--c) 75%, var(--foreground)); }
+    .rfig__dot { fill: var(--c); }
+    .rfig__line { fill: none; stroke: var(--c, var(--border)); stroke-width: 1.5; }
+    .rfig__dash { stroke-dasharray: 4 3; }
+    .rfig__rule { stroke: var(--border); }
+    .rfig-caption { margin: 0.7rem 0 1.75rem; font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+</style>

@@ -1,0 +1,910 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "quick-start", text: "Quick start" },
+    { depth: 2, slug: "basics", text: "slog basics" },
+    { depth: 3, slug: "levels", text: "Levels and LevelVar" },
+    { depth: 3, slug: "handler-options", text: "AddSource and ReplaceAttr" },
+    { depth: 2, slug: "attrs", text: "Attrs, pairs and LogAttrs" },
+    { depth: 2, slug: "with", text: "With and WithGroup" },
+    { depth: 2, slug: "context", text: "Context and trace IDs" },
+    { depth: 2, slug: "otelslog", text: "The otelslog bridge" },
+    { depth: 2, slug: "http-middleware", text: "HTTP request logging" },
+    { depth: 2, slug: "testing", text: "Testing log output" },
+    { depth: 2, slug: "slog-vs-zap-vs-zerolog", text: "slog vs zap vs zerolog" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 3, slug: "debug-not-printing", text: "Debug lines not printing" },
+    { depth: 3, slug: "badkey", text: "!BADKEY" },
+    { depth: 3, slug: "missing-trace-id", text: "Missing trace IDs" },
+    { depth: 3, slug: "duration-nanoseconds", text: "Durations in nanoseconds" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+// Diagram colors: slog itself, the stdout path, the OpenTelemetry path.
+const tone = {
+    slog: "var(--chart-1)",
+    stdout: "var(--chart-2)",
+    otel: "var(--chart-5)",
+    plain: "var(--muted-foreground)",
+};
+
+const quick = String.raw`package main
+
+import (
+	"log/slog"
+	"os"
+)
+
+func main() {
+	// JSON to stdout, used by every slog.Info/Error call in the program.
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
+	slog.Info("server started", "port", 8080)
+	slog.Error("charge failed", "order_id", 4182, "error", "card declined")
+}`;
+
+const quickOut = String.raw`$ go run .
+{"time":"2026-11-29T01:51:18.639978+01:00","level":"INFO","msg":"server started","port":8080}
+{"time":"2026-11-29T01:51:18.640217+01:00","level":"ERROR","msg":"charge failed","order_id":4182,"error":"card declined"}`;
+
+const basics = String.raw`package main
+
+import (
+	"log/slog"
+	"os"
+)
+
+func main() {
+	// Human-readable key=value lines, good for a terminal.
+	text := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	text.Info("order placed", "order_id", 4182, "total", 59.90)
+
+	// One JSON object per line, what log pipelines expect.
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger.Info("order placed", "order_id", 4182, "total", 59.90)
+
+	// Make it the logger behind slog.Info, slog.Error and the old log package.
+	slog.SetDefault(logger)
+	slog.Warn("stock low", "sku", "TSHIRT-M", "left", 3)
+}`;
+
+const basicsOut = String.raw`time=2026-11-29T01:24:22.831+01:00 level=INFO msg="order placed" order_id=4182 total=59.9
+{"time":"2026-11-29T01:24:22.83197+01:00","level":"INFO","msg":"order placed","order_id":4182,"total":59.9}
+{"time":"2026-11-29T01:24:22.832015+01:00","level":"WARN","msg":"stock low","sku":"TSHIRT-M","left":3}`;
+
+const levelVar = String.raw`// A LevelVar is a level you can change while the program runs.
+level := new(slog.LevelVar) // zero value is Info
+if err := level.UnmarshalText([]byte(os.Getenv("LOG_LEVEL"))); err != nil {
+	level.Set(slog.LevelInfo)
+}
+
+logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+
+logger.Debug("cache miss", "key", "user:42") // dropped at Info
+level.Set(slog.LevelDebug)                   // e.g. from a signal or admin endpoint
+logger.Debug("cache miss", "key", "user:42") // printed`;
+
+const replaceAttr = String.raw`var secretKeys = map[string]bool{"password": true, "token": true, "authorization": true}
+
+func replace(groups []string, a slog.Attr) slog.Attr {
+	// Built-in keys only exist at the top level, outside any group.
+	if len(groups) == 0 {
+		switch a.Key {
+		case slog.TimeKey:
+			a.Key = "ts"
+		case slog.MessageKey:
+			a.Key = "message"
+		case slog.SourceKey:
+			// Shorten /home/ci/app/main.go to main.go.
+			if src, ok := a.Value.Any().(*slog.Source); ok {
+				src.File = filepath.Base(src.File)
+			}
+		}
+	}
+	if secretKeys[a.Key] {
+		a.Value = slog.StringValue("[REDACTED]")
+	}
+	return a
+}
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		AddSource:   true,
+		ReplaceAttr: replace,
+	}))
+	logger.Info("login", "user", "ada", "password", "hunter2")
+}`;
+
+const replaceOut = String.raw`{"ts":"2026-11-29T01:24:23.56605+01:00","level":"INFO","source":{"function":"main.main","file":"main.go","line":37},"message":"login","user":"ada","password":"[REDACTED]"}`;
+
+const attrs = String.raw`// Loose pairs: short, but nothing checks that keys and values line up.
+logger.Info("payment captured", "amount", 59.90, "currency", "EUR")
+
+// Attrs: typed, checked by the compiler, and they can be mixed with pairs.
+logger.Info("payment captured", slog.Float64("amount", 59.90), slog.String("currency", "EUR"))
+
+// LogAttrs: attrs only, no allocations for the arguments. Use it on hot paths.
+logger.LogAttrs(ctx, slog.LevelInfo, "payment captured",
+	slog.Float64("amount", 59.90),
+	slog.String("currency", "EUR"),
+	slog.Duration("took", 41*time.Millisecond),
+	slog.Group("card", slog.String("brand", "visa"), slog.String("last4", "4242")),
+)`;
+
+const attrsOut = String.raw`{"time":"...","level":"INFO","msg":"payment captured","amount":59.9,"currency":"EUR","took":41000000,"card":{"brand":"visa","last4":"4242"}}`;
+
+const logValuer = String.raw`// Token never prints its value, whichever handler formats it.
+type Token string
+
+func (Token) LogValue() slog.Value { return slog.StringValue("[REDACTED]") }
+
+logger.Info("session created", "token", Token("sk_live_abc123"))
+// {"time":"...","level":"INFO","msg":"session created","token":"[REDACTED]"}`;
+
+const withGroup = String.raw`base := slog.New(slog.NewJSONHandler(os.Stdout, nil)).
+	With("service", "checkout", "version", "1.4.2")
+
+// With: these attrs are on every line this logger writes.
+reqLog := base.With("request_id", "req_8f3a")
+reqLog.Info("cart loaded", "items", 3)
+
+// WithGroup: everything added after it is nested under "db".
+dbLog := reqLog.WithGroup("db")
+dbLog.Info("query done", "table", "orders", "rows", 12)`;
+
+const withOut = String.raw`{"time":"...","level":"INFO","msg":"cart loaded","service":"checkout","version":"1.4.2","request_id":"req_8f3a","items":3}
+{"time":"...","level":"INFO","msg":"query done","service":"checkout","version":"1.4.2","request_id":"req_8f3a","db":{"table":"orders","rows":12}}`;
+
+const traceHandler = String.raw`package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
+)
+
+// TraceHandler wraps any slog.Handler and adds the IDs of the span in ctx.
+type TraceHandler struct{ slog.Handler }
+
+func (h TraceHandler) Handle(ctx context.Context, r slog.Record) error {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		r.AddAttrs(
+			slog.String("trace_id", sc.TraceID().String()),
+			slog.String("span_id", sc.SpanID().String()),
+		)
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// Without these two, logger.With(...) would return the inner handler
+// and the trace IDs would silently disappear.
+func (h TraceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return TraceHandler{h.Handler.WithAttrs(attrs)}
+}
+
+func (h TraceHandler) WithGroup(name string) slog.Handler {
+	return TraceHandler{h.Handler.WithGroup(name)}
+}
+
+func main() {
+	logger := slog.New(TraceHandler{slog.NewJSONHandler(os.Stdout, nil)})
+
+	tp := sdktrace.NewTracerProvider()
+	defer tp.Shutdown(context.Background())
+	ctx, span := tp.Tracer("checkout").Start(context.Background(), "charge card")
+	defer span.End()
+
+	logger.InfoContext(ctx, "card charged", "amount", 59.90) // has trace_id
+	logger.Info("card charged", "amount", 59.90)             // no ctx, no trace_id
+}`;
+
+const traceOut = String.raw`{"time":"...","level":"INFO","msg":"card charged","amount":59.9,"trace_id":"79b578e2fce5123d951cebdcb8962874","span_id":"f00ba1c680e8af28"}
+{"time":"...","level":"INFO","msg":"card charged","amount":59.9}`;
+
+const bridgeInstall = String.raw`go get go.opentelemetry.io/contrib/bridges/otelslog \
+  go.opentelemetry.io/contrib/processors/minsev \
+  go.opentelemetry.io/otel/sdk/log \
+  go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp`;
+
+const bridge = String.raw`package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/contrib/processors/minsev"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/log/global"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/sdk/resource"
+	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
+)
+
+func main() {
+	// Cancelled on Ctrl-C or SIGTERM, so the deferred Shutdown below runs.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Endpoint and headers come from OTEL_EXPORTER_OTLP_* variables.
+	exporter, err := otlploghttp.New(ctx)
+	if err != nil {
+		panic(err)
+	}
+
+	// Later options win: the code sets defaults, the environment overrides them.
+	res, err := resource.New(ctx,
+		resource.WithAttributes(
+			semconv.ServiceName("checkout"),
+			semconv.DeploymentEnvironmentName("production"),
+		),
+		resource.WithFromEnv(), // OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES
+	)
+	if err != nil {
+		panic(err)
+	}
+
+	// The bridge has no level of its own: drop Debug before it is batched.
+	processor := minsev.NewLogProcessor(sdklog.NewBatchProcessor(exporter), minsev.SeverityInfo)
+
+	provider := sdklog.NewLoggerProvider(
+		sdklog.WithResource(res),
+		sdklog.WithProcessor(processor),
+	)
+	// Flush the last batch. ctx is cancelled by then, so use a fresh one.
+	defer provider.Shutdown(context.Background())
+	global.SetLoggerProvider(provider)
+
+	// Every record goes to stdout as JSON and to the OTLP endpoint.
+	// NewMultiHandler needs Go 1.26. On older versions use fanout{...} below.
+	logger := slog.New(slog.NewMultiHandler(
+		slog.NewJSONHandler(os.Stdout, nil),
+		otelslog.NewHandler("checkout", otelslog.WithLoggerProvider(provider)),
+	))
+	slog.SetDefault(logger)
+
+	slog.DebugContext(ctx, "dropped by both handlers")
+	slog.InfoContext(ctx, "card charged", "amount", 59.90, slog.Group("card", "brand", "visa"))
+
+	// In a server: run it here and return when ctx is done.
+	// <-ctx.Done()
+}`;
+
+const fanout = String.raw`// fanout sends each record to every handler. It needs the "errors" import.
+type fanout []slog.Handler
+
+func (f fanout) Enabled(ctx context.Context, l slog.Level) bool {
+	for _, h := range f {
+		if h.Enabled(ctx, l) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f fanout) Handle(ctx context.Context, r slog.Record) error {
+	var errs []error
+	for _, h := range f {
+		if h.Enabled(ctx, r.Level) {
+			errs = append(errs, h.Handle(ctx, r.Clone()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f fanout) WithAttrs(attrs []slog.Attr) slog.Handler {
+	out := make(fanout, len(f))
+	for i, h := range f {
+		out[i] = h.WithAttrs(attrs)
+	}
+	return out
+}
+
+func (f fanout) WithGroup(name string) slog.Handler {
+	out := make(fanout, len(f))
+	for i, h := range f {
+		out[i] = h.WithGroup(name)
+	}
+	return out
+}
+
+// In main, before Go 1.26:
+// logger := slog.New(fanout{
+// 	slog.NewJSONHandler(os.Stdout, nil),
+// 	otelslog.NewHandler("checkout", otelslog.WithLoggerProvider(provider)),
+// })`;
+
+const testCapture = String.raw`package order
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"testing"
+)
+
+func TestPlaceLogsOrderID(t *testing.T) {
+	var buf bytes.Buffer
+	svc := Service{Log: slog.New(slog.NewJSONHandler(&buf, nil))}
+
+	svc.Place(context.Background(), 4182)
+
+	var line map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatalf("not one JSON line: %v\n%s", err, buf.String())
+	}
+	// JSON numbers decode to float64.
+	if line["msg"] != "order placed" || line["order_id"] != float64(4182) {
+		t.Errorf("unexpected log line: %v", line)
+	}
+}`;
+
+const testDiscard = String.raw`// Go 1.24+
+svc := Service{Log: slog.New(slog.DiscardHandler)}
+
+// Before Go 1.24
+svc := Service{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}`;
+
+const bridgeOut = String.raw`{
+  "resource": {
+    "attributes": [
+      { "key": "deployment.environment.name", "value": { "stringValue": "production" } },
+      { "key": "service.name", "value": { "stringValue": "checkout" } }
+    ]
+  },
+  "scopeLogs": [{
+    "scope": { "name": "checkout" },
+    "logRecords": [{
+      "timeUnixNano": "1795911904344026000",
+      "severityNumber": "SEVERITY_NUMBER_INFO",
+      "severityText": "INFO",
+      "body": { "stringValue": "card charged" },
+      "attributes": [
+        { "key": "amount", "value": { "doubleValue": 59.9 } },
+        { "key": "card", "value": { "kvlistValue": { "values": [
+          { "key": "brand", "value": { "stringValue": "visa" } }
+        ] } } }
+      ],
+      "traceId": "fZTqk6Z8g5naB3qEHWQxfg==",
+      "spanId": "RHEGGMVozGY="
+    }]
+  }]
+}`;
+
+const middleware = String.raw`// statusRecorder remembers what the handler wrote.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += n
+	return n, err
+}
+
+// Unwrap lets http.ResponseController reach Flush, Hijack and friends.
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func RequestLogger(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+
+		next.ServeHTTP(rec, r)
+
+		level := slog.LevelInfo
+		if rec.status >= 500 {
+			level = slog.LevelError
+		}
+		// r.Pattern is the matched route, e.g. "GET /orders/{id}" (Go 1.23+).
+		logger.LogAttrs(r.Context(), level, "http request",
+			slog.String("method", r.Method),
+			slog.String("route", r.Pattern),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", rec.status),
+			slog.Int("bytes", rec.bytes),
+			slog.Duration("duration", time.Since(start)),
+		)
+	})
+}
+
+func main() {
+	logger := slog.New(TraceHandler{slog.NewJSONHandler(os.Stdout, nil)})
+	otel.SetTracerProvider(sdktrace.NewTracerProvider())
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// Pass the request context so this line joins the same trace.
+		logger.InfoContext(r.Context(), "order loaded", "order_id", r.PathValue("id"))
+		w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /boom", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+
+	// otelhttp is outermost: it starts the span the logger then reads from ctx.
+	handler := otelhttp.NewHandler(RequestLogger(logger, mux), "http.server")
+	http.ListenAndServe(":8080", handler)
+}`;
+
+const middlewareOut = String.raw`{"time":"...","level":"INFO","msg":"order loaded","order_id":"4182","trace_id":"6da77566e736a4348e78e91069469def","span_id":"37ec1c1771f08014"}
+{"time":"...","level":"INFO","msg":"http request","method":"GET","route":"GET /orders/{id}","path":"/orders/4182","status":200,"bytes":3,"duration":250875,"trace_id":"6da77566e736a4348e78e91069469def","span_id":"37ec1c1771f08014"}
+{"time":"...","level":"ERROR","msg":"http request","method":"GET","route":"GET /boom","path":"/boom","status":500,"bytes":5,"duration":5625,"trace_id":"252ab27fd79aefe1cc53bb515198d4d1","span_id":"b2bbe714e8e110fb"}`;
+
+const badKey = String.raw`logger.Info("user loaded", userID)                    // a value with no key
+logger.Info("user loaded", "user_id", userID, "plan") // a key with no value`;
+
+const badKeyOut = String.raw`{"time":"...","level":"INFO","msg":"user loaded","!BADKEY":42}
+{"time":"...","level":"INFO","msg":"user loaded","user_id":42,"!BADKEY":"plan"}`;
+
+const vetOut = String.raw`$ go vet ./...
+main.go:11:29: slog.Logger.Info arg "userID" should be a string or a slog.Attr (possible missing key or value)
+main.go:12:2: call to slog.Logger.Info missing a final value`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME="checkout"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
+
+const faqs = [
+    {
+        question: "What is slog in Golang?",
+        answer:
+            "slog is the structured logging package in Go's standard library, imported as log/slog and available since Go 1.21. A Logger turns each call into a Record with a time, level, message and key-value attributes, and a Handler writes it out. The standard library ships a TextHandler for key=value lines and a JSONHandler for one JSON object per line.",
+    },
+    {
+        question: "Why are my slog.Debug messages not printing?",
+        answer:
+            "The default minimum level is Info, so Debug records are dropped. Pass &slog.HandlerOptions{Level: slog.LevelDebug} when you create the handler, or call slog.SetLogLoggerLevel(slog.LevelDebug) if you use the default logger without your own handler.",
+    },
+    {
+        question: "What does !BADKEY mean in slog output?",
+        answer:
+            "slog expects alternating keys and values after the message. !BADKEY is the key it invents when a value has no string key in front of it, or when the last key has no value. Fix the argument list, or use typed attrs such as slog.String and slog.Int. go vet reports both mistakes.",
+    },
+    {
+        question: "How do I change the slog level at runtime?",
+        answer:
+            "Use a slog.LevelVar as the Level in HandlerOptions and call its Set method later, for example from a signal handler or an admin endpoint. The handler reads the variable on every log call, and LevelVar is safe to use from several goroutines.",
+    },
+    {
+        question: "How do I add a trace ID to slog logs?",
+        answer:
+            "Log with the context methods (InfoContext, ErrorContext, LogAttrs) and pass the request's context. Then either wrap your handler in a small one that reads trace.SpanContextFromContext(ctx) and adds trace_id and span_id, or use the otelslog bridge, which sets the trace and span ID on each OpenTelemetry log record.",
+    },
+    {
+        question: "Is slog faster than zap or zerolog?",
+        answer:
+            "No. zerolog and zap are usually faster and allocate less in benchmarks, because their APIs are built around avoiding allocations. slog with LogAttrs is close enough for most services, has no dependencies, and is the interface other libraries accept. You can also keep the slog API and use zap as the backend through its slog handler.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Go slog (log/slog): structured logging in Golang | Maple"
+    description="A practical guide to Go slog: JSON and text handlers, levels, LogAttrs, With and WithGroup, trace IDs from context, the otelslog bridge and common errors."
+    title="Go slog: structured logging with log/slog"
+    lede="How to use slog, the Go (Golang) standard structured logging package log/slog, in a real service: handlers and levels, typed attributes, request-scoped loggers, trace IDs on every line, and shipping the same records over OTLP. Tested with Go 1.26 and OpenTelemetry Go 1.47 (November 2026)."
+    category="Frameworks"
+    readMinutes={10}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section id="quick-start" class="scroll-mt-24">
+        <p>
+            <strong>slog</strong> is the structured logging package in Go's standard library (<code>log/slog</code>, Go 1.21+). Each call produces a record with a time, a level, a message and key-value attributes, and a <em>handler</em> decides how it is written.
+        </p>
+        <p>The smallest useful setup is one line in <code>main</code>. There is nothing to install and no environment variable to set.</p>
+        <Code title="main.go" code={quick} lang="go" />
+        <Code code={quickOut} lang="shell" output />
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>Use <code>JSONHandler</code> in production and <code>TextHandler</code> on your machine. Call <code>slog.SetDefault</code> once at startup.</li>
+                <li>The default level is Info. Set <code>HandlerOptions.Level</code> to a <code>LevelVar</code> to change it without a restart.</li>
+                <li>Prefer typed attrs and <code>LogAttrs</code> on hot paths. Loose pairs are where <code>!BADKEY</code> comes from.</li>
+                <li>Trace IDs only reach a log line if you call <code>InfoContext</code> with the request's context.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="basics" class="scroll-mt-24">
+        <h2>slog basics: TextHandler, JSONHandler and SetDefault</h2>
+        <p>
+            This section covers the two built-in handlers and the options they share. <code>TextHandler</code> writes <code>key=value</code> lines for a terminal, and <code>JSONHandler</code> writes one JSON object per line for everything else.
+        </p>
+        <Code title="main.go" code={basics} lang="go" />
+        <Code code={basicsOut} output />
+        <p><code>slog.SetDefault</code> does two things, so call it once in <code>main</code> before anything logs:</p>
+        <ul class="guide-list">
+            <li>The package-level functions (<code>slog.Info</code>, <code>slog.Error</code>) start using your logger.</li>
+            <li>So does the old <code>log</code> package: a dependency's <code>log.Printf</code> comes out through your handler at Info level.</li>
+        </ul>
+
+        <h3 id="levels" class="scroll-mt-24">Levels and LevelVar</h3>
+        <p>
+            slog has four named levels. They are integers with gaps between them, so you can define your own, such as <code>slog.Level(-8)</code> for trace.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Level</th><th>Value</th><th>Printed as</th></tr></thead>
+                <tbody>
+                    <tr><td><code>slog.LevelDebug</code></td><td><code>-4</code></td><td><code>DEBUG</code></td></tr>
+                    <tr><td><code>slog.LevelInfo</code></td><td><code>0</code></td><td><code>INFO</code></td></tr>
+                    <tr><td><code>slog.LevelWarn</code></td><td><code>4</code></td><td><code>WARN</code></td></tr>
+                    <tr><td><code>slog.LevelError</code></td><td><code>8</code></td><td><code>ERROR</code></td></tr>
+                    <tr><td><code>slog.Level(2)</code></td><td><code>2</code></td><td><code>INFO+2</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            A handler drops everything below its minimum level, which is Info by default. Set <code>HandlerOptions.Level</code> to a fixed level, or to a <code>*slog.LevelVar</code> to change it while the process runs:
+        </p>
+        <Code code={levelVar} lang="go" />
+        <ul class="guide-list">
+            <li><code>UnmarshalText</code> accepts <code>DEBUG</code>, <code>INFO</code>, <code>WARN</code> and <code>ERROR</code> in any case, plus offsets such as <code>INFO+2</code>. An empty or unknown string is an error.</li>
+            <li><code>LevelVar</code> is safe for concurrent use. A signal handler or an admin endpoint can call <code>Set</code> at any time.</li>
+        </ul>
+
+        <h3 id="handler-options" class="scroll-mt-24">AddSource and ReplaceAttr</h3>
+        <p>
+            <code>AddSource</code> adds the function, file and line of the log call. <code>ReplaceAttr</code> is called for every attribute before it is written, including the built-in <code>time</code>, <code>level</code>, <code>msg</code> and <code>source</code>. Use it to rename keys or blank out secrets.
+        </p>
+        <Code code={replaceAttr} lang="go" />
+        <Code code={replaceOut} lang="json" output />
+        <ul class="guide-list">
+            <li><strong>Keep it cheap.</strong> It runs on every attribute of every record: a map lookup, not a regular expression.</li>
+            <li><strong>Check <code>groups</code>.</strong> The built-in keys only appear when it is empty.</li>
+            <li><strong>Return a zero <code>slog.Attr&#123;&#125;</code> to drop an attribute</strong>, such as <code>time</code> when the platform already adds a timestamp.</li>
+            <li><strong><code>AddSource</code> costs a <code>runtime.Callers</code> call per record</strong>, which is measurable only on a very hot path.</li>
+        </ul>
+    </section>
+
+    <section id="attrs" class="scroll-mt-24">
+        <h2>Attrs, key-value pairs and the LogAttrs fast path</h2>
+        <p>There are three ways to attach data to a log line. They print the same output and differ in safety and cost.</p>
+        <Code code={attrs} lang="go" />
+        <Code code={attrsOut} lang="json" output />
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Style</th><th>Checked at compile time</th><th>Cost</th></tr></thead>
+                <tbody>
+                    <tr><td>Loose pairs, <code>"key", value</code></td><td>No. Mistakes print <code>!BADKEY</code>.</td><td>Each value is boxed into an interface</td></tr>
+                    <tr><td>Attrs, <code>slog.String(...)</code></td><td>Yes</td><td>Still passed as <code>...any</code></td></tr>
+                    <tr><td><code>LogAttrs</code></td><td>Yes, attrs only</td><td>No boxing. The first five attrs do not allocate.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Use <code>LogAttrs</code> in middleware and in loops. For an error, the convention is <code>slog.Any("error", err)</code>, which prints <code>err.Error()</code> and no stack trace.
+        </p>
+        <p>
+            A type controls how it is logged by implementing <code>slog.LogValuer</code>. This is the safest place to redact, because it does not depend on the key name:
+        </p>
+        <Code code={logValuer} lang="go" />
+    </section>
+
+    <section id="with" class="scroll-mt-24">
+        <h2>With and WithGroup</h2>
+        <p>
+            <code>With</code> and <code>WithGroup</code> derive a logger that carries fields for you: one per service at startup, one per request when you want an ID on every line. <code>With</code> adds attributes to every record. <code>WithGroup</code> nests everything added afterwards under a name.
+        </p>
+        <Code code={withGroup} lang="go" />
+        <Code code={withOut} lang="json" output />
+        <ul class="guide-list">
+            <li><strong><code>With</code> is cheaper than repeating pairs.</strong> Its attributes are formatted once, when <code>With</code> is called, and reused.</li>
+            <li><strong>Order matters with <code>WithGroup</code>.</strong> Attributes added before it stay at the top level. Everything after it goes inside the group.</li>
+            <li><strong>Keep request-wide fields at the top level</strong>, where they are easy to filter on.</li>
+        </ul>
+    </section>
+
+    <section id="context" class="scroll-mt-24">
+        <h2>Context-aware logging and trace IDs</h2>
+        <p>
+            This section puts the OpenTelemetry trace ID on every log line, so you can go from one error log to the whole request. Every level has a context variant (<code>InfoContext</code>, <code>ErrorContext</code>) that hands the context to the handler's <code>Handle</code> method.
+        </p>
+        <p>The built-in handlers ignore that context, so the variants only do something when a handler you install reads it.</p>
+        <figure class="flow" aria-label="Two log calls compared. logger.InfoContext with the request context reaches Handle with a context that holds the span, so the line is written with trace_id 79b578e2fce5 and a span_id. logger.Info reaches Handle with context.Background, which holds no span, so the line is written with no trace_id.">
+            <svg viewBox="0 0 720 196" aria-hidden="true">
+                <defs>
+                    {Object.entries(tone).map(([key, color]) => (
+                        <marker id={`ctx-arrow-${key}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <path d="M0,0 L8,4 L0,8 z" style={`fill: ${color}`} />
+                        </marker>
+                    ))}
+                </defs>
+
+                <rect x="0" y="12" width="212" height="68" rx="8" class="flow__box" />
+                <text x="106" y="41" text-anchor="middle" class="flow__title">With the context</text>
+                <text x="106" y="62" text-anchor="middle" class="flow__mono">logger.InfoContext(ctx, ...)</text>
+                <line x1="212" y1="46" x2="246" y2="46" marker-end="url(#ctx-arrow-otel)" class="flow__line" style={`--stage: ${tone.otel}`} />
+                <rect x="252" y="12" width="212" height="68" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.otel}`} />
+                <text x="358" y="41" text-anchor="middle" class="flow__title">Handle(ctx, record)</text>
+                <text x="358" y="62" text-anchor="middle" class="flow__mono flow__mono--stage" style={`--stage: ${tone.otel}`}>ctx holds the span</text>
+                <line x1="464" y1="46" x2="498" y2="46" marker-end="url(#ctx-arrow-otel)" class="flow__line" style={`--stage: ${tone.otel}`} />
+                <rect x="504" y="12" width="216" height="68" rx="8" class="flow__box flow__box--filled" style={`--stage: ${tone.otel}`} />
+                <text x="612" y="41" text-anchor="middle" class="flow__title">Line has trace_id</text>
+                <text x="612" y="62" text-anchor="middle" class="flow__mono">"trace_id":"79b578e2fce5..."</text>
+
+                <rect x="0" y="116" width="212" height="68" rx="8" class="flow__box" />
+                <text x="106" y="145" text-anchor="middle" class="flow__title">Without it</text>
+                <text x="106" y="166" text-anchor="middle" class="flow__mono">logger.Info(...)</text>
+                <line x1="212" y1="150" x2="246" y2="150" marker-end="url(#ctx-arrow-plain)" class="flow__line flow__line--dashed" style={`--stage: ${tone.plain}`} />
+                <rect x="252" y="116" width="212" height="68" rx="8" class="flow__box" />
+                <text x="358" y="145" text-anchor="middle" class="flow__title">Handle(ctx, record)</text>
+                <text x="358" y="166" text-anchor="middle" class="flow__mono">ctx is context.Background()</text>
+                <line x1="464" y1="150" x2="498" y2="150" marker-end="url(#ctx-arrow-plain)" class="flow__line flow__line--dashed" style={`--stage: ${tone.plain}`} />
+                <rect x="504" y="116" width="216" height="68" rx="8" class="flow__box flow__box--dashed" />
+                <text x="612" y="145" text-anchor="middle" class="flow__title">No trace_id</text>
+                <text x="612" y="166" text-anchor="middle" class="flow__mono">nothing to read</text>
+            </svg>
+        </figure>
+        <p>A handler that reads the active span is about twenty lines:</p>
+        <Code title="main.go" code={traceHandler} lang="go" />
+        <Code code={traceOut} lang="json" output />
+        <ul class="guide-list">
+            <li><strong>Write <code>WithAttrs</code> and <code>WithGroup</code> by hand.</strong> The embedded versions return the inner handler, so your wrapper is gone after the first <code>logger.With</code>.</li>
+            <li><strong>Groups capture the IDs.</strong> A logger made with <code>WithGroup("db")</code> writes <code>trace_id</code> inside the <code>db</code> object, because <code>AddAttrs</code> adds to the open group. The bridge in the next section stores the IDs outside the attributes.</li>
+            <li><strong>Something has to start the span.</strong> See <a href="/guides/opentelemetry-context-propagation">context propagation</a> for how the trace reaches your service.</li>
+        </ul>
+    </section>
+
+    <section id="otelslog" class="scroll-mt-24">
+        <h2>The otelslog bridge: slog records over OTLP</h2>
+        <p>
+            This section sends the same records straight from the process over <a href="/guides/otlp">OTLP</a>, next to the JSON on stdout. The <code>otelslog</code> bridge is a <code>slog.Handler</code> that turns each slog record into an OpenTelemetry log record. Your logging calls do not change.
+        </p>
+        <figure class="flow" aria-label="The path of one slog record in the example. Your code calls slog.InfoContext. The logger builds a Record and hands it to MultiHandler, which sends it two ways. First, to JSONHandler, which applies its own level and writes one JSON line to stdout. Second, to the otelslog bridge, which copies the trace ID from the context and passes the record to the OpenTelemetry log SDK. There the minsev processor drops records below Info and the batch processor exports every second or every 512 records to the OTLP endpoint at /v1/logs.">
+            <svg viewBox="0 0 800 270" aria-hidden="true">
+                <defs>
+                    {Object.entries(tone).map(([key, color]) => (
+                        <marker id={`path-arrow-${key}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <path d="M0,0 L8,4 L0,8 z" style={`fill: ${color}`} />
+                        </marker>
+                    ))}
+                </defs>
+
+                <rect x="0" y="100" width="136" height="70" rx="8" class="flow__box" />
+                <text x="68" y="130" text-anchor="middle" class="flow__title">Your code</text>
+                <text x="68" y="151" text-anchor="middle" class="flow__mono">slog.InfoContext()</text>
+                <line x1="136" y1="135" x2="164" y2="135" marker-end="url(#path-arrow-slog)" class="flow__line" style={`--stage: ${tone.slog}`} />
+
+                <rect x="170" y="90" width="140" height="90" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.slog}`} />
+                <text x="240" y="120" text-anchor="middle" class="flow__title">slog.Logger</text>
+                <text x="240" y="141" text-anchor="middle" class="flow__mono">builds a Record</text>
+                <text x="240" y="159" text-anchor="middle" class="flow__mono flow__mono--stage" style={`--stage: ${tone.slog}`}>MultiHandler</text>
+
+                <line x1="310" y1="112" x2="356" y2="60" marker-end="url(#path-arrow-stdout)" class="flow__line" style={`--stage: ${tone.stdout}`} />
+                <rect x="362" y="24" width="140" height="60" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.stdout}`} />
+                <text x="432" y="50" text-anchor="middle" class="flow__title">JSONHandler</text>
+                <text x="432" y="70" text-anchor="middle" class="flow__mono">Level: Info</text>
+                <line x1="502" y1="54" x2="530" y2="54" marker-end="url(#path-arrow-stdout)" class="flow__line" style={`--stage: ${tone.stdout}`} />
+                <rect x="536" y="24" width="140" height="60" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.stdout}`} />
+                <text x="606" y="50" text-anchor="middle" class="flow__title">stdout</text>
+                <text x="606" y="70" text-anchor="middle" class="flow__mono">one JSON line</text>
+
+                <line x1="310" y1="158" x2="356" y2="210" marker-end="url(#path-arrow-otel)" class="flow__line" style={`--stage: ${tone.otel}`} />
+                <rect x="362" y="186" width="140" height="60" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.otel}`} />
+                <text x="432" y="212" text-anchor="middle" class="flow__title">otelslog bridge</text>
+                <text x="432" y="232" text-anchor="middle" class="flow__mono">trace ID from ctx</text>
+                <line x1="502" y1="216" x2="530" y2="216" marker-end="url(#path-arrow-otel)" class="flow__line" style={`--stage: ${tone.otel}`} />
+                <rect x="536" y="176" width="140" height="80" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.otel}`} />
+                <text x="606" y="201" text-anchor="middle" class="flow__title">OTel log SDK</text>
+                <text x="606" y="221" text-anchor="middle" class="flow__mono">minsev: Info</text>
+                <text x="606" y="238" text-anchor="middle" class="flow__mono">batch: 1s or 512</text>
+                <line x1="676" y1="216" x2="700" y2="216" marker-end="url(#path-arrow-otel)" class="flow__line" style={`--stage: ${tone.otel}`} />
+                <rect x="706" y="186" width="94" height="60" rx="8" class="flow__box flow__box--filled" style={`--stage: ${tone.otel}`} />
+                <text x="753" y="212" text-anchor="middle" class="flow__title">OTLP</text>
+                <text x="753" y="232" text-anchor="middle" class="flow__mono">/v1/logs</text>
+            </svg>
+        </figure>
+        <Code code={bridgeInstall} lang="shell" />
+        <Code title="main.go" code={bridge} lang="go" />
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Part</th><th>What to know</th></tr></thead>
+                <tbody>
+                    <tr><td>Exporter</td><td>OTLP over HTTP. With no options it reads <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> and <code>OTEL_EXPORTER_OTLP_HEADERS</code>. Use <code>otlploggrpc</code> for gRPC.</td></tr>
+                    <tr><td>Resource</td><td>Later options win. <code>WithFromEnv</code> comes last, so <code>OTEL_SERVICE_NAME</code> and <code>OTEL_RESOURCE_ATTRIBUTES</code> override the values in code, which are the fallback.</td></tr>
+                    <tr><td>Batch processor</td><td>Exports every second or at 512 records. <code>provider.Shutdown</code> flushes the queue.</td></tr>
+                    <tr><td><code>minsev</code></td><td>The minimum severity for export. The bridge ignores <code>HandlerOptions.Level</code>, so without it every Debug record is exported even though stdout hides it.</td></tr>
+                    <tr><td><code>NewMultiHandler</code></td><td>Sends each record to both handlers. Added in Go 1.26.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="guide-callout">
+            <p class="guide-kicker">The last batch on SIGTERM</p>
+            <p>
+                Go's default reaction to SIGTERM is to exit at once, without running deferred calls, so the queued records are lost. <code>signal.NotifyContext</code> turns the signal into a cancelled context. <code>main</code> then returns normally and the deferred <code>Shutdown</code> exports what is left.
+            </p>
+        </div>
+        <p>On Go 1.21 to 1.25, this handler does the job of <code>NewMultiHandler</code>. Add it to the file and swap the one call:</p>
+        <Code code={fanout} lang="go" />
+        <p>
+            Run it with <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> pointing at any OTLP endpoint, such as a local <a href="/guides/opentelemetry-collector">Collector</a>. This is the request the endpoint received, decoded to JSON and trimmed:
+        </p>
+        <Code code={bridgeOut} lang="json" output />
+        <ul class="guide-list">
+            <li>The message became the <code>body</code>, the level became the severity, attributes kept their types, and the slog group became a nested key-value list.</li>
+            <li>The trace and span IDs are fields of the record itself. This capture was made inside a span; records logged without one have no IDs. They are base64 only because of how protobuf prints bytes as JSON.</li>
+        </ul>
+        <p>
+            As of November 2026 the logs SDK follows the main OpenTelemetry Go version (<code>v1.47</code>), while the bridge (<code>v0.21</code>), the OTLP log exporter (<code>v0.23</code>) and <code>minsev</code> (<code>v0.17</code>) are still <code>v0.x</code>. <a href="/guides/opentelemetry-sampling">Sampling</a> a trace out does not remove its logs.
+        </p>
+    </section>
+
+    <section id="http-middleware" class="scroll-mt-24">
+        <h2>HTTP request logging middleware</h2>
+        <p>
+            This middleware writes one line per request with the method, route, status and duration. <code>net/http</code> does not expose the status a handler wrote, so it wraps the <code>ResponseWriter</code> to record it.
+        </p>
+        <figure class="flow" aria-label="How the handlers nest for GET /orders/4182. otelhttp.NewHandler is outermost: it starts the server span and puts it in the request context. Inside it, RequestLogger wraps the ResponseWriter and logs after the next handler returns. Inside that, the mux handler for GET /orders/{id} logs order loaded with the request context. Both log lines, order loaded and http request, carry the same trace_id 6da77566e736.">
+            <svg viewBox="0 0 720 250" aria-hidden="true">
+                <rect x="1" y="1" width="718" height="248" rx="10" class="flow__box flow__box--stage" style={`--stage: ${tone.otel}`} />
+                <text x="20" y="28" class="flow__title">otelhttp.NewHandler</text>
+                <text x="20" y="46" class="flow__mono flow__mono--stage" style={`--stage: ${tone.otel}`}>starts the server span, puts it in r.Context()</text>
+
+                <rect x="20" y="60" width="680" height="172" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tone.slog}`} />
+                <text x="38" y="86" class="flow__title">RequestLogger</text>
+                <text x="38" y="104" class="flow__mono flow__mono--stage" style={`--stage: ${tone.slog}`}>wraps the ResponseWriter, logs after next.ServeHTTP</text>
+
+                <rect x="38" y="120" width="314" height="94" rx="8" class="flow__box" />
+                <text x="54" y="148" class="flow__title">mux: GET /orders/&#123;id&#125;</text>
+                <text x="54" y="170" class="flow__mono">logger.InfoContext(r.Context(),</text>
+                <text x="54" y="187" class="flow__mono">    "order loaded", ...)</text>
+
+                <rect x="372" y="120" width="310" height="94" rx="8" class="flow__box flow__box--filled" style={`--stage: ${tone.otel}`} />
+                <text x="388" y="146" class="flow__title">Two lines, one trace</text>
+                <text x="388" y="169" class="flow__mono">"order loaded"  trace_id 6da77566e736...</text>
+                <text x="388" y="188" class="flow__mono">"http request"  trace_id 6da77566e736...</text>
+            </svg>
+        </figure>
+        <Code title="main.go" code={middleware} lang="go" />
+        <Code code={middlewareOut} lang="json" output />
+        <ul class="guide-list">
+            <li><strong>Log the route, not only the path.</strong> <code>r.Pattern</code> gives <code>GET /orders/&#123;id&#125;</code>, which you can group and count. It is empty when no route matched, as on a 404.</li>
+            <li><strong>Order the middleware.</strong> The logger must run inside <code>otelhttp.NewHandler</code>. Swap the two and the request line has no trace ID.</li>
+            <li><strong>Use <code>r.Context()</code> in handlers.</strong> That is the only reason "order loaded" shares a <code>trace_id</code> with its request line.</li>
+            <li><strong>Keep <code>Unwrap</code>.</strong> Without it, the wrapped writer hides <code>http.Flusher</code> and breaks streaming responses and server-sent events.</li>
+            <li><strong>Do not log headers or bodies by default.</strong> They hold tokens and personal data.</li>
+        </ul>
+    </section>
+
+    <section id="testing" class="scroll-mt-24">
+        <h2>Testing log output</h2>
+        <p>
+            A handler writes to any <code>io.Writer</code>, so code that takes a <code>*slog.Logger</code> as a dependency is easy to test. Point a JSON handler at a <code>bytes.Buffer</code>, run the code, and decode what it wrote:
+        </p>
+        <Code title="order_test.go" code={testCapture} lang="go" />
+        <ul class="guide-list">
+            <li>Assert on the fields you care about, not the whole line. The <code>time</code> value changes on every run.</li>
+            <li>Code that calls the package-level <code>slog.Info</code> is harder to test: the test has to swap the global with <code>slog.SetDefault</code> and cannot run in parallel.</li>
+        </ul>
+        <p>When a test does not care about logs, pass a logger that throws everything away:</p>
+        <Code code={testDiscard} lang="go" />
+    </section>
+
+    <section id="slog-vs-zap-vs-zerolog" class="scroll-mt-24">
+        <h2>slog vs zap vs zerolog</h2>
+        <p>All three write structured JSON and all three are fine choices. This table shows where they differ.</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>slog</th><th>zap</th><th>zerolog</th></tr></thead>
+                <tbody>
+                    <tr><td>Where it lives</td><td>Standard library, Go 1.21+</td><td><code>go.uber.org/zap</code></td><td><code>github.com/rs/zerolog</code></td></tr>
+                    <tr><td>API style</td><td>Pairs or typed attrs</td><td>Typed fields, plus a looser <code>SugaredLogger</code></td><td>Chained calls ending in <code>.Msg()</code></td></tr>
+                    <tr><td>Speed</td><td>Fast with <code>LogAttrs</code>, usually behind the other two</td><td>Very fast</td><td>Very fast, often the fewest allocations</td></tr>
+                    <tr><td>Extras</td><td>Few: no sampling, no rotation</td><td>Sampling, stack traces, level hooks</td><td>Sampling, hooks, pretty console writer</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <ul class="guide-list">
+            <li><strong>Choose slog for new code.</strong> It has no dependencies and it is the interface other libraries accept, so you end up with one logger and not three.</li>
+            <li><strong>Choose zap or zerolog</strong> when you have measured that logging costs you at high volume, or when you depend on a feature such as zap's built-in sampling.</li>
+            <li><strong>Already on one of them?</strong> There is little to gain from a rewrite. zap ships a slog handler (<code>go.uber.org/zap/exp/zapslog</code>), so application code can call <code>slog</code> while zap does the encoding.</li>
+        </ul>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems and fixes</h2>
+        <p>These are the slog problems people search for most, each with its cause and fix.</p>
+
+        <h3 id="debug-not-printing" class="scroll-mt-24">Debug lines are not printing</h3>
+        <p>The minimum level is Info, for the default logger and for any handler created with <code>nil</code> options. Check in order:</p>
+        <ul class="guide-list">
+            <li><strong>The handler has no level set.</strong> Pass <code>&amp;slog.HandlerOptions&#123;Level: slog.LevelDebug&#125;</code>, or a <code>LevelVar</code>.</li>
+            <li><strong>You are using the built-in default logger.</strong> Call <code>slog.SetLogLoggerLevel(slog.LevelDebug)</code> (Go 1.22+).</li>
+            <li><strong>A different logger is in use.</strong> <code>slog.SetDefault</code> only affects <code>slog.Debug</code> and friends. A <code>*slog.Logger</code> stored in a struct keeps its own handler and level.</li>
+            <li><strong>The level variable was never read.</strong> A <code>LOG_LEVEL</code> set in your shell is not set in the container.</li>
+        </ul>
+
+        <h3 id="badkey" class="scroll-mt-24">!BADKEY in the output</h3>
+        <p>slog reads the arguments after the message as key, value, key, value. When that pattern breaks, it writes the stray value under the key <code>!BADKEY</code>:</p>
+        <Code code={badKey} lang="go" />
+        <Code code={badKeyOut} lang="json" output />
+        <p>
+            The usual causes are a forgotten key, an odd number of arguments, or an <code>error</code> passed on its own, as in <code>logger.Error("failed", err)</code>. <code>go vet</code> catches these, and it runs as part of <code>go test</code>:
+        </p>
+        <Code code={vetOut} lang="shell" output />
+        <p>
+            Typed attrs make the mistake impossible to write. The <code>sloglint</code> linter can require them.
+        </p>
+
+        <h3 id="missing-trace-id" class="scroll-mt-24">Logs are missing trace IDs</h3>
+        <p>The handler can only read the span from the context it is given. Work through these:</p>
+        <ol class="guide-list">
+            <li><strong>The call has no context.</strong> <code>logger.Info(...)</code> passes <code>context.Background()</code>. Use <code>logger.InfoContext(ctx, ...)</code>.</li>
+            <li><strong>The context is the wrong one.</strong> A function that builds its own <code>context.Background()</code> cuts the chain. Pass <code>ctx</code> down from <code>r.Context()</code>.</li>
+            <li><strong>No span was started.</strong> Without <code>otelhttp</code> or another instrumentation around the handler, the context has no span.</li>
+            <li><strong>A goroutine outlived the request.</strong> Work started with <code>go</code> must receive the context as an argument. Use <code>context.WithoutCancel(ctx)</code> to keep the trace without being cancelled with the request.</li>
+            <li><strong>The wrapper was dropped.</strong> A custom handler without its own <code>WithAttrs</code> and <code>WithGroup</code> stops adding IDs after the first <code>logger.With</code>.</li>
+        </ol>
+
+        <h3 id="duration-nanoseconds" class="scroll-mt-24">Durations print as huge numbers</h3>
+        <p>
+            <code>JSONHandler</code> writes a <code>time.Duration</code> as integer nanoseconds, so 41 ms is <code>41000000</code>. <code>TextHandler</code> writes <code>41ms</code>. A dashboard that expects milliseconds is off by a factor of a million. Pick a unit and put it in the key, such as <code>slog.Float64("duration_ms", ...)</code>, or convert every duration in <code>ReplaceAttr</code> by checking <code>a.Value.Kind() == slog.KindDuration</code>.
+        </p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            The bridge setup above needs only an endpoint and a key. Logs that carry a trace ID are linked to their trace.
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <p>
+            In Go the transport is chosen by the exporter package (<code>otlploghttp</code> here, <code>otlploggrpc</code> for gRPC), so the protocol line records that choice and does not switch it. The <a href="/docs/guides/instrumentation-go">Maple Go instrumentation guide</a> has the full setup for traces, metrics and logs.
+        </p>
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-logs-service.webp" data-zoomable alt="The Logs page in Maple filtered to WARN: a list of payment-svc log lines reading pool exhausted, with severity and service filters beside the list." width="2880" height="1620" loading="lazy" />
+            <figcaption>slog records in Maple, filtered by the severity and <code>service.name</code> the bridge sends.</figcaption>
+        </figure>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://pkg.go.dev/log/slog" target="_blank" rel="noopener noreferrer">Go standard library: log/slog</a></li>
+            <li><a href="https://go.dev/blog/slog" target="_blank" rel="noopener noreferrer">The Go Blog: Structured Logging with slog</a></li>
+            <li><a href="https://github.com/golang/example/blob/master/slog-handler-guide/README.md" target="_blank" rel="noopener noreferrer">A Guide to Writing slog Handlers</a></li>
+            <li><a href="https://pkg.go.dev/go.opentelemetry.io/contrib/bridges/otelslog" target="_blank" rel="noopener noreferrer">otelslog bridge reference</a></li>
+            <li><a href="https://pkg.go.dev/go.opentelemetry.io/contrib/processors/minsev" target="_blank" rel="noopener noreferrer">minsev log processor reference</a></li>
+            <li><a href="https://opentelemetry.io/docs/languages/go/" target="_blank" rel="noopener noreferrer">OpenTelemetry Go documentation</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style is:global>
+    /* Diagrams: one color per stage, set as --stage on the element. */
+    .flow { margin: 1.75rem 0 2rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .flow svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .flow__box { fill: var(--background); stroke: var(--border); }
+    .flow__box--stage { stroke: color-mix(in oklab, var(--stage) 65%, transparent); }
+    .flow__box--filled { fill: color-mix(in oklab, var(--stage) 16%, var(--background)); stroke: var(--stage); }
+    .flow__box--dashed { stroke-dasharray: 4 3; }
+    .flow__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .flow__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; white-space: pre; }
+    .flow__mono--stage { fill: color-mix(in oklab, var(--stage) 75%, var(--foreground)); }
+    .flow__line { stroke: var(--stage); stroke-width: 1.5; }
+    .flow__line--dashed { stroke-dasharray: 4 3; }
+</style>

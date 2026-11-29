@@ -265,6 +265,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Custom spans only export when their `ActivitySource` name is registered with `AddSource`, and custom metrics when their `Meter` name is registered with `AddMeter`. In console apps, dispose the providers before exit so the last batch is sent.
 
+For ASP.NET Core specifics (EF Core spans, `ActivitySource`, ILogger and Serilog), see [OpenTelemetry for ASP.NET Core](/guides/aspnet-core-opentelemetry).
+
 ## Next steps
 
 - [Explore traces](/docs/explore/traces)
