@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CostServiceLinks, type CostServiceLinkRow } from "@maple/db/tables"
 import { COST_SERVICE_LINKS_MAX } from "@maple/domain/cost"
@@ -89,6 +90,10 @@ export class CostServiceLinksService extends Context.Service<
 			const row = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
+						// One writer per org at a time: two new links cannot both pass the cap's count.
+						yield* db.execute(
+							Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('cost_service_links'))`,
+						)
 						const [held] = yield* db.run(
 							PG.from(CostServiceLinks)
 								.select(() => ({ count: PG.count() }))

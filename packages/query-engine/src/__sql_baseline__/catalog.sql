@@ -1309,7 +1309,7 @@ SELECT
         GROUP BY containerName, hostName) AS containers
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byServiceWithLinks  [726507e7]
+-- builder:cost:costBreakdownQuery:byServiceWithLinks  [f4ae98d8]
 SELECT
           latest.service AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
@@ -1326,6 +1326,7 @@ SELECT
           cost_daily.Region AS region,
           cost_daily.ResourceId AS resource,
           if(cost_daily.ServiceName != '', cost_daily.ServiceName, arrayElement(['checkout', 'platform', 'storefront'], transform(cost_daily.ResourceId, ['web'], [3], transform(cost_daily.CloudService, ['AWS Lambda'], [1], transform(cost_daily.AccountId, ['123456789012'], [2], 0))))) AS service,
+          cost_daily.ServiceName AS storedService,
           cost_daily.ChargeCategory AS chargeCategory,
           cost_daily.Currency AS currency,
           max(cost_daily.BilledCost) AS cost,
@@ -1348,7 +1349,7 @@ SELECT
           AND cost_daily.ChargeCategory != 'none'
           AND cost_daily.Region IN ('us-east-1', 'global')
           AND cost_daily.Currency = 'USD'
-        GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, chargeCategory, currency) AS latest
+        GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, storedService, chargeCategory, currency) AS latest
         GROUP BY key
         ORDER BY cost DESC, key ASC
         LIMIT 50

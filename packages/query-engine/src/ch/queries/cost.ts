@@ -177,6 +177,9 @@ function latestRows(filters: CostFilters, metric: CostMetric, startParam: StartP
 				date: $.Date,
 				sourceId: $.SourceId,
 				...dailyDimensions($, filters.serviceLinks),
+				// Rows that differ only in their stored service are different charges: a link that
+				// resolves them to one service must not collapse them as copies of one row.
+				...(linksService ? { storedService: $.ServiceName } : undefined),
 				chargeCategory: $.ChargeCategory,
 				currency: $.Currency,
 				cost: CH.max_(metric === "billed" ? $.BilledCost : $.EffectiveCost),
@@ -215,6 +218,7 @@ function latestRows(filters: CostFilters, metric: CostMetric, startParam: StartP
 				"region",
 				"resource",
 				"service",
+				...(linksService ? (["storedService"] as const) : []),
 				"chargeCategory",
 				"currency",
 			)

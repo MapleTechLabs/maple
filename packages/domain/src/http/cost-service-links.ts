@@ -1,7 +1,7 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Schema } from "effect"
 import { CostServiceLinkId } from "@maple/primitives"
-import { COST_FILTER_MAX_VALUE_LENGTH, CostLinkMatch, CostServiceName } from "../cost"
+import { COST_FILTER_MAX_VALUE_LENGTH, CostLinkMatch, CostServiceName, costLinkText } from "../cost"
 import { SessionAuthorization } from "./current-tenant"
 import { HttpTaggedError } from "./error-policy"
 import { CloudCostPersistenceError } from "./query-engine"
@@ -23,7 +23,7 @@ export type CostServiceLink = typeof CostServiceLink.Type
 /** Links `value` to the service, moving it if another service had it. */
 export const CostServiceLinkPutRequest = Schema.Struct({
 	match: CostLinkMatch,
-	value: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(COST_FILTER_MAX_VALUE_LENGTH)),
+	value: Schema.String.check(Schema.isMinLength(1), costLinkText(COST_FILTER_MAX_VALUE_LENGTH)),
 	serviceName: CostServiceName,
 })
 export type CostServiceLinkPutRequest = typeof CostServiceLinkPutRequest.Type

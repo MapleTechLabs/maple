@@ -12,16 +12,18 @@ import {
 import { formDialog } from "@maple/views/ui/form-dialog"
 import { AsyncData, Submodel } from "foldkit"
 import type { HtmlBuilder } from "foldkit/html"
-import { canSave, Message, type Model } from "./link-dialog"
+import { inputId } from "@maple/views/ui/combobox"
+import { canSave, draftProblemOf, Message, type Model } from "./link-dialog"
 
 type H = HtmlBuilder<Message>
 
-const IDS: FieldIds = {
-	control: "cost-link-service",
+const IDS = (model: Model): FieldIds => ({
+	// The autocomplete's input, so a click on the label focuses it.
+	control: inputId(model.service.id),
 	label: "cost-link-service-label",
 	description: "cost-link-service-description",
 	error: "cost-link-service-error",
-}
+})
 
 const STATE: FieldState = {
 	isInvalid: false,
@@ -87,21 +89,25 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ slotId: strin
 						hasClear: true,
 						toView: ({ field: control, rest }) =>
 							field(h, { state: STATE }, [
-								fieldLabel(h, { ids: IDS, state: STATE }, "Service"),
+								fieldLabel(h, { ids: IDS(model), state: STATE }, "Service"),
 								control,
 								...rest,
 								fieldDescription(
 									h,
-									{ ids: IDS, state: STATE },
+									{ ids: IDS(model), state: STATE },
 									"Services that sent traces in the last day are suggested. Any name works, so a service yet to send traces can be linked now.",
 								),
-								...(model.error === null
+								...(draftProblemOf(model) === null && model.error === null
 									? []
 									: [
 											fieldError(
 												h,
-												{ ids: IDS, state: STATE, attributes: [h.Role("alert")] },
-												model.error,
+												{
+													ids: IDS(model),
+													state: STATE,
+													attributes: [h.Role("alert")],
+												},
+												draftProblemOf(model) ?? model.error ?? "",
 											),
 										]),
 							]),

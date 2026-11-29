@@ -270,7 +270,8 @@ const liftLinkDialog = (model: Model, step: LinkDialog.Return, context: PageCont
 		),
 	}
 	if (step.outMessage === undefined) return lifted
-	const reread = requestData(lifted.model, context, "Refresh")
+	// A read in flight was sent before the write: the re-read supersedes it.
+	const reread = requestData(lifted.model, context, "Supersede")
 	return {
 		model: reread.model,
 		commands: [...(lifted.commands ?? []), ...(reread.commands ?? []), FetchCostServiceLinks()],

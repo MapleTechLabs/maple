@@ -11,7 +11,7 @@ import * as Combobox from "@maple/views/ui/combobox"
 import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/ui/dialog"
-import { Array as Arr, Option, Result, Schema } from "effect"
+import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
 import { AsyncData } from "foldkit"
 import { expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
@@ -70,7 +70,13 @@ const SOURCES = Schema.decodeSync(CostSourcesResponse)({
 })
 
 /** The page at `search` with every read answered: three resources, one of them linked. */
-const populated = (search: Search, links = LINKS): Model => {
+const RESOURCE_ROWS = [
+	{ key: "example-web", cost: 30, previousCost: 25 },
+	{ key: "example-docs", cost: 20, previousCost: 15 },
+	{ key: "", cost: 10, previousCost: 10 },
+]
+
+const populated = (search: Search, links = LINKS, rows = RESOURCE_ROWS): Model => {
 	const resolved = pageUpdate(
 		init({ search }, context).model,
 		Message.CompletedResolveWindow({ window, nowMs: NOW, mode: "Load" }),
@@ -110,11 +116,7 @@ const populated = (search: Search, links = LINKS): Model => {
 			result: Result.succeed(
 				Schema.decodeSync(CostBreakdownResponse)({
 					currency: "USD",
-					rows: [
-						{ key: "example-web", cost: 30, previousCost: 25 },
-						{ key: "example-docs", cost: 20, previousCost: 15 },
-						{ key: "", cost: 10, previousCost: 10 },
-					],
+					rows,
 				}),
 			),
 		}),
@@ -244,15 +246,40 @@ describe("linking cost to a service", () => {
 	})
 
 	test("grouped by service, the rows are the services and carry no link column", () => {
+		const byService = populated({ groupBy: "service" }, LINKS, [
+			{ key: "storefront", cost: 30, previousCost: 25 },
+			{ key: "", cost: 30, previousCost: 25 },
+		])
 		scene(
 			{ update: pageUpdate, view },
-			given(populated({ groupBy: "service" })),
+			given(byService),
 			resolveTheme,
 			expectView(text("Cost by service")).toExist(),
-			expectView(role("columnheader", { name: "Service" })).toExist(),
+			expectView(role("link", { name: "storefront" })).toExist(),
 			expectView(role("button", { name: "Link storefront to a service" })).not.toExist(),
+			expectView(
+				role("button", { name: "Change the service of storefront: storefront" }),
+			).not.toExist(),
 		)
 	})
+
+	test("a name longer than a link takes cannot be saved, and the field says why", () => {
+		const opened = fold(populated({ groupBy: "resource" }), [
+			Message.ClickedLinkRow({ target: DOCS_TARGET }),
+			typed(Str.repeat(121)("s")),
+		])
+		expect(LinkDialog.canSave(opened.linkDialog)).toBe(false)
+		scene(
+			{ update: pageUpdate, view },
+			given(opened),
+			resolveTheme,
+			dialogMounted,
+			comboboxMounted,
+			expectView(text("A service name is at most 120 bytes long.")).toExist(),
+		)
+		expect(LinkDialog.canSave(fold(opened, [typed(Str.repeat(120)("s"))]).linkDialog)).toBe(true)
+	})
+
 	test("a link whose row is gone from the table stays listed, to change or remove", () => {
 		const gone = Schema.decodeSync(CostServiceLinkListResponse)({
 			links: [

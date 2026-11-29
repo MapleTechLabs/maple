@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Schema, String as Str } from "effect"
 
 /**
  * `ChargeCategory` of the zero row the sync writes for a day a pull returned nothing for. It is
@@ -88,16 +88,26 @@ export type CostLinkMatch = typeof CostLinkMatch.Type
 export const COST_SERVICE_LINKS_MAX = 500
 
 /**
- * The longest service name a link takes. With `COST_SERVICE_LINKS_MAX` values of
- * `COST_FILTER_MAX_VALUE_LENGTH`, it keeps a read's inlined links well under ClickHouse's 256 KiB
- * `max_query_size`.
+ * The longest service name a link takes, in UTF-8 bytes. With `COST_SERVICE_LINKS_MAX` values of
+ * `COST_FILTER_MAX_VALUE_LENGTH` bytes, it keeps a read's inlined links under ClickHouse's 256 KiB
+ * `max_query_size`, which counts bytes.
  */
 export const COST_SERVICE_NAME_MAX_LENGTH = 120
+
+const utf8 = new TextEncoder()
+
+/** A link's text: at most `maxBytes` UTF-8 bytes, and no NUL, which Postgres `text` cannot hold. */
+export const costLinkText = (maxBytes: number) =>
+	Schema.makeFilter(
+		(text: string) =>
+			(!Str.includes("\u0000")(text) && utf8.encode(text).length <= maxBytes) ||
+			`Expected at most ${maxBytes} bytes of text, with no NUL character`,
+	)
 
 /** A telemetry service as `cost_daily` and the trace tables name it. */
 export const CostServiceName = Schema.Trim.check(
 	Schema.isMinLength(1),
-	Schema.isMaxLength(COST_SERVICE_NAME_MAX_LENGTH),
+	costLinkText(COST_SERVICE_NAME_MAX_LENGTH),
 )
 
 /** What a cost read applies: rows whose `match` field is `value` belong to `serviceName`. */

@@ -16,7 +16,7 @@ import { VcsInstallationId } from "@maple/domain/vcs"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/ui/field"
-import { Array as Arr, Effect, Option, Result, Schema } from "effect"
+import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
@@ -553,7 +553,17 @@ const LAB_TRACED_SERVICES = [
 	"support-agent",
 ]
 const removeArgs = Schema.decodeUnknownOption(Schema.Struct({ id: CostServiceLinkId }))
-const LAB_NEW_LINK_ID = Schema.decodeSync(CostServiceLinkId)("0190f2b3-0000-4000-8000-0000000000ff")
+/** A new link's id, one no link the reader holds has: one past the highest the lab gave out. */
+const NEW_LINK_PREFIX = "0190f2b3-0000-4000-8001-"
+const newLabLinkId = (links: ReadonlyArray<CostServiceLink>) => {
+	const given = Arr.filterMap(links, (link) =>
+		Str.startsWith(NEW_LINK_PREFIX)(link.id)
+			? Result.succeed(Number(Str.slice(NEW_LINK_PREFIX.length)(link.id)))
+			: Result.failVoid,
+	)
+	const next = Arr.reduce(given, 0, (highest, n) => Math.max(highest, n)) + 1
+	return Schema.decodeSync(CostServiceLinkId)(`${NEW_LINK_PREFIX}${Str.padStart(12, "0")(String(next))}`)
+}
 
 /** A read's answer: the fixture's, or the outage in the `error` state. */
 const settled = <A>(state: LabState, value: () => A): Result.Result<A, typeof failure> =>
@@ -675,7 +685,7 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 									),
 									(link) => link.id,
 								),
-								() => LAB_NEW_LINK_ID,
+								() => newLabLinkId(links),
 							),
 							updatedAt: LAB_NOW_MS,
 						}),

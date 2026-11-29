@@ -1,4 +1,4 @@
-import { CostLinkMatch } from "@maple/domain/cost"
+import { COST_SERVICE_NAME_MAX_LENGTH, CostLinkMatch, CostServiceName } from "@maple/domain/cost"
 import { CostServiceLink } from "@maple/domain/http"
 import { CostServiceLinkId } from "@maple/primitives"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
@@ -94,13 +94,21 @@ export const RemoveCostServiceLink = Command.define("RemoveCostServiceLink", {
 		),
 })
 
+const decodeServiceName = Schema.decodeUnknownResult(CostServiceName)
+
 /** The service as typed, trimmed. */
 export const serviceDraftOf = (model: Model): string => Str.trim(model.service.inputValue)
 
-/** Save is offered once a service is named that differs from the one already linked. */
+/** Why the typed service cannot be saved as it is, or null when it can. */
+export const draftProblemOf = (model: Model): string | null =>
+	Result.isSuccess(decodeServiceName(serviceDraftOf(model))) || serviceDraftOf(model).length === 0
+		? null
+		: `A service name is at most ${COST_SERVICE_NAME_MAX_LENGTH} bytes long.`
+
+/** Save is offered once a valid service is named that differs from the one already linked. */
 export const canSave = (model: Model): boolean => {
 	const draft = serviceDraftOf(model)
-	return draft.length > 0 && draft !== model.target?.link?.serviceName
+	return draft.length > 0 && draftProblemOf(model) === null && draft !== model.target?.link?.serviceName
 }
 
 const liftDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Return => ({

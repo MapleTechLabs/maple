@@ -216,11 +216,49 @@ describeWithChdb("cost by service on chDB", () => {
 			CH.costTotalsQuery({ serviceLinks: atCap, values: { service: ["storefront"] }, currency: "USD" }),
 			params,
 		)
-		// ClickHouse refuses a query over `max_query_size` (256 KiB by default).
-		expect(compiled.sql.length).toBeLessThan(262_144)
+		// ClickHouse refuses a query over `max_query_size` (256 KiB by default), counted in bytes.
+		expect(new TextEncoder().encode(compiled.sql).length).toBeLessThan(262_144)
 		const [totals] = decodeJsonEachRow(Schema.Struct({ cost: CH.CHNumber }))(
 			db.query(normalizeSqlForClickHouseClient(compiled.sql)),
 		)
 		expect(totals?.cost).toBe(15)
+	})
+	test("a charge with no service and one the provider attributes stay two charges when a link names that service", () => {
+		db.exec(
+			`INSERT INTO cost_daily VALUES ${Arr.join(
+				[
+					toRow({
+						day: "2026-11-19",
+						provider: "aws",
+						account: "acct",
+						cloudService: "EC2",
+						resource: "i-shared",
+						cost: 10,
+					}),
+					toRow({
+						day: "2026-11-19",
+						provider: "aws",
+						account: "acct",
+						cloudService: "EC2",
+						resource: "i-shared",
+						serviceName: "api",
+						cost: 20,
+					}),
+				],
+				", ",
+			)}`,
+		)
+		const compiled = CH.compileUnsafe(
+			CH.costTotalsQuery({
+				serviceLinks: [{ match: "resource", value: "i-shared", serviceName: "api" }],
+				values: { service: ["api"] },
+				currency: "USD",
+			}),
+			params,
+		)
+		const [totals] = decodeJsonEachRow(Schema.Struct({ cost: CH.CHNumber }))(
+			db.query(normalizeSqlForClickHouseClient(compiled.sql)),
+		)
+		expect(totals?.cost).toBe(30)
 	})
 })
