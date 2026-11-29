@@ -50,7 +50,7 @@ const editHref = doc.filePath
     <Breadcrumb slug={doc.id} group={doc.data.group} title={doc.data.title} />
     <script type="application/ld+json" set:html={JSON.stringify(articleLd)} />
     <article class="docs-content docs-prose max-w-none">
-        <h1 class="text-[30px] font-semibold leading-[1.15] tracking-[-0.025em] text-balance text-fg md:text-[34px]">{doc.data.title}</h1>
+        <h1 class="text-[30px] font-semibold leading-[1.15] tracking-tight text-balance text-fg md:text-[34px]">{doc.data.title}</h1>
         <p class="docs-lede mt-3 max-w-[62ch] text-[16px] leading-[1.6] text-pretty text-fg-muted" set:html={ledeHtml} />
         {author && (
             <div class="docs-byline mt-4 flex items-center gap-2 text-[13px] text-fg-muted">

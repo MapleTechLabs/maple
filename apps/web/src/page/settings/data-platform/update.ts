@@ -283,7 +283,7 @@ export const update = (model: Model, message: Message): Return =>
 			}),
 		ClickedDisconnect: () => liftDisconnect(model, Dialog.open(model.disconnectDialog)),
 		GotDisconnectDialogMessage: ({ message: child }) =>
-			model.isDisconnecting
+			model.isDisconnecting && Dialog.isDismissal(child)
 				? { model }
 				: liftDisconnect(model, Dialog.update(model.disconnectDialog, child)),
 		ClickedConfirmDisconnect: () =>

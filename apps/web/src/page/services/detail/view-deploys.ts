@@ -109,7 +109,7 @@ const issuesFrame = (h: H, isLimited: boolean, children: ReadonlyArray<Html>): H
 			title: "Open issues",
 			action: hstack(h, { gap: "3" }, [
 				...(isLimited ? [typography(h, { size: "2xs", tone: "muted" }, ["Latest 90 days"])] : []),
-				textLink(h, { href: "/errors", className: "text-xs" }, ["View all →"]),
+				textLink(h, { size: "xs", href: "/errors" }, ["View all →"]),
 			]),
 		},
 		children,
@@ -300,10 +300,9 @@ const deploysReady = (h: H, model: Model, clock: Clock): Html => {
 										button(
 											h,
 											{
-												variant: "ghost",
+												variant: "ghost-muted",
 												size: "sm",
-												className:
-													"w-full text-xs text-muted-foreground hover:text-foreground active:text-foreground",
+												className: "w-full",
 												attributes: [h.OnClick(Message.ClickedToggleDeploys())],
 											},
 											[

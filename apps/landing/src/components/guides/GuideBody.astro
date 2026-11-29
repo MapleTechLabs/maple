@@ -45,7 +45,7 @@ const related = position === undefined ? relatedGuides(Astro.url.pathname) : [];
         {position && (position.next || position.previous) && (
             <nav aria-label="Series navigation" class="mt-16 grid max-w-[46rem] gap-3 sm:grid-cols-2">
                 {position.previous ? (
-                    <a href={position.previous.href} class="flex flex-col rounded-xl border border-border p-5 transition-colors hover:border-primary/40">
+                    <a href={position.previous.href} class="flex flex-col rounded-xl border border-border p-5 hover:border-primary/40">
                         <span class="text-[12px] text-fg-muted">Previous: part {position.index}</span>
                         <span class="mt-1.5 text-[15px] font-medium text-fg">{position.previous.title}</span>
                     </a>
@@ -53,7 +53,7 @@ const related = position === undefined ? relatedGuides(Astro.url.pathname) : [];
                     <span class="hidden sm:block" aria-hidden="true"></span>
                 )}
                 {position.next && (
-                    <a href={position.next.href} class="flex flex-col rounded-xl border border-primary/40 p-5 transition-colors hover:border-primary sm:text-right">
+                    <a href={position.next.href} class="flex flex-col rounded-xl border border-primary/40 p-5 hover:border-primary sm:text-right">
                         <span class="text-[12px] text-primary">Next: part {position.index + 2} of {position.parts.length}</span>
                         <span class="mt-1.5 text-[15px] font-medium text-fg">{position.next.title}</span>
                         <span class="mt-1 text-[13px] leading-relaxed text-fg-muted">{position.next.description}</span>
@@ -68,7 +68,7 @@ const related = position === undefined ? relatedGuides(Astro.url.pathname) : [];
                 <ul class="mt-4 grid list-none gap-3 p-0 sm:grid-cols-3">
                     {related.map((guide) => (
                         <li>
-                            <a href={guide.href} class="flex h-full flex-col rounded-xl border border-border p-4 transition-colors hover:border-primary/40">
+                            <a href={guide.href} class="flex h-full flex-col rounded-xl border border-border p-4 hover:border-primary/40">
                                 <span class="text-[14px] font-medium text-fg">{guide.title}</span>
                                 <span class="mt-1.5 text-[13px] leading-relaxed text-fg-muted">{guide.description}</span>
                             </a>

@@ -4,6 +4,20 @@ export const meterFillStyles = "absolute inset-y-0 left-0 rounded-[inherit] tran
 
 export const meterFillUntonedStyles = "bg-primary/60"
 
+/** `bar` a squarer bar for a row of figures, `hairline` the 1px-radius bar (design-rules: hairline bars). */
+export const meterCornerStyles = { pill: "", bar: "rounded-xs", hairline: "rounded-2xs" } as const
+
+/** A track in the tone's `-a2` wash, so the bar reads as one tone (a progress bar). */
+export const meterToneTrackStyles = {
+	crit: "bg-severity-error-a2",
+	warn: "bg-severity-warn-a2",
+	ok: "bg-severity-info-a2",
+	info: "bg-severity-info-a2",
+	done: "bg-severity-debug-a2",
+	live: "bg-primary-a2",
+	neutral: "bg-surface-strong",
+} as const
+
 export const segmentedBarStyles = "flex h-1.5 min-w-0 overflow-hidden rounded-full bg-surface-strong"
 
 export const segmentedBarSegmentStyles = "h-full transition-[width] duration-500"

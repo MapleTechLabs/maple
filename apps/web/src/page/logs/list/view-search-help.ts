@@ -110,11 +110,10 @@ export const searchHelp = (h: HtmlBuilder<Message>, model: Popover.Model): Html 
 						iconButton(
 							h,
 							{
+								variant: "ghost-muted",
 								label: "What you can search for",
 								size: "icon-2xs",
 								hasTooltip: false,
-								className:
-									"text-foreground-subtle hover:text-foreground active:text-foreground data-[popup-open]:text-foreground",
 								attributes: trigger,
 							},
 							[icon(h, "CircleInfoIcon", { size: 12 })],

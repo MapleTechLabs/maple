@@ -28,6 +28,8 @@ import {
 const ID = "share"
 
 const sceneView = withViewInputs(view, {
+	hasTitle: true,
+	hasDescription: true,
 	toView: ({ trigger, withTrigger }) => ih.main([], withTrigger(ih.button([...trigger], ["Share"]))),
 	toContent: (close) => [
 		popoverTitle(ih, ID, "Share this view"),
@@ -73,6 +75,24 @@ describe("popover scene", () => {
 			expect(popup).toHaveAttr("aria-describedby", `${ID}-description`),
 			expect(trigger).toHaveAttr("aria-expanded", "true"),
 			expect(selector(`[aria-owns="${ID}-portal"]`)).toExist(),
+		)
+	})
+
+	test("an untitled popover is named by its label and points at no missing title", () => {
+		const untitled = withViewInputs(view, {
+			ariaLabel: "Time range",
+			toView: ({ trigger, withTrigger }) =>
+				ih.main([], withTrigger(ih.button([...trigger], ["Range"]))),
+			toContent: () => [ih.p([], ["Last 24 hours"])],
+		})
+		const named = role("dialog", { name: "Time range" })
+		scene(
+			{ update, view: untitled() },
+			given(init(ID, { isOpen: true })),
+			Mount.resolve(MountPopover, Message.CompletedMountPopover()),
+			expect(named).toExist(),
+			expect(named).not.toHaveAttr("aria-labelledby", `${ID}-title`),
+			expect(named).not.toHaveAttr("aria-describedby", `${ID}-description`),
 		)
 	})
 

@@ -158,7 +158,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				]
 			: []
 	const reason = readOnlyReason(model)
-	const title = h.div([], [pageTitle(h, { className: "leading-8" }, ["Dashboards"]), ...summary])
+	const title = h.div([], [pageTitle(h, { leading: "row" }, ["Dashboards"]), ...summary])
 	return dashboardPage(
 		h,
 		{

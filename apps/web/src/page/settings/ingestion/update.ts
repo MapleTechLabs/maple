@@ -291,7 +291,9 @@ export const update = (model: Model, message: Message, options: InitOptions): Re
 				? { model }
 				: liftRollDialog({ ...model, rollType: kind }, Dialog.open(model.rollDialog)),
 		GotRollDialogMessage: ({ message: child }) =>
-			model.isRolling ? { model } : liftRollDialog(model, Dialog.update(model.rollDialog, child)),
+			model.isRolling && Dialog.isDismissal(child)
+				? { model }
+				: liftRollDialog(model, Dialog.update(model.rollDialog, child)),
 		ClickedConfirmRoll: () =>
 			model.isRolling
 				? { model }
@@ -451,7 +453,9 @@ export const update = (model: Model, message: Message, options: InitOptions): Re
 		GotMappingDialogMessage: ({ message: child }) =>
 			liftMappingDialog(model, MappingDialog.update(model.mappingDialog, child)),
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : liftDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: liftDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
 		ClickedConfirmDelete: () =>
 			model.deleting === null || model.isDeleting
 				? { model }

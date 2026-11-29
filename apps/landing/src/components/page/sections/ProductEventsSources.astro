@@ -34,9 +34,9 @@ const sources = PRODUCT_EVENT_SOURCES.map((source) => ({
 <section class="border-t border-border bg-bg">
 	<div class="shell py-14 md:py-20">
 		<div class="mb-10 max-w-2xl md:mb-14">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.pe_src_eyebrow()}</p>
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.pe_src_eyebrow()}</p>
 			<h2
-				class="mt-4 font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+				class="mt-4 font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 			>
 				{m.pe_src_title()}
 			</h2>
@@ -52,7 +52,7 @@ const sources = PRODUCT_EVENT_SOURCES.map((source) => ({
 								<PixelIcon name={source.icon} class="size-4" />
 							</span>
 							<div class="min-w-0">
-								<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+								<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 									{source.label}
 								</p>
 								<h3 class="mt-0.5 text-[15px] font-medium text-fg">{source.title}</h3>
@@ -64,14 +64,14 @@ const sources = PRODUCT_EVENT_SOURCES.map((source) => ({
 						<div class="pe-src__code mt-5 flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-bg-deep">
 							<div class="flex items-center justify-between border-b border-border bg-bg-elevated px-3.5 py-2 font-mono text-[10px] text-fg-muted">
 								<span>{source.file}</span>
-								<span class="uppercase tracking-[0.08em]">{source.lang}</span>
+								<span class="uppercase tracking-caption">{source.lang}</span>
 							</div>
 							<Code code={source.code} lang={source.lang} theme={codeTheme} />
 						</div>
 
 						<a
 							href={source.href}
-							class="mt-5 inline-flex w-fit text-[13px] text-fg-muted transition-colors hover:text-fg"
+							class="mt-5 inline-flex w-fit text-[13px] text-fg-muted hover:text-fg"
 						>
 							{m.pe_src_docs_link()}
 						</a>

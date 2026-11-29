@@ -6,6 +6,9 @@ import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { LoaderIcon } from "./control-icons"
 import { iconNode } from "./icon-node"
 
+// The Button: variant and size classes, attributes and a loading spinner.
+// `linkButton` draws the same look on an anchor, for an action that navigates.
+
 export type ButtonOptions<Message> = VariantProps<typeof buttonVariants> &
 	Readonly<{
 		className?: string
@@ -21,7 +24,16 @@ export type ButtonOptions<Message> = VariantProps<typeof buttonVariants> &
 const STATE_CLASSES = "disabled:opacity-64 data-loading:disabled:opacity-100"
 
 const buttonClasses = (options: VariantProps<typeof buttonVariants> & Readonly<{ className?: string }>) =>
-	cn(buttonVariants({ size: options.size, variant: options.variant }), STATE_CLASSES, options.className)
+	cn(
+		buttonVariants({
+			size: options.size,
+			variant: options.variant,
+			mono: options.mono,
+			shape: options.shape,
+		}),
+		STATE_CLASSES,
+		options.className,
+	)
 
 /** The Button: variant and size classes, attributes and a loading spinner. */
 export const button = <Message>(
@@ -34,7 +46,7 @@ export const button = <Message>(
 		[
 			h.Type(options.type ?? "button"),
 			h.Class(buttonClasses(options)),
-			...(isLoading ? [h.AriaDisabled(true), h.DataAttribute("loading", "")] : []),
+			...(isLoading ? [h.AriaBusy(true), h.AriaDisabled(true), h.DataAttribute("loading", "")] : []),
 			h.DataAttribute("slot", options.slot ?? "button"),
 			...(isLoading || (options.isDisabled ?? false) ? [h.Disabled(true)] : []),
 			...(options.attributes ?? []),
@@ -52,8 +64,6 @@ export const button = <Message>(
 							),
 							attributes: [
 								h.AriaHidden(true),
-								h.AriaLabel("Loading"),
-								h.Role("status"),
 								h.DataAttribute("slot", "button-loading-indicator"),
 							],
 						}),

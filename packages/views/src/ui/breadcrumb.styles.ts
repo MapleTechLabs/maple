@@ -7,7 +7,7 @@ export const breadcrumbLinkStyles = "hover:text-foreground active:text-foregroun
 
 export const breadcrumbPageStyles = "font-normal text-foreground"
 
-export const breadcrumbSeparatorStyles = "opacity-80 [&>svg]:size-4"
+export const breadcrumbSeparatorStyles = "text-foreground-subtle [&>svg]:size-4"
 
 export const breadcrumbEllipsisIconStyles = "size-4"
 

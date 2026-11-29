@@ -24,7 +24,7 @@ import { sectionHeading } from "../../kit/section-heading"
 import { timestamp } from "@maple/views/ui/timestamp"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack } from "@maple/views/ui/stack"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 type H = HtmlBuilder<Message>
 
@@ -190,7 +190,8 @@ export const checksPanel = (h: H, model: Model, inputs: ChecksPanelInputs): Html
 														h,
 														{
 															variant: "secondary",
-															className: "gap-1.5 font-mono text-xs",
+															mono: true,
+															className: "gap-1.5",
 														},
 														[
 															formatBucketRange(bucket, timeZone),
@@ -410,8 +411,8 @@ const checkRow = (
 			tableCell(h, [
 				check.incidentTransition === "none"
 					? typography(h, { tone: "muted" }, [EMPTY_VALUE])
-					: badge(h, { variant: "outline", className: cn("text-xs capitalize", transitionTone) }, [
-							check.incidentTransition,
+					: badge(h, { variant: "outline", className: transitionTone }, [
+							Str.capitalize(check.incidentTransition),
 						]),
 			]),
 		],

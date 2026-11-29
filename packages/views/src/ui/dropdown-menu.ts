@@ -3,6 +3,7 @@ import {
 	dropdownMenuCheckboxItemIndicatorStyles,
 	dropdownMenuCheckboxItemStyles,
 	dropdownMenuContentStyles,
+	dropdownMenuItemFocusHighlightStyles,
 	dropdownMenuItemStyles,
 	dropdownMenuLabelStyles,
 	dropdownMenuPositionerStyles,
@@ -36,7 +37,7 @@ export const menuTriggerAttributes = <Message>(
 ]
 
 /** The positioner's inline style before and after the first measurement (`useAnchorPositioning`). */
-export const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> =>
+const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> =>
 	Option.match(maybePosition, {
 		onNone: () => ({
 			position: "fixed",
@@ -202,14 +203,23 @@ export type MenuItemOptions<Message> = Readonly<{
 	isDisabled?: boolean
 }>
 
-/** `<DropdownMenuItem>`: a `menuitem` focused on hover, so `focus:` styles mark the highlight. */
+/**
+ * `<DropdownMenuItem>`: `data-highlighted` marks the highlight. A parent that leaves `isHighlighted`
+ * unset moves focus on hover instead, so `focus:` marks it there.
+ */
 export const menuItem = <Message>(
 	h: HtmlBuilder<Message>,
 	options: MenuItemOptions<Message>,
 	children: Children,
 ): Html => {
 	const attributes: Array<Attribute<Message>> = [
-		h.Class(cn(dropdownMenuItemStyles, options.className)),
+		h.Class(
+			cn(
+				dropdownMenuItemStyles,
+				options.isHighlighted === undefined && dropdownMenuItemFocusHighlightStyles,
+				options.className,
+			),
+		),
 		h.DataAttribute("slot", "dropdown-menu-item"),
 		...(options.isHighlighted === true ? [h.DataAttribute("highlighted", "")] : []),
 		h.DataAttribute("variant", options.variant ?? "default"),

@@ -78,9 +78,9 @@ const timed = steps.some((step) => step.elapsed);
 
 <section id={id} class={`bg-bg ${className}`} data-scrollstory data-active="1">
 	<div class="shell pt-16 md:pt-32">
-		{eyebrow && <p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{eyebrow}</p>}
+		{eyebrow && <p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{eyebrow}</p>}
 		<h2
-			class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px] lg:text-[54px]"
+			class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px] lg:text-[54px]"
 		>
 			{title}
 		</h2>
@@ -163,7 +163,7 @@ const timed = steps.some((step) => step.elapsed);
 								)}
 							</span>
 						</div>
-						<h3 class="col-start-2 mt-3 font-display text-xl leading-snug tracking-[-0.01em] text-fg md:text-2xl">
+						<h3 class="col-start-2 mt-3 font-display text-xl leading-snug text-fg md:text-2xl">
 							{step.title}
 						</h3>
 						<p class="col-start-2 mt-4 max-w-[46ch] text-sm leading-relaxed text-fg-muted">{step.body}</p>

@@ -36,8 +36,9 @@ const keysUnavailable = (h: H): Html =>
 				h,
 				{
 					href: hrefOf(AppRoute.Settings({ search: { tab: "ingestion" } })),
-					tone: "inherit",
-					className: "font-medium text-foreground underline hover:no-underline active:no-underline",
+					tone: "foreground",
+					weight: "medium",
+					className: "underline hover:no-underline active:no-underline",
 				},
 				["Settings → Ingestion"],
 			),

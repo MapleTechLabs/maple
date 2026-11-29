@@ -19,7 +19,8 @@ import * as DialogView from "./dialog-view"
 import { formDialogForm } from "./form-dialog"
 import { icon } from "./icon"
 
-// A left-side sheet over Base UI Dialog.
+// Side sheets over the dialog Submodel: the left nav sheet, the right `sidePanelSheet` sized by
+// content, and the URL helpers that open and dismiss them.
 
 export type SheetOptions<Message> = Readonly<{
 	id: string
@@ -173,10 +174,6 @@ export type SidePanelSheetOptions<Message> = Readonly<{
 	toParentMessage: (message: Dialog.Message) => Message
 }>
 
-// Reduced motion keeps the fade and drops the slide.
-const REDUCED_MOTION =
-	"motion-reduce:data-ending-style:translate-x-0 motion-reduce:data-starting-style:translate-x-0"
-
 /**
  * A full-height panel from the right over the Dialog Submodel: title, close, a scrolling body and a
  * sticky footer. Its dim is light and unblurred, so the page it belongs to stays readable. Escape,
@@ -195,7 +192,6 @@ export const sidePanelSheet = <Message>(
 			side: "right",
 			size: SIDE_PANEL_SIZE[options.size ?? "form"],
 			scrim: "panel",
-			className: REDUCED_MOTION,
 			hasDescription: options.description !== undefined,
 			toView: ({ portal }) => portal,
 			toContent: (close) => {

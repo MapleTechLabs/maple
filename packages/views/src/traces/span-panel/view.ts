@@ -132,13 +132,12 @@ const spanCard = (h: H, model: Model, timeZone: string, color: string): Html => 
 												textLink(
 													h,
 													{
-														tone: "muted",
+														tone: "foreground",
 														isMono: true,
 														onClick: Message.ClickedParentSpan({
 															spanId: span.parentSpanId,
 														}),
-														className:
-															"text-foreground underline decoration-dotted hover:text-primary active:text-primary",
+														className: "underline decoration-dotted",
 														attributes: [h.Title("Select the parent span")],
 													},
 													[span.parentSpanId],

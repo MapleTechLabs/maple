@@ -2,6 +2,8 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 
+// `SeriesLegend`: one legend look for every chart, a swatch, a muted label and its value.
+
 export type SeriesLegendSwatch = "dot" | "square" | "line" | "dashed"
 
 export interface SeriesLegendItem {
@@ -14,8 +16,7 @@ export interface SeriesLegendItem {
 	readonly swatch?: SeriesLegendSwatch
 }
 
-// One legend look for every chart: the `size-2` rounded square the plot legends and widget
-// headers use, a muted label and the value beside it.
+// The `size-2` rounded square the plot legends and widget headers use.
 const STYLES = {
 	root: "flex flex-wrap items-center justify-end gap-x-3 gap-y-1",
 	item: "inline-flex min-w-0 items-center gap-1.5",

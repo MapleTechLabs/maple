@@ -1,6 +1,8 @@
 import type { Lang } from "@maple/views/lib/highlight"
 import { String as Str } from "effect"
 
+// OpenTelemetry setup snippets per framework, with the ingest endpoint and key filled in.
+
 export type FrameworkId =
 	| "nodejs"
 	| "nextjs"

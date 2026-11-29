@@ -13,6 +13,7 @@ import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { columnClass } from "@maple/views/ui/column"
+import { dividedList } from "@maple/views/ui/rule"
 import { detailRailGroup, detailRailRow, detailRailStats } from "@maple/views/ui/detail-rail"
 import { badge, separator } from "@maple/views/ui/display"
 import {
@@ -99,7 +100,7 @@ export const userTitle = <M>(h: HtmlBuilder<M>, profile: UserProfile, clock: Clo
 	hstack(h, { gap: "3", align: "start" }, [
 		userAvatar(h, profile, "lg"),
 		vstack(h, { gap: "1", className: "min-w-0" }, [
-			pageTitle(h, { title: userLabel(profile), className: "leading-8" }, [userLabel(profile)]),
+			pageTitle(h, { title: userLabel(profile), leading: "row" }, [userLabel(profile)]),
 			pageDescription(
 				h,
 				[
@@ -877,9 +878,9 @@ const activityBody = <M>(h: HtmlBuilder<M>, items: ReadonlyArray<ActivityItem>, 
 				eyebrow(h, { className: "px-2.5 pb-1" }, [
 					first === undefined ? key : dayLabel(first.atMs, clock),
 				]),
-				vstack(
+				dividedList(
 					h,
-					{ className: "divide-y divide-border-subtle rounded-md border border-border" },
+					{ as: "div" },
 					Arr.map(dayItems, (item) => activityRow(h, item, clock.timeZone)),
 				),
 			])

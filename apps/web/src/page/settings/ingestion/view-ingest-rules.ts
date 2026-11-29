@@ -87,7 +87,9 @@ const summary = (h: H, rule: V2IngestRule): Html =>
 			summaryParts({ conditions: rule.conditions, action: fromV2IngestRuleAction(rule.action) }),
 			(part) =>
 				part._tag === "code"
-					? inlineCode(h, { variant: "plain", className: "text-foreground break-all" }, [part.text])
+					? inlineCode(h, { variant: "plain", tone: "foreground", className: "break-all" }, [
+							part.text,
+						])
 					: part.text,
 		),
 	)

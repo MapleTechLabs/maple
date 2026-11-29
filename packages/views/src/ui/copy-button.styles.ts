@@ -20,7 +20,7 @@ export const copyIndicatorFullStrengthStyles = "opacity-100"
  * overdamped (ζ≈1.18), which reads as a decel curve, so it maps onto a 240ms
  * ease-out; the draw keeps its original 260ms.
  */
-export const copyEaseStyles = "ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+const copyEaseStyles = "ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
 
 /** One grid cell, faded and scaled back until its status is the active one. */
 export const copyIndicatorLayerStyles = cn(

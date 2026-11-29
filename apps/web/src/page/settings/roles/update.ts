@@ -159,7 +159,9 @@ export const update = (model: Model, message: Message): Return =>
 			return { ...after, commands: [...commands, ...(after.commands ?? [])] }
 		},
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : liftDelete(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: liftDelete(model, Dialog.update(model.deleteDialog, child)),
 		CompletedFetchDeleteMembers: ({ roleId, result }) =>
 			model.deleting?.id === roleId
 				? { model: { ...model, deleteMembers: AsyncData.settle(model.deleteMembers, result) } }

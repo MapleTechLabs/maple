@@ -11,6 +11,9 @@ import { statusDot } from "./status-dot"
 import { togglePrimitive } from "./toggle"
 import type { ToggleGroupItem } from "./toggle-group"
 
+// `FilterChip`: an on/off filter toggle with an optional tone dot and trailing count, alone or as a
+// ToggleGroup item.
+
 export type FilterChipOptions<Message> = Readonly<{
 	isPressed: boolean
 	/** The parent owns the pressed state. */
@@ -47,7 +50,11 @@ export const filterChip = <Message>(
 		},
 		[
 			...(options.hasDot === true
-				? [statusDot(h, { tone, className: options.isPressed ? undefined : filterChipDotOffStyles })]
+				? [
+						options.isPressed
+							? statusDot(h, { tone })
+							: statusDot(h, { tone: "custom", className: filterChipDotOffStyles }),
+					]
 				: []),
 			...children,
 			...(options.count === undefined

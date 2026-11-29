@@ -26,6 +26,8 @@ import { iconNode } from "./icon-node"
 import { popupId, portalId } from "./overlay/popup-state"
 import { focusGuard, isMounted, stateAttributes } from "./overlay/transition"
 
+// The context menu's trigger and its popup of items, shortcuts and separators.
+
 /** An entry of the menu: an item (with an optional shortcut) or a separator. */
 export type ItemEntry = Readonly<{
 	_tag: "Item"

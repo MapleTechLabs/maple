@@ -136,8 +136,9 @@ const activeUserFilter = (
 			iconButton(
 				h,
 				{
+					shape: "pill",
+					variant: "ghost-muted",
 					label: config.clearLabel,
-					className: "rounded-full text-muted-foreground before:rounded-full",
 					attributes: [h.OnClick(config.onClear)],
 				},
 				[icon(h, "XmarkIcon")],

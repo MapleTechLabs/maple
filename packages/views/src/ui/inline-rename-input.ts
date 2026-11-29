@@ -10,7 +10,8 @@ export type InlineRenameInputOptions<M> = Readonly<{
 	attributes?: ReadonlyArray<Attribute<M>>
 }>
 
-const BASE = "min-w-0 border-b border-foreground/20 bg-transparent outline-none focus:border-foreground/50"
+const BASE =
+	"min-w-0 border-b border-border-strong bg-transparent outline-none placeholder:text-foreground-subtle focus-visible:border-ring"
 
 export const inlineRenameInput = <M>(h: HtmlBuilder<M>, options: InlineRenameInputOptions<M>): Html =>
 	h.input([

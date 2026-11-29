@@ -90,6 +90,7 @@ export const paletteView = <M>(
 		view: dialogView,
 		viewInputs: {
 			hasTrigger: false,
+			ariaLabel: "Command palette",
 			toView: ({ portal }) => portal,
 			toContent: () => [
 				commandInput(

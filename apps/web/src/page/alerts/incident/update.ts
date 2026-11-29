@@ -622,7 +622,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ClickedResolve: () => liftResolveDialog(model, Dialog.open(model.resolveDialog)),
 		// Escape and Cancel are ignored while the resolve runs.
 		GotResolveDialogMessage: ({ message: child }) =>
-			model.isResolving
+			model.isResolving && Dialog.isDismissal(child)
 				? { model }
 				: liftResolveDialog(model, Dialog.update(model.resolveDialog, child)),
 		ClickedConfirmResolve: () =>

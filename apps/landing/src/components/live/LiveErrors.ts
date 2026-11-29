@@ -192,7 +192,7 @@ const figure = (h: HtmlBuilder<Message>, label: string, value: string): Html =>
 	h.div(
 		[h.Key(label), h.Class("flex flex-col gap-0.5")],
 		[
-			h.span([h.Class("text-fg-muted text-[10px] uppercase tracking-wider")], [label]),
+			h.span([h.Class("text-fg-muted text-[10px] uppercase tracking-caption")], [label]),
 			h.span([h.Class("text-fg text-base font-medium tabular-nums")], [value]),
 		],
 	)

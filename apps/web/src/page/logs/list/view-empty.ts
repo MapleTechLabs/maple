@@ -79,7 +79,6 @@ const searchEmpty = (h: HtmlBuilder<Message>, model: Model): Html => {
 				{
 					variant: "link",
 					size: "xs",
-					className: "text-primary",
 					attributes: [h.OnClick(Message.ClickedClearSearch())],
 				},
 				["Clear search"],

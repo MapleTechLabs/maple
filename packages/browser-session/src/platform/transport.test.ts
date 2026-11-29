@@ -6,6 +6,7 @@ import {
 	reserveKeepalive,
 	resetKeepaliveBudgetForTests,
 	postSessionBlob,
+	postSessionEventParts,
 	postSessionEvents,
 	postSessionMeta,
 	resetRefusedChannelsForTests,
@@ -273,6 +274,20 @@ describe("transport", () => {
 				.map((line) => (JSON.parse(line) as { seq: number }).seq),
 		)
 		expect(seqs).toEqual(rows.map((row) => row.seq))
+		release?.()
+	})
+
+	it("answers each part of a split keepalive batch with its own rows, so a stored part is not resent", async () => {
+		const release = reserveKeepalive(true, 40 * 1024)
+		const rows = Array.from({ length: 20 }, (_, seq) => ({ seq, message: "x".repeat(1_000) }))
+		fetchMock
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(new Response(null, { status: 429 }))
+		const parts = await postSessionEventParts(CONFIG, rows, true)
+
+		expect(parts.map((part) => part.outcome)).toEqual(["accepted", "retry"])
+		expect(parts.flatMap((part) => part.rows)).toEqual(rows)
+		expect(Arr.getUnsafe(parts, 0).rows.length).toBeGreaterThan(0)
 		release?.()
 	})
 

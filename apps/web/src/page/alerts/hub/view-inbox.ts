@@ -227,9 +227,7 @@ const openIncidentRow = <M>(
 			[h.Class("min-w-0 space-y-1")],
 			[
 				hstack(h, { gap: "2", shrink: true }, [
-					isHeld
-						? badge(h, { variant: "outline", className: "text-muted-foreground" }, ["Held"])
-						: severityBadge(h, incident.severity),
+					isHeld ? badge(h, { variant: "meta" }, ["Held"]) : severityBadge(h, incident.severity),
 					rowLink(
 						h,
 						{
@@ -370,7 +368,8 @@ const fireLaneRow = <M>(h: HtmlBuilder<M>, lane: FireLane): Html =>
 				{
 					href: ruleHref(lane.ruleId),
 					tone: "inherit",
-					className: "block truncate text-sm",
+					size: "sm",
+					className: "block truncate",
 					attributes: [h.Title(lane.ruleName)],
 				},
 				[lane.ruleName],

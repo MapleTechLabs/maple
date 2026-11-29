@@ -1174,7 +1174,9 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 													{
 														href: traceHref(row.traceId),
 														isMono: true,
-														className: "text-right text-xs font-normal",
+														weight: "normal",
+														size: "xs",
+														className: "text-right",
 													},
 													[
 														`${Str.slice(0, 4)(row.traceId)}…${Str.slice(-4)(row.traceId)}`,

@@ -83,7 +83,8 @@ export const noServersState = <M>(h: HtmlBuilder<M>, options: Readonly<{ onInstr
 								{
 									href: SEMCONV_MCP_URL,
 									tone: "muted",
-									className: "gap-1.5 text-sm underline-offset-4",
+									size: "sm",
+									className: "gap-1.5 underline-offset-4",
 									attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 								},
 								["MCP conventions", icon(h, "ExternalLinkIcon", { size: 12 })],

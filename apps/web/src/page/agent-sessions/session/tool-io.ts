@@ -186,7 +186,7 @@ const ioHalf = (h: H, model: Model, half: Half): Html =>
 						h,
 						{
 							variant: "mono",
-							className: half.isFailed ? "text-severity-error" : "text-foreground",
+							tone: half.isFailed ? "error" : "foreground",
 						},
 						[half.label],
 					),
@@ -237,7 +237,7 @@ const missingHalf = (h: H, label: string, note: string): Html =>
 					[icon(h, "CircleQuestionIcon", { size: 9, className: "text-muted-foreground" })],
 				),
 			]),
-			eyebrow(h, { variant: "mono", className: "shrink-0 pr-2.5 text-muted-foreground" }, [label]),
+			eyebrow(h, { variant: "mono", tone: "muted", className: "shrink-0 pr-2.5" }, [label]),
 			typography(h, { size: "xs", tone: "muted", className: "min-w-0" }, [note]),
 		],
 	)

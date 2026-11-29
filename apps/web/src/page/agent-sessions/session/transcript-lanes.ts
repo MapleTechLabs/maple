@@ -3,7 +3,7 @@ import { countLabel, formatDuration } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { separator } from "@maple/views/ui/display"
+import { separator, subtleSeparator } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { panel } from "@maple/views/ui/panel"
@@ -127,7 +127,7 @@ const parallelRule = (h: H, label: string, range: ReadonlyArray<Html | string>):
 		icon(h, "BranchForkIcon", { size: 12, className: "shrink-0" }),
 		truncatedText(h, { text: label, className: typographyClass({ size: "xs", weight: "medium" }) }),
 		h.span([h.Class(cn(META, "shrink-0"))], range),
-		separator(h, "horizontal", "min-w-6 flex-1 bg-border-subtle"),
+		subtleSeparator(h, "horizontal", "min-w-6 flex-1"),
 	])
 
 type Cluster = Readonly<{

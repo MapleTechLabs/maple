@@ -4,7 +4,7 @@ import { Mount, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { anchoredPopup } from "./overlay/anchored"
 import { containEscape, keepFocusOnPress } from "./overlay/portal"
-import { initPopup, makeTransition, PopupState } from "./overlay/popup-state"
+import { initPopup, makeTransition, PopupState, portalId } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isRovingKey, nextIndex } from "./overlay/roving"
 
@@ -95,9 +95,11 @@ export const OutMessage = defineMessageUnion({
 })
 export type OutMessage = typeof OutMessage.Type
 
+// The frame around the popup carries the motion classes, so the exit waits on it.
 const transition = makeTransition<Model, Message>(
 	(message) => Message.GotAnimationMessage({ message }),
 	"WaitForComboboxExit",
+	(id) => `#${CSS.escape(portalId(id))} [data-popup-frame]`,
 )
 export const WaitForComboboxExit = transition.WaitForExit
 

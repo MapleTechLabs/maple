@@ -60,8 +60,10 @@ export const orgAvatar = <M>(h: HtmlBuilder<M>, name: string, className?: string
 	avatarFallback(
 		h,
 		{
-			className: cn("size-8 rounded-md bg-transparent", className),
-			fallbackClassName: cn("rounded-[inherit] text-xs font-semibold", warmAvatarTone(name)),
+			corners: "square",
+			fill: "none",
+			className: cn("size-8", className),
+			fallbackClassName: cn("font-semibold", warmAvatarTone(name)),
 			imageUrl,
 			imageLabel: name,
 			imageClassName: "object-cover",

@@ -45,8 +45,8 @@ const tagInput = (h: H, model: DetailsView, form: RuleForm): Html => {
 							size: "icon-2xs",
 							label: `Remove ${tag}`,
 							hasTooltip: false,
-							className:
-								"-mr-0.5 text-muted-foreground hover:text-foreground active:text-foreground",
+							variant: "ghost-muted",
+							className: "-mr-0.5",
 							attributes: [h.OnClick(Message.ClickedRemoveTag({ tag }))],
 						},
 						[icon(h, "XmarkIcon")],
@@ -96,9 +96,9 @@ const nameField = (h: H, model: DetailsView, form: RuleForm, isNameInvalid: bool
 							h,
 							{
 								variant: "ghost",
-								size: "xs",
+								size: "2xs",
 								// A long suggestion truncates instead of widening the card past a phone's width.
-								className: "min-w-0 shrink px-1.5 text-2xs",
+								className: "min-w-0 shrink px-1.5",
 								attributes: [
 									h.OnClick(Message.ClickedSuggestName()),
 									h.Title(suggestion ?? ""),

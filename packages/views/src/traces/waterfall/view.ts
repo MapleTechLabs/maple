@@ -63,9 +63,7 @@ const header = (h: HtmlBuilder<Message>, shown: number, total: number): Html =>
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>((model, _inputs, h) => {
 	if (model.rootSpans.length === 0) {
-		return emptyMessage(h, { className: "rounded-md border p-8 text-sm" }, [
-			"No spans found for this trace",
-		])
+		return emptyMessage(h, { bordered: true, className: "p-8" }, ["No spans found for this trace"])
 	}
 	const { rows: flat, expanded, keys } = flatTreeOf(model.rootSpans, model.expanded)
 	return vstack(h, { className: "h-full overflow-hidden rounded-md border" }, [

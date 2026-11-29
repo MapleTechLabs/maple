@@ -9,7 +9,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
-import { badge, kbd, kbdGroup, separator } from "@maple/views/ui/display"
+import { badge, kbd, kbdGroup, subtleSeparator } from "@maple/views/ui/display"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { panel } from "@maple/views/ui/panel"
 import { textarea } from "@maple/views/ui/textarea"
@@ -46,7 +46,7 @@ const STAMP =
 
 const rail = (h: H, marker: Html): Html =>
 	hstack(h, { align: "stretch", justify: "center", as: "span", className: "relative h-full" }, [
-		separator(h, "vertical", "h-full bg-border-subtle group-last/row:h-5"),
+		subtleSeparator(h, "vertical", "h-full group-last/row:h-5"),
 		hstack(h, { align: "stretch", justify: "center", as: "span", className: "absolute top-2.5" }, [
 			marker,
 		]),
@@ -187,7 +187,8 @@ const messageRow = (
 														pill: true,
 														size: "xs",
 														mono: true,
-														className: cn("font-normal", AGENT_ACCENT.soft),
+														weight: "normal",
+														className: AGENT_ACCENT.soft,
 														attributes: identity?.detail
 															? [h.Title(identity.detail)]
 															: [],

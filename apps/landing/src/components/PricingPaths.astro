@@ -66,11 +66,11 @@ const paths = [
 
 <section class="border-t border-border py-16 md:py-32">
 	<div class="mx-auto max-w-5xl px-6">
-		<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+		<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 			{m.pricing_paths_eyebrow()}
 		</p>
 		<h2
-			class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-4xl"
+			class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-4xl"
 		>
 			{m.pricing_paths_heading()}
 		</h2>
@@ -84,11 +84,11 @@ const paths = [
 			{
 				paths.map((p) => (
 					<div class={`flex flex-col p-6 ${p.primary ? "bg-primary/[0.06]" : "bg-bg"}`}>
-						<div class="text-[11px] uppercase tracking-widest text-fg-muted">{p.name}</div>
-						<div class="mt-3 font-mono text-xl tabular-nums tracking-[-0.02em] text-fg">{p.price}</div>
+						<div class="text-[11px] uppercase tracking-overline text-fg-muted">{p.name}</div>
+						<div class="mt-3 font-mono text-xl tabular-nums tracking-tight text-fg">{p.price}</div>
 						<p class="mt-4 text-[13px] leading-relaxed text-fg-muted">{p.body}</p>
 						<div class="mt-5 border-t border-border/60 pt-4">
-							<div class="text-[10px] uppercase tracking-[0.16em] text-fg-muted">
+							<div class="text-[10px] uppercase tracking-overline text-fg-muted">
 								{m.pricing_paths_when()}
 							</div>
 							<p class="mt-1.5 text-[12.5px] leading-relaxed text-fg">{p.when}</p>
@@ -102,7 +102,7 @@ const paths = [
 									data-track-label={p.cta}
 									data-track-destination={p.href}
 									data-track-location="pricing_paths"
-									class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+									class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground hover:bg-primary/90"
 								>
 									{p.cta}
 								</a>
@@ -111,7 +111,7 @@ const paths = [
 									href={p.href}
 									target={p.external ? "_blank" : undefined}
 									rel={p.external ? "noopener noreferrer" : undefined}
-									class="text-[12.5px] text-primary transition-colors hover:text-fg"
+									class="text-[12.5px] text-primary hover:text-fg"
 								>
 									{p.cta}
 								</a>

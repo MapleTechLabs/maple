@@ -515,6 +515,8 @@ export const ErrorIssuePullRequests = PG.table("error_issue_pull_requests", {
 		state: PG.column(PG.brand(PG.text, PullRequestLinkState), { default: "open" }),
 		mergedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "merged_at" }),
 		mergeCommitSha: PG.column(PG.nullable(PG.text), { name: "merge_commit_sha" }),
+		/** The provider's `updated_at` behind the stored state, so an older view never overwrites it. */
+		providerUpdatedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "provider_updated_at" }),
 		linkSource: PG.column(PG.brand(PG.text, PullRequestLinkSource), { name: "link_source" }),
 		linkedByActorId: PG.column(PG.nullable(PG.brand(PG.text, ActorId)), { name: "linked_by_actor_id" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),

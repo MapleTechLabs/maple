@@ -210,3 +210,57 @@ describe("a dropped layout's write", () => {
 		expect(next.layoutWrite).toBeNull()
 	})
 })
+
+const key = (value: string) =>
+	Message.PressedGripKey({ widgetId: "error-rate", label: "Error rate", key: value, isShift: false })
+
+/** `error-rate` picked up with Space and nudged one cell right, not yet dropped. */
+const nudged = (model: Model) => run(model, [key(" "), key("ArrowRight")])
+
+describe("a move under way when edit mode ends", () => {
+	test("going Back to view mode mid keyboard move draws the stored layout and frees the grips", () => {
+		const moving = nudged(editing())
+		expect(shownX(moving, "error-rate")).toBe(4)
+		// Keyboard Back keeps focus on the grip, which unmounts without a blur in some browsers.
+		const viewing = routeChanged(moving, ROUTE, context)
+		expect(viewing.model.keyboardMove).toBeNull()
+		expect(names(viewing.commands)).not.toContain(UpdateWidgetLayouts.name)
+		expect(shownX(viewing.model, "error-rate")).toBe(3)
+		const editingAgain = routeChanged(
+			viewing.model,
+			{ ...ROUTE, search: { mode: "edit" } },
+			context,
+		).model
+		const pressed = pageUpdate(
+			editingAgain,
+			Message.PressedGrip({ widgetId: "total-errors", clientX: 100, clientY: 100 }),
+		).model
+		expect(pressed.gesture?.widgetId).toBe("total-errors")
+	})
+
+	test("a write failing mid keyboard move puts the tile back and writes nothing", () => {
+		const moving = nudged(editing())
+		const failed = pageUpdate(moving, Message.CompletedWrite({ result: Result.fail("Unavailable") }))
+		expect(failed.model.keyboardMove).toBeNull()
+		expect(shownX(failed.model, "error-rate")).toBe(3)
+		const retried = pageUpdate(failed.model, Message.CameBackOnline())
+		expect(names(retried.commands)).not.toContain(UpdateWidgetLayouts.name)
+		expect(shownX(retried.model, "error-rate")).toBe(3)
+	})
+
+	test("going Back mid drag ends the drag where it began", () => {
+		const editable = editing()
+		const pressed = pageUpdate(
+			editable,
+			Message.PressedGrip({ widgetId: "error-rate", clientX: 400, clientY: 100 }),
+		).model
+		const dragging = pageUpdate(
+			pressed,
+			Message.MovedPointer({ clientX: 1100, clientY: 100, gridLeft: 0, gridTop: 0 }),
+		).model
+		expect(shownX(dragging, "error-rate")).toBeGreaterThan(3)
+		const viewing = routeChanged(dragging, ROUTE, context).model
+		expect(viewing.gesture).toBeNull()
+		expect(shownX(viewing, "error-rate")).toBe(3)
+	})
+})

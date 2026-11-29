@@ -54,7 +54,7 @@ export type CommandGroup = Readonly<{
 const valueOf = (item: CommandItem): string => item.value ?? item.title
 
 /** The groups' values in list order: what the input filters and the highlight indexes. */
-export const commandTitles = (groups: ReadonlyArray<CommandGroup>): ReadonlyArray<string> =>
+const commandTitles = (groups: ReadonlyArray<CommandGroup>): ReadonlyArray<string> =>
 	Array.flatMap(groups, (group) => Array.map(group.items, valueOf))
 
 /** `CommandInput`: the large borderless autocomplete input, focused when the dialog opens. */
@@ -63,6 +63,8 @@ export const commandInput = <M>(
 	model: Model,
 	options: Readonly<{
 		placeholder: string
+		/** The input's accessible name ("Search commands and pages"); the placeholder without it. */
+		ariaLabel?: string
 		groups: ReadonlyArray<CommandGroup>
 		hasDismissButton?: boolean
 		/** `filter={null}`: the groups are already what the query matched. */
@@ -78,6 +80,7 @@ export const commandInput = <M>(
 				model,
 				{
 					items: commandTitles(options.groups),
+					ariaLabel: options.ariaLabel ?? Str.replace(/…$/, "")(options.placeholder),
 					placeholder: options.placeholder,
 					size: "lg",
 					className: commandInputStyles,
@@ -326,7 +329,7 @@ export const commandFooter = <M>(
 	)
 
 /** `CommandHint`: a footer hint, its keys as keycaps then what they do (`↑ ↓` navigate). */
-export const commandHint = <M>(h: HtmlBuilder<M>, keys: ReadonlyArray<string>, label: string): Html =>
+const commandHint = <M>(h: HtmlBuilder<M>, keys: ReadonlyArray<string>, label: string): Html =>
 	h.span(
 		[h.Class(commandHintStyles), h.DataAttribute("slot", "command-hint")],
 		[

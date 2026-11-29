@@ -86,14 +86,14 @@ const quietLink = "cursor-pointer border-0 bg-transparent p-0 text-left hover:te
 
                     <div class="mt-7 flex flex-wrap items-center gap-x-2.5 gap-y-2 font-mono text-[11px] tabular-nums text-fg-muted">
                         {catLabel && (
-                            <span class="border border-primary/40 px-2 py-1 text-[10px] uppercase tracking-[0.14em] text-primary">{catLabel}</span>
+                            <span class="border border-primary/40 px-2 py-1 text-[10px] uppercase tracking-overline text-primary">{catLabel}</span>
                         )}
                         <time datetime={isoDate(date)}>{formatDate(date)}</time>
                         <span aria-hidden="true">·</span>
                         <span>{minutes} min read</span>
                     </div>
 
-                    <h1 class="mt-5 font-display text-[clamp(30px,3.5vw,52px)] font-semibold leading-[1.06] tracking-[-0.03em] text-balance text-foreground">
+                    <h1 class="mt-5 font-display text-[clamp(30px,3.5vw,52px)] font-semibold leading-[1.06] tracking-tight text-balance text-foreground">
                         {title}
                     </h1>
                     <p class="mt-5 max-w-[58ch] font-display text-[17px] leading-[1.6] text-pretty text-fg-muted lg:text-lg">{description}</p>
@@ -113,7 +113,7 @@ const quietLink = "cursor-pointer border-0 bg-transparent p-0 text-left hover:te
                             )}
                         </span>
                         <span class="flex min-w-0 flex-col font-display leading-tight">
-                            <span class:list={["text-sm font-medium text-fg", authorProfile && "transition-colors group-hover:text-primary"]}>{authorProfile?.name ?? author}</span>
+                            <span class:list={["text-sm font-medium text-fg", authorProfile && "group-hover:text-primary"]}>{authorProfile?.name ?? author}</span>
                             {(authorProfile?.role ?? authorRole) && <span class="mt-0.5 text-[13px] text-fg-muted">{authorProfile?.role ?? authorRole}</span>}
                         </span>
                     </a>
@@ -181,7 +181,7 @@ const quietLink = "cursor-pointer border-0 bg-transparent p-0 text-left hover:te
     {readNext.length > 0 && (
         <section class="mt-20 border-t border-border pt-12 md:mt-24 md:pt-14">
             <div class="shell">
-                <h2 class="m-0 mb-2 font-display text-xl font-semibold tracking-[-0.015em] text-foreground">Read next</h2>
+                <h2 class="m-0 mb-2 font-display text-xl font-semibold text-foreground">Read next</h2>
                 <div class="border-b border-border">
                     {readNext.map((p, i) => (
                         <PostCard post={p} variant="row" first={i === 0} />

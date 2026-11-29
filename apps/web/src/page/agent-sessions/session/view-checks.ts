@@ -12,6 +12,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { inlineCode } from "@maple/views/ui/inline-code"
@@ -165,14 +166,15 @@ const checkBlock = (h: H, model: Model, check: SessionCheck): Html => {
 							actionLine([
 								"Check the",
 								" ",
-								button(
+								textLink(
 									h,
 									{
-										variant: "link",
+										tone: "muted",
 										size: "xs",
+										weight: "medium",
 										className:
-											"h-auto p-0 align-baseline text-xs text-muted-foreground underline decoration-muted-foreground/40 hover:decoration-muted-foreground active:decoration-muted-foreground",
-										attributes: [h.OnClick(Message.ClickedOpenTools())],
+											"align-baseline underline decoration-muted-foreground/40 hover:decoration-muted-foreground active:decoration-muted-foreground",
+										onClick: Message.ClickedOpenTools(),
 									},
 									["Tools section"],
 								),

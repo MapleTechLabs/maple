@@ -149,7 +149,9 @@ export const update = (model: Model, message: Message): Return =>
 			return { ...after, commands: [...commands, ...(after.commands ?? [])] }
 		},
 		GotRenameDialogMessage: ({ message: child }) =>
-			model.isBusy ? { model } : liftRename(model, Dialog.update(model.renameDialog, child)),
+			model.isBusy && Dialog.isDismissal(child)
+				? { model }
+				: liftRename(model, Dialog.update(model.renameDialog, child)),
 		ChangedName: ({ value }) =>
 			model.renaming === null
 				? { model }
@@ -173,7 +175,9 @@ export const update = (model: Model, message: Message): Return =>
 				}),
 			}),
 		GotRemoveDialogMessage: ({ message: child }) =>
-			model.isBusy ? { model } : liftRemove(model, Dialog.update(model.removeDialog, child)),
+			model.isBusy && Dialog.isDismissal(child)
+				? { model }
+				: liftRemove(model, Dialog.update(model.removeDialog, child)),
 		ClickedConfirmRemove: () =>
 			model.removing === null || model.isBusy
 				? { model }

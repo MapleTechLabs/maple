@@ -68,7 +68,7 @@ const workloads = (h: H, model: Model, className: string): Html => {
 	)
 	const manyProjects =
 		new Set(Arr.map(all, (row) => gcpWorkloadProject(row.service, row.workload.keys))).size > 1
-	return panel(h, { className: cn("@container border-border-subtle", className) }, [
+	return panel(h, { edge: "subtle", className: cn("@container", className) }, [
 		panelHeader(h, {
 			className: "gap-2 border-border-subtle pr-2.5",
 			children: [
@@ -220,7 +220,7 @@ const resources = (h: H, model: Model, className: string): Html => {
 						Order.mapInput(Order.Number, (type: { readonly count: number }) => type.count),
 					),
 				)
-	return panel(h, { className: cn("h-fit border-border-subtle", className) }, [
+	return panel(h, { edge: "subtle", className: cn("h-fit", className) }, [
 		panelHeader(h, {
 			className: "border-border-subtle",
 			children: [heading(h, { level: 3, variant: "section" }, ["Resources"])],
@@ -289,9 +289,8 @@ const resources = (h: H, model: Model, className: string): Html => {
 								h,
 								{
 									href: hrefOf(AppRoute.InfraGcp({ search: { tab: GCP_RESOURCES_TAB } })),
-									tone: "inherit",
-									className:
-										"shrink-0 text-foreground hover:text-primary active:text-primary",
+									tone: "foreground",
+									className: "shrink-0",
 								},
 								[
 									types.length > TYPES_SHOWN

@@ -108,8 +108,7 @@ export const actorAvatar = <M>(
 ): Html => identityAvatar(h, resolveActorIdentity(actor), size)
 
 /** The empty actor cell. */
-export const noActor = <M>(h: HtmlBuilder<M>): Html =>
-	typography(h, { size: "xs", tone: "muted" }, [EMPTY_VALUE])
+const noActor = <M>(h: HtmlBuilder<M>): Html => typography(h, { size: "xs", tone: "muted" }, [EMPTY_VALUE])
 
 /** Avatar and name; a person outside the directory has no detail, so no tooltip. */
 export const actorChip = <M>(h: HtmlBuilder<M>, actor: ActorDocument | null, className?: string): Html => {

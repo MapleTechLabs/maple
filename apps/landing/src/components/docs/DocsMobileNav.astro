@@ -21,18 +21,18 @@ const currentDoc = allDocs.find((d) => d.id === currentSlug);
 const currentLabel = currentDoc ? (currentDoc.data.navLabel ?? currentDoc.data.title) : null;
 
 const summaryClass =
-    "mnav-summary absolute top-0 flex h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-border px-3.5 text-[13px] text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary [&::-webkit-details-marker]:hidden";
+    "mnav-summary absolute top-0 flex h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-border px-3.5 text-[13px] text-fg-muted hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden";
 const panelClass = "max-h-[70vh] overflow-y-auto rounded-lg border border-border";
 ---
 
 <div data-docs-mobile-nav class:list={["mnav relative mb-8 pt-12", hasToc ? "xl:hidden" : "lg:hidden"]} data-has-toc={hasToc ? "" : undefined}>
-    <details name="docs-mobile-nav" data-docs-browse class="lg:hidden">
+    <details name="docs-mobile-nav" data-docs-browse class="group lg:hidden">
         <summary class:list={[summaryClass, "mnav-browse left-0"]}>
             <span class="flex min-w-0 items-baseline gap-1.5">
                 <span class="shrink-0">Browse</span>
                 {currentLabel && <span class="truncate text-fg-muted/60">· {currentLabel}</span>}
             </span>
-            <svg class="details-open:rotate-180 h-3 w-3 shrink-0 transition-transform" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <svg class="group-open:rotate-180 h-3 w-3 shrink-0 transition-transform" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path d="M3 5l3 3 3-3" />
             </svg>
         </summary>
@@ -41,10 +41,10 @@ const panelClass = "max-h-[70vh] overflow-y-auto rounded-lg border border-border
         </div>
     </details>
     {hasToc && (
-        <details name="docs-mobile-nav">
+        <details name="docs-mobile-nav" class="group">
             <summary class:list={[summaryClass, "mnav-toc right-0"]}>
                 <span class="whitespace-nowrap">On this page</span>
-                <svg class="details-open:rotate-180 h-3 w-3 shrink-0 transition-transform" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <svg class="group-open:rotate-180 h-3 w-3 shrink-0 transition-transform" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                     <path d="M3 5l3 3 3-3" />
                 </svg>
             </summary>

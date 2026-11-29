@@ -290,8 +290,9 @@ const listCell = <M>(h: HtmlBuilder<M>, column: Column, index: number, row: Row)
 								AppRoute.Trace({ traceId: value, search: t === undefined ? {} : { t } }),
 							),
 							isMono: true,
+							weight: "normal",
 							className:
-								"inline font-normal underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
+								"inline underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
 							attributes: [h.Target("_blank")],
 						},
 						[shortId(value, "trace")],

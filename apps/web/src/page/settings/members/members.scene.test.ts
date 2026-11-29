@@ -4,6 +4,9 @@ import { Result, Array as Arr, Option } from "effect"
 import { expect as expectView, given, role, scene, selector, text, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import * as Animation from "@foldkit/ui/animation"
+import * as Dialog from "@maple/views/ui/dialog"
+import * as Field from "@maple/views/ui/field"
 import { ON_CALL, roleList } from "../roles/test-roles"
 import { type MemberRow, Message, type Model } from "./model"
 import { init, revisit, update } from "./update"
@@ -327,5 +330,69 @@ describe("custom roles on the members page", () => {
 			userId: "user_eve",
 			ref: { _tag: "BuiltIn", clerkKey: "org:member" },
 		})
+	})
+})
+
+describe("invite dialog while the invite is out", () => {
+	const typed = (model: Model, email: string) =>
+		update(
+			model,
+			Message.GotInviteEmailMessage({ message: Field.Message.ChangedValue({ value: email }) }),
+		).model
+	const sending = () => {
+		const opened = update(init(ADMIN).model, Message.ClickedInvite()).model
+		return update(typed(opened, "a@x.test"), Message.SubmittedInvite()).model
+	}
+
+	test("Escape keeps the dialog open, so the answer lands in the dialog that sent it", () => {
+		const escaped = update(
+			sending(),
+			Message.GotInviteDialogMessage({ message: Dialog.Message.PressedEscape() }),
+		).model
+		expect(escaped.inviteDialog.isOpen).toBe(true)
+		expect(escaped.isInviting).toBe(true)
+	})
+
+	test("confirming a removal before the open transition settles still lets the dialog finish opening", () => {
+		const base = init(ADMIN).model
+		const asking = {
+			...base,
+			removing: { id: "mem_1", name: "Ada" },
+			removeDialog: Dialog.open(base.removeDialog).model,
+		}
+		const pending = update(asking, Message.ClickedConfirmRemove()).model
+		expect(pending.isRemoving).toBe(true)
+		expect(pending.removeDialog.animation.transitionState).toBe("EnterStart")
+		const painted = update(
+			pending,
+			Message.GotRemoveDialogMessage({
+				message: Dialog.Message.GotAnimationMessage({
+					message: Animation.Message.CompletedWaitForPaint({
+						generation: pending.removeDialog.animation.transitionGeneration,
+					}),
+				}),
+			}),
+		).model
+		expect(painted.removeDialog.animation.transitionState).toBe("EnterAnimating")
+		const escaped = update(
+			painted,
+			Message.GotRemoveDialogMessage({ message: Dialog.Message.PressedEscape() }),
+		).model
+		expect(escaped.removeDialog.isOpen).toBe(true)
+	})
+
+	test("an invite answer with no invite out leaves the draft and the dialog alone", () => {
+		const opened = typed(update(init(ADMIN).model, Message.ClickedInvite()).model, "b@y.test")
+		const late = update(
+			opened,
+			Message.CompletedInvite({
+				email: "a@x.test",
+				role: "org:member",
+				result: Result.succeed(undefined),
+			}),
+		)
+		expect(late.model.inviteDialog.isOpen).toBe(true)
+		expect(late.model.inviteEmail.value).toBe("b@y.test")
+		expect(late.outMessage).toBeUndefined()
 	})
 })

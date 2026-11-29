@@ -156,12 +156,15 @@ export const noLinkedTraces = (code: Html): ReadonlyArray<Html | string> => [
 ]
 
 const tracesHeader = (h: H, count: number | null): Html =>
+	h.div([h.Class("border-b border-border-subtle bg-surface-faint")], [tracesHeaderLabel(h, count)])
+
+const tracesHeaderLabel = (h: H, count: number | null): Html =>
 	eyebrow(
 		h,
 		{
 			as: "div",
 			variant: "label",
-			className: "flex items-center gap-2 border-b border-border-subtle bg-surface-faint px-3 py-1.5",
+			className: "flex items-center gap-2 px-3 py-1.5",
 		},
 		[
 			icon(h, "PulseIcon", { className: "size-3.5" }),
@@ -171,10 +174,10 @@ const tracesHeader = (h: H, count: number | null): Html =>
 						badge(
 							h,
 							{
-								variant: "muted",
+								variant: "live",
 								pill: true,
 								size: "xs",
-								className: "bg-primary-a2 text-primary tabular-nums",
+								className: "tabular-nums",
 							},
 							[String(count)],
 						),
@@ -264,7 +267,7 @@ const spanLane = (h: H, view: TracesView, traceId: string): Html => {
 			}),
 		onData: (spans) =>
 			spans.length === 0
-				? emptyMessage(h, { className: "bg-surface-faint py-2 text-2xs" }, [
+				? emptyMessage(h, { fill: "faint", size: "2xs", className: "py-2" }, [
 						"No spans found for this trace",
 					])
 				: h.div(
@@ -304,7 +307,8 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary): Html => {
 							{
 								label: isExpanded ? "Hide spans" : `Show ${summary.spanCount} spans`,
 								size: "icon-xs",
-								className: "size-5 text-muted-foreground sm:size-5",
+								variant: "ghost-muted",
+								className: "size-5 sm:size-5",
 								attributes: [
 									h.AriaExpanded(isExpanded),
 									h.OnClick(
@@ -389,24 +393,24 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary): Html => {
 						),
 					},
 					[
-						h.span(
-							[
-								h.Class(
-									cn(
-										"absolute top-1/2 flex h-5 -translate-y-1/2 items-center overflow-hidden rounded-sm px-1.5 text-3xs font-medium text-on-fill ring-1 ring-inset transition-[filter] hover:brightness-110 active:brightness-110",
-										isError
-											? "bg-severity-error ring-severity-error-a4"
-											: "bg-primary ring-primary-a4",
-										range.outOfRange &&
-											"opacity-60 outline-1 outline-dashed outline-on-fill/70 -outline-offset-1",
-									),
+						badge(
+							h,
+							{
+								variant: isError ? "destructive" : "default",
+								size: "xs",
+								className: cn(
+									"absolute top-1/2 h-5 -translate-y-1/2 justify-start overflow-hidden px-1.5 sm:h-5",
+									range.outOfRange &&
+										"opacity-60 outline-1 outline-dashed outline-on-fill/70 -outline-offset-1",
 								),
-								h.Style({
-									left: `${leftPct}%`,
-									width: `${widthPct}%`,
-									"min-width": "6px",
-								}),
-							],
+								attributes: [
+									h.Style({
+										left: `${leftPct}%`,
+										width: `${widthPct}%`,
+										"min-width": "6px",
+									}),
+								],
+							},
 							[typography(h, { truncate: true }, [formatDuration(summary.durationMs)])],
 						),
 					],
@@ -425,7 +429,7 @@ const tracesTrack = (h: H, view: TracesView, traceIds: ReadonlyArray<string>): H
 				tracesHeader(h, 0),
 				emptyMessage(
 					h,
-					{ className: "leading-relaxed" },
+					{ prose: true },
 					noLinkedTraces(typography(h, { mono: true }, ["@maple-dev/browser"])),
 				),
 			],

@@ -71,9 +71,6 @@
 	background: var(--home-orange);
 	color: var(--home-paper);
 }
-.monumental-home .drenched-amber::before {
-	display: none;
-}
 .monumental-home .drenched-amber :where(a, button):focus-visible {
 	outline-color: var(--home-paper);
 }
@@ -128,7 +125,6 @@
 	font-size: 12px;
 	line-height: 1;
 	color: var(--home-orange);
-	transition: background-color 150ms ease;
 }
 .monument-announce__text {
 	text-decoration: underline;
@@ -308,9 +304,6 @@
 	font-size: 12px;
 	line-height: 1.3;
 	text-shadow: none;
-	transition:
-		border-color 150ms ease,
-		background-color 150ms ease;
 }
 .monument-story:hover {
 	border-color: color-mix(in oklab, var(--home-orange) 55%, transparent);

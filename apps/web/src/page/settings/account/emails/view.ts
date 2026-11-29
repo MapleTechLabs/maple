@@ -87,9 +87,7 @@ const emailRow = (h: H, model: Model, user: AccountUser, address: AccountEmail):
 								icon(h, "CircleCheckIcon", { size: 12 }),
 								"Verified",
 							])
-						: badge(h, { variant: "outline", className: "text-muted-foreground" }, [
-								"Unverified",
-							]),
+						: badge(h, { variant: "meta" }, ["Unverified"]),
 				]),
 			]),
 			tableCell(h, [

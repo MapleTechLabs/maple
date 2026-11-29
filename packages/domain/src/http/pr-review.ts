@@ -530,7 +530,15 @@ export const PrReviewReplyCommand = Schema.Literals(["ask", "review", "fix"]).an
 })
 export type PrReviewReplyCommand = Schema.Schema.Type<typeof PrReviewReplyCommand>
 
-export const PrReviewReplyStatus = Schema.Literals(["queued", "running", "completed", "failed", "skipped"])
+/** `posting`: one `submitReply` holds the reply while it pushes, posts and settles findings. */
+export const PrReviewReplyStatus = Schema.Literals([
+	"queued",
+	"running",
+	"posting",
+	"completed",
+	"failed",
+	"skipped",
+])
 export type PrReviewReplyStatus = Schema.Schema.Type<typeof PrReviewReplyStatus>
 
 /**

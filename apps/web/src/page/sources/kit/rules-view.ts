@@ -145,9 +145,9 @@ const attributeRows = <P>(h: HtmlBuilder<P>, config: RulesViewConfig<P>): Html =
 			button(
 				h,
 				{
-					variant: "ghost",
+					variant: "ghost-primary",
 					size: "sm",
-					className: "text-primary -ml-2",
+					className: "-ml-2",
 					isDisabled,
 					attributes: [h.OnClick(config.toParentMessage(Message.ClickedAddAttribute()))],
 				},

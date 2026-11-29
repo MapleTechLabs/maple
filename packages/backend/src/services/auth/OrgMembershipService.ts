@@ -7,6 +7,11 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, Stream, St
 import { Env } from "@maple/backend/platform/Env"
 import { clerkModeApi } from "@maple/auth"
 
+export interface CurrentMembership {
+	readonly id: string
+	readonly grants: Policy.Grants
+}
+
 export interface OrgMembershipServiceApi {
 	/**
 	 * Whether this deployment has a membership directory at all. `none` is self-hosted mode, where
@@ -32,6 +37,14 @@ export interface OrgMembershipServiceApi {
 	readonly orgGrants: (
 		orgId: OrgId,
 	) => Effect.Effect<ReadonlyMap<UserId, Policy.Grants>, AuthorizationUnavailableError>
+	/**
+	 * `userId`'s membership in `orgId` as Clerk holds it now, uncached: its id and what it grants.
+	 * None when there is none, or one Maple cannot model. A rejoin gets a new id.
+	 */
+	readonly currentMembership: (
+		userId: UserId,
+		orgId: OrgId,
+	) => Effect.Effect<Option.Option<CurrentMembership>, AuthorizationUnavailableError>
 }
 
 /**
@@ -306,10 +319,26 @@ const make = Effect.gen(function* () {
 		)
 	})
 
+	const currentMembership = Effect.fn("OrgMembershipService.currentMembership")(function* (
+		userId: UserId,
+		orgId: OrgId,
+	) {
+		if (clerk === null) return yield* unavailable("Clerk is not configured")
+		const response = yield* clerk
+			.run(Clerk.listOrganizationMemberships({ organization_id: orgId, user_id: [userId], limit: 1 }))
+			.pipe(Effect.mapError(unavailable))
+		return Option.flatMap(Arr.head(response.data), (row) =>
+			Option.map(decodeMembershipRow(row), (membership): CurrentMembership => ({
+				id: row.id,
+				grants: membershipGrants(toVerified(membership)),
+			})),
+		)
+	})
+
 	// The auth mode decides it, as `clerkModeApi` does: Clerk mode missing its keys is a broken
 	// directory, not an absent one.
 	const directory = Str.toLowerCase(env.MAPLE_AUTH_MODE) === "clerk" ? "clerk" : "none"
-	return { directory, verify, orgGrants } satisfies OrgMembershipServiceApi
+	return { directory, verify, orgGrants, currentMembership } satisfies OrgMembershipServiceApi
 })
 
 export class OrgMembershipService extends Context.Service<OrgMembershipService, OrgMembershipServiceApi>()(

@@ -219,8 +219,8 @@ const scopeChip = (h: H, path: string): Html =>
 				{
 					label: `Remove ${path}`,
 					size: "icon-2xs",
-					className:
-						"text-muted-foreground hover:text-foreground active:text-foreground pointer-coarse:after:hidden",
+					variant: "ghost-muted",
+					className: "pointer-coarse:after:hidden",
 					attributes: [h.OnClick(Message.RemovedScopePath({ path }))],
 				},
 				[icon(h, "XmarkIcon", { size: 12 })],

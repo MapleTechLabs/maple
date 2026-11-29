@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Rewrites scripts/oxlint-plugins/ui-kit-baseline.json: the per-file counts the kit-first lint
- * rules (scripts/oxlint-plugins/ui-kit-rules.mjs, ratchet.mjs) still tolerate. Run it after fixing violations;
- * lint reports a file whose count dropped until the baseline follows.
+ * rules (scripts/oxlint-plugins/ui-kit-rules.mjs, consistency-rules.mjs, ratchet.mjs) still
+ * tolerate. Run it after fixing violations; lint reports a file whose count dropped until the
+ * baseline follows.
  *
  * The baseline only shrinks: an entry that would grow, or a new file, fails unless you pass
  * `--allow-increase` (for a rule landing, never for new code).

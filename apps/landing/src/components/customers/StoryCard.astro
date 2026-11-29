@@ -22,7 +22,7 @@ const isF = variant === "featured";
     href={href}
     data-astro-prefetch
     class:list={[
-        "group flex flex-col overflow-hidden rounded-lg border border-border bg-card transition-[border-color,transform] duration-200",
+        "group flex flex-col overflow-hidden rounded-lg border border-border bg-card transition-transform duration-200",
         "hover:-translate-y-0.5 hover:border-primary/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0",
     ]}
 >
@@ -30,13 +30,13 @@ const isF = variant === "featured";
         {customer && (
             <div class="flex items-center gap-2.5 text-fg">
                 {Logo && <Logo class="h-6 w-auto" />}
-                <span class="font-display text-sm font-semibold tracking-[-0.01em]">{customer.data.name}</span>
+                <span class="font-display text-sm font-semibold">{customer.data.name}</span>
             </div>
         )}
 
         <h3
             class:list={[
-                "font-display font-semibold leading-[1.25] tracking-[-0.015em] text-balance text-foreground transition-colors group-hover:text-primary",
+                "font-display font-semibold leading-[1.25] text-balance text-foreground group-hover:text-primary",
                 "line-clamp-2 text-[17px]",
                 isF && "md:line-clamp-3 md:text-[clamp(24px,2.6vw,34px)] md:leading-[1.1]",
             ]}
@@ -66,7 +66,7 @@ const isF = variant === "featured";
         )}
 
         <div class="mt-auto flex items-center justify-between gap-3 pt-1.5 font-mono text-xs text-fg/70">
-            <span class="inline-flex items-center gap-[7px] transition-colors group-hover:text-primary">
+            <span class="inline-flex items-center gap-[7px] group-hover:text-primary">
                 read story
                 <span class="transition-transform duration-200 group-hover:translate-x-1 motion-reduce:transition-none" aria-hidden="true">→</span>
             </span>

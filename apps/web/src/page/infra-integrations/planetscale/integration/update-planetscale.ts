@@ -157,7 +157,9 @@ const clickedChange = (model: PlanetscaleCardModel, env: Env): Return => {
 }
 
 const gotPickerDialog = (model: PlanetscaleCardModel, message: Dialog.Message): Return =>
-	model.isSelecting ? { model } : dialogStep(model, Dialog.update(model.pickerDialog, message))
+	model.isSelecting && Dialog.isDismissal(message)
+		? { model }
+		: dialogStep(model, Dialog.update(model.pickerDialog, message))
 
 const gotBranchField = (
 	model: PlanetscaleCardModel,

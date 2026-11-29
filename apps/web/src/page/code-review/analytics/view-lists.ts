@@ -80,7 +80,8 @@ const barList = <M>(h: HtmlBuilder<M>, rows: ReadonlyArray<Bar>, emptyLabel: str
 				meter(h, {
 					value: row.value,
 					max,
-					className: "h-1.5 bg-muted",
+					track: "muted",
+					className: "h-1.5",
 					fillClassName: row.tone ?? "bg-primary",
 				}),
 			]),

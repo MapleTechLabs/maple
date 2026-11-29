@@ -74,14 +74,15 @@ const sampleTraceLink = (h: H, traceId: string): Html =>
 		h,
 		{
 			tone: "muted",
-			className: "whitespace-nowrap text-xs",
+			size: "xs",
+			className: "whitespace-nowrap",
 			href: hrefOf(AppRoute.Trace({ traceId, search: {} })),
 		},
 		["Sample trace"],
 	)
 
 const exposedPanel = (h: H, clock: Clock, rows: Exposure["exposed"], capped: boolean): Html =>
-	panel(h, { className: "overflow-hidden border-severity-error-a3" }, [
+	panel(h, { edge: "crit", className: "overflow-hidden" }, [
 		panelHeader(h, {
 			className: "bg-severity-error-a1",
 			title: hstack(h, { gap: "2", as: "span" }, [
@@ -251,7 +252,8 @@ const catchAllPanel = (h: H, services: ReadonlyArray<CatchAllService>): Html =>
 										h,
 										{
 											tone: "muted",
-											className: "whitespace-nowrap text-xs",
+											size: "xs",
+											className: "whitespace-nowrap",
 											href: hrefOf(
 												AppRoute.Trace({
 													traceId: entry.sampleTraceId,

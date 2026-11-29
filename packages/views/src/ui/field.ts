@@ -8,6 +8,8 @@ import { defineMessageUnion } from "foldkit/message"
 import { modifyFields } from "foldkit/struct"
 import { type FieldState, fieldStateAttributes, input as inputControl } from "./input"
 
+// `Field`: a form control with its label, description and error, and the Base UI field state they share.
+
 export type { FieldState } from "./input"
 
 /**

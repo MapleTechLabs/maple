@@ -78,7 +78,7 @@ export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
 		// A roll in flight cannot be dismissed: the one-time secret would land in a closed dialog.
 		GotDialogMessage: ({ message: child }) => {
-			if (model.isRolling) return { model }
+			if (model.isRolling && Dialog.isDismissal(child)) return { model }
 			const step = Dialog.update(model.dialog, child)
 			return liftDialog(step.outMessage?._tag === "Closed" ? reset(model) : model, step)
 		},

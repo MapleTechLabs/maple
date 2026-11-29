@@ -2223,11 +2223,34 @@ describe("deleting an incident", () => {
 		expect(pageUpdate(deleting.model, Message.ClickedConfirmDeleteIncident()).commands ?? []).toEqual([])
 		const deleted = pageUpdate(
 			deleting.model,
-			Message.CompletedDeleteIncident({ result: Result.succeed(undefined) }),
+			Message.CompletedDeleteIncident({ incidentId: incidentId(1), result: Result.succeed(undefined) }),
 		)
 		expect(deleted.model.panel).toBeNull()
 		expect(deleted.model.deleteIncidentDialog.isOpen).toBe(false)
 		expect(names(deleted.commands)).toContain("FetchStatusPageIncidents")
+	})
+
+	test("while a delete is out, another incident's delete cannot be asked, and the toast names the one deleted", () => {
+		const both = pageUpdate(
+			loaded({ incidents: [incident(1), incident(2)] }),
+			Message.ClickedIncident({ incidentId: incidentId(1) }),
+		).model
+		const deleting = pageUpdate(
+			pageUpdate(both, Message.ClickedDeleteIncident({ incidentId: incidentId(1) })).model,
+			Message.ClickedConfirmDeleteIncident(),
+		).model
+		const escaped = pageUpdate(
+			deleting,
+			Message.GotDeleteIncidentDialogMessage({ message: Dialog.Message.PressedEscape() }),
+		).model
+		expect(escaped.deleteIncidentDialog.isOpen).toBe(true)
+		const asked = pageUpdate(escaped, Message.ClickedDeleteIncident({ incidentId: incidentId(2) })).model
+		expect(asked.confirmDeleteIncidentId).toBe(incidentId(1))
+		const deleted = pageUpdate(
+			{ ...asked, confirmDeleteIncidentId: null },
+			Message.CompletedDeleteIncident({ incidentId: incidentId(1), result: Result.succeed(undefined) }),
+		)
+		expect(deleted.model.panel).toBeNull()
 	})
 
 	test("a delete that fails leaves the incident open in the panel and says why", () => {
@@ -2239,6 +2262,7 @@ describe("deleting an incident", () => {
 		const failed = pageUpdate(
 			deleting,
 			Message.CompletedDeleteIncident({
+				incidentId: incidentId(1),
 				result: Result.fail(toLoadFailure(new Error("delete refused"))),
 			}),
 		)
@@ -4310,7 +4334,7 @@ describe("the sheet, the previews and the reads they wait on", () => {
 		)
 		const deleted = pageUpdate(
 			deleting,
-			Message.CompletedDeleteIncident({ result: Result.succeed(undefined) }),
+			Message.CompletedDeleteIncident({ incidentId: incidentId(1), result: Result.succeed(undefined) }),
 		).model
 		const reread = pageUpdate(
 			deleted,

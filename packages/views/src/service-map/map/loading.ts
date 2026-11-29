@@ -1,7 +1,7 @@
 import "../graph/service-map.css"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { eyebrow } from "../../ui/eyebrow"
-import { hstack, hstackClass, vstack } from "../../ui/stack"
+import { vstack } from "../../ui/stack"
 
 // The service map's loading state: a fixed ghost topology, generated once since it carries no data.
 
@@ -983,22 +983,6 @@ export const serviceMapLoading = <Message>(h: HtmlBuilder<Message>): Html =>
 					),
 				],
 			),
-			eyebrow(h, { variant: "mono", as: "div", className: hstackClass({ gap: "2" }) }, [
-				h.span([], ["Mapping service connections"]),
-				hstack(
-					h,
-					{
-						align: "stretch",
-						inline: true,
-						as: "span",
-						attributes: [h.Attribute("aria-hidden", "true")],
-					},
-					[
-						h.span([h.Class("pulse-dot")], ["."]),
-						h.span([h.Class("pulse-dot")], ["."]),
-						h.span([h.Class("pulse-dot")], ["."]),
-					],
-				),
-			]),
+			eyebrow(h, { variant: "mono", as: "div" }, ["Mapping service connections…"]),
 		],
 	)

@@ -1,5 +1,7 @@
 import { Array as Arr, Option, String as Str } from "effect"
 
+// Plan copy: each plan's feature list, description and display name.
+
 const DEFAULT_PLAN = "starter"
 
 export interface PlanFeature {

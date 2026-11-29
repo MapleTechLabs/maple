@@ -143,8 +143,9 @@ export const linkedIssueCard = (
 										inlineCode(
 											h,
 											{
-												className:
-													"inline-block px-1.5 py-0.5 text-2xs text-muted-foreground",
+												size: "2xs",
+												tone: "muted",
+												className: "inline-block px-1.5 py-0.5",
 											},
 											["fingerprint ", incident.fingerprintHash],
 										),
@@ -209,13 +210,23 @@ export const linkedIssueCard = (
 							],
 							[shortIssueId(issue.id)],
 						),
-						badge(h, { variant: "meta", pill: true, size: "sm", className: META_CHIP_CLASS }, [
-							serviceLabel(h, {
-								serviceName: issue.serviceName,
-								dot: "sm",
-								className: "max-w-[140px]",
-							}),
-						]),
+						badge(
+							h,
+							{
+								variant: "meta",
+								pill: true,
+								size: "sm",
+								weight: "normal",
+								className: META_CHIP_CLASS,
+							},
+							[
+								serviceLabel(h, {
+									serviceName: issue.serviceName,
+									dot: "sm",
+									className: "max-w-[140px]",
+								}),
+							],
+						),
 					]),
 					typography(
 						h,

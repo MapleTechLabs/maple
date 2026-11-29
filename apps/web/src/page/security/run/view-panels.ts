@@ -192,7 +192,7 @@ export const ledgerPanel = (h: H, model: Model, run: SecurityAuditRunDetail): Ht
 
 const ledgerToggle = (h: H, label: string): Html =>
 	strip(h, { kind: "foot" }, [
-		textLink(h, { tone: "muted", className: "text-xs underline", onClick: Message.ToggledLedger() }, [
+		textLink(h, { tone: "muted", size: "xs", className: "underline", onClick: Message.ToggledLedger() }, [
 			label,
 		]),
 	])
@@ -340,7 +340,8 @@ export const eventsPanel = (
 							h,
 							{
 								tone: "muted",
-								className: "text-xs underline",
+								size: "xs",
+								className: "underline",
 								onClick: Message.ClickedLoadOlder(),
 								isDisabled: model.isLoadingOlder,
 							},

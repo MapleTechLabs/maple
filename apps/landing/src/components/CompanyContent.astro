@@ -23,7 +23,7 @@ const inline = (markdown: string) =>
         .replace(/\*\*([^*]+)\*\*/g, '<strong class="text-fg font-medium">$1</strong>')
         .replace(
             /\[([^\]]+)\]\(([^)]+)\)/g,
-            '<a href="$2" class="text-fg underline underline-offset-4 hover:text-primary transition-colors">$1</a>',
+            '<a href="$2" class="text-fg underline underline-offset-4 hover:text-primary">$1</a>',
         );
 ---
 

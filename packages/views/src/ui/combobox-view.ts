@@ -22,6 +22,8 @@ import { focusGuard, isMounted, SR_ONLY_STYLE, stateAttributes } from "./overlay
 import { inputControlClassName } from "./input"
 import { scrollArea } from "./scroll-area"
 
+// The combobox's DOM: its input or chip input, the popup list and the hidden form value.
+
 type H = HtmlBuilder<Message>
 type Slot = "combobox" | "autocomplete"
 
@@ -146,7 +148,7 @@ export const hiddenInput = <M>(h: HtmlBuilder<M>, model: Model): Html =>
 	])
 
 /** The combobox item indicator: an inline round-capped check, not a pixel glyph. */
-export const comboboxCheckIcon = <Message>(h: HtmlBuilder<Message>): Html =>
+const comboboxCheckIcon = <Message>(h: HtmlBuilder<Message>): Html =>
 	h.svg(
 		[
 			h.Attribute("xmlns", "http://www.w3.org/2000/svg"),
@@ -255,7 +257,7 @@ export type PopupOptions = Readonly<{
 	listClassName?: string
 	/** A custom `filter` already applied: `items` are the matches, empty means "no match". */
 	isPrefiltered?: boolean
-	/** `<ComboboxContent positionerClassName>` (a list above a popover: `z-60`). */
+	/** `<ComboboxContent positionerClassName>`. */
 	positionerClassName?: string
 	/** The id of the popover this list opens from: a press in the list is not outside it. */
 	nestedIn?: string
@@ -300,7 +302,11 @@ export const listPopup = (h: H, model: Model, options: PopupOptions): Html => {
 				],
 				[
 					h.span(
-						[h.Class(cn(styles.frame, options.className))],
+						[
+							h.Class(cn(styles.frame, options.className)),
+							h.DataAttribute("popup-frame", ""),
+							...state,
+						],
 						[
 							...(options.trigger === undefined ? [] : [focusGuard(h, "inside")]),
 							h.div(
@@ -474,7 +480,7 @@ export const chipsView = Submodel.defineView<Model, Message, ChipsViewInputs>((m
 			h.Key("chips"),
 			...(isDisabled ? [h.AriaDisabled(true)] : []),
 			h.Class(
-				cn(C.comboboxChipsStyles, isDisabled && "pointer-events-none opacity-60", inputs.className),
+				cn(C.comboboxChipsStyles, isDisabled && "pointer-events-none opacity-64", inputs.className),
 			),
 			h.DataAttribute("slot", "combobox-chips"),
 			// Base UI's chips are a toolbar once there is a chip to move between.
@@ -675,6 +681,7 @@ const triggerButton = (h: H, model: Model, size: "sm" | "default"): Html =>
 		[
 			h.AriaExpanded(model.isOpen),
 			h.AriaHasPopup("listbox"),
+			h.AriaLabel("Show options"),
 			h.Class(
 				cn(
 					C.comboboxTriggerStyles,

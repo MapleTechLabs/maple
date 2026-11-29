@@ -64,9 +64,7 @@ const tile = (h: H, source: CostSource, docsLabel: string): Html =>
 						h.a(
 							[
 								h.Href(source.docs),
-								h.Class(
-									"mt-4 inline-flex w-fit text-[13px] text-fg-muted transition-colors hover:text-fg",
-								),
+								h.Class("mt-4 inline-flex w-fit text-[13px] text-fg-muted hover:text-fg"),
 							],
 							[`${source.name} ${docsLabel}`],
 						),

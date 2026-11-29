@@ -102,7 +102,7 @@ const RETENTION_DAYS = 30;
 				<a href="/eu" class="group inline-flex items-center gap-2">
 					<PixelIcon name="earth" class="h-3.5 w-3.5 shrink-0 text-primary" />
 					{/* Underline the text only: a decoration on the link would run under the chips too. */}
-					<span class="underline decoration-border underline-offset-4 transition-colors group-hover:decoration-primary">
+					<span class="underline decoration-border underline-offset-4 group-hover:decoration-primary">
 						{m.pricing_region_claim()}
 					</span>
 					<span class="inline-flex gap-1">
@@ -128,7 +128,7 @@ const RETENTION_DAYS = 30;
 		    included. This is the whole price list; the offer card below repeats
 		    it only to attach the plan and the button. */}
 		<div class="pricing-rates">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 				{m.pricing_rates_eyebrow()}
 			</p>
 			<div
@@ -140,19 +140,19 @@ const RETENTION_DAYS = 30;
 							<div class="text-[12.5px] text-fg">{a.label}</div>
 							<div class="pricing-rates__amount">
 								{a.unlimited ? (
-									<span class="font-mono text-2xl tabular-nums tracking-[-0.02em] text-fg">
+									<span class="font-mono text-2xl tabular-nums tracking-tight text-fg">
 										{m.pricing_unlimited()}
 									</span>
 								) : isUsageCredit(a) ? (
 									<>
-										<span class="font-mono text-2xl tabular-nums tracking-[-0.02em] text-fg">
+										<span class="font-mono text-2xl tabular-nums tracking-tight text-fg">
 											{volume(a, a.included)}
 										</span>
 										<span class="font-mono text-[11px] text-fg-muted">{m.pricing_ai_usage_included()}</span>
 									</>
 								) : (
 									<>
-										<span class="font-mono text-2xl tabular-nums tracking-[-0.02em] text-fg">
+										<span class="font-mono text-2xl tabular-nums tracking-tight text-fg">
 											{a.rate === undefined ? "—" : rateLabel(a.rate)}
 										</span>
 										<span class="font-mono text-[11px] text-fg-muted">

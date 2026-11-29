@@ -105,7 +105,7 @@ const valueList = <M>(h: HtmlBuilder<M>, values: ReadonlyArray<string>, all: str
 		: hstack(
 				h,
 				{ gap: "1", align: "stretch", justify: "end", wrap: true },
-				Arr.map(values, (value) => badge(h, { variant: "outline", className: "text-xs" }, [value])),
+				Arr.map(values, (value) => badge(h, { variant: "outline" }, [value])),
 			)
 
 const tierDestinations = <M>(

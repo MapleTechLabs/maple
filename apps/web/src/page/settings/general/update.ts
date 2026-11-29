@@ -284,7 +284,9 @@ export const update = (model: Model, message: Message): Return =>
 			}),
 		ClickedLeave: () => liftLeave(model, Dialog.open(model.leaveDialog)),
 		GotLeaveDialogMessage: ({ message: child }) =>
-			model.isLeaving ? { model } : liftLeave(model, Dialog.update(model.leaveDialog, child)),
+			model.isLeaving && Dialog.isDismissal(child)
+				? { model }
+				: liftLeave(model, Dialog.update(model.leaveDialog, child)),
 		ClickedConfirmLeave: () =>
 			Option.match(orgIdOf(model), {
 				onNone: () => ({ model }),
@@ -310,7 +312,9 @@ export const update = (model: Model, message: Message): Return =>
 			}),
 		ClickedDelete: () => liftDelete(model, Dialog.open(model.deleteDialog)),
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : deleteDialogStep(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: deleteDialogStep(model, Dialog.update(model.deleteDialog, child)),
 		ChangedConfirmText: ({ value }) => ({ model: { ...model, confirmText: value } }),
 		ClickedConfirmDelete: () =>
 			model.isDeleting || !isConfirmMatching(model)

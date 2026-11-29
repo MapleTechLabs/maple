@@ -6,7 +6,7 @@ const locale = Astro.currentLocale ?? "en";
 const stars = await getGitHubStars();
 ---
 
-<nav id="main-nav" class="fixed top-0 left-0 right-0 z-50 border-b border-border bg-bg transition-colors duration-200">
+<nav id="main-nav" class="fixed top-0 left-0 right-0 z-50 border-b border-border bg-bg">
     <div class="shell h-16 flex items-center">
         <NavBar locale={locale} stars={stars} client:load />
     </div>

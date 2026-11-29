@@ -87,6 +87,7 @@ const notices = (h: H, source: V2Source, timeZone: string, nowMs: number): Reado
 							source.health.status === "stale" || source.health.status === "healthy"
 								? "warn"
 								: "crit",
+						role: "alert",
 					},
 					[
 						alertTitle(h, [

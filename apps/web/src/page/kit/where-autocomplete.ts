@@ -92,7 +92,7 @@ export const caretEvents = (element: Element): Stream.Stream<CaretMessage> => {
 }
 
 /** Mousedown on the list is prevented: picking a suggestion keeps the focus. */
-export const keepFocusEvents = <M>(element: Element): Stream.Stream<M> =>
+const keepFocusEvents = <M>(element: Element): Stream.Stream<M> =>
 	Dom.streamFromEventFilterMap({
 		target: element,
 		type: "mousedown",

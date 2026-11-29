@@ -1,6 +1,5 @@
-// How a tool failure reads on the page: the rules between an error group's raw
-// text — and a failed call's arguments — and what the Errors table and its
-// modal draw.
+// How a tool failure reads: an error group's text and a failed call's arguments,
+// as the Errors table and modal draw them.
 //
 // The warehouse groups failures by `ErrorFingerprint`, a hash of the failure's
 // text after the redactions `error_events` applies to messages. Everything

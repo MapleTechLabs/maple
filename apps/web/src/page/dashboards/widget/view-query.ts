@@ -73,7 +73,8 @@ const formulaPanel = (h: H, formula: FormulaDraft): Html =>
 						h,
 						{
 							variant: "outline",
-							className: "font-mono text-xs bg-chart-3/10 border-chart-3/30",
+							mono: true,
+							className: "bg-chart-3/10 border-chart-3/30",
 						},
 						[formula.name],
 					),

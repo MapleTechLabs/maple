@@ -25,7 +25,7 @@ const status = [
 	{ label: "Regions", icon: "earth" as const, value: "US or EU (Frankfurt)" },
 ];
 
-const linkClass = "text-fg underline underline-offset-4 transition-colors hover:text-primary";
+const linkClass = "text-fg underline underline-offset-4 hover:text-primary";
 ---
 
 <Layout title={pageTitle} description={pageDescription} alternates={["en"]} mdHref="/security.md">
@@ -36,11 +36,11 @@ const linkClass = "text-fg underline underline-offset-4 transition-colors hover:
 	<main id="main-content">
 		<section>
 			<div class="mx-auto max-w-6xl px-6 pt-24 pb-20 md:pt-32 md:pb-24">
-				<p class="flex items-center gap-2.5 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+				<p class="flex items-center gap-2.5 text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 					<PixelIcon name="lock" class="size-3.5 text-primary" />Security
 				</p>
 				<h1
-					class="mt-6 max-w-[20ch] text-balance font-display text-4xl font-semibold leading-[1.04] tracking-[-0.025em] text-fg sm:text-5xl md:text-6xl"
+					class="mt-6 max-w-[20ch] text-balance font-display text-4xl font-semibold leading-[1.04] tracking-tight text-fg sm:text-5xl md:text-6xl"
 				>
 					Security and compliance at Maple
 				</h1>
@@ -53,13 +53,13 @@ const linkClass = "text-fg underline underline-offset-4 transition-colors hover:
 						href={DPA_REQUEST_URL}
 						data-track="cta_click"
 						data-track-location="security_hero"
-						class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+						class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
 					>
 						Request the DPA
 					</a>
 					<a
 						href="/contact"
-						class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg transition-colors hover:bg-bg-elevated"
+						class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg hover:bg-bg-elevated"
 					>
 						Ask a security question
 					</a>
@@ -69,7 +69,7 @@ const linkClass = "text-fg underline underline-offset-4 transition-colors hover:
 					{
 						status.map((item) => (
 							<div class="flex flex-col gap-2 bg-bg p-6">
-								<dt class="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+								<dt class="flex items-center gap-2 text-[10px] uppercase tracking-overline text-fg-muted">
 									<PixelIcon name={item.icon} class="size-4 text-primary" />
 									{item.label}
 								</dt>
@@ -85,8 +85,8 @@ const linkClass = "text-fg underline underline-offset-4 transition-colors hover:
 			securitySections.map((section) => (
 				<section id={section.id} class="border-t border-border">
 					<div class="mx-auto max-w-6xl px-6 py-20 md:py-28">
-						<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{section.eyebrow}</p>
-						<h2 class="mt-4 font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+						<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{section.eyebrow}</p>
+						<h2 class="mt-4 font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
 							{section.title}
 						</h2>
 						<ul
@@ -103,7 +103,7 @@ const linkClass = "text-fg underline underline-offset-4 transition-colors hover:
 									{fact.href && (
 										<a
 											href={fact.href}
-											class="mt-4 text-[13px] text-fg underline underline-offset-4 transition-colors hover:text-primary"
+											class="mt-4 text-[13px] text-fg underline underline-offset-4 hover:text-primary"
 											{...(fact.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
 										>
 											{fact.link}
@@ -119,8 +119,8 @@ const linkClass = "text-fg underline underline-offset-4 transition-colors hover:
 
 		<section class="border-t border-border">
 			<div class="mx-auto max-w-6xl px-6 py-20 md:py-28">
-				<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">Disclosure</p>
-				<h2 class="mt-4 font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+				<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">Disclosure</p>
+				<h2 class="mt-4 font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
 					Report a vulnerability
 				</h2>
 				<p class="mt-5 max-w-2xl text-base leading-relaxed text-fg-muted">

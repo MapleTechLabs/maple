@@ -37,7 +37,7 @@ const meta = "font-mono text-[11px] tabular-nums text-fg-muted";
 
         <div class="flex min-w-0 flex-1 flex-col gap-3 p-5 [overflow-wrap:anywhere] md:gap-4 md:p-8 lg:justify-center lg:p-10 xl:p-12">
             <div class:list={["flex flex-wrap items-center gap-2", meta]}>
-                <span class="border border-primary/40 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.16em] text-primary">featured</span>
+                <span class="border border-primary/40 px-1.5 py-0.5 text-[9px] uppercase tracking-overline text-primary">featured</span>
                 <time datetime={isoDate(date)}>{formatDate(date)}</time>
                 {catLabel && (
                     <>
@@ -49,7 +49,7 @@ const meta = "font-mono text-[11px] tabular-nums text-fg-muted";
                 <span>{minutes} min read</span>
             </div>
 
-            <h2 class="m-0 font-display text-[22px] font-semibold leading-[1.15] tracking-[-0.02em] text-balance text-foreground group-hover:text-primary md:text-[clamp(26px,2.4vw,36px)] md:leading-[1.1]">
+            <h2 class="m-0 font-display text-[22px] font-semibold leading-[1.15] tracking-tight text-balance text-foreground group-hover:text-primary md:text-[clamp(26px,2.4vw,36px)] md:leading-[1.1]">
                 {title}
             </h2>
 
@@ -77,7 +77,7 @@ const meta = "font-mono text-[11px] tabular-nums text-fg-muted";
         </div>
 
         <div class="min-w-0 [overflow-wrap:anywhere]">
-            <h3 class="m-0 font-display text-[19px] font-semibold leading-[1.25] tracking-[-0.015em] text-balance text-foreground group-hover:text-primary lg:text-[22px]">
+            <h3 class="m-0 font-display text-[19px] font-semibold leading-[1.25] text-balance text-foreground group-hover:text-primary lg:text-[22px]">
                 {title}
             </h3>
             <p class="m-0 mt-2.5 max-w-[64ch] font-display text-[15px] leading-[1.6] text-fg-muted">{description}</p>

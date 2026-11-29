@@ -338,8 +338,8 @@ const restrictionRow = (
 			iconButton(
 				h,
 				{
+					variant: "ghost-muted",
 					label: `Remove this window from layer ${layerIndex + 1}`,
-					className: "text-muted-foreground",
 					attributes: [h.OnClick(Message.ClickedRemoveRestriction({ key, restrictionKey }))],
 				},
 				[icon(h, "TrashIcon")],

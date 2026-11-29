@@ -6,6 +6,8 @@ import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import type { VariantProps } from "@maple/ui/lib/variants"
 
+// `Toggle`: a two-state pressed button, alone or as a segment.
+
 /** Base UI `Toggle`'s uncontrolled state (`defaultPressed`): pressed or not. */
 
 export const Model = Schema.Struct({ isPressed: Schema.Boolean })

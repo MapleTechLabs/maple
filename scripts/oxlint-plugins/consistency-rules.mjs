@@ -16,7 +16,7 @@ import { ratcheted } from "./ratchet.mjs"
 const KIT_SOURCE = /(?:@maple\/views\/ui\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
  * Kit components that own their whole look. Wrappers that draw none (`pressable`, `truncatedText`,
- * `hstack`, `typography`) take type and colour in className by design.
+ * `hstack`, `typography`) are not checked yet; their className is still layout only.
  */
 const LOOK_OWNERS = new Set([
 	"avatarFallback",
@@ -35,7 +35,7 @@ const LOOK_OWNERS = new Set([
 	"panel",
 	"sectionHeading",
 	"separator",
-	"sortableHead",
+	"sortButton",
 	"tableHead",
 	"textLink",
 ])
@@ -153,7 +153,7 @@ const stackElement = (node) => {
 /** A raw element whose classes rebuild a kit look → the kit call that draws it. */
 const KIT_LOOKS = [
 	{
-		kit: "`statusDot` (ui/display)",
+		kit: "`statusDot` (ui/status-dot)",
 		element: /^(span|div)$/,
 		match: (t) =>
 			t.some((x) => /^rounded-(full|dot)$/.test(x)) &&
@@ -257,7 +257,7 @@ const uiCopy = ratcheted("ui-copy", {
 })
 
 /** Kit calls and option keys that hold a one-line empty message. */
-const EMPTY_CALLS = new Set(["emptyTitle", "emptyMessage", "dataTableEmpty", "tableEmpty"])
+const EMPTY_CALLS = new Set(["emptyTitle", "emptyMessage", "dataTableEmpty"])
 const EMPTY_KEYS = new Set(["emptyText", "emptyMessage", "emptyTitle"])
 const isOneLineSentence = (text) => /[^.]\.$/.test(text.trim()) && !/[.?!]\s/.test(text.trim())
 
@@ -315,7 +315,7 @@ const tokenRatchet = (name, description, message, isBad) =>
 const surfaceTranslucency = tokenRatchet(
 	"surface-translucency",
 	"A translucent surface is a surface token.",
-	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) or `bg-scrim` (behind a dialog); a new role gets a new token in tokens.css.",
+	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) `bg-scrim` (behind a dialog) or `bg-scrim-panel` (beside a side panel); a new role gets a new token in tokens.css.",
 	({ utility }) => /^bg-(background|card|popover|sidebar)\/\d+$/.test(utility),
 )
 
@@ -349,7 +349,7 @@ const SHEET_WIDTH = /^!?(?:min-w|max-w|w)-.+$/
 const sheetSize = ratcheted("sheet-size", {
 	description: "A side sheet's width is its `size`.",
 	message:
-		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (a form or filters), `detail` (a peek at one item), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
+		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (filters or a few fields), `detail` (a peek at one item), `form` (a create or edit form), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
 	collect: (_context, push) => ({
 		ObjectExpression(node) {
 			const property = (key) =>

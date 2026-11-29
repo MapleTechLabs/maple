@@ -53,7 +53,8 @@ export const detailHeader = (
 				h,
 				{
 					variant: "outline",
-					className: "px-1.5 py-0 text-3xs",
+					size: "xs",
+					className: "px-1.5",
 					attributes: [h.Key(environment)],
 				},
 				[environment],

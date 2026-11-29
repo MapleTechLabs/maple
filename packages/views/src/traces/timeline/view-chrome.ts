@@ -341,14 +341,14 @@ export const minimap = (h: H, model: Model): Html => {
 			]),
 			h.div(
 				[
-					h.Class("pointer-events-none absolute inset-y-0 left-0 bg-background/60"),
+					h.Class("pointer-events-none absolute inset-y-0 left-0 bg-surface-well"),
 					h.Style({ width: `${leftPct}%` }),
 				],
 				[],
 			),
 			h.div(
 				[
-					h.Class("pointer-events-none absolute inset-y-0 right-0 bg-background/60"),
+					h.Class("pointer-events-none absolute inset-y-0 right-0 bg-surface-well"),
 					h.Style({ left: `${leftPct + widthPct}%` }),
 				],
 				[],

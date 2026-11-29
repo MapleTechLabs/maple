@@ -2,6 +2,8 @@ import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
+// `RollingNumber`: a formatted number whose digits roll to their new value when it changes.
+
 export type RollingNumberOptions<Message> = Readonly<{
 	/** The formatted value ("1.2K", "185ms", "$12.50"); its digits roll, the rest is set as text. */
 	text: string

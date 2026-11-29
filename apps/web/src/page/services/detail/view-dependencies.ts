@@ -61,7 +61,7 @@ const typeBadge = (h: H, kind: DependencyKind): Html => {
 	const entry: KindBadge = BADGE.get(kind) ?? { label: kind, icon: "GlobeIcon" }
 	return badge(
 		h,
-		{ variant: entry.variant ?? "secondary", size: "sm", className: cn("uppercase", entry.tone) },
+		{ variant: entry.variant ?? "secondary", size: "sm", caps: true, className: entry.tone },
 		[icon(h, entry.icon, { size: 10 }), entry.label],
 	)
 }

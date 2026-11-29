@@ -94,12 +94,9 @@ const SAMPLE_ORG: CreateOrg.Model = {
 	name: "Acme",
 	suggestedFrom: "acme.com",
 	region: "us",
-	isCreating: false,
+	phase: CreateOrg.Phase.Idle(),
 	errorMessage: null,
 	invitations: [],
-	joiningId: null,
-	openingId: null,
-	createdOrgId: null,
 	invitationsError: null,
 }
 

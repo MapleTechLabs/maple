@@ -261,7 +261,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				trace !== undefined
 					? titleContent(h, trace)
 					: AsyncData.isFailure(model.hierarchy.data)
-						? pageTitle(h, { title: model.traceId, className: "leading-8" }, ["Trace"])
+						? pageTitle(h, { title: model.traceId, leading: "row" }, ["Trace"])
 						: undefined,
 			actions:
 				trace !== undefined

@@ -33,15 +33,17 @@ export const filterChipRail = <C extends FilterChip, M>(
 		),
 		...(hidden > 0
 			? [
-					textLink(
-						h,
-						{ tone: "muted", isMono: true, className: "text-3xs", onClick: options.onExpand },
-						["+", String(hidden), " more"],
-					),
+					textLink(h, { size: "3xs", tone: "muted", isMono: true, onClick: options.onExpand }, [
+						"+",
+						String(hidden),
+						" more",
+					]),
 				]
 			: []),
-		textLink(h, { tone: "muted", isMono: true, className: "ml-1 text-3xs", onClick: options.onClear }, [
-			"Clear all",
-		]),
+		textLink(
+			h,
+			{ tone: "muted", isMono: true, size: "3xs", className: "ml-1", onClick: options.onClear },
+			["Clear all"],
+		),
 	])
 }

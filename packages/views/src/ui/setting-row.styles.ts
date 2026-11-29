@@ -2,7 +2,7 @@ export const settingRowStyles = "flex flex-col gap-3"
 
 export const settingRowFramedStyles = "rounded-md border p-4"
 
-export const settingRowFramedActiveStyles = "border-primary-a3 bg-primary/[0.02]"
+export const settingRowFramedActiveStyles = "border-primary-a3 bg-primary-a1"
 
 // The control drops under the text where the row is too narrow for both.
 export const settingRowHeaderStyles = "flex flex-wrap items-center justify-between gap-x-4 gap-y-3"

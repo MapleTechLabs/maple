@@ -42,9 +42,8 @@ const footer = (h: H, model: Model, shown: number, total: number): Html => {
 					textLink(
 						h,
 						{
-							tone: "muted",
+							tone: "foreground",
 							onClick: Message.ClickedLoadMore(),
-							className: "text-foreground hover:text-primary active:text-primary",
 						},
 						["Load ", String(Math.min(SAMPLES_PAGE, Math.max(total - shown, 1))), " more"],
 					),
@@ -273,7 +272,8 @@ const sampleRow = (
 								],
 							)}`,
 							tone: "muted",
-							className: "relative shrink-0 gap-1.5 text-2xs",
+							size: "2xs",
+							className: "relative shrink-0 gap-1.5",
 						},
 						[
 							"Open trace",

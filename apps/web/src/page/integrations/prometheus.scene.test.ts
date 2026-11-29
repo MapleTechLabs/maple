@@ -4,7 +4,9 @@ import { V2ScrapeTarget } from "@maple/domain/http/v2"
 import { Result, Schema, Array as Arr } from "effect"
 import { expect as expectView, given, role, scene, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
+import * as Animation from "@foldkit/ui/animation"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import * as Dialog from "@maple/views/ui/dialog"
 import * as Field from "@maple/views/ui/field"
 import { PageOutMessage, type PageContext } from "../contract"
 import { Message } from "./message"
@@ -170,5 +172,33 @@ describe("prometheus scrape targets", () => {
 			given(as(["telemetry:read", "scrape_targets:manage"])),
 			expectView(role("button", { name: "Sync now" })).toBeEnabled(),
 		)
+	})
+})
+
+describe("prometheus delete dialog while the delete is out", () => {
+	const deleteDialogMessage = (message: Dialog.Message) =>
+		scrape(PrometheusMessage.GotTargetDeleteDialogMessage({ message }))
+
+	test("confirming before the open transition settles still opens the dialog; Escape waits for the delete", () => {
+		const pending = steps(loaded(), [
+			scrape(PrometheusMessage.ClickedDeleteTarget({ id: target.id })),
+			scrape(PrometheusMessage.ConfirmedTargetDelete()),
+		])
+		expect(pending.prometheusCard.isDeleting).toBe(true)
+		expect(pending.prometheusCard.deleteDialog.animation.transitionState).toBe("EnterStart")
+		const painted = pageUpdate(
+			pending,
+			deleteDialogMessage(
+				Dialog.Message.GotAnimationMessage({
+					message: Animation.Message.CompletedWaitForPaint({
+						generation: pending.prometheusCard.deleteDialog.animation.transitionGeneration,
+					}),
+				}),
+			),
+		).model
+		expect(painted.prometheusCard.deleteDialog.animation.transitionState).toBe("EnterAnimating")
+		const escaped = pageUpdate(painted, deleteDialogMessage(Dialog.Message.PressedEscape())).model
+		expect(escaped.prometheusCard.deleteDialog.isOpen).toBe(true)
+		expect(escaped.prometheusCard.isDeleting).toBe(true)
 	})
 })

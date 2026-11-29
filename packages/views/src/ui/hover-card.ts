@@ -6,7 +6,15 @@ import { Command, Mount, Submodel, type Update } from "foldkit"
 import { type ChildAttribute, childAttributes, type Html } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import { anchoredPopup } from "./overlay/anchored"
-import { initPopup, makeTransition, PopupState, popupId, portalId, triggerId } from "./overlay/popup-state"
+import {
+	containTriggerEscape,
+	initPopup,
+	makeTransition,
+	PopupState,
+	popupId,
+	portalId,
+	triggerId,
+} from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isMounted, stateAttributes } from "./overlay/transition"
 
@@ -32,9 +40,9 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const OPEN_DELAY = Duration.millis(600)
-export const CLOSE_DELAY = Duration.millis(300)
+const CLOSE_DELAY = Duration.millis(300)
 /** Long enough to cross the gap to a neighbouring trigger without the card closing. */
-export const READOUT_CLOSE_DELAY = Duration.millis(80)
+const READOUT_CLOSE_DELAY = Duration.millis(80)
 
 export type InitOptions = Readonly<{
 	isOpen?: boolean
@@ -171,6 +179,7 @@ export const MountHoverCard = Mount.defineStream("MountHoverCard", {
 					? Message.ChangedPlacement({ side: event.placed.side, align: event.placed.align })
 					: Message.CompletedMountHoverCard(),
 			),
+			Stream.merge(containTriggerEscape(anchorId)),
 		),
 })
 
@@ -202,6 +211,9 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 			h.Id(id),
 			h.OnMouseEnter(Message.EnteredTrigger({ triggerId: id })),
 			h.OnMouseLeave(Message.LeftTrigger()),
+			h.OnKeyDownPreventDefault((key) =>
+				key === "Escape" && model.isOpen ? Option.some(Message.PressedEscape()) : Option.none(),
+			),
 		])
 	// Built here, not when `toView` asks: handlers bind to the boundary that builds them.
 	const triggers = new Map(

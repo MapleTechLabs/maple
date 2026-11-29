@@ -34,7 +34,7 @@ export const WhereValuesRequest = Schema.Union([
 export type WhereValuesRequest = typeof WhereValuesRequest.Type
 
 /** The values read for the key the caret is in. */
-export const lookupWhereValues = (request: WhereValuesRequest) => {
+const lookupWhereValues = (request: WhereValuesRequest) => {
 	switch (request._tag) {
 		case "Span":
 			return Effect.map(getSpanAttributeValues({ data: { ...request } }), valuesOf)

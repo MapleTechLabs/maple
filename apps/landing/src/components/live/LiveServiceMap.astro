@@ -229,7 +229,7 @@ const VIEW_H = 400;
 				const y = ROWS_PER_COL[n.col][n.row] - NODE_H / 2;
 				const accent = serviceColorVar(n.label);
 				const errNum = n.err ? parseFloat(n.err) : 0;
-				const healthClass = errNum > 1 ? "svc-map-health--warn" : errNum > 0.05 ? "svc-map-health--info" : "svc-map-health--info";
+				const healthClass = errNum > 1 ? "svc-map-health--warn" : "svc-map-health--info";
 				return (
 					<g transform={`translate(${x} ${y})`} class={n.hot ? "svc-map-node svc-map-node--hot" : "svc-map-node"}>
 						{n.hot && (
@@ -265,7 +265,7 @@ const VIEW_H = 400;
 			})}
 		</svg>
 	</div>
-	<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-wider text-fg-muted flex justify-between">
+	<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-caption text-fg-muted flex justify-between">
 		<span>{nodes.length} services · {edges.length} edges · 60s window</span>
 		<span>pricing-svc · p99 +18% vs 1h ago</span>
 	</div>

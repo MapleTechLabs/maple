@@ -69,7 +69,7 @@ const competitorTab = (h: H, competitor: Competitor, isActive: boolean): Html =>
 			h.AriaSelected(isActive),
 			h.OnClick(Message.SelectedCompetitor({ competitor })),
 			h.Class(
-				`inline-flex h-8 items-center gap-2 rounded-lg pl-2.5 pr-3 text-xs font-medium transition-colors ${
+				`inline-flex h-8 items-center gap-2 rounded-lg pl-2.5 pr-3 text-xs font-medium ${
 					isActive
 						? "bg-primary text-primary-foreground"
 						: "border border-border bg-bg text-fg-muted hover:bg-bg-elevated hover:text-fg"
@@ -88,7 +88,7 @@ const view = (model: Model, h: H): Html =>
 				[h.Class("mb-3 flex flex-wrap items-center gap-x-4 gap-y-2")],
 				[
 					h.span(
-						[h.Class("text-[10px] uppercase tracking-wider text-fg-muted")],
+						[h.Class("text-[10px] uppercase tracking-caption text-fg-muted")],
 						["Compare against"],
 					),
 					h.div(

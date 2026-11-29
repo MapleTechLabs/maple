@@ -18,7 +18,12 @@ import { ErrorIssueId } from "@maple/primitives"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { ErrorIssueEvents, ErrorIssues, ErrorIssueVerifications } from "@maple/db/tables"
+import {
+	ErrorIssueEvents,
+	ErrorIssuePullRequests,
+	ErrorIssues,
+	ErrorIssueVerifications,
+} from "@maple/db/tables"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -441,6 +446,25 @@ describe("linkPullRequest hydration", () => {
 			}).pipe(Effect.provide(layer))
 		}),
 	)
+
+	it.effect("never moves a merged link back to open from a summary read before the merge", () =>
+		// Attach read the PR while open, the merge webhook landed, then attach wrote its stale view.
+		Effect.gen(function* () {
+			const layer = makeLayer({ pullRequest: () => summary({ state: "open" }) })
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				yield* service.onPullRequestEvent(mergeEvent())
+
+				const again = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				expect(again.state).toBe("merged")
+				expect(again.mergeCommitSha).toBe("abc123")
+				expect(again.mergedAt).not.toBeNull()
+				expect((yield* readVerification(issueId))?.status).toBe("waiting")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
 })
 
 describe("suggestRepository", () => {
@@ -745,6 +769,102 @@ describe("onPullRequestEvent — merge", () => {
 				const links = yield* service.listPullRequests(ORG, issueId)
 				expect(links.pullRequests[0]?.state).toBe("merged")
 				expect(links.pullRequests[0]?.mergeCommitSha).toBe("abc123")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("applies a newer reopen and drops an older close delivered after it", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				const unmerged = { merged: false, mergedAtMs: null, mergeCommitSha: null }
+				const closed = yield* service.onPullRequestEvent(
+					mergeEvent({ ...unmerged, action: "closed", providerUpdatedAtMs: 1_000_000 }),
+				)
+				expect(closed.linksUpdated).toBe(1)
+				expect((yield* service.listPullRequests(ORG, issueId)).pullRequests[0]?.state).toBe("closed")
+
+				const reopened = yield* service.onPullRequestEvent(
+					mergeEvent({ ...unmerged, action: "reopened", providerUpdatedAtMs: 3_000_000 }),
+				)
+				expect(reopened.linksUpdated).toBe(1)
+				expect((yield* service.listPullRequests(ORG, issueId)).pullRequests[0]?.state).toBe("open")
+
+				const stale = yield* service.onPullRequestEvent(
+					mergeEvent({ ...unmerged, action: "closed", providerUpdatedAtMs: 2_000_000 }),
+				)
+				expect(stale.linksUpdated).toBe(0)
+				expect((yield* service.listPullRequests(ORG, issueId)).pullRequests[0]?.state).toBe("open")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("keeps a closed PR closed when it is edited", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				const unmerged = { merged: false, mergedAtMs: null, mergeCommitSha: null }
+				yield* service.onPullRequestEvent(
+					mergeEvent({
+						...unmerged,
+						action: "closed",
+						prState: "closed",
+						providerUpdatedAtMs: 1_000_000,
+					}),
+				)
+				yield* service.onPullRequestEvent(
+					mergeEvent({
+						...unmerged,
+						action: "edited",
+						prState: "closed",
+						providerUpdatedAtMs: 2_000_000,
+					}),
+				)
+				expect((yield* service.listPullRequests(ORG, issueId)).pullRequests[0]?.state).toBe("closed")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("opens a missing verification from the stored merge, not a stale delivery's", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const database = yield* Database
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				// The merge landed but its verification insert never committed.
+				const storedMergedAt = 5_000_000
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(ErrorIssuePullRequests)
+							.set({
+								state: "merged",
+								mergedAt: storedMergedAt,
+								mergeCommitSha: "abc123",
+								providerUpdatedAt: 9_000_000,
+							})
+							.where(($) => [$.orgId.eq(ORG), $.issueId.eq(issueId)]),
+					),
+				)
+
+				const outcome = yield* service.onPullRequestEvent(
+					mergeEvent({
+						mergedAtMs: 7_000_000,
+						mergeCommitSha: "def456",
+						providerUpdatedAtMs: 8_000_000,
+					}),
+				)
+				expect(outcome.linksUpdated).toBe(0)
+				expect(outcome.verificationsOpened).toBe(1)
+				const verification = yield* readVerification(issueId)
+				expect(verification?.mergedAt).toBe(storedMergedAt)
 			}).pipe(Effect.provide(layer))
 		}),
 	)

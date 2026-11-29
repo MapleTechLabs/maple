@@ -130,7 +130,7 @@ const itemRefOf = (entry: MenuItemEntry): ItemRef =>
 		: { kind: "Item", value: entry.value }
 
 /** The highlightable entries in document order. */
-export const itemRefs = (entries: ReadonlyArray<MenuEntry>): ReadonlyArray<ItemRef> =>
+const itemRefs = (entries: ReadonlyArray<MenuEntry>): ReadonlyArray<ItemRef> =>
 	Array.flatMap(entries, (entry): ReadonlyArray<ItemRef> => {
 		switch (entry._tag) {
 			case "Item":

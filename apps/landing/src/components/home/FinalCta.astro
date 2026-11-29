@@ -23,7 +23,7 @@ const [ledeBefore, ledeAfter = ""] = m.cta_bookend_lede({ cmd: CMD_SLOT }).split
 	<img class="monument-close__art" src="/art/maple-rome-arch.webp" width="1536" height="1024" alt="Engraving of a Roman triumphal arch on a hill" loading="lazy" decoding="async" />
 	<div class="relative shell py-32 text-center md:py-40">
 		<h2
-			class="mx-auto max-w-[24ch] font-display text-4xl font-medium leading-[1.04] tracking-[-0.02em] sm:text-5xl md:text-6xl"
+			class="mx-auto max-w-[24ch] font-display text-4xl font-medium leading-[1.04] tracking-tight sm:text-5xl md:text-6xl"
 		>
 			{m.cta_bookend_title()}
 		</h2>
@@ -35,7 +35,7 @@ const [ledeBefore, ledeAfter = ""] = m.cta_bookend_lede({ cmd: CMD_SLOT }).split
 		<div class="mt-10 flex flex-wrap items-center justify-center gap-3">
 			<a
 				href={APP_SIGN_UP_URL}
-				class="ink-button inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-medium transition-colors"
+				class="ink-button inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-medium"
 			>
 				{m.cta_bookend_primary()}
 			</a>
@@ -43,7 +43,7 @@ const [ledeBefore, ledeAfter = ""] = m.cta_bookend_lede({ cmd: CMD_SLOT }).split
 				href="https://github.com/MapleTechLabs/maple"
 				target="_blank"
 				rel="noopener noreferrer"
-				class="inline-flex h-11 items-center justify-center rounded-lg border border-current/40 px-5 text-sm font-medium transition-colors hover:bg-current/10"
+				class="inline-flex h-11 items-center justify-center rounded-lg border border-current/40 px-5 text-sm font-medium hover:bg-current/10"
 			>
 				{m.cta_bookend_secondary()}
 			</a>

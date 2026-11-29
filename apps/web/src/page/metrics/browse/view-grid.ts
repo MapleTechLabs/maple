@@ -177,7 +177,6 @@ const previewCard = (h: H, theme: ThemeColors, entry: PreviewEntry, sparklines: 
 											variant: "outline",
 											size: "xs",
 											mono: true,
-											className: "text-4xs",
 										},
 										[entry.metricUnit],
 									),

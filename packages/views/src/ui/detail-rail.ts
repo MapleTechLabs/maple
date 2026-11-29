@@ -3,6 +3,7 @@ import { Array as Arr } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { type CopyStatus, copyButton } from "./copy-button"
 import { eyebrow } from "./eyebrow"
+import { eyebrowVariants } from "./eyebrow.styles"
 import { icon, type IconName } from "./icon"
 import { tooltipTrigger } from "./tooltip-host"
 import { typography } from "./typography"
@@ -102,7 +103,7 @@ export const detailRailStats = <M>(h: HtmlBuilder<M>, stats: ReadonlyArray<Detai
 			h.div(
 				[h.Class("flex min-w-0 flex-col-reverse gap-0.5")],
 				[
-					h.dt([h.Class("truncate text-2xs text-muted-foreground")], [stat.label]),
+					h.dt([h.Class(`truncate ${eyebrowVariants({ variant: "overline" })}`)], [stat.label]),
 					h.dd(
 						[h.Class("flex min-w-0 items-baseline gap-1.5")],
 						[

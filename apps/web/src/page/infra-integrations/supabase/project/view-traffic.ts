@@ -76,9 +76,9 @@ const legend = (h: H, traffic: SupabaseApiTrafficResponse, isOpen: boolean): Htm
 		textLink(
 			h,
 			{
+				size: "2xs",
 				onClick: Message.ClickedToggleTopPaths(),
 				tone: "muted",
-				className: "text-2xs",
 				attributes: [h.AriaExpanded(isOpen)],
 			},
 			[isOpen ? "Hide top paths" : "Top paths →"],

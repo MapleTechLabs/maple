@@ -5,8 +5,12 @@ vi.mock("../session/session", () => ({
 	markActivity: vi.fn(),
 	noteNavigation: vi.fn(),
 }))
-const postSessionEvents = vi.fn(async () => "accepted")
-vi.mock("../platform/transport", () => ({ postSessionEvents }))
+const postSessionEventParts = vi.fn(
+	async (_config: unknown, rows: ReadonlyArray<Record<string, unknown>>, _keepalive?: boolean) => [
+		{ outcome: "accepted", rows },
+	],
+)
+vi.mock("../platform/transport", () => ({ postSessionEventParts }))
 
 const { track } = await import("./track")
 const { resetSinkForTests, startEventSink } = await import("./events-sink")
@@ -25,10 +29,7 @@ const CONFIG = {
 async function flushedRows(sessionId: string): Promise<Array<Record<string, unknown>>> {
 	const sink = startEventSink(CONFIG, sessionId)
 	await sink.flush()
-	return postSessionEvents.mock.calls.flatMap(
-		// SAFETY: `postSessionEvents` is called with the request metadata followed by its row batch.
-		(call) => (call as unknown as [unknown, Array<Record<string, unknown>>])[1],
-	)
+	return postSessionEventParts.mock.calls.flatMap(([, rows]) => rows)
 }
 
 describe("track", () => {
@@ -36,7 +37,7 @@ describe("track", () => {
 		resetSinkForTests()
 		resetConsentForTests()
 		vi.mocked(markActivity).mockReset()
-		postSessionEvents.mockClear()
+		postSessionEventParts.mockClear()
 	})
 
 	it("emits a custom session event with the name in message and props in attributes", async () => {

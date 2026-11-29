@@ -24,15 +24,13 @@ const pageDescription =
     {/* ── Header ─────────────────────────────────────────────── */}
     <section class="relative overflow-hidden pt-[19px]">
         <div
-            class="pointer-events-none absolute inset-0"
-            aria-hidden="true"
-            style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 70% 60% at 30% 20%, black, transparent);"
+            class="line-grid-veil" aria-hidden="true" style="--veil-mask: radial-gradient(ellipse 70% 60% at 30% 20%, black, transparent)"
         >
         </div>
 
         <div class="relative mx-auto grid max-w-6xl gap-10 px-6 pt-24 pb-10 md:pt-28 md:pb-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-center lg:gap-14">
             <div class="min-w-0">
-            <div class="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.02em]">
+            <div class="inline-flex items-center gap-2 font-mono text-[11px]">
                 <span class="text-fg-muted">~/maple/customers</span>
                 <span class="text-primary">$</span>
                 <span class="text-fg-muted">ls stories/</span>
@@ -64,9 +62,9 @@ const pageDescription =
                     </div>
                     <p class="mt-4 text-sm text-foreground">No stories published yet.</p>
                     <div class="mt-3.5 inline-flex items-center gap-2.5 font-mono text-xs text-fg-muted">
-                        <a href="/blog" class="transition-colors hover:text-primary">read the blog</a>
+                        <a href="/blog" class="hover:text-primary">read the blog</a>
                         <span aria-hidden="true">·</span>
-                        <a href="/docs" class="transition-colors hover:text-primary">read the docs</a>
+                        <a href="/docs" class="hover:text-primary">read the docs</a>
                     </div>
                 </div>
             ) : (

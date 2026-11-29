@@ -60,7 +60,7 @@ const tabBar = (h: H, current: Tab): Html =>
 					h.AriaSelected(tab === current),
 					h.OnClick(Message.ClickedTab({ tab })),
 					h.Class(
-						`text-[10px] px-3 py-2 border-b-2 transition-colors ${
+						`text-[10px] px-3 py-2 border-b-2 ${
 							tab === current
 								? "text-foreground font-medium border-primary"
 								: "text-muted-foreground border-transparent hover:text-foreground"
@@ -82,7 +82,7 @@ const waterfallRow = (h: H, row: (typeof WATERFALL_ROWS)[number], selected: Opti
 	return h.keyed("div")(
 		span.spanId,
 		[
-			h.Class(`flex items-center px-4 py-1.5 text-[10px] transition-colors cursor-pointer ${tone}`),
+			h.Class(`flex items-center px-4 py-1.5 text-[10px] cursor-pointer ${tone}`),
 			h.OnClick(Message.ClickedWaterfallRow({ spanId: span.spanId })),
 			h.Role("button"),
 			h.Tabindex(0),

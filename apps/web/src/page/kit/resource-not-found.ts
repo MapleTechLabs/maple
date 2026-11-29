@@ -4,6 +4,8 @@ import { linkButton } from "@maple/views/ui/button"
 import { empty, emptyDescription, emptyHeader, emptyTitle } from "@maple/views/ui/empty"
 import { icon } from "@maple/views/ui/icon"
 
+// A detail page's not-found state: a warning tile, title, description and a way back.
+
 export const resourceNotFound = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{

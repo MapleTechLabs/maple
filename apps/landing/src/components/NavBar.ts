@@ -424,7 +424,7 @@ const starButton = (h: H, stars: number | null, className: string): Html =>
 					h.Target("_blank"),
 					h.Rel("noopener noreferrer"),
 					h.AriaLabel("GitHub"),
-					h.Class(`items-center text-fg-muted transition-colors hover:text-fg ${className}`),
+					h.Class(`items-center text-fg-muted hover:text-fg ${className}`),
 				],
 				[octocat(h, "w-4 h-4")],
 			)
@@ -435,7 +435,7 @@ const starButton = (h: H, stars: number | null, className: string): Html =>
 					h.Rel("noopener noreferrer"),
 					h.AriaLabel(`Star Maple on GitHub, ${formatStars(stars)} stars`),
 					h.Class(
-						`items-stretch h-7 overflow-hidden rounded-lg border border-border text-fg-muted transition-colors hover:border-fg-muted/40 hover:text-fg ${className}`,
+						`items-stretch h-7 overflow-hidden rounded-lg border border-border text-fg-muted hover:border-fg-muted/40 hover:text-fg ${className}`,
 					),
 				],
 				[
@@ -482,7 +482,7 @@ const ctaButton = (
 const eyebrow = (h: H, text: string): Html =>
 	h.div(
 		[h.Class("px-2")],
-		[h.span([h.Class("text-[11px] uppercase tracking-wider font-medium text-primary")], [text])],
+		[h.span([h.Class("text-[11px] uppercase tracking-caption font-medium text-primary")], [text])],
 	)
 
 const linkLabel = (h: H, link: MenuLink, className: string): Html =>
@@ -502,7 +502,7 @@ const megaLink = (h: H, link: MenuLink): Html =>
 			linkLabel(
 				h,
 				link,
-				"inline-flex items-center gap-1.5 text-[13px] font-medium text-fg transition-colors group-hover/link:text-primary",
+				"inline-flex items-center gap-1.5 text-[13px] font-medium text-fg group-hover/link:text-primary",
 			),
 			...(link.desc === undefined
 				? []
@@ -539,7 +539,7 @@ const iconTile = (h: H, link: MenuLink, icon: IconNode, iconName: IconName): Htm
 			h.span(
 				[
 					h.Class(
-						"flex size-8 shrink-0 items-center justify-center rounded-md border border-border text-fg-muted transition-colors group-hover/pillar:border-primary/40 group-hover/pillar:text-primary",
+						"flex size-8 shrink-0 items-center justify-center rounded-md border border-border text-fg-muted group-hover/pillar:border-primary/40 group-hover/pillar:text-primary",
 					),
 				],
 				[iconNode(h, icon, iconName, { size: 16 })],
@@ -606,7 +606,7 @@ const productMenu = (h: H, locale: string): ReadonlyArray<Html> => [
 				[h.Class("border-t border-border px-4 py-3")],
 				[
 					h.span(
-						[h.Class("text-[11px] uppercase tracking-wider font-medium text-primary")],
+						[h.Class("text-[11px] uppercase tracking-caption font-medium text-primary")],
 						[m.nav_also_in_maple()],
 					),
 					h.div(
@@ -653,7 +653,7 @@ const resourcesMenu = (h: H, locale: string): ReadonlyArray<Html> => [
 ]
 
 const PAGE_LINK_CLASS =
-	"inline-flex h-10 w-max items-center justify-center bg-transparent px-2.5 py-1.5 text-[15px] font-medium text-fg-muted hover:bg-muted/20 hover:text-fg transition-all"
+	"inline-flex h-10 w-max items-center justify-center bg-transparent px-2.5 py-1.5 text-[15px] font-medium text-fg-muted hover:bg-muted/20 hover:text-fg"
 
 const trigger = (
 	value: string,
@@ -697,13 +697,13 @@ const desktopMenu = (h: H, model: Model): Html =>
 const MENU_ICON_LINES = ["6", "12", "18"]
 
 const sheetHeading = (h: H, text: string): Html =>
-	h.span([h.Class("text-[11px] text-primary uppercase tracking-wider font-medium")], [text])
+	h.span([h.Class("text-[11px] text-primary uppercase tracking-caption font-medium")], [text])
 
 const sheetGroup = (h: H, title: string, links: ReadonlyArray<MenuLink>): Html =>
 	h.div(
 		[],
 		[
-			h.span([h.Class("text-[10px] text-fg-muted uppercase tracking-wider")], [title]),
+			h.span([h.Class("text-[10px] text-fg-muted uppercase tracking-caption")], [title]),
 			h.div(
 				[h.Class("mt-1.5 flex flex-col gap-1")],
 				Arr.map(links, (link) =>
@@ -712,7 +712,7 @@ const sheetGroup = (h: H, title: string, links: ReadonlyArray<MenuLink>): Html =
 							h.Href(link.href),
 							h.OnClick(Message.ClickedSheetLink()),
 							h.Class(
-								"inline-flex items-center gap-2 text-xs text-fg-muted hover:text-fg transition-colors py-1.5",
+								"inline-flex items-center gap-2 text-xs text-fg-muted hover:text-fg py-1.5",
 							),
 						],
 						[linkLabel(h, link, "inline-flex items-center gap-2")],
@@ -782,7 +782,7 @@ const sheetContent = (h: H, model: Model, isSignedIn: boolean): ReadonlyArray<Ht
 						[
 							h.Href(link.href),
 							h.OnClick(Message.ClickedSheetLink()),
-							h.Class("text-xs text-fg hover:text-fg transition-colors py-2 font-medium"),
+							h.Class("text-xs text-fg hover:text-fg py-2 font-medium"),
 						],
 						[link.label],
 					),
@@ -796,9 +796,7 @@ const sheetContent = (h: H, model: Model, isSignedIn: boolean): ReadonlyArray<Ht
 							h.Href(GITHUB_REPO_URL),
 							h.Target("_blank"),
 							h.Rel("noopener noreferrer"),
-							h.Class(
-								"flex items-center justify-between text-xs text-fg-muted hover:text-fg transition-colors",
-							),
+							h.Class("flex items-center justify-between text-xs text-fg-muted hover:text-fg"),
 						],
 						[
 							h.span([h.Class("flex items-center gap-2")], [octocat(h, "w-4 h-4"), "GitHub"]),
@@ -833,7 +831,7 @@ const mobileMenu = (h: H, model: Model, isSignedIn: boolean): Html =>
 								...trigger,
 								h.Type("button"),
 								h.Class(
-									"lg:hidden inline-flex size-11 items-center justify-center text-fg-muted hover:text-fg transition-colors",
+									"lg:hidden inline-flex size-11 items-center justify-center text-fg-muted hover:text-fg",
 								),
 								h.AriaLabel("Open menu"),
 							],
@@ -895,7 +893,8 @@ const logo = (h: H, model: Model): Html =>
 	})
 
 // The CTA folds into nothing (width, padding, border, the gap before it) while collapsed.
-const CTA_CLASS = "text-[15px] sm:text-[15px] overflow-hidden transition-all duration-300"
+const CTA_CLASS =
+	"text-[15px] overflow-hidden transition-[max-width,opacity,margin,padding] duration-300 ease-out motion-reduce:transition-none"
 const CTA_COLLAPSED = "pointer-events-none max-w-0 border-0 px-0 opacity-0 -ml-3"
 const CTA_SHOWN = "max-w-48 opacity-100 ml-0"
 
@@ -923,7 +922,7 @@ const view = (model: Model, h: H): Html => {
 										h.DataAttribute("track-label", m.nav_login()),
 										h.DataAttribute("track-destination", APP_SIGN_IN_URL),
 										h.Class(
-											"hidden text-[15px] font-medium text-fg-muted transition-colors hover:text-fg md:inline-flex",
+											"hidden text-[15px] font-medium text-fg-muted hover:text-fg md:inline-flex",
 										),
 									],
 									[m.nav_login()],

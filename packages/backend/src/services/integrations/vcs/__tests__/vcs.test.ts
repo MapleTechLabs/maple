@@ -444,6 +444,23 @@ describe("GithubProvider.webhookToJobs", () => {
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
+	it.effect("carries the PR's own state, so an edit to a closed PR stays closed", () =>
+		Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const body = pullRequestBody({
+				action: "edited",
+				pull_request: { merged: false, merged_at: null, state: "closed" },
+			})
+			const jobs = yield* provider.webhookToJobs({
+				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(body) },
+				rawBody: body,
+			})
+			const job = jobs[0]
+			if (job.kind !== "pull-request-event") return assert.fail("expected a pull-request job")
+			assert.strictEqual(job.prState, "closed")
+		}).pipe(Effect.provide(providerLayer())),
+	)
+
 	it.effect("carries the head and base commits the review runs against", () =>
 		Effect.gen(function* () {
 			const provider = yield* GithubProvider

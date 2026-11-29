@@ -51,8 +51,9 @@ const chartView = Submodel.defineView<Chart.Model, Chart.Message, ChartInputs>((
 				h,
 				{
 					dashed: true,
-					className:
-						"flex h-44 w-full items-center justify-center border-border-subtle py-0 text-xs",
+					edge: "subtle",
+					size: "xs",
+					className: "flex h-44 w-full items-center justify-center py-0",
 				},
 				["No activity in this window"],
 			)

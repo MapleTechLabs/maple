@@ -247,7 +247,7 @@ const pageContent = (h: H, model: Model): Html =>
 						h.nav(
 							[
 								h.Class(
-									"sticky top-0 z-10 -mx-4 flex items-center gap-3 border-b bg-background/80 px-4 py-2 backdrop-blur",
+									"sticky top-0 z-10 -mx-4 flex items-center gap-3 bg-background px-4 py-2 shadow-rule-bottom",
 								),
 							],
 							// One row: the anchors scroll sideways when tight, so the View/Edit toggle never wraps below them.

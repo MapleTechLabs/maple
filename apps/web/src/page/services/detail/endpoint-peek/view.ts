@@ -405,11 +405,10 @@ const slowestCard = (h: H, detail: EndpointDetail, inputs: ViewInputs): Html =>
 					["slowest per hour and status"],
 				),
 			]),
-			textLink(
-				h,
-				{ href: inputs.tracesHref({ slowest: true }), tone: "muted", className: "text-2xs" },
-				["All traces", icon(h, "ArrowRightIcon", { size: 12 })],
-			),
+			textLink(h, { size: "2xs", href: inputs.tracesHref({ slowest: true }), tone: "muted" }, [
+				"All traces",
+				icon(h, "ArrowRightIcon", { size: 12 }),
+			]),
 		]),
 		...(detail.slowest.length === 0
 			? [emptyMessage(h, {}, ["No requests in this window"])]

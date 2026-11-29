@@ -10,8 +10,8 @@
  * the sync instead of re-offering the plan.
  */
 
-export const CHECKOUT_RETURN_PARAM = "checkout"
-export const CHECKOUT_RETURN_VALUE = "complete"
+const CHECKOUT_RETURN_PARAM = "checkout"
+const CHECKOUT_RETURN_VALUE = "complete"
 
 /** How often the return page re-reads the customer while waiting on the sync. */
 export const CHECKOUT_CONFIRM_POLL_MS = 2_000

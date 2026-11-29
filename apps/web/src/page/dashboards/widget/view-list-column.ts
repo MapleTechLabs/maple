@@ -120,9 +120,9 @@ export const listColumnRow = (
 			iconButton(
 				h,
 				{
+					variant: "destructive-ghost",
 					size: "icon",
 					label: "Remove column",
-					className: "text-muted-foreground hover:text-destructive active:text-destructive",
 					attributes: [h.OnClick(product(ProductEdit.RemovedListColumn({ index })))],
 				},
 				[icon(h, "XmarkIcon")],

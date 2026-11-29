@@ -7,8 +7,8 @@ import { defineMessageUnion } from "foldkit/message"
 // (Base UI's highlight), click/Enter/Space select it. The indicator rect is measured like Base
 // UI's `TabsIndicator` and written as CSS variables.
 
-export const ActivationDirection = Schema.Literals(["none", "left", "right"])
-export type ActivationDirection = typeof ActivationDirection.Type
+const ActivationDirection = Schema.Literals(["none", "left", "right"])
+type ActivationDirection = typeof ActivationDirection.Type
 
 export const IndicatorRect = Schema.Struct({
 	left: Schema.Number,

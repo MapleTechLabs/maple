@@ -55,8 +55,9 @@ const inlineToken = <M>(h: HtmlBuilder<M>, segment: string): ReadonlyArray<Html 
 						h,
 						{
 							href: safeHref,
+							weight: "normal",
 							className:
-								"inline font-normal underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
+								"inline underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
 							attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 						},
 						[label],

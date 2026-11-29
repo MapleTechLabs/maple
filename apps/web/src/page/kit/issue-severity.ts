@@ -29,7 +29,7 @@ export const SEVERITY_TOKEN = {
 	low: "--severity-debug",
 } satisfies Record<IssueSeverity, `--${string}`>
 
-export const SEVERITY_TEXT = {
+const SEVERITY_TEXT = {
 	critical: "text-severity-fatal",
 	high: "text-severity-error",
 	medium: "text-severity-warn",

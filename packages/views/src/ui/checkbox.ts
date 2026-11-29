@@ -7,8 +7,8 @@ import { defineMessageUnion } from "foldkit/message"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
 
 /**
- * Base UI `Checkbox`: the checked state is the Submodel; `indeterminate` stays a view input, as it
- * is a controlled prop in @maple/ui (it overrides how the box reads, not what a click does).
+ * `Checkbox`: a checked, unchecked or indeterminate box; the checked state lives in the owner's Model.
+ * `indeterminate` is a view input: it changes how the box reads, not what a click does.
  */
 
 export const Model = Schema.Struct({ isChecked: Schema.Boolean })

@@ -4,6 +4,7 @@ import { Result, Schema, Array as Arr } from "effect"
 import { Submodel } from "foldkit"
 import { expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
+import * as Animation from "@foldkit/ui/animation"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as Menu from "@maple/views/ui/menu"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -223,6 +224,32 @@ describe("ingest rules section", () => {
 		expect(deleted.outMessage).toEqual(
 			PageOutMessage.RequestedToast({ type: "success", title: "Ingest rule deleted", description: "" }),
 		)
+	})
+
+	test("confirming before the open transition settles still opens the dialog; Escape waits for the delete", () => {
+		const asked = pick(withRules([dropDebug]), dropDebug, "delete").model
+		const pending = step(asked, rules(RulesMessage.ClickedConfirmDelete())).model
+		expect(pending.ingestRules.isDeleting).toBe(true)
+		expect(pending.ingestRules.deleteDialog.animation.transitionState).toBe("EnterStart")
+		const painted = step(
+			pending,
+			rules(
+				RulesMessage.GotDeleteDialogMessage({
+					message: Dialog.Message.GotAnimationMessage({
+						message: Animation.Message.CompletedWaitForPaint({
+							generation: pending.ingestRules.deleteDialog.animation.transitionGeneration,
+						}),
+					}),
+				}),
+			),
+		).model
+		expect(painted.ingestRules.deleteDialog.animation.transitionState).toBe("EnterAnimating")
+		const escaped = step(
+			painted,
+			rules(RulesMessage.GotDeleteDialogMessage({ message: Dialog.Message.PressedEscape() })),
+		).model
+		expect(escaped.ingestRules.deleteDialog.isOpen).toBe(true)
+		expect(escaped.ingestRules.isDeleting).toBe(true)
 	})
 
 	test("edit opens the rule's page", () => {

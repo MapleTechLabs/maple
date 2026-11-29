@@ -115,7 +115,7 @@ const rest = total - hexes.filter((hex) => hex.sharp).length;
 		}
 	</ul>
 	<figcaption class="mt-4 flex justify-center">
-		<a href="#languages" class="text-[12.5px] text-fg-muted transition-colors hover:text-fg">
+		<a href="#languages" class="text-[12.5px] text-fg-muted hover:text-fg">
 			{m.intg_wall_count({ count: String(total) })} · {m.intg_wall_more({ count: String(rest) })} ↓
 		</a>
 	</figcaption>
@@ -130,7 +130,6 @@ const rest = total - hexes.filter((hex) => hex.sharp).length;
 		padding: 1px;
 		clip-path: var(--hex);
 		background: var(--color-border);
-		transition: background-color 150ms ease;
 	}
 	.hex-face {
 		display: flex;
@@ -140,7 +139,6 @@ const rest = total - hexes.filter((hex) => hex.sharp).length;
 		justify-content: center;
 		clip-path: var(--hex);
 		background: var(--color-bg-elevated);
-		transition: background-color 150ms ease;
 	}
 	a.hex:hover {
 		background: color-mix(in oklab, var(--color-fg) 35%, transparent);

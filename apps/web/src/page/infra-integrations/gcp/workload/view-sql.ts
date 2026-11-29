@@ -160,7 +160,7 @@ const statementRow = (
 }
 
 const notice = (h: H, text: string): Html =>
-	emptyMessage(h, { dashed: true, className: "bg-surface-faint px-3 py-4 text-xs" }, [text])
+	emptyMessage(h, { dashed: true, fill: "faint", size: "xs", className: "px-3 py-4" }, [text])
 
 export type TopQueriesInputs = Readonly<{
 	slot: AsyncData.AsyncData<ReadonlyArray<Statement>, LoadFailure>

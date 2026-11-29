@@ -249,21 +249,14 @@ const detailsPanel = (
 		detailRailRow(h, { label: "First seen" }, [
 			textLink(
 				h,
-				{
-					href: runHref(finding.firstSeenRunId),
-					tone: "inherit",
-					isMono: true,
-					className: "text-sm",
-				},
+				{ size: "sm", href: runHref(finding.firstSeenRunId), tone: "inherit", isMono: true },
 				[`run ${shortId(finding.firstSeenRunId)}`],
 			),
 		]),
 		detailRailRow(h, { label: "Last seen" }, [
-			textLink(
-				h,
-				{ href: runHref(finding.lastSeenRunId), tone: "inherit", isMono: true, className: "text-sm" },
-				[`run ${shortId(finding.lastSeenRunId)}`],
-			),
+			textLink(h, { size: "sm", href: runHref(finding.lastSeenRunId), tone: "inherit", isMono: true }, [
+				`run ${shortId(finding.lastSeenRunId)}`,
+			]),
 		]),
 		detailRailRow(h, { label: "Fingerprint", title: finding.fingerprint }, [
 			typography(h, { size: "xs", mono: true, truncate: true }, [finding.fingerprint]),

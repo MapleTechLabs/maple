@@ -10,11 +10,13 @@ import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 type WhereClauseAutocompleteContext = "key" | "operator" | "value" | "conjunction"
 
+// Where-clause suggestions per data source: which keys and values the editor offers.
+
 /**
  * Which vocabulary the editor completes. `product_events` is the funnel
  * widget's population filter (session dimensions); `product_event_attributes`
  * is a funnel step's attribute filter, whose keys are the customer's own and
- * are not suggested. Both take `=` only — the funnel query runs nothing else.
+ * are not suggested. Both take `=` only: the funnel query runs nothing else.
  */
 export type WhereClauseAutocompleteScope =
 	| "default"

@@ -3,6 +3,7 @@ import { OrgId } from "@maple/domain"
 import { StatusPageSlugTakenError } from "@maple/domain/http"
 import { StatusPagePreviewParams, type V2UptimeMonitor } from "@maple/domain/http/v2"
 import { Effect, Option, Result, Schema, Array as Arr } from "effect"
+import { AsyncData } from "foldkit"
 import { statusPageOrgKey } from "@maple/domain/status-page"
 import {
 	attr,
@@ -295,7 +296,10 @@ describe("status page builder", () => {
 		const monitor = httpMonitor({ id: monitorId(8), name: "api.acme.com" })
 		const answered = builderUpdate(
 			creating.model,
-			Message.CompletedCreateMonitor({ result: Result.succeed(monitor) }),
+			Message.CompletedCreateMonitor({
+				session: creating.model.addSession,
+				result: Result.succeed(monitor),
+			}),
 		)
 		expect(answered.model.rows.at(-1)?.form).toMatchObject({
 			name: "api.acme.com",
@@ -305,6 +309,52 @@ describe("status page builder", () => {
 		expect(answered.commands).toContainEqual(
 			expect.objectContaining({ name: "TrackStatusPageMonitorCreated", args: { kind: "http" } }),
 		)
+	})
+
+	test("Escape while a monitor is being created keeps the sheet, so a second create cannot start", () => {
+		const opened = Arr.reduce(
+			[
+				Message.ClickedAddComponents(),
+				addPicker(PickerMessage.ClickedOpenUrl()),
+				addPicker(PickerMessage.ChangedUrl({ value: "api.acme.com" })),
+				addPicker(PickerMessage.SubmittedUrl()),
+			],
+			withMonitors([httpMonitor()]),
+			(current, message) => builderUpdate(current, message).model,
+		)
+		const escaped = builderUpdate(
+			opened,
+			Message.GotAddSheetMessage({ message: Dialog.Message.PressedEscape() }),
+		).model
+		expect(escaped.addSheet.isOpen).toBe(true)
+		expect(escaped.addPicker.isCreatingMonitor).toBe(true)
+	})
+
+	test("a monitor created for an earlier sheet joins the monitors but adds no rows to the sheet open now", () => {
+		const first = builderUpdate(withMonitors([httpMonitor()]), Message.ClickedAddComponents()).model
+		const closed = builderUpdate(
+			first,
+			Message.GotAddSheetMessage({ message: Dialog.Message.PressedEscape() }),
+		).model
+		const reopened = builderUpdate(closed, Message.ClickedAddComponents()).model
+		const monitor = httpMonitor({ id: monitorId(8), name: "api.acme.com" })
+		const late = builderUpdate(
+			reopened,
+			Message.CompletedCreateMonitor({ session: first.addSession, result: Result.succeed(monitor) }),
+		)
+		expect(late.model.addSheet.isOpen).toBe(true)
+		expect(late.model.rows).toEqual(reopened.rows)
+		expect(late.model.addPicker).toEqual(reopened.addPicker)
+		const ids = Arr.map(
+			AsyncData.getOrElse(late.model.monitors.data, () => []),
+			(m) => m.id,
+		)
+		expect(ids).toContain(monitor.id)
+		const dismissed = builderUpdate(
+			closed,
+			Message.CompletedCreateMonitor({ session: first.addSession, result: Result.succeed(monitor) }),
+		).model
+		expect(dismissed.rows).toEqual(closed.rows)
 	})
 
 	test("a URL the uptime form would refuse is refused here, without a create", () => {
@@ -422,6 +472,7 @@ describe("status page builder", () => {
 		const failed = builderUpdate(
 			opened,
 			Message.CompletedCreateMonitor({
+				session: opened.addSession,
 				result: Result.fail(
 					toLoadFailure(new Error("This organization's plan doesn't include uptime monitors.")),
 				),

@@ -1,6 +1,9 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
+// `BorderedBox`: a rounded bordered box around a list, table or band, without a panel's header or
+// padding.
+
 export interface BorderedBoxOptions {
 	/** `hidden` clips the children to the rounded corners; `x-auto` scrolls a wide table sideways. */
 	readonly overflow: "hidden" | "x-auto"

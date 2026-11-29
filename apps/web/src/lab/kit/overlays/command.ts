@@ -37,12 +37,17 @@ export const kitCommand = (h: H, dialog: Dialog.Model, list: Combobox.Model): Ht
 		view: dialogView,
 		viewInputs: {
 			hasTrigger: false,
+			ariaLabel: "Command palette",
 			toView: ({ portal }) => h.div([h.Class("flex min-h-48 items-start")], [portal]),
 			toContent: () => [
 				commandInput(
 					h,
 					list,
-					{ placeholder: "Search pages, dashboards, actions", groups: COMMANDS },
+					{
+						placeholder: "Search pages, dashboards, actions",
+						ariaLabel: "Search commands and pages",
+						groups: COMMANDS,
+					},
 					toMessage,
 				),
 				commandList(h, list, COMMANDS, toMessage, {

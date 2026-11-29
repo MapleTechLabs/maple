@@ -172,7 +172,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			}),
 		GotDeleteDialogMessage: ({ message: child }) =>
 			// A delete in flight keeps its dialog: closing it would hide whether it went through.
-			model.deletingId !== null
+			model.deletingId !== null && Dialog.isDismissal(child)
 				? { model }
 				: stepDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
 		ClickedConfirmDelete: () => confirmDelete(model),

@@ -66,10 +66,11 @@ const planHeading = (h: H, isReactivating: boolean): Html =>
 					badge(
 						h,
 						{
+							variant: "live-outline",
 							pill: true,
-							size: "lg",
-							className:
-								"mb-6 gap-2 border-primary-a3 bg-primary-a1 px-3 text-2xs tracking-caption text-primary uppercase sm:text-2xs",
+							size: "dense",
+							caps: true,
+							className: "mb-6 h-6.5 gap-2 px-3 sm:h-5.5",
 						},
 						[
 							icon(h, "RocketIcon", { size: 14, className: "size-3.5" }),
