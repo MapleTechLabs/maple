@@ -389,6 +389,8 @@ export const runFlush = async (args: {
 	readonly logPrefix: string
 	readonly onNoOp?: (() => void) | undefined
 	readonly mode?: FlushMode | undefined
+	/** Checked again before `Final`'s second pass; false purges the buffers and sends nothing. */
+	readonly canSend?: (() => boolean) | undefined
 }): Promise<void> => {
 	const {
 		resolved: r,
@@ -402,6 +404,7 @@ export const runFlush = async (args: {
 		logPrefix,
 		onNoOp,
 		mode = regularFlush,
+		canSend,
 	} = args
 
 	const seal = (): void => {
@@ -461,6 +464,12 @@ export const runFlush = async (args: {
 	// What ended during that POST goes out too. A signal whose final POST just failed is in
 	// cooldown again, so this pass leaves it alone rather than retrying a dead collector at once.
 	seal()
+	if (canSend !== undefined && !canSend()) {
+		spans.drain()
+		logs.drain()
+		metrics.drain()
+		return
+	}
 	await sendAll(regularFlush)
 }
 

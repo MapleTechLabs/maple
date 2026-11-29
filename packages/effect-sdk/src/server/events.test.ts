@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Effect, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { afterEach, expect, vi } from "vitest"
 import { make, makeHandle, MapleEvents } from "./events.js"
@@ -211,6 +211,39 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("sends the backlog built up behind a slow POST in one request", () =>
+		Effect.gen(function* () {
+			const released = yield* Deferred.make<void>()
+			const posts: Array<number> = []
+			const client = HttpClient.make((request) => {
+				const body = request.body
+				const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+				posts.push(Arr.filter(Str.split("\n")(text), (line) => line.length > 0).length)
+				const answer = Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+				)
+				return posts.length === 1 ? Effect.andThen(Deferred.await(released), answer) : answer
+			})
+			yield* withEvents(
+				{ ...config, maxBatchSize: 2 },
+				Layer.succeed(HttpClient.HttpClient, client),
+				(events) =>
+					Effect.gen(function* () {
+						yield* Effect.forEach(["a", "b"], (name) => events.track(name), { discard: true })
+						yield* Effect.yieldNow
+						yield* Effect.yieldNow
+						// The first POST is still in flight while six more events arrive.
+						yield* Effect.forEach(["c", "d", "e", "f", "g", "h"], (name) => events.track(name), {
+							discard: true,
+						})
+						yield* Deferred.succeed(released, undefined)
+						yield* events.flush
+						expect(posts).toEqual([2, 6])
+					}),
+			)
+		}),
+	)
+
 	it.effect("drains the buffer when the scope closes", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
@@ -224,33 +257,28 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
-	it.effect(
-		"closes with the scope: the last batch goes out in maxBatchSize chunks, later tracks are refused",
-		() =>
-			Effect.gen(function* () {
-				const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-				const { posts, layer } = stubClient()
-				const scope = yield* Scope.make()
-				const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
-					Effect.provide(layer),
-					Scope.provide(scope),
-				)
-				// No yield between them: the size-triggered flushes have not run when the scope closes.
-				yield* Effect.forEach(["a", "b", "c", "d", "e"], (name) => events.track(name), {
-					discard: true,
-				})
-				yield* Scope.close(scope, undefined as never)
-				expect(Arr.map(posts, (post) => Arr.map(post.lines, (line) => line.name))).toEqual([
-					["a", "b"],
-					["c", "d"],
-					["e"],
-				])
+	it.effect("closes with the scope: the last events go out, later tracks are refused", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			const { posts, layer } = stubClient()
+			const scope = yield* Scope.make()
+			const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+				Effect.provide(layer),
+				Scope.provide(scope),
+			)
+			yield* Effect.forEach(["a", "b", "c", "d", "e"], (name) => events.track(name), {
+				discard: true,
+			})
+			yield* Scope.close(scope, undefined as never)
+			expect(Arr.map(posts, (post) => Arr.map(post.lines, (line) => line.name))).toEqual([
+				["a", "b", "c", "d", "e"],
+			])
 
-				yield* events.track("late")
-				yield* events.flush
-				expect(posts).toHaveLength(3)
-				expect(warn).toHaveBeenCalledTimes(1)
-			}),
+			yield* events.track("late")
+			yield* events.flush
+			expect(posts).toHaveLength(1)
+			expect(warn).toHaveBeenCalledTimes(1)
+		}),
 	)
 
 	it.effect("never fails the caller: a rejected batch is dropped with a warning", () =>

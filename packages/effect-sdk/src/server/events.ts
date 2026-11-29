@@ -299,33 +299,29 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			),
 		)
 
-	// One POST per `maxBatchSize` events, so a backlog never goes out as one oversized body.
+	// One POST per flush: the buffer is capped at MAX_BUFFERED_EVENTS, and a round trip per
+	// `maxBatchSize` would cap live throughput below the rate `track` accepts.
 	const send = (batch: ReadonlyArray<ProductEventLine>): Effect.Effect<void> => {
 		if (batch.length === 0) return Effect.void
 		if (ingestKey === undefined) {
 			warnMissingKey()
 			return Effect.void
 		}
-		return Effect.forEach(
-			Arr.chunksOf(batch, maxBatchSize),
-			(chunk) =>
-				post(chunk).pipe(
-					Effect.catchCause((cause) =>
-						Effect.sync(() => {
-							warnPost(
-								Option.getOrElse(
-									Cause.findErrorOption(cause),
-									() =>
-										new ProductEventsPostError({
-											message: `POST ${url} failed`,
-											cause: Cause.squash(cause),
-										}),
-								),
-							)
-						}),
-					),
-				),
-			{ discard: true },
+		return post(batch).pipe(
+			Effect.catchCause((cause) =>
+				Effect.sync(() => {
+					warnPost(
+						Option.getOrElse(
+							Cause.findErrorOption(cause),
+							() =>
+								new ProductEventsPostError({
+									message: `POST ${url} failed`,
+									cause: Cause.squash(cause),
+								}),
+						),
+					)
+				}),
+			),
 		)
 	}
 

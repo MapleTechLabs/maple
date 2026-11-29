@@ -338,6 +338,8 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 			transport,
 			logPrefix: "[MapleClientSDK]",
 			mode,
+			// Consent can be withdrawn while the first final POST is in flight.
+			canSend: hasConsent,
 		})
 	})
 	// One queue for every drain, so none races another over the buffers and
@@ -469,10 +471,11 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 			globalThis.removeEventListener("error", onWindowError)
 			globalThis.removeEventListener("unhandledrejection", onUnhandledRejection)
 		}
-		stopConsentListener()
 		// Sends past a cooldown (a collector that failed a minute ago may be back), then sends
-		// what ended during that POST once the buffers are sealed.
+		// what ended during that POST once the buffers are sealed. Consent stays connected
+		// until then, so a withdrawal mid-drain purges the buffers.
 		await serialized(finalFlush)
+		stopConsentListener()
 		// Closes the buffers, so spans ended through `layer` from here on are refused.
 		setCaptureAllowed(false)
 		await clientSession.stop()

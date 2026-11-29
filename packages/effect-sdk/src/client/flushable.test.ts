@@ -873,6 +873,30 @@ describe("MapleFlush.make (client)", () => {
 		expect(spanNames(calls)).toEqual(["before", "during"])
 	})
 
+	it("dispose sends nothing recorded after consent is withdrawn during its POST", async () => {
+		let telemetry: ReturnType<typeof make> | undefined
+		let first = true
+		const { calls, restore: rf } = setupFetch(async (url) => {
+			if (first && Str.endsWith("/v1/traces")(url) && telemetry !== undefined) {
+				first = false
+				setConsent(false)
+				await recordSpans(telemetry, ["after-withdrawal"])
+				await Effect.runPromise(
+					Effect.logInfo("after-withdrawal").pipe(Effect.provide(telemetry.layer)),
+				)
+			}
+			return new Response(null, { status: 200 })
+		})
+		restore = rf
+		setConsent(true)
+		telemetry = make({ ...baseConfig, privacy: { requireConsent: true } })
+
+		await recordSpans(telemetry, ["before"])
+		await telemetry.dispose()
+		expect(spanNames(calls)).toEqual(["before"])
+		expect(Arr.some(calls, (call) => Str.endsWith("/v1/logs")(call.url))).toBe(false)
+	})
+
 	it("during a cooldown a hidden tab sends nothing, and pagehide still sends", async () => {
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
