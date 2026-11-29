@@ -12,6 +12,7 @@ import * as DialogView from "@maple/views/ui/dialog-view"
 import { errorState } from "@maple/views/ui/error-state"
 import { input } from "@maple/views/ui/input"
 import { pressable } from "@maple/views/ui/pressable"
+import { spinner } from "@maple/views/ui/spinner"
 import { defineMessageUnion } from "foldkit/message"
 import { defineTaggedUnion } from "foldkit/schema"
 import { rowToDocument } from "../../../data/collections/dashboards"
@@ -295,20 +296,24 @@ const closedTo = (model: Model, dashboardId: string, isBehind: boolean): Return 
 
 type H = HtmlBuilder<Message>
 
-const choiceRow = (h: H, dashboard: DashboardChoice): Html =>
+/** While a write is out every row is disabled; the picked one shows a spinner in place of its count. */
+const choiceRow = (h: H, dashboard: DashboardChoice, busy: Busy): Html =>
 	pressable(
 		h,
 		{
 			onClick: Message.ClickedDashboard({ dashboardId: dashboard.id }),
+			isDisabled: busy._tag !== "Idle",
 			className:
 				"flex w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left text-sm hover:bg-surface-sunken active:bg-surface-sunken",
 			attributes: [h.Key(dashboard.id)],
 		},
 		[
 			typography(h, { truncate: true }, [dashboard.name]),
-			typography(h, { size: "xs", tone: "muted", className: "shrink-0" }, [
-				countLabel(dashboard.widgetCount, "widget"),
-			]),
+			busy._tag === "Adding" && busy.dashboardId === dashboard.id
+				? spinner(h, "shrink-0", 14, true)
+				: typography(h, { size: "xs", tone: "muted", className: "shrink-0" }, [
+						countLabel(dashboard.widgetCount, "widget"),
+					]),
 		],
 	)
 
@@ -321,7 +326,7 @@ const body = (h: H, model: Model): Html =>
 				: [
 						h.div(
 							[h.Class("max-h-64 space-y-1 overflow-y-auto")],
-							Arr.map(model.dashboards, (d) => choiceRow(h, d)),
+							Arr.map(model.dashboards, (d) => choiceRow(h, d, model.busy)),
 						),
 					]),
 			hstack(h, { gap: "2" }, [
@@ -341,7 +346,7 @@ const body = (h: H, model: Model): Html =>
 					h,
 					{
 						size: "sm",
-						isDisabled: Str.trim(model.newName) === "",
+						isDisabled: Str.trim(model.newName) === "" || model.busy._tag === "Adding",
 						isLoading: model.busy._tag === "Creating",
 						attributes: [h.OnClick(Message.ClickedCreate())],
 					},

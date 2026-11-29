@@ -1,4 +1,5 @@
 import { Result, Array as Arr } from "effect"
+import { expect as expectView, given, Mount, role, scene, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/ui/dialog"
@@ -202,5 +203,44 @@ describe("add to dashboard", () => {
 			context,
 		)
 		expect(settled.outMessage).toBeUndefined()
+	})
+
+	test("while an add is out the rows and Create are disabled and the picked row shows it is loading", () => {
+		const listed = {
+			...AddToDashboard.open(AddToDashboard.init()).model,
+			newName: "Latency",
+			dashboards: [
+				{ id: "dash_1", name: "Checkout", widgetCount: 2 },
+				{ id: "dash_2", name: "Payments", widgetCount: 0 },
+			],
+		}
+		const update = (model: AddToDashboard.Model, message: AddToDashboard.Message) =>
+			AddToDashboard.update(model, message, { ...context, draft: cpu })
+		const view = withViewInputs(AddToDashboard.view, { metricName: "cpu" })()
+		const dialogMounted = Mount.resolve(Dialog.MountDialog, Dialog.Message.CompletedMountDialog())
+		const adding = { ...listed, busy: AddToDashboard.Busy.Adding({ dashboardId: "dash_1" }) }
+		scene(
+			{ update, view },
+			given(adding),
+			dialogMounted,
+			expectView(role("button", { name: /Checkout/u })).toBeDisabled(),
+			expectView(role("button", { name: /Payments/u })).toBeDisabled(),
+			expectView(role("button", { name: "Create & add" })).toBeDisabled(),
+			expectView(role("status", { name: "Loading" })).toExist(),
+		)
+		scene(
+			{ update, view },
+			given({ ...listed, busy: AddToDashboard.Busy.Creating() }),
+			dialogMounted,
+			expectView(role("button", { name: /Checkout/u })).toBeDisabled(),
+			expectView(role("button", { name: /Create & add/u })).toBeDisabled(),
+		)
+		scene(
+			{ update, view },
+			given(listed),
+			dialogMounted,
+			expectView(role("button", { name: /Checkout/u })).not.toBeDisabled(),
+			expectView(role("status", { name: "Loading" })).not.toExist(),
+		)
 	})
 })
