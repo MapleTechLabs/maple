@@ -36,9 +36,9 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 	"eventType": "trigger",
 	"incidentId": "b6f1…",
 	"incidentStatus": "open",
-	"dedupeKey": "org_…:alrt_…:checkout",
+	"dedupeKey": "org_…:6f1c2a4e-…:checkout",
 	"rule": {
-		"id": "alrt_…",
+		"id": "6f1c2a4e-…",
 		"name": "Checkout error rate",
 		"signalType": "error_rate",
 		"severity": "critical",
@@ -54,7 +54,7 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 	"template": null,
 	"chart": { "url": "https://…" },
 	"linkUrl": "https://app.maple.dev/alerts/…",
-	"chatUrl": "https://app.maple.dev/alerts/rule_…",
+	"chatUrl": "https://app.maple.dev/alerts/6f1c2a4e-…",
 	"sentAt": "2026-09-25T09:14:00.000Z",
 	"event": {
 		"specversion": "1.0",
@@ -69,10 +69,13 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 | `eventType`            | Same as the `x-maple-event-type` header                                                                                                                                                                                                                          |
 | `incidentId`           | The incident this event belongs to. `null` for tests.                                                                                                                                                                                                            |
 | `incidentStatus`       | `open` or `resolved`                                                                                                                                                                                                                                             |
-| `dedupeKey`            | Stable for one incident across `trigger`, `renotify` and `resolve`. Use it to thread events together.                                                                                                                                                            |
+| `dedupeKey`            | Stable for one incident across `trigger`, `renotify` and `resolve`. Use it to thread events together. For a rule's incident it reads `<organization ID>:<rule.id>:<groupKey>`.                                                                                  |
+| `rule.id`              | The rule's internal ID, a UUID. This is not the `alrt_…` ID the [REST API](/docs/reference/api) returns for the same rule.                                                                                                                                       |
+| `rule.name`            | The rule's name                                                                                                                                                                                                                                                  |
 | `rule.signalType`      | `error_rate`, `p95_latency`, `p99_latency`, `apdex`, `throughput`, `builder_query`, `raw_query` or `anomaly`; `uptime` for an uptime monitor, `slo_burn_rate` for an SLO burn-rate alert, `audit` for an audit log detection and `cost_budget` for a cost budget |
 | `rule.severity`        | `warning` or `critical`                                                                                                                                                                                                                                          |
 | `rule.groupKey`        | The group that breached, such as a service name. `__total__` for an ungrouped rule.                                                                                                                                                                              |
+| `rule.groupLabel`      | A readable name for the group, shown in place of `groupKey` when it is set: for example an anomaly's `checkout (production)`, or `Error budget` for an SLO budget alert. Absent otherwise.                                                                       |
 | `rule.comparator`      | `gt`, `gte`, `lt`, `lte`, `eq`, `neq`, `between` or `not_between`                                                                                                                                                                                                |
 | `rule.threshold`       | The threshold, or the lower bound for `between` and `not_between`                                                                                                                                                                                                |
 | `rule.thresholdUpper`  | The upper bound for `between` and `not_between`, otherwise `null`                                                                                                                                                                                                |
@@ -81,10 +84,11 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 | `peakSeverity`         | The highest severity the incident reached, or `null`                                                                                                                                                                                                             |
 | `observed.value`       | The value the check measured                                                                                                                                                                                                                                     |
 | `observed.sampleCount` | How many data points the value was computed from                                                                                                                                                                                                                 |
+| `observed.detail`      | What the check saw, in words, such as `Status 503, expected 2xx`. Sent for uptime, SLO burn-rate, anomaly, audit and cost budget alerts; absent otherwise.                                                                                                       |
 | `template`             | The rule's rendered notification template, or `null`                                                                                                                                                                                                             |
 | `chart`                | `url` of a chart image and/or a `sparkline`, or `null`                                                                                                                                                                                                           |
 | `linkUrl`              | The incident in the Maple dashboard                                                                                                                                                                                                                              |
-| `chatUrl`              | Opens the alert rule in Maple, or the alerts list for a test                                                                                                                                                                                                     |
+| `chatUrl`              | Opens the alert rule in Maple (`/alerts/<rule.id>`), or the alerts list for a test                                                                                                                                                                              |
 | `sentAt`               | ISO-8601 time the event was first generated. Retries keep the original value.                                                                                                                                                                                    |
 | `event`                | The same event as a [CloudEvents 1.0](https://cloudevents.io) envelope, for routers that speak CloudEvents                                                                                                                                                       |
 

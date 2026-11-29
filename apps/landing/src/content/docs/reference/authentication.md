@@ -25,6 +25,8 @@ Every credential belongs to one organization in one [region](/docs/reference/reg
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Ingest, `https://ingest.maple.dev/v1/*` | Public or private ingest key, or a source token, as `Authorization: Bearer …` or `x-maple-ingest-key: …` |
 | REST API, `https://api.maple.dev/v2/*`  | API key, or a dashboard session token, as `Authorization: Bearer …`                                      |
+| Prometheus API, `https://api.maple.dev/v2/metrics/prometheus/api/v1/*` | API key as `Authorization: Bearer …`, or Basic auth with any user name and the API key as the password |
+| Mobile widgets, `https://api.maple.dev/v2/*` | Device token, as `Authorization: DPoP …` with a `DPoP` proof header (see [Device tokens](#device-tokens)) |
 | MCP server, `https://api.maple.dev/mcp` | API key, MCP key or OAuth token, as `Authorization: Bearer …`                                            |
 
 Use the EU hosts (`ingest.eu.maple.dev`, `api.eu.maple.dev`) for an EU organization.
@@ -71,7 +73,7 @@ Create API keys under **Settings → Keys**, or with `POST /v2/api_keys`. When y
 
 The key is shown once, when it is created. Store it then; Maple keeps only a hash. You can revoke a key or roll it (issue a new secret and revoke the old one) from the same page or with `POST /v2/api_keys/{id}/roll`.
 
-A restricted key carries scopes of the form `<family>:read` or `<family>:write`, where the family is the first path segment under `/v2` (`dashboards`, `alerts`, `traces`, …). `write` implies `read`. The full list of families is in the [API reference](/docs/reference/api#resources). A request outside a key's scopes fails with `403` and `code: "insufficient_scope"`.
+A restricted key carries scopes of the form `<family>:read` or `<family>:write`, where the family is the first path segment under `/v2` (`dashboards`, `alerts`, `traces`, …). `write` implies `read`. The full list of families is in the [API reference](/docs/reference/api#scope-families). A member without **Manage all API keys** can only grant those families, and only the ones their [role](/docs/reference/roles) lets them use. A request outside a key's scopes fails with `403` and `code: "insufficient_scope"`.
 
 `maple auth login` also creates an API key, described as "Created by maple auth login". The key is not limited to scopes, but it acts with the role of the member who approved the login. It expires after 90 days. See [Using the CLI with hosted Maple](/docs/reference/cli#using-the-cli-with-hosted-maple).
 
@@ -86,6 +88,16 @@ An MCP client can authenticate in three ways:
 - **OAuth**, for clients that support the MCP authorization flow. The client discovers Maple's authorization server from the endpoint URL, registers itself, and opens a browser sign-in. You pick the organization on the consent screen. Access tokens last 1 hour and are refreshed automatically. The client has to sign in again after 30 days without a refresh, and 90 days after the first sign-in at the latest. OAuth tokens only work on the MCP server.
 
 The [MCP server](/docs/reference/mcp#connecting-a-client) page has client configuration examples.
+
+## Device tokens
+
+The Maple mobile app's Home Screen widgets use device-bound tokens instead of an API key. When you sign in to the app, it creates a signing key on the device and registers it. The widget then trades a signed `DPoP` proof ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) for an access token at `POST /v2/device_tokens`, and sends it as `Authorization: DPoP <token>` together with a fresh `DPoP` proof header on every request.
+
+- An access token lasts one hour and works only with proofs signed by the device's key, so a copy of the token alone authenticates nothing.
+- Its scopes are set by the server: the widgets' reads, and acknowledging a page for a member who may respond to incidents.
+- A registered device key expires 30 days after it was last registered, and 90 days after it was first registered at the latest.
+
+Signing in the mobile app needs the **Connect devices and clients** permission. See [Roles and permissions](/docs/reference/roles).
 
 ## Dashboard session tokens and `x-maple-org-id`
 
