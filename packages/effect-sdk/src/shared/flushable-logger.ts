@@ -6,6 +6,7 @@
 import { Array as Arr, Cause, Layer, Logger, type LogLevel, References, Record as Rec } from "effect"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import type { SignalLogRecord } from "@maple/sdk-core"
+import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
 
 export interface LogBuffer {
 	readonly loggerLayer: Layer.Layer<never>
@@ -14,6 +15,8 @@ export interface LogBuffer {
 	/** Buffer a record that did not come through an Effect logger, e.g. a web vital. */
 	readonly push: (record: SignalLogRecord) => void
 	readonly setDisabled: (value: boolean) => void
+	/** Refuse new records but keep the buffered ones for the final drain. */
+	readonly seal: () => void
 	readonly size: () => number
 }
 
@@ -21,11 +24,15 @@ const MAX_BUFFER = 10_000
 
 export const makeLogBuffer = (options: { readonly excludeLogSpans?: boolean } = {}): LogBuffer => {
 	let buffer: Array<LogRecord> = []
-	let disabled = false
+	let capture: CaptureState = "Open"
+	const transition = (event: CaptureEvent): void => {
+		capture = nextCapture(capture, event)
+		if (!holdsItems(capture)) buffer = []
+	}
 	const excludeLogSpans = options.excludeLogSpans ?? false
 
 	const logger = Logger.make<unknown, void>((logOptions) => {
-		if (disabled) return
+		if (capture !== "Open") return
 		if (buffer.length >= MAX_BUFFER) return
 		buffer.push(makeLogRecord(logOptions, excludeLogSpans))
 	})
@@ -38,17 +45,15 @@ export const makeLogBuffer = (options: { readonly excludeLogSpans?: boolean } = 
 			return items
 		},
 		restore: (items) => {
-			if (disabled || items.length === 0) return
+			if (!holdsItems(capture) || items.length === 0) return
 			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
 		},
 		push: (record) => {
-			if (disabled || buffer.length >= MAX_BUFFER) return
+			if (capture !== "Open" || buffer.length >= MAX_BUFFER) return
 			buffer.push(fromSignalRecord(record))
 		},
-		setDisabled: (value) => {
-			disabled = value
-			if (value) buffer = []
-		},
+		setDisabled: (value) => transition(value ? "disable" : "enable"),
+		seal: () => transition("seal"),
 		size: () => buffer.length,
 	}
 }

@@ -173,6 +173,14 @@ export interface MapleEventsApi {
 	readonly flush: Effect.Effect<void>
 }
 
+/**
+ * The buffer while the owning scope is open. `Closed` once the scope's final flush has taken
+ * the last events: `track` is refused from then on, since no flush would ever send it.
+ */
+type EventsState =
+	| { readonly _tag: "Open"; readonly buffer: Array<ProductEventLine> }
+	| { readonly _tag: "Closed" }
+
 export class MapleEvents extends Context.Service<MapleEvents, MapleEventsApi>()(
 	"@maple-dev/effect-sdk/MapleEvents",
 ) {}
@@ -223,8 +231,16 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 	// never race the same buffer.
 	const flushing = yield* Semaphore.make(1)
 
-	let buffer: Array<ProductEventLine> = []
+	let state: EventsState = { _tag: "Open", buffer: [] }
+	/** Takes everything buffered; `then` decides whether the buffer stays open for more. */
+	const take = (then: EventsState["_tag"]): ReadonlyArray<ProductEventLine> => {
+		if (state._tag === "Closed") return []
+		const batch = state.buffer
+		state = then === "Open" ? { _tag: "Open", buffer: [] } : { _tag: "Closed" }
+		return batch
+	}
 	let warnedAboutName = false
+	let warnedAboutClosed = false
 	let warnedAboutKey = false
 	let lastPostWarnAt = 0
 
@@ -243,6 +259,11 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		console.warn(
 			"[MapleEvents] no ingest key — set MAPLE_INGEST_KEY or pass `ingestKey`; dropping events",
 		)
+	}
+	const warnClosed = (): void => {
+		if (warnedAboutClosed) return
+		warnedAboutClosed = true
+		console.warn("[MapleEvents] track() after the MapleEvents scope closed; the event was dropped.")
 	}
 	const warnEmptyName = (): void => {
 		if (warnedAboutName) return
@@ -278,33 +299,42 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			),
 		)
 
-	const flush: Effect.Effect<void> = flushing.withPermits(1)(
-		Effect.suspend(() => {
-			if (buffer.length === 0) return Effect.void
-			const batch = buffer
-			buffer = []
-			if (ingestKey === undefined) {
-				warnMissingKey()
-				return Effect.void
-			}
-			return post(batch).pipe(
-				Effect.catchCause((cause) =>
-					Effect.sync(() => {
-						warnPost(
-							Option.getOrElse(
-								Cause.findErrorOption(cause),
-								() =>
-									new ProductEventsPostError({
-										message: `POST ${url} failed`,
-										cause: Cause.squash(cause),
-									}),
-							),
-						)
-					}),
+	// One POST per `maxBatchSize` events, so a backlog never goes out as one oversized body.
+	const send = (batch: ReadonlyArray<ProductEventLine>): Effect.Effect<void> => {
+		if (batch.length === 0) return Effect.void
+		if (ingestKey === undefined) {
+			warnMissingKey()
+			return Effect.void
+		}
+		return Effect.forEach(
+			Arr.chunksOf(batch, maxBatchSize),
+			(chunk) =>
+				post(chunk).pipe(
+					Effect.catchCause((cause) =>
+						Effect.sync(() => {
+							warnPost(
+								Option.getOrElse(
+									Cause.findErrorOption(cause),
+									() =>
+										new ProductEventsPostError({
+											message: `POST ${url} failed`,
+											cause: Cause.squash(cause),
+										}),
+								),
+							)
+						}),
+					),
 				),
-			)
-		}),
+			{ discard: true },
+		)
+	}
+
+	const flush: Effect.Effect<void> = flushing.withPermits(1)(Effect.suspend(() => send(take("Open"))))
+	// Waits for a flush in flight, then takes the rest and closes the buffer in one step.
+	const finalFlush: Effect.Effect<void> = flushing.withPermits(1)(
+		Effect.suspend(() => send(take("Closed"))),
 	)
+	const scope = yield* Effect.scope
 
 	const track = (name: string, options: TrackOptions = {}): Effect.Effect<void> =>
 		Effect.sync(() => {
@@ -313,6 +343,11 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				warnEmptyName()
 				return false
 			}
+			if (state._tag === "Closed") {
+				warnClosed()
+				return false
+			}
+			const buffer = state.buffer
 			buffer.push({
 				name: Str.slice(0, MAX_EVENT_NAME_LENGTH)(trimmed),
 				timestamp: toTimestamp(options.timestamp),
@@ -335,9 +370,11 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			if (buffer.length > MAX_BUFFERED_EVENTS) buffer.splice(0, buffer.length - MAX_BUFFERED_EVENTS)
 			return buffer.length >= maxBatchSize
 		}).pipe(
-			// The size-triggered flush is forked so `track` returns immediately;
-			// the semaphore keeps it from overlapping the interval flush.
-			Effect.flatMap((full) => (full ? Effect.forkDetach(flush) : Effect.void)),
+			// Forked into the client's scope so `track` returns at once. Uninterruptible: closing the
+			// scope waits for its POST instead of dropping the batch it took.
+			Effect.flatMap((full) =>
+				full ? Effect.forkIn(flush, scope, { uninterruptible: true }) : Effect.void,
+			),
 			Effect.asVoid,
 		)
 
@@ -361,8 +398,8 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 	if (Duration.toMillis(interval) > 0) {
 		yield* Effect.forkScoped(flush.pipe(Effect.schedule(Schedule.spaced(interval))))
 	}
-	// Scope close (layer teardown / `dispose()`) drains what is left.
-	yield* Effect.addFinalizer(() => flush)
+	// Scope close (layer teardown / `dispose()`) drains what is left and closes the buffer.
+	yield* Effect.addFinalizer(() => finalFlush)
 
 	return { track, identify, groupIdentify, flush } satisfies MapleEventsApi
 })

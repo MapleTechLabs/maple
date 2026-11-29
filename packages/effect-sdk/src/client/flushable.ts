@@ -22,11 +22,14 @@ import { SDK_VERSION } from "../version.js"
 import { Layer, Redacted, String as Str } from "effect"
 import {
 	buildResolved,
+	finalFlush,
+	type FlushMode,
 	type FlushTransport,
 	guardFlush,
 	makeSerializedFlush,
 	type Resolved,
 	type ResourceInput,
+	regularFlush,
 	runFlush,
 	makeSignalState,
 } from "../shared/flush-core.js"
@@ -317,39 +320,36 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 	}
 
 	// Never rejects: fired as `void` from the auto-flush timer and the unload handlers.
-	const drain = guardFlush(
-		"[MapleClientSDK]",
-		async (unload?: { readonly ignoreCooldown: boolean }): Promise<void> => {
-			if (!hasConsent()) {
-				spans.drain()
-				logs.drain()
-				metrics.drain()
-				return
-			}
-			await runFlush({
-				resolved,
-				spans,
-				logs,
-				metrics,
-				tracesState,
-				logsState,
-				metricsState,
-				transport,
-				logPrefix: "[MapleClientSDK]",
-				// The newest items get the keepalive room that is left at that moment.
-				tailBytes: unload && (() => Math.min(OTLP_UNLOAD_TAIL_BYTES, otlpKeepaliveRoom())),
-				ignoreCooldown: unload?.ignoreCooldown,
-			})
-		},
-	)
+	const drain = guardFlush("[MapleClientSDK]", async (mode: FlushMode): Promise<void> => {
+		if (!hasConsent()) {
+			spans.drain()
+			logs.drain()
+			metrics.drain()
+			return
+		}
+		await runFlush({
+			resolved,
+			spans,
+			logs,
+			metrics,
+			tracesState,
+			logsState,
+			metricsState,
+			transport,
+			logPrefix: "[MapleClientSDK]",
+			mode,
+		})
+	})
 	// One queue for every drain, so none races another over the buffers and
 	// cooldowns. Unload drains start at once (`now`): the document may not live to
 	// see a queued one start. A hidden tab usually comes back, so only `pagehide`
 	// ignores the cooldown.
 	const serialized = makeSerializedFlush(drain)
+	// The newest items get the keepalive room that is left at that moment.
+	const unloadTailBytes = (): number => Math.min(OTLP_UNLOAD_TAIL_BYTES, otlpKeepaliveRoom())
 	/** Set by the first `dispose()`: later flushes and disposes do nothing more. */
 	let disposal: Promise<void> | undefined
-	const flush = (): Promise<void> => (disposal === undefined ? serialized() : Promise.resolve())
+	const flush = (): Promise<void> => (disposal === undefined ? serialized(regularFlush) : Promise.resolve())
 
 	const intervalMs =
 		config.autoFlushInterval === undefined
@@ -432,7 +432,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 		unloading = true
 		pageHides += 1
 		noteLost("page_unload")
-		if (flushOnUnload) void serialized.now({ ignoreCooldown: true })
+		if (flushOnUnload) void serialized.now({ _tag: "Unload", tailBytes: unloadTailBytes })
 	}
 	const onPageShow = (): void => {
 		unloading = false
@@ -440,7 +440,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 	const onVisibilityChange = (): void => {
 		if (browserDocument()?.visibilityState !== "hidden") return
 		noteLost("page_hidden")
-		if (flushOnUnload) void serialized.now({ ignoreCooldown: false })
+		if (flushOnUnload) void serialized.now({ _tag: "Hidden", tailBytes: unloadTailBytes })
 	}
 	const onOffline = (): void => noteLost("offline")
 	const canListen = typeof globalThis.addEventListener === "function"
@@ -470,8 +470,10 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 			globalThis.removeEventListener("unhandledrejection", onUnhandledRejection)
 		}
 		stopConsentListener()
-		await serialized()
-		// Spans ended through `layer` after this are dropped rather than buffered for good.
+		// Sends past a cooldown (a collector that failed a minute ago may be back), then sends
+		// what ended during that POST once the buffers are sealed.
+		await serialized(finalFlush)
+		// Closes the buffers, so spans ended through `layer` from here on are refused.
 		setCaptureAllowed(false)
 		await clientSession.stop()
 	}

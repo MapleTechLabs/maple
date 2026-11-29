@@ -840,6 +840,39 @@ describe("MapleFlush.make (client)", () => {
 		expect(spanNames(calls)).toEqual(["before"])
 	})
 
+	it("dispose sends spans a failed flush put in cooldown once the collector is back", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {})
+		let status = 503
+		const { calls, restore: rf } = setupFetch(() => new Response(null, { status }))
+		restore = rf
+		const telemetry = make(baseConfig)
+
+		await recordSpans(telemetry, ["rejected"])
+		await telemetry.flush()
+		status = 200
+		await recordSpans(telemetry, ["queued"])
+		await telemetry.dispose()
+		expect(spanNames(traceCalls(calls).slice(1))).toEqual(["rejected", "queued"])
+	})
+
+	it("dispose sends spans that end while its POST is in flight", async () => {
+		let telemetry: ReturnType<typeof make> | undefined
+		let first = true
+		const { calls, restore: rf } = setupFetch(async (url) => {
+			if (first && Str.endsWith("/v1/traces")(url) && telemetry !== undefined) {
+				first = false
+				await recordSpans(telemetry, ["during"])
+			}
+			return new Response(null, { status: 200 })
+		})
+		restore = rf
+		telemetry = make(baseConfig)
+
+		await recordSpans(telemetry, ["before"])
+		await telemetry.dispose()
+		expect(spanNames(calls)).toEqual(["before", "during"])
+	})
+
 	it("during a cooldown a hidden tab sends nothing, and pagehide still sends", async () => {
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})

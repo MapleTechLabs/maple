@@ -8,6 +8,7 @@ import { Cause, Context, Exit, Layer, Option, Predicate, Tracer, Array as Arr, R
 import * as ErrorReporter from "effect/ErrorReporter"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import type { ExtractTag } from "effect/Types"
+import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
 import { resolveSpanFilter, type SpanFilter, type SpanFilterInput } from "./span-options.js"
 
 export interface CaptureExceptionOptions {
@@ -51,6 +52,8 @@ export interface SpanBuffer {
 	readonly drain: () => Array<OtlpSpan>
 	readonly restore: (items: ReadonlyArray<OtlpSpan>) => void
 	readonly setDisabled: (value: boolean) => void
+	/** Refuse new spans but keep the buffered ones for the final drain. */
+	readonly seal: () => void
 	readonly size: () => number
 }
 
@@ -136,12 +139,13 @@ export const makeMapleTracer = (
 
 export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	let buffer: Array<OtlpSpan> = []
-	let disabled = false
+	let capture: CaptureState = "Open"
 	const filter = resolveSpanFilter(options)
 	const encode = makeSpanEncoder(filter)
 
 	const push = (span: SpanImpl, connectionLost?: () => string | undefined) => {
-		if (disabled) return
+		// Holding, not open: a span that ended before the seal may still be settling.
+		if (!holdsItems(capture)) return
 		if (buffer.length >= MAX_BUFFER) return
 		const otlp = encode(span, connectionLost)
 		if (otlp !== undefined) buffer.push(otlp)
@@ -157,7 +161,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		for (const [span, connectionLost] of items) push(span, connectionLost)
 	}
 	const exportFn = (span: SpanImpl, connectionLost?: () => string | undefined) => {
-		if (disabled) return
+		if (capture !== "Open") return
 		if (connectionLost !== undefined && connectionLost() === undefined && isTransportFailure(span)) {
 			if (buffer.length + unsettled.length >= MAX_BUFFER) return
 			unsettled.push([span, connectionLost])
@@ -167,13 +171,20 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		push(span, connectionLost)
 	}
 
+	const transition = (event: CaptureEvent): void => {
+		capture = nextCapture(capture, event)
+		if (holdsItems(capture)) return
+		buffer = []
+		unsettled = []
+	}
+
 	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection)
 
 	const captureException = (
 		error: unknown,
 		captureOptions: CaptureExceptionOptions = {},
 	): CapturedExceptionSpan | undefined => {
-		if (disabled) return undefined
+		if (capture !== "Open") return undefined
 		const now = BigInt(Date.now()) * 1_000_000n
 		const span = makeSpan({
 			name: captureOptions.name ?? "exception",
@@ -200,16 +211,11 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 			return items
 		},
 		restore: (items) => {
-			if (disabled || items.length === 0) return
+			if (!holdsItems(capture) || items.length === 0) return
 			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
 		},
-		setDisabled: (value) => {
-			disabled = value
-			if (value) {
-				buffer = []
-				unsettled = []
-			}
-		},
+		setDisabled: (value) => transition(value ? "disable" : "enable"),
+		seal: () => transition("seal"),
 		size: () => buffer.length + unsettled.length,
 	}
 }

@@ -224,6 +224,35 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect(
+		"closes with the scope: the last batch goes out in maxBatchSize chunks, later tracks are refused",
+		() =>
+			Effect.gen(function* () {
+				const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+				const { posts, layer } = stubClient()
+				const scope = yield* Scope.make()
+				const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+					Effect.provide(layer),
+					Scope.provide(scope),
+				)
+				// No yield between them: the size-triggered flushes have not run when the scope closes.
+				yield* Effect.forEach(["a", "b", "c", "d", "e"], (name) => events.track(name), {
+					discard: true,
+				})
+				yield* Scope.close(scope, undefined as never)
+				expect(Arr.map(posts, (post) => Arr.map(post.lines, (line) => line.name))).toEqual([
+					["a", "b"],
+					["c", "d"],
+					["e"],
+				])
+
+				yield* events.track("late")
+				yield* events.flush
+				expect(posts).toHaveLength(3)
+				expect(warn).toHaveBeenCalledTimes(1)
+			}),
+	)
+
 	it.effect("never fails the caller: a rejected batch is dropped with a warning", () =>
 		Effect.gen(function* () {
 			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})

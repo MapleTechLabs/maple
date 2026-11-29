@@ -303,8 +303,7 @@ describe("runFlush", () => {
 						},
 					},
 					logPrefix: "[test]",
-					tailBytes: () => tailBytes,
-					ignoreCooldown: true,
+					mode: { _tag: "Unload", tailBytes: () => tailBytes },
 				})
 
 			// Room for one span, not for two.
@@ -504,7 +503,7 @@ describe("runFlush", () => {
 		const spans = makeSpanBuffer()
 		let fail = true
 		const tracesState = makeSignalState()
-		const flush = (ignoreCooldown?: boolean) =>
+		const flush = (unload?: boolean) =>
 			runFlush({
 				resolved,
 				spans,
@@ -519,7 +518,7 @@ describe("runFlush", () => {
 					},
 				},
 				logPrefix: "[test]",
-				ignoreCooldown,
+				mode: unload ? { _tag: "Unload", tailBytes: () => 0 } : undefined,
 			})
 
 		await Effect.runPromise(recordSpan(spans, "first"))
