@@ -1,0 +1,744 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "quick-start", text: "Quick start" },
+    { depth: 2, slug: "how-it-works", text: "How tracing works in Next.js" },
+    { depth: 2, slug: "vercel-otel", text: "Configure @vercel/otel" },
+    { depth: 2, slug: "manual-sdk", text: "Setup with the Node SDK" },
+    { depth: 2, slug: "runtimes", text: "Node vs Edge runtime" },
+    { depth: 2, slug: "built-in-spans", text: "Spans Next.js emits" },
+    { depth: 3, slug: "span-names", text: "Span names by router feature" },
+    { depth: 3, slug: "verbose", text: "NEXT_OTEL_VERBOSE" },
+    { depth: 2, slug: "fetch", text: "fetch spans and propagation" },
+    { depth: 2, slug: "custom-spans", text: "Custom spans" },
+    { depth: 2, slug: "database", text: "Database spans" },
+    { depth: 2, slug: "logs", text: "Logs with trace_id" },
+    { depth: 2, slug: "browser", text: "Browser to server traces" },
+    { depth: 2, slug: "production", text: "Production config" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const installVercel = String.raw`npm install @vercel/otel @opentelemetry/api`;
+
+const vercelMinimal = String.raw`import { registerOTel } from "@vercel/otel";
+
+export function register() {
+  registerOTel({ serviceName: "storefront" });
+}`;
+
+const envOtlp = String.raw`OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.example.com"
+OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_KEY"`;
+
+const vercelFull = String.raw`import { registerOTel } from "@vercel/otel";
+
+export function register() {
+  registerOTel({
+    serviceName: "storefront",
+    attributes: {
+      "deployment.environment.name": process.env.DEPLOY_ENV ?? "development",
+      "service.version": process.env.GIT_SHA ?? "dev",
+    },
+    instrumentationConfig: {
+      fetch: {
+        // traceparent is only sent to URLs listed here
+        propagateContextUrls: [/^https:\/\/api\.example\.com/],
+      },
+    },
+  });
+}`;
+
+const installPg = String.raw`npm install pg @opentelemetry/instrumentation-pg`;
+
+const sigterm = String.raw`// Needs NEXT_MANUAL_SIG_HANDLE=true, or Next.js exits before the flush ends.
+if (process.env.NEXT_MANUAL_SIG_HANDLE) {
+  process.once("SIGTERM", async () => {
+    await sdk.shutdown();
+    process.exit(0);
+  });
+}`;
+
+const mapleEnv = String.raw`OTEL_SERVICE_NAME="storefront"
+OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
+
+const installManual = String.raw`npm install @opentelemetry/api @opentelemetry/sdk-node \
+  @opentelemetry/exporter-trace-otlp-http \
+  @opentelemetry/instrumentation-undici \
+  @opentelemetry/resources @opentelemetry/semantic-conventions`;
+
+const manualRegister = String.raw`export async function register() {
+  // The Node SDK cannot load in the Edge runtime, so import it conditionally.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./instrumentation.node");
+  }
+}`;
+
+const manualNode = String.raw`import { NodeSDK } from "@opentelemetry/sdk-node";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
+import { resourceFromAttributes } from "@opentelemetry/resources";
+import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions";
+
+const sdk = new NodeSDK({
+  resource: resourceFromAttributes({
+    [ATTR_SERVICE_NAME]: "storefront",
+    [ATTR_SERVICE_VERSION]: process.env.GIT_SHA ?? "dev",
+    "deployment.environment.name": process.env.DEPLOY_ENV ?? "development",
+  }),
+  // Endpoint and headers come from OTEL_EXPORTER_OTLP_* variables.
+  traceExporter: new OTLPTraceExporter(),
+  // Client spans for fetch() plus traceparent on outgoing requests.
+  instrumentations: [new UndiciInstrumentation()],
+});
+
+sdk.start();`;
+
+const serverSpanAttrs = String.raw`name:  GET /products/[slug]
+kind:  SERVER
+next.span_type:   BaseServer.handleRequest
+http.method:      GET
+http.route:       /products/[slug]
+http.target:      /products/blue-shirt
+http.status_code: 200
+next.route:       /products/[slug]`;
+
+const customSpan = String.raw`import { SpanStatusCode, trace } from "@opentelemetry/api";
+
+const tracer = trace.getTracer("checkout");
+
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const order = await tracer.startActiveSpan("load-order", async (span) => {
+    try {
+      span.setAttribute("order.id", id);
+      const res = await fetch("https://api.example.com/stock");
+      return { id, stock: await res.json() };
+    } catch (error) {
+      span.recordException(error as Error);
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      throw error;
+    } finally {
+      span.end();
+    }
+  });
+  return Response.json(order);
+}`;
+
+const actionSpan = String.raw`"use server";
+import { trace } from "@opentelemetry/api";
+
+export async function createOrder(formData: FormData) {
+  // The active span is the POST request span of the page.
+  trace.getActiveSpan()?.setAttribute("order.sku", String(formData.get("sku")));
+}`;
+
+const pgInstrumentation = String.raw`import { PgInstrumentation } from "@opentelemetry/instrumentation-pg";
+
+// in new NodeSDK({ ... })
+instrumentations: [new UndiciInstrumentation(), new PgInstrumentation()],`;
+
+const externalPackages = String.raw`import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  // Load these with require() at runtime instead of bundling them.
+  serverExternalPackages: ["mysql2", "ioredis"],
+};
+
+export default nextConfig;`;
+
+const pinoLogger = String.raw`import { trace } from "@opentelemetry/api";
+import pino from "pino";
+
+export const logger = pino({
+  // Runs on every log call and adds the active span's IDs.
+  mixin() {
+    const span = trace.getActiveSpan();
+    if (!span) return {};
+    const { traceId, spanId } = span.spanContext();
+    return { trace_id: traceId, span_id: spanId };
+  },
+});`;
+
+const pinoOutput = String.raw`{"level":30,"time":1795912130445,"pid":77429,"hostname":"web-1","trace_id":"e3b75edb4128460b9b10ee7300d0c7b5","span_id":"0609e4248d7a5854","orderId":"42","msg":"loading order"}`;
+
+const clientTraceConfig = String.raw`import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  experimental: {
+    // Writes <meta name="traceparent"> into server-rendered HTML.
+    clientTraceMetadata: ["traceparent", "tracestate"],
+  },
+};
+
+export default nextConfig;`;
+
+const metaOutput = String.raw`<meta name="traceparent" content="00-4bf92f3577b34da6a3ce929d0e0e4736-b8260c149d975d0a-01"/>`;
+
+const prodEnv = String.raw`OTEL_SERVICE_NAME="storefront"
+OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=1.42.0"
+
+# Keep 10% of new traces, and follow the caller's decision when there is one
+OTEL_TRACES_SAMPLER="parentbased_traceidratio"
+OTEL_TRACES_SAMPLER_ARG="0.1"
+
+# Batch span processor (these are the defaults)
+OTEL_BSP_SCHEDULE_DELAY="5000"
+OTEL_BSP_MAX_EXPORT_BATCH_SIZE="512"
+OTEL_BSP_MAX_QUEUE_SIZE="2048"`;
+
+const hookFlag = String.raw`// next.config.js, Next.js 13.4 and 14 only
+module.exports = {
+  experimental: { instrumentationHook: true },
+};`;
+
+const edgeError = String.raw`./node_modules/@grpc/grpc-js/build/src/call.js:22:1
+Module not found: Can't resolve 'stream'
+
+Import trace for requested module:
+./node_modules/@opentelemetry/sdk-node/dist/index.mjs
+./instrumentation.node.ts
+./instrumentation.ts`;
+
+const edgeRuntimeError = String.raw`Error: Failed to load external module node:module: TypeError: Native module not found: node:module`;
+
+const eresolve = String.raw`npm error ERESOLVE could not resolve
+npm error Conflicting peer dependency: @opentelemetry/api@1.9.1
+npm error   peer @opentelemetry/api@">=1.0.0 <1.10.0" from @opentelemetry/sdk-trace-node@2.12.1`;
+
+// Diagram colors: one per span source, shared by all three figures.
+const tones = {
+    next: "var(--chart-1)",
+    app: "var(--chart-2)",
+    sdk: "var(--chart-3)",
+    out: "var(--chart-5)",
+    warn: "var(--warning)",
+} as const;
+
+// One real request from the Node SDK run, minus three module-loading spans.
+const spanRows: Array<{ depth: number; name: string; kind: string; scope: string; tone: keyof typeof tones }> = [
+    { depth: 0, name: "GET", kind: "SERVER", scope: "next.js", tone: "next" },
+    { depth: 1, name: "middleware GET", kind: "INTERNAL", scope: "next.js", tone: "next" },
+    { depth: 1, name: "GET /api/orders/[id]", kind: "SERVER", scope: "next.js", tone: "next" },
+    { depth: 2, name: "load app route module", kind: "INTERNAL", scope: "next.js", tone: "next" },
+    { depth: 2, name: "executing api route (app) /api/orders/[id]", kind: "INTERNAL", scope: "next.js", tone: "next" },
+    { depth: 3, name: "load-order", kind: "INTERNAL", scope: "checkout", tone: "app" },
+    { depth: 4, name: "fetch GET http://127.0.0.1:14999/echo", kind: "CLIENT", scope: "next.js", tone: "next" },
+    { depth: 5, name: "GET", kind: "CLIENT", scope: "instrumentation-undici", tone: "out" },
+    { depth: 2, name: "start response", kind: "INTERNAL", scope: "next.js", tone: "next" },
+];
+
+const faqs = [
+    {
+        question: "Does Next.js support OpenTelemetry?",
+        answer:
+            "Yes. Next.js creates OpenTelemetry spans for requests, rendering, route handlers, middleware and fetch calls on its own. It ships no exporter, so you register an SDK in instrumentation.ts, with @vercel/otel or @opentelemetry/sdk-node, to send those spans somewhere.",
+    },
+    {
+        question: "Where does instrumentation.ts go in a Next.js project?",
+        answer:
+            "In the project root, next to next.config.ts and package.json. If the project uses a src directory, put it at src/instrumentation.ts beside app or pages. It does not go inside app or pages. Next.js calls its exported register function once when the server starts.",
+    },
+    {
+        question: "Should I use @vercel/otel or @opentelemetry/sdk-node?",
+        answer:
+            "Use @vercel/otel when you want the shortest setup or you run code in the Edge runtime. It works on any host, not only Vercel. Use @opentelemetry/sdk-node when you run on Node.js only and want library instrumentations for databases, queues or other clients with full control over the pipeline.",
+    },
+    {
+        question: "Why do I need the NEXT_RUNTIME check in instrumentation.ts?",
+        answer:
+            "Next.js compiles instrumentation.ts for every runtime the app uses. @opentelemetry/sdk-node imports Node.js modules such as stream and fs, which do not exist in the Edge runtime. Importing it inside an if (process.env.NEXT_RUNTIME === 'nodejs') block keeps it out of the Edge bundle.",
+    },
+    {
+        question: "Does OpenTelemetry work in next dev?",
+        answer:
+            "Yes. register runs in next dev as well as next start, and spans are exported from both. Dev mode adds compile time to span durations and the resource reports a development environment, so measure performance against a production build.",
+    },
+    {
+        question: "How do I trace Server Actions in Next.js?",
+        answer:
+            "A Server Action has no span of its own. It runs inside the POST request span of the page that called it, named like POST /products/[slug]. Add attributes to that span with trace.getActiveSpan(), or wrap the action body in tracer.startActiveSpan to get a named child span.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Next.js OpenTelemetry: instrumentation.ts and tracing | Maple"
+    description="Set up OpenTelemetry in Next.js with instrumentation.ts: @vercel/otel vs the Node SDK, Edge runtime, built-in spans, fetch propagation, logs and common errors."
+    title="OpenTelemetry in Next.js"
+    lede="How to trace a Next.js app (App Router or Pages Router) with instrumentation.ts: which SDK to register, what spans Next.js gives you for free, and how to fix a setup that sends nothing. Tested with Next.js 16.4, @vercel/otel 2.3 and @opentelemetry/sdk-node 0.301 (November 2026)."
+    category="Frameworks"
+    readMinutes={13}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            Next.js is already instrumented. The framework creates <strong>OpenTelemetry</strong> spans for every request, render, route handler and <code>fetch</code> call. What it does not include is an SDK to export them. Your job is to register one in <code>instrumentation.ts</code>, and there are two ways to do it.
+        </p>
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li><code>instrumentation.ts</code> goes in the project root, or in <code>src/</code> if you use one. Next.js calls its <code>register()</code> once per server start.</li>
+                <li><code>@vercel/otel</code> is the short path and runs in both runtimes. <code>@opentelemetry/sdk-node</code> is Node.js only and must sit behind a <code>NEXT_RUNTIME === "nodejs"</code> check.</li>
+                <li>Neither setup sends <code>traceparent</code> on outgoing <code>fetch</code> calls to your own APIs until you configure it.</li>
+                <li>Server Actions have no span of their own. They run inside the page's <code>POST</code> request span.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="quick-start" class="scroll-mt-24">
+        <h2>Quick start</h2>
+        <p>The shortest working setup is one package, one file and three variables.</p>
+        <Code code={installVercel} lang="shell" />
+        <Code title="instrumentation.ts" code={vercelMinimal} lang="typescript" />
+        <Code title=".env" code={envOtlp} lang="shell" />
+        <p>
+            The file goes in the project root, or in <code>src/</code> if you use one. Start the app, make a request, and within about 5 seconds a batch of spans is posted to <code>/v1/traces</code> on that endpoint.
+        </p>
+    </section>
+
+    <section id="how-it-works" class="scroll-mt-24">
+        <h2>How tracing works in Next.js</h2>
+        <p>
+            This section explains where the SDK plugs in. Next.js has calls to the OpenTelemetry API built into its server. With no SDK registered they do nothing. Once <code>register()</code> installs one, the same calls produce spans.
+        </p>
+        <figure class="nxflow" aria-label="How spans leave a Next.js app. At server start, instrumentation.ts calls register once, which registers the SDK: @vercel/otel or @opentelemetry/sdk-node. The Next.js server sends its built-in request, render and fetch spans to the SDK, and your code sends custom spans from startActiveSpan. The SDK passes spans to a batch processor that waits 5 seconds or 512 spans, then posts them to an OTLP backend at /v1/traces.">
+            <svg viewBox="0 0 760 230" aria-hidden="true">
+                <defs>
+                    {Object.entries(tones).map(([key, color]) => (
+                        <marker id={`nx-arrow-${key}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <path d="M0,0 L8,4 L0,8 z" style={`fill: ${color}`} />
+                        </marker>
+                    ))}
+                </defs>
+
+                <rect x="0" y="8" width="190" height="58" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.sdk}`} />
+                <text x="95" y="33" text-anchor="middle" class="nxflow__title">instrumentation.ts</text>
+                <text x="95" y="52" text-anchor="middle" class="nxflow__mono">register(), once at start</text>
+                <line x1="190" y1="42" x2="262" y2="88" marker-end="url(#nx-arrow-sdk)" class="nxflow__line nxflow__line--dashed" style={`--stage: ${tones.sdk}`} />
+                <text x="250" y="52" text-anchor="middle" class="nxflow__mono">registers</text>
+
+                <rect x="0" y="86" width="190" height="58" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.next}`} />
+                <text x="95" y="111" text-anchor="middle" class="nxflow__title">Next.js server</text>
+                <text x="95" y="130" text-anchor="middle" class="nxflow__mono">request, render, fetch</text>
+                <line x1="190" y1="115" x2="262" y2="115" marker-end="url(#nx-arrow-next)" class="nxflow__line" style={`--stage: ${tones.next}`} />
+
+                <rect x="0" y="164" width="190" height="58" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.app}`} />
+                <text x="95" y="189" text-anchor="middle" class="nxflow__title">Your code</text>
+                <text x="95" y="208" text-anchor="middle" class="nxflow__mono">startActiveSpan()</text>
+                <line x1="190" y1="190" x2="262" y2="142" marker-end="url(#nx-arrow-app)" class="nxflow__line" style={`--stage: ${tones.app}`} />
+
+                <rect x="268" y="70" width="160" height="90" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.sdk}`} />
+                <text x="348" y="99" text-anchor="middle" class="nxflow__title">SDK</text>
+                <text x="348" y="120" text-anchor="middle" class="nxflow__mono">@vercel/otel</text>
+                <text x="348" y="136" text-anchor="middle" class="nxflow__mono">or sdk-node</text>
+                <line x1="428" y1="115" x2="462" y2="115" marker-end="url(#nx-arrow-sdk)" class="nxflow__line" style={`--stage: ${tones.sdk}`} />
+
+                <rect x="468" y="86" width="140" height="58" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.sdk}`} />
+                <text x="538" y="111" text-anchor="middle" class="nxflow__title">Batch processor</text>
+                <text x="538" y="130" text-anchor="middle" class="nxflow__mono">5 s or 512 spans</text>
+                <line x1="608" y1="115" x2="634" y2="115" marker-end="url(#nx-arrow-out)" class="nxflow__line" style={`--stage: ${tones.out}`} />
+
+                <rect x="640" y="86" width="120" height="58" rx="8" class="nxflow__box nxflow__box--filled" style={`--stage: ${tones.out}`} />
+                <text x="700" y="111" text-anchor="middle" class="nxflow__title">OTLP backend</text>
+                <text x="700" y="130" text-anchor="middle" class="nxflow__mono">POST /v1/traces</text>
+            </svg>
+        </figure>
+        <p class="nxflow-caption">Next.js creates the spans. The SDK you register decides where they go.</p>
+        <ul class="guide-list">
+            <li><strong>The file.</strong> <code>instrumentation.ts</code> (or <code>.js</code>) exports a function named <code>register</code>. Next.js runs it once per server start, before any request.</li>
+            <li><strong>The location.</strong> Project root, next to <code>next.config.ts</code>, or <code>src/</code> if your <code>app</code> or <code>pages</code> directory lives there. Never inside <code>app</code>.</li>
+            <li><strong>Dev mode.</strong> <code>register()</code> also runs in <code>next dev</code>.</li>
+            <li><strong>Versions.</strong> Stable and on by default since Next.js 15. On 13.4 and 14 you turn it on:</li>
+        </ul>
+        <Code title="next.config.js" code={hookFlag} lang="javascript" />
+    </section>
+
+    <section id="vercel-otel" class="scroll-mt-24">
+        <h2>Configure @vercel/otel</h2>
+        <p>
+            This is the package from the quick start, with the options most apps need. <code>@vercel/otel</code> wraps the OpenTelemetry SDK, works on any host despite the name, and is the only option that runs in the Edge runtime.
+        </p>
+        <p>
+            With no exporter in code, it builds an <a href="/guides/otlp">OTLP</a> exporter from the environment. Outside Vercel, <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is all that tells it where to send spans.
+        </p>
+        <Code title="instrumentation.ts" code={vercelFull} lang="typescript" />
+        <p>
+            <code>attributes</code> is merged over the defaults the package sets itself: <code>node.env</code>, <code>process.runtime.name</code> and <code>cloud.provider=vercel</code>, the last one even when you self-host. On Vercel it also fills the deployment environment, region and git SHA.
+        </p>
+    </section>
+
+    <section id="manual-sdk" class="scroll-mt-24">
+        <h2>Setup with the OpenTelemetry Node SDK</h2>
+        <p>
+            This is the alternative for apps that run on Node.js only. <code>@opentelemetry/sdk-node</code> gives you library instrumentations, your own span processors, and the same setup code as your other Node.js services.
+        </p>
+        <Code code={installManual} lang="shell" />
+        <p>
+            Next.js compiles <code>instrumentation.ts</code> for every runtime the app uses, and the SDK imports Node.js modules. So the entry file only checks the runtime and loads the SDK from a second file:
+        </p>
+        <Code title="instrumentation.ts" code={manualRegister} lang="typescript" />
+        <Code title="instrumentation.node.ts" code={manualNode} lang="typescript" />
+        <ul class="guide-list">
+            <li><strong>The guard is required.</strong> Next.js replaces <code>process.env.NEXT_RUNTIME</code> at build time and drops the dead branch. That keeps the SDK out of the Edge bundle. A top-level <code>import "./instrumentation.node"</code> defeats it.</li>
+            <li><strong>Use <code>resourceFromAttributes</code>.</strong> Older tutorials use <code>new Resource(...)</code>, which was removed in version 2 of the SDK packages.</li>
+            <li><strong>No endpoint in code.</strong> The exporter reads the same <code>OTEL_EXPORTER_OTLP_*</code> variables as the quick start.</li>
+        </ul>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>@vercel/otel</th><th>@opentelemetry/sdk-node</th></tr></thead>
+                <tbody>
+                    <tr><td>Runtimes</td><td>Node.js and Edge</td><td>Node.js only</td></tr>
+                    <tr><td>Runtime guard needed</td><td>No</td><td>Yes</td></tr>
+                    <tr><td>Outgoing <code>fetch</code></td><td>Built-in fetch instrumentation</td><td><code>@opentelemetry/instrumentation-undici</code></td></tr>
+                    <tr><td><code>traceparent</code> sent by default</td><td>Only to Vercel deployment URLs</td><td>To every host, once undici instrumentation is on</td></tr>
+                    <tr><td>Library instrumentations</td><td>Accepts them through <code>instrumentations</code></td><td>Full set</td></tr>
+                    <tr><td>Resource detection</td><td>Vercel and runtime attributes</td><td>Host, OS and process attributes</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Running a custom Express server? See <a href="/guides/express-opentelemetry">OpenTelemetry for Express</a>.
+        </p>
+        <p>
+            Pick one. As of November 2026 they do not share dependency versions: <code>@vercel/otel</code> 2.3 expects the 2.x SDK packages, and <code>sdk-node</code> 0.301 is built on the 3.x line. Installing both ends in peer dependency conflicts.
+        </p>
+    </section>
+
+    <section id="runtimes" class="scroll-mt-24">
+        <h2>Node.js vs Edge runtime</h2>
+        <p>
+            This section tells you whether the Edge runtime affects your choice. Code runs on Node.js unless a file exports <code>runtime = "edge"</code>. Next.js sets <code>NEXT_RUNTIME</code> to <code>nodejs</code> or <code>edge</code> and calls <code>register()</code> separately in each.
+        </p>
+        <ul class="guide-list">
+            <li><strong>Node.js runtime.</strong> Both setups work. A long-running server batches and exports spans in the background.</li>
+            <li><strong>Edge runtime.</strong> Only <code>@vercel/otel</code> works. In a test with one Edge route handler it exported that route's spans as a separate batch with <code>process.runtime.name=edge</code>. With the manual setup and the guard, Edge code produces no spans.</li>
+        </ul>
+        <p>
+            Next.js 16.4 prints <code>The Edge Runtime is deprecated</code> for any route that opts in, and middleware (<code>proxy.ts</code> in Next.js 16) runs on Node.js by default. With no <code>runtime = "edge"</code> export, either setup covers the whole app.
+        </p>
+    </section>
+
+    <section id="built-in-spans" class="scroll-mt-24">
+        <h2>The spans Next.js emits itself</h2>
+        <p>
+            This section shows what you get before writing any tracing code. Below is one real request to a route handler behind a <code>proxy.ts</code>, with one custom span and one <code>fetch</code>, as exported by the Node SDK setup.
+        </p>
+        <figure class="nxflow nxflow--tree" aria-label="Span tree of one GET request to /api/orders/42. The root is a SERVER span named GET from the next.js scope. Its children are middleware GET and a second SERVER span named GET /api/orders/[id]. Under that are load app route module, executing api route (app) /api/orders/[id] and start response. Under the executing span is the custom span load-order from the checkout scope, then the next.js CLIENT span fetch GET http://127.0.0.1:14999/echo, then a CLIENT span named GET from the undici instrumentation.">
+            <svg viewBox="0 0 720 316" aria-hidden="true">
+                <text x="16" y="22" class="nxflow__head">Span name</text>
+                <text x="440" y="22" class="nxflow__head">Kind</text>
+                <text x="530" y="22" class="nxflow__head">Scope</text>
+                <line x1="0" y1="32" x2="720" y2="32" class="nxflow__rule" />
+                {spanRows.map((row, i) => (
+                    <g transform={`translate(0 ${42 + i * 30})`}>
+                        {Array.from({ length: row.depth }, (_, d) => (
+                            <line x1={21 + d * 18} y1="-6" x2={21 + d * 18} y2="24" class="nxflow__guide" />
+                        ))}
+                        <rect x={16 + row.depth * 18} y="4" width="10" height="10" rx="2" style={`fill: ${tones[row.tone]}`} />
+                        <text x={34 + row.depth * 18} y="14" class:list={["nxflow__mono", row.kind === "SERVER" && "nxflow__mono--strong"]}>{row.name}</text>
+                        <text x="440" y="14" class="nxflow__mono">{row.kind}</text>
+                        <text x="530" y="14" class="nxflow__mono nxflow__mono--stage" style={`--stage: ${tones[row.tone]}`}>{row.scope}</text>
+                    </g>
+                ))}
+            </svg>
+        </figure>
+        <p class="nxflow-caption">Seven of these nine spans come from Next.js, and only <code>load-order</code> was written by hand. Three module-loading spans are left out.</p>
+        <p>
+            Every span in the <code>next.js</code> scope carries <code>next.span_type</code>, the internal operation name. The routed server span is the one to build dashboards on:
+        </p>
+        <Code code={serverSpanAttrs} output />
+        <ul class="guide-list">
+            <li><strong>Route templates, not URLs.</strong> The name and <code>http.route</code> use <code>/products/[slug]</code>, so every product page lands in one group. The concrete path is in <code>http.target</code>.</li>
+            <li><strong>Older HTTP attribute names.</strong> Next.js emits <code>http.method</code> and <code>http.status_code</code>, not <code>http.request.method</code> and <code>http.response.status_code</code>.</li>
+        </ul>
+
+        <h3 id="span-names" class="scroll-mt-24">Span names for App Router, Route Handlers and Server Actions</h3>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>What ran</th><th>Span name</th><th><code>next.span_type</code></th></tr></thead>
+                <tbody>
+                    <tr><td>Any matched request</td><td><code>GET /products/[slug]</code></td><td><code>BaseServer.handleRequest</code></td></tr>
+                    <tr><td>Server Components render</td><td><code>render route (app) /products/[slug]</code></td><td><code>AppRender.getBodyResult</code></td></tr>
+                    <tr><td><code>generateMetadata</code></td><td><code>generateMetadata /products/[slug]/page</code></td><td><code>ResolveMetadata.generateMetadata</code></td></tr>
+                    <tr><td>Route handler</td><td><code>executing api route (app) /api/orders/[id]</code></td><td><code>AppRouteRouteHandlers.runHandler</code></td></tr>
+                    <tr><td>Server Action</td><td><code>POST /products/[slug]</code> (the page's request span)</td><td><code>BaseServer.handleRequest</code></td></tr>
+                    <tr><td>Middleware or proxy</td><td><code>middleware GET</code></td><td><code>Middleware.execute</code></td></tr>
+                    <tr><td>Server-side <code>fetch</code></td><td><code>fetch GET https://api.example.com/stock</code></td><td><code>AppRender.fetch</code></td></tr>
+                    <tr><td>Pages Router data</td><td><code>getServerSideProps /route</code>, <code>getStaticProps /route</code></td><td><code>Render.getServerSideProps</code>, <code>Render.getStaticProps</code></td></tr>
+                    <tr><td>Pages Router API route</td><td><code>executing api route (pages) /api/route</code></td><td><code>Node.runHandler</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <ul class="guide-list">
+            <li><strong>Server Components are one span.</strong> The whole React render is <code>render route (app) ...</code>. Components get no spans of their own, so slow data loading only shows through its <code>fetch</code>, database or custom spans.</li>
+            <li><strong>Server Actions are a POST to the page.</strong> An action called from <code>/products/[slug]</code> appears as <code>POST /products/[slug]</code> with a full page render underneath. No span carries the action's name.</li>
+            <li><strong>Middleware adds a second server span.</strong> With a matching <code>proxy.ts</code> or <code>middleware.ts</code>, the trace root is a server span named only <code>GET</code>, as in the tree above. Group by <code>http.route</code>, not by root span name. Requests that match no route (404s) are also named just <code>GET</code>.</li>
+        </ul>
+
+        <h3 id="verbose" class="scroll-mt-24">NEXT_OTEL_VERBOSE</h3>
+        <p>
+            Next.js only emits an allowlist of span types by default. <code>NEXT_OTEL_VERBOSE=1</code> turns on the rest, such as <code>BaseServer.render</code>, <code>AppRender.renderToReadableStream</code> and <code>LoadComponents.loadComponents</code>. In the test app the same three requests went from 46 spans to 96. Leave it off in production.
+        </p>
+    </section>
+
+    <section id="fetch" class="scroll-mt-24">
+        <h2>fetch spans and trace propagation</h2>
+        <p>
+            This section explains why a downstream service can end up in a separate trace. Next.js wraps server-side <code>fetch</code> and creates a client span per call, but it does not add a <code>traceparent</code> header. <a href="/guides/opentelemetry-context-propagation">Context propagation</a> is the SDK's job.
+        </p>
+        <figure class="nxflow" aria-label="Trace context through a Next.js server. A caller, a browser or another service, sends a request with a traceparent header and Next.js continues that trace with no configuration. On the way out, by default fetch sends no traceparent header and the downstream API starts a new trace. After you add the host to propagateContextUrls in @vercel/otel, or add the undici instrumentation to the Node SDK, fetch sends traceparent and the downstream API joins the same trace.">
+            <svg viewBox="0 0 760 220" aria-hidden="true">
+                <rect x="0" y="80" width="130" height="60" rx="8" class="nxflow__box" />
+                <text x="65" y="106" text-anchor="middle" class="nxflow__title">Caller</text>
+                <text x="65" y="125" text-anchor="middle" class="nxflow__mono">browser or service</text>
+                <line x1="130" y1="110" x2="244" y2="110" marker-end="url(#nx-arrow-app)" class="nxflow__line" style={`--stage: ${tones.app}`} />
+                <text x="187" y="100" text-anchor="middle" class="nxflow__mono nxflow__mono--stage" style={`--stage: ${tones.app}`}>traceparent</text>
+                <text x="187" y="128" text-anchor="middle" class="nxflow__mono">continued,</text>
+                <text x="187" y="143" text-anchor="middle" class="nxflow__mono">no config</text>
+
+                <rect x="250" y="70" width="150" height="80" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.next}`} />
+                <text x="325" y="101" text-anchor="middle" class="nxflow__title">Next.js server</text>
+                <text x="325" y="121" text-anchor="middle" class="nxflow__mono">GET /api/orders/[id]</text>
+                <text x="325" y="137" text-anchor="middle" class="nxflow__mono">fetch()</text>
+
+                <line x1="400" y1="92" x2="594" y2="46" marker-end="url(#nx-arrow-app)" class="nxflow__line" style={`--stage: ${tones.app}`} />
+                <text x="486" y="34" text-anchor="middle" class="nxflow__mono nxflow__mono--stage" style={`--stage: ${tones.app}`}>traceparent sent</text>
+                <text x="486" y="49" text-anchor="middle" class="nxflow__mono">after config</text>
+                <rect x="600" y="14" width="160" height="60" rx="8" class="nxflow__box nxflow__box--filled" style={`--stage: ${tones.app}`} />
+                <text x="680" y="40" text-anchor="middle" class="nxflow__title">Downstream API</text>
+                <text x="680" y="59" text-anchor="middle" class="nxflow__mono">same trace</text>
+
+                <line x1="400" y1="128" x2="594" y2="174" marker-end="url(#nx-arrow-warn)" class="nxflow__line nxflow__line--dashed" style={`--stage: ${tones.warn}`} />
+                <text x="486" y="178" text-anchor="middle" class="nxflow__mono nxflow__mono--stage" style={`--stage: ${tones.warn}`}>no header</text>
+                <text x="486" y="193" text-anchor="middle" class="nxflow__mono">default</text>
+                <rect x="600" y="146" width="160" height="60" rx="8" class="nxflow__box nxflow__box--stage" style={`--stage: ${tones.warn}`} />
+                <text x="680" y="172" text-anchor="middle" class="nxflow__title">Downstream API</text>
+                <text x="680" y="191" text-anchor="middle" class="nxflow__mono">new trace</text>
+            </svg>
+        </figure>
+        <p class="nxflow-caption">Incoming context works out of the box in both setups. Outgoing context needs one of the two changes below.</p>
+        <ul class="guide-list">
+            <li><strong>@vercel/otel</strong> replaces the Next.js fetch span with its own (scope <code>@vercel/otel/fetch</code>) and sets <code>NEXT_OTEL_FETCH_DISABLED=1</code> for you. It injects <code>traceparent</code> only for Vercel deployment URLs. In the test, a call to another host arrived with no header until the host was added to <code>propagateContextUrls</code>.</li>
+            <li><strong>The Node SDK</strong> needs <code>@opentelemetry/instrumentation-undici</code>, because Node's <code>fetch</code> is built on undici. It hooks in through <code>diagnostics_channel</code>, so it works on bundled server code, and it injects <code>traceparent</code> on every outgoing request.</li>
+        </ul>
+        <p>
+            With the Node SDK each call then has two client spans, the Next.js one and its undici child. Set <code>NEXT_OTEL_FETCH_DISABLED=1</code> to keep only the undici span, which owns the propagated ID.
+        </p>
+    </section>
+
+    <section id="custom-spans" class="scroll-mt-24">
+        <h2>Custom spans</h2>
+        <p>
+            This section adds your own steps to the trace. Start spans with the API package. The code is the same in both setups, in route handlers, Server Components and Server Actions:
+        </p>
+        <Code title="app/api/orders/[id]/route.ts" code={customSpan} lang="typescript" />
+        <p>
+            <code>startActiveSpan</code> makes the new span the parent of whatever runs inside the callback, so the <code>fetch</code> span nests under <code>load-order</code>. End the span in <code>finally</code>, or it is never exported.
+        </p>
+        <p>
+            When a new span is more than you need, add attributes to the active one. Inside a Server Action that is the page's request span:
+        </p>
+        <Code title="app/actions.ts" code={actionSpan} lang="typescript" />
+        <p>
+            In the test run, <code>order.sku</code> landed on the <code>POST /products/[slug]</code> server span.
+        </p>
+    </section>
+
+    <section id="database" class="scroll-mt-24">
+        <h2>Database and client library spans</h2>
+        <p>
+            This section covers the spans Next.js does not create. Database drivers need the matching OpenTelemetry instrumentation in the <code>instrumentations</code> array. For PostgreSQL through <code>pg</code>:
+        </p>
+        <Code code={installPg} lang="shell" />
+        <Code title="instrumentation.node.ts" code={pgInstrumentation} lang="typescript" />
+        <p>
+            In a production build this produced a <code>pg.connect</code> client span under the route handler span with no other changes. It worked because of a bundling detail:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Instrumentations patch at load time.</strong> Most of them wrap a library when it is loaded with <code>require()</code>.</li>
+            <li><strong>Bundled libraries are never loaded that way.</strong> Next.js bundles server dependencies, so the patch never applies. You get no spans and no error.</li>
+            <li><strong>Some packages are left unbundled.</strong> The built-in list includes <code>pg</code>, <code>mongodb</code>, <code>mongoose</code>, <code>@prisma/client</code>, <code>express</code> and <code>pino</code>.</li>
+        </ul>
+        <p>For anything not on the list, opt it out yourself:</p>
+        <Code title="next.config.ts" code={externalPackages} lang="typescript" />
+    </section>
+
+    <section id="logs" class="scroll-mt-24">
+        <h2>Logs with trace_id</h2>
+        <p>
+            This section links each log line to the trace it belongs to. The API package knows the active span anywhere in a request, so a logger can stamp every line without the caller passing anything. With <a href="/guides/pino-logger">Pino</a>:
+        </p>
+        <Code title="lib/logger.ts" code={pinoLogger} lang="typescript" />
+        <p>Calling <code>logger.info(&#123; orderId: id &#125;, "loading order")</code> inside the <code>load-order</code> span printed:</p>
+        <Code code={pinoOutput} output />
+        <ul class="guide-list">
+            <li><strong>The <code>span_id</code> is the custom span's,</strong> not the request's, so the line points at the exact step.</li>
+            <li><strong>A <code>mixin</code> is a plain function call,</strong> so it works whether or not Next.js bundles the logger. The same lines work in a <code>console.log</code> wrapper.</li>
+            <li><strong>Logs stay on stdout,</strong> where most log pipelines collect them. To ship them over OTLP instead, both <code>registerOTel</code> and <code>NodeSDK</code> accept <code>logRecordProcessors</code>.</li>
+        </ul>
+    </section>
+
+    <section id="browser" class="scroll-mt-24">
+        <h2>Browser to server trace continuity</h2>
+        <p>
+            This section joins a page load or click to the server work it caused. The browser and the server have to share a trace ID, and there are two directions.
+        </p>
+        <p>
+            <strong>Server to browser, for the first page load.</strong> No JavaScript has run yet, so there is no browser span to continue. Next.js can write the server's trace context into the document instead:
+        </p>
+        <Code title="next.config.ts" code={clientTraceConfig} lang="typescript" />
+        <Code code={metaOutput} output />
+        <p>
+            A browser SDK reads that tag and attaches its page load span to the server's trace. The option is experimental and only meaningful on dynamically rendered pages.
+        </p>
+        <p>
+            <strong>Browser to server, for everything after.</strong> A browser tracing SDK, initialized in <code>instrumentation-client.ts</code> (Next.js 15.3 and later), adds <code>traceparent</code> to <code>fetch</code> calls. Same-origin requests to route handlers and Server Actions then continue the browser's trace. Cross-origin APIs need the header allowed in CORS.
+        </p>
+    </section>
+
+    <section id="production" class="scroll-mt-24">
+        <h2>Production configuration</h2>
+        <p>This section lists what to set before real traffic. Both setups read the standard SDK environment variables, so none of it needs code changes:</p>
+        <Code title=".env.production" code={prodEnv} lang="shell" />
+        <ul class="guide-list">
+            <li><strong>Resource attributes.</strong> Set <code>service.name</code>, <code>service.version</code> and <code>deployment.environment.name</code> at minimum. Values set in code win over <code>OTEL_RESOURCE_ATTRIBUTES</code>.</li>
+            <li><strong>Sampling.</strong> The default keeps every trace, at around ten spans per request before your own. <code>parentbased_traceidratio</code> keeps a fixed share and respects an upstream caller's decision. The <a href="/guides/opentelemetry-sampling">sampling guide</a> covers keeping all errors and slow requests instead.</li>
+            <li><strong>Batching.</strong> Spans go out every 5 seconds or 512 spans, which suits a long-running <code>next start</code> server or container.</li>
+            <li><strong>Secrets.</strong> OTLP headers belong in server-only variables. A <code>NEXT_PUBLIC_</code> prefix inlines the value into browser bundles.</li>
+            <li><strong>Shutdown.</strong> The last batch is not flushed on <code>SIGTERM</code> by default. In a test, a request followed by <code>SIGTERM</code> lost its spans in both setups, because Next.js exits before the batch timer fires.</li>
+        </ul>
+        <p>With the Node SDK, take over signal handling and shut the SDK down yourself:</p>
+        <Code title="instrumentation.node.ts" code={sigterm} lang="typescript" />
+        <ul class="guide-list">
+            <li><strong>Set <code>NEXT_MANUAL_SIG_HANDLE=true</code></strong> in the server's environment so Next.js leaves the signal to you. With both in place, the same test exported the request's spans before exit.</li>
+            <li><strong>With <code>@vercel/otel</code> on your own servers,</strong> <code>registerOTel</code> returns no handle to flush, so a shorter <code>OTEL_BSP_SCHEDULE_DELAY</code> is the way to shrink the window. On Vercel the package flushes after each request through <code>waitUntil</code>.</li>
+        </ul>
+        <p>
+            <strong>Self-hosting vs Vercel.</strong> A self-hosted app, whether <code>next start</code> or an <code>output: "standalone"</code> build run with <code>node server.js</code> in Docker, is a long-running process. It reads the <code>OTEL_*</code> variables at runtime and exports batches in the background. In a test, the standalone server exported the same spans and flushed on <code>SIGTERM</code> with the handler above. On Vercel, functions freeze between requests, so per the package docs <code>@vercel/otel</code> flushes after each request instead.
+        </p>
+        <p>
+            If you run several services, an <a href="/guides/opentelemetry-collector">OpenTelemetry Collector</a> keeps keys, sampling and retries in one place and out of each app.
+        </p>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems</h2>
+        <p>This section maps each symptom to its cause, in the order you are likely to hit them.</p>
+
+        <h3>instrumentation.ts is not running</h3>
+        <p>Put a <code>console.log</code> at the top of <code>register()</code>. If it never prints at server start, check these in order:</p>
+        <ul class="guide-list">
+            <li><strong>Location.</strong> Project root, or <code>src/</code> when the project has one. Not inside <code>app</code> or <code>pages</code>, and in a monorepo, the Next.js app's own directory. Next.js 16.4 still loaded a root-level file in a test with <code>src/app</code>, but the docs require <code>src/instrumentation.ts</code> there, so follow them.</li>
+            <li><strong>Name and export.</strong> <code>instrumentation.ts</code> or <code>.js</code> (or your <code>pageExtensions</code>), exporting a function named exactly <code>register</code>.</li>
+            <li><strong>Version.</strong> Next.js 13.4 and 14 ignore the file without <code>experimental.instrumentationHook</code>.</li>
+        </ul>
+
+        <h3>Module not found: Can't resolve 'stream', 'fs' or 'net'</h3>
+        <p>A webpack build that fails like this has pulled the Node SDK into the Edge bundle:</p>
+        <Code code={edgeError} output />
+        <ul class="guide-list">
+            <li><strong>The clue</strong> is the import trace ending at <code>instrumentation.ts</code>.</li>
+            <li><strong>gRPC is not the cause.</strong> <code>sdk-node</code> includes the gRPC exporters whether you use them or not, and they are the first Node-only import the Edge compiler meets.</li>
+            <li><strong>The fix</strong> is the guarded dynamic import from the <a href="#manual-sdk">Node SDK setup</a>. With it, the HTTP and gRPC exporters both built and ran under Turbopack and <code>next build --webpack</code>, with no <code>serverExternalPackages</code> entry.</li>
+        </ul>
+        <p>
+            Turbopack, the default bundler in Next.js 16, does not fail the build for the same mistake. Every request to an Edge route returns 500 at runtime instead:
+        </p>
+        <Code code={edgeRuntimeError} output />
+
+        <h3>ERESOLVE and mixed @opentelemetry versions</h3>
+        <Code code={eresolve} output />
+        <p>
+            The OpenTelemetry JavaScript packages release in lines that must match. In the releases tested here, a 0.301 exporter goes with 3.x SDK packages and <code>@opentelemetry/api</code> 1.10, while 2.x SDK packages cap the API below 1.10.
+        </p>
+        <ul class="guide-list">
+            <li>Install <code>sdk-node</code> and the exporters at the same version and let them bring their own SDK packages.</li>
+            <li>Do not add <code>sdk-trace-node</code> or <code>sdk-trace-base</code> by hand.</li>
+            <li>Avoid <code>--legacy-peer-deps</code>. It tends to leave two copies of the API, and spans silently go nowhere.</li>
+        </ul>
+
+        <h3>The app runs but no spans arrive</h3>
+        <ul class="guide-list">
+            <li><strong>No endpoint.</strong> <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> must be set in the server's environment at runtime. A value in <code>.env.local</code> does not reach a Docker image or a hosted deployment.</li>
+            <li><strong>Wrong path or protocol.</strong> The variable is a base URL and the exporter appends <code>/v1/traces</code>. A URL passed in code is used as written. The <a href="/guides/otlp#errors">OTLP guide</a> lists what each status code means.</li>
+            <li><strong>Too early to tell.</strong> The batch processor waits up to 5 seconds.</li>
+            <li><strong>Edge routes with the manual setup.</strong> The guard skips them by design.</li>
+            <li><strong>Sampled out.</strong> A leftover <code>OTEL_TRACES_SAMPLER</code> in the environment applies to both setups.</li>
+        </ul>
+
+        <h3>Spans in dev but not after build, or the reverse</h3>
+        <p>
+            In the test, <code>next dev</code> exported the same span names as <code>next start</code>. When the two differ, look at these:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Environment files.</strong> <code>next dev</code> loads <code>.env.development</code> and <code>.env.local</code>. A production server loads <code>.env.production</code> or whatever the host injects.</li>
+            <li><strong>Static pages.</strong> Prerendered pages are rendered once at build time and served from cache, so they produce no render span per request.</li>
+        </ul>
+
+        <h3>The downstream service starts a new trace</h3>
+        <p>
+            The request left without <code>traceparent</code>. Add the host to <code>propagateContextUrls</code> for <code>@vercel/otel</code>, or add the undici instrumentation for the Node SDK. See <a href="#fetch">fetch spans and propagation</a>.
+        </p>
+
+        <h3>No database spans</h3>
+        <p>
+            The driver was bundled, so it was never patched. Add it to <code>serverExternalPackages</code> as in the <a href="#database">database section</a>.
+        </p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            Maple is an <a href="/opentelemetry">OpenTelemetry-native</a> backend, so either setup above works unchanged. Point the exporter at the ingest endpoint with your ingest key, deploy, and requests show up grouped by route:
+        </p>
+        <Code title=".env" code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-trace-waterfall.webp" data-zoomable alt="A trace in Maple's timeline view: a POST /api/checkout request shown as a waterfall of 15 spans across 6 services, with the failing span marked as an error." width="2880" height="1620" loading="lazy" />
+            <figcaption>A trace waterfall in Maple. Next.js server, render and fetch spans appear in the same view, next to the services they call.</figcaption>
+        </figure>
+        <p>
+            The <a href="/docs/guides/instrumentation-nextjs">Next.js instrumentation doc</a> adds logs and metrics to this setup, and the <a href="/docs/frontend/nextjs">frontend tracing doc for Next.js</a> covers the browser side.
+        </p>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://nextjs.org/docs/app/guides/open-telemetry" target="_blank" rel="noopener noreferrer">Next.js docs: OpenTelemetry</a></li>
+            <li><a href="https://nextjs.org/docs/app/api-reference/file-conventions/instrumentation" target="_blank" rel="noopener noreferrer">Next.js docs: instrumentation.js file convention</a></li>
+            <li><a href="https://nextjs.org/docs/app/api-reference/config/next-config-js/serverExternalPackages" target="_blank" rel="noopener noreferrer">Next.js docs: serverExternalPackages</a></li>
+            <li><a href="https://www.npmjs.com/package/@vercel/otel" target="_blank" rel="noopener noreferrer">@vercel/otel on npm</a></li>
+            <li><a href="https://opentelemetry.io/docs/languages/js/" target="_blank" rel="noopener noreferrer">OpenTelemetry JavaScript documentation</a></li>
+            <li><a href="https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/" target="_blank" rel="noopener noreferrer">OpenTelemetry spec: SDK environment variables</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style is:global>
+    .nxflow { margin: 1.75rem 0 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .nxflow svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .nxflow--tree svg { min-width: 620px; }
+    .nxflow__box { fill: var(--background); stroke: var(--border); }
+    .nxflow__box--stage { stroke: color-mix(in oklab, var(--stage) 65%, transparent); }
+    .nxflow__box--filled { fill: color-mix(in oklab, var(--stage) 16%, var(--background)); stroke: var(--stage); }
+    .nxflow__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .nxflow__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .nxflow__mono--strong { fill: var(--foreground); }
+    .nxflow__mono--stage { fill: color-mix(in oklab, var(--stage) 75%, var(--foreground)); }
+    .nxflow__head { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+    .nxflow__line { stroke: var(--stage); stroke-width: 1.5; }
+    .nxflow__line--dashed { stroke-dasharray: 4 3; }
+    .nxflow__rule { stroke: var(--border); }
+    .nxflow__guide { stroke: var(--border); }
+    .nxflow-caption { margin: 0.7rem 0 1.5rem; font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+</style>
