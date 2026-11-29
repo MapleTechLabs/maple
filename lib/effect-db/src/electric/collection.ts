@@ -84,6 +84,8 @@ export interface SyncBackoff {
 	readonly onResponseRead: () => void
 	/** The client began reading a later body, so it applied the response read before it. */
 	readonly onResponseStarted: () => void
+	/** The client sent a request (a retry, the next poll, or a prefetch). */
+	readonly onRequest: () => void
 }
 
 /**
@@ -99,8 +101,14 @@ export function createSyncBackoff(
 	const initial: BackoffState = { _tag: "Retrying", retryCount: 0, delayMs: backoffConfig.initialDelayMs }
 	let state: BackoffState = initial
 	let resetTimeout: ReturnType<typeof setTimeout> | null = null
-	// A read response the client has not yet reported an error for.
-	let responsePending = false
+	// Credit for the last fully read ok body. Invariants:
+	// - "read": its parse or apply may still fail, so an onError now discards the credit
+	//   (malformed 200s keep counting and stop at maxRetries).
+	// - "requested": the client sent a request since, so it processed that body; an onError now
+	//   is a transport failure and restores the budget before counting itself.
+	// - Starting the next body redeems the credit too, which covers prefetched chunks that
+	//   skip the wrapper. Subset snapshots never touch it, and Stopped stays terminal.
+	let credit: "none" | "read" | "requested" = "none"
 
 	// Read through a call: another onError may change `state` across an await.
 	const current = (): BackoffState => state
@@ -123,21 +131,26 @@ export function createSyncBackoff(
 	}
 
 	const onResponseRead = () => {
-		responsePending = true
+		credit = "read"
+	}
+	const onRequest = () => {
+		if (credit === "read") credit = "requested"
 	}
 
 	// Stopped stays terminal; a Retrying stream whose last response was processed starts over.
-	const onResponseStarted = () => {
-		if (!responsePending) return
-		responsePending = false
+	const redeem = () => {
+		credit = "none"
 		if (state._tag !== "Retrying" || state === initial) return
 		state = initial
 		cancelReset()
 	}
+	const onResponseStarted = () => {
+		if (credit !== "none") redeem()
+	}
 
 	const onError: OnErrorHandler = async (error) => {
-		// Parsing or applying the read response failed, so it must not restore the budget.
-		responsePending = false
+		if (credit === "requested") redeem()
+		credit = "none"
 		if (state._tag === "Stopped") return
 		const retryCount = state.retryCount + 1
 		state = { ...state, retryCount }
@@ -212,7 +225,7 @@ export function createSyncBackoff(
 		return {}
 	}
 
-	return { onError, onResponseRead, onResponseStarted }
+	return { onError, onResponseRead, onResponseStarted, onRequest }
 }
 
 /**
@@ -221,12 +234,13 @@ export function createSyncBackoff(
  */
 export function fetchReportingProgress(
 	fetchClient: typeof fetch,
-	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead">,
+	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead" | "onRequest">,
 ): typeof fetch {
-	return (input, init) =>
-		fetchClient(input, init).then((response) => {
-			// Subset snapshots run beside the stream loop, so their reads say nothing about it.
-			const snapshot = Str.includes("subset__")(input instanceof Request ? input.url : String(input))
+	return (input, init) => {
+		// Subset snapshots run beside the stream loop, so their requests and reads say nothing about it.
+		const snapshot = Str.includes("subset__")(input instanceof Request ? input.url : String(input))
+		if (!snapshot) backoff.onRequest()
+		return fetchClient(input, init).then((response) => {
 			if (!response.ok || response.body === null || snapshot) return response
 			const reader = response.body.getReader()
 			let started = false
@@ -248,6 +262,7 @@ export function fetchReportingProgress(
 			)
 			return new Response(reported, response)
 		})
+	}
 }
 
 type InferSchemaOutput<T> = T extends StandardSchemaV1

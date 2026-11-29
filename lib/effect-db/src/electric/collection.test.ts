@@ -150,6 +150,7 @@ describe("createSyncBackoff", () => {
 		const respondWith = (fail: boolean) =>
 			fetchReportingProgress(() => Promise.resolve(new Response(body(fail), { status: 200 })), {
 				onResponseStarted: () => {},
+				onRequest: () => {},
 				onResponseRead: () => {
 					reads += 1
 				},
@@ -192,6 +193,25 @@ describe("createSyncBackoff", () => {
 			expect(await round(backoff, malformed)).toEqual({})
 			expect(await round(backoff, valid)).toBe("processed")
 			expect(await round(backoff, malformed)).toEqual({})
+		})
+
+		it("never stops a stream whose transport failures alternate with processed responses", async () => {
+			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, undefined)
+			const unreachable = fetchReportingProgress(
+				() => Promise.reject(new TypeError("offline")),
+				backoff,
+			)
+			// A failed request reads no body, so it must keep the credit the last response earned.
+			const transportFailure = async () => {
+				await expect(unreachable("https://sync.test/v1/shape")).rejects.toThrow("offline")
+				return fail(backoff.onError)
+			}
+			const answers = await Effect.runPromise(
+				Effect.forEach(Array.from({ length: 5 }), () =>
+					Effect.promise(async () => [await round(backoff, valid), await transportFailure()]),
+				),
+			)
+			expect(answers).toEqual(Array.from({ length: 5 }, () => ["processed", {}]))
 		})
 	})
 })
