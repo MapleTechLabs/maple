@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CostServiceLinks, type CostServiceLinkRow } from "@maple/db/tables"
-import { COST_SERVICE_LINKS_MAX } from "@maple/domain/cost"
+import {
+	COST_SERVICE_LINKS_MAX,
+	COST_SERVICE_LINKS_MAX_BYTES,
+	costServiceLinkBytes,
+} from "@maple/domain/cost"
 import {
 	CloudCostPersistenceError,
 	type CostServiceLink,
@@ -94,25 +98,31 @@ export class CostServiceLinksService extends Context.Service<
 						yield* db.execute(
 							Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('cost_service_links'))`,
 						)
-						const [held] = yield* db.run(
+						const held = yield* db.run(
 							PG.from(CostServiceLinks)
-								.select(() => ({ count: PG.count() }))
+								.select("match", "value", "serviceName")
 								.where(($) => [$.orgId.eq(orgId)]),
 						)
-						const [existing] = yield* db.run(
-							PG.from(CostServiceLinks)
-								.select("id")
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.match.eq(input.match),
-									$.value.eq(input.value),
-								])
-								.limit(1),
+						// Moving a held value to another service adds no link: it replaces that one.
+						const others = Arr.filter(
+							held,
+							(link) => !(link.match === input.match && link.value === input.value),
 						)
-						// Moving a held value to another service adds no link.
-						if (existing === undefined && (held?.count ?? 0) >= COST_SERVICE_LINKS_MAX) {
+						if (others.length === held.length && held.length >= COST_SERVICE_LINKS_MAX) {
 							return yield* new CostServiceLinkLimitError({
 								message: `An organization can hold at most ${COST_SERVICE_LINKS_MAX} service links.`,
+							})
+						}
+						// Every read by service inlines all the links: together they must fit its query.
+						const bytes = Arr.reduce(
+							others,
+							costServiceLinkBytes(input),
+							(sum, link) => sum + costServiceLinkBytes(link),
+						)
+						if (bytes > COST_SERVICE_LINKS_MAX_BYTES) {
+							return yield* new CostServiceLinkLimitError({
+								message:
+									"The organization's service links are too long in total. Remove a link, or use shorter names.",
 							})
 						}
 						const [saved] = yield* db.run(

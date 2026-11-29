@@ -13,7 +13,10 @@ import { Chdb } from "@maple/local-server/chdb"
 import { OrgId } from "@maple/domain"
 import {
 	COST_FILTER_MAX_VALUE_LENGTH,
+	COST_FILTER_MAX_VALUES,
 	COST_SERVICE_LINKS_MAX,
+	COST_SERVICE_LINKS_MAX_BYTES,
+	costServiceLinkBytes,
 	COST_SERVICE_NAME_MAX_LENGTH,
 	type CostServiceLinkRule,
 	sqlLiteralBytes,
@@ -277,6 +280,41 @@ describeWithChdb("cost by service on chDB", () => {
 		).toBe(true)
 		const compiled = CH.compileUnsafe(
 			CH.costTotalsQuery({ serviceLinks: atCap, values: { service: ["storefront"] }, currency: "USD" }),
+			params,
+		)
+		expect(new TextEncoder().encode(compiled.sql).length).toBeLessThan(262_144)
+		expect(() => db.query(normalizeSqlForClickHouseClient(compiled.sql))).not.toThrow()
+	})
+	test("links at their byte budget and every filter at its cap still fit one read", () => {
+		// The links an org can save before the budget refuses one: distinct 250-byte values, long names.
+		const candidates = Arr.makeBy(COST_SERVICE_LINKS_MAX, (i) => ({
+			match: "resource" as const,
+			value: Str.padEnd(250, "v")(`res-${i}-`),
+			serviceName: Str.padEnd(COST_SERVICE_NAME_MAX_LENGTH, "s")(`svc-${i}-`),
+		}))
+		const atBudget = Arr.reduce(candidates, Arr.empty<CostServiceLinkRule>(), (kept, link) =>
+			Arr.reduce(kept, costServiceLinkBytes(link), (sum, held) => sum + costServiceLinkBytes(held)) <=
+			COST_SERVICE_LINKS_MAX_BYTES
+				? [...kept, link]
+				: kept,
+		)
+		// Every dimension filtered by as many values, as long, as a read takes.
+		const full = (dimension: string) =>
+			Arr.makeBy(COST_FILTER_MAX_VALUES, (i) =>
+				Str.padEnd(COST_FILTER_MAX_VALUE_LENGTH, "f")(`${dimension}-${i}-`),
+			)
+		const values = {
+			provider: full("provider"),
+			account: full("account"),
+			cloud_service: full("cloud_service"),
+			service_category: full("service_category"),
+			usage_type: full("usage_type"),
+			region: full("region"),
+			resource: full("resource"),
+			service: full("service"),
+		}
+		const compiled = CH.compileUnsafe(
+			CH.costTotalsQuery({ serviceLinks: atBudget, values, currency: "USD" }),
 			params,
 		)
 		expect(new TextEncoder().encode(compiled.sql).length).toBeLessThan(262_144)

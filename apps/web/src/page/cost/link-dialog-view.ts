@@ -84,7 +84,9 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ slotId: strin
 						placeholder: "checkout-api",
 						emptyText: AsyncData.isLoading(model.services)
 							? "Reading your services"
-							: "No traced service matches. Press Enter to use it as typed",
+							: AsyncData.isFailure(model.services)
+								? "Couldn't read your services. Any name still works: press Enter to use it as typed"
+								: "No traced service matches. Press Enter to use it as typed",
 						hasStartAddon: false,
 						hasClear: true,
 						toView: ({ field: control, rest }) =>

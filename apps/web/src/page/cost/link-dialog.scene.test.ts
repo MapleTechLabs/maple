@@ -359,4 +359,23 @@ describe("linking cost to a service", () => {
 		const answered = pageUpdate(unread, Message.ClickedRetry())
 		expect(Arr.map(answered.commands ?? [], ({ name }) => name)).not.toContain("FetchCostServiceLinks")
 	})
+	test("a failed read of the service names says so, and the next open reads them again", () => {
+		const failed = fold(populated({ groupBy: "resource" }), [
+			Message.ClickedLinkRow({ target: DOCS_TARGET }),
+			Message.GotLinkDialogMessage({
+				message: LinkDialog.Message.CompletedFetchServices({
+					result: Result.fail(toLoadFailure("unread")),
+				}),
+			}),
+		])
+		const reopened = pageUpdate(failed, Message.ClickedLinkRow({ target: DOCS_TARGET }))
+		expect(Arr.map(reopened.commands ?? [], ({ name }) => name)).toContain("FetchCostLinkServiceNames")
+		const answered = fold(reopened.model, [
+			Message.GotLinkDialogMessage({
+				message: LinkDialog.Message.CompletedFetchServices({ result: Result.succeed(["docs-site"]) }),
+			}),
+		])
+		const again = pageUpdate(answered, Message.ClickedLinkRow({ target: DOCS_TARGET }))
+		expect(Arr.map(again.commands ?? [], ({ name }) => name)).not.toContain("FetchCostLinkServiceNames")
+	})
 })

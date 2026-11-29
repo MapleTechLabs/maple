@@ -1,7 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { COST_SERVICE_LINKS_MAX } from "@maple/domain/cost"
 import { CostServiceLinkId, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Option, Result, Schema, String as Str } from "effect"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CostServiceLinksService } from "./CostServiceLinksService"
 
@@ -131,6 +131,55 @@ describe("CostServiceLinksService", () => {
 					1,
 				)
 				assert.isTrue(Schema.is(CostServiceLinkId)(moved.id))
+			}),
+		)
+	})
+	it.effect("refuses a link that would take the org's links past their byte budget in a read", () => {
+		const testDb = createTestDb(trackedDbs)
+		return withService(
+			testDb,
+			Effect.gen(function* () {
+				// 290 links of 300-byte values and 20-byte names: about 93 KiB, just under the 96 KiB budget.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO cost_service_links (id, org_id, match, value, service_name, created_at, updated_at, updated_by)
+						 SELECT gen_random_uuid()::text, $1, 'resource', rpad('res_' || n, 300, 'x'), rpad('svc_' || n, 20, 'x'), now(), now(), $2
+						 FROM generate_series(1, 290) AS n`,
+						[orgId, userId],
+					),
+				)
+				const links = yield* CostServiceLinksService
+				const long = { match: "resource" as const, serviceName: Str.padEnd(20, "x")("svc_new") }
+				// Room for a few more, then none.
+				const results = yield* Effect.forEach(
+					Arr.makeBy(20, (i) => i),
+					(i) =>
+						Effect.result(
+							links.put(orgId, { ...long, value: Str.padEnd(300, "x")(`new_${i}`) }, userId),
+						),
+				)
+				const refused = Arr.filter(results, Result.isFailure)
+				assert.isAbove(refused.length, 0)
+				assert.isBelow(refused.length, results.length)
+				const firstRefusal = Arr.findFirstIndex(results, Result.isFailure)
+				// Once refused, every later one is too: the budget only fills.
+				assert.isTrue(
+					Arr.every(
+						Arr.drop(
+							results,
+							Option.getOrElse(firstRefusal, () => 0),
+						),
+						Result.isFailure,
+					),
+				)
+				// Moving a held value to another service still works at the budget.
+				const moved = yield* links.put(
+					orgId,
+					{ match: "resource", value: Str.padEnd(300, "x")("res_1"), serviceName: "other" },
+					userId,
+				)
+				assert.strictEqual(moved.serviceName, "other")
 			}),
 		)
 	})

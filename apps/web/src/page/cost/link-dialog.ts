@@ -119,7 +119,8 @@ const liftDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Retur
 /** Opens on `target`, its current service filled in; the service names are read once. */
 export const open = (model: Model, target: LinkTarget): Return => {
 	const fresh = init(model.dialog.id)
-	const isFirstOpen = AsyncData.isIdle(model.services)
+	// Read once, and again after a read that failed: a passing outage must not leave no suggestions.
+	const isFirstOpen = AsyncData.isIdle(model.services) || AsyncData.isFailure(model.services)
 	const opened = liftDialog(
 		{
 			...fresh,

@@ -88,6 +88,12 @@ export type CostLinkMatch = typeof CostLinkMatch.Type
 export const COST_SERVICE_LINKS_MAX = 500
 
 /**
+ * The most an org's links may take in a read's SQL, escaped (`costServiceLinkBytes`): 96 KiB, so
+ * with the filters a read also inlines it stays well under ClickHouse's 256 KiB `max_query_size`.
+ */
+export const COST_SERVICE_LINKS_MAX_BYTES = 96 * 1024
+
+/**
  * The longest service name a link takes, in UTF-8 bytes. With `COST_SERVICE_LINKS_MAX` values of
  * `COST_FILTER_MAX_VALUE_LENGTH` bytes, it keeps a read's inlined links under ClickHouse's 256 KiB
  * `max_query_size`, which counts bytes.
@@ -119,6 +125,10 @@ export const costLinkText = (maxBytes: number) =>
 			(!Str.includes("\u0000")(text) && sqlLiteralBytes(text) <= maxBytes) ||
 			`Expected at most ${maxBytes} bytes of text once escaped, with no NUL character`,
 	)
+
+/** What one link takes in a read's SQL: its value and service as escaped literals, quotes and separators. */
+export const costServiceLinkBytes = (link: Readonly<{ value: string; serviceName: string }>): number =>
+	sqlLiteralBytes(link.value) + sqlLiteralBytes(link.serviceName) + 8
 
 /** A telemetry service as `cost_daily` and the trace tables name it. */
 export const CostServiceName = Schema.Trim.check(
