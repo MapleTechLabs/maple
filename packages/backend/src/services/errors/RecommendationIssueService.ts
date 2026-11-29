@@ -287,7 +287,7 @@ export class RecommendationIssueService extends Context.Service<
 					id,
 					from,
 					to,
-					message: `A ${from} recommendation cannot be ${to === "open" ? "reopened" : "dismissed"}.`,
+					message: `This recommendation is ${from}, so it cannot be ${to === "open" ? "reopened" : "dismissed"}.`,
 				})
 			// A repeated request (a double click, a retry) finds the issue already there.
 			if (current.status === to) return yield* listResponse(orgId)
