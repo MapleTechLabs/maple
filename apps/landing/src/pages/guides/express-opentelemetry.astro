@@ -1,0 +1,688 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "setup", text: "Install and minimal setup" },
+    { depth: 3, slug: "load-first", text: "Load it before Express" },
+    { depth: 3, slug: "esm", text: "ES modules and the loader hook" },
+    { depth: 3, slug: "commonjs", text: "CommonJS and zero-code" },
+    { depth: 2, slug: "express-versions", text: "Express 4 vs Express 5" },
+    { depth: 2, slug: "middleware-spans", text: "Middleware span noise" },
+    { depth: 2, slug: "route-names", text: "Route names and http.route" },
+    { depth: 2, slug: "client-spans", text: "Postgres, Redis and fetch spans" },
+    { depth: 2, slug: "custom-spans", text: "Custom spans and errors" },
+    { depth: 2, slug: "logs", text: "Logs with trace_id" },
+    { depth: 2, slug: "production", text: "Production config" },
+    { depth: 3, slug: "shutdown", text: "Flush on shutdown" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const install = String.raw`npm install @opentelemetry/api \
+  @opentelemetry/sdk-node \
+  @opentelemetry/auto-instrumentations-node`;
+
+const instrumentationEsm = String.raw`// instrumentation.mjs
+import { register } from "node:module";
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
+
+// Lets instrumentations patch packages loaded with import.
+register("@opentelemetry/instrumentation/hook.mjs", import.meta.url);
+
+const sdk = new NodeSDK({
+  instrumentations: [getNodeAutoInstrumentations()],
+});
+sdk.start();`;
+
+const appEsm = String.raw`// app.mjs
+import express from "express";
+
+const app = express();
+app.use(express.json());
+
+const orders = express.Router();
+orders.get("/:id", (req, res) => {
+  res.json({ id: req.params.id, status: "paid" });
+});
+app.use("/orders", orders);
+
+app.listen(3000, () => console.log("listening on :3000"));`;
+
+const runEsm = String.raw`OTEL_SERVICE_NAME=checkout \
+OTEL_TRACES_EXPORTER=console \
+OTEL_METRICS_EXPORTER=none \
+OTEL_LOGS_EXPORTER=none \
+node --import ./instrumentation.mjs app.mjs`;
+
+const serverSpan = String.raw`{
+  instrumentationScope: { name: '@opentelemetry/instrumentation-http', version: '0.301.2' },
+  traceId: '4871f3a2309c625fe9e10522dce0a00b',
+  parentSpanContext: undefined,
+  name: 'GET /orders/:id',
+  id: 'ce41e47c576883eb',
+  kind: 1,
+  duration: 2993.834,
+  attributes: {
+    'http.request.method': 'GET',
+    'url.scheme': 'http',
+    'server.address': 'localhost',
+    'url.path': '/orders/42',
+    'server.port': 3000,
+    'http.response.status_code': 200,
+    'http.route': '/orders/:id'
+  },
+  status: { code: 0 }
+}`;
+
+const instrumentationCjs = String.raw`// instrumentation.cjs
+const { NodeSDK } = require("@opentelemetry/sdk-node");
+const { getNodeAutoInstrumentations } = require("@opentelemetry/auto-instrumentations-node");
+
+const sdk = new NodeSDK({
+  instrumentations: [getNodeAutoInstrumentations()],
+});
+sdk.start();
+
+// Run with: node --require ./instrumentation.cjs app.cjs`;
+
+const zeroCode = String.raw`# CommonJS: no instrumentation file at all
+node --require @opentelemetry/auto-instrumentations-node/register app.js
+
+# ES modules: the register entry does not install the loader hook, so add it
+node --experimental-loader=@opentelemetry/instrumentation/hook.mjs \
+  --import @opentelemetry/auto-instrumentations-node/register app.mjs`;
+
+const spansExpress4 = String.raw`GET /orders/:id                      http     SERVER
+  middleware - query                 express
+  middleware - expressInit           express
+  middleware - jsonParser            express
+  router - /:id                      express
+  request handler - /orders/:id      express`;
+
+const quietConfig = String.raw`const off = { enabled: false };
+
+const sdk = new NodeSDK({
+  instrumentations: [
+    getNodeAutoInstrumentations({
+      // Keep the request handler span, drop middleware and router spans.
+      "@opentelemetry/instrumentation-express": {
+        ignoreLayersType: ["middleware", "router"],
+      },
+      // Express 5 routes through the router package, which adds its own spans.
+      "@opentelemetry/instrumentation-router": off,
+      // Socket and DNS spans under every outgoing call.
+      "@opentelemetry/instrumentation-net": off,
+      "@opentelemetry/instrumentation-dns": off,
+      // No traces for health checks.
+      "@opentelemetry/instrumentation-http": {
+        ignoreIncomingRequestHook: (req) => req.url === "/healthz",
+      },
+    }),
+  ],
+});`;
+
+const clientHandler = String.raw`app.get("/orders/:id", async (req, res) => {
+  const cached = await redis.get("order:" + req.params.id);
+  if (cached) return res.json(JSON.parse(cached));
+
+  const { rows } = await pool.query("SELECT id, status FROM orders WHERE id = $1", [req.params.id]);
+  if (rows.length === 0) return res.status(404).json({ error: "not found" });
+
+  const rate = await fetch("http://localhost:3001/rates/EUR").then((r) => r.json());
+  logger.info({ orderId: rows[0].id }, "order loaded");
+  res.json({ ...rows[0], rate });
+});`;
+
+const customSpan = String.raw`import { trace, SpanStatusCode } from "@opentelemetry/api";
+
+const tracer = trace.getTracer("checkout");
+
+function priceOrder(order) {
+  return tracer.startActiveSpan("price order", async (span) => {
+    try {
+      span.setAttribute("order.items", order.items.length);
+      if (order.items.length === 0) throw new Error("order has no items");
+      return order.items.length * 10;
+    } catch (err) {
+      span.recordException(err);
+      span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
+      throw err;
+    } finally {
+      span.end();
+    }
+  });
+}
+
+app.post("/orders", async (req, res) => {
+  const total = await priceOrder(req.body);
+  // Attributes on the span that is already active, without a new span.
+  trace.getActiveSpan()?.setAttribute("order.total", total);
+  res.status(201).json({ total });
+});`;
+
+const errorMiddleware = String.raw`// Registered after every route.
+app.use((err, req, res, next) => {
+  const span = trace.getActiveSpan();
+  span?.recordException(err);
+  span?.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
+  logger.error({ err }, "request failed");
+  res.status(500).json({ error: "internal error" });
+});`;
+
+const pinoLine = String.raw`{"level":30,"time":1795912095881,"pid":75318,"hostname":"web-1","trace_id":"23b362eb558110c9a5e0d3a7842cb8e8","span_id":"e15a57817287c22f","trace_flags":"01","orderId":42,"msg":"order loaded"}`;
+
+const winstonLine = String.raw`{"level":"info","message":"order loaded","orderId":"42","span_id":"e5b3e8e8ed5f9614","trace_flags":"01","trace_id":"de4ace66927189a847475816e7c5f265"}`;
+
+const prodEnv = String.raw`export OTEL_SERVICE_NAME="checkout"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=1.4.2"
+
+# Where the data goes. The SDK appends /v1/traces, /v1/metrics and /v1/logs.
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4318"
+export OTEL_EXPORTER_OTLP_COMPRESSION="gzip"
+
+# Keep 10% of new traces, and follow the caller's decision when there is one.
+export OTEL_TRACES_SAMPLER="parentbased_traceidratio"
+export OTEL_TRACES_SAMPLER_ARG="0.1"
+
+# Resource detectors to run. Leaving out "process" keeps command-line
+# arguments out of your telemetry.
+export OTEL_NODE_RESOURCE_DETECTORS="env,host,os,serviceinstance"`;
+
+const sdkExport = String.raw`// instrumentation.mjs: export the SDK so the app can shut it down
+export const sdk = new NodeSDK({
+  instrumentations: [getNodeAutoInstrumentations()],
+});
+sdk.start();`;
+
+const shutdown = String.raw`// app.mjs
+import { sdk } from "./instrumentation.mjs";
+
+const server = app.listen(3000, () => console.log("listening on :3000"));
+
+process.on("SIGTERM", () => {
+  // Exit anyway if draining or the export hangs.
+  setTimeout(() => process.exit(1), 10_000).unref();
+  // Stop accepting requests, let open ones finish, then flush telemetry.
+  server.close(async () => {
+    await sdk.shutdown().catch((err) => console.error("OpenTelemetry shutdown failed", err));
+    process.exit(0);
+  });
+});`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME="checkout"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+
+node --import ./instrumentation.mjs app.mjs`;
+
+// Figure data: names, counts and timings are from the runs described in the text.
+const loadOrders = [
+    {
+        label: "node --import ./instrumentation.mjs app.mjs",
+        color: "var(--success)",
+        steps: [["SDK starts", "hooks installed first"], ["app.mjs loads", "express, http, pg get patched"], ["Request", "GET /orders/:id, 8 spans"]],
+    },
+    {
+        label: "--import, but no register() hook (ES modules)",
+        color: "var(--warning)",
+        steps: [["SDK starts", "require hook only"], ["app.mjs loads", "http patched, express is not"], ["Request", "span named GET, no http.route"]],
+    },
+    {
+        label: 'import "./instrumentation.mjs" below import express',
+        color: "var(--destructive)",
+        steps: [["app.mjs loads", "express, http load unpatched"], ["SDK starts", "nothing left to wrap"], ["Request", "200 OK, 0 spans, no warning"]],
+    },
+];
+
+const scopes: Record<string, string> = { http: "var(--chart-1)", express: "var(--chart-2)", router: "var(--chart-4)" };
+const spanTree: Array<[number, string, string]> = [
+    [0, "GET /orders/:id", "http"],
+    [1, "middleware - patched", "router"],
+    [2, "middleware - jsonParser", "express"],
+    [1, "middleware - patched", "router"],
+    [2, "router - /:id", "express"],
+    [2, "middleware - patched", "router"],
+    [3, "request handler", "express"],
+    [4, "request handler - /orders/:id", "router"],
+];
+const quietTree: Array<[number, string, string]> = [
+    [0, "GET /orders/:id", "http"],
+    [1, "request handler", "express"],
+];
+
+const kinds: Record<string, { label: string; color: string }> = {
+    server: { label: "server", color: "var(--chart-1)" },
+    handler: { label: "handler", color: "var(--chart-2)" },
+    redis: { label: "Redis", color: "var(--chart-5)" },
+    pg: { label: "Postgres", color: "var(--chart-3)" },
+    fetch: { label: "fetch", color: "var(--chart-4)" },
+};
+// depth, span name, start offset (ms), duration (ms), kind
+const waterfall: Array<[number, string, number, number, string]> = [
+    [0, "GET /orders/:id", 0, 52.8, "server"],
+    [1, "request handler", 2, 51.3, "handler"],
+    [2, "get", 2, 0.6, "redis"],
+    [2, "pg-pool.connect", 3, 17.7, "pg"],
+    [3, "pg.connect", 4, 16.2, "pg"],
+    [2, "pg.query:SELECT postgres", 22, 5.4, "pg"],
+    [2, "GET", 31, 16.4, "fetch"],
+];
+
+const faqs = [
+    {
+        question: "How do I add OpenTelemetry to an Express app?",
+        answer:
+            "Install @opentelemetry/sdk-node and @opentelemetry/auto-instrumentations-node, start a NodeSDK in its own file, and load that file before the app: node --import ./instrumentation.mjs app.mjs for ES modules, node --require ./instrumentation.cjs app.cjs for CommonJS. Every request then gets a server span named after the route, with child spans for database and HTTP calls.",
+    },
+    {
+        question: "Does OpenTelemetry support Express 5?",
+        answer:
+            "Yes. @opentelemetry/instrumentation-express supports express >=4.0.0 <6. Express 5 moved routing into the router package, which has its own instrumentation in the auto-instrumentations bundle, so an Express 5 app gets spans from both unless you disable one.",
+    },
+    {
+        question: "Why does my Express app produce no spans?",
+        answer:
+            "Almost always the SDK started after express and http were loaded, so there was nothing left to patch. Move the SDK into its own file and load it with --import or --require. In an ES module app you also need the loader hook from @opentelemetry/instrumentation/hook.mjs, and a bundled server needs express and the other instrumented packages marked as external.",
+    },
+    {
+        question: "How do I disable Express middleware spans in OpenTelemetry?",
+        answer:
+            "Pass ignoreLayersType: [\"middleware\", \"router\"] to @opentelemetry/instrumentation-express. On Express 5, also set enabled: false on @opentelemetry/instrumentation-router. The server span keeps its route name and http.route attribute.",
+    },
+    {
+        question: "How do I get trace_id in Express logs?",
+        answer:
+            "Log with Pino or Winston. The auto-instrumentations bundle includes instrumentations for both that add trace_id, span_id and trace_flags to every record written while a span is active, with no change to your logging calls.",
+    },
+    {
+        question: "What is the difference between auto-instrumentation and manual instrumentation in Express?",
+        answer:
+            "Auto-instrumentation patches libraries as they load, so Express routes, http, database drivers and fetch produce spans with no code changes. Manual instrumentation is code you write with @opentelemetry/api, such as tracer.startActiveSpan around a function, to see inside your own logic. Most apps use both: auto-instrumentation for requests and outgoing calls, manual spans for the business steps that matter.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="OpenTelemetry Express: tracing for Express 4 and 5 | Maple"
+    description="OpenTelemetry in Express 4 and 5: Node.js tracing with auto-instrumentation, ESM loading, route names, Postgres and Redis spans, trace_id logs. Tested code."
+    title="OpenTelemetry for Express: tracing a Node.js app"
+    lede="A working setup for Express 4 and 5, then the parts the quickstarts skip: load order, ES modules, middleware span noise, route names, trace IDs in logs and flushing on shutdown. Tested with Express 4.22 and 5.3 and OpenTelemetry JS SDK 0.301 (November 2026)."
+    category="Frameworks"
+    readMinutes={11}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section id="setup" class="scroll-mt-24">
+        <h2>Install and minimal setup</h2>
+        <p>
+            Tracing an Express app with <strong>OpenTelemetry</strong> takes two packages and one file that Node loads before your app. The same setup gives you distributed tracing once the services it calls are instrumented too.
+        </p>
+        <Code code={install} lang="shell" />
+        <ul class="guide-list">
+            <li><code>@opentelemetry/sdk-node</code> is the SDK: tracer, exporters and context tracking.</li>
+            <li><code>@opentelemetry/auto-instrumentations-node</code> bundles instrumentations for Express, <code>http</code>, <code>pg</code>, Redis clients, <code>fetch</code>, Pino, Winston and about 30 other libraries.</li>
+            <li><code>@opentelemetry/api</code> is what your own code imports to create spans.</li>
+        </ul>
+        <p>The SDK goes in a file of its own:</p>
+        <Code code={instrumentationEsm} lang="javascript" />
+        <p>The app needs no changes:</p>
+        <Code code={appEsm} lang="javascript" />
+        <p>Run it with the console exporter, so you see spans without a backend:</p>
+        <Code code={runEsm} lang="shell" />
+        <p>
+            Request <code>http://localhost:3000/orders/42</code> and the process prints one object per span. This is the server span, with the resource block removed:
+        </p>
+        <Code code={serverSpan} output />
+        <p>
+            <code>kind: 1</code> is a server span and <code>parentSpanContext: undefined</code> makes it the trace root. The name and <code>http.route</code> hold the route pattern, not the URL, so every order groups under one operation.
+        </p>
+        <div class="guide-callout">
+            <p class="guide-kicker">Node.js version</p>
+            <p>As of November 2026 the current line (<code>sdk-node</code> 0.300+, <code>auto-instrumentations-node</code> 0.82+) needs Node.js 22.15 or newer. On Node.js 18.19+ or 20.6+, pin <code>@opentelemetry/sdk-node@0.223</code> with <code>@opentelemetry/auto-instrumentations-node@0.81</code>, the last line that supports them.</p>
+        </div>
+
+        <h3 id="load-first" class="scroll-mt-24">Load it before Express</h3>
+        <p>
+            Instrumentation wraps a module's functions at the moment the module loads. If <code>express</code> or <code>http</code> is already loaded when the SDK starts, there is nothing left to wrap.
+        </p>
+        <figure class="dia" aria-label="Three start-up orders and what each one records. First: node --import ./instrumentation.mjs app.mjs. The SDK starts and installs its hooks, then app.mjs loads and express, http and pg are patched, and a request to GET /orders/:id produces 8 spans. Second: --import without the register() loader hook in an ES module app. The SDK starts with the require hook only, app.mjs loads with http patched but express not, and the request produces a span named GET with no http.route. Third: importing the instrumentation file below the express import. app.mjs loads express and http unpatched, the SDK starts with nothing left to wrap, and the request returns 200 with 0 spans and no warning.">
+            <svg viewBox="0 0 760 318" aria-hidden="true">
+                <defs>
+                    <marker id="dia-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                        <path d="M0,0 L8,4 L0,8 z" class="dia__arrowhead" />
+                    </marker>
+                </defs>
+                {loadOrders.map((row, i) => (
+                    <g transform={`translate(0 ${i * 108})`} style={`--c: ${row.color}`}>
+                        <text x="0" y="13" class="dia__mono dia__mono--strong">{row.label}</text>
+                        {row.steps.map(([title, sub], j) => (
+                            <>
+                                <rect x={j * 270} y="24" width="220" height="62" rx="8" class:list={["dia__box", j === 2 && "dia__box--result"]} />
+                                <text x={j * 270 + 110} y="50" text-anchor="middle" class="dia__title">{title}</text>
+                                <text x={j * 270 + 110} y="70" text-anchor="middle" class:list={["dia__mono", j === 2 && "dia__mono--c"]}>{sub}</text>
+                                {j < 2 && <line x1={j * 270 + 224} y1="55" x2={j * 270 + 264} y2="55" marker-end="url(#dia-arrow)" class="dia__line" />}
+                            </>
+                        ))}
+                    </g>
+                ))}
+            </svg>
+            <figcaption>The same Express 5 app started three ways. Only the first records the route.</figcaption>
+        </figure>
+        <p>
+            The bottom row fails silently. An import at the top of <code>app.mjs</code> is not safe either: imports are hoisted, and a formatter or bundler may reorder them.
+        </p>
+        <p>
+            <code>--import</code> and <code>--require</code> run the file before the entry point is read. If you cannot change the start command, set <code>NODE_OPTIONS="--import ./instrumentation.mjs"</code>.
+        </p>
+
+        <h3 id="esm" class="scroll-mt-24">ES modules and the loader hook</h3>
+        <p>
+            Node has two module loaders. Packages loaded with <code>require()</code> are patched through a require hook that needs no setup. Packages loaded with <code>import</code> need a loader hook, which is the <code>register()</code> line in the file above.
+        </p>
+        <p>
+            Leaving it out half works, which makes it hard to spot. <code>http</code> and everything Express loads with <code>require()</code> are patched, but the <code>express</code> your code imported is not. That is the middle row of the figure.
+        </p>
+        <p>
+            The flag <code>--experimental-loader=@opentelemetry/instrumentation/hook.mjs</code> does the same job, and Node 24 prints an <code>ExperimentalWarning</code> that recommends <code>register()</code>.
+        </p>
+
+        <h3 id="commonjs" class="scroll-mt-24">CommonJS and zero-code</h3>
+        <p>A CommonJS app uses the same SDK without the hook, loaded with <code>--require</code>:</p>
+        <Code code={instrumentationCjs} lang="javascript" />
+        <p>
+            If the defaults are enough, skip the file. The bundle's <code>register</code> entry starts the SDK from environment variables:
+        </p>
+        <Code code={zeroCode} lang="shell" />
+        <p>
+            It takes no instrumentation options, so the noise settings below need the file. <code>OTEL_NODE_DISABLED_INSTRUMENTATIONS</code> still turns whole instrumentations off.
+        </p>
+    </section>
+
+    <section id="express-versions" class="scroll-mt-24">
+        <h2>Express 4 vs Express 5</h2>
+        <p>
+            Both major versions work with the setup above (<code>@opentelemetry/instrumentation-express</code> supports <code>express</code> <code>&gt;=4.0.0 &lt;6</code>), but they do not produce the same trace.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>Express 4</th><th>Express 5</th></tr></thead>
+                <tbody>
+                    <tr><td>Spans for the sample request</td><td>6</td><td>8</td></tr>
+                    <tr><td>Built-in middleware spans</td><td><code>query</code> and <code>expressInit</code> on every request</td><td>None</td></tr>
+                    <tr><td>Which instrumentations emit</td><td><code>express</code></td><td><code>express</code> and <code>router</code></td></tr>
+                    <tr><td>Rejected promise in an <code>async</code> handler</td><td>Never reaches Express: call <code>next(err)</code> yourself</td><td>Goes to the error middleware, and the handler span is marked as an error</td></tr>
+                    <tr><td>Server span name and <code>http.route</code></td><td><code>GET /orders/:id</code></td><td><code>GET /orders/:id</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>The sample request on Express 4.22:</p>
+        <Code code={spansExpress4} output />
+        <p>
+            Express 5 moved routing into the standalone <code>router</code> package, which has its own instrumentation in the bundle. Both fire, so each layer is reported twice. The router's copy is named <code>middleware - patched</code>, after the wrapper function it sees. The next figure shows all 8 spans.
+        </p>
+    </section>
+
+    <section id="middleware-spans" class="scroll-mt-24">
+        <h2>Middleware span noise</h2>
+        <p>
+            A span per middleware sounds useful and rarely is, and two options remove them without losing the route name.
+        </p>
+        <figure class="dia" aria-label="The span tree of one GET /orders/42 request on Express 5, before and after the configuration. With defaults there are 8 spans: the http server span GET /orders/:id, then middleware - patched from the router instrumentation, middleware - jsonParser from the express instrumentation, a second middleware - patched, router - /:id from express, a third middleware - patched, request handler from express, and request handler - /orders/:id from router. With the config there are 2 spans: GET /orders/:id from http and request handler from express.">
+            <svg viewBox="0 0 760 268" aria-hidden="true">
+                <rect x="0.5" y="0.5" width="449" height="267" rx="8" class="dia__panel" />
+                <text x="16" y="27" class="dia__title">Express 5, defaults</text>
+                <text x="434" y="27" text-anchor="end" class="dia__mono dia__mono--strong">8 spans</text>
+                {spanTree.map(([depth, name, scope], i) => (
+                    <g transform={`translate(${16 + depth * 16} ${52 + i * 24})`} style={`--c: ${scopes[scope]}`}>
+                        <rect x="0" y="-9" width="8" height="8" rx="2" class="dia__dot" />
+                        <text x="16" y="0" class="dia__mono dia__mono--name">{name}</text>
+                        <text x={418 - depth * 16} y="0" text-anchor="end" class="dia__mono dia__mono--c">{scope}</text>
+                    </g>
+                ))}
+                <rect x="470.5" y="0.5" width="289" height="267" rx="8" class="dia__panel" />
+                <text x="486" y="27" class="dia__title">With the config</text>
+                <text x="744" y="27" text-anchor="end" class="dia__mono dia__mono--strong">2 spans</text>
+                {quietTree.map(([depth, name, scope], i) => (
+                    <g transform={`translate(${486 + depth * 16} ${52 + i * 24})`} style={`--c: ${scopes[scope]}`}>
+                        <rect x="0" y="-9" width="8" height="8" rx="2" class="dia__dot" />
+                        <text x="16" y="0" class="dia__mono dia__mono--name">{name}</text>
+                        <text x={258 - depth * 16} y="0" text-anchor="end" class="dia__mono dia__mono--c">{scope}</text>
+                    </g>
+                ))}
+                <text x="486" y="124" class="dia__mono">name and http.route unchanged</text>
+            </svg>
+            <figcaption>One request, as each instrumentation scope reported it. The right column names the scope that emitted the span.</figcaption>
+        </figure>
+        <p>Middleware spans measure less than they seem to:</p>
+        <ul class="guide-list">
+            <li>A middleware span ends when the middleware calls <code>next()</code>, or when the response closes if it never does.</li>
+            <li>Work awaited before <code>next()</code> is counted. A middleware that waited 50 ms and then called <code>next()</code> got a 50.3 ms span in a test.</li>
+            <li>Work started after <code>next()</code> is not counted.</li>
+            <li>Router spans end as soon as they start. The <code>request handler</code> span runs until the response closes.</li>
+        </ul>
+        <p>
+            The Express instrumentation groups layers into three types: <code>middleware</code>, <code>router</code> and <code>request_handler</code>. <code>ignoreLayersType</code> turns types off. Options are passed per instrumentation, keyed by package name:
+        </p>
+        <Code title="instrumentation.mjs" code={quietConfig} lang="javascript" />
+        <ul class="guide-list">
+            <li><strong>Even fewer spans.</strong> Add <code>"request_handler"</code> to the list and only the server span is left, still named <code>GET /orders/:id</code>.</li>
+            <li><strong>Keep the Express instrumentation on.</strong> It gives the server span its route. With <code>OTEL_NODE_DISABLED_INSTRUMENTATIONS=express,router</code> the request produced a span named <code>GET</code> with no <code>http.route</code>.</li>
+            <li><strong>Drop one layer.</strong> <code>ignoreLayers</code> takes strings, regular expressions or functions matched against the layer's path.</li>
+            <li><strong>Drop whole requests.</strong> <code>ignoreIncomingRequestHook</code> on the HTTP instrumentation skips health checks and static files. An ignored request starts no trace at all.</li>
+        </ul>
+    </section>
+
+    <section id="route-names" class="scroll-mt-24">
+        <h2>Route names and http.route</h2>
+        <p>
+            The server span's name decides how a backend groups your requests. The HTTP instrumentation creates the span before any route has matched and names it after the method. The Express instrumentation records the route as layers match, so the finished span is named <code>GET /orders/:id</code> and carries <code>http.route</code>.
+        </p>
+        <ul class="guide-list">
+            <li><strong>Mounted routers are joined.</strong> A router mounted at <code>/orders</code> with a route <code>/:id</code> reports <code>/orders/:id</code>.</li>
+            <li><strong>Unmatched requests have no route.</strong> A 404 is named <code>GET</code> with no <code>http.route</code>, so bot probes do not create one operation each. Routes missing on matched requests point at the <a href="#esm">loader hook</a>.</li>
+            <li><strong>The raw path is still there.</strong> <code>url.path</code> holds <code>/orders/42</code>. Filter on it, but group and alert on <code>http.route</code>.</li>
+            <li><strong>4xx is not an error.</strong> A server span is marked as an error for 5xx responses only.</li>
+        </ul>
+    </section>
+
+    <section id="client-spans" class="scroll-mt-24">
+        <h2>Postgres, Redis and fetch spans</h2>
+        <p>
+            Outgoing calls get client spans with no code from you. The bundle patches <code>pg</code>, <code>ioredis</code>, <code>redis</code>, <code>mysql2</code>, <code>mongodb</code>, <code>http</code>, and <code>fetch</code> (through <code>@opentelemetry/instrumentation-undici</code>). Take a handler that reads a cache, then a database, then calls another service:
+        </p>
+        <Code code={clientHandler} lang="javascript" />
+        <p>With the quiet config, one request gives this trace:</p>
+        <figure class="dia" aria-label="Waterfall of one GET /orders/42 request, 52.8 milliseconds in total. The server span GET /orders/:id covers the whole request. Under it, the express request handler span takes 51.3 ms. Inside the handler: a Redis get span of 0.6 ms at 2 ms, pg-pool.connect of 17.7 ms starting at 3 ms with a child pg.connect of 16.2 ms, pg.query:SELECT postgres of 5.4 ms starting at 22 ms, and a fetch client span named GET of 16.4 ms starting at 31 ms.">
+            <svg viewBox="0 0 760 252" aria-hidden="true">
+                {[0, 10, 20, 30, 40, 50].map((ms) => (
+                    <>
+                        <line x1={262 + ms * 9} y1="20" x2={262 + ms * 9} y2="216" class="dia__grid" />
+                        <text x={262 + ms * 9} y="12" text-anchor="middle" class="dia__mono">{ms} ms</text>
+                    </>
+                ))}
+                {waterfall.map(([depth, name, start, dur, kind], i) => (
+                    <g transform={`translate(0 ${32 + i * 27})`} style={`--c: ${kinds[kind].color}`}>
+                        <text x={depth * 12} y="12" class="dia__mono dia__mono--name">{name}</text>
+                        <text x="250" y="12" text-anchor="end" class="dia__mono">{dur.toFixed(1)}</text>
+                        <rect x={262 + start * 9} y="1" width={Math.max(dur * 9, 4)} height="14" rx="3" class="dia__bar" />
+                    </g>
+                ))}
+                {Object.values(kinds).map((k, i) => (
+                    <g transform={`translate(${262 + i * 98} 240)`} style={`--c: ${k.color}`}>
+                        <rect x="0" y="-9" width="10" height="10" rx="2" class="dia__bar" />
+                        <text x="16" y="0" class="dia__mono">{k.label}</text>
+                    </g>
+                ))}
+            </svg>
+            <figcaption>Real durations from a local run, in milliseconds. Start offsets are rounded to the millisecond.</figcaption>
+        </figure>
+        <ul class="guide-list">
+            <li><strong>Queries keep their placeholders.</strong> <code>db.query.text</code> is <code>SELECT id, status FROM orders WHERE id = $1</code>, so parameter values stay out of traces. Redis differs: the command text includes the key (<code>get order:42</code>), so keep secrets out of key names.</li>
+            <li><strong>The first query pays for the connection.</strong> <code>pg-pool.connect</code> took 17.7 ms because the pool was empty. On a warm pool it is close to zero. Slow on a busy service, it means requests wait for a free connection: a pool size problem, not a query problem.</li>
+            <li><strong>fetch carries the trace on.</strong> The outgoing request had a <code>traceparent</code> header, so an instrumented rates service continues the same trace. <a href="/guides/opentelemetry-context-propagation">Context propagation</a> covers queues and other transports.</li>
+            <li><strong>Client spans are named after the method.</strong> The <code>fetch</code> span is <code>GET</code>. The target is in <code>url.full</code> and <code>server.address</code>.</li>
+        </ul>
+        <p>
+            Without the two <code>off</code> lines in the config, the trace also had a <code>tcp.connect</code> span under each new connection and a <code>dns.lookup</code> span under the <code>fetch</code> call. Turn them on when you suspect DNS or connection setup.
+        </p>
+    </section>
+
+    <section id="custom-spans" class="scroll-mt-24">
+        <h2>Custom spans and recording errors</h2>
+        <p>
+            Auto-instrumentation shows time spent between your process and the network, not inside your own functions. Wrap the work that matters with <code>tracer.startActiveSpan</code>:
+        </p>
+        <Code code={customSpan} lang="javascript" />
+        <p>
+            The new span is current for everything the callback does, including code after an <code>await</code>, so database spans started inside become its children.
+        </p>
+        <ul class="guide-list">
+            <li><strong>Always end the span.</strong> A span that is never ended is never exported. <code>finally</code> covers both paths.</li>
+            <li><strong>recordException does not set the status.</strong> It adds an <code>exception</code> event with the type, message and stack trace. The span counts as failed only after <code>setStatus</code> with <code>SpanStatusCode.ERROR</code>.</li>
+            <li><strong>Prefer attributes for small facts.</strong> <code>trace.getActiveSpan()?.setAttribute()</code> puts <code>order.total</code> on the span that already exists.</li>
+        </ul>
+        <p>For errors that escape a handler, record them once in the error middleware:</p>
+        <Code code={errorMiddleware} lang="javascript" />
+        <p>
+            On Express 5 the instrumentation already records a thrown or rejected error on the <code>request handler</code> span. The middleware adds it to the span that is active when it runs: the server span when middleware spans are ignored, the error middleware's own span when they are on.
+        </p>
+    </section>
+
+    <section id="logs" class="scroll-mt-24">
+        <h2>Logs with trace_id</h2>
+        <p>
+            The bundle's Pino, Winston and Bunyan instrumentations add the active span's IDs to each record, with no change to your logging calls. The <code>logger.info</code> in the handler above printed:
+        </p>
+        <Code code={pinoLine} output />
+        <p>The same call through Winston's console transport:</p>
+        <Code code={winstonLine} output />
+        <ul class="guide-list">
+            <li><code>trace_id</code> matches the request's trace, so a backend can open the trace from a log line.</li>
+            <li>A record written outside any span, such as a startup message, has no IDs.</li>
+            <li>Each record is also forwarded to the OpenTelemetry Logs SDK, and <code>NodeSDK</code> exports those over OTLP by default. If you already collect stdout, set <code>OTEL_LOGS_EXPORTER=none</code> so lines are not stored twice.</li>
+            <li><code>console.log</code> is not instrumented: no IDs, no export.</li>
+        </ul>
+        <p>
+            For log levels, redaction and request logging with <code>pino-http</code>, see the <a href="/guides/pino-logger">Pino logger guide</a>.
+        </p>
+    </section>
+
+    <section id="production" class="scroll-mt-24">
+        <h2>Production config</h2>
+        <p>
+            Production setup is environment variables only, so one image runs everywhere. Without <code>OTEL_TRACES_EXPORTER=console</code> the SDK sends traces, metrics and logs as OTLP over HTTP (<code>http/protobuf</code>) to <code>http://localhost:4318</code>.
+        </p>
+        <Code code={prodEnv} lang="shell" />
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Setting</th><th>Default</th><th>What to do</th></tr></thead>
+                <tbody>
+                    <tr><td><code>service.name</code></td><td><code>unknown_service:node</code></td><td>Always set it. Add <code>deployment.environment.name</code> and <code>service.version</code> to split environments and compare releases.</td></tr>
+                    <tr><td>Endpoint</td><td><code>http://localhost:4318</code></td><td>A base URL for a <a href="/guides/opentelemetry-collector">Collector</a> or a backend. The <a href="/guides/otlp">OTLP guide</a> covers ports, headers and status codes.</td></tr>
+                    <tr><td>Sampling</td><td>Every trace is kept</td><td><code>parentbased_traceidratio</code> keeps a fraction and follows the caller's decision, so traces stay whole. To keep all errors and slow requests, <a href="/guides/opentelemetry-sampling">sample in a Collector</a>.</td></tr>
+                    <tr><td>Batching</td><td>Export every 5 s or 512 spans, queue of 2048</td><td>Tune with <code>OTEL_BSP_SCHEDULE_DELAY</code>, <code>OTEL_BSP_MAX_EXPORT_BATCH_SIZE</code> and <code>OTEL_BSP_MAX_QUEUE_SIZE</code>. Spans beyond the queue are dropped while an export is stuck.</td></tr>
+                    <tr><td>Resource detectors</td><td><code>env</code>, <code>host</code>, <code>os</code>, <code>process</code>, <code>serviceinstance</code></td><td>Pick with <code>OTEL_NODE_RESOURCE_DETECTORS</code>. <code>process</code> records the full command line, so a secret passed as an argument lands on every span.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            The cloud detectors (<code>aws</code>, <code>gcp</code>, <code>azure</code>, <code>alibaba</code>, <code>container</code>) are opt-in with <code>NodeSDK</code>. The zero-code <code>register</code> entry runs all of them unless you set the variable.
+        </p>
+
+        <h3 id="shutdown" class="scroll-mt-24">Flush spans on shutdown</h3>
+        <p>
+            Batching keeps the newest spans in memory. An orchestrator stops a container with <code>SIGTERM</code>, Node's default is to exit at once, and <code>NodeSDK</code> installs no signal handler. In a test, an app stopped half a second after a request delivered nothing without a handler and its trace with one.
+        </p>
+        <p>
+            Use one handler for the whole process. A second one in the instrumentation file that calls <code>process.exit()</code> would race the server's shutdown and cut off open requests. Export the SDK from the instrumentation file:
+        </p>
+        <Code code={sdkExport} lang="javascript" />
+        <p>Then close the server first and the SDK last, so the final requests' spans are included:</p>
+        <Code code={shutdown} lang="javascript" />
+        <ul class="guide-list">
+            <li><strong>No second SDK.</strong> Node already loaded <code>./instrumentation.mjs</code> for <code>--import</code> and hands the app the same instance.</li>
+            <li><strong>One call flushes everything.</strong> <code>sdk.shutdown()</code> flushes traces, metrics and logs and closes the exporters.</li>
+            <li><strong>The timer is the escape hatch.</strong> A deploy should not hang on an unreachable backend or a connection that never drains.</li>
+            <li><strong>Zero-code still needs a handler.</strong> The <code>register</code> entry calls <code>sdk.shutdown()</code> on <code>SIGTERM</code> but does not exit. In a test the trace was delivered and the process kept running until it was killed.</li>
+        </ul>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems</h2>
+        <p>Most failures are silent, so match the symptom first.</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
+                <tbody>
+                    <tr><td>No spans at all, no error</td><td>The SDK started after <code>express</code> and <code>http</code> were loaded</td><td>Load the file with <code>--import</code> or <code>--require</code></td></tr>
+                    <tr><td>Server spans named <code>GET</code>, no Express spans, ES module app</td><td>No loader hook, so the imported <code>express</code> was not patched</td><td>Add the <code>register()</code> call</td></tr>
+                    <tr><td>Spans in development, none from the built server</td><td>A bundler inlined <code>express</code> and the drivers, so they are never loaded as modules</td><td>Mark instrumented packages as external</td></tr>
+                    <tr><td>Hundreds of <code>fs</code> spans</td><td><code>@opentelemetry/instrumentation-fs</code> is on</td><td>Remove it from the enabled list, or upgrade the bundle</td></tr>
+                    <tr><td>Spans printed locally, nothing in the backend</td><td>Wrong endpoint or header, or the process exits before a flush</td><td>Check the endpoint, then add the <a href="#shutdown">shutdown handler</a></td></tr>
+                    <tr><td>Last requests before each deploy are missing</td><td>No <code>SIGTERM</code> handler</td><td>Call <code>sdk.shutdown()</code></td></tr>
+                    <tr><td>Service named <code>unknown_service:node</code></td><td><code>OTEL_SERVICE_NAME</code> is not set in the process</td><td>Set it where the process starts, not in your shell</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <ul class="guide-list">
+            <li><strong>Turn on SDK logs.</strong> <code>OTEL_LOG_LEVEL=debug</code> prints one line per patched module (<code>@opentelemetry/instrumentation-express Applying instrumentation patch for module on require hook</code>). A missing line means that library loaded before the SDK or through an unhooked loader.</li>
+            <li><strong>fs spans.</strong> Current bundles ship the <code>fs</code> instrumentation disabled. Enabled in a test, it produced 128 spans from one startup and one request, almost all module loading. Older bundles had it on by default.</li>
+            <li><strong>Bundlers.</strong> Code inlined by esbuild or webpack is never loaded as a module, so it is never patched. Keep <code>express</code>, your database drivers and the <code>@opentelemetry</code> packages external.</li>
+            <li><strong>TypeScript.</strong> Compile first and preload the output: <code>node --import ./dist/instrumentation.js dist/app.js</code>. Whether you need the loader hook depends on what the compiler emits. <code>import</code> statements compiled to <code>require()</code> calls are CommonJS. To skip the build step, Node 24's type stripping (<code>node --import ./instrumentation.mts app.mts</code>) and tsx (<code>node --import tsx --import ./instrumentation.ts app.ts</code>) both produced route-named spans in a test.</li>
+        </ul>
+        <p>
+            For Next.js, use <code>instrumentation.ts</code> instead: <a href="/guides/nextjs-opentelemetry">OpenTelemetry in Next.js</a>.
+        </p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            Maple accepts OTLP directly, so the setup above needs no Collector and no code change. Set the endpoint and your ingest key. The Node SDK also has gRPC exporters, so set the protocol explicitly:
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-trace-waterfall.webp" data-zoomable alt="A trace in Maple: a POST /api/checkout request shown as a timeline waterfall of 15 spans across 6 services, with one span marked as an error." width="2880" height="1620" loading="lazy" />
+            <figcaption>The spans from this guide arrive as a waterfall like this one, with each Express route as an operation.</figcaption>
+        </figure>
+        <p>
+            The <a href="/docs/guides/instrumentation-nodejs">Node.js instrumentation docs</a> cover the full setup, including metrics and logs.
+        </p>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-express" target="_blank" rel="noopener noreferrer">@opentelemetry/instrumentation-express: options and supported versions</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/auto-instrumentations-node" target="_blank" rel="noopener noreferrer">@opentelemetry/auto-instrumentations-node: bundled instrumentations and environment variables</a></li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md" target="_blank" rel="noopener noreferrer">OpenTelemetry JS: ECMAScript module support</a></li>
+            <li><a href="https://opentelemetry.io/docs/specs/semconv/http/http-spans/" target="_blank" rel="noopener noreferrer">OpenTelemetry semantic conventions for HTTP spans</a></li>
+            <li><a href="https://expressjs.com/en/guide/migrating-5.html" target="_blank" rel="noopener noreferrer">Express: moving to Express 5</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style>
+    .dia svg { display: block; width: 100%; min-width: 620px; height: auto; }
+    .dia { margin: 1.75rem 0 2rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .dia figcaption { margin-top: 0.9rem; font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+    .dia__box { fill: var(--background); stroke: var(--border); }
+    .dia__box--result { fill: color-mix(in oklab, var(--c) 14%, var(--background)); stroke: var(--c); }
+    .dia__panel { fill: var(--background); stroke: var(--border); }
+    .dia__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .dia__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .dia__mono--strong { fill: color-mix(in oklab, var(--foreground) 80%, var(--background)); }
+    .dia__mono--name { fill: var(--foreground); }
+    .dia__mono--c { fill: color-mix(in oklab, var(--c) 70%, var(--foreground)); }
+    .dia__line { stroke: var(--muted-foreground); stroke-width: 1.5; }
+    .dia__arrowhead { fill: var(--muted-foreground); }
+    .dia__grid { stroke: var(--border); stroke-width: 1; }
+    .dia__dot, .dia__bar { fill: var(--c); }
+</style>

@@ -565,7 +565,7 @@ const articleJsonLd = {
 
                     <h3 id="intercept" class="scroll-mt-24"><span class="sys-dot" style={`--sys: ${systems.stdlib.color}`}></span>Send library logs through Loguru</h3>
                     <p>
-                        Libraries like requests, SQLAlchemy and uvicorn log with the standard <code>logging</code> module, so their lines skip your Loguru sinks. The Loguru docs include a small handler that forwards them. Save it as <code>intercept.py</code>:
+                        Libraries like requests, SQLAlchemy and <a href="/guides/fastapi-opentelemetry">uvicorn</a> log with the standard <code>logging</code> module, so their lines skip your Loguru sinks. The Loguru docs include a small handler that forwards them. Save it as <code>intercept.py</code>:
                     </p>
                     <pre><code set:html={highlight(interceptCode, "python-logging")} /></pre>
                     <p>Import it once, first thing at startup, and lines from Loguru and from libraries come out of the same sinks:</p>

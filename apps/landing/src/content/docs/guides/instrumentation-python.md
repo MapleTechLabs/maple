@@ -127,6 +127,8 @@ With `telemetry.py`, install the instrumentation package for each library you us
 
 ### FastAPI
 
+For native FastAPI telemetry, uvicorn workers and missing spans, see [OpenTelemetry for FastAPI](/guides/fastapi-opentelemetry).
+
 ```bash
 pip install opentelemetry-instrumentation-fastapi
 ```
@@ -242,7 +244,7 @@ import logging
 logging.getLogger(__name__).warning("Payment retry for order %s", order_id)
 ```
 
-The root logger's level still applies. Python defaults it to `WARNING`, so call `logging.getLogger().setLevel(logging.INFO)` to send `INFO` records. `logging.basicConfig(level=...)` does nothing once the root logger has a handler, so after `import telemetry` it no longer sets the level. See [Python logging levels](/guides/python-logging-levels) for per-module and per-handler levels.
+The root logger's level still applies. Python defaults it to `WARNING`, so call `logging.getLogger().setLevel(logging.INFO)` to send `INFO` records. `logging.basicConfig(level=...)` does nothing once the root logger has a handler, so after `import telemetry` it no longer sets the level. See [Python logging levels](/guides/python-logging-levels) for per-module and per-handler levels. For Django projects, see [Django logging](/guides/django-logging).
 
 ## Verify
 

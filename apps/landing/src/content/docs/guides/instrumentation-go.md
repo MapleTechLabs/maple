@@ -303,6 +303,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Call the shutdown function before `main` returns so the batchers flush. Code that calls `os.Exit` or `log.Fatal` skips deferred calls. Register an error handler with `otel.SetErrorHandler` to print export failures.
 
+For handlers, levels and trace IDs on every log line with `log/slog`, see [Go slog: structured logging](/guides/go-slog).
+
 ## Next steps
 
 - [Explore traces](/docs/explore/traces)

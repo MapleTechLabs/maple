@@ -278,6 +278,8 @@ Your service also appears on the **Services** page once its first spans arrive.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Check the startup log for a line from the OpenTelemetry agent; if it is missing, the `-javaagent` flag is not reaching the JVM. Add `-Dotel.javaagent.debug=true` to print spans and export errors.
 
+The [Spring Boot OpenTelemetry guide](/guides/spring-boot-opentelemetry) compares the agent, the OpenTelemetry starter and Micrometer Tracing.
+
 ## Next steps
 
 - [Explore traces](/docs/explore/traces)

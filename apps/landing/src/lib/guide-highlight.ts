@@ -9,6 +9,7 @@ export type GuideLang =
 	| "yaml"
 	| "console"
 	| "python"
+	| "ruby"
 	| "typescript"
 	| "go"
 	| "rust"
@@ -120,6 +121,19 @@ const python = (code: string) =>
 		[/\b(?:Counter|Gauge|Histogram|Summary)\b/y, (m) => span("name", m[0])],
 		[/\b\d+(?:\.\d+)?\b/y, (m) => span("value", m[0])],
 		[/[a-zA-Z_]\w*/y, (m) => escape(m[0])],
+	])
+
+const ruby = (code: string) =>
+	tokenize(code, [
+		[/#.*/y, (m) => span("comment", m[0])],
+		[/"[^"\n]*"|'[^'\n]*'/y, (m) => span("labels", m[0])],
+		[/:[a-zA-Z_]\w*[?!]?/y, (m) => span("value", m[0])],
+		[
+			/\b(?:require|class|module|def|end|do|if|elsif|else|unless|return|yield|begin|rescue|ensure|raise|nil|true|false|self|then|when|case)\b/y,
+			(m) => span("fn", m[0]),
+		],
+		[/\b\d+(?:\.\d+)?\b/y, (m) => span("value", m[0])],
+		[/[a-zA-Z_]\w*[?!]?/y, (m) => escape(m[0])],
 	])
 
 // Terminal sessions: "$ command  # note" lines; every other line is program output.
@@ -303,6 +317,7 @@ export const highlight = (code: string, lang: GuideLang) =>
 		yaml,
 		console: consoleSession,
 		python,
+		ruby,
 		typescript,
 		go,
 		rust,

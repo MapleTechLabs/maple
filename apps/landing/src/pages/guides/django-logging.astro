@@ -1,0 +1,738 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "quick-start", text: "A working LOGGING config" },
+    { depth: 2, slug: "defaults", text: "What Django logs by default" },
+    { depth: 2, slug: "settings", text: "The LOGGING setting" },
+    { depth: 3, slug: "disable-existing-loggers", text: "disable_existing_loggers" },
+    { depth: 3, slug: "log-to-a-file", text: "Log to a file" },
+    { depth: 2, slug: "app-loggers", text: "Logging from your apps" },
+    { depth: 2, slug: "built-in-loggers", text: "Django's built-in loggers" },
+    { depth: 3, slug: "sql", text: "Log SQL queries" },
+    { depth: 2, slug: "json", text: "JSON logs" },
+    { depth: 2, slug: "request-id", text: "Request IDs" },
+    { depth: 2, slug: "trace-id", text: "Trace IDs with OpenTelemetry" },
+    { depth: 2, slug: "gunicorn", text: "Gunicorn" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 3, slug: "logs-not-showing", text: "Logs not showing" },
+    { depth: 3, slug: "duplicate-lines", text: "Duplicated lines" },
+    { depth: 3, slug: "sql-not-showing", text: "SQL logs missing" },
+    { depth: 3, slug: "errors-missing-production", text: "Errors missing in production" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const basicSettings = String.raw`LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {
+            "format": "{asctime} {levelname} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "plain",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "INFO",
+    },
+    "loggers": {
+        # Naming "django" drops its default handlers, so each
+        # record is written once, by the root handler.
+        "django": {"level": "INFO"},
+        "shop": {"level": "DEBUG"},
+    },
+}`;
+
+const basicOutput = String.raw`2026-11-29 00:28:01,469 DEBUG shop.views cart loaded
+2026-11-29 00:28:01,469 INFO shop.views order placed
+2026-11-29 00:28:01,472 INFO django.server "GET /checkout/ HTTP/1.1" 200 24
+2026-11-29 00:28:01,504 ERROR django.request Internal Server Error: /boom/
+Traceback (most recent call last):
+  ...
+RuntimeError: unhandled
+2026-11-29 00:28:01,517 WARNING django.request Not Found: /nope/`;
+
+const fileSettings = String.raw`import os
+
+LOG_LEVEL = os.environ.get("DJANGO_LOG_LEVEL", "INFO")
+
+LOGGING = {
+    # version, formatters and loggers as above
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "plain"},
+        "file": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": BASE_DIR / "logs" / "django.log",
+            "maxBytes": 10 * 1024 * 1024,  # rotate at 10 MB
+            "backupCount": 5,  # keep django.log.1 to django.log.5
+            "formatter": "plain",
+        },
+    },
+    "root": {"handlers": ["console", "file"], "level": LOG_LEVEL},
+}`;
+
+const viewCode = String.raw`import logging
+
+from django.http import JsonResponse
+
+logger = logging.getLogger(__name__)  # "shop.views"
+
+
+def checkout(request):
+    logger.debug("cart loaded")
+    logger.info("order placed", extra={"order_id": 1042, "total": 59.9})
+    return JsonResponse({"ok": True})
+
+
+def refund(request):
+    try:
+        charge_back()
+    except PaymentError:
+        # Logs at ERROR and appends the traceback.
+        logger.exception("refund failed")
+        raise`;
+
+const sqlSettings = String.raw`"loggers": {
+    "django": {"level": "INFO"},
+    "django.db.backends": {"level": "DEBUG"},
+},`;
+
+const sqlOutput = String.raw`2026-11-29 00:25:37,583 DEBUG django.db.backends (0.000) SELECT COUNT(*) AS "__count" FROM "auth_user"; args=(); alias=default`;
+
+const jsonSettings = String.raw`LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {
+            "()": "pythonjsonlogger.json.JsonFormatter",
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+            "rename_fields": {
+                "asctime": "timestamp",
+                "levelname": "level",
+                "name": "logger",
+            },
+        },
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "json"},
+    },
+    "root": {"handlers": ["console"], "level": "INFO"},
+    "loggers": {
+        "django": {"level": "INFO"},
+    },
+}`;
+
+const jsonOutput = String.raw`{"timestamp": "2026-11-29 00:25:46,708", "level": "INFO", "logger": "shop.views", "message": "order placed", "order_id": 1042, "total": 59.9}
+{"timestamp": "2026-11-29 00:25:46,733", "level": "WARNING", "logger": "django.request", "message": "Not Found: /nope/", "request": "<WSGIRequest: GET '/nope/'>", "status_code": 404}`;
+
+const requestIdCode = String.raw`import logging
+import uuid
+from contextvars import ContextVar
+
+from django.core.signals import request_finished
+
+request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+
+
+class RequestIdMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        # Reuse the proxy's ID when there is one.
+        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        request_id_var.set(rid)
+        response = self.get_response(request)
+        response["X-Request-ID"] = rid
+        return response
+
+
+def clear_request_id(sender, **kwargs):
+    request_id_var.set("-")
+
+
+# Fires when the response is closed, after Django has logged it.
+request_finished.connect(clear_request_id)
+
+
+class RequestIdFilter(logging.Filter):
+    def filter(self, record):
+        record.request_id = request_id_var.get()
+        return True`;
+
+const requestIdSettings = String.raw`MIDDLEWARE = [
+    "mysite.logctx.RequestIdMiddleware",  # first, so it wraps everything
+    "django.middleware.security.SecurityMiddleware",
+    # ...
+]
+
+LOGGING = {
+    # version, formatters and root as above
+    "filters": {
+        "request_id": {"()": "mysite.logctx.RequestIdFilter"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "json",
+            "filters": ["request_id"],
+        },
+    },
+}`;
+
+const otelInstall = String.raw`pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http \
+  opentelemetry-instrumentation-django opentelemetry-instrumentation-logging`;
+
+const traceFilter = String.raw`import logging
+
+from opentelemetry import trace
+
+
+class TraceContextFilter(logging.Filter):
+    def filter(self, record):
+        ctx = trace.get_current_span().get_span_context()
+        if ctx.is_valid:
+            record.trace_id = format(ctx.trace_id, "032x")
+            record.span_id = format(ctx.span_id, "016x")
+        return True`;
+
+const traceSettings = String.raw`"filters": {
+    "request_id": {"()": "mysite.logctx.RequestIdFilter"},
+    "trace_context": {"()": "mysite.tracectx.TraceContextFilter"},
+},
+"handlers": {
+    "console": {
+        "class": "logging.StreamHandler",
+        "formatter": "json",
+        "filters": ["request_id", "trace_context"],
+    },
+},`;
+
+const otelRun = String.raw`export DJANGO_SETTINGS_MODULE=mysite.settings
+export OTEL_SERVICE_NAME=shop
+export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+
+opentelemetry-instrument gunicorn mysite.wsgi`;
+
+const traceOutput = String.raw`{"timestamp": "2026-11-29 00:28:20,237", "level": "INFO", "logger": "shop.views", "message": "order placed", "order_id": 1042, "total": 59.9, "request_id": "23e989e477854987867275eeaac3fae8", "trace_id": "cf9a0fd1a382aeab6a1cd543e4d72cee", "span_id": "bf05db654265e1b5"}`;
+
+const otelRecord = String.raw`{
+    "body": "order placed",
+    "severity_number": 9,
+    "severity_text": "INFO",
+    "attributes": {
+        "order_id": 1042,
+        "total": 59.9,
+        "request_id": "23e989e477854987867275eeaac3fae8"
+    },
+    "timestamp": "2026-11-29T00:28:20.237739Z",
+    "trace_id": "0xcf9a0fd1a382aeab6a1cd543e4d72cee",
+    "span_id": "0xbf05db654265e1b5",
+    "trace_flags": 3,
+    "resource": {
+        "attributes": {
+            "service.name": "shop"
+        }
+    }
+}`;
+
+const gunicornSettings = String.raw`"loggers": {
+    "django": {"level": "INFO"},
+    "gunicorn.error": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    "gunicorn.access": {"handlers": ["console"], "level": "INFO", "propagate": False},
+},`;
+
+const gunicornOutput = String.raw`[2026-11-29 01:27:07 +0100] [71390] [INFO] Listening at: http://127.0.0.1:8000 (71390)
+[2026-11-29 01:27:07 +0100] [71392] [INFO] Booting worker with pid: 71392
+{"timestamp": "2026-11-29 00:27:10,987", "level": "INFO", "logger": "shop.views", "message": "order placed", "order_id": 1042, "total": 59.9, "request_id": "req-abc123"}
+{"timestamp": "2026-11-29 00:27:10,988", "level": "INFO", "logger": "gunicorn.access", "message": "127.0.0.1 - - [29/Nov/2026:00:27:10 +0000] \"GET /checkout/ HTTP/1.1\" 200 24 \"-\" \"curl/8.7.1\"", "request_id": "req-abc123"}`;
+
+const duplicateOutput = String.raw`Not Found: /nope/
+2026-11-29 00:25:28,412 WARNING django.request Not Found: /nope/`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME="shop"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
+
+// One color per part of the logging tree, shared by the three diagrams.
+const tones = {
+    app: "var(--chart-1)",
+    django: "var(--chart-2)",
+    root: "var(--chart-4)",
+    otel: "var(--chart-5)",
+};
+
+// One 404 request under Gunicorn, in the order the lines were written.
+const steps = [
+    { x: 50, top: "middleware", bottom: "sets the ID", late: false },
+    { x: 180, top: "view", bottom: "runs", late: false },
+    { x: 310, top: "middleware", bottom: "returns", late: false },
+    { x: 440, top: "django.request", bottom: "Not Found: /nope/", late: true },
+    { x: 570, top: "gunicorn.access", bottom: "GET /nope/ 404", late: true },
+    { x: 700, top: "request_finished", bottom: "signal fires", late: false },
+];
+
+const faqs = [
+    {
+        question: "What is the best way to log in Django?",
+        answer:
+            "Create one logger per module with logging.getLogger(__name__) and configure everything in the LOGGING setting. Put a single console handler on the root logger, set disable_existing_loggers to False, and name the django logger with a level only so each record is written once. In production, switch the formatter to JSON and add a request ID or trace ID through a logging filter.",
+    },
+    {
+        question: "How do I log to a file in Django?",
+        answer:
+            "Add a handler with the class logging.handlers.RotatingFileHandler to LOGGING, give it a filename, maxBytes and backupCount, and list it on the root logger. The directory must already exist, or Django fails at startup with ValueError: Unable to configure handler. With several Gunicorn workers, log to stderr or use WatchedFileHandler with logrotate, because RotatingFileHandler is not safe across processes.",
+    },
+    {
+        question: "Where do Django logs go by default?",
+        answer:
+            "To the console (stderr), and only partly. With DEBUG = True, Django prints records from the django logger at INFO and above. With DEBUG = False it prints nothing from django and instead emails ERROR records to ADMINS, which does nothing unless ADMINS and an email backend are set. Your own loggers have no handler until you add one in LOGGING.",
+    },
+    {
+        question: "How do I configure logging in Django settings.py?",
+        answer:
+            "Set LOGGING to a dictConfig dictionary: version 1, disable_existing_loggers False, a formatter, a console handler, and a root logger with that handler at INFO. Django passes the dictionary to logging.config.dictConfig when it starts.",
+    },
+    {
+        question: "Why are my Django logs not showing up?",
+        answer:
+            "Usually no handler receives them. Without a root handler in LOGGING, logger.info() from your app is dropped and only WARNING and above reach stderr. The other common causes are disable_existing_loggers left at its default of True, and a logger level higher than the level you are logging at.",
+    },
+    {
+        question: "How do I log SQL queries in Django?",
+        answer:
+            "Set the django.db.backends logger to DEBUG. It only produces records when DEBUG = True, or when you set connection.force_debug_cursor = True, because Django only wraps the database cursor for logging in those cases.",
+    },
+    {
+        question: "Should disable_existing_loggers be True or False in Django?",
+        answer:
+            "False. With True, which is the dictConfig default when the key is missing, every logger that exists and is not named in your config is disabled. That includes django.request, so unhandled exceptions stop being logged.",
+    },
+    {
+        question: "How do I get JSON logs from Django?",
+        answer:
+            "Install python-json-logger and point a formatter at pythonjsonlogger.json.JsonFormatter using the \"()\" key in LOGGING. Fields passed with extra= become JSON keys. The older import path pythonjsonlogger.jsonlogger still works but emits a deprecation warning.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Django logging: settings.py, JSON logs and trace IDs | Maple"
+    description="Django logging explained: a working LOGGING config for settings.py, built-in loggers, SQL query logs, JSON output, request and trace IDs. Tested on Django 6.1."
+    title="Django logging: the LOGGING setting, JSON logs and trace IDs"
+    lede="How to configure the LOGGING setting, what Django logs on its own, and how to get JSON lines with a request ID and a trace ID out of a production app. Tested with Django 6.1 and OpenTelemetry 1.45 (November 2026)."
+    category="Frameworks"
+    readMinutes={11}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            Django uses Python's standard <code>logging</code> module and adds two things: a <code>LOGGING</code> setting that it hands to <code>logging.config.dictConfig</code> at startup, and a set of loggers under the <code>django</code> name. Most problems come from how those defaults merge with your config.
+        </p>
+        <p>
+            New to log levels? Start with <a href="/guides/python-logging-levels">Python logging levels</a>.
+        </p>
+    </section>
+
+    <section id="quick-start" class="scroll-mt-24">
+        <h2>A working LOGGING config</h2>
+        <p>
+            Paste this into <code>settings.py</code>. It needs no extra package and prints your logs and Django's to the console in one format, with <code>DEBUG</code> on or off:
+        </p>
+        <Code title="settings.py" code={basicSettings} lang="python" />
+        <p>Replace <code>shop</code> with your app's package name. A request, an unhandled exception and a 404 then print:</p>
+        <Code code={basicOutput} output />
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>Without a root handler, <code>logger.info()</code> in your app goes nowhere.</li>
+                <li>Always set <code>"disable_existing_loggers": False</code>. The default silences <code>django.request</code>.</li>
+                <li>With <code>DEBUG = False</code> and no <code>LOGGING</code>, unhandled exceptions are not printed anywhere.</li>
+                <li>SQL query logging needs <code>DEBUG = True</code>, whatever the logger level is.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="defaults" class="scroll-mt-24">
+        <h2>What Django logs by default</h2>
+        <p>
+            With no <code>LOGGING</code> setting, Django applies <code>django.utils.log.DEFAULT_LOGGING</code>. It covers the <code>django</code> logger only, and it changes with <code>DEBUG</code>:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Record</th><th><code>DEBUG = True</code></th><th><code>DEBUG = False</code></th></tr></thead>
+                <tbody>
+                    <tr><td><code>django.*</code> at INFO and above</td><td>Printed to the console</td><td>Not printed</td></tr>
+                    <tr><td><code>django.*</code> at ERROR</td><td>Printed to the console</td><td>Emailed to <code>ADMINS</code> by <code>mail_admins</code></td></tr>
+                    <tr><td><code>django.server</code> request lines</td><td colspan="2">Printed, but only under <code>runserver</code></td></tr>
+                    <tr><td>Your loggers, INFO and DEBUG</td><td colspan="2">Dropped</td></tr>
+                    <tr><td>Your loggers, WARNING and above</td><td colspan="2">Printed to stderr as the bare message, with no timestamp or level</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <ul class="guide-list">
+            <li><strong>Your <code>logger.info()</code> calls vanish.</strong> The root logger has no handler, and Python's last-resort handler prints WARNING and above only.</li>
+            <li><strong>Production 500s are silent.</strong> With <code>DEBUG = False</code> the only handler for errors sends email, and with <code>ADMINS</code> empty it sends nothing. In a test, a view that raised returned a 500 and the process wrote nothing about it.</li>
+        </ul>
+    </section>
+
+    <section id="settings" class="scroll-mt-24">
+        <h2>The LOGGING setting</h2>
+        <p>
+            <code>LOGGING</code> is a <code>dictConfig</code> dictionary that Django applies on top of its defaults. A record travels from the logger that created it up to the root, and every handler on the way writes it:
+        </p>
+        <figure class="flow" aria-label="How records propagate with the config above. A record from the shop.views logger passes to its parent shop, which sets level DEBUG and has no handlers, then to the root logger. A record from django.request passes to its parent django, level INFO with no handlers, then to the root logger. The root logger, level INFO, has the only handler: the console handler, which formats the record and writes it to stderr once.">
+            <svg viewBox="0 0 760 236" aria-hidden="true">
+                <defs>
+                    {Object.entries(tones).map(([key, color]) => (
+                        <marker id={`dj-arrow-${key}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <path d="M0,0 L8,4 L0,8 z" style={`fill: ${color}`} />
+                        </marker>
+                    ))}
+                </defs>
+
+                <rect x="0" y="18" width="150" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.app}`} />
+                <text x="75" y="44" text-anchor="middle" class="flow__title">shop.views</text>
+                <text x="75" y="64" text-anchor="middle" class="flow__mono">logger.info()</text>
+                <line x1="150" y1="49" x2="194" y2="49" marker-end="url(#dj-arrow-app)" class="flow__line" style={`--stage: ${tones.app}`} />
+                <rect x="200" y="18" width="150" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.app}`} />
+                <text x="275" y="44" text-anchor="middle" class="flow__title">shop</text>
+                <text x="275" y="64" text-anchor="middle" class="flow__mono">level DEBUG</text>
+
+                <rect x="0" y="156" width="150" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.django}`} />
+                <text x="75" y="182" text-anchor="middle" class="flow__title">django.request</text>
+                <text x="75" y="202" text-anchor="middle" class="flow__mono">500s and 404s</text>
+                <line x1="150" y1="187" x2="194" y2="187" marker-end="url(#dj-arrow-django)" class="flow__line" style={`--stage: ${tones.django}`} />
+                <rect x="200" y="156" width="150" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.django}`} />
+                <text x="275" y="182" text-anchor="middle" class="flow__title">django</text>
+                <text x="275" y="202" text-anchor="middle" class="flow__mono">level INFO</text>
+
+                <line x1="350" y1="62" x2="416" y2="98" marker-end="url(#dj-arrow-app)" class="flow__line" style={`--stage: ${tones.app}`} />
+                <line x1="350" y1="174" x2="416" y2="138" marker-end="url(#dj-arrow-django)" class="flow__line" style={`--stage: ${tones.django}`} />
+                <text x="275" y="112" text-anchor="middle" class="flow__mono">no handlers here,</text>
+                <text x="275" y="127" text-anchor="middle" class="flow__mono">records propagate</text>
+
+                <rect x="422" y="84" width="130" height="68" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.root}`} />
+                <text x="487" y="113" text-anchor="middle" class="flow__title">root</text>
+                <text x="487" y="133" text-anchor="middle" class="flow__mono">level INFO</text>
+                <line x1="552" y1="118" x2="594" y2="118" marker-end="url(#dj-arrow-root)" class="flow__line" style={`--stage: ${tones.root}`} />
+                <rect x="600" y="84" width="160" height="68" rx="8" class="flow__box flow__box--filled" style={`--stage: ${tones.root}`} />
+                <text x="680" y="113" text-anchor="middle" class="flow__title">console handler</text>
+                <text x="680" y="133" text-anchor="middle" class="flow__mono">format, then stderr</text>
+            </svg>
+        </figure>
+        <p class="flow-caption">One handler, on the root. Each record is written once, in one format.</p>
+        <ul class="guide-list">
+            <li><strong><code>version</code></strong> is always <code>1</code>, and it is required.</li>
+            <li><strong><code>loggers</code></strong> sets a level, and optionally handlers, per logger name. Names are hierarchical: <code>shop</code> covers <code>shop.views</code> and <code>shop.models</code>. Records move up to each parent's handlers while <code>propagate</code> is true.</li>
+            <li><strong><code>root</code></strong> is the parent of every logger, third-party libraries included. Its level applies to loggers that set none.</li>
+            <li><strong><code>handlers</code></strong> decide where a record goes. <code>logging.StreamHandler</code> writes to stderr unless you pass <code>"stream": "ext://sys.stdout"</code>. A handler can have its own <code>level</code> and <code>filters</code>.</li>
+            <li><strong><code>formatters</code></strong> turn a record into text. <code>"style": "&#123;"</code> selects <code>str.format</code> placeholders; the default is <code>%(name)s</code> style.</li>
+            <li><strong><code>filters</code></strong> drop a record or add attributes to it, as the request ID and trace ID sections do.</li>
+        </ul>
+        <p>
+            Name <code>django</code> in <code>loggers</code>, even with a level only. <code>dictConfig</code> replaces the handlers of every logger you name and resets its children, so Django's default console and email handlers go away and <code>django.server</code> propagates to the root like everything else. Leave <code>django</code> out and the defaults stay next to your root handler, which causes <a href="#duplicate-lines">duplicated lines</a>.
+        </p>
+        <p>
+            For admin emails, add a handler with <code>"class": "django.utils.log.AdminEmailHandler"</code> at level <code>ERROR</code> yourself.
+        </p>
+
+        <h3 id="disable-existing-loggers" class="scroll-mt-24">disable_existing_loggers</h3>
+        <p>
+            <code>dictConfig</code> treats a missing <code>disable_existing_loggers</code> as <code>True</code>. Every existing logger that is neither named in your config nor a child of a named logger is disabled and drops records silently. Django's own loggers exist before your config is applied.
+        </p>
+        <p>
+            With that key removed from a root-only config, <code>django.request</code> was disabled: a view raised, the client got a 500, and no traceback was logged. Under <code>runserver</code> the app's own loggers went silent too. Always set it to <code>False</code>.
+        </p>
+
+        <h3 id="log-to-a-file" class="scroll-mt-24">Log to a file</h3>
+        <p>
+            In containers, log to the console. On a server where nothing captures stderr, add a rotating file handler. A level read from the environment turns on DEBUG for one deploy without a code change:
+        </p>
+        <Code title="settings.py" code={fileSettings} lang="python" />
+        <ul class="guide-list">
+            <li><strong>The directory must exist.</strong> With <code>logs/</code> missing, Django refused to start with <code>ValueError: Unable to configure handler 'file'</code>.</li>
+            <li><strong>One process per file.</strong> <code>RotatingFileHandler</code> is not safe when several Gunicorn workers write the same file. Log to stderr instead, or use <code>logging.handlers.WatchedFileHandler</code> with <code>logrotate</code>.</li>
+        </ul>
+    </section>
+
+    <section id="app-loggers" class="scroll-mt-24">
+        <h2>Logging from your apps</h2>
+        <p>
+            Create one logger per module with <code>logging.getLogger(__name__)</code>. The name follows the import path, so a single <code>"shop"</code> entry in <code>LOGGING</code> controls the whole app.
+        </p>
+        <Code title="shop/views.py" code={viewCode} lang="python" />
+        <ul class="guide-list">
+            <li><strong>Pass values, not formatted strings.</strong> <code>logger.info("order %s placed", order_id)</code> formats only if a handler wants the record, and keeps the message constant for grouping.</li>
+            <li><strong>Put data in <code>extra</code>.</strong> The keys become attributes on the record. A plain formatter ignores them; a JSON formatter writes them as fields.</li>
+            <li><strong>Use <code>logger.exception</code> inside <code>except</code>.</strong> It logs at ERROR with the traceback. Logging and re-raising at every layer gives you one traceback per layer.</li>
+            <li><strong>Do not call <code>logging.basicConfig()</code>.</strong> <code>LOGGING</code> owns the configuration. <code>basicConfig</code> adds a second root handler or does nothing, depending on import order.</li>
+        </ul>
+    </section>
+
+    <section id="built-in-loggers" class="scroll-mt-24">
+        <h2>Django's built-in loggers</h2>
+        <p>These are the names to set levels on when you want more or less from Django itself:</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Logger</th><th>What it logs</th></tr></thead>
+                <tbody>
+                    <tr><td><code>django</code></td><td>Parent of everything below. Nothing logs to it directly.</td></tr>
+                    <tr><td><code>django.request</code></td><td>5xx responses at ERROR with the traceback, 4xx responses at WARNING (<code>Not Found: /nope/</code>). Records carry <code>status_code</code> and <code>request</code>.</td></tr>
+                    <tr><td><code>django.server</code></td><td>One line per request from the development server. It does not exist under Gunicorn or uWSGI.</td></tr>
+                    <tr><td><code>django.db.backends</code></td><td>Every SQL statement at DEBUG, with duration, parameters and database alias.</td></tr>
+                    <tr><td><code>django.security.*</code></td><td><code>SuspiciousOperation</code> errors such as <code>DisallowedHost</code>, and CSRF failures on <code>django.security.csrf</code>.</td></tr>
+                    <tr><td><code>django.template</code></td><td>Missing template variables at DEBUG.</td></tr>
+                    <tr><td><code>django.utils.autoreload</code></td><td>File change detection in the development server.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Bots probing random paths produce a stream of <code>django.request</code> warnings and <code>DisallowedHost</code> errors. Quiet them per logger, for example <code>"django.security.DisallowedHost": &#123;"level": "CRITICAL"&#125;</code>, not by raising the root level.
+        </p>
+
+        <h3 id="sql" class="scroll-mt-24">Log SQL queries</h3>
+        <p>Set <code>django.db.backends</code> to DEBUG:</p>
+        <Code title="settings.py" code={sqlSettings} lang="python" />
+        <Code code={sqlOutput} output />
+        <p>
+            This only works with <code>DEBUG = True</code>. Django wraps the database cursor for logging only in debug mode, so with <code>DEBUG = False</code> the same config printed no SQL. Logging every statement with its parameters is slow and leaks user data.
+        </p>
+        <p>
+            In production, set <code>connection.force_debug_cursor = True</code> around one code path, or use database spans from tracing, which record the statement and duration without the parameters.
+        </p>
+    </section>
+
+    <section id="json" class="scroll-mt-24">
+        <h2>JSON logs</h2>
+        <p>
+            A log pipeline parses JSON lines without a custom pattern, and a traceback stays inside one record. The usual formatter is <code>python-json-logger</code>:
+        </p>
+        <Code code="pip install python-json-logger" lang="shell" />
+        <Code title="settings.py" code={jsonSettings} lang="python" />
+        <Code code={jsonOutput} output />
+        <ul class="guide-list">
+            <li><strong>The import path moved.</strong> Use <code>pythonjsonlogger.json.JsonFormatter</code>. The <code>pythonjsonlogger.jsonlogger</code> path from older tutorials still imports but raises a <code>DeprecationWarning</code>.</li>
+            <li><strong><code>"()"</code> is a factory.</strong> <code>dictConfig</code> calls that class with the remaining keys as arguments.</li>
+            <li><strong><code>format</code> selects the standard fields.</strong> Anything passed through <code>extra</code>, such as <code>order_id</code>, is added on its own. Tracebacks land in <code>exc_info</code> as one string.</li>
+            <li><strong>Django adds extras too</strong>, such as <code>status_code</code> and a stringified <code>request</code> on <code>django.request</code> lines.</li>
+        </ul>
+        <p>
+            <a href="/guides/loguru">Loguru</a> also writes JSON, but Django keeps logging through the standard module, so you still need this config or an intercept handler.
+        </p>
+    </section>
+
+    <section id="request-id" class="scroll-mt-24">
+        <h2>Request IDs</h2>
+        <p>
+            An ID on every record lets you pull up all the lines one request produced. A middleware stores the ID in a <code>ContextVar</code> and a logging filter copies it onto records, so no view has to pass anything.
+        </p>
+        <Code title="mysite/logctx.py" code={requestIdCode} lang="python" />
+        <Code title="settings.py" code={requestIdSettings} lang="python" />
+        <p>
+            Put the filter on the handler. A logger's filters do not run for records that propagate up from its children, so a filter on the root logger misses nearly everything. With a plain formatter, add <code>&#123;request_id&#125;</code> to the format string.
+        </p>
+        <p>
+            The ID is cleared on the <code>request_finished</code> signal, not in a <code>finally</code> block in the middleware, because Django and Gunicorn write two more lines after the middleware returns:
+        </p>
+        <figure class="flow" aria-label="Timeline of one request to /nope/ that ends in a 404. In order: the middleware sets the request ID, the view runs, the middleware returns, Django logs Not Found on django.request, Gunicorn logs the access line, and the request_finished signal fires. Clearing the ID on request_finished keeps req-abc123 on every line. Resetting it in a finally block in the middleware clears it when the middleware returns, so the django.request line and the gunicorn.access line get a dash as their request ID.">
+            <svg viewBox="0 0 760 176" aria-hidden="true">
+                <line x1="50" y1="62" x2="700" y2="62" class="flow__axis" />
+                {steps.map((s) => (
+                    <g>
+                        <text x={s.x} y="22" text-anchor="middle" class="flow__mono flow__mono--stage" style={`--stage: ${s.late ? tones.django : tones.app}`}>{s.top}</text>
+                        <text x={s.x} y="38" text-anchor="middle" class="flow__mono">{s.bottom}</text>
+                        <circle cx={s.x} cy="62" r="5" class="flow__dot" style={`--stage: ${s.late ? tones.django : tones.app}`} />
+                    </g>
+                ))}
+
+                <rect x="50" y="84" width="650" height="30" rx="6" class="flow__box flow__box--filled" style={`--stage: ${tones.app}`} />
+                <text x="62" y="104" class="flow__mono flow__mono--stage" style={`--stage: ${tones.app}`}>clear on request_finished</text>
+                <text x="688" y="104" text-anchor="end" class="flow__mono">"request_id": "req-abc123" on every line</text>
+
+                <rect x="50" y="130" width="260" height="30" rx="6" class="flow__box flow__box--dashed" />
+                <text x="62" y="150" class="flow__mono">reset in finally</text>
+                <text x="688" y="150" text-anchor="end" class="flow__mono flow__mono--stage" style={`--stage: ${tones.django}`}>"request_id": "-" on the last two lines</text>
+            </svg>
+        </figure>
+        <p class="flow-caption">Without any reset, the ID stays on the worker thread and shows up on unrelated lines such as <code>Worker exiting</code>.</p>
+    </section>
+
+    <section id="trace-id" class="scroll-mt-24">
+        <h2>Trace IDs with OpenTelemetry</h2>
+        <p>
+            A trace ID does across services what a request ID does in one process, and links each line to its span. The Django instrumentation creates a span per request, and the logging instrumentation connects records to it.
+        </p>
+        <Code code={otelInstall} lang="shell" />
+        <p>To print the IDs on the console, add a filter that reads the active span. It needs only the OpenTelemetry API, so it is safe when the SDK is not running, such as in <code>manage.py migrate</code>:</p>
+        <Code title="mysite/tracectx.py" code={traceFilter} lang="python" />
+        <Code title="settings.py" code={traceSettings} lang="python" />
+        <p>Then start the server through the agent. The same agent and env vars work for <a href="/guides/fastapi-opentelemetry">FastAPI</a>:</p>
+        <Code code={otelRun} lang="shell" />
+        <Code code={traceOutput} output />
+        <p>
+            The agent also adds its own handler to the root logger, which exports every record over <a href="/guides/otlp">OTLP</a>. One record now takes two paths:
+        </p>
+        <figure class="flow" aria-label="The two paths of one log record under opentelemetry-instrument. Your view calls logger.info and the record propagates to the root logger. The console handler, with the request_id and trace_context filters and the JSON formatter, writes a JSON line with trace_id to stderr. The OpenTelemetry LoggingHandler, added to the root logger by the agent, exports the same record to OTLP at /v1/logs with trace_id and span_id as fields.">
+            <svg viewBox="0 0 760 236" aria-hidden="true">
+                <rect x="0" y="87" width="130" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.app}`} />
+                <text x="65" y="113" text-anchor="middle" class="flow__title">Your view</text>
+                <text x="65" y="133" text-anchor="middle" class="flow__mono">logger.info()</text>
+                <line x1="130" y1="118" x2="170" y2="118" marker-end="url(#dj-arrow-app)" class="flow__line" style={`--stage: ${tones.app}`} />
+
+                <rect x="176" y="87" width="120" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.root}`} />
+                <text x="236" y="113" text-anchor="middle" class="flow__title">root</text>
+                <text x="236" y="133" text-anchor="middle" class="flow__mono">two handlers</text>
+
+                <line x1="296" y1="104" x2="344" y2="64" marker-end="url(#dj-arrow-root)" class="flow__line" style={`--stage: ${tones.root}`} />
+                <rect x="350" y="14" width="190" height="82" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.root}`} />
+                <text x="445" y="40" text-anchor="middle" class="flow__title">console handler</text>
+                <text x="445" y="60" text-anchor="middle" class="flow__mono">+ request_id filter</text>
+                <text x="445" y="76" text-anchor="middle" class="flow__mono">+ trace_context filter</text>
+                <line x1="540" y1="55" x2="580" y2="55" marker-end="url(#dj-arrow-root)" class="flow__line" style={`--stage: ${tones.root}`} />
+                <rect x="586" y="24" width="174" height="62" rx="8" class="flow__box flow__box--filled" style={`--stage: ${tones.root}`} />
+                <text x="673" y="50" text-anchor="middle" class="flow__title">stderr</text>
+                <text x="673" y="70" text-anchor="middle" class="flow__mono">JSON line with trace_id</text>
+
+                <line x1="296" y1="132" x2="344" y2="174" marker-end="url(#dj-arrow-otel)" class="flow__line flow__line--dashed" style={`--stage: ${tones.otel}`} />
+                <rect x="350" y="148" width="190" height="70" rx="8" class="flow__box flow__box--stage" style={`--stage: ${tones.otel}`} />
+                <text x="445" y="178" text-anchor="middle" class="flow__title">OTel LoggingHandler</text>
+                <text x="445" y="198" text-anchor="middle" class="flow__mono">added by the agent</text>
+                <line x1="540" y1="183" x2="580" y2="183" marker-end="url(#dj-arrow-otel)" class="flow__line" style={`--stage: ${tones.otel}`} />
+                <rect x="586" y="152" width="174" height="62" rx="8" class="flow__box flow__box--filled" style={`--stage: ${tones.otel}`} />
+                <text x="673" y="178" text-anchor="middle" class="flow__title">OTLP /v1/logs</text>
+                <text x="673" y="198" text-anchor="middle" class="flow__mono">trace_id, span_id fields</text>
+            </svg>
+        </figure>
+        <p class="flow-caption">Both handlers sit on the root logger, so a logger with <code>"propagate": False</code> reaches neither.</p>
+        <p>Printed with the console exporter (<code>OTEL_LOGS_EXPORTER=console</code>), the exported record looks like this:</p>
+        <Code code={otelRecord} lang="json" />
+        <p>What is specific to Django:</p>
+        <ul class="guide-list">
+            <li><strong>Export <code>DJANGO_SETTINGS_MODULE</code>.</strong> The agent reads your middleware list before <code>manage.py</code> or <code>wsgi.py</code> sets the variable. Without it <code>runserver</code> failed with <code>You must set settings.ALLOWED_HOSTS if DEBUG is False</code>.</li>
+            <li><strong><code>runserver</code> works with its autoreloader.</strong> Older guides pass <code>--noreload</code>. With 0.66b2, plain <code>manage.py runserver</code> produced spans and exported logs from the reloaded child process.</li>
+            <li><strong>The handler survives your <code>LOGGING</code>.</strong> The instrumentation wraps <code>dictConfig</code> and adds its handler back afterwards.</li>
+            <li><strong>Silence one warning.</strong> <code>django.request</code> records carry the request object, so the exporter warns <code>Invalid type WSGIRequest for attribute value</code>. Add <code>"opentelemetry.attributes": &#123;"level": "ERROR"&#125;</code> to <code>loggers</code>.</li>
+            <li><strong>Export less than you print.</strong> <code>OTEL_PYTHON_LOG_HANDLER_LEVEL=warning</code> exports WARNING and above while the console keeps INFO.</li>
+        </ul>
+        <p>
+            As of November 2026 the instrumentation no longer stamps <code>otelTraceID</code> and <code>otelSpanID</code> on records by default. <code>OTEL_PYTHON_LOG_CORRELATION=true</code> turns that on, but it also calls <code>logging.basicConfig()</code>, so the filter above is the more predictable choice in a Django project.
+        </p>
+        <ul class="guide-list">
+            <li><strong>Sampling does not drop logs.</strong> A record from an unsampled request is still exported, with a trace ID that has no stored trace. See <a href="/guides/opentelemetry-sampling">sampling</a>.</li>
+            <li><strong>Traces cross services through a header.</strong> The caller has to send <code>traceparent</code>. See <a href="/guides/opentelemetry-context-propagation">context propagation</a>.</li>
+            <li><strong>A Collector can do the export.</strong> Log JSON to stdout and let an <a href="/guides/opentelemetry-collector">OpenTelemetry Collector</a> parse it. The <code>trace_id</code> field makes the join work.</li>
+        </ul>
+    </section>
+
+    <section id="gunicorn" class="scroll-mt-24">
+        <h2>Gunicorn</h2>
+        <p>Gunicorn has two loggers of its own, each with a handler and <code>propagate</code> off, so your Django config does not touch them unless you name them:</p>
+        <ul class="guide-list">
+            <li><strong><code>gunicorn.error</code></strong> writes startup, worker lifecycle and worker crash messages to stderr. Despite the name, most of it is INFO.</li>
+            <li><strong><code>gunicorn.access</code></strong> writes one line per request, and is off until you pass <code>--access-logfile -</code>. Since <code>django.server</code> only exists in <code>runserver</code>, this is your only per-request line in production.</li>
+        </ul>
+        <p>
+            Your app's logs need no Gunicorn setting. To get the Gunicorn lines in the same JSON format, name both loggers in <code>LOGGING</code>:
+        </p>
+        <Code title="settings.py" code={gunicornSettings} lang="python" />
+        <Code code={gunicornOutput} output />
+        <ul class="guide-list">
+            <li><strong>Master lines keep Gunicorn's format.</strong> Django's settings load in the workers. If every line has to be JSON, configure Gunicorn itself with <code>logconfig_dict</code> in <code>gunicorn.conf.py</code>.</li>
+            <li><strong>The access line carries the request ID.</strong> The worker logs it on the request's thread before the response is closed.</li>
+            <li><strong>Forking needs no hook.</strong> Under <code>opentelemetry-instrument gunicorn mysite.wsgi</code> the SDK restarts its export threads in each forked worker. That held with <code>--preload</code> and two workers.</li>
+            <li><strong>SIGTERM flushes.</strong> A request made 0.3 seconds before the signal still had its span and log exported, although the batch delay is 5 seconds. A worker killed with SIGKILL, for example after <code>--graceful-timeout</code>, loses its last batch.</li>
+        </ul>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems</h2>
+        <p>Four symptoms, each with the cause found in the test project.</p>
+
+        <h3 id="logs-not-showing" class="scroll-mt-24">Logs not showing</h3>
+        <p>Check in this order:</p>
+        <ol class="guide-list">
+            <li><strong>No handler.</strong> Without a <code>root</code> entry, INFO records are dropped.</li>
+            <li><strong>Level too high.</strong> A record must pass the logger's level and then the handler's level. A root level of <code>WARNING</code> hides <code>logger.info()</code> even with a DEBUG handler.</li>
+            <li><strong><code>disable_existing_loggers</code> is missing or <code>True</code>.</strong> Check with <code>logging.getLogger("django.request").disabled</code> in <code>manage.py shell</code>.</li>
+            <li><strong>The name does not match.</strong> <code>getLogger(__name__)</code> in <code>shop/views.py</code> is <code>shop.views</code>. A config entry for <code>myproject.shop</code> does not cover it.</li>
+            <li><strong>A typo in the config.</strong> <code>dictConfig</code> raises on unknown handler or formatter names, but an unknown logger name is accepted and never used.</li>
+        </ol>
+
+        <h3 id="duplicate-lines" class="scroll-mt-24">Duplicated lines</h3>
+        <p>
+            A record reached two handlers that write to the same place. With a root handler and no <code>django</code> entry, Django's default console handler stays attached in debug mode, and a 404 prints twice:
+        </p>
+        <Code code={duplicateOutput} output />
+        <p>
+            The other cause is the same handler on a logger and on the root. <code>"shop": &#123;"handlers": ["console"]&#125;</code> plus a root console handler printed every <code>shop.views</code> line twice. Attach handlers at the root only, or set <code>"propagate": False</code> on the logger that has its own.
+        </p>
+
+        <h3 id="sql-not-showing" class="scroll-mt-24">SQL logs missing</h3>
+        <p>
+            <code>django.db.backends</code> at DEBUG prints nothing when <code>DEBUG = False</code>. See <a href="#sql">Log SQL queries</a>.
+        </p>
+
+        <h3 id="errors-missing-production" class="scroll-mt-24">Errors missing in production</h3>
+        <p>
+            A 500 with no traceback means <code>django.request</code> has no working handler: there is no <code>LOGGING</code>, or <code>disable_existing_loggers</code> disabled the logger. The <a href="#quick-start">config at the top</a> fixes both. For per-request lines, turn on the Gunicorn access log.
+        </p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            The setup from the trace ID section works with the endpoint and header changed. Logs arrive with their trace and span IDs and open next to the request's trace. The <a href="/docs/guides/instrumentation-python">Python instrumentation guide</a> covers the rest.
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-logs-service.webp" data-zoomable alt="The Logs page in Maple filtered to WARN: a list of payment-svc log lines reading pool exhausted, with severity and service filters beside the list." width="2880" height="1620" loading="lazy" />
+            <figcaption>Exported Django records land here, filterable by severity and by the <code>service.name</code> you set.</figcaption>
+        </figure>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://docs.djangoproject.com/en/stable/topics/logging/" target="_blank" rel="noopener noreferrer">Django docs: Logging</a></li>
+            <li><a href="https://docs.djangoproject.com/en/stable/ref/logging/" target="_blank" rel="noopener noreferrer">Django docs: Logging reference, default config and built-in loggers</a></li>
+            <li><a href="https://docs.python.org/3/library/logging.config.html#logging-config-dictschema" target="_blank" rel="noopener noreferrer">Python docs: dictConfig schema</a></li>
+            <li><a href="https://nhairs.github.io/python-json-logger/latest/" target="_blank" rel="noopener noreferrer">python-json-logger documentation</a></li>
+            <li><a href="https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html" target="_blank" rel="noopener noreferrer">OpenTelemetry Python: logging instrumentation</a></li>
+            <li><a href="https://docs.gunicorn.org/en/stable/settings.html#logging" target="_blank" rel="noopener noreferrer">Gunicorn docs: logging settings</a></li>
+            <li><a href="/guides/python-logging-levels">Python logging levels</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style>
+    .flow { margin: 1.75rem 0 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .flow svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .flow__box { fill: var(--background); stroke: var(--border); }
+    .flow__box--stage { stroke: color-mix(in oklab, var(--stage) 65%, transparent); }
+    .flow__box--filled { fill: color-mix(in oklab, var(--stage) 16%, var(--background)); stroke: var(--stage); }
+    .flow__box--dashed { stroke: var(--muted-foreground); stroke-dasharray: 4 3; }
+    .flow__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .flow__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .flow__mono--stage { fill: color-mix(in oklab, var(--stage) 75%, var(--foreground)); }
+    .flow__line { stroke: var(--stage); stroke-width: 1.5; }
+    .flow__line--dashed { stroke-dasharray: 4 3; }
+    .flow__axis { stroke: var(--border); stroke-width: 1.5; }
+    .flow__dot { fill: var(--stage); }
+    .flow-caption { margin: 0.7rem 0 1.5rem; font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+</style>

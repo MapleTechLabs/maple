@@ -1,0 +1,715 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "quick-start", text: "Quick start" },
+    { depth: 2, slug: "three-ways", text: "Three ways to instrument" },
+    { depth: 2, slug: "native", text: "Native tracing (0.142+)" },
+    { depth: 2, slug: "zero-code", text: "Zero-code agent" },
+    { depth: 2, slug: "in-code", text: "SDK setup in code" },
+    { depth: 2, slug: "excluded-urls", text: "Exclude health checks" },
+    { depth: 2, slug: "client-spans", text: "httpx and SQLAlchemy spans" },
+    { depth: 2, slug: "custom-spans", text: "Custom spans" },
+    { depth: 2, slug: "logs", text: "Logs with trace_id" },
+    { depth: 2, slug: "servers", text: "Reload, workers, gunicorn" },
+    { depth: 2, slug: "production", text: "Production settings" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 3, slug: "no-spans", text: "No spans appear" },
+    { depth: 3, slug: "duplicate-spans", text: "Duplicate spans" },
+    { depth: 3, slug: "route-names", text: "Raw paths as span names" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const quickStart = String.raw`pip install opentelemetry-distro opentelemetry-exporter-otlp
+opentelemetry-bootstrap -a install
+
+export OTEL_SERVICE_NAME=orders
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+
+opentelemetry-instrument uvicorn main:app`;
+
+const nativeInstall = String.raw`pip install "fastapi[standard]"
+
+export FASTAPI_OTEL_AUTO_CONFIGURE=true
+export OTEL_SERVICE_NAME=orders
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+
+fastapi run main.py`;
+
+const nativeSink = String.raw`POST /v1/traces   application/x-protobuf
+POST /v1/metrics  application/x-protobuf
+POST /v1/logs     application/x-protobuf`;
+
+const zeroInstall = String.raw`pip install opentelemetry-distro opentelemetry-exporter-otlp
+
+# Installs an instrumentation package for every library already in the venv.
+opentelemetry-bootstrap -a install
+
+# uv venvs have no pip, so pipe the list instead.
+opentelemetry-bootstrap -a requirements | uv pip install -r -`;
+
+const zeroRun = String.raw`export OTEL_SERVICE_NAME=orders
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.2,deployment.environment.name=production
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_PYTHON_FASTAPI_EXCLUDED_URLS="health,ready"
+export OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=sqlite3
+
+opentelemetry-instrument uvicorn main:app`;
+
+const telemetryPy = String.raw`import logging
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+from opentelemetry.instrumentation.logging import LoggingInstrumentor
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+
+def setup_telemetry(engine) -> TracerProvider:
+    resource = Resource.create(
+        {
+            "service.name": "orders",
+            "service.version": "1.4.2",
+            "deployment.environment.name": "production",
+        }
+    )
+    provider = TracerProvider(resource=resource)
+    # Endpoint and headers come from OTEL_EXPORTER_OTLP_* variables.
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    trace.set_tracer_provider(provider)
+
+    HTTPXClientInstrumentor().instrument()
+    SQLAlchemyInstrumentor().instrument(engine=engine)
+    LoggingInstrumentor().instrument(set_logging_format=True)
+    logging.getLogger().setLevel(logging.INFO)
+    return provider`;
+
+const mainPy = String.raw`from fastapi import FastAPI
+from sqlalchemy import create_engine
+
+from telemetry import setup_telemetry
+
+engine = create_engine("sqlite:///orders.db")
+provider = setup_telemetry(engine)
+
+app = FastAPI(
+    telemetry={"exclude": lambda scope: scope["path"] in ("/health", "/ready")},
+)`;
+
+const instrumentApp = String.raw`from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+app = FastAPI()
+
+FastAPIInstrumentor.instrument_app(
+    app,
+    excluded_urls="health,ready",
+    # Drop the "http send" and "http receive" child spans.
+    exclude_spans=["send", "receive"],
+)`;
+
+const customSpans = String.raw`import asyncio
+import logging
+
+import httpx
+from opentelemetry import trace
+from sqlalchemy import text
+
+logger = logging.getLogger("orders")
+tracer = trace.get_tracer("orders")
+
+
+@tracer.start_as_current_span("load recommendations")
+async def load_recommendations(order_id: int) -> list[str]:
+    await asyncio.sleep(0.01)
+    return ["sku-1"]
+
+
+async def price_order(order_id: int) -> float:
+    with tracer.start_as_current_span("price order") as span:
+        span.set_attribute("order.id", order_id)
+        await asyncio.sleep(0.01)
+        if order_id == 13:
+            raise ValueError("no price for order 13")
+        return 42.0
+
+
+@app.get("/orders/{order_id}")
+async def get_order(order_id: int):
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    async with httpx.AsyncClient() as client:
+        await client.get("https://example.com/")
+
+    # Both coroutines run concurrently and stay children of the request.
+    total, recs = await asyncio.gather(price_order(order_id), load_recommendations(order_id))
+
+    trace.get_current_span().set_attribute("order.total", total)
+    logger.info("order %s loaded", order_id)
+    return {"id": order_id, "total": total, "recs": recs}`;
+
+const logLine = String.raw`2026-11-29 01:36:05,466 INFO [orders] [main.py:63] [trace_id=18069dea60d9b7b06fd8883c208caa90 span_id=59bf422e3b67ef39 resource.service.name=orders trace_sampled=True] - order 42 loaded`;
+
+const logEnv = String.raw`# Add trace_id and span_id to the stdlib logging format
+export OTEL_PYTHON_LOG_CORRELATION=true
+
+# Export log records over OTLP. The handler is already attached; pick the exporter.
+export OTEL_LOGS_EXPORTER=otlp`;
+
+const gunicornRun = String.raw`pip install gunicorn uvicorn-worker
+
+opentelemetry-instrument gunicorn main:app \
+  --workers 4 \
+  --worker-class uvicorn_worker.UvicornWorker \
+  --bind 0.0.0.0:8000`;
+
+const gunicornConf = String.raw`from opentelemetry import metrics, trace
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+bind = "0.0.0.0:8000"
+workers = 4
+worker_class = "uvicorn_worker.UvicornWorker"
+preload_app = True
+
+
+def post_fork(server, worker):
+    # Runs in each worker after the fork: its own providers and export threads.
+    resource = Resource.create({"service.name": "orders"})
+
+    tracer_provider = TracerProvider(resource=resource)
+    tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    trace.set_tracer_provider(tracer_provider)
+
+    reader = PeriodicExportingMetricReader(OTLPMetricExporter())
+    metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[reader]))`;
+
+const lifespanFlush = String.raw`from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from opentelemetry import trace
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    provider = trace.get_tracer_provider()
+    if hasattr(provider, "shutdown"):
+        provider.shutdown()
+
+
+app = FastAPI(lifespan=lifespan)`;
+
+const prodEnv = String.raw`# Keep 10% of new traces; follow the caller's decision when there is one
+export OTEL_TRACES_SAMPLER=parentbased_traceidratio
+export OTEL_TRACES_SAMPLER_ARG=0.1
+
+# Batch span processor (defaults shown)
+export OTEL_BSP_SCHEDULE_DELAY=5000
+export OTEL_BSP_MAX_QUEUE_SIZE=2048
+export OTEL_BSP_MAX_EXPORT_BATCH_SIZE=512
+
+export OTEL_EXPORTER_OTLP_COMPRESSION=gzip
+# Use the stable HTTP and database attribute names in the contrib packages
+export OTEL_SEMCONV_STABILITY_OPT_IN=http,database`;
+
+const grpcError = String.raw`WARNING:opentelemetry.exporter.otlp.proto.grpc.exporter:Transient error StatusCode.UNAVAILABLE encountered while exporting traces to localhost:4318, retrying in 1.08s. Error details: failed to connect to all addresses; last error: UNAVAILABLE: ipv4:127.0.0.1:4318: Failed parsing HTTP/2 (Expected SETTINGS frame as the first frame, got frame type 79)`;
+
+const sqlalchemyWarn = String.raw`sqlalchemy only instruments "sqlalchemy<2.1.0,>=1.0.0; extra == "instruments"", but currently installed version ("sqlalchemy 2.1.9") falls outside of that range, so nothing can be instrumented.`;
+
+const consoleDebug = String.raw`OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none \
+  opentelemetry-instrument uvicorn main:app`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME=orders
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
+
+// One color per span source, shared by the three diagrams.
+const scopes: Record<string, string> = {
+    fastapi: "var(--chart-1)",
+    db: "var(--chart-2)",
+    http: "var(--chart-3)",
+    app: "var(--chart-4)",
+    lost: "var(--chart-5)",
+};
+
+// One measured GET /orders/42: start offset and duration in ms.
+const wfSpans = [
+    { name: "GET /orders/{order_id}", depth: 0, start: 0, dur: 55.49, scope: "fastapi" },
+    { name: "fastapi.dependencies", depth: 1, start: 0.07, dur: 0.05, scope: "fastapi" },
+    { name: "fastapi.endpoint", depth: 1, start: 0.14, dur: 54.96, scope: "fastapi" },
+    { name: "connect", depth: 2, start: 0.16, dur: 0.04, scope: "db" },
+    { name: "SELECT orders.db", depth: 2, start: 0.28, dur: 0.02, scope: "db" },
+    { name: "GET", depth: 2, start: 3.76, dur: 38.96, scope: "http" },
+    { name: "price order", depth: 2, start: 43.26, dur: 11.66, scope: "app" },
+    { name: "load recommendations", depth: 2, start: 43.27, dur: 11.69, scope: "app" },
+    { name: "fastapi.serialization", depth: 1, start: 55.13, dur: 0.01, scope: "fastapi" },
+];
+const wfX0 = 230;
+const wfWidth = 440;
+const wfScale = wfWidth / 55.49;
+const wfLegendY = 40 + wfSpans.length * 26 + 14;
+const wf = {
+    x0: wfX0,
+    width: wfWidth,
+    legendY: wfLegendY,
+    height: wfLegendY + 8,
+    rows: wfSpans.map((span, i) => ({
+        ...span,
+        y: 40 + i * 26,
+        x: Math.min(wfX0 + span.start * wfScale, wfX0 + wfWidth - 3),
+        w: Math.max(span.dur * wfScale, 3),
+    })),
+    legend: [
+        { scope: "fastapi", label: "fastapi", x: 0 },
+        { scope: "db", label: "instrumentation.sqlalchemy", x: 90 },
+        { scope: "http", label: "instrumentation.httpx", x: 300 },
+        { scope: "app", label: "orders (your tracer)", x: 480 },
+    ],
+};
+
+const faqs = [
+    {
+        question: "Does FastAPI support OpenTelemetry natively?",
+        answer:
+            "Yes, since FastAPI 0.142.0. FastAPI records request spans, HTTP metrics and error logs through the OpenTelemetry API on its own. It exports them when a provider is configured, or when you set FASTAPI_OTEL_AUTO_CONFIGURE=true with an OTLP endpoint. Older versions need opentelemetry-instrumentation-fastapi.",
+    },
+    {
+        question: "How do I add tracing to a FastAPI app without changing code?",
+        answer:
+            "Install opentelemetry-distro and opentelemetry-exporter-otlp, run opentelemetry-bootstrap -a install, then start the app with opentelemetry-instrument uvicorn main:app. Service name, endpoint and headers come from OTEL_* environment variables.",
+    },
+    {
+        question: "Do I still need FastAPIInstrumentor.instrument_app?",
+        answer:
+            "Only on FastAPI older than 0.142, or when you want its options such as header capture and request hooks. On newer versions FastAPI creates the server span itself. If both are present on the same app, FastAPI detects the contrib middleware and turns its own spans off.",
+    },
+    {
+        question: "How do I exclude health checks from FastAPI traces?",
+        answer:
+            'With the contrib instrumentation, set OTEL_PYTHON_FASTAPI_EXCLUDED_URLS="health,ready" or pass excluded_urls to instrument_app. The values are regexes searched in the full URL. With native FastAPI telemetry, pass an exclude function in FastAPI(telemetry={...}).',
+    },
+    {
+        question: "Why are no spans showing up from my FastAPI app?",
+        answer:
+            "The usual causes are an exporter protocol that does not match the port (the Python distro defaults to gRPC, port 4317), no SDK provider configured, a process killed before the 5 second batch was sent, or a sampler that drops the trace. Switch OTEL_TRACES_EXPORTER to console to see whether spans are created at all.",
+    },
+    {
+        question: "Does opentelemetry-instrument work with uvicorn --reload and --workers?",
+        answer:
+            "Yes on current releases. uvicorn starts the reloader's child and each worker as a new Python process that inherits PYTHONPATH, so the agent loads again in each one. Older releases removed the agent from PYTHONPATH after startup, so those processes started uninstrumented. On those versions, upgrade or set up the SDK in code.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="OpenTelemetry for FastAPI: tracing setup and fixes | Maple"
+    description="Add OpenTelemetry tracing to FastAPI: native support, opentelemetry-instrument and FastAPIInstrumentor, httpx and SQLAlchemy spans, trace_id logs, common fixes."
+    title="OpenTelemetry for FastAPI: tracing setup and fixes"
+    lede="Native FastAPI telemetry, the zero-code agent and FastAPIInstrumentor: which one to use, how to run it under uvicorn and gunicorn, and how to fix missing, duplicate and badly named spans. Tested with FastAPI 0.165 and OpenTelemetry 1.45 (November 2026)."
+    category="Frameworks"
+    readMinutes={13}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            Short answer: run your app under the OpenTelemetry agent. It needs no code changes, works on every FastAPI version, and traces incoming requests, httpx calls and database queries in one step.
+        </p>
+    </section>
+
+    <section id="quick-start" class="scroll-mt-24">
+        <h2>Quick start</h2>
+        <Code code={quickStart} lang="shell" />
+        <p>
+            Send a request and a trace named after the route, such as <code>{"GET /orders/{order_id}"}</code>, reaches the endpoint within five seconds. Keep the protocol line: the Python agent exports over gRPC unless told otherwise.
+        </p>
+        <p>
+            Most tutorials start with <code>FastAPIInstrumentor.instrument_app(app)</code>. That still works, but since <a href="https://fastapi.tiangolo.com/release-notes/#01420-2026-09-29" target="_blank" rel="noopener noreferrer">FastAPI 0.142.0</a> the framework creates request spans itself, and the older instrumentation has to coexist with it.
+        </p>
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>Use the agent by default, native FastAPI telemetry when you only want framework spans, and SDK setup in code for custom samplers or processors.</li>
+                <li>Set <code>OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</code> when your endpoint is port 4318 or an HTTPS URL.</li>
+                <li>uvicorn skips <code>atexit</code> hooks on <code>SIGTERM</code>. Shut the provider down in the lifespan or lose the last batch on every deploy.</li>
+                <li>Group and alert on <code>http.route</code>, never on the raw path.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="three-ways" class="scroll-mt-24">
+        <h2>Three ways to instrument FastAPI</h2>
+        <p>All three feed the same pipeline. They differ in who creates the spans and who configures the provider.</p>
+        <figure class="flow" aria-label="Where FastAPI spans come from and where they go. Three sources create spans: FastAPI 0.142 and later creates the server span and the fastapi.* operation spans; instrumentation packages create spans for httpx, SQLAlchemy and logging; your code creates custom spans with tracer.start_as_current_span. All three write to one global TracerProvider, which is set once by the agent, by FastAPI or by your code. The provider hands spans to a BatchSpanProcessor that exports every 5 seconds or 512 spans, as OTLP to /v1/traces.">
+            <svg viewBox="0 0 760 250" aria-hidden="true">
+                <defs>
+                    {Object.entries(scopes).map(([key, color]) => (
+                        <marker id={`pipe-arrow-${key}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <path d="M0,0 L8,4 L0,8 z" style={`fill: ${color}`} />
+                        </marker>
+                    ))}
+                </defs>
+
+                <rect x="0" y="8" width="210" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${scopes.fastapi}`} />
+                <text x="105" y="34" text-anchor="middle" class="flow__title">FastAPI 0.142+</text>
+                <text x="105" y="54" text-anchor="middle" class="flow__mono">server + fastapi.* spans</text>
+
+                <rect x="0" y="94" width="210" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${scopes.http}`} />
+                <text x="105" y="120" text-anchor="middle" class="flow__title">Instrumentations</text>
+                <text x="105" y="140" text-anchor="middle" class="flow__mono">httpx, sqlalchemy, logging</text>
+
+                <rect x="0" y="180" width="210" height="62" rx="8" class="flow__box flow__box--stage" style={`--stage: ${scopes.app}`} />
+                <text x="105" y="206" text-anchor="middle" class="flow__title">Your code</text>
+                <text x="105" y="226" text-anchor="middle" class="flow__mono">start_as_current_span()</text>
+
+                <line x1="210" y1="39" x2="254" y2="100" marker-end="url(#pipe-arrow-fastapi)" class="flow__line" style={`--stage: ${scopes.fastapi}`} />
+                <line x1="210" y1="125" x2="254" y2="125" marker-end="url(#pipe-arrow-http)" class="flow__line" style={`--stage: ${scopes.http}`} />
+                <line x1="210" y1="211" x2="254" y2="150" marker-end="url(#pipe-arrow-app)" class="flow__line" style={`--stage: ${scopes.app}`} />
+
+                <rect x="260" y="76" width="170" height="98" rx="8" class="flow__box" />
+                <text x="345" y="106" text-anchor="middle" class="flow__title">TracerProvider</text>
+                <text x="345" y="128" text-anchor="middle" class="flow__mono">global, set once by</text>
+                <text x="345" y="144" text-anchor="middle" class="flow__mono">the agent, FastAPI</text>
+                <text x="345" y="160" text-anchor="middle" class="flow__mono">or your code</text>
+
+                <line x1="430" y1="125" x2="464" y2="125" marker-end="url(#pipe-arrow-db)" class="flow__line" style={`--stage: ${scopes.db}`} />
+                <rect x="470" y="86" width="160" height="78" rx="8" class="flow__box flow__box--stage" style={`--stage: ${scopes.db}`} />
+                <text x="550" y="114" text-anchor="middle" class="flow__title">BatchSpanProcessor</text>
+                <text x="550" y="134" text-anchor="middle" class="flow__mono">every 5 s or</text>
+                <text x="550" y="150" text-anchor="middle" class="flow__mono">512 spans</text>
+
+                <line x1="630" y1="125" x2="664" y2="125" marker-end="url(#pipe-arrow-db)" class="flow__line" style={`--stage: ${scopes.db}`} />
+                <rect x="670" y="94" width="90" height="62" rx="8" class="flow__box flow__box--filled" style={`--stage: ${scopes.db}`} />
+                <text x="715" y="120" text-anchor="middle" class="flow__title">OTLP</text>
+                <text x="715" y="140" text-anchor="middle" class="flow__mono">/v1/traces</text>
+            </svg>
+        </figure>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>Native FastAPI</th><th>Zero-code agent</th><th>FastAPIInstrumentor</th></tr></thead>
+                <tbody>
+                    <tr><td>Needs</td><td>FastAPI 0.142+</td><td><code>opentelemetry-distro</code></td><td><code>opentelemetry-instrumentation-fastapi</code></td></tr>
+                    <tr><td>Code changes</td><td>None</td><td>None</td><td>One call per app</td></tr>
+                    <tr><td>Server spans</td><td>Yes, plus dependency, endpoint and serialization spans</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><td>httpx, SQLAlchemy, Redis</td><td>No</td><td>Yes</td><td>Separate instrumentors</td></tr>
+                    <tr><td>HTTP attribute names</td><td>Stable (<code>http.request.method</code>)</td><td colspan="2">Old (<code>http.method</code>) unless <code>OTEL_SEMCONV_STABILITY_OPT_IN=http</code></td></tr>
+                    <tr><td>Skip health checks</td><td><code>exclude</code> function</td><td><code>OTEL_PYTHON_FASTAPI_EXCLUDED_URLS</code></td><td><code>excluded_urls</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            They combine. When the contrib FastAPI instrumentation is active on an app, FastAPI detects its middleware and switches its own tracing, metrics and logs off for that app, so you never get two server spans.
+        </p>
+    </section>
+
+    <section id="native" class="scroll-mt-24">
+        <h2>Native tracing in FastAPI 0.142+</h2>
+        <p>
+            FastAPI records telemetry through <code>opentelemetry-api</code> on every request, which is a no-op until an SDK exists. The <code>standard</code> extra adds the SDK and the OTLP HTTP exporter, and <a href="https://fastapi.tiangolo.com/advanced/opentelemetry/#other-monitoring-services" target="_blank" rel="noopener noreferrer"><code>FASTAPI_OTEL_AUTO_CONFIGURE</code></a> wires them up from the usual <code>OTEL_*</code> settings:
+        </p>
+        <Code code={nativeInstall} lang="shell" />
+        <p>After one call to an endpoint that raised, a local sink received all three signals:</p>
+        <Code code={nativeSink} output />
+        <ul class="guide-list">
+            <li><strong>Spans.</strong> A <code>{"GET /orders/{order_id}"}</code> server span with <code>fastapi.dependencies</code>, <code>fastapi.endpoint</code> and <code>fastapi.serialization</code> children. <code>{'telemetry={"operation_spans": False}'}</code> keeps only the server span.</li>
+            <li><strong>Logs.</strong> Unhandled exceptions are exported as log records with the stack trace. Check them for sensitive data or pass <code>{'"logs": False'}</code>.</li>
+            <li><strong>Export is opt-in.</strong> Since <a href="https://fastapi.tiangolo.com/release-notes/#01430-2026-10-08" target="_blank" rel="noopener noreferrer">0.143.0</a> FastAPI adds exporters only with <code>FASTAPI_OTEL_AUTO_CONFIGURE=true</code> or <code>{'telemetry={"auto_configure": True}'}</code>.</li>
+            <li><strong>HTTP only.</strong> With <code>OTEL_EXPORTER_OTLP_PROTOCOL=grpc</code>, automatic setup logs a warning at startup and exports nothing.</li>
+            <li><strong>Existing providers win.</strong> If your code or the agent already set a global provider, FastAPI writes to it. Leave auto-configure off.</li>
+        </ul>
+        <p>Outgoing HTTP calls, database queries and log correlation are not covered. The next two sections add them.</p>
+    </section>
+
+    <section id="zero-code" class="scroll-mt-24">
+        <h2>Zero-code with opentelemetry-instrument</h2>
+        <p>
+            The agent instruments every supported library in your environment without touching your code. <code>opentelemetry-bootstrap</code> installs an instrumentation for each package it finds, and <code>opentelemetry-instrument</code> starts your program with the SDK configured and those instrumentations on.
+        </p>
+        <Code code={zeroInstall} lang="shell" />
+        <p>Run bootstrap after your own dependencies are installed, and again in your Docker build when they change.</p>
+        <Code code={zeroRun} lang="shell" />
+        <ul class="guide-list">
+            <li><strong>The protocol default is gRPC.</strong> Without <code>OTEL_EXPORTER_OTLP_PROTOCOL</code> the distro expects port 4317. See <a href="/guides/otlp#grpc-vs-http">gRPC vs HTTP</a>.</li>
+            <li><strong>Bootstrap installs overlapping packages.</strong> With SQLite it adds both the <code>sqlalchemy</code> and the <code>sqlite3</code> instrumentation, and every query shows up twice. <code>OTEL_PYTHON_DISABLED_INSTRUMENTATIONS</code> turns one off.</li>
+            <li><strong>The server span comes from the contrib instrumentation.</strong> Add <code>fastapi</code> to <code>OTEL_PYTHON_DISABLED_INSTRUMENTATIONS</code> to use FastAPI's native spans instead. The excluded-URLs variable then no longer applies.</li>
+        </ul>
+    </section>
+
+    <section id="in-code" class="scroll-mt-24">
+        <h2>Set up the SDK in code</h2>
+        <p>
+            Choose this when the configuration should live in version control, you need a custom sampler or processor, or you cannot change the start command. Install <code>opentelemetry-sdk</code>, <code>opentelemetry-exporter-otlp-proto-http</code> and the instrumentations you use, then build the provider once:
+        </p>
+        <Code title="telemetry.py" code={telemetryPy} lang="python" />
+        <p>Call it before the app is created. FastAPI picks up the global provider and adds the server spans:</p>
+        <Code title="main.py" code={mainPy} lang="python" />
+        <p>On FastAPI older than 0.142, or when you want request hooks and header capture, the contrib instrumentation creates the server span:</p>
+        <Code code={instrumentApp} lang="python" />
+        <p>
+            A second <code>instrument_app</code> call logs a warning and changes nothing. The same goes for an app the agent already instrumented, so your <code>excluded_urls</code> argument is ignored there.
+        </p>
+    </section>
+
+    <section id="excluded-urls" class="scroll-mt-24">
+        <h2>Exclude health checks</h2>
+        <p>
+            A load balancer probing <code>/health</code> every few seconds can produce more traces than your users do. Each approach has its own switch:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Contrib and agent:</strong> <code>OTEL_PYTHON_FASTAPI_EXCLUDED_URLS="health,ready"</code>, <code>OTEL_PYTHON_EXCLUDED_URLS</code> for every HTTP instrumentation, or the <code>excluded_urls</code> argument. Values are comma-separated regexes searched in the full URL, so <code>health</code> also matches <code>/healthcare/42</code>. Write <code>/health$</code> to be exact.</li>
+            <li><strong>Native:</strong> <code>{'FastAPI(telemetry={"exclude": lambda scope: scope["path"] == "/health"})'}</code>. The function gets the ASGI scope and returns <code>True</code> to skip the request.</li>
+        </ul>
+        <p>
+            Excluded requests create no span at all. To keep failed probes, leave them in and drop the successful ones in a <a href="/guides/opentelemetry-collector">Collector</a> or with <a href="/guides/opentelemetry-sampling">tail sampling</a>.
+        </p>
+    </section>
+
+    <section id="client-spans" class="scroll-mt-24">
+        <h2>httpx and SQLAlchemy spans</h2>
+        <p>Outgoing calls are where most request time goes, and each library has its own instrumentor.</p>
+        <ul class="guide-list">
+            <li><strong>httpx.</strong> <code>HTTPXClientInstrumentor().instrument()</code> patches every <code>Client</code> and <code>AsyncClient</code>, including ones created earlier. Each request becomes a client span and carries a <code>traceparent</code> header, which joins your service to the next one. If the downstream trace does not connect, read <a href="/guides/opentelemetry-context-propagation">context propagation</a>.</li>
+            <li><strong>SQLAlchemy.</strong> <code>SQLAlchemyInstrumentor().instrument(engine=engine)</code> instruments one engine. For an async engine pass <code>engine.sync_engine</code>. With no arguments it patches <code>create_engine</code>, so it must run before your engines are built. Spans are named like <code>SELECT orders.db</code>, with the statement in <code>db.statement</code>.</li>
+        </ul>
+        <div class="guide-callout">
+            <p class="guide-kicker">Check the supported range</p>
+            <p>Instrumentations declare which library versions they patch. As of November 2026 the SQLAlchemy one supports versions below 2.1. With 2.1.9 installed, the agent printed one line at startup and created no database spans:</p>
+            <Code code={sqlalchemyWarn} output />
+        </div>
+    </section>
+
+    <section id="custom-spans" class="scroll-mt-24">
+        <h2>Custom spans in route handlers</h2>
+        <p>
+            Automatic spans show where a request went. Custom spans show what your code did in between. Get a tracer once per module and use it as a context manager or a decorator. Both work on <code>async</code> functions:
+        </p>
+        <Code title="main.py" code={customSpans} lang="python" />
+        <p>One measured request to this handler, colored by the instrumentation scope that produced each span:</p>
+        <figure class="flow" aria-label="Trace waterfall of one GET /orders/42 request, 55.49 milliseconds in total. The server span GET /orders/{order_id} from the fastapi scope has three children: fastapi.dependencies (0.05 ms), fastapi.endpoint (54.96 ms) and fastapi.serialization (0.01 ms). Inside fastapi.endpoint: connect (0.04 ms) and SELECT orders.db (0.02 ms) from the SQLAlchemy instrumentation, GET (38.96 ms) from the httpx instrumentation, then price order (11.66 ms) and load recommendations (11.69 ms) from the application tracer named orders, which run at the same time.">
+            <svg viewBox={`0 0 760 ${wf.height}`} aria-hidden="true">
+                <text x="0" y="14" class="flow__mono">span</text>
+                <text x={wf.x0} y="14" class="flow__mono">0 ms</text>
+                <text x={wf.x0 + wf.width} y="14" text-anchor="end" class="flow__mono">55.49 ms</text>
+                <line x1={wf.x0} y1="22" x2={wf.x0} y2={wf.legendY - 18} class="flow__grid" />
+                <line x1={wf.x0 + wf.width} y1="22" x2={wf.x0 + wf.width} y2={wf.legendY - 18} class="flow__grid" />
+                {wf.rows.map((r) => (
+                    <g>
+                        <text x={r.depth * 16} y={r.y + 4} class="flow__mono flow__mono--name">{r.name}</text>
+                        <rect x={r.x} y={r.y - 7} width={r.w} height="14" rx="3" class="flow__bar" style={`--stage: ${scopes[r.scope]}`} />
+                        <text x="760" y={r.y + 4} text-anchor="end" class="flow__mono">{r.dur.toFixed(2)} ms</text>
+                    </g>
+                ))}
+                {wf.legend.map((l) => (
+                    <g>
+                        <rect x={l.x} y={wf.legendY - 9} width="10" height="10" rx="2" class="flow__bar" style={`--stage: ${scopes[l.scope]}`} />
+                        <text x={l.x + 16} y={wf.legendY} class="flow__mono">{l.label}</text>
+                    </g>
+                ))}
+            </svg>
+        </figure>
+        <ul class="guide-list">
+            <li><strong>Async is handled for you.</strong> The current span lives in a <code>contextvars</code> variable that asyncio copies into every task, so spans started inside <code>asyncio.gather</code> or <code>create_task</code> get the right parent.</li>
+            <li><strong>Threads need help.</strong> A plain <code>def</code> endpoint runs in FastAPI's threadpool with the context intact. Work handed to your own <code>ThreadPoolExecutor</code> loses it unless the <code>threading</code> instrumentation is on.</li>
+            <li><strong>Exceptions are recorded.</strong> An exception leaving a <code>start_as_current_span</code> block adds an <code>exception</code> event and <code>ERROR</code> status. With order 13 above, <code>price order</code>, <code>fastapi.endpoint</code> and the server span were all marked as errors.</li>
+            <li><strong><code>get_current_span()</code> returns the innermost span.</strong> Under native telemetry that is <code>fastapi.endpoint</code>. With the contrib instrumentation it is the server span.</li>
+            <li><strong>4xx is not an error.</strong> A handler that raises <code>HTTPException(422)</code> leaves the server span <code>UNSET</code>. Only unhandled exceptions and 5xx responses set <code>ERROR</code>.</li>
+        </ul>
+    </section>
+
+    <section id="logs" class="scroll-mt-24">
+        <h2>Logs with trace_id</h2>
+        <p>
+            <code>opentelemetry-instrumentation-logging</code> puts the active trace and span IDs on every stdlib <code>logging</code> record, so a log line leads straight to its trace. Under the agent, two variables control it:
+        </p>
+        <Code code={logEnv} lang="shell" />
+        <p>In code, <code>LoggingInstrumentor().instrument(set_logging_format=True)</code> adds the IDs to the format. A log call inside a request then prints:</p>
+        <Code code={logLine} output />
+        <ul class="guide-list">
+            <li><strong>OTLP export is on by default.</strong> The instrumentation attaches a handler that turns each record into an OpenTelemetry log with the trace context. It only needs an exporter. <code>OTEL_PYTHON_LOG_AUTO_INSTRUMENTATION=false</code> turns it off.</li>
+            <li><strong>Unset the old variable.</strong> <code>OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true</code> is deprecated. It activates the SDK's old handler, and the instrumentation logs a warning and skips its own.</li>
+            <li><strong>Custom formats.</strong> <code>OTEL_PYTHON_LOG_FORMAT</code> overrides the format. With your own formatter, such as JSON, call <code>instrument(inject_trace_context=True)</code> and read <code>otelTraceID</code> and <code>otelSpanID</code> from the record. A bare <code>instrument()</code> adds neither. The <a href="/guides/django-logging">Django logging guide</a> shows the same pattern with a <code>dictConfig</code>, and <a href="/guides/python-logging-levels">Python logging levels</a> covers which level to log at.</li>
+            <li><strong>No IDs outside a request.</strong> Both fields are <code>0</code> there. uvicorn's access log has its own format and does not show them.</li>
+        </ul>
+    </section>
+
+    <section id="servers" class="scroll-mt-24">
+        <h2>uvicorn --reload, workers and gunicorn</h2>
+        <p>How the server starts processes decides whether instrumentation reaches them.</p>
+        <ul class="guide-list">
+            <li><strong>uvicorn <code>--reload</code> and <code>--workers</code></strong> start new Python processes. The agent loads through a <code>sitecustomize</code> module on <code>PYTHONPATH</code>, so those processes are instrumented only while that path is set. Older releases removed it after startup, which is where the advice that <code>--reload</code> loses instrumentation comes from. Current releases keep it: under both flags, every request produced the same spans as a single process. Django's <code>runserver</code> autoreloader behaves the same way on current releases.</li>
+            <li><strong>Spans vanish under <code>--reload</code> on your version?</strong> Upgrade the distro or set up the SDK in code, which runs wherever your module is imported.</li>
+            <li><strong>gunicorn forks instead.</strong> For the agent, upstream recommends gunicorn with uvicorn workers:</li>
+        </ul>
+        <Code code={gunicornRun} lang="shell" />
+        <p>
+            Threads do not survive a fork, and the batch processor exports from a background thread. The SDK restarts it in the child through an <code>os.register_at_fork</code> hook, and in our runs spans arrived from every worker, with and without <code>--preload</code>.
+        </p>
+        <p>
+            Metrics are the weaker spot. The periodic reader's thread and locks are inherited too, and upstream recommends initializing the SDK after the fork. With code-based setup, build both providers in <code>post_fork</code>:
+        </p>
+        <Code title="gunicorn.conf.py" code={gunicornConf} lang="python" />
+        <p>With this config, two workers each exported their own spans and their own <code>http.server.request.duration</code> metric stream.</p>
+    </section>
+
+    <section id="production" class="scroll-mt-24">
+        <h2>Production settings</h2>
+        <p>These settings control volume, identity and what survives a deploy. The SDK reads them however it was configured:</p>
+        <Code code={prodEnv} lang="shell" />
+        <ul class="guide-list">
+            <li><strong>Resource attributes.</strong> Set <code>service.name</code>, <code>service.version</code> and <code>deployment.environment.name</code> through <code>OTEL_SERVICE_NAME</code> and <code>OTEL_RESOURCE_ATTRIBUTES</code>, or in <code>Resource.create</code>. Without a service name everything is reported as <code>unknown_service</code>. The SDK adds a unique <code>service.instance.id</code> per process.</li>
+            <li><strong>Sampling.</strong> <code>parentbased_traceidratio</code> decides once at the edge and every downstream service follows, so traces stay complete. Keeping only slow or failed requests needs tail sampling in a Collector. See the <a href="/guides/opentelemetry-sampling">sampling guide</a>.</li>
+            <li><strong>Batching.</strong> Use <code>BatchSpanProcessor</code>. <code>SimpleSpanProcessor</code> exports inside the request and adds the exporter's latency to every response. A full queue drops new spans, so raise <code>OTEL_BSP_MAX_QUEUE_SIZE</code> for bursty services.</li>
+            <li><strong>Attribute names.</strong> The contrib HTTP and database instrumentations emit the old names by default. Opting in gives them the same attributes as FastAPI's native spans: <code>http.request.method</code>, <code>http.response.status_code</code>, <code>url.path</code>, <code>db.query.text</code>.</li>
+        </ul>
+        <p>
+            The last batch is <strong>not</strong> flushed on <code>SIGTERM</code> by default. uvicorn runs the lifespan shutdown, then re-raises the signal, and the process dies without running <code>atexit</code> hooks, which is where the SDK's flush lives.
+        </p>
+        <figure class="flow" aria-label="Timeline of a request followed by SIGTERM one second later. By default the span waits in the batch queue, the process exits at SIGTERM without running atexit hooks, and the export scheduled for 5 seconds never happens: the endpoint received nothing. With provider.shutdown() in the lifespan, the queue is flushed at SIGTERM and the endpoint receives POST /v1/traces.">
+            <svg viewBox="0 0 760 232" aria-hidden="true">
+                <defs>
+                    <marker id="stop-arrow-kept" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                        <path d="M0,0 L8,4 L0,8 z" style={`fill: ${scopes.db}`} />
+                    </marker>
+                </defs>
+                <text x="170" y="14" text-anchor="middle" class="flow__mono">0 s: request ends</text>
+                <text x="274" y="34" text-anchor="middle" class="flow__mono">1 s: SIGTERM</text>
+                <text x="690" y="14" text-anchor="middle" class="flow__mono">5 s: scheduled export</text>
+                <line x1="170" y1="22" x2="170" y2="222" class="flow__grid" />
+                <line x1="274" y1="42" x2="274" y2="222" class="flow__grid" />
+                <line x1="690" y1="22" x2="690" y2="222" class="flow__grid" />
+
+                <text x="0" y="92" class="flow__title">Default</text>
+                <text x="0" y="110" class="flow__mono">no shutdown call</text>
+                <circle cx="170" cy="96" r="5" class="flow__dot" style={`--stage: ${scopes.lost}`} />
+                <line x1="170" y1="96" x2="274" y2="96" class="flow__line" style={`--stage: ${scopes.lost}`} />
+                <text x="222" y="82" text-anchor="middle" class="flow__mono">span in queue</text>
+                <path d="M268,90 L280,102 M280,90 L268,102" class="flow__line" style={`--stage: ${scopes.lost}`} />
+                <line x1="286" y1="96" x2="682" y2="96" class="flow__line flow__line--dashed" style={`--stage: ${scopes.lost}`} />
+                <circle cx="690" cy="96" r="5" class="flow__dot flow__dot--hollow" style={`--stage: ${scopes.lost}`} />
+                <text x="482" y="82" text-anchor="middle" class="flow__mono flow__mono--stage" style={`--stage: ${scopes.lost}`}>process exits, atexit skipped</text>
+                <text x="682" y="118" text-anchor="end" class="flow__mono">nothing received</text>
+
+                <text x="0" y="172" class="flow__title">Lifespan flush</text>
+                <text x="0" y="190" class="flow__mono">provider.shutdown()</text>
+                <circle cx="170" cy="176" r="5" class="flow__dot" style={`--stage: ${scopes.db}`} />
+                <line x1="170" y1="176" x2="274" y2="176" class="flow__line" style={`--stage: ${scopes.db}`} />
+                <text x="222" y="162" text-anchor="middle" class="flow__mono">span in queue</text>
+                <line x1="274" y1="176" x2="304" y2="176" marker-end="url(#stop-arrow-kept)" class="flow__line" style={`--stage: ${scopes.db}`} />
+                <rect x="310" y="150" width="170" height="52" rx="8" class="flow__box flow__box--filled" style={`--stage: ${scopes.db}`} />
+                <text x="395" y="172" text-anchor="middle" class="flow__title">Queue flushed</text>
+                <text x="395" y="190" text-anchor="middle" class="flow__mono">POST /v1/traces</text>
+            </svg>
+        </figure>
+        <p>
+            That is what a test showed: a request followed by <code>SIGTERM</code> one second later exported nothing, while <code>Ctrl+C</code> flushed normally. Every rolling deploy loses up to five seconds of spans this way. Shut the provider down in the lifespan, however it was configured:
+        </p>
+        <Code code={lifespanFlush} lang="python" />
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems</h2>
+        <p>Three symptoms cover most searches. Each has a short list of causes, checked in this order.</p>
+
+        <h3 id="no-spans" class="scroll-mt-24">No spans appear</h3>
+        <p>First find out whether spans are created or only fail to arrive. The console exporter prints each finished span as JSON:</p>
+        <Code code={consoleDebug} lang="shell" />
+        <p>If spans print, the problem is the export. If nothing prints, it is the instrumentation.</p>
+        <ul class="guide-list">
+            <li>
+                <strong>gRPC exporter, HTTP port.</strong> The agent defaults to gRPC. Pointed at port 4318 it retries with this warning and delivers nothing. Set <code>OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</code> or use port 4317.
+                <Code code={grpcError} output />
+            </li>
+            <li><strong>No provider.</strong> Native telemetry and <code>instrument_app</code> record nothing until an SDK provider exists. Set <code>FASTAPI_OTEL_AUTO_CONFIGURE=true</code>, run under the agent, or call <code>trace.set_tracer_provider</code>.</li>
+            <li><strong>Instrumentation not installed.</strong> The agent only activates installed packages. Compare <code>opentelemetry-bootstrap -a requirements</code> with <code>pip list</code>. In a uv venv, <code>-a install</code> fails on every package because there is no pip.</li>
+            <li><strong>Killed before the flush.</strong> Spans wait up to five seconds in the batch queue. See the lifespan flush in <a href="#production">production settings</a>.</li>
+            <li><strong>Sampled out or excluded.</strong> Check <code>OTEL_TRACES_SAMPLER</code>, an upstream <code>traceparent</code> with the sampled flag off, and exclude patterns that match too much.</li>
+            <li><strong>Rejected by the backend.</strong> The exporter logs a 401 or 404. The <a href="/guides/otlp#errors">OTLP guide</a> lists each status code and its fix.</li>
+        </ul>
+
+        <h3 id="duplicate-spans" class="scroll-mt-24">Duplicate spans</h3>
+        <p>Each of these produced doubled spans in a test, and each has a different fix:</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>What you see</th><th>Cause</th><th>Fix</th></tr></thead>
+                <tbody>
+                    <tr><td>Every span arrives twice, same IDs</td><td>Your own exporter plus <code>FASTAPI_OTEL_AUTO_CONFIGURE=true</code> sending to the same endpoint</td><td>Leave auto-configure off when you build the provider</td></tr>
+                    <tr><td>Two spans per query, <code>SELECT</code> and <code>SELECT orders.db</code></td><td>Driver and ORM instrumentation both active (<code>sqlite3</code>, <code>psycopg</code> or <code>asyncpg</code> next to <code>sqlalchemy</code>)</td><td><code>OTEL_PYTHON_DISABLED_INSTRUMENTATIONS</code> for the driver</td></tr>
+                    <tr><td><code>http send</code> and <code>http receive</code> children on every request</td><td>The contrib ASGI middleware traces each ASGI message</td><td><code>exclude_spans=["send", "receive"]</code></td></tr>
+                    <tr><td>Two root server spans for one request to a mounted app</td><td>Contrib instrumentation on the parent app, native telemetry in the sub-application</td><td>Use one approach for both, or instrument the sub-app too</td></tr>
+                    <tr><td>A second span named after the raw path</td><td><code>app.add_middleware(OpenTelemetryMiddleware)</code> on top of <code>instrument_app</code></td><td>Remove the manual middleware</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>Running under the agent and also calling <code>instrument_app</code> duplicated nothing. The second call is skipped.</p>
+
+        <h3 id="route-names" class="scroll-mt-24">Route names showing as raw paths</h3>
+        <p>
+            A correctly instrumented app names server spans by route template: <code>{"GET /orders/{order_id}"}</code>, with the same value in <code>http.route</code>. If you see <code>GET /orders/42</code>, check these:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Plain ASGI middleware.</strong> <code>OpenTelemetryMiddleware</code> from <code>opentelemetry-instrumentation-asgi</code> knows nothing about FastAPI routes and names spans after the path. Use <code>FastAPIInstrumentor</code> or native telemetry.</li>
+            <li><strong>You are looking at an attribute.</strong> <code>url.path</code> (or <code>http.target</code>) always holds the raw path. Group, chart and alert by <code>http.route</code>. Grouping by path creates a series per ID, which is a <a href="/guides/metric-cardinality">cardinality</a> problem.</li>
+            <li><strong>Unmatched requests.</strong> A 404 for a path with no route gets the span name <code>GET</code> and no <code>http.route</code>. That is intentional: scanners would otherwise create unlimited names.</li>
+            <li><strong>Mounted sub-applications.</strong> With the contrib instrumentation, a request to an app mounted at <code>/v1</code> was named <code>GET /v1</code>. Native telemetry reported the full template, <code>{"GET /v1/items/{item_id}"}</code>.</li>
+        </ul>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            Maple accepts OTLP directly, so any setup above works unchanged. Point the exporter at the ingest endpoint and put your ingest key in the <code>Authorization</code> header. The <a href="/docs/guides/instrumentation-python">Python instrumentation docs</a> cover metrics and logs as well.
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-trace-waterfall.webp" data-zoomable alt="A trace in Maple: a POST /api/checkout request shown as a timeline waterfall of 15 spans across 6 services, with one span marked as an error." width="2880" height="1620" loading="lazy" />
+            <figcaption>A checkout trace in Maple. Your FastAPI server, client and custom spans show up the same way, nested by parent.</figcaption>
+        </figure>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://fastapi.tiangolo.com/advanced/opentelemetry/" target="_blank" rel="noopener noreferrer">FastAPI docs: OpenTelemetry</a></li>
+            <li><a href="https://fastapi.tiangolo.com/release-notes/#01420-2026-09-29" target="_blank" rel="noopener noreferrer">FastAPI 0.142.0 release notes: native OpenTelemetry support</a></li>
+            <li><a href="https://fastapi.tiangolo.com/release-notes/#01430-2026-10-08" target="_blank" rel="noopener noreferrer">FastAPI 0.143.0 release notes: opt-in exporter setup</a></li>
+            <li><a href="https://opentelemetry.io/docs/zero-code/python/" target="_blank" rel="noopener noreferrer">OpenTelemetry: Python zero-code instrumentation</a></li>
+            <li><a href="https://opentelemetry.io/docs/zero-code/python/troubleshooting/" target="_blank" rel="noopener noreferrer">OpenTelemetry: Python agent troubleshooting and pre-fork servers</a></li>
+            <li><a href="https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/fastapi/fastapi.html" target="_blank" rel="noopener noreferrer">opentelemetry-instrumentation-fastapi reference</a></li>
+            <li><a href="https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html" target="_blank" rel="noopener noreferrer">opentelemetry-instrumentation-logging reference</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style>
+    .flow { margin: 1.75rem 0 2rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .flow svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .flow__box { fill: var(--background); stroke: var(--border); }
+    .flow__box--stage { stroke: color-mix(in oklab, var(--stage) 65%, transparent); }
+    .flow__box--filled { fill: color-mix(in oklab, var(--stage) 16%, var(--background)); stroke: var(--stage); }
+    .flow__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .flow__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .flow__mono--name { fill: var(--foreground); }
+    .flow__mono--stage { fill: color-mix(in oklab, var(--stage) 75%, var(--foreground)); }
+    .flow__line { fill: none; stroke: var(--stage); stroke-width: 1.5; }
+    .flow__line--dashed { stroke-dasharray: 4 3; }
+    .flow__grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; }
+    .flow__bar { fill: color-mix(in oklab, var(--stage) 70%, var(--background)); }
+    .flow__dot { fill: var(--stage); stroke: var(--stage); stroke-width: 1.5; }
+    .flow__dot--hollow { fill: var(--background); }
+</style>

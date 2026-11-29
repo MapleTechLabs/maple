@@ -1,0 +1,745 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "quick-start", text: "Quick start" },
+    { depth: 2, slug: "options", text: "Three ways to do it" },
+    { depth: 2, slug: "java-agent", text: "Option 1: the Java agent" },
+    { depth: 2, slug: "otel-starter", text: "Option 2: the OpenTelemetry starter" },
+    { depth: 2, slug: "micrometer-tracing", text: "Option 3: Spring Boot's own tracing" },
+    { depth: 2, slug: "configuration", text: "application.yml vs OTEL_* variables" },
+    { depth: 2, slug: "spans", text: "What gets traced" },
+    { depth: 2, slug: "custom-spans", text: "Custom spans" },
+    { depth: 2, slug: "logs", text: "Logs with trace_id" },
+    { depth: 2, slug: "metrics", text: "Metrics" },
+    { depth: 2, slug: "production", text: "Production settings" },
+    { depth: 2, slug: "native-image", text: "GraalVM native image" },
+    { depth: 2, slug: "problems", text: "Common problems" },
+    { depth: 3, slug: "duplicate-spans", text: "Duplicate spans" },
+    { depth: 3, slug: "missing-traces", text: "Only some requests are traced" },
+    { depth: 3, slug: "async", text: "No trace in @Async" },
+    { depth: 3, slug: "withspan", text: "@WithSpan does nothing" },
+    { depth: 3, slug: "ports", text: "4317 vs 4318" },
+    { depth: 2, slug: "maple", text: "Send it to Maple" },
+];
+
+const agentRun = String.raw`curl -L -o opentelemetry-javaagent.jar \
+  https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar
+
+export OTEL_SERVICE_NAME="orders"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
+
+java -javaagent:./opentelemetry-javaagent.jar -jar target/orders.jar`;
+
+const agentConsole = String.raw`[otel.javaagent] LoggingSpanExporter - 'SELECT shop.orders' : 4bf92f3577b34da6a3ce929d0e0e4736 888a2f7b10efa275 CLIENT [tracer: io.opentelemetry.jdbc:2.34.0-alpha] {db.system=h2, db.name=shop, db.operation=SELECT, db.sql.table=orders, db.statement=select count(*) from orders where id = ?}
+[otel.javaagent] LoggingSpanExporter - 'GET' : 4bf92f3577b34da6a3ce929d0e0e4736 f2e8d0a023849575 CLIENT [tracer: io.opentelemetry.java-http-client:2.34.0-alpha] {http.request.method=GET, url.full=http://localhost:8080/inventory/42, http.response.status_code=200}
+[otel.javaagent] LoggingSpanExporter - 'calculate-price' : 4bf92f3577b34da6a3ce929d0e0e4736 0e27ef4e6bfff042 INTERNAL [tracer: io.opentelemetry.opentelemetry-instrumentation-annotations-1.16:2.34.0-alpha] {order.id=42, code.function=price}
+[otel.javaagent] LoggingSpanExporter - 'GET /orders/{id}' : 4bf92f3577b34da6a3ce929d0e0e4736 e4ec20f1cb9ecc2b SERVER [tracer: io.opentelemetry.tomcat-10.0:2.34.0-alpha] {http.route=/orders/{id}, http.request.method=GET, url.path=/orders/42, http.response.status_code=200}`;
+
+const starterPom = String.raw`<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>io.opentelemetry.instrumentation</groupId>
+      <artifactId>opentelemetry-instrumentation-bom</artifactId>
+      <version>2.34.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+<dependencies>
+  <dependency>
+    <groupId>io.opentelemetry.instrumentation</groupId>
+    <artifactId>opentelemetry-spring-boot-starter</artifactId>
+  </dependency>
+  <!-- Needed for @WithSpan. Named spring-boot-starter-aop on Spring Boot 3. -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-aspectj</artifactId>
+  </dependency>
+</dependencies>`;
+
+const starterYaml = String.raw`spring:
+  application:
+    name: orders          # becomes service.name
+
+otel:
+  exporter:
+    otlp:
+      endpoint: http://localhost:4318
+      protocol: http/protobuf
+      headers:
+        Authorization: Bearer YOUR_KEY
+  resource:
+    attributes:
+      deployment.environment.name: production
+  traces:
+    sampler: parentbased_traceidratio
+    sampler.arg: "0.1"`;
+
+const bootPom = String.raw`<!-- Spring Boot 4: one starter for traces, metrics and the OTLP exporters -->
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-opentelemetry</artifactId>
+</dependency>`;
+
+const boot3Pom = String.raw`<!-- Spring Boot 3: no starter, add the pieces yourself -->
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-actuator</artifactId>
+</dependency>
+<dependency>
+  <groupId>io.micrometer</groupId>
+  <artifactId>micrometer-tracing-bridge-otel</artifactId>
+</dependency>
+<dependency>
+  <groupId>io.opentelemetry</groupId>
+  <artifactId>opentelemetry-exporter-otlp</artifactId>
+</dependency>`;
+
+const bootYaml = String.raw`spring:
+  application:
+    name: orders
+  task:
+    execution:
+      propagate-context: true      # trace context in @Async, Boot 4.1+
+
+management:
+  opentelemetry:
+    otlp:
+      endpoint: http://localhost:4318   # base URL for all signals, Boot 4.2+
+      headers:
+        Authorization: Bearer YOUR_KEY
+    resource-attributes:
+      deployment.environment.name: production
+  tracing:
+    sampling:
+      probability: 1.0             # the default is 0.1
+  observations:
+    conventions: open-telemetry    # OTel span names and attributes, Boot 4.2+
+    annotations:
+      enabled: true                # turns on @Observed`;
+
+const boot3Yaml = String.raw`# Spring Boot 3.x, and still accepted (deprecated) on 4.x
+management:
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces   # full URL, path included
+      headers:
+        Authorization: Bearer YOUR_KEY
+  tracing:
+    sampling:
+      probability: 1.0`;
+
+const envVars = String.raw`export OTEL_SERVICE_NAME="orders"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4318"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_KEY"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=1.4.2"
+export OTEL_TRACES_SAMPLER="parentbased_traceidratio"
+export OTEL_TRACES_SAMPLER_ARG="0.1"`;
+
+const clientCode = String.raw`@RestController
+class OrderController {
+    private final JdbcClient jdbc;
+    private final RestClient rest;
+
+    // Inject the builder. RestClient.create() skips the instrumentation
+    // in the starter and in Spring Boot's own tracing.
+    OrderController(JdbcClient jdbc, RestClient.Builder builder) {
+        this.jdbc = jdbc;
+        this.rest = builder.baseUrl("http://inventory:8080").build();
+    }
+
+    @GetMapping("/orders/{id}")
+    Map<String, Object> order(@PathVariable long id) {
+        Integer found = jdbc.sql("select count(*) from orders where id = ?")
+                .param(id).query(Integer.class).single();
+        String stock = rest.get().uri("/inventory/{id}", id).retrieve().body(String.class);
+        return Map.of("id", id, "found", found, "stock", stock);
+    }
+}`;
+
+const withSpan = String.raw`import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.instrumentation.annotations.SpanAttribute;
+import io.opentelemetry.instrumentation.annotations.WithSpan;
+
+@Service
+class PricingService {
+    @WithSpan("calculate-price")
+    long price(@SpanAttribute("order.id") long orderId) {
+        Span.current().setAttribute("pricing.currency", "EUR");
+        return orderId * 100;
+    }
+}`;
+
+const observed = String.raw`import io.micrometer.observation.annotation.Observed;
+
+@Service
+class PricingService {
+    // One annotation, a span and a timer metric
+    @Observed(name = "pricing.calculate", contextualName = "calculate-price")
+    long price(long orderId) {
+        return orderId * 100;
+    }
+}`;
+
+const logPatternOtel = String.raw`logging:
+  pattern:
+    correlation: "[%X{trace_id:-},%X{span_id:-}] "`;
+
+const logOutput = String.raw`INFO 80045 --- [orders] [io-8080-exec-2] [4bf92f3577b34da6a3ce929d0e0e4736,e4ec20f1cb9ecc2b] c.e.demo.OrderController : loading order 42
+INFO 80045 --- [orders] [io-8080-exec-3] [4bf92f3577b34da6a3ce929d0e0e4736,2d0feb503a535ef5] c.e.demo.OrderController : checking inventory 42
+INFO 80045 --- [orders] [        task-1] [4bf92f3577b34da6a3ce929d0e0e4736,e4ec20f1cb9ecc2b] c.e.demo.Mailer          : sending receipt for 42`;
+
+const logbackXml = String.raw`<!-- src/main/resources/logback-spring.xml -->
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/base.xml"/>
+  <appender name="OTEL"
+      class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender"/>
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+    <appender-ref ref="OTEL"/>
+  </root>
+</configuration>`;
+
+const logbackInstall = String.raw`import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender;
+
+// Hands Spring Boot's OpenTelemetry instance to the Logback appender.
+@Component
+class OtelLogbackInstaller implements InitializingBean {
+    private final OpenTelemetry openTelemetry;
+
+    OtelLogbackInstaller(OpenTelemetry openTelemetry) {
+        this.openTelemetry = openTelemetry;
+    }
+
+    @Override
+    public void afterPropertiesSet() {
+        OpenTelemetryAppender.install(openTelemetry);
+    }
+}`;
+
+const asyncDecorator = String.raw`import io.opentelemetry.context.Context;
+import org.springframework.core.task.TaskDecorator;
+
+@Configuration
+class AsyncConfig {
+    // Captures the caller's context and restores it on the pool thread.
+    // Spring Boot applies a TaskDecorator bean to its default executor.
+    @Bean
+    TaskDecorator otelTaskDecorator() {
+        return runnable -> Context.current().wrap(runnable);
+    }
+}`;
+
+const asyncYaml = String.raw`spring:
+  task:
+    execution:
+      propagate-context: true`;
+
+const metricsYaml = String.raw`# Spring Boot 3.x and 4.x: a full URL, path included
+management:
+  otlp:
+    metrics:
+      export:
+        url: http://localhost:4318/v1/metrics
+        step: 30s          # the default is 1m`;
+
+const predicate = String.raw`import io.micrometer.observation.ObservationPredicate;
+import org.springframework.http.server.observation.ServerRequestObservationContext;
+
+@Configuration
+class TracingFilters {
+    // Returning false skips the observation: no span and no timer for it.
+    @Bean
+    ObservationPredicate skipActuator() {
+        return (name, context) -> !(context instanceof ServerRequestObservationContext server
+                && server.getCarrier().getRequestURI().startsWith("/actuator"));
+    }
+}`;
+
+const grpcError = String.raw`ERROR io.opentelemetry.exporter.otlp.internal.GrpcExporter - Failed to export 2 spans. The request could not be executed.
+java.io.IOException: FRAME_SIZE_ERROR: 3940676
+
+ERROR io.opentelemetry.exporter.otlp.internal.HttpExporter - Failed to export 2 spans. The request could not be executed.
+java.net.ConnectException: Failed to connect to localhost/[0:0:0:0:0:0:0:1]:4318`;
+
+const mapleEnv = String.raw`export OTEL_SERVICE_NAME="orders"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`;
+
+const faqs = [
+    {
+        question: "Does Spring Boot support OpenTelemetry?",
+        answer:
+            "Yes. Spring Boot 4 ships spring-boot-starter-opentelemetry, which exports traces, metrics and logs over OTLP using Micrometer and the OpenTelemetry SDK. Spring Boot 3 does the same with spring-boot-starter-actuator, micrometer-tracing-bridge-otel and opentelemetry-exporter-otlp. You can also use the OpenTelemetry Java agent or the OpenTelemetry Spring Boot starter instead.",
+    },
+    {
+        question: "Should I use the OpenTelemetry Java agent or the Spring Boot starter?",
+        answer:
+            "Use the agent when you can add a JVM flag and want the widest library coverage with no code changes. Use a starter when you cannot attach an agent, build a GraalVM native image, already run another agent, or want the configuration in application.yml. Do not combine the agent with Spring Boot's Micrometer tracing, because each request is then traced twice.",
+    },
+    {
+        question: "What is the difference between Micrometer Tracing and OpenTelemetry?",
+        answer:
+            "Micrometer Tracing is Spring's facade over a tracer. With the OpenTelemetry bridge it creates spans in the OpenTelemetry SDK and exports them over OTLP, so the data on the wire is OpenTelemetry either way. The difference is the instrumentation: Spring's own Observation API names spans and attributes its own way unless you select OpenTelemetry conventions, and it covers Spring libraries only.",
+    },
+    {
+        question: "Is Spring Cloud Sleuth replaced by OpenTelemetry?",
+        answer:
+            "Sleuth is replaced by Micrometer Tracing, not by OpenTelemetry directly. Spring Cloud Sleuth 3.1 was its last minor release and it does not support Spring Boot 3 or later. Micrometer Tracing took over its core, and with the OpenTelemetry bridge it creates spans in the OpenTelemetry SDK and exports them over OTLP.",
+    },
+    {
+        question: "How do I add trace_id to Spring Boot logs?",
+        answer:
+            "Spring Boot 3.2 and later print the trace and span ID in every log line when Micrometer Tracing is on the classpath, using the MDC keys traceId and spanId. The OpenTelemetry agent and starter put trace_id and span_id in the MDC instead, so set logging.pattern.correlation to a pattern that reads those keys.",
+    },
+    {
+        question: "Why does Spring Boot only trace some requests?",
+        answer:
+            "Spring Boot's own tracing samples 10% of requests by default (management.tracing.sampling.probability=0.1). Set it to 1.0 to trace everything. The OpenTelemetry Java agent and the OpenTelemetry starter sample every request by default.",
+    },
+    {
+        question: "Does the OpenTelemetry Java agent work with GraalVM native image?",
+        answer:
+            "No. The agent rewrites bytecode when classes load, and a native image has no class loading at run time. Use the OpenTelemetry Spring Boot starter or Spring Boot's own tracing, which are built into the image at compile time.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Spring Boot OpenTelemetry: agent, starter, Micrometer | Maple"
+    description="Spring Boot OpenTelemetry tracing three ways: the Java agent, the OpenTelemetry starter and Micrometer Tracing with OTLP. Config, logs with trace_id and fixes."
+    title="OpenTelemetry in Spring Boot: tracing, metrics and logs"
+    lede="Three supported ways to get traces, metrics and logs out of a Spring Boot app over OTLP, what each one instruments, and how to fix the problems that come with them. Tested with Spring Boot 4.2 and 3.5 and OpenTelemetry Java instrumentation 2.34 (November 2026)."
+    category="Frameworks"
+    readMinutes={14}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            There are three ways to add <strong>OpenTelemetry to a Spring Boot</strong> application, and most confusion comes from mixing them. The OpenTelemetry project ships a Java agent and a Spring Boot starter. Spring Boot ships its own tracing, built on Micrometer. All three send <a href="/guides/otlp">OTLP</a>, so any backend or <a href="/guides/opentelemetry-collector">Collector</a> accepts the result.
+        </p>
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>The Java agent needs no code changes and covers the most libraries. Use a starter for GraalVM native images or when you cannot add a JVM flag.</li>
+                <li>Spring Boot's own tracing samples 10% of requests by default. The agent and the OpenTelemetry starter sample 100%.</li>
+                <li>Spring Boot 4.1 and later read the standard <code>OTEL_*</code> environment variables. Spring Boot 3 and 4.0 need <code>management.*</code> properties.</li>
+                <li>Pick one. The agent next to Micrometer Tracing records every request twice.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="quick-start" class="scroll-mt-24">
+        <h2>Quick start</h2>
+        <p>The shortest route to a trace needs no code change: download the Java agent, set three variables, add one JVM flag.</p>
+        <Code code={agentRun} lang="shell" />
+        <p>
+            Send a request and the app exports traces, metrics and logs as <code>http/protobuf</code> to port 4318. With no Collector yet, set <code>OTEL_TRACES_EXPORTER=console</code> to print spans to stdout.
+        </p>
+    </section>
+
+    <section id="options" class="scroll-mt-24">
+        <h2>Three ways to instrument Spring Boot</h2>
+        <p>This section helps you pick one of the three before you install anything.</p>
+        <figure class="sb-flow" aria-label="Decision diagram for choosing a Spring Boot OpenTelemetry setup. First question: can you add a JVM flag and run on a regular JVM, not a native image? If yes, use the Java agent with -javaagent:opentelemetry-javaagent.jar. If no, second question: do you already use Micrometer observations and @Observed? If yes, use Spring Boot with Micrometer through spring-boot-starter-opentelemetry. If no, use the OpenTelemetry starter, opentelemetry-spring-boot-starter.">
+            <svg viewBox="0 0 760 300" aria-hidden="true">
+                <defs>
+                    <marker id="sb-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" style="fill: var(--muted-foreground)" /></marker>
+                </defs>
+                <rect x="1" y="20" width="270" height="70" rx="8" class="sb-flow__box" />
+                <text x="136" y="50" text-anchor="middle" class="sb-flow__title">Can you add a JVM flag?</text>
+                <text x="136" y="71" text-anchor="middle" class="sb-flow__mono">regular JVM, not a native image</text>
+                <line x1="271" y1="55" x2="452" y2="55" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <text x="362" y="47" text-anchor="middle" class="sb-flow__mono">yes</text>
+                <rect x="459" y="20" width="300" height="70" rx="8" class="sb-flow__box sb-flow__box--filled" style="--stage: var(--chart-1)" />
+                <text x="609" y="50" text-anchor="middle" class="sb-flow__title">Java agent</text>
+                <text x="609" y="71" text-anchor="middle" class="sb-flow__mono">-javaagent:opentelemetry-javaagent.jar</text>
+
+                <line x1="136" y1="90" x2="136" y2="118" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <text x="150" y="108" class="sb-flow__mono">no</text>
+                <rect x="1" y="125" width="270" height="70" rx="8" class="sb-flow__box" />
+                <text x="136" y="155" text-anchor="middle" class="sb-flow__title">Already use Micrometer?</text>
+                <text x="136" y="176" text-anchor="middle" class="sb-flow__mono">observations, @Observed</text>
+                <line x1="271" y1="160" x2="452" y2="160" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <text x="362" y="152" text-anchor="middle" class="sb-flow__mono">yes</text>
+                <rect x="459" y="125" width="300" height="70" rx="8" class="sb-flow__box sb-flow__box--filled" style="--stage: var(--chart-2)" />
+                <text x="609" y="155" text-anchor="middle" class="sb-flow__title">Spring Boot + Micrometer</text>
+                <text x="609" y="176" text-anchor="middle" class="sb-flow__mono">spring-boot-starter-opentelemetry</text>
+
+                <path d="M136,195 V265 H452" fill="none" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <text x="150" y="222" class="sb-flow__mono">no</text>
+                <rect x="459" y="230" width="300" height="70" rx="8" class="sb-flow__box sb-flow__box--filled" style="--stage: var(--chart-4)" />
+                <text x="609" y="260" text-anchor="middle" class="sb-flow__title">OpenTelemetry starter</text>
+                <text x="609" y="281" text-anchor="middle" class="sb-flow__mono">opentelemetry-spring-boot-starter</text>
+            </svg>
+        </figure>
+        <p class="sb-caption">Two questions settle most cases. The table below has the details behind each branch.</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>Java agent</th><th>OpenTelemetry starter</th><th>Spring Boot + Micrometer</th></tr></thead>
+                <tbody>
+                    <tr><td>How you add it</td><td><code>-javaagent</code> JVM flag</td><td><code>opentelemetry-spring-boot-starter</code></td><td><code>spring-boot-starter-opentelemetry</code> (Boot 4)</td></tr>
+                    <tr><td>Maintained by</td><td>OpenTelemetry</td><td>OpenTelemetry</td><td>Spring</td></tr>
+                    <tr><td>Code changes</td><td>None</td><td>A dependency</td><td>A dependency</td></tr>
+                    <tr><td>Library coverage</td><td>Widest: well over a hundred libraries and frameworks</td><td>Spring MVC, WebFlux, HTTP clients, JDBC, R2DBC, Kafka, MongoDB, Logback</td><td>What Spring instruments with the Observation API. JDBC needs an extra library.</td></tr>
+                    <tr><td>Configuration</td><td><code>OTEL_*</code> variables or <code>-Dotel.*</code></td><td><code>otel.*</code> in <code>application.yml</code>, or <code>OTEL_*</code></td><td><code>management.*</code> in <code>application.yml</code>; <code>OTEL_*</code> from Boot 4.1</td></tr>
+                    <tr><td>Default sampling</td><td>100%</td><td>100%</td><td>10%</td></tr>
+                    <tr><td>Logs over OTLP</td><td>Automatic</td><td>Automatic</td><td>Exporter included, you add the Logback appender</td></tr>
+                    <tr><td>GraalVM native image</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            The agent also reaches libraries the other two do not, such as the JDK HTTP client, gRPC, Redis clients and schedulers. The OpenTelemetry starter is the pick when another agent already occupies the JVM or startup time matters.
+        </p>
+    </section>
+
+    <section id="java-agent" class="scroll-mt-24">
+        <h2>Option 1: the OpenTelemetry Java agent</h2>
+        <p>
+            The agent is a single jar that rewrites bytecode as classes load, on Java 8 and later. In a container, set <code>JAVA_TOOL_OPTIONS="-javaagent:/opt/opentelemetry-javaagent.jar"</code> so the entrypoint stays unchanged.
+        </p>
+        <p>With the console exporter, one request to the test app printed this (attributes trimmed, database name shortened):</p>
+        <Code code={agentConsole} output />
+        <p>
+            Each line is one span: name, trace ID, span ID, kind and the instrumentation behind it. The server span is named after the route template, and SQL literals are replaced with <code>?</code>.
+        </p>
+        <figure class="sb-flow" aria-label="Span tree of one GET /orders/42 request recorded by the Java agent, as a waterfall. The root is the server span GET /orders/{id} from the Tomcat instrumentation. Under it: a client span SELECT shop.orders from the JDBC instrumentation, a client span GET from the Java HTTP client instrumentation with a child server span GET /inventory/{id} for the called endpoint, and an internal span calculate-price from the @WithSpan annotation. All five spans share one trace ID.">
+            <svg viewBox="0 0 760 232" aria-hidden="true">
+                <text x="0" y="14" class="sb-flow__mono">trace 4bf92f3577b34da6a3ce929d0e0e4736</text>
+                <line x1="300" y1="26" x2="300" y2="226" class="sb-flow__grid" />
+                <line x1="750" y1="26" x2="750" y2="226" class="sb-flow__grid" />
+                <text x="0" y="47" class="sb-flow__title">GET /orders/&#123;id&#125;</text>
+                <text x="0" y="62" class="sb-flow__mono">SERVER · tomcat</text>
+                <rect x="300" y="38" width="450" height="20" rx="4" class="sb-flow__bar" style="--stage: var(--chart-1)" />
+                <text x="16" y="87" class="sb-flow__title">SELECT shop.orders</text>
+                <text x="16" y="102" class="sb-flow__mono">CLIENT · jdbc</text>
+                <rect x="330" y="78" width="70" height="20" rx="4" class="sb-flow__bar" style="--stage: var(--chart-2)" />
+                <text x="16" y="127" class="sb-flow__title">GET</text>
+                <text x="16" y="142" class="sb-flow__mono">CLIENT · java-http-client</text>
+                <rect x="412" y="118" width="200" height="20" rx="4" class="sb-flow__bar" style="--stage: var(--chart-2)" />
+                <text x="32" y="167" class="sb-flow__title">GET /inventory/&#123;id&#125;</text>
+                <text x="32" y="182" class="sb-flow__mono">SERVER · tomcat</text>
+                <rect x="440" y="158" width="145" height="20" rx="4" class="sb-flow__bar" style="--stage: var(--chart-1)" />
+                <text x="16" y="207" class="sb-flow__title">calculate-price</text>
+                <text x="16" y="222" class="sb-flow__mono">INTERNAL · annotations</text>
+                <rect x="625" y="198" width="43" height="20" rx="4" class="sb-flow__bar" style="--stage: var(--chart-4)" />
+            </svg>
+        </figure>
+        <p class="sb-caption">One request, five spans, one trace ID. Span names and instrumentation names are from the agent run; bar lengths are approximate.</p>
+    </section>
+
+    <section id="otel-starter" class="scroll-mt-24">
+        <h2>Option 2: the OpenTelemetry Spring Boot starter</h2>
+        <p>
+            The starter configures the same OpenTelemetry SDK from inside the application context. Import the instrumentation BOM first, before any other BOM, so every OpenTelemetry artifact resolves to one version.
+        </p>
+        <Code title="pom.xml" code={starterPom} />
+        <p>
+            In Gradle: <code>implementation(platform("io.opentelemetry.instrumentation:opentelemetry-instrumentation-bom:2.34.0"))</code> and <code>implementation("io.opentelemetry.instrumentation:opentelemetry-spring-boot-starter")</code>.
+        </p>
+        <p>
+            With no configuration it exports all three signals to <code>http://localhost:4318</code> and takes <code>service.name</code> from <code>spring.application.name</code>. It reads <code>OTEL_*</code> variables and the same settings as <code>otel.*</code> properties:
+        </p>
+        <Code title="application.yml" code={starterYaml} lang="yaml" />
+        <p>
+            On Spring Boot 4.2 this produced Spring MVC server spans, <code>RestClient</code> client spans, JDBC spans with sanitized SQL and log records, with no extra code.
+        </p>
+    </section>
+
+    <section id="micrometer-tracing" class="scroll-mt-24">
+        <h2>Option 3: Spring Boot's own tracing with Micrometer and OTLP</h2>
+        <p>
+            Spring instruments its own libraries with the Micrometer Observation API: one observation becomes a timer metric and a span. The OpenTelemetry bridge creates the span in the OpenTelemetry SDK and an OTLP exporter ships it. On Spring Boot 4 this is one starter:
+        </p>
+        <Code title="pom.xml" code={bootPom} />
+        <p>
+            Traces are not exported until you set an endpoint. On Spring Boot 4.2 one base URL covers traces, metrics and logs:
+        </p>
+        <Code title="application.yml" code={bootYaml} lang="yaml" />
+        <p>
+            The properties moved between releases, so older tutorials no longer match. As of November 2026:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Spring Boot</th><th>What changed</th></tr></thead>
+                <tbody>
+                    <tr><td>3.x</td><td>No starter. Trace endpoint is <code>management.otlp.tracing.endpoint</code>, a full URL ending in <code>/v1/traces</code>.</td></tr>
+                    <tr><td><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Release-Notes" target="_blank" rel="noopener noreferrer">4.0</a></td><td><code>spring-boot-starter-opentelemetry</code> arrives. Endpoint moves to <code>management.opentelemetry.tracing.export.otlp.endpoint</code>; the old name still works but is deprecated.</td></tr>
+                    <tr><td><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes" target="_blank" rel="noopener noreferrer">4.1</a></td><td><code>OTEL_*</code> environment variables are mapped to Spring properties. Adds <code>management.opentelemetry.tracing.sampler</code> and <code>spring.task.execution.propagate-context</code>.</td></tr>
+                    <tr><td><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes" target="_blank" rel="noopener noreferrer">4.2</a></td><td>Adds the shared <code>management.opentelemetry.otlp.endpoint</code> base URL and <code>management.observations.conventions</code>.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Each version links to its release notes. Every property is in the <a href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html" target="_blank" rel="noopener noreferrer">application properties appendix</a>; the variable mapping is in the <a href="https://docs.spring.io/spring-boot/reference/actuator/observability.html" target="_blank" rel="noopener noreferrer">observability reference</a>.
+        </p>
+        <p>On Spring Boot 3 you assemble the same thing from three dependencies and the older property:</p>
+        <Code title="pom.xml" code={boot3Pom} />
+        <Code title="application.yml" code={boot3Yaml} lang="yaml" />
+        <p>
+            Spring Boot manages these versions, so leave the version tags out.
+        </p>
+    </section>
+
+    <section id="configuration" class="scroll-mt-24">
+        <h2>application.yml vs OTEL_* environment variables</h2>
+        <p>
+            Use the standard variables for anything that differs per environment. They work with the agent, the OpenTelemetry starter and Spring Boot 4.1 or later, and they configure every other OpenTelemetry SDK you run.
+        </p>
+        <Code code={envVars} lang="shell" />
+        <ul class="guide-list">
+            <li><strong><code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is a base URL.</strong> The exporter appends <code>/v1/traces</code>, <code>/v1/metrics</code> and <code>/v1/logs</code>. Spring's per-signal properties, such as <code>management.otlp.tracing.endpoint</code>, are full URLs and need the path.</li>
+            <li><strong>The agent reads one key from <code>application.yml</code>.</strong> It starts before Spring and ignores <code>otel.*</code> and <code>management.*</code> properties. The exception is <code>spring.application.name</code>: a resource detector looks for it on the command line, in the environment and in the <code>application</code> and <code>bootstrap</code> files, and uses it as <code>service.name</code> when you set none. Everything else goes in environment variables, <code>-Dotel.*</code> system properties or the file named by <code>OTEL_JAVAAGENT_CONFIGURATION_FILE</code>.</li>
+            <li><strong>Environment variables win.</strong> With one endpoint in <code>application.yml</code> and another in <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>, the Spring Boot 4.2 test app exported to the variable's. The OpenTelemetry starter does the same. <code>management.opentelemetry.map-environment-variables=false</code> switches Spring's mapping off.</li>
+        </ul>
+    </section>
+
+    <section id="spans" class="scroll-mt-24">
+        <h2>What gets traced: routes, JDBC, RestClient and WebClient</h2>
+        <p>This section compares the spans each option records for the same controller: a route with a path variable, a query and an outgoing call.</p>
+        <Code title="OrderController.java" code={clientCode} lang="java" />
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>Java agent</th><th>OpenTelemetry starter</th><th>Spring Boot + Micrometer</th></tr></thead>
+                <tbody>
+                    <tr><td>Server span name</td><td><code>GET /orders/&#123;id&#125;</code></td><td><code>GET /orders/&#123;id&#125;</code></td><td><code>http get /orders/&#123;id&#125;</code>, or <code>GET /orders/&#123;id&#125;</code> with OpenTelemetry conventions</td></tr>
+                    <tr><td>Route attribute</td><td><code>http.route</code></td><td><code>http.route</code></td><td><code>uri</code>, or <code>http.route</code> with OpenTelemetry conventions</td></tr>
+                    <tr><td>RestClient span</td><td>Yes, any instance</td><td>Yes, when built from the injected builder</td><td>Yes, when built from the injected builder</td></tr>
+                    <tr><td>JDBC span</td><td><code>SELECT shop.orders</code></td><td><code>SELECT shop.orders</code></td><td>None by default</td></tr>
+                    <tr><td>SQL text</td><td>Literals replaced with <code>?</code></td><td>Literals replaced with <code>?</code></td><td>n/a</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <ul class="guide-list">
+            <li><strong>Route naming.</strong> All three name the server span after the mapping pattern, so <code>/orders/42</code> and <code>/orders/43</code> group together. A request that matches no controller is named <code>GET /**</code>, which is where scanner traffic and 404s end up.</li>
+            <li><strong>Conventions.</strong> Spring Boot's default names follow Micrometer. On 4.2, <code>management.observations.conventions=open-telemetry</code> gives server spans <code>http.request.method</code>, <code>http.response.status_code</code> and <code>http.route</code>.</li>
+            <li><strong>HTTP clients.</strong> The starter and Spring Boot instrument <code>RestClient</code>, <code>RestTemplate</code> and <code>WebClient</code> through the builder beans. A client from <code>RestClient.create()</code> or <code>WebClient.create()</code> gets no span and sends no <code>traceparent</code> header, which breaks <a href="/guides/opentelemetry-context-propagation">context propagation</a>. Inject the builder. The agent instruments the HTTP library underneath, so any client works.</li>
+            <li>
+            <strong>JDBC.</strong> Spring Boot creates no spans for SQL. <code>net.ttddyy.observation:datasource-micrometer-spring-boot</code> wraps the <code>DataSource</code>; version 2.3.1 on Spring Boot 4.2 produced <code>connection</code>, <code>query</code> and <code>result-set</code> spans per statement, with the SQL in <code>jdbc.query[0]</code>. That is three spans where the agent and the OpenTelemetry starter emit one.</li>
+        </ul>
+    </section>
+
+    <section id="custom-spans" class="scroll-mt-24">
+        <h2>Custom spans with @WithSpan and @Observed</h2>
+        <p>
+            Add your own spans with one annotation. With the agent or the OpenTelemetry starter that is <code>@WithSpan</code> from <code>opentelemetry-instrumentation-annotations</code>; <code>@SpanAttribute</code> records a parameter and <code>Span.current()</code> returns the active span.
+        </p>
+        <Code title="PricingService.java" code={withSpan} lang="java" />
+        <p>
+            The agent weaves this into any method. The starter uses Spring AOP: the class must be a bean, the call must come from another bean, the method cannot be private, and the AspectJ starter must be on the classpath (see <a href="#withspan">@WithSpan does nothing</a>).
+        </p>
+        <p>With Spring Boot's own tracing the equivalent is <code>@Observed</code>, which needs the same AspectJ starter and <code>management.observations.annotations.enabled=true</code>:</p>
+        <Code title="PricingService.java" code={observed} lang="java" />
+        <p>
+            <code>contextualName</code> becomes the span name and <code>name</code> the metric name. Keep unbounded values such as user IDs off metrics; the <a href="/guides/metric-cardinality">cardinality guide</a> explains why.
+        </p>
+    </section>
+
+    <section id="logs" class="scroll-mt-24">
+        <h2>Logs with trace_id</h2>
+        <p>Getting the trace ID into logs has two parts: printing it in console or file logs, and exporting log records over OTLP.</p>
+        <figure class="sb-flow" aria-label="The path of a Spring Boot log line. Your code calls log.info. Logback receives the event together with the MDC, which holds trace_id and span_id. From there the line goes to the console or a file, where logging.pattern.correlation prints the IDs, and also to the OpenTelemetry appender, which sends the record to an OTLP endpoint at /v1/logs.">
+            <svg viewBox="0 0 760 200" aria-hidden="true">
+                <rect x="1" y="65" width="140" height="70" rx="8" class="sb-flow__box" />
+                <text x="71" y="95" text-anchor="middle" class="sb-flow__title">Your code</text>
+                <text x="71" y="116" text-anchor="middle" class="sb-flow__mono">log.info()</text>
+                <line x1="141" y1="100" x2="183" y2="100" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <rect x="190" y="55" width="170" height="90" rx="8" class="sb-flow__box" />
+                <text x="275" y="84" text-anchor="middle" class="sb-flow__title">Logback</text>
+                <text x="275" y="105" text-anchor="middle" class="sb-flow__mono">MDC: trace_id,</text>
+                <text x="275" y="121" text-anchor="middle" class="sb-flow__mono">span_id</text>
+
+                <line x1="360" y1="80" x2="463" y2="42" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <rect x="470" y="6" width="289" height="64" rx="8" class="sb-flow__box sb-flow__box--filled" style="--stage: var(--chart-2)" />
+                <text x="614" y="33" text-anchor="middle" class="sb-flow__title">Console or file</text>
+                <text x="614" y="54" text-anchor="middle" class="sb-flow__mono">logging.pattern.correlation</text>
+
+                <line x1="360" y1="120" x2="463" y2="158" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <rect x="470" y="130" width="160" height="64" rx="8" class="sb-flow__box sb-flow__box--filled" style="--stage: var(--chart-1)" />
+                <text x="550" y="157" text-anchor="middle" class="sb-flow__title">OTel appender</text>
+                <text x="550" y="178" text-anchor="middle" class="sb-flow__mono">batches records</text>
+                <line x1="630" y1="162" x2="662" y2="162" marker-end="url(#sb-arrow)" class="sb-flow__line" />
+                <rect x="669" y="130" width="90" height="64" rx="8" class="sb-flow__box sb-flow__box--filled" style="--stage: var(--chart-1)" />
+                <text x="714" y="157" text-anchor="middle" class="sb-flow__title">OTLP</text>
+                <text x="714" y="178" text-anchor="middle" class="sb-flow__mono">/v1/logs</text>
+            </svg>
+        </figure>
+        <p class="sb-caption">The agent and the OpenTelemetry starter add the lower path on their own. With Spring Boot's own tracing you add the appender yourself.</p>
+        <p>
+            <strong>Printing it.</strong> All three options put the IDs in the SLF4J MDC, under different keys:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>MDC keys</th><th>Printed by default</th></tr></thead>
+                <tbody>
+                    <tr><td>Spring Boot + Micrometer</td><td><code>traceId</code>, <code>spanId</code></td><td>Yes, since Spring Boot 3.2</td></tr>
+                    <tr><td>Java agent, OpenTelemetry starter</td><td><code>trace_id</code>, <code>span_id</code>, <code>trace_flags</code></td><td>No, set the pattern below</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <Code title="application.yml" code={logPatternOtel} lang="yaml" />
+        <Code code={logOutput} output />
+        <p>
+            Two requests in one trace, plus an <code>@Async</code> task that kept the caller's IDs. In JSON logs the same MDC keys become fields with no pattern.
+        </p>
+        <p>
+            <strong>Exporting it.</strong> The agent and the OpenTelemetry starter attach a Logback appender themselves. Spring Boot includes the OTLP log exporter but leaves Logback alone: add <code>io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0</code> (<code>2.34.0-alpha</code>), declare the appender and hand it the SDK.
+        </p>
+        <Code code={logbackXml} />
+        <Code title="OtelLogbackInstaller.java" code={logbackInstall} lang="java" />
+        <p>
+            The appender buffers lines written before the context is ready and sends them once <code>install</code> runs. If a Collector already tails your log files, skip OTLP log export or you pay for every line twice.
+        </p>
+    </section>
+
+    <section id="metrics" class="scroll-mt-24">
+        <h2>Metrics</h2>
+        <p>All three options export metrics over OTLP every 60 seconds once an endpoint is set. The metric names differ:</p>
+        <ul class="guide-list">
+            <li><strong>Java agent.</strong> OpenTelemetry-named metrics: <code>http.server.request.duration</code>, <code>http.client.request.duration</code>, <code>jvm.gc.duration</code> and the other <code>jvm.*</code> metrics, and connection pool metrics such as <code>db.client.connections.usage</code>.</li>
+            <li><strong>OpenTelemetry starter.</strong> <code>http.server.request.duration</code> and the <code>jvm.*</code> runtime metrics (<code>jvm.memory.used</code>, <code>jvm.thread.count</code>, <code>jvm.cpu.time</code>).</li>
+            <li><strong>Spring Boot.</strong> Everything Micrometer records, sent by its OTLP registry under Micrometer's names: <code>jvm.memory.used</code>, <code>hikaricp.connections.usage</code>, <code>tomcat.sessions.active.current</code>, <code>http.client.requests</code>, plus a timer for each <code>@Observed</code> method.</li>
+        </ul>
+        <p>
+            With the agent and the OpenTelemetry starter, <code>OTEL_METRIC_EXPORT_INTERVAL</code> (milliseconds) sets the interval and <code>OTEL_METRICS_EXPORTER=none</code> turns metrics off. Spring Boot 4.2 sends metrics to the shared <code>management.opentelemetry.otlp.endpoint</code>. On earlier versions the metrics URL is a property of its own:
+        </p>
+        <Code title="application.yml" code={metricsYaml} lang="yaml" />
+        <p>
+            A dashboard built on the agent's <code>http.server.request.duration</code> shows nothing for a Micrometer service, which reports <code>http.server.requests</code>. Decide per fleet, not per service.
+        </p>
+    </section>
+
+    <section id="production" class="scroll-mt-24">
+        <h2>Production settings</h2>
+        <p>Six settings to check before the first deploy.</p>
+        <ul class="guide-list">
+            <li><strong>Resource attributes.</strong> Set <code>service.name</code>, <code>service.version</code> and <code>deployment.environment.name</code> on every service. All three fall back to <code>spring.application.name</code>; with neither set, the service is <code>unknown_service:java</code>.</li>
+            <li><strong>Sampling.</strong> Use a parent-based sampler so a service honours the decision made upstream: <code>OTEL_TRACES_SAMPLER=parentbased_traceidratio</code> with <code>OTEL_TRACES_SAMPLER_ARG=0.1</code>, or <code>management.tracing.sampling.probability=0.1</code>. A ratio drops errors as readily as successes; to keep every error, sample in a Collector. The <a href="/guides/opentelemetry-sampling">sampling guide</a> covers both.</li>
+            <li><strong>Batching.</strong> Spans are exported in batches of up to 512 every 5 seconds, from a queue of 2,048. A full queue drops spans silently. Raise <code>OTEL_BSP_MAX_QUEUE_SIZE</code> (<code>management.opentelemetry.tracing.export.max-queue-size</code> in Spring Boot 4) first.</li>
+            <li><strong>Shutdown.</strong> The last batch is flushed on <code>SIGTERM</code>: Spring closes the SDK with the application context and the agent uses a JVM shutdown hook. A <code>SIGKILL</code> loses up to 5 seconds of spans.</li>
+            <li><strong>Health checks.</strong> Probes to <code>/actuator/health</code> produce a trace every few seconds per instance. With Spring Boot's own tracing, the <code>ObservationPredicate</code> bean below stops them in the app. The agent has no property for excluding a path, so drop probes in the Collector with a filter on <code>url.path</code>. A rule-based sampler in a declarative config file (<code>OTEL_CONFIG_FILE</code>) also works, but its format is changing as of 2.34.</li>
+            <li><strong>Agent overhead.</strong> The agent adds to startup time and memory. Turn off instrumentations you do not want with <code>OTEL_INSTRUMENTATION_[NAME]_ENABLED=false</code>.</li>
+        </ul>
+                <Code title="TracingFilters.java" code={predicate} lang="java" />
+        <p>With this bean, <code>/actuator/health</code> still answered 200 in the test app and produced no span.</p>
+    </section>
+
+    <section id="native-image" class="scroll-mt-24">
+        <h2>GraalVM native image</h2>
+        <p>
+            The Java agent does not work in a native image: it rewrites bytecode as classes load, and a native executable loads no classes at run time. Both starters work because their instrumentation is ordinary Spring configuration compiled into the image.
+        </p>
+        <p>
+            Test the image itself. Anything that relies on reflection or a proxy, including <code>@WithSpan</code> and <code>@Observed</code>, depends on hints generated at build time.
+        </p>
+    </section>
+
+    <section id="problems" class="scroll-mt-24">
+        <h2>Common problems and fixes</h2>
+        <p>The five problems below account for most "no traces" and "wrong traces" reports, each with the fix that worked in the test app.</p>
+
+        <h3 id="duplicate-spans" class="scroll-mt-24">Duplicate spans for every request</h3>
+        <p>
+            You are running two instrumentations, usually the Java agent on an app that also has Micrometer Tracing. With the agent and <code>spring-boot-starter-opentelemetry</code> together, each request produced one server span from the agent's Tomcat instrumentation and a second from Spring's observation, exported by two separate SDKs.
+        </p>
+        <p>
+            Remove one. If the agent stays, drop <code>spring-boot-starter-opentelemetry</code> or <code>micrometer-tracing-bridge-otel</code>, or set <code>management.tracing.export.enabled=false</code>. The agent with the OpenTelemetry starter did not duplicate in the same test, because the agent's SDK took over, but the starter is dead weight there.
+        </p>
+
+        <h3 id="missing-traces" class="scroll-mt-24">Only some requests are traced, or none</h3>
+        <ul class="guide-list">
+            <li><strong>About one request in ten shows up.</strong> That is Spring Boot's default <code>management.tracing.sampling.probability=0.1</code>. Set it to <code>1.0</code> while you test.</li>
+            <li><strong>Nothing arrives and nothing is logged.</strong> With Spring Boot's own tracing and no endpoint, no exporter is created and no error is logged.</li>
+            <li><strong>Nothing arrives and the app logs export errors.</strong> See <a href="#ports">4317 vs 4318</a>.</li>
+            <li><strong>Tests export nothing.</strong> Spring Boot turns trace export off in <code>@SpringBootTest</code>. On 4.2 set <code>spring.test.tracing.export=true</code>; on 3.x add <code>@AutoConfigureObservability</code>.</li>
+            <li><strong>Outgoing calls start new traces.</strong> The client was not built from the injected builder, so no <code>traceparent</code> header was sent.</li>
+        </ul>
+
+        <h3 id="async" class="scroll-mt-24">No trace ID or spans in @Async methods</h3>
+        <p>
+            Trace context lives in a thread-local, and <code>@Async</code> runs on a pool thread. The agent carries the context across executors by itself. With the starters, the async log line had empty IDs until the executor was told to copy the context.
+        </p>
+        <p>On Spring Boot 4.1 or later with Micrometer Tracing, one property does it:</p>
+        <Code title="application.yml" code={asyncYaml} lang="yaml" />
+        <p>
+            On earlier versions, register a <code>ContextPropagatingTaskDecorator</code> bean instead. With the OpenTelemetry starter, wrap tasks in the OpenTelemetry context:
+        </p>
+        <Code title="AsyncConfig.java" code={asyncDecorator} lang="java" />
+        <p>
+            For your own <code>ExecutorService</code> or <code>CompletableFuture.supplyAsync</code>, wrap the executor with <code>Context.taskWrapping(executor)</code>.
+        </p>
+
+        <h3 id="withspan" class="scroll-mt-24">@WithSpan or @Observed does nothing</h3>
+        <p>
+            With the OpenTelemetry starter and no AOP on the classpath, <code>@WithSpan</code> is ignored without a warning. The attribute set through <code>Span.current()</code> then lands on the server span. Adding <code>spring-boot-starter-aspectj</code> (<code>spring-boot-starter-aop</code> on Spring Boot 3) fixed it. <code>@Observed</code> needs the same starter plus <code>management.observations.annotations.enabled=true</code>.
+        </p>
+        <p>
+            If it still does nothing, the call bypasses the proxy: a call on <code>this</code>, a private method, or an object created with <code>new</code>.
+        </p>
+
+        <h3 id="ports" class="scroll-mt-24">4317 vs 4318 and export errors</h3>
+        <p>
+            Port 4317 is OTLP over gRPC and 4318 is OTLP over HTTP. All three options default to HTTP, so use 4318 unless you set the protocol to <code>grpc</code>. A mismatch never says "wrong port". Here is gRPC sent to an HTTP port, then a port where nothing listens:
+        </p>
+        <Code code={grpcError} output />
+        <ul class="guide-list">
+            <li>Check that <code>OTEL_EXPORTER_OTLP_PROTOCOL</code> and the port agree.</li>
+            <li>In Docker or Kubernetes, <code>localhost</code> is the app's own container. Use the Collector's service name.</li>
+            <li>A <code>404</code> usually means <code>/v1/traces</code> is missing from a per-signal URL or doubled on a base URL.</li>
+        </ul>
+        <p>The <a href="/guides/otlp#errors">OTLP guide</a> lists each export error with its cause.</p>
+    </section>
+
+    <section id="maple" class="scroll-mt-24">
+        <h2>Send it to Maple</h2>
+        <p>
+            Maple accepts OTLP directly, so no Collector is required. These variables work as written with the agent, the OpenTelemetry starter and Spring Boot 4.1 or later; on older Spring Boot versions, put the same endpoint and header in the <code>management.otlp.*</code> properties.
+        </p>
+        <Code code={mapleEnv} lang="shell" />
+        <figure class="guide-figure">
+            <img src="/screenshots/gallery-trace-waterfall.webp" data-zoomable alt="A trace in Maple shown as a timeline waterfall: a POST /api/checkout request across 6 services and 15 spans, with one span marked as an error." width="2880" height="1620" loading="lazy" />
+            <figcaption>A checkout trace in Maple. A Spring Boot request shows up the same way, one row per span.</figcaption>
+        </figure>
+        <p>The <a href="/docs/guides/instrumentation-java">Java instrumentation doc</a> covers the rest of the setup.</p>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://opentelemetry.io/docs/zero-code/java/agent/" target="_blank" rel="noopener noreferrer">OpenTelemetry docs: Java agent</a></li>
+            <li><a href="https://opentelemetry.io/docs/zero-code/java/spring-boot-starter/" target="_blank" rel="noopener noreferrer">OpenTelemetry docs: Spring Boot starter</a></li>
+            <li><a href="https://docs.spring.io/spring-boot/reference/actuator/tracing.html" target="_blank" rel="noopener noreferrer">Spring Boot reference: Tracing</a></li>
+            <li><a href="https://docs.spring.io/spring-boot/reference/actuator/observability.html" target="_blank" rel="noopener noreferrer">Spring Boot reference: Observability</a></li>
+            <li><a href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html" target="_blank" rel="noopener noreferrer">Spring Boot reference: application properties</a></li>
+            <li><a href="https://docs.micrometer.io/tracing/reference/" target="_blank" rel="noopener noreferrer">Micrometer Tracing reference</a></li>
+            <li><a href="https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/" target="_blank" rel="noopener noreferrer">OpenTelemetry spec: SDK environment variables</a></li>
+        </ul>
+    </section>
+</GuidePage>
+
+<style is:global>
+    .sb-flow { margin: 1.75rem 0 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg-deep); padding: 1.25rem; }
+    .sb-flow svg { display: block; width: 100%; min-width: 600px; height: auto; }
+    .sb-flow__box { fill: var(--background); stroke: var(--border); }
+    .sb-flow__box--filled { fill: color-mix(in oklab, var(--stage) 14%, var(--background)); stroke: color-mix(in oklab, var(--stage) 70%, transparent); }
+    .sb-flow__title { fill: var(--foreground); font-family: var(--font-display); font-size: 14px; font-weight: 550; }
+    .sb-flow__mono { fill: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; }
+    .sb-flow__line { stroke: var(--muted-foreground); stroke-width: 1.5; }
+    .sb-flow__grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
+    .sb-flow__bar { fill: color-mix(in oklab, var(--stage) 55%, var(--background)); stroke: var(--stage); }
+    .sb-caption { margin: 0.7rem 0 1.75rem !important; font-size: 13px !important; line-height: 1.6 !important; color: var(--muted-foreground) !important; }
+</style>
