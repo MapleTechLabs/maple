@@ -88,7 +88,10 @@ describe("root navigation", () => {
 		const route = AppRoute.Metric({ metricName: "cpu", search: {} })
 		const context = { orgId, pinnedNamespace: null, timeZone: "UTC" }
 		const entered = Option.getOrThrow(Option.fromNullishOr(enterRoute(null, route, context, 1).slot))
-		const adding = { ...AddToDashboard.init(), addingTo: "dash_1" }
+		const adding = {
+			...AddToDashboard.init(),
+			busy: AddToDashboard.Busy.Adding({ dashboardId: "dash_1" }),
+		}
 		const slot =
 			entered._tag === "MetricDetail"
 				? { ...entered, model: { ...entered.model, addToDashboard: adding } }

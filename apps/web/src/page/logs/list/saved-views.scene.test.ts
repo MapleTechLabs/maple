@@ -71,6 +71,7 @@ describe("logs saved views", () => {
 					name: "Checkout errors",
 					state: { search: { severities: ["ERROR"], services: ["checkout"], timePreset: "1h" } },
 					visibility: "private",
+					requestId: 1,
 				},
 			},
 		])
@@ -90,6 +91,7 @@ describe("logs saved views", () => {
 			name: "Pay route",
 			state: { search },
 			visibility: "private",
+			requestId: 1,
 		})
 	})
 

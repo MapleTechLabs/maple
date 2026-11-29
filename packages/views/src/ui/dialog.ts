@@ -99,6 +99,13 @@ export const close = (model: Model): UpdateReturn =>
 /** An alert dialog ignores presses outside it; Escape and its buttons still close it. */
 export const isDismissedByOutsidePress = (kind: Kind): boolean => kind !== "alert-dialog"
 
+/** A message that would close the dialog; a dialog held open while its write is out drops only these. */
+export const isDismissal = (message: Message): boolean =>
+	message._tag === "ClickedTrigger" ||
+	message._tag === "ClickedClose" ||
+	message._tag === "PressedEscape" ||
+	message._tag === "PressedOutside"
+
 export const update = (model: Model, message: Message): UpdateReturn =>
 	Message.match<UpdateReturn>(message, {
 		ClickedTrigger: () => (model.isOpen ? close(model) : open(model)),

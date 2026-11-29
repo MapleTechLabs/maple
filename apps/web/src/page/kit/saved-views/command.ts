@@ -30,28 +30,29 @@ export const CreateView = Command.define("CreateSavedView", {
 		name: Schema.String,
 		state: SavedViewState,
 		visibility: SavedViewVisibility,
+		requestId: Schema.Number,
 	},
 	messages: [Message.CompletedCreateView],
-	execute: ({ surface, name, state, visibility }) =>
+	execute: ({ surface, name, state, visibility, requestId }) =>
 		Effect.flatMap(MapleInternalApiClient, (client) =>
 			client.savedViews.create({
 				payload: new CreateSavedViewRequest({ surface, name, state, visibility }),
 			}),
 		).pipe(
 			Effect.map(plain),
-			settleTo((result) => Message.CompletedCreateView({ result })),
+			settleTo((result) => Message.CompletedCreateView({ requestId, result })),
 		),
 })
 
 export const RenameView = Command.define("RenameSavedView", {
-	args: { viewId: SavedViewId, name: Schema.String },
+	args: { viewId: SavedViewId, name: Schema.String, requestId: Schema.Number },
 	messages: [Message.CompletedRenameView],
-	execute: ({ viewId, name }) =>
+	execute: ({ viewId, name, requestId }) =>
 		Effect.flatMap(MapleInternalApiClient, (client) =>
 			client.savedViews.update({ params: { viewId }, payload: new UpdateSavedViewRequest({ name }) }),
 		).pipe(
 			Effect.map(plain),
-			settleTo((result) => Message.CompletedRenameView({ result })),
+			settleTo((result) => Message.CompletedRenameView({ requestId, result })),
 		),
 })
 

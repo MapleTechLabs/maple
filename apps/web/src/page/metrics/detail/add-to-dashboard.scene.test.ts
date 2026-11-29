@@ -1,6 +1,9 @@
 import { Result, Array as Arr } from "effect"
+import { expect as expectView, given, Mount, role, scene, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
+import * as Animation from "@foldkit/ui/animation"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import * as Dialog from "@maple/views/ui/dialog"
 import * as AddToDashboard from "./add-to-dashboard"
 
 const draft = null
@@ -39,14 +42,14 @@ describe("add to dashboard", () => {
 
 	test("a widget that landed closes the dialog and opens its dashboard", () => {
 		const added = AddToDashboard.update(
-			{ ...AddToDashboard.init(), isCreating: true },
+			{ ...AddToDashboard.init(), busy: AddToDashboard.Busy.Creating() },
 			AddToDashboard.Message.CompletedCreateDashboard({ result: Result.succeed("dash_1") }),
 			context,
 		)
 		expect(added.outMessage).toEqual(
 			AddToDashboard.OutMessage.OpenedDashboard({ dashboardId: "dash_1", isBehind: false }),
 		)
-		expect(added.model.isCreating).toBe(false)
+		expect(added.model.busy._tag).toBe("Idle")
 	})
 
 	test("a second pick while the first add is in flight adds and navigates once", () => {
@@ -79,7 +82,7 @@ describe("add to dashboard", () => {
 
 	test("a failed create keeps the dialog open with the error", () => {
 		const failed = AddToDashboard.update(
-			{ ...AddToDashboard.init(), isCreating: true },
+			{ ...AddToDashboard.init(), busy: AddToDashboard.Busy.Creating() },
 			AddToDashboard.Message.CompletedCreateDashboard({
 				result: Result.fail(toLoadFailure(new Error("boom"))),
 			}),
@@ -156,7 +159,10 @@ describe("add to dashboard", () => {
 	})
 
 	test("a failed add stays in the dialog with its error instead of navigating", () => {
-		const adding = { ...AddToDashboard.init(), addingTo: "dash_1" }
+		const adding = {
+			...AddToDashboard.init(),
+			busy: AddToDashboard.Busy.Adding({ dashboardId: "dash_1" }),
+		}
 		const failed = AddToDashboard.update(
 			adding,
 			AddToDashboard.Message.CompletedAddWidget({
@@ -167,5 +173,97 @@ describe("add to dashboard", () => {
 		)
 		expect(failed.outMessage).toBeUndefined()
 		expect(failed.model.error?.title).toBe("Couldn't add widget")
+	})
+
+	test("Escape while an add or create is in flight keeps the dialog, so its answer lands where the person is", () => {
+		const opened = AddToDashboard.open(AddToDashboard.init()).model
+		const picked = AddToDashboard.update(
+			opened,
+			AddToDashboard.Message.ClickedDashboard({ dashboardId: "dash_1" }),
+			{ ...context, draft: cpu },
+		).model
+		const escaped = AddToDashboard.update(
+			picked,
+			AddToDashboard.Message.GotDialogMessage({ message: Dialog.Message.PressedEscape() }),
+			context,
+		).model
+		expect(escaped.dialog.isOpen).toBe(true)
+		const creating = { ...opened, busy: AddToDashboard.Busy.Creating() }
+		const outside = AddToDashboard.update(
+			creating,
+			AddToDashboard.Message.GotDialogMessage({ message: Dialog.Message.ClickedClose() }),
+			context,
+		).model
+		expect(outside.dialog.isOpen).toBe(true)
+	})
+
+	test("a pick before the open transition settles still lets the dialog finish opening", () => {
+		const opened = AddToDashboard.open(AddToDashboard.init()).model
+		expect(opened.dialog.animation.transitionState).toBe("EnterStart")
+		const picked = AddToDashboard.update(
+			opened,
+			AddToDashboard.Message.ClickedDashboard({ dashboardId: "dash_1" }),
+			{ ...context, draft: cpu },
+		).model
+		const painted = AddToDashboard.update(
+			picked,
+			AddToDashboard.Message.GotDialogMessage({
+				message: Dialog.Message.GotAnimationMessage({
+					message: Animation.Message.CompletedWaitForPaint({
+						generation: opened.dialog.animation.transitionGeneration,
+					}),
+				}),
+			}),
+			context,
+		).model
+		expect(painted.dialog.animation.transitionState).toBe("EnterAnimating")
+	})
+
+	test("a create answer with no create in flight does not navigate", () => {
+		const settled = AddToDashboard.update(
+			AddToDashboard.init(),
+			AddToDashboard.Message.CompletedCreateDashboard({ result: Result.succeed("dash_1") }),
+			context,
+		)
+		expect(settled.outMessage).toBeUndefined()
+	})
+
+	test("while an add is out the rows and Create are disabled and the picked row shows it is loading", () => {
+		const listed = {
+			...AddToDashboard.open(AddToDashboard.init()).model,
+			newName: "Latency",
+			dashboards: [
+				{ id: "dash_1", name: "Checkout", widgetCount: 2 },
+				{ id: "dash_2", name: "Payments", widgetCount: 0 },
+			],
+		}
+		const update = (model: AddToDashboard.Model, message: AddToDashboard.Message) =>
+			AddToDashboard.update(model, message, { ...context, draft: cpu })
+		const view = withViewInputs(AddToDashboard.view, { metricName: "cpu" })()
+		const dialogMounted = Mount.resolve(Dialog.MountDialog, Dialog.Message.CompletedMountDialog())
+		const adding = { ...listed, busy: AddToDashboard.Busy.Adding({ dashboardId: "dash_1" }) }
+		scene(
+			{ update, view },
+			given(adding),
+			dialogMounted,
+			expectView(role("button", { name: /Checkout/u })).toBeDisabled(),
+			expectView(role("button", { name: /Payments/u })).toBeDisabled(),
+			expectView(role("button", { name: "Create & add" })).toBeDisabled(),
+			expectView(role("status", { name: "Loading" })).toExist(),
+		)
+		scene(
+			{ update, view },
+			given({ ...listed, busy: AddToDashboard.Busy.Creating() }),
+			dialogMounted,
+			expectView(role("button", { name: /Checkout/u })).toBeDisabled(),
+			expectView(role("button", { name: /Create & add/u })).toBeDisabled(),
+		)
+		scene(
+			{ update, view },
+			given(listed),
+			dialogMounted,
+			expectView(role("button", { name: /Checkout/u })).not.toBeDisabled(),
+			expectView(role("status", { name: "Loading" })).not.toExist(),
+		)
 	})
 })

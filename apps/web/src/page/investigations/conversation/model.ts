@@ -37,6 +37,8 @@ export const Model = Schema.Struct({
 	stream: Schema.NullOr(ActiveStream),
 	/** Bumped by every send, stop and history load: results for an older one are stale. */
 	generation: Schema.Number,
+	/** The generation of the latest send: an older send's answer must not settle the composer. */
+	sendGeneration: Schema.Number,
 	/** The last folded event's seq; a reconnected tail never folds an event twice. */
 	lastSeq: Schema.Number,
 	/** The composer's text, read on submit. */

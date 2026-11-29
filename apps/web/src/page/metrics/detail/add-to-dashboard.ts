@@ -12,7 +12,9 @@ import * as DialogView from "@maple/views/ui/dialog-view"
 import { errorState } from "@maple/views/ui/error-state"
 import { input } from "@maple/views/ui/input"
 import { pressable } from "@maple/views/ui/pressable"
+import { spinner } from "@maple/views/ui/spinner"
 import { defineMessageUnion } from "foldkit/message"
+import { defineTaggedUnion } from "foldkit/schema"
 import { rowToDocument } from "../../../data/collections/dashboards"
 import { trackProduct } from "../../../data/analytics"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
@@ -35,14 +37,20 @@ import { hstack } from "@maple/views/ui/stack"
 const DashboardChoice = Schema.Struct({ id: Schema.String, name: Schema.String, widgetCount: Schema.Number })
 type DashboardChoice = typeof DashboardChoice.Type
 
+/** One write at a time; while one is out the dialog stays open, so its answer never navigates a dismissed one. */
+export const Busy = defineTaggedUnion({
+	Idle: {},
+	Adding: { dashboardId: Schema.String },
+	Creating: {},
+})
+export type Busy = typeof Busy.Type
+
 export const Model = Schema.Struct({
 	dialog: Dialog.Model,
 	/** The org's dashboards, in the collection's order. */
 	dashboards: Schema.Array(DashboardChoice),
 	newName: Schema.String,
-	isCreating: Schema.Boolean,
-	/** The dashboard a widget add is in flight for: one add, and one navigation, per pick. */
-	addingTo: Schema.NullOr(Schema.String),
+	busy: Busy,
 	error: Schema.NullOr(Schema.Struct({ title: Schema.String, failure: LoadFailure })),
 })
 export type Model = typeof Model.Type
@@ -51,8 +59,7 @@ export const init = (): Model => ({
 	dialog: Dialog.init("metric-add-to-dashboard", "dialog"),
 	dashboards: [],
 	newName: "",
-	isCreating: false,
-	addingTo: null,
+	busy: Busy.Idle(),
 	error: null,
 })
 
@@ -214,15 +221,18 @@ type Context = Readonly<{
 
 export const update = (model: Model, message: Message, context: Context): Return =>
 	Message.match<Return>(message, {
-		GotDialogMessage: ({ message: child }) => liftDialog(model, Dialog.update(model.dialog, child)),
+		GotDialogMessage: ({ message: child }) =>
+			model.busy._tag !== "Idle" && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.dialog, child)),
 		UpdatedDashboards: ({ orgId, dashboards }) =>
 			orgId === context.orgId ? { model: { ...model, dashboards } } : { model },
 		ChangedNewName: ({ value }) => ({ model: { ...model, newName: value } }),
 		ClickedDashboard: ({ dashboardId }) =>
-			context.draft === null || model.addingTo !== null || model.isCreating
+			context.draft === null || model.busy._tag !== "Idle"
 				? { model }
 				: {
-						model: { ...model, addingTo: dashboardId, error: null },
+						model: { ...model, busy: Busy.Adding({ dashboardId }), error: null },
 						commands: [
 							AddWidget({
 								orgId: context.orgId,
@@ -235,10 +245,10 @@ export const update = (model: Model, message: Message, context: Context): Return
 		// A blank name or a create in flight does nothing.
 		ClickedCreate: () => {
 			const name = Str.trim(model.newName)
-			return name === "" || model.isCreating || model.addingTo !== null || context.draft === null
+			return name === "" || model.busy._tag !== "Idle" || context.draft === null
 				? { model }
 				: {
-						model: { ...model, isCreating: true, error: null },
+						model: { ...model, busy: Busy.Creating(), error: null },
 						commands: [
 							CreateDashboard({
 								orgId: context.orgId,
@@ -251,30 +261,33 @@ export const update = (model: Model, message: Message, context: Context): Return
 					}
 		},
 		CompletedAddWidget: ({ dashboardId, result }) =>
-			dashboardId !== model.addingTo
+			model.busy._tag !== "Adding" || model.busy.dashboardId !== dashboardId
 				? { model }
 				: Result.match(result, {
 						onSuccess: (sync) =>
-							closedTo({ ...model, addingTo: null }, dashboardId, sync === "Behind"),
+							closedTo({ ...model, busy: Busy.Idle() }, dashboardId, sync === "Behind"),
 						onFailure: (failure) => ({
 							model: {
 								...model,
-								addingTo: null,
+								busy: Busy.Idle(),
 								error: { title: "Couldn't add widget", failure },
 							},
 						}),
 					}),
 		CompletedCreateDashboard: ({ result }) =>
-			Result.match(result, {
-				onSuccess: (dashboardId) => closedTo({ ...model, isCreating: false }, dashboardId, false),
-				onFailure: (failure) => ({
-					model: {
-						...model,
-						isCreating: false,
-						error: { title: "Couldn't create dashboard", failure },
-					},
-				}),
-			}),
+			model.busy._tag !== "Creating"
+				? { model }
+				: Result.match(result, {
+						onSuccess: (dashboardId) =>
+							closedTo({ ...model, busy: Busy.Idle() }, dashboardId, false),
+						onFailure: (failure) => ({
+							model: {
+								...model,
+								busy: Busy.Idle(),
+								error: { title: "Couldn't create dashboard", failure },
+							},
+						}),
+					}),
 	})
 
 /** Closes the dialog, then opens the dashboard. */
@@ -285,20 +298,24 @@ const closedTo = (model: Model, dashboardId: string, isBehind: boolean): Return 
 
 type H = HtmlBuilder<Message>
 
-const choiceRow = (h: H, dashboard: DashboardChoice): Html =>
+/** While a write is out every row is disabled; the picked one shows a spinner in place of its count. */
+const choiceRow = (h: H, dashboard: DashboardChoice, busy: Busy): Html =>
 	pressable(
 		h,
 		{
 			onClick: Message.ClickedDashboard({ dashboardId: dashboard.id }),
+			isDisabled: busy._tag !== "Idle",
 			className:
 				"flex w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left text-sm hover:bg-surface-sunken active:bg-surface-sunken",
 			attributes: [h.Key(dashboard.id)],
 		},
 		[
 			typography(h, { truncate: true }, [dashboard.name]),
-			typography(h, { size: "xs", tone: "muted", className: "shrink-0" }, [
-				countLabel(dashboard.widgetCount, "widget"),
-			]),
+			busy._tag === "Adding" && busy.dashboardId === dashboard.id
+				? spinner(h, "shrink-0", 14, true)
+				: typography(h, { size: "xs", tone: "muted", className: "shrink-0" }, [
+						countLabel(dashboard.widgetCount, "widget"),
+					]),
 		],
 	)
 
@@ -310,14 +327,15 @@ const body = (h: H, model: Model): Html =>
 				? []
 				: [
 						h.div(
-							[h.Class("max-h-64 space-y-1 overflow-y-auto")],
-							Arr.map(model.dashboards, (d) => choiceRow(h, d)),
+							[h.Class("space-y-1")],
+							Arr.map(model.dashboards, (d) => choiceRow(h, d, model.busy)),
 						),
 					]),
 			hstack(h, { gap: "2" }, [
 				input(h, {
 					id: "metric-add-to-dashboard-name",
-					className: "h-8 flex-1 text-sm",
+					size: "sm",
+					className: "flex-1",
 					attributes: [
 						h.Value(model.newName),
 						h.Placeholder("New dashboard name…"),
@@ -331,8 +349,8 @@ const body = (h: H, model: Model): Html =>
 					h,
 					{
 						size: "sm",
-						isDisabled: Str.trim(model.newName) === "",
-						isLoading: model.isCreating,
+						isDisabled: Str.trim(model.newName) === "" || model.busy._tag === "Adding",
+						isLoading: model.busy._tag === "Creating",
 						attributes: [h.OnClick(Message.ClickedCreate())],
 					},
 					["Create & add"],
@@ -371,7 +389,7 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ metricName: s
 							" as a chart widget.",
 						]),
 					]),
-					body(h, model),
+					DialogView.dialogPanel(h, "dialog", model.dialog.id, [body(h, model)]),
 				],
 			},
 		}),

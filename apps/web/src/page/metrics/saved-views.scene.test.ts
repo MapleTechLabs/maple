@@ -93,6 +93,7 @@ describe("metrics saved views", () => {
 					name: "Http histograms",
 					state: { search: { q: "http", type: "histogram", view: "table", timePreset: "24h" } },
 					visibility: "private",
+					requestId: 1,
 				},
 			},
 		])
@@ -111,6 +112,7 @@ describe("metrics saved views", () => {
 				metricName: DURATION,
 			},
 			visibility: "private",
+			requestId: 1,
 		})
 	})
 
