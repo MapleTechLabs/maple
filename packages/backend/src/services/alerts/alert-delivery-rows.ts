@@ -90,3 +90,27 @@ export const acknowledgeDeliveryEventRow = (
 		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", nowMs),
 		attemptNumber: 1,
 	})
+
+/**
+ * The all-clear owed to a destination whose page landed after `incident` resolved. `payload` is the
+ * canonical resolve payload (CloudEvent included), since a webhook sends it verbatim.
+ */
+export const lateResolveDeliveryEventRow = (
+	incident: AlertIncidentRow,
+	destinationId: AlertDestinationId,
+	payload: Record<string, unknown>,
+	nowMs: number,
+	id: string,
+): AlertDeliveryEventRow =>
+	queuedDeliveryEventRow({
+		id,
+		orgId: incident.orgId,
+		incidentId: incident.id,
+		ruleId: incident.ruleId,
+		destinationId,
+		eventType: "resolve",
+		payload,
+		scheduledAt: nowMs,
+		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "resolve", nowMs),
+		attemptNumber: 1,
+	})

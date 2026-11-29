@@ -565,33 +565,45 @@ describe("AlertsService chat digests", () => {
 	const fixedTime = 1_710_000_900_000
 	const workspaceId = Schema.decodeSync(ChatWorkspaceId)("44444444-4444-4444-8444-444444444444")
 
-	/** Queues `count` trigger deliveries for one chat destination, runs a tick, and reads the queue. */
+	const digestIncidentId = "00000000-0000-4000-8000-000000000950"
+
+	/**
+	 * Queues `count` trigger deliveries for one chat destination, runs a tick, and reads the queue.
+	 * `resolvesWhilePosting` puts them on one incident that resolves while the digest is posted.
+	 */
 	const runBurst = (
 		count: number,
-		outcome: "posted" | "rate_limited" | "rejected",
+		outcome: "posted" | "skipped" | "rate_limited" | "rejected",
 		eventTypeOf: (n: number) => string = () => "trigger",
+		resolvesWhilePosting = false,
 	) => {
 		const testDb = createTestDb(trackedDbs)
 		const posts: Array<string> = []
 		const poster = Layer.succeed(ChatAlertPoster, {
 			post: (request) =>
-				Effect.suspend(() => {
+				Effect.gen(function* () {
 					const card = request.blocks[0]
 					posts.push(card?.kind === "alert" ? card.title : "")
-					if (outcome === "posted")
-						return Effect.succeed({
+					if (resolvesWhilePosting)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
+								[digestIncidentId, new Date(fixedTime)],
+							),
+						)
+					if (outcome === "posted" || outcome === "skipped")
+						return {
 							connectorName: "Test Chat",
-							messageId: `message-${posts.length}`,
-						})
+							messageId: outcome === "posted" ? `message-${posts.length}` : null,
+						}
 					const fields = {
 						message: "Discord refused this message",
 						destinationType: "chat" as const,
 					}
-					return Effect.fail(
-						outcome === "rejected"
-							? new AlertDeliveryRejectedError(fields)
-							: new AlertDeliveryError(fields),
-					)
+					return yield* outcome === "rejected"
+						? new AlertDeliveryRejectedError(fields)
+						: new AlertDeliveryError(fields)
 				}),
 			postDirect: () => Effect.die("no person is paged here"),
 			findChannel: () =>
@@ -618,12 +630,33 @@ describe("AlertsService chat digests", () => {
 				}),
 			)
 			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			if (resolvesWhilePosting) {
+				// Break the rule's stored query so the tick does not resolve the incident itself.
+				yield* Effect.promise(() =>
+					executeSql(testDb, "update alert_rules set query_spec_json = $1::jsonb where id = $2", [
+						"{}",
+						rule.id,
+					]),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO alert_incidents
+					   (id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+					    comparator, threshold, first_triggered_at, last_triggered_at, dedupe_key,
+					    created_at, updated_at)
+					 VALUES ($1, $2, $3, 'k', 'Checkout error rate', '__total__', 'error_rate', 'warning', 'open',
+					    'gt', 5, $4, $4, 'dedupe-digest', $4, $4)`,
+						[digestIncidentId, orgId, rule.id, new Date(fixedTime - 120_000)],
+					),
+				)
+			}
 			yield* Effect.forEach(Arr.range(1, count), (n) =>
 				Effect.promise(() =>
 					insertDeliveryEventRow(testDb, {
 						id: `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(900 + n))}`,
 						orgId,
-						incidentId: null,
+						incidentId: resolvesWhilePosting ? digestIncidentId : null,
 						ruleId: rule.id,
 						destinationId: destination.id,
 						deliveryKey: `digest-${n}`,
@@ -654,7 +687,15 @@ describe("AlertsService chat digests", () => {
 					[destination.id],
 				),
 			)
-			return { posts, queue: queue?.summary ?? "", health }
+			const allClears = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					`select count(*)::int as count from alert_delivery_events
+					 where incident_id = $1 and event_type = 'resolve'`,
+					[digestIncidentId],
+				),
+			)
+			return { posts, queue: queue?.summary ?? "", health, allClears: allClears?.count ?? 0 }
 		}).pipe(
 			Effect.provide(
 				makeLayer(
@@ -673,6 +714,22 @@ describe("AlertsService chat digests", () => {
 			const { posts, queue } = yield* runBurst(5, "posted")
 			assert.deepStrictEqual(posts, ["\u{1F514} 5 alert notifications"])
 			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+		}),
+	)
+
+	it.effect("queues one all-clear for a digest that landed after its incident resolved", () =>
+		Effect.gen(function* () {
+			const { queue, allClears } = yield* runBurst(5, "posted", undefined, true)
+			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+			assert.strictEqual(allClears, 1)
+		}),
+	)
+
+	it.effect("queues no all-clear for a digest the workspace skipped", () =>
+		Effect.gen(function* () {
+			const { queue, allClears } = yield* runBurst(5, "skipped", undefined, true)
+			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+			assert.strictEqual(allClears, 0)
 		}),
 	)
 
