@@ -154,5 +154,5 @@ After **3 consecutive non-retryable failures**, the destination is disabled and 
 - Read the raw body, verify the signature, then parse.
 - Return `2xx` quickly and do slow work asynchronously; anything past 15 seconds is a failed attempt.
 - Deduplicate on `x-maple-delivery-key`; retries are normal.
-- Group by `dedupeKey` to follow one incident from `trigger` to `resolve`.
+- Group by `incidentId` to follow one incident from `trigger` to `resolve`. `dedupeKey` is reused when the same rule and group fire again later.
 - Accept `test` events so **Send test** succeeds.
