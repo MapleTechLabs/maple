@@ -43,6 +43,7 @@ import {
 	Exit,
 	Layer,
 	Option,
+	Ref,
 	Result,
 	Schema,
 	Array as Arr,
@@ -351,6 +352,8 @@ export class PrReviewConversationService extends Context.Service<
 			orgId: OrgId,
 			row: PrReviewReplyRow,
 			body: string,
+			/** Runs right before the comment is sent: from then on it may be on the pull request. */
+			beforeSend: Effect.Effect<void> = Effect.void,
 		) {
 			const repo = yield* repositories
 				.getRepositoryById(orgId, row.repositoryId)
@@ -359,6 +362,7 @@ export class PrReviewConversationService extends Context.Service<
 			const upstream = yield* upstreamFor(orgId, repo.value)
 			if (Option.isNone(upstream)) return Option.none<string>()
 			const { provider, installation, ref } = upstream.value
+			yield* beforeSend
 			return yield* provider
 				.postPullRequestReply(installation, ref, {
 					number: row.number,
@@ -745,6 +749,8 @@ export class PrReviewConversationService extends Context.Service<
 		const commitFix = Effect.fn("PrReviewConversationService.commitFix")(function* (
 			orgId: OrgId,
 			row: PrReviewReplyRow,
+			/** Runs right before the commit is pushed: from then on it may be on the branch. */
+			beforePush: Effect.Effect<void>,
 		) {
 			const edits = yield* dbExecute((db) =>
 				db.run(
@@ -809,6 +815,7 @@ export class PrReviewConversationService extends Context.Service<
 			)
 			if (Result.isFailure(collected)) return { note: collected.failure, commitSha: null }
 			const files = collected.success
+			yield* beforePush
 			const commit = yield* provider
 				.commitFiles(installation, ref, {
 					branch: head.value.headRef,
@@ -944,16 +951,24 @@ export class PrReviewConversationService extends Context.Service<
 				updatedAt: yield* Clock.currentTimeMillis,
 			})
 			if (!claimed) return "This reply is already settled; nothing was posted."
-			return yield* postClaimed(orgId, row, body, settle).pipe(
-				// Cut short mid-post: what was pushed or posted stays, so the reply closes without a retry notice.
+			const outward = yield* Ref.make(false)
+			return yield* postClaimed(orgId, row, body, settle, Ref.set(outward, true)).pipe(
 				Effect.onError(() =>
-					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-						updateReply(orgId, replyId, ["posting"], {
+					Effect.gen(function* () {
+						const nowMs = yield* Clock.currentTimeMillis
+						// Nothing reached the pull request yet: hand the claim back so a retry or `failReply` runs.
+						if (!(yield* Ref.get(outward)))
+							return yield* updateReply(orgId, replyId, ["posting"], {
+								status: ACTIVE.includes(row.status) ? row.status : "running",
+								updatedAt: nowMs,
+							})
+						// A commit or comment may be out: close without a retry notice so nothing is said twice.
+						return yield* updateReply(orgId, replyId, ["posting"], {
 							status: "completed",
 							error: POSTING_INTERRUPTED,
 							updatedAt: nowMs,
-						}),
-					).pipe(Effect.ignore),
+						})
+					}).pipe(Effect.ignore),
 				),
 			)
 		})
@@ -964,9 +979,14 @@ export class PrReviewConversationService extends Context.Service<
 			row: PrReviewReplyRow,
 			body: string,
 			settle: ReplySettlement | undefined,
+			/** Marks the first outward side effect, after which a failure must not hand the claim back. */
+			markOutward: Effect.Effect<void>,
 		) {
 			const replyId = row.id
-			const fix = row.command === "fix" ? yield* commitFix(orgId, row) : { note: "", commitSha: null }
+			const fix =
+				row.command === "fix"
+					? yield* commitFix(orgId, row, markOutward)
+					: { note: "", commitSha: null }
 			// A fix that staged edits and did not push them says why in its note; one with no edits says nothing.
 			const fixFailed = row.command === "fix" && fix.commitSha === null && fix.note !== ""
 			const settled = yield* planSettlement(orgId, row, settle, fix.commitSha ?? row.headSha, fixFailed)
@@ -974,7 +994,7 @@ export class PrReviewConversationService extends Context.Service<
 				Arr.filter([Str.trim(body), fix.note, settled.note], (part) => part !== ""),
 				"\n\n",
 			)
-			const url = yield* post(orgId, row, text === "" ? "I have nothing to add." : text)
+			const url = yield* post(orgId, row, text === "" ? "I have nothing to add." : text, markOutward)
 			// Only an answer people can read closes findings; one that failed to post leaves them open.
 			if (Option.isSome(url)) yield* settled.apply
 			const nowMs = yield* Clock.currentTimeMillis

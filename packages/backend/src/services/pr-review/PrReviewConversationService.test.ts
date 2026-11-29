@@ -12,10 +12,11 @@ import {
 	type PullRequestCiApprovedJob,
 	type PullRequestCommentJob,
 	type PullRequestHead,
+	VcsRepoPersistenceError,
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema, Array as Arr } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviewReplies } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -96,6 +97,8 @@ const layerFor = (
 		readonly postFails?: { value: boolean }
 		/** Present: posting signals it started, then never returns. */
 		readonly postHangs?: Deferred.Deferred<void>
+		/** Repository lookups by id that still succeed; each one spends one, then they fail. */
+		readonly repoLookups?: { left: number }
 		readonly files?: Readonly<Record<string, string>>
 	} = {},
 ) => {
@@ -204,8 +207,22 @@ const layerFor = (
 			abort: async () => undefined,
 		})),
 	)
+	const repoLookups = options.repoLookups
+	const repository =
+		repoLookups === undefined
+			? testRepoLayer(testDb)
+			: Layer.effect(
+					VcsRepository,
+					Effect.map(VcsRepository, (repo) => ({
+						...repo,
+						getRepositoryById: (...args: Parameters<typeof repo.getRepositoryById>) =>
+							repoLookups.left-- > 0
+								? repo.getRepositoryById(...args)
+								: Effect.fail(new VcsRepoPersistenceError({ message: "database is down" })),
+					})),
+				).pipe(Layer.provide(testRepoLayer(testDb)))
 	const base = Layer.mergeAll(
-		testRepoLayer(testDb),
+		repository,
 		registry,
 		testDb.layer,
 		workerEnv,
@@ -530,6 +547,82 @@ describe("PrReviewConversationService", () => {
 			)
 			assert.deepEqual(rows, [{ status: "completed", error: "interrupted while posting the answer" }])
 		}).pipe(Effect.provide(layerFor(testDb, recorded, { postHangs })))
+	})
+
+	it.effect("hands a reply back when it fails before anything reached the pull request", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const repoLookups = { left: Number.POSITIVE_INFINITY }
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const replyId = outcome.replyId!
+			const status = () =>
+				database.execute((db) =>
+					db.run(
+						PG.from(PrReviewReplies)
+							.select("status", "error")
+							.where(($) => [$.id.eq(replyId)]),
+					),
+				)
+			const before = yield* status()
+			repoLookups.left = 0
+			const failed = yield* Effect.flip(conversations.submitReply(orgId, replyId, "Answer."))
+			assert.equal(failed._tag, "@maple/http/pr-review/PrReviewPersistenceError")
+			assert.deepEqual(yield* status(), before)
+			repoLookups.left = Number.POSITIVE_INFINITY
+			yield* conversations.failReply(orgId, replyId, "the turn failed")
+			assert.deepEqual(
+				Arr.map(recorded.posted, (post) => post.body),
+				["I couldn't finish answering this. Mention me again to retry."],
+			)
+			assert.deepEqual(yield* status(), [{ status: "failed", error: "the turn failed" }])
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { repoLookups })))
+	})
+
+	it.effect("closes a reply that fails after its fix was pushed, without a retry notice", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const repoLookups = { left: Number.POSITIVE_INFINITY }
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ body: "@maple fix the null check" }),
+			)
+			const replyId = outcome.replyId!
+			yield* conversations.stageEdit(orgId, replyId, {
+				path: "src/a.ts",
+				oldText: "if (x) {",
+				newText: "if (x != null) {",
+			})
+			// The fix's lookup succeeds and it pushes; the lookup to post the answer then fails.
+			repoLookups.left = 1
+			yield* Effect.flip(conversations.submitReply(orgId, replyId, "Guarded the null case."))
+			assert.lengthOf(recorded.commits, 1)
+			repoLookups.left = Number.POSITIVE_INFINITY
+			yield* conversations.failReply(orgId, replyId, "the turn failed")
+			assert.lengthOf(recorded.posted, 0, 'no "couldn\'t finish" next to a pushed fix')
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [{ status: "completed", error: "interrupted while posting the answer" }])
+		}).pipe(
+			Effect.provide(
+				layerFor(testDb, recorded, {
+					repoLookups,
+					files: { "src/a.ts": "const a = 1\nif (x) {\n}\n" },
+				}),
+			),
+		)
 	})
 
 	it.effect("settles the open findings an answer names, and says so", () => {
