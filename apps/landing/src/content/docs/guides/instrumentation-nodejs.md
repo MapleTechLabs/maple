@@ -240,7 +240,16 @@ import { Hono } from "hono"
 import { httpInstrumentationMiddleware } from "@hono/otel"
 
 const app = new Hono()
-app.use(httpInstrumentationMiddleware({ serviceName: "my-node-app" }))
+app.use(
+  httpInstrumentationMiddleware({
+    serviceName: "my-node-app",
+    // url.full holds the whole URL by default, query string included. Drop it so tokens in it are not exported.
+    getUrlFull: (c) => {
+      const url = new URL(c.req.url)
+      return `${url.origin}${url.pathname}`
+    },
+  }),
+)
 ```
 
 The middleware starts its own server span named after the matched route, alongside the one the `http` instrumentation creates. To get one server span per request, turn off incoming request spans in `tracing.mjs` and keep outgoing ones:
@@ -252,6 +261,8 @@ instrumentations: [
   }),
 ],
 ```
+
+This turns off incoming request spans for the whole process. If the same process runs another HTTP server that does not go through Hono, its requests lose their server spans; in that case keep the `http` instrumentation on and skip Hono's middleware, or use `ignoreIncomingRequestHook` to skip only the Hono server's requests.
 
 The middleware uses the SDK that `tracing.mjs` started. For Hono on Cloudflare Workers, see [Cloudflare Workers](/docs/guides/instrumentation-cloudflare-workers).
 
