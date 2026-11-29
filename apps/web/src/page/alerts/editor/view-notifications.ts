@@ -33,7 +33,7 @@ type NotificationsView = NotifyView &
 	Pick<
 		Model,
 		| "destinations"
-		| "isSendingTest"
+		| "test"
 		| "isMessageTemplateOpen"
 		| "mountedForm"
 		| "escalationChains"
@@ -330,7 +330,7 @@ const notifications = (
 							{
 								variant: "outline",
 								size: "sm",
-								isLoading: model.isSendingTest,
+								isLoading: model.test?.kind === "send",
 								attributes: [h.OnClick(Message.ClickedSendTest())],
 							},
 							[icon(h, "PaperPlaneIcon", { size: 12 }), "Send test"],
@@ -439,7 +439,7 @@ const slot = createLazy()
 const viewOf = stableSlice((model: Model) =>
 	Struct.pick(model, [
 		"destinations",
-		"isSendingTest",
+		"test",
 		"isMessageTemplateOpen",
 		"mountedForm",
 		"grants",

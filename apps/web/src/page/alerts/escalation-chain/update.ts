@@ -355,7 +355,9 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				}),
 			}),
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : liftDelete(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: liftDelete(model, Dialog.update(model.deleteDialog, child)),
 		ClickedDelete: () =>
 			model.editingId === null || !canManageOnCall(model)
 				? { model }

@@ -794,7 +794,7 @@ export const update = (
 				? same({ model })
 				: same(liftLinkDialog({ ...model, linkRejection: null }, Dialog.open(model.linkDialog))),
 		GotLinkDialogMessage: ({ message: child }) =>
-			model.isLinking
+			model.isLinking && Dialog.isDismissal(child)
 				? same({ model })
 				: same(liftLinkDialog(model, Dialog.update(model.linkDialog, child))),
 		ClickedConfirmLink: () => {
@@ -841,7 +841,7 @@ export const update = (
 				? same({ model })
 				: same(liftUnlinkDialog({ ...model, unlinkOrgId: orgId }, Dialog.open(model.unlinkDialog))),
 		GotUnlinkDialogMessage: ({ message: child }) =>
-			model.isUnlinking
+			model.isUnlinking && Dialog.isDismissal(child)
 				? same({ model })
 				: same(liftUnlinkDialog(model, Dialog.update(model.unlinkDialog, child))),
 		ClickedConfirmUnlink: () => {

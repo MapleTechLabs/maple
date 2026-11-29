@@ -18,11 +18,11 @@ export const ReadProfileUser = Command.define("ReadProfileUser", {
 })
 
 const SaveName = Command.define("UpdateClerkUserName", {
-	args: { firstName: Schema.String, lastName: Schema.String },
+	args: { userId: Schema.String, firstName: Schema.String, lastName: Schema.String },
 	messages: [Message.CompletedSaveName],
-	execute: ({ firstName, lastName }) =>
+	execute: ({ userId, firstName, lastName }) =>
 		withUser("Couldn't update profile", (user) => user.update({ firstName, lastName })).pipe(
-			settled((result) => Message.CompletedSaveName({ result })),
+			settled((result) => Message.CompletedSaveName({ userId, firstName, lastName, result })),
 		),
 })
 
@@ -101,6 +101,17 @@ const editName = (model: Model, patch: Readonly<{ firstName?: string; lastName?:
 	return { model: { ...model, draft: { userId: user.id, ...namesOf(model, user), ...patch } } }
 }
 
+/** The saved names show at once; a draft typed past them while saving stays. */
+const committedName = (
+	model: Model,
+	sent: Readonly<{ userId: string; firstName: string; lastName: string }>,
+): Model => {
+	if (model.user === null || model.user.id !== sent.userId) return model
+	const user = { ...model.user, firstName: sent.firstName, lastName: sent.lastName }
+	const next = { ...model, user }
+	return isNameDirty(next, user) ? next : { ...next, draft: null }
+}
+
 const startAvatar = (model: Model, file: File.File | null): Return =>
 	model.isSavingAvatar
 		? { model }
@@ -118,15 +129,19 @@ export const update = (model: Model, message: Message): Return =>
 			return {
 				model: { ...model, isSavingName: true },
 				commands: [
-					SaveName({ firstName: Str.trim(names.firstName), lastName: Str.trim(names.lastName) }),
+					SaveName({
+						userId: user.id,
+						firstName: Str.trim(names.firstName),
+						lastName: Str.trim(names.lastName),
+					}),
 				],
 			}
 		},
 		ClickedDiscardName: () => (model.isSavingName ? { model } : { model: { ...model, draft: null } }),
-		CompletedSaveName: ({ result }) =>
+		CompletedSaveName: ({ userId, firstName, lastName, result }) =>
 			Result.match(result, {
 				onSuccess: () => ({
-					model: { ...model, isSavingName: false, draft: null },
+					model: committedName({ ...model, isSavingName: false }, { userId, firstName, lastName }),
 					commands: [ReadProfileUser()],
 					outMessage: toast("success", "Profile updated"),
 				}),
@@ -169,7 +184,9 @@ export const update = (model: Model, message: Message): Return =>
 			}),
 		ClickedDelete: () => liftDelete(model, Dialog.open(model.deleteDialog)),
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : liftDelete(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: liftDelete(model, Dialog.update(model.deleteDialog, child)),
 		ChangedConfirmText: ({ value }) => ({ model: { ...model, confirmText: value } }),
 		ClickedConfirmDelete: () => {
 			const user = model.user

@@ -34,6 +34,7 @@ import {
 	UpdateAwsMetricStream,
 	UpdateAwsModules,
 	WriteAwsRemoved,
+	AwsDisconnect,
 } from "./aws"
 import { disconnectSpec } from "../../../integrations/disconnect"
 import type { Model } from "../../../integrations/model"
@@ -251,11 +252,12 @@ const dialogStep = (model: AwsCardModel, step: ReturnType<typeof Dialog.update>)
 })
 
 const confirmedDisconnect = (model: AwsCardModel, env: Env): Return => {
-	const id = model.disconnectId
+	if (model.disconnect?._tag !== "Confirming") return { model }
+	const { id } = model.disconnect
 	const found = Arr.findFirst(connectionsIn(env.status), (entry) => entry.id === id)
-	if (id === null || Option.isNone(found) || model.isDisconnecting) return { model }
+	if (Option.isNone(found)) return { model }
 	return {
-		model: withCard(model, { isDisconnecting: true }),
+		model: withCard(model, { disconnect: AwsDisconnect.Disconnecting({ id }) }),
 		commands: [DeleteAwsConnection({ id, accountId: found.value.account_id })],
 	}
 }
@@ -271,24 +273,22 @@ const completedDisconnect = (
 	removed: AwsRemovedStack | null,
 	error: string | null,
 ): Return => {
-	const settled = withCard(model, { isDisconnecting: false })
+	const isOwn = model.disconnect?._tag === "Disconnecting" && model.disconnect.id === id
+	// The dialog keeps naming the account: open for a retry, or closing on success.
+	const settled = isOwn ? withCard(model, { disconnect: AwsDisconnect.Confirming({ id }) }) : model
 	if (removed === null) return toast(settled, "error", disconnectSpec("aws").error, error ?? "")
 	const stacks = [
 		removed,
 		...Arr.filter(settled.removed, (stack) => stack.connectionId !== removed.connectionId),
 	]
 	return steps(
-		// `disconnectId` stays: the closing dialog still names the account.
 		withCard(settled, {
 			removed: stacks,
 			setupId: settled.setupId === id ? null : settled.setupId,
 			flowId: settled.flowId === id ? null : settled.flowId,
 		}),
 		[
-			(next) =>
-				next.disconnectId === id
-					? dialogStep(next, Dialog.close(next.disconnectDialog))
-					: { model: next },
+			(next) => (isOwn ? dialogStep(next, Dialog.close(next.disconnectDialog)) : { model: next }),
 			(next) => ({
 				model: next,
 				commands: [WriteAwsRemoved({ orgId: env.context.orgId, removed: stacks })],
@@ -609,9 +609,16 @@ export const update = (
 			completedCheck(model, env, id, quiet, connection, failure),
 		GotAwsCopyMessage: ({ id, message: child }) => gotCopy(model, id, child),
 		ClickedAwsDisconnect: ({ id }) =>
-			dialogStep(withCard(model, { disconnectId: id }), Dialog.open(model.disconnectDialog)),
+			model.disconnect?._tag === "Disconnecting"
+				? { model }
+				: dialogStep(
+						withCard(model, { disconnect: AwsDisconnect.Confirming({ id }) }),
+						Dialog.open(model.disconnectDialog),
+					),
 		GotAwsDisconnectDialogMessage: ({ message: child }) =>
-			dialogStep(model, Dialog.update(model.disconnectDialog, child)),
+			model.disconnect?._tag === "Disconnecting" && Dialog.isDismissal(child)
+				? { model }
+				: dialogStep(model, Dialog.update(model.disconnectDialog, child)),
 		ConfirmedAwsDisconnect: () => confirmedDisconnect(model, env),
 		CompletedAwsDisconnect: ({ id, removed, error }) =>
 			completedDisconnect(model, env, id, removed, error),

@@ -21,24 +21,24 @@ const errorToast = (title: string, description = ""): PageOutMessage =>
 /** A form that cannot be previewed yet says so instead of asking. */
 export const runTest = (model: Model, isSending: boolean): Return => {
 	const form = model.form
-	if (form === null || model.isDryRunning || model.isSendingTest) return { model }
+	if (form === null || model.test !== null) return { model }
 	if (!isRulePreviewReady(form))
 		return {
 			model,
 			outMessage: errorToast("Complete the rule name, query, and threshold before testing"),
 		}
+	const key = previewIdentityKey(form)
 	return {
-		model: isSending ? { ...model, isSendingTest: true } : { ...model, isDryRunning: true },
-		commands: [
-			RunRuleTest({ key: previewIdentityKey(form), payload: buildRuleTestParamsV2(form, isSending) }),
-		],
+		model: { ...model, test: { kind: isSending ? "send" : "dryRun", key } },
+		commands: [RunRuleTest({ key, payload: buildRuleTestParamsV2(form, isSending) })],
 	}
 }
 
 export const completeTest = (model: Model, message: Extract<Message, { _tag: "CompletedTest" }>): Return => {
-	const settled: Model = message.isSending
-		? { ...model, isSendingTest: false }
-		: { ...model, isDryRunning: false }
+	const { test } = model
+	if (test === null || test.key !== message.key || (test.kind === "send") !== message.isSending)
+		return { model }
+	const settled: Model = { ...model, test: null }
 	return Result.match(message.result, {
 		onSuccess: (dryRun) => ({
 			model: { ...settled, dryRun },

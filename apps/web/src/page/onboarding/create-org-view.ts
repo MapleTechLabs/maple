@@ -11,7 +11,7 @@ import { heading } from "@maple/views/ui/heading"
 import { textLink } from "@maple/views/ui/text-link"
 import { icon, type IconName } from "@maple/views/ui/icon"
 import { input } from "@maple/views/ui/input"
-import { Message, type Model, MountDitherField } from "./create-org"
+import { isBusy, isOrgFixed, Message, type Model, MountDitherField } from "./create-org"
 import { optionCard } from "./option-card"
 import { REGION_CARDS } from "./quick-start-region-view"
 import { regionFlag } from "./region-flag"
@@ -78,7 +78,7 @@ const nameField = (h: H, model: Model): Html =>
 				size: "lg",
 				className: "flex-1",
 				controlClassName: "h-12 leading-12 text-base sm:h-12 sm:leading-12 sm:text-base",
-				isDisabled: model.isCreating || model.createdOrgId !== null,
+				isDisabled: isOrgFixed(model.phase),
 				attributes: [
 					h.Maxlength(100),
 					h.Placeholder("Organization name"),
@@ -110,7 +110,7 @@ const regionField = (h: H, model: Model): Html =>
 						name: "org-required-region",
 						layout: "stacked",
 						isChecked: model.region === region,
-						isDisabled: model.isCreating || model.createdOrgId !== null,
+						isDisabled: isOrgFixed(model.phase),
 						onChange: Message.PickedRegion({ region }),
 						label: REGION_CARDS[region].name,
 						title: REGION_CARDS[region].name,
@@ -169,8 +169,11 @@ const orgRow = (h: H, options: OrgRowOptions): Html =>
 		),
 	])
 
-const isBusy = (model: Model): boolean =>
-	model.isCreating || model.joiningId !== null || model.openingId !== null
+const joiningId = (model: Model): string | null => (model.phase._tag === "Joining" ? model.phase.id : null)
+const openingId = (model: Model): string | null => (model.phase._tag === "Opening" ? model.phase.id : null)
+
+/** Another org's row waits while anything is out, and once this page has made its own org. */
+const isRowBlocked = (model: Model): boolean => isBusy(model.phase) || model.phase._tag === "Created"
 
 const invitationRow = (h: H, model: Model, invitation: UserInvitation): Html =>
 	orgRow(h, {
@@ -179,8 +182,8 @@ const invitationRow = (h: H, model: Model, invitation: UserInvitation): Html =>
 		lead: "You're invited to",
 		action: "Join instead",
 		actionLabel: `Join ${invitation.orgName}`,
-		isLoading: model.joiningId === invitation.id,
-		isDisabled: isBusy(model) && model.joiningId !== invitation.id,
+		isLoading: joiningId(model) === invitation.id,
+		isDisabled: isRowBlocked(model) && joiningId(model) !== invitation.id,
 		onClick: Message.ClickedJoin({ invitationId: invitation.id }),
 	})
 
@@ -191,8 +194,8 @@ const membershipRow = (h: H, model: Model, organization: ClerkOrganization): Htm
 		lead: "You're a member of",
 		action: "Open",
 		actionLabel: `Open ${organization.name}`,
-		isLoading: model.openingId === organization.id,
-		isDisabled: isBusy(model) && model.openingId !== organization.id,
+		isLoading: openingId(model) === organization.id,
+		isDisabled: isRowBlocked(model) && openingId(model) !== organization.id,
 		onClick: Message.ClickedOpen({ orgId: organization.id, targetUrl: switchTargetOf(organization) }),
 	})
 
@@ -216,14 +219,16 @@ const form = (h: H, model: Model, memberships: ReadonlyArray<ClerkOrganization>)
 						type: "submit",
 						size: "lg",
 						className: "h-12 w-full text-title font-semibold",
-						isLoading: model.isCreating,
+						isLoading:
+							model.phase._tag === "Creating" ||
+							(model.phase._tag === "Created" && model.phase.isOpening),
 						isDisabled:
 							Str.trim(model.name) === "" ||
-							model.joiningId !== null ||
-							model.openingId !== null,
+							model.phase._tag === "Joining" ||
+							model.phase._tag === "Opening",
 					},
 					[
-						`${model.createdOrgId === null ? "Create" : "Open"} ${nameOf(model.name)}`,
+						`${model.phase._tag === "Created" ? "Open" : "Create"} ${nameOf(model.name)}`,
 						icon(h, "ArrowRightIcon", { size: 16 }),
 					],
 				),

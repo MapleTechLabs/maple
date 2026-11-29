@@ -18,6 +18,7 @@ import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as Field from "@maple/views/ui/field"
 import { defineMessageUnion } from "foldkit/message"
+import { defineTaggedUnion } from "foldkit/schema"
 import { AwsRemovedStack, AwsSetupMethod, AwsSetupPart } from "./aws-schema"
 
 export { AwsRemovedStack, AwsSetupMethod, AwsSetupPart } from "./aws-schema"
@@ -128,6 +129,13 @@ export const AwsModuleSave = Schema.Union([
 ])
 export type AwsModuleSave = typeof AwsModuleSave.Type
 
+/** The account the disconnect dialog names; while its delete is out the dialog stays open. */
+export const AwsDisconnect = defineTaggedUnion({
+	Confirming: { id: AwsConnectionId },
+	Disconnecting: { id: AwsConnectionId },
+})
+export type AwsDisconnect = typeof AwsDisconnect.Type
+
 export const AwsCardModel = Schema.Struct({
 	accountId: Field.Model,
 	isCreating: Schema.Boolean,
@@ -145,9 +153,8 @@ export const AwsCardModel = Schema.Struct({
 	/** Checks in flight, by connection; a quiet one raises no toast unless the user asks meanwhile. */
 	checking: Schema.Array(Schema.Struct({ id: AwsConnectionId, quiet: Schema.Boolean })),
 	copies: Schema.Record(Schema.String, CopyButton.Model),
-	disconnectId: Schema.NullOr(AwsConnectionId),
+	disconnect: Schema.NullOr(AwsDisconnect),
 	disconnectDialog: Dialog.Model,
-	isDisconnecting: Schema.Boolean,
 	removed: Schema.Array(AwsRemovedStack),
 	metrics: AwsMetricsEdit,
 	moduleSave: AwsModuleSave,
@@ -172,9 +179,8 @@ export const initAwsCard = (): AwsCardModel => ({
 	streamMethod: "cloudshell",
 	checking: [],
 	copies: {},
-	disconnectId: null,
+	disconnect: null,
 	disconnectDialog: Dialog.init("aws-disconnect", "alert-dialog"),
-	isDisconnecting: false,
 	removed: [],
 	metrics: { _tag: "Idle" },
 	moduleSave: { _tag: "Idle" },

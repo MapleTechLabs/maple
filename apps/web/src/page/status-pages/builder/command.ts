@@ -54,12 +54,12 @@ export const FetchBuilderPreview = Command.define("FetchStatusPagePreview", {
 })
 
 export const CreateBuilderMonitor = Command.define("CreateStatusPageMonitor", {
-	args: { url: Schema.String },
+	args: { session: Schema.Number, url: Schema.String },
 	messages: [Message.CompletedCreateMonitor],
-	execute: ({ url }) =>
+	execute: ({ session, url }) =>
 		saveMonitor(null, monitorPayloadFor(url)).pipe(
 			Effect.result,
-			Effect.map((result) => Message.CompletedCreateMonitor({ result })),
+			Effect.map((result) => Message.CompletedCreateMonitor({ session, result })),
 		),
 })
 

@@ -854,7 +854,7 @@ export const awsDisconnectDialog = (h: H, model: Model): Html => {
 	const status = Option.getOrNull(AsyncData.getData(model.statuses.aws.data))
 	const accountId = Option.getOrElse(
 		Option.map(
-			Arr.findFirst(status?.connections ?? [], (entry) => entry.id === model.awsCard.disconnectId),
+			Arr.findFirst(status?.connections ?? [], (entry) => entry.id === model.awsCard.disconnect?.id),
 			(connection) => connection.account_id,
 		),
 		() => "",
@@ -865,7 +865,7 @@ export const awsDisconnectDialog = (h: H, model: Model): Html => {
 		model: model.awsCard.disconnectDialog,
 		toParentMessage: (message) => toHub(AwsMessage.GotAwsDisconnectDialogMessage({ message })),
 		subject: `AWS account ${accountId}`,
-		isPending: model.awsCard.isDisconnecting,
+		isPending: model.awsCard.disconnect?._tag === "Disconnecting",
 		onConfirm: toHub(AwsMessage.ConfirmedAwsDisconnect()),
 	})
 }
