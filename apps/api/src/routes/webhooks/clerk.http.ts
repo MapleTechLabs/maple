@@ -4,7 +4,10 @@ import { HttpRouter, type HttpServerRequest } from "effect/http"
 import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
 import { ClerkWebhookSecret } from "@maple/infra/secrets"
 import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import {
+	type CurrentMembership,
+	OrgMembershipService,
+} from "@maple/backend/services/auth/OrgMembershipService"
 import { RolesService } from "@maple/backend/services/roles/RolesService"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import {
@@ -78,22 +81,24 @@ const handler = Effect.gen(function* () {
 	const memberships = yield* OrgMembershipService
 
 	/**
-	 * Whether a removal arrived after the person rejoined: Clerk then holds a membership with another
-	 * id. Svix redelivers and does not order, so a late removal would sweep the new membership's keys.
-	 * When Clerk cannot answer, the sweep runs: a wrongly kept credential is worse than a lost one.
+	 * The membership a removal arrived after: Clerk holds one with another id, so the person rejoined.
+	 * Svix redelivers and does not order, so a late removal would sweep the new membership's keys.
+	 * When Clerk cannot answer, None, and the full sweep runs.
 	 */
 	const rejoinedSince = Effect.fn("ClerkWebhook.rejoinedSince")(function* (
 		orgId: OrgId,
 		userId: UserId,
 		removedMembershipId: string | undefined,
 	) {
-		if (removedMembershipId === undefined || memberships.directory === "none") return false
-		return yield* memberships.currentMembershipId(userId, orgId).pipe(
-			Effect.map(Option.exists((current) => current !== removedMembershipId)),
+		if (removedMembershipId === undefined || memberships.directory === "none") {
+			return Option.none<CurrentMembership>()
+		}
+		return yield* memberships.currentMembership(userId, orgId).pipe(
+			Effect.map(Option.filter((current) => current.id !== removedMembershipId)),
 			Effect.catchTag("@maple/http/errors/AuthorizationUnavailableError", (error) =>
 				Effect.logWarning("Clerk membership lookup failed; sweeping the removal").pipe(
 					Effect.annotateLogs({ orgId, userId, message: error.message }),
-					Effect.as(false),
+					Effect.as(Option.none<CurrentMembership>()),
 				),
 			),
 		)
@@ -216,14 +221,17 @@ const handler = Effect.gen(function* () {
 			return webhookText("ok", 200)
 		}
 		if (event === "organizationMembership.deleted") {
-			if (yield* rejoinedSince(orgId.value, userId.value, payload.value.id)) {
-				// The removal stands in the audit log; the sweep would take what the new membership holds.
-				const evicted = yield* revoke(revocation.invalidateMembership(userId.value))
-				if (evicted.status !== 200) return evicted
+			const rejoined = yield* rejoinedSince(orgId.value, userId.value, payload.value.id)
+			if (Option.isSome(rejoined)) {
+				// Swept as a demotion to the new membership: a key pinned past its role still goes.
+				const demoted = yield* revoke(
+					revocation.demoteMembership(orgId.value, userId.value, rejoined.value.grants),
+				)
+				if (demoted.status !== 200) return demoted
 				if (home === "unknown") return yield* regionUnknown
 				if (productEvent !== undefined) yield* productEvents.track(productEvent)
 				yield* Effect.annotateCurrentSpan({ "maple.webhook.outcome": "removal_superseded" })
-				return evicted
+				return demoted
 			}
 			const response = yield* revoke(revocation.revokeMembership(orgId.value, userId.value))
 			if (response.status === 200) {

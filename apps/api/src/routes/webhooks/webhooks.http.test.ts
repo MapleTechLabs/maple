@@ -49,7 +49,10 @@ import { AutumnWebhookRouter } from "./autumn.http"
 import { RolesService } from "@maple/backend/services/roles/RolesService"
 import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
 import { ClerkWebhookRoute } from "./clerk.http"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import {
+	type CurrentMembership,
+	OrgMembershipService,
+} from "@maple/backend/services/auth/OrgMembershipService"
 import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { SVIX_WEBHOOK_MAX_BYTES } from "./svix-receiver"
 
@@ -407,9 +410,11 @@ describe("ClerkWebhookRouter", () => {
 		}),
 	)
 
-	it.live("does not sweep a removal that arrives after the person rejoined", () =>
+	it.live("sweeps a removal that arrives after a rejoin only as a demotion to the new role", () =>
 		Effect.gen(function* () {
-			const deliver = (current: Effect.Effect<Option.Option<string>, AuthorizationUnavailableError>) =>
+			const deliver = (
+				current: Effect.Effect<Option.Option<CurrentMembership>, AuthorizationUnavailableError>,
+			) =>
 				Effect.gen(function* () {
 					const revocation = recordingRevocation()
 					const configured = HttpRouter.toWebHandler(
@@ -426,7 +431,7 @@ describe("ClerkWebhookRouter", () => {
 							recordingAdConversions().layer,
 							Layer.mock(OrgMembershipService)({
 								directory: "clerk",
-								currentMembershipId: () => current,
+								currentMembership: () => current,
 							}),
 						),
 						{ disableLogger: true },
@@ -449,17 +454,18 @@ describe("ClerkWebhookRouter", () => {
 					}).pipe(Effect.ensuring(Effect.promise(() => configured.dispose())))
 				})
 
-			// Rejoined since: a redelivered removal only evicts the cache.
-			assert.deepStrictEqual(yield* deliver(Effect.succeedSome("orgmem_new")), {
+			// Rejoined since as a member: only keys pinned past the member role go.
+			const member = Policy.grantsOf(["org:member"])
+			assert.deepStrictEqual(yield* deliver(Effect.succeedSome({ id: "orgmem_new", grants: member })), {
 				status: 200,
-				calls: ["invalidate:user_9"],
+				calls: [`demote:org_9:user_9:${Arr.join(member, ",")}`],
 			})
 			assert.deepStrictEqual(yield* deliver(Effect.succeedNone), {
 				status: 200,
 				calls: ["revoke:org_9:user_9"],
 			})
 			// Clerk still lists the removed membership: not a rejoin.
-			assert.deepStrictEqual(yield* deliver(Effect.succeedSome("orgmem_old")), {
+			assert.deepStrictEqual(yield* deliver(Effect.succeedSome({ id: "orgmem_old", grants: member })), {
 				status: 200,
 				calls: ["revoke:org_9:user_9"],
 			})
