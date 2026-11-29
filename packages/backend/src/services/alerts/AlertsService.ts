@@ -2671,7 +2671,15 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								$.id.eq(deliveryEventId),
 								$.status.eq("processing"),
 								$.claimedBy.eq(workerId),
-							]),
+							])
+							.returning("id"),
+					),
+				).pipe(
+					// False when the lease expired and another worker reclaimed the row: its
+					// outcome is the one on record, so the caller must not retry or stamp anything.
+					Effect.map((rows) => rows.length > 0),
+					Effect.tap((held) =>
+						held ? Effect.void : Effect.annotateCurrentSpan("maple.delivery.claim_lost", true),
 					),
 				)
 
@@ -3158,7 +3166,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					)
 					yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
 
-					yield* finalizeClaimedDelivery(row.id, claimTime, {
+					const held = yield* finalizeClaimedDelivery(row.id, claimTime, {
 						status: "success",
 						attemptedAt: claimTime,
 						providerMessage: result.providerMessage,
@@ -3166,6 +3174,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						responseCode: result.responseCode,
 						errorMessage: null,
 					})
+					if (!held) return
 
 					yield* clearDestinationFailureStreak(row.destinationId, claimTime)
 
@@ -3268,11 +3277,13 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					const failedAt = yield* now
 					yield* Ref.update(failureCount, (count) => count + 1)
 					yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
-					yield* finalizeClaimedDelivery(row.id, failedAt, {
+					const held = yield* finalizeClaimedDelivery(row.id, failedAt, {
 						status: "failed",
 						attemptedAt: failedAt,
 						errorMessage: failure.message,
 					})
+					// Another worker reclaimed the row and owns its retry; queueing one here would send it again.
+					if (!held) return
 
 					const willRetry = canRetryAlertDelivery(row.attemptNumber, failure.retryable)
 					if (willRetry) {
@@ -3469,7 +3480,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						claimed,
 						(row) =>
 							Effect.gen(function* () {
-								yield* finalizeClaimedDelivery(row.id, claimTime, {
+								const held = yield* finalizeClaimedDelivery(row.id, claimTime, {
 									status: "success",
 									attemptedAt: claimTime,
 									providerMessage: result.providerMessage,
@@ -3478,7 +3489,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									errorMessage: null,
 								})
 								const incidentId = row.incidentId
-								if (incidentId === null) return
+								if (!held || incidentId === null) return
 								yield* dbExecute((db) =>
 									db.run(
 										PG.update(AlertIncidents)
