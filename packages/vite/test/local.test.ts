@@ -339,4 +339,77 @@ describe("mapleLocal", () => {
 		await waitFor(() => starts().length === 1)
 		expect(await browserEndpoint(server)).not.toBe(JSON.stringify(url))
 	})
+
+	it("drops a reused server that another dev server found gone while this one was still asking", async () => {
+		const dataDir = join(root, ".maple/local/data")
+		// After the first answer, the next one is slow but says it runs; later ones say it has gone.
+		let answered = 0
+		const running = createHttpServer((_, res) => {
+			answered += 1
+			const body = JSON.stringify({ service: "maple-local", pid: 4245, dataDir })
+			if (answered === 1) return res.end(body)
+			if (answered === 2) return setTimeout(() => res.end(body), 500)
+			res.statusCode = 404
+			res.end()
+		})
+		others.push(running)
+		await new Promise<void>((resolve) => running.listen(0, "127.0.0.1", resolve))
+		const address = running.address()
+		const url = `http://127.0.0.1:${typeof address === "object" && address !== null ? (address satisfies AddressInfo).port : 0}`
+		mkdirSync(dataDir, { recursive: true })
+		writeFileSync(
+			join(root, ".maple/local/maple-server.json"),
+			JSON.stringify({ pid: 4245, url, dataDir }),
+		)
+
+		const [first, second] = await Promise.all([startVite({}), startVite({})])
+		expect(await browserEndpoint(first)).toBe(JSON.stringify(url))
+		await Promise.all([first.restart(), second.restart()])
+		await waitFor(() => starts().length === 1)
+		expect(await browserEndpoint(first)).not.toBe(JSON.stringify(url))
+		expect(await browserEndpoint(second)).toBe(await browserEndpoint(first))
+	}, 15_000)
+
+	it("starts one server when two dev servers in one process start on the same store at once", async () => {
+		const [first, second] = await Promise.all([startVite({}), startVite({})])
+		await waitFor(() => starts().length > 0)
+		await new Promise((r) => setTimeout(r, 500))
+		expect(starts()).toHaveLength(1)
+		expect(await browserEndpoint(second)).toBe(await browserEndpoint(first))
+
+		await first.close()
+		await new Promise((r) => setTimeout(r, 2_500))
+		expect(stops()).toEqual([])
+		await second.close()
+		await waitFor(() => stops().length > 0)
+		expect(stops()).toHaveLength(1)
+	}, 15_000)
+
+	it("lets a second dev server start on its own free port when the shared start's port is taken", async () => {
+		const taken = createHttpServer()
+		others.push(taken)
+		await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve))
+		const address = taken.address()
+		const takenPort =
+			typeof address === "object" && address !== null ? (address satisfies AddressInfo).port : 0
+		const free = createHttpServer()
+		await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve))
+		const freeAddress = free.address()
+		const freePort =
+			typeof freeAddress === "object" && freeAddress !== null
+				? (freeAddress satisfies AddressInfo).port
+				: 0
+		await new Promise<void>((resolve) => free.close(() => resolve()))
+
+		const [first, second] = await Promise.all([
+			startVite({ port: takenPort }),
+			startVite({ port: freePort }),
+		])
+		await waitFor(() => starts().length > 0)
+		const args = starts()[0]?.args ?? []
+		expect(args[args.indexOf("--port") + 1]).toBe(String(freePort))
+		expect(starts()).toHaveLength(1)
+		expect(await browserEndpoint(second)).toBe(JSON.stringify(`http://127.0.0.1:${freePort}`))
+		expect(await browserEndpoint(first)).not.toBe(JSON.stringify(`http://127.0.0.1:${takenPort}`))
+	}, 15_000)
 })
