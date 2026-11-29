@@ -7,7 +7,17 @@ import {
 	EnterpriseSsoUnavailableError,
 	OrgId,
 } from "@maple/domain/http"
-import { Clock, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Clock,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpRouter } from "effect/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { CancellationReviewQueueProducer, QueueSendError } from "@maple/backend/platform/bindings"
@@ -39,6 +49,8 @@ import { AutumnWebhookRouter } from "./autumn.http"
 import { RolesService } from "@maple/backend/services/roles/RolesService"
 import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
 import { ClerkWebhookRoute } from "./clerk.http"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { SVIX_WEBHOOK_MAX_BYTES } from "./svix-receiver"
 
 const CLERK_SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
@@ -197,8 +209,10 @@ const makeRouterLayer = (
 	regions: Layer.Layer<OrganizationRegionService> = OrganizationRegionService.servesAll,
 	sso: Layer.Layer<EnterpriseSsoService> = recordingSso().layer,
 	adConversions: Layer.Layer<AdConversionsService> = recordingAdConversions().layer,
+	memberships: Layer.Layer<OrgMembershipService> = Layer.mock(OrgMembershipService)({ directory: "none" }),
 ) =>
 	router.pipe(
+		Layer.provide(memberships),
 		Layer.provide(adConversions),
 		Layer.provide(matchingRoles),
 		Layer.provide(sso),
@@ -390,6 +404,70 @@ describe("ClerkWebhookRouter", () => {
 					},
 				])
 			}).pipe(Effect.ensuring(Effect.promise(() => configured.dispose())))
+		}),
+	)
+
+	it.live("does not sweep a removal that arrives after the person rejoined", () =>
+		Effect.gen(function* () {
+			const deliver = (current: Effect.Effect<Option.Option<string>, AuthorizationUnavailableError>) =>
+				Effect.gen(function* () {
+					const revocation = recordingRevocation()
+					const configured = HttpRouter.toWebHandler(
+						makeRouterLayer(
+							ClerkWebhookRoute,
+							{ CLERK_WEBHOOK_SECRET: CLERK_SECRET },
+							recordingProductEvents().layer,
+							revocation.layer,
+							recordingAudit().layer,
+							recordingCancellationQueue().layer,
+							BillingCustomerResolver.standalone,
+							OrganizationRegionService.servesAll,
+							recordingSso().layer,
+							recordingAdConversions().layer,
+							Layer.mock(OrgMembershipService)({
+								directory: "clerk",
+								currentMembershipId: () => current,
+							}),
+						),
+						{ disableLogger: true },
+					)
+					return yield* Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis
+						const body = JSON.stringify({
+							type: "organizationMembership.deleted",
+							timestamp: 1_700_000_000_000,
+							data: {
+								id: "orgmem_old",
+								organization: { id: "org_9" },
+								public_user_data: { user_id: "user_9" },
+								role: "org:member",
+							},
+						})
+						const headers = yield* signedHeaders(CLERK_SECRET, body, now)
+						const response = yield* post(configured.handler, "/webhooks/clerk", body, headers)
+						return { status: response.status, calls: revocation.calls }
+					}).pipe(Effect.ensuring(Effect.promise(() => configured.dispose())))
+				})
+
+			// Rejoined since: a redelivered removal only evicts the cache.
+			assert.deepStrictEqual(yield* deliver(Effect.succeedSome("orgmem_new")), {
+				status: 200,
+				calls: ["invalidate:user_9"],
+			})
+			assert.deepStrictEqual(yield* deliver(Effect.succeedNone), {
+				status: 200,
+				calls: ["revoke:org_9:user_9"],
+			})
+			// Clerk still lists the removed membership: not a rejoin.
+			assert.deepStrictEqual(yield* deliver(Effect.succeedSome("orgmem_old")), {
+				status: 200,
+				calls: ["revoke:org_9:user_9"],
+			})
+			// Clerk could not answer: the sweep runs.
+			assert.deepStrictEqual(
+				yield* deliver(Effect.fail(new AuthorizationUnavailableError({ message: "clerk down" }))),
+				{ status: 200, calls: ["revoke:org_9:user_9"] },
+			)
 		}),
 	)
 

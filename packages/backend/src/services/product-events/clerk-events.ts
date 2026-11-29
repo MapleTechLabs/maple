@@ -45,6 +45,8 @@ export const ClerkUserCreatedData = Schema.Struct({
  * with is still re-read from Clerk.
  */
 export const ClerkOrganizationMembershipData = Schema.Struct({
+	/** The membership's own id (`orgmem_...`); a rejoin gets a new one. */
+	id: Schema.optionalKey(Schema.String),
 	organization: Schema.Struct({ id: Schema.String }),
 	public_user_data: Schema.Struct({ user_id: Schema.String }),
 	role: Schema.optionalKey(Schema.String),

@@ -4,6 +4,7 @@ import { HttpRouter, type HttpServerRequest } from "effect/http"
 import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
 import { ClerkWebhookSecret } from "@maple/infra/secrets"
 import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { RolesService } from "@maple/backend/services/roles/RolesService"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import {
@@ -74,6 +75,29 @@ const handler = Effect.gen(function* () {
 	const sso = yield* EnterpriseSsoService
 	const roles = yield* RolesService
 	const adConversions = yield* AdConversionsService
+	const memberships = yield* OrgMembershipService
+
+	/**
+	 * Whether a removal arrived after the person rejoined: Clerk then holds a membership with another
+	 * id. Svix redelivers and does not order, so a late removal would sweep the new membership's keys.
+	 * When Clerk cannot answer, the sweep runs: a wrongly kept credential is worse than a lost one.
+	 */
+	const rejoinedSince = Effect.fn("ClerkWebhook.rejoinedSince")(function* (
+		orgId: OrgId,
+		userId: UserId,
+		removedMembershipId: string | undefined,
+	) {
+		if (removedMembershipId === undefined || memberships.directory === "none") return false
+		return yield* memberships.currentMembershipId(userId, orgId).pipe(
+			Effect.map(Option.exists((current) => current !== removedMembershipId)),
+			Effect.catchTag("@maple/http/errors/AuthorizationUnavailableError", (error) =>
+				Effect.logWarning("Clerk membership lookup failed; sweeping the removal").pipe(
+					Effect.annotateLogs({ orgId, userId, message: error.message }),
+					Effect.as(false),
+				),
+			),
+		)
+	})
 
 	/** The ad click a sign-up carried, kept for the Google Ads upload. Failures only log. */
 	const recordAdSignup = Effect.fn("ClerkWebhook.adSignup")(function* (
@@ -192,6 +216,15 @@ const handler = Effect.gen(function* () {
 			return webhookText("ok", 200)
 		}
 		if (event === "organizationMembership.deleted") {
+			if (yield* rejoinedSince(orgId.value, userId.value, payload.value.id)) {
+				// The removal stands in the audit log; the sweep would take what the new membership holds.
+				const evicted = yield* revoke(revocation.invalidateMembership(userId.value))
+				if (evicted.status !== 200) return evicted
+				if (home === "unknown") return yield* regionUnknown
+				if (productEvent !== undefined) yield* productEvents.track(productEvent)
+				yield* Effect.annotateCurrentSpan({ "maple.webhook.outcome": "removal_superseded" })
+				return evicted
+			}
 			const response = yield* revoke(revocation.revokeMembership(orgId.value, userId.value))
 			if (response.status === 200) {
 				// A former member must not keep a way past the org's SSO. Only the home region holds the

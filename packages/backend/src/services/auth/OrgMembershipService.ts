@@ -32,6 +32,14 @@ export interface OrgMembershipServiceApi {
 	readonly orgGrants: (
 		orgId: OrgId,
 	) => Effect.Effect<ReadonlyMap<UserId, Policy.Grants>, AuthorizationUnavailableError>
+	/**
+	 * The id of `userId`'s membership in `orgId` as Clerk holds it now, uncached; None when there is
+	 * none. A rejoin gets a new id, which tells a late removal of the old membership from a live one.
+	 */
+	readonly currentMembershipId: (
+		userId: UserId,
+		orgId: OrgId,
+	) => Effect.Effect<Option.Option<string>, AuthorizationUnavailableError>
 }
 
 /**
@@ -306,10 +314,21 @@ const make = Effect.gen(function* () {
 		)
 	})
 
+	const currentMembershipId = Effect.fn("OrgMembershipService.currentMembershipId")(function* (
+		userId: UserId,
+		orgId: OrgId,
+	) {
+		if (clerk === null) return yield* unavailable("Clerk is not configured")
+		const response = yield* clerk
+			.run(Clerk.listOrganizationMemberships({ organization_id: orgId, user_id: [userId], limit: 1 }))
+			.pipe(Effect.mapError(unavailable))
+		return Option.map(Arr.head(response.data), (membership) => membership.id)
+	})
+
 	// The auth mode decides it, as `clerkModeApi` does: Clerk mode missing its keys is a broken
 	// directory, not an absent one.
 	const directory = Str.toLowerCase(env.MAPLE_AUTH_MODE) === "clerk" ? "clerk" : "none"
-	return { directory, verify, orgGrants } satisfies OrgMembershipServiceApi
+	return { directory, verify, orgGrants, currentMembershipId } satisfies OrgMembershipServiceApi
 })
 
 export class OrgMembershipService extends Context.Service<OrgMembershipService, OrgMembershipServiceApi>()(
