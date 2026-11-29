@@ -231,6 +231,30 @@ describe("createSyncBackoff", () => {
 			await (await snapshot("https://sync.test/v1/shape", { method: "POST", body: "{}" })).text()
 			expect(await round(backoff, malformed)).toBeUndefined()
 		})
+
+		it("tells subset snapshots apart by parameter name, not by text in the URL", async () => {
+			const read = async (backoff: ReturnType<typeof createSyncBackoff>, url: string) => {
+				const fetchClient = fetchReportingProgress(() => Promise.resolve(valid()), backoff)
+				await (await fetchClient(url)).text()
+			}
+			const streamRead = createSyncBackoff(
+				"alerts",
+				{ ...config, resetTimeoutMs: 1_000_000 },
+				undefined,
+			)
+			expect(await round(streamRead, malformed)).toEqual({})
+			await read(streamRead, "https://sync.test/v1/shape?table=subset__events&where=x%3D'subset__'")
+			expect(await round(streamRead, malformed)).toEqual({})
+
+			const snapshotRead = createSyncBackoff(
+				"alerts",
+				{ ...config, resetTimeoutMs: 1_000_000 },
+				undefined,
+			)
+			expect(await round(snapshotRead, malformed)).toEqual({})
+			await read(snapshotRead, "https://sync.test/v1/shape?table=events&subset__limit=10")
+			expect(await round(snapshotRead, malformed)).toBeUndefined()
+		})
 	})
 })
 

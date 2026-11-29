@@ -5,7 +5,7 @@ import { BTreeIndex } from "@tanstack/db"
 import type { ElectricCollectionUtils, Txid } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import { Effect, type ManagedRuntime, Random, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, type ManagedRuntime, Random, Schema, String as Str } from "effect"
 import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
@@ -228,6 +228,13 @@ export function createSyncBackoff(
 	return { onError, onResponseRead, onResponseStarted, onRequest }
 }
 
+/** Only a query parameter named `subset__*` marks a snapshot, not the text in a table name or filter. */
+const hasSubsetParam = (url: string): boolean =>
+	Arr.some(
+		Arr.fromIterable(new URL(url, "http://localhost").searchParams.keys()),
+		Str.startsWith("subset__"),
+	)
+
 /**
  * Wraps a fetch to report when the client starts reading an ok body and when it has read all of it.
  * Prefetched chunks skip the wrapper when consumed, so the body read, not the request, marks progress.
@@ -241,7 +248,7 @@ export function fetchReportingProgress(
 		// sends GETs, so their requests and reads say nothing about it.
 		const method = init?.method ?? (input instanceof Request ? input.method : "GET")
 		const url = input instanceof Request ? input.url : String(input)
-		const snapshot = Str.toUpperCase(method) !== "GET" || Str.includes("subset__")(url)
+		const snapshot = Str.toUpperCase(method) !== "GET" || hasSubsetParam(url)
 		if (!snapshot) backoff.onRequest()
 		return fetchClient(input, init).then((response) => {
 			if (!response.ok || snapshot) return response
