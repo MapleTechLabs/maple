@@ -5,13 +5,24 @@ vi.mock("../session/session", () => ({
 	markActivity: vi.fn(),
 	noteNavigation: vi.fn(),
 }))
-vi.mock("../platform/transport", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../platform/transport")>()),
-	postSessionEvents: vi.fn(async () => "accepted" as const),
-}))
+vi.mock("../platform/transport", async (importOriginal) => {
+	const original = await importOriginal<typeof import("../platform/transport")>()
+	const postSessionEvents = vi.fn<typeof original.postSessionEvents>(async () => "accepted")
+	return {
+		...original,
+		postSessionEvents,
+		// One request per flush, answered as the `postSessionEvents` mock says.
+		postSessionEventParts: vi.fn<typeof original.postSessionEventParts>(
+			async (config, rows, keepalive) => [
+				{ outcome: await postSessionEvents(config, rows, keepalive), rows },
+			],
+		),
+	}
+})
 
-const { resetSinkForTests, setActiveTraceIdProvider, startEventSink } = await import("./events-sink")
-const { postSessionEvents } = await import("../platform/transport")
+const { getActiveSink, resetSinkForTests, setActiveTraceIdProvider, startEventSink } =
+	await import("./events-sink")
+const { postSessionEventParts, postSessionEvents } = await import("../platform/transport")
 const session = await import("../session/session")
 const { resetVisitorCacheForTests, setVisitorTracking } = await import("../identity/visitor")
 const { configurePrivacy, mayPersistIdentifier, resetConsentForTests } = await import("../identity/consent")
@@ -416,12 +427,110 @@ describe("startEventSink resend after a failed flush", () => {
 // any of them twice: `session_events` has no dedup.
 describe("startEventSink session rotation", () => {
 	const post = vi.mocked(postSessionEvents)
+	const parts = vi.mocked(postSessionEventParts)
 	const sent = (message: string) =>
-		post.mock.calls.flatMap(([, rows]) => rows).filter((row) => row.message === message)
+		parts.mock.calls.flatMap(([, rows]) => rows).filter((row) => row.message === message)
 
 	beforeEach(() => {
 		resetSinkForTests()
 		post.mockReset().mockResolvedValue("accepted")
+		parts.mockClear()
+	})
+
+	it("rotates past a sink an older SDK copy published without a handover, flushing it as that copy did", () => {
+		const legacy = startEventSink(CONFIG, "sess-legacy-old")
+		Reflect.set(globalThis, "__MAPLE_SESSION_EVENT_SINK__", {
+			sessionId: "sess-legacy-old",
+			sink: legacy,
+		})
+		legacy.emit({ type: "custom", message: "legacy-row" })
+		const next = startEventSink(CONFIG, "sess-legacy-new")
+
+		expect(getActiveSink()).toBe(next)
+		expect(sent("legacy-row")).toHaveLength(1)
+		const button = document.createElement("button")
+		document.body.appendChild(button)
+		button.click()
+		expect([legacy.getClickCount(), next.getClickCount()]).toEqual([0, 1])
+		next.stop()
+	})
+
+	it("gives rows never sent before the rotation their one retry on the next sink", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-unsent-old")
+			post.mockResolvedValueOnce("retry").mockResolvedValueOnce("retry")
+			old.emit({ type: "custom", message: "attempted" })
+			await old.flush()
+			old.emit({ type: "custom", message: "checkout" })
+			const next = startEventSink(CONFIG, "sess-rotate-unsent-new")
+			await vi.advanceTimersByTimeAsync(5_000)
+			await vi.advanceTimersByTimeAsync(10_000)
+			await next.flush()
+
+			// `attempted` had its retry in the next sink's first POST; `checkout` had not.
+			expect(sent("attempted")).toHaveLength(2)
+			expect(sent("checkout")).toHaveLength(2)
+			expect(sent("checkout")[1]?.session_id).toBe("sess-rotate-unsent-old")
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("passes on only the part of a split keepalive flush that ingest asked to retry", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-split-old")
+			let answer = () => {}
+			parts.mockImplementationOnce(
+				(_config, rows) =>
+					new Promise((resolve) => {
+						answer = () =>
+							resolve([
+								{ outcome: "accepted", rows: rows.slice(0, -1) },
+								{ outcome: "retry", rows: rows.slice(-1) },
+							])
+					}),
+			)
+			old.emit({ type: "custom", message: "stored-part" })
+			old.emit({ type: "custom", message: "retry-part" })
+			const flushing = old.flush(true)
+			const next = startEventSink(CONFIG, "sess-rotate-split-new")
+			answer()
+			await flushing
+			await vi.advanceTimersByTimeAsync(5_000)
+			await next.flush()
+
+			expect(sent("stored-part")).toHaveLength(1)
+			expect(sent("retry-part")).toHaveLength(2)
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("forwards a late answer through a sink that rotated again and finished its own POSTs", async () => {
+		vi.useFakeTimers()
+		try {
+			const first = startEventSink(CONFIG, "sess-chain-a")
+			let answer = (_: "retry") => {}
+			post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+			first.emit({ type: "custom", message: "late" })
+			const flushing = first.flush()
+			startEventSink(CONFIG, "sess-chain-b")
+			const last = startEventSink(CONFIG, "sess-chain-c")
+			answer("retry")
+			await flushing
+			await vi.advanceTimersByTimeAsync(5_000)
+			await last.flush()
+
+			expect(sent("late")).toHaveLength(2)
+			expect(sent("late")[1]?.session_id).toBe("sess-chain-a")
+			last.stop()
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 
 	it("hands rows held back by ingest's backoff to the next session's sink, which sends them once", async () => {
