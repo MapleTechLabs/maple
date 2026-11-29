@@ -16,6 +16,7 @@ import {
 	COST_SERVICE_LINKS_MAX,
 	COST_SERVICE_NAME_MAX_LENGTH,
 	type CostServiceLinkRule,
+	sqlLiteralBytes,
 } from "@maple/domain/cost"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
@@ -260,5 +261,25 @@ describeWithChdb("cost by service on chDB", () => {
 			db.query(normalizeSqlForClickHouseClient(compiled.sql)),
 		)
 		expect(totals?.cost).toBe(30)
+	})
+	test("an org at the link cap with values the SQL escapes most still fits a query", () => {
+		// Each `;` is written as `\\x3B`: a three-digit index and 74 of them come to 299 bytes.
+		const atCap: ReadonlyArray<CostServiceLinkRule> = Arr.makeBy(COST_SERVICE_LINKS_MAX, (i) => ({
+			match: "resource" as const,
+			value: `${String(i)}${Str.repeat(74)(";")}`,
+			serviceName: `${String(i)}${Str.repeat(25)("'\\")}`,
+		}))
+		expect(Arr.every(atCap, (link) => sqlLiteralBytes(link.value) <= COST_FILTER_MAX_VALUE_LENGTH)).toBe(
+			true,
+		)
+		expect(
+			Arr.every(atCap, (link) => sqlLiteralBytes(link.serviceName) <= COST_SERVICE_NAME_MAX_LENGTH),
+		).toBe(true)
+		const compiled = CH.compileUnsafe(
+			CH.costTotalsQuery({ serviceLinks: atCap, values: { service: ["storefront"] }, currency: "USD" }),
+			params,
+		)
+		expect(new TextEncoder().encode(compiled.sql).length).toBeLessThan(262_144)
+		expect(() => db.query(normalizeSqlForClickHouseClient(compiled.sql))).not.toThrow()
 	})
 })

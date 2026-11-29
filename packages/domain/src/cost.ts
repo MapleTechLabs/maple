@@ -96,12 +96,28 @@ export const COST_SERVICE_NAME_MAX_LENGTH = 120
 
 const utf8 = new TextEncoder()
 
-/** A link's text: at most `maxBytes` UTF-8 bytes, and no NUL, which Postgres `text` cannot hold. */
+/**
+ * The bytes `text` takes as a ClickHouse string literal in Maple's compiled SQL: UTF-8, after the
+ * query builder's escaping (`\\` and `'` take a byte more, `;` and `__PARAM_` three more).
+ */
+export const sqlLiteralBytes = (text: string): number =>
+	utf8.encode(text).length +
+	Str.split("\\")(text).length -
+	1 +
+	Str.split("'")(text).length -
+	1 +
+	3 * (Str.split(";")(text).length - 1) +
+	3 * (Str.split("__PARAM_")(text).length - 1)
+
+/**
+ * A link's text: at most `maxBytes` once escaped into the SQL, and no NUL, which Postgres `text`
+ * cannot hold. Counted as the query is, so the links' share of `max_query_size` is bounded.
+ */
 export const costLinkText = (maxBytes: number) =>
 	Schema.makeFilter(
 		(text: string) =>
-			(!Str.includes("\u0000")(text) && utf8.encode(text).length <= maxBytes) ||
-			`Expected at most ${maxBytes} bytes of text, with no NUL character`,
+			(!Str.includes("\u0000")(text) && sqlLiteralBytes(text) <= maxBytes) ||
+			`Expected at most ${maxBytes} bytes of text once escaped, with no NUL character`,
 	)
 
 /** A telemetry service as `cost_daily` and the trace tables name it. */
