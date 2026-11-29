@@ -412,6 +412,94 @@ describe("startEventSink resend after a failed flush", () => {
 	})
 })
 
+// A rotated session's sink must not take its unsent rows down with it, nor send
+// any of them twice: `session_events` has no dedup.
+describe("startEventSink session rotation", () => {
+	const post = vi.mocked(postSessionEvents)
+	const sent = (message: string) =>
+		post.mock.calls.flatMap(([, rows]) => rows).filter((row) => row.message === message)
+
+	beforeEach(() => {
+		resetSinkForTests()
+		post.mockReset().mockResolvedValue("accepted")
+	})
+
+	it("hands rows held back by ingest's backoff to the next session's sink, which sends them once", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-old")
+			post.mockResolvedValueOnce("retry")
+			old.emit({ type: "custom", message: "refused-once" })
+			await old.flush()
+			old.emit({ type: "custom", message: "buffered" })
+			const next = startEventSink(CONFIG, "sess-rotate-new")
+			await vi.advanceTimersByTimeAsync(5_000)
+			await next.flush()
+
+			expect(sent("refused-once")).toHaveLength(2)
+			expect(sent("buffered")).toHaveLength(1)
+			expect(sent("buffered")[0]?.session_id).toBe("sess-rotate-old")
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("passes on the rows of a POST in flight at the rotation that ingest asks to retry", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-old-2")
+			let answer = (_: "retry" | "accepted") => {}
+			post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+			old.emit({ type: "custom", message: "in-flight" })
+			const flushing = old.flush()
+			const next = startEventSink(CONFIG, "sess-rotate-new-2")
+			answer("retry")
+			await flushing
+			await vi.advanceTimersByTimeAsync(5_000)
+			await next.flush()
+
+			expect(sent("in-flight")).toHaveLength(2)
+			expect(sent("in-flight")[1]?.session_id).toBe("sess-rotate-old-2")
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("sends a POST in flight at the rotation only once when ingest stores it", async () => {
+		const old = startEventSink(CONFIG, "sess-rotate-old-3")
+		let answer = (_: "accepted") => {}
+		post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+		old.emit({ type: "custom", message: "stored" })
+		const flushing = old.flush()
+		const next = startEventSink(CONFIG, "sess-rotate-new-3")
+		answer("accepted")
+		await flushing
+		await next.flush()
+		await next.flush()
+
+		expect(sent("stored")).toHaveLength(1)
+		next.stop()
+	})
+
+	it("re-queues nothing on a sink stopped with its POST in flight", async () => {
+		const sink = startEventSink(CONFIG, "sess-stopped")
+		let answer = (_: "failed") => {}
+		post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+		sink.emit({ type: "custom", message: "last" })
+		const flushing = sink.flush()
+		sink.stop()
+		answer("failed")
+		await flushing
+		await sink.flush()
+		await sink.flush(true)
+
+		expect(sent("last")).toHaveLength(1)
+		expect(post).toHaveBeenCalledTimes(1)
+	})
+})
+
 describe("startEventSink in an error loop", () => {
 	const post = vi.mocked(postSessionEvents)
 

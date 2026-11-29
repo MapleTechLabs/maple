@@ -113,7 +113,31 @@ const SINK_KEY = "__MAPLE_SESSION_EVENT_SINK__"
 interface SinkHolder {
 	sessionId: string
 	sink: SessionEventSink
+	/** Stop the sink and pass every row it still holds, now or once its POSTs answer, to `heir`. */
+	retire: (heir: Heir) => void
 }
+
+type Row = Record<string, unknown>
+
+/** What a rotated-out sink still owes ingest, with the backoff ingest asked of it. */
+interface Leftovers {
+	readonly retry: ReadonlyArray<Row>
+	readonly resend: ReadonlyArray<Row>
+	readonly retryAt: number
+	readonly retriesInARow: number
+}
+
+type Heir = (leftovers: Leftovers) => void
+
+/**
+ * `Stopping`: stopped, with POSTs still in flight whose unsent rows go to `heir`
+ * (the next session's sink), or are dropped when there is none. Nothing is ever
+ * re-queued on a stopped sink: no flush would send it.
+ */
+type Lifecycle =
+	| { readonly _tag: "Running" }
+	| { readonly _tag: "Stopping"; readonly heir: Heir | undefined }
+	| { readonly _tag: "Stopped" }
 
 function holder(): Record<string, SinkHolder | undefined> {
 	return globalThis as typeof globalThis & Record<string, SinkHolder | undefined>
@@ -135,22 +159,19 @@ export function getActiveSink(): SessionEventSink | undefined {
 export function startEventSink(config: IngestConfig, sessionId: string): SessionEventSink {
 	const existing = holder()[SINK_KEY]
 	if (existing && existing.sessionId === sessionId) return existing.sink
-	// A rotated session means a new sink; drain the old one first so its tail
-	// isn't lost.
-	if (existing) {
-		void existing.sink.flush()
-		existing.sink.stop()
-	}
 
+	let lifecycle: Lifecycle = { _tag: "Running" }
+	/** POSTs of either kind awaiting an answer: `Stopping` becomes `Stopped` once they all have. */
+	let postsInFlight = 0
 	let buffer: BufferedEvent[] = []
 	let bufferBytes = 0
 	// Rows whose POST got no response. The next non-keepalive flush sends them
 	// once more, unchanged, so this only holds what failed since the previous
-	// one. A sink that is stopped or unloaded before that flush drops them.
-	let retry: Array<Record<string, unknown>> = []
+	// one. An unload drops them; a session rotation hands them to the next sink.
+	let retry: Array<Row> = []
 	// Rows ingest answered 429 or 5xx for: certainly not stored, so unlike `retry`
 	// they may ride a keepalive flush and survive `pagehide`. Also sent once more.
-	let resend: Array<Record<string, unknown>> = []
+	let resend: Array<Row> = []
 	/** The one non-keepalive POST in flight, and whether a flush was asked for meanwhile. */
 	let inFlight: Promise<void> | undefined
 	let flushAgain = false
@@ -181,7 +202,40 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 	const pageTarget = typeof globalThis.addEventListener === "function" ? globalThis : undefined
 	for (const type of PAGE_TRANSITIONS) pageTarget?.addEventListener(type, onPageTransition)
 
+	/** Re-queue rows a POST did not get stored: here while running, else to the heir. */
+	const requeue = (rows: {
+		readonly retry: ReadonlyArray<Row>
+		readonly resend: ReadonlyArray<Row>
+	}): void => {
+		if (lifecycle._tag === "Running") {
+			retry = [...rows.retry, ...retry]
+			resend = [...rows.resend, ...resend]
+		} else if (lifecycle._tag === "Stopping" && (rows.retry.length > 0 || rows.resend.length > 0)) {
+			lifecycle.heir?.({ ...rows, retryAt, retriesInARow })
+		}
+	}
+
+	// A POST still in flight needs the page transitions counted until it answers.
+	const detachPageTarget = (): void => {
+		for (const type of PAGE_TRANSITIONS) pageTarget?.removeEventListener(type, onPageTransition)
+	}
+
+	const stopWith = (heir: Heir | undefined): void => {
+		if (lifecycle._tag !== "Running") return
+		lifecycle = postsInFlight > 0 ? { _tag: "Stopping", heir } : { _tag: "Stopped" }
+		if (lifecycle._tag === "Stopped") detachPageTarget()
+		// What has not been sent yet is the heir's to send, under the same backoff.
+		const unsent = buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))
+		if (heir && retry.length + resend.length + unsent.length > 0)
+			heir({ retry, resend: [...resend, ...unsent], retryAt, retriesInARow })
+		buffer = []
+		bufferBytes = 0
+		retry = []
+		resend = []
+	}
+
 	const send = async (keepalive: boolean): Promise<void> => {
+		if (lifecycle._tag !== "Running") return
 		// None while backing off; the page leaving overrides it.
 		if (!keepalive && Date.now() < retryAt) return
 		const fresh = buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))
@@ -194,7 +248,26 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		buffer = []
 		bufferBytes = 0
 		const transitionsAtSend = pageTransitions
+		postsInFlight++
 		const outcome = await postSessionEvents(config, rows, keepalive)
+		settle(outcome, fresh, keepalive, transitionsAtSend)
+		postAnswered()
+	}
+
+	/** `Stopping` ends with the last POST's answer. */
+	const postAnswered = (): void => {
+		postsInFlight--
+		if (lifecycle._tag !== "Stopping" || postsInFlight > 0) return
+		lifecycle = { _tag: "Stopped" }
+		detachPageTarget()
+	}
+
+	const settle = (
+		outcome: Awaited<ReturnType<typeof postSessionEvents>>,
+		fresh: ReadonlyArray<Row>,
+		keepalive: boolean,
+		transitionsAtSend: number,
+	): void => {
 		if (outcome === "refused") {
 			refused = true
 			buffer = []
@@ -210,9 +283,21 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		}
 		// Only the rows on their first attempt: an unreachable endpoint must not
 		// turn into a POST every interval. A 429/5xx was not stored, keepalive or not.
-		if (outcome === "retry") resend = [...fresh, ...resend]
+		if (outcome === "retry") requeue({ retry: [], resend: fresh })
 		else if (!keepalive && outcome === "failed" && pageTransitions === transitionsAtSend)
-			retry = [...fresh, ...retry]
+			requeue({ retry: fresh, resend: [] })
+	}
+
+	/** Take over a rotated-out sink's rows; ahead of this sink's own, they are older. */
+	const adopt: Heir = (leftovers) => {
+		// Rotated again meanwhile: the rows go on to this sink's own heir.
+		if (lifecycle._tag === "Stopping") lifecycle.heir?.(leftovers)
+		if (lifecycle._tag !== "Running") return
+		retry = [...leftovers.retry, ...retry]
+		resend = [...leftovers.resend, ...resend]
+		retryAt = Math.max(retryAt, leftovers.retryAt)
+		retriesInARow = Math.max(retriesInARow, leftovers.retriesInARow)
+		void flush()
 	}
 
 	// One POST at a time: an error loop filling the buffer every few hundred
@@ -316,20 +401,25 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		sessionId,
 		emit,
 		flush,
-		stop: () => {
-			clearInterval(flushTimer)
-			for (const type of PAGE_TRANSITIONS) pageTarget?.removeEventListener(type, onPageTransition)
-			stopNavigation()
-			stopBaselineCapture()
-			if (holder()[SINK_KEY]?.sink === sink) holder()[SINK_KEY] = undefined
-		},
+		stop: () => retire(undefined),
 		getPageViews: () => pageViews,
 		getClickCount: () => clickCount,
 		getErrorCount: () => errorCount,
 		ignoreUrl: (url: string) => url.startsWith(`${config.endpoint}/v1/`),
 	}
 
-	holder()[SINK_KEY] = { sessionId, sink }
+	function retire(heir: Heir | undefined): void {
+		stopWith(heir)
+		clearInterval(flushTimer)
+		stopNavigation()
+		stopBaselineCapture()
+		if (holder()[SINK_KEY]?.sink === sink) holder()[SINK_KEY] = undefined
+	}
+
+	holder()[SINK_KEY] = { sessionId, sink, retire }
+	// A rotated session's sink hands its tail to this one, which sends it under
+	// the backoff ingest asked for rather than dropping it on a stopped sink.
+	existing?.retire(adopt)
 	drainPending(sink)
 	return sink
 }
