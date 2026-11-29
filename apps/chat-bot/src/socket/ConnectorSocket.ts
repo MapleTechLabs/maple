@@ -191,6 +191,8 @@ export class ConnectorSocket {
 	 */
 	private generation = 0
 	private connectedAt: number | undefined
+	/** Whether this connection has lasted `ESTABLISHED_MS` and cleared the failure count. */
+	private backoffCleared = false
 	/** When a dialled socket that has not opened yet is given up on. */
 	private openBy: number | undefined
 
@@ -261,6 +263,12 @@ export class ConnectorSocket {
 				}))
 			}
 		} else {
+			// Cleared here, not only on a directive: a connection lost to eviction or a deploy
+			// sends none, and the next quick failure would back off from a stale count.
+			if (!this.backoffCleared && now - this.connectedAt >= ESTABLISHED_MS) {
+				this.backoffCleared = true
+				await this.ctx.storage.delete(KEY.attempt)
+			}
 			const heartbeatAt = await this.ctx.storage.get<number>(KEY.heartbeatAt)
 			if (heartbeatAt !== undefined && heartbeatAt <= now) {
 				// Through the queue like any frame, so a heartbeat cannot interleave
@@ -302,11 +310,13 @@ export class ConnectorSocket {
 			const socket = new WebSocket(url)
 			this.socket = socket
 			this.connectedAt = undefined
+			this.backoffCleared = false
 			this.openBy = Date.now() + OPEN_TIMEOUT_MS
 			socket.addEventListener("open", () => {
 				if (generation !== this.generation) return
 				this.connectedAt = Date.now()
 				this.openBy = undefined
+				this.ctx.waitUntil(this.ctx.storage.delete(KEY.reconnectAt))
 				this.dispatch(generation, (ingress, current, now) => ingress.onOpen(current, now))
 			})
 			socket.addEventListener("message", (event) => {

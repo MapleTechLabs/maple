@@ -150,7 +150,8 @@ const frameChatEvent = (event: ChatEvent): string => `id: ${event.seq}\ndata: ${
 const RETRY_HINT = "retry: 1000\n\n"
 
 /**
- * How long a claimed turn may go without finishing before the claim is treated as abandoned.
+ * How long a claimed turn may go unrefreshed before the claim is treated as abandoned. The
+ * heartbeat refreshes a turn this activation still runs, so only a claim with no fiber ages out.
  *
  * Without this, any way of losing the turn — isolate eviction, an unhandled defect, a deploy
  * mid-stream — leaves `running = 1` forever: `beginTurn` returns `undefined`, the route 409s every
@@ -210,6 +211,7 @@ type SlotChange =
 	| { readonly _tag: "End"; readonly messageId: string; readonly ending: TurnEnding }
 	| { readonly _tag: "Abort"; readonly reason: ChatAbortReason }
 	| { readonly _tag: "Expire" }
+	| { readonly _tag: "Refresh"; readonly messageId: string }
 	| {
 			readonly _tag: "Resume"
 			readonly from: string
@@ -413,6 +415,12 @@ export class ChatSession {
 			case "Expire": {
 				if (slot._tag !== "Stale") return false
 				this.release(slot.messageId, TURN_ABANDONED, "stale")
+				return true
+			}
+			case "Refresh": {
+				// The heartbeat of a turn this activation still runs: it is alive, however long it takes.
+				if (slot._tag === "Idle" || slot.messageId !== change.messageId) return false
+				this.sql.exec("UPDATE session SET running_since = ? WHERE id = 1", Date.now())
 				return true
 			}
 			case "Resume": {
@@ -753,7 +761,8 @@ export class ChatSession {
 	}
 
 	/**
-	 * The heartbeat. Re-arms while this activation runs the turn that holds the slot.
+	 * The heartbeat. Re-arms while this activation runs the turn that holds the slot, and refreshes
+	 * its start time, so only a claim no live fiber backs can go stale.
 	 *
 	 * A stale claim is expired. A slot held by a turn this activation is not running means the
 	 * object was evicted mid-turn (a deploy, or eviction before the heartbeat existed): the fiber is
@@ -761,6 +770,10 @@ export class ChatSession {
 	 */
 	alarm(): void {
 		if (this.erased) return
+		const live = this.liveTurn?.messageId
+		if (live !== undefined && this.transition({ _tag: "Refresh", messageId: live })) {
+			return this.armHeartbeat()
+		}
 		const slot = this.slot()
 		switch (slot._tag) {
 			case "Idle":
@@ -769,7 +782,6 @@ export class ChatSession {
 				this.transition({ _tag: "Expire" })
 				return
 			case "Held":
-				if (this.liveTurn?.messageId === slot.messageId) return this.armHeartbeat()
 				return this.recoverEvictedTurn(slot.messageId)
 		}
 	}
