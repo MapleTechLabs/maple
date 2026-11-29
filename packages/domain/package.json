@@ -51,6 +51,7 @@
 		"./errors/js-stack": "./src/errors/js-stack.ts",
 		"./escalation-chains": "./src/escalation-chains.ts",
 		"./fix-verification": "./src/fix-verification.ts",
+		"./investigation-lifecycle": "./src/investigation-lifecycle.ts",
 		"./investigations": "./src/investigations.ts",
 		"./oncall-schedules": "./src/oncall-schedules.ts",
 		"./recommendation-issues": "./src/recommendation-issues.ts",

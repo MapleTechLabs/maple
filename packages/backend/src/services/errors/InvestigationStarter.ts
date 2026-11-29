@@ -12,6 +12,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { AiTriageSettings, Investigations } from "@maple/db/tables"
 import { wrapChatContext } from "@maple/domain/chat-preamble"
+import { INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
 import { type AutonomousTurnStarter, encodeChatTurnTenant } from "@maple/domain/chat-session"
 import type {
 	InvestigationSubject,
@@ -196,7 +197,7 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 									.where(($) => [
 										$.orgId.eq(orgId),
 										$.id.eq(investigationId),
-										$.status.eq("investigating"),
+										$.status.in_(...INVESTIGATION_TRANSITIONS.fail.from),
 									]),
 							),
 						)
