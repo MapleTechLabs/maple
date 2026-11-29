@@ -84,3 +84,6 @@ scripts/seed-demo/.last-seed.json
 
 # Source maps the Vite plugin moves out of a build (`@maple-dev/alchemy/vite`).
 .maple/
+
+# Output of `bun run --cwd apps/landing screenshots:thread`
+/feature-thread/
