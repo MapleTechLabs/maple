@@ -389,7 +389,6 @@ export const UpdateForm = Schema.Struct({
 })
 export type UpdateForm = typeof UpdateForm.Type
 
-/** The next status along, or the closing one for Resolve. */
 /** Why the API refuses moving the incident to this status at `nowMs`, or null: the rule `postUpdate` applies. */
 export const updateStatusIssue = (
 	incident: Pick<V2StatusPageIncident, "kind" | "status" | "scheduled_start" | "scheduled_end">,
@@ -402,6 +401,7 @@ export const updateStatusIssue = (
 		now: nowMs,
 	})
 
+/** The next status along, or the closing one for Resolve. */
 export const updateFormFor = (
 	incident: {
 		readonly id: StatusPageIncidentId
