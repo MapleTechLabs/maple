@@ -119,6 +119,8 @@ interface SinkHolder {
 	 * Absent on a holder published by an SDK copy that predates it.
 	 */
 	retire?: (heir: Heir) => void
+	/** Endpoint and key the rows were collected for: a heir must post to the same one. */
+	channel?: string
 }
 
 type Row = Record<string, unknown>
@@ -147,6 +149,11 @@ type Lifecycle =
 	| { readonly _tag: "Running" }
 	| { readonly _tag: "Stopping"; readonly heir: Heir | undefined }
 	| { readonly _tag: "Stopped"; readonly heir: Heir | undefined }
+
+/** Rows only ever leave on the channel that collected them, never another init's tenant. */
+function channelOf(config: IngestConfig): string {
+	return JSON.stringify([config.endpoint, config.ingestKey ?? ""])
+}
 
 function holder(): Record<string, SinkHolder | undefined> {
 	return globalThis as typeof globalThis & Record<string, SinkHolder | undefined>
@@ -221,10 +228,15 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		if (lifecycle._tag === "Running") {
 			retry = [...rows.retry, ...retry]
 			resend = [...rows.resend, ...resend]
-		} else if (lifecycle._tag === "Stopping" && (rows.retry.length > 0 || rows.resend.length > 0)) {
+		} else if (
+			lifecycle._tag === "Stopping" &&
+			(rows.retry.length + rows.resend.length > 0 || backingOff())
+		) {
 			lifecycle.heir?.({ ...rows, unsent: [], retryAt, retriesInARow })
 		}
 	}
+
+	const backingOff = (): boolean => Date.now() < retryAt
 
 	// A POST still in flight needs the page transitions counted until it answers.
 	const detachPageTarget = (): void => {
@@ -237,7 +249,8 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		if (lifecycle._tag === "Stopped") detachPageTarget()
 		// What has not been sent yet is the heir's to send, under the same backoff.
 		const unsent = [...inherited, ...buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))]
-		if (heir && retry.length + resend.length + unsent.length > 0)
+		// The backoff goes along even with no rows: ingest asked the page, not this sink, to wait.
+		if (heir && (retry.length + resend.length + unsent.length > 0 || backingOff()))
 			heir({ retry, resend, unsent, retryAt, retriesInARow })
 		inherited = []
 		buffer = []
@@ -249,7 +262,7 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 	const send = async (keepalive: boolean): Promise<void> => {
 		if (lifecycle._tag !== "Running") return
 		// None while backing off; the page leaving overrides it.
-		if (!keepalive && Date.now() < retryAt) return
+		if (!keepalive && backingOff()) return
 		const fresh = [...inherited, ...buffer.map(({ ev, seq }) => toRow(config, sessionId, ev, seq))]
 		// Rows that got no answer never ride a keepalive flush: on the way out there
 		// is no telling a lost batch from one whose answer the page did not wait for.
@@ -406,18 +419,9 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		}
 	}
 
-	// Navigation is observed by the sink rather than by a capture module: page
-	// views have to be counted even when replay is unsampled, and one owner of
-	// the history patch avoids double-counting SPA transitions.
-	const stopNavigation = installNavigationObserver((url) => {
-		emit({ type: "navigation", url })
-	})
-	// Errors and clicks are counted on the same terms, and for the same reason —
-	// see `startBaselineCapture`. Console and network capture stay on the sampled
-	// replay path.
-	const stopBaselineCapture = startBaselineCapture(emit, config.maskAllText, config.isErrorNoise)
-
 	const flushTimer = setInterval(() => void flush(), FLUSH_INTERVAL_MS)
+	let stopNavigation = (): void => {}
+	let stopBaselineCapture = (): void => {}
 
 	const sink: SessionEventSink = {
 		sessionId,
@@ -438,14 +442,33 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 		if (holder()[SINK_KEY]?.sink === sink) holder()[SINK_KEY] = undefined
 	}
 
-	holder()[SINK_KEY] = { sessionId, sink, retire }
+	// Published before anything is emitted: a listener's `track()` during the initial
+	// navigation must reach this sink, not the predecessor, which would rotate again.
+	const channel = channelOf(config)
+	holder()[SINK_KEY] = { sessionId, sink, retire, channel }
 	// A rotated session's sink hands its tail to this one, which sends it under
 	// the backoff ingest asked for rather than dropping it on a stopped sink.
-	if (existing?.retire) existing.retire(adopt)
+	if (existing?.retire && existing.channel === channel) existing.retire(adopt)
 	else if (existing) {
-		// An older SDK copy's sink cannot hand rows over: flush and stop it, as it would.
+		// An older SDK copy's sink, or another channel's: it flushes and stops on its own.
 		void existing.sink.flush()
 		existing.sink.stop()
+	}
+
+	// Navigation is observed by the sink rather than by a capture module: page
+	// views have to be counted even when replay is unsampled, and one owner of
+	// the history patch avoids double-counting SPA transitions.
+	stopNavigation = installNavigationObserver((url) => {
+		emit({ type: "navigation", url })
+	})
+	// Errors and clicks are counted on the same terms, and for the same reason:
+	// see `startBaselineCapture`. Console and network capture stay on the sampled
+	// replay path.
+	stopBaselineCapture = startBaselineCapture(emit, config.maskAllText, config.isErrorNoise)
+	// A listener may have stopped this sink during its initial navigation, before these existed.
+	if (lifecycle._tag !== "Running") {
+		stopNavigation()
+		stopBaselineCapture()
 	}
 	drainPending(sink)
 	return sink

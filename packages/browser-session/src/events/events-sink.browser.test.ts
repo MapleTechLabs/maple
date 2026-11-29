@@ -20,8 +20,9 @@ vi.mock("../platform/transport", async (importOriginal) => {
 	}
 })
 
-const { getActiveSink, resetSinkForTests, setActiveTraceIdProvider, startEventSink } =
+const { getActiveSink, onSessionEvent, resetSinkForTests, setActiveTraceIdProvider, startEventSink } =
 	await import("./events-sink")
+const { track } = await import("./track")
 const { postSessionEventParts, postSessionEvents } = await import("../platform/transport")
 const session = await import("../session/session")
 const { resetVisitorCacheForTests, setVisitorTracking } = await import("../identity/visitor")
@@ -589,6 +590,76 @@ describe("startEventSink session rotation", () => {
 		await next.flush()
 
 		expect(sent("stored")).toHaveLength(1)
+		next.stop()
+	})
+
+	it("keeps the backoff ingest asked for across a rotation that leaves no rows behind", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-backoff-old")
+			post.mockResolvedValueOnce("retry").mockResolvedValueOnce("retry")
+			old.emit({ type: "custom", message: "dropped-after-retry" })
+			await old.flush()
+			await vi.advanceTimersByTimeAsync(5_000)
+			// The second retry answer doubled the backoff to 10s and kept no rows.
+			const next = startEventSink(CONFIG, "sess-backoff-new")
+			next.emit({ type: "custom", message: "waits" })
+			await next.flush()
+			expect(sent("waits")).toHaveLength(0)
+
+			await vi.advanceTimersByTimeAsync(10_000)
+			await next.flush()
+			expect(sent("waits")).toHaveLength(1)
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("sends a track() made during the replacement's first page view once, from the replacement", async () => {
+		const markActivity = vi.mocked(session.markActivity)
+		const old = startEventSink(CONFIG, "sess-reentry-old")
+		let tracked = false
+		const unsubscribe = onSessionEvent((ev) => {
+			if (ev.type !== "navigation" || tracked) return
+			tracked = true
+			track("during-start")
+		})
+		markActivity.mockReturnValue({
+			id: "sess-reentry-new",
+			startedAt: Date.now(),
+			lastActivityAt: Date.now(),
+			chunkSeq: 0,
+		})
+		try {
+			old.emit({ type: "click", targetSelector: "button" })
+			const next = getActiveSink()
+			await next?.flush()
+
+			expect(next?.sessionId).toBe("sess-reentry-new")
+			expect(next?.getPageViews()).toBe(1)
+			expect(sent("during-start")).toHaveLength(1)
+			expect(sent("during-start")[0]?.session_id).toBe("sess-reentry-new")
+			next?.stop()
+		} finally {
+			unsubscribe()
+			markActivity.mockReset()
+		}
+	})
+
+	it("keeps a sink's rows on its own endpoint and key when another config takes over", async () => {
+		const old = startEventSink(CONFIG, "sess-channel-old")
+		old.emit({ type: "custom", message: "tenant-a" })
+		const next = startEventSink(
+			{ ...CONFIG, endpoint: "https://other.test", ingestKey: "other-key" },
+			"sess-channel-new",
+		)
+		await next.flush()
+
+		const channels = parts.mock.calls
+			.filter(([, rows]) => rows.some((row) => row.message === "tenant-a"))
+			.map(([config]) => [config.endpoint, config.ingestKey])
+		expect(channels).toEqual([["https://ingest.test", "k"]])
 		next.stop()
 	})
 
