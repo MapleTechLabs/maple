@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+	getSession,
 	markActivity,
 	noteNavigation,
 	peekSession,
@@ -483,6 +484,53 @@ describe("visibility with an owner that pauses", () => {
 		await handle!.shutdown({ flush: false })
 		expect(calls).toEqual(["start", "pause:true", "suspend:false"])
 		expect(statuses()).toEqual(["active", "ended"])
+	})
+})
+
+describe("a session rotated while the tab is hidden", () => {
+	it("starts the new run paused: ended row, no heartbeat, capture stopped at the idle timeout", async () => {
+		const calls: string[] = []
+		const handle = start({
+			onStart: (record) => void calls.push(`start:${record.id}`),
+			onSuspend: (options) => void calls.push(`suspend:${options.keepalive}`),
+			onPause: () => void calls.push("pause"),
+		})
+		const first = handle!.sessionId
+		setVisibility("hidden")
+		vi.advanceTimersByTime(31 * MINUTE)
+		posted = []
+		calls.length = 0
+
+		// A background span resolves the expired session, which rotates it.
+		getSession()
+		await flushMicrotasks()
+		const second = handle!.sessionId
+		expect(second).not.toBe(first)
+		expect(calls).toEqual([`start:${second}`])
+		expect(posted.map((p) => [p.row.session_id, p.row.status, p.keepalive])).toEqual([
+			[second, "ended", true],
+		])
+
+		// No heartbeat while hidden, and the hidden run is ended once it would have gone idle.
+		vi.advanceTimersByTime(31 * MINUTE)
+		expect(posted).toHaveLength(1)
+		expect(calls).toEqual([`start:${second}`, "suspend:false"])
+	})
+
+	it("resumes the new session with an active row when the tab is shown in time", async () => {
+		const handle = start()
+		setVisibility("hidden")
+		vi.advanceTimersByTime(31 * MINUTE)
+		getSession()
+		await flushMicrotasks()
+		const second = handle!.sessionId
+		posted = []
+
+		setVisibility("visible")
+		expect(statuses()).toEqual(["active"])
+		expect(last().session_id).toBe(second)
+		vi.advanceTimersByTime(HEARTBEAT)
+		expect(statuses()).toEqual(["active", "active"])
 	})
 })
 
