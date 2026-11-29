@@ -3,11 +3,13 @@ import { Effect, Layer, Option, Array as Arr, DateTime } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { overlayIncidentId, StatusPageKeys, type StatusPageOverlayEntry } from "@maple/domain/status-page"
-import type { StatusPageId } from "@maple/primitives"
+import { StatusPageIncidentId, type StatusPageId } from "@maple/primitives"
+import type { MapleDb } from "@maple/db/client"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { importEntry, StatusPageReconciler } from "./StatusPageReconciler"
 import { type InMemoryStatusPageStore, StatusPageStore } from "./StatusPageStore"
+import { StatusPagesService } from "./StatusPagesService"
 import {
 	DAY_MS,
 	NOW,
@@ -577,6 +579,122 @@ describe("StatusPageReconciler.advanceMaintenance", () => {
 					["scheduled", "in_progress"],
 				)
 			}),
+		),
+	)
+})
+
+/** A db whose first statement reads `stale` over its rows: a write that landed after the read. */
+const staleFirstRead = (db: MapleDb, stale: Record<string, unknown>): MapleDb => {
+	let reads = 0
+	const run: MapleDb["run"] = (query, params) => {
+		reads += 1
+		const fresh = db.run(query, params)
+		return reads === 1
+			? fresh.pipe(Effect.map((rows) => Arr.map(rows, (row) => Object.assign({}, row, stale))))
+			: fresh
+	}
+	return { ...db, run }
+}
+
+describe("status transitions", () => {
+	const HOUR = 3_600_000
+
+	it.effect("never reopens maintenance whose window ended, so the sweep announces nothing", () =>
+		withReconciler(({ testDb, reconciler }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, { id: pageId, slug: "acme-reopen-past" })
+				const id = SecureRandom.uuidV4Unsafe()
+				yield* seedIncident(testDb, {
+					id,
+					pageId,
+					title: "Database upgrade",
+					kind: "maintenance",
+					status: "completed",
+					startedAt: NOW - 2 * HOUR,
+					resolvedAt: NOW - HOUR,
+					scheduledStart: NOW - 2 * HOUR,
+					scheduledEnd: NOW - HOUR,
+				})
+				const service = yield* StatusPagesService
+				const incidentId = StatusPageIncidentId.make(id)
+				const refused = yield* Effect.forEach(["scheduled", "in_progress"] as const, (status) =>
+					Effect.flip(
+						service.postUpdate(ORG, incidentId, { status, body: "Again", source: "api" }),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(refused, (error) => error._tag),
+					[
+						"@maple/http/errors/StatusPageValidationError",
+						"@maple/http/errors/StatusPageValidationError",
+					],
+				)
+				// A break-glass entry asking the same keeps the status but still posts its words.
+				const database = yield* Database
+				const scope = { orgId: ORG, pageId, componentIds: [] }
+				yield* database.execute((db) =>
+					importEntry(
+						db,
+						scope,
+						entry({
+							id: SecureRandom.uuidV4Unsafe(),
+							at: NOW,
+							incidentId: id,
+							status: "scheduled",
+						}),
+					),
+				)
+				assert.strictEqual(yield* reconciler.advanceMaintenance, 0)
+				assert.deepStrictEqual(
+					Arr.map(yield* updatesOf(testDb, id), (u) => [u.source, u.status]),
+					[
+						["dashboard", "completed"],
+						["break_glass", "completed"],
+					],
+				)
+			}).pipe(
+				Effect.provide(
+					Layer.effect(StatusPagesService, StatusPagesService.make).pipe(
+						Layer.provideMerge(testDb.layer),
+					),
+				),
+			),
+		),
+	)
+
+	it.effect("an import that read before a manual resolve does not reopen the incident", () =>
+		withReconciler(({ testDb }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, { id: pageId, slug: "acme-cas" })
+				const id = SecureRandom.uuidV4Unsafe()
+				// The manual post already resolved it; the import still sees it investigating.
+				yield* seedIncident(testDb, {
+					id,
+					pageId,
+					title: "Errors",
+					status: "resolved",
+					startedAt: NOW - HOUR,
+					resolvedAt: NOW - 60_000,
+				})
+				const database = yield* Database
+				const scope = { orgId: ORG, pageId, componentIds: [] }
+				const imported = yield* database.execute((db) =>
+					importEntry(
+						staleFirstRead(db, { status: "investigating", resolvedAt: null }),
+						scope,
+						entry({ id: SecureRandom.uuidV4Unsafe(), at: NOW, incidentId: id, status: null }),
+					),
+				)
+				assert.isTrue(imported)
+				const [row] = yield* incidentsOf(testDb, pageId)
+				assert.deepStrictEqual([row?.status, row?.resolved], ["resolved", true])
+				assert.deepStrictEqual(
+					Arr.map(yield* updatesOf(testDb, id), (u) => u.status),
+					["resolved", "resolved"],
+				)
+			}).pipe(Effect.provide(testDb.layer)),
 		),
 	)
 })

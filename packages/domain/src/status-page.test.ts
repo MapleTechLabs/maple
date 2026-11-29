@@ -3,6 +3,7 @@ import { assert, describe, expect, it } from "vitest"
 import { StatusPageComponentId, StatusPageId } from "@maple/primitives"
 import {
 	applyOverlay,
+	incidentTransitionIssue,
 	isStatusPageImageDataUrl,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	contrastRatio,
@@ -739,5 +740,32 @@ describe("slugFromName", () => {
 
 	it("collapses punctuation and trims hyphens at the ends", () => {
 		expect(slugFromName("  Acme Status! ")).toBe("acme-status")
+	})
+})
+
+describe("incidentTransitionIssue", () => {
+	const now = 1_000_000
+	const window = (start: number, end: number) => ({ scheduledStart: start, scheduledEnd: end, now })
+	const none = { scheduledStart: null, scheduledEnd: null, now }
+
+	it("lets an incident step back and reopen, but not take a maintenance status", () => {
+		assert.isNull(incidentTransitionIssue("incident", "monitoring", "investigating", none))
+		assert.isNull(incidentTransitionIssue("incident", "resolved", "identified", none))
+		assert.isNotNull(incidentTransitionIssue("incident", "investigating", "completed", none))
+	})
+
+	it("reopens maintenance only into a status its window still allows", () => {
+		const ended = window(now - 2000, now - 1000)
+		assert.isNotNull(incidentTransitionIssue("maintenance", "completed", "scheduled", ended))
+		assert.isNotNull(incidentTransitionIssue("maintenance", "completed", "in_progress", ended))
+		const running = window(now - 1000, now + 1000)
+		assert.isNotNull(incidentTransitionIssue("maintenance", "in_progress", "scheduled", running))
+		assert.isNull(incidentTransitionIssue("maintenance", "completed", "in_progress", running))
+		assert.isNull(
+			incidentTransitionIssue("maintenance", "completed", "scheduled", window(now + 1000, now + 2000)),
+		)
+		// Staying in progress past the end is fine when auto-complete is off.
+		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "in_progress", ended))
+		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "completed", ended))
 	})
 })

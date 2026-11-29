@@ -898,6 +898,34 @@ export const statusFitsKind = (kind: StatusPageIncidentKind, status: StatusPageI
 		? Arr.some(INCIDENT_STATUSES, (allowed) => allowed === status)
 		: Arr.some(MAINTENANCE_STATUSES, (allowed) => allowed === status)
 
+export interface IncidentTransitionContext {
+	readonly scheduledStart: number | null
+	readonly scheduledEnd: number | null
+	readonly now: number
+}
+
+/**
+ * Why a status change is refused, or null when allowed. Incidents move freely within their
+ * lifecycle (back a step, reopen). Maintenance may not reopen into a status the minute sweep
+ * would advance at once: scheduled needs a start ahead, a move into in progress an end ahead.
+ */
+export const incidentTransitionIssue = (
+	kind: StatusPageIncidentKind,
+	from: StatusPageIncidentStatus,
+	to: StatusPageIncidentStatus,
+	context: IncidentTransitionContext,
+): string | null => {
+	if (!statusFitsKind(kind, to))
+		return `Status '${to}' does not apply to ${kind === "maintenance" ? "maintenance" : "an incident"}`
+	if (kind === "incident") return null
+	const { scheduledStart, scheduledEnd, now } = context
+	if (to === "scheduled" && from !== "scheduled" && (scheduledStart === null || scheduledStart <= now))
+		return "Maintenance whose start has passed can't go back to scheduled"
+	if (to === "in_progress" && from !== "in_progress" && (scheduledEnd === null || scheduledEnd <= now))
+		return "Maintenance whose window has ended can't be in progress; post Completed instead"
+	return null
+}
+
 export const STATUS_PAGE_OVERLAY_MAX_ENTRIES = 50
 
 /** The incident an overlay entry opens: keyed by the entry id so a later entry can update it. */
