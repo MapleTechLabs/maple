@@ -1,6 +1,6 @@
 import { assert, describe, it, vi } from "@effect/vitest"
 import * as MapleCloudflareSDK from "@maple-dev/effect-sdk/cloudflare"
-import { ISOLATE_AGE_HEADER, ISOLATE_ORDINAL_HEADER, IsolateAge } from "@maple/infra/isolate-age"
+import { IsolateAge } from "@maple/infra/isolate-age"
 import { workerTelemetryConfig } from "@maple/infra/worker-telemetry"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -27,6 +27,11 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { OrgId } from "@maple/primitives"
 import { runAfterResponse } from "@maple/backend/platform/after-response"
+import {
+	API_CORS_RESPONSE_HEADERS,
+	API_TIMING_ALLOW_ORIGIN,
+	apiCorsPreflightResponse,
+} from "@maple/backend/http/api-cors"
 import { makeFetch } from "./http"
 
 /** A stubbed fetch body as text: the client sends the JSON as bytes. */
@@ -125,10 +130,10 @@ const event = (fetch: HttpEffect<RuntimeContext>, method: string, path: string) 
 			span: server?.name,
 			ordinal: attributeOf(server, "maple.isolate.request_ordinal"),
 			ageMs: attributeOf(server, "maple.isolate.age_ms"),
-			// What maple-api reads back: its span is the one that sees cold-start CPU.
+			// A zone route brings browsers here straight from api's origin: what they read.
 			headers: {
-				ordinal: response.headers.get(ISOLATE_ORDINAL_HEADER) ?? undefined,
-				ageMs: response.headers.get(ISOLATE_AGE_HEADER) ?? undefined,
+				allowOrigin: response.headers.get("access-control-allow-origin") ?? undefined,
+				timing: response.headers.get("timing-allow-origin") ?? undefined,
 			},
 		}
 	}).pipe(Effect.scoped)
@@ -138,7 +143,7 @@ class GraphBuildFailure extends Schema.TaggedError<GraphBuildFailure>()("GraphBu
 }) {}
 
 describe("the maple-ai Worker through alchemy's bridge", () => {
-	it.effect("stamps isolate age on span and response, counting build failures but not liveness", () =>
+	it.effect("stamps isolate age on the span, counting build failures but not liveness", () =>
 		Effect.gen(function* () {
 			// Two handlers on one isolate: the counter is the isolate's, not the handler's.
 			const serving = yield* makeFetch(
@@ -161,22 +166,44 @@ describe("the maple-ai Worker through alchemy's bridge", () => {
 				span: "GET",
 				ordinal: undefined,
 				ageMs: undefined,
-				headers: { ordinal: undefined, ageMs: undefined },
+				headers: { allowOrigin: undefined, timing: undefined },
 			})
 			assert.deepStrictEqual(first, {
 				status: 200,
 				span: "POST",
 				ordinal: "1",
 				ageMs: "0",
-				headers: { ordinal: "1", ageMs: "0" },
+				headers: { allowOrigin: undefined, timing: API_TIMING_ALLOW_ORIGIN },
 			})
 			assert.deepStrictEqual(failed, {
 				status: 503,
 				span: "POST",
 				ordinal: "2",
 				ageMs: "250",
-				headers: { ordinal: "2", ageMs: "250" },
+				headers: {
+					allowOrigin: API_CORS_RESPONSE_HEADERS["access-control-allow-origin"],
+					timing: API_TIMING_ALLOW_ORIGIN,
+				},
 			})
+		}).pipe(Effect.provide(IsolateAge.layer)),
+	)
+	it.effect("answers a browser's preflight the way api does, without building a graph", () =>
+		Effect.gen(function* () {
+			const fetch = yield* makeFetch(
+				Effect.fail(new GraphBuildFailure({ message: "unbuilt" })),
+				noPorts,
+			)
+
+			const preflight = yield* event(fetch, "OPTIONS", "/api/chat/sessions/org:tab/messages")
+
+			assert.deepStrictEqual(
+				{ status: preflight.status, allowOrigin: preflight.headers.allowOrigin },
+				{
+					status: apiCorsPreflightResponse().status,
+					allowOrigin:
+						apiCorsPreflightResponse().headers.get("access-control-allow-origin") ?? undefined,
+				},
+			)
 		}).pipe(Effect.provide(IsolateAge.layer)),
 	)
 	it.effect(

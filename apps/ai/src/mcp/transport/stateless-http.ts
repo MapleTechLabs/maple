@@ -58,7 +58,6 @@ import {
 import { McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpRequestTenant } from "../tenant"
 import type { TenantContext } from "@maple/domain/http"
-import { MCP_TOOLS_BUILT_HEADER } from "@maple/infra/isolate-age"
 import { mcpCaller, mcpMessageTracer, withMetaTraceContext } from "./span-conventions"
 import { canonicalToolCall, retiredOutputKey } from "../tools/tool-name-aliases"
 
@@ -510,8 +509,6 @@ export const layerStatelessMcpHttp = (options: {
 					)
 					return HttpServerResponse.text(parser.encode(visible) as string, {
 						contentType: serialization.contentType,
-						// api moves it onto its own span and strips it: this request's CPU shows only there.
-						...(builtInline ? { headers: { [MCP_TOOLS_BUILT_HEADER]: "1" } } : undefined),
 					})
 				})
 
