@@ -9,9 +9,10 @@ import {
 import { STARTUP_PLAN_ID, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { badge } from "@maple/views/ui/display"
-import { hstack, vstack } from "@maple/views/ui/stack"
+import { vstack } from "@maple/views/ui/stack"
 import { Array as Arr, Option } from "effect"
 import { AsyncData, Submodel } from "foldkit"
+import { sectionHeading } from "../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { button } from "@maple/views/ui/button"
@@ -200,12 +201,13 @@ const trialPanel = (h: H, model: Model, trial: NoCardTrial, timeZone: string): H
 	const endsOn = formatDateInTimezone(trial.endsAt, { timeZone, withYear: false })
 	return panel(h, { padded: true, className: "gap-4 sm:flex-row sm:items-center sm:justify-between" }, [
 		vstack(h, { gap: "1.5", className: "max-w-xl" }, [
-			hstack(h, { gap: "2", align: "center" }, [
-				typography(h, { size: "sm", weight: "medium" }, ["Free trial"]),
-				badge(h, { variant: "secondary", size: "xs", className: "tabular-nums" }, [
+			sectionHeading(h, {
+				title: "Free trial",
+				as: "h3",
+				badge: badge(h, { variant: "secondary", size: "xs", className: "tabular-nums" }, [
 					trial.daysRemaining <= 1 ? "Last day" : `${trial.daysRemaining} days left`,
 				]),
-			]),
+			}),
 			typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }, [
 				`Logs, traces and metrics each include ${TRIAL_SIGNAL_GB} GB until ${endsOn}; ingest for a signal pauses at its cap. Add a card to lift the caps now. You won't be charged before ${endsOn}.${afterTrial(model)}`,
 			]),

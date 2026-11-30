@@ -20,7 +20,8 @@ import { eyebrow } from "@maple/views/ui/eyebrow"
 import { pageTitle } from "@maple/views/ui/page-layout"
 import { icon } from "@maple/views/ui/icon"
 import { listRow } from "@maple/views/ui/list-row"
-import { panel } from "@maple/views/ui/panel"
+import { borderedBox } from "@maple/views/ui/bordered-box"
+import { dividedList } from "@maple/views/ui/rule"
 import { pressable } from "@maple/views/ui/pressable"
 import { searchInput } from "@maple/views/ui/search-input"
 import * as SelectView from "@maple/views/ui/select-view"
@@ -105,7 +106,6 @@ const toolbar = (
 	visible: ReadonlyArray<V2Investigation>,
 	hasMore: boolean,
 	isKnown: boolean,
-	isFramed: boolean,
 ): Html => {
 	const activeCount = Arr.filter(all, isActive).length
 	const counts = new Map([
@@ -114,7 +114,6 @@ const toolbar = (
 	])
 	const stats = triageStatsOf(all, model.nowMs)
 	return listToolbar(h, {
-		framed: isFramed,
 		leading: h.submodel({
 			slotId: "investigations-view-tabs",
 			model: model.tabs,
@@ -260,7 +259,6 @@ const row = (
 		h,
 		{
 			as: "li",
-			divided: true,
 			isFocused,
 			className: "cursor-pointer gap-3.5 py-3.5",
 			leading: hstack(h, { align: "center", justify: "center", as: "span", className: "w-5" }, [
@@ -578,9 +576,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		return h.div(
 			[h.Class("contents")],
 			[
-				vstack(
+				dividedList(
 					h,
-					{ as: "ul", attributes: [h.OnMount(MountInvestigationRows())] },
+					{ as: "ul", bordered: false, attributes: [h.OnMount(MountInvestigationRows())] },
 					Arr.map(visible, (investigation, index) =>
 						row(h, investigation, model.nowMs, timeZone, model.focusedIndex === index),
 					),
@@ -604,9 +602,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			],
 		)
 	}
-	// A failed load shows the error block bare: inside the panel it would double the border.
+	// A failed load shows the error block bare: inside the box it would double the border.
 	const isFailed = AsyncData.isFailure(model.firstPage.data) || AsyncData.hasError(model.firstPage.data)
-	const filters = (isFramed: boolean) =>
+	const filters = () =>
 		toolbar(
 			h,
 			model,
@@ -614,7 +612,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			visible,
 			hasMore,
 			AsyncData.hasData(model.firstPage.data) && !AsyncData.hasError(model.firstPage.data),
-			isFramed,
 		)
 	return dashboardPage(
 		h,
@@ -635,9 +632,10 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			),
 		},
 		[
-			isFailed
-				? h.div([h.Class("shrink-0")], [filters(false), body])
-				: panel(h, { className: "shrink-0" }, [filters(true), body]),
+			h.div(
+				[h.Class("shrink-0")],
+				[filters(), isFailed ? body : borderedBox(h, { overflow: "hidden" }, [body])],
+			),
 		],
 	)
 })

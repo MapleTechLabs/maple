@@ -16,6 +16,7 @@ import { emptyMessage } from "@maple/views/ui/empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { listRow } from "@maple/views/ui/list-row"
 import { panel, panelBody, panelChartBody, panelHeader } from "@maple/views/ui/panel"
+import { chartCard } from "../../kit/chart-card"
 import { stripClass } from "@maple/views/ui/rule"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
@@ -214,66 +215,77 @@ const historyPoints = (model: Model) =>
 
 /** Budget left over the window, hour by hour, against the 0% line it must stay above. */
 export const budgetPanel = (h: H, model: Model, slo: Slo, context: ChartContext | null): Html =>
-	panel(h, { attributes: [h.AriaLabel("Error budget")] }, [
-		panelHeader(h, {
+	chartCard(
+		h,
+		{
 			title: "Error budget",
-			divided: false,
-			action: typography(h, { size: "xs", tone: "muted" }, [
+			attributes: [h.AriaLabel("Error budget")],
+			legend: typography(h, { size: "xs", tone: "muted" }, [
 				`Budget left over the trailing ${formatWindow(slo.window_days)}, hourly`,
 			]),
-		}),
-		panelChartBody(h, [
-			historyBody(h, model, context, "Couldn't load the budget history", (points, ready) =>
-				chartSlot(h, {
-					slotId: "slo-budget-chart",
-					chartId: "slo-budget",
-					chart: model.budgetChart,
-					rows: Arr.map(points, (point) => ({
-						bucket: point.at,
-						"Budget left": point.budget_remaining,
-					})),
-					// Budget never passes 100% but can go negative: cap the top, leave the floor free.
-					axis: {
-						...thresholdAxis(0, resolveColor(ready.theme, "var(--severity-error)"), "0%", false),
-						max: 1,
-						zeroLabel: "0%",
-					},
-					context: ready,
-					toMessage: (message) => Message.GotBudgetChartMessage({ message }),
-				}),
-			),
-		]),
-	])
+		},
+		[
+			panelChartBody(h, [
+				historyBody(h, model, context, "Couldn't load the budget history", (points, ready) =>
+					chartSlot(h, {
+						slotId: "slo-budget-chart",
+						chartId: "slo-budget",
+						chart: model.budgetChart,
+						rows: Arr.map(points, (point) => ({
+							bucket: point.at,
+							"Budget left": point.budget_remaining,
+						})),
+						// Budget never passes 100% but can go negative: cap the top, leave the floor free.
+						axis: {
+							...thresholdAxis(
+								0,
+								resolveColor(ready.theme, "var(--severity-error)"),
+								"0%",
+								false,
+							),
+							max: 1,
+							zeroLabel: "0%",
+						},
+						context: ready,
+						toMessage: (message) => Message.GotBudgetChartMessage({ message }),
+					}),
+				),
+			]),
+		],
+	)
 
 /** The SLI of each hour against the target; hours without events leave a gap. */
 export const sliPanel = (h: H, model: Model, slo: Slo, context: ChartContext | null): Html =>
-	panel(h, { attributes: [h.AriaLabel("SLI")] }, [
-		panelHeader(h, {
+	chartCard(
+		h,
+		{
 			title: "SLI",
-			divided: false,
-			action: typography(h, { size: "xs", tone: "muted" }, [`Hourly, target ${formatTarget(slo)}`]),
-		}),
-		panelChartBody(h, [
-			historyBody(h, model, context, "Couldn't load the SLI history", (points, ready) =>
-				chartSlot(h, {
-					slotId: "slo-sli-chart",
-					chartId: "slo-sli",
-					chart: model.sliChart,
-					rows: Arr.flatMap(points, (point) =>
-						point.sli === null ? [] : [{ bucket: point.at, SLI: point.sli }],
-					),
-					axis: thresholdAxis(
-						slo.target_percent / 100,
-						resolveColor(ready.theme, "var(--severity-warn)"),
-						`Target ${formatTarget(slo)}`,
-						true,
-					),
-					context: ready,
-					toMessage: (message) => Message.GotSliChartMessage({ message }),
-				}),
-			),
-		]),
-	])
+			attributes: [h.AriaLabel("SLI")],
+			legend: typography(h, { size: "xs", tone: "muted" }, [`Hourly, target ${formatTarget(slo)}`]),
+		},
+		[
+			panelChartBody(h, [
+				historyBody(h, model, context, "Couldn't load the SLI history", (points, ready) =>
+					chartSlot(h, {
+						slotId: "slo-sli-chart",
+						chartId: "slo-sli",
+						chart: model.sliChart,
+						rows: Arr.flatMap(points, (point) =>
+							point.sli === null ? [] : [{ bucket: point.at, SLI: point.sli }],
+						),
+						axis: thresholdAxis(
+							slo.target_percent / 100,
+							resolveColor(ready.theme, "var(--severity-warn)"),
+							`Target ${formatTarget(slo)}`,
+							true,
+						),
+						context: ready,
+						toMessage: (message) => Message.GotSliChartMessage({ message }),
+					}),
+				),
+			]),
+		],
+	)
 
 const TIER_ROLE = { critical: "pages", warning: "opens a ticket" } as const satisfies Record<
 	AlertSeverity,

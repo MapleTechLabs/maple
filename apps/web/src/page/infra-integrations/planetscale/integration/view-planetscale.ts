@@ -1,7 +1,7 @@
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { derivePlanetScaleSetup } from "../setup-steps"
+import { sectionHeading } from "../../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { heading } from "@maple/views/ui/heading"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { button, linkButton } from "@maple/views/ui/button"
 import { badge } from "@maple/views/ui/display"
@@ -55,10 +55,7 @@ const header = (
 		itemContent(
 			h,
 			[
-				hstack(h, { gap: "2" }, [
-					heading(h, { level: 3, variant: "section" }, ["PlanetScale"]),
-					badgeNode,
-				]),
+				sectionHeading(h, { title: "PlanetScale", badge: badgeNode, as: "h3" }),
 				typography(h, { size: "xs", tone: "muted", as: "p", className: "mt-1" }, line),
 			],
 			"gap-0",
@@ -94,7 +91,7 @@ const webhookStatus = (h: H, model: Model, webhooks: Webhooks): Html =>
 				h,
 				[
 					hstack(h, { gap: "2" }, [
-						heading(h, { level: 3, variant: "section" }, ["Webhooks"]),
+						sectionHeading(h, { title: "Webhooks", as: "h3" }),
 						webhooks.state === "active"
 							? statusBadge(h, "active")
 							: webhooks.state === "pending"

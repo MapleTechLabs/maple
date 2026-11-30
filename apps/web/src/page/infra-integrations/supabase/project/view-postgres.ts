@@ -2,6 +2,7 @@ import type { SupabaseProjectInsights } from "@maple/domain/http"
 import { formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
 import * as InfraMetricChart from "@maple/views/charts/infra-metric-chart"
@@ -15,7 +16,7 @@ import { CONNECTIONS_CHART, TRANSACTIONS_CHART } from "./charts"
 import { queryShares, rollbackShare } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { keyedBody, panelEmpty, panelMeta, sectionPanel } from "../panel"
+import { keyedBody, panelEmpty, panelMeta } from "../panel"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 
@@ -210,7 +211,11 @@ export const postgresRow = (
 				},
 				clock.timeZone,
 			),
-			sectionPanel(h, { title: "Slowest queries", description: "By total time · pg_stat_statements" }, [
+			panel(h, {}, [
+				panelHeader(h, {
+					title: "Slowest queries",
+					description: "By total time · pg_stat_statements",
+				}),
 				keyedBody(h, model.insights, {
 					rows: 4,
 					failureTitle: "Couldn't load the slowest queries",
