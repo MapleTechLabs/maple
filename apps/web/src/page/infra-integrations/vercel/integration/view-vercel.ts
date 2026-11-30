@@ -297,52 +297,79 @@ const receivesSection = (h: H, model: Model, status: VercelIntegrationStatus): H
 		[
 			dataTable(
 				h,
-				{ ariaLabel: "Vercel drains" },
+				{ ariaLabel: "Vercel drains", isTable: true },
 				[
-					columnHead(h, { label: "Signal", width: "min-w-0 flex-1" }),
-					columnHead(h, { label: "Powers", width: "w-56", hidden: "max-md:hidden" }),
-					columnHead(h, { label: "Sampling", width: "w-20", align: "right" }),
-					columnHead(h, { label: "State", width: "w-40", align: "right" }),
+					columnHead(h, { label: "Signal", width: "min-w-0 flex-1", isTable: true }),
+					columnHead(h, { label: "Powers", width: "w-56", hidden: "max-md:hidden", isTable: true }),
+					columnHead(h, { label: "Sampling", width: "w-20", align: "right", isTable: true }),
+					columnHead(h, { label: "State", width: "w-40", align: "right", isTable: true }),
 				],
 				Arr.map(VERCEL_DRAINS, ({ flag, key }) => {
 					const signal = SIGNALS[key]
 					const state = drainState(status[flag], status.drains[key])
-					return hstack(h, { gap: "4", className: stripClass("row"), attributes: [h.Key(key)] }, [
-						hstack(h, { gap: "2.5", align: "start", shrink: true, className: "min-w-0 flex-1" }, [
-							statusDot(h, { tone: state.tone, className: "mt-1.5" }),
-							vstack(h, { gap: "1", shrink: true }, [
-								typography(h, { size: "sm", weight: "medium", mono: true }, [signal.title]),
-								typography(h, { size: "xs", tone: "muted", truncate: true }, [
-									signal.carries,
-								]),
-							]),
-						]),
-						typography(
-							h,
-							{ size: "xs", tone: "muted", className: "w-56 shrink-0 max-md:hidden" },
-							[signal.powers],
-						),
-						typography(
-							h,
-							{ size: "xs", mono: true, numeric: true, className: "w-20 shrink-0 text-right" },
-							[
-								SAMPLED.has(key) && status[flag]
-									? `${Math.round(status.samplingRate * 100)}%`
-									: "—",
-							],
-						),
-						typography(
-							h,
-							{
-								size: "xs",
-								tone: TONE_TEXT[state.tone],
-								truncate: true,
-								className: "w-40 shrink-0 text-right",
-								attributes: [h.Title(state.label)],
-							},
-							[state.label],
-						),
-					])
+					return hstack(
+						h,
+						{ gap: "4", className: stripClass("row"), attributes: [h.Key(key), h.Role("row")] },
+						[
+							hstack(
+								h,
+								{
+									gap: "2.5",
+									align: "start",
+									shrink: true,
+									className: "min-w-0 flex-1",
+									attributes: [h.Role("cell")],
+								},
+								[
+									statusDot(h, { tone: state.tone, className: "mt-1.5" }),
+									vstack(h, { gap: "1", shrink: true }, [
+										typography(h, { size: "sm", weight: "medium", mono: true }, [
+											signal.title,
+										]),
+										typography(h, { size: "xs", tone: "muted", truncate: true }, [
+											signal.carries,
+										]),
+									]),
+								],
+							),
+							typography(
+								h,
+								{
+									size: "xs",
+									tone: "muted",
+									className: "w-56 shrink-0 max-md:hidden",
+									attributes: [h.Role("cell")],
+								},
+								[signal.powers],
+							),
+							typography(
+								h,
+								{
+									size: "xs",
+									mono: true,
+									numeric: true,
+									className: "w-20 shrink-0 text-right",
+									attributes: [h.Role("cell")],
+								},
+								[
+									SAMPLED.has(key) && status[flag]
+										? `${Math.round(status.samplingRate * 100)}%`
+										: "—",
+								],
+							),
+							typography(
+								h,
+								{
+									size: "xs",
+									tone: TONE_TEXT[state.tone],
+									truncate: true,
+									className: "w-40 shrink-0 text-right",
+									attributes: [h.Title(state.label), h.Role("cell")],
+								},
+								[state.label],
+							),
+						],
+					)
 				}),
 			),
 		],

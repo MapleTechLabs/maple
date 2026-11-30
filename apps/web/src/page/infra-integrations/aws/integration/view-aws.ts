@@ -421,8 +421,10 @@ const ingestBody = (
 		),
 		dataTable(
 			h,
-			{ ariaLabel: "What Maple receives", className: "w-full" },
-			Arr.map(INGEST_COLUMNS, (column) => columnHead(h, INGEST_COLUMN_HEADS[column])),
+			{ ariaLabel: "What Maple receives", className: "w-full", isTable: true },
+			Arr.map(INGEST_COLUMNS, (column) =>
+				columnHead(h, { ...INGEST_COLUMN_HEADS[column], isTable: true }),
+			),
 			Arr.map(ingest.groups, (group) =>
 				hstack(
 					h,
@@ -430,24 +432,40 @@ const ingestBody = (
 						gap: "4",
 						align: "start",
 						className: typographyClass({ size: "xs", className: stripClass("row") }),
-						attributes: [h.Key(`${group.namespace}:${group.region ?? ""}`)],
+						attributes: [h.Key(`${group.namespace}:${group.region ?? ""}`), h.Role("row")],
 					},
 					[
-						typography(h, { mono: true, truncate: true, className: "w-40 shrink-0" }, [
-							group.namespace,
-						]),
 						typography(
 							h,
-							{ tone: "muted", mono: true, truncate: true, className: "w-24 shrink-0" },
+							{
+								mono: true,
+								truncate: true,
+								className: "w-40 shrink-0",
+								attributes: [h.Role("cell")],
+							},
+							[group.namespace],
+						),
+						typography(
+							h,
+							{
+								tone: "muted",
+								mono: true,
+								truncate: true,
+								className: "w-24 shrink-0",
+								attributes: [h.Role("cell")],
+							},
 							[group.region ?? "unknown"],
 						),
-						h.span([h.Class(cn(NUMERIC_CELL, "w-16 shrink-0"))], [formatNumber(group.metrics)]),
 						h.span(
-							[h.Class(cn(NUMERIC_CELL, "w-24 shrink-0"))],
+							[h.Class(cn(NUMERIC_CELL, "w-16 shrink-0")), h.Role("cell")],
+							[formatNumber(group.metrics)],
+						),
+						h.span(
+							[h.Class(cn(NUMERIC_CELL, "w-24 shrink-0")), h.Role("cell")],
 							[formatNumber(group.data_points)],
 						),
 						h.span(
-							[h.Class("min-w-0 flex-1 [overflow-wrap:anywhere]")],
+							[h.Class("min-w-0 flex-1 [overflow-wrap:anywhere]"), h.Role("cell")],
 							[
 								typography(h, { numeric: true }, [formatNumber(group.resources)]),
 								typography(h, { tone: "muted" }, [
@@ -455,14 +473,18 @@ const ingestBody = (
 								]),
 							],
 						),
-						typography(h, { tone: "muted", className: "w-20 shrink-0" }, [
-							relativeTime(h, {
-								value: group.last_point_at,
-								nowMs: model.nowMs,
-								timeZone,
-								variant: "short",
-							}),
-						]),
+						typography(
+							h,
+							{ tone: "muted", className: "w-20 shrink-0", attributes: [h.Role("cell")] },
+							[
+								relativeTime(h, {
+									value: group.last_point_at,
+									nowMs: model.nowMs,
+									timeZone,
+									variant: "short",
+								}),
+							],
+						),
 					],
 				),
 			),
