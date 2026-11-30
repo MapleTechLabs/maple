@@ -11,6 +11,13 @@ import { withTenantExecutor } from "./query-warehouse"
  */
 export const ATTRIBUTE_SCAN_SPAN_BUDGET = 30_000_000
 
+/**
+ * Searching inside attribute values (substring, LIKE, regex, a whole map as text) runs slower than
+ * reading a key: on prod 2026-11-23..29, 4 of the 7 scans estimated at 17-30M spans that timed out
+ * searched values. Such a scan gets the budget divided by this.
+ */
+export const VALUE_SEARCH_COST = 1.5
+
 /** At or under an hour the estimate costs more than the scans it would stop. */
 const MIN_ESTIMATED_RANGE_MS = 60 * 60 * 1000
 
@@ -21,11 +28,28 @@ export interface AttributeScan {
 	readonly services: ReadonlyArray<string> | undefined
 	/** The window came from the SQL's own Timestamp bounds, not start_time/end_time. */
 	readonly literalWindow: boolean
+	/** The query searches inside attribute values rather than reading keys. */
+	readonly valueSearch: boolean
 }
 
 const toMs = parseWarehouseDateTime
 
 const MAP_READ = /\b(?:SpanAttributes|ResourceAttributes)\b/
+const MAP = String.raw`(?:[A-Za-z_]\w*\.)?(?:SpanAttributes|ResourceAttributes)`
+const VALUE_SEARCH = new RegExp(
+	Arr.join(
+		[
+			// A whole map as text or a list of values.
+			String.raw`\b(?:toString|mapValues|toJSONString)\s*\(\s*${MAP}\s*\)`,
+			// A search function over a map value.
+			String.raw`\b(?:position\w*|match|like|ilike|notLike|notILike|multiSearch\w*|multiMatch\w*|extract\w*|hasToken\w*|countSubstrings\w*)\s*\(\s*${MAP}\s*\[`,
+			// `Map['k'] LIKE '%x%'`.
+			String.raw`${MAP}\s*\[[^\]]*\]\s*(?:NOT\s+)?I?LIKE\b`,
+		],
+		"|",
+	),
+	"i",
+)
 const TRACE_ID_FILTER = /\bTraceId\s*(?:=|\bIN\b)/i
 const OWN_TIMESTAMP_BOUND = /\bTimestamp\s*(?:>=?|<=?|\bBETWEEN\b)/i
 const DATE_TIME = String.raw`'(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)(?:\.\d+)?Z?'`
@@ -106,21 +130,62 @@ export const attributeScanOf = (
 		endTime: range.endTime,
 		services: services.value,
 		literalWindow: own !== undefined,
+		valueSearch: VALUE_SEARCH.test(masked),
 	}
+}
+
+/** The spans a scan of this shape gets through before the time limit. */
+export const budgetFor = (scan: AttributeScan): number =>
+	scan.valueSearch ? Math.round(ATTRIBUTE_SCAN_SPAN_BUDGET / VALUE_SEARCH_COST) : ATTRIBUTE_SCAN_SPAN_BUDGET
+
+/** Shortest window offered, so a refusal never suggests a few seconds. */
+const MIN_SUGGESTED_MINUTES = 5
+
+/**
+ * The latest window ending at the scan's end that fits the budget: whole hours when an hour fits,
+ * otherwise minutes. Undefined when even five minutes would not.
+ */
+export const fittingWindow = (
+	scan: AttributeScan,
+	estimatedSpans: number,
+	budget = budgetFor(scan),
+): { readonly startTime: string; readonly endTime: string } | undefined => {
+	const endMs = toMs(scan.endTime)
+	const rangeMinutes = (endMs - toMs(scan.startTime)) / 60_000
+	// Multiply first, as rawBreakdownSpanVerdict does, so an exact fit does not land just under.
+	const minutes = Math.floor((budget * rangeMinutes) / Math.max(1, estimatedSpans))
+	const fitted = minutes >= 60 ? Math.floor(minutes / 60) * 60 : minutes
+	if (fitted < MIN_SUGGESTED_MINUTES) return undefined
+	return { startTime: formatWarehouseDateTime(endMs - fitted * 60_000), endTime: scan.endTime }
+}
+
+/** The SQL with its own lower Timestamp bound moved to `startTime`; undefined when it has no single one. */
+export const withLowerBound = (sql: string, startTime: string): string | undefined => {
+	const [bound, ...others] = Arr.fromIterable(Str.matchAll(LOWER_BOUND)(sql))
+	if (bound === undefined || others.length > 0) return undefined
+	// LOWER_BOUND always holds a quoted literal.
+	const at = (bound.index ?? 0) + Option.getOrElse(Str.indexOf("'")(bound[0]), () => 0)
+	return `${Str.slice(0, at)(sql)}'${startTime}'${Str.slice((bound.index ?? 0) + bound[0].length)(sql)}`
 }
 
 const compact = (n: number): string =>
 	n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${Math.round(n / 1e6)}M` : String(Math.round(n))
 
-const describeHours = (hours: number) =>
-	hours >= 48 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`
+const describeMinutes = (minutes: number) =>
+	minutes < 60
+		? `${minutes} minutes`
+		: minutes >= 48 * 60 && minutes % (24 * 60) === 0
+			? `${minutes / (24 * 60)} days`
+			: `${Math.floor(minutes / 60)} hours`
 
-/** Why the scan would run out of time and the narrower window that would not, or undefined when it fits. */
+type Window = { readonly startTime: string; readonly endTime: string }
+
+/** Why the scan would run out of time, and the narrower window that would not. */
 export const spanBudgetMessage = (
 	scan: AttributeScan,
 	estimatedSpans: number,
-	fittingRangeSeconds: number | undefined,
-	budget = ATTRIBUTE_SCAN_SPAN_BUDGET,
+	window: Window | undefined,
+	budget = budgetFor(scan),
 ): string => {
 	const who =
 		scan.services === undefined
@@ -129,16 +194,19 @@ export const spanBudgetMessage = (
 					Arr.map(scan.services, (s) => `\`${s}\``),
 					", ",
 				)}`
-	const fittingHours =
-		fittingRangeSeconds === undefined ? undefined : Math.floor(fittingRangeSeconds / 3600)
+	const minutes =
+		window === undefined
+			? undefined
+			: Math.round((toMs(window.endTime) - toMs(window.startTime)) / 60_000)
 	const narrower =
-		fittingHours === undefined || fittingHours < 1
-			? "Narrow the window to under an hour"
+		window === undefined || minutes === undefined
+			? "Narrow the window to a few minutes"
 			: scan.literalWindow
-				? `Narrow the query's Timestamp bounds to ${describeHours(fittingHours)} or less`
-				: `Narrow the window to ${describeHours(fittingHours)} or less (e.g. start_time='${formatWarehouseDateTime(toMs(scan.endTime) - fittingHours * 3600_000)}', end_time='${scan.endTime}')`
+				? `Narrow the query's Timestamp bounds to ${describeMinutes(minutes)} or less (from '${window.startTime}')`
+				: `Narrow the window to ${describeMinutes(minutes)} or less (start_time='${window.startTime}', end_time='${window.endTime}')`
 	return (
-		`Not run: ${scan.startTime} to ${scan.endTime} holds about ${compact(estimatedSpans)} spans ${who}, and reading span attributes ` +
+		`Not run: ${scan.startTime} to ${scan.endTime} holds about ${compact(estimatedSpans)} spans ${who}, and ` +
+		(scan.valueSearch ? "searching inside attribute values " : "reading span attributes ") +
 		`gets through about ${compact(budget)} before run_sql's 10-second limit. ${narrower}` +
 		(scan.services === undefined ? ", or filter on `ServiceName = '...'`" : "") +
 		". Rollups answer most counts without reading attributes: service_endpoint_details_hourly (per HTTP route and status), " +
@@ -149,8 +217,8 @@ export const spanBudgetMessage = (
 
 export interface SpanBudgetCheck {
 	readonly estimatedSpans: number
-	/** Present when the scan is over budget: the message to fail with. */
-	readonly refusal?: string
+	/** Present when the scan is over budget: the message to fail with, and a window that fits. */
+	readonly refusal?: { readonly message: string; readonly window: Window | undefined }
 }
 
 /** Sizes the scan from `service_usage`; fails open (undefined) when the estimate cannot be read. */
@@ -178,26 +246,23 @@ export const checkAttributeScanBudget = Effect.fn("McpRunSql.checkAttributeScanB
 		),
 	)
 	if (rows === undefined) return undefined
+	const budget = budgetFor(scan)
 	const verdict = rawBreakdownSpanVerdict(
 		rows,
 		scan.services === undefined ? {} : { serviceNames: scan.services },
 		{ startMs: toMs(scan.startTime), endMs: toMs(scan.endTime) },
-		ATTRIBUTE_SCAN_SPAN_BUDGET,
+		budget,
 	)
 	yield* Effect.annotateCurrentSpan({
 		"maple.mcp.run_sql.estimated_spans": verdict.estimatedSpans,
+		"maple.mcp.run_sql.span_budget": budget,
 		"maple.mcp.run_sql.span_budget_exceeded": verdict.exceeded !== undefined,
 	})
+	if (verdict.exceeded === undefined)
+		return { estimatedSpans: verdict.estimatedSpans } satisfies SpanBudgetCheck
+	const window = fittingWindow(scan, verdict.estimatedSpans, budget)
 	return {
 		estimatedSpans: verdict.estimatedSpans,
-		...(verdict.exceeded === undefined
-			? undefined
-			: {
-					refusal: spanBudgetMessage(
-						scan,
-						verdict.estimatedSpans,
-						verdict.exceeded.fittingRangeSeconds,
-					),
-				}),
+		refusal: { message: spanBudgetMessage(scan, verdict.estimatedSpans, window, budget), window },
 	} satisfies SpanBudgetCheck
 })

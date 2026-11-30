@@ -11,7 +11,7 @@ import * as P from "../lib/params"
 import { MAX_RAW_SQL_RESULT_ROWS, maskLiteralsAndComments } from "@maple/domain/raw-sql"
 import { rawSqlErrorText } from "../lib/raw-sql-error-text"
 import { withTraceIndexSeek } from "../lib/trace-seek"
-import { doc } from "../lib/tool-doc"
+import { doc, type NextCall } from "../lib/tool-doc"
 import {
 	listWarehouseTables,
 	suggestWarehouseTables,
@@ -24,8 +24,15 @@ import {
 	unknownIdentifierName,
 } from "../lib/sql-identifiers"
 import { INGEST_PINNED_TABLES } from "@maple/query-engine/execution"
-import { fixFromError, fixOrgFilterOr, guardSelectStar } from "../lib/sql-fixes"
-import { attributeScanOf, checkAttributeScanBudget } from "../lib/run-sql-span-budget"
+import {
+	addMissingOrgFilter,
+	fixFromError,
+	fixMacroTypos,
+	fixOrgFilterOr,
+	guardSelectStar,
+	orgFilterHint,
+} from "../lib/sql-fixes"
+import { attributeScanOf, checkAttributeScanBudget, withLowerBound } from "../lib/run-sql-span-budget"
 
 /** Ingest-pinned tables the SQL reads: a BYO ClickHouse org's run_sql sees them empty. */
 const managedOnlyTablesOf = (sql: string): { readonly managedOnlyTables: Array<string> } | undefined => {
@@ -208,6 +215,9 @@ const runSqlSchema = Schema.Struct({
 			"`$__interval_s` (bucket width for toStartOfInterval). Only one statement; DDL/DML, SETTINGS and system tables are rejected.",
 	),
 	...WINDOW.fields,
+	limit: P.optionalNumber(
+		`Return at most this many rows (1 to ${MAX_RAW_SQL_RESULT_ROWS}). Without it up to ${MAX_RAW_SQL_RESULT_ROWS} are fetched and the first ${MAX_RENDERED_ROWS} shown.`,
+	),
 	granularity_seconds: P.optionalNumber(
 		"Value of `$__interval_s`. Auto-computed from the window when omitted.",
 	),
@@ -317,6 +327,39 @@ const ORG_FILTER_OR = /\$__orgFilter is combined with OR/
 /** The query reads run_sql's window through a time macro rather than bounds of its own. */
 const WINDOW_MACRO = /\$__(?:timeFilter\(|startTime\b|endTime\b)/
 
+/** The fix for a gate refusal: an org filter OR-ed away, missing, or a misspelt macro. */
+const refusalFix = (sql: string, error: RawSqlValidationError) => {
+	switch (error.code) {
+		case "MissingOrgFilter":
+			return fixMacroTypos(sql) ?? addMissingOrgFilter(sql)
+		case "InvalidMacro":
+			return ORG_FILTER_OR.test(error.message) ? fixOrgFilterOr(sql) : fixMacroTypos(sql)
+		case "UnresolvedMacro":
+			return fixMacroTypos(sql)
+		default:
+			return undefined
+	}
+}
+
+const NARROWED_WHY = "the same query over a window that fits the time limit"
+
+/** The refused call rerun over the window that fits: new start/end, or the SQL's own lower bound moved. */
+const narrowedRunSql = (
+	params: { readonly sql: string; readonly limit?: number | undefined },
+	literalWindow: boolean,
+	window: { readonly startTime: string; readonly endTime: string } | undefined,
+): NextCall | undefined => {
+	if (window === undefined) return undefined
+	if (!literalWindow)
+		return doc.next(
+			"run_sql",
+			{ sql: params.sql, start_time: window.startTime, end_time: window.endTime, limit: params.limit },
+			NARROWED_WHY,
+		)
+	const sql = withLowerBound(params.sql, window.startTime)
+	return sql === undefined ? undefined : doc.next("run_sql", { sql, limit: params.limit }, NARROWED_WHY)
+}
+
 /** Says which query a failure belongs to when the server already rewrote the agent's SQL. */
 const withRewriteNote = (message: string, rewrites: ReadonlyArray<IdentifierRewrite>): string =>
 	rewrites.length === 0
@@ -363,6 +406,8 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 		title: "Run SQL",
 		description: runSqlDescription,
 		parameters: runSqlSchema,
+		// Agents pass `query` for the SQL and `max_rows` for the row limit.
+		aliases: { query: "sql", max_rows: "limit" },
 		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "query:sql",
@@ -372,6 +417,10 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan("maple.mcp.run_sql.has_reason", params.reason !== undefined)
 			const tenant = yield* CurrentMcpTenant
 			const { st, et } = yield* WINDOW.resolve(params, "run_sql")
+			const limit =
+				params.limit === undefined || !Number.isFinite(params.limit)
+					? undefined
+					: Math.min(MAX_RAW_SQL_RESULT_ROWS, Math.max(1, Math.floor(params.limit)))
 
 			const execute = (sql: string) =>
 				runRawSql({
@@ -381,6 +430,7 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 					endTime: et,
 					granularitySeconds: params.granularity_seconds,
 					truncateAtCap: true,
+					rowCap: limit,
 				})
 
 			// A mistake with exactly one right answer (a misspelt column, a keyword alias, a String
@@ -402,10 +452,8 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 							passes >= MAX_IDENTIFIER_FIXES
 								? undefined
 								: isRawSqlRefusal(error)
-									? error.code === "InvalidMacro" && ORG_FILTER_OR.test(error.message)
-										? fixOrgFilterOr(sql)
-										: undefined
-									: fixFromError(sql, error.message)
+									? refusalFix(sql, error)
+									: (fixMacroTypos(sql) ?? fixFromError(sql, error.message))
 						return fix === undefined
 							? Effect.fail({ error, sql, rewrites })
 							: runFixing(fix.sql, [...rewrites, ...fix.rewrites], passes + 1)
@@ -425,9 +473,12 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 			})
 			const budget = scan === undefined ? undefined : yield* checkAttributeScanBudget(scan)
 			if (scan !== undefined && budget?.refusal !== undefined) {
+				const { message, window } = budget.refusal
+				const next = narrowedRunSql(params, scan.literalWindow, window)
 				return yield* new McpInvalidInputError({
-					message: budget.refusal,
+					message,
 					parameter: scan.literalWindow ? "sql" : "start_time",
+					...(next === undefined ? undefined : { next: [next] }),
 				})
 			}
 
@@ -451,7 +502,9 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 					isRawSqlRefusal(error)
 						? new McpInvalidInputError({
 								message: withRewriteNote(
-									`SQL rejected (${error.code}): ${error.message}`,
+									`SQL rejected (${error.code}): ${error.message}${
+										error.code === "MissingOrgFilter" ? `\n\n${orgFilterHint(sql)}` : ""
+									}`,
 									rewrites,
 								),
 								parameter: "sql",
@@ -474,7 +527,7 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				),
 			)
 
-			const rendered = rows.slice(0, MAX_RENDERED_ROWS)
+			const rendered = rows.slice(0, limit ?? MAX_RENDERED_ROWS)
 			const maxCellChars = Math.min(
 				MAX_CELL_CHARS,
 				Math.max(10, Math.round(params.max_cell_chars ?? DEFAULT_CELL_CHARS)),
@@ -489,9 +542,12 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				timeRange: { start: st, end: et },
 				maxCellChars,
 				windowApplied: usesWindow(expandedSql, st, et),
-				...(rowCount >= MAX_RAW_SQL_RESULT_ROWS && !limitedWithinCap(params.sql)
+				...(rowCount >= MAX_RAW_SQL_RESULT_ROWS &&
+				limit === undefined &&
+				!limitedWithinCap(params.sql)
 					? { atRowCap: true }
 					: undefined),
+				...(limit === undefined ? undefined : { limit }),
 				...(rewrites.length === 0 ? undefined : { rewrites: [...rewrites] }),
 				...(params.show_sql === true ? { expandedSql } : undefined),
 				...(rowCount === 0 ? managedOnlyTablesOf(sql) : undefined),
@@ -499,6 +555,9 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 		}),
 		render: (output) => {
 			const notices = [
+				...(output.limit !== undefined && output.rowCount >= output.limit
+					? [`Stopped at limit=${output.limit}, so more rows may exist.`]
+					: []),
 				...(output.atRowCap === true
 					? [
 							`Stopped at the ${MAX_RAW_SQL_RESULT_ROWS}-row cap, so more rows may exist; aggregate or add a LIMIT to see all of them.`,
