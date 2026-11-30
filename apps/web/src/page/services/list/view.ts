@@ -113,6 +113,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: "Services",
+					description: "Request rate, error rate and latency for every service sending traces.",
 					filters: filtersRail(h, model, summaryOf(model), inputs.context.pinnedNamespace),
 					actions: timeControls(h, {
 						search: model.search,

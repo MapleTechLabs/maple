@@ -218,6 +218,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: "Logs",
+					description: "Every log line your services send, newest first.",
 					filters: filtersRail(h, model, inputs.context.pinnedNamespace),
 					actions: headerActions(h, model),
 					// The list's error panel already explains a shared failure; the chart drops its banner.

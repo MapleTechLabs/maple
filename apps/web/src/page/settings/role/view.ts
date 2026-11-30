@@ -30,6 +30,7 @@ import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import * as SelectView from "@maple/views/ui/select-view"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
+import { listToolbar } from "../../kit/list-toolbar"
 import { saveBar } from "../../kit/save-bar"
 import { switchRow } from "../../kit/switch-row"
 import * as TabsView from "@maple/views/ui/tabs-view"
@@ -473,8 +474,16 @@ const permissionsPanel = (h: H, model: Model, role: RoleEntry): ReadonlyArray<Ht
 	return [
 		vstack(h, { gap: "3", className: "pt-4" }, [
 			...namespaceSection(h, model, role),
-			hstack(h, { gap: "3", wrap: true, justify: "between" }, [
-				hstack(h, { gap: "2", wrap: true }, [
+			listToolbar(h, {
+				className: "pb-0",
+				leading: segmentedSelect(h, {
+					options: SHOW_OPTIONS,
+					value: model.show,
+					onChange: (show) => Message.ChangedShow({ show }),
+					size: "sm",
+					ariaLabel: "Show",
+				}),
+				trailing: [
 					searchInput(h, {
 						id: "role-permission-filter",
 						value: model.filter,
@@ -485,16 +494,9 @@ const permissionsPanel = (h: H, model: Model, role: RoleEntry): ReadonlyArray<Ht
 						onInput: (value) => Message.ChangedFilter({ value }),
 						onClear: Message.ClearedFilter(),
 					}),
-					segmentedSelect(h, {
-						options: SHOW_OPTIONS,
-						value: model.show,
-						onChange: (show) => Message.ChangedShow({ show }),
-						size: "sm",
-						ariaLabel: "Show",
-					}),
-				]),
-				compareSelect(h, model, role),
-			]),
+					compareSelect(h, model, role),
+				],
+			}),
 			...(groups.length === 0 ? [emptyMessage(h, {}, ["No permissions match"])] : groups),
 		]),
 	]

@@ -74,6 +74,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Errors",
+			description: "Exceptions grouped into issues, with their events, severity and assignee.",
 			filters: filtersRail(h, model),
 			// Only the toolbar row is pinned, like replays and anomalies; the stats scroll with the list.
 			// The sticky area pads the page edge, so the toolbar adds no gap under itself.

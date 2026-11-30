@@ -510,7 +510,7 @@ export const workerPage = (h: H, model: Model, timeZone: string, isTimed = true)
 			dashboardPage(
 				h,
 				{
-					gap: "lg",
+					gap: "md",
 					titleContent: hero.title,
 					actions: !isTimed
 						? undefined

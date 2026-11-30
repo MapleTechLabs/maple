@@ -7,7 +7,6 @@ import { errorState } from "@maple/views/ui/error-state"
 import { fileInput } from "@maple/views/ui/file-input"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
 import { headerSummary } from "./derive"
@@ -66,8 +65,8 @@ const writeControl = (h: H, model: Model, reason: string | null, control: (isDis
 		isLocked ? control(true) : withReason(h, reason, control(reason !== null)),
 	)
 
-/** Browse templates, Import (the hidden file input) and Create dashboard. */
-const actions = (h: H, model: Model, reason: string | null): Html =>
+/** Browse templates, Import (the hidden file input) and, once rows exist, Create dashboard. */
+const actions = (h: H, model: Model, reason: string | null, hasRows: boolean): Html =>
 	hstack(h, { gap: "1", align: "center", wrap: true }, [
 		button(
 			h,
@@ -89,20 +88,26 @@ const actions = (h: H, model: Model, reason: string | null): Html =>
 				[icon(h, "UploadIcon", { attributes: [h.DataAttribute("icon", "inline-start")] }), "Import"],
 			),
 		),
-		writeControl(h, model, reason, (isDisabled) =>
-			button(
-				h,
-				{
-					size: "sm",
-					isDisabled,
-					attributes: [h.OnClick(Message.ClickedCreate())],
-				},
-				[
-					icon(h, "PlusIcon", { attributes: [h.DataAttribute("icon", "inline-start")] }),
-					"Create dashboard",
-				],
-			),
-		),
+		...(hasRows
+			? [
+					writeControl(h, model, reason, (isDisabled) =>
+						button(
+							h,
+							{
+								size: "sm",
+								isDisabled,
+								attributes: [h.OnClick(Message.ClickedCreate())],
+							},
+							[
+								icon(h, "PlusIcon", {
+									attributes: [h.DataAttribute("icon", "inline-start")],
+								}),
+								"Create dashboard",
+							],
+						),
+					),
+				]
+			: []),
 		fileInput(h, {
 			id: "dashboards-import-input",
 			label: "Import dashboard JSON file",
@@ -148,22 +153,29 @@ const listLoadError = (h: H, isReadOnly: boolean): Html =>
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const listed = listedOf(model)
 	const isReady = listed !== null && model.nowMs !== null && model.isPrefsLoaded
-	const summary =
-		isReady && listed !== null && model.nowMs !== null
-			? [
-					h.div(
-						[h.Class("text-muted-foreground mt-1 font-mono text-2xs")],
-						headerSummary(h, listed, model.nowMs, inputs.context.timeZone, model.locale),
-					),
-				]
-			: []
+	// The counts join the page line once the list is in.
+	const description = h.span(
+		[],
+		[
+			"Charts and tables over your telemetry, saved as boards.",
+			...(isReady && listed !== null && model.nowMs !== null
+				? [
+						" ",
+						h.span(
+							[],
+							headerSummary(h, listed, model.nowMs, inputs.context.timeZone, model.locale),
+						),
+					]
+				: []),
+		],
+	)
 	const reason = readOnlyReason(model)
-	const title = h.div([], [pageTitle(h, { leading: "row" }, ["Dashboards"]), ...summary])
 	return dashboardPage(
 		h,
 		{
-			titleContent: title,
-			actions: actions(h, model, reason),
+			title: "Dashboards",
+			description,
+			actions: actions(h, model, reason, listed !== null && listed.length > 0),
 			sticky: persistenceBanner(h, model.persistenceError, isLoadFailed(model)),
 		},
 		isLoadFailed(model)

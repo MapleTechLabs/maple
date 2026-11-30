@@ -40,19 +40,18 @@ import { hstack, vstack } from "@maple/views/ui/stack"
 type H = HtmlBuilder<Message>
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
-/** `outline` keeps one filled CTA on the page when the empty state shows its own; locked for a viewer who may not connect. */
-const connectButton = (h: H, model: Model, variant?: "outline"): Html =>
+/** Locked for a viewer who may not connect. */
+const connectButton = (h: H, model: Model): Html =>
 	gatedControl(h, model, "sources:manage", (isDisabled) => {
 		const children = [
 			icon(h, "PlusIcon", {
 				attributes: [h.DataAttribute("icon", "inline-start")],
-				className: variant === "outline" ? "text-primary" : undefined,
 			}),
 			"Connect source",
 		]
 		return isDisabled
-			? button(h, { size: "sm", variant, isDisabled }, children)
-			: linkButton(h, { size: "sm", href: "/sources/new", variant }, children)
+			? button(h, { size: "sm", isDisabled }, children)
+			: linkButton(h, { size: "sm", href: "/sources/new" }, children)
 	})
 
 const hasNoAddedSources = (rows: ReadonlyArray<V2Source>): boolean =>
@@ -354,7 +353,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Sources",
-			actions: connectButton(h, model, showsEmptyState(model) ? "outline" : undefined),
+			description: "Everything sending telemetry to this org, and when each last reported.",
+			// With no source added yet, the empty state offers it instead.
+			actions: showsEmptyState(model) ? undefined : connectButton(h, model),
 		},
 		[body(h, model, inputs.context.timeZone)],
 	),

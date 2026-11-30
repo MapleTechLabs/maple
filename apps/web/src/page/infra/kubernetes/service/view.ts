@@ -370,6 +370,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			dashboardPage(
 				h,
 				{
+					title: "Kubernetes",
+					description: "One service beside the nodes and pods it runs on, to tell its own faults from the cluster's.",
 					titleContent:
 						model.serviceName === null
 							? undefined

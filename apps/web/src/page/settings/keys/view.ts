@@ -13,6 +13,7 @@ import * as SelectView from "@maple/views/ui/select-view"
 import { skeletonList, skeletonSlowNote } from "@maple/views/ui/skeleton"
 import { errorState } from "@maple/views/ui/error-state"
 import { makeClientErrorBody } from "@maple/web-data/lib/error-messages"
+import { listToolbar } from "../../kit/list-toolbar"
 import { sectionNote, settingsSection, settingsSections } from "../../kit/settings-section"
 import * as CreateDialogView from "./create-dialog-view"
 import { Message } from "./message"
@@ -93,8 +94,9 @@ const createKeyButton = (h: H, model: Model, isRoleUnknown: boolean): Html => {
 }
 
 const toolbar = (h: H, model: Model, counts: ReturnType<typeof filterKeyRows>): Html =>
-	hstack(h, { gap: "3", wrap: true }, [
-		segmentedSelect<KeyTypeFilter, Message>(h, {
+	listToolbar(h, {
+		className: "pb-0",
+		leading: segmentedSelect<KeyTypeFilter, Message>(h, {
 			size: "sm",
 			ariaLabel: "Key type",
 			value: model.typeFilter,
@@ -108,45 +110,46 @@ const toolbar = (h: H, model: Model, counts: ReturnType<typeof filterKeyRows>): 
 						: `${TYPE_FILTER_LABELS[type]} · ${counts.typeCounts[type]}`,
 			})),
 		}),
-		h.submodel({
-			slotId: "keys-status-select",
-			model: { ...model.statusSelect, value: model.statusFilter },
-			view: SelectView.view,
-			toParentMessage: (message) => Message.GotStatusSelectMessage({ message }),
-			viewInputs: {
-				entries: Arr.map(STATUS_VALUES, (status): SelectView.SelectEntry => ({
-					_tag: "Item",
-					item: { value: status, label: STATUS_LABELS[status] },
-				})),
-				ariaLabel: "Key status",
-				size: "sm",
-				className: "w-36",
-				renderValue: () => [STATUS_LABELS[model.statusFilter]],
-				renderItem: (option) =>
-					model.apiKeys === null
-						? [option.label]
-						: [
-								option.label,
-								" · ",
-								String(
-									new Map<string, number>(Rec.toEntries(counts.statusCounts)).get(
-										option.value,
-									) ?? 0,
-								),
-							],
-				toView: (parts) => h.div([h.Class("contents")], parts),
-			},
-		}),
-		h.div([h.Class("flex-1")], []),
-		searchInput(h, {
-			id: "keys-search",
-			value: model.search,
-			onInput: (value) => Message.ChangedSearch({ value }),
-			onClear: Message.ClickedClearSearch(),
-			placeholder: "Search keys…",
-			className: "w-64",
-		}),
-	])
+		trailing: [
+			h.submodel({
+				slotId: "keys-status-select",
+				model: { ...model.statusSelect, value: model.statusFilter },
+				view: SelectView.view,
+				toParentMessage: (message) => Message.GotStatusSelectMessage({ message }),
+				viewInputs: {
+					entries: Arr.map(STATUS_VALUES, (status): SelectView.SelectEntry => ({
+						_tag: "Item",
+						item: { value: status, label: STATUS_LABELS[status] },
+					})),
+					ariaLabel: "Key status",
+					size: "sm",
+					className: "w-36",
+					renderValue: () => [STATUS_LABELS[model.statusFilter]],
+					renderItem: (option) =>
+						model.apiKeys === null
+							? [option.label]
+							: [
+									option.label,
+									" · ",
+									String(
+										new Map<string, number>(Rec.toEntries(counts.statusCounts)).get(
+											option.value,
+										) ?? 0,
+									),
+								],
+					toView: (parts) => h.div([h.Class("contents")], parts),
+				},
+			}),
+			searchInput(h, {
+				id: "keys-search",
+				value: model.search,
+				onInput: (value) => Message.ChangedSearch({ value }),
+				onClear: Message.ClickedClearSearch(),
+				placeholder: "Search keys…",
+				className: "w-64",
+			}),
+		],
+	})
 
 /** The `api_keys` stream stopped before its first answer. */
 const SYNC_UNAVAILABLE = makeClientErrorBody({

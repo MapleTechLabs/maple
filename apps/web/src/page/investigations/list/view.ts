@@ -620,6 +620,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Investigations",
+			description: "AI runs that read your telemetry to find the cause of an alert or error.",
 			sticky: h.div(
 				[h.Class("contents")],
 				[
