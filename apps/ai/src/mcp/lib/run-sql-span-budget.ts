@@ -171,12 +171,14 @@ export const withLowerBound = (sql: string, startTime: string): string | undefin
 const compact = (n: number): string =>
 	n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${Math.round(n / 1e6)}M` : String(Math.round(n))
 
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
+
 const describeMinutes = (minutes: number) =>
 	minutes < 60
-		? `${minutes} minutes`
+		? plural(minutes, "minute")
 		: minutes >= 48 * 60 && minutes % (24 * 60) === 0
-			? `${minutes / (24 * 60)} days`
-			: `${Math.floor(minutes / 60)} hours`
+			? plural(minutes / (24 * 60), "day")
+			: plural(Math.floor(minutes / 60), "hour")
 
 type Window = { readonly startTime: string; readonly endTime: string }
 
