@@ -10,7 +10,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { button, linkButton } from "@maple/views/ui/button"
 import { gatedBy } from "../../kit/gated-controls"
 import { badge } from "@maple/views/ui/display"
-import { card, cardPanel } from "@maple/views/ui/card"
+import { panel } from "@maple/views/ui/panel"
 import { detailTitle } from "../../kit/detail-header"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
@@ -266,5 +266,5 @@ export const linkedIssueCard = (
 			cardActions(h, issue.id, isBusy, canRespond),
 		])
 	}
-	return card(h, [cardPanel(h, [content], "space-y-3 p-4 text-sm")])
+	return panel(h, { padded: true }, [typography(h, { size: "sm", as: "div" }, [content])])
 }

@@ -16,13 +16,12 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
 import { button } from "@maple/views/ui/button"
-import { card, cardPanel } from "@maple/views/ui/card"
 import { badge } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
-import { panel } from "@maple/views/ui/panel"
+import { panel, panelBody, panelHeader } from "@maple/views/ui/panel"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { alertStatusBadge, ALERT_SEVERITY_LABEL } from "../shared/badges"
@@ -76,200 +75,164 @@ const badgeList = (h: H, values: ReadonlyArray<string>, className: string): Html
 	)
 
 const configuration = (h: H, rule: AlertRuleDocument): Html =>
-	h.div(
-		[h.Class("space-y-3")],
-		[
-			sectionHeading(h, { title: "Configuration" }),
-			card(h, [
-				cardPanel(
-					h,
-					[
-						keyValueList(
-							h,
-							{ className: "grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2" },
-							[
-								...(rule.notes
-									? [
-											vstack(h, { gap: "1", className: "sm:col-span-2" }, [
-												h.dt([h.Class("text-muted-foreground")], ["Notes"]),
-												h.dd(
-													[h.Class("whitespace-pre-wrap text-foreground")],
-													[rule.notes],
-												),
-											]),
-										]
-									: []),
-								configRow(h, "Signal", [
-									typography(h, { weight: "medium" }, [signalLabels[rule.signalType]]),
-								]),
-								configRow(h, "Scope", [
-									rule.serviceNames?.length > 0
-										? badgeList(h, rule.serviceNames, "text-xs")
-										: hstack(
-												h,
-												{ gap: "1", align: "stretch", justify: "end", wrap: true },
-												[
-													typography(h, { weight: "medium", mono: true }, [
-														rule.groupBy && rule.groupBy.length > 0
-															? `all (per ${Arr.join(rule.groupBy, " · ")})`
-															: "all",
-													]),
-												],
-											),
-								]),
-								configRow(h, "Environments", [
-									rule.environments?.length > 0
-										? badgeList(h, rule.environments, "text-xs")
-										: hstack(
-												h,
-												{ gap: "1", align: "stretch", justify: "end", wrap: true },
-												[typography(h, { weight: "medium", mono: true }, ["all"])],
-											),
-								]),
-								...(rule.excludeServiceNames?.length > 0
-									? [
-											configRow(h, "Excluded", [
-												badgeList(
-													h,
-													rule.excludeServiceNames,
-													"text-xs line-through",
-												),
-											]),
-										]
-									: []),
-								...Arr.map(rule.thresholds, (tier) =>
-									configRow(h, ALERT_SEVERITY_LABEL[tier.severity], [
-										typography(h, { weight: "medium", mono: true }, [
-											tierCondition(rule, tier),
-											" / ",
-											String(rule.windowMinutes),
-											"min",
-										]),
-									]),
+	panel(h, {}, [
+		panelHeader(h, { title: "Configuration" }),
+		panelBody(
+			h,
+			[
+				keyValueList(h, { className: "grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2" }, [
+					...(rule.notes
+						? [
+								keyValue(
+									h,
+									{
+										label: "Notes",
+										wrap: true,
+										className: "sm:col-span-2",
+										valueClassName: "whitespace-pre-wrap",
+									},
+									[rule.notes],
 								),
-								configRow(h, "Breaches to fire", [
-									typography(h, { weight: "medium", numeric: true }, [
-										rule.breachesOutOf === null
-											? `${rule.consecutiveBreachesRequired} in a row`
-											: `${rule.consecutiveBreachesRequired} of last ${rule.breachesOutOf}`,
+							]
+						: []),
+					configRow(h, "Signal", [
+						typography(h, { weight: "medium" }, [signalLabels[rule.signalType]]),
+					]),
+					configRow(h, "Scope", [
+						rule.serviceNames?.length > 0
+							? badgeList(h, rule.serviceNames, "text-xs")
+							: hstack(h, { gap: "1", align: "stretch", justify: "end", wrap: true }, [
+									typography(h, { weight: "medium", mono: true }, [
+										rule.groupBy && rule.groupBy.length > 0
+											? `all (per ${Arr.join(rule.groupBy, " · ")})`
+											: "all",
 									]),
 								]),
-								configRow(h, "Healthy to resolve", [
-									typography(h, { weight: "medium", numeric: true }, [
-										String(rule.consecutiveHealthyRequired),
+					]),
+					configRow(h, "Environments", [
+						rule.environments?.length > 0
+							? badgeList(h, rule.environments, "text-xs")
+							: hstack(h, { gap: "1", align: "stretch", justify: "end", wrap: true }, [
+									typography(h, { weight: "medium", mono: true }, ["all"]),
+								]),
+					]),
+					...(rule.excludeServiceNames?.length > 0
+						? [
+								configRow(h, "Excluded", [
+									badgeList(h, rule.excludeServiceNames, "text-xs line-through"),
+								]),
+							]
+						: []),
+					...Arr.map(rule.thresholds, (tier) =>
+						configRow(h, ALERT_SEVERITY_LABEL[tier.severity], [
+							typography(h, { weight: "medium", mono: true }, [
+								tierCondition(rule, tier),
+								" / ",
+								String(rule.windowMinutes),
+								"min",
+							]),
+						]),
+					),
+					configRow(h, "Breaches to fire", [
+						typography(h, { weight: "medium", numeric: true }, [
+							rule.breachesOutOf === null
+								? `${rule.consecutiveBreachesRequired} in a row`
+								: `${rule.consecutiveBreachesRequired} of last ${rule.breachesOutOf}`,
+						]),
+					]),
+					configRow(h, "Healthy to resolve", [
+						typography(h, { weight: "medium", numeric: true }, [
+							String(rule.consecutiveHealthyRequired),
+						]),
+					]),
+					configRow(h, "Min samples", [
+						typography(h, { weight: "medium", numeric: true }, [String(rule.minimumSampleCount)]),
+					]),
+					configRow(h, "Renotify interval", [
+						typography(h, { weight: "medium" }, [String(rule.renotifyIntervalMinutes), "min"]),
+					]),
+					...(rule.signalType === "builder_query" && rule.queryBuilderDraft
+						? [
+								configRow(h, "Data source", [
+									typography(h, { weight: "medium", mono: true, className: "capitalize" }, [
+										rule.queryBuilderDraft.dataSource ?? "",
 									]),
 								]),
-								configRow(h, "Min samples", [
-									typography(h, { weight: "medium", numeric: true }, [
-										String(rule.minimumSampleCount),
+								configRow(h, "Aggregation", [
+									typography(h, { weight: "medium", mono: true }, [
+										rule.queryBuilderDraft.aggregation ?? "",
 									]),
 								]),
-								configRow(h, "Renotify interval", [
-									typography(h, { weight: "medium" }, [
-										String(rule.renotifyIntervalMinutes),
-										"min",
-									]),
-								]),
-								...(rule.signalType === "builder_query" && rule.queryBuilderDraft
+								...(rule.queryBuilderDraft.whereClause
 									? [
-											configRow(h, "Data source", [
-												typography(
-													h,
-													{ weight: "medium", mono: true, className: "capitalize" },
-													[rule.queryBuilderDraft.dataSource ?? ""],
-												),
-											]),
-											configRow(h, "Aggregation", [
-												typography(h, { weight: "medium", mono: true }, [
-													rule.queryBuilderDraft.aggregation ?? "",
-												]),
-											]),
-											...(rule.queryBuilderDraft.whereClause
-												? [
-														configRow(
-															h,
-															"Where",
-															[
+											configRow(
+												h,
+												"Where",
+												[
+													h.span(
+														[h.Class("font-mono font-medium text-right")],
+														[rule.queryBuilderDraft.whereClause],
+													),
+												],
+												true,
+											),
+										]
+									: []),
+							]
+						: []),
+					...(rule.signalType === "raw_query" && rule.rawQuerySql
+						? [
+								vstack(h, { gap: "1.5", className: "sm:col-span-2" }, [
+									h.dt([h.Class("text-muted-foreground")], ["Raw SQL"]),
+									h.dd(
+										[],
+										[
+											h.pre(
+												[
+													h.Class(
+														"overflow-x-auto whitespace-pre rounded-md border bg-surface-sunken p-3 font-mono text-xs leading-relaxed",
+													),
+												],
+												[
+													h.code(
+														[],
+														Arr.map(
+															tokenizeSql(formatSql(rule.rawQuerySql)),
+															(token) =>
 																h.span(
 																	[
-																		h.Class(
-																			"font-mono font-medium text-right",
-																		),
+																		h.Key(String(token.start)),
+																		...(token.className === undefined
+																			? []
+																			: [h.Class(token.className)]),
 																	],
-																	[rule.queryBuilderDraft.whereClause],
+																	[token.text],
 																),
-															],
-															true,
 														),
-													]
-												: []),
-										]
-									: []),
-								...(rule.signalType === "raw_query" && rule.rawQuerySql
-									? [
-											vstack(h, { gap: "1.5", className: "sm:col-span-2" }, [
-												h.dt([h.Class("text-muted-foreground")], ["Raw SQL"]),
-												h.dd(
-													[],
-													[
-														h.pre(
-															[
-																h.Class(
-																	"overflow-x-auto whitespace-pre rounded-md border bg-surface-sunken p-3 font-mono text-xs leading-relaxed",
-																),
-															],
-															[
-																h.code(
-																	[],
-																	Arr.map(
-																		tokenizeSql(
-																			formatSql(rule.rawQuerySql),
-																		),
-																		(token) =>
-																			h.span(
-																				[
-																					h.Key(
-																						String(token.start),
-																					),
-																					...(token.className ===
-																					undefined
-																						? []
-																						: [
-																								h.Class(
-																									token.className,
-																								),
-																							]),
-																				],
-																				[token.text],
-																			),
-																	),
-																),
-															],
-														),
-													],
-												),
-											]),
-										]
-									: []),
-								configRow(h, "Destinations", [
-									typography(h, { weight: "medium" }, [
-										String(rule.destinationIds.length),
-										" configured",
-									]),
+													),
+												],
+											),
+										],
+									),
 								]),
-								configRow(h, "Status", [
-									alertStatusBadge(h, rule.enabled ? "ok" : "disabled", {
-										label: rule.enabled ? "Enabled" : "Disabled",
-									}),
-								]),
-							],
-						),
-					],
-					"p-5",
-				),
-			]),
-		],
-	)
+							]
+						: []),
+					configRow(h, "Destinations", [
+						typography(h, { weight: "medium" }, [
+							String(rule.destinationIds.length),
+							" configured",
+						]),
+					]),
+					configRow(h, "Status", [
+						alertStatusBadge(h, rule.enabled ? "ok" : "disabled", {
+							label: rule.enabled ? "Enabled" : "Disabled",
+						}),
+					]),
+				]),
+			],
+			"p-5",
+		),
+	])
 
 const checksFailureOf = (model: Model): Option.Option<LoadFailure> =>
 	AsyncData.match(model.checks.data, {

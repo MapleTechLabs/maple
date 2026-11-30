@@ -2,6 +2,7 @@ import type { SupabaseApiTopPathsResponse, SupabaseApiTrafficResponse } from "@m
 import { formatErrorRate, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { cn } from "@maple/ui/lib/utils"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { textLink } from "@maple/views/ui/text-link"
 import * as BarChart from "@maple/views/charts/bar-chart"
@@ -12,7 +13,7 @@ import { ERROR_RATE_LIMIT } from "../health"
 import { STATUS_CLASSES, trafficRows, trafficShares } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { keyedBody, MANAGE_HREF, panelEmpty, panelLink, sectionPanel } from "../panel"
+import { keyedBody, MANAGE_HREF, panelEmpty, panelLink } from "../panel"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -200,19 +201,15 @@ export const trafficPanel = (
 	timeZone: string,
 	isLogsEnabled: boolean,
 ): Html =>
-	sectionPanel(
-		h,
-		{
+	panel(h, { className: "lg:col-span-2" }, [
+		panelHeader(h, {
 			title: "API requests",
 			description: "REST, Auth, Storage and Realtime through the Supabase gateway",
-			className: "lg:col-span-2",
-		},
-		[
-			keyedBody(h, model.traffic, {
-				rows: 6,
-				failureTitle: "Couldn't load API requests",
-				onRetry: Message.ClickedRetry({ section: "traffic" }),
-				render: (traffic) => trafficBody(h, model, traffic, theme, timeZone, isLogsEnabled),
-			}),
-		],
-	)
+		}),
+		keyedBody(h, model.traffic, {
+			rows: 6,
+			failureTitle: "Couldn't load API requests",
+			onRetry: Message.ClickedRetry({ section: "traffic" }),
+			render: (traffic) => trafficBody(h, model, traffic, theme, timeZone, isLogsEnabled),
+		}),
+	])

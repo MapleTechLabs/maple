@@ -178,24 +178,26 @@ export const alertSourceCard = (h: H, issue: ErrorIssueDocument): Html => {
 	const ruleId = Option.getOrNull(decodeRuleId(sourceRef?.ruleId))
 	const signalType = typeof sourceRef?.signalType === "string" ? sourceRef.signalType : null
 	const groupKey = typeof sourceRef?.groupKey === "string" ? sourceRef.groupKey : null
-	return panel(h, { className: "shrink-0 gap-2 px-5 py-4" }, [
-		sectionHeading(h, { title: "Alert source" }),
-		typography(h, { size: "sm", tone: "muted", as: "p" }, [
-			"This issue is fed by alert rule incidents",
-			...(signalType ? [` (${signalType})`] : []),
-			...(groupKey && groupKey !== "__total__" ? [` for group "${groupKey}"`] : []),
-			".",
+	return panel(h, { className: "shrink-0" }, [
+		panelHeader(h, { title: "Alert source" }),
+		vstack(h, { gap: "2", className: "px-4 py-3" }, [
+			typography(h, { size: "sm", tone: "muted", as: "p" }, [
+				"This issue is fed by alert rule incidents",
+				...(signalType ? [` (${signalType})`] : []),
+				...(groupKey && groupKey !== "__total__" ? [` for group "${groupKey}"`] : []),
+				".",
+			]),
+			...(ruleId === null
+				? []
+				: [
+						h.a(
+							[
+								h.Href(hrefOf(AppRoute.AlertRule({ ruleId, search: {} }))),
+								h.Class(textLinkClass("primary", false, "text-sm")),
+							],
+							["View alert rule →"],
+						),
+					]),
 		]),
-		...(ruleId === null
-			? []
-			: [
-					h.a(
-						[
-							h.Href(hrefOf(AppRoute.AlertRule({ ruleId, search: {} }))),
-							h.Class(textLinkClass("primary", false, "text-sm")),
-						],
-						["View alert rule →"],
-					),
-				]),
 	])
 }

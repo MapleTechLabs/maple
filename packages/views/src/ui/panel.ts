@@ -6,6 +6,7 @@ import {
 	panelHeaderActionStyles,
 	panelHeaderDividedStyles,
 	panelHeaderStyles,
+	panelHeaderTitleStackStyles,
 	panelHeaderTitleRowStyles,
 	panelHeaderUndividedStyles,
 	panelPaddingStyles,
@@ -14,6 +15,7 @@ import {
 	panelToneStyles,
 } from "./panel.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
+import { typographyClass } from "./typography"
 
 // The flat bordered section frame.
 
@@ -69,6 +71,8 @@ export const panelTitle = <M>(h: HtmlBuilder<M>, children: Children, className?:
 
 export interface PanelHeaderOptions {
 	readonly title?: Html | string
+	/** A quiet line under the title saying what the panel holds. */
+	readonly description?: Html | string
 	/** Marker beside the title saying what the panel is filtered to. */
 	readonly scope?: Html
 	readonly action?: Html
@@ -80,6 +84,17 @@ export interface PanelHeaderOptions {
 }
 
 const titleRow = <M>(h: HtmlBuilder<M>, options: PanelHeaderOptions): Html =>
+	options.description === undefined
+		? titleLine(h, options)
+		: h.div(
+				[h.Class(panelHeaderTitleStackStyles)],
+				[
+					titleLine(h, options),
+					h.p([h.Class(typographyClass({ size: "2xs", tone: "subtle" }))], [options.description]),
+				],
+			)
+
+const titleLine = <M>(h: HtmlBuilder<M>, options: PanelHeaderOptions): Html =>
 	h.div(
 		[h.Class(panelHeaderTitleRowStyles)],
 		[

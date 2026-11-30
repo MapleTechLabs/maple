@@ -7,10 +7,9 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
 import { badge } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
-import { panel } from "@maple/views/ui/panel"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import { textLinkClass } from "@maple/views/ui/text-link"
-import { sectionHeading } from "../../kit/section-heading"
-import { hstack } from "@maple/views/ui/stack"
+import { hstack, vstack } from "@maple/views/ui/stack"
 
 type Status = ErrorIssueVerificationDocument["status"]
 const IN_FLIGHT_SOFT = "bg-severity-debug-a2 text-severity-debug"
@@ -72,67 +71,74 @@ export const verificationCard = <M>(
 		verification.status === "verified" ||
 		verification.status === "not_fixed" ||
 		verification.status === "inconclusive"
-	return panel(h, { className: "px-4 py-3" }, [
-		hstack(h, { gap: "2", justify: "between" }, [
-			hstack(h, { gap: "2" }, [
+	return panel(h, {}, [
+		panelHeader(h, {
+			title: hstack(h, { gap: "2", as: "span" }, [
 				icon(h, "MagnifierCheckIcon", { className: "size-4 text-muted-foreground" }),
-				sectionHeading(h, { title: "Fix verification" }),
+				"Fix verification",
 			]),
-			badge(h, { variant: "outline", className: cn("shrink-0", STATUS_TONE[verification.status]) }, [
-				STATUS_LABEL[verification.status],
-			]),
-		]),
-		note(h, "mt-2 text-xs leading-relaxed text-muted-foreground", headline(verification, nowMs)),
-		...(isAwaitingClose
-			? [
-					note(
-						h,
-						"mt-2 text-xs leading-relaxed text-foreground",
-						"Maple leaves high and critical issues for a human to close. This one stays open until you do.",
-					),
-				]
-			: []),
-		...(verification.verdictNote && isSettled
-			? [
-					note(
-						h,
-						"mt-2 border-l-2 border-border pl-3 text-xs leading-relaxed text-muted-foreground",
-						verification.verdictNote,
-					),
-				]
-			: []),
-		...(verification.status === "verified" && verification.baselineVersions.length > 0
-			? [
-					note(
-						h,
-						"mt-2 text-xs text-foreground-subtle",
-						"Occurrences from builds that predate the merge were ignored. Those are older clients still running the broken version.",
-					),
-				]
-			: []),
-		...(verification.investigationId
-			? [
-					h.a(
-						[
-							h.Href(
-								hrefOf(
-									AppRoute.Investigation({ id: verification.investigationId, search: {} }),
+			action: badge(
+				h,
+				{ variant: "outline", className: cn("shrink-0", STATUS_TONE[verification.status]) },
+				[STATUS_LABEL[verification.status]],
+			),
+		}),
+		vstack(h, { className: "px-4 pt-1 pb-3" }, [
+			note(h, "mt-2 text-xs leading-relaxed text-muted-foreground", headline(verification, nowMs)),
+			...(isAwaitingClose
+				? [
+						note(
+							h,
+							"mt-2 text-xs leading-relaxed text-foreground",
+							"Maple leaves high and critical issues for a human to close. This one stays open until you do.",
+						),
+					]
+				: []),
+			...(verification.verdictNote && isSettled
+				? [
+						note(
+							h,
+							"mt-2 border-l-2 border-border pl-3 text-xs leading-relaxed text-muted-foreground",
+							verification.verdictNote,
+						),
+					]
+				: []),
+			...(verification.status === "verified" && verification.baselineVersions.length > 0
+				? [
+						note(
+							h,
+							"mt-2 text-xs text-foreground-subtle",
+							"Occurrences from builds that predate the merge were ignored. Those are older clients still running the broken version.",
+						),
+					]
+				: []),
+			...(verification.investigationId
+				? [
+						h.a(
+							[
+								h.Href(
+									hrefOf(
+										AppRoute.Investigation({
+											id: verification.investigationId,
+											search: {},
+										}),
+									),
 								),
-							),
-							h.Class(textLinkClass("primary", false, "mt-2 text-xs")),
-						],
-						["View the verification run"],
-					),
-				]
-			: []),
-		...(verification.attempt > 0 && verification.status === "waiting"
-			? [
-					note(
-						h,
-						"mt-2 text-xs text-foreground-subtle",
-						"First check was inconclusive; watching for longer.",
-					),
-				]
-			: []),
+								h.Class(textLinkClass("primary", false, "mt-2 text-xs")),
+							],
+							["View the verification run"],
+						),
+					]
+				: []),
+			...(verification.attempt > 0 && verification.status === "waiting"
+				? [
+						note(
+							h,
+							"mt-2 text-xs text-foreground-subtle",
+							"First check was inconclusive; watching for longer.",
+						),
+					]
+				: []),
+		]),
 	])
 }

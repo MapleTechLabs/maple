@@ -1,5 +1,6 @@
 import type { SecurityAuditFinding, SecurityAuditRunDetail } from "@maple/domain/http"
 import { AsyncData } from "foldkit"
+import { sectionHeading } from "../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
 import { linkButton } from "@maple/views/ui/button"
@@ -132,7 +133,7 @@ export const findingsSection = (h: H, model: Model, run: SecurityAuditRunDetail)
 						h,
 						{ align: "center", wrap: true, className: "gap-x-3 gap-y-2 border-b px-3 py-2" },
 						[
-							typography(h, { size: "sm", weight: "medium" }, ["Findings"]),
+							sectionHeading(h, { title: "Findings", as: "h3" }),
 							...(findings.length === 0
 								? []
 								: [
