@@ -1,27 +1,24 @@
 import type { ErrorIssueVerificationDocument, WorkflowState } from "@maple/domain/http"
 import { formatRatePerHour } from "@maple/ui/lib/format"
 import { formatRelativeShort, toEpochMs } from "@maple/ui/lib/time-format"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
-import { badge } from "@maple/views/ui/display"
+import { badge, type BadgeOptions } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
 import { panel, panelHeader } from "@maple/views/ui/panel"
 import { textLinkClass } from "@maple/views/ui/text-link"
 import { hstack, vstack } from "@maple/views/ui/stack"
 
 type Status = ErrorIssueVerificationDocument["status"]
-const IN_FLIGHT_SOFT = "bg-severity-debug-a2 text-severity-debug"
-
-const STATUS_TONE = {
-	waiting: IN_FLIGHT_SOFT,
-	running: IN_FLIGHT_SOFT,
-	verified: TONE_SOFT.ok,
-	not_fixed: TONE_SOFT.crit,
-	inconclusive: TONE_SOFT.warn,
-	abandoned: TONE_SOFT.neutral,
-} satisfies Record<Status, string>
+/** In-flight checks read `live`, like a running investigation. */
+const STATUS_VARIANT = {
+	waiting: "live",
+	running: "live",
+	verified: "ok",
+	not_fixed: "crit",
+	inconclusive: "warn",
+	abandoned: "muted",
+} as const satisfies Record<Status, BadgeOptions["variant"]>
 
 const STATUS_LABEL = {
 	waiting: "Watching",
@@ -77,11 +74,9 @@ export const verificationCard = <M>(
 				icon(h, "MagnifierCheckIcon", { className: "size-4 text-muted-foreground" }),
 				"Fix verification",
 			]),
-			action: badge(
-				h,
-				{ variant: "outline", className: cn("shrink-0", STATUS_TONE[verification.status]) },
-				[STATUS_LABEL[verification.status]],
-			),
+			action: badge(h, { variant: STATUS_VARIANT[verification.status], className: "shrink-0" }, [
+				STATUS_LABEL[verification.status],
+			]),
 		}),
 		vstack(h, { className: "px-4 pt-1 pb-3" }, [
 			note(h, "mt-2 text-xs leading-relaxed text-muted-foreground", headline(verification, nowMs)),

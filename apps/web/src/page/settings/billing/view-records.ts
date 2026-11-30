@@ -10,7 +10,6 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { alert, alertAction, alertDescription, alertTitle } from "@maple/views/ui/alert"
 import { button, linkButton } from "@maple/views/ui/button"
-import { badge } from "@maple/views/ui/display"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { icon } from "@maple/views/ui/icon"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
@@ -28,6 +27,7 @@ import { hstack, vstack } from "@maple/views/ui/stack"
 import { timestamp } from "@maple/views/ui/timestamp"
 import { Array as Arr, String as Str, Order } from "effect"
 import { textLink } from "@maple/views/ui/text-link"
+import { statusBadge, meaningBadge } from "../../kit/status-badge"
 
 /** The permission that pays and reads invoices, as the roles editor names it. */
 const BILLING_LABEL = Policy.permissions["billing:manage"].label
@@ -37,22 +37,22 @@ type H = HtmlBuilder<Message>
 /** The compact list's length for admins; the rest live behind "View all" (the portal). */
 const RECENT_INVOICES = 4
 
-/** Stripe invoice statuses as badges; an unknown status shows its raw text. */
-const statusBadge = (status: string) => {
+/** Stripe invoice statuses as badges; an unknown status shows its raw text, inert. */
+const invoiceStatus = (h: H, status: string): Html => {
 	switch (Str.toLowerCase(status)) {
 		case "paid":
-			return { label: "Paid", variant: "ok" } as const
+			return statusBadge(h, "paid", { size: "sm" })
 		case "open":
-			return { label: "Due", variant: "warn" } as const
+			return statusBadge(h, "due", { size: "sm" })
 		case "uncollectible":
 		case "past_due":
-			return { label: "Past due", variant: "crit" } as const
+			return statusBadge(h, "past-due", { size: "sm" })
 		case "draft":
-			return { label: "Draft", variant: "secondary" } as const
+			return statusBadge(h, "draft", { size: "sm" })
 		case "void":
-			return { label: "Void", variant: "secondary" } as const
+			return statusBadge(h, "void", { size: "sm" })
 		default:
-			return { label: status, variant: "secondary" } as const
+			return meaningBadge(h, "inert", status, { size: "sm" })
 	}
 }
 
@@ -93,7 +93,6 @@ const invoiceRow = (
 	catalog: ReadonlyArray<CatalogPlan>,
 	index: number,
 ): Html => {
-	const status = statusBadge(invoice.status)
 	const date = formatDateInTimezone(invoice.createdAt, { timeZone })
 	const url = hostedUrl(invoice)
 	const unpaid = isUnpaid(invoice)
@@ -106,7 +105,7 @@ const invoiceRow = (
 				"w-32 whitespace-nowrap tabular-nums",
 			),
 			tableCell(h, [planLabel(invoice, catalog)], "max-w-0 truncate text-muted-foreground"),
-			tableCell(h, [badge(h, { size: "sm", variant: status.variant }, [status.label])], "w-24"),
+			tableCell(h, [invoiceStatus(h, invoice.status)], "w-24"),
 			tableCell(
 				h,
 				[formatCurrency(invoice.total, invoice.currency)],

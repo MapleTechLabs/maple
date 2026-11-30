@@ -22,7 +22,7 @@ import {
 } from "@maple/web-data/warehouse/cost"
 import { Effect, Schema } from "effect"
 import { Command } from "foldkit"
-import { readGrants } from "../../data/session-tenant"
+import { readSessionGrants } from "../../data/session-tenant"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { COST_GROUP_BYS } from "../../route/search"
 import { resolveWindowCommand } from "../kit/time-frame"
@@ -146,7 +146,7 @@ export const FetchCostServiceLinks = Command.define("FetchCostServiceLinks", {
 
 export const ReadCostGrants = Command.define("ReadCostGrants", {
 	messages: [Message.CompletedReadGrants],
-	execute: Effect.map(readGrants, (grants) => Message.CompletedReadGrants({ grants })),
+	execute: Effect.map(readSessionGrants, (grants) => Message.CompletedReadGrants({ grants })),
 })
 
 // A credential's save and removal answer with their provider: the page reads only whether they worked.

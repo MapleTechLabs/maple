@@ -3,7 +3,12 @@
 
 import { Duration, Effect, Option, Result, Schedule, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import { V2OnboardingAgentRun, V2PublicIngestKey, type V2OnboardingAgentReport } from "@maple/domain/http/v2"
+import {
+	V2OnboardingAgentRun,
+	V2OnboardingAgentRunLookup,
+	V2PublicIngestKey,
+	type V2OnboardingAgentReport,
+} from "@maple/domain/http/v2"
 import { encodeJson } from "@maple/local-server/json"
 import { errorMessageOf, parseJson } from "./api-request"
 
@@ -95,24 +100,38 @@ const failure = (answer: Answer): OnboardingApiError =>
 	})
 
 const decodeRun = Schema.decodeUnknownEffect(V2OnboardingAgentRun)
+const decodeLookup = Schema.decodeUnknownEffect(V2OnboardingAgentRunLookup)
 const decodePublicKey = Schema.decodeUnknownEffect(V2PublicIngestKey)
 const unexpectedResponse = () => new OnboardingApiError({ message: "Maple returned an unexpected response" })
 
 const runFrom = (answer: Answer) =>
 	Effect.fromOption(answer.json).pipe(Effect.flatMap(decodeRun), Effect.mapError(unexpectedResponse))
+const lookupFrom = (answer: Answer) =>
+	Effect.fromOption(answer.json).pipe(Effect.flatMap(decodeLookup), Effect.mapError(unexpectedResponse))
 const publicKeyFrom = (answer: Answer) =>
 	Effect.fromOption(answer.json).pipe(Effect.flatMap(decodePublicKey), Effect.mapError(unexpectedResponse))
 
 const ok = (status: number) => status >= 200 && status < 300
 
-/** The caller's latest run; `None` when they never started one. */
-export const fetchRun = (target: HostedTarget) =>
+/** The pre-`/latest` read, for an API that predates it: no run yet is a 404 there. */
+const fetchRunLegacy = (target: HostedTarget) =>
 	Effect.gen(function* () {
 		const answer = yield* send(target, "GET", "/v2/onboarding/agent_run")
 		if (answer.status === 404) return Option.none<V2OnboardingAgentRun>()
 		if (!ok(answer.status)) return yield* failure(answer)
 		const run = yield* runFrom(answer)
 		return Option.some(run)
+	})
+
+/** The caller's latest run; `None` when they never started one. */
+export const fetchRun = (target: HostedTarget) =>
+	Effect.gen(function* () {
+		const answer = yield* send(target, "GET", "/v2/onboarding/agent_run/latest")
+		// `/latest` answers 200 with `run: null`; a 404 means the API has no such route yet.
+		if (answer.status === 404) return yield* fetchRunLegacy(target)
+		if (!ok(answer.status)) return yield* failure(answer)
+		const lookup = yield* lookupFrom(answer)
+		return Option.fromNullishOr(lookup.run)
 	})
 
 export type ReportOutcome =

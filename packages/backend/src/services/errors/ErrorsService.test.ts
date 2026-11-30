@@ -785,7 +785,35 @@ describe("Error issue severity, policies, and read models", () => {
 		}).pipe(
 			// The warehouse saw only fingerprint 111 in the selected environment.
 			Effect.provide(
-				makeErrorsLayer(undefined, undefined, undefined, () => [{ fingerprintHash: "111" }]),
+				makeErrorsLayer(undefined, undefined, undefined, () => [
+					{ fingerprintHash: "111", lastSeen: "2026-11-05 10:00:00" },
+				]),
+			),
+		),
+	)
+
+	it.effect("listIssues deploymentEnv filter keeps the 1000 most recently seen fingerprints", () =>
+		Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const recentIssueId = asIssueId(randomUUID())
+			yield* seedIssue(recentIssueId, { fingerprintHash: "1" })
+			yield* seedIssue(asIssueId(randomUUID()), { fingerprintHash: "1001" })
+
+			const filtered = yield* readModels.listIssues(ORG, { deploymentEnv: "production" })
+			assert.deepStrictEqual(
+				Arr.map(filtered.issues, (i) => i.id),
+				[recentIssueId],
+			)
+		}).pipe(
+			// 1001 fingerprints, most recent first: the last one is past the cap.
+			Effect.provide(
+				makeErrorsLayer(undefined, undefined, undefined, () =>
+					Arr.makeBy(1001, (i) => ({
+						fingerprintHash: String(i + 1),
+						// Distinct and falling, as the query's lastSeen DESC order returns them.
+						lastSeen: `2026-11-05 ${Str.padStart(2, "0")(String(23 - Math.floor(i / 60)))}:${Str.padStart(2, "0")(String(59 - (i % 60)))}:00`,
+					})),
+				),
 			),
 		),
 	)

@@ -12,7 +12,7 @@ import { resolveUsersWindow, usersSearch } from "../window"
 import type { Resources } from "../../../platform/resources"
 import { AppRoute, hrefOf } from "../../../route"
 import { type PageContext, PageOutMessage, type PageReturn, pickCommands } from "../../contract"
-import { routeWindowStep, snapModeOf } from "../../kit/route-window"
+import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import type { PresetValue } from "../../kit/time-controls"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import {
@@ -153,6 +153,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	const model: Model = {
 		search,
 		window: null,
+		windowZone: null,
 		nowMs: 0,
 		list: Keyed.idle(),
 		groups: Keyed.idle(),
@@ -222,9 +223,14 @@ export const routeChanged = (
 	})
 }
 
-/** The org pin changed: every read is keyed on the scope, so the stale ones refetch. */
+/** The org pin changed: every read is keyed on the scope, so the stale ones refetch. A new zone
+ * re-resolves the window, as "today" moves. */
 export const contextChanged = (model: Model, context: PageContext): Return =>
-	model.window === null ? { model } : requestAll(model, context, model.window, "Load")
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const changedQuery = (model: Model, value: string): Return => {
 	const queryGeneration = model.queryGeneration + 1
@@ -250,7 +256,7 @@ const pickedTime = (model: Model, message: TimeRangePicker.Message): Return => {
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedResolveWindow: ({ window, nowMs, mode }) =>
-			requestAll({ ...model, nowMs }, context, window, mode),
+			requestAll({ ...model, nowMs, windowZone: context.timeZone }, context, window, mode),
 		CompletedFetchUsers: ({ key, result }) => ({
 			model: { ...model, list: Keyed.accept(model.list, key, result) },
 		}),

@@ -76,7 +76,8 @@ export const Message = defineMessageUnion({
 	ClickedClearFilters: {},
 	GotTimePickerMessage: { message: TimeRangePicker.Message },
 	GotChartMessage: { message: Chart.Message },
-	CompletedReadGrants: { grants: Schema.Array(Policy.PermissionName) },
+	/** `null`: the session could not be read, so the grants are still unknown. */
+	CompletedReadGrants: { grants: Schema.NullOr(Schema.Array(Policy.PermissionName)) },
 	/** Opens the add-source dialog on the providers. */
 	ClickedAddSource: {},
 	ChangedProviderSearch: { value: Schema.String },

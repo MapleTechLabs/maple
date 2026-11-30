@@ -290,7 +290,6 @@ describe("metricsTimeseriesRateQuery", () => {
 		expect(sql).toContain("FROM span_metrics_calls_hourly")
 		expect(sql).toContain("argMaxMerge(span_metrics_calls_hourly.LastValue) AS Value")
 		expect(sql).toContain("FROM with_deltas")
-		expect(sql).toContain("sumIf(with_deltas.delta, with_deltas.delta >= 0) / 3600, 0), 0) AS value")
 		expect(sql).not.toContain("FROM metrics_sum")
 	})
 

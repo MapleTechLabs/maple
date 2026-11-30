@@ -55,6 +55,8 @@ const Draft = Schema.Struct({ min: Schema.String, max: Schema.String })
 export const Model = Schema.Struct({
 	search: ReplaysSearch,
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	firstPage: KeyedSchema(ReplaysPage, LoadFailure),
 	pagination: Pagination,

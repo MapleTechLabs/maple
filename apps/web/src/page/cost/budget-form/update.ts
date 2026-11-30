@@ -70,6 +70,7 @@ export const enter = (route: CostBudgetNewRoute, context: PageContext, sessionDe
 		},
 		grants: sessionDecides ? [] : Policy.allPermissions,
 		isGrantsRead: !sessionDecides,
+		isGrantsUnknown: false,
 	}
 	return chain<Model, Message>(
 		{
@@ -153,7 +154,11 @@ const save = (model: Model): Return =>
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedReadGrants: (answer) => ({
-			model: acceptGrants(model, context.orgId, answer, { isGrantsRead: true }),
+			// A session that could not be read refuses no one: the form shows and the API decides.
+			model: acceptGrants(model, context.orgId, answer, {
+				isGrantsRead: true,
+				isGrantsUnknown: answer.grants === null && !model.isGrantsRead,
+			}),
 		}),
 		CompletedFetchExisting: ({ key, result }) => {
 			const existing = Keyed.accept(model.existing, key, result)

@@ -68,6 +68,8 @@ export const Model = Schema.Struct({
 	userId: Schema.String,
 	search: UserDetailSearch,
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	profile: KeyedSchema(ProfileData, LoadFailure),
 	activity: KeyedSchema(ActivityData, LoadFailure),

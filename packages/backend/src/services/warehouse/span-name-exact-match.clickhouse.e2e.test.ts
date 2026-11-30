@@ -1,7 +1,9 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 // An exact span-name filter matches the stored name or its HTTP display form
 // (`http.server GET` + route reads `GET /users`). The filter now prunes on the
-// stored name first, so every spelling must still select the same spans.
+// stored name first, so every spelling must still select the same spans. Without a service
+// the search is narrowed to the services `service_operations_hourly` saw the name on, which
+// must not drop a span either spelling matches.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { Effect, Array as Arr, String as Str } from "effect"
@@ -35,6 +37,7 @@ interface SeedSpan {
 	readonly name: string
 	readonly route?: string
 	readonly path?: string
+	readonly service?: string
 }
 
 const SEED: ReadonlyArray<SeedSpan> = [
@@ -45,6 +48,9 @@ const SEED: ReadonlyArray<SeedSpan> = [
 	{ spanId: "server-no-route", name: "http.server POST" },
 	{ spanId: "spaced-plain", name: "a b" },
 	{ spanId: "spaced-server-route", name: "http.server a b", route: "/x" },
+	{ spanId: "worker-plain", name: "posthog", service: "worker" },
+	{ spanId: "worker-route", name: "http.server GET", route: "/jobs", service: "worker" },
+	{ spanId: "billing-only", name: "invoice.render", service: "billing" },
 ]
 
 const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
@@ -66,8 +72,17 @@ const runJson = async (sql: string): Promise<ReadonlyArray<Record<string, unknow
 	return parsed.data ?? []
 }
 
-const matchedSpanIds = async (spanName: string): Promise<ReadonlyArray<string>> => {
-	const { sql } = Effect.runSync(CH.compile(CH.spanSearchQuery({ spanName, limit: 100 }), window))
+const matchedSpanIds = async (spanName: string, contains = false): Promise<ReadonlyArray<string>> => {
+	const { sql } = Effect.runSync(
+		CH.compile(
+			CH.spanSearchQuery({
+				spanName,
+				limit: 100,
+				...(contains ? { matchModes: { spanName: "contains" } } : undefined),
+			}),
+			window,
+		),
+	)
 	const rows = await runJson(sql)
 	return Arr.sort(
 		Arr.map(rows, (row) => String(row.spanId)),
@@ -83,7 +98,7 @@ describe.skipIf(!clickhouseE2eEnabled)("exact span-name filter", () => {
 			Arr.map(
 				SEED,
 				(span, i) =>
-					`(${quote(ORG_ID)}, ${quote(chDateTime(SEED_MS + i * 1000))}, 'trace-1', ${quote(span.spanId)}, '', ${quote(span.name)}, 'Server', 'api', 1000000, 'Ok', 1, '', ${attributes(span)}, map())`,
+					`(${quote(ORG_ID)}, ${quote(chDateTime(SEED_MS + i * 1000))}, 'trace-1', ${quote(span.spanId)}, '', ${quote(span.name)}, 'Server', ${quote(span.service ?? "api")}, 1000000, 'Ok', 1, '', ${attributes(span)}, map())`,
 			),
 			",\n",
 		)
@@ -100,15 +115,34 @@ describe.skipIf(!clickhouseE2eEnabled)("exact span-name filter", () => {
 	}, 30_000)
 
 	it.each([
-		["a name without spaces", "posthog", ["plain"]],
+		["a name without spaces", "posthog", ["plain", "worker-plain"]],
 		["a display name from a route", "GET /users", ["literal-display", "server-route"]],
+		["a display name from another service", "GET /jobs", ["worker-route"]],
 		["a display name from a url.path", "GET /orders", ["bare-method-path"]],
-		["a raw HTTP name", "http.server GET", ["server-route"]],
+		["a raw HTTP name", "http.server GET", ["server-route", "worker-route"]],
 		["a raw HTTP name with no route", "http.server POST", ["server-no-route"]],
 		["a plain name with a space", "a b", ["spaced-plain"]],
 		["a display name whose method part has a space", "a b /x", ["spaced-server-route"]],
 		["a name nothing carries", "missing", []],
 	])("selects %s", async (_, spanName, expected) => {
 		assert.deepStrictEqual(await matchedSpanIds(spanName), expected)
+	})
+
+	it.each([
+		[
+			"the raw HTTP prefix",
+			"HTTP.SERVER",
+			["server-no-route", "server-route", "spaced-server-route", "worker-route"],
+		],
+		["a route", "users", ["literal-display", "server-route"]],
+		[
+			"a raw method and a route",
+			"get /",
+			["bare-method-path", "literal-display", "server-route", "worker-route"],
+		],
+		["one service's name", "invoice", ["billing-only"]],
+		["a name nothing carries", "missing", []],
+	])("contains selects %s", async (_, needle, expected) => {
+		assert.deepStrictEqual(await matchedSpanIds(needle, true), expected)
 	})
 })

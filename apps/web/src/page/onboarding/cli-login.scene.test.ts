@@ -94,4 +94,25 @@ describe("CLI login", () => {
 		)
 		expect(next.model.state).toEqual(State.Approved())
 	})
+
+	test("a code another region issued is not looked up here, and the page names that region", () => {
+		const entered = init("WDJB-MJHT", "eu", "us")
+		expect(entered.commands ?? []).toEqual([])
+		scene(
+			{ update, view },
+			given(entered.model),
+			expectView(text("This code is from the EU region")).toExist(),
+			expectView(text(/^maple auth login --api-url /)).toExist(),
+		)
+	})
+
+	test("a code this region issued is inspected as usual", () => {
+		const entered = init("WDJB-MJHT", "us", "us")
+		expect(Arr.map(entered.commands ?? [], (command) => command.name)).toEqual(["InspectCliDevice"])
+	})
+
+	test("an unknown region in the link is ignored rather than trusted", () => {
+		const entered = init("WDJB-MJHT", "mars", "us")
+		expect(Arr.map(entered.commands ?? [], (command) => command.name)).toEqual(["InspectCliDevice"])
+	})
 })

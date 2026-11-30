@@ -27,9 +27,9 @@ const loaded = (canEdit = true) => {
 }
 
 describe("general tab", () => {
-	test("reads the organization and its admins from Clerk", () => {
+	test("reads the organization and its admins", () => {
 		expect(names(init(ADMIN).commands)).toEqual(
-			expect.arrayContaining(["FetchClerkOrganization", "FetchClerkOrganizationAdmins"]),
+			expect.arrayContaining(["FetchClerkOrganization", "FetchOrganizationAdmins"]),
 		)
 	})
 

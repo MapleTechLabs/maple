@@ -17,7 +17,6 @@ import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { copyableField } from "@maple/views/ui/copyable-field"
 import * as DialogView from "@maple/views/ui/dialog-view"
-import { badge } from "@maple/views/ui/display"
 import {
 	empty,
 	emptyContent,
@@ -70,6 +69,7 @@ import {
 	draftProblem,
 	verifiedDomains,
 } from "./update"
+import { statusBadge } from "../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -221,9 +221,7 @@ const notEntitled = (h: H, model: Model): Html =>
 // Domains
 
 const domainStatus = (h: H, domain: SsoDomainDocument): Html =>
-	domain.status === "verified"
-		? badge(h, { variant: "done" }, ["Verified"])
-		: badge(h, { variant: "muted" }, ["Pending"])
+	statusBadge(h, domain.status === "verified" ? "verified" : "pending")
 
 const domainRow = (h: H, model: Model, domain: SsoDomainDocument, isEntitled: boolean): Html => {
 	const menuId = `sso-domain-${domain.domain}`
@@ -411,9 +409,7 @@ const connectionPanel = (
 			hstack(h, { gap: "2", justify: "between", wrap: true }, [
 				hstack(h, { gap: "2" }, [
 					typography(h, { size: "sm", weight: "medium" }, [connection.name]),
-					connection.enforced
-						? badge(h, { variant: "done" }, ["Required"])
-						: badge(h, { variant: "muted" }, ["Off"]),
+					statusBadge(h, connection.enforced ? "required" : "off"),
 				]),
 				hstack(h, { gap: "2" }, [
 					// Stays without the plan: a certificate or client secret can still be replaced.
@@ -617,9 +613,7 @@ const directoryPanel = (
 			hstack(h, { gap: "2", justify: "between", wrap: true }, [
 				hstack(h, { gap: "2" }, [
 					typography(h, { size: "sm", weight: "medium" }, ["SCIM 2.0"]),
-					directory.paused
-						? badge(h, { variant: "warn" }, ["Paused"])
-						: badge(h, { variant: "done" }, ["Active"]),
+					statusBadge(h, directory.paused ? "paused" : "active"),
 				]),
 				hstack(h, { gap: "2", wrap: true }, [
 					...(showsPauseToggle

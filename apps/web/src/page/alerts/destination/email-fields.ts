@@ -1,17 +1,14 @@
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { AsyncData, Command } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
-import { clerkTry, currentClerkOrganization } from "../../../platform/clerk"
 import type { Resources } from "../../../platform/resources"
 import * as Combobox from "@maple/views/ui/combobox"
+import { listOrgMembers } from "../shared/org-members"
 import type { DestinationForm } from "./form"
 
-// Workspace members from Clerk's memberships. The server re-resolves the picked ids to emails on
+// Workspace members, as the API lists them. The server re-resolves the picked ids to emails on
 // save, so this is a convenience.
-// TODO(destination-dialog): the popup's "Load more" past the first 100 members, and avatar images.
-
-/** Past Clerk's default of 10, so the typeahead searches the whole workspace in one page. */
-const PAGE_SIZE = 100
+// TODO(destination-dialog): avatar images.
 
 export const MemberOption = Schema.Struct({
 	userId: Schema.String,
@@ -42,30 +39,20 @@ export type Message = typeof Message.Type
 
 export const FetchEmailMembers = Command.define("FetchAlertEmailMembers", {
 	messages: [Message.CompletedFetchMembers],
-	execute: currentClerkOrganization.pipe(
-		Effect.flatMap((organization) =>
-			clerkTry("Couldn't load members", () =>
-				organization.getMemberships({ initialPage: 1, pageSize: PAGE_SIZE }),
+	execute: listOrgMembers.pipe(
+		Effect.map((members) =>
+			Arr.flatMap(members, (member): ReadonlyArray<MemberOption> =>
+				member.email === ""
+					? []
+					: [
+							{
+								userId: member.userId,
+								label: member.name,
+								meta: member.name === member.email ? null : member.email,
+							},
+						],
 			),
 		),
-		Effect.mapBoth({
-			onSuccess: (result) =>
-				Arr.flatMap(result.data, (member): ReadonlyArray<MemberOption> => {
-					const user = member.publicUserData
-					const userId = user?.userId
-					const email = user?.identifier
-					if (userId === undefined || userId === null || email === undefined || email === "")
-						return []
-					const name = Arr.join(
-						Arr.filter([user?.firstName, user?.lastName], (part): part is string =>
-							Boolean(part),
-						),
-						" ",
-					)
-					return [{ userId, label: name || email, meta: name ? email : null }]
-				}),
-			onFailure: (error) => error.message,
-		}),
 		Effect.result,
 		Effect.map((result) => Message.CompletedFetchMembers({ result })),
 	),

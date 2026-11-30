@@ -25,6 +25,7 @@ import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { strip } from "@maple/views/ui/rule"
 import { providerBrand } from "../../../kit/providers"
+import { statusBadge } from "../../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -92,10 +93,10 @@ const webhookStatus = (h: H, model: Model, webhooks: Webhooks): Html =>
 					hstack(h, { gap: "2" }, [
 						sectionHeading(h, { title: "Webhooks", as: "h3" }),
 						webhooks.state === "active"
-							? badge(h, { variant: "ok" }, ["Active"])
+							? statusBadge(h, "active")
 							: webhooks.state === "pending"
-								? badge(h, { variant: "secondary" }, ["Registering"])
-								: badge(h, { variant: "warn" }, ["Needs attention"]),
+								? statusBadge(h, "registering")
+								: statusBadge(h, "needs-attention"),
 					]),
 					typography(h, { size: "xs", tone: "muted", as: "p", className: "mt-1" }, [
 						webhookLine(webhooks),
@@ -149,7 +150,7 @@ const connectedView = (h: H, model: Model, status: V2PlanetScaleIntegration, tim
 			header(
 				h,
 				isLive
-					? badge(h, { variant: "ok" }, ["Connected"])
+					? statusBadge(h, "connected")
 					: setup.live === "attention"
 						? badge(h, { variant: "warn" }, ["Needs attention"])
 						: badge(h, { variant: "secondary" }, ["Starting"]),

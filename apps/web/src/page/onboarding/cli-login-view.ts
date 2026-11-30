@@ -6,6 +6,8 @@ import { authDescription, authLayout, authTitle } from "./auth-layout"
 import { CODE_FIELD_ID, CODE_LABEL_ID, Message, type Model, type DeviceInfo } from "./cli-login"
 import { typography } from "@maple/views/ui/typography"
 import { hstack } from "@maple/views/ui/stack"
+import { apiPublicUrl } from "../../platform/api-base-url"
+import { currentRegion, MAPLE_REGION_LABELS, type MapleRegion } from "../../platform/region"
 
 type H = HtmlBuilder<Message>
 
@@ -120,6 +122,37 @@ const outcome = (h: H, title: string, detail: string): Html =>
 		],
 	)
 
+/** A code from another region: approving it here cannot work, so say where it came from. */
+const otherRegion = (h: H, region: MapleRegion): Html => {
+	const issuer = MAPLE_REGION_LABELS[region].short
+	const here = MAPLE_REGION_LABELS[currentRegion].short
+	return h.div(
+		[h.Class("space-y-4"), h.Role("status")],
+		[
+			h.div(
+				[h.Class("space-y-1")],
+				[
+					typography(h, { weight: "medium", as: "p" }, [`This code is from the ${issuer} region`]),
+					typography(h, { size: "sm", tone: "muted", as: "p" }, [
+						`Your terminal signed in to Maple's ${issuer} region, and this is the ${here} dashboard. `,
+						"Each region keeps its own accounts and data, so start the login again against this region:",
+					]),
+				],
+			),
+			h.div(
+				[h.Class("border border-border bg-surface-sunken p-3")],
+				[
+					typography(
+						h,
+						{ size: "sm", mono: true, as: "p", className: "[overflow-wrap:anywhere]" },
+						[`maple auth login --api-url ${apiPublicUrl}`],
+					),
+				],
+			),
+		],
+	)
+}
+
 const stateView = (h: H, model: Model, workspace: Html): ReadonlyArray<Html> => {
 	switch (model.state._tag) {
 		case "Entry":
@@ -138,6 +171,8 @@ const stateView = (h: H, model: Model, workspace: Html): ReadonlyArray<Html> => 
 			return [outcome(h, "CLI access approved", "You can close this tab and return to your terminal.")]
 		case "Denied":
 			return [outcome(h, "CLI access denied", "No credential was created.")]
+		case "OtherRegion":
+			return [otherRegion(h, model.state.region)]
 	}
 }
 

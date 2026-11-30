@@ -38,7 +38,7 @@ import { docsLink } from "../../kit/signal-empty-state"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { severityBadge } from "../../kit/issue-severity"
-import { confidenceMeter, investigateBar, kindMarker, statusBadge } from "../kit"
+import { confidenceMeter, investigateBar, kindMarker, investigationStatusBadge } from "../kit"
 import { ROW_ATTRIBUTE } from "../clicks"
 import { MountInvestigationRows } from "./command"
 import {
@@ -296,7 +296,10 @@ const row = (
 					[h.Class("w-18 shrink-0 max-sm:hidden")],
 					[severityBadge(h, investigationSeverity(investigation))],
 				),
-				h.span([h.Class("w-24 shrink-0 max-lg:hidden")], [statusBadge(h, investigation.status)]),
+				h.span(
+					[h.Class("w-24 shrink-0 max-lg:hidden")],
+					[investigationStatusBadge(h, investigation.status)],
+				),
 				listRelativeTime(h, {
 					value: investigation.updated_at,
 					nowMs,

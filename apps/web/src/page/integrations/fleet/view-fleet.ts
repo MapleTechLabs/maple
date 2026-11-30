@@ -33,6 +33,7 @@ import {
 	hasExtraRole,
 	licenseLabel,
 } from "./fleet"
+import { statusBadge } from "../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -211,7 +212,7 @@ const connectedView = (h: H, model: Model, status: FleetIntegrationStatus, timeZ
 			? badge(h, { variant: "crit" }, ["Token rejected"])
 			: status.lastError !== null
 				? badge(h, { variant: "warn" }, ["Needs attention"])
-				: badge(h, { variant: "ok" }, ["Connected"]),
+				: statusBadge(h, "connected"),
 		summary: [
 			"Fleet",
 			...(status.lastSyncedAt !== null

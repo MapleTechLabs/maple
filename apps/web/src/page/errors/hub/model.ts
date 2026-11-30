@@ -61,6 +61,8 @@ export const Model = Schema.Struct({
 	grants: Schema.Array(Policy.PermissionName),
 	/** The trend window (`ERRORS_WINDOW`) and the clock it was resolved at. */
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	summary: KeyedSchema(Schema.NullOr(ErrorsSummary), LoadFailure),
 	serviceCounts: KeyedSchema(Schema.Array(V2ErrorIssueServiceCount), LoadFailure),

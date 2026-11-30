@@ -39,6 +39,8 @@ export type UsersFacetsData = typeof UsersFacetsData.Type
 export const Model = Schema.Struct({
 	search: UsersSearch,
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	list: KeyedSchema(UsersPage, LoadFailure),
 	groups: KeyedSchema(UsersGroupsPage, LoadFailure),
