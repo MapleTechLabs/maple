@@ -148,6 +148,7 @@ describe("ClerkRolesGateway", () => {
 					name: "Jane Doe",
 					identifier: "user_jane@example.com",
 					imageUrl: "https://img.example/user_jane",
+					hasImage: true,
 				},
 				{
 					userId: "user_john",
@@ -156,6 +157,7 @@ describe("ClerkRolesGateway", () => {
 					name: "Doe",
 					identifier: "user_john@example.com",
 					imageUrl: "https://img.example/user_john",
+					hasImage: true,
 				},
 			])
 		}).pipe(Effect.provide(gateway)),

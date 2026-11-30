@@ -10,7 +10,17 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, ConfigProvider, Effect, Layer, Order, Schema, Semaphore, String as Str } from "effect"
+import {
+	Array as Arr,
+	ConfigProvider,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	Semaphore,
+	String as Str,
+} from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import {
 	MembershipRevocationError,
@@ -47,6 +57,8 @@ interface FakeMember {
 	readonly userId: string
 	readonly role: string
 	readonly custom?: Policy.MembershipRoleMetadata
+	readonly name?: string
+	readonly hasImage?: boolean
 }
 
 const onCallPermissions: ReadonlyArray<Policy.Permission> = [
@@ -77,9 +89,10 @@ const fakeClerk = (roles: ReadonlyArray<Policy.StoredCustomRole>, members: Reado
 		userId: user(member.userId),
 		role: member.role,
 		metadata: member.custom === undefined ? {} : { [Policy.MEMBERSHIP_ROLE_METADATA_KEY]: member.custom },
-		name: null,
+		name: member.name ?? null,
 		identifier: `${member.userId}@acme.test`,
-		imageUrl: null,
+		imageUrl: `https://img.test/${member.userId}`,
+		hasImage: member.hasImage === true,
 	})
 	const change = (userId: string, edit: (member: FakeMember) => FakeMember) => {
 		const member = state.members.get(userId)
@@ -291,6 +304,46 @@ describe("RolesService.list", () => {
 			)
 			const missing = yield* Effect.flip(roles.members(adminTenant, VIEWER))
 			assert.strictEqual(missing._tag, "@maple/http/roles/RoleNotFoundError")
+		}).pipe(Effect.provide(layer))
+	})
+})
+
+describe("RolesService.directory", () => {
+	it.effect("names every member with what their membership grants, for any member to read", () => {
+		const { layer } = setup(
+			[stored(ON_CALL, "On-call", onCallPermissions)],
+			[
+				{ userId: "user_admin", role: "org:admin", name: "Ada Admin", hasImage: true },
+				{ userId: "user_ana", role: "org:analyst" },
+				onCallHolder("user_cat"),
+			],
+		)
+		const analyst = {
+			orgId: ORG,
+			userId: user("user_ana"),
+			permissions: Policy.grantsOf(["org:analyst"]),
+		}
+		return Effect.gen(function* () {
+			const directory = yield* (yield* RolesService).directory(analyst)
+			const byId = (id: string) => Arr.findFirst(directory.members, (member) => member.userId === id)
+			assert.deepStrictEqual(
+				Arr.map(directory.members, (member) => [member.userId, member.name, member.identifier]),
+				[
+					["user_admin", "Ada Admin", "user_admin@acme.test"],
+					["user_ana", null, "user_ana@acme.test"],
+					["user_cat", null, "user_cat@acme.test"],
+				],
+			)
+			// Clerk's generated avatar is not an image the member chose.
+			assert.deepStrictEqual(
+				Arr.map(directory.members, (member) => member.imageUrl),
+				["https://img.test/user_admin", null, null],
+			)
+			const responds = (id: string) =>
+				Option.exists(byId(id), (member) => Policy.can(member.permissions, "incidents:respond"))
+			assert.isTrue(responds("user_admin"))
+			assert.isFalse(responds("user_ana"))
+			assert.isTrue(responds("user_cat"))
 		}).pipe(Effect.provide(layer))
 	})
 })
