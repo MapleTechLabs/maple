@@ -12,7 +12,6 @@ import {
 	PERSON_PROPERTY_NEVER_SQL,
 	PERSON_PROPERTY_VALUE_SQL,
 } from "@maple/domain/tinybird/product-event-attributes"
-import { DateTimeUtcFromWarehouse64 } from "../../datetime"
 import { CHNumber } from "../schema"
 import { orgIdParam } from "../tables"
 
@@ -24,35 +23,6 @@ export interface PersonPropertiesOpts {
 	/** The users or groups to read. */
 	readonly ids: ReadonlyArray<string>
 	readonly limit?: number
-}
-
-export const personPropertyRowSchema = Schema.Struct({
-	id: Schema.String,
-	key: Schema.String,
-	value: Schema.String,
-	lastSeen: DateTimeUtcFromWarehouse64,
-})
-export type PersonPropertyRow = typeof personPropertyRowSchema.Type
-
-/** The value of each property these users or groups hold, by id then key; unset keys are left out. */
-export function personPropertiesQuery(opts: PersonPropertiesOpts) {
-	return from(Datasources.personProperties)
-		.select(($) => ({
-			id: $.Id,
-			key: $.Key,
-			value: resolvedValue(),
-			lastSeen: CH.max_($.LastSeen),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Kind.eq(opts.kind),
-			opts.ids.length === 0 ? CH.rawCond("1 = 0") : CH.inList($.Id, opts.ids),
-		])
-		.groupBy("id", "key")
-		.having(() => [CH.rawCond(`${PERSON_PROPERTY_VALUE_SQL} IS NOT NULL`)])
-		.orderBy(["id", "asc"], ["key", "asc"])
-		.limit(opts.limit ?? 5_000)
-		.format("JSON")
 }
 
 export const personPropertyStateRowSchema = Schema.Struct({

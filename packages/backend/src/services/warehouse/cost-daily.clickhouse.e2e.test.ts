@@ -437,14 +437,4 @@ describe.skipIf(!clickhouseE2eEnabled)("cost_daily reads", () => {
 			["EC2", "RDS"],
 		)
 	})
-
-	it("reports the days each source has stored", async () => {
-		const { sql } = Effect.runSync(
-			CH.compile(CH.costSourceCoverageQuery(ACTIVE), { ...params, startDate: day(-3) }),
-		)
-		assert.deepStrictEqual(
-			Arr.map(await runJson(sql), (r) => [r.sourceId, r.firstDate, r.lastDate]),
-			[["src_a", day(-1), day(2)]],
-		)
-	})
 })

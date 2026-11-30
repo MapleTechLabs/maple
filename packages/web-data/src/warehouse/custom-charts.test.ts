@@ -16,7 +16,6 @@ vi.mock("./effect-utils", () => ({
 
 import {
 	fillServiceDetailPoints,
-	getCustomChartServiceDetail,
 	getServiceDetailThroughputRefinement,
 	mergeExactThroughput,
 } from "./custom-charts"
@@ -24,32 +23,6 @@ import type { ServiceDetailTimeSeriesPoint } from "./services"
 
 const spanMetricsCallsOf = () =>
 	Arr.filter(executeQueryEngineMock.mock.calls, (call) => call[0] === "queryEngine.spanMetricsCalls")
-
-describe("getCustomChartServiceDetail", () => {
-	beforeEach(() => {
-		executeQueryEngineMock.mockReset()
-		executeQueryEngineMock.mockImplementation(() =>
-			Effect.succeed({ result: { kind: "timeseries", data: [] } }),
-		)
-	})
-
-	it.effect("renders from the traces allMetrics query only — no SpanMetrics on the critical path", () =>
-		Effect.gen(function* () {
-			yield* getCustomChartServiceDetail({
-				data: {
-					serviceName: "svc",
-					startTime: "2026-02-01 00:00:00",
-					endTime: "2026-02-01 01:00:00",
-				},
-			})
-
-			const operations = Arr.map(executeQueryEngineMock.mock.calls, (call) => call[0])
-			expect(operations).toContain("queryEngine.serviceDetail.allMetrics")
-			// The slow exact-throughput query must NOT fire from the primary effect.
-			assert.strictEqual(spanMetricsCallsOf().length, 0)
-		}).pipe(mockedWarehouse),
-	)
-})
 
 describe("getServiceDetailThroughputRefinement", () => {
 	beforeEach(() => {
