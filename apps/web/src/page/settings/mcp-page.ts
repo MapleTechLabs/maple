@@ -95,7 +95,11 @@ const settingsNav = (grants: ReadonlyArray<Policy.Permission>): ReadonlyArray<Na
 					: {
 							...row,
 							kind: "link" as const,
-							href: hrefOf(AppRoute.Settings({ search: { tab: row.id } })),
+							// The MCP row is this page: a Settings tab would rebuild it without a just-made key.
+							href:
+								row.id === "mcp"
+									? hrefOf(AppRoute.Mcp())
+									: hrefOf(AppRoute.Settings({ search: { tab: row.id } })),
 						},
 			),
 		}),
