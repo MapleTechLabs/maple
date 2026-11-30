@@ -102,7 +102,15 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 /** The search changed (a filter, the window, a column): re-resolve and re-request. */
 const routed = (model: Model, route: { readonly search: Search }, context: PageContext): Return => {
 	if (searchHref(model.search) === searchHref(route.search)) return { model }
-	const next = { ...model, search: route.search }
+	const next = {
+		...model,
+		search: route.search,
+		explorer: LogsExplorer.followSearch(
+			model.explorer,
+			LogsExplorer.logsQueryOf(model.search),
+			LogsExplorer.logsQueryOf(route.search),
+		),
+	}
 	// A moved window re-resolves, unsnapped after a Reload; any other change reads under the kept one.
 	const resolve = (): Return => ({
 		model: next,

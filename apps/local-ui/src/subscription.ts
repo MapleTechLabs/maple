@@ -3,6 +3,7 @@ import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { Option, Schema, Stream } from "effect"
 import { Dom, Subscription } from "foldkit"
+import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { MOBILE_QUERY } from "./env"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -28,6 +29,26 @@ const sidebarShortcut: Stream.Stream<Message> = Dom.streamFromEventFilterMap({
 		if (event.key !== SIDEBAR_KEYBOARD_SHORTCUT || !(event.metaKey || event.ctrlKey)) return Option.none()
 		event.preventDefault()
 		return Option.some(Message.PressedSidebarShortcut())
+	},
+})
+
+/** `/` outside fields and dialogs, as the dashboard binds it: the page's search takes focus. */
+const focusSearchKey: Stream.Stream<Message> = Dom.streamFromEventFilterMap({
+	target: () => document,
+	type: "keydown",
+	filterMapEvent: (event): Option.Option<Message> => {
+		if (
+			event.key !== "/" ||
+			event.defaultPrevented ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			isEditableTarget(event.target) ||
+			isDialogOpen()
+		)
+			return Option.none()
+		event.preventDefault()
+		return Option.some(Message.PressedFocusSearchKey())
 	},
 })
 
@@ -118,6 +139,13 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
 		{
 			modelToDependencies: () => ({}),
 			dependenciesToStream: () => sidebarShortcut,
+		},
+	),
+	focusSearchKey: entry(
+		{},
+		{
+			modelToDependencies: () => ({}),
+			dependenciesToStream: () => focusSearchKey,
 		},
 	),
 }))

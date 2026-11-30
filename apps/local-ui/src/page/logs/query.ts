@@ -1,3 +1,4 @@
+import { severitySpellings } from "@maple/query-engine"
 import * as LogsExplorer from "@maple/views/logs/explorer"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import type { ParamUpdates } from "../contract"
@@ -33,18 +34,24 @@ const AttributeFilters = Schema.fromJsonString(LogsExplorer.LogsQuery.fields.att
 const decodeAttributeFilters = Schema.decodeUnknownOption(AttributeFilters)
 const encodeAttributeFilters = Schema.encodeSync(AttributeFilters)
 
-const listOf = (query: URLSearchParams, key: string, legacy?: string) => {
-	const values = [...query.getAll(key), ...(legacy === undefined ? [] : query.getAll(legacy))]
+const listOrUndefined = (values: ReadonlyArray<string>) => {
 	const kept = Arr.filter(values, (value) => value !== "")
 	return kept.length > 0 ? Arr.dedupe(kept) : undefined
 }
+
+const listOf = (query: URLSearchParams, key: string, legacy?: string) =>
+	listOrUndefined([...query.getAll(key), ...(legacy === undefined ? [] : query.getAll(legacy))])
 
 const scalarOf = (query: URLSearchParams, key: string) => query.get(key) || undefined
 
 export const logsQueryOf = (query: URLSearchParams): LogsExplorer.LogsQuery => ({
 	...Rec.fromEntries(Arr.map(LIST_KEYS, (key) => [key, listOf(query, key)] as const)),
 	services: listOf(query, "services", "service"),
-	severities: listOf(query, "severities", "severity"),
+	// The old scalar `severity` matched every spelling of its level, as the warehouse's scalar filter does.
+	severities: listOrUndefined([
+		...(query.getAll("severities") ?? []),
+		...Arr.flatMap(query.getAll("severity"), severitySpellings),
+	]),
 	search: scalarOf(query, "search") ?? scalarOf(query, "q"),
 	traceId: scalarOf(query, "traceId"),
 	whereClause: scalarOf(query, "whereClause"),

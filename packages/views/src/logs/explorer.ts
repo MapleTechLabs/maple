@@ -5,7 +5,7 @@
 export * as Commands from "./explorer/command"
 export { Message } from "./explorer/message"
 export { LogsWindow, Model, OutMessage } from "./explorer/model"
-export { init, jumpToLatest, load, update, withSearchText } from "./explorer/update"
+export { followSearch, init, jumpToLatest, load, update, withSearchText } from "./explorer/update"
 export type { InitOptions, Input, Return } from "./explorer/update"
 export { isInspectingOf } from "./explorer/derive"
 export {

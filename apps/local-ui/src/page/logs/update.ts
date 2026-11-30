@@ -99,6 +99,7 @@ export const init = (context: PageContext): InitReturn => {
 			_tag: "LogsPage",
 			maybeAnchorMs: Option.none(),
 			explorer: explorer.model,
+			query: logsQueryOf(queryOf(context.location)),
 			isRefreshing: false,
 			copies: {},
 		},
@@ -107,8 +108,11 @@ export const init = (context: PageContext): InitReturn => {
 }
 
 /** The hash changed (a filter, the range, a column): every read whose key moved goes out. */
-export const locationChanged = (model: Model, context: PageContext): UpdateReturn =>
-	loadExplorer(model, context)
+export const locationChanged = (model: Model, context: PageContext): UpdateReturn => {
+	const query = logsQueryOf(queryOf(context.location))
+	const explorer = LogsExplorer.followSearch(model.explorer, model.query, query)
+	return loadExplorer({ ...model, explorer, query }, context)
+}
 
 const setRange = (model: Model, context: PageContext, range: string): UpdateReturn => ({
 	model,

@@ -122,7 +122,16 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					],
 				),
 				LogsExplorer.isEmpty(model.explorer, query)
-					? emptyState(h, model, inputs, query)
+					? vstack(h, { grow: true, className: "min-h-0" }, [
+							h.submodel({
+								slotId: "local-logs-empty-toolbar",
+								model: model.explorer,
+								view: LogsExplorer.toolbarView,
+								viewInputs: { query },
+								toParentMessage: toExplorer,
+							}),
+							emptyState(h, model, inputs, query),
+						])
 					: h.submodel({
 							slotId: "local-logs-stream",
 							model: model.explorer,

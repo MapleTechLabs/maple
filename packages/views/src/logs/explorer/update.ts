@@ -293,6 +293,13 @@ export const jumpToLatest = (model: Model): Return => {
 	}
 }
 
+/**
+ * The URL moved from `previous` to `next` (Back, a link): when that changed the applied search,
+ * the box shows the new one. Other moves (a column, a facet) leave the draft as typed.
+ */
+export const followSearch = (model: Model, previous: LogsQuery, next: LogsQuery): Model =>
+	(previous.search ?? "") === (next.search ?? "") ? model : withSearchText(model, next.search ?? "")
+
 /** A search the host set itself (a saved view): the box shows it, and a pending debounce is void. */
 export const withSearchText = (model: Model, text: string): Model => ({
 	...model,

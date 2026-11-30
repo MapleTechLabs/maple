@@ -8,6 +8,8 @@ export const Model = Schema.TaggedStruct("LogsPage", {
 	/** The time window's anchor, snapped to the minute; none until the clock is read. */
 	maybeAnchorMs: Schema.Option(Schema.Number),
 	explorer: LogsExplorer.Model,
+	/** The hash's filters last loaded: a Back that changes the search puts it back in the box. */
+	query: LogsExplorer.LogsQuery,
 	/** Refresh spins until the main read it started settles. */
 	isRefreshing: Schema.Boolean,
 	copies: Copies,

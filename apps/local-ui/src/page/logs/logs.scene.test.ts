@@ -126,7 +126,8 @@ describe("local logs", () => {
 			logsQueryOf(new URLSearchParams("service=api&severity=ERROR&q=boom&attrs=log%3Aa%3D1")),
 		).toMatchObject({
 			services: ["api"],
-			severities: ["ERROR"],
+			// The old scalar matched every spelling of its level.
+			severities: ["ERROR", "Error", "error"],
 			search: "boom",
 			attrs: ["log:a=1"],
 		})
@@ -231,6 +232,48 @@ describe("local logs", () => {
 		)
 		const patterns = locationChanged(withSource, contextAt("mode=patterns"))
 		expect(names(patterns.commands)).toEqual([FetchPatterns.name])
+	})
+
+	test("Back to an earlier search puts it back in the search box; a column pin leaves the draft", () => {
+		const searched = locationChanged(loaded([log(1)]), contextAt("search=refused")).model
+		expect(searched.explorer.searchText).toBe("refused")
+		const back = locationChanged(searched, contextAt("search=timeout")).model
+		expect(back.explorer.searchText).toBe("timeout")
+		const typed = { ...back, explorer: { ...back.explorer, searchText: "time" } }
+		expect(locationChanged(typed, contextAt("search=timeout&columns=a")).model.explorer.searchText).toBe(
+			"time",
+		)
+	})
+
+	test("an empty Patterns result keeps the List switch beside the setup guide", () => {
+		const pageContext = contextAt("mode=patterns")
+		const base = update(
+			update(
+				entered(pageContext),
+				ex(LogsExplorer.Message.CompletedReadSource({ hasPatterns: true })),
+				pageContext,
+			).model,
+			ex(LogsExplorer.Message.MountedFilterRail()),
+			pageContext,
+		).model
+		const empty = update(
+			base,
+			ex(
+				LogsExplorer.Message.CompletedFetchPatterns({
+					key: base.explorer.patterns.key ?? "",
+					result: Result.succeed({ patterns: [], totalSampled: 0, isTruncated: false }),
+				}),
+			),
+			pageContext,
+		).model
+		scene(
+			programAt(pageContext),
+			given(empty),
+			...mounts,
+			expectView(text("No logs found")).toExist(),
+			click(role("button", { name: "List" })),
+			expectOutMessage(PageOutMessage.RequestedNavigation({ hash: "#/logs", isReplace: false })),
+		)
 	})
 
 	test("Refresh within the same minute refetches in place; a new minute moves the window", () => {
