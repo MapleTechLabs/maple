@@ -339,7 +339,8 @@ const pollDeviceToken = Effect.fnUntraced(function* (apiUrl: string, started: De
 	})
 	const poll = (interval: number): Effect.Effect<string, CliLoginRefusedError, HttpClient.HttpClient> =>
 		Effect.gen(function* () {
-			if ((yield* Clock.currentTimeMillis) >= deadline) return yield* expired
+			// Written as `!(now < deadline)` so a missing `expiresIn` (NaN deadline) refuses, as the old loop did.
+			if (!((yield* Clock.currentTimeMillis) < deadline)) return yield* expired
 			yield* Effect.sleep(Duration.seconds(interval))
 			// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 			const pollBody = yield* encodeJsonEffect({ deviceCode: started.deviceCode }).pipe(Effect.orDie)
