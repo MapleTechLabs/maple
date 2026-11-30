@@ -1,6 +1,6 @@
 import { Option, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
-import { buildLogsVolume } from "./logs-volume"
+import { buildLogsVolume, volumeTickLabel } from "./logs-volume"
 
 const bucket = "2026-10-01 11:00:00"
 const row = { bucket, INFO: 12_345 }
@@ -72,5 +72,30 @@ describe("logs volume tooltip", () => {
 				? { labels: Arr.map(tooltip.rows, (r) => r.label), total: tooltip.total }
 				: null,
 		).toEqual({ labels: ["INFO", "WARN", "ERROR"], total: "131" })
+	})
+
+	test("on a window of a day or more only the midnight tick names the day", () => {
+		const context = {
+			rangeMs: 2 * 24 * 60 * 60 * 1000,
+			bucketSeconds: 3600,
+			timeZone: "UTC",
+			locale: "en-US",
+		}
+		const label = volumeTickLabel(context)
+		expect([
+			label(new Date("2026-10-01T21:00:00Z")),
+			label(new Date("2026-10-02T00:00:00Z")),
+			label(new Date("2026-10-02T03:00:00Z")),
+		]).toEqual(["9 PM", "Oct 2", "3 AM"])
+	})
+
+	test("daily buckets keep their dates", () => {
+		const label = volumeTickLabel({
+			rangeMs: 7 * 24 * 60 * 60 * 1000,
+			bucketSeconds: 86_400,
+			timeZone: "UTC",
+			locale: "en-US",
+		})
+		expect(label(new Date("2026-10-02T00:00:00Z"))).toBe("Oct 2")
 	})
 })

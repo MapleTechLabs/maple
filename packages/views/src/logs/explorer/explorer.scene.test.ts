@@ -16,6 +16,7 @@ import {
 } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import * as Chart from "../../charts/chart"
+import { MountChart } from "../../charts/chart-mounts"
 import { ResolveThemeColors, ThemeMessage } from "../../charts/theme-colors"
 import { toLoadFailure } from "../../data/load-failure"
 import type { LogRecord } from "../../ui/logs/log-row-view"
@@ -281,15 +282,8 @@ describe("logs explorer", () => {
 		)
 	})
 
-	test("an empty volume strip labels its axis in the locale read on entry", () => {
-		const base = step(
-			loaded(),
-			LogsExplorer.Message.CompletedReadPreferences({
-				wrap: false,
-				density: "comfortable",
-				locale: "de-DE",
-			}),
-		).model
+	test("an empty volume strip still mounts the plot, under a header that says 0 logs", () => {
+		const base = loaded()
 		const model = step(
 			base,
 			LogsExplorer.Message.CompletedFetchVolume({
@@ -297,7 +291,13 @@ describe("logs explorer", () => {
 				result: Result.succeed([]),
 			}),
 		).model
-		scene(programOf(), given(model), ...mounts, expectView(text("06:00")).toExist())
+		scene(
+			programOf(),
+			given(model),
+			...mounts,
+			Mount.resolve(MountChart, Chart.Message.CompletedMountChart()),
+			expectView(text("0 logs")).toExist(),
+		)
 	})
 
 	test("ticking a severity asks the host for the new query", () => {

@@ -1,7 +1,8 @@
 import { bucketDate, makeBucketAxis } from "../plot/bucket-axis"
+import type { TimeseriesAxisContext } from "../plot/timeseries-axis"
 import { Y_GRID } from "../plot/plot-grid"
 import { linearYDomain, niceLinearDomain } from "../plot/plot-scales"
-import { formatNumber } from "@maple/ui/lib/format"
+import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
 import { barY, defineChart, rect, stack } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
@@ -32,7 +33,24 @@ const DIMMED_FILL_OPACITY = 0.35
 /** A window with few buckets keeps columns, not slabs. */
 const MAX_BAR_THICKNESS = 24
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
 const numberOrNull = (value: unknown): number | null => (typeof value === "number" ? value : null)
+
+/**
+ * On a window of a day or more the shared tick repeats the date on every label. Here only the
+ * midnight tick names the day ("9 PM, Nov 30, 3 AM"); the tooltip heading keeps the full date.
+ */
+export const volumeTickLabel = (axisContext: TimeseriesAxisContext & { readonly locale?: string }) => {
+	const clockContext = { ...axisContext, rangeMs: Math.min(axisContext.rangeMs, DAY_MS - 1) }
+	return (value: Date): string => {
+		const iso = value.toISOString()
+		const dated = formatBucketLabel(iso, axisContext, "tick")
+		const clock = formatBucketLabel(iso, clockContext, "tick")
+		// A midnight tick, or a daily bucket, is the date alone and stays as it is.
+		return dated !== clock && Str.endsWith(clock)(dated) ? clock : dated
+	}
+}
 
 export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date, number> => {
 	const { seriesKeys, selection } = spec
@@ -45,7 +63,11 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 		Arr.map(chartData, (row) => row.bucket),
 		spec.timeZone,
 	)
-	const yDomain = niceLinearDomain(linearYDomain({ rows: chartData, keys: [...seriesKeys], stacked: true }))
+	const dataDomain = linearYDomain({ rows: chartData, keys: [...seriesKeys], stacked: true })
+	// A window with no logs keeps the frame: the time axis and a lone zero line.
+	const isEmpty = seriesKeys.length === 0 || dataDomain[1] <= 0
+	const yDomain = isEmpty ? ([0, 1] as const) : niceLinearDomain(dataDomain)
+	const xAxis = axis.xBand.axis
 	const cells: Array<SeverityCell> = Arr.flatMap(chartData, (row) => {
 		// `stack()` piles the slices in `seriesKeys` order, so the last non-empty one is the top.
 		const top = Arr.findLast(seriesKeys, (severity) => (numberOrNull(row[severity]) ?? 0) > 0)
@@ -98,13 +120,21 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 					: []),
 			],
 			scales: {
-				x: axis.xBand,
+				x: {
+					...axis.xBand,
+					axis: { ...xAxis, ticks: { ...xAxis.ticks, format: volumeTickLabel(axis.context) } },
+				},
 				y: {
 					grid: Y_GRID,
 					scale: scaleLinear().domain(yDomain),
 					axis: {
 						line: false,
-						ticks: { size: 0, padding: 4, format: (value: number) => formatNumber(value) },
+						ticks: {
+							size: 0,
+							padding: 4,
+							...(isEmpty ? { values: [0] } : undefined),
+							format: (value: number) => formatNumber(value),
+						},
 					},
 				},
 			},

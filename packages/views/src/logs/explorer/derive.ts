@@ -12,8 +12,11 @@ import type { Model, Pagination } from "./model"
 export const PAGE_SIZE = 100
 export const FETCH_THRESHOLD = 20
 export const MAX_RETAINED_LOGS = 2_000
-/** The volume strip's denser histogram target. */
-export const HISTOGRAM_TARGET_POINTS = 150
+/**
+ * The volume strip's bucket target. The bucket ladder is coarse, so 60 lands every window on
+ * 40 to 90 columns: wide enough to draw evenly, where 150 gave 288 hairlines over a day.
+ */
+export const HISTOGRAM_TARGET_POINTS = 60
 
 /** The tail holds while the sheet is open, or while hovering/scrolled. */
 export const isInspectingOf = (model: Model): boolean =>
