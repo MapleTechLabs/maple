@@ -217,7 +217,7 @@ const tableArea = (h: H, model: Model, timeZone: string): Html =>
 	})
 
 const METRICS_DESCRIPTION =
-	"Every metric your services and collectors report, with its type and when it was last seen."
+	"The metrics your services and collectors report, with each type and when it was last seen."
 
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	h.div(

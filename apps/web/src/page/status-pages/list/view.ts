@@ -552,7 +552,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Status pages",
-			description: "Public pages that show your customers which services are up.",
+			description: "Status pages, public or members only, that show which services are up.",
 			actions: hasPages(model) ? newPageButton(h, model, "New status page") : undefined,
 		},
 		[

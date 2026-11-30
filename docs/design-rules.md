@@ -35,7 +35,8 @@ only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CL
 - A hub or list page names itself through `dashboardPage`: a `title` and a one-line `description`, a
   plain sentence saying what the page shows. Counts can join it; no custom subtitle under the title.
 - The body's spacing is the `gap` option: `lg` on hubs and lists, `md` on detail pages. No
-  `space-y-*` or gap wrapper around the top-level blocks in its place.
+  `space-y-*` or gap wrapper around the top-level blocks in its place. The one exception is cost's
+  `grid gap-6`: its panels shrink in the flex column.
 - Width: `settings` for settings pages and their sub-pages, `full` for a canvas, the default for the rest.
 - Search, filters and view switches above a list are `listToolbar`: view switches lead, search and
   filters trail.
