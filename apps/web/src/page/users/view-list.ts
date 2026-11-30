@@ -31,6 +31,7 @@ import {
 	toolTableRow,
 } from "../kit/tools/table"
 import { pinnedNamespaceNotice } from "../kit/pinned-namespace-notice"
+import { listToolbar } from "../kit/list-toolbar"
 import { listRelativeTime } from "../kit/relative-time"
 import { statRail, statRailItem, statRailItemSkeleton } from "../kit/stat-rail"
 import { channelSummary, groupLabel, perUserText, type UserRow } from "./data"
@@ -294,24 +295,28 @@ export const usersToolbar = <M>(
 	h: HtmlBuilder<M>,
 	options: Pick<UsersListOptions<M>, "filters" | "onSearch" | "onClearSearch" | "groupBy" | "onGroupBy">,
 ): Html =>
-	hstack(h, { gap: "2", wrap: true, justify: "between", className: "px-(--page-gutter) py-3" }, [
-		searchInput(h, {
-			id: "users-search",
-			value: options.filters.search,
-			placeholder: "Search by id, name or email…",
-			ariaLabel: "Search users",
-			onInput: options.onSearch,
-			onClear: options.onClearSearch,
-			className: "w-full max-w-sm",
-		}),
-		segmentedSelect(h, {
+	// The page scrolls edge to edge (the flush stat rail), so the toolbar pads to the gutter itself.
+	listToolbar(h, {
+		className: "px-(--page-gutter) pt-3",
+		leading: segmentedSelect(h, {
 			size: "sm",
 			ariaLabel: "Group by",
 			value: options.groupBy,
 			onChange: options.onGroupBy,
 			options: GROUP_BY_OPTIONS,
 		}),
-	])
+		trailing: [
+			searchInput(h, {
+				id: "users-search",
+				value: options.filters.search,
+				placeholder: "Search by id, name or email…",
+				ariaLabel: "Search users",
+				onInput: options.onSearch,
+				onClear: options.onClearSearch,
+				className: "w-72 max-w-full",
+			}),
+		],
+	})
 
 const numberCell = <M>(
 	h: HtmlBuilder<M>,

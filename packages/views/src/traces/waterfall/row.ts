@@ -109,7 +109,6 @@ const treeGuides = (h: HtmlBuilder<Message>, row: TreeRow, isExpanded: boolean):
 						{
 							size: "3xs",
 							tone: "muted",
-							mono: true,
 							numeric: true,
 							className: "shrink-0",
 							attributes: [h.Title(`Depth ${level}`)],
@@ -374,9 +373,7 @@ const locationLabel = (h: HtmlBuilder<Message>, row: TreeRow): ReadonlyArray<Htm
 	return [
 		h.span(
 			[
-				h.Class(
-					"ml-auto hidden shrink-0 pl-2 font-mono text-3xs tabular-nums @min-[640px]/row:inline",
-				),
+				h.Class("ml-auto hidden shrink-0 pl-2 font-mono text-3xs @min-[640px]/row:inline"),
 				h.Title(location.line === "" ? location.path : `${location.path}:${location.line}`),
 			],
 			[

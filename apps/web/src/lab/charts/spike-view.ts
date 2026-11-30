@@ -42,7 +42,7 @@ const swatch = (h: H, color: string, isDashed: boolean): Html =>
 	])
 
 const figure = (h: H, value: string): Html =>
-	h.span([h.Class("font-mono font-semibold text-foreground tabular-nums")], [value])
+	h.span([h.Class("font-semibold text-foreground tabular-nums")], [value])
 
 /** The stacked bar's body: the bucket, one row per service (the hovered one bold), the total. */
 const stackTooltipBody = (h: H, bucket: BucketTooltip, total: string, portal: Attribute<Message>): Html =>
@@ -131,15 +131,15 @@ const slotTooltipBody = (
 				h.Style({ "background-color": colorAt(slot.value) }),
 			]),
 			label,
-			h.span([h.Class("font-mono font-semibold tabular-nums")], [formatNumber(slot.value)]),
+			h.span([h.Class("font-semibold tabular-nums")], [formatNumber(slot.value)]),
 		],
 	)
 }
 
 const muted = (h: H, text: string): Html => h.span([h.Class("text-muted-foreground")], [text])
-const mono = (h: H, text: string): Html => h.span([h.Class("font-mono font-semibold tabular-nums")], [text])
+const bold = (h: H, text: string): Html => h.span([h.Class("font-semibold tabular-nums")], [text])
 const keyValue = (h: H, label: string, value: string, className: string): Html =>
-	h.div([h.Class(className)], [muted(h, label), mono(h, value)])
+	h.div([h.Class(className)], [muted(h, label), bold(h, value)])
 
 /** The box plot's body: the operation, then its outlier or its five-number summary. */
 const boxTooltipBody = (h: H, bucket: BucketTooltip, portal: Attribute<Message>): Html => {
@@ -148,7 +148,7 @@ const boxTooltipBody = (h: H, bucket: BucketTooltip, portal: Attribute<Message>)
 		[bucket.heading],
 	)
 	const row = (label: string, value: string, className: string) =>
-		h.div([h.Key(label), h.Class(className)], [muted(h, label), figure(h, value)])
+		h.div([h.Key(label), h.Class(className)], [muted(h, label), bold(h, value)])
 	const base = "flex w-full items-center justify-between gap-3 leading-none"
 	if (bucket.highlighted === undefined)
 		return h.div(
@@ -185,7 +185,7 @@ const bucketBody = (h: H, arm: string, bucket: BucketTooltip, portal: Attribute<
 				[
 					h.div(
 						[h.Class("flex items-center gap-2")],
-						[swatch(h, first?.color ?? "", false), mono(h, first?.label ?? "")],
+						[swatch(h, first?.color ?? "", false), bold(h, first?.label ?? "")],
 					),
 					muted(h, first?.value ?? ""),
 					muted(h, bucket.heading),
@@ -199,7 +199,7 @@ const bucketBody = (h: H, arm: string, bucket: BucketTooltip, portal: Attribute<
 						[
 							swatch(h, first?.color ?? "", false),
 							muted(h, first?.label ?? ""),
-							mono(h, first?.value ?? ""),
+							bold(h, first?.value ?? ""),
 						],
 					)
 				: h.div(

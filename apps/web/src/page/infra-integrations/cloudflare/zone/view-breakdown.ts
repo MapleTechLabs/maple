@@ -157,9 +157,7 @@ const table = (
 							),
 							h.div(
 								[
-									h.Class(
-										"w-28 text-right font-mono text-xs tabular-nums text-foreground-soft",
-									),
+									h.Class("w-28 text-right text-xs tabular-nums text-foreground-soft"),
 									h.Title(`${formatPercent(row.share)} of listed requests`),
 								],
 								[formatNumber(row.requests)],
@@ -168,7 +166,7 @@ const table = (
 								[
 									h.Class(
 										cn(
-											"w-24 text-right font-mono text-xs tabular-nums",
+											"w-24 text-right text-xs tabular-nums",
 											errorRateClass(row.errorRate),
 										),
 									),
@@ -178,7 +176,7 @@ const table = (
 							h.div(
 								[
 									h.Class(
-										"hidden w-24 text-right font-mono text-xs tabular-nums text-foreground-soft md:block",
+										"hidden w-24 text-right text-xs tabular-nums text-foreground-soft md:block",
 									),
 								],
 								[formatBytes(row.bytes)],

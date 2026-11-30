@@ -97,9 +97,7 @@ export const tableTitle = (h: H, options: Readonly<{ title: string; count?: numb
 		scope:
 			options.count === undefined
 				? undefined
-				: typography(h, { size: "2xs", tone: "subtle", mono: true, numeric: true }, [
-						String(options.count),
-					]),
+				: typography(h, { size: "2xs", tone: "subtle", numeric: true }, [String(options.count)]),
 		action: options.action,
 	})
 

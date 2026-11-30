@@ -34,7 +34,7 @@ export const keyValueLabelOverlineStyles =
 export const keyValueValueStyles =
 	"flex min-w-0 items-center gap-1 text-foreground in-data-[layout=split]:justify-end in-data-[layout=split]:text-right"
 
-export const keyValueValueMonoStyles = "font-mono tabular-nums"
+export const keyValueValueMonoStyles = "font-mono"
 
 export const keyValueValueWrapStyles = "min-w-0 break-words"
 

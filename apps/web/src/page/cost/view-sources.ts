@@ -216,9 +216,7 @@ const sourceRow = (
 				hstack(h, { gap: "2", wrap: true, justify: "between", className: "gap-y-1" }, [
 					hstack(h, { gap: "2", wrap: true }, [
 						typography(h, { size: "sm", weight: "medium" }, [provider.name]),
-						typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
-							accountOf(source),
-						]),
+						typography(h, { size: "xs", tone: "muted", mono: true }, [accountOf(source)]),
 						badge(h, { variant: status.variant, size: "sm" }, [status.label]),
 					]),
 					...(options.showsActions

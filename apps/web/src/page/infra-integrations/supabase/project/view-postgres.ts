@@ -165,7 +165,6 @@ const queriesBody = (h: H, insights: SupabaseProjectInsights, clock: Clock): Htm
 								{
 									size: "2xs",
 									tone: "foreground",
-									mono: true,
 									numeric: true,
 									className: "shrink-0",
 								},

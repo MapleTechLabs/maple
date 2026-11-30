@@ -100,10 +100,7 @@ const eventRow = (h: H, model: Model, event: SpanEventData, index: number): Html
 	const eventId = `event:${index}`
 	const described = describeSpanEvent(event)
 	const offset = h.span(
-		[
-			h.Class("w-20 shrink-0 font-mono text-3xs tabular-nums text-muted-foreground"),
-			h.Title(event.timestamp),
-		],
+		[h.Class("w-20 shrink-0 text-3xs tabular-nums text-muted-foreground"), h.Title(event.timestamp)],
 		[formatEventOffset(event.offsetMs)],
 	)
 	if (described.kind === "event") {

@@ -91,7 +91,7 @@ const incidentRow = <M>(h: HtmlBuilder<M>, incident: ErrorIncidentDocument, cloc
 		tableCell(
 			h,
 			[formatNumber(incident.occurrenceCount)],
-			typographyClass({ mono: true, numeric: true, className: "text-right" }),
+			typographyClass({ numeric: true, className: "text-right" }),
 		),
 	])
 }
@@ -242,7 +242,7 @@ const occurrenceRow = <M>(
 			tableCell(
 				h,
 				[formatDuration(trace.durationMicros / 1000)],
-				typographyClass({ mono: true, numeric: true, className: "text-right whitespace-nowrap" }),
+				typographyClass({ numeric: true, className: "text-right whitespace-nowrap" }),
 			),
 			tableCell(
 				h,
@@ -265,7 +265,6 @@ const occurrenceRow = <M>(
 										size: "2xs",
 										tone: "muted",
 										mono: true,
-										numeric: true,
 									}),
 									"group-hover/occurrence:border-primary-a4 group-hover/occurrence:bg-primary-a2 group-hover/occurrence:text-primary",
 									STRETCHED_LINK,

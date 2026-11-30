@@ -72,9 +72,7 @@ const patternRow = (h: HtmlBuilder<Message>, pattern: LogPattern, share: number)
 												weight: "semibold",
 												numeric: true,
 												className: "uppercase",
-												attributes: [
-													h.Style({ color: getSeverityInk(entry.name) }),
-												],
+												attributes: [h.Style({ color: getSeverityInk(entry.name) })],
 											},
 											[entry.name, " ", entry.count.toLocaleString()],
 										),
@@ -123,7 +121,7 @@ const patternRow = (h: HtmlBuilder<Message>, pattern: LogPattern, share: number)
 
 const shareColumn = (h: HtmlBuilder<Message>, count: number, percent: number): Html =>
 	vstack(h, { gap: "1", align: "end", className: "w-28 shrink-0" }, [
-		typography(h, { size: "xs", mono: true, numeric: true }, [count.toLocaleString()]),
+		typography(h, { size: "xs", numeric: true }, [count.toLocaleString()]),
 		hstack(h, { gap: "1.5", className: "w-full" }, [
 			h.div(
 				[h.Class("h-1 flex-1 overflow-hidden rounded-full bg-muted")],

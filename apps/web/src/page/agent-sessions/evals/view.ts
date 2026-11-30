@@ -48,9 +48,7 @@ const head = (h: H): Html =>
 	])
 
 const figure = (h: H, value: string, className: string): Html =>
-	typography(h, { size: "xs", mono: true, numeric: true, align: "right", tone: "muted", className }, [
-		value,
-	])
+	typography(h, { size: "xs", numeric: true, align: "right", tone: "muted", className }, [value])
 
 const cells = (h: H, row: AiEvaluatorSummary, inputs: EvaluatorsTableInputs): ReadonlyArray<Html> => [
 	typography(
@@ -69,7 +67,6 @@ const cells = (h: H, row: AiEvaluatorSummary, inputs: EvaluatorsTableInputs): Re
 		h,
 		{
 			size: "xs",
-			mono: true,
 			numeric: true,
 			align: "right",
 			tone: "foreground",
@@ -81,7 +78,6 @@ const cells = (h: H, row: AiEvaluatorSummary, inputs: EvaluatorsTableInputs): Re
 		h,
 		{
 			size: "xs",
-			mono: true,
 			numeric: true,
 			align: "right",
 			tone: passRateTone(row),
@@ -94,7 +90,6 @@ const cells = (h: H, row: AiEvaluatorSummary, inputs: EvaluatorsTableInputs): Re
 		h,
 		{
 			size: "xs",
-			mono: true,
 			numeric: true,
 			align: "right",
 			tone: row.errorCount > 0 ? "warning" : "subtle",
@@ -120,7 +115,7 @@ const cells = (h: H, row: AiEvaluatorSummary, inputs: EvaluatorsTableInputs): Re
 		nowMs: inputs.nowMs,
 		timeZone: inputs.timeZone,
 		className:
-			"hidden w-24 shrink-0 text-right font-mono text-2xs tabular-nums text-foreground-subtle @min-[720px]/panel:block",
+			"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[720px]/panel:block",
 	}),
 	hstack(h, { justify: "end", as: "span", className: "w-3.5 shrink-0 text-foreground-subtle" }, [
 		icon(h, "ChevronRightIcon", { size: 14, attributes: [h.AriaHidden(true)] }),

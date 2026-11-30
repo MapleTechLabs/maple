@@ -251,19 +251,15 @@ const openIncidentRow = <M>(
 				]),
 			],
 		),
-		typography(
-			h,
-			{ size: "xs", mono: true, numeric: true, className: cn("whitespace-nowrap", INCIDENT_FIGURE) },
-			[
-				isHeld
-					? typography(h, { tone: "muted" }, ["no data"])
-					: h.span([h.Class(tone)], [incidentValues(incident).now]),
-				...(incidentValues(incident).threshold === null
-					? []
-					: [typography(h, { tone: "muted" }, [" / ", incidentValues(incident).threshold])]),
-			],
-		),
-		typography(h, { size: "xs", mono: true, numeric: true, className: INCIDENT_FIGURE }, [
+		typography(h, { size: "xs", numeric: true, className: cn("whitespace-nowrap", INCIDENT_FIGURE) }, [
+			isHeld
+				? typography(h, { tone: "muted" }, ["no data"])
+				: h.span([h.Class(tone)], [incidentValues(incident).now]),
+			...(incidentValues(incident).threshold === null
+				? []
+				: [typography(h, { tone: "muted" }, [" / ", incidentValues(incident).threshold])]),
+		]),
+		typography(h, { size: "xs", numeric: true, className: INCIDENT_FIGURE }, [
 			// Without its column heading a phone names the age.
 			typography(h, { tone: "muted", className: "@min-[680px]/inbox:hidden" }, ["open "]),
 			formatAlertDuration(incident.firstTriggeredAt, msIso(now)),
@@ -590,7 +586,7 @@ const headroomRow = <M>(h: HtmlBuilder<M>, row: RuleHeadroom, now: number): Html
 				],
 			),
 			h.span(
-				[h.Class("truncate text-right font-mono text-xs tabular-nums")],
+				[h.Class("truncate text-right text-xs tabular-nums")],
 				[
 					h.span(valueTone === undefined ? [] : [h.Class(valueTone)], [ruleValue(rule, row.value)]),
 					typography(h, { tone: "muted" }, [

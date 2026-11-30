@@ -124,7 +124,7 @@ export const anomalyRow = <M>(h: HtmlBuilder<M>, options: AnomalyRowOptions<M>):
 				[
 					h.Class(
 						cn(
-							"relative z-10 w-28 shrink-0 whitespace-nowrap text-right font-mono text-xs tabular-nums",
+							"relative z-10 w-28 shrink-0 whitespace-nowrap text-right text-xs tabular-nums",
 							isLive ? tone.text : "text-muted-foreground",
 						),
 					),
@@ -137,7 +137,7 @@ export const anomalyRow = <M>(h: HtmlBuilder<M>, options: AnomalyRowOptions<M>):
 			h.span(
 				[
 					h.Class(
-						"relative z-10 hidden w-44 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground lg:inline-block",
+						"relative z-10 hidden w-44 shrink-0 text-right text-xs tabular-nums text-muted-foreground lg:inline-block",
 					),
 				],
 				[

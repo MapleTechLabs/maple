@@ -19,10 +19,7 @@ export const panelLink = <M>(h: HtmlBuilder<M>, href: string, label: string): Ht
 	textLink(h, { size: "2xs", href, tone: "muted" }, [`${label} →`])
 
 export const panelMeta = <M>(h: HtmlBuilder<M>, text: string, className?: string): Html =>
-	h.span(
-		[h.Class(cn(typographyClass({ size: "2xs", tone: "muted", mono: true, numeric: true }), className))],
-		[text],
-	)
+	h.span([h.Class(cn(typographyClass({ size: "2xs", tone: "muted", numeric: true }), className))], [text])
 
 export const rowsLoading = <M>(h: HtmlBuilder<M>, count: number): Html =>
 	h.div(

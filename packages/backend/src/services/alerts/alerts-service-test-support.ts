@@ -142,8 +142,11 @@ export function makeWarehouseStub(state: {
 	logsAggregateRows?: ReadonlyArray<Record<string, unknown>>
 	logsAggregateByServiceRows?: ReadonlyArray<Record<string, unknown>>
 	rawQueryRows?: ReadonlyArray<Record<string, unknown>>
+	/** Runs before each query answers: lets a test interleave other work mid-evaluation. */
+	beforeQuery?: () => Effect.Effect<void>
 }): WarehouseQueryServiceApi {
-	const succeedRows = (rows: ReadonlyArray<Record<string, unknown>>) => Effect.succeed(rows)
+	const succeedRows = (rows: ReadonlyArray<Record<string, unknown>>) =>
+		state.beforeQuery === undefined ? Effect.succeed(rows) : Effect.as(state.beforeQuery(), rows)
 
 	// All alert queries now go through sqlQuery (raw SQL via CH query engine).
 	// Route the response based on what data is configured in the test state.

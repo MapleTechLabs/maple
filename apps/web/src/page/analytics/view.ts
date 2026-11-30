@@ -181,6 +181,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: "Web analytics",
+					description: "Visitors, pages, referrers, AI traffic and search results for your sites.",
 					gap: "lg",
 					filters:
 						tabOf(model.search) === "search" ? searchEventRail(h, model) : filtersRail(h, model),

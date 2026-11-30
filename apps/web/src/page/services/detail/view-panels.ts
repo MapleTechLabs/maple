@@ -95,7 +95,7 @@ export const topOperationsPanel = (h: H, model: Model, theme: ThemeColors | null
 											gap: "3",
 											align: "center",
 											as: "span",
-											className: "relative shrink-0 font-mono text-2xs tabular-nums",
+											className: "relative shrink-0 text-2xs tabular-nums",
 										},
 										[
 											typography(h, { tone: "foreground" }, [

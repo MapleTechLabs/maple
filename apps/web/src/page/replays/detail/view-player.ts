@@ -563,7 +563,7 @@ export const replayControls = (h: H, model: Model, isDetached: boolean): Html =>
 						{
 							gap: "1",
 							align: "center",
-							className: "shrink-0 font-mono text-xs tabular-nums text-muted-foreground",
+							className: "shrink-0 text-xs tabular-nums text-muted-foreground",
 						},
 						[
 							typography(h, { tone: "foreground" }, [formatClock(playhead.currentMs)]),

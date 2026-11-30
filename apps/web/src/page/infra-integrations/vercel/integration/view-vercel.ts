@@ -346,7 +346,6 @@ const receivesSection = (h: H, model: Model, status: VercelIntegrationStatus): H
 								h,
 								{
 									size: "xs",
-									mono: true,
 									numeric: true,
 									className: "w-20 shrink-0 text-right",
 									attributes: [h.Role("cell")],

@@ -204,7 +204,6 @@ export const linkedIssueCard = (
 										size: "xs",
 										tone: "muted",
 										mono: true,
-										numeric: true,
 									}),
 								),
 							],

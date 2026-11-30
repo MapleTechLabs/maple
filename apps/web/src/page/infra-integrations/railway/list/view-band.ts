@@ -81,7 +81,7 @@ export const railwayFleetBand = <M>(h: HtmlBuilder<M>, inputs: FleetBandInputs):
 				{ gap: "2", justify: "center", className: "w-full px-4 py-3 md:w-[26rem] md:shrink-0" },
 				[
 					hstack(h, { gap: "1.5", align: "baseline", as: "span" }, [
-						typography(h, { size: "base", weight: "semibold", mono: true, numeric: true }, [
+						typography(h, { size: "base", weight: "semibold", numeric: true }, [
 							formatBytes(total),
 						]),
 						typography(h, { size: "2xs", tone: "muted" }, [

@@ -53,11 +53,9 @@ const userList = (h: H, users: ErrorIssueAffectedUsersResponse["users"], search:
 						),
 					],
 				),
-				typography(
-					h,
-					{ size: "2xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" },
-					[formatNumber(user.hits)],
-				),
+				typography(h, { size: "2xs", tone: "muted", numeric: true, className: "shrink-0" }, [
+					formatNumber(user.hits),
+				]),
 			]),
 		),
 	)

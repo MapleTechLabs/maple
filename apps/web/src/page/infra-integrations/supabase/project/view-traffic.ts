@@ -27,10 +27,7 @@ const STATUS_COLORS = resolveSeriesColors([...STATUS_CLASSES])
 
 const total = (h: H, value: string, label: string, className?: string): Html =>
 	vstack(h, { gap: "0.5", align: "end" }, [
-		h.span(
-			[h.Class(cn("font-mono text-lg font-semibold tabular-nums text-foreground", className))],
-			[value],
-		),
+		h.span([h.Class(cn("text-lg font-semibold tabular-nums text-foreground", className))], [value]),
 		typography(h, { size: "2xs", tone: "muted" }, [label]),
 	])
 
@@ -133,15 +130,12 @@ const topPathsList = (h: H, paths: SupabaseApiTopPathsResponse): Html =>
 								[h.Class("min-w-0 flex-1 truncate font-mono"), h.Title(path.path)],
 								[path.path],
 							),
-							h.span(
-								[h.Class("w-20 text-right font-mono tabular-nums")],
-								[formatNumber(path.requests)],
-							),
+							h.span([h.Class("w-20 text-right tabular-nums")], [formatNumber(path.requests)]),
 							h.span(
 								[
 									h.Class(
 										cn(
-											"w-16 text-right font-mono tabular-nums",
+											"w-16 text-right tabular-nums",
 											path.errors5xx > 0
 												? "text-severity-error"
 												: "text-muted-foreground",
@@ -151,7 +145,7 @@ const topPathsList = (h: H, paths: SupabaseApiTopPathsResponse): Html =>
 								[`${formatNumber(path.errors5xx)} 5xx`],
 							),
 							h.span(
-								[h.Class("w-20 text-right font-mono tabular-nums text-muted-foreground")],
+								[h.Class("w-20 text-right tabular-nums text-muted-foreground")],
 								[formatLatency(path.p95OriginMs)],
 							),
 						],

@@ -470,7 +470,6 @@ const searchTable = <Row extends SearchMetrics>(
 						h,
 						{
 							size: "2xs",
-							mono: true,
 							numeric: true,
 							tone: "subtle",
 							className: "w-6 shrink-0 text-right max-sm:hidden",
@@ -489,7 +488,6 @@ const searchTable = <Row extends SearchMetrics>(
 				h,
 				{
 					size: "xs",
-					mono: true,
 					numeric: true,
 					tone: column.isQuiet(row)
 						? "subtle"

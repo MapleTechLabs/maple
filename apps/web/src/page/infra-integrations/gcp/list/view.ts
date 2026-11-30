@@ -304,11 +304,9 @@ const projectsStrip = (
 									className: "ml-auto whitespace-nowrap",
 								},
 								[
-									typography(
-										h,
-										{ size: "2xs", tone: "foreground", mono: true, numeric: true },
-										[formatPercentColumn(fraction)],
-									),
+									typography(h, { size: "2xs", tone: "foreground", numeric: true }, [
+										formatPercentColumn(fraction),
+									]),
 									typography(h, { size: "3xs", tone: "muted" }, [shareUnit]),
 								],
 							),

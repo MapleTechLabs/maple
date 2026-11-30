@@ -119,7 +119,7 @@ const podsSection = (
 			sectionHeading(h, {
 				title: "The pods behind this service",
 				hint: "worst first, by peak saturation",
-				actions: typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true }, [
+				actions: typography(h, { size: "2xs", tone: "muted", numeric: true }, [
 					totalPods > pods.length
 						? `Top ${pods.length} of ${formatNumber(totalPods)}`
 						: countLabel(totalPods, "pod"),
@@ -370,6 +370,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			dashboardPage(
 				h,
 				{
+					title: "Kubernetes",
+					description: "One service beside the nodes and pods it runs on, to tell its own faults from the cluster's.",
 					titleContent:
 						model.serviceName === null
 							? undefined

@@ -22,7 +22,7 @@ const STYLES = {
 	item: "inline-flex min-w-0 items-center gap-1.5",
 	swatch: "size-2",
 	label: "max-w-[24ch] truncate text-2xs text-muted-foreground",
-	value: "font-mono text-2xs text-foreground-soft tabular-nums",
+	value: "text-2xs text-foreground-soft tabular-nums",
 } as const
 
 const swatch = <M>(h: HtmlBuilder<M>, kind: SeriesLegendSwatch, color: string, size: string): Html => {

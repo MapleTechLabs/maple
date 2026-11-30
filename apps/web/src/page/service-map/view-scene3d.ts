@@ -244,7 +244,7 @@ const linkTags = <M>(
 				{
 					onClick: toMessage(Message.PickedNode({ nodeId: link.edge.target })),
 					label: `Inspect connection to ${labelOf(link.edge.target)}, ${rate}`,
-					className: `pointer-events-auto absolute top-0 left-0 flex cursor-pointer items-center border font-mono text-4xs leading-normal tabular-nums hover:border-current active:border-current focus-visible:outline-2 focus-visible:outline-ring focus-visible:ring-0 ${TAG_CLASS}`,
+					className: `pointer-events-auto absolute top-0 left-0 flex cursor-pointer items-center border text-4xs leading-normal tabular-nums hover:border-current active:border-current focus-visible:outline-2 focus-visible:outline-ring focus-visible:ring-0 ${TAG_CLASS}`,
 					attributes: [
 						h.Key(link.id),
 						h.Attribute(LABEL, link.id),

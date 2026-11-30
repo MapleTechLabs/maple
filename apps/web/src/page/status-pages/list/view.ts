@@ -415,7 +415,7 @@ const componentRow = (h: H, component: SummaryComponent): Html => {
 							}),
 				],
 			),
-			typography(h, { size: "xs", mono: true, numeric: true, tone: "muted", className: "text-right" }, [
+			typography(h, { size: "xs", numeric: true, tone: "muted", className: "text-right" }, [
 				uptime ?? "–",
 			]),
 			typography(
@@ -552,6 +552,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Status pages",
+			description: "Status pages, public or members only, that show which services are up.",
 			actions: hasPages(model) ? newPageButton(h, model, "New status page") : undefined,
 		},
 		[

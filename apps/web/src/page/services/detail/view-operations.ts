@@ -86,7 +86,7 @@ const operationRow = (
 			barCell(
 				h,
 				{ value: op.estimatedSpanCount, max: context.maxCalls, tone: "calls" },
-				typography(h, { size: "xs", tone: "foreground", mono: true, numeric: true }, [
+				typography(h, { size: "xs", tone: "foreground", numeric: true }, [
 					...(op.estimatedSpanCount > op.spanCount ? ["~"] : []),
 					formatRate(callsPerSecond(op.estimatedSpanCount, context.seconds)),
 				]),

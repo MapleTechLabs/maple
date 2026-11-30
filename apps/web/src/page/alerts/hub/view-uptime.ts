@@ -211,7 +211,7 @@ const latencyCells = (h: H, monitor: UptimeMonitor): ReadonlyArray<Html> => {
 			[
 				h.Class(
 					cn(
-						typographyClass({ size: "xs", mono: true, numeric: true, className: "text-right" }),
+						typographyClass({ size: "xs", numeric: true, className: "text-right" }),
 						WIDE_ONLY,
 						column.key === "p50" ? "text-foreground" : "text-muted-foreground",
 					),
@@ -276,7 +276,7 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number): 
 						[h.Class(cn("min-w-0", WIDE_ONLY))],
 						[recentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused })],
 					),
-					typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }, [
+					typography(h, { size: "xs", numeric: true, className: "text-right" }, [
 						isPaused ? "–" : formatShare(uptimeShare(recent)),
 					]),
 					...latencyCells(h, monitor),

@@ -99,7 +99,7 @@ const volumeCell = (h: H, model: Model, member: BillingAccountOrg): Html =>
 		onLoading: () => skeleton(h, "h-3.5 w-20"),
 		onFailure: () => typography(h, { size: "sm", tone: "muted" }, [EMPTY_VALUE]),
 		onData: (usage) => {
-			return typography(h, { size: "sm", mono: true, numeric: true }, [
+			return typography(h, { size: "sm", numeric: true }, [
 				Option.match(
 					Arr.findFirst(usage.orgs, (org) => org.orgId === member.orgId),
 					{ onNone: () => EMPTY_VALUE, onSome: volumeLabel },

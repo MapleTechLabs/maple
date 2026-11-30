@@ -32,7 +32,7 @@ const changed = (field: AddressField) => (value: string) => Message.ChangedField
 export const taxIdValue = <M>(h: HtmlBuilder<M>, taxId: BillingTaxId): Html => {
 	const verification = verificationBadge(taxId.verificationStatus)
 	return hstack(h, { gap: "3", shrink: true, as: "span" }, [
-		typography(h, { mono: true, numeric: true }, [taxId.value]),
+		typography(h, { mono: true }, [taxId.value]),
 		typography(h, { tone: "muted", truncate: true }, [taxIdLabel(taxId.type)]),
 		...(verification === null
 			? []

@@ -41,9 +41,9 @@ const itemText = (h: H, row: ZoneRow): ReadonlyArray<Html | string> => [
 								h.span([h.Class("text-foreground-faint")], [` · ${row.region}`]),
 							],
 			),
-			h.span([h.Class("shrink-0 font-mono text-2xs tabular-nums text-foreground-soft")], [row.clock]),
+			h.span([h.Class("shrink-0 text-2xs tabular-nums text-foreground-soft")], [row.clock]),
 			h.span(
-				[h.Class("w-14 shrink-0 text-right font-mono text-3xs tabular-nums text-foreground-subtle")],
+				[h.Class("w-14 shrink-0 text-right text-3xs tabular-nums text-foreground-subtle")],
 				[row.offset],
 			),
 		],

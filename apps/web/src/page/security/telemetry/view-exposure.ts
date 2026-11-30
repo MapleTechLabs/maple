@@ -16,6 +16,7 @@ import { errorState } from "@maple/views/ui/error-state"
 import { type IconName, icon } from "@maple/views/ui/icon"
 import { inlineCode } from "@maple/views/ui/inline-code"
 import { panel, panelHeader } from "@maple/views/ui/panel"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
 import { textLink } from "@maple/views/ui/text-link"
@@ -157,10 +158,7 @@ const exposedPanel = (h: H, clock: Clock, rows: Exposure["exposed"], capped: boo
 							tableCell(
 								h,
 								[count(row.requests)],
-								cn(
-									typographyClass({ mono: true, numeric: true, className: "text-right" }),
-									WIDE_COLUMN,
-								),
+								cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 							),
 							tableCell(h, [lastSeen(h, clock, row.lastSeen)], WIDE_COLUMN),
 							tableCell(
@@ -240,9 +238,9 @@ const catchAllPanel = (h: H, services: ReadonlyArray<CatchAllService>): Html =>
 			{ as: "ul", bordered: false, className: "px-4 pb-2 text-sm" },
 			Arr.map(services, (entry) =>
 				hstack(h, { gap: "4", align: "center", justify: "between", as: "li", className: "py-2" }, [
-					typography(h, { weight: "medium" }, [entry.service]),
+					serviceLabel(h, { serviceName: entry.service, weight: "medium" }),
 					hstack(h, { gap: "4", as: "span" }, [
-						typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+						typography(h, { size: "xs", tone: "muted", numeric: true }, [
 							`${entry.answered} of ${entry.probed} sensitive probe paths answered`,
 						]),
 						...(entry.sampleTraceId === ""
@@ -277,7 +275,7 @@ const answeredCell = (h: H, row: CategoryRow): Html => {
 		[
 			h.Class(
 				cn(
-					"inline-flex items-center justify-end gap-1.5 font-mono tabular-nums",
+					"inline-flex items-center justify-end gap-1.5 tabular-nums",
 					isAlarming ? "text-severity-error" : "text-muted-foreground",
 				),
 			),
@@ -314,16 +312,13 @@ const categoriesPanel = (h: H, rows: ReadonlyArray<CategoryRow>): Html =>
 							tableCell(
 								h,
 								[count(row.requests)],
-								typographyClass({ mono: true, numeric: true, className: "text-right" }),
+								typographyClass({ numeric: true, className: "text-right" }),
 							),
 							tableCell(h, [answeredCell(h, row)], "text-right"),
 							tableCell(
 								h,
 								[String(row.services)],
-								cn(
-									typographyClass({ mono: true, numeric: true, className: "text-right" }),
-									WIDE_COLUMN,
-								),
+								cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 							),
 							tableCell(
 								h,
@@ -451,15 +446,12 @@ const sourcesPanel = (h: H, clock: Clock, sources: Exposure["sources"]): Html =>
 							tableCell(
 								h,
 								[count(source.requests)],
-								typographyClass({ mono: true, numeric: true, className: "text-right" }),
+								typographyClass({ numeric: true, className: "text-right" }),
 							),
 							tableCell(
 								h,
 								[String(source.signatures)],
-								cn(
-									typographyClass({ mono: true, numeric: true, className: "text-right" }),
-									WIDE_COLUMN,
-								),
+								cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 							),
 							tableCell(h, [lastSeen(h, clock, source.lastSeen)], WIDE_COLUMN),
 						],

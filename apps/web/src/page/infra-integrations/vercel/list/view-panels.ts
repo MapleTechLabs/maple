@@ -131,7 +131,6 @@ const aiGatewayBody = (h: H, data: VercelAiGatewayResponse): ReadonlyArray<Html>
 							{
 								size: "xs",
 								tone: "soft",
-								mono: true,
 								numeric: true,
 								className: "w-16 shrink-0 text-right",
 							},
@@ -226,7 +225,6 @@ const vitalRows = (h: H, data: VercelSpeedInsightsResponse): ReadonlyArray<Html>
 								{
 									size: "xs",
 									tone: "foreground",
-									mono: true,
 									numeric: true,
 									className: "w-16 shrink-0",
 								},

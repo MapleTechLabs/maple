@@ -116,7 +116,7 @@ export const typeAndStackSection = <M>(h: HtmlBuilder<M>): Html =>
 		vstack(h, { gap: "2", className: "max-w-md" }, [
 			typography(h, { size: "sm", weight: "medium", tone: "foreground" }, ["checkout-api"]),
 			typography(h, { size: "xs", tone: "muted" }, ["Meta: 1.2k requests in this window"]),
-			typography(h, { size: "2xs", tone: "subtle", mono: true, numeric: true }, ["4bf92f35 · 12.4ms"]),
+			typography(h, { size: "2xs", tone: "subtle", mono: true }, ["4bf92f35 · 12.4ms"]),
 			typography(h, { size: "xs", tone: "error" }, ["Couldn't load the service map"]),
 		]),
 		hstack(h, { gap: "2", wrap: true }, [
@@ -126,7 +126,7 @@ export const typeAndStackSection = <M>(h: HtmlBuilder<M>): Html =>
 		]),
 		hstack(h, { gap: "3", justify: "between", className: "max-w-md" }, [
 			typography(h, { size: "sm", truncate: true }, ["A long label that truncates before the value"]),
-			typography(h, { size: "sm", mono: true, numeric: true }, ["98.2%"]),
+			typography(h, { size: "sm", numeric: true }, ["98.2%"]),
 		]),
 	])
 

@@ -38,8 +38,8 @@ export type SidebarInput = Readonly<{
 const row = (h: H, label: string, children: ReadonlyArray<Html | string>, title?: string): Html =>
 	detailRailRow(h, { label, title }, children)
 
-const mono = (h: H, value: string, className: string): Html =>
-	h.span([h.Class(cn(typographyClass({ size: "sm", mono: true, numeric: true }), className))], [value])
+const figure = (h: H, value: string, className: string): Html =>
+	h.span([h.Class(cn(typographyClass({ size: "sm", numeric: true }), className))], [value])
 
 /** Resolve the anomaly, and link it to an error issue or take the link away. */
 const actionsGroup = (h: H, input: SidebarInput): Html => {
@@ -167,13 +167,13 @@ export const anomalySidebar = (h: H, input: SidebarInput): Html => {
 		]),
 		detailRailGroup(h, "Values", [
 			row(h, "Observed", [
-				mono(h, fmt(incident.lastObservedValue), live ? tone.text : "text-foreground"),
+				figure(h, fmt(incident.lastObservedValue), live ? tone.text : "text-foreground"),
 			]),
-			row(h, "At open", [mono(h, fmt(incident.openedValue), "text-muted-foreground")]),
-			row(h, "Baseline", [mono(h, fmt(incident.baselineMedian), "text-muted-foreground")]),
-			row(h, "Threshold", [mono(h, fmt(incident.thresholdValue), "text-muted-foreground")]),
-			row(h, "Deviation", [mono(h, dev.label, live ? tone.text : "text-foreground")]),
-			row(h, "Samples", [mono(h, formatNumber(incident.lastSampleCount), "text-muted-foreground")]),
+			row(h, "At open", [figure(h, fmt(incident.openedValue), "text-muted-foreground")]),
+			row(h, "Baseline", [figure(h, fmt(incident.baselineMedian), "text-muted-foreground")]),
+			row(h, "Threshold", [figure(h, fmt(incident.thresholdValue), "text-muted-foreground")]),
+			row(h, "Deviation", [figure(h, dev.label, live ? tone.text : "text-foreground")]),
+			row(h, "Samples", [figure(h, formatNumber(incident.lastSampleCount), "text-muted-foreground")]),
 		]),
 		...(incident.fingerprints.length > 1
 			? [

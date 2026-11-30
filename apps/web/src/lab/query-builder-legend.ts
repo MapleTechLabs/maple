@@ -59,7 +59,7 @@ const statCells = <M>(h: HtmlBuilder<M>, stats: SeriesStats | null, unit: string
 					[
 						h.Class(
 							cn(
-								"px-2 text-right font-mono tabular-nums text-foreground-subtle last:pr-0",
+								"px-2 text-right tabular-nums text-foreground-subtle last:pr-0",
 								column.className,
 							),
 						),
@@ -67,7 +67,7 @@ const statCells = <M>(h: HtmlBuilder<M>, stats: SeriesStats | null, unit: string
 					column.field === "last" ? [stats === null ? EMPTY_VALUE : "0"] : [],
 				)
 			: h.td(
-					[h.Class(cn("px-2 text-right font-mono tabular-nums last:pr-0", column.className))],
+					[h.Class(cn("px-2 text-right tabular-nums last:pr-0", column.className))],
 					[formatValueByUnit(stats[column.field], unit)],
 				),
 	)

@@ -219,7 +219,7 @@ const tracedPanel = (h: H, service: TracedService | null, kind: AwsInfraKindId, 
 							{
 								align: "center",
 								wrap: true,
-								className: "gap-x-6 gap-y-2 font-mono tabular-nums",
+								className: "gap-x-6 gap-y-2 tabular-nums",
 							},
 							[
 								h.span(

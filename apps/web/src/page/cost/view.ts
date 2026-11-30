@@ -402,6 +402,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: "Cloud cost",
+					description:
+						"Spend from the cloud and AI accounts you connected, by provider and service.",
 					// The rail filters the window's reads: it shows once there is cost to read.
 					filters: showsData(model) ? filtersRail(h, model) : undefined,
 					actions: headerActions(h, model),

@@ -166,7 +166,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						toFrame,
 					),
 					rightPanel: rightPanel(h, model),
-					gap: "lg",
+					gap: "md",
 				},
 				[
 					hero.body,

@@ -24,7 +24,7 @@ import { Message, type Model } from "./model"
 type H = HtmlBuilder<Message>
 
 const summary = (h: H, value: string, caption: string): ReadonlyArray<Html> => [
-	typography(h, { size: "sm", tone: "foreground", weight: "semibold", mono: true, numeric: true }, [value]),
+	typography(h, { size: "sm", tone: "foreground", weight: "semibold", numeric: true }, [value]),
 	typography(h, { size: "3xs", tone: "muted", mono: true }, [caption]),
 ]
 

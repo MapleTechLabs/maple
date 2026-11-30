@@ -3,11 +3,13 @@ import { OrgId } from "@maple/domain"
 import { Result, Schema, Array as Arr } from "effect"
 import * as Animation from "@foldkit/ui/animation"
 import {
+	all,
 	click,
 	Command,
 	expect as expectView,
 	Mount,
 	given,
+	nth,
 	role,
 	scene,
 	text,
@@ -393,7 +395,8 @@ describe("alerts hub, Uptime tab", () => {
 			{ update: pageUpdate, view },
 			given(withMonitors([])),
 			expectView(text("No uptime checks yet")).toExist(),
-			expectView(role("link", { name: "New monitor" })).toExist(),
+			expectView(nth(all.role("link", { name: "New monitor" }), 0)).toExist(),
+			expectView(nth(all.role("link", { name: "New monitor" }), 1)).not.toExist(),
 		)
 		const asMember = pageUpdate(
 			withMonitors(THREE),

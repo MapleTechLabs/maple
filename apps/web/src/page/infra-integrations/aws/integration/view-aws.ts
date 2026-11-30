@@ -760,7 +760,7 @@ const connectionRow = (
 		integration: null,
 		brand: BRAND,
 		title: connection.account_id,
-		titleClassName: typographyClass({ mono: true, numeric: true }),
+		titleClassName: typographyClass({ mono: true }),
 		badge: badge(h, { variant: CONDITION_VARIANT[condition] }, [AWS_CONDITION_LABEL[condition]]),
 		summary: null,
 		body: [

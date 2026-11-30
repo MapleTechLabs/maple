@@ -15,6 +15,7 @@ import { emptyMessage } from "@maple/views/ui/empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { panel, panelHeader } from "@maple/views/ui/panel"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { skeletonList } from "@maple/views/ui/skeleton"
 import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
 import {
@@ -227,9 +228,9 @@ const exemplarTable = (
 								],
 							),
 						]),
-						numericTableCell(h, [typography(h, { mono: true, size: "xs" }, [format(row.value)])]),
+						numericTableCell(h, [typography(h, { numeric: true, size: "xs" }, [format(row.value)])]),
 						truncatedTableCell(h, [
-							typography(h, { size: "xs", truncate: true }, [row.serviceName]),
+							serviceLabel(h, { serviceName: row.serviceName, size: "xs" }),
 						]),
 						// The row links to its trace already; narrow screens drop the id.
 						tableCell(

@@ -40,7 +40,7 @@ const sharePercent = (value: number, total: number): number => (total <= 0 ? 0 :
 const clock = (h: H, label: string, value: string, className?: string): Html =>
 	hstack(h, { gap: "1.5", align: "baseline", as: "span" }, [
 		eyebrow(h, {}, [label]),
-		h.span([h.Class(cn("font-mono font-semibold text-xs tabular-nums", className))], [value]),
+		h.span([h.Class(cn("font-semibold text-xs tabular-nums", className))], [value]),
 	])
 
 const timeComposition = (h: H, summary: SessionSummary): Html => {
@@ -79,7 +79,7 @@ const timeComposition = (h: H, summary: SessionSummary): Html => {
 					attributes: [h.AriaHidden(true)],
 				}),
 				h.span([h.Class("min-w-0 flex-1 truncate text-xs")], [AGENT_TIME_LABEL[band.kind]]),
-				typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+				typography(h, { size: "xs", tone: "muted", numeric: true }, [
 					formatSessionDuration(band.ms),
 					" · ",
 					formatPercent(band.percent / 100),
@@ -179,7 +179,7 @@ const tokensSection = (h: H, summary: SessionSummary): Html => {
 								attributes: [h.AriaHidden(true)],
 							}),
 							h.span([h.Class("min-w-0 flex-1 truncate text-xs")], [bucket.label]),
-							typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+							typography(h, { size: "xs", tone: "muted", numeric: true }, [
 								formatNumber(summary.tokens[bucket.key]),
 							]),
 						]),

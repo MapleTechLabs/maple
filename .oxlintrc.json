@@ -90,6 +90,7 @@
 				"maple/hover-edge": "error",
 				"maple/font-weight-scale": "error",
 				"maple/no-legacy-utility": "error",
+				"maple/no-mono-numbers": "error",
 				"maple/no-off-grid-spacing": "error",
 				"maple/no-unknown-color-token": "error",
 				"maple/surface-washes": "error",

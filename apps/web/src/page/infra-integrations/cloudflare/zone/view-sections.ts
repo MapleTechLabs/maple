@@ -172,19 +172,11 @@ export const dnsSection = (
 									[row.queryName],
 								),
 								h.div(
-									[
-										h.Class(
-											"w-24 text-right font-mono text-xs tabular-nums text-foreground-soft",
-										),
-									],
+									[h.Class("w-24 text-right text-xs tabular-nums text-foreground-soft")],
 									[formatNumber(row.queries)],
 								),
 								h.div(
-									[
-										h.Class(
-											"w-28 text-right font-mono text-xs tabular-nums text-foreground-soft",
-										),
-									],
+									[h.Class("w-28 text-right text-xs tabular-nums text-foreground-soft")],
 									[
 										row.queries > 0
 											? formatPercent(row.nxdomain / row.queries)
@@ -294,7 +286,7 @@ export const securitySection = (
 									row.host,
 								),
 								cell(
-									"w-24 text-right font-mono text-xs tabular-nums text-foreground-soft",
+									"w-24 text-right text-xs tabular-nums text-foreground-soft",
 									formatNumber(row.events),
 								),
 							],

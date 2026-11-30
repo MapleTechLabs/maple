@@ -25,6 +25,7 @@ import { type Model, PEEK_CHART_HEIGHT, PEEK_METRICS, seriesId } from "./model"
 import type { Peek } from "./update"
 import { peekHeader } from "./view-header"
 import { hstack } from "@maple/views/ui/stack"
+import { typography } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 
 type H = HtmlBuilder<Message>
@@ -117,10 +118,12 @@ const peekFooter = (h: H, peek: Peek, timeSearch: TimeSearch, locale: string): H
 			hstack(h, { gap: "1.5" }, [
 				stepButton(h, "Previous pod", "ArrowUpIcon", peek.index > 0, -1),
 				stepButton(h, "Next pod", "ArrowDownIcon", peek.index < peek.count - 1, 1),
-				h.span(
-					[h.Class("ml-1 font-mono text-2xs tabular-nums text-muted-foreground")],
-					[(peek.index + 1).toLocaleString(locale), " of", " ", peek.count.toLocaleString(locale)],
-				),
+				typography(h, { size: "2xs", tone: "muted", numeric: true, className: "ml-1" }, [
+					(peek.index + 1).toLocaleString(locale),
+					" of",
+					" ",
+					peek.count.toLocaleString(locale),
+				]),
 				h.span(
 					[h.Class("ml-2 hidden items-center gap-1 text-2xs text-muted-foreground sm:inline-flex")],
 					[kbd(h, undefined, ["↑"]), kbd(h, undefined, ["↓"]), " walk the list"],

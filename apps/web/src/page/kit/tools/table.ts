@@ -180,8 +180,5 @@ export const shareCell = <M>(
 			fillClassName: options.tone.bar,
 			className: "hidden w-[60px] shrink-0 rounded-xs bg-muted @min-[560px]/panel:block",
 		}),
-		h.span(
-			[h.Class(cn("w-[46px] text-right font-mono text-xs tabular-nums", options.tone.text))],
-			[options.label],
-		),
+		h.span([h.Class(cn("w-[46px] text-right text-xs tabular-nums", options.tone.text))], [options.label]),
 	])

@@ -374,7 +374,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						isIconOnly: true,
 						label: "Reload",
 					}),
-					width: "settings",
 					gap: "md",
 				},
 				[
