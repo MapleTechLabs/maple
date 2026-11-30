@@ -129,6 +129,12 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
 				),
 				name: "Django",
 			},
+			{
+				name: "Apache Airflow",
+				hint: "Airflow 3 · DAG runs, task failures, scheduler metrics",
+				href: "/docs/guides/instrumentation-airflow",
+				icon: { mark: "apacheairflow" },
+			},
 		],
 	},
 	{
