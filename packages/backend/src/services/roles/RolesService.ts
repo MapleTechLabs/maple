@@ -11,6 +11,8 @@ import {
 	RoleMemberResponse,
 	RoleMembersResponse,
 	RoleNotFoundError,
+	OrgMemberResponse,
+	OrgMembersResponse,
 	type RoleKey,
 	type RoleRef,
 	RolesUnavailableError,
@@ -78,6 +80,8 @@ export interface MemberRoleChange {
 
 export interface RolesServiceApi {
 	readonly list: (tenant: RolesTenant) => Effect.Effect<RoleListResponse, RolesUnavailableError>
+	/** Every member with what their membership grants, for any member to name and pick people. */
+	readonly directory: (tenant: RolesTenant) => Effect.Effect<OrgMembersResponse, RolesUnavailableError>
 	readonly members: (
 		tenant: RolesTenant,
 		/** A custom role's id or a built-in role's name. */
@@ -225,6 +229,21 @@ const toMember = (holder: RoleMembership) =>
 		name: holder.name,
 		identifier: holder.identifier,
 		imageUrl: holder.imageUrl,
+	})
+
+// Grants as the session reads them: a built-in role's, or the codes an `org:custom` membership carries.
+const toDirectoryMember = (membership: RoleMembership) =>
+	new OrgMemberResponse({
+		userId: membership.userId,
+		name: membership.name,
+		identifier: membership.identifier,
+		imageUrl: membership.hasImage ? membership.imageUrl : null,
+		permissions: Policy.grantsOf(
+			[membership.role],
+			membership.role === Policy.CUSTOM_ROLE_CLERK_KEY
+				? Policy.customPermissionsFromMembershipMetadata(membership.metadata)
+				: undefined,
+		),
 	})
 
 /** How many holders a role's row shows as avatars before "+N". */
@@ -562,6 +581,12 @@ const make = Effect.gen(function* () {
 		})
 	})
 
+	const directory = Effect.fn("RolesService.directory")(function* (tenant: RolesTenant) {
+		yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
+		const memberships = yield* clerk.memberships(tenant.orgId)
+		return new OrgMembersResponse({ members: Arr.map(memberships, toDirectoryMember) })
+	})
+
 	const members = Effect.fn("RolesService.members")(function* (tenant: RolesTenant, roleKey: RoleKey) {
 		yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "maple.role.id": roleKey })
 		const { roles, memberships } = yield* readState(tenant.orgId)
@@ -764,6 +789,7 @@ const make = Effect.gen(function* () {
 
 	return {
 		list,
+		directory,
 		members,
 		create,
 		update,

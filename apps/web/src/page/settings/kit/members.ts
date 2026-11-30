@@ -1,8 +1,10 @@
+import type { RoleMemberResponse } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { alert, alertDescription } from "@maple/views/ui/alert"
 import { icon } from "@maple/views/ui/icon"
-import { Array as Arr, Option, Predicate } from "effect"
+import { Array as Arr, Effect, Option, Predicate } from "effect"
+import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { denialReason } from "../../kit/session-grants"
 
 interface MemberName {
@@ -23,15 +25,22 @@ export const memberDisplayName = (user: MemberName | null | undefined): string |
 	return fullName || user?.identifier || undefined
 }
 
+/** The organization's admins, read through the API: Clerk refuses the browser's list to most roles. */
+export const listAdmins = Effect.flatMap(MapleInternalApiClient, (client) =>
+	client.roles.members({ params: { roleId: "admin" } }),
+).pipe(Effect.map((response) => response.members))
+
 /** The first admin who is not the viewer: the notice never tells someone to ask themselves. */
 export const otherAdminName = (
-	admins: ReadonlyArray<{ readonly publicUserData?: (MemberName & { readonly userId?: string }) | null }>,
+	admins: ReadonlyArray<Pick<RoleMemberResponse, "userId" | "name" | "identifier">>,
 	viewerId: string | null | undefined,
 ): string | null =>
-	memberDisplayName(
-		Option.getOrUndefined(Arr.findFirst(admins, (admin) => admin.publicUserData?.userId !== viewerId))
-			?.publicUserData,
-	) ?? null
+	Option.getOrNull(
+		Option.map(
+			Arr.findFirst(admins, (admin) => admin.userId !== viewerId),
+			(admin) => admin.name || admin.identifier || null,
+		),
+	)
 
 /** The denial for `permission`, plus "Ask <name>." when an admin's name is known. */
 const adminOnlyNoticeText = (permission: Policy.Permission, adminName: string | null): string => {
