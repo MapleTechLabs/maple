@@ -18,7 +18,7 @@ import * as Menu from "@maple/views/ui/menu"
 import * as Select from "@maple/views/ui/select"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
-import { memberDisplayName, otherAdminName } from "../kit/members"
+import { listAdmins, memberDisplayName, otherAdminName } from "../kit/members"
 import {
 	builtInEntries,
 	builtInKeyOf,
@@ -63,11 +63,8 @@ export const FetchOrganization = Command.define("FetchMembersOrganization", {
 
 const FetchAdminName = Command.define("FetchMembersAdminName", {
 	messages: [Message.CompletedFetchAdminName],
-	execute: currentClerkOrganization.pipe(
-		Effect.flatMap((organization) =>
-			clerkTry("", () => organization.getMemberships({ role: ["org:admin"], pageSize: 2 })),
-		),
-		Effect.map((page) => otherAdminName(page.data, window.Clerk?.user?.id)),
+	execute: listAdmins.pipe(
+		Effect.map((admins) => otherAdminName(admins, window.Clerk?.user?.id)),
 		Effect.orElseSucceed(() => null),
 		Effect.map((name) => Message.CompletedFetchAdminName({ name })),
 	),
