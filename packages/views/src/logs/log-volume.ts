@@ -1,3 +1,4 @@
+import { trimSparseLeadingBuckets } from "@maple/web-data/warehouse/timeseries-utils"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { LogVolumeBucket } from "./log-source"
 
@@ -20,17 +21,25 @@ export const toVolumeBuckets = (points: ReadonlyArray<VolumePoint>): ReadonlyArr
 		return { bucket: point.bucket, counts: Rec.fromEntries(counts) }
 	})
 
-/** Every bucket start (ISO) from the window's first to its last, as the API's zero-fill spells them. */
+/**
+ * Every bucket start (ISO) from the window's first full bucket to its last, as the dashboard's
+ * volume read spells them (`firstFullBucketIso`): a partial leading bucket would draw a near-zero bar.
+ */
 const bucketTimeline = (startMs: number, endMs: number, bucketSeconds: number): ReadonlyArray<string> => {
 	const bucketMs = bucketSeconds * 1000
-	const first = Math.floor(startMs / bucketMs) * bucketMs
+	const first = Math.ceil(startMs / bucketMs) * bucketMs
 	const last = Math.floor(endMs / bucketMs) * bucketMs
 	return Arr.map(Arr.range(0, Math.max(0, Math.floor((last - first) / bucketMs))), (index) =>
 		new Date(first + index * bucketMs).toISOString(),
 	)
 }
 
-/** Raw `(bucket, severity, count)` rows grouped into zero-filled points over the window. */
+const totalOf = (point: VolumePoint) => Arr.reduce(Rec.values(point.series), 0, (sum, count) => sum + count)
+
+/**
+ * Raw `(bucket, severity, count)` rows grouped into zero-filled points over the window, with the
+ * sparse leading buckets the dashboard's read also trims (`trimSparseLeadingBuckets`).
+ */
 export const volumePointsOf = (
 	rows: ReadonlyArray<{ readonly bucketMs: number; readonly groupName: string; readonly count: number }>,
 	window: Readonly<{ startMs: number; endMs: number; bucketSeconds: number }>,
@@ -40,8 +49,9 @@ export const volumePointsOf = (
 		const bucket = new Date(row.bucketMs).toISOString()
 		series.set(bucket, { ...series.get(bucket), [row.groupName]: row.count })
 	})
-	return Arr.map(bucketTimeline(window.startMs, window.endMs, window.bucketSeconds), (bucket) => ({
+	const points = Arr.map(bucketTimeline(window.startMs, window.endMs, window.bucketSeconds), (bucket) => ({
 		bucket,
 		series: series.get(bucket) ?? {},
 	}))
+	return trimSparseLeadingBuckets(points, totalOf)
 }
