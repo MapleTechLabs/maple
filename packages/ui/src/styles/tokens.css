@@ -32,7 +32,8 @@
 	--muted-foreground: oklch(0.5 0.01 70);
 	--accent: oklch(0.955 0.004 80);
 	--accent-foreground: var(--foreground);
-	--destructive: oklch(0.577 0.245 27.325);
+	/* A deep, rich red rather than a neon one; white labels on it clear 5:1. */
+	--destructive: oklch(0.555 0.205 26);
 	--border: oklch(0.915 0.003 80);
 	--input: oklch(0.9 0.004 80);
 	--ring: oklch(0.62 0.01 75);
@@ -226,6 +227,11 @@
 	--success-foreground: var(--color-emerald-700);
 	--warning: var(--severity-warn);
 	--warning-foreground: var(--color-amber-700);
+	/* Tone alpha steps (the `-a1`..`-a3` washes and edges). A saturated tone mixed into a dark
+	   card turns muddy at the light theme's strength, so dark runs them lighter. */
+	--tone-a1: 6%;
+	--tone-a2: 12%;
+	--tone-a3: 24%;
 	/* A control's 1px highlight: a shade under it in light, a line of light over it in dark. */
 	--control-highlight: 0 1px oklch(0 0 0 / 4%);
 	/* Text and glyphs on a saturated fill (destructive buttons, severity chips, method badges). */
@@ -233,7 +239,7 @@
 	/* A destructive or error fill that carries an `--on-fill` label (a solid badge, an error bar). */
 	--destructive-solid: var(--destructive);
 	/* The dim behind a dialog, sheet or command palette. */
-	--scrim: oklch(0 0 0 / 32%);
+	--scrim: oklch(0.22 0.012 70 / 22%);
 	/* The dim beside a side panel: light enough to keep reading the page the panel belongs to. */
 	--scrim-panel: oklch(0 0 0 / 12%);
 	/* Media frames (the replay player): dark in both themes, the stage, fullscreen and its play scrim. */
@@ -247,13 +253,17 @@
 	/* The shade under a raised control or card: faint on white, deeper on a dark surface. */
 	--raised-shade: oklch(0 0 0 / 5%);
 	/* Under a menu, popover, dialog or toast. Dark pairs it with the popup's hairline. */
-	--popup-shade: 0 10px 15px -3px oklch(0 0 0 / 5%), 0 4px 6px -4px oklch(0 0 0 / 5%);
+	--popup-shade:
+		0 16px 36px -10px oklch(0.2 0.01 70 / 16%), 0 6px 12px -6px oklch(0.2 0.01 70 / 8%),
+		0 1px 2px oklch(0.2 0.01 70 / 4%);
 	/* Over content scrolled under a sticky footer: a soft edge on white, real black in dark. */
 	--overflow-shade: 0 -6px 12px oklch(0 0 0 / 8%);
 	/* An inset well on a card: a muted tint in light, where card and page are both white. */
 	--surface-well: color-mix(in oklab, var(--muted) 60%, transparent);
 	/* Under a bar floating over the page it sits on (the save pill): a soft lift in light. */
 	--float-shade: 0 8px 24px -6px oklch(0 0 0 / 14%), 0 2px 6px -2px oklch(0 0 0 / 8%);
+	/* The light falling on a filled button: a faint top-down sheen over its tone. */
+	--fill-sheen: linear-gradient(to bottom, oklch(1 0 0 / 14%), oklch(1 0 0 / 0%) 60%);
 	/* A keycap (`kbd`): its face, and its layers: a hairline ring, a lit top edge, a darker
 	   bottom lip and a 1px drop, so it reads as a key standing on any surface. */
 	--key: oklch(1 0 0);
@@ -406,9 +416,13 @@
 	--warning: var(--severity-warn);
 	--warning-foreground: var(--color-amber-400);
 	--control-highlight: 0 -1px oklch(1 0 0 / 7%);
+	--tone-a1: 5%;
+	--tone-a2: 9%;
+	--tone-a3: 18%;
 	--surface-recessed: oklch(0 0 0 / 25%);
 	/* A dark page needs more black to read as set back; still far lighter than the dialog's. */
 	--scrim-panel: oklch(0 0 0 / 24%);
+	--scrim: oklch(0.08 0.004 70 / 40%);
 	--border-raised: oklch(1 0 0 / 10%);
 	--raised-shade: oklch(0 0 0 / 35%);
 	--popup-shade: 0 10px 24px -4px oklch(0 0 0 / 50%), 0 4px 8px -4px oklch(0 0 0 / 35%);
@@ -418,6 +432,7 @@
 	--destructive-solid: oklch(0.56 0.18 28);
 	/* A dark page needs real black under a float, or rows scrolling past read as level with it. */
 	--float-shade: 0 12px 32px -8px oklch(0 0 0 / 65%), 0 2px 8px -2px oklch(0 0 0 / 45%);
+	--fill-sheen: linear-gradient(to bottom, oklch(1 0 0 / 10%), oklch(1 0 0 / 0%) 60%);
 	--key: color-mix(in oklab, var(--foreground) 10%, var(--popover));
 	--key-shade:
 		0 0 0 1px oklch(1 0 0 / 6%), inset 0 1px 0 oklch(1 0 0 / 10%), inset 0 -1px 0 oklch(0 0 0 / 30%),
@@ -569,7 +584,7 @@
 	   levels, the mono eyebrow); `figure` pulls a large stat figure in a touch. */
 	--tracking-overline: 0.12em;
 	--tracking-caption: 0.08em;
-	--tracking-figure: -0.01em;
+	--tracking-figure: -0.02em;
 	/* Motion curves. Tailwind's stock `ease-out` is too weak for UI; `ease-move` is for on-screen
 	   movement (sidebar collapse), `ease-drawer` for sheets sliding in from an edge. */
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -676,49 +691,49 @@
 	--color-bubble-tinted-hover: var(--bubble-tinted-hover);
 	/* Tone alpha steps: -a1 a faint wash, -a2 a toned box's fill, -a3 its edge, -a4 a strong edge.
 	   Use these instead of `/NN` modifiers on a tone (design/tone-alpha-steps). */
-	--color-primary-a1: color-mix(in oklab, var(--color-primary) 6%, transparent);
-	--color-primary-a2: color-mix(in oklab, var(--color-primary) 12%, transparent);
-	--color-primary-a3: color-mix(in oklab, var(--color-primary) 24%, transparent);
+	--color-primary-a1: color-mix(in oklab, var(--color-primary) var(--tone-a1), transparent);
+	--color-primary-a2: color-mix(in oklab, var(--color-primary) var(--tone-a2), transparent);
+	--color-primary-a3: color-mix(in oklab, var(--color-primary) var(--tone-a3), transparent);
 	--color-primary-a4: color-mix(in oklab, var(--color-primary) 40%, transparent);
-	--color-destructive-a1: color-mix(in oklab, var(--color-destructive) 6%, transparent);
-	--color-destructive-a2: color-mix(in oklab, var(--color-destructive) 12%, transparent);
-	--color-destructive-a3: color-mix(in oklab, var(--color-destructive) 24%, transparent);
+	--color-destructive-a1: color-mix(in oklab, var(--color-destructive) var(--tone-a1), transparent);
+	--color-destructive-a2: color-mix(in oklab, var(--color-destructive) var(--tone-a2), transparent);
+	--color-destructive-a3: color-mix(in oklab, var(--color-destructive) var(--tone-a3), transparent);
 	--color-destructive-a4: color-mix(in oklab, var(--color-destructive) 40%, transparent);
-	--color-success-a1: color-mix(in oklab, var(--color-success) 6%, transparent);
-	--color-success-a2: color-mix(in oklab, var(--color-success) 12%, transparent);
-	--color-success-a3: color-mix(in oklab, var(--color-success) 24%, transparent);
+	--color-success-a1: color-mix(in oklab, var(--color-success) var(--tone-a1), transparent);
+	--color-success-a2: color-mix(in oklab, var(--color-success) var(--tone-a2), transparent);
+	--color-success-a3: color-mix(in oklab, var(--color-success) var(--tone-a3), transparent);
 	--color-success-a4: color-mix(in oklab, var(--color-success) 40%, transparent);
-	--color-warning-a1: color-mix(in oklab, var(--color-warning) 6%, transparent);
-	--color-warning-a2: color-mix(in oklab, var(--color-warning) 12%, transparent);
-	--color-warning-a3: color-mix(in oklab, var(--color-warning) 24%, transparent);
+	--color-warning-a1: color-mix(in oklab, var(--color-warning) var(--tone-a1), transparent);
+	--color-warning-a2: color-mix(in oklab, var(--color-warning) var(--tone-a2), transparent);
+	--color-warning-a3: color-mix(in oklab, var(--color-warning) var(--tone-a3), transparent);
 	--color-warning-a4: color-mix(in oklab, var(--color-warning) 40%, transparent);
-	--color-info-a1: color-mix(in oklab, var(--color-info) 6%, transparent);
-	--color-info-a2: color-mix(in oklab, var(--color-info) 12%, transparent);
-	--color-info-a3: color-mix(in oklab, var(--color-info) 24%, transparent);
+	--color-info-a1: color-mix(in oklab, var(--color-info) var(--tone-a1), transparent);
+	--color-info-a2: color-mix(in oklab, var(--color-info) var(--tone-a2), transparent);
+	--color-info-a3: color-mix(in oklab, var(--color-info) var(--tone-a3), transparent);
 	--color-info-a4: color-mix(in oklab, var(--color-info) 40%, transparent);
-	--color-severity-trace-a1: color-mix(in oklab, var(--color-severity-trace) 6%, transparent);
-	--color-severity-trace-a2: color-mix(in oklab, var(--color-severity-trace) 12%, transparent);
-	--color-severity-trace-a3: color-mix(in oklab, var(--color-severity-trace) 24%, transparent);
+	--color-severity-trace-a1: color-mix(in oklab, var(--color-severity-trace) var(--tone-a1), transparent);
+	--color-severity-trace-a2: color-mix(in oklab, var(--color-severity-trace) var(--tone-a2), transparent);
+	--color-severity-trace-a3: color-mix(in oklab, var(--color-severity-trace) var(--tone-a3), transparent);
 	--color-severity-trace-a4: color-mix(in oklab, var(--color-severity-trace) 40%, transparent);
-	--color-severity-debug-a1: color-mix(in oklab, var(--color-severity-debug) 6%, transparent);
-	--color-severity-debug-a2: color-mix(in oklab, var(--color-severity-debug) 12%, transparent);
-	--color-severity-debug-a3: color-mix(in oklab, var(--color-severity-debug) 24%, transparent);
+	--color-severity-debug-a1: color-mix(in oklab, var(--color-severity-debug) var(--tone-a1), transparent);
+	--color-severity-debug-a2: color-mix(in oklab, var(--color-severity-debug) var(--tone-a2), transparent);
+	--color-severity-debug-a3: color-mix(in oklab, var(--color-severity-debug) var(--tone-a3), transparent);
 	--color-severity-debug-a4: color-mix(in oklab, var(--color-severity-debug) 40%, transparent);
-	--color-severity-info-a1: color-mix(in oklab, var(--color-severity-info) 6%, transparent);
-	--color-severity-info-a2: color-mix(in oklab, var(--color-severity-info) 12%, transparent);
-	--color-severity-info-a3: color-mix(in oklab, var(--color-severity-info) 24%, transparent);
+	--color-severity-info-a1: color-mix(in oklab, var(--color-severity-info) var(--tone-a1), transparent);
+	--color-severity-info-a2: color-mix(in oklab, var(--color-severity-info) var(--tone-a2), transparent);
+	--color-severity-info-a3: color-mix(in oklab, var(--color-severity-info) var(--tone-a3), transparent);
 	--color-severity-info-a4: color-mix(in oklab, var(--color-severity-info) 40%, transparent);
-	--color-severity-warn-a1: color-mix(in oklab, var(--color-severity-warn) 6%, transparent);
-	--color-severity-warn-a2: color-mix(in oklab, var(--color-severity-warn) 12%, transparent);
-	--color-severity-warn-a3: color-mix(in oklab, var(--color-severity-warn) 24%, transparent);
+	--color-severity-warn-a1: color-mix(in oklab, var(--color-severity-warn) var(--tone-a1), transparent);
+	--color-severity-warn-a2: color-mix(in oklab, var(--color-severity-warn) var(--tone-a2), transparent);
+	--color-severity-warn-a3: color-mix(in oklab, var(--color-severity-warn) var(--tone-a3), transparent);
 	--color-severity-warn-a4: color-mix(in oklab, var(--color-severity-warn) 40%, transparent);
-	--color-severity-error-a1: color-mix(in oklab, var(--color-severity-error) 6%, transparent);
-	--color-severity-error-a2: color-mix(in oklab, var(--color-severity-error) 12%, transparent);
-	--color-severity-error-a3: color-mix(in oklab, var(--color-severity-error) 24%, transparent);
+	--color-severity-error-a1: color-mix(in oklab, var(--color-severity-error) var(--tone-a1), transparent);
+	--color-severity-error-a2: color-mix(in oklab, var(--color-severity-error) var(--tone-a2), transparent);
+	--color-severity-error-a3: color-mix(in oklab, var(--color-severity-error) var(--tone-a3), transparent);
 	--color-severity-error-a4: color-mix(in oklab, var(--color-severity-error) 40%, transparent);
-	--color-severity-fatal-a1: color-mix(in oklab, var(--color-severity-fatal) 6%, transparent);
-	--color-severity-fatal-a2: color-mix(in oklab, var(--color-severity-fatal) 12%, transparent);
-	--color-severity-fatal-a3: color-mix(in oklab, var(--color-severity-fatal) 24%, transparent);
+	--color-severity-fatal-a1: color-mix(in oklab, var(--color-severity-fatal) var(--tone-a1), transparent);
+	--color-severity-fatal-a2: color-mix(in oklab, var(--color-severity-fatal) var(--tone-a2), transparent);
+	--color-severity-fatal-a3: color-mix(in oklab, var(--color-severity-fatal) var(--tone-a3), transparent);
 	--color-severity-fatal-a4: color-mix(in oklab, var(--color-severity-fatal) 40%, transparent);
 	/* Same timing as `chart-skeleton-sweep`: the band crosses, then rests. `syncSkeletonSweeps`
 	   puts every sweep on one clock. */
@@ -799,8 +814,9 @@
 		text-decoration-thickness: 1px;
 		text-underline-offset: 2px;
 	}
+	/* Grayscale smoothing: on macOS subpixel rendering thickens Geist, light-on-dark most of all. */
 	body {
-		@apply font-sans bg-background text-foreground;
+		@apply font-sans bg-background text-foreground antialiased;
 	}
 	html {
 		@apply font-sans;
@@ -853,4 +869,9 @@
 		color-mix(in oklab, var(--severity-error) 32%, transparent) 0 1px,
 		transparent 1px 6px
 	);
+}
+
+/* A filled button's sheen (`--fill-sheen`), drawn on its `before:` layer so the tone stays a token. */
+@utility bg-sheen {
+	background-image: var(--fill-sheen);
 }
