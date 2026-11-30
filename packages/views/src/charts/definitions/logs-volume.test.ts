@@ -22,7 +22,7 @@ describe("logs volume tooltip", () => {
 			markId: "bar",
 			group: null,
 			groupLabel: "",
-			datum: { row, bucket, date: new Date(0), severity: "INFO", value: 12_345 },
+			datum: { row, bucket, date: new Date(0), severity: "INFO", value: 12_345, isTop: true },
 			datumIndex: 0,
 			xValue: new Date(0),
 			yValue: 12_345,

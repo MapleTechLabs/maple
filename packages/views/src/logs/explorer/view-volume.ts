@@ -205,10 +205,37 @@ const emptyStrip = (
 	)
 }
 
-const header = (h: HtmlBuilder<Message>, total: number): Html =>
-	hstack(h, { gap: "2", align: "baseline", className: "mb-1" }, [
-		typography(h, { size: "sm", weight: "medium" }, [formatNumber(total), " logs"]),
-		typography(h, { size: "xs", tone: "muted" }, ["in this window"]),
+/** Each severity's total over the window, in the order the bars stack. */
+const severityTotals = (buckets: ReadonlyArray<LogVolumeBucket>) =>
+	Arr.map(volumeSeriesKeys(buckets), (severity) => ({
+		severity,
+		count: Arr.reduce(buckets, 0, (sum, bucket) => sum + (bucket.counts[severity] ?? 0)),
+	}))
+
+/** The total, and the legend: each severity's swatch and count, so the colours read without a hover. */
+const header = (h: HtmlBuilder<Message>, buckets: ReadonlyArray<LogVolumeBucket>, total: number): Html =>
+	hstack(h, { gap: "4", align: "baseline", justify: "between", wrap: true, className: "mb-2" }, [
+		hstack(h, { gap: "2", align: "baseline" }, [
+			typography(h, { size: "sm", weight: "medium", numeric: true }, [formatNumber(total), " logs"]),
+			typography(h, { size: "xs", tone: "muted" }, ["in this window"]),
+		]),
+		hstack(
+			h,
+			{ as: "ul", gap: "3", wrap: true, attributes: [h.AriaLabel("Logs by severity")] },
+			Arr.map(severityTotals(buckets), ({ severity, count }) =>
+				hstack(h, { as: "li", gap: "1.5", align: "center" }, [
+					h.span(
+						[
+							h.Class("size-2 shrink-0 rounded-xs"),
+							h.Style({ "background-color": severityToken(severity) }),
+						],
+						[],
+					),
+					typography(h, { size: "2xs", tone: "muted", className: "uppercase" }, [severity]),
+					typography(h, { size: "2xs", numeric: true }, [formatNumber(count)]),
+				]),
+			),
+		),
 	])
 
 export type VolumeInputs = Readonly<{
@@ -241,7 +268,7 @@ const volumeChart = (
 			return h.div(
 				[h.Class(refreshingClass(isWaiting)), ...(isWaiting ? [h.AriaBusy(true)] : [])],
 				[
-					header(h, total),
+					header(h, buckets, total),
 					total === 0 && model.window !== null
 						? emptyStrip(
 								h,

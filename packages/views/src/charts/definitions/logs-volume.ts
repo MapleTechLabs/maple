@@ -22,7 +22,13 @@ interface SeverityCell {
 	readonly date: Date
 	readonly severity: string
 	readonly value: number | null
+	/** The column's highest non-empty slice: only it gets the rounded top. */
+	readonly isTop: boolean
 }
+
+const TOP_RADIUS = [2, 2, 0, 0] as const
+/** The columns away from the cursor fade, so the hovered bucket reads at a glance. */
+const DIMMED_FILL_OPACITY = 0.35
 
 const numberOrNull = (value: unknown): number | null => (typeof value === "number" ? value : null)
 
@@ -38,15 +44,18 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 		spec.timeZone,
 	)
 	const yDomain = niceLinearDomain(linearYDomain({ rows: chartData, keys: [...seriesKeys], stacked: true }))
-	const cells: Array<SeverityCell> = Arr.flatMap(chartData, (row) =>
-		Arr.map(seriesKeys, (severity) => ({
+	const cells: Array<SeverityCell> = Arr.flatMap(chartData, (row) => {
+		// `stack()` piles the slices in `seriesKeys` order, so the last non-empty one is the top.
+		const top = Arr.findLast(seriesKeys, (severity) => (numberOrNull(row[severity]) ?? 0) > 0)
+		return Arr.map(seriesKeys, (severity) => ({
 			row,
 			bucket: row.bucket,
 			date: bucketDate(row.bucket),
 			severity,
 			value: numberOrNull(row[severity]),
-		})),
-	)
+			isTop: Option.contains(top, severity),
+		}))
+	})
 	return {
 		definition: defineChart({
 			marks: [
@@ -55,8 +64,17 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 					y: (cell: SeverityCell) => cell.value,
 					z: (cell: SeverityCell) => cell.severity,
 					fill: (cell: SeverityCell) => color(cell.severity),
-					radius: 0,
+					radius: (cell: SeverityCell) => (cell.isTop ? TOP_RADIUS : 0),
 					layout: stack({ order: [...seriesKeys] }),
+					states: spec.isSelecting
+						? []
+						: [
+								{
+									when: (context: { matches: (match: "x") => boolean }) =>
+										!context.matches("x"),
+									style: { fillOpacity: DIMMED_FILL_OPACITY },
+								},
+							],
 				}),
 				...(selection
 					? [
@@ -85,7 +103,8 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 					},
 				},
 			},
-			margin: { top: 4, right: 0, left: 40 },
+			// Room above the highest tick, so its label is not cut by the strip's top edge.
+			margin: { top: 10, right: 0, left: 40 },
 			focus: "group-x",
 			focusRing: false,
 			tooltip: spec.isSelecting ? false : cursorTooltip("pointer"),
