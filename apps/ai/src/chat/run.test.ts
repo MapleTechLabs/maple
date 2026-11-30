@@ -79,4 +79,14 @@ describe("promptFromHistory", () => {
 
 		assert.lengthOf(replayed, 1)
 	})
+
+	it("clips an oversized newest message to the budget, keeping its head and its ask", () => {
+		seq = 0
+		const text = `PREAMBLE ${Str.repeat(80_000)("x")} what broke?`
+		const [replayedText] = textOf(promptFromHistory([message("user", text)]))
+
+		assert.isAtMost(replayedText?.length ?? 0, 60_000)
+		assert.isTrue(Str.startsWith("PREAMBLE ")(replayedText ?? ""))
+		assert.isTrue(Str.endsWith(" what broke?")(replayedText ?? ""))
+	})
 })

@@ -33,7 +33,8 @@ const label = (h: H, text: string): Html =>
 /** The explorer's way out: a dashboard widget, an alert rule, or a shared link. */
 export const graduationActions = (h: H, model: Model): Html =>
 	hstack(h, { align: "stretch", justify: "end" }, [
-		hstack(h, { gap: "2" }, [
+		// Wraps on a phone: a justified-end row that cannot fit pushes its first button off the left edge.
+		hstack(h, { gap: "2", wrap: true, justify: "end", shrink: true }, [
 			button(
 				h,
 				{

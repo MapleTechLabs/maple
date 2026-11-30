@@ -118,17 +118,3 @@ export function profileSampleTypesQuery(opts: ProfileScopeOpts = {}) {
 		.format("JSON")
 		.route("ingest")
 }
-
-/** The value of one sample type per bucket. Binds `sampleType`, `bucketSeconds`, and `sampleUnit` with `unit`. */
-export function profileTimeseriesQuery(opts: ProfileTypeOpts = {}) {
-	return from(Datasources.profiles)
-		.select(($) => ({
-			bucket: CH.toStartOfInterval($.Timestamp, param.int("bucketSeconds")),
-			value: CH.sum($.Value),
-		}))
-		.where(($) => typeConditions($, opts))
-		.groupBy("bucket")
-		.orderBy(["bucket", "asc"])
-		.format("JSON")
-		.route("ingest")
-}

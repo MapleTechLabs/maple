@@ -20,7 +20,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 import { run } from "./funnel-scenarios-support"
 
 const ORG = "org_props"
-const decode = decodeJsonEachRow(CH.personPropertyRowSchema)
+const decodeStates = decodeJsonEachRow(CH.personPropertyStateRowSchema)
 
 // Every literal below is plain text without quotes or backslashes.
 const quote = (value: string) => `'${value}'`
@@ -71,13 +71,18 @@ const insertSession = (
 		`INSERT INTO session_replays (OrgId, SessionId, StartTime, EndTime, Status, UserId, Version, VisitorId, GroupId, UserEmail, UserName, GroupName, UserTraits) VALUES (${quote(ORG)}, ${quote(session.id)}, ${quote(at(session.minute))}, ${session.endMinute === undefined ? "NULL" : quote(at(session.endMinute))}, 'ended', ${quote(session.userId)}, ${session.version}, 'v-${session.id}', ${quote(session.groupId ?? "")}, ${quote(session.email ?? "")}, ${quote(session.name ?? "")}, ${quote(session.groupName ?? "")}, ${mapLiteral(session.traits)})`,
 	)
 
+// The keys that hold a value: a key an unset cleared is left out.
 const props = (db: Chdb, kind: CH.PersonPropertyKind, ids: ReadonlyArray<string>) =>
 	Arr.map(
-		decode(
-			run(
-				db,
-				CH.compileUnsafe(CH.personPropertiesQuery({ kind, ids }), { orgId: OrgId.make(ORG) }).sql,
+		Arr.filter(
+			decodeStates(
+				run(
+					db,
+					CH.compileUnsafe(CH.personPropertyStatesQuery({ kind, ids }), { orgId: OrgId.make(ORG) })
+						.sql,
+				),
 			),
+			(row) => row.cleared === 0,
 		),
 		(row) => `${row.id} ${row.key}=${row.value}`,
 	)
@@ -307,7 +312,6 @@ describeWithChdb("person properties", () => {
 // before signing in, and the $identify that set a's plan also linked the device.
 const Q_ORG = "org_props_reads"
 const WINDOW = { orgId: OrgId.make(Q_ORG), startTime: "2026-11-20 00:00:00", endTime: "2026-11-21 00:00:00" }
-const decodeStates = decodeJsonEachRow(CH.personPropertyStateRowSchema)
 const decodeUserIds = decodeJsonEachRow(Schema.Struct({ userId: Schema.String }))
 const decodeNamed = decodeJsonEachRow(Schema.Struct({ name: Schema.String, value: CH.CHNumber }))
 const decodeSteps = decodeJsonEachRow(CH.productEventsFunnelRowSchema)

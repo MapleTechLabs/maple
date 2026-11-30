@@ -1,31 +1,14 @@
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { InvestigationSummary, SignalState } from "./error-signal"
 import { tooltipTrigger } from "@maple/views/ui/tooltip-host"
-import type { IconName } from "@maple/views/ui/icon"
-import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { statusDot } from "@maple/views/ui/status-dot"
+import { statusLabel } from "@maple/views/ui/status-label"
 import { textLink } from "@maple/views/ui/text-link"
+import { INVESTIGATION_STATUS } from "../../kit/investigation-status"
 import { WORKFLOW_LABEL, workflowRingIcon } from "../../kit/issue-workflow"
 import { typography } from "@maple/views/ui/typography"
-
-const INVESTIGATION_LABEL = {
-	investigating: "Investigating",
-	diagnosed: "Diagnosed",
-	inconclusive: "Inconclusive",
-	failed: "Pass failed",
-	resolved: "Resolved",
-} satisfies Record<V2Investigation["status"], string>
-
-/** Each investigation state's mark and status colour, shared by the chip's dot and its tooltip. */
-const INVESTIGATION_LOOK = {
-	investigating: { icon: "SparkleIcon", tone: "live" },
-	diagnosed: { icon: "MagnifierCheckIcon", tone: "info" },
-	inconclusive: { icon: "CircleQuestionIcon", tone: "warn" },
-	failed: { icon: "CircleXmarkIcon", tone: "crit" },
-	resolved: { icon: "CircleCheckIcon", tone: "done" },
-} as const satisfies Record<V2Investigation["status"], { icon: IconName; tone: Tone }>
 
 /** What each investigation state means, for the chip's tooltip. */
 const INVESTIGATION_DESCRIPTION = {
@@ -42,7 +25,8 @@ export const investigationChip = <M>(
 	investigation: InvestigationSummary,
 	options: Readonly<{ withConfidence?: boolean; compact?: boolean; className?: string; onOpen: M }>,
 ): Html => {
-	const label = INVESTIGATION_LABEL[investigation.status]
+	const look = INVESTIGATION_STATUS[investigation.status]
+	const label = look.label
 	const withConfidence = options.withConfidence ?? true
 	const shownConfidence =
 		withConfidence && investigation.confidence && investigation.status === "diagnosed"
@@ -69,12 +53,13 @@ export const investigationChip = <M>(
 					title: investigation.confidence
 						? `${label} · ${investigation.confidence} confidence`
 						: label,
-					...INVESTIGATION_LOOK[investigation.status],
+					icon: look.icon,
+					tone: look.tone,
 				}),
 			],
 		},
 		[
-			statusDot(h, { tone: INVESTIGATION_LOOK[investigation.status].tone }),
+			statusDot(h, { tone: look.tone }),
 			h.span([h.Class(cn("truncate", options.compact === true && "hidden @5xl/page:inline"))], [label]),
 			...(shownConfidence !== null ? [typography(h, { tone: "subtle" }, ["· ", shownConfidence])] : []),
 		],
@@ -88,17 +73,16 @@ export const signalStateChip = <M>(
 	options: Readonly<{ withConfidence?: boolean; className?: string; onOpenInvestigation: M }>,
 ): Html => {
 	if (state.kind === "incident") {
-		return h.span(
-			[
-				h.Class(
-					cn(
-						"inline-flex max-w-full items-center gap-1.5 text-2xs font-medium whitespace-nowrap text-severity-error",
-						options.className,
-					),
-				),
-				h.Title("An incident is open for this error"),
-			],
-			[statusDot(h, { tone: "crit" }), typography(h, { truncate: true }, ["Open incident"])],
+		return statusLabel(
+			h,
+			{
+				tone: "crit",
+				strong: true,
+				size: "2xs",
+				className: options.className,
+				attributes: [h.Title("An incident is open for this error")],
+			},
+			"Open incident",
 		)
 	}
 	if (state.kind === "investigation") {

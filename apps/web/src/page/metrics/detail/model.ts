@@ -41,6 +41,8 @@ export const Model = Schema.Struct({
 	metricName: Schema.String,
 	search: MetricSearch,
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	/** The catalog rows matching the metric name (limit 1000). */
 	catalog: KeyedSchema(Schema.Array(MetricRow), LoadFailure),

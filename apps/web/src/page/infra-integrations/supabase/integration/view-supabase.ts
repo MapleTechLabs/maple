@@ -6,7 +6,6 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { button, linkButton } from "@maple/views/ui/button"
-import { badge } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
 import { switchControl } from "@maple/views/ui/switch"
 import { columnHead, dataTable, dataTableEmpty } from "../../../kit/data-table"
@@ -33,6 +32,7 @@ import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
 import { stripClass } from "@maple/views/ui/rule"
 import { columnClass } from "@maple/views/ui/column"
+import { statusBadge } from "../../../kit/status-badge"
 
 // The Supabase card: connect, then the organization's projects and their switches.
 
@@ -329,12 +329,10 @@ const footer = (h: H): Html =>
 		],
 	)
 
-const statusBadge = (h: H, status: SupabaseIntegrationStatus): Html =>
+const connectionStatus = (h: H, status: SupabaseIntegrationStatus): Html =>
 	status.revoked
-		? badge(h, { variant: "crit" }, ["Access revoked"])
-		: status.lastDiscoveryError !== null
-			? badge(h, { variant: "warn" }, ["Needs attention"])
-			: badge(h, { variant: "ok" }, ["Connected"])
+		? statusBadge(h, "revoked", { label: "Access revoked" })
+		: statusBadge(h, status.lastDiscoveryError !== null ? "needs-attention" : "connected")
 
 const summaryLine = (
 	h: H,
@@ -400,7 +398,7 @@ const byStatus = (h: H, model: Model, status: SupabaseIntegrationStatus, timeZon
 		integration: "supabase",
 		brand: SUPABASE_BRAND,
 		title: "Supabase",
-		badge: statusBadge(h, status),
+		badge: connectionStatus(h, status),
 		summary: summaryLine(h, model, status, timeZone),
 		notice: notice(h, status),
 		actions: actions(h, model, status),

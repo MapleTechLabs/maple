@@ -227,6 +227,8 @@ export type LiveActivitySubject = Pick<
 export const PAGE_NOTIFICATION_CATEGORY = "MAPLE_PAGE"
 
 const SEND_CONCURRENCY = 8
+/** What a send falls back to when the device list could not be read. */
+const NO_DEVICES: ReadonlyArray<MobileDevice> = []
 /** How long a push waits on one device owner's role before sending anyway. */
 const OWNER_LOOKUP_TIMEOUT = Duration.seconds(2)
 const SEND_TIMEOUT = Duration.seconds(8)
@@ -924,7 +926,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 						Effect.catch((error) =>
 							Effect.logWarning("Mobile push: could not list devices").pipe(
 								Effect.annotateLogs({ orgId: event.orgId, error: error.message }),
-								Effect.as([] as ReadonlyArray<MobileDevice>),
+								Effect.as(NO_DEVICES),
 							),
 						),
 					)
@@ -1135,7 +1137,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 								"Mobile push: could not list devices for a widget refresh",
 							).pipe(
 								Effect.annotateLogs({ orgId, error: error.message }),
-								Effect.as([] as ReadonlyArray<MobileDevice>),
+								Effect.as(NO_DEVICES),
 							),
 						),
 					)
@@ -1368,7 +1370,14 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 
 				const listed = yield* devices
 					.listForOrg(event.orgId)
-					.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<MobileDevice>))
+					.pipe(
+						Effect.catch((error) =>
+							Effect.logWarning("Mobile push: could not list devices").pipe(
+								Effect.annotateLogs({ orgId: event.orgId, error: error.message }),
+								Effect.as(NO_DEVICES),
+							),
+						),
+					)
 				const registered = yield* ownedByReaders(event.orgId, listed)
 				const targets = Arr.filter(registered, (device) =>
 					event.severity === "critical"

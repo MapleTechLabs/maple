@@ -1443,21 +1443,6 @@ SELECT
         ORDER BY inWindow DESC, cost DESC, previousCost DESC, currency ASC
         FORMAT JSON
 
--- builder:cost:costSourceCoverageQuery:default  [8dac47d3]
-SELECT
-          cost_daily.SourceId AS sourceId,
-          min(cost_daily.Date) AS firstDate,
-          max(cost_daily.Date) AS lastDate,
-          max(cost_daily.IngestedAt) AS lastPulledAt
-        FROM cost_daily
-        WHERE cost_daily.OrgId = 'org_sql_catalog'
-          AND cost_daily.Date >= '2026-10-01 00:00:00'
-          AND cost_daily.Date <= '2026-10-30 00:00:00'
-          AND cost_daily.SourceId IN ('0f6f2c1e-7a55-4c0e-9a3b-0d2c7e5b9a11')
-        GROUP BY sourceId
-        ORDER BY sourceId ASC
-        FORMAT JSON
-
 -- builder:cost:costTimeseriesQuery:byCloudServiceTopKeys  [92e3d568]
 SELECT
           latest.date AS date,
@@ -1631,9 +1616,10 @@ SELECT
         GROUP BY fingerprintHash
         FORMAT JSON
 
--- builder:errors:errorFingerprintsQuery:envFiltered  [5954d669]
+-- builder:errors:errorFingerprintsQuery:envFiltered  [10ddf259]
 SELECT
-          toString(error_events_by_time.FingerprintHash) AS fingerprintHash
+          toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
+          max(error_events_by_time.Timestamp) AS lastSeen
         FROM error_events_by_time
         WHERE error_events_by_time.OrgId = 'org_sql_catalog'
           AND error_events_by_time.Timestamp >= '2026-01-01 10:30:00'
@@ -1641,6 +1627,7 @@ SELECT
           AND error_events_by_time.ServiceName IN ('api')
           AND error_events_by_time.DeploymentEnv IN ('production')
         GROUP BY fingerprintHash
+        ORDER BY lastSeen DESC, fingerprintHash ASC
         LIMIT 1000
         FORMAT JSON
 
@@ -4564,54 +4551,6 @@ SELECT
         WHERE ranked.exemplarRank <= 3) AS per_bucket) AS covered
         WHERE exemplarRank = 1 OR coverRank <= 500) AS kept
         ORDER BY value DESC
-
--- builder:person-properties:personPropertiesQuery:groups  [c68acf32]
-SELECT
-          person_properties.Id AS id,
-          person_properties.Key AS key,
-          ifNull(multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ), '') AS value,
-          max(person_properties.LastSeen) AS lastSeen
-        FROM person_properties
-        WHERE person_properties.OrgId = 'org_sql_catalog'
-          AND person_properties.Kind = 'group'
-          AND person_properties.Id IN ('acme', 'globex')
-        GROUP BY id, key
-        HAVING multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ) IS NOT NULL
-        ORDER BY id ASC, key ASC
-        LIMIT 5000
-        FORMAT JSON
-
--- builder:person-properties:personPropertiesQuery:user  [4a77904f]
-SELECT
-          person_properties.Id AS id,
-          person_properties.Key AS key,
-          ifNull(multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ), '') AS value,
-          max(person_properties.LastSeen) AS lastSeen
-        FROM person_properties
-        WHERE person_properties.OrgId = 'org_sql_catalog'
-          AND person_properties.Kind = 'user'
-          AND person_properties.Id IN ('user_a')
-        GROUP BY id, key
-        HAVING multiIf(
-    max(SetAt) > max(UnsetAt), argMaxIfMerge(SetValue),
-    min(OnceAt) < toDateTime64('2199-12-31 23:59:59', 9, 'UTC') AND min(OnceAt) > max(UnsetAt), argMinIfMerge(OnceValue),
-    NULL
-  ) IS NOT NULL
-        ORDER BY id ASC, key ASC
-        LIMIT 5000
-        FORMAT JSON
 
 -- builder:person-properties:personPropertyKeysQuery:user  [2e94188c]
 SELECT
@@ -20451,7 +20390,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- pipe:span_search:ok-only:baseline  [2113e854]
+-- pipe:span_search:ok-only:baseline  [2e97f1da]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -20477,8 +20416,24 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND (traces.SpanName IN ('GET /v1/x', 'GET', 'http.server GET') AND (traces.SpanName = 'GET /v1/x' OR if(((traces.SpanName LIKE 'http.server %' OR traces.SpanName IN ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS')) AND (traces.SpanAttributes['http.route'] != '' OR traces.SpanAttributes['url.path'] != '')), concat(if(traces.SpanName LIKE 'http.server %', replaceOne(traces.SpanName, 'http.server ', ''), traces.SpanName), ' ', if(traces.SpanAttributes['http.route'] != '', traces.SpanAttributes['http.route'], traces.SpanAttributes['url.path'])), traces.SpanName) = 'GET /v1/x'))
           AND traces.StatusCode != 'Error'
+          AND traces.ServiceName IN (SELECT
+          service_operations_hourly.ServiceName AS service
+        FROM service_operations_hourly
+        WHERE service_operations_hourly.OrgId = 'org_sql_catalog'
+          AND service_operations_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_operations_hourly.Hour <= toDateTime('2026-01-03 14:15:00')
+          AND (service_operations_hourly.SpanName = 'GET /v1/x' OR service_operations_hourly.SpanName LIKE 'GET /v1/x %')
+        GROUP BY service)
         ORDER BY ts DESC
         LIMIT 20))
+          AND traces.ServiceName IN (SELECT
+          service_operations_hourly.ServiceName AS service
+        FROM service_operations_hourly
+        WHERE service_operations_hourly.OrgId = 'org_sql_catalog'
+          AND service_operations_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_operations_hourly.Hour <= toDateTime('2026-01-03 14:15:00')
+          AND (service_operations_hourly.SpanName = 'GET /v1/x' OR service_operations_hourly.SpanName LIKE 'GET /v1/x %')
+        GROUP BY service)
         ORDER BY timestamp DESC
         LIMIT 20
         FORMAT JSON

@@ -112,7 +112,8 @@ export const statRailItem = <M>(h: HtmlBuilder<M>, options: StatRailItemOptions<
 			: h.span([h.Class("shrink-0 text-3xs tabular-nums text-foreground-subtle")], [options.delta]))
 	const body = [
 		h.div(
-			[h.Class("flex items-baseline justify-between gap-3")],
+			// A narrow tile (a phone's 3-up rail) wraps the delta under the label instead of cutting the label to "E…".
+			[h.Class("flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1")],
 			[
 				// The hint stays beside its label when a delta takes the corner.
 				h.span(

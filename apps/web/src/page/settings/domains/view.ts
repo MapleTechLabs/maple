@@ -4,7 +4,6 @@ import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
-import { badge } from "@maple/views/ui/display"
 import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
 import { errorState } from "@maple/views/ui/error-state"
 import * as Field from "@maple/views/ui/field"
@@ -31,6 +30,7 @@ import { noOrganization } from "../kit/account-skeleton"
 import { settingsSection, settingsSections } from "../../kit/settings-section"
 import { type ClerkEnrollment, type DomainRow, Message, type Model } from "./model"
 import { ENROLLMENTS, enrollmentSelectFor, isOnDomain, normalizeDomain } from "./update"
+import { statusBadge } from "../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -63,10 +63,8 @@ export const headerActions = Submodel.defineView<Model, Message, Readonly<{}>>((
 			]),
 )
 
-const statusBadge = (h: H, row: DomainRow): Html =>
-	row.isVerified
-		? badge(h, { variant: "done" }, ["Verified"])
-		: badge(h, { variant: "muted" }, ["Unverified"])
+const domainStatus = (h: H, row: DomainRow): Html =>
+	statusBadge(h, row.isVerified ? "verified" : "unverified")
 
 const enrollmentCell = (h: H, model: Model, row: DomainRow): Html => {
 	if (!row.isVerified)
@@ -114,7 +112,7 @@ const domainRow = (h: H, model: Model, row: DomainRow): Html => {
 					}),
 				]),
 			]),
-			tableCell(h, [statusBadge(h, row)], COLUMN.status),
+			tableCell(h, [domainStatus(h, row)], COLUMN.status),
 			enrollmentCell(h, model, row),
 			tableCell(h, [
 				rowActionsMenu(h, {

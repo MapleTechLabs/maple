@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { rawSqlIssue } from "@maple/domain/raw-sql"
-import { fixFromError, fixOrgFilterOr, guardSelectStar } from "./sql-fixes"
+import {
+	addMissingOrgFilter,
+	fixFromError,
+	fixMacroTypos,
+	fixOrgFilterOr,
+	guardSelectStar,
+	orgFilterHint,
+} from "./sql-fixes"
 
 const unknown = (name: string) => `Unknown expression or function identifier \`${name}\` in scope SELECT`
 const SYNTAX = "DB::Exception: Syntax error: failed at position 96 (FROM)"
@@ -236,5 +243,102 @@ describe("fixOrgFilterOr", () => {
 				"SELECT 1 FROM traces t JOIN logs l ON t.TraceId = l.TraceId WHERE $__orgFilter(t) OR $__orgFilter(l)",
 			),
 		).toBeUndefined()
+	})
+})
+
+const gate = (sql: string) => rawSqlIssue(sql, { workload: "interactive" })
+
+// Prod 2026-11-23..29: 42 run_sql calls from 12 users left out the org filter.
+describe("addMissingOrgFilter", () => {
+	it.each([
+		[
+			"SELECT count() FROM traces WHERE ServiceName = 'api' OR StatusCode = 'Error' GROUP BY SpanName",
+			"SELECT count() FROM traces WHERE $__orgFilter AND (ServiceName = 'api' OR StatusCode = 'Error') GROUP BY SpanName",
+		],
+		[
+			"SELECT SpanName, count() c FROM traces t GROUP BY SpanName ORDER BY c DESC LIMIT 5;",
+			"SELECT SpanName, count() c FROM traces t WHERE $__orgFilter GROUP BY SpanName ORDER BY c DESC LIMIT 5;",
+		],
+		["SELECT count() FROM logs", "SELECT count() FROM logs WHERE $__orgFilter"],
+		[
+			"SELECT count() FROM logs WHERE $__timeFilter(Timestamp) -- recent\nLIMIT 1",
+			"SELECT count() FROM logs WHERE $__orgFilter AND ($__timeFilter(Timestamp)) -- recent\nLIMIT 1",
+		],
+	])("adds it to %s", (sql, fixed) => {
+		const fix = addMissingOrgFilter(sql)
+		expect(fix?.sql).toBe(fixed)
+		expect(fix?.rewrites[0]?.reason).toContain("it was added for you")
+		expect(gate(fixed)).toBeNull()
+	})
+
+	it.each([
+		["a join", "SELECT count() FROM traces t JOIN logs l ON l.TraceId = t.TraceId"],
+		["a comma join", "SELECT count() FROM traces t, logs l WHERE t.TraceId = l.TraceId"],
+		["a subquery", "SELECT count() FROM (SELECT TraceId FROM traces) WHERE TraceId != ''"],
+		["a CTE", "WITH x AS (SELECT 1 FROM traces) SELECT count() FROM x"],
+		["a union", "SELECT 1 FROM traces UNION ALL SELECT 1 FROM logs"],
+		["an unknown table", "SELECT count() FROM spans"],
+		["SAMPLE", "SELECT count() FROM traces SAMPLE 0.1"],
+		["the filter already there", "SELECT count() FROM traces WHERE $__orgFilter"],
+	])("leaves %s alone", (_, sql) => {
+		expect(addMissingOrgFilter(sql)).toBeUndefined()
+	})
+})
+
+describe("orgFilterHint", () => {
+	it("shows the corrected statement when one exists", () => {
+		expect(orgFilterHint("SELECT count() FROM logs")).toBe(
+			"Write it as:\nSELECT count() FROM logs WHERE $__orgFilter",
+		)
+	})
+
+	it("names the per-alias filter for a join", () => {
+		expect(
+			orgFilterHint("SELECT count() FROM traces AS a INNER JOIN logs b ON b.TraceId = a.TraceId"),
+		).toContain("`$__orgFilter(a)` AND `$__orgFilter(b)`")
+	})
+})
+
+describe("fixMacroTypos", () => {
+	it.each([
+		[
+			"SELECT count() FROM traces WHERE OrgId = $__orgFilterValue AND $__timeFilter(Timestamp)",
+			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+		],
+		[
+			"SELECT count() FROM traces t WHERE t.OrgId = $__orgFilter AND SpanName = 'x'",
+			"SELECT count() FROM traces t WHERE $__orgFilter AND SpanName = 'x'",
+		],
+		[
+			"SELECT count() FROM logs WHERE $__org_filter AND $__timeFilter",
+			"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+		],
+		[
+			"SELECT count() FROM metrics_gauge WHERE $__orgFilter() AND $__timeFilter",
+			"SELECT count() FROM metrics_gauge WHERE $__orgFilter AND $__timeFilter(TimeUnix)",
+		],
+	])("fixes %s", (sql, fixed) => {
+		expect(fixMacroTypos(sql)?.sql).toBe(fixed)
+		expect(gate(fixed)).toBeNull()
+	})
+
+	it("keeps the macro and its alias form", () => {
+		expect(
+			fixMacroTypos(
+				"SELECT count() FROM traces t JOIN logs l ON l.TraceId = t.TraceId WHERE $__orgFilter(t) AND $__orgFilter(l)",
+			),
+		).toBeUndefined()
+	})
+
+	it("leaves a bare $__timeFilter alone when the table is not known", () => {
+		expect(
+			fixMacroTypos(
+				"SELECT 1 FROM traces t JOIN logs l ON 1 = 1 WHERE $__orgFilter(t) AND $__timeFilter",
+			),
+		).toBeUndefined()
+	})
+
+	it("ignores the macro's name inside a string", () => {
+		expect(fixMacroTypos("SELECT '$__orgFilterValue' FROM traces WHERE $__orgFilter")).toBeUndefined()
 	})
 })

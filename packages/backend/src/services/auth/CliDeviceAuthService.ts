@@ -222,7 +222,9 @@ export class CliDeviceAuthService extends Context.Service<
 			yield* purgeExpired(now)
 			const deviceCode = randomBytes(32).toString("base64url")
 			const userCode = makeUserCode()
-			const verificationUri = `${Str.replace(/\/+$/, "")(env.MAPLE_APP_BASE_URL)}/cli-login`
+			// The code lives only in this region's database; the page uses `region` to send a
+			// person whose dashboard is another region's to the right place.
+			const verificationUri = `${Str.replace(/\/+$/, "")(env.MAPLE_APP_BASE_URL)}/cli-login?region=${env.MAPLE_REGION}`
 			yield* dbExecute((db) =>
 				db.run(
 					PG.insertInto(CliDeviceAuthorizations).values({
@@ -239,7 +241,7 @@ export class CliDeviceAuthService extends Context.Service<
 				deviceCode,
 				userCode: displayed,
 				verificationUri,
-				verificationUriComplete: `${verificationUri}?user_code=${encodeURIComponent(displayed)}`,
+				verificationUriComplete: `${verificationUri}&user_code=${encodeURIComponent(displayed)}`,
 				expiresIn: DEVICE_TTL_SECONDS,
 				interval: POLL_INTERVAL_SECONDS,
 			})

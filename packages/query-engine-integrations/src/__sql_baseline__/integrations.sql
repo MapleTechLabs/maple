@@ -4119,6 +4119,7 @@ SELECT
           sumIf(metrics_sum.Value, metrics_sum.MetricName = 'cloudflare.worker.errors') AS errorCount
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.ServiceName LIKE 'cloudflare-worker/%'
           AND metrics_sum.MetricName IN ('cloudflare.worker.requests', 'cloudflare.worker.errors')
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
@@ -4134,6 +4135,7 @@ SELECT
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, (metrics_gauge.MetricName = 'cloudflare.worker.cpu_time' AND metrics_gauge.Attributes['quantile'] = '0.99')), 0), 0) AS cpuP99Ms
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.ServiceName LIKE 'cloudflare-worker/%'
           AND metrics_gauge.MetricName IN ('cloudflare.worker.duration', 'cloudflare.worker.cpu_time')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'

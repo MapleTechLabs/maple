@@ -24,6 +24,7 @@ import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str, Option } from "effect"
 import { textLink } from "@maple/views/ui/text-link"
+import { statusBadge } from "../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -127,7 +128,7 @@ const planRow = (h: H, spend: SpendModel, plans: ReadonlyArray<CatalogPlan>, can
 				key: charge.key,
 				name: hstack(h, { gap: "2", as: "span" }, [
 					sentenceCasePlanName(charge.name),
-					badge(h, { size: "sm", variant: "ok" }, ["Active"]),
+					statusBadge(h, "active", { size: "sm" }),
 				]),
 				caption: "Add-on, billed with your plan",
 				price: perInterval(charge.dollars, charge.interval),

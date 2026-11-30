@@ -19,6 +19,8 @@ export interface RoleMembership {
 	/** Email or username. */
 	readonly identifier: string
 	readonly imageUrl: string | null
+	/** Whether `imageUrl` is an uploaded image rather than Clerk's generated one. */
+	readonly hasImage: boolean
 }
 
 export interface ClerkRolesGatewayApi {
@@ -70,6 +72,7 @@ const toRoleMembership = (member: Clerk.OrganizationMembership): Option.Option<R
 		name: memberName(member),
 		identifier: member.public_user_data?.identifier ?? "",
 		imageUrl: member.public_user_data?.image_url ?? null,
+		hasImage: member.public_user_data?.has_image === true,
 	}))
 
 const make = Effect.gen(function* () {

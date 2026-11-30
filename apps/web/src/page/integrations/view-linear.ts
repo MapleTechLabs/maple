@@ -1,7 +1,6 @@
 import type { LinearIntegrationStatus } from "@maple/domain/http"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
-import { badge } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
 import {
 	integrationEmpty,
@@ -19,6 +18,7 @@ import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { providerBrand } from "../kit/providers"
 import { linearFeaturePanel } from "./view-linear-features"
+import { statusBadge } from "../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -78,9 +78,7 @@ const connectedCard = (h: H, model: Model, status: LinearIntegrationStatus, busy
 		integration: "linear",
 		brand: BRAND,
 		title: "Linear",
-		badge: status.revoked
-			? badge(h, { variant: "warn" }, ["Revoked"])
-			: badge(h, { variant: "ok" }, ["Connected"]),
+		badge: status.revoked ? statusBadge(h, "revoked") : statusBadge(h, "connected"),
 		titleWraps: false,
 		summary: [
 			status.revoked

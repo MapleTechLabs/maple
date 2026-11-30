@@ -27,6 +27,12 @@ export const RAW_SQL_FETCH_ROW_LIMIT = MAX_RAW_SQL_RESULT_ROWS + 1
 /** The row cap's message, so a caller that knows the row shape can explain it better. */
 export const RAW_SQL_ROW_CAP_MESSAGE = `Raw SQL results may contain at most ${MAX_RAW_SQL_RESULT_ROWS} rows`
 
+/** A caller's row cap as a whole number within the hard cap. */
+const truncatedRowCap = (rowCap: number | undefined): number =>
+	rowCap === undefined || !Number.isFinite(rowCap)
+		? MAX_RAW_SQL_RESULT_ROWS
+		: Math.min(MAX_RAW_SQL_RESULT_ROWS, Math.max(1, Math.floor(rowCap)))
+
 export type { RawSqlWorkload }
 
 export interface PrepareRawSqlInput {
@@ -40,6 +46,8 @@ export interface PrepareRawSqlInput {
 	readonly wholeRange?: boolean
 	/** Return the first 1,000 rows of a longer result instead of failing on the cap. */
 	readonly truncateAtCap?: boolean
+	/** With `truncateAtCap`, stop at this many rows (1 to 1,000) instead. */
+	readonly rowCap?: number
 }
 
 export interface PreparedRawSql {
@@ -220,7 +228,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	// modifiers attached to the inner result (`WITH TOTALS`, `LIMIT BY`,
 	// `WITH FILL`) are discarded by the outer SELECT.
 	return {
-		sql: `SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlineNestedCteReads(splitTerminalClauses(sql).body)))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? MAX_RAW_SQL_RESULT_ROWS : RAW_SQL_FETCH_ROW_LIMIT}`,
+		sql: `SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlineNestedCteReads(splitTerminalClauses(sql).body)))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? truncatedRowCap(input.rowCap) : RAW_SQL_FETCH_ROW_LIMIT}`,
 		granularitySeconds: granularity,
 	} satisfies PreparedRawSql
 })

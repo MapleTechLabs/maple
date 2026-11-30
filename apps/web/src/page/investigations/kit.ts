@@ -11,20 +11,17 @@ import { icon, type IconName } from "@maple/views/ui/icon"
 import { typographyClass } from "@maple/views/ui/typography"
 import { hstack, hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
+import { INVESTIGATION_STATUS, type InvestigationStatus } from "../kit/investigation-status"
 
-type InvestigationStatus = V2Investigation["status"]
 type Confidence = NonNullable<V2Investigation["confidence"]>
 
-export const STATUS = {
-	investigating: { label: "In progress", tone: "live" },
-	diagnosed: { label: "Diagnosed", tone: "ok" },
-	inconclusive: { label: "Inconclusive", tone: "warn" },
-	resolved: { label: "Resolved", tone: "done" },
-	failed: { label: "Failed", tone: "crit" },
-} as const satisfies Record<InvestigationStatus, { label: string; tone: Exclude<Tone, "info" | "neutral"> }>
-
-export const statusBadge = <M>(h: HtmlBuilder<M>, status: InvestigationStatus, className?: string): Html =>
-	badge(h, { variant: STATUS[status].tone, className }, [STATUS[status].label])
+/** An investigation's state as a badge, in the shared word and tone. */
+export const investigationStatusBadge = <M>(
+	h: HtmlBuilder<M>,
+	status: InvestigationStatus,
+	className?: string,
+): Html =>
+	badge(h, { variant: INVESTIGATION_STATUS[status].tone, className }, [INVESTIGATION_STATUS[status].label])
 
 export const ORIGIN = { user: "Manual", system: "Automatic" } as const satisfies Record<
 	V2Investigation["seeded_by"],

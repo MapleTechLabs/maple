@@ -2,7 +2,6 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { errorState } from "@maple/views/ui/error-state"
-import { statusDot } from "@maple/views/ui/status-dot"
 import {
 	integrationEmpty,
 	integrationEmptyCard,
@@ -21,8 +20,9 @@ import { disconnectConfirm } from "./view-disconnect"
 import { entryBrand } from "./view-entry"
 import { connectedIntegrationCard } from "./view-integration-card"
 import { typographyClass } from "@maple/views/ui/typography"
-import { hstack, vstack } from "@maple/views/ui/stack"
+import { vstack } from "@maple/views/ui/stack"
 import { Array as Arr, Option } from "effect"
+import { statusBadge } from "../kit/status-badge"
 
 // TODO(clerk): admin gating is hardcoded (self-hosted is the root admin), and workspace settings
 // render nothing until a manifest declares settings fields (none does).
@@ -90,11 +90,7 @@ export const chatCard = (h: H, model: Model, timeZone: string): Html => {
 				brand,
 				title: workspace.name,
 				titleClassName: "min-w-0 [overflow-wrap:anywhere]",
-				badge: hstack(
-					h,
-					{ gap: "1.5", as: "span", className: typographyClass({ size: "xs", tone: "muted" }) },
-					[statusDot(h, { tone: "ok", size: "lg" }), "Connected"],
-				),
+				badge: statusBadge(h, "connected"),
 				titleWraps: false,
 				summary: [
 					status?.supports_identity === true

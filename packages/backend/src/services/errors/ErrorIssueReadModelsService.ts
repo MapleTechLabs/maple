@@ -56,6 +56,8 @@ const LATEST_SPAN_WINDOW_MS = 60_000
 /** Fallback fingerprint-scan window for the issue list's env filter when the
  * caller provides no time range (30d ≈ the issue-list retention horizon). */
 const ENV_FINGERPRINT_DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+/** Most-recent fingerprints the env filter keeps; past it, older issues drop out of the filtered list. */
+const ENV_FINGERPRINT_LIMIT = 1000
 export const ACTIONABLE_WORKFLOW_STATES: ReadonlyArray<WorkflowState> = [
 	"triage",
 	// A fix that did not hold is the most actionable state there is; omitting it
@@ -377,6 +379,8 @@ const make: Effect.Effect<
 				CH.errorFingerprintsQuery({
 					services: opts.service ? [opts.service] : undefined,
 					deploymentEnvs: [deploymentEnv],
+					// One extra row tells a full set from a truncated one.
+					limit: ENV_FINGERPRINT_LIMIT + 1,
 				}),
 				{
 					orgId,
@@ -392,8 +396,18 @@ const make: Effect.Effect<
 					context: "errorIssueEnvFingerprints",
 				},
 			)
+			const truncated = fingerprintRows.length > ENV_FINGERPRINT_LIMIT
+			yield* Effect.annotateCurrentSpan({
+				"maple.errors.env_fingerprint_count": Math.min(fingerprintRows.length, ENV_FINGERPRINT_LIMIT),
+				"maple.errors.env_fingerprints_truncated": truncated,
+			})
+			if (truncated) {
+				yield* Effect.logWarning(
+					"Deployment-env issue filter truncated to the most recently seen fingerprints",
+				).pipe(Effect.annotateLogs({ orgId, deploymentEnv, limit: ENV_FINGERPRINT_LIMIT }))
+			}
 			return Arr.filter(
-				Arr.map(fingerprintRows, (row) => row.fingerprintHash),
+				Arr.map(Arr.take(fingerprintRows, ENV_FINGERPRINT_LIMIT), (row) => row.fingerprintHash),
 				(hash) => hash.length > 0,
 			)
 		})

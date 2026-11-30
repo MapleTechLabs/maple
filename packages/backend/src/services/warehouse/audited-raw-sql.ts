@@ -15,6 +15,8 @@ export interface AuditedRawSqlInput {
 	readonly granularitySeconds?: number | undefined
 	/** Stop at the 1,000-row cap instead of failing on a longer result. */
 	readonly truncateAtCap?: boolean
+	/** With `truncateAtCap`, stop at this many rows instead of 1,000. */
+	readonly rowCap?: number | undefined
 	/** Executor context label, also the audit entry's `context` (`rawSql`, `mcp.run_sql`). */
 	readonly context: string
 }
@@ -46,6 +48,7 @@ export const makeRunAuditedRawSql = (warehouse: WarehouseQueryServiceApi) => {
 				input.granularitySeconds ??
 				computeBucketSecondsForRange(input.startTime, input.endTime, "rawSql"),
 			...(input.truncateAtCap === true ? { truncateAtCap: true } : undefined),
+			...(input.rowCap === undefined ? undefined : { rowCap: input.rowCap }),
 			workload: "interactive",
 			context: input.context,
 		}).pipe(
