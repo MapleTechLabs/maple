@@ -75,8 +75,9 @@ characters each, made of letters, digits, spaces and `. _ : / @ + -`.
 
 - Role `org:custom` exists, is in each organization's role set, and holds only
   `org:sys_memberships:read`.
-- The dashboard never relies on `org:sys_memberships:read` for names: alert pickers, on-call
-  names and admin notices read `GET /internal/roles/members` and `/internal/roles/admin/members`.
+- Alert pickers, on-call names and admin notices do not need `org:sys_memberships:read`: they read
+  `GET /internal/roles/members` and `/internal/roles/admin/members`. Settings > Members and the
+  member filters on the audit log and SSO pages still read memberships from Clerk.
 - `org:engineer` and `org:analyst` hold no `org:sys_memberships:manage`: members are changed
   through Maple, which keeps custom role metadata in step.
 - Production needs Clerk's B2B Authentication add-on for custom roles.
