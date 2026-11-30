@@ -4,10 +4,9 @@ import { pluralize } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { vstack } from "@maple/views/ui/stack"
 import {
@@ -49,25 +48,20 @@ import { gatedLinkButton } from "../../kit/gated-controls"
 type H = HtmlBuilder<Message>
 
 const slosEmptyState = (h: H, model: Model, serviceName: string | undefined): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "GaugeIcon", { size: 18 })]),
-				emptyTitle(h, ["No SLOs yet"]),
-				emptyDescription(h, [
-					"An SLO sets the share of a service's requests that must succeed or stay fast, and alerts when the error budget burns too fast.",
-				]),
-			]),
-			emptyActions(h, [
-				gatedLinkButton(h, model, "slos:manage", { size: "sm", href: newSloHref({ serviceName }) }, [
-					icon(h, "PlusIcon"),
-					"New SLO",
-				]),
+	listEmpty(h, {
+		icon: "GaugeIcon",
+		title: "No SLOs yet",
+		description: [
+			"An SLO sets the share of a service's requests that must succeed or stay fast, and alerts when the error budget burns too fast.",
+		],
+		actions: [
+			gatedLinkButton(h, model, "slos:manage", { size: "sm", href: newSloHref({ serviceName }) }, [
+				icon(h, "PlusIcon"),
+				"New SLO",
 			]),
 		],
-		"py-12",
-	)
+		docs: "slos",
+	})
 
 const readout = (h: H, model: Model, rows: ReadonlyArray<SloListRow>): ReadonlyArray<Html> => {
 	// Every SLO's status arrives in one read; none at all means that read failed, not that nothing burns.

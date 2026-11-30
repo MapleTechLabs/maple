@@ -1,5 +1,6 @@
 import type { CodeReviewCiAnalytics } from "@maple/domain/http"
 import { CI_RESULT_LABELS } from "../kit/ci-format"
+import { listEmpty } from "../../kit/list-empty"
 import { Option, Array as Arr, Record as Rec, Order } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -43,15 +44,13 @@ const RESULT_ENTRIES: ReadonlyArray<SelectEntry> = Arr.map(
 
 /** The on-ramp for an org without CI traces. */
 const noCiRuns = (h: H): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyTitle(h, ["No CI runs yet"]),
-				emptyDescription(h, [
-					"CI runs come from the GitHub integration: with CI traces on, every GitHub Actions run of a connected repository becomes a trace, and its workflows, jobs and failures show up here.",
-				]),
-			]),
+	listEmpty(h, {
+		icon: "BranchForkIcon",
+		title: "No CI runs yet",
+		description: [
+			"CI runs come from the GitHub integration: with CI traces on, every GitHub Actions run of a connected repository becomes a trace, and its workflows, jobs and failures show up here.",
+		],
+		actions: [
 			linkButton(
 				h,
 				{
@@ -62,8 +61,9 @@ const noCiRuns = (h: H): Html =>
 				["Open the GitHub integration"],
 			),
 		],
-		emptyFrameClass("dashed"),
-	)
+		docs: "github",
+		frame: "dashed",
+	})
 
 const runsActions = (h: H, model: Model): Html =>
 	hstack(h, { gap: "2", wrap: true }, [

@@ -40,7 +40,7 @@ export const snapshotBanner = <M>(h: HtmlBuilder<M>, subject: string, onRetry: M
 					className: "-my-1 shrink-0",
 					attributes: [h.OnClick(onRetry)],
 				},
-				["Retry sync"],
+				["Sync again"],
 			),
 		],
 	)

@@ -97,7 +97,7 @@ const entriesBody = (h: H, model: Model, catalog: V2DataSourceCatalog, inputs: I
 				h,
 				inputs.canManage
 					? "No tables or resources found yet. Refresh the catalog once the source has data."
-					: "No tables or resources found yet.",
+					: "No tables or resources found yet",
 			)
 		: dividedList(
 				h,

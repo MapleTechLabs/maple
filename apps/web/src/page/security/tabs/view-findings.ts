@@ -290,7 +290,7 @@ export const findingsBody = (h: H, model: Model, timeZone: string): ReadonlyArra
 									? filteredEmpty(h, {
 											noun: "findings",
 											className: emptyFrameClass("dashed"),
-											description: "Nothing in this status matches the filters.",
+											description: "Clearing the filters keeps this status tab.",
 											onClear: Message.ClickedClearFilters(),
 										})
 									: emptyStatus(h, emptyCopyOf(statusTabOf(model.findingsSearch), all)),

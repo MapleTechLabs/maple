@@ -351,6 +351,13 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ResolvedThemeColors: ({ colors }) => ({ model: { ...model, themeColors: colors } }),
 		ClickedRetryRequests: () => sync(model, context, "Refresh", ["projects", "buckets", "latency"]),
 		ClickedRetryDetail: () => sync(model, context, "Refresh", ["detail"]),
+		ClickedRetryStatus: () =>
+			model.status.key === null
+				? { model }
+				: {
+						model: { ...model, status: { ...model.status, data: AsyncData.Loading() } },
+						commands: [LoadStatus({ key: model.status.key })],
+					},
 		ClickedRetryBreakdown: () => sync(model, context, "Refresh", ["breakdown"]),
 		ClickedBreakdownBy: ({ by }) =>
 			navigate(model, { ...model.search, by: by === "path" ? undefined : by }),

@@ -58,7 +58,7 @@ const railFacets = (facets: UsersFacetsData): UsersFacets => ({
 const railFacetsStateOf = (model: Model): UsersRailFacets =>
 	AsyncData.matchData(model.facets.data, {
 		onEmpty: () => "loading",
-		onFailure: () => "failed",
+		onFailure: (failure) => ({ failure }),
 		onData: railFacets,
 	})
 

@@ -13,6 +13,8 @@ import { panel, panelHeader } from "@maple/views/ui/panel"
 import * as Popover from "@maple/views/ui/popover"
 import { searchInput } from "@maple/views/ui/search-input"
 import { spinner } from "@maple/views/ui/spinner"
+import { errorState } from "@maple/views/ui/error-state"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { truncatedText } from "@maple/views/ui/truncated-text"
 import { relativeTime } from "../kit/relative-time"
 import { branchPopoverId, GithubMessage } from "./github"
@@ -20,12 +22,23 @@ import { Message } from "./message"
 import type { Model } from "./model"
 import { githubStatusOf, trackedBranchOf } from "./update-github"
 import { typography, typographyClass } from "@maple/views/ui/typography"
-import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
+import { hstack, hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str, Option } from "effect"
 import { dividedList } from "@maple/views/ui/rule"
 import { textLink } from "@maple/views/ui/text-link"
 
 /** A GitHub module message, as the hub carries it. */
+/** The installation's repository discovery failed; reconnecting runs it again. */
+const DISCOVERY_FAILURE: LoadFailure = {
+	_tag: "@maple/web/github/DiscoveryFailed",
+	type: "api_error",
+	code: "github_discovery_failed",
+	title: "Couldn't discover repositories",
+	message: "Reconnect GitHub to try again.",
+	retryable: false,
+	recovery: "none",
+}
+
 export const toHub = (message: GithubMessage): Message => Message.GotGithubMessage({ message })
 
 type H = HtmlBuilder<Message>
@@ -266,18 +279,13 @@ export const repositoriesPanels = (
 				]
 			: discovery?._tag === "Failed"
 				? [
-						vstack(h, { gap: "3", align: "start", className: "px-4 py-6 text-sm" }, [
-							typography(h, { tone: "destructive", as: "p" }, [discovery.message]),
-							button(
-								h,
-								{
-									variant: "outline",
-									isDisabled: model.connect.isStarting,
-									attributes: [h.OnClick(Message.ClickedConnect())],
-								},
-								["Reconnect GitHub"],
-							),
-						]),
+						errorState(h, {
+							failure: DISCOVERY_FAILURE,
+							message: discovery.message,
+							variant: "inline",
+							secondaryAction: { label: "Reconnect GitHub", onClick: Message.ClickedConnect() },
+							className: "px-4",
+						}),
 					]
 				: []
 	return [

@@ -1,4 +1,5 @@
 import type { UserCalendarDay, UserChannel, WorkflowState } from "@maple/domain/http"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
 import { Array as Arr, Order } from "effect"
 import { USER_DETAIL_TABS, type UserDetailTab } from "../../route/search"
@@ -230,7 +231,7 @@ export type UserActivityDay = UserCalendarDay
 export type UserCalendar =
 	| Readonly<{ days: ReadonlyArray<UserActivityDay>; indexed: boolean }>
 	| "loading"
-	| "failed"
+	| Readonly<{ failure: LoadFailure }>
 
 /** Everything the detail page reads for one user. */
 export type UserDetail = Readonly<{

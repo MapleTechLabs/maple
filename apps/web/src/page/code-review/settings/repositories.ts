@@ -255,7 +255,7 @@ export const repositoryList = <M>(h: HtmlBuilder<M>, options: RepoListOptions<M>
 							[],
 							[
 								isSearching
-									? `No repositories match “${Str.trim(state.search)}”`
+									? `No repositories match "${Str.trim(state.search)}"`
 									: state.filter === "reviewed"
 										? "No repositories are reviewed yet"
 										: "Every repository is reviewed",
