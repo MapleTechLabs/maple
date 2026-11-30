@@ -16,7 +16,8 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_span_calls"
 const METRIC = "traces.span.metrics.calls"
-const DAY = "2026-01-01"
+// Yesterday, not a fixed date: the rollup's 90-day TTL would drop an older day's rows in a merge.
+const DAY = Str.slice(0, 10)(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
 
 const Row = Schema.Struct({
 	bucket: Schema.String,
