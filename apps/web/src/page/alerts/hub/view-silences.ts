@@ -4,12 +4,13 @@ import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
+import { borderedBox } from "@maple/views/ui/bordered-box"
+import { dividedList } from "@maple/views/ui/rule"
 import { button } from "@maple/views/ui/button"
 import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { listRow } from "@maple/views/ui/list-row"
-import { panel } from "@maple/views/ui/panel"
 import { removableChip } from "@maple/views/ui/removable-chip"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -71,7 +72,7 @@ const silenceRow = (
 	const status = silenceStatusAt(silence, options.nowMs)
 	const isEnding = model.endingSilenceIds.includes(silence.id)
 	return listRow(h, {
-		divided: true,
+		as: "li",
 		leading: icon(h, "BellSlashIcon", { size: 16 }),
 		title: h.span([h.Title(silence.reason)], [silence.reason]),
 		meta: Arr.join(
@@ -156,11 +157,13 @@ const section = (
 		: [
 				vstack(h, { gap: "2" }, [
 					sectionHeading(h, { title, count: String(silences.length) }),
-					panel(
-						h,
-						{},
-						Arr.map(silences, (silence) => silenceRow(h, model, silence, options)),
-					),
+					borderedBox(h, { overflow: "hidden" }, [
+						dividedList(
+							h,
+							{ as: "ul", bordered: false },
+							Arr.map(silences, (silence) => silenceRow(h, model, silence, options)),
+						),
+					]),
 				]),
 			]
 

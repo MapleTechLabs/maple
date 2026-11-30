@@ -2,6 +2,7 @@ import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatClockInTimezone } from "@maple/ui/lib/timezone-format"
 import { Option, Array as Arr, String as Str } from "effect"
 import { AsyncData } from "foldkit"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { timestamp } from "@maple/views/ui/timestamp"
 import { eyebrow } from "@maple/views/ui/eyebrow"
@@ -9,7 +10,7 @@ import { type AttentionItem, MAX_ATTENTION_ITEMS, needsAttention } from "./atten
 import type { HealthStrip } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { panelEmpty, panelError, panelMeta, rowsLoading, sectionPanel } from "../panel"
+import { panelEmpty, panelError, panelMeta, rowsLoading } from "../panel"
 import { vstack } from "@maple/views/ui/stack"
 import { typography } from "@maple/views/ui/typography"
 
@@ -86,13 +87,12 @@ export const attentionPanel = (h: H, model: Model, strip: HealthStrip | null, ti
 					),
 				]),
 	]
-	return sectionPanel(
-		h,
-		{
+	return panel(h, {}, [
+		panelHeader(h, {
 			title: "Needs attention",
 			action: isSettled && items.length > 0 ? panelMeta(h, `${items.length} open`) : undefined,
-		},
-		!isSettled
+		}),
+		...(!isSettled
 			? [rowsLoading(h, 4)]
 			: [
 					...failures,
@@ -109,6 +109,6 @@ export const attentionPanel = (h: H, model: Model, strip: HealthStrip | null, ti
 						: failures.length > 0
 							? []
 							: [panelEmpty(h, ["Nothing needs attention"])]),
-				],
-	)
+				]),
+	])
 }

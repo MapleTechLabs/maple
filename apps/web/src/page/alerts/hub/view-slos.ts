@@ -4,6 +4,7 @@ import { pluralize } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
+import { borderedBox } from "@maple/views/ui/bordered-box"
 import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
@@ -200,24 +201,27 @@ const sloRow = (h: H, model: Model, row: SloListRow): Html => {
 	)
 }
 
+// Columnar, so a table; framed in the bordered box the Inbox and Rules lists use.
 const slosTable = (h: H, model: Model, rows: ReadonlyArray<SloListRow>): Html =>
-	table(h, { variant: "card", ariaLabel: "SLOs", className: "@min-[720px]/slos:min-w-[760px]" }, [
-		tableHeader(h, [
-			tableRow(h, [
-				tableHead(h, ["SLO"]),
-				tableHead(h, ["Indicator"], WIDE_ONLY),
-				tableHead(h, ["Current SLI"], "text-right"),
-				tableHead(h, ["Budget left"]),
-				tableHead(h, ["Fastest burn"], cn("text-right", WIDE_ONLY), [
-					h.Title(`The fastest burn rate of the ${BURN_WINDOWS} windows`),
+	borderedBox(h, { overflow: "hidden" }, [
+		table(h, { ariaLabel: "SLOs", className: "@min-[720px]/slos:min-w-[760px]" }, [
+			tableHeader(h, [
+				tableRow(h, [
+					tableHead(h, ["SLO"]),
+					tableHead(h, ["Indicator"], WIDE_ONLY),
+					tableHead(h, ["Current SLI"], "text-right"),
+					tableHead(h, ["Budget left"]),
+					tableHead(h, ["Fastest burn"], cn("text-right", WIDE_ONLY), [
+						h.Title(`The fastest burn rate of the ${BURN_WINDOWS} windows`),
+					]),
+					tableHead(h, ["Alerting"], WIDE_ONLY),
 				]),
-				tableHead(h, ["Alerting"], WIDE_ONLY),
 			]),
+			tableBody(
+				h,
+				Arr.map(rows, (row) => sloRow(h, model, row)),
+			),
 		]),
-		tableBody(
-			h,
-			Arr.map(rows, (row) => sloRow(h, model, row)),
-		),
 	])
 
 export const slosTab = (h: H, model: Model): Html => {

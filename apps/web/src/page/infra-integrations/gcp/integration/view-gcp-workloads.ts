@@ -16,11 +16,10 @@ import {
 import { filterChipItem } from "@maple/views/ui/filter-chip"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { stripClass } from "@maple/views/ui/rule"
-import { heading } from "@maple/views/ui/heading"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { icon } from "@maple/views/ui/icon"
-import { panel, panelHeader } from "@maple/views/ui/panel"
+import { panel, panelHeader, panelTitle } from "@maple/views/ui/panel"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { statusDot } from "@maple/views/ui/status-dot"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
@@ -73,7 +72,7 @@ const workloads = (h: H, model: Model, className: string): Html => {
 			className: "gap-2 border-border-subtle pr-2.5",
 			children: [
 				hstack(h, { gap: "3", align: "baseline", shrink: true, grow: true }, [
-					heading(h, { level: 3, variant: "section" }, ["Workloads"]),
+					panelTitle(h, ["Workloads"]),
 					typography(h, { size: "2xs", tone: "muted", truncate: true }, ["last 24h"]),
 				]),
 				...(services.length > 1
@@ -223,7 +222,7 @@ const resources = (h: H, model: Model, className: string): Html => {
 	return panel(h, { edge: "subtle", className: cn("h-fit", className) }, [
 		panelHeader(h, {
 			className: "border-border-subtle",
-			children: [heading(h, { level: 3, variant: "section" }, ["Resources"])],
+			title: "Resources",
 			action: typography(h, { size: "2xs", tone: "muted" }, ["listed hourly"]),
 		}),
 		types.length === 0

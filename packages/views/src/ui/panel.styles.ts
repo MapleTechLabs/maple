@@ -37,6 +37,9 @@ export const panelHeaderDividedStyles = "border-b"
 
 export const panelHeaderUndividedStyles = "pb-0"
 
+/** The title line over its description. */
+export const panelHeaderTitleStackStyles = "flex min-w-0 flex-col gap-0.5"
+
 export const panelHeaderTitleRowStyles = "flex min-w-0 flex-wrap items-center gap-2"
 
 export const panelHeaderActionStyles = "flex flex-wrap items-center gap-x-3 gap-y-1"

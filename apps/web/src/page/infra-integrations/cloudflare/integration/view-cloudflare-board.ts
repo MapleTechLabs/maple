@@ -3,13 +3,12 @@ import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { filterChipItem } from "@maple/views/ui/filter-chip"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { heading } from "@maple/views/ui/heading"
 import * as Chart from "@maple/views/charts/chart"
 import * as Sparkline from "@maple/views/charts/sparkline"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { button } from "@maple/views/ui/button"
 import { emptyMessage } from "@maple/views/ui/empty"
-import { panel, panelHeader } from "@maple/views/ui/panel"
+import { panel, panelHeader, panelTitle } from "@maple/views/ui/panel"
 import { stripClass } from "@maple/views/ui/rule"
 import { searchInput } from "@maple/views/ui/search-input"
 import { statusDot } from "@maple/views/ui/status-dot"
@@ -219,7 +218,7 @@ export const zoneBoard = (
 		panelHeader(h, {
 			className: "gap-2 border-border-subtle pl-4 pr-2.5",
 			children: [
-				heading(h, { level: 3, variant: "section" }, ["Zones"]),
+				panelTitle(h, ["Zones"]),
 				ToggleGroup.view(h, {
 					model: card.zoneFilter,
 					toParentMessage: (message) => toHub(CloudflareMessage.GotZoneFilterMessage({ message })),
@@ -316,7 +315,7 @@ export const workersCard = (
 	return panel(h, { edge: "subtle", className: "h-fit lg:w-72 lg:shrink-0 xl:w-80" }, [
 		panelHeader(h, {
 			className: "border-border-subtle py-3",
-			children: [heading(h, { level: 3, variant: "section" }, ["Workers"])],
+			title: "Workers",
 			action: textLink(
 				h,
 				{ size: "xs", href: hrefOf(AppRoute.ServiceMap({ search: {} })), tone: "muted" },

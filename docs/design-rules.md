@@ -43,6 +43,17 @@ only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CL
 - The primary "New X" button sits in the header actions once rows exist, and in the empty state
   before; never both, and never as a row inside the list.
 
+## Lists and sections
+
+- Entities with columns (name, status, counts, last seen) are a table: `dataTable` where it fits, else
+  the kit `table` with `rowLink`. A short list of one-line items with no columns is `listRow` in
+  `dividedList`. A hub inbox of rich rows is `gridListRow` in `borderedBox` + `dividedList`; a hub tab
+  that is columnar (SLOs) keeps a table, framed in the same `borderedBox`.
+- A titled section on a detail page is `panel` + `panelHeader` (its `description` is the quiet line
+  under the title). A chart section is `chartCard`. A settings form section is `settingsSection`; a
+  create or edit form section is `formSection`. A free-standing section title is `sectionHeading`; a
+  group label inside one is `eyebrow`.
+
 ## Bars and sheets
 
 - A form, editor or step flow pins its actions in the kit `actionBar`: a floating card at the bottom

@@ -1,6 +1,7 @@
 import type { SupabaseProjectCaller } from "@maple/domain/http"
 import { formatErrorRate, formatLatency, formatRate } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { docsUrl } from "../../../kit/docs"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -11,7 +12,7 @@ import { ERROR_RATE_LIMIT } from "../health"
 import { callerMixText } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { keyedBody, panelEmpty, panelLink, sectionPanel } from "../panel"
+import { keyedBody, panelEmpty, panelLink } from "../panel"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { hstack } from "@maple/views/ui/stack"
@@ -122,27 +123,24 @@ const noCallers = (h: H): Html =>
 	])
 
 export const callersPanel = (h: H, model: Model, spark: SparkWindow | null): Html =>
-	sectionPanel(
-		h,
-		{
+	panel(h, {}, [
+		panelHeader(h, {
 			title: "Services calling this project",
 			description: "From your traces: client spans to this project's API and its pooler",
 			action: panelLink(h, SERVICE_MAP_HREF, "Open service map"),
-		},
-		[
-			keyedBody(h, model.callers, {
-				rows: 3,
-				failureTitle: "Couldn't load the calling services",
-				onRetry: Message.ClickedRetry({ section: "callers" }),
-				render: (response) =>
-					response.callers.length === 0
-						? noCallers(h)
-						: dataTable(
-								h,
-								{ ariaLabel: "Services calling this project", className: "border-b-0" },
-								Arr.map(HEAD, (column) => columnHead(h, column)),
-								Arr.map(response.callers, (caller) => callerRow(h, model, caller, spark)),
-							),
-			}),
-		],
-	)
+		}),
+		keyedBody(h, model.callers, {
+			rows: 3,
+			failureTitle: "Couldn't load the calling services",
+			onRetry: Message.ClickedRetry({ section: "callers" }),
+			render: (response) =>
+				response.callers.length === 0
+					? noCallers(h)
+					: dataTable(
+							h,
+							{ ariaLabel: "Services calling this project", className: "border-b-0" },
+							Arr.map(HEAD, (column) => columnHead(h, column)),
+							Arr.map(response.callers, (caller) => callerRow(h, model, caller, spark)),
+						),
+		}),
+	])

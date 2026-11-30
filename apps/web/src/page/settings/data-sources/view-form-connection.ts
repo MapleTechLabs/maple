@@ -1,4 +1,5 @@
 import type { DataSourceKind } from "@maple/domain/data-sources"
+import { sectionHeading } from "../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { grid } from "@maple/views/ui/grid"
 import { separator } from "@maple/views/ui/display"
@@ -95,7 +96,7 @@ export const connectionFields = (
 ): ReadonlyArray<Html> => [
 	separator(h, "horizontal", undefined),
 	vstack(h, { gap: "4" }, [
-		typography(h, { size: "sm", weight: "medium" }, ["Connection"]),
+		sectionHeading(h, { title: "Connection", as: "h3" }),
 		...(kind === "clickhouse"
 			? clickHouseFields(h, model, isEditing, errors)
 			: clerkFields(h, model, isEditing, errors)),

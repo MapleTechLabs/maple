@@ -5,6 +5,7 @@ import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import { AsyncData } from "foldkit"
+import { sectionHeading } from "../../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { heading } from "@maple/views/ui/heading"
 import { textLink } from "@maple/views/ui/text-link"
@@ -15,7 +16,8 @@ import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import type { IconName } from "@maple/views/ui/icons.generated"
 import { skeletonBlock } from "@maple/views/ui/skeleton"
-import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
+import { columnHead, dataTable, NUMERIC_CELL } from "../../../kit/data-table"
+import { stripClass } from "@maple/views/ui/rule"
 import { relativeTime } from "../../../kit/relative-time"
 import {
 	type FeatureControlRow,
@@ -371,6 +373,18 @@ const deliveryStep = (h: H, model: Model, connection: V2AwsConnection, timeZone:
 
 const INGEST_COLUMNS = ["Namespace", "Region", "Metrics", "Data points", "Resources", "Newest"] as const
 
+const INGEST_COLUMN_HEADS = {
+	Namespace: { label: "Namespace", width: "w-40" },
+	Region: { label: "Region", width: "w-24" },
+	Metrics: { label: "Metrics", width: "w-16", align: "right" },
+	"Data points": { label: "Data points", width: "w-24", align: "right" },
+	Resources: { label: "Resources", width: "min-w-0 flex-1" },
+	Newest: { label: "Newest", width: "w-20" },
+} as const satisfies Record<
+	(typeof INGEST_COLUMNS)[number],
+	{ label: string; width: string; align?: "right" }
+>
+
 /** What the stream stored in the last hour, by namespace and region; regions with nothing are named. */
 const ingestBody = (
 	h: H,
@@ -405,76 +419,75 @@ const ingestBody = (
 						]),
 			],
 		),
-		h.div(
-			[h.Class("w-full overflow-hidden rounded-md border")],
-			[
-				table(h, { size: "sm" }, [
-					tableHeader(
-						h,
-						[
-							tableRow(
-								h,
-								Arr.map(INGEST_COLUMNS, (column) =>
-									tableHead(
-										h,
-										[column],
-										column === "Metrics" || column === "Data points"
-											? "text-right"
-											: undefined,
-										[h.Scope("col")],
-									),
-								),
-							),
-						],
-						{ className: "bg-surface-sunken" },
-					),
-					tableBody(
-						h,
-						Arr.map(ingest.groups, (group) =>
-							tableRow(
-								h,
-								[
-									tableCell(h, [group.namespace], "font-mono"),
-									tableCell(
-										h,
-										[group.region ?? "unknown"],
-										typographyClass({ tone: "muted", mono: true }),
-									),
-									tableCell(h, [formatNumber(group.metrics)], "text-right tabular-nums"),
-									tableCell(
-										h,
-										[formatNumber(group.data_points)],
-										"text-right tabular-nums",
-									),
-									tableCell(
-										h,
-										[
-											typography(h, { numeric: true }, [formatNumber(group.resources)]),
-											typography(h, { tone: "muted" }, [
-												` · ${Arr.join(group.sample_resources, ", ")}${group.resources > group.sample_resources.length ? ", ..." : ""}`,
-											]),
-										],
-										"whitespace-normal [overflow-wrap:anywhere]",
-									),
-									tableCell(
-										h,
-										[
-											relativeTime(h, {
-												value: group.last_point_at,
-												nowMs: model.nowMs,
-												timeZone,
-												variant: "short",
-											}),
-										],
-										"text-muted-foreground",
-									),
-								],
-								"align-top",
-							),
+		dataTable(
+			h,
+			{ ariaLabel: "What Maple receives", className: "w-full", isTable: true },
+			Arr.map(INGEST_COLUMNS, (column) =>
+				columnHead(h, { ...INGEST_COLUMN_HEADS[column], isTable: true }),
+			),
+			Arr.map(ingest.groups, (group) =>
+				hstack(
+					h,
+					{
+						gap: "4",
+						align: "start",
+						className: typographyClass({ size: "xs", className: stripClass("row") }),
+						attributes: [h.Key(`${group.namespace}:${group.region ?? ""}`), h.Role("row")],
+					},
+					[
+						typography(
+							h,
+							{
+								mono: true,
+								truncate: true,
+								className: "w-40 shrink-0",
+								attributes: [h.Role("cell")],
+							},
+							[group.namespace],
 						),
-					),
-				]),
-			],
+						typography(
+							h,
+							{
+								tone: "muted",
+								mono: true,
+								truncate: true,
+								className: "w-24 shrink-0",
+								attributes: [h.Role("cell")],
+							},
+							[group.region ?? "unknown"],
+						),
+						h.span(
+							[h.Class(cn(NUMERIC_CELL, "w-16 shrink-0")), h.Role("cell")],
+							[formatNumber(group.metrics)],
+						),
+						h.span(
+							[h.Class(cn(NUMERIC_CELL, "w-24 shrink-0")), h.Role("cell")],
+							[formatNumber(group.data_points)],
+						),
+						h.span(
+							[h.Class("min-w-0 flex-1 [overflow-wrap:anywhere]"), h.Role("cell")],
+							[
+								typography(h, { numeric: true }, [formatNumber(group.resources)]),
+								typography(h, { tone: "muted" }, [
+									` · ${Arr.join(group.sample_resources, ", ")}${group.resources > group.sample_resources.length ? ", ..." : ""}`,
+								]),
+							],
+						),
+						typography(
+							h,
+							{ tone: "muted", className: "w-20 shrink-0", attributes: [h.Role("cell")] },
+							[
+								relativeTime(h, {
+									value: group.last_point_at,
+									nowMs: model.nowMs,
+									timeZone,
+									variant: "short",
+								}),
+							],
+						),
+					],
+				),
+			),
 		),
 		...Arr.map(silentRegions, (region) =>
 			typography(h, { size: "xs", tone: "warning", as: "p" }, [
@@ -503,7 +516,7 @@ export const ingestPanel = (
 				attributes: [h.AriaLabel("What Maple receives")],
 			},
 			[
-				heading(h, { level: 4, variant: "subsection" }, ["What Maple receives"]),
+				sectionHeading(h, { title: "What Maple receives", as: "h3" }),
 				...AsyncData.match(slot.data, {
 					onIdle: () => [skeletonBlock(h, { height: "16" })],
 					onLoading: () => [skeletonBlock(h, { height: "16" })],
