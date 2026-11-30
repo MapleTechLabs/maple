@@ -10,9 +10,10 @@ import { readLocalEnv } from "../env"
 import { normalizeLog, toLogRecord } from "../lib/log-shape"
 import { boundsForRange, WIDEST_RANGE } from "../lib/time"
 import { localParams, queryRows } from "./local-query"
+import * as Explorer from "./log-explorer-reads"
 
-// The log views' reads over `/local/query`: a page of logs and a trace's span names (shared with
-// the trace page through the result cache).
+// The log views' reads over `/local/query`: a page of logs, a trace's span names (shared with
+// the trace page through the result cache) and the explorer's reads (`log-explorer-reads.ts`).
 
 const fetchLogs = (request: LogsRequest, apiBase: string) => {
 	const widest = boundsForRange(WIDEST_RANGE)
@@ -58,9 +59,15 @@ export const LogSourceLocal = Layer.effect(
 		const http = yield* HttpClient.HttpClient
 		const cache = yield* LocalQueryCache
 		const { apiBase } = yield* readLocalEnv
+		const withHttp = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
+			Effect.provideService(effect, HttpClient.HttpClient, http)
 		return LogSource.of({
-			listLogs: (request) =>
-				fetchLogs(request, apiBase).pipe(Effect.provideService(HttpClient.HttpClient, http)),
+			listLogs: (request) => withHttp(fetchLogs(request, apiBase)),
+			searchLogs: (request) => withHttp(Explorer.searchLogs(request, apiBase)),
+			logFacets: (request) => withHttp(Explorer.logFacets(request, apiBase)),
+			logVolume: (request) => withHttp(Explorer.logVolume(request, apiBase)),
+			logAttributeKeys: (request) => withHttp(Explorer.logAttributeKeys(request, apiBase)),
+			logPatterns: (request) => withHttp(Explorer.logPatterns(request, apiBase)),
 			traceSpans: ({ traceId }) =>
 				fetchTraceSpans(traceId, apiBase).pipe(
 					Effect.provideService(HttpClient.HttpClient, http),
