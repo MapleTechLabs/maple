@@ -14,7 +14,7 @@ import {
 } from "@maple/views/ui/filters/filter-sidebar"
 import { formatValue } from "@maple/views/ui/filters/range-format"
 import { type RangePreset, rangeFilterSection } from "@maple/views/ui/filters/range-filter-section"
-import { pinnedNamespaceNotice } from "../../kit/pinned-namespace-notice"
+import { pinnedNamespaceNotice } from "@maple/views/ui/filters/pinned-namespace-notice"
 import { excludedOf, hasSidebarFilters } from "./derive"
 import { type Facet, Message } from "./message"
 import type { Model, TracesFacets } from "./model"

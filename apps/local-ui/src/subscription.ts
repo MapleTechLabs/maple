@@ -1,15 +1,16 @@
-import * as LogsStream from "@maple/views/ui/logs/logs-stream"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { Option, Schema, Stream } from "effect"
 import { Dom, Subscription } from "foldkit"
+import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { MOBILE_QUERY } from "./env"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { PageMessage } from "./page/registry"
 import { queryOf } from "./route"
 import * as LogsPage from "./page/logs"
-import { modeOf } from "./page/logs/filters"
+import { logsQueryOf } from "./page/logs/query"
 import * as ServiceMapPage from "./page/service-map"
 
 // The OS theme, the sidebar's ⌘B / Ctrl+B shortcut (`SidebarProvider`) and the logs list's keys.
@@ -31,6 +32,26 @@ const sidebarShortcut: Stream.Stream<Message> = Dom.streamFromEventFilterMap({
 	},
 })
 
+/** `/` outside fields and dialogs, as the dashboard binds it: the page's search takes focus. */
+const focusSearchKey: Stream.Stream<Message> = Dom.streamFromEventFilterMap({
+	target: () => document,
+	type: "keydown",
+	filterMapEvent: (event): Option.Option<Message> => {
+		if (
+			event.key !== "/" ||
+			event.defaultPrevented ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			isEditableTarget(event.target) ||
+			isDialogOpen()
+		)
+			return Option.none()
+		event.preventDefault()
+		return Option.some(Message.PressedFocusSearchKey())
+	},
+})
+
 /** The open map's particle gate; a fresh map starts reduced until this first emits. */
 const mapReducedMotion: Stream.Stream<Message> = Stream.map(ServiceMap.reducedMotionChanges, (message) =>
 	Message.GotPageMessage({
@@ -41,9 +62,9 @@ const mapReducedMotion: Stream.Stream<Message> = Stream.map(ServiceMap.reducedMo
 )
 
 /** The logs stream's j/k/↑/↓, Enter, Escape and →/← keys. */
-const logsNavigationKeys: Stream.Stream<Message> = Stream.map(LogsStream.navigationKeys, (message) =>
+const logsNavigationKeys: Stream.Stream<Message> = Stream.map(LogsExplorer.navigationKeys, (message) =>
 	Message.GotPageMessage({
-		message: PageMessage.GotLogsMessage({ message: LogsPage.Message.GotStreamMessage({ message }) }),
+		message: PageMessage.GotLogsMessage({ message: LogsPage.Message.GotExplorerMessage({ message }) }),
 	}),
 )
 
@@ -107,8 +128,8 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
 			modelToDependencies: (model) => ({
 				hasLogRows:
 					model.page._tag === "LogsPage" &&
-					model.page.stream.rows.length > 0 &&
-					modeOf(queryOf(model.location)) === "list",
+					LogsExplorer.hasRows(model.page.explorer) &&
+					!LogsExplorer.isPatternsShown(model.page.explorer, logsQueryOf(queryOf(model.location))),
 			}),
 			dependenciesToStream: ({ hasLogRows }) => (hasLogRows ? logsNavigationKeys : Stream.empty),
 		},
@@ -118,6 +139,13 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
 		{
 			modelToDependencies: () => ({}),
 			dependenciesToStream: () => sidebarShortcut,
+		},
+	),
+	focusSearchKey: entry(
+		{},
+		{
+			modelToDependencies: () => ({}),
+			dependenciesToStream: () => focusSearchKey,
 		},
 	),
 }))

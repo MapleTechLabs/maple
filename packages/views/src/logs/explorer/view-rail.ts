@@ -1,13 +1,13 @@
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
-import { kbd } from "@maple/views/ui/display"
-import { errorState } from "@maple/views/ui/error-state"
-import * as FilterSections from "@maple/views/ui/filters/filter-sections"
-import { type FilterOption, filterSection } from "@maple/views/ui/filters/filter-section"
+import { isSameFailure, type LoadFailure } from "../../data/load-failure"
+import { kbd } from "../../ui/display"
+import { errorState } from "../../ui/error-state"
+import * as FilterSections from "../../ui/filters/filter-sections"
+import { type FilterOption, filterSection } from "../../ui/filters/filter-section"
 import {
 	filterSidebarBody,
 	filterSidebarEmpty,
@@ -15,28 +15,23 @@ import {
 	filterSidebarHeader,
 	filterSidebarLoading,
 	filterSidebarGroupLabel,
-} from "@maple/views/ui/filters/filter-sidebar"
-import type * as Popover from "@maple/views/ui/popover"
+} from "../../ui/filters/filter-sidebar"
+import type * as Popover from "../../ui/popover"
 import { MountFilterRail } from "./command"
 import { searchHelp } from "./view-search-help"
-import { pinnedNamespaceNotice } from "../../kit/pinned-namespace-notice"
-import type { Search } from "./derive"
-import { type Facet, Message } from "./message"
-import type { LogsFacets, Model } from "./model"
-import { searchInput } from "@maple/views/ui/search-input"
+import { pinnedNamespaceNotice } from "../../ui/filters/pinned-namespace-notice"
+import type { LogFacets } from "../log-source"
+import { Message } from "./message"
+import type { Model } from "./model"
+import { EXCLUDED_OF, type Facet, hasActiveFilters, type LogsQuery } from "./query"
+import { searchInput } from "../../ui/search-input"
 
 const toSections = (message: FilterSections.Message) => Message.GotFilterSectionsMessage({ message })
-
-const EXCLUDED_OF = {
-	severities: "excludedSeverities",
-	deploymentEnvs: "excludedDeploymentEnvs",
-	namespaces: "excludedNamespaces",
-	services: "excludedServices",
-} as const satisfies Record<Facet, string>
 
 const facetSection = (
 	h: HtmlBuilder<Message>,
 	model: Model,
+	query: LogsQuery,
 	title: string,
 	facet: Facet,
 	options: ReadonlyArray<FilterOption>,
@@ -45,8 +40,8 @@ const facetSection = (
 	filterSection(h, {
 		title,
 		options,
-		selected: model.search[facet] ?? [],
-		excluded: model.search[EXCLUDED_OF[facet]] ?? [],
+		selected: query[facet] ?? [],
+		excluded: query[EXCLUDED_OF[facet]] ?? [],
 		sections: model.filterSections,
 		toSectionsMessage: toSections,
 		onToggle: (name) => Message.ToggledFacetOption({ facet, name }),
@@ -54,25 +49,6 @@ const facetSection = (
 		onExclude: (name) => Message.ClickedExcludeFacetOption({ facet, name }),
 		...extra,
 	})
-
-/** Any filter narrowing the stream, the search and trace scope included. */
-export const hasActiveFilters = (search: Search): boolean =>
-	Arr.some(
-		[
-			search.services,
-			search.severities,
-			search.deploymentEnvs,
-			search.namespaces,
-			search.excludedServices,
-			search.excludedSeverities,
-			search.excludedDeploymentEnvs,
-			search.excludedNamespaces,
-			search.attrs,
-		],
-		(values) => (values?.length ?? 0) > 0,
-	) ||
-	!!search.search ||
-	!!search.traceId
 
 /** One box for text and trace ids (`parseLogSearch`), `/` focuses it. */
 const logSearchInput = (h: HtmlBuilder<Message>, value: string, help: Popover.Model): Html =>
@@ -120,10 +96,11 @@ const failedRail = (h: HtmlBuilder<Message>, model: Model, failure: LoadFailure)
 const loadedRail = (
 	h: HtmlBuilder<Message>,
 	model: Model,
-	facets: LogsFacets,
+	query: LogsQuery,
+	facets: LogFacets,
 	pinnedNamespace: string | null,
 ) => {
-	const isFiltered = hasActiveFilters(model.search)
+	const isFiltered = hasActiveFilters(query)
 	const hasFacets =
 		facets.services.length > 0 ||
 		facets.severities.length > 0 ||
@@ -134,16 +111,16 @@ const loadedRail = (
 		filterSidebarHeader(h, isFiltered ? { onClear: Message.ClickedClearAllFilters() } : {}),
 		...filterSidebarBody(h, "logs-filters", [
 			logSearchInput(h, model.searchText, model.searchHelp),
-			facetSection(h, model, "Severity", "severities", facets.severities, {
+			facetSection(h, model, query, "Severity", "severities", facets.severities, {
 				colorOf: (name) => SEVERITY_COLORS[name],
 			}),
-			facetSection(h, model, "Environment", "deploymentEnvs", facets.deploymentEnvs),
+			facetSection(h, model, query, "Environment", "deploymentEnvs", facets.deploymentEnvs),
 			pinnedNamespace !== null
 				? pinnedNamespaceNotice(h, pinnedNamespace, Message.ClickedClearNamespacePin())
-				: facetSection(h, model, "Namespace", "namespaces", facets.namespaces, {
+				: facetSection(h, model, query, "Namespace", "namespaces", facets.namespaces, {
 						isSearchable: true,
 					}),
-			facetSection(h, model, "Service", "services", facets.services, {
+			facetSection(h, model, query, "Service", "services", facets.services, {
 				isSearchable: true,
 				// Only the facet's services have a colour: a selected unknown one has no swatch.
 				colorOf: (name) =>
@@ -155,15 +132,19 @@ const loadedRail = (
 	])
 }
 
-/** Its Mount asks for the facets once the rail is actually rendered. */
-export const filtersRail = (h: HtmlBuilder<Message>, model: Model, pinnedNamespace: string | null): Html =>
-	h.div(
-		[h.Class("contents"), h.OnMount(MountFilterRail())],
-		[
-			AsyncData.matchData(model.facets.data, {
-				onEmpty: () => filterSidebarLoading(h, 3),
-				onFailure: (failure) => failedRail(h, model, failure),
-				onData: (facets) => loadedRail(h, model, facets, pinnedNamespace),
-			}),
-		],
-	)
+export type RailInputs = Readonly<{ query: LogsQuery; pinnedNamespace: string | null }>
+
+/** The filter sidebar. Its Mount asks for the facets once the rail is actually rendered. */
+export const railView = Submodel.defineView<Model, Message, RailInputs>(
+	(model, { query, pinnedNamespace }, h) =>
+		h.div(
+			[h.Class("contents"), h.OnMount(MountFilterRail())],
+			[
+				AsyncData.matchData(model.facets.data, {
+					onEmpty: () => filterSidebarLoading(h, 3),
+					onFailure: (failure) => failedRail(h, model, failure),
+					onData: (facets) => loadedRail(h, model, query, facets, pinnedNamespace),
+				}),
+			],
+		),
+)

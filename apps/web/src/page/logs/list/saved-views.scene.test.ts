@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest"
 import type { PageContext } from "../../contract"
 import * as SavedViews from "../../kit/saved-views"
 import { navigationOf, savedView, sentNamed, viewsDriver } from "../../kit/saved-views/test-views"
-import { MountFilterRail } from "./command"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import type { Search } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -42,13 +42,13 @@ const entered = (search: Search, listed: ReadonlyArray<SavedViews.SavedView>): M
 				init({ search }, context).model,
 				Message.CompletedResolveWindow({ window, nowMs: NOW, mode: "Load" }),
 			).model,
-			Message.MountedFilterRail(),
+			Message.GotExplorerMessage({ message: LogsExplorer.Message.MountedFilterRail() }),
 		).model,
 		listed,
 	)
 
 const pageMounts = [
-	Mount.resolve(MountFilterRail, Message.MountedFilterRail()),
+	Mount.resolve(LogsExplorer.Commands.MountFilterRail, LogsExplorer.Message.MountedFilterRail()),
 	Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
 ]
 /** A dialog on screen, open or still leaving. */
@@ -225,15 +225,23 @@ describe("logs saved views", () => {
 		})
 		const typed = pageUpdate(
 			entered({ search: "refused" }, [TIMEOUTS]),
-			Message.ChangedSearchText({ text: "refused again" }),
+			Message.GotExplorerMessage({
+				message: LogsExplorer.Message.ChangedSearchText({ text: "refused again" }),
+			}),
 		).model
 		const opened = views.open(typed, TIMEOUTS)
-		expect(opened.model.searchText).toBe("timeout")
+		expect(opened.model.explorer.searchText).toBe("timeout")
 		expect(navigationOf(opened.outMessage)?.url).toContain("timeout")
 		// The debounce the old draft started fires after the view opened: it must not navigate.
 		expect(
-			pageUpdate(opened.model, Message.ElapsedSearchDebounce({ generation: typed.searchGeneration }))
-				.outMessage,
+			pageUpdate(
+				opened.model,
+				Message.GotExplorerMessage({
+					message: LogsExplorer.Message.ElapsedSearchDebounce({
+						generation: typed.explorer.searchGeneration,
+					}),
+				}),
+			).outMessage,
 		).toBeUndefined()
 	})
 })

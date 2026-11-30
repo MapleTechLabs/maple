@@ -5,7 +5,7 @@ import { AsyncData } from "foldkit"
 import { formatCompact } from "@maple/views/ui/filters/range-format"
 import { sessionListItems, type SessionRow } from "../kit/session-row"
 import type { Model, ReplaysFacets, Search } from "./model"
-import { pagedRows } from "../../kit/infinite-pages"
+import { pagedRows } from "@maple/views/data/infinite-pages"
 
 export const MAX_RETAINED_REPLAYS = 500
 

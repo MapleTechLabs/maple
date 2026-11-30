@@ -72,9 +72,11 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/filter-chip.ts` `filterChip`, `filterChipItem`: `FilterChip`: an on/off filter toggle with an optional tone dot and trailing count, alone or as a ToggleGroup item.
 - `packages/views/src/ui/filters/active-filter-chips.ts` `activeFilterChips`: The filters in effect as removable chips.
 - `packages/views/src/ui/filters/excluded-empty-hint.ts` `excludedEmptyHint`: `ExcludedEmptyHint`: why an empty list under an exclusion is empty, and the way out.
+- `packages/views/src/ui/filters/facet-lists.ts` `toggledValue`, `onlyValue`, `excludedValue`, `editFacet`, `facetChipsOf`, `facetChips`: The include/exclude arithmetic of a tri-state facet filter, as applied to a page's URL search: an empty list leaves the URL, and a value is never both included and excluded.
 - `packages/views/src/ui/filters/filter-section.ts` `filterDescriptionMark`, `filterSection`, `singleCheckboxFilter`: A filter rail section of checkbox values, searchable when long.
 - `packages/views/src/ui/filters/filter-sections.ts` `sectionOf` (stateful: Model, init, update): The UI state of a filter rail's `FilterSection`s: open/closed (remembered across pages like `useSectionCollapse`), "Show N more" and the search text.
 - `packages/views/src/ui/filters/filter-sidebar.ts` `filterSidebarFrame`, `filterSidebarHeader`, `filterSidebarGroupLabel`, `filterSidebarDivider`, `filterSidebarBody`, `filterSidebarLoading`, `filterSidebarEmpty`, `filterSidebarError`: The filter rail: its frame, header, groups, body, loading and error states.
+- `packages/views/src/ui/filters/pinned-namespace-notice.ts` `pinnedNamespaceNotice`: Replaces a rail's Namespace section while the org-global pin is on.
 - `packages/views/src/ui/filters/range-distribution.ts` `toLogBuckets`, `percentilePresets`: A range filter's histogram buckets and its p50/p95 presets, from the warehouse's counts.
 - `packages/views/src/ui/filters/range-filter-section.ts` `rangeFilterSection`: A collapsible min/max range filter with presets.
 - `packages/views/src/ui/filters/range-format.ts` `parseRange`, `formatCount`, `formatUsd`, `formatSeconds`, `formatValue`, `formatCompact`, `formatRange`: Parsing and formatting of a range filter's bounds.
@@ -249,7 +251,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/error-chip.ts` `errorChip`: Tool failures read amber: the chip class for a tool error that is not a count.
 - `apps/web/src/page/kit/expand-chevron.ts` `expandChevron`: The chevron at the start of a row that opens in place: right when closed, down when open.
 - `apps/web/src/page/kit/expand-table-footer.ts` `expandTableFooter`: The foot of a capped table card: "Expand table" on the left and the row count on the right, one click target that opens the whole table in a dialog.
-- `apps/web/src/page/kit/facets.ts` `toggledValue`, `onlyValue`, `excludedValue`, `editFacet`, `facetChipsOf`, `facetChips`: The include/exclude arithmetic of a tri-state facet filter, as applied to a page's URL search: an empty list leaves the URL, and a value is never both included and excluded.
 - `apps/web/src/page/kit/feature-list.ts` `featureList`, `featurePanel`: An integration's features as one list of switches: the same list when connecting and afterwards.
 - `apps/web/src/page/kit/feature-request.ts` `canSubmit`, `fields` (stateful: Model, init, update): Asking Maple to support something it does not yet: a cost provider, an integration.
 - `apps/web/src/page/kit/form-section.ts` `formSection`, `formScrollArea`, `formCard`, `formActionBar`, `managersOnlyPage`: One row of a form card, what it sets on the left (a title and an optional hint) and its controls on the right; the two stack in a card under 36rem wide (a phone, or a form besid...
@@ -260,7 +261,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/health-gap-notice.ts` `healthGapOf`, `healthGapText`, `healthGapNotice`: A notice that service health is partial because firing alerts or baseline anomalies failed to load.
 - `apps/web/src/page/kit/image-dropzone.ts` `checkImage`, `clickFileInput`, `imageDropzone`, `typeToConfirmField`: An image picker with a drop target and a preview.
 - `apps/web/src/page/kit/image-source-field.ts` `imageSourceInputId`, `imageSourceField`, `imageSourceDialog`: An image a user uploads or links (a logo, a favicon).
-- `apps/web/src/page/kit/infinite-pages.ts` `laterPagesFields`, `freshLaterPages`, `fetchingNext`, `appendedPage`, `pagedRows`: An infinite list's pages after the first: owned by one first page (`generation`), one fetch in flight at a time, paused by a failed page until a retry.
 - `apps/web/src/page/kit/infra-correlation/command.ts` `operationOf`: The four `*InfraTimeseries` reads the panel's charts make, through the read cache under the atom key (`requestKey(org, "<function>", { data })`), so a reopened panel reuses them.
 - `apps/web/src/page/kit/infra-correlation/correlations.ts` `getActiveInfraCorrelations`: Declarative trace/log -> infrastructure correlation config.
 - `apps/web/src/page/kit/infra-correlation/update.ts` `chartIdOf`, `requestsOf` (stateful: Model, init, update): The infra correlation panel's update: chart reads per slot and the linked cursor.
@@ -295,7 +295,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/pick-chips.ts` `pickChips`: `PickList` for a sentence, where the picks sit inline on the sentence's own line.
 - `apps/web/src/page/kit/pick-list.ts` `pickList`: What a form has picked (destinations, people, schedules), each removable and, in an ordered list, movable, then an "Add" menu of the rest.
 - `apps/web/src/page/kit/picker-card.ts` `pickerCard`: A provider in a picker grid (`/sources/new`, the Cost page's add dialog): its tile, name and what it brings in, as one card that acts in place or navigates.
-- `apps/web/src/page/kit/pinned-namespace-notice.ts` `pinnedNamespaceNotice`: Replaces a rail's Namespace section while the org-global pin is on.
 - `apps/web/src/page/kit/platform-label.ts` `osName`, `platformLabel`: `platformLabel`: an OS, CPU architecture or cloud name with its mark, as hosts and devices list it.
 - `apps/web/src/page/kit/providers.ts` `providerBrand`: The integration providers: each one's name, mark, accent, catalog copy, docs and infra page.
 - `apps/web/src/page/kit/query-badge.ts` `queryBadge`: A query's letter chip (A, B, ...), solid in the query's series colour, as builders and widget editors draw it.
@@ -386,7 +385,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/view-tabs.ts` `viewTabStrip`, `pickTimeSearch`, `hostsViewTabs`, `kubernetesViewTabs`, `kubernetesBreadcrumbs`: The infra pages' view tabs (hosts, Kubernetes) on the kit's `linkTabStrip`, carrying the time window.
 - `apps/web/src/page/kit/where-autocomplete-view.ts` `suggestionListbox`, `whereKeyHandler`: The where editor's suggestion list and key handling, generic over the owner's Message.
 - `apps/web/src/page/kit/where-autocomplete.ts` `caretEvents`, `listboxEvents`, `placeCaret`, `initWhereCaret`, `isOpenOf`, `activeKeysAt`, `syncedCaret`, `applied`, `listboxStyle`: The where clause autocomplete and its suggestion list, shared by every where editor (see query-builder/where-clause-autocomplete.ts).
-- `apps/web/src/page/kit/where-clause-filters.ts` `formatAttributeClause`, `toQueryAttributeFilter`, `parseFilterClauses`, `attributeChipText`: The signal-agnostic half of a where clause: operators, `attr.*` / `resource.*` predicates and `(a OR b)` groups.
 - `apps/web/src/page/kit/where-field-update.ts` `caretOf`, `autocompleteOf`, `isFieldOpen`, `updateWhereFields`: Where-clause autocomplete for any number of fields: the caret, the open list, the active key's values, and an applied suggestion handed back to the owner as the field's new text.
 - `apps/web/src/page/kit/where-field.ts` `initWhereFields`: Any number of where editors with suggestions, by field id: their carets, open lists and active keys' values.
 - `apps/web/src/page/kit/widget-shell.ts` `widgetShell`: A read-only widget shell (the overview and the golden-signal grid): title, hint, hoisted legend chips, headline value, content and footer.

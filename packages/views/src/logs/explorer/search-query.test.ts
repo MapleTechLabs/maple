@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { parseLogSearch } from "./log-search-query"
+import { parseLogSearch } from "@maple/views/logs/explorer/search-query"
 import { String as Str } from "effect"
 
 const TRACE = "4b1f2c3d4e5f60718293a4b5c6d7e8f9"

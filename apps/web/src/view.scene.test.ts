@@ -21,8 +21,7 @@ import * as Toast from "@maple/views/ui/toast"
 import * as Dialog from "@maple/views/ui/dialog"
 import { MountSuggestions, MountWhereEditor } from "./page/traces/list/command"
 import { Message as TracesMessage } from "./page/traces/list/message"
-import { MountFilterRail as MountLogsFilterRail } from "./page/logs/list/command"
-import { Message as LogsMessage } from "./page/logs/list/message"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
 import { settle, update } from "./update"
 import { titleOf, view } from "./view"
@@ -105,7 +104,7 @@ describe("navigation", () => {
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
 			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			Mount.resolve(MountLogsFilterRail, LogsMessage.MountedFilterRail()),
+			Mount.resolve(LogsExplorer.Commands.MountFilterRail, LogsExplorer.Message.MountedFilterRail()),
 			expectView(role("heading", { name: "Logs" })).toExist(),
 			expectView(role("heading", { name: "Traces" })).not.toExist(),
 		)

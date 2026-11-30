@@ -10,7 +10,7 @@ import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import { Model as TraceDetailModel } from "../detail/model"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
-import { laterPagesFields } from "../../kit/infinite-pages"
+import { laterPagesFields } from "@maple/views/data/infinite-pages"
 
 const FacetItem = Schema.Struct({ name: Schema.String, count: Schema.Number })
 

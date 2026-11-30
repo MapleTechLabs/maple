@@ -1,16 +1,16 @@
-import { rankCounts, severityBreakdown, splitTemplate } from "../../lib/log-patterns"
+import { rankCounts, severityBreakdown, splitTemplate } from "./log-patterns"
 import { getSeverityColor, getSeverityInk } from "@maple/ui/lib/severity"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { pressable } from "@maple/views/ui/pressable"
-import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
-import { typography, typographyClass } from "@maple/views/ui/typography"
+import { pressable } from "../../ui/pressable"
+import { hstack, hstackClass, vstack } from "../../ui/stack"
+import { typography, typographyClass } from "../../ui/typography"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Message } from "./message"
-import type { LogPattern } from "./model"
+import type { LogPattern } from "../log-source"
 import { Array as Arr, String as Str } from "effect"
 
-// The Logs page's patterns list.
+// The Patterns mode: the matching logs clustered into Drain templates, largest first.
 
 const VISIBLE_SERVICES = 2
 

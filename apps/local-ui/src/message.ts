@@ -26,6 +26,9 @@ export const Message = defineMessageUnion({
 	ClickedRetryStaleData: {},
 	ClickedToggleSidebar: {},
 	PressedSidebarShortcut: {},
+	/** `/` outside a field: the page's search (`data-shortcut-focus="search"`) takes focus. */
+	PressedFocusSearchKey: {},
+	CompletedFocusSearch: {},
 	CompletedSaveSidebarState: {},
 	ChangedViewport: { isMobile: Schema.Boolean },
 	DismissedMobileNav: {},

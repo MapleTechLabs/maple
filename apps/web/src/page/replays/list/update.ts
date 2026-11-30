@@ -41,7 +41,7 @@ import {
 	toggledTag,
 	withRange,
 } from "./search-edits"
-import { appendedPage, fetchingNext, freshLaterPages } from "../../kit/infinite-pages"
+import { appendedPage, fetchingNext, freshLaterPages } from "@maple/views/data/infinite-pages"
 
 type Return = PageReturn<Model, Message>
 type Cmd = Command.Command<Message, never, Resources>
