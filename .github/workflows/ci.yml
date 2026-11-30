@@ -506,6 +506,7 @@ jobs:
                   src/services/warehouse/slo-parity.clickhouse.e2e.test.ts
                   src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
                   src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
+                  src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
                   src/services/users/users-groups.clickhouse.e2e.test.ts
 
             # The fingerprint the error views compute, against the TS mirror every

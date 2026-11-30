@@ -1297,6 +1297,10 @@ const ROLLUP_TABLE_RE = /\w_(?:hourly|minutely|daily)\b|\w_aggregates_\w/
 const RAW_TABLE_RE =
 	/\bFROM\s+(?:traces|logs|service_map_spans|service_map_children|service_overview_spans|trace_list_mv)\b/
 
+/** A rollup read only for the set of services a raw scan is narrowed to: no rows to splice. */
+const SERVICE_SET_SUBQUERY_RE =
+	/IN \(SELECT\s+(\w+)\.ServiceName AS service\s+FROM \1\s+WHERE[\s\S]*?GROUP BY service\)/g
+
 /**
  * The `firstFullBucket` fragment `makeGrain` emits. Structural rather than a
  * string match on the whole expression: what matters is that the boundary is
@@ -1334,7 +1338,7 @@ export function unsplicedTwoTierQueries(entries: ReadonlyArray<CatalogEntry>): R
 		Arr.filter(
 			entries,
 			(entry) =>
-				ROLLUP_TABLE_RE.test(entry.sql) &&
+				ROLLUP_TABLE_RE.test(Str.replace(SERVICE_SET_SUBQUERY_RE, "")(entry.sql)) &&
 				RAW_TABLE_RE.test(entry.sql) &&
 				!hasSpliceBoundary(entry.sql),
 		),
