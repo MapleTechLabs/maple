@@ -6,6 +6,8 @@ import type { GetLogsFacetsInput, ListLogsInput } from "@maple/web-data/warehous
 // take fewer fields than the list: what they cannot express is left out, as the page always did.
 
 export const listLogsInput = (filters: LogsFilterInput): ListLogsInput => ({
+	service: filters.serviceName,
+	severity: filters.severity,
 	services: filters.serviceNames,
 	severities: filters.severities,
 	deploymentEnvs: filters.environments,
