@@ -1569,12 +1569,32 @@ describe("alert tools", () => {
 		expect(seen.updatedIds).toBeUndefined()
 
 		// What the refusal suggests to silence it, and a rename, still save.
+		const routed: Seen = {
+			rules: [
+				rule,
+				Schema.decodeSync(AlertRuleDocument)({
+					...defaultAnomalyRule,
+					destinationIds: [DEST_ID],
+					thresholds: Arr.map(defaultAnomalyRule.thresholds ?? [], (tier) => ({
+						...tier,
+						destinationIds: [DEST_ID],
+					})),
+				}),
+			],
+		}
 		await ok(
 			"update_alert_rule",
 			{ rule_id: DEFAULT_ANOMALY_ID, remove_destination_ids: [DEST_ID] },
-			seen,
+			routed,
 		)
-		expect(seen.updatedIds).toEqual([DEFAULT_ANOMALY_ID])
+		expect(routed.updatedIds).toEqual([DEFAULT_ANOMALY_ID])
+		// Both tiers stay, routed nowhere.
+		expect(
+			Arr.map(routed.updated?.thresholds ?? [], (tier) => [tier.severity, tier.destinationIds]),
+		).toEqual([
+			["warning", []],
+			["critical", []],
+		])
 		await ok("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, name: "Anomalies (all services)" }, seen)
 	})
 

@@ -23,7 +23,7 @@ const listNotices = (output: typeof ListAlertRulesOutput.Type) => {
 				]),
 		...(Arr.some(output.rules, (r) => r.isDefault === true)
 			? [
-					"(default) marks the org's built-in anomaly rule: it cannot be scoped, disabled or deleted. Create a scoped anomaly rule instead, or set its destination_ids=[] to silence it.",
+					"(default) marks the org's built-in anomaly rule: it cannot be scoped, disabled or deleted. Create a scoped anomaly rule instead, or silence it with remove_destination_ids listing the destinations it routes to.",
 				]
 			: []),
 	]
