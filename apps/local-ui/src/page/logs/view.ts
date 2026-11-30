@@ -70,18 +70,15 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		{
 			onOpenFilters: Message.ClickedOpenFilters(),
 			// Local's rail width and inset, as `filterRailFrame` gives every other page.
-			sidebar: h.div(
-				[h.Class("h-full w-56 shrink-0 px-4")],
-				[
-					h.submodel({
-						slotId: "local-logs-rail",
-						model: model.explorer,
-						view: LogsExplorer.railView,
-						viewInputs: { query, pinnedNamespace: null },
-						toParentMessage: toExplorer,
-					}),
-				],
-			),
+			sidebar: vstack(h, { className: "h-full min-h-0 w-56 shrink-0 px-4" }, [
+				h.submodel({
+					slotId: "local-logs-rail",
+					model: model.explorer,
+					view: LogsExplorer.railView,
+					viewInputs: { query, pinnedNamespace: null },
+					toParentMessage: toExplorer,
+				}),
+			]),
 			toolbar: toolbar(h, [
 				toolbarStats(
 					h,
