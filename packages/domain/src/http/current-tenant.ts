@@ -88,6 +88,8 @@ export class OrganizationWrongRegionError extends HttpTaggedError<OrganizationWr
 		retry: "never",
 		recovery: "none",
 		exposure: "public_message",
+		// Lets a client that routed on a stale region switch hosts and retry.
+		publicDetails: { org_region: "orgRegion" },
 	},
 ) {}
 

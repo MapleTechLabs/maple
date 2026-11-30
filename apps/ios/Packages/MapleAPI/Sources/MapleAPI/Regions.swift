@@ -127,6 +127,31 @@ struct RegionRoutingMiddleware: ClientMiddleware {
 		let organizationId =
 			request.headerFields[OrganizationMiddleware.headerName]
 			?? request.headerFields[.authorization].flatMap(SessionTokenClaims.organizationId(inBearer:))
-		return try await next(request, body, try servers.url(for: organizationId, in: regions))
+		let host = try servers.url(for: organizationId, in: regions)
+		do {
+			return try await next(request, body, host)
+		} catch {
+			// The region the app learned can be stale: an organization made at sign-up starts in
+			// the default region and may move before its first data. The host that refused names
+			// the right one, so learn it and retry there once. The runtime wraps what the inner
+			// middleware threw in a `ClientError`.
+			let refusal = (error as? MapleAPIError) ?? ((error as? ClientError)?.underlyingError as? MapleAPIError)
+			guard
+				let organizationId,
+				let region = refusal?.wrongRegion,
+				servers.url(for: region) != host,
+				body == nil || body?.iterationBehavior == .multiple
+			else { throw error }
+			regions.record(region, for: organizationId)
+			return try await next(request, body, servers.url(for: region))
+		}
+	}
+}
+
+extension MapleAPIError {
+	/// The region a host named when it refused an organization it does not serve.
+	var wrongRegion: MapleRegion? {
+		guard let body, body.tag == "@maple/http/errors/OrganizationWrongRegionError" else { return nil }
+		return body.details?["org_region"]?.stringValue.flatMap(MapleRegion.init(rawValue:))
 	}
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Schema } from "effect"
-import { ApiKeyId } from "@maple/primitives"
+import { ApiKeyId, OrgId } from "@maple/primitives"
 import { publicHttpErrorPolicy } from "../error-policy"
 import { AlertDeliveryError, AlertDeliveryRejectedError } from "../alerts"
 import { ApiKeyNotFoundError, ApiKeyPersistenceError } from "../api-keys"
+import { OrganizationWrongRegionError } from "../current-tenant"
 import { IngestKeyEncryptionError } from "../ingest-keys"
 import {
 	QueryEngineExecutionError,
@@ -55,6 +56,23 @@ describe("HttpTaggedError public body", () => {
 		expect(decoded.error.message).toBe("The alert provider rejected the request.")
 		expect(wire).not.toContain("secret-token")
 		expect(wire).not.toContain("webhook")
+	})
+
+	it("names the organization's region on a wrong-region refusal", () => {
+		const error = new OrganizationWrongRegionError({
+			message: "This organization lives in the EU region.",
+			orgId: Schema.decodeSync(OrgId)("org_eu"),
+			orgRegion: "eu",
+			region: "us",
+		})
+		const decoded = JSON.parse(
+			JSON.stringify(
+				Schema.encodeSync(Schema.toCodecJson(publicError(OrganizationWrongRegionError)))(error),
+			),
+		)
+
+		expect(decoded.error.code).toBe("organization_wrong_region")
+		expect(decoded.error.details).toEqual({ org_region: "eu" })
 	})
 
 	it("omits details when the provider gave no status", () => {
