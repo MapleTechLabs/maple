@@ -338,6 +338,8 @@ export interface McpToolSpec<
 	readonly phrases: McpToolPhrases
 	/** Retired parameter names mapped to their current name. Accepted, never published. */
 	readonly aliases?: Readonly<Record<string, string>>
+	/** A sibling tool's parameters this one accepts and drops silently, as they cannot change its answer. */
+	readonly ignoredParameters?: ReadonlyArray<string>
 	/**
 	 * Per enum parameter, other spellings of a published value (`feature` for `feature_request`).
 	 * Accepted, never published. Case, spaces and hyphens are already forgiven for every enum.

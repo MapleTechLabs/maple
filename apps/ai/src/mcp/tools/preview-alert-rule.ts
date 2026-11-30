@@ -38,20 +38,23 @@ const decodeIsoDateTimeString = Schema.decodeUnknownSync(IsoDateTimeString)
 /** Window bounds are `YYYY-MM-DD HH:mm:ss` UTC; the preview takes ISO 8601. */
 const toIso = (value: string) => decodeIsoDateTimeString(`${Str.replace(" ", "T")(value)}Z`)
 
+/** create_alert_rule's naming and delivery fields: they do not change what a replay evaluates. */
+const CREATE_ONLY_PARAMETERS = [
+	"name",
+	"destination_ids",
+	"severity",
+	"enabled",
+	"notification_title",
+	"notification_body",
+] as const
+
 const Parameters = Schema.Struct({
 	rule_id: P.optionalResourceId(
 		"alertRule",
 		"Existing rule to preview (list_alert_rules). Definition params you also pass override its saved config, so a change can be tried before update_alert_rule. `template` is ignored with rule_id.",
 	),
 	// The rule definition, exactly as create_alert_rule takes it; naming and delivery do not affect evaluation.
-	...Struct.omit(CreateAlertRuleParameters.fields, [
-		"name",
-		"destination_ids",
-		"severity",
-		"enabled",
-		"notification_title",
-		"notification_body",
-	]),
+	...Struct.omit(CreateAlertRuleParameters.fields, CREATE_ONLY_PARAMETERS),
 	...WINDOW.fields,
 })
 
@@ -153,6 +156,8 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 			"Pass rule_id to preview a saved rule, optionally with overrides, or a create_alert_rule definition to dry-run a new one. Run it before saving a raw_query rule.",
 		parameters: Parameters,
 		aliases: { service_names: "services", since: "start_time", until: "end_time" },
+		// Agents pass the create_alert_rule call they are about to make; preview what it evaluates.
+		ignoredParameters: CREATE_ONLY_PARAMETERS,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Previewing an alert rule"],

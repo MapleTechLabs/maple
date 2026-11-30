@@ -81,6 +81,7 @@ export const Phase1ResourceStubsLayer = Layer.mergeAll(
 		listIssueAffectedUsers: die,
 		listIssueIncidents: die,
 		listOpenIncidents: die,
+		findIncident: die,
 		listIncidentsOfIssues: die,
 	}),
 	Layer.succeed(ErrorsService, {

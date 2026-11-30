@@ -4,7 +4,8 @@ import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
-import type { AlertSilenceId, OrgId } from "@maple/primitives"
+import { ErrorIncidentId, type AlertSilenceId, type OrgId } from "@maple/primitives"
+import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import {
 	ackLabel,
 	ALERT_INCIDENT_STATUSES,
@@ -105,16 +106,52 @@ const oneIncident = Effect.fn("McpTool.getIncidentTimeline.oneIncident")(functio
 	const incident = yield* readModels.getIncident(orgId, incidentId).pipe(
 		Effect.catchTags({
 			"@maple/http/errors/AlertIncidentNotFoundError": (error) =>
-				Effect.fail(
-					new McpInvalidInputError({
-						message: `${error.message}. list_alert_incidents lists incident ids; error-issue incidents are list_error_incidents.`,
-						parameter: "incident_id",
-					}),
+				errorIncidentRedirect(orgId, incidentId).pipe(
+					Effect.flatMap((redirect): Effect.Effect<never, McpInvalidInputError | McpQueryError> =>
+						Effect.fail(
+							redirect ??
+								new McpInvalidInputError({
+									message: `${error.message}. list_alert_incidents lists incident ids; error-issue incidents are list_error_incidents.`,
+									parameter: "incident_id",
+								}),
+						),
+					),
 				),
 			"@maple/http/errors/AlertPersistenceError": (error) => Effect.fail(toQueryError(error)),
 		}),
 	)
 	return [incident]
+})
+
+const decodeErrorIncidentId = Schema.decodeUnknownOption(ErrorIncidentId)
+
+/** An error-issue incident's id passed here: the refusal names the tools that read it. */
+const errorIncidentRedirect = Effect.fn("McpTool.getIncidentTimeline.errorIncidentRedirect")(function* (
+	orgId: OrgId,
+	rawId: string,
+) {
+	const id = decodeErrorIncidentId(rawId)
+	if (Option.isNone(id)) return undefined
+	const errors = yield* ErrorIssueReadModelsService
+	const found = yield* errors.findIncident(orgId, id.value).pipe(Effect.mapError(toQueryError))
+	if (Option.isNone(found)) return undefined
+	const incident = found.value
+	return new McpInvalidInputError({
+		message: `${rawId} is an error-issue incident (a ${incident.reason} flare-up of issue ${incident.issueId}), not an alert-rule incident. get_incident_timeline reads alert-rule incidents only; read this one with list_error_incidents.`,
+		parameter: "incident_id",
+		next: [
+			doc.next(
+				"list_error_incidents",
+				{ issue_id: incident.issueId },
+				"this issue's incidents, this one included",
+			),
+			doc.next(
+				"error_detail",
+				{ issue_id: incident.issueId },
+				"the error behind it, with sample traces",
+			),
+		],
+	})
 })
 
 /** Incidents matching the list filters; severity and group key apply in memory to a bounded scan. */
