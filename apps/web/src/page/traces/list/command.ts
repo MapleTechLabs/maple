@@ -166,6 +166,14 @@ export const WaitDurationDebounce = Command.define("WaitTracesDurationDebounce",
 		Effect.as(Effect.sleep(Duration.millis(400)), Message.ElapsedDurationDebounce({ version })),
 })
 
+/** The span name search's 300 ms pause before the typed text reaches the URL. */
+export const WaitSpanSearchDebounce = Command.define("WaitTracesSpanSearchDebounce", {
+	args: { version: Schema.Number },
+	messages: [Message.ElapsedSpanSearchDebounce],
+	execute: ({ version }) =>
+		Effect.as(Effect.sleep(Duration.millis(300)), Message.ElapsedSpanSearchDebounce({ version })),
+})
+
 export const CompleteReloadSpin = reloadSpin("CompleteTracesReloadSpin", Message.CompletedReloadSpin)
 
 /** Below `md`, as the shell's `MOBILE_QUERY` reads it. */

@@ -91,6 +91,8 @@ export const Model = Schema.Struct({
 	/** The duration inputs' text while typing; committed on blur, Enter or a 400 ms pause. */
 	durationDraft: Schema.Struct({ min: Schema.String, max: Schema.String }),
 	durationDraftVersion: Schema.Number,
+	/** The span name search box: its text, the debounce version, and the text last sent to the URL. */
+	spanSearch: Schema.Struct({ text: Schema.String, version: Schema.Number, sent: Schema.String }),
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	/** The keyboard-focused row, by index (the list is append-only per query). */

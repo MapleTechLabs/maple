@@ -41,7 +41,7 @@ import {
 import { Message } from "./message"
 import type { Model, Pagination, TraceRow } from "./model"
 import { viewsExplorer } from "./saved-views"
-import { durationDraftOf } from "./search-edits"
+import { durationDraftOf, spanSearchTextOf } from "./search-edits"
 import { appendedPage, fetchingNext, freshLaterPages, pagedRows } from "../../kit/infinite-pages"
 import { listStepOf, steppedFocus } from "../../kit/list-keys"
 
@@ -216,6 +216,11 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 		savedViews: SavedViews.init("traces-views"),
 		durationDraft: durationDraftOf(route.search),
 		durationDraftVersion: 0,
+		spanSearch: {
+			text: spanSearchTextOf(route.search),
+			version: 0,
+			sent: spanSearchTextOf(route.search),
+		},
 		refreshVersion: 0,
 		isReloading: false,
 		focusedIndex: null,
@@ -265,6 +270,12 @@ export const preload = (route: { readonly search: Search }, context: PageContext
 	return pickCommands(requestAll(model, context, window, "Load"), [FetchFacets.name])
 }
 
+/** The URL's search text, unless it is the box's own debounced text echoing back mid-typing. */
+const syncedSpanSearch = (current: Model["spanSearch"], search: Search): Model["spanSearch"] => {
+	const text = spanSearchTextOf(search)
+	return text === current.sent ? current : { text, version: current.version + 1, sent: text }
+}
+
 const routed = (model: Model, route: { readonly search: Search }, context: PageContext): Return => {
 	if (searchHref(model.search) === searchHref(route.search)) return { model }
 	if (searchHref(listSearchOf(model.search)) === searchHref(listSearchOf(route.search)))
@@ -276,6 +287,7 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 		...model,
 		search: route.search,
 		durationDraft: isSameDuration ? model.durationDraft : durationDraftOf(route.search),
+		spanSearch: syncedSpanSearch(model.spanSearch, route.search),
 	}
 	const resolve = (): Return => ({
 		model: next,

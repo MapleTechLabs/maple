@@ -17,7 +17,8 @@ import { Lazy } from "foldkit/test"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { PageOutMessage, type PageContext } from "../../contract"
-import { FetchFacets, FetchFirstPage, FetchNextPage, MountPeekRows } from "./command"
+import { AppRoute, hrefOf } from "../../../route"
+import { FetchFacets, FetchFirstPage, FetchNextPage, MountPeekRows, WaitSpanSearchDebounce } from "./command"
 import { Message } from "./message"
 import type { Model, TraceRow, TracesFacets, TracesPage } from "./model"
 import { allRows, contextChanged, init, routeChanged, update } from "./update"
@@ -355,6 +356,76 @@ describe("traces list", () => {
 			{ update: pageUpdate, view },
 			given(withPresence(windowed(), "absent")),
 			expectView(text("No traces yet")).toExist(),
+		)
+	})
+})
+
+describe("traces span name search", () => {
+	const tracesHref = (search: Parameters<typeof AppRoute.Traces>[0]["search"]) =>
+		hrefOf(AppRoute.Traces({ search }))
+
+	test("typed text reaches the URL as a contains match on the root span name after the pause", () => {
+		const typed = pageUpdate(loaded(page(3)), Message.ChangedSpanSearch({ text: " checkout " }))
+		expect(names(typed.commands)).toEqual([WaitSpanSearchDebounce.name])
+		expect(typed.outMessage).toBeUndefined()
+		const elapsed = pageUpdate(
+			typed.model,
+			Message.ElapsedSpanSearchDebounce({ version: typed.model.spanSearch.version }),
+		)
+		expect(elapsed.outMessage).toEqual(
+			PageOutMessage.RequestedNavigation({
+				url: tracesHref({ spanNames: ["checkout"], spanNameMatchMode: "contains" }),
+				isReplace: true,
+			}),
+		)
+	})
+
+	test("a pause from an earlier keystroke sends nothing", () => {
+		const first = pageUpdate(loaded(page(3)), Message.ChangedSpanSearch({ text: "check" }))
+		const second = pageUpdate(first.model, Message.ChangedSpanSearch({ text: "checkout" }))
+		const stale = pageUpdate(
+			second.model,
+			Message.ElapsedSpanSearchDebounce({ version: first.model.spanSearch.version }),
+		)
+		expect(stale.outMessage).toBeUndefined()
+	})
+
+	test("the URL echo of sent text keeps what was typed since; another URL replaces it", () => {
+		const typed = pageUpdate(loaded(page(3)), Message.ChangedSpanSearch({ text: "check" }))
+		const sent = pageUpdate(
+			typed.model,
+			Message.ElapsedSpanSearchDebounce({ version: typed.model.spanSearch.version }),
+		)
+		const more = pageUpdate(sent.model, Message.ChangedSpanSearch({ text: "checkout" })).model
+		const echoed = routeChanged(
+			more,
+			{ search: { spanNames: ["check"], spanNameMatchMode: "contains" } },
+			context,
+		)
+		expect(echoed.model.spanSearch.text).toBe("checkout")
+		const cleared = routeChanged(echoed.model, { search: {} }, context)
+		expect(cleared.model.spanSearch.text).toBe("")
+	})
+
+	test("the box shows the URL's search and a contains chip", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(windowed({ spanNames: ["checkout"], spanNameMatchMode: "contains" })),
+			expectView(role("textbox", { name: "Search span names" })).toHaveValue("checkout"),
+			expectView(text("contains")).toExist(),
+		)
+	})
+
+	test("picking a root span in the rail replaces the typed search with an exact match", () => {
+		const model = windowed({ spanNames: ["checkout"], spanNameMatchMode: "contains" })
+		expect(
+			pageUpdate(model, Message.ToggledFacetOption({ facet: "spanNames", name: "GET /cart" }))
+				.outMessage,
+		).toEqual(
+			PageOutMessage.RequestedNavigation({
+				url: tracesHref({ spanNames: ["GET /cart"] }),
+				isReplace: false,
+			}),
 		)
 	})
 })

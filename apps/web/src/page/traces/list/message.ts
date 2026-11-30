@@ -62,6 +62,8 @@ export const Message = defineMessageUnion({
 	ChangedDurationDraft: { min: Schema.String, max: Schema.String },
 	ElapsedDurationDebounce: { version: Schema.Number },
 	CommittedDurationDraft: {},
+	ChangedSpanSearch: { text: Schema.String },
+	ElapsedSpanSearchDebounce: { version: Schema.Number },
 	AppliedDurationRange: { min: Schema.UndefinedOr(Schema.Number), max: Schema.UndefinedOr(Schema.Number) },
 	RemovedFilterChip: { id: ChipId },
 	ClickedClearAllChips: {},
