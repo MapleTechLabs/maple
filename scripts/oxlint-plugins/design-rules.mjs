@@ -376,7 +376,7 @@ const MONO_NUMBERS_MESSAGE =
 const isTrue = (property, name) =>
 	property.type === "Property" &&
 	!property.computed &&
-	property.key.name === name &&
+	(property.key.type === "Identifier" ? property.key.name === name : property.key.value === name) &&
 	property.value.type === "Literal" &&
 	property.value.value === true
 

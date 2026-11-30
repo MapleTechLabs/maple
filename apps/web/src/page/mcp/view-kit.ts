@@ -261,6 +261,10 @@ export const sectionTitle = <M>(
 export const numberCell = <M>(h: HtmlBuilder<M>, value: string, className: string): Html =>
 	h.span([h.Class(cn("shrink-0 text-right text-xs tabular-nums", className))], [value])
 
+/** A right-aligned id cell (request id, trace id): machine text, so mono. */
+export const idCell = <M>(h: HtmlBuilder<M>, value: string, className: string): Html =>
+	h.span([h.Class(cn("shrink-0 text-right font-mono text-xs", className))], [value])
+
 /** The Agent Tools table's "Last call" cell: relative, a date once it is old, absolute on hover. */
 export const lastSeenCell = <M>(h: HtmlBuilder<M>, value: number, nowMs: number, timeZone: string): Html =>
 	relativeTime(h, {
