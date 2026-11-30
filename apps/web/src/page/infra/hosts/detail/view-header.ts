@@ -12,7 +12,7 @@ import { statRail, statRailItem, statRailLoading } from "../../../kit/stat-rail"
 import { hostStatusBadge } from "../../kit/status"
 import { Message } from "./message"
 import type { HostSummary } from "./model"
-import { typography, typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
 
@@ -35,7 +35,9 @@ type HeaderInputs = Readonly<{
 
 const noData = (h: H, inputs: HeaderInputs): HostHeaderParts => ({
 	...pageHeroParts(h, {
-		title: typography(h, { mono: true }, [inputs.hostName]),
+		kind: "Host",
+		title: inputs.hostName,
+		mono: true,
 		description:
 			"This host sent no metrics in this window. It may have stopped reporting earlier: try a wider range, or go back to the hosts list.",
 	}),
@@ -84,7 +86,9 @@ export const hostDetailHeader = (h: H, inputs: HeaderInputs): HostHeaderParts =>
 			compact: true,
 		})
 	const hero = pageHeroParts(h, {
-		title: typography(h, { mono: true }, [summary.hostName]),
+		kind: "Host",
+		title: summary.hostName,
+		mono: true,
 		meta,
 		trailing: [hostStatusBadge(h, { lastSeen: summary.lastSeen, referenceMs: inputs.nowMs })],
 	})

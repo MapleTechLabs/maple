@@ -5,6 +5,7 @@ import { Array as Arr, Option } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { linkButton } from "@maple/views/ui/button"
+import { listEmpty } from "../../kit/list-empty"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import {
 	empty,
@@ -19,7 +20,6 @@ import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { item, itemActions, itemContent, itemDescription, itemTitle } from "@maple/views/ui/item"
 import { panel } from "@maple/views/ui/panel"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { switchControl } from "@maple/views/ui/switch"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
@@ -209,30 +209,26 @@ const templateCard = (h: H, template: DetectionTemplate): Html =>
 
 /** Nothing set up yet: the common detections to start from, so the page is never a blank slate. */
 const onRamp = (h: H): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "RadarIcon")]),
-				emptyTitle(h, ["No detections yet"]),
-				emptyDescription(h, [
-					"Start from a common one. It opens in the editor filled in, and nothing is created until you save.",
-				]),
-			]),
+	listEmpty(h, {
+		icon: "RadarIcon",
+		title: "No detections yet",
+		description: [
+			"Start from a common one. It opens in the editor filled in, and nothing is created until you save.",
+		],
+		content: [
 			vstack(
 				h,
 				{ as: "ul", gap: "2", className: "w-full max-w-2xl" },
 				Arr.map(DETECTION_TEMPLATES, (template) => templateCard(h, template)),
 			),
-			emptyActions(h, [
-				linkButton(h, { variant: "ghost", size: "sm", href: detectionFormHref() }, [
-					icon(h, "PlusIcon"),
-					"Start from scratch",
-				]),
+		],
+		actions: [
+			linkButton(h, { variant: "ghost", size: "sm", href: detectionFormHref() }, [
+				icon(h, "PlusIcon"),
+				"Start from scratch",
 			]),
 		],
-		"py-12",
-	)
+	})
 
 /** A role without `audit_log:read`: the page says which permission reads it. */
 const adminsOnly = (h: H): Html =>

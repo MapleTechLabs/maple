@@ -80,12 +80,17 @@ export const chartEmpty = <M>(
 		[
 			emptyAxes(h),
 			h.div(
-				[h.Class("relative flex flex-col items-center gap-1")],
+				[h.Class("relative flex max-w-full flex-col items-center gap-1")],
 				[
 					h.span([h.Class("text-foreground-soft")], children),
 					...(options.hint === undefined
 						? []
-						: [h.span([h.Class("text-3xs text-foreground-subtle")], [options.hint])]),
+						: [
+								h.span(
+									[h.Class("max-w-full text-3xs break-words text-foreground-subtle")],
+									[options.hint],
+								),
+							]),
 				],
 			),
 		],

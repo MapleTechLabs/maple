@@ -8,6 +8,7 @@ import { icon } from "@maple/views/ui/icon"
 import { nativeOption, nativeSelect } from "@maple/views/ui/native-select"
 import { panel } from "@maple/views/ui/panel"
 import { accountSectionSkeleton } from "../../kit/account-skeleton"
+import { skeletonList } from "@maple/views/ui/skeleton"
 import { saveBar } from "../../../kit/save-bar"
 import { settingsSection, settingsSections } from "../../../kit/settings-section"
 import { switchRow } from "../../../kit/switch-row"
@@ -160,6 +161,9 @@ const scopeField = (
 	])
 }
 
+/** The switches' rows while the saved preferences load. */
+const preferencesLoading = (h: H): Html => skeletonList(h, { rows: 3, label: "Loading email preferences" })
+
 const preferences = (h: H, model: Model): ReadonlyArray<Html> => {
 	const enabled = isOpsEnabled(model)
 	const webEnabled = isWebEnabled(model)
@@ -257,8 +261,8 @@ export const view = Submodel.defineView<Model, Message, Readonly<Record<never, n
 				[
 					// Switches built on defaults would upsert over preferences that could not be read.
 					...AsyncData.matchDataSplitEmpty(model.subscription, {
-						onIdle: () => [],
-						onLoading: () => [],
+						onIdle: () => [preferencesLoading(h)],
+						onLoading: () => [preferencesLoading(h)],
 						onFailure: (failure) => [
 							errorState(h, {
 								variant: "row",

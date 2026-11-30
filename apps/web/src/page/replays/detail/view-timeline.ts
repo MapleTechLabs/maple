@@ -268,7 +268,7 @@ const spanLane = (h: H, view: TracesView, traceId: string): Html => {
 		onData: (spans) =>
 			spans.length === 0
 				? emptyMessage(h, { fill: "faint", size: "2xs", className: "py-2" }, [
-						"No spans found for this trace",
+						"No spans in this trace",
 					])
 				: h.div(
 						[h.Class("max-h-56 space-y-px overflow-y-auto bg-surface-faint py-1")],

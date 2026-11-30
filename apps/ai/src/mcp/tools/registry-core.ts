@@ -75,6 +75,8 @@ export interface MapleToolCatalogEntry {
 	readonly hints: McpToolHints
 	readonly permission: McpToolPermission
 	readonly aliases: Readonly<Record<string, string>>
+	/** Keys accepted and dropped without a report: see `ignoredParameters` on the tool spec. */
+	readonly ignoredParameters?: ReadonlyArray<string>
 	readonly valueAliases: Readonly<Record<string, Readonly<Record<string, string>>>>
 	readonly audience: McpToolAudience
 	readonly scopeFamily?: string | ReadonlyArray<string>
@@ -466,6 +468,9 @@ export const collectToolDefinitions = (
 			hints: spec.hints,
 			permission: spec.permission,
 			aliases: spec.aliases ?? {},
+			...(spec.ignoredParameters === undefined
+				? undefined
+				: { ignoredParameters: spec.ignoredParameters }),
 			valueAliases: spec.valueAliases ?? {},
 			audience: spec.audience ?? "public",
 			...(spec.scopeFamily === undefined ? undefined : { scopeFamily: spec.scopeFamily }),
@@ -781,6 +786,7 @@ export const normalizeFor = (entry: MapleToolCatalogEntry, input: unknown, nowMs
 		entry.aliases,
 		enumValues(inputSchemaOf(entry)),
 		nowMs,
+		entry.ignoredParameters,
 	)
 
 export const isArgumentRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>

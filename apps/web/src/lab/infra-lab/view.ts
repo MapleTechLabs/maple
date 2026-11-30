@@ -22,7 +22,7 @@ import { overviewOf } from "../../page/infra-integrations/vercel/list/derive"
 import { listBody } from "../../page/infra-integrations/vercel/list/view"
 import { overviewRail } from "../../page/infra-integrations/vercel/list/view-rail"
 import * as VercelProject from "../../page/infra-integrations/vercel/project/model"
-import { projectPage } from "../../page/infra-integrations/vercel/project/view"
+import { projectParts } from "../../page/infra-integrations/vercel/project/view"
 import { projectRail } from "../../page/infra-integrations/vercel/project/view-rail"
 import {
 	buildsSection,
@@ -204,12 +204,21 @@ const vercelListView = Submodel.defineView<VercelList.Model, VercelList.Message,
 )
 
 const vercelProjectView = Submodel.defineView<VercelProject.Model, VercelProject.Message, VercelInputs>(
-	(project, inputs, h) =>
-		withRail(
+	(project, inputs, h) => {
+		const parts = projectParts(h, project, inputs.timeZone)
+		return withRail(
 			h,
-			projectPage(h, project, inputs.timeZone),
+			h.div(
+				[h.Class("min-w-0 space-y-6")],
+				[
+					h.div([h.Class("flex items-start justify-between gap-4")], [parts.title, ...parts.links]),
+					parts.tabs,
+					parts.body,
+				],
+			),
 			projectRail(h, project, { nowMs: project.nowMs, timeZone: inputs.timeZone }, "#"),
-		),
+		)
+	},
 )
 
 type SectionState = "data" | "empty" | "off" | "error"

@@ -86,6 +86,7 @@ export const Message = defineMessageUnion({
 	ResolvedThemeColors: { colors: ThemeColors },
 	ClickedRetryRequests: {},
 	ClickedRetryDetail: {},
+	ClickedRetryStatus: {},
 	ClickedRetryBreakdown: {},
 	ClickedBreakdownBy: { by: VercelBreakdownBy },
 	ClickedBreakdownStatus: { status: Schema.NullOr(Schema.Literals(["4xx", "5xx"])) },

@@ -201,6 +201,10 @@ export const workloadTable = (
 		{ ariaLabel: "Workloads", isWaiting: inputs.isWaiting },
 		columns(h, inputs.sort, inputs.kind),
 		workloads.length === 0
-			? [dataTableEmpty(h, ["No workloads match these filters"])]
+			? [
+					dataTableEmpty(h, ["No workloads match these filters"], {
+						onClear: Message.ClickedClearFilters(),
+					}),
+				]
 			: Arr.map(workloads, (wl) => workloadRow(h, wl, inputs)),
 	)

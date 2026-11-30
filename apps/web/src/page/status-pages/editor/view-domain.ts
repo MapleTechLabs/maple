@@ -6,7 +6,9 @@ import {
 import { Array as Arr, Option } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { alert, alertAction, alertDescription, alertTitle } from "@maple/views/ui/alert"
+import { alert, alertDescription, alertTitle } from "@maple/views/ui/alert"
+import { errorState } from "@maple/views/ui/error-state"
+import { skeletonList } from "@maple/views/ui/skeleton"
 import { button } from "@maple/views/ui/button"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import * as CopyButton from "@maple/views/ui/copy-button"
@@ -251,25 +253,14 @@ export const customDomainSection = (h: H, model: Model, page: V2StatusPage): Htm
 							]),
 				onNone: () =>
 					Option.match(AsyncData.getError(model.customDomain.data), {
-						onNone: () => typography(h, { size: "sm", tone: "muted", as: "p" }, ["Loading…"]),
+						onNone: () => skeletonList(h, { rows: 2 }),
 						onSome: (failure) =>
-							alert(h, { variant: "crit", size: "sm" }, [
-								icon(h, "CircleXmarkIcon"),
-								alertTitle(h, ["Couldn't load the custom domain"]),
-								alertDescription(h, [failureMessage(failure)]),
-								alertAction(h, [
-									button(
-										h,
-										{
-											size: "sm",
-											variant: "outline",
-											isLoading: model.customDomain.retrying === true,
-											attributes: [h.OnClick(Message.ClickedRetryCustomDomain())],
-										},
-										["Try again"],
-									),
-								]),
-							]),
+							errorState(h, {
+								failure,
+								title: "Couldn't load the custom domain",
+								variant: "inline",
+								onRetry: Message.ClickedRetryCustomDomain(),
+							}),
 					}),
 			}),
 		],

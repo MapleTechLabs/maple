@@ -180,6 +180,10 @@ export const containerTable = (
 		{ ariaLabel: "Containers", isWaiting: inputs.isWaiting },
 		columns(h, { key: inputs.sortBy, dir: inputs.sortDir }),
 		containers.length === 0
-			? [dataTableEmpty(h, ["No containers match these filters"])]
+			? [
+					dataTableEmpty(h, ["No containers match these filters"], {
+						onClear: Message.ClickedClearFilters(),
+					}),
+				]
 			: Arr.map(containers, (container) => containerRow(h, container, inputs)),
 	)

@@ -59,14 +59,13 @@ const header = (h: H, model: Model, data: PageData) => {
 	const { row, accountName, traced, currentVersion } = data
 	const tracedService = traced?.service ?? null
 	return pageHeroParts(h, {
-		title: hstack(h, { gap: "3", as: "span" }, [
-			...(row === null
-				? []
-				: [statusDot(h, { tone: WORKER_HEALTH_TONE[workerHealth(row)], size: "lg" })]),
-			model.scriptName,
-		]),
+		kind: "Worker",
+		leading:
+			row === null
+				? undefined
+				: statusDot(h, { tone: WORKER_HEALTH_TONE[workerHealth(row)], size: "lg" }),
+		title: model.scriptName,
 		meta: [
-			heroChip(h, "worker"),
 			...(accountName === null ? [] : [heroChip(h, ["account ", accountName])]),
 			tracedService === null
 				? heroChip(h, "no traces matched")

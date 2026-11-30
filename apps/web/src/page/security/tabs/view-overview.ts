@@ -634,7 +634,7 @@ const recentRunsPanel = (h: H, model: Model, targets: ReadonlyArray<SecurityAudi
 			action: typography(h, { size: "xs", tone: "muted" }, ["Manual runs only for now"]),
 		}),
 		runs.length === 0
-			? emptyMessage(h, {}, ["No runs yet. Start one from a target."])
+			? emptyMessage(h, { prose: true }, ["No runs yet. Start one from a target."])
 			: dividedList(
 					h,
 					{ as: "ul", bordered: false },

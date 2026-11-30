@@ -123,7 +123,9 @@ Three actors move issues:
 `regressed` and `verifying` are therefore in `MACHINE_OWNED_WORKFLOW_STATES`: legal edges in
 `WORKFLOW_TRANSITIONS` because the ticks travel them, but filtered out of every surface that lets
 somebody _choose_ a state: the web state picker, the bulk bar, and the `transition_error_issue`
-MCP tool, which rejects them with an explanation.
+MCP tool, which rejects them with an explanation. That tool also takes `triage`/`todo`/`regressed`
+to `in_review` as two recorded moves, claiming the issue (`in_progress`) first, since a fix is
+proposed by whoever holds it; the table itself keeps `in_review` reachable only from `in_progress`.
 
 The source of truth is `WORKFLOW_TRANSITIONS` in
 `packages/domain/src/http/errors.ts`. The moves Maple makes by itself (a fixed issue regressing, a snooze waking)

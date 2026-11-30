@@ -164,6 +164,33 @@ describe("POST /internal/ai-sessions/spans", () => {
 		}
 	})
 
+	it("returns a one-span page whose lookahead row alone breaks the byte cap, with its cursor", async () => {
+		const reads: Array<number | undefined> = []
+		const harness = makeHarness({
+			compiledQueryBounded: (_tenant, compiled, options) => {
+				reads.push(options?.responseLimits?.maxRows)
+				return options?.responseLimits?.maxRows === 1
+					? compiledQueryOf(compiled)
+							.decodeRows([spanRow(0)])
+							.pipe(Effect.orDie)
+					: Effect.fail(
+							new WarehouseResponseLimitError({ kind: "bytes", message: "response too large" }),
+						)
+			},
+		})
+
+		try {
+			const response = await harness.post("/internal/ai-sessions/spans", { ...SPANS_BODY, limit: 1 })
+			expect(response.status).toBe(200)
+			expect(response.body.data).toHaveLength(1)
+			const first = spanRow(0)
+			expect(response.body.nextCursor).toEqual({ timestamp: first.timestamp, spanId: first.spanId })
+			expect(reads).toEqual([2, 1])
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("reports a session that fits as complete", async () => {
 		const harness = makeHarness({
 			compiledQueryBounded: (_tenant, compiled) =>

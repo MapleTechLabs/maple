@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import {
 	AlertChecksListResponse,
 	AlertDestinationsListResponse,
@@ -21,6 +21,7 @@ import {
 	AlertValidationError,
 	EscalationChainDocument,
 	EscalationChainsListResponse,
+	ErrorIncidentDocument,
 	ErrorNotificationPolicyDocument,
 	OrgId,
 	UserId,
@@ -46,6 +47,7 @@ import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertRead
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
 import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
+import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import { ERROR_NOTIFICATION_POLICY_DEFAULTS } from "@maple/db/tables"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
@@ -59,6 +61,9 @@ const RULE_ID = "7f1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f"
 const DEST_ID = "0e1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b"
 const INCIDENT_ID = "11111111-2222-4333-8444-555555555555"
 const RESOLVED_INCIDENT_ID = "33333333-2222-4333-8444-555555555555"
+const ERROR_INCIDENT_ID = "44444444-2222-4333-8444-555555555555"
+const ERROR_ISSUE_ID = "55555555-2222-4333-8444-555555555555"
+const DEFAULT_ANOMALY_ID = "cb1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f"
 const NOW = "2026-09-24T10:00:00.000Z"
 
 const rule = Schema.decodeSync(AlertRuleDocument)({
@@ -190,8 +195,41 @@ interface Seen {
 	seriesFailure?: "query_too_slow" | "query_too_much_memory"
 }
 
+const errorIncident = Schema.decodeSync(ErrorIncidentDocument)({
+	id: ERROR_INCIDENT_ID,
+	issueId: ERROR_ISSUE_ID,
+	status: "open",
+	reason: "regression",
+	firstTriggeredAt: NOW,
+	lastTriggeredAt: NOW,
+	resolvedAt: null,
+	occurrenceCount: 3,
+})
+
+/** The org's built-in anomaly rule as production creates it: unscoped, unrouted, warning and critical tiers. */
+const defaultAnomalyRule = Schema.decodeSync(AlertRuleDocument)({
+	...rule,
+	id: DEFAULT_ANOMALY_ID,
+	name: "Anomalies",
+	signalType: "anomaly",
+	comparator: "gte",
+	threshold: 2,
+	serviceNames: [],
+	environments: [],
+	anomalySignals: [],
+	destinationIds: [],
+	thresholds: [
+		{ severity: "warning", value: 1, upper: null, recoveryValue: null, destinationIds: [] },
+		{ severity: "critical", value: 2, upper: null, recoveryValue: null, destinationIds: [] },
+	],
+})
+
 const layer = (seen: Seen) =>
 	Layer.mergeAll(
+		Layer.mock(ErrorIssueReadModelsService)({
+			findIncident: (_org, id) =>
+				Effect.succeed(id === ERROR_INCIDENT_ID ? Option.some(errorIncident) : Option.none()),
+		}),
 		Layer.succeed(CurrentMcpTenant, {
 			orgId: Schema.decodeSync(OrgId)("org_tools"),
 			userId: Schema.decodeSync(UserId)("user_tools"),
@@ -1455,5 +1493,142 @@ describe("alert tools", () => {
 			{ severity: "critical", chainId: CHAIN_ID, name: "Checkout on-call" },
 		])
 		expect(text(result)).toContain(`Escalation: critical: Checkout on-call (${CHAIN_ID})`)
+	})
+	it("list_alert_rules and get_alert_rule mark the default anomaly rule", async () => {
+		const seen: Seen = { rules: [rule, defaultAnomalyRule] }
+		const listed = await ok("list_alert_rules", {}, seen)
+		const output = Schema.decodeUnknownSync(ListAlertRulesOutput)(listed.structuredContent)
+		expect(Arr.map(output.rules, (r) => [r.id, r.isDefault])).toEqual([
+			[RULE_ID, false],
+			[DEFAULT_ANOMALY_ID, true],
+		])
+		expect(text(listed)).toContain("Anomalies (default)")
+
+		const got = await ok("get_alert_rule", { rule_id: DEFAULT_ANOMALY_ID }, seen)
+		expect(Schema.decodeUnknownSync(GetAlertRuleOutput)(got.structuredContent).rule.isDefault).toBe(true)
+		expect(text(got)).toContain("Default rule")
+	})
+
+	it("update_alert_rule refuses to scope or disable the default anomaly rule and points at create_alert_rule", async () => {
+		const seen: Seen = { rules: [rule, defaultAnomalyRule] }
+		const scoped = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, services: ["checkout"] },
+			seen,
+		)
+		expect(scoped._tag === "Failure" && invalidParameter(scoped.failure)).toBe("services")
+		const next = scoped._tag === "Failure" && "next" in scoped.failure ? scoped.failure.next : undefined
+		expect(next?.[0]).toMatchObject({
+			tool: "create_alert_rule",
+			args: { signal_type: "anomaly", services: ["checkout"] },
+		})
+		expect(seen.updated).toBeUndefined()
+
+		const byEnvironment = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, environments: ["prod"] },
+			seen,
+		)
+		expect(byEnvironment._tag === "Failure" && invalidParameter(byEnvironment.failure)).toBe(
+			"environments",
+		)
+
+		const retyped = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, signal_type: "error_rate" },
+			seen,
+		)
+		expect(retyped._tag === "Failure" && invalidParameter(retyped.failure)).toBe("signal_type")
+		expect(retyped._tag === "Failure" && retyped.failure.message).toContain(
+			"changed to another signal type",
+		)
+
+		const disabled = await run("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, enabled: false }, seen)
+		expect(disabled._tag === "Failure" && invalidParameter(disabled.failure)).toBe("enabled")
+		// No scope to carry over, and an unscoped anomaly rule is refused, so no call is suggested.
+		const disabledNext =
+			disabled._tag === "Failure" && "next" in disabled.failure ? disabled.failure.next : undefined
+		expect(disabledNext ?? []).toEqual([])
+		expect(disabled._tag === "Failure" && disabled.failure.message).toContain(
+			"at least one of services, environments or anomaly_signals",
+		)
+		expect(seen.updated).toBeUndefined()
+
+		// A bulk change that would disable it saves nothing, not every rule before it.
+		const bulk = await run("update_alert_rule", { rule_ids: ["*"], enabled: false }, seen)
+		expect(bulk._tag).toBe("Failure")
+		expect(seen.updatedIds).toBeUndefined()
+
+		// Its two tiers refuse a single severity or destination list, as any multi-tier rule does.
+		const severity = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, severity: "warning" },
+			seen,
+		)
+		expect(severity._tag).toBe("Failure")
+		expect(seen.updatedIds).toBeUndefined()
+
+		// What the refusal suggests to silence it, and a rename, still save.
+		const routed: Seen = {
+			rules: [
+				rule,
+				Schema.decodeSync(AlertRuleDocument)({
+					...defaultAnomalyRule,
+					destinationIds: [DEST_ID],
+					thresholds: Arr.map(defaultAnomalyRule.thresholds ?? [], (tier) => ({
+						...tier,
+						destinationIds: [DEST_ID],
+					})),
+				}),
+			],
+		}
+		await ok(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, remove_destination_ids: [DEST_ID] },
+			routed,
+		)
+		expect(routed.updatedIds).toEqual([DEFAULT_ANOMALY_ID])
+		// Both tiers stay, routed nowhere.
+		expect(
+			Arr.map(routed.updated?.thresholds ?? [], (tier) => [tier.severity, tier.destinationIds]),
+		).toEqual([
+			["warning", []],
+			["critical", []],
+		])
+		await ok("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, name: "Anomalies (all services)" }, seen)
+	})
+
+	it("preview_alert_rule takes a create_alert_rule call as is, naming and delivery fields included", async () => {
+		const seen: Seen = {}
+		const result = await ok(
+			"preview_alert_rule",
+			{
+				name: "Checkout errors",
+				severity: "critical",
+				destination_ids: [DEST_ID],
+				notification_title: "{{ rule.name }}",
+				signal_type: "error_rate",
+				comparator: "gt",
+				threshold: 0.05,
+				services: ["checkout"],
+				start_time: "2026-09-24 09:00:00",
+				end_time: "2026-09-24 10:00:00",
+			},
+			seen,
+		)
+		expect(seen.previewed?.rule).toMatchObject({ signalType: "error_rate", serviceNames: ["checkout"] })
+		expect(text(result)).not.toContain("is not a parameter")
+	})
+
+	it("get_incident_timeline sends an error-issue incident id to the error tools", async () => {
+		const result = await run("get_incident_timeline", { incident_id: ERROR_INCIDENT_ID })
+		expect(result._tag === "Failure" && invalidParameter(result.failure)).toBe("incident_id")
+		const failure = result._tag === "Failure" ? result.failure : undefined
+		expect(failure?.message).toContain("error-issue incident")
+		const next = failure !== undefined && "next" in failure ? failure.next : undefined
+		expect(Arr.map(next ?? [], (call) => [call.tool, call.args.issue_id])).toEqual([
+			["list_error_incidents", ERROR_ISSUE_ID],
+			["error_detail", ERROR_ISSUE_ID],
+		])
 	})
 })

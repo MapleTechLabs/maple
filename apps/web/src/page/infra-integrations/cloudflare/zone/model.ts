@@ -110,6 +110,8 @@ export const Message = defineMessageUnion({
 	ClickedLeaveLive: {},
 	ClickedBreakdownSort: { key: BreakdownSortKey },
 	ClickedLiveSort: { key: BreakdownSortKey },
+	ClickedRetryBreakdown: {},
+	ClickedRetryLiveTraffic: {},
 	ClickedReload: {},
 	ClickedResetTimeRange: {},
 	CompletedReloadSpin: { version: Schema.Number },

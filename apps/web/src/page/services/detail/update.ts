@@ -841,6 +841,10 @@ const retrying = (model: Model, target: RetryTarget): Model => {
 			return { ...model, statusBreakdown: Keyed.idle() }
 		case "Profile":
 			return { ...model, profile: Keyed.idle() }
+		case "Issues":
+			return { ...model, issues: Keyed.idle() }
+		case "Deploys":
+			return { ...model, deploys: Keyed.idle() }
 	}
 }
 
@@ -906,6 +910,8 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 			syncPeek({ model: { ...model, endpointFilter: filter } }, context, "Load"),
 		ChangedEndpointQuery: ({ value }) =>
 			syncPeek({ model: { ...model, endpointQuery: value } }, context, "Load"),
+		ClickedClearEndpointFilters: () =>
+			syncPeek({ model: { ...model, endpointFilter: "all", endpointQuery: "" } }, context, "Load"),
 		ClickedDeploy: ({ sha, environment }) => {
 			const isOpen =
 				model.search.deploy === sha && (model.search.deployEnv ?? environment) === environment

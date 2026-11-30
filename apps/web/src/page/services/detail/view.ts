@@ -7,7 +7,7 @@ import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { AppRoute, hrefOf } from "../../../route"
 import { linkButton } from "@maple/views/ui/button"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../../kit/detail-header"
 import * as Select from "@maple/views/ui/select"
 import * as SelectView from "@maple/views/ui/select-view"
 import { serviceDot } from "@maple/views/ui/values"
@@ -112,16 +112,11 @@ const headerActions = (h: H, model: Model, inputs: PageViewInputs): Html => {
 }
 
 const titleContent = (h: H, model: Model): Html =>
-	// A block title like every other page's, so the baseline matches; the swatch sits inline on the
-	// cap height (middle is the x-height, so it is lifted a further 1px).
-	pageTitle(h, { title: model.serviceName }, [
-		serviceDot(h, {
-			serviceName: model.serviceName,
-			size: "lg",
-			className: "relative -top-px mr-2.5 inline-block align-middle",
-		}),
-		model.serviceName,
-	])
+	detailTitle(h, {
+		kind: ["Service"],
+		leading: serviceDot(h, { serviceName: model.serviceName, size: "lg" }),
+		title: [model.serviceName],
+	})
 
 /** Route links. As TanStack Router did, a link whose search the URL contains is `active`, so Overview always is. */
 const tabs = (h: H, model: Model, inputs: PageViewInputs): Html => {

@@ -14,7 +14,7 @@ import { badge } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { pressable } from "@maple/views/ui/pressable"
-import { skeleton } from "@maple/views/ui/skeleton"
+import { skeleton, skeletonLine } from "@maple/views/ui/skeleton"
 import { textLink } from "@maple/views/ui/text-link"
 import { Message, type Model, type ToolErrorOccurrenceRow } from "./error-modal-model"
 import { currentOf, occurrencesOf, pagingOf } from "./error-modal-update"
@@ -49,7 +49,7 @@ const footer = (h: H, model: Model, shown: number, total: number): Html => {
 					),
 				]
 			: paging === "loading"
-				? [typography(h, { tone: "subtle" }, ["Loading…"])]
+				? [skeletonLine(h, { width: "24" })]
 				: failure !== undefined
 					? [
 							errorState(h, {

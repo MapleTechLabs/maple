@@ -450,7 +450,6 @@ describe("security cloud findings", () => {
 				"href",
 				hrefOf(AppRoute.Service({ serviceName: "checkout-api", search: {} })),
 			),
-			expectView(role("link", { name: "All cloud findings" })).toExist(),
 		)
 	})
 

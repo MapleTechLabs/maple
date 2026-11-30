@@ -27,6 +27,7 @@ import {
 	QueryEngineValidationError,
 	MAX_RAW_SQL_ALERT_GROUPS,
 	MAX_RAW_SQL_GROUP_KEY_LENGTH,
+	MAX_RAW_SQL_RESULT_ROWS,
 	type RawSqlValidationError,
 	type WarehouseQueryPathError,
 	type WarehouseReadError,
@@ -75,7 +76,7 @@ import {
 	logBodySearchMode,
 	type WarehouseCapabilities,
 } from "../capabilities"
-import { makeExecuteRawSql } from "./raw-sql"
+import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
 import {
 	logsCount,
 	logsQueryOptions,
@@ -2637,6 +2638,26 @@ const rawSqlRowsToObs = (
 }
 
 /**
+ * A raw alert returns one row per group per window, so the row cap is a series cap over the
+ * range: name how many series fit, and what else frees room.
+ */
+export const rawAlertRowCapDetail = (
+	range: { readonly startTime: string; readonly endTime: string; readonly wholeRange?: boolean },
+	granularitySeconds: number,
+): string => {
+	const spanMs = parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)
+	// A whole-range read keys every row at the start; otherwise the inclusive end can open one more bucket.
+	const windows =
+		range.wholeRange === true ? 1 : Math.max(1, Math.ceil(spanMs / (granularitySeconds * 1000))) + 1
+	const minutes = granularitySeconds / 60
+	if (windows > MAX_RAW_SQL_RESULT_ROWS) {
+		return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows: even one series has up to ${windows} ${minutes}-minute windows over this range, so grouping cannot fit it. Use a shorter time range or a longer window_minutes.`
+	}
+	const series = Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows))
+	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows. With one row per group per ${minutes}-minute window (up to ${windows} windows here), at most ${series} series fit: fewer \`group\` values, or none. A query that returns several rows per group and window needs fewer still. A shorter time range or a longer window_minutes also fits more series.`
+}
+
+/**
  * The `raw_sql` arm of {@link computeAlertBuckets}, split out only because it
  * needs its own `makeExecuteRawSql` closure.
  *
@@ -2679,7 +2700,11 @@ const computeRawSqlBuckets = Effect.fnUntraced(function* <T extends QueryTenant>
 			Effect.fail(
 				new QueryEngineValidationError({
 					message: "Invalid raw SQL alert query",
-					details: [error.message],
+					details: [
+						error.message === RAW_SQL_ROW_CAP_MESSAGE
+							? rawAlertRowCapDetail(range, granularitySeconds)
+							: error.message,
+					],
 				}),
 			),
 		),

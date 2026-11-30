@@ -119,7 +119,7 @@ const catalog = (h: H, model: Model, tools: ReadonlyArray<McpToolCatalogEntry>):
 			: groups.length === 0
 				? filteredEmpty(h, {
 						noun: "tools",
-						description: `Nothing matches “${model.toolSearch}”.`,
+						description: `Nothing matches "${model.toolSearch}".`,
 						onClear: Message.ClickedClearToolSearch(),
 						clearLabel: "Clear search",
 						className: "py-10 md:py-12",

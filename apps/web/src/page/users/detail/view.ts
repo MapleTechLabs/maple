@@ -123,6 +123,7 @@ const userPage = (h: H, model: Model, profile: UserProfileItem, inputs: PageView
 		tabContent,
 		calendar: {
 			calendar: calendarOf(model),
+			onRetry: Message.ClickedRetry(),
 			// A square scopes the page to its day; the tab stays.
 			dayHref: (range) =>
 				userDetailHref(model.userId, { ...model.search, ...range, timePreset: undefined }),
@@ -153,7 +154,7 @@ const userPage = (h: H, model: Model, profile: UserProfileItem, inputs: PageView
 const calendarOf = (model: Model): UserCalendar =>
 	AsyncData.matchData(model.calendar.data, {
 		onEmpty: (): UserCalendar => "loading",
-		onFailure: (): UserCalendar => "failed",
+		onFailure: (failure): UserCalendar => ({ failure }),
 		onData: (data): UserCalendar => data,
 	})
 
@@ -161,13 +162,16 @@ const calendarOf = (model: Model): UserCalendar =>
  * The rail's group numbers: none until the overview names a group, then the read's state. Numbers
  * for another group (a window change moved the user) read as loading until the right ones land.
  */
-export const groupStatsOf = (model: Model, groupId: string | null): UserGroupStats =>
+export const groupStatsOf = (model: Model, groupId: string | null): UserGroupStats<Message> =>
 	model.groupStats.key === null || groupId === null
 		? null
 		: AsyncData.matchData(model.groupStats.data, {
-				onEmpty: (): UserGroupStats => "loading",
-				onFailure: (): UserGroupStats => "failed",
-				onData: ({ group }): UserGroupStats =>
+				onEmpty: (): UserGroupStats<Message> => "loading",
+				onFailure: (failure): UserGroupStats<Message> => ({
+					failure,
+					onRetry: Message.ClickedRetry(),
+				}),
+				onData: ({ group }): UserGroupStats<Message> =>
 					group === null || group.groupId === groupId ? group : "loading",
 			})
 

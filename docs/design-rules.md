@@ -175,7 +175,8 @@ left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY
 - A one-line empty message has no trailing period: "No spans in this window". Multi-sentence
   descriptions keep their periods.
 - A time-window empty says "in this window", never "in the selected range" or "in window".
-- A failed load offers "Try again" (the kit error-state's label), never "Retry".
+- A failed load offers "Try again" (the kit error-state's label), never "Retry" or a "Retry …" label. It is an
+  `errorState`, never a "Couldn't …" line in an `emptyMessage` (`maple/failure-not-empty`).
 - A picker with no hits says "No {noun} match" ("No matches" without a noun).
 - Apostrophes are straight (`'`).
 - A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/ui/signal-empty-state.ts`).

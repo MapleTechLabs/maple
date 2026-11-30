@@ -281,7 +281,7 @@ const workloadList = (
 								title: "No workloads match",
 								description:
 									q !== ""
-										? `Nothing named “${searchText}” in this scope.`
+										? `Nothing named "${searchText}" in this scope.`
 										: "Nothing in this scope right now, which is good news.",
 								onClear: Message.ClickedClearSearch(),
 								clearLabel: q !== "" ? "Clear search" : "Show all workloads",

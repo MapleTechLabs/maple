@@ -6,7 +6,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { alert, alertDescription, alertTitle } from "@maple/views/ui/alert"
 import { borderedBox } from "@maple/views/ui/bordered-box"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon, rowIcon } from "@maple/views/ui/icon"
@@ -14,7 +14,6 @@ import * as Menu from "@maple/views/ui/menu"
 import type { MenuEntry } from "@maple/views/ui/menu-view"
 import { personLabel } from "@maple/views/ui/person-avatar"
 import { rowActionsMenu } from "@maple/views/ui/row-actions-menu"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { textLink } from "@maple/views/ui/text-link"
@@ -148,26 +147,21 @@ const scheduleRow = (h: H, model: Model, schedule: V2OnCallSchedule, nowMs: numb
 }
 
 const schedulesEmpty = (h: H, model: Model): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "CalendarIcon", { size: 18 })]),
-				emptyTitle(h, ["No on-call schedules yet"]),
-				emptyDescription(h, [
-					"A schedule says who is on call when: people take turns in layers that hand off daily, weekly or every few hours, and overrides cover swaps. Escalation chains page whoever is on call.",
-					...(canManageOnCall(model) ? [] : [" Ask an org admin to create one."]),
-				]),
-			]),
-			emptyActions(h, [
-				gatedLinkButton(h, model, "oncall:manage", { size: "sm", href: newScheduleHref() }, [
-					icon(h, "PlusIcon"),
-					"Create schedule",
-				]),
+	listEmpty(h, {
+		icon: "CalendarIcon",
+		title: "No on-call schedules yet",
+		description: [
+			"A schedule says who is on call when: people take turns in layers that hand off daily, weekly or every few hours, and overrides cover swaps. Escalation chains page whoever is on call.",
+			...(canManageOnCall(model) ? [] : [" Ask an org admin to create one."]),
+		],
+		actions: [
+			gatedLinkButton(h, model, "oncall:manage", { size: "sm", href: newScheduleHref() }, [
+				icon(h, "PlusIcon"),
+				"Create schedule",
 			]),
 		],
-		"py-12",
-	)
+		docs: "onCallSchedules",
+	})
 
 const schedulesList = (h: H, model: Model, schedules: ReadonlyArray<V2OnCallSchedule>, nowMs: number): Html =>
 	schedules.length === 0

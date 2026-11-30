@@ -3,7 +3,7 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { card, cardAction, cardHeader, cardPanel } from "@maple/views/ui/card"
-import { emptyMessage } from "@maple/views/ui/empty"
+import { chartEmpty } from "@maple/views/ui/chart-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { badge } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
@@ -186,25 +186,16 @@ export const widgetShell = <M>(
 
 /** The query ran and returned nothing; `hints` say why when the backend knows (PromQL names). */
 export const widgetEmptyState = <M>(h: HtmlBuilder<M>, hints: ReadonlyArray<string> = []): Html =>
-	emptyMessage(h, { className: "flex h-full flex-col items-center justify-center gap-1.5 px-3 py-0" }, [
-		typography(h, { weight: "medium" }, ["No data in this window"]),
-		...(hints.length === 0
-			? [
-					h.span(
-						[h.Class("text-3xs text-foreground-subtle max-w-full line-clamp-3")],
-						["Widen the time range or check the query's filters."],
-					),
-				]
-			: Arr.map(hints, (hint) =>
-					h.span(
-						[
-							// Unclamped: the suggested name is the point, and a title hides it from touch and keyboard.
-							h.Class("text-3xs text-foreground-subtle max-w-full break-words"),
-						],
-						[hint],
-					),
-				)),
-	])
+	chartEmpty(
+		h,
+		{
+			hint:
+				hints.length === 0
+					? "Widen the time range or check the query's filters."
+					: Arr.join(hints, " "),
+		},
+		["No data in this window"],
+	)
 
 const mutedError = <M>(
 	h: HtmlBuilder<M>,

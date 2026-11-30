@@ -7,7 +7,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { linkButton } from "@maple/views/ui/button"
 import { httpSpanLabel } from "@maple/views/ui/http-span-label"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../../kit/detail-header"
 import { correlationWindow } from "./command"
 import type { Message } from "./message"
 import type { Model } from "./model"
@@ -19,20 +19,26 @@ import { hstackClass } from "@maple/views/ui/stack"
 export const titleContent = (h: HtmlBuilder<Message>, trace: LoadedTrace): Html | undefined => {
 	const root = trace.rootSpan
 	if (root === undefined) return undefined
-	return getHttpInfo({
-		spanName: root.spanName,
-		spanAttributes: { ...root.spanAttributes },
-		spanKind: root.spanKind,
-	}) !== null
-		? pageTitle(h, { className: "min-w-0" }, [
-				httpSpanLabel(h, {
-					spanName: root.spanName,
-					spanAttributes: root.spanAttributes,
-					spanKind: root.spanKind,
-					className: "gap-3",
-				}),
-			])
-		: pageTitle(h, { title: root.spanName }, [root.spanName])
+	const isHttp =
+		getHttpInfo({
+			spanName: root.spanName,
+			spanAttributes: { ...root.spanAttributes },
+			spanKind: root.spanKind,
+		}) !== null
+	return detailTitle(h, {
+		kind: ["Trace", root.serviceName],
+		titleText: root.spanName,
+		title: isHttp
+			? [
+					httpSpanLabel(h, {
+						spanName: root.spanName,
+						spanAttributes: root.spanAttributes,
+						spanKind: root.spanKind,
+						className: "gap-3",
+					}),
+				]
+			: [root.spanName],
+	})
 }
 
 /** "View logs (N)" when any log carries the trace id; silent otherwise. */

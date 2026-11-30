@@ -25,6 +25,7 @@ import {
 	type WarehouseReadError,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { ErrorIncidentId } from "@maple/primitives"
 import { ErrorIncidents, type ErrorIncidentRow, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -190,6 +191,11 @@ export interface ErrorIssueReadModelsPublicApi {
 		orgId: OrgId,
 		opts?: { readonly limit?: number },
 	) => Effect.Effect<ErrorIncidentsListResponse, ErrorPersistenceError>
+	/** One error incident by id, so a caller holding an id of the wrong kind can be redirected. */
+	readonly findIncident: (
+		orgId: OrgId,
+		incidentId: ErrorIncidentId,
+	) => Effect.Effect<Option.Option<ErrorIncidentDocument>, ErrorPersistenceError>
 	/** Incidents of several issues in one read, newest first; an unknown issue id has none. */
 	readonly listIncidentsOfIssues: (
 		orgId: OrgId,
@@ -809,6 +815,21 @@ const make: Effect.Effect<
 		})
 	})
 
+	const findIncident: ErrorIssueReadModelsServiceApi["findIncident"] = Effect.fn(
+		"ErrorIssueReadModelsService.findIncident",
+	)(function* (orgId, incidentId) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.incident.id": incidentId })
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIncidents)
+					.select()
+					.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
+					.limit(1),
+			),
+		)
+		return Option.map(Arr.head(rows), rowToIncident)
+	})
+
 	const listIncidentsOfIssues: ErrorIssueReadModelsServiceApi["listIncidentsOfIssues"] = Effect.fn(
 		"ErrorIssueReadModelsService.listIncidentsOfIssues",
 	)(function* (orgId, issueIds, opts) {
@@ -837,6 +858,7 @@ const make: Effect.Effect<
 		listIssueAffectedUsers,
 		listIssueIncidents,
 		listOpenIncidents,
+		findIncident,
 		listIncidentsOfIssues,
 	})
 })

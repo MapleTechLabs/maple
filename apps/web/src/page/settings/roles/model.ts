@@ -39,6 +39,7 @@ export const canManageRoles = (model: Pick<Model, "grants">): boolean =>
 export const Message = defineMessageUnion({
 	CompletedFetchRoles: { result: Schema.Result(RoleListResponse, LoadFailure) },
 	ClickedRetry: {},
+	ClickedRetryDeleteMembers: {},
 	ClickedCreate: {},
 	GotCreateMessage: { message: CreateDialog.Message },
 	GotRowMenuMessage: { menuId: Schema.String, message: Menu.Message },

@@ -316,7 +316,7 @@ const errorsNote = (presence: ReturnType<typeof presenceOf>["status"]): string =
 	if (presence === "present") return "No open errors in the last 24 hours"
 	return presence === "absent"
 		? "No error data yet. An engineer on your team can connect your app."
-		: "No open errors found"
+		: "No open errors"
 }
 
 const errorsSection = (h: H, model: Model, nowMs: number | null): Html => {

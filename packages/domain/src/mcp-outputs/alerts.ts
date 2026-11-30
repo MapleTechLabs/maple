@@ -37,6 +37,8 @@ export const AlertRuleRow = Schema.Struct({
 	),
 	createdAt: Schema.String,
 	updatedAt: Schema.String,
+	/** The org's built-in default anomaly rule: it cannot be scoped, disabled or deleted. */
+	isDefault: Schema.optionalKey(Schema.Boolean),
 })
 
 export const ListAlertRulesOutput = Schema.Struct({
