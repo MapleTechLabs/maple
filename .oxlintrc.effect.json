@@ -270,6 +270,7 @@
 				"effecttsgo/process-env": "off",
 				// Tests settle a fake's pending promises and seed fixture rows in parallel.
 				"effecttsgo/promise-all-in-effect": "off",
+				"effecttsgo/promise-race-in-effect": "off",
 				// Tests decode fixtures inline and cast partial layers on purpose.
 				"effecttsgo/schema-sync-in-effect": "off",
 				"effecttsgo/unsafe-effect-type-assertion": "off",

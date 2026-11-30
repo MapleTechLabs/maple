@@ -237,6 +237,7 @@
 				"effecttsgo/global-json": "off",
 				"effecttsgo/global-json-in-effect": "off",
 				"effecttsgo/promise-all-in-effect": "off",
+				"effecttsgo/promise-race-in-effect": "off",
 				"effecttsgo/schema-sync-in-effect": "off",
 				"effecttsgo/unsafe-effect-type-assertion": "off",
 				"effecttsgo/strict-effect-provide": "off",

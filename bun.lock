@@ -538,7 +538,7 @@
         "@oxlint/plugins": "1.95.0",
       },
       "peerDependencies": {
-        "@effect/tsgo": ">=0.64.1",
+        "@effect/tsgo": ">=0.74.0",
         "@oxlint/plugins": ">=1.90.0",
         "oxlint": ">=1.90.0",
         "oxlint-tsgolint": ">=7.0.0",
