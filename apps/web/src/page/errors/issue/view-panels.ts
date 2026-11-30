@@ -12,7 +12,7 @@ import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { item, itemContent, itemDescription, itemMedia } from "@maple/views/ui/item"
 import { panel, panelHeader } from "@maple/views/ui/panel"
-import { textLink, textLinkClass } from "@maple/views/ui/text-link"
+import { textLink } from "@maple/views/ui/text-link"
 import { docsLink } from "../../kit/signal-empty-state"
 import { Message } from "./message"
 import { sectionHeading } from "../../kit/section-heading"
@@ -190,11 +190,9 @@ export const alertSourceCard = (h: H, issue: ErrorIssueDocument): Html => {
 			...(ruleId === null
 				? []
 				: [
-						h.a(
-							[
-								h.Href(hrefOf(AppRoute.AlertRule({ ruleId, search: {} }))),
-								h.Class(textLinkClass("primary", false, "text-sm")),
-							],
+						textLink(
+							h,
+							{ href: hrefOf(AppRoute.AlertRule({ ruleId, search: {} })), size: "sm" },
 							["View alert rule →"],
 						),
 					]),

@@ -6,7 +6,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { badge, type BadgeOptions } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
 import { panel, panelHeader } from "@maple/views/ui/panel"
-import { textLinkClass } from "@maple/views/ui/text-link"
+import { textLink } from "@maple/views/ui/text-link"
 import { hstack, vstack } from "@maple/views/ui/stack"
 
 type Status = ErrorIssueVerificationDocument["status"]
@@ -109,18 +109,15 @@ export const verificationCard = <M>(
 				: []),
 			...(verification.investigationId
 				? [
-						h.a(
-							[
-								h.Href(
-									hrefOf(
-										AppRoute.Investigation({
-											id: verification.investigationId,
-											search: {},
-										}),
-									),
+						textLink(
+							h,
+							{
+								href: hrefOf(
+									AppRoute.Investigation({ id: verification.investigationId, search: {} }),
 								),
-								h.Class(textLinkClass("primary", false, "mt-2 text-xs")),
-							],
+								size: "xs",
+								className: "mt-2",
+							},
 							["View the verification run"],
 						),
 					]
