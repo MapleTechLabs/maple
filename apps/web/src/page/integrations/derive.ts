@@ -73,11 +73,11 @@ export const AWS_CONDITION_LABEL = {
 	receiving: "Receiving metrics",
 } satisfies Record<AwsConnectionCondition, string>
 
+/** A connection error, revoked access or failing check is broken: crit, as on the sources list. */
 export const HEALTH_TONE = {
 	healthy: "ok",
-	attention: "warn",
+	attention: "crit",
 	pending: "neutral",
-	unavailable: "warn",
 } as const
 
 /** `synced 3m ago`: a last sync as plain text, for places that cannot hold a timestamp. */

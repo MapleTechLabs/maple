@@ -96,7 +96,9 @@ export const integrationHeader = (
 				gap: "3",
 				align: "center",
 				justify: "end",
-				className: "ml-auto shrink-0 basis-full sm:basis-auto",
+				// A phone wraps the buttons rather than push the last one off screen.
+				wrap: true,
+				className: "ml-auto min-w-0 basis-full gap-y-2 sm:shrink-0 sm:basis-auto",
 			},
 			[
 				...(entry.docsUrl !== undefined

@@ -177,6 +177,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/stack.ts` `hstackClass`, `vstackClass`, `hstack`, `vstack`: `HStack` and `VStack`: a flex row (items centred by default) or column with its gap on the spacing scale, instead of a hand-written `flex items-center gap-2` string.
 - `packages/views/src/ui/stat-figure.ts` `statFigure`: A headline number with a muted unit.
 - `packages/views/src/ui/status-dot.ts` `statusDot`: `StatusDot`: a small static status dot in one of the kit's tones, decorative beside a label.
+- `packages/views/src/ui/status-label.ts` `statusLabel`: `StatusLabel`: a state as a tone dot and its word in the tone's ink, for a status in a row or header.
 - `packages/views/src/ui/swatch.ts` `swatch`: A small square colour key beside a legend, tooltip or table label; `dashed` draws an outline in `color` instead of a fill, `round` a dot for a series that is a share, not a line.
 - `packages/views/src/ui/switch.ts` `switchControl`, `labelId`, `view` (stateful: Model, init, update): Base UI `Switch`: on or off, with a thumb and a visually hidden checkbox.
 - `packages/views/src/ui/table-skeleton.ts` `tableSkeleton`: The loading placeholder for row tables.
@@ -207,7 +208,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/advanced-filter.ts` `advancedFilterButton`, `appliedWhereClause`, `advancedFilterDialog`: The pieces around a list page's advanced filter dialog (`/traces`, `/logs`).
 - `apps/web/src/page/kit/affected-chips.ts` `affectedChips`: The entities a setup-health check names, as chips with a "+N more" for the rest past the cap.
 - `apps/web/src/page/kit/agent-handoff-view.ts` `missingKeyNote`, `agentPrompt`: The coding-agent prompt with its handoff code masked, a Copy prompt that mints the code, and the agent's progress once a run exists.
-- `apps/web/src/page/kit/agent-handoff.ts` `mintHandoff`, `isRunOpen`, `shouldReadRun`, `shown` (stateful: Model, init, update): The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
+- `apps/web/src/page/kit/agent-handoff.ts` `mintHandoff`, `loadAgentRun`, `isRunOpen`, `shouldReadRun`, `shown` (stateful: Model, init, update): The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
 - `apps/web/src/page/kit/alert-collections.ts` `ruleRows`, `ruleStateRows`, `incidentRows`, `destinationRows`: The alert rules, incidents and destinations as live streams.
 - `apps/web/src/page/kit/alert-links.ts` `ruleHref`, `incidentHref`, `alertsHref`, `createHref`: URLs into the alerts pages: a rule, an incident, a hub tab with its filters and the create page.
 - `apps/web/src/page/kit/alert-time.ts` `msIso`, `formatSpan`, `everyMinutes`: How alert pages write times: ISO stamps, spans in their two largest units, check cadences.
@@ -322,7 +323,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/refused-badge.ts` `refusedBadge`: The mark on an audit entry that did not go through: a crossed circle and what happened ("Denied", "Failed").
 - `apps/web/src/page/kit/relative-time.ts` `relativeTime`, `listRelativeTime`: A timestamp as relative text.
 - `apps/web/src/page/kit/resource-not-found.ts` `resourceNotFound`: A detail page's not-found state: a warning tile, title, description and a way back.
-- `apps/web/src/page/kit/route-window.ts` `isWindowChange`, `snapModeOf`, `routeWindowStep`: A page's time window across `routeChanged`: re-resolved only when its own fields moved, and only Reload revalidates unchanged keys.
+- `apps/web/src/page/kit/route-window.ts` `isWindowChange`, `snapModeOf`, `routeWindowStep`, `contextWindowStep`: A page's time window across `routeChanged`: re-resolved only when its own fields moved, and only Reload revalidates unchanged keys.
 - `apps/web/src/page/kit/row-warning.ts` `rowWarning`, `rowWarnings`: A list row's warning: a small glyph and a few words in the warning tone, under the row's name.
 - `apps/web/src/page/kit/ruled-section.ts` `ruledSection`: A section set off from the content above it by a full-width rule, its children stacked 12px apart.
 - `apps/web/src/page/kit/save-bar.ts` `saveBar`: Floats while a settings tab has unsaved edits; Mod+S presses its Save (the shell's `globalShortcuts`).
@@ -354,6 +355,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/source-maps.ts` `listServiceSourceMaps`, `latestRelease`: The source map reads the pages show, as Effects their Commands wrap.
 - `apps/web/src/page/kit/stable-slice.ts` `stableSlice`, `stableValue`, `reuseUnchangedRows`: A view's inputs as one object, kept by reference while every field is: a `createLazy` slot keyed on it skips the renders that change nothing the view reads.
 - `apps/web/src/page/kit/stat-rail.ts` `statRail`, `metricGrid`, `statRailItem`, `statRailItemSkeleton`, `statRailLoading`: A rail of stat tiles (label, value, delta, spark) and its loading skeletons.
+- `apps/web/src/page/kit/status-badge.ts` `statusBadge`, `meaningBadge`: A record's state (a domain, key, connection, invoice) as a badge, one word and colour per state on every page.
 - `apps/web/src/page/kit/switch-row.ts` `switchRow`: A settings row whose control is a switch: the row is the switch's field, so a checked switch marks the row, label and description filled.
 - `apps/web/src/page/kit/table-sort.ts` `sortStateOf`, `nextSort`, `isNumericString`, `urlSortPatch`, `sortRows`, `sortRowsByField`, `sortRowsBy`: The click-to-sort state as Model data, and the comparator.
 - `apps/web/src/page/kit/threshold-scale.ts` `thresholdScale`: `ThresholdScale`: a good / needs-work / poor track split at two thresholds, with a marker at the reading (a Web Vital's p75 against web.dev's thresholds).

@@ -203,6 +203,7 @@ describe("MapleApiV2 OpenAPI", () => {
 			"GET /v2/metrics/prometheus/api/v1/status/flags",
 			"GET /v2/mobile_devices",
 			"GET /v2/onboarding/agent_run",
+			"GET /v2/onboarding/agent_run/latest",
 			"GET /v2/onboarding/checklist",
 			"GET /v2/organization",
 			"GET /v2/scrape_targets",

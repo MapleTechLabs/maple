@@ -7,6 +7,7 @@ import {
 	type SpanLogsRequest,
 	type SpanProfile,
 	type SpanProfileRequest,
+	spanLogsWindowMs,
 	TraceSource,
 } from "@maple/views/traces/trace-source"
 import { Clock, Effect, Layer, Option, Schema, Array as Arr } from "effect"
@@ -21,8 +22,6 @@ import { LocalQueryCache } from "./query-cache"
 
 // The trace views' reads over `/local/query`. Every answer is recorded in the result cache, which
 // the views read first (`cachedSpanDetail`, `cachedSpanLogs`) and revalidate unless fresh.
-
-const HOUR_MS = 60 * 60 * 1000
 
 const StoredLogs = Schema.Array(LocalLog)
 
@@ -89,13 +88,11 @@ const fetchSpanDetail = (request: SpanDetailRequest, apiBase: string) =>
 /** Logs emitted within one span, newest first, bounded to the span's own window ±1h; recorded whole. */
 export const fetchSpanLogRecords = (request: LogsRequest, apiBase: string) => {
 	const startMs = parseClickHouseDateTime(request.startTime)
+	const window = startMs === null ? null : spanLogsWindowMs(startMs, request.durationMs)
 	const bounds =
-		startMs === null
+		window === null
 			? boundsForRange(WIDEST_RANGE)
-			: {
-					startTime: toClickHouseDateTime(startMs - HOUR_MS),
-					endTime: toClickHouseDateTime(startMs + Math.max(0, request.durationMs) + HOUR_MS),
-				}
+			: { startTime: toClickHouseDateTime(window.startMs), endTime: toClickHouseDateTime(window.endMs) }
 	const query = CH.logsListQuery({ traceId: request.traceId, spanId: request.spanId, limit: request.limit })
 	return Effect.gen(function* () {
 		const rows = yield* queryRows(CH.compile(query, localParams(bounds)), apiBase)

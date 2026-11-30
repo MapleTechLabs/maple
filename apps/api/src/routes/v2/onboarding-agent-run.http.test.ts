@@ -3,7 +3,12 @@ import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, O
 import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2, V2OnboardingAgentHandoff, V2OnboardingAgentRun } from "@maple/domain/http/v2"
+import {
+	MapleApiV2,
+	V2OnboardingAgentHandoff,
+	V2OnboardingAgentRunLookup,
+	V2OnboardingAgentRun,
+} from "@maple/domain/http/v2"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend/platform/Env"
@@ -171,6 +176,26 @@ describe("/v2/onboarding/agent_run", () => {
 					(stage) => stage.status,
 				),
 			).toEqual(Option.some("completed"))
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("latest answers run: null before a run exists, then the run, where the plain read answers 404", async () => {
+		const harness = makeHarness()
+		try {
+			const token = await harness.session()
+			const before = await harness.request("GET", "/v2/onboarding/agent_run/latest", token)
+			expect(before.status).toBe(200)
+			expect(Schema.decodeUnknownSync(V2OnboardingAgentRunLookup)(before.body).run).toBeNull()
+			// The published CLI reads the plain route and takes its 404 as "no run".
+			expect((await harness.request("GET", "/v2/onboarding/agent_run", token)).status).toBe(404)
+
+			await harness.request("POST", "/v2/onboarding/agent_run", token)
+			const after = await harness.request("GET", "/v2/onboarding/agent_run/latest", token)
+			expect(after.status).toBe(200)
+			const lookup = Schema.decodeUnknownSync(V2OnboardingAgentRunLookup)(after.body)
+			expect(lookup.run?.status).toBe("waiting_for_agent")
 		} finally {
 			await harness.dispose()
 		}

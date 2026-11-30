@@ -1,14 +1,14 @@
 // The span profile read gets a real HttpApiClient over a controlled fetch as its `MapleInternalHttp`,
 // so request encoding and response decoding run.
 import { MapleInternalApi } from "@maple/domain/http"
-import { TraceId } from "@maple/domain"
-import type { SpanProfileRequest } from "@maple/views/traces/trace-source"
+import { SpanId, TraceId } from "@maple/domain"
+import type { SpanLogsRequest, SpanProfileRequest } from "@maple/views/traces/trace-source"
 import { MapleInternalHttp } from "@maple/web-data/warehouse/warehouse-services"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { beforeEach, describe, expect, test, vi } from "vitest"
-import { fetchSpanProfile, hasProfilingRollout } from "./trace-source"
+import { fetchSpanLogs, fetchSpanProfile, hasProfilingRollout } from "./trace-source"
 
 const mocks = { fetch: vi.fn<typeof globalThis.fetch>() }
 
@@ -149,5 +149,30 @@ describe("the profiling rollout flag", () => {
 
 	test("self-hosted has it whatever the metadata says", () => {
 		expect(hasProfilingRollout(false, undefined)).toBe(true)
+	})
+})
+
+describe("the span logs read", () => {
+	const logsRequest: SpanLogsRequest = {
+		traceId: request.traceId,
+		spanId: Schema.decodeSync(SpanId)("aaaaaaaaaaaaaaaa"),
+		// A span from months ago: the read must not fall back to the last day.
+		startTime: "2026-03-02 08:15:00.500",
+		durationMs: 90_000,
+		limit: 50,
+	}
+
+	test("reads the span's logs in its own window padded an hour each side", async () => {
+		mocks.fetch.mockResolvedValue(json({ data: [] }))
+		expect(await run(fetchSpanLogs(logsRequest))).toEqual([])
+		const [sent] = await requests()
+		expect(sent?.path).toBe("/internal/query-engine/list-logs")
+		expect(sent?.body).toMatchObject({
+			traceId: "7f3a4b5c6d7e8f901234567890abcdef",
+			spanId: "aaaaaaaaaaaaaaaa",
+			limit: 50,
+			startTime: "2026-03-02 07:15:00",
+			endTime: "2026-03-02 09:16:30",
+		})
 	})
 })

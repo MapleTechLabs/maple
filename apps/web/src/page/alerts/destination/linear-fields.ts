@@ -8,7 +8,7 @@ import { MapleInternalApiClient } from "../../../platform/api-clients"
 import type { Resources } from "../../../platform/resources"
 import * as Select from "@maple/views/ui/select"
 import { currentReturnPath, startConnect } from "../../integrations/connect"
-import { readGrants } from "../../../data/session-tenant"
+import { readSessionGrants } from "../../../data/session-tenant"
 import type { DestinationForm } from "./form"
 
 export const LinearStatus = Schema.Struct({
@@ -57,7 +57,8 @@ export const init = (): Model => ({
 export const Message = defineMessageUnion({
 	CompletedFetchStatus: { key: Schema.String, result: Schema.Result(LinearStatus, LoadFailure) },
 	CompletedFetchTeams: { key: Schema.String, result: Schema.Result(Schema.Array(LinearTeam), LoadFailure) },
-	CompletedFetchGrants: { grants: Schema.Array(Policy.PermissionName) },
+	/** `null`: the session could not be read, so the grants are still unknown. */
+	CompletedFetchGrants: { grants: Schema.NullOr(Schema.Array(Policy.PermissionName)) },
 	ClickedRetry: {},
 	ClickedConnect: {},
 	CompletedConnect: { attempt: Schema.Number, outcome: Schema.Literals(["Closed", "Blocked", "Failed"]) },
@@ -95,7 +96,7 @@ const FetchTeams = Command.define("FetchAlertLinearTeams", {
 
 export const FetchGrants = Command.define("FetchAlertLinearGrants", {
 	messages: [Message.CompletedFetchGrants],
-	execute: Effect.map(readGrants, (grants) => Message.CompletedFetchGrants({ grants })),
+	execute: Effect.map(readSessionGrants, (grants) => Message.CompletedFetchGrants({ grants })),
 })
 
 const WINDOW_NAME = "maple-linear-connect"
@@ -200,7 +201,10 @@ export const update = (model: Model, message: Message, form: DestinationForm): R
 	Message.match<Return>(message, {
 		CompletedFetchStatus: ({ key, result }) => statusAnswered(model, key, result),
 		CompletedFetchTeams: ({ key, result }) => teamsAnswered(model, key, result, form),
-		CompletedFetchGrants: ({ grants }) => ({ model: { ...model, grants }, commands: [] }),
+		CompletedFetchGrants: ({ grants }) => ({
+			model: { ...model, grants: grants ?? model.grants },
+			commands: [],
+		}),
 		// The status read chains into the teams when the connection is usable.
 		ClickedRetry: () => readStatus({ ...model, isRecheckingStatus: false }, "Refresh"),
 		ClickedConnect: () =>

@@ -12,7 +12,7 @@ import { parseRange } from "@maple/views/ui/filters/range-format"
 import { HistogramMessage } from "@maple/views/ui/filters/range-histogram"
 import { type PageContext, PageOutMessage, type PageReturn, pickCommands } from "../../contract"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { routeWindowStep, snapModeOf } from "../../kit/route-window"
+import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import type { PresetValue } from "../../kit/time-controls"
 import {
@@ -141,6 +141,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	const model: Model = {
 		search,
 		window: null,
+		windowZone: null,
 		nowMs: 0,
 		firstPage: Keyed.idle(),
 		pagination: freshPagination(null, 0),
@@ -224,8 +225,13 @@ export const routeChanged = (
 	})
 }
 
+/** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
 export const contextChanged = (model: Model, context: PageContext): Return =>
-	model.window === null ? { model } : requestAll(model, context, model.window, "Load")
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const draftOfRange = (model: Model, range: Range) =>
 	range === "duration" ? model.durationDraft : model.activeDraft
@@ -279,7 +285,7 @@ const pickedTime = (model: Model, message: TimeRangePicker.Message): Return => {
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedResolveWindow: ({ window, nowMs, mode }) =>
-			requestAll({ ...model, nowMs }, context, window, mode),
+			requestAll({ ...model, nowMs, windowZone: context.timeZone }, context, window, mode),
 		CompletedFetchFirstPage: ({ key, result }) => ({
 			model: { ...model, firstPage: Keyed.accept(model.firstPage, key, result) },
 		}),

@@ -101,6 +101,21 @@ export const V2OnboardingAgentRun = Schema.Struct({
 })
 export type V2OnboardingAgentRun = Schema.Schema.Type<typeof V2OnboardingAgentRun>
 
+export const V2OnboardingAgentRunLookup = Schema.Struct({
+	object: Schema.Literal("onboarding_agent_run_lookup").annotate({
+		description: 'The object type, always `"onboarding_agent_run_lookup"`.',
+		examples: ["onboarding_agent_run_lookup"],
+	}),
+	run: Schema.NullOr(V2OnboardingAgentRun).annotate({
+		description: "The caller's latest run, or `null` before they start one.",
+	}),
+}).annotate({
+	identifier: "OnboardingAgentRunLookup",
+	title: "Onboarding agent run lookup",
+	description: "The caller's latest onboarding run, if any.",
+})
+export type V2OnboardingAgentRunLookup = Schema.Schema.Type<typeof V2OnboardingAgentRunLookup>
+
 export const V2OnboardingAgentHandoff = Schema.Struct({
 	object: Schema.Literal("onboarding_agent_handoff").annotate({
 		description: 'The object type, always `"onboarding_agent_handoff"`.',
@@ -193,7 +208,23 @@ export class V2OnboardingAgentRunApiGroup extends HttpApiGroup.make("onboardingA
 					identifier: "getOnboardingAgentRun",
 					summary: "Retrieve your onboarding agent run",
 					description:
-						"Returns the caller's latest onboarding run. Requires the `onboarding:read` scope.",
+						"Returns the caller's latest onboarding run, answering `404 onboarding_agent_run_not_found` before there is one. " +
+						"To poll, use `GET /v2/onboarding/agent_run/latest`, which answers `run: null` instead. Requires the `onboarding:read` scope.",
+				}),
+			),
+	)
+	.add(
+		HttpApiEndpoint.get("latest", "/latest", {
+			success: V2OnboardingAgentRunLookup,
+			error: publicErrors(OnboardingAgentRunUnavailableError),
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getLatestOnboardingAgentRun",
+					summary: "Look up your latest onboarding agent run",
+					description:
+						"Returns the caller's latest onboarding run in `run`, or `run: null` before they start one. Requires the `onboarding:read` scope.",
 				}),
 			),
 	)

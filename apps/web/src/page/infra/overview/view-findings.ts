@@ -35,11 +35,21 @@ const RANK = { crit: 0, warn: 1, error: 2, stale: 3 } as const
 /** Loading rows while any source is still reading; the list then lands once, sorted. */
 const LOADING_ROWS = 2
 
+// On a phone the source shrinks to its mark, so the finding keeps the row's width.
 const sourceLabel = <M>(h: HtmlBuilder<M>, id: SourceId): Html =>
 	hstack(
 		h,
-		{ gap: "2", align: "center", as: "span", className: "w-32 shrink-0 text-xs text-muted-foreground" },
-		[sourceMark(h, id, 14), SOURCE_TITLE[id]],
+		{
+			gap: "2",
+			align: "center",
+			as: "span",
+			className: "shrink-0 text-xs text-muted-foreground @min-[480px]/page:w-32",
+			attributes: [h.Title(SOURCE_TITLE[id])],
+		},
+		[
+			sourceMark(h, id, 14),
+			typography(h, { className: "hidden @min-[480px]/page:inline" }, [SOURCE_TITLE[id]]),
+		],
 	)
 
 /** The name truncates; the metric after it ("at 97% CPU") always stays visible. */
@@ -60,9 +70,11 @@ const findingTitle = <M>(h: HtmlBuilder<M>, { subject, title }: Finding): Html =
 				},
 				[
 					typography(h, { truncate: true }, [subject]),
-					typography(h, { numeric: true, className: "shrink-0 whitespace-pre" }, [
-						Str.slice(subject.length)(title),
-					]),
+					typography(
+						h,
+						{ numeric: true, truncate: true, className: "shrink-[0.1] whitespace-pre" },
+						[Str.slice(subject.length)(title)],
+					),
 				],
 			)
 
@@ -87,7 +99,9 @@ const findingRowLoading = <M>(h: HtmlBuilder<M>): Html =>
 		[h.Class(cn(hstackClass({ gap: "4", className: "px-4 py-3" }), FINDINGS_ROW_CLASS))],
 		[
 			skeleton(h, "size-2 shrink-0 rounded-full"),
-			hstack(h, { align: "center", as: "span", className: "w-32 shrink-0" }, [skeleton(h, "h-3 w-20")]),
+			hstack(h, { align: "center", as: "span", className: "shrink-0 @min-[480px]/page:w-32" }, [
+				skeleton(h, "h-3 w-3.5 @min-[480px]/page:w-20"),
+			]),
 			vstack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }, [
 				skeleton(h, "my-0.5 h-4 w-64 max-w-full"),
 				skeleton(h, "my-0.5 h-3 w-40 max-w-full"),

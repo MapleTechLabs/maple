@@ -197,6 +197,7 @@ import { makeSearchConsoleReads } from "@maple/backend/queries/search-console-re
 import { makeCostReads } from "@maple/backend/queries/cost-reads"
 import { makeProfileReads } from "@maple/backend/queries/profile-reads"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { makeServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
 import { runQueryEngineBatch } from "@/routes/query-engine-batch"
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
@@ -398,6 +399,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 		const database = yield* Database
 		const cost = makeCostReads({ warehouse, queryEngine, database })
 		const profiles = makeProfileReads({ warehouse, queryEngine })
+		const cloudflareMap = makeServiceMapCloudflareReads({ warehouse, queryEngine, database })
 
 		const dbEdgesWithinBudget = <A, P, E extends QueryEngineDirectError, R>(
 			rollup: (tenant: TenantContext, payload: P) => Effect.Effect<ReadonlyArray<A>, E, R>,
@@ -527,36 +529,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 					serveData(reads.serviceHealthBaseline, ServiceHealthBaselineResponse),
 				)
 				.handle("serviceApdex", serve.rows(Queries.serviceApdex, ServiceApdexResponse))
-				.handle("serviceCloudflareStats", ({ payload }) =>
-					Effect.gen(function* () {
-						const tenant = yield* CurrentTenant.Context
-						// Counters (metrics_sum) + percentiles (metrics_gauge) run
-						// concurrently, then merge by ServiceName. Routed through the org's
-						// configured warehouse exactly like the metric explorer reads these
-						// same `cloudflare.*` metrics — no special ingest pin needed.
-						yield* warehouse.warmRoute(tenant)
-						const [counterRows, latencyRows] = yield* Effect.all(
-							[
-								runQuery(Queries.cloudflareServiceCounters, tenant, payload),
-								runQuery(Queries.cloudflareServiceLatency, tenant, payload),
-							],
-							{ concurrency: 2 },
-						)
-						const latencyByService = new Map(
-							Arr.map(latencyRows, (row) => [row.serviceName, row]),
-						)
-						const data = Arr.map(counterRows, (row) => {
-							const latency = latencyByService.get(row.serviceName)
-							return {
-								serviceName: row.serviceName,
-								requests: row.requests,
-								errorCount: row.errorCount,
-								latencyP99Ms: latency?.latencyP99Ms ?? 0,
-								cpuP99Ms: latency?.cpuP99Ms ?? 0,
-							}
-						})
-						return new ServiceCloudflareStatsResponse({ data })
-					}),
+				.handle(
+					"serviceCloudflareStats",
+					serveData(cloudflareMap.serviceCloudflareStats, ServiceCloudflareStatsResponse),
 				)
 				.handle("servicePlanetScaleStats", ({ payload }) =>
 					Effect.gen(function* () {

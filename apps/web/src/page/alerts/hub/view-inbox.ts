@@ -45,7 +45,15 @@ import { borderedBox } from "@maple/views/ui/bordered-box"
 import { Array as Arr } from "effect"
 
 const HOUR_MS = 60 * 60 * 1000
-const INCIDENT_GRID = "grid grid-cols-[minmax(0,1fr)_150px_90px_140px] items-center gap-4"
+// Below 680px of list (a phone) the title takes a line of its own; under it the value sits over the
+// age, with the button beside both, so the inbox reads without scrolling sideways.
+const INCIDENT_GRID =
+	"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 @min-[680px]/inbox:grid-cols-[minmax(0,1fr)_150px_90px_140px] @min-[680px]/inbox:gap-y-4"
+const INCIDENT_LEAD = "col-span-2 mb-1 @min-[680px]/inbox:col-span-1 @min-[680px]/inbox:mb-0"
+const INCIDENT_FIGURE = "col-start-1 @min-[680px]/inbox:col-start-auto"
+const INCIDENT_BUTTON =
+	"col-start-2 row-span-2 row-start-2 @min-[680px]/inbox:col-start-auto @min-[680px]/inbox:row-span-1 @min-[680px]/inbox:row-start-auto"
+const INCIDENT_WIDE_ONLY = "hidden @min-[680px]/inbox:block"
 const MAX_LANES = 8
 const MAX_HEADROOM_ROWS = 8
 // Below `sm` the bar has no room: the row keeps the name, the value and when it was checked.
@@ -168,9 +176,9 @@ const openIncidentsList = <M>(
 	acknowledge: InboxAcknowledge<M>,
 	focusedId: string | null,
 ) =>
-	borderedBox(h, { overflow: "x-auto" }, [
+	borderedBox(h, { overflow: "hidden", className: "@container/inbox" }, [
 		h.div(
-			[h.Class("min-w-[680px]")],
+			[],
 			[
 				h.div(
 					[
@@ -182,9 +190,9 @@ const openIncidentsList = <M>(
 						),
 					],
 					[
-						h.span([], ["Open · ", String(incidents.length)]),
-						h.span([], ["Now / threshold"]),
-						h.span([], ["Open for"]),
+						h.span([h.Class(INCIDENT_LEAD)], ["Open · ", String(incidents.length)]),
+						h.span([h.Class(INCIDENT_WIDE_ONLY)], ["Now / threshold"]),
+						h.span([h.Class(INCIDENT_WIDE_ONLY)], ["Open for"]),
 						...(acknowledge === null ? [] : [h.span([h.Class("sr-only")], ["Acknowledge"])]),
 					],
 				),
@@ -224,7 +232,7 @@ const openIncidentRow = <M>(
 			),
 		]),
 		h.div(
-			[h.Class("min-w-0 space-y-1")],
+			[h.Class(cn("min-w-0 space-y-1", INCIDENT_LEAD))],
 			[
 				hstack(h, { gap: "2", shrink: true }, [
 					isHeld ? badge(h, { variant: "meta" }, ["Held"]) : severityBadge(h, incident.severity),
@@ -243,15 +251,21 @@ const openIncidentRow = <M>(
 				]),
 			],
 		),
-		typography(h, { size: "xs", mono: true, numeric: true }, [
-			isHeld
-				? typography(h, { tone: "muted" }, ["no data"])
-				: h.span([h.Class(tone)], [incidentValues(incident).now]),
-			...(incidentValues(incident).threshold === null
-				? []
-				: [typography(h, { tone: "muted" }, [" / ", incidentValues(incident).threshold])]),
-		]),
-		typography(h, { size: "xs", mono: true, numeric: true }, [
+		typography(
+			h,
+			{ size: "xs", mono: true, numeric: true, className: cn("whitespace-nowrap", INCIDENT_FIGURE) },
+			[
+				isHeld
+					? typography(h, { tone: "muted" }, ["no data"])
+					: h.span([h.Class(tone)], [incidentValues(incident).now]),
+				...(incidentValues(incident).threshold === null
+					? []
+					: [typography(h, { tone: "muted" }, [" / ", incidentValues(incident).threshold])]),
+			],
+		),
+		typography(h, { size: "xs", mono: true, numeric: true, className: INCIDENT_FIGURE }, [
+			// Without its column heading a phone names the age.
+			typography(h, { tone: "muted", className: "@min-[680px]/inbox:hidden" }, ["open "]),
 			formatAlertDuration(incident.firstTriggeredAt, msIso(now)),
 		]),
 		...(acknowledge === null ? [] : [acknowledgeCell(h, incident, acknowledge, acked === null)]),
@@ -265,7 +279,7 @@ const acknowledgeCell = <M>(
 	acknowledge: NonNullable<InboxAcknowledge<M>>,
 	isUnacknowledged: boolean,
 ): Html =>
-	hstack(h, { justify: "end", className: ROW_LINK_LIFT }, [
+	hstack(h, { justify: "end", className: cn(ROW_LINK_LIFT, INCIDENT_BUTTON) }, [
 		button(
 			h,
 			{

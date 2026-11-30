@@ -112,6 +112,18 @@ export const HttpV2OnboardingAgentRunLive = HttpApiBuilder.group(
 						return toV2OnboardingAgentRun(run)
 					}),
 				)
+				.handle("latest", () =>
+					Effect.gen(function* () {
+						// No run yet is an answer, not an error: the connect step polls this.
+						const run = yield* Effect.flatMap(currentCaller, runs.current).pipe(
+							Effect.map(toV2OnboardingAgentRun),
+							Effect.catchTag("@maple/http/errors/OnboardingAgentRunNotFoundError", () =>
+								Effect.succeed(null),
+							),
+						)
+						return { object: "onboarding_agent_run_lookup" as const, run }
+					}),
+				)
 				.handle("report", ({ payload }) =>
 					Effect.gen(function* () {
 						const caller = yield* currentCaller

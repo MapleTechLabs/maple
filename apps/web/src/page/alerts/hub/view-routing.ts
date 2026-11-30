@@ -44,7 +44,13 @@ import { canManageAlerts, gatedControl } from "../../kit/session-grants"
 import { gatedEntries, gatedLinkButton, gatedSwitch } from "../../kit/gated-controls"
 
 export const HEALTH_WINDOW = 20
-export const DESTINATION_ROW_GRID = "grid grid-cols-[minmax(0,1fr)_110px_140px_110px_auto] items-center gap-4"
+// Below 760px of list (a phone) the controls take a line under the destination; the type (the logo
+// says it), the delivery strip and the last delivery drop instead of the list scrolling sideways.
+export const DESTINATION_ROW_GRID =
+	"grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 @min-[760px]/destinations:gap-y-4 @min-[760px]/destinations:grid-cols-[minmax(0,1fr)_110px_140px_110px_auto]"
+/** The classes of the box around the destination list: it is the container the rows measure. */
+export const DESTINATION_LIST_CONTAINER = "@container/destinations"
+const WIDE_ONLY = "hidden @min-[760px]/destinations:block"
 
 type H = HtmlBuilder<Message>
 
@@ -137,9 +143,9 @@ const destinationsSection = (
 			],
 			"py-12",
 		)
-	return borderedBox(h, { overflow: "x-auto" }, [
+	return borderedBox(h, { overflow: "hidden", className: DESTINATION_LIST_CONTAINER }, [
 		h.div(
-			[h.Class("min-w-[760px]")],
+			[],
 			[
 				h.div(
 					[
@@ -152,10 +158,10 @@ const destinationsSection = (
 					],
 					[
 						h.span([], ["Destination"]),
-						h.span([], ["Type"]),
-						h.span([], ["Last ", String(HEALTH_WINDOW), " attempts"]),
-						h.span([h.Class("text-right")], ["Last delivered"]),
-						h.span([], []),
+						h.span([h.Class(WIDE_ONLY)], ["Type"]),
+						h.span([h.Class(WIDE_ONLY)], ["Last ", String(HEALTH_WINDOW), " attempts"]),
+						h.span([h.Class(cn("text-right", WIDE_ONLY))], ["Last delivered"]),
+						h.span([h.Class(WIDE_ONLY)], []),
 					],
 				),
 				dividedList(
@@ -255,10 +261,10 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 							),
 						],
 					),
-					typography(h, { size: "xs", tone: "muted" }, [provider.label]),
-					deliveryStrip(h, recent, failed),
+					typography(h, { size: "xs", tone: "muted", className: WIDE_ONLY }, [provider.label]),
+					h.div([h.Class(cn("min-w-0", WIDE_ONLY))], [deliveryStrip(h, recent, failed)]),
 					h.span(
-						[h.Class("text-right text-xs text-muted-foreground tabular-nums")],
+						[h.Class(cn("text-right text-xs text-muted-foreground tabular-nums", WIDE_ONLY))],
 						[
 							!destination.enabled
 								? h.span(
