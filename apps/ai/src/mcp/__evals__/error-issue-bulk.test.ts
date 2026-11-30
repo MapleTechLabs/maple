@@ -58,10 +58,12 @@ describe("transition_error_issue", () => {
 	})
 
 	it("names the allowed next states when a move is illegal", async () => {
+		// Triage reaches every state the tool takes (in_review via a claim), so start from wontfix.
 		const id = await seedIssue()
+		await call("transition_error_issue", { issue_id: id, to_state: "wontfix" })
 		const result = await call("transition_error_issue", { issue_id: id, to_state: "in_review" })
 		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("From 'triage' it can go to: todo, in_progress")
+		expect(markdown(result)).toContain("From 'wontfix' it can go to: triage, cancelled")
 	})
 })
 
@@ -92,6 +94,7 @@ describe("transition_error_issues", () => {
 
 	it("refuses an illegal move per issue with the allowed states", async () => {
 		const id = await seedIssue()
+		await call("transition_error_issue", { issue_id: id, to_state: "wontfix" })
 		const result = await call("transition_error_issues", { issue_ids: [id], to_state: "in_review" })
 		const output = Schema.decodeUnknownSync(TransitionErrorIssuesOutput)(result.structuredContent)
 		expect(output.results[0]?.error).toContain("it can go to:")

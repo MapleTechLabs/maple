@@ -89,6 +89,7 @@ const hostList = (
 						isWaiting,
 						sort: model.sort,
 						onSort: (key) => Message.ClickedSort({ key }),
+						onClearFilters: Message.ClickedClearSearch(),
 					}),
 		],
 	)

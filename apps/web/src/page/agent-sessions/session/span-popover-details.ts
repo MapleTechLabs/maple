@@ -15,6 +15,7 @@ import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
 import { emptyMessage } from "@maple/views/ui/empty"
+import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
 import { skeleton } from "@maple/views/ui/skeleton"
@@ -204,7 +205,8 @@ const spanAttributesView = Submodel.defineView<PanelState, PanelMessage, PanelIn
 					skeleton(p, "h-24 w-full"),
 				],
 			),
-		onFailure: () => emptyMessage(p, {}, ["Couldn't load this span's full attributes"]),
+		// The failure draws in `detailsSection`, where its Try again can reach the session.
+		onFailure: () => p.empty,
 		onData: (detail) =>
 			attributesSection(p, state, "span", detail.spanAttributes, "Span attributes", {
 				isFilterable: false,
@@ -351,7 +353,14 @@ export const detailsSection = (
 					}),
 				]),
 		panelPart(h, model, "identity", identityView, inputs),
-		panelPart(h, model, "span-attributes", spanAttributesView, inputs),
+		AsyncData.isFailure(model.spanPanel.detail.data)
+			? errorState(h, {
+					failure: model.spanPanel.detail.data.error,
+					title: "Couldn't load this span's full attributes",
+					variant: "quiet",
+					onRetry: SessionMessage.ClickedRetrySpanDetail(),
+				})
+			: panelPart(h, model, "span-attributes", spanAttributesView, inputs),
 		panelPart(h, model, "resource-attributes", resourceAttributesView, inputs),
 	])
 }

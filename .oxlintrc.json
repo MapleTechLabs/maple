@@ -122,6 +122,7 @@
 				"maple/prefer-stack": "error",
 				"maple/prefer-typography": "error",
 				"maple/empty-copy": "error",
+				"maple/failure-not-empty": "error",
 				"maple/kit-class-layout-only": "error",
 				"maple/no-arbitrary-z": "error",
 				"maple/no-handrolled-kit-look": "error",

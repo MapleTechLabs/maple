@@ -7,13 +7,12 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { borderedBox } from "@maple/views/ui/bordered-box"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon, rowIcon } from "@maple/views/ui/icon"
 import * as Menu from "@maple/views/ui/menu"
 import type { MenuEntry } from "@maple/views/ui/menu-view"
 import { rowActionsMenu } from "@maple/views/ui/row-actions-menu"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { tooltipTrigger } from "@maple/views/ui/tooltip-host"
@@ -145,26 +144,21 @@ export const chainRow = (
 }
 
 const chainsEmpty = (h: H, model: Model): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "BellIcon", { size: 18 })]),
-				emptyTitle(h, ["No escalation chains yet"]),
-				emptyDescription(h, [
-					"A chain pages one set of destinations, waits for someone to acknowledge, then pages the next. A rule's severity tier can start one on top of its own destinations.",
-					...(canManageOnCall(model) ? [] : [" Ask an org admin to create one."]),
-				]),
-			]),
-			emptyActions(h, [
-				gatedLinkButton(h, model, "oncall:manage", { size: "sm", href: newChainHref() }, [
-					icon(h, "PlusIcon"),
-					"Create chain",
-				]),
+	listEmpty(h, {
+		icon: "BellIcon",
+		title: "No escalation chains yet",
+		description: [
+			"A chain pages one set of destinations, waits for someone to acknowledge, then pages the next. A rule's severity tier can start one on top of its own destinations.",
+			...(canManageOnCall(model) ? [] : [" Ask an org admin to create one."]),
+		],
+		actions: [
+			gatedLinkButton(h, model, "oncall:manage", { size: "sm", href: newChainHref() }, [
+				icon(h, "PlusIcon"),
+				"Create chain",
 			]),
 		],
-		"py-12",
-	)
+		docs: "escalationChains",
+	})
 
 /** The chains list, or its empty, loading or failed state. */
 export const chainsList = (

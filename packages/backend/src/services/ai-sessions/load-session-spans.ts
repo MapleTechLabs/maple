@@ -19,6 +19,10 @@ export const AI_SESSION_LOAD_MAX_SPANS = 5 * AI_SESSION_SPANS_MAX_SPANS
  *  loader halves the same way. */
 const MIN_PAGE_SPANS = 125
 
+/** The smallest page worth reading: one span until the session's beginning is in hand. */
+const pageFloor = (state: { readonly spans: ReadonlyArray<unknown> }): number =>
+	state.spans.length === 0 ? 1 : MIN_PAGE_SPANS
+
 /** Characters kept per string inside a retained message. */
 const MESSAGE_TEXT_CHARS = 500
 
@@ -146,12 +150,12 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 					)
 					.pipe(
 						// A 413 is the BYTE cap, and the sessions this tool exists for are
-						// exactly the ones whose heavy spans trip it on page one — so the same
+						// exactly the ones whose heavy spans trip it on page one, so the same
 						// page is retried at half the rows, down to the floor. Past that the
-						// pages in hand are the session's beginning, and a first page that
-						// cannot be read even at the floor fails the call.
+						// pages in hand are the session's beginning. With none in hand the
+						// first page keeps halving to one span, so a partial read always wins.
 						Effect.catchTag("@maple/http/ai-sessions/AiSessionTooLargeError", (error) =>
-							state.limit > MIN_PAGE_SPANS
+							state.limit > pageFloor(state)
 								? Effect.succeed(HALVE)
 								: state.spans.length === 0
 									? Effect.fail(error)
@@ -161,7 +165,7 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 							if (page === HALVE) {
 								return readPage({
 									...state,
-									limit: Math.max(MIN_PAGE_SPANS, Math.floor(state.limit / 2)),
+									limit: Math.max(pageFloor(state), Math.floor(state.limit / 2)),
 								})
 							}
 							if (page === undefined)

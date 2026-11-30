@@ -12,6 +12,9 @@ import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
+import { skeletonLine } from "@maple/views/ui/skeleton"
+import { errorState } from "@maple/views/ui/error-state"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { columnClass } from "@maple/views/ui/column"
 import { dividedList } from "@maple/views/ui/rule"
 import { detailRailGroup, detailRailRow, detailRailStats } from "@maple/views/ui/detail-rail"
@@ -30,7 +33,7 @@ import { tooltipTrigger } from "@maple/views/ui/tooltip-host"
 import { browserIconFor, osIconFor } from "../replays/kit/sessions-parts"
 import { severityBadge } from "@maple/views/ui/logs/severity-badge"
 import { meter } from "@maple/views/ui/meter"
-import { pageDescription, pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../kit/detail-header"
 import { pressable } from "@maple/views/ui/pressable"
 import { selectableRow } from "@maple/views/ui/selectable-row"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -82,7 +85,7 @@ export type UserDetailOptions<M> = Readonly<{
 	/** Drawn in place of the tab's rows while they load or after their read failed. */
 	tabContent?: Html | undefined
 	/** The Activity tab's calendar over the last year; none draws no card. */
-	calendar?: Omit<ActivityCalendarOptions, "nowMs"> | undefined
+	calendar?: Omit<ActivityCalendarOptions<M>, "nowMs"> | undefined
 }>
 
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
@@ -97,53 +100,48 @@ const clockOf = (atMs: number, timeZone: string): string =>
 
 /** The page title block: avatar, name, then the ids and when they were last active. */
 export const userTitle = <M>(h: HtmlBuilder<M>, profile: UserProfile, clock: Clock): Html =>
-	hstack(h, { gap: "3", align: "start" }, [
-		userAvatar(h, profile, "lg"),
-		vstack(h, { gap: "1", className: "min-w-0" }, [
-			pageTitle(h, { title: userLabel(profile), leading: "row" }, [userLabel(profile)]),
-			pageDescription(
-				h,
-				[
-					hstack(h, { gap: "4", wrap: true, as: "span", className: "gap-y-1" }, [
-						...(profile.email === null || profile.email === userLabel(profile)
-							? []
-							: [titleFact(h, "EnvelopeIcon", [profile.email], "Email")]),
-						titleFact(
-							h,
-							"IdBadgeIcon",
-							[typography(h, { mono: true, tone: "soft", as: "span" }, [profile.userId])],
-							"user.id",
-						),
-						...(profile.groupId === null
-							? []
-							: [
-									titleFact(
-										h,
-										"UsersIcon",
-										[
-											profile.groupName === null
-												? typography(h, { mono: true, as: "span" }, [profile.groupId])
-												: profile.groupName,
-										],
-										`group ${profile.groupId}`,
-									),
-								]),
-						hstack(h, { gap: "1.5", as: "span" }, [
-							statusDot(h, { tone: "ok" }),
-							"Seen",
-							listRelativeTime(h, {
-								value: profile.lastSeenMs,
-								nowMs: clock.nowMs,
-								timeZone: clock.timeZone,
-								className: "text-foreground-soft",
-							}),
+	detailTitle(h, {
+		kind: ["User"],
+		leading: userAvatar(h, profile, "lg"),
+		title: [userLabel(profile)],
+		description: [
+			hstack(h, { gap: "4", wrap: true, as: "span", className: "gap-y-1" }, [
+				...(profile.email === null || profile.email === userLabel(profile)
+					? []
+					: [titleFact(h, "EnvelopeIcon", [profile.email], "Email")]),
+				titleFact(
+					h,
+					"IdBadgeIcon",
+					[typography(h, { mono: true, tone: "soft", as: "span" }, [profile.userId])],
+					"user.id",
+				),
+				...(profile.groupId === null
+					? []
+					: [
+							titleFact(
+								h,
+								"UsersIcon",
+								[
+									profile.groupName === null
+										? typography(h, { mono: true, as: "span" }, [profile.groupId])
+										: profile.groupName,
+								],
+								`group ${profile.groupId}`,
+							),
 						]),
-					]),
-				],
-				"text-sm",
-			),
-		]),
-	])
+				hstack(h, { gap: "1.5", as: "span" }, [
+					statusDot(h, { tone: "ok" }),
+					"Seen",
+					listRelativeTime(h, {
+						value: profile.lastSeenMs,
+						nowMs: clock.nowMs,
+						timeZone: clock.timeZone,
+						className: "text-foreground-soft",
+					}),
+				]),
+			]),
+		],
+	})
 
 /** One fact under the user's name, led by its glyph; `title` names it on hover. */
 const titleFact = <M>(
@@ -308,10 +306,10 @@ const railNumber = <M>(h: HtmlBuilder<M>, value: string): Html =>
 	typography(h, { size: "xs", numeric: true, tone: "soft", as: "span" }, [value])
 
 /** The user's group over the window: its users' totals, still loading, failed, or not read. */
-export type UserGroupStats =
+export type UserGroupStats<M = never> =
 	| Readonly<{ users: number; activeToday: number; withErrors: number; sessions: number; requests: number }>
 	| "loading"
-	| "failed"
+	| Readonly<{ failure: LoadFailure; onRetry?: M }>
 	| null
 
 const shareOf = (count: number, of: number): string | undefined =>
@@ -358,16 +356,22 @@ const groupHeading = <M>(
 const groupFigures = <M>(
 	h: HtmlBuilder<M>,
 	label: string,
-	stats: UserGroupStats,
+	stats: UserGroupStats<M>,
 	groupHref: string | null,
 	/** The group read covers what the page shows: no namespace picked here, or only the org pin. */
 	isPageScope: boolean,
 ): ReadonlyArray<Html> => {
 	if (stats === null) return []
-	if (stats === "loading")
-		return [typography(h, { size: "xs", tone: "subtle" }, ["Loading the group's numbers…"])]
-	if (stats === "failed")
-		return [typography(h, { size: "xs", tone: "muted" }, ["Couldn't load the group's numbers"])]
+	if (stats === "loading") return [skeletonLine(h, { width: "44" })]
+	if ("failure" in stats)
+		return [
+			errorState(h, {
+				failure: stats.failure,
+				title: "Couldn't load the group's numbers",
+				variant: "quiet",
+				onRetry: stats.onRetry,
+			}),
+		]
 	// The user is the group's only active one here: its numbers would only repeat theirs.
 	if (stats.users <= 1 && isPageScope)
 		return [
@@ -408,7 +412,7 @@ const groupFigures = <M>(
 const groupSection = <M>(
 	h: HtmlBuilder<M>,
 	profile: UserProfile,
-	stats: UserGroupStats,
+	stats: UserGroupStats<M>,
 	groupHref: string | null,
 	isPageScope: boolean,
 ): ReadonlyArray<Html> =>
@@ -495,7 +499,7 @@ export const userRail = <M>(
 	scope: UserNamespaceScope<M>,
 	/** The directory filtered to the user's group; `null` draws the group as plain text. */
 	groupHref: string | null = null,
-	groupStats: UserGroupStats = null,
+	groupStats: UserGroupStats<M> = null,
 ): Html => {
 	const namespaces = namespacesOf(profile)
 	// One namespace is a fact about the user only when every service is in it; an unnamespaced

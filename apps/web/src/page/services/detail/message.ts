@@ -39,6 +39,8 @@ export const RetryTarget = Schema.Literals([
 	"ApiOverview",
 	"StatusBreakdown",
 	"Profile",
+	"Issues",
+	"Deploys",
 ])
 export type RetryTarget = typeof RetryTarget.Type
 
@@ -92,6 +94,7 @@ export const Message = defineMessageUnion({
 	ClickedEndpoint: { spanName: Schema.String },
 	ClickedEndpointFilter: { filter: Schema.Literals(ENDPOINT_FILTERS) },
 	ChangedEndpointQuery: { value: Schema.String },
+	ClickedClearEndpointFilters: {},
 	GotEndpointPeekMessage: { message: EndpointPeek.Message },
 	/** A deploy row or the callout: its drawer (`?deploy=`). */
 	ClickedDeploy: { sha: Schema.String, environment: Schema.String },

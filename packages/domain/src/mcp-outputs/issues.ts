@@ -83,6 +83,8 @@ export const TransitionErrorIssueOutput = Schema.Struct({
 	/** The state before this call; equal to `toState` when the issue was already there. */
 	fromState: Schema.String,
 	toState: Schema.String,
+	/** The state the move stepped through on the way, as `in_progress` (the claim) before `in_review`. */
+	via: Schema.optionalKey(Schema.String),
 	assignedActorId: Schema.NullOr(Schema.String),
 	leaseHolderActorId: Schema.NullOr(Schema.String),
 	snoozeUntil: Schema.NullOr(Schema.String),

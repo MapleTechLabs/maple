@@ -7,6 +7,8 @@ import { formatExactCount } from "@maple/views/lib/locale"
 import type { Tone } from "@maple/ui/lib/tone"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { typography } from "@maple/views/ui/typography"
+import { skeletonBlock } from "@maple/views/ui/skeleton"
+import { errorState } from "@maple/views/ui/error-state"
 import { Array as Arr, Order, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { UserActivityDay, UserCalendar } from "./data"
@@ -189,18 +191,18 @@ const totalsLine = (totals: CalendarFacts["totals"]): string => {
 	return line === "" ? "No activity in the last year" : `${line} in the last year`
 }
 
-export type ActivityCalendarOptions = Readonly<{
+export type ActivityCalendarOptions<M> = Readonly<{
 	calendar: UserCalendar
+	/** Asks for the calendar again after its read failed. */
+	onRetry?: M
 	nowMs: number
 	/** The page scoped to one UTC day; the squares link to it. */
 	dayHref?: (range: Readonly<{ startTime: string; endTime: string }>) => string
 }>
 
 /** The calendar's frame while its read is out or after it failed, about the calendar's height. */
-const placeholder = <M>(h: HtmlBuilder<M>, text: string): Html =>
-	hstack(h, { justify: "center", className: "h-44 px-4" }, [
-		typography(h, { size: "xs", tone: "muted" }, [text]),
-	])
+const placeholder = <M>(h: HtmlBuilder<M>, child: Html): Html =>
+	hstack(h, { justify: "center", className: "h-44 px-4" }, [child])
 
 /** One habit under the calendar: the value over its label. */
 const fact = <M>(h: HtmlBuilder<M>, label: string, value: string, isError = false): Html =>
@@ -216,7 +218,7 @@ const fact = <M>(h: HtmlBuilder<M>, label: string, value: string, isError = fals
 const calendarBody = <M>(
 	h: HtmlBuilder<M>,
 	rows: ReadonlyArray<UserActivityDay>,
-	options: ActivityCalendarOptions,
+	options: ActivityCalendarOptions<M>,
 ): Html => {
 	const days = calendarDays(options.nowMs)
 	const byDay = new Map(Arr.map(rows, (row) => [row.day, row] as const))
@@ -272,7 +274,7 @@ const calendarBody = <M>(
 
 /** The card's header line: the year's totals once they are in, else just the range. */
 const headerLine = (calendar: UserCalendar, nowMs: number): string =>
-	typeof calendar === "string"
+	calendar === "loading" || "failure" in calendar
 		? "Last year"
 		: totalsLine(
 				calendarFacts(
@@ -282,7 +284,7 @@ const headerLine = (calendar: UserCalendar, nowMs: number): string =>
 			)
 
 /** The Activity tab's calendar card: the last year, a square per day, and the habits under it. */
-export const activityCalendar = <M>(h: HtmlBuilder<M>, options: ActivityCalendarOptions): Html =>
+export const activityCalendar = <M>(h: HtmlBuilder<M>, options: ActivityCalendarOptions<M>): Html =>
 	panel(h, {}, [
 		panelHeader(h, {
 			title: "Daily activity",
@@ -291,8 +293,16 @@ export const activityCalendar = <M>(h: HtmlBuilder<M>, options: ActivityCalendar
 			]),
 		}),
 		options.calendar === "loading"
-			? placeholder(h, "Loading this user's last year…")
-			: options.calendar === "failed"
-				? placeholder(h, "Couldn't load this user's last year")
+			? placeholder(h, skeletonBlock(h, { height: "32" }))
+			: "failure" in options.calendar
+				? placeholder(
+						h,
+						errorState(h, {
+							failure: options.calendar.failure,
+							title: "Couldn't load this user's last year",
+							variant: "quiet",
+							onRetry: options.onRetry,
+						}),
+					)
 				: calendarBody(h, options.calendar.days, options),
 	])

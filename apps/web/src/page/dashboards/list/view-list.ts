@@ -383,7 +383,7 @@ const nothingMatched = (h: H, model: Model): Html => {
 				emptyMedia(h, { variant: "icon" }, [icon(h, "MagnifierIcon", { size: 16 })]),
 				emptyTitle(h, [
 					isSearching
-						? `No dashboard matches “${query}”`
+						? `No dashboards match "${query}"`
 						: "No dashboard carries every selected tag",
 				]),
 				emptyDescription(h, [

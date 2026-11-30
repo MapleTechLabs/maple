@@ -176,7 +176,6 @@ const findingPanel = (h: H, detail: CloudFindingDetail, clock: Clock, isMatched:
 export const detailBody = (h: H, model: Model, clock: Clock): ReadonlyArray<Html> => {
 	if (detailQueryOf(model.findingSearch) === null) return [missing(h)]
 	return [
-		backLink(h),
 		AsyncData.matchData(model.detail.data, {
 			onEmpty: () => placeholderRows(h, 8),
 			onFailure: (failure) =>

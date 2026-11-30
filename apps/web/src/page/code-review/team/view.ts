@@ -5,6 +5,7 @@ import {
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import { formatSpan } from "../kit/code-review-format"
+import { listEmpty } from "../../kit/list-empty"
 import { EMPTY_VALUE, countLabel, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { formatExactCount } from "@maple/views/lib/locale"
 import { cn } from "@maple/ui/lib/utils"
@@ -750,15 +751,13 @@ const teamSkeleton = (h: H, model: Model): Html => {
 
 /** The on-ramp for an org with neither reviews nor CI runs. */
 const noTeamData = (h: H): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyTitle(h, ["No team activity yet"]),
-				emptyDescription(h, [
-					"The team view reads pull request reviews and CI runs from the GitHub integration: turn on reviews for a repository, or CI traces, and everyone who opens pull requests or pushes shows up here.",
-				]),
-			]),
+	listEmpty(h, {
+		icon: "UsersIcon",
+		title: "No team activity yet",
+		description: [
+			"The team view reads pull request reviews and CI runs from the GitHub integration: turn on reviews for a repository, or CI traces, and everyone who opens pull requests or pushes shows up here.",
+		],
+		actions: [
 			linkButton(
 				h,
 				{
@@ -769,8 +768,9 @@ const noTeamData = (h: H): Html =>
 				["Open the GitHub integration"],
 			),
 		],
-		emptyFrameClass("dashed"),
-	)
+		docs: "github",
+		frame: "dashed",
+	})
 
 const teamView = (h: H, model: Model, team: CodeReviewTeam, timeZone: string): Html => {
 	const highlighted = highlights(h, team.members, model.search)

@@ -13,8 +13,7 @@ import { ChartSpec } from "@maple/views/charts/chart-spec"
 import { plotFrame } from "@maple/views/charts/plot-frame"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { chartError, chartLoading } from "@maple/views/ui/chart-state"
-import { emptyMessage } from "@maple/views/ui/empty"
+import { chartEmpty, chartError, chartLoading } from "@maple/views/ui/chart-state"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { truncatedId } from "@maple/views/ui/truncated-id"
 import { typography, typographyClass } from "@maple/views/ui/typography"
@@ -121,15 +120,7 @@ export const anomalySignalChart = <M>(h: HtmlBuilder<M>, inputs: AnomalySignalCh
 		if (!isReady || colors === null) return chartLoading(h, { variant: "line", height: 256 })
 		const series = anomalyTimeseriesFromV2(wire)
 		if (series.buckets.length === 0)
-			return emptyMessage(
-				h,
-				{
-					dashed: true,
-					className:
-						"flex h-64 w-full items-center justify-center border-border-subtle py-0 text-xs",
-				},
-				["No signal data in this window"],
-			)
+			return chartEmpty(h, { height: 256 }, ["No signal data in this window"])
 		const stroke = resolveColor(colors, SEVERITY_STROKE[incident.severity])
 		// Both threshold rules draw in `--destructive`.
 		const rule = resolveColor(colors, "--destructive")

@@ -9,7 +9,7 @@ import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { linkButton } from "@maple/views/ui/button"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
-import { hstack, vstack } from "@maple/views/ui/stack"
+import { vstack } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { textLink } from "@maple/views/ui/text-link"
 import { typography } from "@maple/views/ui/typography"
@@ -29,7 +29,7 @@ import { dashboardPage } from "../../../kit/dashboard-page"
 import { relativeTime } from "../../../kit/relative-time"
 import { linkTabStrip } from "../../../kit/underline-tabs"
 import { heroChip } from "../../../infra/kit/hero-chip"
-import { pageHero } from "../../../infra/kit/page-parts"
+import { headerActions, pageHeroParts } from "../../../infra/kit/page-parts"
 import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { pageTime } from "../../../kit/page-time"
 import { DEFAULT_PRESET, linkTime, seriesInput } from "../data"
@@ -124,25 +124,26 @@ const productionLine = (h: H, production: VercelDeploymentSummary, clock: Clock)
 		production.creator === null ? "" : ` by ${production.creator}`,
 	])
 
-const header = (h: H, model: Model, time: TimeSearch, clock: Clock): Html => {
+const header = (h: H, model: Model, time: TimeSearch, clock: Clock) => {
 	const project = projectStatusOf(model)
 	const production = project?.productionDeployment ?? null
 	const row = projectRowOf(model)
 	const serviceName = serviceNameOf(model)
-	return pageHero(h, {
-		title: hstack(h, { gap: "3", as: "span" }, [
-			...(row === null
-				? []
-				: [
-						statusDot(h, {
-							tone: row.errorPercent !== null && row.errorPercent >= 1 ? "crit" : "ok",
-							size: "lg",
-						}),
-					]),
-			titleOf(model),
-		]),
-		trailing: [
-			...(project?.framework === null || project === null ? [] : [heroChip(h, project.framework)]),
+	const hero = pageHeroParts(h, {
+		kind: "Project",
+		leading:
+			row === null
+				? undefined
+				: statusDot(h, {
+						tone: row.errorPercent !== null && row.errorPercent >= 1 ? "crit" : "ok",
+						size: "lg",
+					}),
+		title: titleOf(model),
+		trailing: project === null || project.framework === null ? undefined : heroChip(h, project.framework),
+		meta: [
+			production === null
+				? typography(h, { size: "2xs", tone: "muted" }, ["No production deployment recorded"])
+				: productionLine(h, production, clock),
 			...(production === null
 				? []
 				: [
@@ -168,31 +169,27 @@ const header = (h: H, model: Model, time: TimeSearch, clock: Clock): Html => {
 						),
 					]),
 		],
-		meta: [
-			production === null
-				? typography(h, { size: "2xs", tone: "muted" }, ["No production deployment recorded"])
-				: productionLine(h, production, clock),
-		],
-		actions: [
-			linkButton(h, { size: "sm", variant: "outline", href: errorLogsHref(model.projectId, time) }, [
-				icon(h, "FileIcon"),
-				"Logs",
-			]),
-			linkButton(
-				h,
-				{
-					size: "sm",
-					variant: "outline",
-					href: hrefOf(
-						AppRoute.Traces({
-							search: { ...time, whereClause: vercelProjectTracesWhere(model.projectId) },
-						}),
-					),
-				},
-				[icon(h, "PulseIcon"), "Traces"],
-			),
-		],
 	})
+	const links = [
+		linkButton(h, { size: "sm", variant: "outline", href: errorLogsHref(model.projectId, time) }, [
+			icon(h, "FileIcon"),
+			"Logs",
+		]),
+		linkButton(
+			h,
+			{
+				size: "sm",
+				variant: "outline",
+				href: hrefOf(
+					AppRoute.Traces({
+						search: { ...time, whereClause: vercelProjectTracesWhere(model.projectId) },
+					}),
+				),
+			},
+			[icon(h, "PulseIcon"), "Traces"],
+		),
+	]
+	return { title: hero.title, links, body: hero.body }
 }
 
 const TABS: ReadonlyArray<Readonly<{ id: VercelProjectTab; title: string }>> = [
@@ -423,39 +420,44 @@ const tabBody = (h: H, model: Model, time: TimeSearch, clock: Clock): ReadonlyAr
 	}
 }
 
-/**
- * `VercelProjectPage`'s main column below the top bar: the header, the tabs, then the active tab.
- * One column on purpose: the page's scroll area is a flex column, and its direct children that clip
- * (the tab strip, the chart panels) would shrink to nothing once the page is taller than the view.
- */
-export const projectPage = (h: H, model: Model, timeZone: string): Html => {
+/** `VercelProjectPage`'s parts: the title block, its links, the tab strip, then the active tab. */
+export const projectParts = (h: H, model: Model, timeZone: string) => {
 	const time = linkTime(pickTimeSearch(model.search))
 	const clock = { nowMs: model.nowMs, timeZone }
-	return vstack(h, { gap: "6", className: "min-w-0" }, [
-		header(h, model, time, clock),
-		tabStrip(h, model, time),
-		...tabBody(h, model, time, clock),
-	])
+	const hero = header(h, model, time, clock)
+	return {
+		title: hero.title,
+		links: hero.links,
+		tabs: tabStrip(h, model, time),
+		body: vstack(h, { gap: "6", className: "min-w-0" }, [hero.body, ...tabBody(h, model, time, clock)]),
+	}
 }
 
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const timeZone = inputs.context.timeZone
+	const parts = projectParts(h, model, timeZone)
 	return h.div(
 		[h.Class("contents"), h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS }))],
 		[
 			dashboardPage(
 				h,
 				{
-					actions: pageTime(h, {
-						search: model.search,
-						defaultPreset: DEFAULT_PRESET,
-						window: model.window,
-						picker: model.timePicker,
-						toPickerMessage: (message) => Message.GotTimePickerMessage({ message }),
-						onReset: Message.ClickedResetTimeRange(),
-						onReload: Message.ClickedReload(),
-						isReloading: model.isReloading,
-					}),
+					titleContent: parts.title,
+					tabs: parts.tabs,
+					actions: headerActions(
+						h,
+						parts.links,
+						pageTime(h, {
+							search: model.search,
+							defaultPreset: DEFAULT_PRESET,
+							window: model.window,
+							picker: model.timePicker,
+							toPickerMessage: (message) => Message.GotTimePickerMessage({ message }),
+							onReset: Message.ClickedResetTimeRange(),
+							onReload: Message.ClickedReload(),
+							isReloading: model.isReloading,
+						}),
+					),
 					rightPanel: projectRail(
 						h,
 						model,
@@ -463,7 +465,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						serviceMapHref(model, linkTime(pickTimeSearch(model.search))),
 					),
 				},
-				[projectPage(h, model, timeZone)],
+				[parts.body],
 			),
 		],
 	)

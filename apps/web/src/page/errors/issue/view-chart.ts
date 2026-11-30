@@ -11,7 +11,7 @@ import { ChartSpec } from "@maple/views/charts/chart-spec"
 import { sortedOccurrences } from "@maple/views/charts/definitions/occurrences"
 import { plotFrame } from "@maple/views/charts/plot-frame"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
-import { emptyMessage } from "@maple/views/ui/empty"
+import { chartEmpty } from "@maple/views/ui/chart-state"
 import { panelChartBody } from "@maple/views/ui/panel"
 import { SEVERITY_TOKEN } from "../../kit/issue-severity"
 import type { ChartWindow } from "./derive"
@@ -44,19 +44,10 @@ export type ChartInputs = Readonly<{
 	markerColors: MarkerColors
 }>
 
-/** The bars, or the dashed empty line when the window saw nothing. */
+/** The bars, or the chart empty when the window saw nothing. */
 const chartView = Submodel.defineView<Chart.Model, Chart.Message, ChartInputs>((model, inputs, h) =>
 	sortedOccurrences(inputs.points).length === 0
-		? emptyMessage(
-				h,
-				{
-					dashed: true,
-					edge: "subtle",
-					size: "xs",
-					className: "flex h-44 w-full items-center justify-center py-0",
-				},
-				["No activity in this window"],
-			)
+		? chartEmpty(h, { height: 176 }, ["No activity in this window"])
 		: plotFrame(h, {
 				chartId: "issue-occurrences",
 				className: "h-44 w-full",

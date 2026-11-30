@@ -5,7 +5,7 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
 import { button } from "@maple/views/ui/button"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { listRow } from "@maple/views/ui/list-row"
@@ -35,19 +35,14 @@ type H = HtmlBuilder<Message>
 const ENDED_VISIBLE_MS = 7 * 24 * 60 * 60_000
 
 const silencesEmptyState = (h: H): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "BellSlashIcon", { size: 18 })]),
-				emptyTitle(h, ["No silences yet"]),
-				emptyDescription(h, [
-					"Silence a rule, a service or an environment during a deploy or a planned migration. Rules keep checking and incidents still open, but no one is paged.",
-				]),
-			]),
+	listEmpty(h, {
+		icon: "BellSlashIcon",
+		title: "No silences yet",
+		description: [
+			"Silence a rule, a service or an environment during a deploy or a planned migration. Rules keep checking and incidents still open, but no one is paged.",
 		],
-		"py-12",
-	)
+		docs: "incidents",
+	})
 
 const windowText = (silence: V2AlertSilence, nowMs: number, timeZone: string): string => {
 	const status = silenceStatusAt(silence, nowMs)
@@ -183,19 +178,13 @@ const nameOfWindow = (
 	)
 
 const windowOccurrencesEmpty = (h: H): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "CalendarIcon", { size: 18 })]),
-				emptyTitle(h, ["No occurrences listed"]),
-				emptyDescription(h, [
-					"Each occurrence is written as a silence up to 48 hours before it starts, and stays listed for a week after it ends.",
-				]),
-			]),
+	listEmpty(h, {
+		icon: "CalendarIcon",
+		title: "No occurrences listed",
+		description: [
+			"Each occurrence is written as a silence up to 48 hours before it starts, and stays listed for a week after it ends.",
 		],
-		"py-12",
-	)
+	})
 
 const loaded = (
 	h: H,

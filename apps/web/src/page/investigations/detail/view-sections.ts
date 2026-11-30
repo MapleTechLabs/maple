@@ -16,12 +16,13 @@ import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { AsyncData } from "foldkit"
 import type { ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { emptyMessage } from "@maple/views/ui/empty"
+import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { inlineCode } from "@maple/views/ui/inline-code"
 import { panel } from "@maple/views/ui/panel"
 import { pressable } from "@maple/views/ui/pressable"
-import { skeleton } from "@maple/views/ui/skeleton"
+import { skeleton, skeletonLine } from "@maple/views/ui/skeleton"
 import { timestamp } from "@maple/views/ui/timestamp"
 import { serviceLabel } from "@maple/views/ui/service-label"
 import { sectionHeading } from "../../kit/section-heading"
@@ -35,6 +36,7 @@ import {
 	traceTipId,
 } from "./derive"
 import { Message } from "./message"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Escalation, LogBucket, Model, OverviewRow, TracesRow } from "./model"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -306,13 +308,29 @@ const pair = (h: H, label: string, children: ReadonlyArray<Html | string>): Html
 
 const ESCALATION_LABEL = { queued: "Queued", sent: "Sent", skipped: "Skipped", failed: "Failed" } as const
 
-/** `Escalation`: whether this run's diagnosis reached anyone; absent while loading or on failure. */
+const escalationLoading = (h: H): ReadonlyArray<Html> => [
+	hstack(h, { gap: "2", align: "center", as: "span" }, [
+		typography(h, { tone: "muted" }, ["Escalation"]),
+		skeletonLine(h, { width: "24" }),
+	]),
+]
+
+const escalationFailed = (h: H, failure: LoadFailure): ReadonlyArray<Html> => [
+	errorState(h, {
+		failure,
+		title: "Couldn't load the escalation",
+		variant: "quiet",
+		onRetry: Message.ClickedRetryEscalation(),
+	}),
+]
+
+/** `Escalation`: whether this run's diagnosis reached anyone, its skeleton, or its failure. */
 const escalation = (h: H, model: Model): ReadonlyArray<Html> =>
 	AsyncData.match(model.escalation.data, {
-		onIdle: () => [],
-		onLoading: () => [],
-		onFailure: () => [],
-		onStale: () => [],
+		onIdle: () => escalationLoading(h),
+		onLoading: () => escalationLoading(h),
+		onFailure: (failure) => escalationFailed(h, failure),
+		onStale: ({ error }) => escalationFailed(h, error),
 		onSuccess: (attempt) => escalationPair(h, attempt),
 		onRefreshing: (attempt) => escalationPair(h, attempt),
 	})

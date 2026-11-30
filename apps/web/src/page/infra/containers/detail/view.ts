@@ -27,7 +27,6 @@ import { Message } from "./message"
 import type { ContainerMetric, ContainerSummary, Model } from "./model"
 import { DEFAULT_PRESET } from "./update"
 import { hstack } from "@maple/views/ui/stack"
-import { typography } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
 type Summary = NonNullable<ContainerSummary>
@@ -143,7 +142,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const summary = AsyncData.getOrElse(model.summary.data, () => null)
 	const metric = model.metric
 	const hero = pageHeroParts(h, {
-		title: typography(h, { mono: true }, [model.containerName]),
+		kind: "Container",
+		title: model.containerName,
+		mono: true,
 		description: "Container metrics from the Docker stats receiver.",
 		meta: [
 			...(summary?.hostName ? [heroChip(h, ["host ", summary.hostName])] : []),

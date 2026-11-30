@@ -77,11 +77,7 @@ const picker = (
 			placeholder: "Search metrics…",
 			// The empty message replaces the list only when nothing is listed.
 			emptyText:
-				listed.length > 0
-					? ""
-					: term === ""
-						? "No metrics found"
-						: `No metric name contains "${term}"`,
+				listed.length > 0 ? "" : term === "" ? "No metrics found" : `No metrics match "${term}"`,
 			highlightsSelected: true,
 			// Measured: the positioner resolves the input (30 px), not the input group.
 			anchorsInput: true,

@@ -282,6 +282,8 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ClickedLiveSort: ({ key }) => ({
 			model: { ...model, liveSort: nextSort(model.liveSort, key, { stringKeys: ["key"] }) },
 		}),
+		ClickedRetryBreakdown: () => sync({ ...model, breakdown: Keyed.idle() }, context, "Load"),
+		ClickedRetryLiveTraffic: () => sync({ ...model, liveTraffic: Keyed.idle() }, context, "Load"),
 		ClickedReload: () => {
 			const reloaded = { ...model, refreshVersion: model.refreshVersion + 1, isReloading: true }
 			return {

@@ -18,14 +18,12 @@ import {
 	resourceAttributesCardSkeleton,
 } from "../../kit/resource-attributes"
 import { statRail, statRailItem, statRailLoading } from "../../../kit/stat-rail"
-import { kubernetesViewTabs } from "../../../kit/view-tabs"
 import { POD_METRIC_LABELS, type PodMetric, type PodSummary } from "../pod-data"
 import { podContainerRestarts, podRestartsStat } from "../pod-restarts-view"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { DEFAULT_PRESET } from "./update"
 import { String as Str } from "effect"
-import { typography } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
 type Summary = NonNullable<PodSummary>
@@ -105,7 +103,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const metric = model.metric
 	const namespace = model.search.namespace
 	const hero = pageHeroParts(h, {
-		title: typography(h, { mono: true }, [model.podName]),
+		kind: "Pod",
+		title: model.podName,
+		mono: true,
 		description: "Pod metrics from the kubelet stats receiver; restarts from the cluster receiver.",
 		meta: [
 			...(namespace ? [heroChip(h, ["ns ", namespace])] : []),
@@ -126,7 +126,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						{ search: model.search, defaultPreset: DEFAULT_PRESET },
 						toFrame,
 					),
-					tabs: kubernetesViewTabs(h, "pods", model.search),
 					rightPanel: rightPanel(h, model),
 				},
 				[

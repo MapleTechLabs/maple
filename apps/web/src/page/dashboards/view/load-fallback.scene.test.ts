@@ -214,7 +214,7 @@ describe("dashboard board load fallback", () => {
 		expect(recovered.status).toBe("Ready")
 	})
 
-	test("Retry sync on a shown snapshot reconnects without reading it again", () => {
+	test("Sync again on a shown snapshot reconnects without reading it again", () => {
 		const retried = pageUpdate(snapshotShown(), Message.ClickedRetrySync())
 		expect(retried.commands).toBeUndefined()
 		expect(retried.outMessage?._tag).toBe("RequestedReconnectOrgCollections")
@@ -234,7 +234,7 @@ describe("dashboard board load fallback", () => {
 			),
 			themeResolved(),
 			expectView(text(/this dashboard is a snapshot loaded over HTTP/)).toExist(),
-			expectView(role("button", { name: "Retry sync" })).toExist(),
+			expectView(role("button", { name: "Sync again" })).toExist(),
 			expectView(role("button", { name: "Edit dashboard" })).toBeDisabled(),
 		)
 	})

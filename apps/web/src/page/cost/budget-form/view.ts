@@ -3,8 +3,8 @@ import type { AlertSeverity } from "@maple/domain/http"
 import { Array as Arr, Option } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { failureMessage } from "@maple/views/data/load-failure"
-import { alert, alertAction, alertDescription, alertTitle } from "@maple/views/ui/alert"
+import { failureMessage, type LoadFailure } from "@maple/views/data/load-failure"
+import { alert, alertDescription, alertTitle } from "@maple/views/ui/alert"
 import { button, linkButton } from "@maple/views/ui/button"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
@@ -108,23 +108,18 @@ const scopeSection = (h: H, model: Model): Html =>
 	])
 
 /** The options read failed: what the form could not fill from the org's spend, and a way to ask again. */
-const optionsNotice = (h: H, model: Model): Html =>
-	alert(h, { variant: "warn", size: "sm", className: `mb-3 ${FORM_WIDTH}` }, [
-		icon(h, "CircleWarningIcon"),
-		alertTitle(h, ["Couldn't read the org's spend"]),
-		alertDescription(h, [
+const optionsNotice = (h: H, model: Model, failure: LoadFailure): Html =>
+	errorState(h, {
+		failure,
+		title: "Couldn't read the org's spend",
+		variant: "inline",
+		note:
 			model.editingId === null
 				? `The currency is a guess (${model.form.currency}), and the filter menu is empty. A budget in a currency the org is not billed in measures nothing.`
 				: "The filter menu is empty. The budget itself is as stored.",
-		]),
-		alertAction(h, [
-			button(
-				h,
-				{ size: "sm", variant: "outline", attributes: [h.OnClick(Message.ClickedRetryOptions())] },
-				["Try again"],
-			),
-		]),
-	])
+		onRetry: Message.ClickedRetryOptions(),
+		className: `mb-3 ${FORM_WIDTH}`,
+	})
 
 const amountHint = (form: Form): string =>
 	Option.match(amountOf(form), {
@@ -375,7 +370,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	if (isEdit && Option.isNone(AsyncData.getData(model.existing.data))) return loading
 	return dashboardPage(h, { ...header, fill: true }, [
 		formScrollArea(h, [
-			...(model.optionsFailure === null ? [] : [optionsNotice(h, model)]),
+			...(model.optionsFailure === null ? [] : [optionsNotice(h, model, model.optionsFailure)]),
 			formCard(
 				h,
 				[

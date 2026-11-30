@@ -81,7 +81,9 @@ export const emailFields = <M>(h: HtmlBuilder<M>, inputs: Inputs<M>): Html => {
 				emptyText:
 					items.length === 0
 						? isLoaded
-							? "No members found in this workspace"
+							? model.combobox.inputValue === ""
+								? "No members in this workspace"
+								: `No members match "${model.combobox.inputValue}"`
 							: "Loading members…"
 						: "",
 				isUnfiltered: true,

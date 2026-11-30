@@ -208,6 +208,7 @@ const listArea = (h: H, model: Model, page: PodsPage, inputs: PageViewInputs): H
 						sortBy,
 						sortDir,
 						onSort: (key) => Message.ClickedSort({ key }),
+						onClearFilters: Message.ClickedClearFilters(),
 						activeKey: model.search.peek,
 						canPeek: true,
 						timeSearch: pickTimeSearch(model.search),

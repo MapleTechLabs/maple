@@ -34,7 +34,6 @@ import { listToolbar } from "../../kit/list-toolbar"
 import { saveBar } from "../../kit/save-bar"
 import { switchRow } from "../../kit/switch-row"
 import * as TabsView from "@maple/views/ui/tabs-view"
-import { textLink } from "@maple/views/ui/text-link"
 import { typography } from "@maple/views/ui/typography"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
@@ -52,7 +51,6 @@ import {
 	membersHref,
 	namespacesLabel,
 	type RoleEntry,
-	rolesHref,
 } from "../roles/roles"
 import { entriesOf } from "../roles/update"
 import { holderLabel, namespaceLimitBadge, roleTextField, roleTypeBadge } from "../roles/view-parts"
@@ -63,21 +61,13 @@ import { isEditable, isValidDraft, namespaceChoices, requiredBy, roleOf, unsaved
 
 type H = HtmlBuilder<Message>
 
-const backLink = (h: H): Html =>
-	textLink(h, { href: rolesHref(), tone: "muted" }, [icon(h, "ArrowLeftIcon", { size: 12 }), "All roles"])
-
 const titleBlock = (h: H, role: RoleEntry): Html =>
-	vstack(h, { gap: "2", shrink: true }, [
-		backLink(h),
-		detailTitle(h, {
-			title: [role.name],
-			adornment: hstack(h, { gap: "1.5" }, [
-				roleTypeBadge(h, role.isBuiltIn),
-				...namespaceLimitBadge(h, role),
-			]),
-			meta: [typography(h, { size: "xs", tone: "muted" }, [memberCountLabel(role.memberCount)])],
-		}),
-	])
+	detailTitle(h, {
+		kind: ["Role"],
+		title: [role.name],
+		adornment: [roleTypeBadge(h, role.isBuiltIn), ...namespaceLimitBadge(h, role)],
+		meta: [typography(h, { size: "xs", tone: "muted" }, [memberCountLabel(role.memberCount)])],
+	})
 
 const duplicateAction = (h: H, model: Model): Html =>
 	gatedControl(h, model, "roles:manage", (isDisabled) =>
@@ -637,7 +627,7 @@ const createDialog = (h: H, model: Model): Html =>
 
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, _inputs, h) => {
 	if (AsyncData.isFailure(model.list))
-		return dashboardPage(h, { titleContent: backLink(h), width: "settings" }, [
+		return dashboardPage(h, { title: "Role", width: "settings" }, [
 			errorState(h, {
 				failure: model.list.error,
 				title: "Couldn't load the role",
@@ -651,7 +641,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		])
 	return Option.match(roleOf(model), {
 		onNone: () =>
-			dashboardPage(h, { titleContent: backLink(h), width: "settings" }, [
+			dashboardPage(h, { title: "Role", width: "settings" }, [
 				alert(h, { variant: "warn" }, [
 					icon(h, "CircleWarningIcon"),
 					alertTitle(h, ["This role doesn't exist"]),

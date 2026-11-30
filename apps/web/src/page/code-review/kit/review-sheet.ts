@@ -39,6 +39,7 @@ export const SheetMessage = defineMessageUnion({
 		result: Schema.Result(CodeReviewCiRunsResponse, LoadFailure),
 	},
 	ClickedRetry: {},
+	ClickedRetryCiRuns: {},
 	ClickedHistoryEntry: { reviewId: PrReviewId },
 })
 export type SheetMessage = typeof SheetMessage.Type

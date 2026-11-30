@@ -24,6 +24,8 @@ import {
 	ALERT_SIGNAL_TYPES,
 	ANOMALY_SIGNAL_TYPES,
 	ANOMALY_SIGNALS_DESCRIPTION,
+	defaultAnomalyRuleRefused,
+	isDefaultAnomalyRule,
 	renderBulkRuleWrite,
 	renderRuleWrite,
 	ruleConfigWarnings,
@@ -377,6 +379,24 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 					Effect.map((request) => ({ current, request })),
 				),
 			)
+
+			// The service refuses these too, but only after earlier rules in a bulk change saved.
+			yield* Effect.forEach(requests, ({ current, request }) => {
+				if (!isDefaultAnomalyRule(current)) return Effect.void
+				const scope = {
+					services: request.serviceNames,
+					environments: request.environments,
+					anomalySignals: request.anomalySignals,
+				}
+				if (request.enabled === false)
+					return Effect.fail(defaultAnomalyRuleRefused(current, "disable", scope))
+				return request.signalType !== "anomaly" ||
+					(scope.services?.length ?? 0) > 0 ||
+					(scope.environments?.length ?? 0) > 0 ||
+					(scope.anomalySignals?.length ?? 0) > 0
+					? Effect.fail(defaultAnomalyRuleRefused(current, "scope", scope))
+					: Effect.void
+			})
 
 			const saved = yield* Effect.forEach(requests, ({ current, request }) =>
 				alerts.updateRule(tenant.orgId, tenant.userId, tenant.permissions, current.id, request).pipe(

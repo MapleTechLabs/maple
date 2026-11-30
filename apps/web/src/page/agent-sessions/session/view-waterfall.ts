@@ -24,7 +24,6 @@ import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
 import { badge, separator, subtleSeparator } from "@maple/views/ui/display"
-import { emptyMessage } from "@maple/views/ui/empty"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { segmentedBar } from "@maple/views/ui/meter"
@@ -37,7 +36,7 @@ import type { SessionData } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { CATEGORY_FILL, CATEGORY_ICON, CATEGORY_TEXT } from "./span-visuals"
-import { failedBadge } from "./view-kit"
+import { failedBadge, spansFilteredEmpty } from "./view-kit"
 import { rowHeight, spanHeading, spanTarget, type WaterfallRow, waterfallRowsOf } from "./waterfall-rows"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
@@ -488,7 +487,7 @@ export const waterfall = (h: H, model: Model, data: SessionData): Html => {
 			],
 			[
 				rows.length === 0
-					? emptyMessage(h, {}, ["No spans match these filters"])
+					? spansFilteredEmpty(h)
 					: h.div(
 							[h.Class("relative w-full"), h.Style({ height: `${totalSize}px` })],
 							Arr.flatMap(items, (item) => {

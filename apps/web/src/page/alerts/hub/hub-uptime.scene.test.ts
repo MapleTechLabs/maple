@@ -394,6 +394,7 @@ describe("alerts hub, Uptime tab", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(withMonitors([])),
+			expectView(text("No uptime checks yet")).toExist(),
 			expectView(nth(all.role("link", { name: "New monitor" }), 0)).toExist(),
 			expectView(nth(all.role("link", { name: "New monitor" }), 1)).not.toExist(),
 		)

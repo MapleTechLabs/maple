@@ -64,7 +64,7 @@ describe("dashboards list when live sync is down", () => {
 			{ update: pageUpdate, view },
 			given(degraded()),
 			expectView(text("Platform overview")).toExist(),
-			expectView(role("button", { name: "Retry sync" })).toExist(),
+			expectView(role("button", { name: "Sync again" })).toExist(),
 		)
 	})
 
@@ -252,7 +252,7 @@ describe("dashboards list write feedback", () => {
 		])
 	})
 
-	test("Retry sync and the next healthy sync turn writes back on after a failed write", () => {
+	test("Sync again and the next healthy sync turn writes back on after a failed write", () => {
 		const failed = pageUpdate(
 			listed(),
 			Message.CompletedCreateDashboard({

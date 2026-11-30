@@ -573,6 +573,7 @@ const makeHarness = (
 			countIssues: () => Effect.succeed(0),
 			listIssueIncidents: die,
 			listOpenIncidents: die,
+			findIncident: die,
 			listIncidentsOfIssues: die,
 		}),
 		// The anomalies group still exercises the issue-link audit mutation.

@@ -150,7 +150,7 @@ describe("dashboards list", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(model),
-			expectView(text("No dashboard matches “zzz”")).toExist(),
+			expectView(text('No dashboards match "zzz"')).toExist(),
 			expectView(role("button", { name: "Clear search" })).toExist(),
 		)
 	})

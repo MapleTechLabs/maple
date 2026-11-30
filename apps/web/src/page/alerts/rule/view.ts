@@ -5,9 +5,8 @@ import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { linkButton } from "@maple/views/ui/button"
-import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../../kit/detail-header"
 import { skeleton } from "@maple/views/ui/skeleton"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
@@ -95,32 +94,27 @@ const header = (h: H, model: Model, rule: AlertRuleDocument, timeZone: string) =
 	const isFiring = openIncidents.length > 0
 	const silence = ruleSilence(model, rule, openIncidents)
 	return {
-		titleContent: h.div(
-			[h.Class("min-w-0 space-y-2.5")],
-			[
-				eyebrow(h, { as: "div", className: "flex flex-wrap items-center gap-x-2 gap-y-1" }, [
-					typography(h, { truncate: true }, ["Alert rule"]),
-				]),
-				pageTitle(h, { title: rule.name }, [rule.name]),
-				hstack(h, { gap: "2", wrap: true }, [
-					...Arr.map(rule.thresholds, (tier) => severityBadge(h, tier.severity)),
-					isFiring
-						? alertStatusBadge(
-								h,
-								Arr.every(openIncidents, (i) => i.holdReason != null) ? "held" : "firing",
-							)
-						: alertStatusBadge(h, rule.enabled ? "ok" : "disabled"),
-					...(AsyncData.isFailure(model.silences.data)
-						? [silenceCheckFailed(h)]
-						: Option.toArray(
-								Option.map(silence, ({ silence: active, group }) =>
-									silenceBadge(h, active, model.nowMs, timeZone, group),
-								),
-							)),
-					typography(h, { size: "sm", tone: "muted" }, [ruleSubtitle(rule)]),
-				]),
+		titleContent: detailTitle(h, {
+			kind: ["Alert rule"],
+			title: [rule.name],
+			meta: [
+				...Arr.map(rule.thresholds, (tier) => severityBadge(h, tier.severity)),
+				isFiring
+					? alertStatusBadge(
+							h,
+							Arr.every(openIncidents, (i) => i.holdReason != null) ? "held" : "firing",
+						)
+					: alertStatusBadge(h, rule.enabled ? "ok" : "disabled"),
+				...(AsyncData.isFailure(model.silences.data)
+					? [silenceCheckFailed(h)]
+					: Option.toArray(
+							Option.map(silence, ({ silence: active, group }) =>
+								silenceBadge(h, active, model.nowMs, timeZone, group),
+							),
+						)),
+				typography(h, { size: "sm", tone: "muted" }, [ruleSubtitle(rule)]),
 			],
-		),
+		}),
 		actions: hstack(h, { gap: "2" }, [
 			timeControls(h, {
 				search: model.search,
