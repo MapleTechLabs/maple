@@ -28,7 +28,7 @@ import { CliDeviceAuthService } from "./CliDeviceAuthService"
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
 
-const config = () =>
+const config = (overrides: Record<string, string> = {}) =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
 			TINYBIRD_HOST: "https://api.tinybird.co",
@@ -39,11 +39,12 @@ const config = () =>
 			MAPLE_APP_BASE_URL: "https://app.example.com",
 			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+			...overrides,
 		}),
 	)
 
-const makeLayer = (testDb: TestDb) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config())))
+const makeLayer = (testDb: TestDb, overrides: Record<string, string> = {}) => {
+	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config(overrides))))
 	const apiKeys = ApiKeysService.layer.pipe(Layer.provide(base))
 	const runs = OnboardingAgentRunService.layer.pipe(Layer.provide(base))
 	return CliDeviceAuthService.layer.pipe(
@@ -55,7 +56,13 @@ const makeLayer = (testDb: TestDb) => {
 /** A handoff as the start route makes it: the code, then the run it hands to the agent. */
 const startHandoff = Effect.gen(function* () {
 	const auth = yield* CliDeviceAuthService
-	const handoff = yield* auth.createHandoff({ orgId, userId, roles: [memberRole], permissions: memberGrants, userEmail: null })
+	const handoff = yield* auth.createHandoff({
+		orgId,
+		userId,
+		roles: [memberRole],
+		permissions: memberGrants,
+		userEmail: null,
+	})
 	yield* (yield* OnboardingAgentRunService).start({ orgId, userId }, handoff.codeHash)
 	return handoff
 })
@@ -101,7 +108,10 @@ describe("CliDeviceAuthService", () => {
 			const apiKeys = yield* ApiKeysService
 			const started = yield* auth.start("Maple CLI on laptop", "127.0.0.1")
 			expect(started.userCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
-			expect(started.verificationUriComplete).toContain(encodeURIComponent(started.userCode))
+			const complete = new URL(started.verificationUriComplete)
+			expect(complete.searchParams.get("user_code")).toBe(started.userCode)
+			expect(complete.searchParams.get("region")).toBe("us")
+			expect(new URL(started.verificationUri).searchParams.get("region")).toBe("us")
 
 			const pending = yield* auth.poll(started.deviceCode)
 			expect(pending.status).toBe("pending")
@@ -130,6 +140,21 @@ describe("CliDeviceAuthService", () => {
 				expect(resolved.value.roles).toEqual([memberRole])
 			}
 		}).pipe(Effect.provide(makeLayer(db)))
+	})
+
+	it.effect("names the issuing region in the link, since only that region can approve the code", () => {
+		const db = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			const started = yield* (yield* CliDeviceAuthService).start("Maple CLI on laptop", "127.0.0.1")
+			const complete = new URL(started.verificationUriComplete)
+			expect(complete.origin).toBe("https://app.eu.example.com")
+			expect(complete.searchParams.get("region")).toBe("eu")
+			expect(complete.searchParams.get("user_code")).toBe(started.userCode)
+		}).pipe(
+			Effect.provide(
+				makeLayer(db, { MAPLE_REGION: "eu", MAPLE_APP_BASE_URL: "https://app.eu.example.com/" }),
+			),
+		)
 	})
 
 	it.effect("signs a CLI in with a handoff code the signed-in person approved in advance", () => {
@@ -165,7 +190,13 @@ describe("CliDeviceAuthService", () => {
 			// Copying the prompt again replaces the run the first code was for.
 			yield* startHandoff
 			expect((yield* auth.poll(replaced.code)).status).toBe("expired")
-			const orphan = yield* auth.createHandoff({ orgId, userId, roles: [memberRole], permissions: memberGrants, userEmail: null })
+			const orphan = yield* auth.createHandoff({
+				orgId,
+				userId,
+				roles: [memberRole],
+				permissions: memberGrants,
+				userEmail: null,
+			})
 			expect((yield* auth.poll(orphan.code)).status).toBe("expired")
 			// The refused claims rolled back: neither code holds a key.
 			const keys = yield* Effect.promise(() =>
@@ -226,7 +257,13 @@ describe("CliDeviceAuthService", () => {
 			expect(
 				Exit.isFailure(
 					yield* auth
-						.approve(plantedUser, { orgId, userId, roles: [memberRole], permissions: memberGrants, userEmail: null })
+						.approve(plantedUser, {
+							orgId,
+							userId,
+							roles: [memberRole],
+							permissions: memberGrants,
+							userEmail: null,
+						})
 						.pipe(Effect.exit),
 				),
 			).toBe(true)
