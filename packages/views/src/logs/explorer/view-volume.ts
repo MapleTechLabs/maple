@@ -1,7 +1,6 @@
 import { refreshingClass } from "@maple/ui/lib/refreshing"
-import { SEVERITY_COLORS, SEVERITY_ORDER } from "@maple/ui/lib/severity"
+import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
-import { eyebrow } from "../../ui/eyebrow"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { computeBucketSeconds } from "@maple/web-data/warehouse/timeseries-utils"
 import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -19,6 +18,7 @@ import type { Model, VolumeBrush } from "./model"
 import { bucketTooltipBody } from "../../charts/bucket-tooltip"
 import { typography } from "../../ui/typography"
 import { hstack, vstack } from "../../ui/stack"
+import { swatch } from "../../ui/swatch"
 
 /** The strip is a scrubber above the list, not a chart in its own right. */
 export const LOGS_VOLUME_CHART_HEIGHT = 120
@@ -72,11 +72,14 @@ const volumePlot = Submodel.defineView<Chart.Model, Chart.Message, PlotInputs>((
 const EMPTY_STRIP_TICKS = 5
 const EMPTY_STRIP_BARS = 64
 
+/** How much of the plot the ghost bars may fill: low, so the message above them stays clear. */
+const EMPTY_STRIP_BAR_SCALE = 0.5
+
 /** Ghost bars: a deterministic silhouette of the histogram, split into severity slices bottom-up. */
 const EMPTY_STRIP_BARS_STACKED = Array.from({ length: EMPTY_STRIP_BARS }, (_, i) => {
 	const t = i / (EMPTY_STRIP_BARS - 1)
 	const wave = 0.5 + 0.3 * Math.sin(t * Math.PI * 3.1 + 0.8) + 0.2 * Math.sin(t * Math.PI * 7.3 + 2.1)
-	const total = 0.18 + wave * 0.45
+	const total = (0.18 + wave * 0.45) * EMPTY_STRIP_BAR_SCALE
 	const warn = total * (0.08 + 0.1 * (0.5 + 0.5 * Math.sin(t * Math.PI * 5.7 + 1.3)))
 	const errorPulse = Math.max(0, Math.sin(t * Math.PI * 9.4 + 0.4) - 0.55)
 	const error = total * errorPulse * 0.5
@@ -87,7 +90,7 @@ const EMPTY_STRIP_BARS_STACKED = Array.from({ length: EMPTY_STRIP_BARS }, (_, i)
 	]
 })
 
-/** The strip's height and gutter kept, the window and severities named. */
+/** The strip's height, gutter and gridlines kept, over the window's own time axis. */
 const emptyStrip = (
 	h: HtmlBuilder<Message>,
 	window: Readonly<{ startTime: string; endTime: string }>,
@@ -106,8 +109,8 @@ const emptyStrip = (
 		),
 		left: (i / (EMPTY_STRIP_TICKS - 1)) * 100,
 	}))
-	const dashed = (className: string) =>
-		h.div([h.Class(`absolute inset-x-0 ${className} border-t border-dashed border-border-subtle`)])
+	const gridline = (className: string) =>
+		h.div([h.Class(`absolute inset-x-0 ${className} border-t border-border-subtle`)])
 	return hstack(
 		h,
 		{
@@ -131,8 +134,8 @@ const emptyStrip = (
 				h.div(
 					[h.Class("relative flex-1")],
 					[
-						dashed("top-0"),
-						dashed("top-1/2"),
+						gridline("top-0"),
+						gridline("top-1/2"),
 						hstack(
 							h,
 							{
@@ -156,27 +159,12 @@ const emptyStrip = (
 						),
 						vstack(
 							h,
-							{ gap: "2", align: "center", justify: "center", className: "absolute inset-0" },
-							[
-								typography(h, { size: "xs" }, ["No log volume in this window"]),
-								eyebrow(
-									h,
-									{ as: "ul", className: "flex items-center gap-3 opacity-60" },
-									Arr.map(
-										Arr.filter(SEVERITY_ORDER, (s) => s !== "WARNING"),
-										(severity) =>
-											hstack(h, { gap: "1.5", as: "li" }, [
-												h.span([
-													h.Class("size-1.5 rounded-xs"),
-													h.Style({
-														"background-color": SEVERITY_COLORS[severity] ?? "",
-													}),
-												]),
-												severity,
-											]),
-									),
-								),
-							],
+							{
+								align: "center",
+								justify: "center",
+								className: "absolute inset-x-0 top-0 h-1/2",
+							},
+							[typography(h, { size: "xs" }, ["No log volume in this window"])],
 						),
 					],
 				),
@@ -212,6 +200,10 @@ const severityTotals = (buckets: ReadonlyArray<LogVolumeBucket>) =>
 		count: Arr.reduce(buckets, 0, (sum, bucket) => sum + (bucket.counts[severity] ?? 0)),
 	}))
 
+/** The header's line box, held while the strip loads or fails so the page does not jump. */
+const headerPlaceholder = (h: HtmlBuilder<Message>): Html =>
+	h.div([h.Class("mb-2 h-5"), h.AriaHidden(true)], [])
+
 /** The total, and the legend: each severity's swatch and count, so the colours read without a hover. */
 const header = (h: HtmlBuilder<Message>, buckets: ReadonlyArray<LogVolumeBucket>, total: number): Html =>
 	hstack(h, { gap: "4", align: "baseline", justify: "between", wrap: true, className: "mb-2" }, [
@@ -224,13 +216,7 @@ const header = (h: HtmlBuilder<Message>, buckets: ReadonlyArray<LogVolumeBucket>
 			{ as: "ul", gap: "3", wrap: true, attributes: [h.AriaLabel("Logs by severity")] },
 			Arr.map(severityTotals(buckets), ({ severity, count }) =>
 				hstack(h, { as: "li", gap: "1.5", align: "center" }, [
-					h.span(
-						[
-							h.Class("size-2 shrink-0 rounded-xs"),
-							h.Style({ "background-color": severityToken(severity) }),
-						],
-						[],
-					),
+					swatch(h, { color: severityToken(severity), ariaHidden: true }),
 					typography(h, { size: "2xs", tone: "muted", className: "uppercase" }, [severity]),
 					typography(h, { size: "2xs", numeric: true }, [formatNumber(count)]),
 				]),
@@ -260,8 +246,19 @@ const volumeChart = (
 	canSelectRange: boolean,
 ): Html =>
 	AsyncData.matchData(model.volume.data, {
-		onEmpty: () => chartLoading(h, { variant: "bar", height: LOGS_VOLUME_CHART_HEIGHT }),
-		onFailure: (failure) => chartError(h, { height: LOGS_VOLUME_CHART_HEIGHT }, [failure.message]),
+		onEmpty: () =>
+			h.div(
+				[],
+				[headerPlaceholder(h), chartLoading(h, { variant: "bar", height: LOGS_VOLUME_CHART_HEIGHT })],
+			),
+		onFailure: (failure) =>
+			h.div(
+				[],
+				[
+					headerPlaceholder(h),
+					chartError(h, { height: LOGS_VOLUME_CHART_HEIGHT }, [failure.message]),
+				],
+			),
 		onData: (buckets) => {
 			const isWaiting = AsyncData.isRefreshing(model.volume.data)
 			const total = volumeTotal(buckets)

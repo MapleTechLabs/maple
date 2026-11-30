@@ -29,6 +29,8 @@ interface SeverityCell {
 const TOP_RADIUS = [2, 2, 0, 0] as const
 /** The columns away from the cursor fade, so the hovered bucket reads at a glance. */
 const DIMMED_FILL_OPACITY = 0.35
+/** A window with few buckets keeps columns, not slabs. */
+const MAX_BAR_THICKNESS = 24
 
 const numberOrNull = (value: unknown): number | null => (typeof value === "number" ? value : null)
 
@@ -65,6 +67,7 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 					z: (cell: SeverityCell) => cell.severity,
 					fill: (cell: SeverityCell) => color(cell.severity),
 					radius: (cell: SeverityCell) => (cell.isTop ? TOP_RADIUS : 0),
+					maxThickness: MAX_BAR_THICKNESS,
 					layout: stack({ order: [...seriesKeys] }),
 					states: spec.isSelecting
 						? []
@@ -86,7 +89,9 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 									y2: () => yDomain[1],
 									fill: spec.border,
 									fillOpacity: 0.25,
-									stroke: "none",
+									// The edges mark where the new window starts and ends.
+									stroke: spec.border,
+									strokeWidth: 1,
 								}),
 							),
 						]
@@ -111,23 +116,23 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 		}),
 		focusKeyOf: (point) => point.datum.bucket,
 		tooltipOf: (points) =>
-			Option.map(Option.fromNullishOr(points[0]?.datum), (cell) =>
-				ChartTooltip.Bucket({
-					heading: axis.heading(cell.bucket),
-					rows: Arr.flatMap(seriesKeys, (key) => {
-						const value = numberOrNull(cell.row[key])
-						return value === null
-							? []
-							: [
-									{
-										label: Str.toUpperCase(key),
-										color: color(key),
-										dashed: false,
-										value: formatNumber(value),
-									},
-								]
-					}),
-				}),
-			),
+			Option.map(Option.fromNullishOr(points[0]?.datum), (cell) => {
+				const counts = Arr.flatMap(seriesKeys, (key) => {
+					const value = numberOrNull(cell.row[key])
+					return value === null ? [] : [{ key, value }]
+				})
+				const heading = axis.heading(cell.bucket)
+				// Top slice first, so the rows read down the column as it is drawn.
+				const rows = Arr.map(Arr.reverse(counts), ({ key, value }) => ({
+					label: Str.toUpperCase(key),
+					color: color(key),
+					dashed: false,
+					value: formatNumber(value),
+				}))
+				// One severity is its own total.
+				if (counts.length < 2) return ChartTooltip.Bucket({ heading, rows })
+				const total = formatNumber(Arr.reduce(counts, 0, (sum, count) => sum + count.value))
+				return ChartTooltip.Bucket({ heading, rows, total })
+			}),
 	}
 }
