@@ -21,7 +21,7 @@ import { rawAlertSampleCountWarning } from "@maple/domain/raw-sql"
 import { alertRuleIntervalMinutes } from "@maple/query-engine/datetime"
 import { McpInvalidInputError } from "../tools/types"
 import { doc, type ToolDoc } from "./tool-doc"
-import { anomalySignalName } from "@maple/backend/services/alerts/anomaly/anomaly-rule"
+import { anomalySignalName, isDefaultAnomalyScope } from "@maple/backend/services/alerts/anomaly/anomaly-rule"
 
 export const ALERT_SEVERITIES = AlertSeverity.literals
 /** `uptime` rules are made and edited through uptime monitors, so the rule tools never offer it. */
@@ -143,7 +143,17 @@ export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Typ
 	...escalationChainsOf(rule),
 	createdAt: rule.createdAt,
 	updatedAt: rule.updatedAt,
+	isDefault: isDefaultAnomalyRule(rule),
 })
+
+/** Only Maple creates an unscoped anomaly rule, so one is always the org's default. */
+export const isDefaultAnomalyRule = (rule: AlertRuleDocument): boolean =>
+	rule.signalType === "anomaly" &&
+	isDefaultAnomalyScope({
+		serviceNames: rule.serviceNames,
+		environments: rule.environments,
+		anomalySignals: rule.anomalySignals ?? [],
+	})
 
 /** The chains a rule's tiers start, keyed by severity; absent when no tier names one. */
 const escalationChainsOf = (rule: Pick<AlertRuleDocument, "thresholds">) => {
@@ -213,6 +223,45 @@ export const ruleServiceMatch = (
 }
 
 const decodeAlertRuleId = Schema.decodeUnknownOption(AlertRuleId)
+
+/** The scope an agent tried to give the default rule, carried over to the rule it should create. */
+export interface DefaultRuleScope {
+	readonly services?: ReadonlyArray<string>
+	readonly environments?: ReadonlyArray<string>
+	readonly anomalySignals?: ReadonlyArray<string>
+}
+
+const nonEmpty = (values: ReadonlyArray<string> | undefined) =>
+	values === undefined || values.length === 0 ? undefined : values
+
+/**
+ * Refusing a change to the default anomaly rule, with what to do instead: a scoped anomaly
+ * rule for a narrower page, or no destinations to silence it.
+ */
+export const defaultAnomalyRuleRefused = (
+	rule: Pick<AlertRuleDocument, "id">,
+	attempted: "delete" | "disable" | "scope",
+	scope: DefaultRuleScope = {},
+) =>
+	new McpInvalidInputError({
+		message:
+			`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled and unscoped, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : "scoped"}. ` +
+			"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule. " +
+			"To stop the default rule notifying anyone, update it with destination_ids=[] (it then pages nobody; scoped anomaly rules still do).",
+		parameter: attempted === "delete" ? "rule_id" : attempted === "disable" ? "enabled" : "services",
+		next: [
+			doc.next(
+				"create_alert_rule",
+				{
+					signal_type: "anomaly",
+					services: nonEmpty(scope.services),
+					environments: nonEmpty(scope.environments),
+					anomaly_signals: nonEmpty(scope.anomalySignals),
+				},
+				"a scoped anomaly rule; add a name and destination_ids",
+			),
+		],
+	})
 
 export const ruleNotFound = (ruleId: string) =>
 	new McpInvalidInputError({

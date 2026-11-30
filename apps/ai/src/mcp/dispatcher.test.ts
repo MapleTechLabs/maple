@@ -4,7 +4,7 @@ import { ANONYMOUS_CONNECTOR_GRANTS } from "@maple/domain/chat-session"
 import { Context, Effect, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import { ActorId } from "@maple/primitives"
-import { familyActionOf, McpToolExecutor } from "./dispatcher"
+import { familyActionOf, invalidInputText, McpToolExecutor } from "./dispatcher"
 import { listMcpTools } from "./tool-descriptors-render"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS, recordExpectedMcpFailure } from "./expected-failures"
 import {
@@ -15,6 +15,7 @@ import {
 	toOutputSchema,
 } from "./tools/registry"
 import type { McpToolRuntimeRequirements } from "./tools/runtime-services"
+import { McpInvalidInputError } from "./tools/types"
 import type { TenantContext } from "@maple/domain/http"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -91,6 +92,21 @@ describe("familyActionOf", () => {
 		expect(familyActionOf("manage_slo", { action: "drop everything" })).toBeUndefined()
 		expect(familyActionOf("manage_slo", { slo: "Checkout" })).toBeUndefined()
 		expect(familyActionOf("run_sql", { action: "create" })).toBeUndefined()
+	})
+})
+
+describe("invalidInputText", () => {
+	it("lists the calls a refusal suggests, after the reason", () => {
+		const text = invalidInputText(
+			new McpInvalidInputError({
+				message: "the default rule cannot be scoped",
+				parameter: "services",
+				next: [{ tool: "create_alert_rule", args: { signal_type: "anomaly" }, why: "a scoped rule" }],
+			}),
+		)
+		expect(text).toBe(
+			'Invalid input (`services`): the default rule cannot be scoped\nNext:\n- `create_alert_rule signal_type="anomaly"`: a scoped rule',
+		)
 	})
 })
 
@@ -262,7 +278,9 @@ describe("MCP dispatcher", () => {
 				mapleToolCatalogFor("bot_anonymous"),
 				(tool) =>
 					tool.permission !== null &&
-					!Arr.every(Arr.ensure(tool.permission), (one) => Policy.can(ANONYMOUS_CONNECTOR_GRANTS, one)),
+					!Arr.every(Arr.ensure(tool.permission), (one) =>
+						Policy.can(ANONYMOUS_CONNECTOR_GRANTS, one),
+					),
 			)
 			expect(Arr.map(needing, (tool) => tool.name)).toEqual([])
 		})

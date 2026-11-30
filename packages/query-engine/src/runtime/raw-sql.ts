@@ -24,6 +24,9 @@ import { inlineNestedCteReads } from "./raw-sql-ctes"
 /** One extra row is the overflow sentinel for the public 1,000-row cap. */
 export const RAW_SQL_FETCH_ROW_LIMIT = MAX_RAW_SQL_RESULT_ROWS + 1
 
+/** The row cap's message, so a caller that knows the row shape can explain it better. */
+export const RAW_SQL_ROW_CAP_MESSAGE = `Raw SQL results may contain at most ${MAX_RAW_SQL_RESULT_ROWS} rows`
+
 export type { RawSqlWorkload }
 
 export interface PrepareRawSqlInput {
@@ -226,7 +229,7 @@ const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknow
 
 const rawSqlResultLimitError = (rows: ReadonlyArray<Record<string, unknown>>): string | null => {
 	if (rows.length > MAX_RAW_SQL_RESULT_ROWS) {
-		return `Raw SQL results may contain at most ${MAX_RAW_SQL_RESULT_ROWS} rows`
+		return RAW_SQL_ROW_CAP_MESSAGE
 	}
 
 	let totalBytes = 2

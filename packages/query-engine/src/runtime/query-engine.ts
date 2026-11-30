@@ -27,6 +27,7 @@ import {
 	QueryEngineValidationError,
 	MAX_RAW_SQL_ALERT_GROUPS,
 	MAX_RAW_SQL_GROUP_KEY_LENGTH,
+	MAX_RAW_SQL_RESULT_ROWS,
 	type RawSqlValidationError,
 	type WarehouseQueryPathError,
 	type WarehouseReadError,
@@ -75,7 +76,7 @@ import {
 	logBodySearchMode,
 	type WarehouseCapabilities,
 } from "../capabilities"
-import { makeExecuteRawSql } from "./raw-sql"
+import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
 import {
 	logsCount,
 	logsQueryOptions,
@@ -2631,6 +2632,28 @@ const rawSqlRowsToObs = (
 }
 
 /**
+ * A raw alert returns one row per group per window, so the row cap is a series cap over the
+ * range: name how many series fit, and what else frees room.
+ */
+export const rawAlertRowCapDetail = (
+	range: { readonly startTime: string; readonly endTime: string },
+	granularitySeconds: number,
+): string => {
+	const windows = Math.max(
+		1,
+		Math.ceil(
+			(parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)) /
+				(granularitySeconds * 1000),
+		),
+	)
+	const series = Math.max(
+		1,
+		Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows)),
+	)
+	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows (one per group per ${granularitySeconds / 60}-minute window, ${windows} windows here). Group to at most ${series} series: fewer \`group\` values, or none. A shorter time range or a longer window_minutes also fits more series.`
+}
+
+/**
  * The `raw_sql` arm of {@link computeAlertBuckets}, split out only because it
  * needs its own `makeExecuteRawSql` closure.
  *
@@ -2673,7 +2696,11 @@ const computeRawSqlBuckets = Effect.fnUntraced(function* <T extends QueryTenant>
 			Effect.fail(
 				new QueryEngineValidationError({
 					message: "Invalid raw SQL alert query",
-					details: [error.message],
+					details: [
+						error.message === RAW_SQL_ROW_CAP_MESSAGE
+							? rawAlertRowCapDetail(range, granularitySeconds)
+							: error.message,
+					],
 				}),
 			),
 		),

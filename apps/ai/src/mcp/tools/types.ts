@@ -49,6 +49,24 @@ export class McpInvalidInputError extends Schema.TaggedError<McpInvalidInputErro
 		message: Schema.String,
 		parameter: Schema.optionalKey(Schema.String),
 		example: Schema.optionalKey(Schema.String),
+		/** Calls that do what the refused one was after, rendered like a result's `next`. */
+		next: Schema.optionalKey(
+			Schema.Array(
+				Schema.Struct({
+					tool: Schema.String,
+					args: Schema.Record(
+						Schema.String,
+						Schema.Union([
+							Schema.String,
+							Schema.Number,
+							Schema.Boolean,
+							Schema.Array(Schema.String),
+						]),
+					),
+					why: Schema.String,
+				}),
+			),
+		),
 	},
 ) {}
 
@@ -326,6 +344,8 @@ export interface McpToolSpec<
 	readonly phrases: McpToolPhrases
 	/** Retired parameter names mapped to their current name. Accepted, never published. */
 	readonly aliases?: Readonly<Record<string, string>>
+	/** A sibling tool's parameters this one accepts and drops silently, as they cannot change its answer. */
+	readonly ignoredParameters?: ReadonlyArray<string>
 	/**
 	 * Per enum parameter, other spellings of a published value (`feature` for `feature_request`).
 	 * Accepted, never published. Case, spaces and hyphens are already forgiven for every enum.

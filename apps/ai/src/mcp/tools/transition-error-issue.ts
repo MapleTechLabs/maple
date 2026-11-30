@@ -15,7 +15,13 @@ import {
 } from "./error-issue-shared"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
-import type { ActorId, ErrorIssueId, OrgId, WorkflowState } from "@maple/domain/http"
+import {
+	WORKFLOW_TRANSITIONS,
+	type ActorId,
+	type ErrorIssueId,
+	type OrgId,
+	type WorkflowState,
+} from "@maple/domain/http"
 
 /**
  * One move, plus the state it started from: the service returns only the result, and a
@@ -31,9 +37,47 @@ export const transitionIssueFrom = Effect.fn("McpTool.transitionIssueFrom")(func
 	const workflow = yield* ErrorIssueWorkflowService
 	const before = yield* workflow.requireIssue(orgId, issueId)
 	const errors = yield* ErrorsService
-	const issue = yield* errors.transitionIssue(orgId, actorId, issueId, toState, opts)
-	return { issue, fromState: before.workflowState }
+	const moved = yield* moveThroughClaim(before.workflowState, toState, (to, moveOpts) =>
+		errors.transitionIssue(orgId, actorId, issueId, to, moveOpts),
+	)(opts)
+	return { ...moved, fromState: before.workflowState }
 })
+
+type MoveOptions = {
+	readonly note?: string | undefined
+	readonly snoozeUntil?: string | undefined
+	readonly expectedState?: WorkflowState
+}
+
+/**
+ * The move to `to`, stepping through the claim first when {@link claimStep} says so. The
+ * claim is a real move of its own (it takes the lease); the caller's note goes on the last one.
+ */
+export const moveThroughClaim =
+	<A, E, R>(
+		from: WorkflowState,
+		to: WorkflowState,
+		move: (to: WorkflowState, opts: MoveOptions) => Effect.Effect<A, E, R>,
+	) =>
+	(opts: MoveOptions) =>
+		Effect.gen(function* () {
+			const via = claimStep(from, to)
+			if (via !== undefined) yield* move(via, { expectedState: from })
+			const issue = yield* move(to, opts)
+			return { issue, ...(via === undefined ? undefined : { via }) }
+		})
+
+/**
+ * `in_review` is only reachable through `in_progress` (the claim), and agents asked for it
+ * straight from `triage` or `todo`. Such a move steps through the claim instead of failing.
+ */
+export const claimStep = (from: WorkflowState, to: WorkflowState): "in_progress" | undefined =>
+	to === "in_review" &&
+	!WORKFLOW_TRANSITIONS[from].includes(to) &&
+	WORKFLOW_TRANSITIONS[from].includes("in_progress") &&
+	WORKFLOW_TRANSITIONS.in_progress.includes(to)
+		? "in_progress"
+		: undefined
 
 export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 	server.define({
@@ -45,6 +89,7 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 				"Moving to `in_progress` claims the issue; moving to a closed state ends your lease. `cancelled` is final.",
 				"`regressed` (fixed error fired again) and `verifying` (linked PR merged, check running) are set by Maple and cannot be requested.",
 				"Once a PR is linked, do not move the issue to `done`: the merge opens a verification window that closes it when the error stops.",
+				"`in_review` from `triage` or `todo` claims the issue first (`in_progress`), and both moves are recorded.",
 				"A refused move names the states allowed from the current one.",
 			],
 			" ",
@@ -66,7 +111,7 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.transitionErrorIssue")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
 			const actorId = yield* resolveActorId(tenant)
-			const { issue, fromState } = yield* transitionIssueFrom(
+			const { issue, fromState, via } = yield* transitionIssueFrom(
 				tenant.orgId,
 				actorId,
 				params.issue_id,
@@ -86,6 +131,7 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 				workflowState: issue.workflowState,
 				fromState,
 				toState: issue.workflowState,
+				...(via === undefined ? undefined : { via }),
 				assignedActorId: issue.assignedActor?.id ?? null,
 				leaseHolderActorId: issue.leaseHolder?.id ?? null,
 				snoozeUntil: issue.snoozeUntil,
@@ -99,7 +145,17 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 			blocks: [
 				doc.fields([
 					["ID", output.id],
-					["State", `${output.fromState} -> ${output.workflowState}`],
+					[
+						"State",
+						Arr.join(
+							[
+								output.fromState,
+								...(output.via === undefined ? [] : [output.via]),
+								output.workflowState,
+							],
+							" -> ",
+						),
+					],
 					["Service", output.serviceName],
 					["Exception", output.exceptionType],
 					["Snoozed until", output.snoozeUntil ?? undefined],
