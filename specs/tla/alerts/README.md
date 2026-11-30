@@ -1,29 +1,35 @@
 # Alert delivery specs (TLA+)
 
-Two models of races in `packages/backend/src/services/alerts/AlertsService.ts`. Each
-`*_Buggy*.cfg` names the vitest replay of its counterexample on its `Replay:` line
-(`AlertsService.delivery-races.test.ts`).
-Each has a passing config (the proposed fix), one or more `*_Buggy*.cfg` that must
-fail (today's behaviour), and a `*_Vacuity.cfg` that must fail to show the pass is
-not vacuous. The `Expect:` line at the top of each config says what TLC should report.
+Two models of races in `packages/backend/src/services/alerts/AlertsService.ts`. Each spec has
+configs for the shipped code, for the code before #3166 (`*_Buggy*`, which must fail), and a
+`*_Vacuity.cfg` that must fail to show the pass is not vacuous. Each `*_Buggy*.cfg` names the
+vitest replay of its counterexample on its `Replay:` line (`AlertsService.delivery-races.test.ts`).
 
-| Spec | Config | Expect |
-| --- | --- | --- |
-| AlertDeliveryLease | `AlertDeliveryLease.cfg` | pass |
-| | `AlertDeliveryLease_Buggy.cfg` | `NoDoubleSend` violated (send outlasts the 30s lease) |
-| | `AlertDeliveryLease_BuggyRequeue.cfg` | `NoDoubleSend` violated (finalize error requeues a landed send) |
-| | `AlertDeliveryLease_Vacuity.cfg` | `SomeSendReachable` violated |
-| AlertAllClear | `AlertAllClear_null.cfg`, `AlertAllClear_trigger.cfg` | pass (ideal: all-clear in the resolve transaction) |
-| | `AlertAllClear_Shipped.cfg` | pass (shipped: decide after the commit, from delivery rows) |
-| | `AlertAllClear_ShippedDuplicate.cfg` | `OneAllClear` violated (duplicate all-clear still possible) |
-| | `AlertAllClear_BuggyStranded.cfg` | `NoStrandedPage` violated (flap-suppressed incident) |
-| | `AlertAllClear_BuggyDuplicate.cfg` | `OneAllClear` violated (page lands between resolve and its all-clear) |
-| | `AlertAllClear_Vacuity.cfg` | `PageCanLand` violated |
+The first line of every config is its verdict, `\* Expect: pass` or `\* Expect: violated <Invariant>`.
+`bun run tla:check` model-checks every config under `specs/tla` and fails on any other verdict;
+CI runs it in the TypeScript quality shard.
 
-Run (needs `tla2tools.jar`, not yet pinned in `mise.toml` or CI):
+| Spec               | Config                                                | Expect                                                                 |
+| ------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| AlertDeliveryLease | `AlertDeliveryLease.cfg`                              | pass (shipped: lease renewed every TTL/3, one failed renewal absorbed) |
+|                    | `AlertDeliveryLease_LongLease.cfg`                    | pass (alternative: a fixed lease longer than any send)                 |
+|                    | `AlertDeliveryLease_RenewalLapse.cfg`                 | `NoDoubleSend` violated (open: two failed renewals in a row)           |
+|                    | `AlertDeliveryLease_Buggy.cfg`                        | `NoDoubleSend` violated (send outlasts the 30s lease)                  |
+|                    | `AlertDeliveryLease_BuggyRequeue.cfg`                 | `NoDoubleSend` violated (finalize error requeues a landed send)        |
+|                    | `AlertDeliveryLease_Vacuity.cfg`                      | `SomeSendReachable` violated                                           |
+| AlertAllClear      | `AlertAllClear_null.cfg`, `AlertAllClear_trigger.cfg` | pass (ideal: all-clear in the resolve transaction)                     |
+|                    | `AlertAllClear_Shipped.cfg`                           | pass (shipped: decide after the commit, from delivery rows)            |
+|                    | `AlertAllClear_ShippedDuplicate.cfg`                  | `OneAllClear` violated (open: duplicate all-clear still possible)      |
+|                    | `AlertAllClear_BuggyStranded.cfg`                     | `NoStrandedPage` violated (flap-suppressed incident)                   |
+|                    | `AlertAllClear_BuggyDuplicate.cfg`                    | `OneAllClear` violated (page lands between resolve and its all-clear)  |
+|                    | `AlertAllClear_Vacuity.cfg`                           | `PageCanLand` violated                                                 |
+
+The checker is [everystate](https://github.com/mattzcarey/everystate), pinned in the root
+`package.json`: TLC's input and output formats, no Java. One config by hand, with the counterexample trace:
 
 ```bash
-java -cp tla2tools.jar tlc2.TLC -config AlertDeliveryLease_Buggy.cfg AlertDeliveryLease.tla
+bunx everystate -config AlertDeliveryLease_RenewalLapse.cfg AlertDeliveryLease.tla
 ```
 
-A passing run should report `distinct states > 1`.
+A spec that models code must change with it: when the code a spec mirrors changes, update the
+spec in the same PR, or `tla:check` keeps passing on a design that is no longer shipped.
