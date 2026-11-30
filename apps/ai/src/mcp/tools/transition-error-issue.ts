@@ -15,7 +15,9 @@ import {
 } from "./error-issue-shared"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+import { parseWarehouseDateTime } from "@maple/query-engine"
 import {
+	ErrorValidationError,
 	WORKFLOW_TRANSITIONS,
 	type ActorId,
 	type ErrorIssueId,
@@ -34,6 +36,13 @@ export const transitionIssueFrom = Effect.fn("McpTool.transitionIssueFrom")(func
 	toState: WorkflowState,
 	opts: { readonly note?: string | undefined; readonly snoozeUntil?: string | undefined },
 ) {
+	// Checked before any write: a claim step would otherwise move the issue and then fail here.
+	if (opts.snoozeUntil !== undefined && !Number.isFinite(parseWarehouseDateTime(opts.snoozeUntil))) {
+		return yield* new ErrorValidationError({
+			message: "Invalid snoozeUntil timestamp",
+			details: [opts.snoozeUntil],
+		})
+	}
 	const workflow = yield* ErrorIssueWorkflowService
 	const before = yield* workflow.requireIssue(orgId, issueId)
 	const errors = yield* ErrorsService

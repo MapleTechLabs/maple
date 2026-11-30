@@ -2642,21 +2642,19 @@ const rawSqlRowsToObs = (
  * range: name how many series fit, and what else frees room.
  */
 export const rawAlertRowCapDetail = (
-	range: { readonly startTime: string; readonly endTime: string },
+	range: { readonly startTime: string; readonly endTime: string; readonly wholeRange?: boolean },
 	granularitySeconds: number,
 ): string => {
-	const windows = Math.max(
-		1,
-		Math.ceil(
-			(parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)) /
-				(granularitySeconds * 1000),
-		),
-	)
-	const series = Math.max(
-		1,
-		Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows)),
-	)
-	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows (one per group per ${granularitySeconds / 60}-minute window, ${windows} windows here). Group to at most ${series} series: fewer \`group\` values, or none. A shorter time range or a longer window_minutes also fits more series.`
+	const spanMs = parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)
+	// A whole-range read keys every row at the start; otherwise the inclusive end can open one more bucket.
+	const windows =
+		range.wholeRange === true ? 1 : Math.max(1, Math.ceil(spanMs / (granularitySeconds * 1000))) + 1
+	const minutes = granularitySeconds / 60
+	if (windows > MAX_RAW_SQL_RESULT_ROWS) {
+		return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows: even one series has up to ${windows} ${minutes}-minute windows over this range, so grouping cannot fit it. Use a shorter time range or a longer window_minutes.`
+	}
+	const series = Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows))
+	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows (one per group per ${minutes}-minute window, up to ${windows} windows here). Group to at most ${series} series: fewer \`group\` values, or none. A shorter time range or a longer window_minutes also fits more series.`
 }
 
 /**

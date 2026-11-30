@@ -10,13 +10,15 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import { TinybirdDateTime } from "@maple/domain/query-engine"
+import * as Policy from "@maple/domain/policy"
 import { AiSessionReadService } from "./AiSessionReadService"
 import { loadAiSessionSpans } from "./load-session-spans"
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_session_load"),
 	userId: Schema.decodeSync(UserId)("user_session_load"),
-	roles: ["org:admin"],
+	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 

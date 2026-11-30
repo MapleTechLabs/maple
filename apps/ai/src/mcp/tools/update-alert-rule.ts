@@ -389,7 +389,7 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 					anomalySignals: request.anomalySignals,
 				}
 				if (request.enabled === false)
-					return Effect.fail(defaultAnomalyRuleRefused(current, "disable"))
+					return Effect.fail(defaultAnomalyRuleRefused(current, "disable", scope))
 				return request.signalType !== "anomaly" ||
 					(scope.services?.length ?? 0) > 0 ||
 					(scope.environments?.length ?? 0) > 0 ||
