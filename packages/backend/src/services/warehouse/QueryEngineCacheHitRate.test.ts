@@ -8,6 +8,7 @@ import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import type { CompiledQuery } from "@maple/query-engine/ch"
 import { QueryEngineService } from "./QueryEngineService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
+import { CurrentDataScope } from "./data-scope"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import {
 	EdgeCacheService,
@@ -324,6 +325,74 @@ describe("QueryEngineService.execute — repeated dashboard load", () => {
 
 			// The second org must not be served from the first's entries.
 			assert.equal(counter.n, 2)
+		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+})
+
+// A namespace-limited role is filtered further down, in the warehouse. Its answers must never
+// share a cache entry with a reader of all data in the same org, whether or not a partition is set.
+describe("QueryEngineService caches keep data scopes apart", () => {
+	const limitedGrants = Policy.grantsOf(
+		[Policy.CUSTOM_ROLE_CLERK_KEY],
+		Policy.decodeCustomPermissions(Policy.encodePermissions([Policy.SCOPED_READ])),
+	)
+	const admin: TenantContext = { ...tenant, permissions: Policy.allPermissions }
+	const limited = (namespaces: ReadonlyArray<string>): TenantContext => ({
+		...tenant,
+		userId: asUserId("user_limited"),
+		permissions: limitedGrants,
+		namespaces,
+	})
+	const breakdown = new QueryEngineExecuteRequest({
+		startTime: "2026-01-01 00:00:00",
+		endTime: "2026-01-01 00:15:00",
+		query: { kind: "breakdown", source: "traces", metric: "count", groupBy: "service" },
+	})
+
+	const cases = [
+		{ path: "bucket cache", request: timeseriesRequest() },
+		{ path: "blob cache", request: breakdown },
+	]
+
+	for (const { path, request } of cases) {
+		it.live(`misses across scopes and hits within one on the ${path}`, () => {
+			const counter = { n: 0 }
+			const edge = makeObservedEdgeCache()
+			return Effect.gen(function* () {
+				const qe = yield* QueryEngineService
+				yield* qe.execute(admin, request)
+				yield* qe.execute(limited(["checkout"]), request)
+				assert.equal(counter.n, 2, "a limited reader must not get the admin's cached answer")
+				yield* qe.execute(limited(["checkout"]), request)
+				assert.equal(counter.n, 2, "the same scope shares its entries")
+				yield* qe.execute(limited(["payments"]), request)
+				assert.equal(counter.n, 3, "another namespace list keys apart")
+				yield* qe.execute(admin, request)
+				assert.equal(counter.n, 3, "the admin still hits its own entry")
+			}).pipe(Effect.provide(makeLayer(counter, edge)))
+		})
+	}
+
+	it.live("keys a direct route on the request's data scope as well as the tenant's", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const read = Effect.sync(() => {
+			counter.n += 1
+			return counter.n
+		})
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const first = yield* qe.cachedDirect(admin, "route", { a: 1 }, read)
+			const scoped = yield* qe.cachedDirect(admin, "route", { a: 1 }, read).pipe(
+				Effect.provideService(CurrentDataScope, {
+					_tag: "Namespaces",
+					namespaces: ["checkout"],
+				}),
+			)
+			const again = yield* qe.cachedDirect(admin, "route", { a: 1 }, read)
+			assert.equal(first, 1)
+			assert.equal(scoped, 2, "a read under a limited request scope must not reuse the unscoped entry")
+			assert.equal(again, 1)
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
 	})
 })

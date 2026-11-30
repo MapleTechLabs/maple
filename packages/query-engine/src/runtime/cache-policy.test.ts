@@ -103,6 +103,7 @@ describe("timeRangeCache", () => {
 		const keyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",
+				"all",
 				"serviceOverview",
 				{ startTime: at(nowMs - 24 * HOUR), endTime: at(nowMs) },
 				timeRangeCache({ startTime: at(nowMs - 24 * HOUR), endTime: at(nowMs) }, nowMs),
@@ -115,6 +116,7 @@ describe("timeRangeCache", () => {
 		const legacyKeyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",
+				"all",
 				"serviceOverview",
 				{ startTime: at(nowMs - 24 * HOUR), endTime: at(nowMs) },
 				15,
@@ -129,6 +131,7 @@ describe("timeRangeCache", () => {
 		const keyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",
+				"all",
 				"serviceOverview",
 				{ startTime: at(nowMs - 15 * MINUTE), endTime: at(nowMs) },
 				timeRangeCache({ startTime: at(nowMs - 15 * MINUTE), endTime: at(nowMs) }, nowMs),

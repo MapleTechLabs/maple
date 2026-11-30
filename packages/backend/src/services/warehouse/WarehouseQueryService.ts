@@ -46,7 +46,7 @@ import { Env, orgScopedReadsApply } from "@maple/backend/platform/Env"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
-import { CurrentDataScope, rowFilterFor, SCOPED_DATASOURCES, type ScopedRead } from "./data-scope"
+import { effectiveDataScope, rowFilterFor, SCOPED_DATASOURCES, type ScopedRead } from "./data-scope"
 import {
 	datasourcesMentionedIn,
 	listTrustedReadDatasourceNames,
@@ -508,22 +508,6 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 
 			const everyDatasource = listTrustedReadDatasourceNames()
 
-			// The request's data scope and the tenant's own, whichever is narrower: the first covers a
-			// read made as another tenant on a limited caller's behalf, the second a limited tenant
-			// read outside any request that set one.
-			const dataScopeOfRead = Effect.fnUntraced(function* (tenant: ExecutionTenant) {
-				const requested = yield* CurrentDataScope
-				return Policy.narrowDataScope(
-					requested,
-					tenant.permissions === undefined
-						? Policy.ALL_DATA
-						: Policy.dataScopeOf({
-								permissions: tenant.permissions,
-								namespaces: tenant.namespaces,
-							}),
-				)
-			})
-
 			const outsideScope = (label: string, message: string) =>
 				new WarehouseDataScopeError({ pipeName: label, message })
 
@@ -723,7 +707,8 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 				yield* Effect.annotateCurrentSpan("warehouse.route", purpose)
 				// A caller limited to namespaces takes none of the routes below: its filtered token, or
 				// nothing. Writes and capability probes read no rows.
-				const dataScope = yield* dataScopeOfRead(tenant)
+				// The request's scope narrowed by the tenant's own; the result caches key on the same helper.
+				const dataScope = yield* effectiveDataScope(tenant)
 				if (dataScope._tag === "Namespaces" && (scope !== undefined || purpose === "raw")) {
 					return yield* limitedRoute(tenant, purpose, label, scope, dataScope.namespaces)
 				}
