@@ -349,6 +349,14 @@ describe("logs explorer", () => {
 		)
 	})
 
+	test("the active filter count covers facets, attribute filters, the search and the trace scope", () => {
+		expect(LogsExplorer.activeFilterCount({ columns: ["a"], mode: "patterns" })).toBe(0)
+		expect(LogsExplorer.activeFilterCount({ search: "timeout" })).toBe(1)
+		expect(
+			LogsExplorer.activeFilterCount({ attrs: ["log:k=v"], traceId: "abc", severities: ["ERROR"] }),
+		).toBe(3)
+	})
+
 	test("removing a chip drops only its filter", () => {
 		const query = { severities: ["ERROR"], attrs: ["log:job.id=42", "!res:host.name=web-1"] }
 		const removed = step(

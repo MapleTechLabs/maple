@@ -1,6 +1,5 @@
 import * as LogsExplorer from "@maple/views/logs/explorer"
 import { vstack } from "@maple/views/ui/stack"
-import { Array as Arr } from "effect"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { queryOf } from "../../route"
@@ -21,22 +20,6 @@ const toExplorer = (message: LogsExplorer.Message) => Message.GotExplorerMessage
 
 const toCopy = (id: string, message: Parameters<typeof Message.GotCopyMessage>[0]["message"]) =>
 	Message.GotCopyMessage({ id, message })
-
-/** The facets narrowing the list, counted on the small-screen Filters button. */
-const railFilterCount = (query: LogsExplorer.LogsQuery): number =>
-	Arr.filter(
-		[
-			query.services,
-			query.severities,
-			query.deploymentEnvs,
-			query.namespaces,
-			query.excludedServices,
-			query.excludedSeverities,
-			query.excludedDeploymentEnvs,
-			query.excludedNamespaces,
-		],
-		(values) => (values?.length ?? 0) > 0,
-	).length
 
 const emptyState = (
 	h: HtmlBuilder<Message>,
@@ -95,7 +78,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					"ml-auto shrink-0",
 				),
 			]),
-			activeFilterCount: railFilterCount(query),
+			activeFilterCount: LogsExplorer.activeFilterCount(query),
 		},
 		[
 			vstack(h, { className: "h-full min-h-0 p-4" }, [

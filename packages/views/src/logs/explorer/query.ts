@@ -129,9 +129,9 @@ export const facetFiltersOf = (query: LogsQuery, pinnedNamespace: string | null)
 	...attributeQueryFilters(query),
 })
 
-/** Any filter narrowing the stream, the search and trace scope included. */
-export const hasActiveFilters = (query: LogsQuery): boolean =>
-	Arr.some(
+/** How many filters narrow the stream: each non-empty facet or attribute list, the search, the trace scope. */
+export const activeFilterCount = (query: LogsQuery): number =>
+	Arr.filter(
 		[
 			query.services,
 			query.severities,
@@ -146,9 +146,12 @@ export const hasActiveFilters = (query: LogsQuery): boolean =>
 			query.resourceAttributeFilters,
 		],
 		(values) => (values?.length ?? 0) > 0,
-	) ||
-	!!query.search ||
-	!!query.traceId
+	).length +
+	(query.search ? 1 : 0) +
+	(query.traceId ? 1 : 0)
+
+/** Any filter narrowing the stream, the search and trace scope included. */
+export const hasActiveFilters = (query: LogsQuery): boolean => activeFilterCount(query) > 0
 
 /**
  * The query's display state (columns, mode) with every filter key present and `undefined`, so a

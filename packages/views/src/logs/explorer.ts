@@ -9,6 +9,7 @@ export { followSearch, init, jumpToLatest, load, update, withSearchText } from "
 export type { InitOptions, Input, Return } from "./explorer/update"
 export { isInspectingOf } from "./explorer/derive"
 export {
+	activeFilterCount,
 	excludedValues,
 	hasActiveFilters,
 	LOGS_QUERY_KEYS,
