@@ -41,7 +41,7 @@ import { budgetsHref } from "../../cost/kit/budget-format"
 import { button, linkButton } from "@maple/views/ui/button"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle, detailTitleSkeleton } from "../../kit/detail-header"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import type { PageViewInputs } from "../../contract"
@@ -183,18 +183,16 @@ export const headerTitle = <M>(
 		),
 		" · ",
 	)
-	return h.div(
-		[h.Class("min-w-0 space-y-2")],
-		[
-			hstack(h, { gap: "2.5", align: "center", wrap: true }, [
-				severityBadge(h, incident.severity),
-				...badges,
-				typography(h, { size: "xs", tone: "muted" }, statusLine(h, incident, now, timeZone)),
-			]),
-			pageTitle(h, { title }, [title]),
-			typography(h, { size: "xs", tone: "muted", truncate: true, as: "p" }, [subline]),
+	return detailTitle(h, {
+		kind: ["Incident"],
+		title: [title],
+		description: [subline],
+		meta: [
+			severityBadge(h, incident.severity),
+			...badges,
+			typography(h, { size: "xs", tone: "muted" }, statusLine(h, incident, now, timeZone)),
 		],
-	)
+	})
 }
 
 const isOpenIncident = (model: Model): boolean =>
@@ -588,10 +586,7 @@ const loading = (h: H): Html =>
 	dashboardPage(
 		h,
 		{
-			titleContent: h.div(
-				[h.Class("min-w-0 space-y-2.5"), h.AriaBusy(true)],
-				[skeleton(h, "h-3 w-32"), skeleton(h, "h-7 w-3/4"), skeleton(h, "h-5 w-48")],
-			),
+			titleContent: detailTitleSkeleton(h),
 		},
 		[skeleton(h, "h-[300px] w-full"), skeleton(h, "h-40 w-full")],
 	)

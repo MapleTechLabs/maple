@@ -30,7 +30,7 @@ import { tooltipTrigger } from "@maple/views/ui/tooltip-host"
 import { browserIconFor, osIconFor } from "../replays/kit/sessions-parts"
 import { severityBadge } from "@maple/views/ui/logs/severity-badge"
 import { meter } from "@maple/views/ui/meter"
-import { pageDescription, pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../kit/detail-header"
 import { pressable } from "@maple/views/ui/pressable"
 import { selectableRow } from "@maple/views/ui/selectable-row"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -97,53 +97,48 @@ const clockOf = (atMs: number, timeZone: string): string =>
 
 /** The page title block: avatar, name, then the ids and when they were last active. */
 export const userTitle = <M>(h: HtmlBuilder<M>, profile: UserProfile, clock: Clock): Html =>
-	hstack(h, { gap: "3", align: "start" }, [
-		userAvatar(h, profile, "lg"),
-		vstack(h, { gap: "1", className: "min-w-0" }, [
-			pageTitle(h, { title: userLabel(profile), leading: "row" }, [userLabel(profile)]),
-			pageDescription(
-				h,
-				[
-					hstack(h, { gap: "4", wrap: true, as: "span", className: "gap-y-1" }, [
-						...(profile.email === null || profile.email === userLabel(profile)
-							? []
-							: [titleFact(h, "EnvelopeIcon", [profile.email], "Email")]),
-						titleFact(
-							h,
-							"IdBadgeIcon",
-							[typography(h, { mono: true, tone: "soft", as: "span" }, [profile.userId])],
-							"user.id",
-						),
-						...(profile.groupId === null
-							? []
-							: [
-									titleFact(
-										h,
-										"UsersIcon",
-										[
-											profile.groupName === null
-												? typography(h, { mono: true, as: "span" }, [profile.groupId])
-												: profile.groupName,
-										],
-										`group ${profile.groupId}`,
-									),
-								]),
-						hstack(h, { gap: "1.5", as: "span" }, [
-							statusDot(h, { tone: "ok" }),
-							"Seen",
-							listRelativeTime(h, {
-								value: profile.lastSeenMs,
-								nowMs: clock.nowMs,
-								timeZone: clock.timeZone,
-								className: "text-foreground-soft",
-							}),
+	detailTitle(h, {
+		kind: ["User"],
+		leading: userAvatar(h, profile, "lg"),
+		title: [userLabel(profile)],
+		description: [
+			hstack(h, { gap: "4", wrap: true, as: "span", className: "gap-y-1" }, [
+				...(profile.email === null || profile.email === userLabel(profile)
+					? []
+					: [titleFact(h, "EnvelopeIcon", [profile.email], "Email")]),
+				titleFact(
+					h,
+					"IdBadgeIcon",
+					[typography(h, { mono: true, tone: "soft", as: "span" }, [profile.userId])],
+					"user.id",
+				),
+				...(profile.groupId === null
+					? []
+					: [
+							titleFact(
+								h,
+								"UsersIcon",
+								[
+									profile.groupName === null
+										? typography(h, { mono: true, as: "span" }, [profile.groupId])
+										: profile.groupName,
+								],
+								`group ${profile.groupId}`,
+							),
 						]),
-					]),
-				],
-				"text-sm",
-			),
-		]),
-	])
+				hstack(h, { gap: "1.5", as: "span" }, [
+					statusDot(h, { tone: "ok" }),
+					"Seen",
+					listRelativeTime(h, {
+						value: profile.lastSeenMs,
+						nowMs: clock.nowMs,
+						timeZone: clock.timeZone,
+						className: "text-foreground-soft",
+					}),
+				]),
+			]),
+		],
+	})
 
 /** One fact under the user's name, led by its glyph; `title` names it on hover. */
 const titleFact = <M>(

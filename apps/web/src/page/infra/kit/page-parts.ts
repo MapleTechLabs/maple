@@ -12,22 +12,25 @@ import {
 	emptyTitle,
 } from "@maple/views/ui/empty"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
 import { searchInput } from "@maple/views/ui/search-input"
+import { detailTitle } from "../../kit/detail-header"
 import { listToolbar, toolbarCount } from "../../kit/list-toolbar"
 import { docsLink } from "../../kit/signal-empty-state"
 import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { hstack } from "@maple/views/ui/stack"
 import { spaced } from "@maple/views/ui/spaced"
-import { Array as Arr } from "effect"
 
 type Children = ReadonlyArray<Html | string>
 
 export type PageHeroOptions = Readonly<{
 	title: Html | string
+	/** A detail page's kind, above the title ("Pod", "Host"). List pages leave it out. */
+	kind?: string
 	/** Before the title, outside its truncation: a resource's icon tile, which may carry a corner dot. */
 	leading?: Html
 	description?: Html | string
+	/** A title that is machine text: a host, a pod, a container. */
+	mono?: boolean
 	meta?: Children
 	actions?: Children
 	/** Beside the title: a status badge. */
@@ -35,45 +38,25 @@ export type PageHeroOptions = Readonly<{
 	className?: string
 }>
 
-const isHtmlList = (value: Html | ReadonlyArray<Html>): value is ReadonlyArray<Html> => Arr.isArray(value)
-
-const trailingOf = (trailing: PageHeroOptions["trailing"]): ReadonlyArray<Html> =>
-	trailing === undefined ? [] : isHtmlList(trailing) ? trailing : [trailing]
-
 /**
- * `pageHero` split for `dashboardPage`: the title, its trailing badge and the description go in the
- * header beside the time controls (one title row on every page); meta opens the body.
+ * `pageHero` split for `dashboardPage`: the title block (`detailTitle`) goes in the header beside
+ * the time controls; meta opens the body.
  */
 export const pageHeroParts = <M>(
 	h: HtmlBuilder<M>,
 	options: Omit<PageHeroOptions, "actions" | "className">,
 ): Readonly<{ title: Html; body: Html }> => ({
-	title: h.div(
-		[h.Class("min-w-0 space-y-0.5")],
-		[
-			hstack(h, { gap: "3", align: "center", wrap: true, shrink: true }, [
-				...(options.leading === undefined ? [] : [options.leading]),
-				pageTitle(
-					h,
-					{
-						title: typeof options.title === "string" ? options.title : undefined,
-						leading: "row",
-						className: "min-w-0",
-					},
-					[options.title],
-				),
-				...trailingOf(options.trailing),
-			]),
-			...(options.description === undefined || options.description === ""
-				? []
-				: [
-						h.p(
-							[h.Class("max-w-2xl font-prose text-sm text-muted-foreground")],
-							[options.description],
-						),
-					]),
-		],
-	),
+	title: detailTitle(h, {
+		kind: options.kind === undefined ? undefined : [options.kind],
+		title: [options.title],
+		leading: options.leading,
+		adornment: options.trailing,
+		description:
+			options.description === undefined || options.description === ""
+				? undefined
+				: [options.description],
+		mono: options.mono,
+	}),
 	body:
 		options.meta === undefined || options.meta.length === 0
 			? null

@@ -23,13 +23,12 @@ import {
 } from "../../kit/resource-attributes"
 import { sectionHeading } from "../../../kit/section-heading"
 import { statRail, statRailItem, statRailLoading } from "../../../kit/stat-rail"
-import { kubernetesViewTabs, pickTimeSearch } from "../../../kit/view-tabs"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 import { podTable, podTableLoading } from "../pod-table"
 import { Message } from "./message"
 import { type Model, seriesId, type WorkloadKind, type WorkloadMetric, type WorkloadSummary } from "./model"
 import { DEFAULT_PRESET } from "./update"
 import { hstack } from "@maple/views/ui/stack"
-import { typography } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
 type Summary = NonNullable<WorkloadSummary>
@@ -181,11 +180,12 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const namespace = model.search.namespace
 	const kindLabel = KIND_LABEL.get(model.kind) ?? model.kind
 	const hero = pageHeroParts(h, {
-		title: typography(h, { mono: true }, [model.workloadName]),
+		kind: kindLabel,
+		title: model.workloadName,
+		mono: true,
 		description: `${kindLabel}${namespace ? ` in namespace ${namespace}` : ""}, aggregated from pod metrics.`,
 		meta: [
 			...(namespace ? [heroChip(h, ["ns ", namespace])] : []),
-			heroChip(h, ["kind ", model.kind]),
 			...(summary === null ? [] : [heroChip(h, [countLabel(summary.podCount, "pod")])]),
 		],
 	})
@@ -202,7 +202,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						{ search: model.search, defaultPreset: DEFAULT_PRESET },
 						toFrame,
 					),
-					tabs: kubernetesViewTabs(h, "workloads", model.search),
 					rightPanel: rightPanel(h, model),
 				},
 				[
