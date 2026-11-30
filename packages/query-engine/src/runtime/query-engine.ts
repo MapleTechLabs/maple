@@ -77,9 +77,9 @@ import {
 	type WarehouseCapabilities,
 } from "../capabilities"
 import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
+import { logsQueryOptions } from "../logs-filters"
 import {
 	logsCount,
-	logsQueryOptions,
 	logsTimeseries,
 	toLogsCountInput,
 	toLogsTimeseriesInput,

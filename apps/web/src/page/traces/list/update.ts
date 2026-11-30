@@ -42,7 +42,7 @@ import { Message } from "./message"
 import type { Model, Pagination, TraceRow } from "./model"
 import { viewsExplorer } from "./saved-views"
 import { durationDraftOf, spanSearchTextOf } from "./search-edits"
-import { appendedPage, fetchingNext, freshLaterPages, pagedRows } from "../../kit/infinite-pages"
+import { appendedPage, fetchingNext, freshLaterPages, pagedRows } from "@maple/views/data/infinite-pages"
 import { listStepOf, steppedFocus } from "../../kit/list-keys"
 
 type Return = PageReturn<Model, Message>

@@ -41,7 +41,7 @@ import {
 } from "./derive"
 import { listKeyAction, scrollFocusedRowCommand } from "../../kit/list-keys"
 import { type Facet, Message } from "./message"
-import { editFacet, excludedValue, onlyValue, toggledValue } from "../../kit/facets"
+import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/ui/filters/facet-lists"
 import type { Model, ServiceRow } from "./model"
 import { contextWindowStep } from "../../kit/route-window"
 import { anomaliesKey, failedIncidents, IncidentsData, receivedIncidents } from "../../kit/service-health"

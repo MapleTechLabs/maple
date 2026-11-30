@@ -3,7 +3,7 @@ import {
 	type AttributeFilterEntry,
 	type AttributeMaps,
 	parseFilterClauses,
-} from "../../kit/where-clause-filters"
+} from "@maple/views/lib/where-clause-filters"
 
 // The `/logs` advanced filter: a where clause mapped onto the logs URL params (the traces
 // counterpart is page/traces/advanced-filter-sync.ts).

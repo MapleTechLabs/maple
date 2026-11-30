@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyLogsWhereClause, parseLogsWhereClause } from "./advanced-filter-sync"
+import { applyLogsWhereClause, parseLogsWhereClause } from "@maple/views/logs/explorer/advanced-filter-sync"
 
 describe("applyLogsWhereClause", () => {
 	it("syncs service, severity, environment and namespace into the sidebar's params", () => {

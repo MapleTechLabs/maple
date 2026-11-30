@@ -1,9 +1,9 @@
 import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, String as Str, Option } from "effect"
-import { attributeChipText } from "../../kit/where-clause-filters"
+import { attributeChipText } from "@maple/views/lib/where-clause-filters"
 import type { TracesSearch } from "../../../route/search"
 import type { Facet } from "./message"
-import { facetChipsOf } from "../../kit/facets"
+import { facetChipsOf } from "@maple/views/ui/filters/facet-lists"
 
 export type Search = typeof TracesSearch.Type
 type AttributeParam = "attributeFilters" | "resourceAttributeFilters"

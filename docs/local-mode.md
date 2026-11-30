@@ -613,6 +613,16 @@ a hosted loopback client.
 URL printed for wildcard binds. If omitted, wildcard IPv4/IPv6 binds advertise
 their matching loopback address instead of the unusable `0.0.0.0` or `::`.
 
+### Pages shared with the dashboard
+
+A telemetry page both apps show is one component in `packages/views` that reads through a
+source service: the dashboard implements it over the API, Maple Local over `/local/query` with
+the same `@maple/query-engine` builders. The logs page is `@maple/views/logs/explorer` on
+`LogSource` (`apps/local-ui/src/data/log-explorer-reads.ts` is Local's half, and
+`apps/cli/test/local-log-explorer.test.ts` runs its reads on chDB). A feature only one backend
+has is an optional source method: Local mines log patterns in the browser, so its source has
+`logPatterns` and the page shows a Patterns mode; the dashboard's source does not, so it hides it.
+
 ## Dev workflow
 
 No Rust toolchain needed. Run the server and the SPA dev server in two terminals:

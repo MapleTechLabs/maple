@@ -11,7 +11,7 @@ import {
 	filterSidebarHeader,
 	filterSidebarLoading,
 } from "@maple/views/ui/filters/filter-sidebar"
-import { pinnedNamespaceNotice } from "../../kit/pinned-namespace-notice"
+import { pinnedNamespaceNotice } from "@maple/views/ui/filters/pinned-namespace-notice"
 import {
 	HEALTH_LEVELS,
 	hasActiveServiceFilters,

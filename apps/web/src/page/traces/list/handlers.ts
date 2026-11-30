@@ -7,7 +7,13 @@ import { excludedOf, removeTraceFilterChips, type Search, traceFilterChips } fro
 import type { Facet, Message, SortKey } from "./message"
 import type { Model } from "./model"
 import { clearedWhereClause, withDuration, withSpanSearch } from "./search-edits"
-import { editFacet, excludedValue, type FacetLists, onlyValue, toggledValue } from "../../kit/facets"
+import {
+	editFacet,
+	excludedValue,
+	type FacetLists,
+	onlyValue,
+	toggledValue,
+} from "@maple/views/ui/filters/facet-lists"
 import { Array as Arr } from "effect"
 
 /** A facet's include param and its excluded twin. */

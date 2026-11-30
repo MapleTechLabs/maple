@@ -1,39 +1,11 @@
 import type { LogsCountQuery, LogsFilters, LogsTimeseriesQuery } from "@maple/domain/query-engine"
+import { logsQueryOptions } from "../logs-filters"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { timeRangeCache } from "../runtime/cache-policy"
 import { defineQuery, makeTimeBucketQueryCachePolicy } from "./query-definition"
 import type { OrgId } from "@maple/domain"
-
-export const logsQueryOptions = (filters: LogsFilters | undefined) => {
-	const deploymentEnv = filters?.deploymentEnvMatchMode
-	const serviceNamespace = filters?.namespaceMatchMode
-	const matchModes =
-		deploymentEnv === undefined && serviceNamespace === undefined
-			? undefined
-			: { deploymentEnv, serviceNamespace }
-
-	return {
-		serviceName: filters?.serviceName,
-		severity: filters?.severity,
-		serviceNames: filters?.serviceNames,
-		severities: filters?.severities,
-		minSeverity: filters?.minSeverity,
-		traceId: filters?.traceId,
-		spanId: filters?.spanId,
-		search: filters?.search,
-		environments: filters?.environments,
-		namespaces: filters?.namespaces,
-		matchModes,
-		attributeFilters: filters?.attributeFilters,
-		resourceAttributeFilters: filters?.resourceAttributeFilters,
-		excludedServiceNames: filters?.excludedServiceNames,
-		excludedSeverities: filters?.excludedSeverities,
-		excludedEnvironments: filters?.excludedEnvironments,
-		excludedNamespaces: filters?.excludedNamespaces,
-	}
-}
 
 export interface LogsCountInput {
 	readonly startTime: string

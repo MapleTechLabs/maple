@@ -152,6 +152,10 @@ truthiness.
   sqlite3 "~/Library/Application Support/Nucleo/icons/data.sqlite3" \
     "SELECT id, name, set_id FROM icons WHERE klass='outline' AND grid=24 AND name LIKE '%search%';"
   ```
+- **Maple Local parity:** a telemetry page both apps show is built once in `packages/views`, reading
+  through its source service (`LogSource`, `TraceSource`) that each app implements; the app keeps
+  only its frame, window and URL. A feature one app cannot back is an optional source method the
+  view hides when absent, never a copy in one app. Logs is the first (`@maple/views/logs/explorer`).
 - `@/` resolves to each app's source.
 - **Tests:** assert behavior, not source. `test-slop/*` rules (`lib/oxlint-config/plugins/test-slop.mjs`)
   ban constant-vs-literal pins, existence-only/does-not-throw tests, Tailwind class pins and tests that
