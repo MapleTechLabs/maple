@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { expect } from "vitest"
 import { MapleSyncHttpClient } from "../../../../platform/api-clients"
-import { tailEvents } from "./chat-api"
+import { HISTORY_RETRY_DELAY, loadHistory, tailEvents } from "./chat-api"
 
 // The live tail's reconnects: a server that closes cleanly must not be re-dialled in a hot loop.
 
@@ -102,6 +102,59 @@ describe("tailEvents", () => {
 			const outputs = yield* Fiber.join(fiber)
 			expect(yield* Ref.get(requests)).toBe(4)
 			expect(outputs).toEqual([{ _tag: "Failed", message: "Lost connection to chat." }])
+		}),
+	)
+})
+
+describe("loadHistory", () => {
+	const history = JSON.stringify({ messages: [], cursor: 3, running: false })
+
+	/** Answers each `/history` request with the next status (the last one repeats), counting the requests. */
+	const historyWith = (statuses: ReadonlyArray<number>) =>
+		Effect.gen(function* () {
+			const requests = yield* Ref.make(0)
+			const client = HttpClient.make((request) =>
+				Ref.getAndUpdate(requests, (count) => count + 1).pipe(
+					Effect.map((index) => {
+						const status = statuses[Math.min(index, statuses.length - 1)] ?? 200
+						return HttpClientResponse.fromWeb(
+							request,
+							new Response(status === 200 ? history : "{}", { status }),
+						)
+					}),
+				),
+			)
+			const fiber = yield* loadHistory("org_acme:inv-1").pipe(
+				Effect.provideService(MapleSyncHttpClient, client),
+				Effect.result,
+				Effect.forkChild,
+			)
+			yield* TestClock.adjust(HISTORY_RETRY_DELAY)
+			return { result: yield* Fiber.join(fiber), requests: yield* Ref.get(requests) }
+		})
+
+	it.effect("retries a 503 once and returns the transcript the second answer carries", () =>
+		Effect.gen(function* () {
+			const { result, requests } = yield* historyWith([503, 200])
+			expect(requests).toBe(2)
+			expect(result._tag === "Success" ? result.success.cursor : undefined).toBe(3)
+		}),
+	)
+
+	it.effect("gives up after one retry when the session stays unavailable", () =>
+		Effect.gen(function* () {
+			const { result, requests } = yield* historyWith([503])
+			expect(requests).toBe(2)
+			expect(result._tag === "Failure" ? result.failure.message : undefined).toBe(
+				"Couldn't load chat history: 503",
+			)
+		}),
+	)
+
+	it.effect("does not retry a status that will not change, such as 404", () =>
+		Effect.gen(function* () {
+			const { requests } = yield* historyWith([404, 200])
+			expect(requests).toBe(1)
 		}),
 	)
 })

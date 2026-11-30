@@ -73,12 +73,10 @@ const makeRouterLayer = (
 	testDb: TestDb,
 	turns: Array<BeginTurnInput>,
 	auth: Layer.Layer<AuthService, never, Layer.Services<typeof AuthService.layer>> = AuthService.layer,
+	stub: () => Partial<ChatSessionStub> = () => makeStub(turns),
 ) => {
 	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))
-	const workerEnv = Layer.merge(
-		envPorts({}),
-		fakeChatSessionsLayer(() => makeStub(turns)),
-	)
+	const workerEnv = Layer.merge(envPorts({}), fakeChatSessionsLayer(stub))
 	return ChatSessionsRouter.pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -97,8 +95,9 @@ const withHandler = (
 	turns: Array<BeginTurnInput>,
 	body: (handler: (request: Request) => Promise<Response>) => Effect.Effect<void>,
 	auth?: Parameters<typeof makeRouterLayer>[2],
+	stub?: Parameters<typeof makeRouterLayer>[3],
 ) => {
-	const { handler, dispose } = HttpRouter.toWebHandler(makeRouterLayer(testDb, turns, auth), {
+	const { handler, dispose } = HttpRouter.toWebHandler(makeRouterLayer(testDb, turns, auth, stub), {
 		disableLogger: true,
 	})
 	return body((request) => handler(request)).pipe(Effect.ensuring(Effect.promise(dispose)))
@@ -453,6 +452,98 @@ describe("ChatSessionsRouter", () => {
 					assert.strictEqual(turns.length, 0)
 				}),
 			)
+		})
+	})
+
+	describe("history when the Durable Object call fails", () => {
+		/** The Workers runtime marks a DO exception with these flags; the message is its own. */
+		const doError = (message: string, flags: { retryable?: boolean; overloaded?: boolean }) =>
+			Object.assign(new Error(message), flags)
+
+		/** Stubs whose `history` rejects with `failures` in turn, then answers; counts the stubs made. */
+		const failingHistory = (failures: ReadonlyArray<Error>) => {
+			const state = { stubs: 0, calls: 0 }
+			const stub = (): Partial<ChatSessionStub> => {
+				state.stubs += 1
+				return {
+					...makeStub([]),
+					history: () => {
+						const failure = failures[state.calls]
+						state.calls += 1
+						return failure === undefined ? Promise.resolve([]) : Promise.reject(failure)
+					},
+				}
+			}
+			return { state, stub }
+		}
+
+		/** One `GET .../history` as an analyst, answered by `stub`'s sessions. */
+		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
+			Effect.gen(function* () {
+				const result = { status: 0, retryAfter: "", body: "" }
+				yield* withHandler(
+					createTestDb(trackedDbs),
+					[],
+					Effect.fnUntraced(function* (handler) {
+						const response = yield* call(handler, "GET", "/history")
+						result.status = response.status
+						result.retryAfter = response.headers.get("retry-after") ?? ""
+						result.body = yield* Effect.promise(() => response.text())
+					}),
+					signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
+					stub,
+				)
+				return result
+			})
+
+		it.effect("retries a reset the runtime marks retryable once, on a fresh stub", () => {
+			const { state, stub } = failingHistory([
+				doError("Durable Object reset because its code was updated.", { retryable: true }),
+			])
+			return Effect.gen(function* () {
+				const response = yield* readHistory(stub)
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(state.calls, 2)
+				assert.strictEqual(state.stubs, 2)
+			})
+		})
+
+		it.effect(
+			"answers 503 without retrying an overloaded object, and keeps the cause out of the body",
+			() => {
+				const { state, stub } = failingHistory([
+					doError("Durable Object is overloaded. Too many requests queued.", {
+						retryable: true,
+						overloaded: true,
+					}),
+				])
+				return Effect.gen(function* () {
+					const response = yield* readHistory(stub)
+					assert.strictEqual(response.status, 503)
+					assert.strictEqual(response.retryAfter, "1")
+					assert.strictEqual(state.calls, 1)
+					assert.notInclude(response.body, "overloaded")
+				})
+			},
+		)
+
+		it.effect("answers 503 after one retry when the transient failure repeats", () => {
+			const reset = doError("Network connection lost.", { retryable: true })
+			const { state, stub } = failingHistory([reset, reset, reset])
+			return Effect.gen(function* () {
+				const response = yield* readHistory(stub)
+				assert.strictEqual(response.status, 503)
+				assert.strictEqual(state.calls, 2)
+			})
+		})
+
+		it.effect("does not retry a failure the runtime does not mark retryable", () => {
+			const { state, stub } = failingHistory([doError("SQLITE_CORRUPT", {})])
+			return Effect.gen(function* () {
+				const response = yield* readHistory(stub)
+				assert.strictEqual(response.status, 503)
+				assert.strictEqual(state.calls, 1)
+			})
 		})
 	})
 })
