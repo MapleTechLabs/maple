@@ -216,7 +216,7 @@ const runSqlSchema = Schema.Struct({
 	),
 	...WINDOW.fields,
 	limit: P.optionalNumber(
-		`Return at most this many rows (1 to ${MAX_RAW_SQL_RESULT_ROWS}). Without it up to ${MAX_RAW_SQL_RESULT_ROWS} are fetched and the first ${MAX_RENDERED_ROWS} shown.`,
+		`Return at most this many rows (1 to ${MAX_RAW_SQL_RESULT_ROWS}). Without it up to ${MAX_RAW_SQL_RESULT_ROWS} are fetched. Either way at most ${MAX_RENDERED_ROWS} are shown.`,
 	),
 	granularity_seconds: P.optionalNumber(
 		"Value of `$__interval_s`. Auto-computed from the window when omitted.",
@@ -527,7 +527,8 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				),
 			)
 
-			const rendered = rows.slice(0, limit ?? MAX_RENDERED_ROWS)
+			// `limit` only lowers the fetch; the render cap keeps a wide result out of the context.
+			const rendered = rows.slice(0, Math.min(limit ?? MAX_RENDERED_ROWS, MAX_RENDERED_ROWS))
 			const maxCellChars = Math.min(
 				MAX_CELL_CHARS,
 				Math.max(10, Math.round(params.max_cell_chars ?? DEFAULT_CELL_CHARS)),
