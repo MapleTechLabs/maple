@@ -1,7 +1,7 @@
 import { generateKeyPairSync, createHash, randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { EdgeCacheService } from "@maple/cache"
-import { OrgId, UserId } from "@maple/domain/http"
+import { OrganizationWrongRegionError, OrgId, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import {
@@ -27,6 +27,7 @@ import { DeviceCredentialsService } from "@maple/backend/services/auth/DeviceCre
 import { AppAttestTrustAnchor } from "@maple/backend/services/auth/device/app-attest"
 import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
@@ -174,7 +175,24 @@ const edgeCacheStub = Layer.succeed(EdgeCacheService, {
 	rawDelete: () => Effect.void,
 })
 
-const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolean) => {
+/** An instance in the US region serving no organization: every one lives in the EU. */
+const servedInEuOnly = Layer.mock(OrganizationRegionService)({
+	ensureServedHere: (orgId) =>
+		Effect.fail(
+			new OrganizationWrongRegionError({
+				message: "This organization lives in the EU region.",
+				orgId,
+				orgRegion: "eu",
+				region: "us",
+			}),
+		),
+})
+
+const makeHarness = (
+	trustAnchor?: Uint8Array,
+	limited?: (key: string) => boolean,
+	regions?: Layer.Layer<OrganizationRegionService>,
+) => {
 	const testDb = createTestDb(createdDbs)
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const base = Layer.mergeAll(envLive, testDb.layer, edgeCacheStub, AuditLogService.layerMemory)
@@ -222,7 +240,11 @@ const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolea
 		Layer.provide(WarehouseServiceStubLayer),
 		Layer.provide(Phase1ResourceStubsLayer),
 		Layer.provide(TelemetryServiceStubsLayer),
-		Layer.provideMerge(ApiAuthorizationV2Live),
+		Layer.provideMerge(
+			regions === undefined
+				? ApiAuthorizationV2Live
+				: ApiAuthorizationV2Live.pipe(Layer.provide(regions)),
+		),
 		Layer.provideMerge(
 			limited === undefined
 				? ApiV2RateLimiterAllowAllLayer
@@ -381,6 +403,22 @@ const registerAs = (harness: Harness, userId: UserId, key: DeviceKey, roles: Rea
 			)
 		}),
 	)
+
+describe("organization served in another region", () => {
+	it("refuses a session with the organization's region, so the app can switch hosts", async () => {
+		const harness = makeHarness(undefined, undefined, servedInEuOnly)
+		try {
+			const secret = await harness.sessionKey()
+			const response = await harness.send("GET", "/v2/services", { authorization: `Bearer ${secret}` })
+			expect(response.status).toBe(403)
+			expect(response.body.error._tag).toBe("@maple/http/errors/OrganizationWrongRegionError")
+			expect(response.body.error.code).toBe("organization_wrong_region")
+			expect(response.body.error.details).toEqual({ org_region: "eu" })
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
 
 describe("device credential registration", () => {
 	it(
