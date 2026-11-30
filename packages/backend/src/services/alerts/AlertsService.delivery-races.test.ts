@@ -1,0 +1,311 @@
+// SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
+// Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_Buggy*.cfg.
+import { EmailAlertDestinationConfig } from "@maple/domain/http"
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { Array as Arr, Duration, Effect, Fiber } from "effect"
+import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { TestClock } from "effect/testing"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
+import {
+	DEFAULT_CLOCK_EPOCH_MS,
+	adminGrants,
+	alertServices,
+	asOrgId,
+	asUserId,
+	createErrorRateRule,
+	createWebhookDestination,
+	emptyWarehouseRows,
+	insertDeliveryEventRow,
+	makeLayer,
+	makeWarehouseStub,
+	stubEmailService,
+	tracesRow,
+} from "./alerts-service-test-support"
+
+const trackedDbs: TestDb[] = []
+
+afterEach(() => cleanupTestDbs(trackedDbs))
+
+const fixedTime = 1_710_000_500_000
+const INCIDENT_ID = "00000000-0000-4000-8000-000000000501"
+const DELIVERY_KEY = "race-page"
+
+const warehouse = () => makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })
+
+type Alerts = Effect.Success<typeof alertServices>
+
+/** An open incident with one queued trigger page; the rule itself queues nothing. */
+const seedQueuedPage = (
+	testDb: TestDb,
+	suffix: string,
+	destinationOf: (
+		alerts: Alerts,
+		orgId: ReturnType<typeof asOrgId>,
+		userId: ReturnType<typeof asUserId>,
+	) => Effect.Effect<{ readonly id: string }, unknown>,
+) =>
+	Effect.gen(function* () {
+		const alerts = yield* alertServices
+		const orgId = asOrgId(`org_race_${suffix}`)
+		const userId = asUserId(`user_race_${suffix}`)
+		const destination = yield* Effect.orDie(destinationOf(alerts, orgId, userId))
+		const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+		yield* Effect.promise(() =>
+			executeSql(testDb, "update alert_rules set query_spec_json = $1::jsonb where id = $2", [
+				"{}",
+				rule.id,
+			]),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`insert into alert_incidents (
+				   id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+				   severity, status, comparator, threshold, first_triggered_at,
+				   last_triggered_at, dedupe_key, created_at, updated_at
+				 ) values (
+				   $1, $2, $3, $1, 'Rule', 'checkout', 'error_rate', 'critical', 'open',
+				   'gt', 5, now(), now(), $4, now(), now()
+				 )`,
+				[INCIDENT_ID, orgId, rule.id, DELIVERY_KEY],
+			),
+		)
+		yield* Effect.promise(() =>
+			insertDeliveryEventRow(testDb, {
+				id: "00000000-0000-4000-8000-000000000502",
+				orgId,
+				incidentId: INCIDENT_ID,
+				ruleId: rule.id,
+				destinationId: destination.id,
+				deliveryKey: DELIVERY_KEY,
+				eventType: "trigger",
+				attemptNumber: 1,
+				status: "queued",
+				scheduledAt: fixedTime - 10,
+				payloadJson: JSON.stringify({
+					eventType: "trigger",
+					incidentId: INCIDENT_ID,
+					incidentStatus: "open",
+					dedupeKey: DELIVERY_KEY,
+					observed: { value: 9, sampleCount: 10 },
+				}),
+			}),
+		)
+		return alerts
+	})
+
+const emailDestination = (
+	alerts: Alerts,
+	orgId: ReturnType<typeof asOrgId>,
+	userId: ReturnType<typeof asUserId>,
+) =>
+	alerts.createDestination(
+		orgId,
+		userId,
+		adminGrants,
+		new EmailAlertDestinationConfig({
+			type: "email",
+			name: "On-call inbox",
+			enabled: true,
+			memberUserIds: ["user_ops", "user_oncall", "user_lead"],
+		}),
+	)
+
+describe("AlertsService delivery races", () => {
+	it.effect("an email that outlasts its lease reaches each member once", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<string> = []
+		// The email provider is slow: each member's send takes 14s, three members in a row.
+		const slowEmail = {
+			...stubEmailService(),
+			send: (to: string) =>
+				Effect.sleep(Duration.seconds(14)).pipe(Effect.andThen(Effect.sync(() => sent.push(to)))),
+		}
+		// A second instance (its own workerId) that drains on the same database and clock.
+		const otherWorkerTick = Effect.flatMap(alertServices, (alerts) => alerts.runSchedulerTick()).pipe(
+			Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)),
+		)
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* seedQueuedPage(testDb, "lease", emailDestination)
+			const first = yield* Effect.forkChild(alerts.runSchedulerTick())
+			// One second at a time, so the first worker claims early in its tick (about 4s in, after
+			// evaluating) and is still emailing its last member (until about 46s) when its lease ends.
+			yield* Effect.forEach(Arr.range(1, 40), () => TestClock.adjust(Duration.seconds(1)))
+			const second = yield* Effect.forkChild(otherWorkerTick)
+			yield* Effect.forEach(Arr.range(1, 120), () => TestClock.adjust(Duration.seconds(1)))
+			yield* Fiber.join(first)
+			yield* Fiber.join(second)
+			assert.deepStrictEqual(
+				Arr.sort(sent, (a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+				["lead@acme.test", "oncall@acme.test", "ops@acme.test"],
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
+	})
+
+	it.effect("a page whose success write fails once is not sent again", () => {
+		const testDb = createTestDb(trackedDbs)
+		let sends = 0
+		const fetchImpl = (async () => {
+			sends += 1
+			return new Response("ok", { status: 200 })
+		}) as typeof fetch
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* seedQueuedPage(testDb, "finalize", createWebhookDestination)
+			// A transient blip: the first success write for the page is refused, later ones go through.
+			// A sequence survives the aborted statement, so the refusal happens exactly once.
+			yield* Effect.promise(() => executeSql(testDb, "CREATE SEQUENCE race_refusals", []))
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION refuse_race_success_once() RETURNS trigger AS $$
+					 BEGIN
+					   IF NEW.delivery_key = '${DELIVERY_KEY}' AND NEW.status = 'success'
+					      AND nextval('race_refusals') = 1 THEN
+					     RAISE EXCEPTION 'delivery write refused';
+					   END IF;
+					   RETURN NEW;
+					 END $$ LANGUAGE plpgsql`,
+					[],
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE TRIGGER refuse_race_success_once BEFORE UPDATE ON alert_delivery_events
+					 FOR EACH ROW EXECUTE FUNCTION refuse_race_success_once()`,
+					[],
+				),
+			)
+			yield* alerts.runSchedulerTick()
+			// Past the longest retry backoff (15 min), with the incident still open.
+			yield* TestClock.adjust(Duration.minutes(20))
+			yield* alerts.runSchedulerTick()
+			assert.strictEqual(sends, 1)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })))
+	})
+
+	it.effect("a page sent while a flap-suppressed incident resolves gets its all-clear", () => {
+		const testDb = createTestDb(trackedDbs)
+		const metricRows = (errorRate: number) => [
+			tracesRow({
+				count: 200,
+				avgDuration: 40,
+				p50Duration: 20,
+				p95Duration: 120,
+				p99Duration: 240,
+				errorRate,
+				satisfiedCount: 180,
+				toleratingCount: 10,
+				apdexScore: 0.925,
+			}),
+		]
+		const events: Array<string> = []
+		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+			events.push(new Headers(init?.headers).get("x-maple-event-type") ?? "unknown")
+			return new Response("ok", { status: 200 })
+		}) as typeof fetch
+		// Armed for one evaluation: a second worker drains the waiting page after this tick read
+		// the incident (still "told nobody") and before it resolves it.
+		let interleave: Effect.Effect<void> | null = null
+		const state = { tracesAggregateRows: metricRows(10) }
+		const stub: WarehouseQueryServiceApi = makeWarehouseStub({
+			get tracesAggregateRows() {
+				return state.tracesAggregateRows
+			},
+			beforeQuery: () => {
+				const run = interleave
+				interleave = null
+				return run ?? Effect.void
+			},
+		})
+		const otherWorkerTick = Effect.flatMap(alertServices, (alerts) => alerts.runSchedulerTick()).pipe(
+			Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })),
+			Effect.orDie,
+			Effect.asVoid,
+		)
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_race_flap")
+			const userId = asUserId("user_race_flap")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			// Two breaching checks open the incident.
+			yield* alerts.runSchedulerTick()
+			yield* TestClock.adjust(Duration.minutes(1))
+			yield* alerts.runSchedulerTick()
+			const incident = yield* Effect.promise(() =>
+				queryFirstRow<{ id: string; ruleId: string }>(
+					testDb,
+					`select id, rule_id as "ruleId" from alert_incidents where org_id = $1 and status = 'open'`,
+					[orgId],
+				),
+			)
+			assert.isDefined(incident)
+			const incidentId = incident?.id ?? ""
+			// Make it a flap reopen that paged nobody: an inherited anchor, nothing delivered.
+			yield* Effect.promise(() =>
+				executeSql(testDb, "delete from alert_delivery_events where incident_id = $1", [incidentId]),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"update alert_incidents set last_delivered_event_type = null, last_notified_at = $2 where id = $1",
+					[incidentId, new Date(DEFAULT_CLOCK_EPOCH_MS - 600_000)],
+				),
+			)
+			state.tracesAggregateRows = metricRows(0.5)
+			yield* TestClock.adjust(Duration.minutes(1))
+			yield* alerts.runSchedulerTick()
+			// A page for the still-open incident (an escalation step, say) waits to go out.
+			const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+			yield* Effect.promise(() =>
+				insertDeliveryEventRow(testDb, {
+					id: "00000000-0000-4000-8000-000000000503",
+					orgId,
+					incidentId,
+					ruleId: incident?.ruleId ?? "",
+					destinationId: destination.id,
+					deliveryKey: "flap-page",
+					eventType: "trigger",
+					attemptNumber: 1,
+					status: "queued",
+					scheduledAt: now,
+					payloadJson: JSON.stringify({
+						eventType: "trigger",
+						incidentId,
+						incidentStatus: "open",
+						dedupeKey: "flap-page",
+						observed: { value: 9, sampleCount: 10 },
+					}),
+				}),
+			)
+			events.length = 0
+			yield* TestClock.adjust(Duration.minutes(1))
+			interleave = otherWorkerTick
+			yield* alerts.runSchedulerTick()
+			yield* TestClock.adjust(Duration.minutes(1))
+			yield* alerts.runSchedulerTick()
+			const status = yield* Effect.promise(() =>
+				queryFirstRow<{ status: string }>(
+					testDb,
+					"select status from alert_incidents where id = $1",
+					[incidentId],
+				),
+			)
+			assert.strictEqual(status?.status, "resolved")
+			assert.deepStrictEqual(events, ["trigger", "resolve"])
+		}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: fetchImpl })))
+	})
+})
