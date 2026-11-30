@@ -88,6 +88,10 @@ Depth comes from surfaces and the hairline. The only shadows are tokens, colour 
 | `shadow-key`                                      | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
 | `inset-shadow-highlight` / `inset-shadow-pressed` | A filled button at rest / pressed                                     |
 
+A filled button (`default`, `destructive`) carries `before:bg-sheen`: the `--fill-sheen` gradient,
+a faint light falling from the top edge. It drops when the button is pressed or disabled. Nothing
+else takes a gradient fill.
+
 Corners come from the radius scale (`maple/no-arbitrary-radius`). A fill inset 1px inside a
 bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` inside `rounded-lg`.
 `rounded-2xs` (1px) is for hairline bars, `rounded-dot` for service and severity dots.
@@ -136,7 +140,8 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
   borderless control takes the solid ring). No other ring alpha (`maple/focus-ring`).
 - A tone's washes and edges use its alpha steps, never a `/NN` under 50
   (`maple/tone-alpha-steps`): `-a1` a faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4`
-  a strong edge. A toned box takes its tone's edge, not the grey hairline:
+  a strong edge. The steps run lighter in dark (`--tone-a1`..`--tone-a3`), where a saturated
+  tone mixed into a dark card turns muddy at the light theme's strength. A toned box takes its tone's edge, not the grey hairline:
   `bg-severity-error-a2 border-severity-error-a3`. Tones: `primary`, `destructive`, `success`,
   `warning`, `info`, `severity-*`.
 
