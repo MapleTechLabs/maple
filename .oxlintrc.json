@@ -50,6 +50,7 @@
 		"maple/no-raw-tool-layer": "error",
 		"maple/no-react-use-effect": "error",
 		"maple/no-record-string-any": "error",
+		"maple/no-throw-in-effect": "error",
 		"maple/no-try-catch": "error",
 		"maple/no-yield-in-loop": "error",
 		"maple/no-date-parse": "error",
@@ -243,6 +244,7 @@
 				"maple/no-effect-die": "off",
 				"maple/no-effect-or-die": "off",
 				"maple/no-yield-in-loop": "off",
+				"maple/no-throw-in-effect": "off",
 				"maple/no-try-catch": "off",
 				"typescript/no-non-null-assertion": "off"
 			}
@@ -326,6 +328,7 @@
 			"rules": {
 				"maple/no-effect-or-die": "off",
 				"maple/no-yield-in-loop": "off",
+				"maple/no-throw-in-effect": "off",
 				"maple/no-try-catch": "off",
 				"typescript/no-non-null-assertion": "off"
 			}

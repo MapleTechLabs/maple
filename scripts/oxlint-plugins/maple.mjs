@@ -218,7 +218,13 @@ const NO_TRY_CATCH_MESSAGE =
 const NO_YIELD_IN_LOOP_MESSAGE =
 	"Do not `yield*` inside a `for`/`while` loop in Effect code. Use `Effect.forEach(items, f, { discard: true })` for sequential iteration (it stops at the first failure like the loop did, and says so), add `concurrency` when the steps are independent, and `Effect.iterate`/`Effect.loop`/`Effect.whileLoop` or recursion for a stateful loop."
 
-const LOOP_TYPES = new Set(["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"])
+const LOOP_TYPES = new Set([
+	"ForStatement",
+	"ForOfStatement",
+	"ForInStatement",
+	"WhileStatement",
+	"DoWhileStatement",
+])
 const FUNCTION_TYPES = new Set(["FunctionExpression", "FunctionDeclaration", "ArrowFunctionExpression"])
 const EFFECT_GEN_MEMBERS = new Set(["gen", "fn", "fnUntraced"])
 
@@ -243,7 +249,10 @@ const isEffectGenCallee = (callee) => {
 const noYieldInLoop = {
 	meta: {
 		type: "suggestion",
-		docs: { description: "Disallow `yield*` inside loops in Effect generators; use Effect's iteration combinators." },
+		docs: {
+			description:
+				"Disallow `yield*` inside loops in Effect generators; use Effect's iteration combinators.",
+		},
 		messages: { noYieldInLoop: NO_YIELD_IN_LOOP_MESSAGE },
 	},
 	create(context) {
@@ -259,6 +268,75 @@ const noYieldInLoop = {
 					const call = current.parent
 					if (call?.type !== "CallExpression" || !isEffectGenCallee(call.callee)) return
 					context.report({ node, messageId: "noYieldInLoop" })
+					return
+				}
+			},
+		}
+	},
+}
+
+const NO_THROW_IN_EFFECT_MESSAGE =
+	"Do not `throw` in Effect code. A throw inside `Effect.gen` or an `Effect.sync`/`map`/`flatMap` callback becomes a defect: untyped, unhandleable, and invisible in the signature. Return `yield* new MyError(...)` (or `Effect.fail`) with a namespaced `Schema.TaggedError`. Wrapping a throwing API is what `Effect.try({ try, catch })` is for, and a throw inside its `try` is allowed."
+
+const EFFECT_MODULES = new Set(["Effect", "Layer", "Stream", "Schedule", "STM"])
+const TRY_MEMBERS = new Set(["try", "tryPromise"])
+
+/** `<Module>.<member>` where Module is an Effect data type namespace. */
+const effectMember = (callee) =>
+	callee?.type === "MemberExpression" &&
+	!callee.computed &&
+	callee.object.type === "Identifier" &&
+	EFFECT_MODULES.has(callee.object.name) &&
+	callee.property.type === "Identifier"
+		? callee.property.name
+		: undefined
+
+/**
+ * The function a `throw` belongs to is Effect code when it is a generator handed to
+ * `Effect.gen`/`Effect.fn`/`Effect.fnUntraced` (or the call `Effect.fn("name")` returns), or a
+ * callback passed straight to an Effect-namespace function. `Effect.try`/`tryPromise` are exempt:
+ * their `catch` turns the throw into a typed failure.
+ */
+const isEffectCode = (fn) => {
+	const parent = fn.parent
+	if (parent?.type === "CallExpression" && parent.arguments.includes(fn)) {
+		const callee = parent.callee
+		if (fn.generator) {
+			const target = callee.type === "CallExpression" ? callee.callee : callee
+			const member = effectMember(target)
+			return member === "gen" || member === "fn" || member === "fnUntraced"
+		}
+		const member = effectMember(callee)
+		return member !== undefined && !TRY_MEMBERS.has(member)
+	}
+	// `Effect.sync({ ... })`-style option objects: `{ try, catch }` stays exempt, other keys do not.
+	if (parent?.type === "Property" && parent.value === fn && parent.parent?.type === "ObjectExpression") {
+		const call = parent.parent.parent
+		if (call?.type !== "CallExpression" || !call.arguments.includes(parent.parent)) return false
+		const member = effectMember(call.callee)
+		return member !== undefined && !TRY_MEMBERS.has(member) && !fn.generator
+	}
+	return false
+}
+
+const FUNCTION_TYPES_FOR_THROW = new Set([
+	"FunctionExpression",
+	"FunctionDeclaration",
+	"ArrowFunctionExpression",
+])
+
+const noThrowInEffect = {
+	meta: {
+		type: "problem",
+		docs: { description: "Disallow `throw` inside Effect generators and Effect callbacks." },
+		messages: { noThrowInEffect: NO_THROW_IN_EFFECT_MESSAGE },
+	},
+	create(context) {
+		return {
+			ThrowStatement(node) {
+				for (let current = node.parent; current; current = current.parent) {
+					if (!FUNCTION_TYPES_FOR_THROW.has(current.type)) continue
+					if (isEffectCode(current)) context.report({ node, messageId: "noThrowInEffect" })
 					return
 				}
 			},
@@ -602,6 +680,7 @@ export default {
 		"no-react-use-effect": noReactUseEffect,
 		"no-record-string-any": noRecordStringAny,
 		"no-throwing-live-row-decode": noThrowingLiveRowDecode,
+		"no-throw-in-effect": noThrowInEffect,
 		"no-try-catch": noTryCatch,
 		"no-yield-in-loop": noYieldInLoop,
 	},
