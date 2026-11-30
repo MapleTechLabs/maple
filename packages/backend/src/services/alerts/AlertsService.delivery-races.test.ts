@@ -1,8 +1,13 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
 // Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_Buggy*.cfg.
-import { EmailAlertDestinationConfig, WebhookAlertDestinationConfig } from "@maple/domain/http"
+import {
+	AlertIncidentId,
+	EmailAlertDestinationConfig,
+	WebhookAlertDestinationConfig,
+} from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Fiber } from "effect"
+import { Array as Arr, Duration, Effect, Fiber, Schema } from "effect"
+import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { TestClock } from "effect/testing"
 import {
@@ -327,5 +332,102 @@ describe("AlertsService delivery races", () => {
 				assert.deepStrictEqual(events, ["/escalation trigger", "/escalation resolve"])
 			}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: fetchImpl })))
 		},
+	)
+})
+
+describe("AlertsService hand resolve of an incident that told nobody", () => {
+	const incidentId = "00000000-0000-4000-8000-000000000511"
+	const dana: AlertIncidentActor = { userId: asUserId("user_dana"), name: "Dana Kim", source: "web" }
+
+	/** A flap reopen that paged nobody, with an escalation page to another webhook that may have landed. */
+	const run = (pageLanded: boolean) => {
+		const testDb = createTestDb(trackedDbs)
+		const events: Array<string> = []
+		const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const target = new URL(input instanceof Request ? input.url : input).pathname
+			events.push(`${target} ${new Headers(init?.headers).get("x-maple-event-type") ?? "unknown"}`)
+			return new Response("ok", { status: 200 })
+		}) as typeof fetch
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* alertServices
+			const orgId = asOrgId(`org_hand_flap_${pageLanded}`)
+			const userId = asUserId(`user_hand_flap_${pageLanded}`)
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const escalationTarget = yield* alerts.createDestination(
+				orgId,
+				userId,
+				adminGrants,
+				new WebhookAlertDestinationConfig({
+					type: "webhook",
+					name: "Escalation webhook",
+					enabled: true,
+					url: "https://example.com/escalation",
+					signingSecret: "webhook-secret",
+				}),
+			)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`insert into alert_incidents (
+					   id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+					   severity, status, comparator, threshold, first_triggered_at,
+					   last_triggered_at, dedupe_key, last_delivered_event_type, last_notified_at,
+					   created_at, updated_at
+					 ) values (
+					   $1, $2, $3, $1, 'Rule', '__total__', 'error_rate', 'critical', 'open',
+					   'gt', 5, $4, $4, 'hand-flap', null, $5, $4, $4
+					 )`,
+					[
+						incidentId,
+						orgId,
+						rule.id,
+						new Date(fixedTime - 120_000),
+						new Date(fixedTime - 600_000),
+					],
+				),
+			)
+			if (pageLanded) {
+				// Landed at the provider; the worker has not yet stamped the incident.
+				yield* Effect.promise(() =>
+					insertDeliveryEventRow(testDb, {
+						id: "00000000-0000-4000-8000-000000000512",
+						orgId,
+						incidentId,
+						ruleId: rule.id,
+						destinationId: escalationTarget.id,
+						deliveryKey: "hand-flap-page",
+						eventType: "trigger",
+						attemptNumber: 1,
+						status: "success",
+						scheduledAt: fixedTime - 1_000,
+						payloadJson: JSON.stringify({
+							eventType: "trigger",
+							incidentId,
+							dedupeKey: "hand-flap",
+						}),
+					}),
+				)
+			}
+			events.length = 0
+			yield* alerts.resolveIncident(orgId, Schema.decodeSync(AlertIncidentId)(incidentId), dana)
+			yield* TestClock.adjust(Duration.minutes(1))
+			yield* alerts.runSchedulerTick()
+			return events
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })))
+	}
+
+	it.effect("sends the all-clear only where a page landed before the resolve", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* run(true), ["/escalation resolve"])
+		}),
+	)
+
+	it.effect("sends no all-clear when no page went out", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* run(false), [])
+		}),
 	)
 })
