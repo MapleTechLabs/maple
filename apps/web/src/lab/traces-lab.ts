@@ -4,7 +4,8 @@ import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import type { PageContext } from "../page/contract"
-import { WaitDurationDebounce, WaitSpanSearchDebounce } from "../page/traces/list/command"
+import { CompleteReloadSpin, WaitDurationDebounce, WaitSpanSearchDebounce } from "../page/traces/list/command"
+import { AutocompleteLookup } from "../page/kit/autocomplete-lookups"
 import type { Search } from "../page/traces/list/derive"
 import { Message as TracesMessage } from "../page/traces/list/message"
 import { Model as TracesModel, type TraceRow, type TracesFacets } from "../page/traces/list/model"
@@ -95,23 +96,67 @@ const FACETS: TracesFacets = {
 	durationStats: { minDurationMs: 2, maxDurationMs: 1240, p50DurationMs: 95, p95DurationMs: 655 },
 }
 
-/** The fixture rows the API would answer the search with. */
-const matching = (search: Search): ReadonlyArray<TraceRow> => {
+/** A value list filter: none set matches every row. */
+const included = (values: ReadonlyArray<string> | undefined, value: string | null): boolean =>
+	values === undefined || values.length === 0 || (value !== null && values.includes(value))
+
+const excluded = (values: ReadonlyArray<string> | undefined, value: string | null): boolean =>
+	value !== null && values !== undefined && values.includes(value)
+
+const methodOf = (row: TraceRow): string | null =>
+	Arr.findFirst(["GET", "POST"], (method) => Str.startsWith(`${method} `)(row.rootSpanName)).pipe(
+		Option.getOrNull,
+	)
+
+const spanNameMatches = (search: Search, row: TraceRow): boolean => {
 	const names = search.spanNames ?? []
-	const isContains = search.spanNameMatchMode === "contains"
-	return Arr.filter(
-		ROWS,
-		(row) =>
-			(names.length === 0 ||
-				Arr.some(names, (name) =>
-					isContains
-						? Str.includes(Str.toLowerCase(name))(Str.toLowerCase(row.rootSpanName))
-						: row.rootSpanName === name,
-				)) &&
-			(search.services === undefined || Arr.some(search.services, (s) => row.services.includes(s))) &&
-			(search.hasError !== true || row.hasError),
+	return (
+		names.length === 0 ||
+		Arr.some(names, (name) =>
+			search.spanNameMatchMode === "contains"
+				? Str.includes(Str.toLowerCase(name))(Str.toLowerCase(row.rootSpanName))
+				: row.rootSpanName === name,
+		)
 	)
 }
+
+/** The fixture rows the API would answer the search with: the rail's filters, both polarities. */
+const matching = (search: Search): ReadonlyArray<TraceRow> =>
+	Arr.filter(ROWS, (row) => {
+		const service = row.services[0] ?? null
+		const status = row.httpStatusCode === null ? null : String(row.httpStatusCode)
+		return (
+			spanNameMatches(search, row) &&
+			!excluded(search.excludedSpanNames, row.rootSpanName) &&
+			included(search.services, service) &&
+			!excluded(search.excludedServices, service) &&
+			included(search.httpMethods, methodOf(row)) &&
+			!excluded(search.excludedHttpMethods, methodOf(row)) &&
+			included(search.httpStatusCodes, status) &&
+			!excluded(search.excludedHttpStatusCodes, status) &&
+			included(search.deploymentEnvs, "production") &&
+			!excluded(search.excludedDeploymentEnvs, "production") &&
+			(search.hasError !== true || row.hasError) &&
+			(search.minDurationMs === undefined || row.durationMs >= search.minDurationMs) &&
+			(search.maxDurationMs === undefined || row.durationMs <= search.maxDurationMs)
+		)
+	})
+
+/** Attribute keys the advanced filter suggests; its values come from the facets. */
+const lookupKeysOf = (lookup: AutocompleteLookup): Array<string> => {
+	switch (lookup) {
+		case "spanAttributeKeys":
+			return ["http.route", "http.request.method", "user.id", "checkout.cart_id"]
+		case "resourceAttributeKeys":
+			return ["service.version", "deployment.environment.name"]
+		default:
+			return []
+	}
+}
+
+const decodeLookupArgs = Schema.decodeUnknownOption(
+	Schema.Struct({ key: Schema.String, lookup: AutocompleteLookup }),
+)
 
 /** Answers the reads a step asked for from the fixtures, as the API would. */
 const answer = (model: TracesModel, commands: ReadonlyArray<TracesCommand>): TracesModel =>
@@ -152,18 +197,32 @@ const answer = (model: TracesModel, commands: ReadonlyArray<TracesCommand>): Tra
 						result: Result.succeed({ traces: { status: "present", lastSeenMs: NOW } }),
 					}),
 				)
+			case "FetchTracesAdvancedLookup":
+				return Option.match(decodeLookupArgs(command.args), {
+					onNone: () => current,
+					onSome: ({ key, lookup }) =>
+						step(
+							TracesMessage.CompletedAdvancedLookup({
+								key,
+								lookup,
+								result: Result.succeed({ keys: lookupKeysOf(lookup) }),
+							}),
+						),
+				})
 			default:
 				return current
 		}
 	})
 
-/** The kit's own commands and the page's debounces; every API read is answered above. */
+/** The kit's own commands, the page's debounces and its reload spin; every API read is answered above. */
 const local = (commands: ReadonlyArray<TracesCommand> | undefined) => [
 	...keepLocal(commands),
 	...Arr.filter(
 		commands ?? [],
 		(command) =>
-			command.name === WaitSpanSearchDebounce.name || command.name === WaitDurationDebounce.name,
+			command.name === WaitSpanSearchDebounce.name ||
+			command.name === WaitDurationDebounce.name ||
+			command.name === CompleteReloadSpin.name,
 	),
 ]
 

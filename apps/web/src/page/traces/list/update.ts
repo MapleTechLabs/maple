@@ -4,7 +4,7 @@ import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { Array as Arr, Option, Result } from "effect"
 import { AsyncData, Command } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
-import { requestKey } from "@maple/views/data/request-key"
+import { encodeJson, requestKey } from "@maple/views/data/request-key"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
 import type { Resources } from "../../../platform/resources"
 import { AppRoute, hrefOf } from "../../../route"
@@ -218,8 +218,8 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 		durationDraftVersion: 0,
 		spanSearch: {
 			text: spanSearchTextOf(route.search),
+			sentHref: null,
 			version: 0,
-			sent: spanSearchTextOf(route.search),
 		},
 		refreshVersion: 0,
 		isReloading: false,
@@ -270,10 +270,23 @@ export const preload = (route: { readonly search: Search }, context: PageContext
 	return pickCommands(requestAll(model, context, window, "Load"), [FetchFacets.name])
 }
 
-/** The URL's search text, unless it is the box's own debounced text echoing back mid-typing. */
-const syncedSpanSearch = (current: Model["spanSearch"], search: Search): Model["spanSearch"] => {
-	const text = spanSearchTextOf(search)
-	return text === current.sent ? current : { text, version: current.version + 1, sent: text }
+const spanFilterOf = (search: Search) =>
+	encodeJson([search.spanNames ?? [], search.spanNameMatchMode ?? null])
+
+/**
+ * A route change that leaves the root span filter alone keeps the box, and its pending pause then
+ * applies over the new search. The box's own URL arriving keeps text typed since. Anything else
+ * (a rail pick, a removed chip, a saved view) shows the URL's text and cancels the pause.
+ */
+const syncedSpanSearch = (
+	current: Model["spanSearch"],
+	previous: Search,
+	route: Search,
+): Model["spanSearch"] => {
+	const href = searchHref(route)
+	if (current.sentHref === href) return { ...current, sentHref: null }
+	if (spanFilterOf(route) === spanFilterOf(previous)) return current
+	return { text: spanSearchTextOf(route), version: current.version + 1, sentHref: null }
 }
 
 const routed = (model: Model, route: { readonly search: Search }, context: PageContext): Return => {
@@ -287,7 +300,7 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 		...model,
 		search: route.search,
 		durationDraft: isSameDuration ? model.durationDraft : durationDraftOf(route.search),
-		spanSearch: syncedSpanSearch(model.spanSearch, route.search),
+		spanSearch: syncedSpanSearch(model.spanSearch, model.search, route.search),
 	}
 	const resolve = (): Return => ({
 		model: next,

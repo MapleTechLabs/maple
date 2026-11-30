@@ -8,7 +8,7 @@ import type { Facet, Message, SortKey } from "./message"
 import type { Model } from "./model"
 import { clearedWhereClause, withDuration, withSpanSearch } from "./search-edits"
 import { editFacet, excludedValue, type FacetLists, onlyValue, toggledValue } from "../../kit/facets"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 
 /** A facet's include param and its excluded twin. */
 const paramsOf = (facet: Facet) => ({ include: facet, exclude: excludedOf(facet) })
@@ -18,7 +18,7 @@ const paramsOf = (facet: Facet) => ({ include: facet, exclude: excludedOf(facet)
 type Return = PageReturn<Model, Message>
 type Payload<Tag extends Message["_tag"]> = Omit<Extract<Message, { _tag: Tag }>, "_tag">
 
-/** Picking root span names in the rail replaces a typed `contains` search: the names match exactly. */
+/** Picking root span names in the rail replaces a typed `contains` search: the names match exactly. Excluding keeps it. */
 const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => FacetLists): Search =>
 	facet === "spanNames" && search.spanNameMatchMode === "contains"
 		? editFacet({ ...search, spanNames: undefined, spanNameMatchMode: undefined }, paramsOf(facet), edit)
@@ -60,7 +60,7 @@ export const sidebarHandlers = (model: Model) => ({
 	ClickedExcludeFacetOption: ({ facet, name }: { facet: Facet; name: string }): Return =>
 		navigate(
 			model,
-			facetEdit(model.search, facet, (lists) => excludedValue(lists, name)),
+			editFacet(model.search, paramsOf(facet), (lists) => excludedValue(lists, name)),
 		),
 	// Keeps only the absolute bounds here, dropping a relative preset.
 	ClickedClearSidebarFilters: (): Return =>
@@ -84,13 +84,9 @@ export const sidebarHandlers = (model: Model) => ({
 	ElapsedSpanSearchDebounce: ({ version }: Payload<"ElapsedSpanSearchDebounce">): Return => {
 		if (version !== model.spanSearch.version) return { model }
 		const next = withSpanSearch(model.search, model.spanSearch.text)
-		return next === model.search
-			? { model }
-			: navigate(
-					{ ...model, spanSearch: { ...model.spanSearch, sent: Str.trim(model.spanSearch.text) } },
-					next,
-					true,
-				)
+		if (next === model.search) return { model }
+		const sentHref = hrefOf(AppRoute.Traces({ search: next }))
+		return navigate({ ...model, spanSearch: { ...model.spanSearch, sentHref } }, next, true)
 	},
 	CommittedDurationDraft: (): Return =>
 		commitDraft({ ...model, durationDraftVersion: model.durationDraftVersion + 1 }),

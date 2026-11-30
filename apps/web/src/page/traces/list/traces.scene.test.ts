@@ -416,6 +416,49 @@ describe("traces span name search", () => {
 		)
 	})
 
+	test("a rail pick inside the pause cancels the typed text instead of being undone by it", () => {
+		const typed = pageUpdate(loaded(page(3)), Message.ChangedSpanSearch({ text: "checkout" }))
+		const picked = routeChanged(typed.model, { search: { spanNames: ["GET /cart"] } }, context)
+		expect(picked.model.spanSearch.text).toBe("")
+		const late = pageUpdate(
+			picked.model,
+			Message.ElapsedSpanSearchDebounce({ version: typed.model.spanSearch.version }),
+		)
+		expect(late.outMessage).toBeUndefined()
+	})
+
+	test("a pause pending across another filter applies over it", () => {
+		const typed = pageUpdate(loaded(page(3)), Message.ChangedSpanSearch({ text: "checkout" }))
+		const errored = routeChanged(typed.model, { search: { hasError: true } }, context)
+		const elapsed = pageUpdate(
+			errored.model,
+			Message.ElapsedSpanSearchDebounce({ version: errored.model.spanSearch.version }),
+		)
+		expect(elapsed.outMessage).toEqual(
+			PageOutMessage.RequestedNavigation({
+				url: tracesHref({ hasError: true, spanNames: ["checkout"], spanNameMatchMode: "contains" }),
+				isReplace: true,
+			}),
+		)
+	})
+
+	test("excluding a root span keeps the typed search", () => {
+		const model = windowed({ spanNames: ["checkout"], spanNameMatchMode: "contains" })
+		expect(
+			pageUpdate(model, Message.ClickedExcludeFacetOption({ facet: "spanNames", name: "GET /health" }))
+				.outMessage,
+		).toEqual(
+			PageOutMessage.RequestedNavigation({
+				url: tracesHref({
+					spanNames: ["checkout"],
+					spanNameMatchMode: "contains",
+					excludedSpanNames: ["GET /health"],
+				}),
+				isReplace: false,
+			}),
+		)
+	})
+
 	test("picking a root span in the rail replaces the typed search with an exact match", () => {
 		const model = windowed({ spanNames: ["checkout"], spanNameMatchMode: "contains" })
 		expect(
