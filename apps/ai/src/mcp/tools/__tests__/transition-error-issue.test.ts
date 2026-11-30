@@ -38,6 +38,12 @@ describe("transition_error_issue moves", () => {
 		expect((await movesFor("regressed", "in_review")).result.via).toBe("in_progress")
 	})
 
+	it("does not claim an issue that is already in review", async () => {
+		const { moves, result } = await movesFor("in_review", "in_review")
+		expect(moves).toEqual([{ to: "in_review", note: "fix in PR #12" }])
+		expect(result).toEqual({ issue: "in_review" })
+	})
+
 	it("makes a legal move directly", async () => {
 		const { moves, result } = await movesFor("in_progress", "in_review")
 		expect(moves).toEqual([{ to: "in_review", note: "fix in PR #12" }])

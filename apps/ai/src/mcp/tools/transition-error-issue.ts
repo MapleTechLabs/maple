@@ -72,6 +72,7 @@ export const moveThroughClaim =
  * straight from `triage` or `todo`. Such a move steps through the claim instead of failing.
  */
 export const claimStep = (from: WorkflowState, to: WorkflowState): "in_progress" | undefined =>
+	from !== to &&
 	to === "in_review" &&
 	!WORKFLOW_TRANSITIONS[from].includes(to) &&
 	WORKFLOW_TRANSITIONS[from].includes("in_progress") &&
