@@ -189,7 +189,8 @@ export const init = (route: AppRoute, key: string, inputs: Inputs): Option.Optio
 		: AppRoute.matchOrElse<Option.Option<Step>>(
 				route,
 				{
-					CliLogin: ({ search }) => fresh(key, CliLogin.init(search.user_code), toCliLogin),
+					CliLogin: ({ search }) =>
+						fresh(key, CliLogin.init(search.user_code, search.region), toCliLogin),
 					McpAuthorize: ({ search }) =>
 						fresh(key, McpAuthorize.init(search.request_id), toMcpAuthorize),
 					QuickStart: ({ search }) =>

@@ -1,9 +1,8 @@
 import type { AlertSeverity } from "@maple/domain/http"
-import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
+import type { Tone } from "@maple/ui/lib/tone"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
-import { statusDot } from "@maple/views/ui/status-dot"
+import { statusLabel } from "@maple/views/ui/status-label"
 
 const TONE_BY_SEVERITY = new Map<AlertSeverity, "warn" | "crit">([
 	["warning", "warn"],
@@ -36,7 +35,7 @@ const STATUS_TONE = new Map<AlertStatusState, { tone: Tone; strong?: boolean; la
 	["disabled", { tone: "neutral", label: "Disabled" }],
 	["resolved", { tone: "done", label: "Resolved" }],
 	["pending", { tone: "warn", label: "Pending" }],
-	["error", { tone: "warn", strong: true, label: "Error" }],
+	["error", { tone: "crit", strong: true, label: "Error" }],
 	["stale", { tone: "warn", label: "Stale" }],
 	["no-data", { tone: "neutral", label: "No data" }],
 	["held", { tone: "warn", label: "Waiting on data" }],
@@ -48,17 +47,9 @@ export const alertStatusBadge = <M>(
 	options: Readonly<{ label?: string; className?: string }> = {},
 ): Html => {
 	const meta = STATUS_TONE.get(state) ?? { tone: "neutral", label: state }
-	return h.span(
-		[
-			h.Class(
-				cn(
-					"inline-flex items-center gap-1.5 text-xs",
-					TONE_TEXT[meta.tone],
-					meta.strong === true && "font-medium",
-					options.className,
-				),
-			),
-		],
-		[statusDot(h, { tone: meta.tone }), h.span([], [options.label ?? meta.label])],
+	return statusLabel(
+		h,
+		{ tone: meta.tone, strong: meta.strong, className: options.className },
+		options.label ?? meta.label,
 	)
 }

@@ -29,6 +29,7 @@ import { canRemove } from "./update"
 import { typographyClass } from "@maple/views/ui/typography"
 import { hstack } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
+import { statusBadge } from "../../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -82,12 +83,7 @@ const emailRow = (h: H, model: Model, user: AccountUser, address: AccountEmail):
 			tableCell(h, [
 				hstack(h, { gap: "1.5" }, [
 					...(isPrimary ? [badge(h, { variant: "secondary" }, ["Primary"])] : []),
-					address.isVerified
-						? badge(h, { variant: "outline", className: "gap-1" }, [
-								icon(h, "CircleCheckIcon", { size: 12 }),
-								"Verified",
-							])
-						: badge(h, { variant: "meta" }, ["Unverified"]),
+					statusBadge(h, address.isVerified ? "verified" : "unverified"),
 				]),
 			]),
 			tableCell(h, [

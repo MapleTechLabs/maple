@@ -1,9 +1,11 @@
-import { Effect, Redacted, Schema, String as Str } from "effect"
+import { MapleRegion } from "@maple/domain/organization-regions"
+import { Effect, Option, Redacted, Schema, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { defineTaggedUnion } from "foldkit/schema"
 import { modifyFields } from "foldkit/struct"
 import { MapleApiClient } from "../../platform/api-clients"
+import { currentRegion } from "../../platform/region"
 import type { Resources } from "../../platform/resources"
 import * as OtpField from "@maple/views/ui/otp-field"
 import { endpointMessage, localeTimeOf } from "./request"
@@ -25,6 +27,8 @@ export const State = defineTaggedUnion({
 	Approved: {},
 	Denied: {},
 	Failed: { message: Schema.String },
+	/** The code was issued by another region's API, so only that region can approve it. */
+	OtherRegion: { region: MapleRegion },
 })
 export type State = typeof State.Type
 
@@ -130,8 +134,17 @@ const inspect = (model: Model, code: string): UpdateReturn => {
 	}
 }
 
-/** A code carried by the link is inspected at once; without one the entry form shows. */
-export const init = (initialCode: string | undefined): UpdateReturn => {
+const decodeRegion = Schema.decodeUnknownOption(MapleRegion)
+
+/**
+ * A code carried by the link is inspected at once; without one the entry form shows. A link
+ * naming another region (`?region=`) is never looked up here: that region alone holds the code.
+ */
+export const init = (
+	initialCode: string | undefined,
+	issuedIn?: string,
+	here: MapleRegion = currentRegion,
+): UpdateReturn => {
 	const model: Model = {
 		_tag: "CliLogin",
 		state: State.Entry(),
@@ -143,6 +156,10 @@ export const init = (initialCode: string | undefined): UpdateReturn => {
 			isUppercase: true,
 		}),
 		pendingCode: null,
+	}
+	const elsewhere = Option.filter(decodeRegion(issuedIn), (region) => region !== here)
+	if (Option.isSome(elsewhere)) {
+		return { model: modifyFields(model, { state: () => State.OtherRegion({ region: elsewhere.value }) }) }
 	}
 	return initialCode === undefined || initialCode === "" ? { model } : inspect(model, initialCode)
 }

@@ -54,8 +54,11 @@ import { gatedEntries, gatedLinkButton } from "../../kit/gated-controls"
 type H = HtmlBuilder<Message>
 
 // The checks strip shares the slack with the name, so no column floats in dead space.
+// Below 860px of list (a phone) a row keeps the monitor, its uptime and its menu; the checks strip
+// and latencies drop instead of the list scrolling sideways.
 const ROW_GRID =
-	"grid grid-cols-[minmax(220px,1.25fr)_minmax(160px,1fr)_56px_64px_64px_64px_28px] items-center gap-x-5"
+	"grid grid-cols-[minmax(0,1fr)_56px_28px] items-center gap-x-5 @min-[860px]/uptime:grid-cols-[minmax(220px,1.25fr)_minmax(160px,1fr)_56px_64px_64px_64px_28px]"
+const WIDE_ONLY = "hidden @min-[860px]/uptime:block"
 const RECENT_SLOTS = 40
 
 const KIND_FILTERS: ReadonlyArray<{ value: UptimeKindFilter; label: string }> = [
@@ -209,6 +212,7 @@ const latencyCells = (h: H, monitor: UptimeMonitor): ReadonlyArray<Html> => {
 				h.Class(
 					cn(
 						typographyClass({ size: "xs", mono: true, numeric: true, className: "text-right" }),
+						WIDE_ONLY,
 						column.key === "p50" ? "text-foreground" : "text-muted-foreground",
 					),
 				),
@@ -268,7 +272,10 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number): 
 							],
 						),
 					]),
-					recentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused }),
+					h.div(
+						[h.Class(cn("min-w-0", WIDE_ONLY))],
+						[recentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused })],
+					),
 					typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }, [
 						isPaused ? "–" : formatShare(uptimeShare(recent)),
 					]),
@@ -302,20 +309,25 @@ const groupHeader = (h: H, [namespace, monitors]: MonitorGroup): Html =>
 	)
 
 const table = (h: H, model: Model, groups: ReadonlyArray<MonitorGroup>, nowMs: number): Html =>
-	borderedBox(h, { overflow: "x-auto" }, [
+	borderedBox(h, { overflow: "hidden", className: "@container/uptime" }, [
 		h.div(
-			[h.Class("min-w-[860px]")],
+			[],
 			[
 				h.div(
 					[h.Class(cn(ROW_GRID, "border-b py-2 pr-2 pl-4"))],
 					[
 						eyebrow(h, {}, ["Monitor"]),
-						eyebrow(h, {}, ["Recent checks"]),
+						eyebrow(h, { className: WIDE_ONLY }, ["Recent checks"]),
 						eyebrow(h, { className: "text-right" }, ["Uptime"]),
 						...Arr.map(PERCENTILE_COLUMNS, (column) =>
-							eyebrow(h, { className: "text-right", attributes: [h.Title(PERCENTILE_TITLE)] }, [
-								column.label,
-							]),
+							eyebrow(
+								h,
+								{
+									className: cn("text-right", WIDE_ONLY),
+									attributes: [h.Title(PERCENTILE_TITLE)],
+								},
+								[column.label],
+							),
 						),
 						h.span([], []),
 					],

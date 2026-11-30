@@ -44,6 +44,7 @@ import type { Model } from "./model"
 import { gatedControl } from "../../kit/session-grants"
 import { componentsOf, incidentsOf, statusReadsReady } from "./reads"
 import { type TimeInputs, windowLine } from "./view-panel"
+import { statusBadge } from "../../kit/status-badge"
 
 // The Incidents and Maintenance tabs: what is open or coming, then what is over. A row opens the
 // incident in the side sheet. A tab with nothing ever posted explains itself instead.
@@ -110,7 +111,7 @@ const titleCell = (h: H, incident: V2StatusPageIncident): Html =>
 				},
 				[incident.title],
 			),
-			...(incident.published ? [] : [badge(h, { variant: "meta" }, ["Draft"])]),
+			...(incident.published ? [] : [statusBadge(h, "draft")]),
 		]),
 	])
 

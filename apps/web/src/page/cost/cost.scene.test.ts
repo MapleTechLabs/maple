@@ -2142,6 +2142,38 @@ describe("cost page", () => {
 			expectView(text(Policy.denialFor("integrations:manage").message)).not.toExist(),
 			expectView(role("button", { name: "Add a cost source" })).not.toExist(),
 		)
+		// A session read that failed is not a denial: nothing is locked, and a later answer decides.
+		const unread = pageUpdate(
+			{ ...entered({}, []).model, grants: null },
+			Message.CompletedReadGrants({ grants: null }),
+		).model
+		scene(
+			{ update: pageUpdate, view },
+			given(unread),
+			resolveTheme,
+			expectView(text(Policy.denialFor("integrations:manage").message)).not.toExist(),
+			expectView(role("button", { name: "Add a cost source" })).not.toExist(),
+		)
+		scene(
+			{ update: pageUpdate, view },
+			given(
+				pageUpdate(unread, Message.CompletedReadGrants({ grants: Policy.grantsOf(["org:engineer"]) }))
+					.model,
+			),
+			resolveTheme,
+			expectView(role("button", { name: "Add a cost source" })).toExist(),
+		)
+		// A failed re-read keeps grants an earlier read answered.
+		const engineer = pageUpdate(
+			entered({}, []).model,
+			Message.CompletedReadGrants({ grants: Policy.grantsOf(["org:engineer"]) }),
+		).model
+		scene(
+			{ update: pageUpdate, view },
+			given(pageUpdate(engineer, Message.CompletedReadGrants({ grants: null })).model),
+			resolveTheme,
+			expectView(role("button", { name: "Add a cost source" })).toExist(),
+		)
 		// An engineer is offered them.
 		scene(
 			{ update: pageUpdate, view },

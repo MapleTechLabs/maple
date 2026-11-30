@@ -27,7 +27,10 @@ import { Message, type InboxSignal, type IncidentStatusFilter } from "./message"
 type H = HtmlBuilder<Message>
 
 const RESOLVED_LIMIT = 50
-const RESOLVED_GRID = "grid grid-cols-[minmax(0,1fr)_110px_90px] items-center gap-4"
+// Below 520px of list (a phone) a row keeps the incident and how long it lasted; when it resolved drops.
+const RESOLVED_GRID =
+	"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 @min-[520px]/resolved:grid-cols-[minmax(0,1fr)_110px_90px]"
+const RESOLVED_WIDE_ONLY = "hidden @min-[520px]/resolved:block"
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: IncidentStatusFilter; label: string }> = [
 	{ value: "open", label: "Open" },
@@ -145,9 +148,11 @@ const resolvedRow = (h: H, incident: AlertIncidentDocument, now: number): Html =
 				]),
 			],
 		),
-		typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
-			incident.resolvedAt === null ? "" : formatRelativeFrom(toEpochMs(incident.resolvedAt), now),
-		]),
+		typography(
+			h,
+			{ size: "xs", tone: "muted", mono: true, numeric: true, className: RESOLVED_WIDE_ONLY },
+			[incident.resolvedAt === null ? "" : formatRelativeFrom(toEpochMs(incident.resolvedAt), now)],
+		),
 		typography(h, { size: "xs", mono: true, numeric: true }, [
 			formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt),
 		]),
@@ -159,9 +164,9 @@ const resolvedList = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, now
 		[h.Class("space-y-3")],
 		[
 			eyebrow(h, { as: "h3" }, ["Resolved in the last 30 days"]),
-			borderedBox(h, { overflow: "x-auto" }, [
+			borderedBox(h, { overflow: "hidden", className: "@container/resolved" }, [
 				h.div(
-					[h.Class("min-w-[520px]")],
+					[],
 					[
 						h.div(
 							[
@@ -187,7 +192,7 @@ const resolvedList = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, now
 											: []),
 									],
 								),
-								h.span([], ["Resolved"]),
+								h.span([h.Class(RESOLVED_WIDE_ONLY)], ["Resolved"]),
 								h.span([], ["Lasted"]),
 							],
 						),

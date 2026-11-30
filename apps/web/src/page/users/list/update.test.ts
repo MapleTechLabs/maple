@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { PageContext, PageReturn } from "../../contract"
 import { Message } from "./message"
 import type { Model, Search } from "./model"
-import { groupUsersHref, init, routeChanged, update } from "./update"
+import { contextChanged, groupUsersHref, init, routeChanged, update } from "./update"
 
 const context: PageContext = {
 	orgId: Schema.decodeSync(OrgId)("org_acme"),
@@ -125,5 +125,27 @@ describe("users directory narrowed to one group", () => {
 
 	it("reads no group numbers for two picked groups", () => {
 		expect(names({ groups: ["grp_acme", "grp_globex"] })).not.toContain("FetchUserGroups")
+	})
+})
+
+describe("users directory time zone", () => {
+	const window = { startTime: "2026-06-24 04:00:00", endTime: "2026-06-25 04:00:00" }
+	const resolved = update(
+		start({}),
+		Message.CompletedResolveWindow({ window, nowMs: 0, mode: "Load" }),
+		context,
+	).model
+	const commandNames = (result: PageReturn<Model, Message>) =>
+		Arr.map(result.commands ?? [], (command) => command.name)
+
+	it("re-resolves the window under a new zone, as today's bounds move with it", () => {
+		const zoned = contextChanged(resolved, { ...context, timeZone: "Asia/Tokyo" })
+		expect(commandNames(zoned)).toEqual(["ResolveUsersWindow"])
+	})
+
+	it("re-reads the kept window when only the pin changed", () => {
+		const pinned = contextChanged(resolved, { ...context, pinnedNamespace: "shop" })
+		expect(commandNames(pinned)).not.toContain("ResolveUsersWindow")
+		expect(commandNames(pinned)).toContain("FetchUsers")
 	})
 })

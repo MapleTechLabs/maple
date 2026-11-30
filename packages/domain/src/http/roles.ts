@@ -68,6 +68,21 @@ export class RoleListResponse extends Schema.Class<RoleListResponse>("RoleListRe
 	holders: Schema.Record(Schema.String, Schema.Array(RoleMemberResponse)),
 }) {}
 
+/** A member as alert pickers and on-call names show them, with what their role lets them do. */
+export class OrgMemberResponse extends Schema.Class<OrgMemberResponse>("OrgMemberResponse")({
+	userId: UserId,
+	name: Schema.NullOr(Schema.String),
+	/** Email or username. */
+	identifier: Schema.String,
+	/** `null` without an uploaded image. */
+	imageUrl: Schema.NullOr(Schema.String),
+	permissions: Schema.Array(PermissionName),
+}) {}
+
+export class OrgMembersResponse extends Schema.Class<OrgMembersResponse>("OrgMembersResponse")({
+	members: Schema.Array(OrgMemberResponse),
+}) {}
+
 export class RoleMembersResponse extends Schema.Class<RoleMembersResponse>("RoleMembersResponse")({
 	members: Schema.Array(RoleMemberResponse),
 }) {}
@@ -196,6 +211,12 @@ export class RolesApiGroup extends HttpApiGroup.make("roles")
 	.add(
 		HttpApiEndpoint.get("list", "/", {
 			success: RoleListResponse,
+			error: RolesUnavailableError,
+		}).annotate(EndpointAccess, "personal"),
+	)
+	.add(
+		HttpApiEndpoint.get("directory", "/members", {
+			success: OrgMembersResponse,
 			error: RolesUnavailableError,
 		}).annotate(EndpointAccess, "personal"),
 	)

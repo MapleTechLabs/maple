@@ -13,7 +13,7 @@ import {
 	type PreviewShift,
 	type RangeDays,
 } from "../shared/coverage-preview"
-import { MAX_MEMBERS, memberName, type OrgMember } from "../shared/org-members"
+import { memberName, type OrgMember } from "../shared/org-members"
 import { draftCoverage, layerOnCallAt, previewLayerOf, previewRange } from "../shared/schedule-coverage"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { layerStartMs, type LayerDraft } from "./form"
@@ -104,10 +104,10 @@ const asPreview = (shift: OnCallShift): PreviewShift => ({
 
 /**
  * Who the loaded member list still names. Unknown is everyone, as the saved schedule reads it:
- * not loaded, listing nobody, or cut off at the list's cap.
+ * not loaded, or listing nobody.
  */
 const presenceOf = (members: ReadonlyArray<OrgMember> | null) =>
-	members === null || members.length === 0 || members.length >= MAX_MEMBERS
+	members === null || members.length === 0
 		? undefined
 		: (userId: UserId) => Arr.some(members, (member) => member.userId === userId)
 

@@ -42,6 +42,26 @@ export const orgTriggerChildren = (h: HtmlBuilder<Message>, orgName: string): Re
 	icon(h, "ChevronExpandYIcon", { className: "ml-0.5 text-muted-foreground" }),
 ]
 
+/** With one org there is nothing to switch to: the header names it instead of offering a menu. */
+export const hasOrgChoice = (memberships: ReadonlyArray<unknown>): boolean => memberships.length > 1
+
+/** The active org's avatar and name as plain text, for a user who belongs to one org. */
+export const orgLabel = <M>(h: HtmlBuilder<M>, orgName: string): Html =>
+	hstack(h, { gap: "1.5", align: "center", className: "shrink-0 px-1.5" }, [
+		orgAvatar(h, orgName, "size-5"),
+		typography(
+			h,
+			{
+				size: "sm",
+				weight: "medium",
+				truncate: true,
+				className: "max-w-40",
+				attributes: [h.Title(orgName)],
+			},
+			[orgName],
+		),
+	])
+
 export const userTriggerChildren = (
 	h: HtmlBuilder<Message>,
 	user: Option.Option<ClerkUser>,

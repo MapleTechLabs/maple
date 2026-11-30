@@ -1,7 +1,13 @@
 import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { type SpanProfile, type SpanProfileRequest, TraceSource } from "@maple/views/traces/trace-source"
+import {
+	type SpanLogsRequest,
+	spanLogsWindowMs,
+	type SpanProfile,
+	type SpanProfileRequest,
+	TraceSource,
+} from "@maple/views/traces/trace-source"
 import { listLogs } from "@maple/web-data/warehouse/logs"
 import { getProfile } from "@maple/web-data/warehouse/profiles"
 import { getSpanDetail } from "@maple/web-data/warehouse/traces"
@@ -57,6 +63,32 @@ export const fetchSpanProfile = (
 		}))
 	})
 
+/**
+ * The logs emitted within one span, newest first, read in the span's own window padded an hour
+ * each side. An unparseable start leaves the window to the read's default (the last day).
+ */
+export const fetchSpanLogs = ({ traceId, spanId, limit, startTime, durationMs }: SpanLogsRequest) => {
+	const startMs = parseWarehouseDateTime(startTime)
+	const window = Number.isFinite(startMs) ? spanLogsWindowMs(startMs, durationMs) : null
+	const bounds =
+		window === null
+			? {}
+			: {
+					startTime: formatWarehouseDateTime(window.startMs),
+					endTime: formatWarehouseDateTime(window.endMs),
+				}
+	return listLogs({ data: { traceId, spanId, limit, ...bounds } }).pipe(
+		Effect.map((response) =>
+			Arr.map(response.data, (log, index) => ({
+				key: `${index}:${log.timestamp}`,
+				timestamp: log.timestamp,
+				severityText: log.severityText,
+				body: log.body,
+			})),
+		),
+	)
+}
+
 export const TraceSourceLive = Layer.effect(
 	TraceSource,
 	Effect.gen(function* () {
@@ -82,20 +114,8 @@ export const TraceSourceLive = Layer.effect(
 					}),
 					Effect.provideContext(services),
 				),
-			spanLogs: ({ traceId, spanId, limit }) =>
-				listLogs({ data: { traceId, spanId, limit } }).pipe(
-					Effect.mapBoth({
-						onSuccess: (response) =>
-							Arr.map(response.data, (log, index) => ({
-								key: `${index}:${log.timestamp}`,
-								timestamp: log.timestamp,
-								severityText: log.severityText,
-								body: log.body,
-							})),
-						onFailure: toLoadFailure,
-					}),
-					Effect.provideContext(services),
-				),
+			spanLogs: (request) =>
+				fetchSpanLogs(request).pipe(Effect.mapError(toLoadFailure), Effect.provideContext(services)),
 			spanProfile: (request) =>
 				fetchSpanProfile(request).pipe(
 					Effect.mapError(toLoadFailure),

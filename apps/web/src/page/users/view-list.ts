@@ -391,6 +391,8 @@ const LAST_SEEN_LANE = "w-24 min-w-20 whitespace-nowrap"
 const CHANNEL_LANE = columnClass({ width: "28", inset: "4", className: "min-w-24" })
 /** Tags cannot truncate, so the lane keeps its width. */
 const SIGNALS_LANE = "w-36 shrink-0"
+// A phone keeps Errors and drops Sessions: name, last seen and both counts overflow a 390px row.
+const SESSIONS_LANE = "hidden w-16 @min-[440px]/panel:block"
 
 /** The channel most requests came from and its share, the whole split on hover. */
 const channelCell = <M>(h: HtmlBuilder<M>, row: UserRow): Html => {
@@ -471,7 +473,7 @@ const userRow = <M>(h: HtmlBuilder<M>, row: UserRow, options: UsersListOptions<M
 			numberCell(
 				h,
 				row.sessions === 0 ? "0" : formatNumber(row.sessions),
-				"w-16",
+				SESSIONS_LANE,
 				row.sessions === 0 ? "subtle" : undefined,
 			),
 			numberCell(h, formatNumber(row.errors), "w-14", row.errors > 0 ? "error" : "subtle"),
@@ -550,7 +552,12 @@ export const usersListBody = <M>(
 								hidden: "hidden @min-[680px]/panel:flex",
 							}),
 							th(h, { label: "Last seen", width: LAST_SEEN_LANE, align: "right" }),
-							th(h, { label: "Sessions", width: "w-16 shrink-0", align: "right" }),
+							th(h, {
+								label: "Sessions",
+								width: "w-16 shrink-0",
+								align: "right",
+								hidden: "hidden @min-[440px]/panel:flex",
+							}),
 							th(h, { label: "Errors", width: "w-14 shrink-0", align: "right" }),
 							th(h, {
 								label: "Requests",
