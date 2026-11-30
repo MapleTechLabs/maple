@@ -66,7 +66,10 @@ characters each, made of letters, digits, spaces and `. _ : / @ + -`.
 - **Caches.** A limited request files its `EdgeCacheService` entries under a partition of its own
   (`CachePartition`), so it is never served an answer cached for someone who reads everything.
   Shared state (org warehouse config, billing customer, flags, regions) is read through
-  `sharedAcrossPartitions`, outside any partition.
+  `sharedAcrossPartitions`, outside any partition. The query engine's result caches (direct
+  routes, whole responses, time buckets) also put the read's scope in their keys
+  (`effectiveDataScopeKey`, the scope the warehouse read itself runs under), so a read made outside
+  a partitioned request, or as another tenant, still keys apart.
 
 ## Clerk instance requirements
 

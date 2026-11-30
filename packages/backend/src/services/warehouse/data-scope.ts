@@ -1,6 +1,6 @@
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Context, Option } from "effect"
+import { Array as Arr, Context, Effect, Option } from "effect"
 
 // How a namespace-limited role's reads are kept to its namespaces in the warehouse
 // (`docs/custom-roles.md`). A datasource that is not listed here cannot be read by one at all.
@@ -13,6 +13,30 @@ export class CurrentDataScope extends Context.Reference<Policy.DataScope>(
 	"@maple/backend/services/warehouse/CurrentDataScope",
 	{ defaultValue: () => Policy.ALL_DATA },
 ) {}
+
+/** What a tenant holds, as far as its data scope goes. */
+export interface DataScopeTenant {
+	readonly permissions?: ReadonlyArray<string> | undefined
+	readonly namespaces?: ReadonlyArray<string> | undefined
+}
+
+/**
+ * The scope a read made as `tenant` runs under: the request's and the tenant's own, whichever is
+ * narrower. Warehouse reads and the result caches above them both use it, so they cannot disagree.
+ */
+export const effectiveDataScope = Effect.fnUntraced(function* (tenant: DataScopeTenant) {
+	const requested = yield* CurrentDataScope
+	return Policy.narrowDataScope(
+		requested,
+		tenant.permissions === undefined
+			? Policy.ALL_DATA
+			: Policy.dataScopeOf({ permissions: tenant.permissions, namespaces: tenant.namespaces }),
+	)
+})
+
+/** {@link effectiveDataScope} as a cache key part: entries share it only when they read the same rows. */
+export const effectiveDataScopeKey = (tenant: DataScopeTenant) =>
+	Effect.map(effectiveDataScope(tenant), Policy.dataScopeKey)
 
 // How a datasource is kept to a namespace: by its own `ServiceNamespace` column, by the
 // `service.namespace` of the row's resource attributes, or not at all for a `locator`, which says
