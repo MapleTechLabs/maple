@@ -1964,12 +1964,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					resolvedAfterHold: ResolvedAfterHold | null = null,
 					/** Rows already prepared for this event, so its chart is not read twice. */
 					prepared?: ReadonlyArray<PreparedIncidentDelivery>,
+					/** Only these destinations: the all-clear of an incident that paged just some. */
+					onlyTo?: ReadonlySet<AlertDestinationId>,
 				) {
 					// A resolve of an incident whose page a silence still owes tells nobody new.
 					const silenceId =
 						silence?.id ??
 						(eventType === "resolve" && incident.silencedAt !== null ? incident.silenceId : null)
-					const deliveries =
+					const preparedRows =
 						prepared ??
 						(yield* prepareIncidentDeliveries(
 							orgId,
@@ -1980,6 +1982,10 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							scheduledAt,
 							silenceId,
 						))
+					const deliveries =
+						onlyTo === undefined
+							? preparedRows
+							: Arr.filter(preparedRows, (delivery) => onlyTo.has(delivery.destinationId))
 					if (deliveries.length > 0)
 						yield* dbExecute((db) => insertIncidentDeliveries(db, deliveries))
 					if (silenceId !== null) {
@@ -2686,6 +2692,67 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					),
 				)
 
+			// The send has landed, so a failed write must never become a failed attempt: its retry
+			// would send it again. A blip is retried; past that the row is left to its lease.
+			const recordLandedDelivery = (
+				row: AlertDeliveryEventRow,
+				claimTime: number,
+				fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
+			) =>
+				finalizeClaimedDelivery(row.id, claimTime, { ...fields, status: "success" }).pipe(
+					Effect.retry({ times: 2 }),
+					Effect.catch((error) =>
+						Effect.logError("A delivered notification could not be recorded as sent").pipe(
+							Effect.annotateLogs({ deliveryKey: row.deliveryKey, error: error.message }),
+							Effect.as(false),
+						),
+					),
+				)
+
+			// Where a page is out, or on its way: each needs the all-clear whatever the incident's stamp
+			// says, since the stamp is written only after the page lands. Only those: an incident that
+			// told nobody else must not tell the rule's other destinations it recovered.
+			const pagedDestinationsQuery = (orgId: OrgId, incidentId: AlertIncidentRow["id"]) =>
+				PG.from(AlertDeliveryEvents)
+					.select("destinationId")
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.incidentId.eq(incidentId),
+						$.eventType.in_("trigger", "renotify"),
+						$.status.in_("processing", "success"),
+					])
+			const toDestinationSet = (rows: ReadonlyArray<{ readonly destinationId: AlertDestinationId }>) =>
+				new Set(Arr.map(rows, (row) => row.destinationId))
+			const incidentPagedDestinations = (orgId: OrgId, incidentId: AlertIncidentRow["id"]) =>
+				dbExecute((db) => db.run(pagedDestinationsQuery(orgId, incidentId))).pipe(
+					Effect.map(toDestinationSet),
+				)
+
+			// Held while a claimed delivery is being worked: a slow provider (email goes to each member
+			// in turn) must not outlast the lease and let another worker send it again.
+			const keepDeliveryLease = (deliveryEventId: AlertDeliveryEventRow["id"]) =>
+				Effect.gen(function* () {
+					const renewedAt = yield* now
+					const rows = yield* dbExecute((db) =>
+						db.run(
+							PG.update(AlertDeliveryEvents)
+								.set({ claimExpiresAt: renewedAt + DELIVERY_LEASE_TTL_MS })
+								.where(($) => [
+									$.id.eq(deliveryEventId),
+									$.status.eq("processing"),
+									$.claimedBy.eq(workerId),
+								])
+								.returning("id"),
+						),
+					)
+					return rows.length > 0
+				}).pipe(
+					// A failed renewal is tried again; only a lost or finished claim ends the loop.
+					Effect.orElseSucceed(() => true),
+					Effect.delay(Duration.millis(DELIVERY_LEASE_TTL_MS / 3)),
+					Effect.repeat({ while: (held) => held }),
+				)
+
 			/**
 			 * A page that reached the pager after someone acknowledged the incident (its first attempts
 			 * failed). An acknowledge sent before it landed did not cover it, so one is queued now.
@@ -3177,6 +3244,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					const claimTime = yield* now
 					const claimed = yield* claimDeliveryEvent(row.id, claimTime)
 					if (claimed.length === 0) return
+					yield* Effect.forkScoped(keepDeliveryLease(row.id))
 
 					yield* Ref.update(processedCount, (count) => count + 1)
 					yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
@@ -3378,8 +3446,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							}),
 						)
 					}
-					const held = yield* finalizeClaimedDelivery(row.id, claimTime, {
-						status: "success",
+					const held = yield* recordLandedDelivery(row, claimTime, {
 						attemptedAt: claimTime,
 						providerMessage: result.providerMessage,
 						providerReference: result.providerReference,
@@ -3717,8 +3784,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						claimed,
 						(row) =>
 							Effect.gen(function* () {
-								const held = yield* finalizeClaimedDelivery(row.id, claimTime, {
-									status: "success",
+								const held = yield* recordLandedDelivery(row, claimTime, {
 									attemptedAt: claimTime,
 									providerMessage: result.providerMessage,
 									providerReference: result.providerReference,
@@ -3775,6 +3841,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								)
 					}
 					return processOneDelivery(row).pipe(
+						// Ends the lease renewal with the delivery.
+						Effect.scoped,
 						Effect.catch((error) => recoverDeliveryFailure(row, error)),
 						// A crash finalizes the row, so it cannot be re-claimed first on
 						// every tick and stall the queue behind it.
@@ -4805,7 +4873,11 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						if (openIncident.holdReason !== null) {
 							yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
 						}
-						if (lifecycle.notificationSuppression === "flap_resolution") {
+						const flapPaged =
+							lifecycle.notificationSuppression === "flap_resolution"
+								? yield* incidentPagedDestinations(row.orgId, openIncident.id)
+								: undefined
+						if (flapPaged !== undefined && flapPaged.size === 0) {
 							yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
 								Effect.annotateLogs({
 									ruleId: row.id,
@@ -4813,7 +4885,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									groupKey,
 								}),
 							)
-						} else if (lifecycle.eventType === "resolve") {
+						} else if (lifecycle.eventType === "resolve" || flapPaged !== undefined) {
 							const resolveRule = ruleForResolve(normalized, openIncident)
 							const silence = yield* findActiveSilence(
 								row.orgId,
@@ -4827,11 +4899,13 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								resolveRule,
 								resolvedIncident,
 								resolveEvaluation,
-								lifecycle.eventType,
+								"resolve",
 								timestamp,
 								pushBudget,
 								silence,
 								afterHold(openIncident, heldForMs),
+								undefined,
+								flapPaged,
 							)
 						}
 						return {
@@ -5091,7 +5165,10 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				if (incident.holdReason !== null) {
 					yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
 				}
-				if (toldNobody(incident)) {
+				const flapPaged = toldNobody(incident)
+					? yield* incidentPagedDestinations(orgId, incident.id)
+					: undefined
+				if (flapPaged !== undefined && flapPaged.size === 0) {
 					yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
 						Effect.annotateLogs({ ruleId: normalized.id, incidentId: incident.id }),
 					)
@@ -5127,6 +5204,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					afterHold(incident, heldForMs),
 					// Already written: nothing more to insert, the phone still hears it.
 					queued === undefined ? undefined : [],
+					flapPaged,
 				)
 			})
 
@@ -5171,7 +5249,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						...makeSyntheticResolveEvaluation(normalized, note),
 						resolutionNote: note,
 					}
-					if (toldNobody(incident)) return { normalized, evaluation, deliveries: [] }
+					// Prepared even for an incident that told nobody: a page may land before the resolve
+					// commits, and the transaction decides from what it then holds.
 					const resolveRule = ruleForResolve(normalized, incident)
 					const silence = yield* findActiveSilence(
 						orgId,
@@ -5246,8 +5325,19 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										createdAt: timestamp,
 									}),
 								)
-								if (allClear.deliveries.length > 0)
-									yield* insertIncidentDeliveries(db, allClear.deliveries)
+								// Read under the resolve's lock: an incident that told nobody still owes the
+								// all-clear to each destination a page reached before it committed.
+								const owed = !toldNobody(rows[0] ?? incident)
+									? allClear.deliveries
+									: yield* db.run(pagedDestinationsQuery(orgId, incidentId)).pipe(
+											Effect.map(toDestinationSet),
+											Effect.map((paged) =>
+												Arr.filter(allClear.deliveries, (delivery) =>
+													paged.has(delivery.destinationId),
+												),
+											),
+										)
+								if (owed.length > 0) yield* insertIncidentDeliveries(db, owed)
 							}
 							return rows
 						}),
@@ -5502,7 +5592,11 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							// notification anchor and no delivered event. Announcing its
 							// all-clear would also refresh that anchor, muting the trigger of
 							// every later reopen while the resolves keep arriving.
-							if (incident.lastDeliveredEventType == null && incident.lastNotifiedAt != null) {
+							const flapPaged =
+								incident.lastDeliveredEventType == null && incident.lastNotifiedAt != null
+									? yield* incidentPagedDestinations(orgId, incident.id)
+									: undefined
+							if (flapPaged !== undefined && flapPaged.size === 0) {
 								yield* Effect.logInfo(
 									"Skipping resolve notification for flapping incident",
 								).pipe(Effect.annotateLogs({ ruleId, incidentId: incident.id, groupKey }))
@@ -5533,6 +5627,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									pushBudget,
 									silence,
 									afterHold(incident, gate.heldForMs),
+									undefined,
+									flapPaged,
 								)
 							}
 
