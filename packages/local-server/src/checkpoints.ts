@@ -2050,16 +2050,20 @@ export const sweepUnreferencedCheckpoints = (
 			try: () => unreferencedCheckpointIds(dataDir, state),
 			catch: checkpointFileError,
 		}).pipe(Effect.orElseSucceed((): ReadonlyArray<CheckpointId> => []))
-		const retired: CheckpointId[] = []
-		for (const checkpointId of candidates) {
-			const outcome = yield* Effect.tryPromise({
+		const outcomes = yield* Effect.forEach(candidates, (checkpointId) =>
+			Effect.tryPromise({
 				try: () => retireUnreferencedCheckpoint(dataDir, checkpointId, state),
 				catch: checkpointFileError,
-			}).pipe(Effect.option)
-			if (Option.isSome(outcome) && !existsSync(checkpointSnapshotDir(dataDir, checkpointId))) {
-				retired.push(checkpointId)
-			}
-		}
+			}).pipe(
+				Effect.option,
+				Effect.map((outcome) =>
+					Option.isSome(outcome) && !existsSync(checkpointSnapshotDir(dataDir, checkpointId))
+						? Option.some(checkpointId)
+						: Option.none(),
+				),
+			),
+		)
+		const retired = Arr.getSomes(outcomes)
 		yield* Effect.annotateCurrentSpan("maple.checkpoint.swept", retired.length)
 		return retired
 	}).pipe(Effect.withSpan("CheckpointService.sweep"))
@@ -2089,28 +2093,29 @@ const preserveCheckpointsAcrossReset = (
 			try: () => snapshotIds(dataDir),
 			catch: checkpointFileError,
 		})
-		const preserved: CheckpointId[] = []
-		for (const checkpointId of candidates) {
-			const resolved = yield* Effect.tryPromise({
-				try: () => resolveCheckpointById(dataDir, checkpointId, "registry"),
-				catch: checkpointFileError,
-			}).pipe(Effect.option)
-			if (Option.isNone(resolved)) continue
-			// A failed pin write fails the reset: clearing the store while a kept
-			// checkpoint stays retirable would break the promise the reset makes.
-			yield* Effect.tryPromise({
-				try: () =>
-					writeCheckpointPin(
-						dataDir,
-						checkpointId,
-						`${RESET_PRESERVED_PIN_PURPOSE}:${operationId}`,
-						randomUUID(),
-					),
-				catch: checkpointFileError,
-			})
-			preserved.push(checkpointId)
-		}
-		return preserved
+		const preserved = yield* Effect.forEach(candidates, (checkpointId) =>
+			Effect.gen(function* () {
+				const resolved = yield* Effect.tryPromise({
+					try: () => resolveCheckpointById(dataDir, checkpointId, "registry"),
+					catch: checkpointFileError,
+				}).pipe(Effect.option)
+				if (Option.isNone(resolved)) return Option.none<CheckpointId>()
+				// A failed pin write fails the reset: clearing the store while a kept
+				// checkpoint stays retirable would break the promise the reset makes.
+				yield* Effect.tryPromise({
+					try: () =>
+						writeCheckpointPin(
+							dataDir,
+							checkpointId,
+							`${RESET_PRESERVED_PIN_PURPOSE}:${operationId}`,
+							randomUUID(),
+						),
+					catch: checkpointFileError,
+				})
+				return Option.some(checkpointId)
+			}),
+		)
+		return Arr.getSomes(preserved)
 	})
 
 const snapshotIds = async (dataDir: string): Promise<ReadonlyArray<CheckpointId>> => {
@@ -2184,12 +2189,15 @@ export const releasePreservedCheckpoints = (
 				try: () => listPreservedCheckpointPins(dataDir),
 				catch: retainedError,
 			})
-			for (const pin of pins) {
-				yield* Effect.tryPromise({
-					try: () => releaseCheckpointPin(dataDir, pin.checkpointId, pin.pinPath, pin.purpose),
-					catch: retainedError,
-				})
-			}
+			yield* Effect.forEach(
+				pins,
+				(pin) =>
+					Effect.tryPromise({
+						try: () => releaseCheckpointPin(dataDir, pin.checkpointId, pin.pinPath, pin.purpose),
+						catch: retainedError,
+					}),
+				{ discard: true },
+			)
 			const state = yield* Effect.tryPromise({
 				try: () => readStateFileOptional(dataDir),
 				catch: retainedError,

@@ -215,6 +215,57 @@ const noOrDieCompiledQuery = {
 const NO_TRY_CATCH_MESSAGE =
 	"Do not use `try`/`catch`. A thrown exception is invisible to the type system, so it escapes the typed error channel, and one `catch` block flattens every failure into a single branch. Use the Effect primitive: `Effect.try`/`Effect.tryPromise` for a throwing call, `Schema.fromJsonString` for JSON, `Schema.decodeUnknown{Effect,Option,Sync}` for decoding, `Effect.catch`/`catchTag`/`catchDefect` to handle a failure, and `Effect.ensuring`/`Effect.addFinalizer` for a `finally`."
 
+const NO_YIELD_IN_LOOP_MESSAGE =
+	"Do not `yield*` inside a `for`/`while` loop in Effect code. Use `Effect.forEach(items, f, { discard: true })` for sequential iteration (it stops at the first failure like the loop did, and says so), add `concurrency` when the steps are independent, and `Effect.iterate`/`Effect.loop`/`Effect.whileLoop` or recursion for a stateful loop."
+
+const LOOP_TYPES = new Set(["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"])
+const FUNCTION_TYPES = new Set(["FunctionExpression", "FunctionDeclaration", "ArrowFunctionExpression"])
+const EFFECT_GEN_MEMBERS = new Set(["gen", "fn", "fnUntraced"])
+
+/** `Effect.gen`, `Effect.fn`, `Effect.fnUntraced`, or the call `Effect.fn("name")` returns. */
+const isEffectGenCallee = (callee) => {
+	const target = callee.type === "CallExpression" ? callee.callee : callee
+	return (
+		target.type === "MemberExpression" &&
+		!target.computed &&
+		target.object.type === "Identifier" &&
+		target.object.name === "Effect" &&
+		target.property.type === "Identifier" &&
+		EFFECT_GEN_MEMBERS.has(target.property.name)
+	)
+}
+
+/**
+ * `yield*` in the body of a loop whose nearest enclosing function is a generator handed to
+ * `Effect.gen`/`Effect.fn`. A yield in the loop header (`for (const x of yield* xs)`) runs once
+ * and is allowed; nested functions start a new scope.
+ */
+const noYieldInLoop = {
+	meta: {
+		type: "suggestion",
+		docs: { description: "Disallow `yield*` inside loops in Effect generators; use Effect's iteration combinators." },
+		messages: { noYieldInLoop: NO_YIELD_IN_LOOP_MESSAGE },
+	},
+	create(context) {
+		return {
+			YieldExpression(node) {
+				if (!node.delegate) return
+				let child = node
+				let inLoopBody = false
+				for (let current = node.parent; current; child = current, current = current.parent) {
+					if (LOOP_TYPES.has(current.type) && child === current.body) inLoopBody = true
+					if (!FUNCTION_TYPES.has(current.type)) continue
+					if (!inLoopBody || !current.generator) return
+					const call = current.parent
+					if (call?.type !== "CallExpression" || !isEffectGenCallee(call.callee)) return
+					context.report({ node, messageId: "noYieldInLoop" })
+					return
+				}
+			},
+		}
+	},
+}
+
 const noTryCatch = {
 	meta: {
 		type: "problem",
@@ -552,5 +603,6 @@ export default {
 		"no-record-string-any": noRecordStringAny,
 		"no-throwing-live-row-decode": noThrowingLiveRowDecode,
 		"no-try-catch": noTryCatch,
+		"no-yield-in-loop": noYieldInLoop,
 	},
 }

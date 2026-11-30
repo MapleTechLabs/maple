@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, HashSet, Schema } from "effect"
 
 export interface V2Page<T> {
 	readonly data: ReadonlyArray<T>
@@ -24,22 +24,18 @@ export class V2PaginationCursorLoopError extends Schema.TaggedError<V2Pagination
 /** Collect every page from a v2 list without imposing a hidden client-side cap. */
 export const collectV2Pages = <T, E, R>(
 	fetchPage: (cursor: string | undefined) => Effect.Effect<V2Page<T>, E, R>,
-) =>
-	Effect.gen(function* () {
-		const data: T[] = []
-		const seenCursors = new Set<string>()
-		let cursor: string | undefined
-
-		while (true) {
-			const response = yield* fetchPage(cursor)
-			data.push(...response.data)
-
-			if (!response.has_more || response.next_cursor === null) return data
-			if (seenCursors.has(response.next_cursor)) {
-				return yield* V2PaginationCursorLoopError.repeated(response.next_cursor)
-			}
-
-			seenCursors.add(response.next_cursor)
-			cursor = response.next_cursor
-		}
-	})
+): Effect.Effect<Array<T>, E | V2PaginationCursorLoopError, R> => {
+	const step = (
+		cursor: string | undefined,
+		seenCursors: HashSet.HashSet<string>,
+		collected: Array<T>,
+	): Effect.Effect<Array<T>, E | V2PaginationCursorLoopError, R> =>
+		Effect.flatMap(fetchPage(cursor), (response) => {
+			const data = Arr.appendAll(collected, response.data)
+			const next = response.next_cursor
+			if (!response.has_more || next === null) return Effect.succeed(data)
+			if (HashSet.has(seenCursors, next)) return Effect.fail(V2PaginationCursorLoopError.repeated(next))
+			return step(next, HashSet.add(seenCursors, next), data)
+		})
+	return step(undefined, HashSet.empty(), [])
+}

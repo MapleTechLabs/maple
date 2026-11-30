@@ -51,6 +51,7 @@
 		"maple/no-react-use-effect": "error",
 		"maple/no-record-string-any": "error",
 		"maple/no-try-catch": "error",
+		"maple/no-yield-in-loop": "error",
 		"maple/no-date-parse": "error",
 		"typescript/no-explicit-any": "error",
 		"typescript/no-non-null-assertion": "error",
@@ -241,6 +242,7 @@
 				"maple/no-date-parse": "off",
 				"maple/no-effect-die": "off",
 				"maple/no-effect-or-die": "off",
+				"maple/no-yield-in-loop": "off",
 				"maple/no-try-catch": "off",
 				"typescript/no-non-null-assertion": "off"
 			}
@@ -310,18 +312,20 @@
 				"maple/no-try-catch": "off"
 			}
 		},
-		// Test harnesses, eval runners and fake providers: a failure there should fail the run loudly.
+		// Test harnesses, eval runners and fake providers follow the test rules: a failure there should fail loudly.
 		{
 			"files": ["**/testing/**", "apps/ai/src/evals/**", "**/fake-*.ts"],
 			"rules": {
-				"maple/no-effect-or-die": "off"
+				"maple/no-effect-or-die": "off",
+				"maple/no-yield-in-loop": "off"
 			}
 		},
 		// One-shot ops scripts and the examples are not held to either rule.
 		{
-			"files": ["scripts/**", "**/scripts/**", "examples/**"],
+			"files": ["alchemy.run.ts", "scripts/**", "**/scripts/**", "examples/**"],
 			"rules": {
 				"maple/no-effect-or-die": "off",
+				"maple/no-yield-in-loop": "off",
 				"maple/no-try-catch": "off",
 				"typescript/no-non-null-assertion": "off"
 			}

@@ -6,6 +6,7 @@ import {
 	Effect,
 	Exit,
 	Layer,
+	Option,
 	Result,
 	Schema,
 	SynchronizedRef,
@@ -381,85 +382,105 @@ export class LocalEventingRuntime extends Context.Service<LocalEventingRuntime, 
 					sourceKind,
 				})
 			const sourceFingerprints = new Map<string, string>()
-			for (const occurrence of normalized) {
-				const key = sourceOccurrenceKey(occurrence)
-				if (key === null) continue
-				const fingerprint = yield* Effect.fromResult(sourceOccurrenceFingerprint(occurrence))
-				const prior = sourceFingerprints.get(key)
-				if (prior !== undefined && prior !== fingerprint)
-					return yield* new SourceOccurrenceCollision({
-						message: `source occurrence collision within one ingest batch: ${occurrence.occurrenceId}`,
-						occurrenceId: occurrence.occurrenceId,
-					})
-				sourceFingerprints.set(key, fingerprint)
-			}
-			for (const identity of unprojectedIdentities) {
-				if (sourceFingerprints.has(recoveryIdentityKey(identity)))
-					return yield* new SourceOccurrenceCollision({
-						message: `source occurrence collision with an unprojectable record within one ingest batch: ${identity.occurrenceId}`,
-						occurrenceId: identity.occurrenceId,
-					})
-				if (
-					yield* store.hasStagedSourceOccurrence(
-						identity.tenantId,
-						identity.sourceKind,
-						identity.source,
-						identity.occurrenceId,
-					)
-				)
-					return yield* new StagedOccurrenceUnrecoverable({
-						message: `cannot safely recover staged source occurrence after projection normalization failed: ${identity.occurrenceId}`,
-						occurrenceId: identity.occurrenceId,
-					})
-			}
+			yield* Effect.forEach(
+				normalized,
+				(occurrence) =>
+					Effect.gen(function* () {
+						const key = sourceOccurrenceKey(occurrence)
+						if (key === null) return
+						const fingerprint = yield* Effect.fromResult(sourceOccurrenceFingerprint(occurrence))
+						const prior = sourceFingerprints.get(key)
+						if (prior !== undefined && prior !== fingerprint)
+							return yield* new SourceOccurrenceCollision({
+								message: `source occurrence collision within one ingest batch: ${occurrence.occurrenceId}`,
+								occurrenceId: occurrence.occurrenceId,
+							})
+						sourceFingerprints.set(key, fingerprint)
+					}),
+				{ discard: true },
+			)
+			yield* Effect.forEach(
+				unprojectedIdentities,
+				(identity) =>
+					Effect.gen(function* () {
+						if (sourceFingerprints.has(recoveryIdentityKey(identity)))
+							return yield* new SourceOccurrenceCollision({
+								message: `source occurrence collision with an unprojectable record within one ingest batch: ${identity.occurrenceId}`,
+								occurrenceId: identity.occurrenceId,
+							})
+						if (
+							yield* store.hasStagedSourceOccurrence(
+								identity.tenantId,
+								identity.sourceKind,
+								identity.source,
+								identity.occurrenceId,
+							)
+						)
+							return yield* new StagedOccurrenceUnrecoverable({
+								message: `cannot safely recover staged source occurrence after projection normalization failed: ${identity.occurrenceId}`,
+								occurrenceId: identity.occurrenceId,
+							})
+					}),
+				{ discard: true },
+			)
 			const { compiled: snapshot } = yield* SynchronizedRef.get(registry)
 			const events: MapleCloudEvent[] = []
 			const eventSourceFingerprints = new Map<string, string>()
 			const recoveredEventIds: string[] = []
 			const failures: ProjectionFailure[] = []
 			const typeMismatchFields = new Set<string>()
-			for (const occurrence of normalized) {
-				const sourceFingerprint = yield* Effect.fromResult(sourceOccurrenceFingerprint(occurrence))
-				if (occurrence.occurrenceId !== null) {
-					const staged = yield* store.stagedEventIdsForOccurrence(
-						occurrence.tenantId,
-						occurrence.sourceKind,
-						occurrence.source,
-						occurrence.occurrenceId,
-						sourceFingerprint,
-					)
-					if (staged.length > 0) {
-						recoveredEventIds.push(...staged)
-						continue
-					}
-				}
-				if (isRetiredUtcDay(Str.slice(0, 10)(occurrence.occurredAt))) continue
-				const result = yield* Effect.fromResult(snapshot.evaluate(occurrence, acceptedAt))
-				yield* observeEventing({
-					operation: "projection",
-					outcome: "success",
-					count: result.events.length,
-					sourceKind,
-				})
-				yield* observeEventing({
-					operation: "projection",
-					outcome: "failure",
-					count: result.failures.length,
-					sourceKind,
-				})
-				events.push(...result.events)
-				for (const event of result.events) {
-					const priorFingerprint = eventSourceFingerprints.get(event.id)
-					if (priorFingerprint !== undefined && priorFingerprint !== sourceFingerprint)
-						return yield* new SourceOccurrenceCollision({
-							message: `source occurrence collision within one ingest batch: ${event.id}`,
-							occurrenceId: occurrence.occurrenceId,
+			yield* Effect.forEach(
+				normalized,
+				(occurrence) =>
+					Effect.gen(function* () {
+						const sourceFingerprint = yield* Effect.fromResult(
+							sourceOccurrenceFingerprint(occurrence),
+						)
+						if (occurrence.occurrenceId !== null) {
+							const staged = yield* store.stagedEventIdsForOccurrence(
+								occurrence.tenantId,
+								occurrence.sourceKind,
+								occurrence.source,
+								occurrence.occurrenceId,
+								sourceFingerprint,
+							)
+							if (staged.length > 0) {
+								recoveredEventIds.push(...staged)
+								return
+							}
+						}
+						if (isRetiredUtcDay(Str.slice(0, 10)(occurrence.occurredAt))) return
+						const result = yield* Effect.fromResult(snapshot.evaluate(occurrence, acceptedAt))
+						yield* observeEventing({
+							operation: "projection",
+							outcome: "success",
+							count: result.events.length,
+							sourceKind,
 						})
-					eventSourceFingerprints.set(event.id, sourceFingerprint)
-				}
-				failures.push(...result.failures)
-				for (const mismatch of result.typeMismatchFields) typeMismatchFields.add(mismatch)
-			}
+						yield* observeEventing({
+							operation: "projection",
+							outcome: "failure",
+							count: result.failures.length,
+							sourceKind,
+						})
+						events.push(...result.events)
+						// Every event of one occurrence shares its fingerprint, so a collision is always with an earlier one.
+						const collision = Arr.findFirst(result.events, (event) => {
+							const priorFingerprint = eventSourceFingerprints.get(event.id)
+							return priorFingerprint !== undefined && priorFingerprint !== sourceFingerprint
+						})
+						if (Option.isSome(collision))
+							return yield* new SourceOccurrenceCollision({
+								message: `source occurrence collision within one ingest batch: ${collision.value.id}`,
+								occurrenceId: occurrence.occurrenceId,
+							})
+						for (const event of result.events)
+							eventSourceFingerprints.set(event.id, sourceFingerprint)
+						failures.push(...result.failures)
+						for (const mismatch of result.typeMismatchFields) typeMismatchFields.add(mismatch)
+					}),
+				{ discard: true },
+			)
 			if (typeMismatchFields.size > 0)
 				yield* observeEventing({
 					operation: "selector_type_mismatch",

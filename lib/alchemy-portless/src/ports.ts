@@ -47,10 +47,17 @@ export class NoFreePortError extends Schema.TaggedError<NoFreePortError>()("Port
 export const choosePort = (key: string): Effect.Effect<number, NoFreePortError> =>
 	Effect.gen(function* () {
 		const preferred = preferredPort(key)
-		for (let offset = 0; offset < PROBE_WIDTH; offset++) {
-			const bound = yield* tryListen(preferred + offset)
-			if (bound !== undefined) return bound
-		}
+		const probe = (offset: number): Effect.Effect<number | undefined> =>
+			offset >= PROBE_WIDTH
+				? Effect.undefined
+				: tryListen(preferred + offset).pipe(
+						Effect.filterOrElse(
+							(bound) => bound !== undefined,
+							() => probe(offset + 1),
+						),
+					)
+		const bound = yield* probe(0)
+		if (bound !== undefined) return bound
 		const random = yield* tryListen(0)
 		if (random === undefined) {
 			return yield* new NoFreePortError({ key, message: `could not find a free port for ${key}` })
