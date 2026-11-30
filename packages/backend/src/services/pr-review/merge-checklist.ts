@@ -282,7 +282,7 @@ export const detectMergeSteps = (files: ReadonlyArray<PullRequestFile>): Detecte
 
 /** Whether a name was already read on the default branch before this pull request. */
 export const NameVerdictSchema = Schema.Literals(["new", "exists", "unverified"])
-export type NameVerdict = Schema.Schema.Type<typeof NameVerdictSchema>
+export type NameVerdict = typeof NameVerdictSchema.Type
 
 /** What a verdict is read from: a search hit's matched text. */
 export interface SearchHit {

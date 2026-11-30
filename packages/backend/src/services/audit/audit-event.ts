@@ -177,10 +177,7 @@ export const StoredAuditLogEntry = Schema.Struct({
 
 export const decodeStoredAuditLogEntry = Schema.decodeUnknownEffect(StoredAuditLogEntry)
 
-export const storedRowToEntry = (
-	orgId: OrgId,
-	row: Schema.Schema.Type<typeof StoredAuditLogEntry>,
-): AuditLogEntry => ({
+export const storedRowToEntry = (orgId: OrgId, row: typeof StoredAuditLogEntry.Type): AuditLogEntry => ({
 	orgId,
 	...row,
 	// An entry with no diff has no changed fields either; the row stores `[]`.

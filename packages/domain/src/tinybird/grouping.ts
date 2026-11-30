@@ -83,7 +83,7 @@ export const GroupingRule = Schema.Literals([
 	"source-mapped",
 	"source-mapped-function",
 ]).annotate({ identifier: "@maple/GroupingRule", title: "Grouping Rule" })
-export type GroupingRule = Schema.Schema.Type<typeof GroupingRule>
+export type GroupingRule = typeof GroupingRule.Type
 
 export interface GroupingParts {
 	readonly rule: GroupingRule

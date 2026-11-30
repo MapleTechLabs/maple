@@ -599,7 +599,7 @@ export const EscalationConfidence = Schema.Literals(["low", "medium", "high"]).a
 	identifier: "@maple/EscalationConfidence",
 	title: "Escalation Confidence",
 })
-export type EscalationConfidence = Schema.Schema.Type<typeof EscalationConfidence>
+export type EscalationConfidence = typeof EscalationConfidence.Type
 
 export class IssueEscalationPolicyRule extends Schema.Class<IssueEscalationPolicyRule>(
 	"IssueEscalationPolicyRule",
@@ -637,7 +637,7 @@ export const IssueListCursorFields = Schema.Struct({
 	lastSeenAt: Schema.Number,
 	id: ErrorIssueId,
 }).annotate({ identifier: "@maple/IssueListCursorFields" })
-export type IssueListCursorFields = Schema.Schema.Type<typeof IssueListCursorFields>
+export type IssueListCursorFields = typeof IssueListCursorFields.Type
 
 export const IssueListCursor = Schema.String.pipe(
 	Schema.decodeTo(Schema.String, {
@@ -653,7 +653,7 @@ export const IssueSeverityListCursorFields = Schema.Struct({
 	lastSeenAt: Schema.Number,
 	id: ErrorIssueId,
 }).annotate({ identifier: "@maple/IssueSeverityListCursorFields" })
-export type IssueSeverityListCursorFields = Schema.Schema.Type<typeof IssueSeverityListCursorFields>
+export type IssueSeverityListCursorFields = typeof IssueSeverityListCursorFields.Type
 
 export const IssueSeverityListCursor = Schema.String.pipe(
 	Schema.decodeTo(Schema.String, {
@@ -724,7 +724,7 @@ export const EscalationSkipReason = Schema.Literals([
 	identifier: "@maple/EscalationSkipReason",
 	title: "Escalation Skip Reason",
 })
-export type EscalationSkipReason = Schema.Schema.Type<typeof EscalationSkipReason>
+export type EscalationSkipReason = typeof EscalationSkipReason.Type
 
 export class EscalationPolicyEvaluationRequest extends Schema.Class<EscalationPolicyEvaluationRequest>(
 	"EscalationPolicyEvaluationRequest",

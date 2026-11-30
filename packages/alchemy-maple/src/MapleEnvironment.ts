@@ -41,5 +41,6 @@ export const fromEnv = () =>
 			const apiKey = yield* Config.Redacted("MAPLE_API_KEY")
 			const baseUrl = yield* Config.String("MAPLE_API_URL").pipe(Config.withDefault(DEFAULT_BASE_URL))
 			return { baseUrl: Str.replace(/\/+$/, "")(baseUrl), apiKey }
+			// oxlint-disable-next-line maple/no-effect-or-die -- a missing MAPLE_API_KEY is a misconfigured deploy
 		}).pipe(Effect.orDie),
 	)

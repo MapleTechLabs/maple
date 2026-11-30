@@ -95,7 +95,7 @@ export const V2ChatWorkspace = Schema.Struct({
 		"A chat workspace linked to your organization. The link is organization-level: it covers every member of the workspace, and no chat account is linked to an individual Maple user.",
 	examples: [wireExample(chatWorkspaceExample)],
 })
-export type V2ChatWorkspace = Schema.Schema.Type<typeof V2ChatWorkspace>
+export type V2ChatWorkspace = typeof V2ChatWorkspace.Type
 
 const chatIdentityExample = {
 	external_user_id: "234567890123456789",
@@ -174,7 +174,7 @@ export const V2ChatConnector = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatConnector = Schema.Schema.Type<typeof V2ChatConnector>
+export type V2ChatConnector = typeof V2ChatConnector.Type
 
 export const V2ChatConnectorList = Schema.Struct({
 	object: Schema.Literal("chat_connector_list").annotate({
@@ -205,7 +205,7 @@ export const V2ChatConnectorList = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatConnectorList = Schema.Schema.Type<typeof V2ChatConnectorList>
+export type V2ChatConnectorList = typeof V2ChatConnectorList.Type
 
 export const V2ChatInstallResponse = Schema.Struct({
 	object: Schema.Literal("chat_connector.install").annotate({
@@ -227,7 +227,7 @@ export const V2ChatInstallResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatInstallResponse = Schema.Schema.Type<typeof V2ChatInstallResponse>
+export type V2ChatInstallResponse = typeof V2ChatInstallResponse.Type
 
 export const V2ChatIdentityLinkResponse = Schema.Struct({
 	object: Schema.Literal("chat_connector.identity_link").annotate({
@@ -249,7 +249,7 @@ export const V2ChatIdentityLinkResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatIdentityLinkResponse = Schema.Schema.Type<typeof V2ChatIdentityLinkResponse>
+export type V2ChatIdentityLinkResponse = typeof V2ChatIdentityLinkResponse.Type
 
 export const V2ChatIdentityDeleteResponse = Schema.Struct({
 	object: Schema.Literal("chat_connector.identity").annotate({
@@ -266,7 +266,7 @@ export const V2ChatIdentityDeleteResponse = Schema.Struct({
 	description: "Confirmation that your chat account is no longer linked to your Maple user.",
 	examples: [wireExample({ object: "chat_connector.identity", deleted: true })],
 })
-export type V2ChatIdentityDeleteResponse = Schema.Schema.Type<typeof V2ChatIdentityDeleteResponse>
+export type V2ChatIdentityDeleteResponse = typeof V2ChatIdentityDeleteResponse.Type
 
 export const V2ChatWorkspaceUpdateParams = Schema.Struct({
 	settings: Schema.optionalKey(settingsField),
@@ -293,7 +293,7 @@ export const V2ChatWorkspaceUpdateParams = Schema.Struct({
 		wireExample({ assistant_enabled: false }),
 	],
 })
-export type V2ChatWorkspaceUpdateParams = Schema.Schema.Type<typeof V2ChatWorkspaceUpdateParams>
+export type V2ChatWorkspaceUpdateParams = typeof V2ChatWorkspaceUpdateParams.Type
 
 export const V2ChatWorkspaceDeleteResponse = Schema.Struct({
 	id: ChatWorkspacePublicId,
@@ -309,7 +309,7 @@ export const V2ChatWorkspaceDeleteResponse = Schema.Struct({
 	description: "Confirmation that a chat workspace was unlinked.",
 	examples: [wireExample({ id: "chatw_YofPTrK9782DWwcnXhpcCw", object: "chat_workspace", deleted: true })],
 })
-export type V2ChatWorkspaceDeleteResponse = Schema.Schema.Type<typeof V2ChatWorkspaceDeleteResponse>
+export type V2ChatWorkspaceDeleteResponse = typeof V2ChatWorkspaceDeleteResponse.Type
 
 export const V2ChatDestination = Schema.Struct({
 	id: Schema.String.annotate({
@@ -330,7 +330,7 @@ export const V2ChatDestination = Schema.Struct({
 	title: "Chat destination",
 	description: "A channel in a linked chat workspace that an alert can be posted to.",
 })
-export type V2ChatDestination = Schema.Schema.Type<typeof V2ChatDestination>
+export type V2ChatDestination = typeof V2ChatDestination.Type
 
 export const V2ChatDestinationList = Schema.Struct({
 	object: Schema.Literal("chat_workspace.destination_list").annotate({
@@ -351,7 +351,7 @@ export const V2ChatDestinationList = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatDestinationList = Schema.Schema.Type<typeof V2ChatDestinationList>
+export type V2ChatDestinationList = typeof V2ChatDestinationList.Type
 
 const [chatConfiguration, chatNotConnected, chatNotFound, chatPersistence, chatUpstream, chatValidation] =
 	publicErrors(

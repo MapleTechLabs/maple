@@ -43,7 +43,7 @@ export const V2AlertDelivery = Schema.Struct({
 	description:
 		"One notification delivery attempt produced by an alert rule. This is the canonical delivery-history resource used by both the dashboard and API clients.",
 })
-export type V2AlertDelivery = Schema.Schema.Type<typeof V2AlertDelivery>
+export type V2AlertDelivery = typeof V2AlertDelivery.Type
 
 const DeliveriesQuery = Schema.Struct({
 	...ListQuery.fields,

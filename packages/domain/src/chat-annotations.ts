@@ -21,7 +21,7 @@ export const InlineTraceData = Schema.Struct({
 	spanCount: Schema.optionalKey(Schema.Number),
 	services: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type InlineTraceData = Schema.Schema.Type<typeof InlineTraceData>
+export type InlineTraceData = typeof InlineTraceData.Type
 
 export const InlineServiceData = Schema.Struct({
 	name: Schema.String,
@@ -33,14 +33,14 @@ export const InlineServiceData = Schema.Struct({
 	p95Ms: Schema.optionalKey(Schema.Number),
 	p99Ms: Schema.optionalKey(Schema.Number),
 })
-export type InlineServiceData = Schema.Schema.Type<typeof InlineServiceData>
+export type InlineServiceData = typeof InlineServiceData.Type
 
 export const InlineErrorData = Schema.Struct({
 	errorType: Schema.String,
 	count: Schema.optionalKey(Schema.Number),
 	affectedServices: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type InlineErrorData = Schema.Schema.Type<typeof InlineErrorData>
+export type InlineErrorData = typeof InlineErrorData.Type
 
 export const InlineLogData = Schema.Struct({
 	severity: Schema.String,
@@ -49,7 +49,7 @@ export const InlineLogData = Schema.Struct({
 	timestamp: Schema.optionalKey(Schema.String),
 	traceId: Schema.optionalKey(Schema.String),
 })
-export type InlineLogData = Schema.Schema.Type<typeof InlineLogData>
+export type InlineLogData = typeof InlineLogData.Type
 
 /** One run of prose, or one card, in the order the model wrote them. */
 export type AnnotationSegment =

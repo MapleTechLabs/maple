@@ -91,34 +91,45 @@ const resolveTarget = (env: StatusEnv, url: URL): Effect.Effect<Lookup<Target>> 
 				? []
 				: [{ key: null, slug: byLegacy[1] ?? "", rest: byLegacy[2], legacy: true }]),
 		]
-		const misses: Array<Lookup<string>> = []
-		for (const candidate of candidates) {
-			const address = candidate.key === null ? candidate.slug : `${candidate.key}/${candidate.slug}`
-			const byPath = yield* pageIdForSlug(env, address)
-			if (byPath._tag === "found") {
-				return {
-					_tag: "found",
-					value: {
-						pageId: byPath.value,
-						basePath: `/s/${address}`,
-						path: candidate.rest ?? "/",
-						slug: candidate.slug,
-						legacy: candidate.legacy,
-					},
-				}
-			}
-			misses.push(byPath)
-		}
 		// An address the publisher took down is a 404 for certain. Otherwise any store being down
 		// means the 404 could be wrong, so it must not be cached.
-		const lookups = [byHost, ...misses]
-		return Option.getOrElse(
-			Option.orElse(
-				Arr.findFirst(lookups, (lookup) => lookup._tag === "gone"),
-				() => Arr.findFirst(lookups, (lookup) => lookup._tag === "unavailable"),
-			),
-			() => byHost,
-		)
+		const notFound = (misses: ReadonlyArray<Lookup<string>>): Lookup<Target> => {
+			const lookups = [byHost, ...misses]
+			return Option.getOrElse(
+				Option.orElse(
+					Arr.findFirst(lookups, (lookup) => lookup._tag === "gone"),
+					() => Arr.findFirst(lookups, (lookup) => lookup._tag === "unavailable"),
+				),
+				() => byHost,
+			)
+		}
+		// Candidates are tried in order and the first page found wins.
+		const tryCandidate = (
+			index: number,
+			misses: ReadonlyArray<Lookup<string>>,
+		): Effect.Effect<Lookup<Target>> =>
+			Option.match(Arr.get(candidates, index), {
+				onNone: () => Effect.succeed(notFound(misses)),
+				onSome: (candidate) => {
+					const address =
+						candidate.key === null ? candidate.slug : `${candidate.key}/${candidate.slug}`
+					return Effect.flatMap(pageIdForSlug(env, address), (byPath) =>
+						byPath._tag === "found"
+							? Effect.succeed<Lookup<Target>>({
+									_tag: "found",
+									value: {
+										pageId: byPath.value,
+										basePath: `/s/${address}`,
+										path: candidate.rest ?? "/",
+										slug: candidate.slug,
+										legacy: candidate.legacy,
+									},
+								})
+							: tryCandidate(index + 1, [...misses, byPath]),
+					)
+				},
+			})
+		return yield* tryCandidate(0, [])
 	})
 
 const managePage = (

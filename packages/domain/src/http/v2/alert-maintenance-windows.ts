@@ -62,7 +62,7 @@ export const V2MaintenanceSchedule = Schema.Union([
 	title: "Maintenance schedule",
 	description: "`once` for a single window, `weekly` for a recurring one.",
 })
-export type V2MaintenanceSchedule = Schema.Schema.Type<typeof V2MaintenanceSchedule>
+export type V2MaintenanceSchedule = typeof V2MaintenanceSchedule.Type
 
 const maintenanceWindowExample = {
 	id: "mw_9Hq3cW1rN2kLmP7vX4yZtB",
@@ -116,7 +116,7 @@ export const V2AlertMaintenanceWindow = Schema.Struct({
 		"A one-off or weekly window during which matching alert rules are silenced. Each occurrence is written ahead as an alert silence carrying `maintenance_window_id`, so rules keep evaluating and only notifications are held back.",
 	examples: [wireExample(maintenanceWindowExample)],
 })
-export type V2AlertMaintenanceWindow = Schema.Schema.Type<typeof V2AlertMaintenanceWindow>
+export type V2AlertMaintenanceWindow = typeof V2AlertMaintenanceWindow.Type
 
 export const V2AlertMaintenanceWindowCreateParams = Schema.Struct({
 	name: AlertMaintenanceWindowName.annotate({ examples: ["Weekend database maintenance"] }),
@@ -132,9 +132,7 @@ export const V2AlertMaintenanceWindowCreateParams = Schema.Struct({
 	title: "Create maintenance window",
 	description: "At least one matcher value is required.",
 })
-export type V2AlertMaintenanceWindowCreateParams = Schema.Schema.Type<
-	typeof V2AlertMaintenanceWindowCreateParams
->
+export type V2AlertMaintenanceWindowCreateParams = typeof V2AlertMaintenanceWindowCreateParams.Type
 
 export const V2AlertMaintenanceWindowUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(AlertMaintenanceWindowName),
@@ -149,9 +147,7 @@ export const V2AlertMaintenanceWindowUpdateParams = Schema.Struct({
 	description:
 		"Omitted fields are left unchanged. Occurrences ahead are rewritten; one in progress keeps running with the new matchers.",
 })
-export type V2AlertMaintenanceWindowUpdateParams = Schema.Schema.Type<
-	typeof V2AlertMaintenanceWindowUpdateParams
->
+export type V2AlertMaintenanceWindowUpdateParams = typeof V2AlertMaintenanceWindowUpdateParams.Type
 
 export const V2AlertMaintenanceWindowDeleteResponse = Schema.Struct({
 	id: AlertMaintenanceWindowPublicId,
@@ -165,9 +161,7 @@ export const V2AlertMaintenanceWindowDeleteResponse = Schema.Struct({
 		wireExample({ id: "mw_9Hq3cW1rN2kLmP7vX4yZtB", object: "alert_maintenance_window", deleted: true }),
 	],
 })
-export type V2AlertMaintenanceWindowDeleteResponse = Schema.Schema.Type<
-	typeof V2AlertMaintenanceWindowDeleteResponse
->
+export type V2AlertMaintenanceWindowDeleteResponse = typeof V2AlertMaintenanceWindowDeleteResponse.Type
 
 const AlertMaintenanceWindowList = ListOf(V2AlertMaintenanceWindow).annotate({
 	identifier: "AlertMaintenanceWindowList",

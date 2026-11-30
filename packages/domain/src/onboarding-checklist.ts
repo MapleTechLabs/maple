@@ -178,7 +178,7 @@ export const OnboardingRewardNotClaimableReason = Schema.Literals([
 	"in_progress",
 	"no_subscription",
 ])
-export type OnboardingRewardNotClaimableReason = Schema.Schema.Type<typeof OnboardingRewardNotClaimableReason>
+export type OnboardingRewardNotClaimableReason = typeof OnboardingRewardNotClaimableReason.Type
 
 export class OnboardingRewardNotClaimableError extends HttpTaggedError<OnboardingRewardNotClaimableError>()(
 	"@maple/http/errors/OnboardingRewardNotClaimableError",

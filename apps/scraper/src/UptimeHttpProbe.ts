@@ -7,7 +7,6 @@ import {
 	Option,
 	Ref,
 	Result,
-	type Schema,
 	String as Str,
 	Array as Arr,
 } from "effect"
@@ -43,7 +42,7 @@ import {
 	recordPhases,
 } from "./UptimePhases"
 
-export type HttpProbeConfig = Schema.Schema.Type<typeof UptimeHttpConfig>
+export type HttpProbeConfig = typeof UptimeHttpConfig.Type
 
 /** Body prefix the assertions see; reading stops (and the body is cancelled) past it. */
 export const MAX_ASSERTION_BODY_BYTES = 64 * 1024

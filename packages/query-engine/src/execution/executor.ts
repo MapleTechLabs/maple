@@ -92,7 +92,7 @@ const CLIENT_CACHE_TTL_MS = 30_000
 const CAPABILITIES_CACHE_TTL_MS = 60 * 60_000
 const CAPABILITIES_INSPECTION_TIMEOUT = Duration.seconds(2)
 const WarehouseCapabilityMetadataTarget = Schema.Literals(["version", "indexes", "columns", "settings"])
-type WarehouseCapabilityMetadataTarget = Schema.Schema.Type<typeof WarehouseCapabilityMetadataTarget>
+type WarehouseCapabilityMetadataTarget = typeof WarehouseCapabilityMetadataTarget.Type
 
 /** SQL that reached the executor still carrying a `__PARAM_…__` placeholder. */
 class UnresolvedQueryParamError extends Schema.TaggedError<UnresolvedQueryParamError>()(
@@ -1097,6 +1097,7 @@ WHERE name = 'enable_full_text_index'`,
 			? // The capability-aware form is only reachable from the two methods that
 				// resolve capabilities first. Baseline is the conservative stand-in — it
 				// generates the widest SQL — if a caller ever reaches here without them.
+				// oxlint-disable-next-line maple/no-effect-or-die -- the executor is the seam that decides a compile failure is a defect
 				Effect.orDie(compiled(capabilities ?? baselineWarehouseCapabilities()))
 			: resolveCompiledQuery(compiled)
 

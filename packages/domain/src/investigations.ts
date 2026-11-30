@@ -27,20 +27,20 @@ export const InvestigationStatus = Schema.Literals([
 	identifier: "@maple/InvestigationStatus",
 	title: "Investigation Status",
 })
-export type InvestigationStatus = Schema.Schema.Type<typeof InvestigationStatus>
+export type InvestigationStatus = typeof InvestigationStatus.Type
 
 /** Who opened the investigation: a person (attended) or an incident-open trigger. */
 export const InvestigationSeededBy = Schema.Literals(["user", "system"]).annotate({
 	identifier: "@maple/InvestigationSeededBy",
 	title: "Investigation Seeded By",
 })
-export type InvestigationSeededBy = Schema.Schema.Type<typeof InvestigationSeededBy>
+export type InvestigationSeededBy = typeof InvestigationSeededBy.Type
 
 export const InvestigationConfidence = Schema.Literals(["high", "medium", "low"]).annotate({
 	identifier: "@maple/InvestigationConfidence",
 	title: "Investigation Confidence",
 })
-export type InvestigationConfidence = Schema.Schema.Type<typeof InvestigationConfidence>
+export type InvestigationConfidence = typeof InvestigationConfidence.Type
 
 /** One thing the pass did. `tool` stays beside the display `label` because it is the only part worth matching on later. */
 export const InvestigationStep = Schema.Struct({
@@ -48,7 +48,7 @@ export const InvestigationStep = Schema.Struct({
 	label: Schema.String,
 	at: Schema.Number,
 }).annotate({ identifier: "@maple/InvestigationStep", title: "Investigation Step" })
-export type InvestigationStep = Schema.Schema.Type<typeof InvestigationStep>
+export type InvestigationStep = typeof InvestigationStep.Type
 
 /**
  * What a running pass is doing, durably. `steps` is a tail capped at
@@ -60,7 +60,7 @@ export const InvestigationProgress = Schema.Struct({
 	steps: Schema.Array(InvestigationStep),
 	updatedAt: Schema.Number,
 }).annotate({ identifier: "@maple/InvestigationProgress", title: "Investigation Progress" })
-export type InvestigationProgress = Schema.Schema.Type<typeof InvestigationProgress>
+export type InvestigationProgress = typeof InvestigationProgress.Type
 
 /**
  * A page/entity context hint carried by a free-form investigation — structurally
@@ -69,7 +69,7 @@ export type InvestigationProgress = Schema.Schema.Type<typeof InvestigationProgr
  * verbatim without a domain-side mapping layer; the agent reads them as JSON.
  */
 export const InvestigationContextRef = Schema.Record(Schema.String, Schema.Unknown)
-export type InvestigationContextRef = Schema.Schema.Type<typeof InvestigationContextRef>
+export type InvestigationContextRef = typeof InvestigationContextRef.Type
 
 /** Investigation anchored to a typed incident (error / alert / anomaly). */
 export class InvestigationIncidentSubject extends Schema.Class<InvestigationIncidentSubject>(
@@ -120,7 +120,7 @@ export const InvestigationSubject = Schema.Union([
 	InvestigationFreeformSubject,
 	InvestigationFixVerificationSubject,
 ]).annotate({ identifier: "@maple/InvestigationSubject", title: "Investigation Subject" })
-export type InvestigationSubject = Schema.Schema.Type<typeof InvestigationSubject>
+export type InvestigationSubject = typeof InvestigationSubject.Type
 
 /**
  * Stable, normalized rendering context captured when an investigation is

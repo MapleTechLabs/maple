@@ -36,7 +36,7 @@ export const V2ErrorIssueActor = Schema.Struct({
 	title: "Error issue actor",
 	description: "A user or agent assigned to, or currently holding the lease for, an error issue.",
 })
-export type V2ErrorIssueActor = Schema.Schema.Type<typeof V2ErrorIssueActor>
+export type V2ErrorIssueActor = typeof V2ErrorIssueActor.Type
 
 export const V2ErrorIssue = Schema.Struct({
 	id: ErrorIssuePublicId,
@@ -91,13 +91,13 @@ export const V2ErrorIssue = Schema.Struct({
 	title: "Error issue",
 	description: "A deduplicated error, alert, or integration issue tracked through Maple's workflow.",
 })
-export type V2ErrorIssue = Schema.Schema.Type<typeof V2ErrorIssue>
+export type V2ErrorIssue = typeof V2ErrorIssue.Type
 
 export const V2ErrorIssueTimeseriesPoint = Schema.Struct({
 	bucket: Timestamp,
 	count: Schema.Number,
 }).annotate({ identifier: "ErrorIssueTimeseriesPoint" })
-export type V2ErrorIssueTimeseriesPoint = Schema.Schema.Type<typeof V2ErrorIssueTimeseriesPoint>
+export type V2ErrorIssueTimeseriesPoint = typeof V2ErrorIssueTimeseriesPoint.Type
 
 export const V2ErrorIssueSampleTrace = Schema.Struct({
 	trace_id: TraceId,
@@ -113,7 +113,7 @@ export const V2ErrorIssueSampleTrace = Schema.Struct({
 	/** The end user the span named; null when it named none. */
 	user_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 }).annotate({ identifier: "ErrorIssueSampleTrace" })
-export type V2ErrorIssueSampleTrace = Schema.Schema.Type<typeof V2ErrorIssueSampleTrace>
+export type V2ErrorIssueSampleTrace = typeof V2ErrorIssueSampleTrace.Type
 
 export const V2ErrorIssueEnvironment = Schema.Struct({
 	name: Schema.String,
@@ -123,7 +123,7 @@ export const V2ErrorIssueEnvironment = Schema.Struct({
 	description:
 		"A deployment environment the issue was observed in over the requested window, with its occurrence count.",
 })
-export type V2ErrorIssueEnvironment = Schema.Schema.Type<typeof V2ErrorIssueEnvironment>
+export type V2ErrorIssueEnvironment = typeof V2ErrorIssueEnvironment.Type
 
 export const V2ErrorIncident = Schema.Struct({
 	id: ErrorIncidentPublicId,
@@ -136,7 +136,7 @@ export const V2ErrorIncident = Schema.Struct({
 	resolved_at: Schema.NullOr(Timestamp),
 	occurrence_count: Schema.Number,
 }).annotate({ identifier: "ErrorIncident", title: "Error incident" })
-export type V2ErrorIncident = Schema.Schema.Type<typeof V2ErrorIncident>
+export type V2ErrorIncident = typeof V2ErrorIncident.Type
 
 export const V2SymbolicatedStack = SymbolicatedStack.annotate({
 	identifier: "SymbolicatedStack",
@@ -161,7 +161,7 @@ export const V2ErrorIssueDetail = Schema.Struct({
 	description:
 		"The issue resource with its requested timeseries window, sample traces, incidents, the environments it was seen in, and its newest stack trace.",
 })
-export type V2ErrorIssueDetail = Schema.Schema.Type<typeof V2ErrorIssueDetail>
+export type V2ErrorIssueDetail = typeof V2ErrorIssueDetail.Type
 
 /** Longest `search` term the list accepts; clients clamp to it rather than fail. */
 export const ERROR_ISSUE_SEARCH_MAX_LENGTH = 200
@@ -228,7 +228,7 @@ export const V2ErrorIssueServiceCount = Schema.Struct({
 	title: "Error issue service count",
 	description: "Number of open (actionable-state) error issues for one service.",
 })
-export type V2ErrorIssueServiceCount = Schema.Schema.Type<typeof V2ErrorIssueServiceCount>
+export type V2ErrorIssueServiceCount = typeof V2ErrorIssueServiceCount.Type
 
 const ErrorIssueServiceCountList = ListOf(V2ErrorIssueServiceCount).annotate({
 	identifier: "ErrorIssueServiceCountList",

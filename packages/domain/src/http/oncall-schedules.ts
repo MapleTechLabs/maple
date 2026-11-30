@@ -41,7 +41,7 @@ export const OnCallScheduleConfig = Schema.Struct({
 	timeZone: OnCallTimeZone,
 	layers: OnCallLayers,
 })
-export type OnCallScheduleConfig = Schema.Schema.Type<typeof OnCallScheduleConfig>
+export type OnCallScheduleConfig = typeof OnCallScheduleConfig.Type
 
 /** Beats every layer; among overlapping overrides the most recently created wins. */
 export const OnCallOverride = Schema.Struct({
@@ -55,7 +55,7 @@ export const OnCallOverride = Schema.Struct({
 		identifier: "OnCallOverrideRange",
 	}),
 )
-export type OnCallOverride = Schema.Schema.Type<typeof OnCallOverride>
+export type OnCallOverride = typeof OnCallOverride.Type
 
 export const OnCallScheduleName = Schema.String.check(
 	Schema.isMinLength(1),
@@ -154,7 +154,7 @@ export const OnCallShiftSource = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("override"), overrideId: OnCallOverrideId }),
 	Schema.Struct({ kind: Schema.Literal("layer"), layerIndex: Schema.Number }),
 ])
-export type OnCallShiftSource = Schema.Schema.Type<typeof OnCallShiftSource>
+export type OnCallShiftSource = typeof OnCallShiftSource.Type
 
 export class OnCallShiftDocument extends Schema.Class<OnCallShiftDocument>("OnCallShiftDocument")({
 	userId: UserId,

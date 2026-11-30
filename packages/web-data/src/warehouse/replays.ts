@@ -49,7 +49,7 @@ const ListReplaysInput = Schema.Struct({
 	activeTimeMaxMs: Schema.optional(Schema.Number),
 	limit: Schema.optional(Schema.Number),
 })
-export type ListReplaysInput = Schema.Schema.Type<typeof ListReplaysInput>
+export type ListReplaysInput = typeof ListReplaysInput.Type
 
 const defaultTimeRange = (nowMs: number) => {
 	return {
@@ -119,7 +119,7 @@ const ReplaysFacetsInput = Schema.Struct({
 	pagePath: Schema.optional(Schema.String),
 	tags: Schema.optional(Schema.Array(SessionTag)),
 })
-export type ReplaysFacetsInput = Schema.Schema.Type<typeof ReplaysFacetsInput>
+export type ReplaysFacetsInput = typeof ReplaysFacetsInput.Type
 
 export const getReplaysFacets = Effect.fn("SessionReplays.facets")(function* ({
 	data,

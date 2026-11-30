@@ -134,10 +134,7 @@ const desiredBody = (props: AlertDestinationProps): Record<string, unknown> => {
  * Observable drift only — secrets are write-only, so the server can never
  * disagree with them; they change via prop changes (caught in `diff`).
  */
-const drifted = (
-	props: AlertDestinationProps,
-	observed: Schema.Schema.Type<typeof WireDestination>,
-): boolean =>
+const drifted = (props: AlertDestinationProps, observed: typeof WireDestination.Type): boolean =>
 	props.name !== observed.name ||
 	(props.enabled ?? true) !== observed.enabled ||
 	// The Linear team is not a secret, so a team changed outside IaC is drift like a rename.
@@ -145,7 +142,7 @@ const drifted = (
 	// The alert source id comes back as `channel_label`; the token is write-only.
 	(props.type === "incident-io" && Str.trim(props.alert_source_config_id) !== observed.channel_label)
 
-const toAttributes = (observed: Schema.Schema.Type<typeof WireDestination>) => ({
+const toAttributes = (observed: typeof WireDestination.Type) => ({
 	destinationId: observed.id,
 	name: observed.name,
 	type: observed.type,
@@ -177,7 +174,7 @@ export const AlertDestinationProvider = () =>
 					return undefined
 				}),
 				reconcile: Effect.fn(function* ({ news, olds, output }) {
-					let observed: Schema.Schema.Type<typeof WireDestination> | undefined
+					let observed: typeof WireDestination.Type | undefined
 					if (output?.destinationId) {
 						const fetched = yield* api
 							.get(`/v2/alerts/destinations/${output.destinationId}`)

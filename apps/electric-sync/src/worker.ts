@@ -62,6 +62,7 @@ export default class ElectricSync extends Cloudflare.Worker<ElectricSync>()(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				return yield* HttpRouter.toHttpEffect(AppLive).pipe(Scope.provide(scope))
+				// oxlint-disable-next-line maple/no-effect-or-die -- a router that cannot be built cannot serve any request
 			}).pipe(Effect.orDie),
 		)
 

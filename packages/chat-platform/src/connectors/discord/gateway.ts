@@ -81,7 +81,7 @@ export const GatewayState = Schema.Struct({
 	 */
 	intents: Schema.optional(Schema.Number),
 })
-export type GatewayState = Schema.Schema.Type<typeof GatewayState>
+export type GatewayState = typeof GatewayState.Type
 
 const initialState: GatewayState = { awaitingAck: false }
 

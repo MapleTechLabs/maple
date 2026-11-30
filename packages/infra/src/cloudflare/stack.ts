@@ -89,6 +89,7 @@ export class AiWorker extends Context.Service<AiWorker, Cloudflare.Worker>()("@m
 export const stageDeployment: Effect.Effect<MapleDeployment, never, Stage> = Effect.gen(function* () {
 	const stage = yield* Stage
 	return yield* parseMapleDeploymentEffect(stage)
+	// oxlint-disable-next-line maple/no-effect-or-die -- an unknown stage name is a misconfigured deploy
 }).pipe(Effect.orDie)
 
 /**

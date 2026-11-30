@@ -103,7 +103,7 @@ const CachedMemberships = Schema.Struct({
 	truncated: Schema.Boolean,
 })
 type CachedMembership = CachedMemberships["memberships"][number]
-type CachedMemberships = Schema.Schema.Type<typeof CachedMemberships>
+type CachedMemberships = typeof CachedMemberships.Type
 
 interface MemoEntry {
 	readonly value: CachedMemberships

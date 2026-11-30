@@ -57,8 +57,8 @@ export interface StatusPagePublisherApi {
 	) => Effect.Effect<void, StatusPagePublishDbError | StatusPageStoreError>
 }
 
-// Encoding a built snapshot cannot fail, so a failure is a defect.
 const encodeJson = (value: unknown) =>
+	// oxlint-disable-next-line maple/no-effect-or-die -- encoding a built snapshot cannot fail
 	Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(Effect.orDie)
 
 const toHex = (buffer: ArrayBuffer) =>

@@ -91,6 +91,13 @@
 		"effecttsgo/yield-in-call-argument": "error",
 		"effecttsgo/schema-sync-in-effect": "error",
 		"effecttsgo/unsafe-effect-type-assertion": "error",
+		// Errors are `Schema.TaggedError`: a schema-backed context survives encoding (RPC, DO, logs).
+		"effecttsgo/prefer-schema-tagged-error": "error",
+		// Upstream ships these at warn, which `--quiet` hides. Unbounded and not interrupted with the fiber.
+		"effecttsgo/promise-all-in-effect": "error",
+		"effecttsgo/promise-race-in-effect": "error",
+		// One spelling: `typeof X.Type`, not `Schema.Schema.Type<typeof X>`.
+		"effecttsgo/prefer-schema-type-property": "error",
 		// `any` is typed at its source (decodes, guards, typed env); see the overrides for what is scoped out.
 		"typescript/no-unsafe-argument": "error",
 		"typescript/no-unsafe-assignment": "error",
@@ -227,6 +234,13 @@
 				"effecttsgo/process-env": "off"
 			}
 		},
+		// The customer SDK must handle whatever errors its users write, `Data.TaggedError` included.
+		{
+			"files": ["packages/effect-sdk/**"],
+			"rules": {
+				"effecttsgo/prefer-schema-tagged-error": "off"
+			}
+		},
 		// Tests may use host globals and intentionally incomplete layers; production code may not.
 		{
 			"files": [
@@ -254,6 +268,9 @@
 				"effecttsgo/global-timers": "off",
 				"effecttsgo/new-promise": "off",
 				"effecttsgo/process-env": "off",
+				// Tests settle a fake's pending promises and seed fixture rows in parallel.
+				"effecttsgo/promise-all-in-effect": "off",
+				"effecttsgo/promise-race-in-effect": "off",
 				// Tests decode fixtures inline and cast partial layers on purpose.
 				"effecttsgo/schema-sync-in-effect": "off",
 				"effecttsgo/unsafe-effect-type-assertion": "off",

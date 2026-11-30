@@ -250,19 +250,29 @@ export const MapleApiLive = () => MapleApiFromHttpClient().pipe(Layer.provide(Fe
 export const listAll = (
 	api: MapleApiContract,
 	path: string,
-): Effect.Effect<ReadonlyArray<unknown>, MapleError> =>
-	Effect.gen(function* () {
-		const items: Array<unknown> = []
-		let cursor: string | null = null
-		do {
-			const sep = Str.includes("?")(path) ? "&" : "?"
-			const page = (yield* api.get(
+): Effect.Effect<ReadonlyArray<unknown>, MapleError> => {
+	const sep = Str.includes("?")(path) ? "&" : "?"
+	const fetchFrom = (
+		cursor: string | null,
+		items: ReadonlyArray<unknown>,
+	): Effect.Effect<ReadonlyArray<unknown>, MapleError> =>
+		Effect.flatMap(
+			api.get(
 				cursor === null
 					? `${path}${sep}limit=100`
 					: `${path}${sep}limit=100&cursor=${encodeURIComponent(cursor)}`,
-			)) as { data?: ReadonlyArray<unknown>; has_more?: boolean; next_cursor?: string | null }
-			items.push(...(page.data ?? []))
-			cursor = page.has_more === true && typeof page.next_cursor === "string" ? page.next_cursor : null
-		} while (cursor !== null)
-		return items
-	})
+			),
+			(response) => {
+				const page = response as {
+					data?: ReadonlyArray<unknown>
+					has_more?: boolean
+					next_cursor?: string | null
+				}
+				const collected = [...items, ...(page.data ?? [])]
+				return page.has_more === true && typeof page.next_cursor === "string"
+					? fetchFrom(page.next_cursor, collected)
+					: Effect.succeed(collected)
+			},
+		)
+	return fetchFrom(null, [])
+}

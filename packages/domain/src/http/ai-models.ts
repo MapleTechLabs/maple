@@ -27,7 +27,7 @@ export class DetectAiModelsRequest extends Schema.Class<DetectAiModelsRequest>("
 }) {}
 
 export const AiModelDetectionSource = Schema.Literals(["openrouter", "heuristic", "unknown"])
-export type AiModelDetectionSource = Schema.Schema.Type<typeof AiModelDetectionSource>
+export type AiModelDetectionSource = typeof AiModelDetectionSource.Type
 
 /** A brand's color on the light canvas and on the dark one, each holding 3:1 there. */
 export const AiModelBrandColor = Schema.Struct({

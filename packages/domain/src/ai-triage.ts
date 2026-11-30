@@ -11,7 +11,7 @@ export const AiTriageIncidentKind = Schema.Literals(["error", "anomaly", "alert"
 	identifier: "@maple/AiTriageIncidentKind",
 	title: "AI Triage Incident Kind",
 })
-export type AiTriageIncidentKind = Schema.Schema.Type<typeof AiTriageIncidentKind>
+export type AiTriageIncidentKind = typeof AiTriageIncidentKind.Type
 
 export class AiTriageEvidence extends Schema.Class<AiTriageEvidence>("AiTriageEvidence")({
 	traceIds: Schema.Array(Schema.String),
@@ -28,7 +28,7 @@ export const AiTriageSuspectCommit = Schema.Struct({
 	sha: Schema.String.check(Schema.isPattern(SUSPECT_SHA)),
 	repo: Schema.optionalKey(RepoFullName),
 })
-export type AiTriageSuspectCommit = Schema.Schema.Type<typeof AiTriageSuspectCommit>
+export type AiTriageSuspectCommit = typeof AiTriageSuspectCommit.Type
 
 export class AiTriageResult extends Schema.Class<AiTriageResult>("AiTriageResult")({
 	/**

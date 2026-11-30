@@ -26,7 +26,7 @@ export const CancellationErrorClass = Schema.Literals([
 	"unreachable",
 	"other",
 ])
-export type CancellationErrorClass = Schema.Schema.Type<typeof CancellationErrorClass>
+export type CancellationErrorClass = typeof CancellationErrorClass.Type
 
 export const CancellationIntegrationHealth = Schema.Struct({
 	/** The integration (`github`, `cloudflare`, `prometheus`, ...) or the ingest source platform (`opentelemetry`, `nodejs`, `gcp`, ...). */
@@ -42,7 +42,7 @@ export const CancellationIntegrationHealth = Schema.Struct({
 	/** What it is connected to, counted by kind (`repository`, `zone`, `database`, a chat connector's `slack` or `discord`, ...); empty for an ingest source platform. */
 	resources: Schema.Array(Schema.Struct({ kind: Schema.String, count: Count })),
 })
-export type CancellationIntegrationHealth = Schema.Schema.Type<typeof CancellationIntegrationHealth>
+export type CancellationIntegrationHealth = typeof CancellationIntegrationHealth.Type
 
 export const CancellationLifecycleEmail = Schema.Literals([
 	"welcome",
@@ -50,7 +50,7 @@ export const CancellationLifecycleEmail = Schema.Literals([
 	"stalled",
 	"activation",
 ])
-export type CancellationLifecycleEmail = Schema.Schema.Type<typeof CancellationLifecycleEmail>
+export type CancellationLifecycleEmail = typeof CancellationLifecycleEmail.Type
 
 export const CancellationOnboardingEvidence = Schema.Struct({
 	/** False when the org never reached the onboarding flow; every other field is then false, null or empty. */
@@ -68,7 +68,7 @@ export const CancellationOnboardingEvidence = Schema.Struct({
 	/** Onboarding emails Maple sent the org before the cancellation, in send order. */
 	lifecycleEmailsSent: Schema.Array(CancellationLifecycleEmail),
 })
-export type CancellationOnboardingEvidence = Schema.Schema.Type<typeof CancellationOnboardingEvidence>
+export type CancellationOnboardingEvidence = typeof CancellationOnboardingEvidence.Type
 
 /** `manual`: switched off by a person. `recipient_left`: its last recipient left the org. Otherwise auto-disabled after repeated failed deliveries, by the kind of failure. */
 export const CancellationDestinationDisabledReason = Schema.Literals([
@@ -101,7 +101,7 @@ export const CancellationAlertsEvidence = Schema.Struct({
 		Schema.Struct({ type: Schema.String, reason: CancellationDestinationDisabledReason }),
 	),
 })
-export type CancellationAlertsEvidence = Schema.Schema.Type<typeof CancellationAlertsEvidence>
+export type CancellationAlertsEvidence = typeof CancellationAlertsEvidence.Type
 
 export const CancellationAnomaliesEvidence = Schema.Struct({
 	/** Anomaly incidents opened in the recent window. */
@@ -113,7 +113,7 @@ export const CancellationAnomaliesEvidence = Schema.Struct({
 	/** Signals the org has muted now (`latency`, `error_rate`, ...); at most 10. */
 	mutedSignals: Schema.Array(Schema.String),
 })
-export type CancellationAnomaliesEvidence = Schema.Schema.Type<typeof CancellationAnomaliesEvidence>
+export type CancellationAnomaliesEvidence = typeof CancellationAnomaliesEvidence.Type
 
 export const CancellationInvestigationsEvidence = Schema.Struct({
 	/** AI investigations started in the recent window. */
@@ -127,7 +127,7 @@ export const CancellationInvestigationsEvidence = Schema.Struct({
 	/** Of those, inconclusive or diagnosed with `low` confidence. */
 	lowConfidence: Count,
 })
-export type CancellationInvestigationsEvidence = Schema.Schema.Type<typeof CancellationInvestigationsEvidence>
+export type CancellationInvestigationsEvidence = typeof CancellationInvestigationsEvidence.Type
 
 export const CancellationErrorIssuesEvidence = Schema.Struct({
 	/** Error issues open at the cancellation: seen by then, not archived or resolved by then; issues closed without a resolution count as of now. */
@@ -139,7 +139,7 @@ export const CancellationErrorIssuesEvidence = Schema.Struct({
 	/** The same in the prior window. */
 	userActionsPrior: Count,
 })
-export type CancellationErrorIssuesEvidence = Schema.Schema.Type<typeof CancellationErrorIssuesEvidence>
+export type CancellationErrorIssuesEvidence = typeof CancellationErrorIssuesEvidence.Type
 
 /** Feedback about Maple that the org's coding or chat agents sent, newest first. */
 export const CancellationAgentFeedback = Schema.Struct({
@@ -151,7 +151,7 @@ export const CancellationAgentFeedback = Schema.Struct({
 	/** The agent's one-line summary, emails redacted, at most 200 characters. */
 	summary: Schema.String,
 })
-export type CancellationAgentFeedback = Schema.Schema.Type<typeof CancellationAgentFeedback>
+export type CancellationAgentFeedback = typeof CancellationAgentFeedback.Type
 
 /** An earlier cancellation of this org that was reviewed and reported. */
 export const CancellationPriorReview = Schema.Struct({
@@ -161,7 +161,7 @@ export const CancellationPriorReview = Schema.Struct({
 	/** The model's category when it overrode the rules then; null when it agreed or did not answer. */
 	modelCategory: Schema.NullOr(Schema.String),
 })
-export type CancellationPriorReview = Schema.Schema.Type<typeof CancellationPriorReview>
+export type CancellationPriorReview = typeof CancellationPriorReview.Type
 
 export const CancellationScrapeEvidence = Schema.Struct({
 	/** Prometheus scrape targets that existed at the cancellation, including ones an integration manages. */
@@ -175,7 +175,7 @@ export const CancellationScrapeEvidence = Schema.Struct({
 	/** Newest successful scrape of any target; null when none ever succeeded. */
 	lastSuccessDaysBeforeCancel: Schema.NullOr(Days),
 })
-export type CancellationScrapeEvidence = Schema.Schema.Type<typeof CancellationScrapeEvidence>
+export type CancellationScrapeEvidence = typeof CancellationScrapeEvidence.Type
 
 export const CancellationApiKeysEvidence = Schema.Struct({
 	/** Keys usable at the cancellation (created by then, not revoked or expired by then), by kind: `standard` (API), `mcp` (MCP clients), `device` (CLI logins). */
@@ -183,7 +183,7 @@ export const CancellationApiKeysEvidence = Schema.Struct({
 	/** Newest use of any key created by the cancellation, revoked ones included; 0 when one was still used at or after it; null when none was ever used. */
 	lastUsedDaysBeforeCancel: Schema.NullOr(Days),
 })
-export type CancellationApiKeysEvidence = Schema.Schema.Type<typeof CancellationApiKeysEvidence>
+export type CancellationApiKeysEvidence = typeof CancellationApiKeysEvidence.Type
 
 export const CancellationDigestEvidence = Schema.Struct({
 	/** Members receiving the weekly ops digest at the cancellation; one switched off without opting out (a member who left) counts as of now. */
@@ -193,7 +193,7 @@ export const CancellationDigestEvidence = Schema.Struct({
 	/** Newest such opt-out; null when nobody opted out. */
 	lastOptOutDaysBeforeCancel: Schema.NullOr(Days),
 })
-export type CancellationDigestEvidence = Schema.Schema.Type<typeof CancellationDigestEvidence>
+export type CancellationDigestEvidence = typeof CancellationDigestEvidence.Type
 
 export const CancellationAppEvidence = Schema.Struct({
 	/** Connected integrations and ingest sources, worst status first; at most 15. */
@@ -211,4 +211,4 @@ export const CancellationAppEvidence = Schema.Struct({
 	apiKeys: Schema.NullOr(CancellationApiKeysEvidence),
 	digest: Schema.NullOr(CancellationDigestEvidence),
 })
-export type CancellationAppEvidence = Schema.Schema.Type<typeof CancellationAppEvidence>
+export type CancellationAppEvidence = typeof CancellationAppEvidence.Type

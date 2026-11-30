@@ -10,8 +10,8 @@ import { Schema } from "effect"
  * the client makes; see `ApiKeysService.replaceDeviceKey`.
  */
 export const ApiKeyKind = Schema.Literals(["standard", "mcp", "device"])
-export type ApiKeyKind = Schema.Schema.Type<typeof ApiKeyKind>
+export type ApiKeyKind = typeof ApiKeyKind.Type
 
 /** The kinds a caller may create by name. A `device` credential is issued to an installation by its own endpoints. */
 export const CreatableApiKeyKind = Schema.Literals(["standard", "mcp"])
-export type CreatableApiKeyKind = Schema.Schema.Type<typeof CreatableApiKeyKind>
+export type CreatableApiKeyKind = typeof CreatableApiKeyKind.Type

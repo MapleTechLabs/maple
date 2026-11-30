@@ -28,7 +28,7 @@ const props = Effect.gen(function* () {
 		domain: stack.domains.local,
 	}
 }).pipe(
-	// StaticSite requires `never` errors; a failure here is unreadable stack config.
+	// oxlint-disable-next-line maple/no-effect-or-die -- staticSite requires `never` errors; a failure here is unreadable stack config.
 	Effect.orDie,
 )
 

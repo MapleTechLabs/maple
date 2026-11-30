@@ -131,13 +131,13 @@ export const V2InvestigationSubject = Schema.Union([
 	title: "Investigation subject",
 	description: "What is being investigated — a typed incident or an ad-hoc question.",
 })
-export type V2InvestigationSubject = Schema.Schema.Type<typeof V2InvestigationSubject>
+export type V2InvestigationSubject = typeof V2InvestigationSubject.Type
 
 export const V2InvestigationCreateSubject = Schema.Union([
 	V2InvestigationIncidentSubjectInput,
 	V2InvestigationFreeformSubject,
 ])
-export type V2InvestigationCreateSubject = Schema.Schema.Type<typeof V2InvestigationCreateSubject>
+export type V2InvestigationCreateSubject = typeof V2InvestigationCreateSubject.Type
 
 const V2AiTriageEvidence = Schema.Struct({
 	traceIds: Schema.Array(TraceId),
@@ -404,7 +404,7 @@ export const V2Investigation = Schema.Struct({
 		"A durable investigation 'war-room' — an autonomous or human-opened diagnostic session over an incident or an ad-hoc question. Carries the structured AI diagnosis once it lands.",
 	examples: [wireExample(investigationExample)],
 })
-export type V2Investigation = Schema.Schema.Type<typeof V2Investigation>
+export type V2Investigation = typeof V2Investigation.Type
 
 export const V2InvestigationCreateParams = Schema.Struct({
 	subject: V2InvestigationCreateSubject,
@@ -427,7 +427,7 @@ export const V2InvestigationCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2InvestigationCreateParams = Schema.Schema.Type<typeof V2InvestigationCreateParams>
+export type V2InvestigationCreateParams = typeof V2InvestigationCreateParams.Type
 
 export const V2InvestigationStatusUpdateParams = Schema.Struct({
 	status: InvestigationStatus.annotate({
@@ -441,7 +441,7 @@ export const V2InvestigationStatusUpdateParams = Schema.Struct({
 	description: "Request body for changing an investigation's lifecycle status.",
 	examples: [wireExample({ status: "resolved" })],
 })
-export type V2InvestigationStatusUpdateParams = Schema.Schema.Type<typeof V2InvestigationStatusUpdateParams>
+export type V2InvestigationStatusUpdateParams = typeof V2InvestigationStatusUpdateParams.Type
 
 export const V2InvestigationsListQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -466,7 +466,7 @@ export const V2InvestigationsListQuery = Schema.Struct({
 	title: "Investigations list query",
 	description: "Pagination plus optional filters for the investigations list.",
 })
-export type V2InvestigationsListQuery = Schema.Schema.Type<typeof V2InvestigationsListQuery>
+export type V2InvestigationsListQuery = typeof V2InvestigationsListQuery.Type
 
 const [
 	investigationPersistence,

@@ -1549,12 +1549,16 @@ export class VercelIntegrationService extends Context.Service<
 						}
 						const all = Arr.map(DRAIN_KINDS, (kind) => outcomes[kind])
 						drainsRepaired = Arr.filter(all, (o) => o.changed).length
-						for (const outcome of all) {
-							if (outcome.error === null) continue
-							if (isFatal(outcome.error) && (yield* stopFor(outcome.error))) {
-								return { ...skip(outcome.error.kind), drainsRepaired, failures: 1 }
-							}
-							yield* recordError(outcome.error.message)
+						const drainErrors = Arr.flatMap(all, (o) => (o.error === null ? [] : [o.error]))
+						const stoppedOn = yield* Effect.findFirst(drainErrors, (error) =>
+							Effect.gen(function* () {
+								if (isFatal(error) && (yield* stopFor(error))) return true
+								yield* recordError(error.message)
+								return false
+							}),
+						)
+						if (Option.isSome(stoppedOn)) {
+							return { ...skip(stoppedOn.value.kind), drainsRepaired, failures: 1 }
 						}
 					}
 				}

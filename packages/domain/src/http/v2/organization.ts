@@ -48,7 +48,7 @@ export const V2Organization = Schema.Struct({
 		}),
 	],
 })
-export type V2Organization = Schema.Schema.Type<typeof V2Organization>
+export type V2Organization = typeof V2Organization.Type
 
 export class V2OrganizationApiGroup extends HttpApiGroup.make("organization")
 	.add(

@@ -46,7 +46,7 @@ export const V2AuditChanges = Schema.Struct({
 	title: "Audit Log Changes",
 	description: "The before/after diff an update applied, keyed by field name.",
 })
-export type V2AuditChanges = Schema.Schema.Type<typeof V2AuditChanges>
+export type V2AuditChanges = typeof V2AuditChanges.Type
 
 const auditLogEntryExample = {
 	id: "alog_4CzLmR1pTxWvYbNhQd82Kf",
@@ -144,14 +144,14 @@ export const V2AuditLogEntry = Schema.Struct({
 		"One entry in the organization's append-only audit log: an allowed or denied action performed by a user, API key, or agent against a Maple resource.",
 	examples: [wireExample(auditLogEntryExample)],
 })
-export type V2AuditLogEntry = Schema.Schema.Type<typeof V2AuditLogEntry>
+export type V2AuditLogEntry = typeof V2AuditLogEntry.Type
 
 /** Which part of the log a listing covers: changes, data access (reads, tool calls, SQL), or both. */
 export const V2AuditLogKind = Schema.Literals(["all", "changes", "access"]).annotate({
 	identifier: "AuditLogKind",
 	title: "Audit log kind",
 })
-export type V2AuditLogKind = Schema.Schema.Type<typeof V2AuditLogKind>
+export type V2AuditLogKind = typeof V2AuditLogKind.Type
 
 export const V2AuditLogQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -224,7 +224,7 @@ export const V2AuditLogQuery = Schema.Struct({
 	description:
 		"Pagination plus optional actor, action, outcome, resource, changed-field, request, and time-window filters.",
 })
-export type V2AuditLogQuery = Schema.Schema.Type<typeof V2AuditLogQuery>
+export type V2AuditLogQuery = typeof V2AuditLogQuery.Type
 
 const [auditLogPersistence] = publicErrors(AuditLogPersistenceError)
 

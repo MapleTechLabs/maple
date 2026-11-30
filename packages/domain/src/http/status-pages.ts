@@ -228,7 +228,7 @@ export const StatusPageRecord = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type StatusPageRecord = Schema.Schema.Type<typeof StatusPageRecord>
+export type StatusPageRecord = typeof StatusPageRecord.Type
 
 export const StatusPageComponentRecord = Schema.Struct({
 	id: StatusPageComponentId,
@@ -243,7 +243,7 @@ export const StatusPageComponentRecord = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type StatusPageComponentRecord = Schema.Schema.Type<typeof StatusPageComponentRecord>
+export type StatusPageComponentRecord = typeof StatusPageComponentRecord.Type
 
 export const StatusPageIncidentUpdateRecord = Schema.Struct({
 	id: StatusPageIncidentUpdateId,
@@ -253,7 +253,7 @@ export const StatusPageIncidentUpdateRecord = Schema.Struct({
 	createdBy: Schema.NullOr(UserId),
 	createdAt: Schema.Number,
 })
-export type StatusPageIncidentUpdateRecord = Schema.Schema.Type<typeof StatusPageIncidentUpdateRecord>
+export type StatusPageIncidentUpdateRecord = typeof StatusPageIncidentUpdateRecord.Type
 
 export const StatusPageIncidentRecord = Schema.Struct({
 	id: StatusPageIncidentId,
@@ -276,4 +276,4 @@ export const StatusPageIncidentRecord = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type StatusPageIncidentRecord = Schema.Schema.Type<typeof StatusPageIncidentRecord>
+export type StatusPageIncidentRecord = typeof StatusPageIncidentRecord.Type

@@ -148,6 +148,7 @@ const make = Effect.gen(function* () {
 				endTime: formatWarehouseDateTime(endMs),
 				environments: filters.deploymentEnvironment ? [filters.deploymentEnvironment] : undefined,
 				namespaces: filters.serviceNamespace ? [filters.serviceNamespace] : undefined,
+				// oxlint-disable-next-line maple/no-effect-or-die -- the request is built from typed fields; the schema only brands them
 			}).pipe(Effect.orDie)
 			return yield* reads.serviceHealthBaseline(tenant, request)
 		}).pipe(
@@ -198,6 +199,7 @@ const make = Effect.gen(function* () {
 				environments: opts.environments,
 				bucketSeconds: operationsSparklineBucketSeconds(window.startTime, window.endTime),
 				limit: opts.limit,
+				// oxlint-disable-next-line maple/no-effect-or-die -- the request is built from typed fields; the schema only brands them
 			}).pipe(Effect.orDie)
 			// The sparklines are only what buys the shared entry; their failure must not cost the rows.
 			return yield* reads
@@ -222,6 +224,7 @@ const make = Effect.gen(function* () {
 			startTime: window.startTime,
 			endTime: window.endTime,
 			environments: opts.environments,
+			// oxlint-disable-next-line maple/no-effect-or-die -- the request is built from typed fields; the schema only brands them
 		}).pipe(Effect.orDie)
 		return yield* reads.serviceHealthSnapshot(tenant, request)
 	})

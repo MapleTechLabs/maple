@@ -44,7 +44,7 @@ export const INGEST_RULE_LIMITS = {
 export const PARSE_ERROR_KEY = "maple.parse.error"
 
 export const IngestRuleSignal = Schema.Literals(["traces", "logs", "metrics"])
-export type IngestRuleSignal = Schema.Schema.Type<typeof IngestRuleSignal>
+export type IngestRuleSignal = typeof IngestRuleSignal.Type
 
 /**
  * - `service_name`: the resource's `service.name`.
@@ -64,7 +64,7 @@ export const IngestRuleField = Schema.Literals([
 	"span_kind",
 	"span_status",
 ])
-export type IngestRuleField = Schema.Schema.Type<typeof IngestRuleField>
+export type IngestRuleField = typeof IngestRuleField.Type
 
 export const IngestRuleOp = Schema.Literals([
 	"eq",
@@ -79,7 +79,7 @@ export const IngestRuleOp = Schema.Literals([
 	"lt",
 	"gte",
 ])
-export type IngestRuleOp = Schema.Schema.Type<typeof IngestRuleOp>
+export type IngestRuleOp = typeof IngestRuleOp.Type
 
 export const IngestRuleCondition = Schema.Struct({
 	field: IngestRuleField,
@@ -91,7 +91,7 @@ export const IngestRuleCondition = Schema.Struct({
 	/** List operand: in, not_in. */
 	values: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type IngestRuleCondition = Schema.Schema.Type<typeof IngestRuleCondition>
+export type IngestRuleCondition = typeof IngestRuleCondition.Type
 
 export const IngestRuleDetector = Schema.Literals([
 	"email",
@@ -103,14 +103,14 @@ export const IngestRuleDetector = Schema.Literals([
 	"phone",
 	"iban",
 ])
-export type IngestRuleDetector = Schema.Schema.Type<typeof IngestRuleDetector>
+export type IngestRuleDetector = typeof IngestRuleDetector.Type
 
 /** Where a redact rule looks. `events` is span event attributes (`exception.message`). */
 export const IngestRuleScope = Schema.Literals(["attributes", "resource", "events", "body"])
-export type IngestRuleScope = Schema.Schema.Type<typeof IngestRuleScope>
+export type IngestRuleScope = typeof IngestRuleScope.Type
 
 export const IngestRuleRedactMethod = Schema.Literals(["mask", "hash", "remove"])
-export type IngestRuleRedactMethod = Schema.Schema.Type<typeof IngestRuleRedactMethod>
+export type IngestRuleRedactMethod = typeof IngestRuleRedactMethod.Type
 
 export const IngestRuleDropAction = Schema.TaggedStruct("drop", {
 	/** Share of matching records kept, 0 to 100. Sampled on trace id, so traces stay whole. */
@@ -127,7 +127,7 @@ export const IngestRuleRedactAction = Schema.TaggedStruct("redact", {
 })
 /** What a parse step reads: the log body, or a log attribute by `key`. */
 export const IngestParseSource = Schema.Literals(["body", "attribute"])
-export type IngestParseSource = Schema.Schema.Type<typeof IngestParseSource>
+export type IngestParseSource = typeof IngestParseSource.Type
 
 const parseSource = {
 	source: IngestParseSource,
@@ -145,7 +145,7 @@ export const IngestTimestampFormat = Schema.Literals([
 	"unix_ns",
 	"common_log",
 ])
-export type IngestTimestampFormat = Schema.Schema.Type<typeof IngestTimestampFormat>
+export type IngestTimestampFormat = typeof IngestTimestampFormat.Type
 
 /** A JSON object (or a structured body) flattened into attributes with dotted keys. */
 export const IngestParseJsonStep = Schema.TaggedStruct("json", { ...parseSource, ...parsePrefix })
@@ -175,7 +175,7 @@ export const IngestParseStep = Schema.Union([
 	IngestParseSeverityStep,
 	IngestParseTimestampStep,
 ])
-export type IngestParseStep = Schema.Schema.Type<typeof IngestParseStep>
+export type IngestParseStep = typeof IngestParseStep.Type
 
 /** Steps run in order on logs the rule's conditions match. */
 export const IngestRuleParseAction = Schema.TaggedStruct("parse", { steps: Schema.Array(IngestParseStep) })
@@ -185,7 +185,7 @@ export const IngestRuleAction = Schema.Union([
 	IngestRuleRedactAction,
 	IngestRuleParseAction,
 ])
-export type IngestRuleAction = Schema.Schema.Type<typeof IngestRuleAction>
+export type IngestRuleAction = typeof IngestRuleAction.Type
 
 /** The part of a rule the engines evaluate; ids, names and timestamps live on the stored row. */
 export const IngestRuleSpec = Schema.Struct({
@@ -193,7 +193,7 @@ export const IngestRuleSpec = Schema.Struct({
 	conditions: Schema.Array(IngestRuleCondition),
 	action: IngestRuleAction,
 })
-export type IngestRuleSpec = Schema.Schema.Type<typeof IngestRuleSpec>
+export type IngestRuleSpec = typeof IngestRuleSpec.Type
 
 export const SEVERITY_LEVELS = { trace: 1, debug: 5, info: 9, warn: 13, error: 17, fatal: 21 } as const
 export type SeverityLevel = keyof typeof SEVERITY_LEVELS
@@ -927,7 +927,7 @@ export const IngestRule = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type IngestRule = Schema.Schema.Type<typeof IngestRule>
+export type IngestRule = typeof IngestRule.Type
 
 const OP_WORDS = {
 	eq: "is",

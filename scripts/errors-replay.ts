@@ -68,7 +68,7 @@ const Row = Schema.Struct({
 	count: Schema.optional(Schema.Union([Schema.Number, Schema.NumberFromString])),
 	fingerprintHash: Schema.optional(Schema.String),
 })
-type Row = Schema.Schema.Type<typeof Row>
+type Row = typeof Row.Type
 const decodeRows = Schema.decodeUnknownSync(Schema.Array(Row))
 const decodeEnvelope = Schema.decodeUnknownSync(Schema.Struct({ rows: Schema.Array(Schema.Unknown) }))
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))

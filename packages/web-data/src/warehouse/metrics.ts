@@ -208,7 +208,7 @@ const GetMetricAttributeKeysInputSchema = Schema.Struct({
 	scope: Schema.optional(Schema.Literals(["metric", "resource"])),
 })
 
-export type GetMetricAttributeKeysInput = Schema.Schema.Type<typeof GetMetricAttributeKeysInputSchema>
+export type GetMetricAttributeKeysInput = typeof GetMetricAttributeKeysInputSchema.Type
 
 export function getMetricAttributeKeys({ data }: { data: GetMetricAttributeKeysInput }) {
 	return getMetricAttributeKeysEffect({ data })
@@ -262,7 +262,7 @@ const GetMetricAttributeValuesInputSchema = Schema.Struct({
 	scope: Schema.optional(Schema.Literals(["metric", "resource"])),
 })
 
-export type GetMetricAttributeValuesInput = Schema.Schema.Type<typeof GetMetricAttributeValuesInputSchema>
+export type GetMetricAttributeValuesInput = typeof GetMetricAttributeValuesInputSchema.Type
 
 export function getMetricAttributeValues({ data }: { data: GetMetricAttributeValuesInput }) {
 	return getMetricAttributeValuesEffect({ data })
@@ -319,7 +319,7 @@ const GetPromqlLabelValuesInputSchema = Schema.Struct({
 	match: Schema.optional(Schema.String),
 })
 
-export type GetPromqlLabelValuesInput = Schema.Schema.Type<typeof GetPromqlLabelValuesInputSchema>
+export type GetPromqlLabelValuesInput = typeof GetPromqlLabelValuesInputSchema.Type
 
 /** A Prometheus label's values through PromQL discovery, as the panels read them. */
 export const getPromqlLabelValues = Effect.fn("QueryEngine.getPromqlLabelValues")(function* ({

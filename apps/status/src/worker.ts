@@ -66,6 +66,7 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
+				// oxlint-disable-next-line maple/no-effect-or-die -- converting the platform's own request back to a web Request cannot fail
 				const web = yield* HttpServerRequest.toWeb(request).pipe(Effect.orDie)
 				const [kvBinding, bucketBinding, limiterBinding, pageLimiterBinding] =
 					yield* dischargeRuntimeContext(

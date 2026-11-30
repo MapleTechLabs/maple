@@ -43,7 +43,7 @@ export const V2AlertSilenceMatchers = Schema.Struct({
 	description:
 		"Which rules the silence covers. Fields combine with AND, values inside a field with OR. At least one value is required.",
 })
-export type V2AlertSilenceMatchers = Schema.Schema.Type<typeof V2AlertSilenceMatchers>
+export type V2AlertSilenceMatchers = typeof V2AlertSilenceMatchers.Type
 
 const alertSilenceExample = {
 	id: "sil_9Hq3cW1rN2kLmP7vX4yZtB",
@@ -89,7 +89,7 @@ export const V2AlertSilence = Schema.Struct({
 		"A window during which matching alert rules keep evaluating and opening incidents, but send no notifications. Held-back notifications are recorded as `silenced` deliveries. When it ends on a still-open incident, the next breaching check sends the page once; a resolve during the silence reaches only destinations paged before it began.",
 	examples: [wireExample(alertSilenceExample)],
 })
-export type V2AlertSilence = Schema.Schema.Type<typeof V2AlertSilence>
+export type V2AlertSilence = typeof V2AlertSilence.Type
 
 const DurationMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 60 })).annotate({
 	description: "How long the silence lasts from `starts_at`, in minutes. Use instead of `ends_at`.",
@@ -114,7 +114,7 @@ export const V2AlertSilenceCreateParams = Schema.Struct({
 	title: "Create alert silence",
 	description: "A silence lasts at most 30 days. Give exactly one of `ends_at` and `duration_minutes`.",
 })
-export type V2AlertSilenceCreateParams = Schema.Schema.Type<typeof V2AlertSilenceCreateParams>
+export type V2AlertSilenceCreateParams = typeof V2AlertSilenceCreateParams.Type
 
 export const V2AlertSilenceUpdateParams = Schema.Struct({
 	reason: Schema.optionalKey(AlertSilenceReason),
@@ -128,7 +128,7 @@ export const V2AlertSilenceUpdateParams = Schema.Struct({
 	title: "Update alert silence",
 	description: "Change an active or scheduled silence. An ended silence cannot be changed.",
 })
-export type V2AlertSilenceUpdateParams = Schema.Schema.Type<typeof V2AlertSilenceUpdateParams>
+export type V2AlertSilenceUpdateParams = typeof V2AlertSilenceUpdateParams.Type
 
 const SilencesQuery = Schema.Struct({
 	...ListQuery.fields,

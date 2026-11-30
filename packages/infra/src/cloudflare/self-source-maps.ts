@@ -24,6 +24,7 @@ export const selfMapleProviders = Maple.providersWithDependencies().pipe(
 				baseUrl: Maple.DEFAULT_BASE_URL,
 				apiKey: Option.getOrElse(key, () => Redacted.make("")),
 			})),
+			// oxlint-disable-next-line maple/no-effect-or-die -- unreadable deploy config should stop the deploy
 		).pipe(Layer.orDie),
 	),
 )

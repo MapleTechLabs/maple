@@ -57,7 +57,7 @@ export const PlanetScaleWebhookPayload = Schema.Struct({
 	database: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	resource: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 })
-export type PlanetScaleWebhookPayload = Schema.Schema.Type<typeof PlanetScaleWebhookPayload>
+export type PlanetScaleWebhookPayload = typeof PlanetScaleWebhookPayload.Type
 
 export const decodePlanetScaleWebhookPayload = Schema.decodeUnknownEffect(
 	Schema.fromJsonString(PlanetScaleWebhookPayload),

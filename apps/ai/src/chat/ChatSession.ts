@@ -1087,7 +1087,7 @@ export const makeChatSessionActivation = <SE, SR, R>(
 			)
 			return Effect.gen(function* () {
 				yield* Effect.sync(() => addMissingSessionColumns(state.raw.storage.sql))
-				// An object whose schema cannot be brought current cannot serve a single call.
+				// oxlint-disable-next-line maple/no-effect-or-die -- an object whose schema cannot be brought current cannot serve a single call.
 				yield* schema.apply().pipe(Effect.orDie)
 				return chatSessionRpc(
 					new ChatSession(

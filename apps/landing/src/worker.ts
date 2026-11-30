@@ -49,7 +49,7 @@ const props = Effect.gen(function* () {
 		domain: domains.landing,
 	}
 }).pipe(
-	// StaticSite requires `never` errors; every config read here tolerates absence.
+	// oxlint-disable-next-line maple/no-effect-or-die -- staticSite requires `never` errors; every config read here tolerates absence.
 	Effect.orDie,
 )
 

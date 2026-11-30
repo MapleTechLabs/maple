@@ -79,8 +79,8 @@ export const V2PlanetScaleApiMetrics = Schema.Struct({
 	title: "PlanetScale metrics API polling",
 	description: "Progress of the branch-metrics poller for connections whose `metrics_auth` is `api`.",
 })
-export type V2PlanetScaleApiMetrics = Schema.Schema.Type<typeof V2PlanetScaleApiMetrics>
-export type V2PlanetScaleMetricsAuth = Schema.Schema.Type<typeof V2PlanetScaleMetricsAuth>
+export type V2PlanetScaleApiMetrics = typeof V2PlanetScaleApiMetrics.Type
+export type V2PlanetScaleMetricsAuth = typeof V2PlanetScaleMetricsAuth.Type
 
 export const V2PlanetScaleScrapeTarget = Schema.Struct({
 	id: ScrapeTargetPublicId.annotate({
@@ -131,7 +131,7 @@ export const V2PlanetScaleScrapeTarget = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleScrapeTarget = Schema.Schema.Type<typeof V2PlanetScaleScrapeTarget>
+export type V2PlanetScaleScrapeTarget = typeof V2PlanetScaleScrapeTarget.Type
 
 export const V2PlanetScaleWebhooks = Schema.Struct({
 	state: PlanetScaleWebhookState.annotate({
@@ -157,7 +157,7 @@ export const V2PlanetScaleWebhooks = Schema.Struct({
 	description:
 		"The webhooks Maple registers on every database of the bound organization, which deliver health events and deploy-request transitions.",
 })
-export type V2PlanetScaleWebhooks = Schema.Schema.Type<typeof V2PlanetScaleWebhooks>
+export type V2PlanetScaleWebhooks = typeof V2PlanetScaleWebhooks.Type
 
 export const V2PlanetScaleIntegration = Schema.Struct({
 	object: Schema.Literal("planetscale_integration").annotate({
@@ -266,7 +266,7 @@ export const V2PlanetScaleIntegration = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleIntegration = Schema.Schema.Type<typeof V2PlanetScaleIntegration>
+export type V2PlanetScaleIntegration = typeof V2PlanetScaleIntegration.Type
 
 export const V2PlanetScaleConnectRequest = Schema.Struct({
 	return_to: Schema.optionalKey(IntegrationReturnPath).annotate({
@@ -279,7 +279,7 @@ export const V2PlanetScaleConnectRequest = Schema.Struct({
 	description: "Options for beginning a PlanetScale OAuth authorization.",
 	examples: [wireExample({ return_to: "/integrations" })],
 })
-export type V2PlanetScaleConnectRequest = Schema.Schema.Type<typeof V2PlanetScaleConnectRequest>
+export type V2PlanetScaleConnectRequest = typeof V2PlanetScaleConnectRequest.Type
 
 export const V2PlanetScaleConnectResponse = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.connect").annotate({
@@ -307,7 +307,7 @@ export const V2PlanetScaleConnectResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleConnectResponse = Schema.Schema.Type<typeof V2PlanetScaleConnectResponse>
+export type V2PlanetScaleConnectResponse = typeof V2PlanetScaleConnectResponse.Type
 
 export const V2PlanetScaleOrganization = Schema.Struct({
 	id: Schema.String.annotate({
@@ -324,7 +324,7 @@ export const V2PlanetScaleOrganization = Schema.Struct({
 	description: "One PlanetScale organization the stored OAuth grant can reach.",
 	examples: [wireExample({ id: "organization/abc123", name: "acme" })],
 })
-export type V2PlanetScaleOrganization = Schema.Schema.Type<typeof V2PlanetScaleOrganization>
+export type V2PlanetScaleOrganization = typeof V2PlanetScaleOrganization.Type
 
 export const V2PlanetScaleOrganizationList = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.organization_list").annotate({
@@ -346,7 +346,7 @@ export const V2PlanetScaleOrganizationList = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleOrganizationList = Schema.Schema.Type<typeof V2PlanetScaleOrganizationList>
+export type V2PlanetScaleOrganizationList = typeof V2PlanetScaleOrganizationList.Type
 
 export const V2PlanetScaleSelectOrganizationRequest = Schema.Struct({
 	organization: Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed()).annotate({
@@ -369,9 +369,7 @@ export const V2PlanetScaleSelectOrganizationRequest = Schema.Struct({
 		"Binds the stored OAuth grant to one PlanetScale organization and provisions the managed scrape target. Re-submitting is an upsert — it is how you change organization or edit the branch filters.",
 	examples: [wireExample({ organization: "acme", include_branches: ["main"], exclude_branches: ["pr-*"] })],
 })
-export type V2PlanetScaleSelectOrganizationRequest = Schema.Schema.Type<
-	typeof V2PlanetScaleSelectOrganizationRequest
->
+export type V2PlanetScaleSelectOrganizationRequest = typeof V2PlanetScaleSelectOrganizationRequest.Type
 
 export const V2PlanetScaleMetricsTokenRequest = Schema.Struct({
 	token_id: Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed()).annotate({
@@ -389,7 +387,7 @@ export const V2PlanetScaleMetricsTokenRequest = Schema.Struct({
 		"A PlanetScale service token carrying the single `read_metrics_endpoints` permission. Maple validates it against PlanetScale's metrics discovery endpoint before storing it, and uses it for nothing else.",
 	examples: [wireExample({ token_id: "abcdef123456", token_secret: "pscale_tkn_example" })],
 })
-export type V2PlanetScaleMetricsTokenRequest = Schema.Schema.Type<typeof V2PlanetScaleMetricsTokenRequest>
+export type V2PlanetScaleMetricsTokenRequest = typeof V2PlanetScaleMetricsTokenRequest.Type
 
 export const V2PlanetScaleFeaturesRequest = Schema.Struct({
 	metrics_enabled: Schema.optionalKey(Schema.Boolean).annotate({
@@ -407,7 +405,7 @@ export const V2PlanetScaleFeaturesRequest = Schema.Struct({
 	description: "What Maple collects from PlanetScale. A field left out keeps its current setting.",
 	examples: [wireExample({ metrics_enabled: true, events_enabled: false })],
 })
-export type V2PlanetScaleFeaturesRequest = Schema.Schema.Type<typeof V2PlanetScaleFeaturesRequest>
+export type V2PlanetScaleFeaturesRequest = typeof V2PlanetScaleFeaturesRequest.Type
 
 export const V2PlanetScaleDisconnectResponse = Schema.Struct({
 	object: Schema.Literal("planetscale_integration").annotate({
@@ -423,7 +421,7 @@ export const V2PlanetScaleDisconnectResponse = Schema.Struct({
 	description: "Confirmation that the PlanetScale connection was removed.",
 	examples: [wireExample({ object: "planetscale_integration", connected: false })],
 })
-export type V2PlanetScaleDisconnectResponse = Schema.Schema.Type<typeof V2PlanetScaleDisconnectResponse>
+export type V2PlanetScaleDisconnectResponse = typeof V2PlanetScaleDisconnectResponse.Type
 
 export const V2PlanetScaleBranch = Schema.Struct({
 	id: Schema.String.annotate({ description: "PlanetScale's branch ID.", examples: ["branch/xyz789"] }),
@@ -442,7 +440,7 @@ export const V2PlanetScaleBranch = Schema.Struct({
 	description: "One branch of a PlanetScale database.",
 	examples: [wireExample({ id: "branch/xyz789", name: "main", production: true, ready: true })],
 })
-export type V2PlanetScaleBranch = Schema.Schema.Type<typeof V2PlanetScaleBranch>
+export type V2PlanetScaleBranch = typeof V2PlanetScaleBranch.Type
 
 export const V2PlanetScaleDatabase = Schema.Struct({
 	id: Schema.String.annotate({
@@ -490,7 +488,7 @@ export const V2PlanetScaleDatabase = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleDatabase = Schema.Schema.Type<typeof V2PlanetScaleDatabase>
+export type V2PlanetScaleDatabase = typeof V2PlanetScaleDatabase.Type
 
 export const V2PlanetScaleDatabaseList = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.database_list").annotate({
@@ -528,7 +526,7 @@ export const V2PlanetScaleDatabaseList = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleDatabaseList = Schema.Schema.Type<typeof V2PlanetScaleDatabaseList>
+export type V2PlanetScaleDatabaseList = typeof V2PlanetScaleDatabaseList.Type
 
 export const V2PlanetScaleWebhookConfig = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.webhook_config").annotate({
@@ -563,7 +561,7 @@ export const V2PlanetScaleWebhookConfig = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleWebhookConfig = Schema.Schema.Type<typeof V2PlanetScaleWebhookConfig>
+export type V2PlanetScaleWebhookConfig = typeof V2PlanetScaleWebhookConfig.Type
 
 export const V2PlanetScaleQueryInsightsRequest = Schema.Struct({
 	database: Schema.String.check(Schema.isMinLength(1)).annotate({
@@ -597,7 +595,7 @@ export const V2PlanetScaleQueryInsightsRequest = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleQueryInsightsRequest = Schema.Schema.Type<typeof V2PlanetScaleQueryInsightsRequest>
+export type V2PlanetScaleQueryInsightsRequest = typeof V2PlanetScaleQueryInsightsRequest.Type
 
 export const V2PlanetScaleQueryInsight = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.query_insight").annotate({
@@ -673,7 +671,7 @@ export const V2PlanetScaleQueryInsight = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleQueryInsight = Schema.Schema.Type<typeof V2PlanetScaleQueryInsight>
+export type V2PlanetScaleQueryInsight = typeof V2PlanetScaleQueryInsight.Type
 
 export const V2PlanetScaleQueryInsightList = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.query_insight_list").annotate({
@@ -707,7 +705,7 @@ export const V2PlanetScaleQueryInsightList = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleQueryInsightList = Schema.Schema.Type<typeof V2PlanetScaleQueryInsightList>
+export type V2PlanetScaleQueryInsightList = typeof V2PlanetScaleQueryInsightList.Type
 
 export const V2PlanetScaleEventCategory = PlanetScaleEventCategory.annotate({
 	identifier: "PlanetScaleEventCategory",
@@ -715,7 +713,7 @@ export const V2PlanetScaleEventCategory = PlanetScaleEventCategory.annotate({
 	description: "The kind of PlanetScale lifecycle object an event concerns.",
 	examples: ["deploy_request"],
 })
-export type V2PlanetScaleEventCategory = Schema.Schema.Type<typeof V2PlanetScaleEventCategory>
+export type V2PlanetScaleEventCategory = typeof V2PlanetScaleEventCategory.Type
 
 export const V2PlanetScaleEventsRequest = Schema.Struct({
 	database: Schema.optionalKey(Schema.String).annotate({
@@ -757,7 +755,7 @@ export const V2PlanetScaleEventsRequest = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleEventsRequest = Schema.Schema.Type<typeof V2PlanetScaleEventsRequest>
+export type V2PlanetScaleEventsRequest = typeof V2PlanetScaleEventsRequest.Type
 
 export const V2PlanetScaleEvent = Schema.Struct({
 	id: Schema.String.annotate({ description: "Maple's identity for the event.", examples: ["evt_ps_123"] }),
@@ -829,7 +827,7 @@ export const V2PlanetScaleEvent = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleEvent = Schema.Schema.Type<typeof V2PlanetScaleEvent>
+export type V2PlanetScaleEvent = typeof V2PlanetScaleEvent.Type
 
 export const V2PlanetScaleEventList = Schema.Struct({
 	object: Schema.Literal("planetscale_integration.event_list").annotate({
@@ -854,7 +852,7 @@ export const V2PlanetScaleEventList = Schema.Struct({
 		}),
 	],
 })
-export type V2PlanetScaleEventList = Schema.Schema.Type<typeof V2PlanetScaleEventList>
+export type V2PlanetScaleEventList = typeof V2PlanetScaleEventList.Type
 
 const [
 	integrationConfiguration,

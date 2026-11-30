@@ -121,7 +121,7 @@ export const V2AlertIncidentEscalation = Schema.Struct({
 	title: "Alert incident escalation",
 	description: "How far the incident's latest escalation chain run has got.",
 })
-export type V2AlertIncidentEscalation = Schema.Schema.Type<typeof V2AlertIncidentEscalation>
+export type V2AlertIncidentEscalation = typeof V2AlertIncidentEscalation.Type
 
 // v2 wire schemas are annotated `Schema.Struct`s (not `Schema.Class`) — see the
 // note in api-keys.ts.
@@ -266,7 +266,7 @@ export const V2AlertIncident = Schema.Struct({
 		"A period during which an alert rule's condition held: opened after enough consecutive breaches, resolved by the scheduler after enough consecutive healthy checks. An open incident can be acknowledged to pause reminders; resolution is scheduler-driven.",
 	examples: [wireExample(alertIncidentExample)],
 })
-export type V2AlertIncident = Schema.Schema.Type<typeof V2AlertIncident>
+export type V2AlertIncident = typeof V2AlertIncident.Type
 
 export const V2AlertIncidentEvent = Schema.Struct({
 	id: AlertIncidentEventPublicId,
@@ -320,7 +320,7 @@ export const V2AlertIncidentEvent = Schema.Struct({
 	title: "Alert Incident Event",
 	description: "One entry in an alert incident's activity log, oldest first.",
 })
-export type V2AlertIncidentEvent = Schema.Schema.Type<typeof V2AlertIncidentEvent>
+export type V2AlertIncidentEvent = typeof V2AlertIncidentEvent.Type
 
 const AlertIncidentEventList = Schema.Struct({
 	object: Schema.Literal("list"),

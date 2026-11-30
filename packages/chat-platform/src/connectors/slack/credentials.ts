@@ -25,7 +25,7 @@ import { Option, Schema } from "effect"
 export const SlackCredentials = Schema.Struct({
 	bot_token: Schema.String,
 })
-export type SlackCredentials = Schema.Schema.Type<typeof SlackCredentials>
+export type SlackCredentials = typeof SlackCredentials.Type
 
 const encode = Schema.encodeSync(Schema.fromJsonString(SlackCredentials))
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(SlackCredentials))

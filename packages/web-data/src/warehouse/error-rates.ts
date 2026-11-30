@@ -9,7 +9,7 @@ const GetErrorRateByServiceInput = Schema.Struct({
 	endTime: Schema.optional(WarehouseDateTimeString),
 })
 
-export type GetErrorRateByServiceInput = Schema.Schema.Type<typeof GetErrorRateByServiceInput>
+export type GetErrorRateByServiceInput = typeof GetErrorRateByServiceInput.Type
 
 const defaultTimeRange = (nowMillis: number) => {
 	return {

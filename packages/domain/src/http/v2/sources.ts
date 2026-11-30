@@ -188,7 +188,7 @@ export const V2Source = Schema.Struct({
 		"Something that sends data to Maple: an OpenTelemetry SDK or collector, a Kubernetes cluster, a Prometheus scrape, a cloud integration. Telemetry from a source is stamped with `maple_source_id`. A push source's token is shown only once, when it is created or rolled.",
 	examples: [wireExample(sourceExample)],
 })
-export type V2Source = Schema.Schema.Type<typeof V2Source>
+export type V2Source = typeof V2Source.Type
 
 /** Returned only by create/roll: the one time the token is visible. */
 export const V2SourceWithSecret = Schema.Struct({
@@ -204,7 +204,7 @@ export const V2SourceWithSecret = Schema.Struct({
 	description: "A source including its one-time `secret`. Returned only by create and roll.",
 	examples: [wireExample({ ...sourceExample, secret: "maple_src_Q7xZa8Kt7pQ2wR5vN0sL3dJ6hM4gY9dW1" })],
 })
-export type V2SourceWithSecret = Schema.Schema.Type<typeof V2SourceWithSecret>
+export type V2SourceWithSecret = typeof V2SourceWithSecret.Type
 
 export const V2SourceCreateParams = Schema.Struct({
 	name: Schema.String.annotate({ description: "Human-readable label. Required, at most 100 characters." }),
@@ -230,7 +230,7 @@ export const V2SourceCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2SourceCreateParams = Schema.Schema.Type<typeof V2SourceCreateParams>
+export type V2SourceCreateParams = typeof V2SourceCreateParams.Type
 
 export const V2SourceUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(Schema.String),
@@ -246,7 +246,7 @@ export const V2SourceUpdateParams = Schema.Struct({
 		"Request body for updating a source. Omitted fields are unchanged; `null` clears a field. The default source only accepts `name` and `description`.",
 	examples: [wireExample({ rate_limit_rps: 500 })],
 })
-export type V2SourceUpdateParams = Schema.Schema.Type<typeof V2SourceUpdateParams>
+export type V2SourceUpdateParams = typeof V2SourceUpdateParams.Type
 
 export const V2SourcePauseParams = Schema.Struct({
 	until: Schema.optionalKey(
@@ -260,7 +260,7 @@ export const V2SourcePauseParams = Schema.Struct({
 	description: "Request body for pausing a source.",
 	examples: [wireExample({ until: "2026-07-15T10:00:00.000Z" })],
 })
-export type V2SourcePauseParams = Schema.Schema.Type<typeof V2SourcePauseParams>
+export type V2SourcePauseParams = typeof V2SourcePauseParams.Type
 
 const spansField = Schema.Number.annotate({ description: "Spans stored from this source." })
 const logsField = Schema.Number.annotate({ description: "Log records stored from this source." })
@@ -309,7 +309,7 @@ export const V2SourceUsage = Schema.Struct({
 		}),
 	],
 })
-export type V2SourceUsage = Schema.Schema.Type<typeof V2SourceUsage>
+export type V2SourceUsage = typeof V2SourceUsage.Type
 
 export const V2SourceUsageSummary = Schema.Struct({
 	object: Schema.Literal("source_usage_summary"),
@@ -349,7 +349,7 @@ export const V2SourceUsageSummary = Schema.Struct({
 		}),
 	],
 })
-export type V2SourceUsageSummary = Schema.Schema.Type<typeof V2SourceUsageSummary>
+export type V2SourceUsageSummary = typeof V2SourceUsageSummary.Type
 
 export const V2SourceDeleteResponse = Schema.Struct({
 	id: SourcePublicId,
@@ -368,7 +368,7 @@ export const V2SourceDeleteResponse = Schema.Struct({
 		"Confirmation that a source was deleted. Senders using its token are rejected within a minute; an integration source's integration is disconnected.",
 	examples: [wireExample({ id: "src_aXunrkWtzvXSkw9Z2smcft", object: "source", deleted: true })],
 })
-export type V2SourceDeleteResponse = Schema.Schema.Type<typeof V2SourceDeleteResponse>
+export type V2SourceDeleteResponse = typeof V2SourceDeleteResponse.Type
 
 const SourceList = ListOf(V2Source).annotate({
 	identifier: "SourceList",

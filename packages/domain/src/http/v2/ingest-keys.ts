@@ -46,7 +46,7 @@ export const V2IngestKeys = Schema.Struct({
 		"Your organization's telemetry ingest credentials — a public key for client-side senders and a private key for server-side senders. A per-organization singleton: rolling a key immediately invalidates its predecessor.",
 	examples: [wireExample(ingestKeysExample)],
 })
-export type V2IngestKeys = Schema.Schema.Type<typeof V2IngestKeys>
+export type V2IngestKeys = typeof V2IngestKeys.Type
 
 export const V2PublicIngestKey = Schema.Struct({
 	object: Schema.Literal("public_ingest_key").annotate({
@@ -68,7 +68,7 @@ export const V2PublicIngestKey = Schema.Struct({
 		}),
 	],
 })
-export type V2PublicIngestKey = Schema.Schema.Type<typeof V2PublicIngestKey>
+export type V2PublicIngestKey = typeof V2PublicIngestKey.Type
 
 const ingestKeyErrors = publicErrors(IngestKeyPersistenceError, IngestKeyEncryptionError)
 

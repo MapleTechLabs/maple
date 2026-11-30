@@ -51,13 +51,13 @@ export const ChartUnit = Schema.Literals([
 	"bytes",
 	"requests_per_sec",
 ]).annotate({ identifier: "ChartUnit" })
-export type ChartUnit = Schema.Schema.Type<typeof ChartUnit>
+export type ChartUnit = typeof ChartUnit.Type
 
 /** Which side of the threshold the renderer shades; `none` for range comparators. */
 export const ChartBreachSide = Schema.Literals(["above", "below", "none"]).annotate({
 	identifier: "ChartBreachSide",
 })
-export type ChartBreachSide = Schema.Schema.Type<typeof ChartBreachSide>
+export type ChartBreachSide = typeof ChartBreachSide.Type
 
 /**
  * `[epochMillis, value]`, oldest first.
@@ -115,4 +115,4 @@ export class ChartRanked extends Schema.Class<ChartRanked>("ChartRanked")({
 export const ShareChartResponse = Schema.Union([ChartTimeseries, ChartRanked]).annotate({
 	identifier: "ShareChartResponse",
 })
-export type ShareChartResponse = Schema.Schema.Type<typeof ShareChartResponse>
+export type ShareChartResponse = typeof ShareChartResponse.Type

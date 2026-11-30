@@ -92,7 +92,7 @@ const props = Effect.gen(function* () {
 		},
 	}
 }).pipe(
-	// `Website.Vite` requires `never` errors; every `plainFrom` here has a default.
+	// oxlint-disable-next-line maple/no-effect-or-die -- `Website.Vite` requires `never` errors; every `plainFrom` here has a default.
 	Effect.orDie,
 )
 

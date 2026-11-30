@@ -288,7 +288,7 @@ interface RelayEnvironment {
 
 const relayEnvironment: Effect.Effect<RelayEnvironment> = Effect.gen(function* () {
 	return {
-		// Every setting recovers its own ConfigError (`optionalSetting`), so this cannot fail.
+		// oxlint-disable-next-line maple/no-effect-or-die -- every setting recovers its own ConfigError (`optionalSetting`), so this cannot fail.
 		settings: yield* Effect.orDie(relaySettings),
 		chatSessions: yield* Effect.serviceOption(ChatSessions),
 	}

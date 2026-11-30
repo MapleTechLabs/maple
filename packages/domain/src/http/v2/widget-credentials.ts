@@ -83,7 +83,7 @@ export const V2WidgetCredential = Schema.Struct({
 		}),
 	],
 })
-export type V2WidgetCredential = Schema.Schema.Type<typeof V2WidgetCredential>
+export type V2WidgetCredential = typeof V2WidgetCredential.Type
 
 export const V2WidgetCredentialDeleteResponse = Schema.Struct({
 	object: Schema.Literal("widget_credential"),

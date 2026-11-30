@@ -18,14 +18,14 @@ export const SecurityAuditTargetId = Schema.String.check(Schema.isUUID()).pipe(
 	Schema.brand("@maple/SecurityAuditTargetId"),
 	Schema.annotate({ identifier: "@maple/SecurityAuditTargetId", title: "Security Audit Target ID" }),
 )
-export type SecurityAuditTargetId = Schema.Schema.Type<typeof SecurityAuditTargetId>
+export type SecurityAuditTargetId = typeof SecurityAuditTargetId.Type
 
 /** The engine's `run_id`; the host mints it, so it is any non-empty string. */
 export const SecurityAuditRunId = Schema.String.check(Schema.isNonEmpty()).pipe(
 	Schema.brand("@maple/SecurityAuditRunId"),
 	Schema.annotate({ identifier: "@maple/SecurityAuditRunId", title: "Security Audit Run ID" }),
 )
-export type SecurityAuditRunId = Schema.Schema.Type<typeof SecurityAuditRunId>
+export type SecurityAuditRunId = typeof SecurityAuditRunId.Type
 
 export const SecurityAuditRunKind = Schema.Literals(["baseline", "slice", "revalidation", "manual"])
 export type SecurityAuditRunKind = typeof SecurityAuditRunKind.Type

@@ -47,7 +47,7 @@ const ListAiSessionsInput = Schema.Struct({
 	sortBy: Schema.optional(AiSessionSortKey),
 	sortDir: Schema.optional(AiSessionSortDir),
 })
-export type ListAiSessionsInput = Schema.Schema.Type<typeof ListAiSessionsInput>
+export type ListAiSessionsInput = typeof ListAiSessionsInput.Type
 
 const defaultTimeRange = (nowMs: number) => {
 	return {
@@ -98,7 +98,7 @@ const AiSessionDetailsInput = Schema.Struct({
 	toolNames: Schema.optional(Schema.Array(Schema.String)),
 	search: Schema.optional(Schema.String),
 })
-export type AiSessionDetailsInput = Schema.Schema.Type<typeof AiSessionDetailsInput>
+export type AiSessionDetailsInput = typeof AiSessionDetailsInput.Type
 
 /**
  * One page's details — see `ListAiSessionDetailsRequest`. Not an atom: it is
@@ -126,7 +126,7 @@ const AiSessionsFacetsInput = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
 })
-export type AiSessionsFacetsInput = Schema.Schema.Type<typeof AiSessionsFacetsInput>
+export type AiSessionsFacetsInput = typeof AiSessionsFacetsInput.Type
 
 export const getAiSessionsFacets = Effect.fn("AiSessions.aiSessionsFacets")(function* ({
 	data,
@@ -206,7 +206,7 @@ const AiSessionSpansInput = Schema.Struct({
 	),
 	limit: Schema.optional(Schema.Number),
 })
-export type AiSessionSpansInput = Schema.Schema.Type<typeof AiSessionSpansInput>
+export type AiSessionSpansInput = typeof AiSessionSpansInput.Type
 
 export const getAiSessionSpans = Effect.fn("AiSessions.aiSessionSpans")(function* ({
 	data,
@@ -242,7 +242,7 @@ const AiSessionSummaryInput = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
 })
-export type AiSessionSummaryInput = Schema.Schema.Type<typeof AiSessionSummaryInput>
+export type AiSessionSummaryInput = typeof AiSessionSummaryInput.Type
 
 /** The whole session's totals, however many spans it has — see `GetAiSessionSummaryResponse`. */
 export const getAiSessionSummary = Effect.fn("AiSessions.aiSessionSummary")(function* ({

@@ -10,7 +10,7 @@ export const MaplePublicErrorType = Schema.Literals([
 	"rate_limit_error",
 	"api_error",
 ])
-export type MaplePublicErrorType = Schema.Schema.Type<typeof MaplePublicErrorType>
+export type MaplePublicErrorType = typeof MaplePublicErrorType.Type
 
 export const MapleErrorRecovery = Schema.Literals([
 	"none",
@@ -25,7 +25,7 @@ export const MapleErrorRecovery = Schema.Literals([
 
 /** Public HTTP tags are disjoint from this package's client-side error tags. */
 export const MapleHttpErrorTagSchema = Schema.TemplateLiteral(["@maple/http/", Schema.String])
-export type MapleHttpErrorTag = Schema.Schema.Type<typeof MapleHttpErrorTagSchema>
+export type MapleHttpErrorTag = typeof MapleHttpErrorTagSchema.Type
 
 /** Stable tags used for provider lifecycle decisions. */
 export const MapleErrorTags = {
@@ -57,7 +57,7 @@ export const MaplePublicErrorBodySchema = Schema.Struct({
 	),
 	param: Schema.optionalKey(Schema.String),
 })
-export type MaplePublicErrorBody = Schema.Schema.Type<typeof MaplePublicErrorBodySchema>
+export type MaplePublicErrorBody = typeof MaplePublicErrorBodySchema.Type
 
 const MapleApiResponseErrorBrand: unique symbol = Symbol("MapleApiResponseError")
 

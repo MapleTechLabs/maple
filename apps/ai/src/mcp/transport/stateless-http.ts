@@ -406,6 +406,7 @@ export const layerStatelessMcpHttp = (options: {
 					if (!Arr.some(messages, isInitializeMessage)) {
 						const initializeJson = yield* encodeJson(
 							syntheticInitialize(options.protocol.protocolVersion),
+							// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 						).pipe(Effect.orDie)
 						const synthetic = parser.decode(initializeJson) as ReadonlyArray<FromClientEncoded>
 						yield* Effect.forEach(synthetic, (message) => write(message, true), { discard: true })

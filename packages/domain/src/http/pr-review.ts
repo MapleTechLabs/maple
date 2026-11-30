@@ -15,7 +15,7 @@ export const PrReviewId = Schema.String.check(Schema.isUUID()).pipe(
 	Schema.brand("@maple/PrReviewId"),
 	Schema.annotate({ identifier: "@maple/PrReviewId", title: "Pull Request Review ID" }),
 )
-export type PrReviewId = Schema.Schema.Type<typeof PrReviewId>
+export type PrReviewId = typeof PrReviewId.Type
 
 export const PrReviewStatus = Schema.Literals([
 	"queued",
@@ -27,7 +27,7 @@ export const PrReviewStatus = Schema.Literals([
 	identifier: "@maple/PrReviewStatus",
 	title: "Pull Request Review Status",
 })
-export type PrReviewStatus = Schema.Schema.Type<typeof PrReviewStatus>
+export type PrReviewStatus = typeof PrReviewStatus.Type
 
 /**
  * Why a delivery produced no review. Reported on the trigger's span and outcome; only `superseded`
@@ -48,7 +48,7 @@ export const PrReviewSkipReason = Schema.Literals([
 	/** An automatic review of a pull request whose author is not an owner, member or collaborator. */
 	"external_author",
 ]).annotate({ identifier: "@maple/PrReviewSkipReason", title: "Pull Request Review Skip Reason" })
-export type PrReviewSkipReason = Schema.Schema.Type<typeof PrReviewSkipReason>
+export type PrReviewSkipReason = typeof PrReviewSkipReason.Type
 
 /**
  * Why a review ended without a report, stored as the prefix of the row's `error`
@@ -73,7 +73,7 @@ export const PrReviewFailureReason = Schema.Literals([
 	"answered_in_prose",
 	"interrupted",
 ]).annotate({ identifier: "@maple/PrReviewFailureReason", title: "Pull Request Review Failure Reason" })
-export type PrReviewFailureReason = Schema.Schema.Type<typeof PrReviewFailureReason>
+export type PrReviewFailureReason = typeof PrReviewFailureReason.Type
 
 /** What the pull request is told for each reason: one sentence, safe to show anyone who can read it. */
 export const PR_REVIEW_FAILURE_COPY = {
@@ -124,14 +124,14 @@ export const PrReviewVerdict = Schema.Literals(["clean", "issues", "not_applicab
 	identifier: "@maple/PrReviewVerdict",
 	title: "Pull Request Review Verdict",
 })
-export type PrReviewVerdict = Schema.Schema.Type<typeof PrReviewVerdict>
+export type PrReviewVerdict = typeof PrReviewVerdict.Type
 
 /** The audit skill's three severities, so a finding and a `maple-audit` check speak the same word. */
 export const PrReviewSeverity = Schema.Literals(["critical", "warn", "info"]).annotate({
 	identifier: "@maple/PrReviewSeverity",
 	title: "Pull Request Review Severity",
 })
-export type PrReviewSeverity = Schema.Schema.Type<typeof PrReviewSeverity>
+export type PrReviewSeverity = typeof PrReviewSeverity.Type
 
 export const PrReviewCategory = Schema.Literals([
 	"correctness",
@@ -145,21 +145,21 @@ export const PrReviewCategory = Schema.Literals([
 	identifier: "@maple/PrReviewCategory",
 	title: "Pull Request Review Category",
 })
-export type PrReviewCategory = Schema.Schema.Type<typeof PrReviewCategory>
+export type PrReviewCategory = typeof PrReviewCategory.Type
 
 /** Whether tests exercise the behavior the change adds or alters. */
 export const PrReviewTestSignal = Schema.Literals(["covered", "partial", "missing", "not_needed"]).annotate({
 	identifier: "@maple/PrReviewTestSignal",
 	title: "Pull Request Review Test Signal",
 })
-export type PrReviewTestSignal = Schema.Schema.Type<typeof PrReviewTestSignal>
+export type PrReviewTestSignal = typeof PrReviewTestSignal.Type
 
 /** The blast radius of what the change touches: auth, tenancy, migrations, billing and concurrency are high. */
 export const PrReviewRisk = Schema.Literals(["low", "medium", "high"]).annotate({
 	identifier: "@maple/PrReviewRisk",
 	title: "Pull Request Review Risk",
 })
-export type PrReviewRisk = Schema.Schema.Type<typeof PrReviewRisk>
+export type PrReviewRisk = typeof PrReviewRisk.Type
 
 /**
  * One issue, anchored to a line of the pull request's diff.
@@ -212,13 +212,13 @@ export const PrReviewFindingStatus = Schema.Literals(["open", "resolved", "dismi
 	identifier: "@maple/PrReviewFindingStatus",
 	title: "Pull Request Review Finding Status",
 })
-export type PrReviewFindingStatus = Schema.Schema.Type<typeof PrReviewFindingStatus>
+export type PrReviewFindingStatus = typeof PrReviewFindingStatus.Type
 
 export const PrReviewFeedbackScope = Schema.Literals(["organization", "repository", "off"]).annotate({
 	identifier: "@maple/PrReviewFeedbackScope",
 	title: "Pull Request Review Feedback Scope",
 })
-export type PrReviewFeedbackScope = Schema.Schema.Type<typeof PrReviewFeedbackScope>
+export type PrReviewFeedbackScope = typeof PrReviewFeedbackScope.Type
 
 /**
  * The models an organization may pick for its reviews and replies, as OpenRouter ids. `eu` marks
@@ -240,7 +240,7 @@ export const PrReviewModel = Schema.Literals(Arr.map(PR_REVIEW_MODELS, (model) =
 	identifier: "@maple/PrReviewModel",
 	title: "Pull Request Review Model",
 })
-export type PrReviewModel = Schema.Schema.Type<typeof PrReviewModel>
+export type PrReviewModel = typeof PrReviewModel.Type
 
 /**
  * Per-repository review settings. Every field is optional so a repository with none set reviews
@@ -312,7 +312,7 @@ export const PrReviewMergeStepKind = Schema.Literals([
 	"infra",
 	"manual",
 ]).annotate({ identifier: "PrReviewMergeStepKind" })
-export type PrReviewMergeStepKind = Schema.Schema.Type<typeof PrReviewMergeStepKind>
+export type PrReviewMergeStepKind = typeof PrReviewMergeStepKind.Type
 
 /**
  * Something a person has to do outside the diff before the change can ship: a secret to add, a
@@ -338,7 +338,7 @@ export class PrReviewMergeStep extends Schema.Class<PrReviewMergeStep>("PrReview
 export const PrReviewMergeStepStatus = Schema.Literals(["open", "done", "obsolete"]).annotate({
 	identifier: "PrReviewMergeStepStatus",
 })
-export type PrReviewMergeStepStatus = Schema.Schema.Type<typeof PrReviewMergeStepStatus>
+export type PrReviewMergeStepStatus = typeof PrReviewMergeStepStatus.Type
 
 /** The stored review: the shape a reader can rely on. */
 export class PrReviewReport extends Schema.Class<PrReviewReport>("PrReviewReport")({
@@ -390,7 +390,7 @@ export const PrReviewFindingSubmission = Schema.Struct({
 	replacement: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	source: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
-export type PrReviewFindingSubmission = Schema.Schema.Type<typeof PrReviewFindingSubmission>
+export type PrReviewFindingSubmission = typeof PrReviewFindingSubmission.Type
 
 export const PrReviewCoverageSubmission = Schema.Struct({
 	unit: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -444,7 +444,7 @@ export const PrReviewSubmission = Schema.Struct({
 	),
 	childDismissals: Schema.optionalKey(Schema.NullOr(LenientArray(PrReviewChildDismissalSubmission))),
 })
-export type PrReviewSubmission = Schema.Schema.Type<typeof PrReviewSubmission>
+export type PrReviewSubmission = typeof PrReviewSubmission.Type
 
 /** What the `submit_review` handler hands the service once it has normalized the submission. */
 export class SubmitPrReviewRequest extends Schema.Class<SubmitPrReviewRequest>("SubmitPrReviewRequest")({
@@ -518,7 +518,7 @@ export const PrReviewReplyId = Schema.String.check(Schema.isUUID()).pipe(
 	Schema.brand("@maple/PrReviewReplyId"),
 	Schema.annotate({ identifier: "@maple/PrReviewReplyId", title: "Pull Request Reply ID" }),
 )
-export type PrReviewReplyId = Schema.Schema.Type<typeof PrReviewReplyId>
+export type PrReviewReplyId = typeof PrReviewReplyId.Type
 
 /**
  * What a mention asks for. `review` re-reviews the head now, `fix` lets the reply commit the edits
@@ -528,7 +528,7 @@ export const PrReviewReplyCommand = Schema.Literals(["ask", "review", "fix"]).an
 	identifier: "@maple/PrReviewReplyCommand",
 	title: "Pull Request Reply Command",
 })
-export type PrReviewReplyCommand = Schema.Schema.Type<typeof PrReviewReplyCommand>
+export type PrReviewReplyCommand = typeof PrReviewReplyCommand.Type
 
 /** `posting`: one `submitReply` holds the reply while it pushes, posts and settles findings. */
 export const PrReviewReplyStatus = Schema.Literals([
@@ -539,7 +539,7 @@ export const PrReviewReplyStatus = Schema.Literals([
 	"failed",
 	"skipped",
 ])
-export type PrReviewReplyStatus = Schema.Schema.Type<typeof PrReviewReplyStatus>
+export type PrReviewReplyStatus = typeof PrReviewReplyStatus.Type
 
 /**
  * What `submit_reply` accepts: the answer, in GitHub markdown, and the handles of open findings the
@@ -552,7 +552,7 @@ export const PrReviewReplySubmission = Schema.Struct({
 	/** Open findings the head already fixes, read at the head. */
 	resolved: Schema.optionalKey(Schema.NullOr(LenientArray(Schema.String))),
 })
-export type PrReviewReplySubmission = Schema.Schema.Type<typeof PrReviewReplySubmission>
+export type PrReviewReplySubmission = typeof PrReviewReplySubmission.Type
 
 /**
  * One exact edit `propose_edit` stages: `oldText` must occur exactly once in `path` at the pull
@@ -563,7 +563,7 @@ export const PrReviewEditSubmission = Schema.Struct({
 	oldText: Schema.String,
 	newText: Schema.String,
 })
-export type PrReviewEditSubmission = Schema.Schema.Type<typeof PrReviewEditSubmission>
+export type PrReviewEditSubmission = typeof PrReviewEditSubmission.Type
 
 export class PrReviewPersistenceError extends HttpTaggedError<PrReviewPersistenceError>()(
 	"@maple/http/pr-review/PrReviewPersistenceError",

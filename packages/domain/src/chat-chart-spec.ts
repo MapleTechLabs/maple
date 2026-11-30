@@ -37,7 +37,7 @@ export const TimeseriesSpec = Schema.Struct({
 	unit: Schema.optionalKey(Schema.String),
 	data: Schema.Array(TimeseriesPoint),
 })
-export type TimeseriesSpec = Schema.Schema.Type<typeof TimeseriesSpec>
+export type TimeseriesSpec = typeof TimeseriesSpec.Type
 
 export const RankedSpec = Schema.Struct({
 	type: Schema.Literal("ranked"),
@@ -45,10 +45,10 @@ export const RankedSpec = Schema.Struct({
 	unit: Schema.optionalKey(Schema.String),
 	data: Schema.Array(RankedPoint),
 })
-export type RankedSpec = Schema.Schema.Type<typeof RankedSpec>
+export type RankedSpec = typeof RankedSpec.Type
 
 export const ChartSpec = Schema.Union([TimeseriesSpec, RankedSpec])
-export type ChartSpec = Schema.Schema.Type<typeof ChartSpec>
+export type ChartSpec = typeof ChartSpec.Type
 
 // `fromJsonString` folds the parse and the shape check into one decode, so a
 // truncated fence comes back as `None` instead of throwing.

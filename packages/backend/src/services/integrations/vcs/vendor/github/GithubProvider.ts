@@ -676,6 +676,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					// job (guaranteed progress), so a lone commit bigger than the budget — a
 					// pathologically huge message, which the branch's commit backfill re-fetches
 					// in full anyway — gets its own job rather than stalling the loop.
+					// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 					const envelopeJson = yield* encodeJson(makeJob([])).pipe(Effect.orDie)
 					const jobs = Arr.map(packCommits(commits, Buffer.byteLength(envelopeJson)), makeJob)
 					yield* Effect.annotateCurrentSpan({
