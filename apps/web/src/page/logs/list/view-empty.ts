@@ -8,17 +8,11 @@ import * as LogsExplorer from "@maple/views/logs/explorer"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { typography } from "@maple/views/ui/typography"
-import { Array as Arr } from "effect"
 import { vstack } from "@maple/views/ui/stack"
 
 const exclusionsHint = (h: HtmlBuilder<Message>, model: Model): Html | null =>
 	excludedEmptyHint(h, {
-		excluded: Arr.flatten([
-			model.search.excludedServices ?? [],
-			model.search.excludedSeverities ?? [],
-			model.search.excludedDeploymentEnvs ?? [],
-			model.search.excludedNamespaces ?? [],
-		]),
+		excluded: LogsExplorer.excludedValues(LogsExplorer.logsQueryOf(model.search)),
 		onClear: Message.ClickedClearExclusions(),
 		className: "max-w-lg",
 	})
@@ -96,6 +90,13 @@ export const isNeverReceived = (model: Model): boolean =>
 
 export const emptyState = (h: HtmlBuilder<Message>, model: Model, timeZone: string): Html =>
 	vstack(h, { gap: "4", grow: true, className: "min-h-0" }, [
+		h.submodel({
+			slotId: "logs-explorer-empty-toolbar",
+			model: model.explorer,
+			view: LogsExplorer.toolbarView,
+			viewInputs: { query: LogsExplorer.logsQueryOf(model.search) },
+			toParentMessage: (message) => Message.GotExplorerMessage({ message }),
+		}),
 		model.search.search || model.search.traceId
 			? searchEmpty(h, model)
 			: h.div(

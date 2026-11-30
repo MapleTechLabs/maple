@@ -77,7 +77,7 @@ const liftExplorer = (model: Model, step: LogsExplorer.Return, context: PageCont
 					hash: withParams(context.location, paramsOf(changed)),
 					isReplace,
 				}),
-			// Local's window is a preset around the clock: a dragged range widens to the preset that holds it.
+			// Local's windows are presets around the clock, so its volume strip offers no drag.
 			ChoseTimeRange: () => undefined,
 			Copied: () => undefined,
 			ClickedClearNamespacePin: () => undefined,

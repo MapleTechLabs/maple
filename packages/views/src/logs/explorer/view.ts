@@ -216,6 +216,11 @@ export const streamView = Submodel.defineView<Model, Message, StreamInputs>((mod
 	isPatternsShown(model, inputs.query) ? patternsArea(h, model, inputs) : listArea(h, model, inputs),
 )
 
+/** The mode toggle and the list's columns, wrap and density, for a host's empty state. */
+export const toolbarView = Submodel.defineView<Model, Message, Readonly<{ query: LogsQuery }>>(
+	(model, { query }, h) => toolbar(h, model, query) ?? h.div([h.Class("hidden")], []),
+)
+
 export type ChipsInputs = Readonly<{ query: LogsQuery; pinnedNamespace: string | null }>
 
 /** The applied filters as removable chips; URL namespace chips hide while an app-wide pin is on. */

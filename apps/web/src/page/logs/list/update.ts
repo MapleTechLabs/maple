@@ -1,7 +1,7 @@
 import { pickerStep } from "../../kit/page-time"
 import { WIDEN_TIME_PRESET } from "../../kit/time-controls"
 import type { RequestMode } from "@maple/views/data/keyed"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Option } from "effect"
 import { AsyncData, Command } from "foldkit"
 import * as LogsExplorer from "@maple/views/logs/explorer"
 import * as Menu from "@maple/views/ui/menu"
@@ -171,19 +171,14 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				{ ...model.search, search: undefined, traceId: undefined },
 			),
 		ClickedClearFilters: () =>
-			navigate(model, {
-				...model.search,
-				...LogsExplorer.withoutFilters(LogsExplorer.logsQueryOf(model.search)),
-				whereClause: undefined,
-			}),
+			navigate(
+				{ ...model, explorer: LogsExplorer.withSearchText(model.explorer, "") },
+				{ ...model.search, ...LogsExplorer.withoutFilters(LogsExplorer.logsQueryOf(model.search)) },
+			),
 		ClickedClearExclusions: () =>
 			navigate(model, {
 				...model.search,
-				excludedServices: undefined,
-				excludedSeverities: undefined,
-				excludedDeploymentEnvs: undefined,
-				excludedNamespaces: undefined,
-				attrs: Arr.filter(model.search.attrs ?? [], (entry) => !Str.startsWith("!")(entry)),
+				...LogsExplorer.withoutExclusions(LogsExplorer.logsQueryOf(model.search)),
 			}),
 		GotDetailInfraMessage: ({ message: inner }) => {
 			const next = InfraCorrelation.update(model.detailInfra, inner)

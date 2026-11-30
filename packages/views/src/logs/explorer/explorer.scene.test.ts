@@ -89,7 +89,7 @@ const explorerView = Submodel.defineView<
 				slotId: "volume",
 				model,
 				view: LogsExplorer.volumeView,
-				viewInputs: { timeZone: "UTC" },
+				viewInputs: { timeZone: "UTC", canSelectRange: true },
 				toParentMessage: (m) => m,
 			}),
 			h.submodel({
@@ -123,7 +123,7 @@ const mounts = [
 
 /** Loaded under `window` with the rail mounted: every read in flight. */
 const loaded = (query: LogsExplorer.LogsQuery = {}, hasPatterns = false): LogsExplorer.Model => {
-	const entered = { ...LogsExplorer.init({ id: "logs" }).model, hasPatterns }
+	const entered = { ...LogsExplorer.init({ id: "logs" }).model, hasPatterns, isSourceRead: true }
 	const windowed = LogsExplorer.load(entered, inputOf(query)).model
 	return LogsExplorer.update(windowed, LogsExplorer.Message.MountedFilterRail(), inputOf(query)).model
 }
@@ -429,6 +429,21 @@ describe("logs explorer patterns", () => {
 			Mount.resolve(VirtualizeLogStream, streamWindow(0, 20)),
 			expectView(role("radio", { name: "Patterns" })).not.toExist(),
 		)
+	})
+
+	test("a patterns URL reads nothing for the main view until the source says which read it needs", () => {
+		const windowed = LogsExplorer.load(
+			LogsExplorer.init({ id: "logs" }).model,
+			inputOf({ mode: "patterns" }),
+		)
+		expect(names(windowed.commands)).not.toContain(FetchFirstPage.name)
+		expect(names(windowed.commands)).not.toContain(FetchPatterns.name)
+		const without = step(
+			windowed.model,
+			LogsExplorer.Message.CompletedReadSource({ hasPatterns: false }),
+			{ mode: "patterns" },
+		)
+		expect(names(without.commands)).toContain(FetchFirstPage.name)
 	})
 
 	test("a source with patterns reads them in patterns mode, in place of the stream", () => {

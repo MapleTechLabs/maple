@@ -100,8 +100,10 @@ const isSharedFailure = (model: Model): boolean => {
 const content = (h: HtmlBuilder<Message>, model: Model, inputs: PageViewInputs): Html => {
 	const query = LogsExplorer.logsQueryOf(model.search)
 	const { timeZone } = inputs.context
-	// A workspace that never sent logs gets its setup state without waiting on the stream.
-	return isNeverReceived(model) || LogsExplorer.isEmpty(model.explorer, query)
+	// A workspace that never sent logs gets its setup state without waiting on the stream; rows that
+	// arrived anyway always show.
+	const isWaitingForList = !AsyncData.hasData(model.explorer.firstPage.data)
+	return (isNeverReceived(model) && isWaitingForList) || LogsExplorer.isEmpty(model.explorer, query)
 		? emptyState(h, model, timeZone)
 		: h.submodel({
 				slotId: "logs-explorer-stream",
@@ -137,7 +139,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 								slotId: "logs-explorer-volume",
 								model: model.explorer,
 								view: LogsExplorer.volumeView,
-								viewInputs: { timeZone },
+								viewInputs: { timeZone, canSelectRange: true },
 								toParentMessage: toExplorer,
 							}),
 					fill: true,

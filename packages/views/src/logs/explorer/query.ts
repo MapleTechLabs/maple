@@ -150,8 +150,29 @@ export const hasActiveFilters = (query: LogsQuery): boolean =>
 	!!query.search ||
 	!!query.traceId
 
-/** The query's display state (columns, mode) without any filter. */
-export const withoutFilters = (query: LogsQuery): LogsQuery => ({ columns: query.columns, mode: query.mode })
+/**
+ * The query's display state (columns, mode) with every filter key present and `undefined`, so a
+ * host that merges it over its wider URL search clears them there too.
+ */
+export const withoutFilters = (query: LogsQuery): LogsQuery => ({
+	...Rec.fromEntries(Arr.map(LOGS_QUERY_KEYS, (key) => [key, undefined] as const)),
+	columns: query.columns,
+	mode: query.mode,
+})
+
+/** The query without its exclusions: negated facets, attribute chips and clause predicates. */
+export const withoutExclusions = (query: LogsQuery): LogsQuery =>
+	withoutChips(
+		query,
+		Arr.filter(logFilterChips(query), (chip) => chip.negated),
+	)
+
+/** Every excluded value, for the empty state's "why is this empty" hint. */
+export const excludedValues = (query: LogsQuery): ReadonlyArray<string> =>
+	Arr.flatMap(
+		Arr.filter(logFilterChips(query), (chip) => chip.negated),
+		(chip: LogFilterChip) => chip.values,
+	)
 
 const FACETS = [
 	{ label: "Severity", include: "severities", exclude: "excludedSeverities" },

@@ -106,7 +106,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					slotId: "local-logs-volume",
 					model: model.explorer,
 					view: LogsExplorer.volumeView,
-					viewInputs: { timeZone },
+					viewInputs: { timeZone, canSelectRange: false },
 					toParentMessage: toExplorer,
 				}),
 				h.div(

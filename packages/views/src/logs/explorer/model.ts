@@ -36,6 +36,8 @@ export const Model = Schema.Struct({
 	logPagePath: Schema.NullOr(Schema.String),
 	/** The source answers `logPatterns`, so the toolbar offers the Patterns mode. */
 	hasPatterns: Schema.Boolean,
+	/** `hasPatterns` is known: a patterns URL waits for it rather than reading the list first. */
+	isSourceRead: Schema.Boolean,
 	/** The window the reads were last requested for; `null` until the host resolves one. */
 	window: Schema.NullOr(LogsWindow),
 	/** The first page; later pages are `pagination`. */

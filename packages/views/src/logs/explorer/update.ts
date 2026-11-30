@@ -94,6 +94,7 @@ export const init = (options: InitOptions): Readonly<{ model: Model; commands: R
 		id: options.id,
 		logPagePath: options.logPagePath ?? null,
 		hasPatterns: false,
+		isSourceRead: false,
 		window: null,
 		firstPage: Keyed.idle(),
 		pagination: freshLaterPages(0),
@@ -201,13 +202,15 @@ const requestAll = (
 	const filters = listFiltersOf(query, pin)
 	const bucketSeconds = computeBucketSeconds(window.startTime, window.endTime, HISTOGRAM_TARGET_POINTS)
 	const isPatterns = isPatternsMode(model, input)
+	// Which main read a patterns URL wants is unknown until the source answers.
+	const isMainReadPending = !model.isSourceRead && modeOf(query) === "patterns"
 	const listRequest = { ...window, filters, limit: PAGE_SIZE, cursor: null }
 	const facetsRequest = { ...window, filters: facetFiltersOf(query, pin) }
 	const volumeRequest = { ...window, filters: volumeFiltersOf(query, pin), bucketSeconds }
 	const patternsRequest = { ...window, filters }
 	const steps: ReadonlyArray<(step: Step) => Step> = [
 		(step) =>
-			isPatterns
+			isPatterns || isMainReadPending
 				? step
 				: keyed(
 						step,
@@ -471,7 +474,7 @@ const editedFacet = (
 export const update = (model: Model, message: Message, input: Input): Return => {
 	const { query } = input
 	return Message.match<Return>(message, {
-		CompletedReadSource: ({ hasPatterns }) => load({ ...model, hasPatterns }, input),
+		CompletedReadSource: ({ hasPatterns }) => load({ ...model, hasPatterns, isSourceRead: true }, input),
 		CompletedFetchFirstPage: ({ key, result }) => acceptFirstPage(model, key, result, input),
 		CompletedFetchNextPage: ({ key, generation, result }) =>
 			acceptNextPage(model, key, generation, result, input),

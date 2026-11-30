@@ -9,16 +9,18 @@ export { init, jumpToLatest, load, update, withSearchText } from "./explorer/upd
 export type { InitOptions, Input, Return } from "./explorer/update"
 export { isInspectingOf } from "./explorer/derive"
 export {
+	excludedValues,
 	hasActiveFilters,
 	LOGS_QUERY_KEYS,
 	LogsMode,
 	LogsQuery,
 	logsQueryOf,
 	modeOf,
+	withoutExclusions,
 	withoutFilters,
 } from "./explorer/query"
 export { hasRows, navigationKeys } from "./explorer/subscription"
-export { chipsView, isEmpty, isPatternsShown, sheetView, streamView } from "./explorer/view"
+export { chipsView, isEmpty, isPatternsShown, sheetView, streamView, toolbarView } from "./explorer/view"
 export type { ChipsInputs, SheetInputs, StreamInputs } from "./explorer/view"
 export { railView } from "./explorer/view-rail"
 export type { RailInputs } from "./explorer/view-rail"

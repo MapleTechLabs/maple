@@ -4,7 +4,6 @@ import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
 import { eyebrow } from "../../ui/eyebrow"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { computeBucketSeconds } from "@maple/web-data/warehouse/timeseries-utils"
-import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -212,17 +211,27 @@ const header = (h: HtmlBuilder<Message>, total: number): Html =>
 		typography(h, { size: "xs", tone: "muted" }, ["in this window"]),
 	])
 
-export type VolumeInputs = Readonly<{ timeZone: string }>
+export type VolumeInputs = Readonly<{
+	timeZone: string
+	/** A drag across the bars asks the host for that window (`ChoseTimeRange`); off where windows are presets. */
+	canSelectRange: boolean
+}>
 
-/** The volume strip: counts per bucket and severity; a drag across it asks the host for that window. */
-export const volumeView = Submodel.defineView<Model, Message, VolumeInputs>((model, { timeZone }, h) =>
-	h.div(
-		[h.OnMount(ResolveThemeColors({ tokens: VOLUME_THEME_TOKENS }))],
-		[volumeChart(h, model, timeZone)],
-	),
+/** The volume strip: counts per bucket and severity. */
+export const volumeView = Submodel.defineView<Model, Message, VolumeInputs>(
+	(model, { timeZone, canSelectRange }, h) =>
+		h.div(
+			[h.OnMount(ResolveThemeColors({ tokens: VOLUME_THEME_TOKENS }))],
+			[volumeChart(h, model, timeZone, canSelectRange)],
+		),
 )
 
-const volumeChart = (h: HtmlBuilder<Message>, model: Model, timeZone: string): Html =>
+const volumeChart = (
+	h: HtmlBuilder<Message>,
+	model: Model,
+	timeZone: string,
+	canSelectRange: boolean,
+): Html =>
 	AsyncData.matchData(model.volume.data, {
 		onEmpty: () => chartLoading(h, { variant: "bar", height: LOGS_VOLUME_CHART_HEIGHT }),
 		onFailure: (failure) => chartError(h, { height: LOGS_VOLUME_CHART_HEIGHT }, [failure.message]),
@@ -250,10 +259,20 @@ const volumeChart = (h: HtmlBuilder<Message>, model: Model, timeZone: string): H
 							: h.div(
 									[
 										h.Style({ height: `${LOGS_VOLUME_CHART_HEIGHT}px` }),
-										h.Class(cn("w-full select-none", "cursor-crosshair")),
-										h.OnPointerDown(() => Option.some(Message.PressedVolumeChart())),
-										h.OnPointerUp(() => Option.some(Message.ReleasedVolumeChart())),
-										h.OnPointerLeave(() => Option.some(Message.LeftVolumeChart())),
+										...(canSelectRange
+											? [
+													h.Class("w-full cursor-crosshair select-none"),
+													h.OnPointerDown(() =>
+														Option.some(Message.PressedVolumeChart()),
+													),
+													h.OnPointerUp(() =>
+														Option.some(Message.ReleasedVolumeChart()),
+													),
+													h.OnPointerLeave(() =>
+														Option.some(Message.LeftVolumeChart()),
+													),
+												]
+											: [h.Class("w-full")]),
 									],
 									[
 										h.submodel({

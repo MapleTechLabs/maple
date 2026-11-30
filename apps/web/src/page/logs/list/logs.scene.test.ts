@@ -170,6 +170,35 @@ describe("logs list", () => {
 		)
 	})
 
+	test("Clear in the rail and the empty state's Clear filters drop every filter, keeping the window", () => {
+		const search = {
+			services: ["api"],
+			severities: ["ERROR"],
+			attrs: ["log:k=v"],
+			whereClause: 'attr.k = "v"',
+			attributeFilters: [{ key: "k", value: "v" }],
+			timePreset: "1h",
+		}
+		const model = windowed(search)
+		const cleared = PageOutMessage.RequestedNavigation({ url: "/logs?timePreset=1h", isReplace: false })
+		expect(pageUpdate(model, ex(LogsExplorer.Message.ClickedClearAllFilters())).outMessage).toEqual(
+			cleared,
+		)
+		expect(pageUpdate(model, Message.ClickedClearFilters()).outMessage).toEqual(cleared)
+	})
+
+	test("Clear exclusions drops negated facets and predicates, and a clause that set them", () => {
+		const model = windowed({
+			services: ["api"],
+			excludedSeverities: ["DEBUG"],
+			whereClause: 'attr.k != "v"',
+			attributeFilters: [{ key: "k", value: "v", negated: true }],
+		})
+		expect(pageUpdate(model, Message.ClickedClearExclusions()).outMessage).toEqual(
+			PageOutMessage.RequestedNavigation({ url: "/logs?services=%5B%22api%22%5D", isReplace: false }),
+		)
+	})
+
 	test("a pasted trace id becomes the trace scope after the debounce", () => {
 		const traceId = "4b1f2c3d4e5f60718293a4b5c6d7e8f9"
 		const base = withFirstPage()
