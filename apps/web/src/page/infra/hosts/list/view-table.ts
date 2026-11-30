@@ -118,11 +118,7 @@ const hostRow = <M>(h: HtmlBuilder<M>, host: HostRow, inputs: RowInputs): Html =
 				],
 			),
 			h.div(
-				[
-					h.Class(
-						"hidden w-20 text-right font-mono text-xs tabular-nums text-foreground-soft lg:block",
-					),
-				],
+				[h.Class("hidden w-20 text-right text-xs tabular-nums text-foreground-soft lg:block")],
 				[formatLoad(host.load15)],
 			),
 			h.div(

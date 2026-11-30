@@ -242,7 +242,7 @@ export const anomalyFingerprintRow = <M>(
 							className: typographyClass({ size: "xs", tone: "muted", truncate: true }),
 						}),
 			]),
-			typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+			typography(h, { size: "xs", tone: "muted", numeric: true }, [
 				fingerprint.resolvedAt !== null
 					? "resolved"
 					: formatSignalValue(incident.signalType, fingerprint.lastValue),

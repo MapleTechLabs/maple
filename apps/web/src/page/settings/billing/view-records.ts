@@ -106,11 +106,7 @@ const invoiceRow = (
 			),
 			tableCell(h, [planLabel(invoice, catalog)], "max-w-0 truncate text-muted-foreground"),
 			tableCell(h, [invoiceStatus(h, invoice.status)], "w-24"),
-			tableCell(
-				h,
-				[formatCurrency(invoice.total, invoice.currency)],
-				"w-28 text-right font-mono tabular-nums",
-			),
+			tableCell(h, [formatCurrency(invoice.total, invoice.currency)], "w-28 text-right tabular-nums"),
 			tableCell(
 				h,
 				url === null

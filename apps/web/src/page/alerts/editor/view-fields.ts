@@ -10,7 +10,7 @@ import { Array as Arr } from "effect"
 type H = HtmlBuilder<Message>
 
 export const NUMERIC_CONTROL_CLASS =
-	"font-mono tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+	"tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 
 /** The field state from the value and the value the field mounted with. */
 export const fieldStateOf = (value: string, mounted: string | undefined): FieldState => ({

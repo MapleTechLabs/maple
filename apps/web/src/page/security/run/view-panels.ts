@@ -106,7 +106,7 @@ const unitRow = (h: H, unit: SecurityAuditUnit): Html =>
 			tableCell(
 				h,
 				[unit.wave > 0 ? String(unit.wave) : ""],
-				cn(typographyClass({ mono: true, numeric: true, className: "text-right" }), WIDE_COLUMN),
+				cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 			),
 			tableCell(
 				h,
@@ -214,7 +214,7 @@ export const gapsPanel = (h: H, model: Model, run: SecurityAuditRunDetail): Html
 			[h.Class("grid grid-cols-3 divide-x border-b")],
 			Arr.map(GAP_SUMMARY, (entry) =>
 				vstack(h, { gap: "0.5", className: "px-4 py-3", attributes: [h.Key(entry.label)] }, [
-					typography(h, { size: "lg", mono: true, numeric: true }, [
+					typography(h, { size: "lg", numeric: true }, [
 						String(Arr.reduce(entry.statuses, 0, (sum, status) => sum + countOf(run, status))),
 					]),
 					typography(h, { size: "xs", tone: "muted" }, [entry.label]),
@@ -236,7 +236,7 @@ const eventRow = (h: H, event: SecurityAuditEvent, timeZone: string, nowMs: numb
 				timeZone,
 				nowMs,
 				label: formatClock(event.at, timeZone),
-				className: typographyClass({ tone: "muted", mono: true, numeric: true }),
+				className: typographyClass({ tone: "muted", mono: true }),
 			}),
 			vstack(h, { gap: "0.5", shrink: true, as: "span" }, [
 				h.span(
@@ -247,7 +247,7 @@ const eventRow = (h: H, event: SecurityAuditEvent, timeZone: string, nowMs: numb
 					? []
 					: [typography(h, { tone: "muted", mono: true }, [line.meta])]),
 			]),
-			typography(h, { tone: "muted", mono: true, numeric: true }, [
+			typography(h, { tone: "muted", numeric: true }, [
 				event.costUsd === null ? "" : formatUsd(event.costUsd),
 			]),
 		],

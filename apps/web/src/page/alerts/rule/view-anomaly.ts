@@ -86,7 +86,7 @@ export const anomalyIncidentsSection = <M>(
 										},
 										[incidentTitle(incident)],
 									),
-									typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+									typography(h, { size: "xs", tone: "muted", mono: true }, [
 										incident.status === "open"
 											? `open since ${at(incident.firstTriggeredAt)}`
 											: `${at(incident.firstTriggeredAt)} · lasted ${formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt)}`,

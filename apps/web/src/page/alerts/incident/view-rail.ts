@@ -107,7 +107,7 @@ const groupsSection = <M>(
 							[
 								h.Class(
 									cn(
-										typographyClass({ size: "xs", mono: true, numeric: true }),
+										typographyClass({ size: "xs", numeric: true }),
 										breached ? "text-severity-error" : "text-muted-foreground",
 									),
 								),

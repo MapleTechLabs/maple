@@ -89,7 +89,7 @@ const capEditor = (h: H, model: Model, feature: FeatureSpend): Html => {
 					id: CAP_INPUT_ID,
 					// Text, not number: a number input reports unparseable text as "", which reads as "no cap".
 					type: "text",
-					controlClassName: typographyClass({ mono: true, numeric: true }),
+					controlClassName: typographyClass({ numeric: true }),
 					attributes: [
 						h.AriaLabel(`${feature.label} paid overage cap`),
 						h.InputMode("decimal"),
@@ -152,9 +152,7 @@ const capSummary = (h: H, feature: FeatureSpend, cap: number | undefined): Html 
 	if (cap === undefined) return typography(h, { tone: "muted" }, ["Uncapped"])
 	const isReached = feature.overageUnits > 0 && feature.overageUnits >= cap
 	return vstack(h, { shrink: true }, [
-		typography(h, { mono: true, numeric: true }, [
-			cap === 0 ? "No overage" : `+${withUnit(feature.featureId, cap)}`,
-		]),
+		typography(h, { numeric: true }, [cap === 0 ? "No overage" : `+${withUnit(feature.featureId, cap)}`]),
 		h.span(
 			[h.Class(cn("text-2xs", isReached ? "text-severity-error" : "text-muted-foreground"))],
 			[
@@ -179,7 +177,7 @@ const droppedLine = (h: H, model: Model, featureId: string): ReadonlyArray<Html>
 	return signal === undefined || signal.dropped_bytes <= 0
 		? []
 		: [
-				typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true, truncate: true }, [
+				typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }, [
 					`${formatUsage(signal.dropped_bytes / 1e9)} dropped by rules, not billed`,
 				]),
 			]
@@ -228,7 +226,7 @@ const featureRow = (
 							{ key: "overage", value: meter.overage, className: "bg-primary" },
 						],
 					}),
-					typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true, truncate: true }, [
+					typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }, [
 						usageLine(feature),
 					]),
 					...droppedLine(h, model, feature.featureId),
@@ -243,7 +241,7 @@ const featureRow = (
 							[
 								h.Class(
 									cn(
-										typographyClass({ mono: true, numeric: true }),
+										typographyClass({ numeric: true }),
 										!hasOverage && "text-muted-foreground",
 									),
 								),
@@ -254,9 +252,7 @@ const featureRow = (
 									: formatCurrency(feature.overageCents / 100, spend.currency),
 							],
 						),
-						typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true }, [
-							rateCaption(feature),
-						]),
+						typography(h, { size: "2xs", tone: "muted", numeric: true }, [rateCaption(feature)]),
 					]),
 				],
 				"text-right",

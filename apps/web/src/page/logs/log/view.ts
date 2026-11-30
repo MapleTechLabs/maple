@@ -7,6 +7,7 @@ import { errorState } from "@maple/views/ui/error-state"
 import { heading } from "@maple/views/ui/heading"
 import { icon } from "@maple/views/ui/icon"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { skeleton, skeletonBlock } from "@maple/views/ui/skeleton"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
@@ -71,7 +72,7 @@ const notFound = (h: H, key: NonNullable<Model["key"]>): Html =>
 		title: "Log not found",
 		description: "This log could not be found. It may have aged out of retention.",
 		detail: keyValueList(h, { layout: "grid", className: "text-sm" }, [
-			keyValue(h, { label: "Service", mono: true }, [key.serviceName]),
+			keyValue(h, { label: "Service" }, [serviceLabel(h, { serviceName: key.serviceName })]),
 			keyValue(h, { label: "Timestamp", mono: true }, [key.timestamp]),
 		]),
 	})

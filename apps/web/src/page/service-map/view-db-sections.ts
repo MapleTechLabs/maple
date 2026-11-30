@@ -214,8 +214,7 @@ const branchRows = (h: H, model: Model, planetscale: PlanetScaleNodeMetrics): Re
 								{
 									gap: "3",
 									align: "center",
-									className:
-										"shrink-0 font-mono text-3xs tabular-nums text-muted-foreground",
+									className: "shrink-0 text-3xs tabular-nums text-muted-foreground",
 								},
 								[
 									h.span([], [formatRate(row.connectionsAvg), " conns"]),
@@ -363,7 +362,7 @@ export const topQueries = (h: H, response: SummaryResponse | null): ReadonlyArra
 												"mt-1.5 gap-x-3 gap-y-1 text-3xs text-muted-foreground",
 										},
 										[
-											typography(h, { mono: true, numeric: true }, [
+											typography(h, { numeric: true }, [
 												...sampled(
 													query.estimatedQueryCount > query.queryCount + 1,
 													formatNumber(query.estimatedQueryCount),
@@ -371,7 +370,7 @@ export const topQueries = (h: H, response: SummaryResponse | null): ReadonlyArra
 												" ",
 												"calls",
 											]),
-											typography(h, { mono: true, numeric: true }, [
+											typography(h, { numeric: true }, [
 												"p50",
 												" ",
 												h.span(
@@ -379,7 +378,7 @@ export const topQueries = (h: H, response: SummaryResponse | null): ReadonlyArra
 													[formatLatency(query.p50DurationMs)],
 												),
 											]),
-											typography(h, { mono: true, numeric: true }, [
+											typography(h, { numeric: true }, [
 												"p95",
 												" ",
 												h.span(

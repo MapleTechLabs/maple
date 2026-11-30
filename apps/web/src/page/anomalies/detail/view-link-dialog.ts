@@ -79,10 +79,7 @@ const item = (h: H, model: Model, issue: ErrorIssueDocument, index: number, time
 					className: "ml-auto shrink-0 text-xs text-muted-foreground",
 				},
 				[
-					h.code(
-						[h.Class(typographyClass({ mono: true, numeric: true }))],
-						[shortIssueId(issue.id)],
-					),
+					h.code([h.Class(typographyClass({ mono: true }))], [shortIssueId(issue.id)]),
 					relativeTime(h, {
 						value: issue.lastSeenAt,
 						nowMs: model.nowMs,

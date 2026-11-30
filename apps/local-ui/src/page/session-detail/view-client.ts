@@ -106,11 +106,9 @@ const traceItem = <M>(h: HtmlBuilder<M>, trace: SessionTrace): Html =>
 							),
 						],
 					),
-					typography(
-						h,
-						{ size: "xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" },
-						[formatDuration(trace.durationMs)],
-					),
+					typography(h, { size: "xs", tone: "muted", numeric: true, className: "shrink-0" }, [
+						formatDuration(trace.durationMs),
+					]),
 					revealIcon(h, "ArrowRightIcon"),
 				],
 			),

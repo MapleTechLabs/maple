@@ -415,7 +415,7 @@ const componentRow = (h: H, component: SummaryComponent): Html => {
 							}),
 				],
 			),
-			typography(h, { size: "xs", mono: true, numeric: true, tone: "muted", className: "text-right" }, [
+			typography(h, { size: "xs", numeric: true, tone: "muted", className: "text-right" }, [
 				uptime ?? "–",
 			]),
 			typography(

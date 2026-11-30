@@ -76,11 +76,9 @@ const capacityCell = (h: H, fraction: number, caption: string): Html =>
 		[h.Class("space-y-1")],
 		[
 			meterRows(h, [{ label: "usage", fraction }], { hideLabels: true }),
-			typography(
-				h,
-				{ size: "2xs", tone: "muted", mono: true, numeric: true, truncate: true, as: "div" },
-				[caption],
-			),
+			typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true, as: "div" }, [
+				caption,
+			]),
 		],
 	)
 
@@ -138,11 +136,7 @@ const nodeRow = (h: H, node: NodeRow, inputs: NodeTableInputs): Html =>
 				],
 			),
 			h.div(
-				[
-					h.Class(
-						"hidden w-24 text-right font-mono text-xs tabular-nums text-foreground-soft md:block",
-					),
-				],
+				[h.Class("hidden w-24 text-right text-xs tabular-nums text-foreground-soft md:block")],
 				[formatUptime(node.uptime)],
 			),
 			h.div(

@@ -257,7 +257,7 @@ export const view = Submodel.defineView<Model, Message>((model, h) => {
 									icon(h, "StarIcon", { className: "text-primary" }),
 									isClaimable || deadlineMs === null
 										? h.span([], ["Claim ", credits(checklist), " credits"])
-										: typography(h, { mono: true, numeric: true }, [
+										: typography(h, { numeric: true }, [
 												formatCountdown(deadlineMs - model.nowMs, {
 													fixedHours: true,
 												}),
@@ -312,7 +312,7 @@ const panelFooter = (
 				]
 			: [typography(h, { tone: "muted" }, ["All done. Ask an org admin to claim the credits."])]
 	return [
-		typography(h, { tone: "muted", mono: true, numeric: true }, [
+		typography(h, { tone: "muted", numeric: true }, [
 			String(checklist.completed_count),
 			" of ",
 			String(checklist.total_count),
@@ -328,7 +328,7 @@ const panelFooter = (
 							align: "center",
 							inline: true,
 							as: "span",
-							className: "font-mono tabular-nums text-muted-foreground",
+							className: "tabular-nums text-muted-foreground",
 						},
 						[icon(h, "ClockIcon", { size: 12 }), timeLeft],
 					),

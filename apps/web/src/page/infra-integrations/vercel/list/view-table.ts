@@ -120,10 +120,10 @@ const statusMix = (h: H, row: VercelProjectRow): Html => {
 			],
 		}),
 		tone === "neutral"
-			? typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true, truncate: true }, [
+			? typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }, [
 					`${formatPercentColumn(row.requests4xx / row.requests)} 4xx`,
 				])
-			: typography(h, { size: "2xs", tone: "error", mono: true, numeric: true, truncate: true }, [
+			: typography(h, { size: "2xs", tone: "error", numeric: true, truncate: true }, [
 					`${formatPercentColumn(row.requests5xx / row.requests)} 5xx`,
 				]),
 	])

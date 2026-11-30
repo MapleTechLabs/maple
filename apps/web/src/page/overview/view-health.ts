@@ -353,7 +353,7 @@ const serviceRow = <M>(
 				),
 				trailing: hstack(
 					h,
-					{ gap: "5", align: "center", className: "shrink-0 font-mono text-xs tabular-nums" },
+					{ gap: "5", align: "center", className: "shrink-0 text-xs tabular-nums" },
 					[
 						metric(h, "Errors", formatErrorRate(service.errorRate), metricTone(causeOf("error"))),
 						metric(

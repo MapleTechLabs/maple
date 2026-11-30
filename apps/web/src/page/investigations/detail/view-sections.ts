@@ -145,7 +145,7 @@ const rowLabel = (h: H, label: string): Html => eyebrow(h, { className: "w-14 sh
 
 const figure = (h: H, value: string, unit: string, tone?: string): Html =>
 	hstack(h, { gap: "1.5", align: "baseline", as: "span" }, [
-		h.span([h.Class(cn("font-mono text-base text-foreground tabular-nums", tone))], [value]),
+		h.span([h.Class(cn("text-base text-foreground tabular-nums", tone))], [value]),
 		typography(h, { size: "xs", tone: "muted" }, [unit]),
 	])
 
@@ -550,7 +550,7 @@ export const evidenceTab = (h: H, investigation: V2Investigation, trigger: TipTr
 							h.span(
 								[
 									h.Class(
-										"mt-0.5 w-5.5 shrink-0 font-mono text-xs font-medium text-muted-foreground tabular-nums",
+										"mt-0.5 w-5.5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums",
 									),
 								],
 								[Str.padStart(2, "0")(String(index + 1))],

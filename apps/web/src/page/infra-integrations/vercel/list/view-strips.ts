@@ -52,7 +52,7 @@ const RATE_TONE = { crit: "error", warn: "warning", neutral: "muted" } as const 
 >
 
 const summary = (h: H, value: string, caption: string, tone: TypographyTone = "foreground") => [
-	typography(h, { size: "sm", tone, weight: "semibold", mono: true, numeric: true }, [value]),
+	typography(h, { size: "sm", tone, weight: "semibold", numeric: true }, [value]),
 	typography(h, { size: "3xs", tone: "muted", mono: true }, [caption]),
 ]
 

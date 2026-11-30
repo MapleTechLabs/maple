@@ -371,6 +371,38 @@ const trackingTokens = tokenRule(
 	({ utility }) => /^tracking-(wide|wider|widest)$/.test(utility),
 )
 
+const MONO_NUMBERS_MESSAGE =
+	"Numbers are Geist + tabular-nums; mono is for machine text. A count, duration, percentage, byte size or money value drops `font-mono` (`mono`); an id, version, hash or log timestamp keeps mono and drops `tabular-nums` (`numeric`), which mono digits never need."
+const isTrue = (property, name) =>
+	property.type === "Property" &&
+	!property.computed &&
+	property.key.name === name &&
+	property.value.type === "Literal" &&
+	property.value.value === true
+
+/** `font-mono` with `tabular-nums` (or `mono` with `numeric` on `typography`) sets a number in mono. */
+const noMonoNumbers = {
+	meta: {
+		type: "problem",
+		docs: { description: "Numbers are set in Geist." },
+		messages: { bad: MONO_NUMBERS_MESSAGE },
+	},
+	create(context) {
+		const utilities = (tokens) => new Set(tokens.map((token) => splitToken(token).utility))
+		return {
+			...classStrings((node, tokens) => {
+				const found = utilities(tokens)
+				if (found.has("font-mono") && found.has("tabular-nums"))
+					context.report({ node, messageId: "bad" })
+			}),
+			ObjectExpression(node) {
+				const has = (name) => node.properties.some((property) => isTrue(property, name))
+				if (has("mono") && has("numeric")) context.report({ node, messageId: "bad" })
+			},
+		}
+	},
+}
+
 const fontWeightScale = tokenRule(
 	"Weights come from the type scale: normal, medium, semibold.",
 	"`{{token}}` is off the weight scale. Use `font-normal`, `font-medium` or `font-semibold` (the `typography` `weight` option).",
@@ -526,6 +558,7 @@ export const designRules = {
 	"hover-edge": hoverEdge,
 	"font-weight-scale": fontWeightScale,
 	"no-legacy-utility": noLegacyUtility,
+	"no-mono-numbers": noMonoNumbers,
 	"no-off-grid-spacing": noOffGridSpacing,
 	"no-unknown-color-token": noUnknownColorToken,
 	"surface-washes": surfaceWashes,

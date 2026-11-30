@@ -10,6 +10,7 @@ import {
 import { cn } from "@maple/ui/lib/utils"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
+import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { columnClass } from "@maple/views/ui/column"
@@ -36,6 +37,7 @@ import { selectableRow } from "@maple/views/ui/selectable-row"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { textLink } from "@maple/views/ui/text-link"
+import { timestamp } from "@maple/views/ui/timestamp"
 import { toneGlyph } from "@maple/views/ui/tone-glyph"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { serviceLabel } from "@maple/views/ui/service-label"
@@ -86,12 +88,6 @@ export type UserDetailOptions<M> = Readonly<{
 }>
 
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
-
-const timeFormat = (timeZone: string, options: Intl.DateTimeFormatOptions) =>
-	new Intl.DateTimeFormat("en-GB", { timeZone, ...options })
-
-const clockOf = (atMs: number, timeZone: string): string =>
-	timeFormat(timeZone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(atMs)
 
 // --- header -------------------------------------------------------------------------------------
 
@@ -622,7 +618,6 @@ const servicesGroup = <M>(h: HtmlBuilder<M>, profile: UserProfile, isOneNamespac
 							h,
 							{
 								size: "2xs",
-								mono: true,
 								tone: "muted",
 								numeric: true,
 								align: "right",
@@ -828,8 +823,12 @@ const activityRow = <M>(h: HtmlBuilder<M>, item: ActivityItem, timeZone: string)
 					: `group ${ACTIVITY_ROW_CLASS} hover:bg-surface-faint active:bg-surface-faint`,
 		},
 		[
-			typography(h, { size: "xs", mono: true, numeric: true, tone: "muted" }, [
-				clockOf(item.atMs, timeZone),
+			typography(h, { size: "xs", mono: true, tone: "muted" }, [
+				timestamp(h, {
+					value: item.atMs,
+					timeZone,
+					label: formatTimeInTimezone(item.atMs, { timeZone, hourCycle: "h23" }),
+				}),
 			]),
 			// The tile turns red on a failure; the tag always names the kind in its own colour.
 			toneGlyph(h, { iconName: KIND_ICON[item.kind], tone: activityTone(item) }),

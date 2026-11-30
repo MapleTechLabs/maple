@@ -257,7 +257,7 @@ const failures = <M>(h: HtmlBuilder<M>, data: McpToolDetail, options: ToolBodyOp
 const callRow = <M>(h: HtmlBuilder<M>, call: McpCallRow, max: number, options: ToolBodyOptions<M>): Html =>
 	toolTableRow(h, { onClick: options.onOpenTrace(call.traceId) }, [
 		h.span(
-			[h.Class("w-20 shrink-0 font-mono text-xs tabular-nums text-muted-foreground")],
+			[h.Class("w-20 shrink-0 font-mono text-xs text-muted-foreground")],
 			[formatClock(call.timeMs, options.env.timeZone)],
 		),
 		hstack(

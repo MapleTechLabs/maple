@@ -117,7 +117,7 @@ const podsSection = (
 			sectionHeading(h, {
 				title: "The pods behind this service",
 				hint: "worst first, by peak saturation",
-				actions: typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true }, [
+				actions: typography(h, { size: "2xs", tone: "muted", numeric: true }, [
 					totalPods > pods.length
 						? `Top ${pods.length} of ${formatNumber(totalPods)}`
 						: countLabel(totalPods, "pod"),

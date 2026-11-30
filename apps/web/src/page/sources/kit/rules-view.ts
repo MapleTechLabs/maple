@@ -204,7 +204,7 @@ export const view = <P>(h: HtmlBuilder<P>, config: RulesViewConfig<P>): Html => 
 				inputGroup(h, { className: "w-44" }, [
 					inputGroupInput(h, {
 						id: rateIds.control,
-						controlClassName: typographyClass({ mono: true, numeric: true }),
+						controlClassName: typographyClass({ numeric: true }),
 						attributes: [
 							h.Attribute("inputmode", "numeric"),
 							h.Placeholder("No limit"),

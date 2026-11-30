@@ -99,7 +99,7 @@ const duration = (h: H, value: number, isDriving: boolean, hidden?: string): Htm
 		[
 			h.Class(
 				cn(
-					"w-20 shrink-0 text-right font-mono text-xs tabular-nums",
+					"w-20 shrink-0 text-right text-xs tabular-nums",
 					isDriving ? "text-foreground-soft" : "text-muted-foreground",
 					hidden,
 				),
@@ -138,7 +138,7 @@ const cells = (h: H, row: Prepared, inputs: ToolsTableInputs, maxErrorRate: numb
 			toMessage: (message) => Message.GotSparkMessage({ message }),
 		}),
 		h.span(
-			[h.Class("w-20 shrink-0 text-right font-mono text-xs tabular-nums text-foreground")],
+			[h.Class("w-20 shrink-0 text-right text-xs tabular-nums text-foreground")],
 			[formatNumber(row.calls)],
 		),
 		duration(h, row.p50, inputs.percentile === "p50", "hidden @min-[900px]/panel:block"),
@@ -154,7 +154,7 @@ const cells = (h: H, row: Prepared, inputs: ToolsTableInputs, maxErrorRate: numb
 			[
 				h.Class(
 					cn(
-						"hidden w-20 shrink-0 text-right font-mono text-xs tabular-nums @min-[640px]/panel:block",
+						"hidden w-20 shrink-0 text-right text-xs tabular-nums @min-[640px]/panel:block",
 						// The count takes the rate's tone, so one threshold colours both.
 						row.errors > 0 ? errorTone(row.errorRate).text : "text-foreground-subtle",
 					),
@@ -165,7 +165,7 @@ const cells = (h: H, row: Prepared, inputs: ToolsTableInputs, maxErrorRate: numb
 		h.span(
 			[
 				h.Class(
-					"hidden w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground @min-[640px]/panel:block",
+					"hidden w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground @min-[640px]/panel:block",
 				),
 			],
 			[formatNumber(row.sessions)],
@@ -176,7 +176,7 @@ const cells = (h: H, row: Prepared, inputs: ToolsTableInputs, maxErrorRate: numb
 			nowMs: inputs.nowMs,
 			timeZone: inputs.timeZone,
 			className:
-				"hidden w-24 shrink-0 text-right font-mono text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
+				"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
 		}),
 		hstack(
 			h,

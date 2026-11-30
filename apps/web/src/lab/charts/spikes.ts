@@ -60,7 +60,7 @@ const pieSpikeTooltip = (
 						]),
 						h.span([h.Class("text-muted-foreground")], [slice.name]),
 						h.span(
-							[h.Class("font-mono font-semibold tabular-nums")],
+							[h.Class("font-semibold tabular-nums")],
 							[`${Math.round(slice.fraction * 1000) / 10}%`],
 						),
 					],

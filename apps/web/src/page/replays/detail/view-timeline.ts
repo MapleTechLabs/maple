@@ -72,7 +72,7 @@ const timeRuler = (h: H, totalMs: number): Html => {
 					[
 						h.Class(
 							cn(
-								"absolute top-0 -translate-x-1/2 px-1 font-mono text-3xs tabular-nums text-muted-foreground",
+								"absolute top-0 -translate-x-1/2 px-1 text-3xs tabular-nums text-muted-foreground",
 								i === 0 && "translate-x-0",
 								i === ticks.length - 1 && "-translate-x-full",
 								i !== 0 && i !== 3 && i !== ticks.length - 1 && "max-sm:hidden",

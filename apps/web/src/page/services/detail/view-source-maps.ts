@@ -93,7 +93,7 @@ export const sourceMapsPanel = (h: H, model: Model, clock: Clock): Html => {
 							? []
 							: [
 									keyValue(h, { label: "Files" }, [
-										typography(h, { mono: true, numeric: true }, [fileCount]),
+										typography(h, { numeric: true }, [fileCount]),
 									]),
 								]),
 						keyValue(h, { label: "Uploaded" }, [

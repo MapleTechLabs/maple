@@ -151,7 +151,7 @@ export const anatomyStrip = (h: HtmlBuilder<Message>, input: AnatomyInput): Html
 						h,
 						{ serviceName: share.serviceName, dot: "sm", size: "xs", truncate: "none" },
 						[
-							typography(h, { size: "3xs", tone: "muted", mono: true, numeric: true }, [
+							typography(h, { size: "3xs", tone: "muted", numeric: true }, [
 								formatPercent(share.percent / 100),
 							]),
 						],

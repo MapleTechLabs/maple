@@ -170,7 +170,7 @@ const row = (h: H, view: RailwayRowView, showLimits: boolean, clock: Clock, trig
 					]
 				: []),
 			h.div(
-				[h.Class("w-20 text-right font-mono text-xs tabular-nums text-foreground-soft")],
+				[h.Class("w-20 text-right text-xs tabular-nums text-foreground-soft")],
 				[String(view.replicas)],
 			),
 			h.div(

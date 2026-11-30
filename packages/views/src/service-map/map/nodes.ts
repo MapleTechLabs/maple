@@ -59,8 +59,7 @@ const podsCell = <M>(h: HtmlBuilder<M>, data: ServiceNodeData): Html =>
 							gap: "1",
 							align: "center",
 							as: "span",
-							className:
-								"font-mono text-2xs font-medium tabular-nums text-secondary-foreground",
+							className: "text-2xs font-medium tabular-nums text-secondary-foreground",
 						},
 						[
 							icon(h, "CubeIcon", { size: 10, className: "text-foreground-subtle" }),
@@ -68,7 +67,7 @@ const podsCell = <M>(h: HtmlBuilder<M>, data: ServiceNodeData): Html =>
 						],
 					),
 				])
-			: typography(h, { size: "2xs", tone: "faint", mono: true, numeric: true }, [EMPTY_VALUE]),
+			: typography(h, { size: "2xs", tone: "faint", numeric: true }, [EMPTY_VALUE]),
 	])
 
 /** What kind of service this is and its framework, under the name; the service panel shows why. */

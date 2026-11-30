@@ -199,7 +199,7 @@ const actionRow = (h: H, action: ActionNodeData): Html => {
 							justify: "center",
 							as: "span",
 							className:
-								"mt-px size-5 shrink-0 rounded-md bg-muted font-mono text-2xs tabular-nums text-muted-foreground",
+								"mt-px size-5 shrink-0 rounded-md bg-muted text-2xs tabular-nums text-muted-foreground",
 						},
 						[String(action.index + 1)],
 					),

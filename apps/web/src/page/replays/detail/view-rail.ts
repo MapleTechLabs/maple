@@ -170,7 +170,7 @@ const filterButton = (
 				config.count === 0 && !config.isActive && "text-muted-foreground opacity-45",
 			),
 		},
-		[...children, typography(h, { size: "3xs", mono: true, numeric: true }, [String(config.count)])],
+		[...children, typography(h, { size: "3xs", numeric: true }, [String(config.count)])],
 	)
 
 const filterBar = (h: H, model: RailView, events: ReadonlyArray<EventRow>): Html => {
@@ -509,7 +509,7 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary): Html => {
 					[
 						h.Class(
 							cn(
-								"shrink-0 font-mono text-2xs tabular-nums",
+								"shrink-0 text-2xs tabular-nums",
 								isError ? "font-semibold text-severity-error" : "text-muted-foreground",
 							),
 						),
@@ -581,7 +581,7 @@ const railTabItem = (
 })
 
 const tabCount = (h: H, count: number): Html =>
-	typography(h, { size: "3xs", tone: "muted", mono: true, numeric: true }, [String(count)])
+	typography(h, { size: "3xs", tone: "muted", numeric: true }, [String(count)])
 
 const railSlot = createLazy()
 

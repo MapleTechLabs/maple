@@ -272,7 +272,7 @@ const costBreakdownView = (h: H, model: Model, spend: SpendModel): Html =>
 									),
 								],
 							),
-							typography(h, { size: "sm", mono: true, numeric: true, className: "shrink-0" }, [
+							typography(h, { size: "sm", numeric: true, className: "shrink-0" }, [
 								line.cents === null ? "Not itemized" : dollars(line.cents, spend.currency),
 							]),
 						],

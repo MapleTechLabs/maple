@@ -233,7 +233,7 @@ export const detailRailMetaRow = <M>(
 									[
 										h.Class(
 											cn(
-												"break-all text-right font-mono text-2xs tabular-nums text-foreground-soft",
+												"break-all text-right font-mono text-2xs text-foreground-soft",
 												options.valueClassName,
 											),
 										),

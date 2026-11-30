@@ -341,11 +341,9 @@ const actionNode = (h: H, id: string, data: ActionNodeData): ReadonlyArray<Html>
 					h,
 					{ gap: "1.5", align: "center", as: "span", className: "w-4 shrink-0 self-start pt-3" },
 					[
-						typography(
-							h,
-							{ size: "3xs", tone: "muted", mono: true, numeric: true, className: "leading-3" },
-							[data.ordinal],
-						),
+						typography(h, { size: "3xs", tone: "muted", numeric: true, className: "leading-3" }, [
+							data.ordinal,
+						]),
 						hstack(
 							h,
 							{
@@ -621,7 +619,7 @@ const caption = (h: H, graph: ProvenanceGraph, nowMs: number): Html => {
 							gap: "1.5",
 							align: "center",
 							as: "span",
-							className: "shrink-0 font-mono text-xs text-muted-foreground tabular-nums",
+							className: "shrink-0 text-xs text-muted-foreground tabular-nums",
 						},
 						[
 							...(running === null ? [] : [statusDot(h, { tone: "live" })]),

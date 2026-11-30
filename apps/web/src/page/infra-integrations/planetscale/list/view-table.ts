@@ -124,7 +124,7 @@ const toRow = (db: V2PlanetScaleDatabase, statsByName: ReadonlyMap<string, Datab
 	}
 }
 
-const CELL = "text-right font-mono text-xs tabular-nums text-foreground-soft"
+const CELL = "text-right text-xs tabular-nums text-foreground-soft"
 
 const metaCell = (h: H, text: string | null): Html =>
 	typography(

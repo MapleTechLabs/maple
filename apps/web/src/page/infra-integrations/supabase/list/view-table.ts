@@ -75,7 +75,7 @@ const usageCell = (h: H, label: string, fraction: number | null): Html =>
 				[
 					h.Class(
 						cn(
-							"font-mono text-2xs tabular-nums",
+							"text-2xs tabular-nums",
 							fraction === null ? "text-muted-foreground" : "text-foreground-soft",
 						),
 					),

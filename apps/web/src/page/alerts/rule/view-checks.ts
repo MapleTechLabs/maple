@@ -364,14 +364,14 @@ const checkRow = (
 									[
 										h.Class(
 											cn(
-												"font-mono font-medium tabular-nums",
+												"font-medium tabular-nums",
 												check.status === "breached" && "text-severity-error",
 											),
 										),
 									],
 									[formatSignalValue(rule.signalType, check.observedValue)],
 								),
-								typography(h, { size: "xs", tone: "subtle", mono: true, numeric: true }, [
+								typography(h, { size: "xs", tone: "subtle", numeric: true }, [
 									"/",
 									" ",
 									formatSignalValue(rule.signalType, check.threshold),

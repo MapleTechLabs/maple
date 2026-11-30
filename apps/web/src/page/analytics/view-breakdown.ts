@@ -237,7 +237,7 @@ export const breakdownTable = (
 										h.span(
 											[
 												h.Class(
-													"w-6 text-right font-mono text-2xs tabular-nums text-foreground-subtle max-sm:hidden",
+													"w-6 text-right text-2xs tabular-nums text-foreground-subtle max-sm:hidden",
 												),
 											],
 											[String(index + 1)],
@@ -276,7 +276,7 @@ export const breakdownTable = (
 											[
 												h.Class(
 													cn(
-														"text-right font-mono text-2xs tabular-nums",
+														"text-right text-2xs tabular-nums",
 														isRanked ? "w-16 sm:w-24" : "w-16",
 													),
 												),
@@ -289,7 +289,7 @@ export const breakdownTable = (
 								[
 									h.Class(
 										cn(
-											"text-right font-mono text-2xs tabular-nums",
+											"text-right text-2xs tabular-nums",
 											isRanked ? "w-16 sm:w-24" : hasViews ? "w-20" : "w-24",
 											hasViews && !isRanked && "text-muted-foreground",
 											!isRanked && hasViews && "hidden @min-[380px]/panel:inline-block",
@@ -304,7 +304,7 @@ export const breakdownTable = (
 											[
 												h.Class(
 													cn(
-														"w-16 text-right font-mono text-2xs tabular-nums text-muted-foreground",
+														"w-16 text-right text-2xs tabular-nums text-muted-foreground",
 														isRanked
 															? "max-sm:hidden"
 															: "hidden @min-[380px]/panel:inline-block",

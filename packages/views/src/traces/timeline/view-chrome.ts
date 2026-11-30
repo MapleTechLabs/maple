@@ -47,15 +47,11 @@ export const searchBar = (h: H, model: Model, matchCount: number, totalCount: nu
 			...(model.searchQuery === ""
 				? []
 				: [
-						typography(
-							h,
-							{ size: "3xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" },
-							[
-								model.matchCursor > 0
-									? `${model.matchCursor}/${matchCount}`
-									: `${matchCount} of ${totalCount}`,
-							],
-						),
+						typography(h, { size: "3xs", tone: "muted", numeric: true, className: "shrink-0" }, [
+							model.matchCursor > 0
+								? `${model.matchCursor}/${matchCount}`
+								: `${matchCount} of ${totalCount}`,
+						]),
 						iconButton(
 							h,
 							{

@@ -65,7 +65,7 @@ const figureRow = (h: H, key: string, figures: ReadonlyArray<Html>): Html =>
 	])
 
 const figure = (h: H, text: string, tone: "soft" | "muted" | "warning" = "soft"): Html =>
-	typography(h, { size: "2xs", tone, mono: true, numeric: true, className: "shrink-0" }, [text])
+	typography(h, { size: "2xs", tone, numeric: true, className: "shrink-0" }, [text])
 
 const forwarding = (status: VercelIntegrationStatus): string => {
 	const drains = Arr.filter(

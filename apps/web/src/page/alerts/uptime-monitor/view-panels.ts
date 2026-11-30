@@ -46,6 +46,7 @@ import {
 import { Message } from "./message"
 import type { CheckPoint, CheckSample, CheckStats, Model, PhasePoint, UptimeWindow } from "./model"
 import { CHECK_HEALTH_FILL, uptimePanelBody } from "../../kit/uptime/view"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
 import { chartFrameClass } from "@maple/views/ui/chart-frame"
@@ -622,7 +623,7 @@ const cardRow = (h: H, key: string, color: string, label: string, value: string)
 			h.span([h.Class("inline-block size-2 rounded-xs"), h.Style({ background: color })], []),
 			label,
 		]),
-		typography(h, { mono: true, numeric: true }, [value]),
+		typography(h, { numeric: true }, [value]),
 	])
 
 /** The hovered check's card: when, what it returned, and where its time went. */
@@ -646,7 +647,7 @@ const hoverCard = (h: H, sample: CheckSample, domain: Domain, timeZone: string):
 				{ gap: "4", align: "center", justify: "between", as: "span", className: "font-medium" },
 				[
 					h.span([h.Class(sample.ok ? TONE_TEXT.info : TONE_TEXT.crit)], [result]),
-					typography(h, { mono: true, numeric: true }, [formatMs(sample.durationMs)]),
+					typography(h, { numeric: true }, [formatMs(sample.durationMs)]),
 				],
 			),
 			...(sample.phases === null
@@ -772,7 +773,7 @@ export const checksScatterPanel = (h: H, model: Model, timeZone: string): Html |
 									[
 										h.AriaHidden(true),
 										h.Class(
-											"relative w-16 shrink-0 font-mono text-2xs text-muted-foreground tabular-nums",
+											"relative w-16 shrink-0 text-2xs text-muted-foreground tabular-nums",
 										),
 									],
 									Arr.map(yTicks, (share) =>
@@ -1152,7 +1153,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 													: String(row.statusCode),
 											],
 										),
-										typography(h, { size: "xs", mono: true, numeric: true }, [
+										typography(h, { size: "xs", numeric: true }, [
 											formatMs(row.durationMs),
 										]),
 										h.span(
@@ -1293,7 +1294,7 @@ export const setupPanel = (h: H, model: Model, monitor: UptimeMonitor, serviceHr
 								}),
 							),
 						],
-						[monitor.service_name],
+						[serviceLabel(h, { serviceName: monitor.service_name, tone: "primary" })],
 					),
 				),
 	])

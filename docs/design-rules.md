@@ -48,7 +48,8 @@ only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CL
 - Weights are `font-normal`, `font-medium` and `font-semibold` (`maple/font-weight-scale`).
 - The interface reads in Geist. Chrome (nav rows, buttons, inputs, selects, tabs, breadcrumbs) is
   13px (`text-ui`). Numbers stay in Geist and line up with `tabular-nums` (`numeric` on
-  `typography`); `font-mono` (`mono`) is for machine text: log lines, ids, code, queries.
+  `typography`); `font-mono` (`mono`) is for machine text: log lines, ids, code, queries, versions,
+  hostnames. Both on one string or options object is flagged (`maple/no-mono-numbers`).
 - A group, column or stat label is the `eyebrow` kit: sentence case, no tracking. Uppercase is for a
   machine tag (a badge `tag`, a log level, the `mono` eyebrow) and takes `tracking-caption` (0.08em)
   or `tracking-overline` (0.12em).

@@ -129,10 +129,7 @@ const statusMix = (h: H, row: GcpServiceRow): Html => {
 			h.span(
 				[
 					h.Class(
-						cn(
-							"whitespace-nowrap font-mono text-2xs tabular-nums text-muted-foreground",
-							label.className,
-						),
+						cn("whitespace-nowrap text-2xs tabular-nums text-muted-foreground", label.className),
 					),
 				],
 				[label.text],
@@ -309,7 +306,6 @@ export const subscriptionsTable = (
 											cn(
 												typographyClass({
 													size: "xs",
-													mono: true,
 													numeric: true,
 												}),
 												growing ? TONE_TEXT.crit : "text-foreground-soft",
@@ -400,7 +396,7 @@ const quotaCell = (h: H, value: number | undefined, hidden?: string): Html =>
 		[h.Class(cn("flex w-20 flex-col items-end gap-1", hidden))],
 		[
 			h.span(
-				[h.Class(cn(typographyClass({ size: "xs", mono: true, numeric: true }), quotaText(value)))],
+				[h.Class(cn(typographyClass({ size: "xs", numeric: true }), quotaText(value)))],
 				[value === undefined ? EMPTY_VALUE : formatPercentColumn(value)],
 			),
 			meter(h, { value: value ?? 0, tone: quotaTone(value ?? 0), className: "w-14" }),
@@ -696,7 +692,6 @@ export const serviceTable = (
 										cn(
 											typographyClass({
 												size: "xs",
-												mono: true,
 												numeric: true,
 												className: "text-right",
 											}),

@@ -58,17 +58,14 @@ const breachPill = (h: H, stats: BreachStats): ReadonlyArray<Html> => {
 			icon(h, "FireIcon", { size: 12 }),
 			"Would have fired",
 			" ",
-			typography(h, { weight: "semibold", mono: true, numeric: true }, [
-				String(stats.breachCount),
-				"×",
-			]),
+			typography(h, { weight: "semibold", numeric: true }, [String(stats.breachCount), "×"]),
 			...(stats.longestRunMs === null
 				? []
 				: [
 						" ",
 						"· longest",
 						" ",
-						typography(h, { weight: "semibold", mono: true, numeric: true }, [
+						typography(h, { weight: "semibold", numeric: true }, [
 							formatBreachDuration(stats.longestRunMs),
 						]),
 					]),
@@ -85,7 +82,7 @@ const dryRunBadge = (h: H, dryRun: DryRun, form: RuleForm): Html => {
 			[
 				h.Class(
 					cn(
-						typographyClass({ size: "sm", weight: "semibold", mono: true, numeric: true }),
+						typographyClass({ size: "sm", weight: "semibold", numeric: true }),
 						isBreached ? "text-severity-error" : "text-severity-info",
 					),
 				),

@@ -168,7 +168,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html => {
 								[
 									h.dt([h.Class("text-xs text-muted-foreground")], [row.label]),
 									h.dd(
-										[h.Class("font-mono text-xs tabular-nums text-foreground-soft")],
+										[h.Class("text-xs tabular-nums text-foreground-soft")],
 										[row.value ?? "—"],
 									),
 								],

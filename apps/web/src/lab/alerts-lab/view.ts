@@ -95,7 +95,7 @@ const alertsFrame = <M>(
 													[
 														h.Class(
 															cn(
-																"font-mono text-xs font-normal tabular-nums",
+																"text-xs font-normal tabular-nums",
 																entry.value === "inbox"
 																	? "text-severity-error"
 																	: "text-muted-foreground",

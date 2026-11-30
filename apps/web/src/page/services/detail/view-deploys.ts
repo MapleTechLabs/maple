@@ -87,7 +87,7 @@ const issueLine = (
 					h,
 					deployBefore(deploys, parseWarehouseDateTime(issue.firstSeenAt), dataEndMs),
 				),
-				typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+				typography(h, { size: "xs", tone: "muted", numeric: true }, [
 					formatNumber(issue.occurrenceCount),
 					"×",
 				]),
@@ -174,9 +174,7 @@ const rowMeta = (
 		...(showEnvironment && deploy.environment !== ""
 			? [typography(h, { className: "shrink-0" }, [deploy.environment])]
 			: []),
-		...(figure === undefined
-			? []
-			: [typography(h, { mono: true, numeric: true, className: "shrink-0" }, [figure])]),
+		...(figure === undefined ? [] : [typography(h, { numeric: true, className: "shrink-0" }, [figure])]),
 		relativeTime(h, {
 			value: deploy.firstSeenMs,
 			...clock,
@@ -425,11 +423,9 @@ const resolvedRow = (
 			clock,
 			[
 				typography(h, { truncate: true, className: "min-w-0" }, [author]),
-				typography(
-					h,
-					{ mono: true, numeric: true, className: "shrink-0", attributes: [h.Title(deploy.sha)] },
-					[shortId(deploy.sha, "sha")],
-				),
+				typography(h, { mono: true, className: "shrink-0", attributes: [h.Title(deploy.sha)] }, [
+					shortId(deploy.sha, "sha"),
+				]),
 			],
 			showEnvironment,
 		),

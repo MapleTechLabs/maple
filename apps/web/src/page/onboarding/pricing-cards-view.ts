@@ -139,10 +139,7 @@ const planCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 							: []),
 				]),
 				hstack(h, { gap: "1", align: "baseline", className: "mt-3" }, [
-					h.span(
-						[h.Class("font-mono text-3xl font-semibold tracking-tight tabular-nums")],
-						[price],
-					),
+					h.span([h.Class("text-3xl font-semibold tracking-tight tabular-nums")], [price]),
 					...(interval === undefined
 						? []
 						: [eyebrow(h, { variant: "label", className: "ml-1" }, [interval])]),
@@ -215,10 +212,7 @@ const enterpriseCard = (h: H): Html =>
 					cardTitle(h, ["Enterprise"], eyebrowVariants()),
 				]),
 				hstack(h, { gap: "1", align: "baseline", className: "mt-3" }, [
-					h.span(
-						[h.Class("font-mono text-3xl font-semibold tracking-tight tabular-nums")],
-						["Custom"],
-					),
+					h.span([h.Class("text-3xl font-semibold tracking-tight tabular-nums")], ["Custom"]),
 				]),
 				cardDescription(
 					h,

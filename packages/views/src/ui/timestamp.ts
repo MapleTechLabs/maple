@@ -124,10 +124,8 @@ export const timestampCard = <M>(
 					timestampZoneRows(options.epochMs, options.timeZone, getBrowserTimeZone()),
 					(row) => [
 						typography(h, { size: "xs", tone: "muted", as: "span" }, [row.label]),
-						typography(h, { size: "xs", mono: true, numeric: true, as: "span" }, [row.time]),
-						typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true, as: "span" }, [
-							row.offset,
-						]),
+						typography(h, { size: "xs", mono: true, as: "span" }, [row.time]),
+						typography(h, { size: "2xs", tone: "muted", mono: true, as: "span" }, [row.offset]),
 					],
 				),
 			),
