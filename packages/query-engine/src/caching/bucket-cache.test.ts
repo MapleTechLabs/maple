@@ -202,39 +202,49 @@ describe("mergeAndDeduplicateBuckets", () => {
 
 describe("generateFingerprint", () => {
 	it("is stable regardless of object key order", async () => {
-		const a = await generateFingerprint("org", { b: 1, a: 2, nested: { y: 1, x: 2 } }, 60)
-		const b = await generateFingerprint("org", { a: 2, b: 1, nested: { x: 2, y: 1 } }, 60)
+		const a = await generateFingerprint("org", "all", { b: 1, a: 2, nested: { y: 1, x: 2 } }, 60)
+		const b = await generateFingerprint("org", "all", { a: 2, b: 1, nested: { x: 2, y: 1 } }, 60)
 		expect(a).toBe(b)
 	})
 
 	it("changes when bucketSeconds changes", async () => {
 		const query = { source: "traces", kind: "timeseries" }
-		const a = await generateFingerprint("org", query, 60)
-		const b = await generateFingerprint("org", query, 300)
+		const a = await generateFingerprint("org", "all", query, 60)
+		const b = await generateFingerprint("org", "all", query, 300)
 		expect(a).not.toBe(b)
+	})
+
+	it("changes with the data scope and holds within one", async () => {
+		const query = { source: "traces", kind: "timeseries" }
+		const all = await generateFingerprint(orgId, "all", query, 60)
+		const checkout = await generateFingerprint(orgId, "ns:8.checkout", query, 60)
+		expect(checkout).not.toBe(all)
+		expect(await generateFingerprint(orgId, "ns:8.checkout", query, 60)).toBe(checkout)
 	})
 
 	it("changes when orgId changes", async () => {
 		const query = { source: "traces", kind: "timeseries" }
-		const a = await generateFingerprint("org-1", query, 60)
-		const b = await generateFingerprint("org-2", query, 60)
+		const a = await generateFingerprint("org-1", "all", query, 60)
+		const b = await generateFingerprint("org-2", "all", query, 60)
 		expect(a).not.toBe(b)
 	})
 
 	it("ignores undefined-valued keys so optional fields don't split the cache", async () => {
-		const a = await generateFingerprint(orgId, { source: "logs", limit: undefined }, 60)
-		const b = await generateFingerprint(orgId, { source: "logs" }, 60)
+		const a = await generateFingerprint(orgId, "all", { source: "logs", limit: undefined }, 60)
+		const b = await generateFingerprint(orgId, "all", { source: "logs" }, 60)
 		expect(a).toBe(b)
 	})
 
 	it("is order-insensitive at every nesting depth", async () => {
 		const a = await generateFingerprint(
 			orgId,
+			"all",
 			{ kind: "timeseries", filters: { env: "prod", nested: { b: 1, a: 2 } }, source: "traces" },
 			60,
 		)
 		const b = await generateFingerprint(
 			orgId,
+			"all",
 			{ source: "traces", filters: { nested: { a: 2, b: 1 }, env: "prod" }, kind: "timeseries" },
 			60,
 		)
@@ -245,8 +255,8 @@ describe("generateFingerprint", () => {
 	// stay part of the identity — a normalizer that sorted arrays would merge
 	// two genuinely different queries onto one entry.
 	it("distinguishes queries that differ only in array order", async () => {
-		const a = await generateFingerprint(orgId, { orderBy: ["a", "b"] }, 60)
-		const b = await generateFingerprint(orgId, { orderBy: ["b", "a"] }, 60)
+		const a = await generateFingerprint(orgId, "all", { orderBy: ["a", "b"] }, 60)
+		const b = await generateFingerprint(orgId, "all", { orderBy: ["b", "a"] }, 60)
 		expect(a).not.toBe(b)
 	})
 })
@@ -347,6 +357,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 	it.live("fetches the whole range on a cold start, then serves the same range from cache", () => {
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries" },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -402,6 +413,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			const svc = yield* BucketCacheService
 			const base = {
 				orgId,
+				dataScopeKey: "all",
 				query: { source: "traces", kind: "timeseries" },
 				bucketSeconds: 60,
 			}
@@ -424,6 +436,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		// warehouse load stayed flat no matter how much was cached.
 		const base = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries", fragmented: true },
 			bucketSeconds: 60,
 		}
@@ -462,6 +475,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 	it.live("propagates errors from compute and does not poison the cache", () => {
 		const base = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries" },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -498,6 +512,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 	it.live("bypasses cache on a bucketSeconds mismatch (different fingerprint)", () => {
 		const base = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries" },
 			startMs: 0,
 			endMs: 3 * MIN,
@@ -531,6 +546,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 	it.live("treats a version-skewed cache payload as a miss", () => {
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries" },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -555,7 +571,12 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 
 			// Pre-seed a payload with a future version that should be ignored.
 			const fingerprint = yield* Effect.promise(() =>
-				generateFingerprint(request.orgId, request.query, request.bucketSeconds),
+				generateFingerprint(
+					request.orgId,
+					request.dataScopeKey,
+					request.query,
+					request.bucketSeconds,
+				),
 			)
 			const cacheKey = `v2:${request.orgId}:${fingerprint}:0`
 			// SAFETY: cast through `unknown` because we're intentionally writing a
@@ -581,6 +602,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 	it.live("treats a malformed segment payload as a miss instead of defecting", () => {
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries", malformedTest: true },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -592,7 +614,12 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			const edge = yield* EdgeCacheService
 			const svc = yield* BucketCacheService
 			const fingerprint = yield* Effect.promise(() =>
-				generateFingerprint(request.orgId, request.query, request.bucketSeconds),
+				generateFingerprint(
+					request.orgId,
+					request.dataScopeKey,
+					request.query,
+					request.bucketSeconds,
+				),
 			)
 			yield* edge.rawPut("qe-ts-buckets", `v2:${request.orgId}:${fingerprint}:0`, "corrupt", 60)
 
@@ -625,6 +652,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries" },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -669,6 +697,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "logs", kind: "timeseries" },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -703,6 +732,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		let computes = 0
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "metrics", kind: "timeseries", filter: "no matches" },
 			bucketSeconds: 60,
 			startMs: 0,
@@ -731,6 +761,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 	it.live("keeps concurrent identical requests request-local", () => {
 		const request = {
 			orgId,
+			dataScopeKey: "all",
 			query: { source: "traces", kind: "timeseries" },
 			bucketSeconds: 60,
 			startMs: 0,

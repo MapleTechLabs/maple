@@ -5,7 +5,12 @@ import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { alertsEmptyState } from "../../page/alerts/hub/view-empty"
 import { inboxTab } from "../../page/alerts/hub/view-inbox"
-import { DESTINATION_ROW_GRID, destinationRow, HEALTH_WINDOW } from "../../page/alerts/hub/view-routing"
+import {
+	DESTINATION_LIST_CONTAINER,
+	DESTINATION_ROW_GRID,
+	destinationRow,
+	HEALTH_WINDOW,
+} from "../../page/alerts/hub/view-routing"
 import { rulesTab } from "../../page/alerts/hub/view-rules"
 import { Message as HubMessageUnion, type Message as HubMessage } from "../../page/alerts/hub/message"
 import type { AlertIncidentId } from "@maple/domain/http"
@@ -180,10 +185,10 @@ export const hubSections = Submodel.defineView<HubModel, HubMessage, HubInputs>(
 					"routing",
 					fixture.overview,
 					h.div(
-						[h.Class("overflow-x-auto rounded-md border")],
+						[h.Class(cn("overflow-hidden rounded-md border", DESTINATION_LIST_CONTAINER))],
 						[
 							h.div(
-								[h.Class("min-w-[760px]")],
+								[],
 								[
 									h.div(
 										[
@@ -196,10 +201,23 @@ export const hubSections = Submodel.defineView<HubModel, HubMessage, HubInputs>(
 										],
 										[
 											h.span([], ["Destination"]),
-											h.span([], ["Type"]),
-											h.span([], ["Last ", String(HEALTH_WINDOW), " attempts"]),
-											h.span([h.Class("text-right")], ["Last delivered"]),
-											h.span([], []),
+											h.span(
+												[h.Class("hidden @min-[760px]/destinations:block")],
+												["Type"],
+											),
+											h.span(
+												[h.Class("hidden @min-[760px]/destinations:block")],
+												["Last ", String(HEALTH_WINDOW), " attempts"],
+											),
+											h.span(
+												[
+													h.Class(
+														"hidden text-right @min-[760px]/destinations:block",
+													),
+												],
+												["Last delivered"],
+											),
+											h.span([h.Class("hidden @min-[760px]/destinations:block")], []),
 										],
 									),
 									h.ul(

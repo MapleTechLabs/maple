@@ -56,7 +56,8 @@ export const LANE = {
 	service: "hidden w-28 shrink-0 pl-3 @xl/page:block",
 	state: "hidden w-28 shrink-0 @3xl/page:block",
 	actor: "w-5 shrink-0",
-	lastSeen: "w-20 shrink-0 whitespace-nowrap",
+	// "26m" or "Nov 12" fits a phone's narrower lane; the header says "Seen" there.
+	lastSeen: "w-14 shrink-0 whitespace-nowrap @lg/page:w-20",
 } as const
 
 export const ROW_SHELL = "flex items-center gap-3 px-3"
@@ -102,7 +103,13 @@ const signalHeaderLabels = (h: H, selection: HeaderSelection | null): Html =>
 			[h.Class(cn(LANE.actor, "flex justify-end whitespace-nowrap"))],
 			[h.span([h.Class("hidden @3xl/page:inline")], ["Assignee"])],
 		),
-		h.span([h.Class(cn(LANE.lastSeen, "text-right"))], ["Last seen"]),
+		h.span(
+			[h.Class(cn(LANE.lastSeen, "text-right"))],
+			[
+				h.span([h.Class("@lg/page:hidden")], ["Seen"]),
+				h.span([h.Class("hidden @lg/page:inline")], ["Last seen"]),
+			],
+		),
 	])
 
 /** The activity lane's slots, so the header and skeleton keep the rows' widths. */

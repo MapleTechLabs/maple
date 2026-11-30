@@ -89,10 +89,13 @@ const loaded = (isHeld: boolean): Model => {
 }
 
 describe("error issue lease countdown", () => {
-	test("the clock runs only while a lease is held", () => {
+	test("the clock runs only while a lease is held and unexpired", () => {
 		const deps = (model: Model) => subscriptions.leaseClock.modelToDependencies({ model, context })
-		expect(deps(loaded(true))).toEqual({ isHeld: true })
-		expect(deps(loaded(false))).toEqual({ isHeld: false })
+		const expiresAtMs = Date.parse("2026-10-01T12:05:00.000Z")
+		expect(deps(loaded(true))).toEqual({ expiresAtMs })
+		expect(deps(loaded(false))).toEqual({ expiresAtMs: null })
+		const expired = pageUpdate(loaded(true), Message.TickedLeaseClock({ nowMs: expiresAtMs })).model
+		expect(deps(expired)).toEqual({ expiresAtMs: null })
 	})
 
 	test("each tick counts the ring down", () => {

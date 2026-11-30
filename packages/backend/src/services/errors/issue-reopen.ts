@@ -2,33 +2,16 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { ErrorIssues, type ErrorIssueRow } from "@maple/db/tables"
 import type { OrgId, WorkflowState } from "@maple/domain/http"
+import { type IssueReopen, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-lifecycle"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 
-/**
- * A closed issue that fires again: a fixed (`done`) one lands in `regressed` with the same
- * bookkeeping the errors tick does, and a `wontfix` whose snooze expired wakes into `triage`.
- */
-export type IssueReopen =
-	| { readonly fromState: "done"; readonly toState: "regressed" }
-	| { readonly fromState: "wontfix"; readonly toState: "triage" }
-
-// A snooze has elapsed at `snoozeUntil <= t` here, in `applyIssueReopen`, in the workflow guard and
-// in the tick's suppression (`> windowEnd` is still asleep). Only the tick's wake scan in
-// `ErrorsService` uses `< now`, so a snooze ending exactly at `now` wakes on the next tick.
-export const issueReopenFor = (
-	prior: Pick<ErrorIssueRow, "workflowState" | "snoozeUntil">,
-	timestamp: number,
-): IssueReopen | null => {
-	if (prior.workflowState === "done") return { fromState: "done", toState: "regressed" }
-	if (prior.workflowState === "wontfix" && prior.snoozeUntil !== null && prior.snoozeUntil <= timestamp) {
-		return { fromState: "wontfix", toState: "triage" }
-	}
-	return null
-}
+// A snooze has elapsed at `snoozeUntil <= t` here, in `snoozeHolds`, in the workflow guard and in
+// the tick's suppression. Only the tick's wake scan in `ErrorsService` uses `< now`, so a snooze
+// ending exactly at `now` wakes on the next tick.
 
 /** What a fixed issue's regression writes, for the errors tick and alert/integration reopens alike. */
 export const regressedColumns = <Increment>(incrementedCount: Increment, timestamp: number) => ({
-	workflowState: "regressed" as const,
+	workflowState: SYSTEM_WORKFLOW_MOVES.regress.to,
 	resolvedAt: null,
 	resolvedByActorId: null,
 	lastRegressedAt: timestamp,
@@ -63,7 +46,7 @@ export const applyIssueReopen = (
 				: db.run(
 						PG.update(ErrorIssues)
 							.set({
-								workflowState: "triage",
+								workflowState: SYSTEM_WORKFLOW_MOVES.wake.to,
 								snoozeUntil: null,
 								// Waking up reopens the issue, so it no longer reads as resolved.
 								resolvedAt: null,

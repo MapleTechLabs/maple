@@ -43,6 +43,13 @@ export const whenPresent = (presence: Presence = browserPresence): Stream.Stream
 export const returns = (presence: Presence = browserPresence): Stream.Stream<void> =>
 	Stream.filter(presence.changes, () => presence.isPresent())
 
+/** A clock for a live readout: at once, every `every` while the tab is present, and on each return. */
+export const presentTicks = (
+	every: Duration.Input,
+	presence: Presence = browserPresence,
+): Stream.Stream<void> =>
+	Stream.merge(Stream.tick(every), presence.changes).pipe(Stream.filter(() => presence.isPresent()))
+
 type Signal = "Tick" | "Change"
 
 type PollState = Readonly<{ isMissed: boolean; caughtUpAtMs: number | null }>

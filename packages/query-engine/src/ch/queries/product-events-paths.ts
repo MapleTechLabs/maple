@@ -18,7 +18,7 @@
 // condition, never a string.
 
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param, from, fromQuery, inSubquery, table } from "@maple-dev/effect-orm/clickhouse"
+import { param, from, fromQuery, inSubquery } from "@maple-dev/effect-orm/clickhouse"
 import type { CHQuery, ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { Result, Schema, Array as Arr, String as Str } from "effect"
@@ -279,21 +279,15 @@ export function productEventsPathsQuery(
 			toNode: CH.rawExpr<string>("tupleElement(edge, 3)", T.string),
 		}))
 		.where(() => [CH.rawCond(`tupleElement(edge, 1) <= ${opts.depth}`)])
-	// The hop rows are read three times below (ranking, and both sides of the
-	// mapping join); a CTE evaluates the per-person sequencing once.
-	const flat = table("path_hops", {
-		external: true,
-		columns: {
-			key: T.string,
-			hop: T.uint32,
-			fromNode: T.string,
-			toNode: T.string,
-		},
-	})
+	// The hop rows are read twice below (the ranking, and the mapping join) as
+	// subqueries, not a CTE: an org-scoped warehouse token only resolves a CTE at
+	// the level that declares it, and the ranking reads it two subqueries deep
+	// (HTTP 409 "Unable to resolve resources"). ClickHouse re-runs a CTE body at
+	// every read anyway, so the work is the same.
 
 	// The named nodes: per column (a `toNode` at `hop`), the `branches` most
 	// visited. Ranked with a per-column array head rather than `LIMIT BY`.
-	const nodeCounts = from(flat)
+	const nodeCounts = fromQuery(flatQuery, "path_hops")
 		.select(($) => ({ hop: $.hop, name: $.toNode, n: CH.count() }))
 		.where(($) => [$.toNode.neq("")])
 		.groupBy("hop", "name")
@@ -316,8 +310,7 @@ export function productEventsPathsQuery(
 		name: CH.rawExpr<string>("tupleElement(entry, 1)", T.string),
 	}))
 
-	const mapped = from(flat, "h")
-		.withCTE("path_hops", flatQuery)
+	const mapped = fromQuery(flatQuery, "h")
 		.leftJoinQuery(kept, "kf", (h, kf) => h.hop.eq(kf.nextHop).and(h.fromNode.eq(kf.name)))
 		.leftJoinQuery(kept, "kt", (h, kt) => h.hop.eq(kt.hop).and(h.toNode.eq(kt.name)))
 		.select(($) => {

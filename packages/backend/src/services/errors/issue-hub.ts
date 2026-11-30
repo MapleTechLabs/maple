@@ -14,7 +14,8 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import type { MaybeEnqueueTriageInput } from "./ai-triage-enqueue"
 import { issueSeverityFromAlert } from "./severity-map"
 import { ensureAgentActorRow } from "./agent-actor-row"
-import { applyIssueReopen, issueReopenFor } from "./issue-reopen"
+import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
+import { applyIssueReopen } from "./issue-reopen"
 import { SYSTEM_ALERTS_AGENT_NAME } from "@maple/domain/system-agents"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 
@@ -216,10 +217,7 @@ export const upsertAlertIssue: (
 			}
 		} else {
 			issueId = prior.id
-			const snoozeActive =
-				prior.workflowState === "wontfix" &&
-				(prior.snoozeUntil == null || prior.snoozeUntil > input.timestamp)
-			if (snoozeActive) {
+			if (snoozeHolds(prior, input.timestamp)) {
 				// Mirrors the errors tick: a wontfix issue with an active (or
 				// indefinite) snooze is left alone entirely.
 				return { issueId, action: "skipped" as const, triage: null }

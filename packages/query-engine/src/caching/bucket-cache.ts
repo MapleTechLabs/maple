@@ -69,6 +69,8 @@ export interface BucketCacheOutcome {
 
 export interface BucketCacheRequest {
 	readonly orgId: OrgId
+	/** The reader's data scope (`Policy.dataScopeKey`), so a namespace-limited role keys apart. */
+	readonly dataScopeKey: string
 	readonly query: unknown
 	readonly bucketSeconds: number
 	readonly startMs: number
@@ -92,10 +94,11 @@ const sha256Hex = async (input: string): Promise<string> => {
 
 export const generateFingerprint = async (
 	orgId: OrgId | string,
+	dataScopeKey: string,
 	query: unknown,
 	bucketSeconds: number,
 ): Promise<string> => {
-	const canonical = canonicalJSON({ orgId, query, bucketSeconds })
+	const canonical = canonicalJSON({ orgId, dataScopeKey, query, bucketSeconds })
 	return sha256Hex(canonical)
 }
 
@@ -456,7 +459,12 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 				const segmentMs = bucketMs * segmentBucketCount
 				const fluxBoundaryMs = (yield* Clock.currentTimeMillis) - fluxSeconds * 1000
 				const fingerprint = yield* Effect.promise(() =>
-					generateFingerprint(request.orgId, request.query, request.bucketSeconds),
+					generateFingerprint(
+						request.orgId,
+						request.dataScopeKey,
+						request.query,
+						request.bucketSeconds,
+					),
 				)
 
 				yield* Effect.annotateCurrentSpan({

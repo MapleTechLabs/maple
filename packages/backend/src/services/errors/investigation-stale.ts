@@ -7,8 +7,9 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { Investigations, type InvestigationRow } from "@maple/db/tables"
-import type { OrgId } from "@maple/domain/http"
-import { Effect, Option, Schema } from "effect"
+import type { InvestigationStatus, OrgId } from "@maple/domain/http"
+import { INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 
 /** One agent pass. If it has not answered in this long, it is not going to. */
 export const STALE_MS = 15 * 60 * 1000
@@ -45,14 +46,14 @@ export const staleTimeoutMessage = (budgetMs: number): string =>
 /** True when this row has outlived the pass budget and is not still reporting steps. */
 export const isInvestigationStale = (
 	row: {
-		readonly status: string
+		readonly status: InvestigationStatus
 		readonly startedAt: number | null
 		/** Stored progress, possibly undecoded; only its `updatedAt` is read. */
 		readonly progressJson?: unknown
 	},
 	nowMs: number,
 ): boolean => {
-	if (row.status !== "investigating") return false
+	if (!Arr.contains(INVESTIGATION_TRANSITIONS.fail.from, row.status)) return false
 	if (row.startedAt === null || row.startedAt >= nowMs - STALE_MS) return false
 	const heartbeat = Option.getOrUndefined(decodeHeartbeat(row.progressJson))?.updatedAt
 	return heartbeat === undefined || heartbeat < nowMs - PROGRESS_HEARTBEAT_STALE_MS
@@ -91,7 +92,7 @@ export const sweepAbandonedInvestigations = (
 			})
 			.where(($) => [
 				orgId === undefined ? undefined : $.orgId.eq(orgId),
-				$.status.eq("investigating"),
+				$.status.in_(...INVESTIGATION_TRANSITIONS.fail.from),
 				$.startedAt.lt(nowMs - STALE_MS),
 				PG.or(
 					$.progressJson.isNull(),

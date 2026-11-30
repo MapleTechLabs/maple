@@ -1592,12 +1592,6 @@ const costFixtures: ReadonlyArray<BuilderFixture> = [
 				costWindow,
 			),
 	},
-	{
-		module: "cost",
-		name: "costSourceCoverageQuery",
-		label: "default",
-		compile: () => CH.compileUnsafe(CH.costSourceCoverageQuery(costFilters), costWindow),
-	},
 ]
 
 export const builderFixtures: ReadonlyArray<BuilderFixture> = [
@@ -1605,20 +1599,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	...searchConsoleFixtures,
 	...productEventsFixtures,
 	...productEventsExploreFixtures,
-	// Person and group properties: one user's, and a batch of accounts'.
-	{
-		module: "person-properties",
-		name: "personPropertiesQuery",
-		label: "user",
-		compile: () => CH.compileUnsafe(CH.personPropertiesQuery({ kind: "user", ids: ["user_a"] }), window),
-	},
-	{
-		module: "person-properties",
-		name: "personPropertiesQuery",
-		label: "groups",
-		compile: () =>
-			CH.compileUnsafe(CH.personPropertiesQuery({ kind: "group", ids: ["acme", "globex"] }), window),
-	},
+	// Person and group properties.
 	{
 		module: "person-properties",
 		name: "personPropertyStatesQuery",

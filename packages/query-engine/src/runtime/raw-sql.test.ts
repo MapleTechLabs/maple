@@ -8,7 +8,7 @@ import {
 	MAX_RAW_SQL_RESULT_ROWS,
 	RawSqlValidationError,
 } from "@maple/domain/http"
-import { makeExecuteRawSql, prepareRawSql } from "./raw-sql"
+import { escapeHiddenSemicolons, makeExecuteRawSql, prepareRawSql } from "./raw-sql"
 import { OrgId } from "@maple/domain"
 
 const baseInput = {
@@ -101,9 +101,29 @@ describe("prepareRawSql", () => {
 				"MultipleStatements",
 			)
 			const result = yield* prepareOk("SELECT 'a;b' AS value WHERE $__orgFilter")
-			assert.include(result.sql, "'a;b'")
+			assert.include(result.sql, "'a\\x3Bb'")
 		}),
 	)
+
+	// Tinybird splits the request text on every `;`, so none may reach it inside a literal or comment.
+	it.effect("sends no semicolon inside strings or comments to the warehouse", () =>
+		Effect.gen(function* () {
+			const result = yield* prepareOk(
+				"SELECT arrayStringConcat(['x', 'y'], '; ') AS joined, 'it''s;', 'b\\';c' /* a;b */ FROM traces WHERE $__orgFilter -- c;d\n;",
+			)
+			assert.notInclude(result.sql, ";")
+			assert.include(result.sql, "'\\x3B '")
+			assert.include(result.sql, "'it''s\\x3B'")
+			assert.include(result.sql, "'b\\'\\x3Bc'")
+			assert.include(result.sql, "/* a b */")
+			assert.include(result.sql, "-- c d")
+		}),
+	)
+
+	it("leaves quoted identifiers and plain SQL as written", () => {
+		assert.strictEqual(escapeHiddenSemicolons('SELECT `a;b`, "c;d"'), 'SELECT `a;b`, "c;d"')
+		assert.strictEqual(escapeHiddenSemicolons("SELECT 1"), "SELECT 1")
+	})
 
 	for (const keyword of [
 		"INSERT",
