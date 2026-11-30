@@ -45,6 +45,8 @@ export type DetailTitleOptions<M = never> = Readonly<{
 	leading?: Html
 	/** Beside the title: a status badge or two. */
 	adornment?: Html | ReadonlyArray<Html>
+	/** Beside the heading, outside it: a count or a connection chip that is not the item's state. */
+	trailing?: Html | ReadonlyArray<Html>
 	/** One line of prose under the title. */
 	description?: Children
 	/** Badges and chips under the title. */
@@ -70,6 +72,7 @@ export const detailTitle = <M>(h: HtmlBuilder<M>, options: DetailTitleOptions<M>
 		options.titleText ??
 		(options.title.length === 1 && typeof options.title[0] === "string" ? options.title[0] : undefined)
 	const adornments = htmlList(options.adornment)
+	const trailing = htmlList(options.trailing)
 	const title = pageTitle(
 		h,
 		{
@@ -94,9 +97,13 @@ export const detailTitle = <M>(h: HtmlBuilder<M>, options: DetailTitleOptions<M>
 		[h.Class("min-w-0 space-y-2.5")],
 		[
 			...(eyebrowNode === null ? [] : [eyebrowNode]),
-			options.leading === undefined
+			options.leading === undefined && trailing.length === 0
 				? title
-				: hstack(h, { gap: "2.5", align: "center", shrink: true }, [options.leading, title]),
+				: hstack(h, { gap: "2.5", align: "center", shrink: true }, [
+						...(options.leading === undefined ? [] : [options.leading]),
+						title,
+						...trailing,
+					]),
 			...(description === undefined || description.length === 0
 				? []
 				: [pageDescription(h, description, "max-w-2xl text-sm")]),

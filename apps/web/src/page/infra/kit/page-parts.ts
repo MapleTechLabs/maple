@@ -50,7 +50,7 @@ export const pageHeroParts = <M>(
 		kind: options.kind === undefined ? undefined : [options.kind],
 		title: [options.title],
 		leading: options.leading,
-		adornment: options.trailing,
+		trailing: options.trailing,
 		description:
 			options.description === undefined || options.description === ""
 				? undefined
