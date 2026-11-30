@@ -6,6 +6,8 @@ import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import type { DocsPage } from "./docs"
 import { docsLink } from "./signal-empty-state"
 
+// A list's first-run empty: icon, title, what the thing is, the create action and its docs, one padding everywhere.
+
 export type ListEmptyOptions = Readonly<{
 	icon: IconName
 	title: string
@@ -21,7 +23,7 @@ export type ListEmptyOptions = Readonly<{
 	className?: string
 }>
 
-/** A list's first-run empty: icon, title, what the thing is, the create action and its docs, one padding everywhere. */
+/** The first-run empty for a list page; `frame: "dashed"` boxes it inside a card or tab body. */
 export const listEmpty = <M>(h: HtmlBuilder<M>, options: ListEmptyOptions): Html => {
 	const links = [
 		...(options.actions ?? []),
