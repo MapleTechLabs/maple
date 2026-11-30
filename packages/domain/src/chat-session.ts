@@ -668,9 +668,12 @@ export const originForTenant = (tenant: ChatTurnTenantEncoded): ChatTurnOrigin =
 	kind: tenant.userId === "internal-service" ? "autonomous" : "app",
 })
 
+/** The longest message a client may send; a longer one is a 400, never a stored turn. */
+export const MAX_CHAT_SEND_TEXT_CHARS = 32_000
+
 export class ChatSendRequest extends Schema.Class<ChatSendRequest>("@maple/ChatSendRequest")({
 	/** The full message text, with any client-side context preamble already folded in. */
-	text: Schema.String,
+	text: Schema.String.check(Schema.isMaxLength(MAX_CHAT_SEND_TEXT_CHARS)),
 }) {}
 
 export class ChatSendResponse extends Schema.Class<ChatSendResponse>("@maple/ChatSendResponse")({

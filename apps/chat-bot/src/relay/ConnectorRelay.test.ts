@@ -11,13 +11,14 @@
 import type { ChatConversation, InboundMessage } from "@maple/chat-platform"
 import { chatConnectorId } from "@maple/chat-platform"
 import { ChatConversationKey } from "@maple/domain/chat-session"
-import { Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import {
 	ConnectorRelay,
 	type ConnectorRelayLedger,
 	type ConnectorRelayRuntime,
 	ConnectorRelayStorageError,
+	OPENED_MARKER_TTL_MS,
 } from "./ConnectorRelay.ts"
 import { decodeRelayTurnCheckpoint, type RelayTurnCheckpoint, type SettleOutcome } from "./settle.ts"
 import type { RelayHost } from "./run.ts"
@@ -109,10 +110,20 @@ const objectState = () => {
 		waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
 		storage: {
 			get: <A>(key: string) => Promise.resolve(stored.get(key) as A | undefined),
-			put: (key: string, value: boolean) => {
+			put: (key: string, value: number) => {
 				stored.set(key, value)
 				return Promise.resolve()
 			},
+			list: <A>({ prefix }: { readonly prefix: string }) =>
+				Promise.resolve(
+					new Map(
+						Arr.filter(Array.from(stored), ([key]) => Str.startsWith(prefix)(key)) as Array<
+							[string, A]
+						>,
+					),
+				),
+			delete: (keys: Array<string>) =>
+				Promise.resolve(Arr.filter(keys, (key) => stored.delete(key)).length),
 		},
 	}
 }
@@ -168,7 +179,7 @@ describe("remembering the conversations the bot opened", () => {
 			expect([...(fleet.objects.get("testchat:workspace-1:channel-1")?.stored ?? [])]).toEqual([])
 			// …but on the thread's, which is where the follow-up will arrive.
 			expect([...(fleet.objects.get("testchat:workspace-1:thread_7")?.stored ?? [])]).toEqual([
-				["opened:thread_7", true],
+				["opened:thread_7", expect.any(Number)],
 			])
 		}).pipe(Effect.runPromise))
 
@@ -219,6 +230,44 @@ describe("remembering the conversations the bot opened", () => {
 
 			expect(yield* ports.ownsConversation(conversationKey("thread_7"))).toBe(false)
 		}).pipe(Effect.runPromise))
+})
+
+describe("opened markers lapse", () => {
+	const lapsedAt = () => Date.now() - OPENED_MARKER_TTL_MS - 60_000
+
+	it("stops answering unaddressed in a conversation whose marker lapsed", () =>
+		Effect.gen(function* () {
+			const state = objectState()
+			state.stored.set("opened:thread_old", lapsedAt())
+			state.stored.set("opened:thread_new", Date.now())
+			const ports = relayOn(state).relayPorts(message)
+
+			expect(yield* ports.ownsConversation(conversationKey("thread_old"))).toBe(false)
+			expect(yield* ports.ownsConversation(conversationKey("thread_new"))).toBe(true)
+		}).pipe(Effect.runPromise))
+
+	it("keeps a marker from before markers held a time, stamping it on read", () =>
+		Effect.gen(function* () {
+			const state = objectState()
+			state.stored.set("opened:thread_legacy", true)
+			const ports = relayOn(state).relayPorts(message)
+
+			expect(yield* ports.ownsConversation(conversationKey("thread_legacy"))).toBe(true)
+			expect(state.stored.get("opened:thread_legacy")).toEqual(expect.any(Number))
+		}).pipe(Effect.runPromise))
+
+	it("deletes lapsed markers once the keep-alive lapses, and keeps live ones", async () => {
+		const state = objectState()
+		state.stored.set("opened:thread_old", lapsedAt())
+		state.stored.set("opened:thread_new", Date.now())
+		state.stored.set("opened:thread_legacy", true)
+
+		await Effect.runPromise(relayOn(state).keepAliveDue())
+
+		expect(state.stored.has("opened:thread_old")).toBe(false)
+		expect(state.stored.has("opened:thread_new")).toBe(true)
+		expect(state.stored.get("opened:thread_legacy")).toEqual(expect.any(Number))
+	})
 })
 
 /** A turn's checkpoint as the relay writes it. */

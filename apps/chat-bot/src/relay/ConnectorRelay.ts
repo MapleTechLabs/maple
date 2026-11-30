@@ -26,8 +26,8 @@ import type { ChatConversation, InboundEvent } from "@maple/chat-platform"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import * as Alchemy from "alchemy"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Clock, Context, Effect, Schema } from "effect"
-import { ConversationNotRecorded } from "./conversation.ts"
+import { Array as Arr, Clock, Context, Effect, Result, Schema } from "effect"
+import { ConversationNotRecorded, FOLLOW_UP_WINDOW_MS } from "./conversation.ts"
 import type { RelayTurnCheckpoint, SettleOutcome } from "./settle.ts"
 import { connectorConversationRelayName, connectorRelayByName } from "./stub.ts"
 
@@ -35,7 +35,9 @@ import { connectorConversationRelayName, connectorRelayByName } from "./stub.ts"
 interface ConnectorRelayState {
 	readonly storage: {
 		get<A>(key: string): Promise<A | undefined>
-		put(key: string, value: boolean): Promise<void>
+		put(key: string, value: number): Promise<void>
+		list<A>(options: { readonly prefix: string }): Promise<Map<string, A>>
+		delete(keys: Array<string>): Promise<number>
 	}
 	waitUntil(promise: Promise<unknown>): void
 }
@@ -67,7 +69,20 @@ export interface ConnectorRelayLedger {
  * a thread as a coordinate inside a channel puts every one of that channel's threads on this
  * object, and a flag would make the first thread the bot opened speak for all of them.
  */
-const openedKey = (conversationKey: string): string => `opened:${conversationKey}`
+const OPENED_PREFIX = "opened:"
+const openedKey = (conversationKey: string): string => `${OPENED_PREFIX}${conversationKey}`
+
+/**
+ * A marker holds when it was last written and lapses after this long. Reads refresh it, so only a
+ * conversation nobody has spoken in unaddressed for a week stops being the bot's.
+ */
+export const OPENED_MARKER_TTL_MS = 7 * FOLLOW_UP_WINDOW_MS
+/** A live marker is rewritten at most this often, so a busy thread is not a write per message. */
+const OPENED_MARKER_REFRESH_MS = FOLLOW_UP_WINDOW_MS
+
+/** When a marker was written; `true` is a marker from before markers held a time. */
+const markerAge = (marker: unknown, now: number): number | "legacy" | undefined =>
+	marker === true ? "legacy" : typeof marker === "number" ? now - marker : undefined
 
 /** One checkpoint per turn: a channel whose threads are conversations can relay several at once. */
 export const TURN_PREFIX = "turn:"
@@ -147,6 +162,33 @@ const runtimeCall = <A>(operation: string, call: () => Promise<A>) =>
 			new ConnectorRelayRunFailed({ operation, message: `The relayed ${operation} failed`, cause }),
 	})
 
+/** Drop lapsed `opened:` markers; stamp legacy `true` ones now so they lapse a TTL from here. */
+const sweepOpened = (storage: ConnectorRelayState["storage"]): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis
+		const markers = yield* storageCall("list", () => storage.list<unknown>({ prefix: OPENED_PREFIX }))
+
+		const entries = Array.from(markers)
+		const lapsed = Arr.filterMap(entries, ([key, marker]) => {
+			const age = markerAge(marker, now)
+			return age === undefined || (age !== "legacy" && age > OPENED_MARKER_TTL_MS)
+				? Result.succeed(key)
+				: Result.failVoid
+		})
+		const legacy = Arr.filterMap(entries, ([key, marker]) =>
+			marker === true ? Result.succeed(key) : Result.failVoid,
+		)
+		// A storage delete takes at most 128 keys.
+		yield* Effect.forEach(
+			Arr.chunksOf(lapsed, 128),
+			(keys) => storageCall("delete", () => storage.delete(keys)),
+			{ discard: true },
+		)
+		yield* Effect.forEach(legacy, (key) => storageCall("put", () => storage.put(key, now)), {
+			discard: true,
+		})
+	}).pipe(Effect.catchTag(STORAGE_ERROR, logStorageFailure))
+
 export class ConnectorRelay {
 	/** How many events this activation is still working on. Zero lets the keep-alive lapse. */
 	private live = 0
@@ -188,7 +230,7 @@ export class ConnectorRelay {
 		return Effect.suspend(() => {
 			if (this.live > 0) return this.armKeepAlive
 			this.keepingAlive = false
-			return Effect.void
+			return this.sweepOpened
 		})
 	}
 
@@ -225,16 +267,35 @@ export class ConnectorRelay {
 
 	/** Called on the conversation's own object, by whichever object opened it. */
 	remember(conversationKey: string): Effect.Effect<void, ConnectorRelayStorageError> {
-		return storageCall("put", () => this.ctx.storage.put(openedKey(conversationKey), true))
-	}
-
-	/** A store that cannot be read answers "not ours", which is mention-only — never a failed event. */
-	private opened(conversationKey: string): Effect.Effect<boolean> {
-		return storageCall("get", () => this.ctx.storage.get<boolean>(openedKey(conversationKey))).pipe(
-			Effect.map((marker) => marker === true),
-			Effect.catchTag(STORAGE_ERROR, (error) => logStorageFailure(error).pipe(Effect.as(false))),
+		return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+			storageCall("put", () => this.ctx.storage.put(openedKey(conversationKey), now)),
 		)
 	}
+
+	/**
+	 * A store that cannot be read answers "not ours", which is mention-only, never a failed event.
+	 * A lapsed marker is not ours either; a live one older than a day is stamped again.
+	 */
+	private opened(conversationKey: string): Effect.Effect<boolean> {
+		const storage = this.ctx.storage
+		const refresh = this.remember(conversationKey)
+		return Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis
+			const marker = yield* storageCall("get", () => storage.get<unknown>(openedKey(conversationKey)))
+			const age = markerAge(marker, now)
+			if (age === undefined || (age !== "legacy" && age > OPENED_MARKER_TTL_MS)) return false
+			if (age === "legacy" || age > OPENED_MARKER_REFRESH_MS) {
+				yield* refresh.pipe(Effect.catchTag(STORAGE_ERROR, logStorageFailure))
+			}
+			return true
+		}).pipe(Effect.catchTag(STORAGE_ERROR, (error) => logStorageFailure(error).pipe(Effect.as(false))))
+	}
+
+	/**
+	 * Drop the markers that lapsed, once this activation has gone idle. A marker from before markers
+	 * held a time is stamped now, so it lapses a TTL from here rather than never.
+	 */
+	private readonly sweepOpened: Effect.Effect<void> = Effect.suspend(() => sweepOpened(this.ctx.storage))
 
 	/**
 	 * Record a conversation the bot just opened, wherever it belongs.

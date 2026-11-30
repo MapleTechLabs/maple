@@ -1,16 +1,19 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Effect, Option, Redacted, Schema, Array as Arr } from "effect"
+import { Effect, Option, Redacted, Result, Schema, Array as Arr } from "effect"
 import { UserId } from "@maple/domain/http"
 import { UptimeIntervalSeconds } from "@maple/primitives"
 import { UptimeCheckReportList, UptimeProbeTarget } from "@maple/domain/uptime"
 import { ScraperInternalToken } from "@maple/infra/secrets"
+import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 
 /** Audit identity for lazily-created ingest keys (org_ingest_keys.created_by). */
 const UPTIME_SYSTEM_USER = Schema.decodeSync(UserId)("system-uptime-prober")
-const decodeReportsEffect = Schema.decodeUnknownEffect(UptimeCheckReportList)
+const decodeReportsEffect = Schema.decodeUnknownEffect(Schema.fromJsonString(UptimeCheckReportList))
+/** A batch is at most 1,000 reports with capped errors, each well under 8 KB. */
+const MAX_UPTIME_RESULTS_BYTES = 8 * 1024 * 1024
 const decodeInterval = Schema.decodeUnknownOption(UptimeIntervalSeconds)
 /** Heartbeat tokens are 24 url-safe characters; anything else is refused before a lookup. */
 const HEARTBEAT_TOKEN = /^[A-Za-z0-9_-]{16,64}$/u
@@ -97,10 +100,14 @@ export const UptimeInternalRouter = HttpRouter.use((router) =>
 				const denied = unauthorized(req)
 				if (denied) return denied
 
-				const body = yield* req.json.pipe(Effect.option)
-				if (Option.isNone(body)) return text("Invalid JSON body", 400)
+				const body = yield* Effect.result(readBoundedText(req, MAX_UPTIME_RESULTS_BYTES))
+				if (Result.isFailure(body)) {
+					return body.failure._tag === "@maple/backend/http/RequestBodyTooLargeError"
+						? text("Request body too large", 413)
+						: text("Unreadable request body", 400)
+				}
 
-				const reports = yield* decodeReportsEffect(body.value).pipe(Effect.option)
+				const reports = yield* decodeReportsEffect(body.success).pipe(Effect.option)
 				if (Option.isNone(reports)) return text("Invalid uptime results payload", 400)
 
 				const applied = yield* service.recordChecks(reports.value)
