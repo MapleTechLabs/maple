@@ -8,12 +8,14 @@ import {
 } from "@maple/domain/http/v2"
 import { Result, Schema, Array as Arr } from "effect"
 import {
+	all,
 	click,
 	Command,
 	expect as expectView,
 	expectOutMessage,
 	given,
 	label,
+	nth,
 	role,
 	scene,
 	text,
@@ -140,6 +142,9 @@ describe("sources list", () => {
 			expectView(text("Everything sent with an org ingest key")).toExist(),
 			expectView(text(/^Not sending · 1$/)).toExist(),
 			expectView(text("Connect your first source")).toExist(),
+			// The empty state offers the connect action; the header holds none yet.
+			expectView(nth(all.role("link", { name: "Connect source" }), 0)).toExist(),
+			expectView(nth(all.role("link", { name: "Connect source" }), 1)).not.toExist(),
 			expectView(label("Search sources")).not.toExist(),
 		)
 	})
@@ -165,6 +170,7 @@ describe("sources list", () => {
 			{ update: pageUpdate, view },
 			given(loaded([added, defaultSource])),
 			expectView(text("Connect your first source")).not.toExist(),
+			expectView(role("link", { name: "Connect source" })).toExist(),
 			expectView(text(/^Receiving · 1$/)).toExist(),
 			expectView(role("link", { name: "Source 2" })).toHaveAttr("href", sourceHref(added)),
 			// A name cut off by a narrow list is still readable on hover.
