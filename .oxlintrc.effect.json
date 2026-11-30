@@ -302,11 +302,7 @@
 	"ignorePatterns": [
 		"packages/security-audit/skill/**",
 		".agents/**",
-		".codex/**",
 		".context/**",
-		".factory/**",
-		".impeccable/**",
-		".superset/**",
 		"lib/oxlint-config/plugins/anti-slop/**",
 		"lib/oxlint-config/plugins/anti-slop.mjs"
 	]
