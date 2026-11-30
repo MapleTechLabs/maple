@@ -1,5 +1,5 @@
 /** Pieces the alert MCP tools share: parameter vocabularies, rule rows, and error mapping. */
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/domain/mcp-outputs"
 import {
 	AlertCheckStatus,
@@ -242,26 +242,32 @@ export const defaultAnomalyRuleRefused = (
 	rule: Pick<AlertRuleDocument, "id">,
 	attempted: "delete" | "disable" | "scope",
 	scope: DefaultRuleScope = {},
-) =>
-	new McpInvalidInputError({
+) => {
+	const scoped = {
+		services: nonEmpty(scope.services),
+		environments: nonEmpty(scope.environments),
+		anomaly_signals: nonEmpty(scope.anomalySignals),
+	}
+	// An unscoped anomaly rule is refused too, so suggest the call only when a scope is known.
+	const hasScope = Arr.some(Rec.values(scoped), (values) => values !== undefined)
+	return new McpInvalidInputError({
 		message:
 			`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled and unscoped, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : "scoped"}. ` +
-			"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule. " +
+			"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule" +
+			(hasScope ? ". " : ", giving at least one of services, environments or anomaly_signals. ") +
 			"To stop the default rule notifying anyone, update it with destination_ids=[] (it then pages nobody; scoped anomaly rules still do).",
 		parameter: attempted === "delete" ? "rule_id" : attempted === "disable" ? "enabled" : "services",
-		next: [
-			doc.next(
-				"create_alert_rule",
-				{
-					signal_type: "anomaly",
-					services: nonEmpty(scope.services),
-					environments: nonEmpty(scope.environments),
-					anomaly_signals: nonEmpty(scope.anomalySignals),
-				},
-				"a scoped anomaly rule; add a name and destination_ids",
-			),
-		],
+		next: hasScope
+			? [
+					doc.next(
+						"create_alert_rule",
+						{ signal_type: "anomaly", ...scoped },
+						"a scoped anomaly rule; add a name and destination_ids",
+					),
+				]
+			: [],
 	})
+}
 
 export const ruleNotFound = (ruleId: string) =>
 	new McpInvalidInputError({

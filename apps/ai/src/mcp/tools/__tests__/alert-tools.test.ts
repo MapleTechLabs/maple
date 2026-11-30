@@ -1523,6 +1523,13 @@ describe("alert tools", () => {
 
 		const disabled = await run("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, enabled: false }, seen)
 		expect(disabled._tag === "Failure" && invalidParameter(disabled.failure)).toBe("enabled")
+		// No scope to carry over, and an unscoped anomaly rule is refused, so no call is suggested.
+		const disabledNext =
+			disabled._tag === "Failure" && "next" in disabled.failure ? disabled.failure.next : undefined
+		expect(disabledNext ?? []).toEqual([])
+		expect(disabled._tag === "Failure" && disabled.failure.message).toContain(
+			"at least one of services, environments or anomaly_signals",
+		)
 		expect(seen.updated).toBeUndefined()
 
 		// A bulk change that would disable it saves nothing, not every rule before it.
