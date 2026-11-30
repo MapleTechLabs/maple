@@ -3,6 +3,7 @@ import { CurrentTenant } from "@maple/domain/http"
 import { Effect, Fiber, Ref, Schema } from "effect"
 import { it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
+import { HttpClientError, HttpClientRequest } from "effect/http"
 import { describe, expect, test } from "vitest"
 import { makeSessionTenantCache, sessionGrantsOf } from "./session-tenant"
 
@@ -52,15 +53,35 @@ describe("session read", () => {
 })
 
 describe("session grants", () => {
-	const flaky = (failures: number) =>
+	const sessionRequest = HttpClientRequest.get("https://api.maple.dev/api/auth/session")
+	const dropped = new HttpClientError.HttpClientError({
+		reason: new HttpClientError.TransportError({ request: sessionRequest }),
+	})
+	const timedOut = new HttpClientError.HttpClientError({
+		reason: new HttpClientError.TransportError({
+			request: sessionRequest,
+			cause: new DOMException("No response", "TimeoutError"),
+		}),
+	})
+	const flaky = (failures: number, failure: HttpClientError.HttpClientError = dropped) =>
 		Effect.gen(function* () {
 			const reads = yield* Ref.make(0)
 			const read = Effect.flatMap(
 				Ref.updateAndGet(reads, (count) => count + 1),
-				(count) => (count <= failures ? Effect.fail("network blip") : Effect.succeed(tenant)),
+				(count) => (count <= failures ? Effect.fail(failure) : Effect.succeed(tenant)),
 			)
 			return { reads, read }
 		})
+
+	it.effect("a timeout is not asked again: it would only wait out the deadline twice more", () =>
+		Effect.gen(function* () {
+			const { reads, read } = yield* flaky(1, timedOut)
+			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))
+			yield* TestClock.adjust("10 seconds")
+			expect(yield* Fiber.join(fiber)).toBeNull()
+			expect(yield* Ref.get(reads)).toBe(1)
+		}),
+	)
 
 	it.effect("a transient failure is asked again and answers with the session's grants", () =>
 		Effect.gen(function* () {

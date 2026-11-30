@@ -1,18 +1,9 @@
 import type { CurrentTenant } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import {
-	Context,
-	Deferred,
-	Effect,
-	Layer,
-	Option,
-	Predicate,
-	Schedule,
-	type Scope,
-	SynchronizedRef,
-} from "effect"
+import { Context, Deferred, Effect, Layer, Option, Schedule, type Scope, SynchronizedRef } from "effect"
 import { MapleApiClient } from "../platform/api-clients"
 import { SessionBearer } from "../platform/session-bearer"
+import { isRetryableTransportError } from "../platform/retry-policy"
 
 type Tenant = CurrentTenant.SessionTenantResponse
 type Entry<E> = Readonly<{ token: Option.Option<string>; result: Deferred.Deferred<Tenant, E> }>
@@ -76,16 +67,14 @@ export class SessionTenant extends Context.Service<
 	).pipe(Layer.provide([MapleApiClient.layer, SessionBearer.layer]))
 }
 
-/** Signed out or refused the org: asking again cannot change the answer. */
-const isSettledRefusal = (error: unknown): boolean =>
-	Predicate.isTagged(error, "@maple/http/errors/UnauthorizedError") ||
-	Predicate.isTagged(error, "@maple/http/errors/OrganizationAccessDeniedError")
-
-/** A transient failure is asked again twice, so one blip does not decide the page. */
+/**
+ * A dropped connection is asked again twice, so one blip does not decide the page. A timeout, a
+ * refusal or a wrong region would answer the same again, so those are not retried.
+ */
 const SESSION_RETRY = {
 	schedule: Schedule.exponential("400 millis"),
 	times: 2,
-	while: (error: unknown) => !isSettledRefusal(error),
+	while: isRetryableTransportError,
 }
 
 /**
