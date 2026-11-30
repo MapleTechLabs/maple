@@ -65,19 +65,46 @@ const attributeChips = (search: Search, param: AttributeParam): ReadonlyArray<Tr
 	})
 }
 
+/** The `contains` switch each include param can carry; removing the chip drops it too. */
+const matchModeOf = (param: string): keyof Search | undefined => {
+	switch (param) {
+		case "services":
+			return "serviceMatchMode"
+		case "spanNames":
+			return "spanNameMatchMode"
+		case "deploymentEnvs":
+			return "deploymentEnvMatchMode"
+		case "namespaces":
+			return "namespaceMatchMode"
+		default:
+			return undefined
+	}
+}
+
 const facetChip = (
+	search: Search,
 	param: (typeof FACETS)[number]["include" | "exclude"],
 	label: string,
 	values: ReadonlyArray<string>,
 	negated: boolean,
-): TraceFilterChip => ({ id: param, label, values, negated, remove: (s) => ({ ...s, [param]: undefined }) })
+): TraceFilterChip => {
+	const modeParam = negated ? undefined : matchModeOf(param)
+	const remove = (s: Search): Search =>
+		modeParam === undefined
+			? { ...s, [param]: undefined }
+			: { ...s, [param]: undefined, [modeParam]: undefined }
+	const chip: TraceFilterChip = { id: param, label, values, negated, remove }
+	return modeParam !== undefined && search[modeParam] === "contains"
+		? { ...chip, operator: "contains" }
+		: chip
+}
 
 /** Applied facet and attribute filters, sidebar order, exclusions first. */
 export const traceFilterChips = (search: Search): ReadonlyArray<TraceFilterChip> => {
 	const facetChips = (isNegated: boolean) =>
 		Arr.map(
 			facetChipsOf(FACETS, (param) => search[param], isNegated),
-			(chip) => facetChip(chip.param, chip.label, chip.values, chip.isNegated),
+			(chip) => facetChip(search, chip.param, chip.label, chip.values, chip.isNegated),
 		)
 	const attributes = [
 		...attributeChips(search, "attributeFilters"),

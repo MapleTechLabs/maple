@@ -35,7 +35,11 @@ const facetSection = (
 	filterSection(h, {
 		title,
 		options,
-		selected: model.search[facet] ?? [],
+		// A typed `contains` search is text, not one of the listed names: the box shows it.
+		selected:
+			facet === "spanNames" && model.search.spanNameMatchMode === "contains"
+				? []
+				: (model.search[facet] ?? []),
 		excluded: model.search[excludedOf(facet)] ?? [],
 		isSearchable: extra.isSearchable ?? false,
 		colorOf: extra.colorOf,

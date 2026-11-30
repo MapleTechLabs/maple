@@ -18,6 +18,8 @@ import { viewsExplorer } from "./saved-views"
 import { filtersRail, type RailModel } from "./view-filters"
 import { tracesTable } from "./view-table"
 import { hstack } from "@maple/views/ui/stack"
+import { kbd } from "@maple/views/ui/display"
+import { searchInput } from "@maple/views/ui/search-input"
 import { Array as Arr, String as Str, Struct } from "effect"
 
 /** The chip bar: URL namespace chips hide while the org pin is on. */
@@ -40,11 +42,29 @@ const chips = (search: Model["search"], pinnedNamespace: string | null) =>
 
 const toTimePicker = (message: TimeRangePicker.Message) => Message.GotTimePickerMessage({ message })
 
-type ActionsModel = Pick<Model, "search" | "savedViews" | "window" | "isReloading" | "timePicker">
+type ActionsModel = Pick<
+	Model,
+	"search" | "savedViews" | "window" | "isReloading" | "timePicker" | "spanSearch"
+>
+
+/** Root span names containing the text, as Maple Local's traces search; `/` focuses it. */
+const spanSearchInput = (h: HtmlBuilder<Message>, text: string): Html =>
+	searchInput(h, {
+		id: "traces-span-search",
+		className: "w-full sm:w-56",
+		placeholder: "Search span names…",
+		ariaLabel: "Search span names",
+		value: text,
+		onInput: (value) => Message.ChangedSpanSearch({ text: value }),
+		onClear: Message.ChangedSpanSearch({ text: "" }),
+		trailing: text === "" ? [kbd(h, undefined, ["/"])] : [],
+		attributes: [h.DataAttribute("shortcut-focus", "search")],
+	})
 
 const actions = (h: HtmlBuilder<Message>, model: ActionsModel): Html => {
 	const whereClause = Str.trim(model.search.whereClause ?? "")
 	return hstack(h, { gap: "2", wrap: true }, [
+		spanSearchInput(h, model.spanSearch.text),
 		SavedViews.control(h, {
 			slotId: "traces-saved-views",
 			model: model.savedViews,
@@ -54,7 +74,6 @@ const actions = (h: HtmlBuilder<Message>, model: ActionsModel): Html => {
 		advancedFilterButton(h, {
 			isActive: whereClause !== "",
 			onClick: Message.ClickedAdvancedFilter(),
-			attributes: [h.DataAttribute("shortcut-focus", "search")],
 		}),
 		timeControls(h, {
 			search: model.search,
@@ -104,7 +123,7 @@ const railOf = stableSlice((model: Model) =>
 )
 const actionsSlot = createLazy()
 const actionsOf = stableSlice((model: Model) =>
-	Struct.pick(model, ["search", "savedViews", "window", "isReloading", "timePicker"]),
+	Struct.pick(model, ["search", "savedViews", "window", "isReloading", "timePicker", "spanSearch"]),
 )
 const chipsSlot = createLazy()
 
@@ -115,7 +134,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Traces",
-			description: "Requests as they move through your services, one row per trace.",
 			width: "full",
 			filters: railSlot(railAt, [h, railOf(model), pinnedNamespace, inputs.isBelowLg === true]),
 			actions: actionsSlot(actions, [h, actionsOf(model)]),
