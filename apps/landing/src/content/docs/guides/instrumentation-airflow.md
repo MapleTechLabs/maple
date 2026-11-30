@@ -103,8 +103,8 @@ Without `OTEL_SERVICE_NAME`, every deployment reports as `airflow` and their dat
 All components of one deployment share the service name. The scheduler, DAG processor and workers are not separate services in Maple.
 
 <figure class="shot">
-  <img src="/screenshots/docs/airflow-01-services.webp" alt="The Services page with two rows, airflow-prod and airflow-staging, each with its span count, errors, error rate, p50, p95 and log count, and an Environment filter listing production and staging." loading="lazy" />
-  <figcaption>Two Airflow deployments as two services, filterable by environment. The error rate is the share of DAG runs that failed.</figcaption>
+  <img src="/screenshots/docs/airflow-01-services.webp" alt="The Services page grouped by namespace and environment. Below three other services, airflow-prod sits under production and airflow-staging under staging, each with its p50, p95 and p99 duration, error rate and throughput." loading="lazy" />
+  <figcaption>Two Airflow deployments as two services, one per environment. The error rate is the share of DAG runs that failed.</figcaption>
 </figure>
 
 ## What shows up in Maple
@@ -124,8 +124,8 @@ The gap between the start of a `task_run` span and its `worker` span is the time
 A failed run has status `Error` on the root span, on the failed `task_run` and on its `worker` span. Because the root span is what Maple's service pages read, the error rate of an Airflow service is its share of failed DAG runs.
 
 <figure class="shot">
-  <img src="/screenshots/docs/airflow-02-dag-runs.webp" alt="The Traces page listing DAG runs from two Airflow deployments. Each row is a dag_run span with its service, duration, span count and status. Runs of billing_export are marked Error, runs of orders_etl OK. Filters on the left list the environments, services and root spans." loading="lazy" />
-  <figcaption>One trace per DAG run, from both deployments.</figcaption>
+  <img src="/screenshots/docs/airflow-02-dag-runs.webp" alt="The Traces page filtered to the services airflow-prod and airflow-staging. Each row is a dag_run root span with its trace ID, service, span count, duration and status. Runs of billing_export are marked Error, runs of orders_etl OK." loading="lazy" />
+  <figcaption>One trace per DAG run, filtered to the two Airflow services.</figcaption>
 </figure>
 
 To find runs in **Explore → Traces**:
@@ -136,56 +136,61 @@ To find runs in **Explore → Traces**:
 - One run: click **Advanced filter** and enter `attr.airflow.dag_run.run_id = "<run_id>"` with the run ID from the Airflow UI.
 
 <figure class="shot">
-  <img src="/screenshots/docs/airflow-03-failed-task.webp" alt="A trace of a failed billing_export DAG run with five spans on a timeline: the dag_run root, task_run and worker spans for fetch_invoices, and task_run and worker spans for upload_to_sftp in red. The worker.upload_to_sftp span is open in a side panel showing the status Error, a ConnectionError exception event with its message, and the span attributes airflow.dag_id, airflow.task_id and airflow.dag_run.run_id." loading="lazy" />
+  <img src="/screenshots/docs/airflow-03-failed-task.webp" alt="A trace of a failed billing_export DAG run. A banner reads 3 failed spans, likely origin worker.upload_to_sftp, Exception: ConnectionError. The timeline has the dag_run root, task_run and worker spans for fetch_invoices, and task_run and worker spans for upload_to_sftp in red. The worker.upload_to_sftp span is open in a side panel with a ConnectionError exception event, its message, and the span attributes airflow.dag_id and airflow.dag_run.run_id." loading="lazy" />
   <figcaption>A failed run. The <code>worker</code> span of the task that raised carries the exception and the DAG, task and run IDs.</figcaption>
 </figure>
 
-Exceptions recorded on `worker` spans also open issues on the [Errors](/docs/errors/overview) page, grouped by exception type.
+Exceptions recorded on `worker` spans also open issues on the [Errors](/docs/errors/overview) page, grouped by exception type. The failed `dag_run` and `task_run` spans carry an error status and no exception, so each of them opens an issue titled **Unknown error** as well.
 
 ### Metrics
 
 Metric names start with `airflow.`. These are the ones to chart or alert on first. All of them were received from the test deployment.
 
-| Metric                                                                                          | Type         | Attributes                   | What it tells you                                                      |
-| ----------------------------------------------------------------------------------------------- | ------------ | ---------------------------- | ---------------------------------------------------------------------- |
-| `airflow.ti_failures`, `airflow.ti_successes`                                                   | Sum          | `dag_id`, `task_id`          | Task instances that failed or succeeded.                               |
-| `airflow.ti.finish`                                                                             | Sum          | `dag_id`, `task_id`, `state` | Finished task instances by final state.                                |
-| `airflow.task.duration`                                                                         | Exp Hist, ms | `dag_id`, `task_id`          | How long tasks run.                                                    |
-| `airflow.task.queued_duration`, `airflow.task.scheduled_duration`                               | Exp Hist, ms | `dag_id`, `task_id`          | How long tasks wait before they run.                                   |
-| `airflow.dagrun.duration.success`, `airflow.dagrun.duration.failed`                             | Exp Hist, ms | `dag_id`                     | How long DAG runs take.                                                |
-| `airflow.dagrun.schedule_delay`                                                                 | Exp Hist, ms | `dag_id`                     | Delay between the scheduled start of a run and its actual start.       |
-| `airflow.scheduler_heartbeat`, `airflow.dag_processor_heartbeat`, `airflow.triggerer_heartbeat` | Sum          | none                         | Each component counts its heartbeats. A flat line is a dead component. |
-| `airflow.scheduler.scheduler_loop_duration`                                                     | Exp Hist, ms | none                         | Time for one scheduler loop.                                           |
-| `airflow.executor.open_slots`, `.queued_tasks`, `.running_tasks`                                | Gauge        | none                         | Executor capacity and backlog.                                         |
-| `airflow.pool.open_slots`, `.running_slots`, `.queued_slots`, `.starving_tasks`                 | Gauge        | none                         | Pool capacity and tasks that cannot get a slot.                        |
-| `airflow.dag_processing.import_errors`                                                          | Gauge        | none                         | DAG files that failed to parse.                                        |
-| `airflow.dag_processing.total_parse_time`, `airflow.dagbag_size`                                | Gauge        | none                         | Parse time for the DAG folder, and how many DAGs it holds.             |
+| Metric                                                                                          | Type         | Attributes                               | What it tells you                                                                                    |
+| ----------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `airflow.ti_failures`, `airflow.ti_successes`                                                   | Sum          | none                                     | Task instances that failed or succeeded, per deployment.                                             |
+| `airflow.ti.finish`                                                                             | Sum          | `dag_id`, `task_id`, `state`, `run_type` | Finished task instances by final state. Filter `attr.state = "failed"` for failures per DAG or task. |
+| `airflow.task.duration`                                                                         | Exp Hist, ms | `dag_id`, `task_id`                      | How long tasks run.                                                                                  |
+| `airflow.task.queued_duration`, `airflow.task.scheduled_duration`                               | Exp Hist, ms | `dag_id`, `task_id`                      | How long tasks wait before they run.                                                                 |
+| `airflow.dagrun.duration.success`, `airflow.dagrun.duration.failed`                             | Exp Hist, ms | `dag_id`                                 | How long DAG runs take.                                                                              |
+| `airflow.dagrun.schedule_delay`                                                                 | Exp Hist, ms | `dag_id`                                 | Delay between the scheduled start of a run and its actual start.                                     |
+| `airflow.scheduler_heartbeat`, `airflow.dag_processor_heartbeat`, `airflow.triggerer_heartbeat` | Sum          | none                                     | Each component counts its heartbeats. A flat line is a dead component.                               |
+| `airflow.scheduler.scheduler_loop_duration`                                                     | Exp Hist, ms | none                                     | Time for one scheduler loop.                                                                         |
+| `airflow.executor.open_slots`, `.queued_tasks`, `.running_tasks`                                | Gauge        | none                                     | Executor capacity and backlog.                                                                       |
+| `airflow.pool.open_slots`, `.running_slots`, `.queued_slots`, `.starving_tasks`                 | Gauge        | none                                     | Pool capacity and tasks that cannot get a slot.                                                      |
+| `airflow.dag_processing.import_errors`                                                          | Gauge        | none                                     | DAG files that failed to parse.                                                                      |
+| `airflow.dag_processing.total_parse_time`, `airflow.dagbag_size`                                | Gauge        | none                                     | Parse time for the DAG folder, and how many DAGs it holds.                                           |
 
 The **Service** column and filter on the [Metrics](/docs/explore/metrics) page are the deployment, so every chart can be split or filtered by `service.name`.
 
 <figure class="shot">
-  <img src="/screenshots/docs/airflow-04-task-failures.webp" alt="The metric page for airflow.ti_failures, a Sum. A line chart of the rate per second by service peaks every two minutes, each time the failing DAG runs, with airflow-prod and airflow-staging in the legend and a breakdown table of the two services below." loading="lazy" />
-  <figcaption><code>airflow.ti_failures</code> per deployment. Both test deployments fail the same task on the same schedule, so their lines overlap. Group by <code>attr.dag_id</code> or <code>attr.task_id</code> to see which task is failing.</figcaption>
+  <img src="/screenshots/docs/airflow-04-task-failures.webp" alt="The metric page for airflow.ti.finish with Aggregate set to increase, Where set to attr.state = failed and Group by set to attr.task_id. The chart has a spike every two minutes for the task upload_to_sftp, and a side panel lists the attributes dag_id, task_id, state and run_type." loading="lazy" />
+  <figcaption>Failed task instances per task: <code>airflow.ti.finish</code> with <code>attr.state = "failed"</code>, grouped by <code>attr.task_id</code>.</figcaption>
 </figure>
 
 ## Dashboard
 
 On the [Metrics](/docs/explore/metrics) page, open a metric, set the query and click **Add to dashboard**. A starting set for one board:
 
-| Chart               | Metric                                      | Aggregate  | Group by       |
-| ------------------- | ------------------------------------------- | ---------- | -------------- |
-| Task failures       | `airflow.ti_failures`                       | `increase` | `attr.dag_id`  |
-| Task outcomes       | `airflow.ti.finish`                         | `increase` | `attr.state`   |
-| Slowest tasks       | `airflow.task.duration`                     | `p95`      | `attr.task_id` |
-| Queue wait          | `airflow.task.queued_duration`              | `p95`      | `attr.dag_id`  |
-| DAG run duration    | `airflow.dagrun.duration.success`           | `p95`      | `attr.dag_id`  |
-| Schedule delay      | `airflow.dagrun.schedule_delay`             | `p95`      | `attr.dag_id`  |
-| Scheduler heartbeat | `airflow.scheduler_heartbeat`               | `rate`     | `service.name` |
-| Scheduler loop      | `airflow.scheduler.scheduler_loop_duration` | `p95`      | `service.name` |
-| Executor backlog    | `airflow.executor.queued_tasks`             | `max`      | `service.name` |
-| DAG import errors   | `airflow.dag_processing.import_errors`      | `max`      | `service.name` |
+| Chart               | Metric                                                 | Aggregate  | Group by       |
+| ------------------- | ------------------------------------------------------ | ---------- | -------------- |
+| Task failures       | `airflow.ti.finish`, **Where** `attr.state = "failed"` | `increase` | `attr.dag_id`  |
+| Task outcomes       | `airflow.ti.finish`                                    | `increase` | `attr.state`   |
+| Slowest tasks       | `airflow.task.duration`                                | `p95`      | `attr.task_id` |
+| Queue wait          | `airflow.task.queued_duration`                         | `p95`      | `attr.dag_id`  |
+| DAG run duration    | `airflow.dagrun.duration.success`                      | `p95`      | `attr.dag_id`  |
+| Schedule delay      | `airflow.dagrun.schedule_delay`                        | `p95`      | `attr.dag_id`  |
+| Scheduler heartbeat | `airflow.scheduler_heartbeat`                          | `rate`     | `service.name` |
+| Scheduler loop      | `airflow.scheduler.scheduler_loop_duration`            | `p95`      | `service.name` |
+| Executor backlog    | `airflow.executor.queued_tasks`                        | `max`      | `service.name` |
+| DAG import errors   | `airflow.dag_processing.import_errors`                 | `max`      | `service.name` |
 
 For one board per deployment, add `service.name = "airflow-prod"` to **Where** on each chart. For one board across deployments, group by `service.name`. See [Build dashboards](/docs/dashboards/build-dashboards).
+
+<figure class="shot">
+  <img src="/screenshots/docs/airflow-06-dashboard.webp" alt="A dashboard named Airflow with six charts: failed task instances by DAG, task outcomes by state, p95 task duration by task, p95 DAG run duration, the scheduler heartbeat rate per deployment and running executor tasks." loading="lazy" />
+  <figcaption>Six of the charts above on one board, built with <strong>Add to dashboard</strong> from each metric page.</figcaption>
+</figure>
 
 ## Alerts
 
@@ -193,9 +198,14 @@ Three rules cover most of what goes wrong. Create them under **Alerts → Rules*
 
 **Failed DAG runs.** Start from the **High error rate** template and pick the Airflow service. The built-in error rate reads root spans, which for Airflow are DAG runs. Lower **Minimum samples** from 50 to a number your deployment reaches in one window, or a quiet deployment never fires.
 
-**Task failures.** Use **Query builder** on **Metrics** with `airflow.ti_failures`, the `increase` aggregation and a group-by on `attr.dag_id`. Alert when the value is above 0, or above the number of failures you accept per window. Each DAG gets its own incident. Add `service.name` to **Where** to scope the rule to one deployment.
+**Task failures.** Open `airflow.ti.finish` on the Metrics page, set **Aggregate** to `increase`, **Where** to `attr.state = "failed"` and **Group by** to `attr.dag_id`, then click **Create alert**. The rule opens in **Query builder** with that query. Alert when the value is above 0, or above the number of failures you accept per window. Set **Breaches to fire** to 1 and **Minimum samples** to 0, because one failed task is one data point. Each DAG gets its own incident. Add `service.name = "airflow-prod"` to **Where** to scope the rule to one deployment.
 
-**Scheduler heartbeat.** Use **Query builder** on **Metrics** with `airflow.scheduler_heartbeat`, the `increase` aggregation and a group-by on `service.name`. Alert when the value is below 1 over a 5 minute window, set **Minimum samples** to 0 and turn on **Alert when there is no data**. A stopped scheduler sends nothing, so the empty window has to count as a breach. The same rule on `airflow.dag_processor_heartbeat` and `airflow.triggerer_heartbeat` covers the other components.
+<figure class="shot">
+  <img src="/screenshots/docs/airflow-07-alert-rule.webp" alt="The alert rule editor for a rule named Airflow task failures. The chart replays the increase of the query per attr.dag_id over the last hour against a threshold of 0 and reads Would have fired, with the breaching windows shaded. The summary at the bottom reads Warning when increase is above 0 over 5 min." loading="lazy" />
+  <figcaption>The task failure rule replayed against the last hour. The shaded windows are where it would have fired.</figcaption>
+</figure>
+
+**Scheduler heartbeat.** Create one rule per deployment. Use **Query builder** on **Metrics** with `airflow.scheduler_heartbeat`, the `increase` aggregation, `service.name = "airflow-prod"` in **Where** and no group-by. Alert when the value is below 1 over a 5 minute window, set **Minimum samples** to 0 and turn on **Alert when there is no data**. A stopped scheduler sends nothing, so the empty window has to count as a breach. That switch is not available on a rule with a group-by, which is why this rule is per deployment. The same rule on `airflow.dag_processor_heartbeat` and `airflow.triggerer_heartbeat` covers the other components.
 
 ## Logs
 
@@ -263,8 +273,8 @@ Notes on the config:
 Each log line arrives with its level, the message as the body, and `dag_id`, `task_id`, `run_id` and `try_number` as attributes. Airflow does not write trace IDs into task logs, so a log line is not linked to its span. To go from a failed run to its logs, open **Explore → Logs**, pick the service and set the time range to the run. The `run_id` on each line matches `airflow.dag_run.run_id` on the spans.
 
 <figure class="shot">
-  <img src="/screenshots/docs/airflow-05-task-logs.webp" alt="The Logs page filtered to severity error and the service airflow-prod. Rows alternate between Task failed with exception and SFTP upload of invoices failed: connection refused, each with a dag_id attribute of billing_export." loading="lazy" />
-  <figcaption>Task logs from the Collector, filtered to errors in one deployment. The message a task logged sits next to Airflow's own failure line.</figcaption>
+  <img src="/screenshots/docs/airflow-05-task-logs.webp" alt="The Logs page filtered to the service airflow-prod and searched for the word failed. Rows at level ERROR alternate between Task failed with exception and SFTP upload of invoices failed, each with a dag_id attribute of billing_export, under a log volume chart." loading="lazy" />
+  <figcaption>Task logs from the Collector for one deployment, searched for <code>failed</code>. The message a task logged sits next to Airflow's own failure line.</figcaption>
 </figure>
 
 ## Verify
@@ -279,7 +289,7 @@ A component with metrics on logs `[OTLPMetricExporter] Connecting to OpenTelemet
 ## Troubleshooting
 
 - **Metrics arrive, traces do not.** `OTEL_TRACES_EXPORTER` is not set, so Airflow uses the gRPC span exporter while metrics go over HTTP. The log shows `Failed to export traces` with `StatusCode.UNAVAILABLE`. Set `OTEL_TRACES_EXPORTER=otlp_proto_http`.
-- **`airflow.ti_failures` and other task counters chart as zero.** Each task runs in its own short process, which reports a counter once with the value 1 and exits. As a cumulative counter that never increases, so its rate is 0. Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` on every component, workers included.
+- **`airflow.ti.finish`, `airflow.ti_failures` and other task counters chart as zero.** Each task runs in its own short process, which reports a counter once with the value 1 and exits. As a cumulative counter that never increases, so its rate is 0. Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` on every component, workers included.
 - **Hundreds of metric names, with DAG and task IDs in them.** `[metrics] legacy_names_on` is still `True`. Set it to `False`.
 - **A deployment shows up as `airflow`.** `OTEL_SERVICE_NAME` is not set on that component, so its data mixes with every other deployment that lacks the variable.
 - **Some spans or metrics are missing for a deployment.** The variables are set on the scheduler but not on the workers, or the other way round. `dag_run` and `task_run` spans come from the scheduler and API server, `worker` spans and task counters from the process that runs the task.
