@@ -72,7 +72,8 @@ export const moveThroughClaim =
 		Effect.gen(function* () {
 			const via = claimStep(from, to)
 			if (via !== undefined) yield* move(via, { expectedState: from })
-			const issue = yield* move(to, opts)
+			// After a claim, the final move must still find the issue where the claim left it.
+			const issue = yield* move(to, via === undefined ? opts : { ...opts, expectedState: via })
 			return { issue, ...(via === undefined ? undefined : { via }) }
 		})
 

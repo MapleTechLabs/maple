@@ -1533,6 +1533,16 @@ describe("alert tools", () => {
 			"environments",
 		)
 
+		const retyped = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, signal_type: "error_rate" },
+			seen,
+		)
+		expect(retyped._tag === "Failure" && invalidParameter(retyped.failure)).toBe("signal_type")
+		expect(retyped._tag === "Failure" && retyped.failure.message).toContain(
+			"changed to another signal type",
+		)
+
 		const disabled = await run("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, enabled: false }, seen)
 		expect(disabled._tag === "Failure" && invalidParameter(disabled.failure)).toBe("enabled")
 		// No scope to carry over, and an unscoped anomaly rule is refused, so no call is suggested.

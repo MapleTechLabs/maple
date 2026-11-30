@@ -252,7 +252,7 @@ export const defaultAnomalyRuleRefused = (
 	const hasScope = Arr.some(Rec.values(scoped), (values) => values !== undefined)
 	return new McpInvalidInputError({
 		message:
-			`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled and unscoped, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : "scoped"}. ` +
+			`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled, unscoped and of the anomaly type, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : hasScope ? "scoped" : "changed to another signal type"}. ` +
 			"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule" +
 			(hasScope ? ". " : ", giving at least one of services, environments or anomaly_signals. ") +
 			"To stop the default rule notifying anyone, update it with remove_destination_ids listing the destinations it routes to (this keeps both tiers; scoped anomaly rules still page).",

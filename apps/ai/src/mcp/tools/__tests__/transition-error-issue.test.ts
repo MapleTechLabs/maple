@@ -28,7 +28,8 @@ describe("transition_error_issue moves", () => {
 		const { moves, result } = await movesFor("triage", "in_review")
 		expect(moves).toEqual([
 			{ to: "in_progress", expectedState: "triage" },
-			{ to: "in_review", note: "fix in PR #12" },
+			// The final move expects the claim's state, so a merge landing in between is not overwritten.
+			{ to: "in_review", note: "fix in PR #12", expectedState: "in_progress" },
 		])
 		expect(result).toEqual({ issue: "in_review", via: "in_progress" })
 	})

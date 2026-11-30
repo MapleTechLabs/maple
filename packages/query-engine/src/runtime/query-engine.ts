@@ -2654,7 +2654,7 @@ export const rawAlertRowCapDetail = (
 		return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows: even one series has up to ${windows} ${minutes}-minute windows over this range, so grouping cannot fit it. Use a shorter time range or a longer window_minutes.`
 	}
 	const series = Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows))
-	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows (one per group per ${minutes}-minute window, up to ${windows} windows here). Group to at most ${series} series: fewer \`group\` values, or none. A shorter time range or a longer window_minutes also fits more series.`
+	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows. With one row per group per ${minutes}-minute window (up to ${windows} windows here), at most ${series} series fit: fewer \`group\` values, or none. A query that returns several rows per group and window needs fewer still. A shorter time range or a longer window_minutes also fits more series.`
 }
 
 /**

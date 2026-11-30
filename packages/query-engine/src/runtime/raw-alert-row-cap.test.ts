@@ -9,7 +9,7 @@ describe("rawAlertRowCapDetail", () => {
 			300,
 		)
 		expect(detail).toContain("289 windows")
-		expect(detail).toContain("Group to at most 3 series")
+		expect(detail).toContain("at most 3 series fit")
 	})
 
 	it("counts the extra bucket an inclusive end opens, so the advice fits the cap", () => {
@@ -18,7 +18,7 @@ describe("rawAlertRowCapDetail", () => {
 			{ startTime: "2026-11-24 00:00:00", endTime: "2026-11-24 16:40:00" },
 			300,
 		)
-		expect(detail).toContain("Group to at most 4 series")
+		expect(detail).toContain("at most 4 series fit")
 	})
 
 	it("never offers more series than a raw alert may group", () => {
