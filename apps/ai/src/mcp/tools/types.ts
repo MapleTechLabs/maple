@@ -43,12 +43,24 @@ export class McpQueryError extends Schema.TaggedError<McpQueryError>()("@maple/m
  * The call decoded but asks for something the tool will not do: a bad combination, an id that
  * does not parse, a window wider than the tool scans. An expected 400; the model fixes the call.
  */
+/** A call the model can make next (`NextCall` in tool-doc), carried on an error. */
+export const McpNextCall = Schema.Struct({
+	tool: Schema.String,
+	args: Schema.Record(
+		Schema.String,
+		Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+	),
+	why: Schema.String,
+})
+
 export class McpInvalidInputError extends Schema.TaggedError<McpInvalidInputError>()(
 	"@maple/mcp/errors/McpInvalidInputError",
 	{
 		message: Schema.String,
 		parameter: Schema.optionalKey(Schema.String),
 		example: Schema.optionalKey(Schema.String),
+		/** Ready-to-run calls that fix the input, rendered like a result's next calls. */
+		next: Schema.optionalKey(Schema.Array(McpNextCall)),
 	},
 ) {}
 
