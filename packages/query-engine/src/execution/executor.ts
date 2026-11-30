@@ -1097,6 +1097,7 @@ WHERE name = 'enable_full_text_index'`,
 			? // The capability-aware form is only reachable from the two methods that
 				// resolve capabilities first. Baseline is the conservative stand-in — it
 				// generates the widest SQL — if a caller ever reaches here without them.
+				// oxlint-disable-next-line maple/no-effect-or-die -- the executor is the seam that decides a compile failure is a defect
 				Effect.orDie(compiled(capabilities ?? baselineWarehouseCapabilities()))
 			: resolveCompiledQuery(compiled)
 

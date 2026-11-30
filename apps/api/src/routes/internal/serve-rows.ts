@@ -57,6 +57,7 @@ export const serveData = <Payload, Data, S extends DataResponse, Err>(
 		Effect.gen(function* () {
 			const tenant = yield* CurrentTenant.Context
 			const data = yield* read(tenant, payload)
+			// oxlint-disable-next-line maple/no-effect-or-die -- decoding our own encoded result; a mismatch is a bug in the read
 			return yield* Effect.orDie(decode({ data: encodeWire(data) }))
 		})
 }

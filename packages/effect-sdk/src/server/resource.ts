@@ -171,6 +171,7 @@ export const resolveResource = Effect.fn("resolveResource")(function* (config: R
 		environment,
 		resource: { serviceName, serviceVersion, attributes },
 	} satisfies ResolvedResource
+	// oxlint-disable-next-line maple/no-effect-or-die -- the SDK's layer contract has no error channel; bad resource config is the user's defect
 }, Effect.orDie)
 
 /**

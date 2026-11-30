@@ -71,7 +71,7 @@ const breakdownValue = (response: QueryEngineExecuteResponse): number | null => 
 export const getUptimeCheckStats = Effect.fn("QueryEngine.getUptimeCheckStats")(function* (
 	input: UptimeCheckStatsInput,
 ) {
-	// A constant that always decodes; checks are exported under it.
+	// oxlint-disable-next-line maple/no-effect-or-die -- A constant that always decodes; checks are exported under it.
 	const serviceName = yield* Schema.decodeEffect(ServiceName)(UPTIME_SERVICE_NAME).pipe(Effect.orDie)
 	const filters: TracesFilters = {
 		serviceName,

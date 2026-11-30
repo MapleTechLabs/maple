@@ -110,6 +110,7 @@ export default ChatBot.make(
 						Layer.provideMerge(workerEnvLayer(env)),
 					),
 				).pipe(Scope.provide(scope))
+				// oxlint-disable-next-line maple/no-effect-or-die -- a router that cannot be built cannot serve any request
 			}).pipe(Effect.orDie),
 		)
 

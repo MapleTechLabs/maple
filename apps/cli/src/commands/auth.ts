@@ -215,6 +215,7 @@ export const handoffLogin = Effect.fnUntraced(function* (apiUrl: string, code: s
 			message: `Refusing to send a handoff code over plain HTTP to ${apiUrl}; use the https:// API URL`,
 		})
 	}
+	// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 	const body = yield* encodeJsonEffect({ deviceCode: code }).pipe(Effect.orDie)
 	const answer = yield* requestJson<unknown>(`${apiUrl}/api/auth/cli/device/token`, {
 		method: "POST",
@@ -295,6 +296,7 @@ const loginHandler = Effect.fnUntraced(function* (a: {
 	}
 
 	const startBody = yield* encodeJsonEffect({ deviceName: `Maple CLI on ${os.hostname()}` }).pipe(
+		// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 		Effect.orDie,
 	)
 	const started = yield* requestJson<DeviceStart>(`${apiUrl}/api/auth/cli/device`, {
@@ -335,6 +337,7 @@ const pollDeviceToken = Effect.fnUntraced(function* (apiUrl: string, started: De
 	let interval = Math.max(1, started.interval)
 	while ((yield* Clock.currentTimeMillis) < deadline) {
 		yield* Effect.sleep(Duration.seconds(interval))
+		// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 		const pollBody = yield* encodeJsonEffect({ deviceCode: started.deviceCode }).pipe(Effect.orDie)
 		const result = yield* requestJson<DevicePoll>(`${apiUrl}/api/auth/cli/device/token`, {
 			method: "POST",

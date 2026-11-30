@@ -562,6 +562,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 											],
 										),
 									),
+									// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 								).pipe(Effect.orDie)
 							: ""
 						const cached = yield* edgeCache.getOrCompute(

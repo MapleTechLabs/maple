@@ -77,5 +77,6 @@ export const providersWithDependencies = () =>
 			),
 		),
 		Layer.provide(MapleApiFromHttpClient()),
+		// oxlint-disable-next-line maple/no-effect-or-die -- providers fail only on unreadable deploy config, which should stop the deploy
 		Layer.orDie,
 	)

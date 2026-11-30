@@ -266,6 +266,34 @@ const noEffectDie = {
 	},
 }
 
+const NO_EFFECT_OR_DIE_MESSAGE =
+	"Do not `orDie`. It is `Effect.die` for a whole error channel: every typed failure becomes a defect the caller cannot handle. `Effect.mapError` into a failure the contract declares, or narrow the producer's channel. If every failure here really is a defect (boot-time config, plain data that always encodes, a broken invariant), say why with `// oxlint-disable-next-line maple/no-effect-or-die -- <reason>`."
+
+const OR_DIE_OBJECTS = new Set(["Effect", "Layer", "Stream"])
+const OR_DIE_MEMBERS = new Set(["orDie", "orDieWith"])
+
+/**
+ * `Effect.orDie`, `Effect.orDieWith` and their `Layer`/`Stream` twins, call and value form alike:
+ * the channel-wide sibling of `no-effect-die`.
+ */
+const noEffectOrDie = {
+	meta: {
+		type: "problem",
+		docs: { description: "Disallow `orDie`, which converts every typed failure into a defect." },
+		messages: { noEffectOrDie: NO_EFFECT_OR_DIE_MESSAGE },
+	},
+	create(context) {
+		return {
+			MemberExpression(node) {
+				if (node.computed) return
+				if (node.object.type !== "Identifier" || !OR_DIE_OBJECTS.has(node.object.name)) return
+				if (node.property.type !== "Identifier" || !OR_DIE_MEMBERS.has(node.property.name)) return
+				context.report({ node, messageId: "noEffectOrDie" })
+			},
+		}
+	},
+}
+
 const NO_RAW_TOOL_LAYER_MESSAGE =
 	"Do not register agent tool handlers with `toolkit.toLayer` directly. @yielded/agent's `execute_tool` span is content-free, so a raw registration renders in Agent Sessions as a tool call with no arguments and no result — which is how `submit_diagnosis` shipped for months. Use `toolHandlersWithContent(toolkit, handlers)` from `apps/ai/src/platform/genai-spans.ts`, which returns both the wrapped handler map and its layer."
 
@@ -517,6 +545,7 @@ export default {
 		"mcp-tracer-anticipated-errors": mcpTracerAnticipatedErrors,
 		"no-date-parse": noDateParse,
 		"no-effect-die": noEffectDie,
+		"no-effect-or-die": noEffectOrDie,
 		"no-ordie-compiled-query": noOrDieCompiledQuery,
 		"no-raw-tool-layer": noRawToolLayer,
 		"no-react-use-effect": noReactUseEffect,

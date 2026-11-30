@@ -785,6 +785,7 @@ export class PlanetScaleConnectionService extends Context.Service<
 				})
 			}
 			const authCredentials = yield* encodeJson({ tokenId, tokenSecret: request.tokenSecret }).pipe(
+				// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 				Effect.orDie,
 			)
 			yield* scrapeTargetsService.update(

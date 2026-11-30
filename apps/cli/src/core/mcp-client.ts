@@ -109,6 +109,7 @@ export const makeMcpClient = (apiUrl: string, token: string) =>
 					)
 				const body = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
 				const finishedAtMs = yield* Clock.currentTimeMillis
+				// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 				const argsJson = yield* encodeJsonEffect(definedArgs(args)).pipe(Effect.orDie)
 				debugLog(
 					`remote tool ${tool} · ${response.status} · ${finishedAtMs - startedAtMs}ms`,

@@ -170,6 +170,7 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 				widget: parsedWidget,
 				repairedScalar,
 				renderWarnings,
+				// oxlint-disable-next-line maple/no-effect-or-die -- the prepare step always fills the ref before execute runs
 			} = yield* Ref.get(prepared).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie)
 
 			const updated = dashboard.widgets.find((w) => w.id === widget_id)
