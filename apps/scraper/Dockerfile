@@ -18,7 +18,11 @@ COPY --from=manifests /out/ ./
 RUN --mount=type=cache,target=/root/.bun/install/cache \
 	bun install --frozen-lockfile
 
-# Build the workspace SDK consumed by the scraper; reruns only when the SDK changes.
+# Build the workspace SDK consumed by the scraper; reruns only when its inputs change.
+# It bundles browser-session and sdk-core, and emits types through the dts tsconfig.
+COPY packages/tsconfig.effect-sdk.dts.json packages/
+COPY packages/browser-session packages/browser-session
+COPY packages/sdk-core packages/sdk-core
 COPY packages/effect-sdk packages/effect-sdk
 RUN bun run --cwd packages/effect-sdk build
 

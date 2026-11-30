@@ -15,10 +15,13 @@ COPY examples examples
 COPY src src
 # The registry and target/ live in BuildKit cache mounts, so a source edit recompiles
 # only this crate, not the ~385 dependencies. target/ is not in the image, hence the cp.
+# Cargo judges freshness by mtime, and the cache may hold another checkout's build, so
+# the gateway crate is always cleaned first; dependencies stay warm.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/app/target,sharing=locked \
-    cargo build --release \
+    cargo clean --release -p maple-ingest \
+    && cargo build --release \
     && cp target/release/maple-ingest /usr/local/bin/maple-ingest
 
 # ---
