@@ -36,7 +36,7 @@ import {
 import { listInput } from "./derive"
 import { Message } from "./message"
 import type { LogRowSchema, Model } from "./model"
-import { init, routeChanged, update } from "./update"
+import { contextChanged, init, routeChanged, update } from "./update"
 import { view as pageView } from "./view"
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")
@@ -404,5 +404,26 @@ describe("logs list", () => {
 				`/traces/${traceId}?t=${encodeURIComponent(hosted.timestamp)}`,
 			),
 		)
+	})
+})
+
+describe("logs list time zone", () => {
+	test("a new zone re-resolves the window; a new pin re-reads the kept one", () => {
+		const model = windowed()
+		const zoned = contextChanged(model, { ...context, timeZone: "America/New_York" })
+		expect(names(zoned.commands)).toEqual(["ResolveLogsWindow"])
+		// Once resolved under the new zone, it is that zone's window: a pin then keeps it.
+		const rezoned = update(
+			zoned.model,
+			Message.CompletedResolveWindow({ window: later, nowMs: NOW, mode: "Load" }),
+			{ ...context, timeZone: "America/New_York" },
+		).model
+		const pinned = contextChanged(rezoned, {
+			...context,
+			timeZone: "America/New_York",
+			pinnedNamespace: "shop",
+		})
+		expect(names(pinned.commands)).not.toContain("ResolveLogsWindow")
+		expect(names(pinned.commands)).toContain(FetchFirstPage.name)
 	})
 })

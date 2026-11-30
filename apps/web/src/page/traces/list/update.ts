@@ -11,7 +11,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import * as FilterSections from "@maple/views/ui/filters/filter-sections"
 import { type PageContext, PageOutMessage, type PageReturn, pickCommands } from "../../contract"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { routeWindowStep, snapModeOf } from "../../kit/route-window"
+import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import {
@@ -289,15 +289,12 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 }
 
 /** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
-export const contextChanged = (model: Model, context: PageContext): Return => {
-	if (model.window === null) return { model }
-	if (model.windowZone !== null && model.windowZone !== context.timeZone)
-		return {
-			model,
-			commands: [resolveCommand(model, context, model.refreshVersion === 0 ? "Load" : "Refresh")],
-		}
-	return requestAll(model, context, model.window, "Load")
-}
+export const contextChanged = (model: Model, context: PageContext): Return =>
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const lift = <A>(
 	model: Model,

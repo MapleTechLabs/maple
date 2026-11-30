@@ -568,7 +568,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 					commands: [
 						resolveCommand(reloaded, context, "Refresh"),
 						CompleteReloadSpin({ version: reloaded.refreshVersion }),
-						// A session read that failed left no grants: Reload asks again.
+						// A session read that failed left the grants unknown: Reload asks again.
 						...(isClerkAuthEnabled ? [ReadCostGrants()] : []),
 					],
 				},
@@ -647,7 +647,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				),
 			}
 		},
-		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants } }),
+		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants: grants ?? model.grants } }),
 		CompletedLoadServiceLinks: ({ result }) => ({
 			model: { ...model, serviceLinks: AsyncData.settle(model.serviceLinks, result) },
 		}),

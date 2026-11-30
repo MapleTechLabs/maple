@@ -37,6 +37,8 @@ export const SparklineSlot = KeyedSchema(SparklineSeries, LoadFailure)
 export const Model = Schema.Struct({
 	search: MetricsSearch,
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	/** The grid's catalog (limit 500), unique metrics paged client-side. */
 	catalog: KeyedSchema(Catalog, LoadFailure),
