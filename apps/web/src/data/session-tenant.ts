@@ -1,6 +1,16 @@
 import type { CurrentTenant } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Context, Deferred, Effect, Layer, Option, Schedule, type Scope, SynchronizedRef } from "effect"
+import {
+	Context,
+	Deferred,
+	Effect,
+	Layer,
+	Option,
+	Predicate,
+	Schedule,
+	type Scope,
+	SynchronizedRef,
+} from "effect"
 import { MapleApiClient } from "../platform/api-clients"
 import { SessionBearer } from "../platform/session-bearer"
 
@@ -66,8 +76,17 @@ export class SessionTenant extends Context.Service<
 	).pipe(Layer.provide([MapleApiClient.layer, SessionBearer.layer]))
 }
 
-/** A failed read is asked again twice, so one transient failure does not decide the page. */
-const SESSION_RETRY = { schedule: Schedule.exponential("400 millis"), times: 2 }
+/** Signed out or refused the org: asking again cannot change the answer. */
+const isSettledRefusal = (error: unknown): boolean =>
+	Predicate.isTagged(error, "@maple/http/errors/UnauthorizedError") ||
+	Predicate.isTagged(error, "@maple/http/errors/OrganizationAccessDeniedError")
+
+/** A transient failure is asked again twice, so one blip does not decide the page. */
+const SESSION_RETRY = {
+	schedule: Schedule.exponential("400 millis"),
+	times: 2,
+	while: (error: unknown) => !isSettledRefusal(error),
+}
 
 /**
  * Every permission the session holds (a custom role's included), or `null` when the session could

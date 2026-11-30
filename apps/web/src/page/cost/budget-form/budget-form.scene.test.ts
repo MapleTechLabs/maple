@@ -435,13 +435,14 @@ describe("cost budget editor", () => {
 		)
 	})
 
-	// A failed session read is neither: the editor waits, and a later answer decides.
+	// A failed session read is neither: the editor shows and the API decides on save.
 	test("a session that could not be read refuses no one", () => {
 		const unread = fold(init().model, [() => Message.CompletedReadGrants({ orgId: ORG, grants: null })])
 		scene(
 			{ update: pageUpdate, view },
-			given(unread),
+			given(fold(unread, [destinations, options])),
 			expectView(text(Policy.denialFor("slos:manage").message)).not.toExist(),
+			expectView(create).toExist(),
 		)
 		scene(
 			{ update: pageUpdate, view },
