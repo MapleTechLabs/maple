@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
 // Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_Buggy*.cfg.
-import { EmailAlertDestinationConfig } from "@maple/domain/http"
+import { EmailAlertDestinationConfig, WebhookAlertDestinationConfig } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Duration, Effect, Fiber } from "effect"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -194,118 +194,138 @@ describe("AlertsService delivery races", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })))
 	})
 
-	it.effect("a page sent while a flap-suppressed incident resolves gets its all-clear", () => {
-		const testDb = createTestDb(trackedDbs)
-		const metricRows = (errorRate: number) => [
-			tracesRow({
-				count: 200,
-				avgDuration: 40,
-				p50Duration: 20,
-				p95Duration: 120,
-				p99Duration: 240,
-				errorRate,
-				satisfiedCount: 180,
-				toleratingCount: 10,
-				apdexScore: 0.925,
-			}),
-		]
-		const events: Array<string> = []
-		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-			events.push(new Headers(init?.headers).get("x-maple-event-type") ?? "unknown")
-			return new Response("ok", { status: 200 })
-		}) as typeof fetch
-		// Armed for one evaluation: a second worker drains the waiting page after this tick read
-		// the incident (still "told nobody") and before it resolves it.
-		let interleave: Effect.Effect<void> | null = null
-		const state = { tracesAggregateRows: metricRows(10) }
-		const stub: WarehouseQueryServiceApi = makeWarehouseStub({
-			get tracesAggregateRows() {
-				return state.tracesAggregateRows
-			},
-			beforeQuery: () => {
-				const run = interleave
-				interleave = null
-				return run ?? Effect.void
-			},
-		})
-		const otherWorkerTick = Effect.flatMap(alertServices, (alerts) => alerts.runSchedulerTick()).pipe(
-			Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })),
-			Effect.orDie,
-			Effect.asVoid,
-		)
-
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const orgId = asOrgId("org_race_flap")
-			const userId = asUserId("user_race_flap")
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			// Two breaching checks open the incident.
-			yield* alerts.runSchedulerTick()
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			const incident = yield* Effect.promise(() =>
-				queryFirstRow<{ id: string; ruleId: string }>(
-					testDb,
-					`select id, rule_id as "ruleId" from alert_incidents where org_id = $1 and status = 'open'`,
-					[orgId],
-				),
-			)
-			assert.isDefined(incident)
-			const incidentId = incident?.id ?? ""
-			// Make it a flap reopen that paged nobody: an inherited anchor, nothing delivered.
-			yield* Effect.promise(() =>
-				executeSql(testDb, "delete from alert_delivery_events where incident_id = $1", [incidentId]),
-			)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"update alert_incidents set last_delivered_event_type = null, last_notified_at = $2 where id = $1",
-					[incidentId, new Date(DEFAULT_CLOCK_EPOCH_MS - 600_000)],
-				),
-			)
-			state.tracesAggregateRows = metricRows(0.5)
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			// A page for the still-open incident (an escalation step, say) waits to go out.
-			const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
-			yield* Effect.promise(() =>
-				insertDeliveryEventRow(testDb, {
-					id: "00000000-0000-4000-8000-000000000503",
-					orgId,
-					incidentId,
-					ruleId: incident?.ruleId ?? "",
-					destinationId: destination.id,
-					deliveryKey: "flap-page",
-					eventType: "trigger",
-					attemptNumber: 1,
-					status: "queued",
-					scheduledAt: now,
-					payloadJson: JSON.stringify({
-						eventType: "trigger",
-						incidentId,
-						incidentStatus: "open",
-						dedupeKey: "flap-page",
-						observed: { value: 9, sampleCount: 10 },
-					}),
+	it.effect(
+		"a page sent while a flap-suppressed incident resolves gets its all-clear, and only there",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const metricRows = (errorRate: number) => [
+				tracesRow({
+					count: 200,
+					avgDuration: 40,
+					p50Duration: 20,
+					p95Duration: 120,
+					p99Duration: 240,
+					errorRate,
+					satisfiedCount: 180,
+					toleratingCount: 10,
+					apdexScore: 0.925,
 				}),
+			]
+			const events: Array<string> = []
+			const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+				const target = new URL(input instanceof Request ? input.url : input).pathname
+				events.push(`${target} ${new Headers(init?.headers).get("x-maple-event-type") ?? "unknown"}`)
+				return new Response("ok", { status: 200 })
+			}) as typeof fetch
+			// Armed for one evaluation: a second worker drains the waiting page after this tick read
+			// the incident (still "told nobody") and before it resolves it.
+			let interleave: Effect.Effect<void> | null = null
+			const state = { tracesAggregateRows: metricRows(10) }
+			const stub: WarehouseQueryServiceApi = makeWarehouseStub({
+				get tracesAggregateRows() {
+					return state.tracesAggregateRows
+				},
+				beforeQuery: () => {
+					const run = interleave
+					interleave = null
+					return run ?? Effect.void
+				},
+			})
+			const otherWorkerTick = Effect.flatMap(alertServices, (alerts) => alerts.runSchedulerTick()).pipe(
+				Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })),
+				Effect.orDie,
+				Effect.asVoid,
 			)
-			events.length = 0
-			yield* TestClock.adjust(Duration.minutes(1))
-			interleave = otherWorkerTick
-			yield* alerts.runSchedulerTick()
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			const status = yield* Effect.promise(() =>
-				queryFirstRow<{ status: string }>(
-					testDb,
-					"select status from alert_incidents where id = $1",
-					[incidentId],
-				),
-			)
-			assert.strictEqual(status?.status, "resolved")
-			assert.deepStrictEqual(events, ["trigger", "resolve"])
-		}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: fetchImpl })))
-	})
+
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const orgId = asOrgId("org_race_flap")
+				const userId = asUserId("user_race_flap")
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				// Paged by an escalation step, not by the rule.
+				const escalationTarget = yield* alerts.createDestination(
+					orgId,
+					userId,
+					adminGrants,
+					new WebhookAlertDestinationConfig({
+						type: "webhook",
+						name: "Escalation webhook",
+						enabled: true,
+						url: "https://example.com/escalation",
+						signingSecret: "webhook-secret",
+					}),
+				)
+				yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				// Two breaching checks open the incident.
+				yield* alerts.runSchedulerTick()
+				yield* TestClock.adjust(Duration.minutes(1))
+				yield* alerts.runSchedulerTick()
+				const incident = yield* Effect.promise(() =>
+					queryFirstRow<{ id: string; ruleId: string }>(
+						testDb,
+						`select id, rule_id as "ruleId" from alert_incidents where org_id = $1 and status = 'open'`,
+						[orgId],
+					),
+				)
+				assert.isDefined(incident)
+				const incidentId = incident?.id ?? ""
+				// Make it a flap reopen that paged nobody: an inherited anchor, nothing delivered.
+				yield* Effect.promise(() =>
+					executeSql(testDb, "delete from alert_delivery_events where incident_id = $1", [
+						incidentId,
+					]),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						"update alert_incidents set last_delivered_event_type = null, last_notified_at = $2 where id = $1",
+						[incidentId, new Date(DEFAULT_CLOCK_EPOCH_MS - 600_000)],
+					),
+				)
+				state.tracesAggregateRows = metricRows(0.5)
+				yield* TestClock.adjust(Duration.minutes(1))
+				yield* alerts.runSchedulerTick()
+				// A page for the still-open incident (an escalation step, say) waits to go out.
+				const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+				yield* Effect.promise(() =>
+					insertDeliveryEventRow(testDb, {
+						id: "00000000-0000-4000-8000-000000000503",
+						orgId,
+						incidentId,
+						ruleId: incident?.ruleId ?? "",
+						destinationId: escalationTarget.id,
+						deliveryKey: "flap-page",
+						eventType: "trigger",
+						attemptNumber: 1,
+						status: "queued",
+						scheduledAt: now,
+						payloadJson: JSON.stringify({
+							eventType: "trigger",
+							incidentId,
+							incidentStatus: "open",
+							dedupeKey: "flap-page",
+							observed: { value: 9, sampleCount: 10 },
+						}),
+					}),
+				)
+				events.length = 0
+				yield* TestClock.adjust(Duration.minutes(1))
+				interleave = otherWorkerTick
+				yield* alerts.runSchedulerTick()
+				yield* TestClock.adjust(Duration.minutes(1))
+				yield* alerts.runSchedulerTick()
+				const status = yield* Effect.promise(() =>
+					queryFirstRow<{ status: string }>(
+						testDb,
+						"select status from alert_incidents where id = $1",
+						[incidentId],
+					),
+				)
+				assert.strictEqual(status?.status, "resolved")
+				// The rule's own destination was never paged for this incident, so it hears nothing.
+				assert.deepStrictEqual(events, ["/escalation trigger", "/escalation resolve"])
+			}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: fetchImpl })))
+		},
+	)
 })
