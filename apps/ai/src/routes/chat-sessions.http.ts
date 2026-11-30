@@ -104,7 +104,11 @@ const sessionCall = <A>(operation: string, call: Effect.Effect<A, ChatSessionCal
 				"maple.chat.rpc.overloaded": error.overloaded,
 			}),
 		),
-		Effect.withSpan(`ChatSession.${operation}`, { kind: "client" }),
+		// One fixed span name; the operation is an attribute so span names stay low-cardinality.
+		Effect.withSpan("ChatSession.rpc", {
+			kind: "client",
+			attributes: { "maple.chat.rpc.operation": operation },
+		}),
 	)
 
 /**
