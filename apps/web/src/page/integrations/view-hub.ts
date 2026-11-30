@@ -142,7 +142,10 @@ const connectedRow = (h: H, row: ConnectedRow, onSelect: Select, nowMs: number):
 							badge(
 								h,
 								{
-									variant: connected.health === "pending" ? "outline" : "warn",
+									variant:
+										connected.health === "pending"
+											? "outline"
+											: HEALTH_TONE[connected.health],
 									size: "sm",
 									className: "hidden sm:inline-flex",
 								},
@@ -286,7 +289,7 @@ const filterBar = (h: H, model: Model, rows: ReadonlyArray<ConnectedRow>): Html 
 					onClick: Message.SelectedFilter({ filter: active === filter ? "all" : filter }),
 					size: "xs",
 					count: String(counts[filter]),
-					tone: filter === "attention" ? "warn" : "neutral",
+					tone: filter === "attention" ? HEALTH_TONE.attention : "neutral",
 					hasDot: filter === "attention",
 				},
 				[FILTER_LABEL[filter]],

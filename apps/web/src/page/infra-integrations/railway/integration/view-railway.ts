@@ -27,6 +27,7 @@ import { stripClass } from "@maple/views/ui/rule"
 import { columnClass } from "@maple/views/ui/column"
 import { Array as Arr } from "effect"
 import { providerBrand } from "../../../kit/providers"
+import { statusBadge } from "../../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -110,7 +111,7 @@ const connectedView = (h: H, model: Model, status: RailwayIntegrationStatus, tim
 			? badge(h, { variant: "crit" }, ["Token rejected"])
 			: failing > 0
 				? badge(h, { variant: "warn" }, ["Needs attention"])
-				: badge(h, { variant: "ok" }, ["Connected"]),
+				: statusBadge(h, "connected"),
 		summary: [
 			status.workspaceNames !== null && status.workspaceNames !== ""
 				? `${status.workspaceNames} · `
