@@ -359,8 +359,11 @@ const statusStrip = (h: H, summary: StatusPageSummary, inputs: ViewInputs): Html
 
 // COMPONENTS
 
+// Below 640px of card (a phone) the 90-day strip takes a line of its own under the name, uptime and
+// status, instead of the table scrolling sideways.
 const COMPONENT_GRID =
-	"grid grid-cols-[minmax(140px,1fr)_minmax(180px,2.4fr)_72px_120px] items-center gap-x-5"
+	"grid grid-flow-row-dense grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-5 gap-y-1.5 @min-[640px]/components:grid-cols-[minmax(140px,1fr)_minmax(180px,2.4fr)_72px_120px]"
+const COMPONENT_STRIP = "col-span-3 @min-[640px]/components:col-span-1"
 
 /** Components under their group headings, in page order; a group shows where it first appears. */
 const groupsOf = (
@@ -399,14 +402,19 @@ const componentRow = (h: H, component: SummaryComponent): Html => {
 				statusDot(h, { tone: COMPONENT_STATUS_TONE[component.status] }),
 				typography(h, { size: "sm", truncate: true }, [component.name]),
 			]),
-			component.days.length === 0
-				? typography(h, { size: "xs", tone: "muted" }, [
-						component.monitored ? "Uptime hidden on the page" : "No monitor: set by hand",
-					])
-				: uptimeDaysStrip(h, {
-						days: component.days,
-						label: `${component.name}: ${uptime ?? "no checks"} over the last ${SUMMARY_UPTIME_DAYS} days`,
-					}),
+			h.div(
+				[h.Class(cn("min-w-0", COMPONENT_STRIP))],
+				[
+					component.days.length === 0
+						? typography(h, { size: "xs", tone: "muted" }, [
+								component.monitored ? "Uptime hidden on the page" : "No monitor: set by hand",
+							])
+						: uptimeDaysStrip(h, {
+								days: component.days,
+								label: `${component.name}: ${uptime ?? "no checks"} over the last ${SUMMARY_UPTIME_DAYS} days`,
+							}),
+				],
+			),
 			typography(h, { size: "xs", mono: true, numeric: true, tone: "muted", className: "text-right" }, [
 				uptime ?? "–",
 			]),
@@ -427,19 +435,23 @@ const componentRow = (h: H, component: SummaryComponent): Html => {
 
 const componentsTable = (h: H, summary: StatusPageSummary): Html =>
 	h.div(
-		[h.Class("overflow-x-auto")],
+		[h.Class("@container/components")],
 		[
 			h.div(
-				[h.Class("min-w-[640px] pb-1")],
+				[h.Class("pb-1")],
 				[
 					h.div(
 						[h.Class(cn(COMPONENT_GRID, "px-4 pt-3 pb-1"))],
 						[
 							eyebrow(h, {}, ["Component"]),
-							hstack(h, { justify: "between" }, [
-								eyebrow(h, {}, [`${SUMMARY_UPTIME_DAYS} days ago`]),
-								eyebrow(h, {}, ["Today"]),
-							]),
+							hstack(
+								h,
+								{ justify: "between", className: "hidden @min-[640px]/components:flex" },
+								[
+									eyebrow(h, {}, [`${SUMMARY_UPTIME_DAYS} days ago`]),
+									eyebrow(h, {}, ["Today"]),
+								],
+							),
 							eyebrow(h, { className: "text-right" }, ["Uptime"]),
 							eyebrow(h, { className: "text-right" }, ["Status"]),
 						],

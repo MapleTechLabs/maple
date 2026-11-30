@@ -1,3 +1,4 @@
+import { cn } from "@maple/ui/lib/utils"
 import { formatBytes, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Array as Arr, Option, String as Str } from "effect"
 import { Mount } from "foldkit"
@@ -223,6 +224,11 @@ interface FunctionsOptions {
 	readonly compact?: boolean
 }
 
+// Below 560px of table (a phone) the source moves under the function name and the self share drops,
+// as in the compact table, instead of five columns overlapping.
+const WIDE_CELL = "hidden @min-[560px]/functions:table-cell"
+const NARROW_ONLY = "@min-[560px]/functions:hidden"
+
 const functionRow = <M>(
 	h: HtmlBuilder<M>,
 	row: FunctionTotal,
@@ -245,13 +251,33 @@ const functionRow = <M>(
 					),
 				]
 			: [
-					truncatedTableCell(h, [name], "max-w-0 w-2/5", titled),
-					truncatedTableCell(h, [source], "max-w-0 w-2/5"),
+					truncatedTableCell(
+						h,
+						[
+							vstack(h, { gap: "0.5", className: "min-w-0" }, [
+								name,
+								typography(
+									h,
+									{
+										mono: true,
+										size: "xs",
+										tone: "muted",
+										truncate: true,
+										className: NARROW_ONLY,
+									},
+									[shortSource(row)],
+								),
+							]),
+						],
+						"max-w-0 w-full @min-[560px]/functions:w-2/5",
+						titled,
+					),
+					truncatedTableCell(h, [source], cn("max-w-0 w-2/5", WIDE_CELL)),
 				]),
 		numericTableCell(h, [formatProfileValue(row.self, options.unit)], "whitespace-nowrap"),
 		...(options.compact === true
 			? []
-			: [numericTableCell(h, [share(row.self, total)], "whitespace-nowrap")]),
+			: [numericTableCell(h, [share(row.self, total)], cn("whitespace-nowrap", WIDE_CELL))]),
 		numericTableCell(h, [formatProfileValue(row.total, options.unit)], "whitespace-nowrap"),
 	])
 }
@@ -262,25 +288,30 @@ export const topFunctionsTable = <M>(
 	input: ProfileInput,
 	options: FunctionsOptions,
 ): Html =>
-	table(h, { variant: "card", size: "sm", ariaLabel: "Top functions" }, [
-		tableHeader(h, [
-			tableRow(h, [
-				tableHead(h, ["Function"]),
-				...(options.compact === true ? [] : [tableHead(h, ["Source"])]),
-				tableHead(h, ["Self"], "text-right"),
-				...(options.compact === true
-					? []
-					: [tableHead(h, ["Self share"], "text-right whitespace-nowrap")]),
-				tableHead(h, ["Total"], "text-right"),
+	h.div(
+		[h.Class("@container/functions")],
+		[
+			table(h, { variant: "card", size: "sm", ariaLabel: "Top functions" }, [
+				tableHeader(h, [
+					tableRow(h, [
+						tableHead(h, ["Function"]),
+						...(options.compact === true ? [] : [tableHead(h, ["Source"], WIDE_CELL)]),
+						tableHead(h, ["Self"], "text-right"),
+						...(options.compact === true
+							? []
+							: [tableHead(h, ["Self share"], cn("text-right whitespace-nowrap", WIDE_CELL))]),
+						tableHead(h, ["Total"], "text-right"),
+					]),
+				]),
+				tableBody(
+					h,
+					Arr.map(topFunctions(scopedStacks(input, options.scope ?? "all"), options.limit), (row) =>
+						functionRow(h, row, input.totalValue, options),
+					),
+				),
 			]),
-		]),
-		tableBody(
-			h,
-			Arr.map(topFunctions(scopedStacks(input, options.scope ?? "all"), options.limit), (row) =>
-				functionRow(h, row, input.totalValue, options),
-			),
-		),
-	])
+		],
+	)
 
 export interface ProfileFlamegraphInputs {
 	readonly input: ProfileInput
