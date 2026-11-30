@@ -85,10 +85,11 @@ const identityBar = (h: H, model: IdentityView, session: ReplayDetail, timeZone:
 				],
 				[initialsFrom(label)],
 			),
+			// The studio fills the canvas, so its identity bar is the page header and this its h1.
 			heading(
 				h,
 				{
-					level: 2,
+					level: 1,
 					variant: "subsection",
 					className: "min-w-0 truncate leading-tight",
 					attributes: [h.Title(label)],

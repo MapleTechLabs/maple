@@ -7,9 +7,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
 import { button } from "@maple/views/ui/button"
 import { badge } from "@maple/views/ui/display"
-import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../../kit/detail-header"
 import { timeControls } from "../../kit/time-controls"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import { severityBadge } from "../../kit/issue-severity"
@@ -27,18 +26,6 @@ import { Array as Arr } from "effect"
 
 type H = HtmlBuilder<Message>
 
-const detailEyebrow = (h: H, segments: ReadonlyArray<string | null>): Html => {
-	const shown = Arr.filter(segments, (segment): segment is string => segment !== null && segment !== "")
-	return eyebrow(
-		h,
-		{ as: "div", className: "flex flex-wrap items-center gap-x-2 gap-y-1" },
-		Arr.flatMap(shown, (segment, index) => [
-			...(index > 0 ? [typography(h, { tone: "faint", attributes: [h.AriaHidden(true)] }, ["·"])] : []),
-			typography(h, { truncate: true }, [segment]),
-		]),
-	)
-}
-
 /** A fixed issue's past regressions are history, not a live signal. */
 const RESOLVED_STATES = new Set(["done", "cancelled"])
 
@@ -51,42 +38,36 @@ export const headerTitle = (
 ): Html => {
 	const headline = headlineOf(issue)
 	const state = resolveSignalState(issue, liveInvestigationSummary(investigation))
-	return h.div(
-		[h.Class("min-w-0 space-y-2.5")],
-		[
-			detailEyebrow(h, [
-				issue.serviceName || "Unknown service",
-				issue.kind === "error" ? null : issue.kind,
-			]),
-			pageTitle(h, { title: headline }, [headline]),
-			hstack(h, { gap: "2", wrap: true }, [
-				severityBadge(h, issue.severity),
-				signalStateChip(h, state, {
-					onOpenInvestigation: Message.ClickedInvestigation({
-						id: state.kind === "investigation" ? state.investigationId : "",
-					}),
+	return detailTitle(h, {
+		kind: [issue.serviceName || "Unknown service", issue.kind === "error" ? null : issue.kind],
+		title: [headline],
+		meta: [
+			severityBadge(h, issue.severity),
+			signalStateChip(h, state, {
+				onOpenInvestigation: Message.ClickedInvestigation({
+					id: state.kind === "investigation" ? state.investigationId : "",
 				}),
-				...(surge !== null && surge >= SURGE_THRESHOLD
-					? [
-							badge(h, { variant: "crit", className: "tabular-nums" }, [
-								icon(h, "ArrowTrendUpIcon", { size: 12 }),
-								`Surging ${surge.toFixed(1)}x`,
-							]),
-						]
-					: []),
-				...(issue.regressionCount > 0 && !RESOLVED_STATES.has(issue.workflowState)
-					? [
-							badge(h, { variant: "warn" }, [
-								issue.regressionCount === 1
-									? "1 regression"
-									: `${issue.regressionCount} regressions`,
-							]),
-						]
-					: []),
-				...openAnomalyBadge(h, anomalies),
-			]),
+			}),
+			...(surge !== null && surge >= SURGE_THRESHOLD
+				? [
+						badge(h, { variant: "crit", className: "tabular-nums" }, [
+							icon(h, "ArrowTrendUpIcon", { size: 12 }),
+							`Surging ${surge.toFixed(1)}x`,
+						]),
+					]
+				: []),
+			...(issue.regressionCount > 0 && !RESOLVED_STATES.has(issue.workflowState)
+				? [
+						badge(h, { variant: "warn" }, [
+							issue.regressionCount === 1
+								? "1 regression"
+								: `${issue.regressionCount} regressions`,
+						]),
+					]
+				: []),
+			...openAnomalyBadge(h, anomalies),
 		],
-	)
+	})
 }
 
 const windowControls = (h: H, model: Model): Html =>

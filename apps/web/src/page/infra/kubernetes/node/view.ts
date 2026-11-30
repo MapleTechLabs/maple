@@ -27,12 +27,11 @@ import {
 } from "../../kit/resource-attributes"
 import { sectionHeading } from "../../../kit/section-heading"
 import { statRail, statRailItem } from "../../../kit/stat-rail"
-import { kubernetesViewTabs, pickTimeSearch } from "../../../kit/view-tabs"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 import { podTable } from "../pod-table"
 import { Message } from "./message"
 import type { Model, NodeMetric, NodeSummary } from "./model"
 import { DEFAULT_PRESET } from "./update"
-import { typography } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
 type Summary = NonNullable<NodeSummary>
@@ -121,7 +120,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const summary = AsyncData.getOrElse(model.summary.data, () => null)
 	const metric = model.metric
 	const hero = pageHeroParts(h, {
-		title: typography(h, { mono: true }, [model.nodeName]),
+		kind: "Node",
+		title: model.nodeName,
+		mono: true,
 		description: "Usage from the kubelet stats receiver, allocatable capacity from the cluster receiver.",
 		meta:
 			summary === null
@@ -148,7 +149,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						{ search: model.search, defaultPreset: DEFAULT_PRESET },
 						toFrame,
 					),
-					tabs: kubernetesViewTabs(h, "nodes", model.search),
 					rightPanel: rightPanel(h, model),
 				},
 				[
