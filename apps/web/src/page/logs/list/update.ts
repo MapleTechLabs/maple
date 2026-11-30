@@ -30,7 +30,7 @@ import * as InfraCorrelation from "../../kit/infra-correlation"
 import { LOG_PAGE_PATH, logPageHref } from "../log-links"
 import { copyToast } from "../../kit/clipboard"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { routeWindowStep, snapModeOf } from "../../kit/route-window"
+import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import {
@@ -314,6 +314,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	const model: Model = {
 		search: route.search,
 		window: null,
+		windowZone: null,
 		nowMs: 0,
 		firstPage: Keyed.idle(),
 		pagination: freshLaterPages(0),
@@ -379,8 +380,13 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 	})
 }
 
+/** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
 export const contextChanged = (model: Model, context: PageContext): Return =>
-	model.window === null ? { model } : requestAll(model, context, model.window, "Load")
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const foldStreamOut = (model: Model, out: LogsStream.OutMessage, context: PageContext): Return =>
 	LogsStream.OutMessage.match<Return>(out, {
@@ -480,7 +486,7 @@ const liftChild = <ChildMessage>(
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedResolveWindow: ({ window, nowMs, mode }) =>
-			requestAll({ ...model, nowMs }, context, window, mode),
+			requestAll({ ...model, nowMs, windowZone: context.timeZone }, context, window, mode),
 		CompletedFetchFirstPage: ({ key, result }) => acceptFirstPage(model, key, result, context),
 		CompletedFetchNextPage: ({ key, generation, result }) =>
 			acceptNextPage(model, key, generation, result, context),

@@ -203,8 +203,11 @@ describe("services, metrics and query tools on define", () => {
 		expect(sql).not.toContain("attribute_keys_hourly")
 	})
 
-	it("reports SQL without the org filter as invalid input on `sql`", async () => {
-		const result = await call("run_sql", { sql: "SELECT count() FROM traces" })
+	// A single-table query gets the filter added; a join cannot be fixed safely and is refused.
+	it("reports a join without the org filter as invalid input on `sql`", async () => {
+		const result = await call("run_sql", {
+			sql: "SELECT count() FROM traces t JOIN logs l ON t.TraceId = l.TraceId",
+		})
 		expect(result.isError).toBe(true)
 		const text = markdown(result)
 		expect(text).toMatch(/^Invalid input \(`sql`\): SQL rejected \(MissingOrgFilter\)/)

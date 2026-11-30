@@ -1616,9 +1616,10 @@ SELECT
         GROUP BY fingerprintHash
         FORMAT JSON
 
--- builder:errors:errorFingerprintsQuery:envFiltered  [5954d669]
+-- builder:errors:errorFingerprintsQuery:envFiltered  [10ddf259]
 SELECT
-          toString(error_events_by_time.FingerprintHash) AS fingerprintHash
+          toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
+          max(error_events_by_time.Timestamp) AS lastSeen
         FROM error_events_by_time
         WHERE error_events_by_time.OrgId = 'org_sql_catalog'
           AND error_events_by_time.Timestamp >= '2026-01-01 10:30:00'
@@ -1626,6 +1627,7 @@ SELECT
           AND error_events_by_time.ServiceName IN ('api')
           AND error_events_by_time.DeploymentEnv IN ('production')
         GROUP BY fingerprintHash
+        ORDER BY lastSeen DESC, fingerprintHash ASC
         LIMIT 1000
         FORMAT JSON
 
@@ -20388,7 +20390,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- pipe:span_search:ok-only:baseline  [2113e854]
+-- pipe:span_search:ok-only:baseline  [2e97f1da]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -20414,8 +20416,24 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND (traces.SpanName IN ('GET /v1/x', 'GET', 'http.server GET') AND (traces.SpanName = 'GET /v1/x' OR if(((traces.SpanName LIKE 'http.server %' OR traces.SpanName IN ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS')) AND (traces.SpanAttributes['http.route'] != '' OR traces.SpanAttributes['url.path'] != '')), concat(if(traces.SpanName LIKE 'http.server %', replaceOne(traces.SpanName, 'http.server ', ''), traces.SpanName), ' ', if(traces.SpanAttributes['http.route'] != '', traces.SpanAttributes['http.route'], traces.SpanAttributes['url.path'])), traces.SpanName) = 'GET /v1/x'))
           AND traces.StatusCode != 'Error'
+          AND traces.ServiceName IN (SELECT
+          service_operations_hourly.ServiceName AS service
+        FROM service_operations_hourly
+        WHERE service_operations_hourly.OrgId = 'org_sql_catalog'
+          AND service_operations_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_operations_hourly.Hour <= toDateTime('2026-01-03 14:15:00')
+          AND (service_operations_hourly.SpanName = 'GET /v1/x' OR service_operations_hourly.SpanName LIKE 'GET /v1/x %')
+        GROUP BY service)
         ORDER BY ts DESC
         LIMIT 20))
+          AND traces.ServiceName IN (SELECT
+          service_operations_hourly.ServiceName AS service
+        FROM service_operations_hourly
+        WHERE service_operations_hourly.OrgId = 'org_sql_catalog'
+          AND service_operations_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_operations_hourly.Hour <= toDateTime('2026-01-03 14:15:00')
+          AND (service_operations_hourly.SpanName = 'GET /v1/x' OR service_operations_hourly.SpanName LIKE 'GET /v1/x %')
+        GROUP BY service)
         ORDER BY timestamp DESC
         LIMIT 20
         FORMAT JSON

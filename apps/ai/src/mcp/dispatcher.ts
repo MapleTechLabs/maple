@@ -16,6 +16,7 @@ import { McpRuntimeServicesLive, type McpToolRuntimeRequirements } from "./tools
 import { CurrentMcpRequestTenant, CurrentMcpTenant } from "./tenant"
 import { recordExpectedMcpFailure, spanFailureMessage } from "./expected-failures"
 import { mayReadDataSources } from "./lib/data-sources"
+import { formatNextCall } from "./lib/tool-doc"
 import { executeRegisteredTool, type McpToolLookup } from "./tools/registry-core"
 import { canonicalToolCall, enumSpelling } from "./tools/tool-name-aliases"
 import { McpToolFamilyActions } from "@maple/domain/mcp-outputs"
@@ -70,6 +71,12 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 								[
 									`Invalid input${error.parameter === undefined ? "" : ` (\`${error.parameter}\`)`}: ${error.message}`,
 									...(error.example === undefined ? [] : [`Example: ${error.example}`]),
+									...(error.next === undefined || error.next.length === 0
+										? []
+										: [
+												"Next:",
+												...Arr.map(error.next, (call) => `- ${formatNextCall(call)}`),
+											]),
 								],
 								"\n",
 							),

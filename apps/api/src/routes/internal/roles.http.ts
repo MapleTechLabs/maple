@@ -41,6 +41,7 @@ export const HttpRolesLive = HttpApiBuilder.group(MapleInternalApi, "roles", (ha
 
 		return handlers
 			.handle("list", () => CurrentTenant.Context.pipe(Effect.flatMap(roles.list)))
+			.handle("directory", () => CurrentTenant.Context.pipe(Effect.flatMap(roles.directory)))
 			.handle("members", ({ params }) =>
 				CurrentTenant.Context.pipe(Effect.flatMap((tenant) => roles.members(tenant, params.roleId))),
 			)

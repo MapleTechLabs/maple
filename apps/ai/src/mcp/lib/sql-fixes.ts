@@ -403,3 +403,133 @@ export const fixOrgFilterOr = (sql: string): SqlFix | undefined => {
 		],
 	}
 }
+
+/** The one Maple table a query reads, when it has no subquery, CTE, join, set operation or SAMPLE. */
+const singleLevelTable = (sql: string) => {
+	const masked = identifierText(sql)
+	if (
+		/\(\s*(?:SELECT|WITH)\b|^\s*WITH\b|\b(?:JOIN|UNION|EXCEPT|INTERSECT|SAMPLE)\b/i.test(masked) ||
+		matchAllIndexed(masked, /\bFROM\b/gi).length !== 1
+	)
+		return undefined
+	const [table, ...others] = referencedTables(sql)
+	// A comma join reads a second table after the same FROM.
+	if (
+		table === undefined ||
+		others.length > 0 ||
+		/\bFROM\s+[\w.`"]+(?:\s+(?:AS\s+)?\w+)?\s*,/i.test(masked)
+	)
+		return undefined
+	return { masked, table }
+}
+
+const MISSING_ORG_FILTER_REASON =
+	"every query must AND in `$__orgFilter`; it was added for you, so write it yourself next time"
+
+/**
+ * A single-table query with no `$__orgFilter` gets one: ANDed ahead of its WHERE clause (the
+ * rest parenthesised, so an OR in it cannot escape), or as a new WHERE.
+ */
+export const addMissingOrgFilter = (sql: string): SqlFix | undefined => {
+	const single = singleLevelTable(sql)
+	if (single === undefined) return undefined
+	const { masked } = single
+	if (Str.includes("$__orgFilter")(masked) || /\bPREWHERE\b/i.test(masked)) return undefined
+	const where = matchAllIndexed(masked, /\bWHERE\b/gi)
+	const rewrite = (to: string, edits: ReadonlyArray<Edit>): SqlFix => ({
+		sql: applyEdits(sql, edits),
+		rewrites: [{ from: "(no $__orgFilter)", to, reason: MISSING_ORG_FILTER_REASON }],
+	})
+	const [open, ...more] = where
+	if (more.length > 0) return undefined
+	if (open !== undefined) {
+		const start = open.index + open[0].length
+		const source = Str.slice(start, clauseEnd(masked, start))(withoutComments(sql))
+		const from = start + (source.length - Str.trimStart(source).length)
+		const to = start + Str.trimEnd(Str.replace(/;\s*$/, "")(source)).length
+		if (to <= from) return undefined
+		return rewrite("WHERE $__orgFilter AND (...)", [
+			{ start: from, end: from, text: "$__orgFilter AND (" },
+			{ start: to, end: to, text: ")" },
+		])
+	}
+	const fromKeyword = Str.indexOf("FROM")(Str.toUpperCase(masked))
+	if (Option.isNone(fromKeyword)) return undefined
+	const afterFrom = fromKeyword.value + 4
+	// Before the first clause after the table (GROUP BY, ORDER BY, LIMIT...), or the end.
+	const end = clauseEnd(masked, afterFrom)
+	const tail = Str.slice(afterFrom, end)(withoutComments(sql))
+	const at = afterFrom + Str.trimEnd(Str.replace(/;\s*$/, "")(tail)).length
+	return rewrite("WHERE $__orgFilter", [{ start: at, end: at, text: " WHERE $__orgFilter" }])
+}
+
+/** `$__orgFilterValue`, `$__org_filter`, `$__orgfilter`: anything org-filter shaped that is not the macro. */
+const ORG_MACRO_TYPO = /(?:(?<![\w.])(?:[A-Za-z_]\w*\.)?OrgId\s*(?:=|==)\s*)?\$__org\w*(?:\(\s*\))?/gi
+
+/**
+ * The gate refused an unknown macro. An org-filter typo (with any `OrgId =` in front of it) becomes
+ * `$__orgFilter`, and a bare `$__timeFilter` on a one-table query gets that table's time column.
+ */
+export const fixMacroTypos = (sql: string): SqlFix | undefined => {
+	const masked = identifierText(sql)
+	// `$__orgFilter(alias)` matches only up to the macro name, so it reads as the macro itself.
+	const orgTypos = Arr.filter(matchAllIndexed(masked, ORG_MACRO_TYPO), (m) => m[0] !== "$__orgFilter")
+	const single = singleLevelTable(sql)
+	const timeColumn = single?.table.timeColumn
+	const bareTime = timeColumn === undefined ? [] : matchAllIndexed(masked, /\$__timeFilter(?!\w)(?!\s*\()/g)
+	const edits: ReadonlyArray<Edit> = [
+		...Arr.map(orgTypos, (m) => ({ start: m.index, end: m.index + m[0].length, text: "$__orgFilter" })),
+		...Arr.map(bareTime, (m) => ({
+			start: m.index,
+			end: m.index + m[0].length,
+			text: `$__timeFilter(${timeColumn})`,
+		})),
+	]
+	if (edits.length === 0) return undefined
+	return {
+		sql: applyEdits(sql, edits),
+		rewrites: [
+			...Arr.map(Arr.dedupe(Arr.map(orgTypos, (m) => Str.trim(m[0]))), (from) => ({
+				from,
+				to: "$__orgFilter",
+				reason: "that is the org filter macro's one spelling",
+			})),
+			...(bareTime.length === 0
+				? []
+				: [
+						{
+							from: "$__timeFilter",
+							to: `$__timeFilter(${timeColumn})`,
+							reason: "the macro takes the time column to filter",
+						},
+					]),
+		],
+	}
+}
+
+const TABLE_READ = /\b(?:FROM|JOIN)\s+(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)(?:\s+(?:AS\s+)?([A-Za-z_]\w*))?/gi
+const NOT_ALIAS =
+	/^(?:WHERE|PREWHERE|ON|USING|GROUP|ORDER|LIMIT|HAVING|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ARRAY|ANY|ALL|GLOBAL|FINAL|SAMPLE|UNION|SETTINGS|FORMAT|WINDOW)$/i
+
+/** The line to write when no fix applies: where `$__orgFilter` goes in this query. */
+export const orgFilterHint = (sql: string): string => {
+	const fixed = addMissingOrgFilter(sql)
+	if (fixed !== undefined) return `Write it as:\n${fixed.sql}`
+	const known = new Set(Arr.map(referencedTables(sql), (t) => t.name))
+	const reads = Arr.flatMap(
+		matchAllIndexed(identifierText(sql), TABLE_READ),
+		(m): ReadonlyArray<string> => {
+			const table = m[1] ?? ""
+			if (!known.has(table)) return []
+			const alias = m[2]
+			return [alias === undefined || NOT_ALIAS.test(alias) ? table : alias]
+		},
+	)
+	return reads.length > 1
+		? `Each table read needs its own filter, ANDed at the top of the WHERE of the query level that reads it: ${Arr.join(
+				Arr.map(Arr.dedupe(reads), (alias) => `\`$__orgFilter(${alias})\``),
+				" AND ",
+			)}.`
+		: "Each query level that reads a table needs `$__orgFilter` as a top-level AND condition in its WHERE: " +
+				"`... FROM traces WHERE $__orgFilter AND <your conditions>`."
+}

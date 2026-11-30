@@ -14,6 +14,8 @@ describe("cloudflareServiceCountersSQL", () => {
 		const { sql } = compileUnsafe(cloudflareServiceCountersSQL(), baseParams)
 		expect(sql).toContain("FROM metrics_sum")
 		expect(sql).toContain("OrgId = 'org_1'")
+		// A ServiceName prefix keeps the read inside the (OrgId, ServiceName) key range.
+		expect(sql).toContain("metrics_sum.ServiceName LIKE 'cloudflare-worker/%'")
 		expect(sql).toContain("MetricName IN ('cloudflare.worker.requests', 'cloudflare.worker.errors')")
 		expect(sql).toContain(
 			"sumIf(metrics_sum.Value, metrics_sum.MetricName = 'cloudflare.worker.requests')",
@@ -33,6 +35,7 @@ describe("cloudflareServiceLatencySQL", () => {
 		const { sql } = compileUnsafe(cloudflareServiceLatencySQL(), baseParams)
 		expect(sql).toContain("FROM metrics_gauge")
 		expect(sql).toContain("OrgId = 'org_1'")
+		expect(sql).toContain("metrics_gauge.ServiceName LIKE 'cloudflare-worker/%'")
 		expect(sql).toContain("MetricName IN ('cloudflare.worker.duration', 'cloudflare.worker.cpu_time')")
 		expect(sql).toContain("quantile'] = '0.99'")
 		expect(sql).toContain("ifNull(ifNotFinite(avgIf(")

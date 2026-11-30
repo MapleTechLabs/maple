@@ -34,6 +34,16 @@ describe("MCP parameter vocabulary", () => {
 		expect(JSON.stringify(toInputSchema(schema))).toContain("Only this service")
 	})
 
+	it("trims a trace id and refuses a trace id and span id pasted together", () => {
+		const schema = Schema.Struct({ trace_id: P.traceId("The trace ID") })
+		const trace = "ed9fc071619c32b5bdf855e8202a3bdf"
+		expect(Schema.decodeSync(schema)({ trace_id: ` ${trace} ` })).toEqual({ trace_id: trace })
+		const pasted = decode(schema, { trace_id: `${trace} 469ca429fb394d61` })
+		expect(Exit.isFailure(pasted)).toBe(true)
+		expect(String(pasted)).toContain("a span id goes in `span_id`")
+		expect(JSON.stringify(toInputSchema(schema))).toContain("The trace ID")
+	})
+
 	it("accepts a list as an array or a comma-separated string", () => {
 		const schema = Schema.Struct({ services: P.optionalList("services") })
 		expect(Schema.decodeSync(schema)({ services: "a, b,,c" })).toEqual({

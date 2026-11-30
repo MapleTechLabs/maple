@@ -1,6 +1,13 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
-import { formatDurationFromMs, formatNumber, logAttributeLines, truncate, untrustedText } from "../lib/format"
+import {
+	formatDurationFromMs,
+	formatNumber,
+	logAttributeLines,
+	toSecondTimestamp,
+	truncate,
+	untrustedText,
+} from "../lib/format"
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
@@ -478,19 +485,21 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 							]),
 				],
 				next: [
-					...Arr.map(output.traces.slice(0, 3), (t) =>
-						t.errorSpan === undefined
+					// The trace's start lets both reads skip locating the trace across retention.
+					...Arr.map(output.traces.slice(0, 3), (t) => {
+						const timestamp = t.startTime === "" ? undefined : toSecondTimestamp(t.startTime)
+						return t.errorSpan === undefined
 							? doc.next(
 									"inspect_trace",
-									{ trace_id: t.traceId, errors_only: true },
+									{ trace_id: t.traceId, errors_only: true, timestamp },
 									"the failing spans only",
 								)
 							: doc.next(
 									"inspect_span",
-									{ trace_id: t.traceId, span_id: t.errorSpan.spanId },
+									{ trace_id: t.traceId, span_id: t.errorSpan.spanId, timestamp },
 									"the failing span's full attributes",
-								),
-					),
+								)
+					}),
 					...Arr.map((output.related ?? []).slice(0, 1), (r) =>
 						doc.next(
 							"error_detail",

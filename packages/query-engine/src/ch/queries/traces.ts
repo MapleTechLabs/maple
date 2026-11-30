@@ -4,7 +4,7 @@
 
 import type { DateTime } from "effect"
 import type { TracesMetric, TracesNumericAggregation } from "@maple/domain/query-engine"
-import { subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
+import { inSubquery, subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
 	from,
@@ -33,6 +33,7 @@ import {
 	canUseServiceOverviewMv,
 	canUseTracesAggregatesMv,
 	errorsOnlyCondition,
+	inclusionCondition,
 	inclusionValues,
 	serviceOverviewWhereConditions,
 	tracesAggregatesWhereConditions,
@@ -41,6 +42,7 @@ import {
 	matchOrIn,
 	soleValue,
 	timeseriesBucket,
+	utcHourFloor,
 	wholeRangeEnd,
 } from "./query-helpers"
 import { Array as Arr, String as Str, Record as Rec } from "effect"
@@ -1301,6 +1303,42 @@ function spanSearchFrom<Name extends string>(
 	return offset > 0 ? q.offset(offset) : q
 }
 
+const HTTP_SERVER_PREFIX = "http.server "
+
+/**
+ * Services that wrote a span the span-name filter can match in the window, from
+ * `service_operations_hourly`. Its SpanName is the display form (`GET /route`), so each
+ * predicate matches a superset of the raw-or-display filter; `traces` still applies the exact one.
+ */
+function spanNameServices(opts: SpanSearchOpts) {
+	const spanNames = inclusionValues(opts.spanName, opts.spanNames)
+	if (spanNames === undefined || inclusionValues(opts.serviceName, opts.serviceNames) !== undefined)
+		return undefined
+	const needle = opts.matchModes?.spanName === "contains" ? soleValue(spanNames) : undefined
+	return from(Datasources.serviceOperationsHourly)
+		.select(($) => ({ service: $.ServiceName }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(utcHourFloor("startTime")),
+			$.Hour.lte(CH.toDateTime(utcSecondsParam("endTime"))),
+			needle === undefined
+				? // A raw `http.server GET` or `GET` with a route is stored as `GET <route>`.
+					CH.or(
+						inclusionCondition($.SpanName, spanNames),
+						...Arr.map(spanNames, (name) =>
+							$.SpanName.startsWith(
+								`${Str.startsWith(HTTP_SERVER_PREFIX)(name) ? Str.slice(HTTP_SERVER_PREFIX.length)(name) : name} `,
+							),
+						),
+					)
+				: // Any substring of a raw `http.server M` is one of `http.server M <route>`.
+					CH.positionCaseInsensitive(CH.concat(HTTP_SERVER_PREFIX, $.SpanName), CH.lit(needle)).gt(
+						0,
+					),
+		])
+		.groupBy("service")
+}
+
 export function spanSearchQuery(opts: SpanSearchOpts) {
 	const limit = opts.limit ?? 20
 	const offset = opts.offset ?? 0
@@ -1319,18 +1357,23 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 	// attribute Maps for every matching row in range before `LIMIT` discarded
 	// all but N (9–13 GB reads in production). Two-stage it exactly like
 	// `tracesListQuery`: stage 1 reads only `Timestamp` to find the cutoff,
-	// stage 2 reads the Maps only at/after it.
+	// stage 2 reads the Maps only at/after it. A span name without a service is narrowed to the
+	// services that emit it, so both stages seek the sort key instead of scanning every service.
+	const services = spanNameServices(opts)
 	const cutoffInner = from(Datasources.traces)
 		.select(($) => ({ ts: $.Timestamp }))
 		.where(($) => [
 			...tracesBaseWhereConditions($, opts),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
+			services === undefined ? undefined : inSubquery($.ServiceName, services),
 		])
 		.orderBy(["ts", "desc"])
 		.limit(limit + offset)
 	const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT min(ts) FROM (${sql}))`)
 
-	return spanSearchFrom(Datasources.traces, opts, limit, offset, cutoff)
+	return spanSearchFrom(Datasources.traces, opts, limit, offset, cutoff).where(($) => [
+		services === undefined ? undefined : inSubquery($.ServiceName, services),
+	])
 }
 
 export interface TracesRootListOpts extends TracesQueryOpts {

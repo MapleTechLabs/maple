@@ -5,14 +5,17 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { lockedControl } from "@maple/views/ui/locked-control"
 import { typography } from "@maple/views/ui/typography"
 import type { CallableTaggedStruct } from "foldkit/schema"
-import { readGrants } from "../../data/session-tenant"
+import { readSessionGrants } from "../../data/session-tenant"
 
 // A page's read of the viewer's permissions: the answer carries the org it was asked for, so a
 // late answer for another org is dropped.
 
-/** The answer's fields: the org asked for and the session's grants. */
-export const SessionGrants = { orgId: Schema.String, grants: Schema.Array(Policy.PermissionName) }
-export type SessionGrants = Readonly<{ orgId: string; grants: ReadonlyArray<Policy.Permission> }>
+/** The answer's fields: the org asked for and the session's grants, `null` when it could not be read. */
+export const SessionGrants = {
+	orgId: Schema.String,
+	grants: Schema.NullOr(Schema.Array(Policy.PermissionName)),
+}
+export type SessionGrants = Readonly<{ orgId: string; grants: ReadonlyArray<Policy.Permission> | null }>
 
 export type Grants = Readonly<{ grants: ReadonlyArray<Policy.Permission> }>
 
@@ -24,16 +27,19 @@ export const fetchSessionGrants = <const Name extends string, const Tag extends 
 	Command.define(name, {
 		args: { orgId: Schema.String },
 		messages: [completed],
-		execute: ({ orgId }) => Effect.map(readGrants, (grants) => completed({ orgId, grants })),
+		execute: ({ orgId }) => Effect.map(readSessionGrants, (grants) => completed({ orgId, grants })),
 	})
 
-/** The Model with the answered grants (and `also`) when the answer is for the page's org. */
+/**
+ * The Model with the answered grants (and `also`) when the answer is for the page's org. A session
+ * that could not be read keeps the grants the Model had: unknown is not a denial.
+ */
 export const acceptGrants = <M extends Grants>(
 	model: M,
 	pageOrgId: string,
 	answer: SessionGrants,
 	also?: Partial<M>,
-): M => (answer.orgId === pageOrgId ? { ...model, grants: answer.grants, ...also } : model)
+): M => (answer.orgId === pageOrgId ? { ...model, grants: answer.grants ?? model.grants, ...also } : model)
 
 /** The viewer may change alert rules, destinations, silences and maintenance windows (`alerts:manage`). */
 export const canManageAlerts = (model: Grants): boolean => Policy.can(model.grants, "alerts:manage")

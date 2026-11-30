@@ -10,7 +10,7 @@ import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
 import * as Draft from "../kit/draft"
 import { checkImage, clickFileInput } from "../../kit/image-dropzone"
-import { otherAdminName } from "../kit/members"
+import { listAdmins, otherAdminName } from "../kit/members"
 import { canManage, AdminsInfo, Message, type Model, OrgInfo } from "./model"
 
 type Return = PageReturn<Model, Message>
@@ -47,17 +47,12 @@ export const FetchOrganization = Command.define("FetchClerkOrganization", {
 })
 
 /** Two admins: the count gates leaving, and the notice names one who is not the viewer. */
-export const FetchAdmins = Command.define("FetchClerkOrganizationAdmins", {
+export const FetchAdmins = Command.define("FetchOrganizationAdmins", {
 	messages: [Message.CompletedFetchAdmins],
-	execute: currentClerkOrganization.pipe(
-		Effect.flatMap((organization) =>
-			clerkTry("Couldn't load admins", () =>
-				organization.getMemberships({ role: ["org:admin"], pageSize: 2 }),
-			),
-		),
-		Effect.map((page): AdminsInfo => ({
-			count: page.total_count,
-			firstAdminName: otherAdminName(page.data, window.Clerk?.user?.id),
+	execute: listAdmins.pipe(
+		Effect.map((admins): AdminsInfo => ({
+			count: admins.length,
+			firstAdminName: otherAdminName(admins, window.Clerk?.user?.id),
 		})),
 		settleTo((result) => Message.CompletedFetchAdmins({ result })),
 	),

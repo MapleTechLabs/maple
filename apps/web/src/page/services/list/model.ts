@@ -82,6 +82,8 @@ export const Model = Schema.Struct({
 	search: ServicesSearch,
 	/** The resolved window and the clock it was resolved at; `null` until the first resolve. */
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	overview: KeyedSchema(Schema.Array(ServiceRow), LoadFailure),
 	sparklines: KeyedSchema(Sparklines, LoadFailure),

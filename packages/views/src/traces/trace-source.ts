@@ -50,6 +50,14 @@ export const SpanLogsRequest = Schema.Struct({
 })
 export type SpanLogsRequest = typeof SpanLogsRequest.Type
 
+const SPAN_LOGS_PAD_MS = 60 * 60 * 1000
+
+/** The window a span's logs are read in: its own run, padded an hour each side (epoch ms). */
+export const spanLogsWindowMs = (startMs: number, durationMs: number) => ({
+	startMs: startMs - SPAN_LOGS_PAD_MS,
+	endMs: startMs + Math.max(0, durationMs) + SPAN_LOGS_PAD_MS,
+})
+
 /** The CPU a span and its descendants used, as the stacks sampled while they ran. */
 export const SpanProfile = Schema.Struct({
 	sampleType: Schema.String,

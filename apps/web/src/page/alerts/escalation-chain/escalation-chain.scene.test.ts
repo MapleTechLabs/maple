@@ -36,7 +36,6 @@ import {
 	oncallMembers,
 	populatedSchedules,
 } from "../shared/oncall-test-fixtures"
-import { respondsToIncidents } from "../shared/org-members"
 import { ORG, ruleId, ruleRow } from "../../kit/alert-test-rows"
 import { FocusChainElement } from "./command"
 import { payloadOf } from "./form"
@@ -332,11 +331,8 @@ describe("escalation chain editor", () => {
 		).toEqual(Option.some([{ type: "user", user_id: memberId(5) }]))
 	})
 
-	test("nobody is warned about while their role is not known", () => {
-		const unknown = Arr.map(oncallMembers, (member) => ({
-			...member,
-			canRespondToIncidents: respondsToIncidents({}),
-		}))
+	test("nobody who can respond is warned about, nor anyone before the members load", () => {
+		const unknown = Arr.map(oncallMembers, (member) => ({ ...member, canRespondToIncidents: true }))
 		const model = run(newChain(), [
 			Message.CompletedFetchMembers({ result: Result.succeed(unknown) }),
 			pick("s0", `user:${memberId(5)}`),

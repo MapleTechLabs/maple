@@ -65,6 +65,8 @@ export const Model = Schema.Struct({
 	search: LogsSearch,
 	/** The resolved window and the clock it was resolved at; `null` until the first resolve. */
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	/** The first page; later pages are `pagination`. */
 	firstPage: KeyedSchema(LogsPage, LoadFailure),
