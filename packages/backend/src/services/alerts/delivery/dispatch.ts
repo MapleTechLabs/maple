@@ -23,7 +23,7 @@ import { telegramTransport } from "./transports/telegram"
 import { webhookTransport } from "./transports/webhook"
 import type { HttpClient } from "effect/http"
 import { runEffectTransport, runHttpTransport, type TransportRuntime } from "./runTransport"
-import type { EffectTransportDeps, RenderInput } from "./Transport"
+import type { EffectTransportDeps, RenderInput, WithinLease } from "./Transport"
 import type { DispatchContext, DispatchResult } from "./context"
 
 export const dispatchDelivery = (
@@ -34,6 +34,8 @@ export const dispatchDelivery = (
 	chatUrl: string,
 	/** `sendEmail` (the platform email channel) and `postChatAlert` (a chat connector). */
 	deps: EffectTransportDeps,
+	/** Bounds each send step: the whole request for one-shot providers, each member for email. */
+	withinLease: WithinLease = (effect) => effect,
 ): Effect.Effect<DispatchResult, AlertDeliveryFailure, HttpClient.HttpClient> => {
 	// Only PagerDuty has an acknowledge; the queue never sends one elsewhere, this keeps it so.
 	if (context.eventType === "acknowledge" && context.secretConfig.type !== "pagerduty") {
@@ -52,19 +54,27 @@ export const dispatchDelivery = (
 	const templated = renderTitleBody(context, context.secretConfig.type, linkUrl, chatUrl)
 	const shared = { context, linkUrl, chatUrl, payloadJson, templated }
 	const input = <Config>(config: Config): RenderInput<Config> => ({ config, ...shared })
+	// Per member: members already emailed stay emailed, the rest are reported as not reached.
+	const emailDeps: EffectTransportDeps = {
+		...deps,
+		sendEmail: (to, subject, html) => withinLease(deps.sendEmail(to, subject, html)),
+	}
 
 	return Match.value(context.secretConfig).pipe(
 		Match.discriminatorsExhaustive("type")({
-			pagerduty: (config) => runHttpTransport(pagerDutyTransport, input(config), runtime),
-			webhook: (config) => runHttpTransport(webhookTransport, input(config), runtime),
-			discord: (config) => runHttpTransport(discordTransport, input(config), runtime),
-			telegram: (config) => runHttpTransport(telegramTransport, input(config), runtime),
-			"google-chat": (config) => runHttpTransport(googleChatTransport, input(config), runtime),
-			"microsoft-teams": (config) => runHttpTransport(microsoftTeamsTransport, input(config), runtime),
-			"incident-io": (config) => runHttpTransport(incidentIoTransport, input(config), runtime),
-			email: (config) => runEffectTransport(emailTransport, input(config), deps),
-			chat: (config) => runEffectTransport(chatTransport, input(config), deps),
-			linear: (config) => runEffectTransport(linearTransport, input(config), deps),
+			pagerduty: (config) => withinLease(runHttpTransport(pagerDutyTransport, input(config), runtime)),
+			webhook: (config) => withinLease(runHttpTransport(webhookTransport, input(config), runtime)),
+			discord: (config) => withinLease(runHttpTransport(discordTransport, input(config), runtime)),
+			telegram: (config) => withinLease(runHttpTransport(telegramTransport, input(config), runtime)),
+			"google-chat": (config) =>
+				withinLease(runHttpTransport(googleChatTransport, input(config), runtime)),
+			"microsoft-teams": (config) =>
+				withinLease(runHttpTransport(microsoftTeamsTransport, input(config), runtime)),
+			"incident-io": (config) =>
+				withinLease(runHttpTransport(incidentIoTransport, input(config), runtime)),
+			email: (config) => runEffectTransport(emailTransport, input(config), emailDeps),
+			chat: (config) => withinLease(runEffectTransport(chatTransport, input(config), deps)),
+			linear: (config) => withinLease(runEffectTransport(linearTransport, input(config), deps)),
 		}),
 	)
 }

@@ -5,6 +5,9 @@
      keepDeliveryLease        forked after the claim: every TTL/3, CAS claimExpiresAt =
                               now + TTL WHERE processing AND claimedBy = worker; a failed
                               write is swallowed (orElseSucceed) and the send goes on
+     withinDeliveryLease      a send step starts and lands only while the worker's last
+                              confirmed lease (claim or successful renewal) has not run
+                              out; otherwise it is stopped, a failed attempt retried later
      dispatchDelivery         external send; deadline counted from dispatch, not claim
      finalizeClaimedDelivery  CAS: processing AND claimedBy = worker (no claimedAt fence)
      Effect.catch -> recordFailedAttempt: a finalize error requeues a retry row
@@ -20,13 +23,17 @@ CONSTANTS Workers,                \* worker instances (workerId is per instance)
           MaxTime,                \* bound on the clock for the checker
           RequeueOnFinalizeError, \* TRUE = the old catch-all requeues after a landed send
           Renew,                  \* TRUE = keepDeliveryLease runs while the claim is held
-          MaxRenewFailures        \* renewal writes in a row that may fail (DB blip)
+          MaxRenewFailures,       \* renewal writes in a row that may fail (DB blip)
+          Guard,                  \* TRUE = withinDeliveryLease bounds the send by the confirmed lease
+          FinalizeStalls          \* TRUE = the success write can be held up past the lease (the
+                                  \* same DB trouble that fails renewals); FALSE = it lands within
+                                  \* DELIVERY_LEASE_STOP_MARGIN_MS of the send
 
 VARIABLES now, status, claimedBy, expires, pc, started, sends, retries,
-          renewTried, renewFails
+          renewTried, renewFails, confirmed
 
 vars == <<now, status, claimedBy, expires, pc, started, sends, retries,
-          renewTried, renewFails>>
+          renewTried, renewFails, confirmed>>
 
 None == "none"
 
@@ -43,6 +50,7 @@ Init ==
   /\ retries = 0
   /\ renewTried = [w \in Workers |-> FALSE]
   /\ renewFails = 0
+  /\ confirmed = [w \in Workers |-> 0]
 
 Claimable ==
   \/ status = "queued"
@@ -57,6 +65,7 @@ Claim(w) ==
   /\ started' = [started EXCEPT ![w] = now]
   /\ pc' = [pc EXCEPT ![w] = "sending"]
   /\ renewTried' = [renewTried EXCEPT ![w] = TRUE]   \* the claim itself sets the lease
+  /\ confirmed' = [confirmed EXCEPT ![w] = now + LeaseTicks]
   /\ UNCHANGED <<now, sends, retries, renewFails>>
 
 \* keepDeliveryLease: the renewal write lands. A lost claim matches no row and ends the loop.
@@ -65,8 +74,9 @@ RenewOk(w) ==
   /\ Working(w)
   /\ ~renewTried[w]
   /\ IF status = "processing" /\ claimedBy = w
-       THEN expires' = now + LeaseTicks
-       ELSE UNCHANGED expires
+       THEN /\ expires' = now + LeaseTicks
+            /\ confirmed' = [confirmed EXCEPT ![w] = now + LeaseTicks]
+       ELSE UNCHANGED <<expires, confirmed>>
   /\ renewTried' = [renewTried EXCEPT ![w] = TRUE]
   /\ renewFails' = 0
   /\ UNCHANGED <<now, status, claimedBy, pc, started, sends, retries>>
@@ -79,14 +89,24 @@ RenewFail(w) ==
   /\ renewFails < MaxRenewFailures
   /\ renewTried' = [renewTried EXCEPT ![w] = TRUE]
   /\ renewFails' = renewFails + 1
-  /\ UNCHANGED <<now, status, claimedBy, expires, pc, started, sends, retries>>
+  /\ UNCHANGED <<now, status, claimedBy, expires, pc, started, sends, retries, confirmed>>
 
 \* The send lands at the provider. Once out, it cannot be recalled.
 SendLands(w) ==
   /\ pc[w] = "sending"
+  /\ Guard => now < confirmed[w]
   /\ sends' = sends + 1
   /\ pc' = [pc EXCEPT ![w] = "finalize"]
-  /\ UNCHANGED <<now, status, claimedBy, expires, started, retries, renewTried, renewFails>>
+  /\ UNCHANGED <<now, status, claimedBy, expires, started, retries, renewTried, renewFails, confirmed>>
+
+\* withinDeliveryLease stops the send as the confirmed lease runs out: nothing lands. The row is
+\* left to its failed-attempt retry or, if that write fails too, to whoever claims it next.
+StopSend(w) ==
+  /\ Guard
+  /\ pc[w] = "sending"
+  /\ now + 1 >= confirmed[w]
+  /\ pc' = [pc EXCEPT ![w] = "done"]
+  /\ UNCHANGED <<now, status, claimedBy, expires, started, sends, retries, renewTried, renewFails, confirmed>>
 
 FinalizeOk(w) ==
   /\ pc[w] = "finalize"
@@ -95,7 +115,7 @@ FinalizeOk(w) ==
             /\ claimedBy' = None
        ELSE UNCHANGED <<status, claimedBy>>   \* claim lost: held = false, return
   /\ pc' = [pc EXCEPT ![w] = "done"]
-  /\ UNCHANGED <<now, expires, started, sends, retries, renewTried, renewFails>>
+  /\ UNCHANGED <<now, expires, started, sends, retries, renewTried, renewFails, confirmed>>
 
 \* The success write throws (DB blip). The old outer catch recorded a failed
 \* attempt and inserted attemptNumber+1, which is queued and sends again.
@@ -108,7 +128,7 @@ FinalizeError(w) ==
   /\ claimedBy' = None
   /\ retries' = retries + 1
   /\ pc' = [pc EXCEPT ![w] = "idle"]
-  /\ UNCHANGED <<now, expires, started, sends, renewTried, renewFails>>
+  /\ UNCHANGED <<now, expires, started, sends, renewTried, renewFails, confirmed>>
 
 \* The clock cannot pass a worker's deadline: by then it has sent and finalized
 \* (or timed out, which is a failed attempt and not modelled here). With Renew,
@@ -118,15 +138,18 @@ Tick ==
   /\ \A w \in Workers :
        Working(w) => now + 1 - started[w] <= MaxSendTicks
   /\ Renew => \A w \in Workers : Working(w) => renewTried[w]
+  \* A guarded send lands or is stopped before the clock reaches its confirmed lease's end.
+  /\ Guard => \A w \in Workers : pc[w] = "sending" => now + 1 < confirmed[w]
+  /\ (Guard /\ ~FinalizeStalls) => \A w \in Workers : pc[w] = "finalize" => now + 1 < confirmed[w]
   /\ now' = now + 1
   /\ renewTried' = [w \in Workers |-> FALSE]
-  /\ UNCHANGED <<status, claimedBy, expires, pc, started, sends, retries, renewFails>>
+  /\ UNCHANGED <<status, claimedBy, expires, pc, started, sends, retries, renewFails, confirmed>>
 
 Next ==
   \/ Tick
   \/ \E w \in Workers :
        \/ Claim(w) \/ RenewOk(w) \/ RenewFail(w)
-       \/ SendLands(w) \/ FinalizeOk(w) \/ FinalizeError(w)
+       \/ SendLands(w) \/ StopSend(w) \/ FinalizeOk(w) \/ FinalizeError(w)
 
 Spec == Init /\ [][Next]_vars
 

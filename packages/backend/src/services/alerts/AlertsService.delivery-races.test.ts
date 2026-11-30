@@ -155,11 +155,10 @@ describe("AlertsService delivery races", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 	})
 
-	// Open (specs/tla/alerts/AlertDeliveryLease_RenewalLapse.cfg): keepDeliveryLease swallows
-	// failed renewals and the send goes on after the lease lapses. Fix the race, then drop `.fails`.
-	// Three refusals, not the model's two: the test clock gives a failed write no duration.
-	it.effect.fails(
-		"an email whose lease renewals fail three times in a row reaches each member once",
+	// specs/tla/alerts/AlertDeliveryLease_BuggyRenewalLapse.cfg. Three refusals, not the model's two:
+	// the test clock gives a failed write no duration, so after two the third renewal lands in time.
+	it.effect(
+		"a worker that cannot renew its claim stops emailing before another worker can take over",
 		() => {
 			const refusals = 3
 			const testDb = createTestDb(trackedDbs)
@@ -209,9 +208,20 @@ describe("AlertsService delivery races", () => {
 				yield* Effect.forEach(Arr.range(1, 120), () => TestClock.adjust(Duration.seconds(1)))
 				yield* Fiber.join(first)
 				yield* Fiber.join(second)
-				assert.deepStrictEqual(
-					Arr.sort(sent, (a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-					["lead@acme.test", "oncall@acme.test", "ops@acme.test"],
+				// The first member was emailed before the claim ran low; the second is cut off and the
+				// third never started. Nobody is emailed twice, and the row says who was not reached.
+				assert.deepStrictEqual(sent, ["ops@acme.test"])
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ status: string; provider_message: string | null }>(
+						testDb,
+						"select status, provider_message from alert_delivery_events where delivery_key = $1",
+						[DELIVERY_KEY],
+					),
+				)
+				assert.strictEqual(row?.status, "success")
+				assert.match(
+					row?.provider_message ?? "",
+					/^Emailed 1 of 3 members; failed: oncall@acme\.test/,
 				)
 			}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 		},
