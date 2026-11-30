@@ -94,7 +94,7 @@ const clerkWorkspace = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs): 
 	)
 
 /** The header's account actions: the org switcher and the user menu. */
-const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, label: Html): Html => {
+export const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, label: Html): Html => {
 	const orgName = Option.match(inputs.maybeOrganization, {
 		onNone: () => "Select organization",
 		onSome: (org) => org.name,
@@ -132,6 +132,10 @@ const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, l
 			toParentMessage: toUserMenu,
 		})
 	if (!isClerkAuthEnabled) return userMenu([])
+	// New users have exactly one org; a switcher there only drew repeated clicks.
+	if (Option.isSome(inputs.maybeOrganization) && !AccountMenu.hasOrgChoice(inputs.memberships)) {
+		return userMenu([AccountMenu.orgLabel(h, orgName)])
+	}
 	return switcher(h, model, inputs, "end", ({ trigger, withTrigger }) =>
 		userMenu(
 			withTrigger(
