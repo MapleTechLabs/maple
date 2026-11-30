@@ -723,6 +723,8 @@ describe("MapleApiV2 OpenAPI", () => {
 			"@maple/http/v2/OrganizationAccessDeniedError",
 			// Also `AuthorizationV2`: a session token with no active organization.
 			"@maple/http/v2/NoActiveOrganizationError",
+			// Also `AuthorizationV2`: a session for an organization another region serves.
+			"@maple/http/errors/OrganizationWrongRegionError",
 		])
 		expect(responseErrorTags("get", "/v2/ingest_keys", "403")).toEqual([
 			"@maple/http/v2/InsufficientPermissionsError",
@@ -732,6 +734,8 @@ describe("MapleApiV2 OpenAPI", () => {
 			"@maple/http/v2/OrganizationAccessDeniedError",
 			// Also `AuthorizationV2`: a session token with no active organization.
 			"@maple/http/v2/NoActiveOrganizationError",
+			// Also `AuthorizationV2`: a session for an organization another region serves.
+			"@maple/http/errors/OrganizationWrongRegionError",
 		])
 	})
 

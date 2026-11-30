@@ -1,7 +1,12 @@
 import { HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
 import { Schema, Array as Arr, String as Str } from "effect"
 import { ApiKeyLookupPersistenceError, type ApiKeyKind } from "../api-keys"
-import { AuthorizationUnavailableError, Context, UnauthorizedError } from "../current-tenant"
+import {
+	AuthorizationUnavailableError,
+	Context,
+	OrganizationWrongRegionError,
+	UnauthorizedError,
+} from "../current-tenant"
 import {
 	type CalledEndpoint,
 	decideEndpointAccess,
@@ -46,6 +51,7 @@ export class AuthorizationV2 extends HttpApiMiddleware.Service<
 		V2RateLimited.schema,
 		V2OrganizationAccessDenied.schema,
 		V2NoActiveOrganization.schema,
+		publicError(OrganizationWrongRegionError),
 		publicError(ApiKeyLookupPersistenceError),
 		publicError(UnauthorizedError),
 		publicError(AuthorizationUnavailableError),

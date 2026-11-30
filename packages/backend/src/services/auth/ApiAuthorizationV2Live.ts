@@ -368,9 +368,8 @@ export const ApiAuthorizationV2Live = Layer.effect(
 					)
 					yield* annotateAuthSpan("session", { orgId: tenant.orgId, userId: tenant.userId })
 					if (Option.isSome(regions)) {
-						yield* regions.value
-							.ensureServedHere(tenant.orgId)
-							.pipe(Effect.mapError((error) => V2OrganizationAccessDenied.make(error.message)))
+						// Kept as its own refusal: it names the region, so a client can switch hosts.
+						yield* regions.value.ensureServedHere(tenant.orgId)
 					}
 					yield* recordImpersonation(audit, request, tenant, "dashboard")
 					const { route } = yield* HttpRouter.RouteContext
