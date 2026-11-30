@@ -261,7 +261,7 @@ export const sectionTitle = <M>(
 export const numberCell = <M>(h: HtmlBuilder<M>, value: string, className: string): Html =>
 	h.span([h.Class(cn("shrink-0 text-right text-xs tabular-nums", className))], [value])
 
-/** A right-aligned id cell (request id, trace id): machine text, so mono. */
+/** A right-aligned machine-text cell (request id, trace id, clock time), in mono. */
 export const idCell = <M>(h: HtmlBuilder<M>, value: string, className: string): Html =>
 	h.span([h.Class(cn("shrink-0 text-right font-mono text-xs", className))], [value])
 
