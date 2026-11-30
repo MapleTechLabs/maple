@@ -152,7 +152,7 @@ export const loadAgentRun = Effect.gen(function* () {
 	return yield* client.onboardingAgentRun.latest()
 }).pipe(
 	Effect.map((lookup) => Message.SucceededLoadRun({ run: lookup.run })),
-	Effect.catch(() => Effect.succeed(Message.FailedLoadRun())),
+	Effect.orElseSucceed(() => Message.FailedLoadRun()),
 )
 
 export const LoadAgentRun = Command.define("LoadOnboardingAgentRun", {

@@ -2,15 +2,12 @@ import { OrgId } from "@maple/domain"
 import { Option } from "effect"
 import { Submodel } from "foldkit"
 import { expect as expectView, given, role, scene, text, withViewInputs } from "foldkit/scene"
-import { describe, test, vi } from "vitest"
+import { describe, test } from "vitest"
 import type { ClerkOrganization } from "../../platform/clerk"
 import { AppRoute } from "../../route"
 import { init, type Inputs, type Message, type Model, update } from "./index"
 import { initCustomer } from "./plan-gate"
 import { accountCluster } from "./view"
-
-// The org switcher exists only in Clerk mode.
-vi.mock("../../platform/auth-mode", () => ({ isClerkAuthEnabled: true }))
 
 const orgOf = (id: string, name: string): ClerkOrganization => ({
 	id: OrgId.make(id),
@@ -46,7 +43,8 @@ const headerScene = (inputs: Inputs) => {
 	const route = AppRoute.QuickStart({ search: {} })
 	const model = Option.getOrThrow(init(route, "QuickStart", inputs)).model
 	const view = Submodel.defineView<Model, Message, Inputs>((current, viewInputs, h) =>
-		accountCluster(h, current, viewInputs, h.empty),
+		// Clerk mode: the only mode with an org switcher.
+		accountCluster(h, current, viewInputs, h.empty, true),
 	)
 	return { update: (m: Model, message: Message) => update(m, message, inputs), model, view }
 }

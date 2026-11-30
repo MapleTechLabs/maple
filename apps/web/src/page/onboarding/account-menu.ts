@@ -47,7 +47,7 @@ export const hasOrgChoice = (memberships: ReadonlyArray<unknown>): boolean => me
 
 /** The active org's avatar and name as plain text, for a user who belongs to one org. */
 export const orgLabel = <M>(h: HtmlBuilder<M>, orgName: string): Html =>
-	hstack(h, { gap: "1.5", align: "center", className: "min-w-0 px-1.5" }, [
+	hstack(h, { gap: "1.5", align: "center", className: "shrink-0 px-1.5" }, [
 		orgAvatar(h, orgName, "size-5"),
 		typography(
 			h,
