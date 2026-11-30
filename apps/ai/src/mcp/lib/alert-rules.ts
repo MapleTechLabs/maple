@@ -1,5 +1,5 @@
 /** Pieces the alert MCP tools share: parameter vocabularies, rule rows, and error mapping. */
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/domain/mcp-outputs"
 import {
 	AlertCheckStatus,
@@ -256,7 +256,16 @@ export const defaultAnomalyRuleRefused = (
 			"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule" +
 			(hasScope ? ". " : ", giving at least one of services, environments or anomaly_signals. ") +
 			"To stop the default rule notifying anyone, update it with remove_destination_ids listing the destinations it routes to (this keeps both tiers; scoped anomaly rules still page).",
-		parameter: attempted === "delete" ? "rule_id" : attempted === "disable" ? "enabled" : "services",
+		parameter:
+			attempted === "delete"
+				? "rule_id"
+				: attempted === "disable"
+					? "enabled"
+					: // The scope field the caller set; with none, the refused change was the signal type.
+						Arr.findFirst(Rec.toEntries(scoped), ([, values]) => values !== undefined).pipe(
+							Option.map(([key]) => key),
+							Option.getOrElse(() => "signal_type"),
+						),
 		next: hasScope
 			? [
 					doc.next(

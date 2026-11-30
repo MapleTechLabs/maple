@@ -206,7 +206,7 @@ const errorIncident = Schema.decodeSync(ErrorIncidentDocument)({
 	occurrenceCount: 3,
 })
 
-/** The org's built-in anomaly rule: anomaly, unscoped, no destinations. */
+/** The org's built-in anomaly rule as production creates it: unscoped, unrouted, warning and critical tiers. */
 const defaultAnomalyRule = Schema.decodeSync(AlertRuleDocument)({
 	...rule,
 	id: DEFAULT_ANOMALY_ID,
@@ -218,7 +218,10 @@ const defaultAnomalyRule = Schema.decodeSync(AlertRuleDocument)({
 	environments: [],
 	anomalySignals: [],
 	destinationIds: [],
-	thresholds: [{ severity: "critical", value: 2, upper: null, recoveryValue: null, destinationIds: [] }],
+	thresholds: [
+		{ severity: "warning", value: 1, upper: null, recoveryValue: null, destinationIds: [] },
+		{ severity: "critical", value: 2, upper: null, recoveryValue: null, destinationIds: [] },
+	],
 })
 
 const layer = (seen: Seen) =>
@@ -1521,6 +1524,15 @@ describe("alert tools", () => {
 		})
 		expect(seen.updated).toBeUndefined()
 
+		const byEnvironment = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, environments: ["prod"] },
+			seen,
+		)
+		expect(byEnvironment._tag === "Failure" && invalidParameter(byEnvironment.failure)).toBe(
+			"environments",
+		)
+
 		const disabled = await run("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, enabled: false }, seen)
 		expect(disabled._tag === "Failure" && invalidParameter(disabled.failure)).toBe("enabled")
 		// No scope to carry over, and an unscoped anomaly rule is refused, so no call is suggested.
@@ -1537,8 +1549,23 @@ describe("alert tools", () => {
 		expect(bulk._tag).toBe("Failure")
 		expect(seen.updatedIds).toBeUndefined()
 
-		await ok("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, severity: "warning" }, seen)
+		// Its two tiers refuse a single severity or destination list, as any multi-tier rule does.
+		const severity = await run(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, severity: "warning" },
+			seen,
+		)
+		expect(severity._tag).toBe("Failure")
+		expect(seen.updatedIds).toBeUndefined()
+
+		// What the refusal suggests to silence it, and a rename, still save.
+		await ok(
+			"update_alert_rule",
+			{ rule_id: DEFAULT_ANOMALY_ID, remove_destination_ids: [DEST_ID] },
+			seen,
+		)
 		expect(seen.updatedIds).toEqual([DEFAULT_ANOMALY_ID])
+		await ok("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, name: "Anomalies (all services)" }, seen)
 	})
 
 	it("preview_alert_rule takes a create_alert_rule call as is, naming and delivery fields included", async () => {
