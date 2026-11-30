@@ -282,6 +282,11 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run ui:patterns:check
 
+                  # The maple/* copy rules that read page states, run on planted fixtures.
+                  - name: Test dashboard state copy lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts
+
                   # oxlint reads no CSS: raw colours in dashboard stylesheets belong in tokens.css.
                   - name: Validate dashboard CSS colours
                     if: ${{ matrix.shard == 'quality' }}

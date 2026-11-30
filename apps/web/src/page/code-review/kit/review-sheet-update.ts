@@ -101,7 +101,12 @@ const MINUTE_MS = 60_000
 export const CI_RUNS_SHOWN = 20
 
 /** The runs mounted: their window ends at the minute after `nowMs`. */
-const readRuns = (sheet: ReviewSheet, nowMs: number, context: PageContext): SheetReturn =>
+const readRuns = (
+	sheet: ReviewSheet,
+	nowMs: number,
+	context: PageContext,
+	mode: Keyed.RequestMode = "Load",
+): SheetReturn =>
 	Option.match(AsyncData.getData(sheet.detail.data), {
 		onNone: () => ({ sheet, commands: [], out: null }),
 		onSome: ({ review }) => {
@@ -118,7 +123,7 @@ const readRuns = (sheet: ReviewSheet, nowMs: number, context: PageContext): Shee
 				nowMs,
 				sheet.ciRuns,
 				requestKey(context.orgId, "codeReview.ciRuns", { query }),
-				"Load",
+				mode,
 				(ciRuns) => ({ ciRuns }),
 				(key) => FetchPullRequestRuns({ key, query }),
 			)
@@ -157,6 +162,7 @@ export const updateSheet = (sheet: ReviewSheet, message: SheetMessage, context: 
 			sheet.reviewId === null
 				? { sheet, commands: [], out: null }
 				: { ...readDetail(sheet, sheet.reviewId, context, "Refresh"), out: null },
+		ClickedRetryCiRuns: () => readRuns(sheet, sheet.nowMs, context, "Refresh"),
 		ClickedHistoryEntry: ({ reviewId }) => ({
 			sheet,
 			commands: [],

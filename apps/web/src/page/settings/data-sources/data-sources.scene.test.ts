@@ -460,7 +460,7 @@ describe("data sources tab", () => {
 			scene(
 				{ update, view: memberView },
 				given(opened),
-				expectView(text("No tables or resources found yet.")).toExist(),
+				expectView(text("No tables or resources found yet")).toExist(),
 				expectView(
 					text("Refresh the catalog once the source has data.", { exact: false }),
 				).not.toExist(),

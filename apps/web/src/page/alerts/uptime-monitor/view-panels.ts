@@ -22,6 +22,7 @@ import { chartSkeleton } from "@maple/views/ui/chart-skeleton"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { errorState } from "@maple/views/ui/error-state"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { relativeTime } from "../../kit/relative-time"
 import { statRail, statRailItem } from "../../kit/stat-rail"
@@ -725,6 +726,26 @@ const barsLegend = (h: H, samples: ReadonlyArray<CheckSample>, yMax: number): Ht
 	)
 }
 
+/** One part of the stats read failed; the rest of the read landed. */
+const PART_FAILURE: LoadFailure = {
+	_tag: "@maple/web/uptime/StatsPartFailed",
+	type: "api_error",
+	code: "uptime_stats_part_unavailable",
+	title: "Couldn't load this part",
+	message: "The other figures are unaffected.",
+	retryable: false,
+	recovery: "retry",
+}
+
+const partError = (h: H, title: string, className: string): Html =>
+	errorState(h, {
+		failure: PART_FAILURE,
+		title,
+		onRetry: Message.ClickedRetryStats(),
+		variant: "quiet",
+		className: cn("justify-center", className),
+	})
+
 /** Every check in the window as a bar, its height its duration and its stack its phases. */
 export const checksScatterPanel = (h: H, model: Model, timeZone: string): Html | null =>
 	Option.match(statsOf(model), {
@@ -733,12 +754,7 @@ export const checksScatterPanel = (h: H, model: Model, timeZone: string): Html |
 			if (stats.samplesFailed)
 				return panel(h, {}, [
 					panelHeader(h, { title: "Every check" }),
-					uptimePanelBody(h, [
-						h.p(
-							[h.Class("py-10 text-center text-sm text-muted-foreground")],
-							["Couldn't load the checks. The other figures are unaffected."],
-						),
-					]),
+					uptimePanelBody(h, [partError(h, "Couldn't load the checks", "py-10")]),
 				])
 			if (stats.samples.length === 0) return null
 			const yMax = scatterMax(stats.samples)
@@ -944,15 +960,17 @@ const PhaseChartView = Submodel.defineView<
 export const phaseBreakdownPanel = (h: H, model: Model, context: ChartContext | null): Html => {
 	const data = model.stats.data
 	const body = AsyncData.isFailure(data)
-		? errorState(h, { failure: data.error, title: "Couldn't load the breakdown", className: "py-8" })
+		? errorState(h, {
+				failure: data.error,
+				title: "Couldn't load the breakdown",
+				onRetry: Message.ClickedRetryStats(),
+				className: "py-8",
+			})
 		: Option.match(statsOf(model), {
 				onNone: () => h.div([h.Class("h-56")], [chartSkeleton(h, "area")]),
 				onSome: (stats) =>
 					stats.phasesFailed
-						? h.p(
-								[h.Class("py-16 text-center text-sm text-muted-foreground")],
-								["Couldn't load the breakdown. The other figures are unaffected."],
-							)
+						? partError(h, "Couldn't load the breakdown", "py-16")
 						: Arr.every(stats.phases, untimed)
 							? h.p(
 									[h.Class("py-16 text-center text-sm text-muted-foreground")],

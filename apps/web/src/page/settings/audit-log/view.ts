@@ -618,7 +618,7 @@ const listBody = (h: H, model: Model, inputs: ViewInputs, isFiltered: boolean): 
 	if (view.entries.length === 0 && isFiltered)
 		return filteredEmpty(h, {
 			noun: "entries",
-			description: "Nothing recorded matches these filters.",
+			description: "",
 			onClear: Message.ClickedClearFilters(),
 			className: "py-8",
 		})

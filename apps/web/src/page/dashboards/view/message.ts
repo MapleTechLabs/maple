@@ -30,7 +30,7 @@ export const Message = defineMessageUnion({
 		dashboardId: Schema.String,
 		result: Schema.Result(DashboardDocument, LoadFailure),
 	},
-	/** "Retry sync" on the snapshot banner, or Try again on the load error: reconnect, read again. */
+	/** "Sync again" on the snapshot banner, or Try again on the load error: reconnect, read again. */
 	ClickedRetrySync: {},
 	CompletedReadClock: { nowMs: Schema.Number },
 	CompletedFetchSession: SessionGrants,

@@ -9,17 +9,19 @@ import {
 import * as FilterSections from "@maple/views/ui/filters/filter-sections"
 import {
 	filterSidebarBody,
+	filterSidebarError,
 	filterSidebarFrame,
+	filterSidebarLoading,
 	filterSidebarHeader,
 } from "@maple/views/ui/filters/filter-sidebar"
 import { icon } from "@maple/views/ui/icon"
 import { miniBars } from "@maple/views/ui/mini-bars"
 import { searchInput } from "@maple/views/ui/search-input"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
-import { button } from "@maple/views/ui/button"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	th,
 	toolTable,
@@ -107,7 +109,7 @@ export type UsersListOptions<M> = Readonly<{
 }>
 
 /** The rail's counts, or why it has none: still loading, or the facets read failed. */
-export type UsersRailFacets = UsersFacets | "loading" | "failed"
+export type UsersRailFacets = UsersFacets | "loading" | Readonly<{ failure: LoadFailure }>
 
 export type UsersRailOptions<M> = Readonly<{
 	filters: UsersFilters
@@ -130,27 +132,11 @@ export type UsersRailOptions<M> = Readonly<{
 const hasRailFilters = (filters: UsersFilters): boolean =>
 	filters.hasErrors || filters.hasReplay || filters.namespaces.length > 0 || filters.groups.length > 0
 
-/** While the facets are out or failed: no counts and no options, only the picks already made. */
-const NO_FACETS: UsersFacets = { namespaces: [], groups: [], withErrors: 0, withReplay: 0 }
-
-const railStatus = <M>(h: HtmlBuilder<M>, facets: UsersRailFacets, onRetry: M): ReadonlyArray<Html> =>
-	facets === "loading"
-		? [typography(h, { size: "xs", tone: "subtle", className: "px-1" }, ["Loading filter counts…"])]
-		: facets === "failed"
-			? [
-					hstack(h, { gap: "2", className: "px-1" }, [
-						typography(h, { size: "xs", tone: "muted" }, ["Couldn't load the filters"]),
-						button(h, { size: "xs", variant: "ghost", attributes: [h.OnClick(onRetry)] }, [
-							"Try again",
-						]),
-					]),
-				]
-			: []
-
 /** The users filter rail: the toggles, then Namespace (or the pin's notice) and Group. */
 export const usersFilterRail = <M>(h: HtmlBuilder<M>, options: UsersRailOptions<M>): Html => {
-	const ready = typeof options.facets === "string" ? undefined : options.facets
-	const facets = ready ?? NO_FACETS
+	if (options.facets === "loading") return filterSidebarLoading(h)
+	if ("failure" in options.facets) return filterSidebarError(h, options.facets.failure, options.onRetry)
+	const facets = options.facets
 	const groupNames = new Map(
 		Arr.flatMap(facets.groups, (group) =>
 			group.label === null ? [] : [[group.name, group.label] as const],
@@ -159,18 +145,17 @@ export const usersFilterRail = <M>(h: HtmlBuilder<M>, options: UsersRailOptions<
 	return filterSidebarFrame(h, {}, [
 		filterSidebarHeader(h, hasRailFilters(options.filters) ? { onClear: options.onClearAll } : {}),
 		...filterSidebarBody(h, "users-filters", [
-			...railStatus(h, options.facets, options.onRetry),
 			singleCheckboxFilter(h, {
 				title: "Has errors",
 				isChecked: options.filters.hasErrors,
 				onToggle: options.onToggleErrors,
-				...(ready !== undefined && { count: ready.withErrors }),
+				count: facets.withErrors,
 			}),
 			singleCheckboxFilter(h, {
 				title: "Has replay",
 				isChecked: options.filters.hasReplay,
 				onToggle: options.onToggleReplay,
-				...(ready !== undefined && { count: ready.withReplay }),
+				count: facets.withReplay,
 			}),
 			options.pinnedNamespace !== null
 				? pinnedNamespaceNotice(h, options.pinnedNamespace, options.onClearNamespacePin)

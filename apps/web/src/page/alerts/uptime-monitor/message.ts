@@ -13,6 +13,7 @@ export const Message = defineMessageUnion({
 	ReadClock: { nowMs: Schema.Number },
 	CompletedFetchMonitor: { key: Schema.String, result: LoadOutcome(V2UptimeMonitor) },
 	ClickedRetry: {},
+	ClickedRetryStats: {},
 	UpdatedDestinations: { orgId: Schema.String, rows: Schema.Array(AlertDestinationRowSchema) },
 	UpdatedIncidents: { orgId: Schema.String, rows: Schema.Array(AlertIncidentRowSchema) },
 	CompletedFetchSession: SessionGrants,

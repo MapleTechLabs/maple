@@ -4,8 +4,9 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { ariaSort, divTableHead, sortButton } from "@maple/views/ui/table"
 import type { SortDir } from "./table-sort"
-import { hstack } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { hstack, vstack } from "@maple/views/ui/stack"
+import { button } from "@maple/views/ui/button"
+import { typography, typographyClass } from "@maple/views/ui/typography"
 import { infoHint } from "@maple/views/ui/info-hint"
 
 // A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
@@ -143,8 +144,35 @@ export const dataTable = <M>(
 	)
 }
 
-export const dataTableEmpty = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html | string>): Html =>
-	emptyMessage(h, { className: "py-12" }, children)
+/** The line in place of a table's rows; `description` adds a second sentence, `onClear` the way out of a filtered empty. */
+export const dataTableEmpty = <M>(
+	h: HtmlBuilder<M>,
+	children: ReadonlyArray<Html | string>,
+	options: Readonly<{ description?: string; onClear?: M; clearLabel?: string }> = {},
+): Html =>
+	options.onClear === undefined && options.description === undefined
+		? emptyMessage(h, { className: "py-12" }, children)
+		: emptyMessage(h, { className: "py-12" }, [
+				vstack(h, { gap: "3", align: "center" }, [
+					vstack(h, { gap: "1", align: "center" }, [
+						typography(h, { tone: "soft", as: "p" }, children),
+						...(options.description === undefined ? [] : [h.p([], [options.description])]),
+					]),
+					...(options.onClear === undefined
+						? []
+						: [
+								button(
+									h,
+									{
+										variant: "outline",
+										size: "sm",
+										attributes: [h.OnClick(options.onClear)],
+									},
+									[options.clearLabel ?? "Clear filters"],
+								),
+							]),
+				]),
+			])
 
 /** `count` identical placeholder rows. */
 export const skeletonRows = <M>(

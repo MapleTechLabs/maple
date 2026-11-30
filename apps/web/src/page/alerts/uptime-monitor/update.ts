@@ -147,6 +147,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		CompletedFetchMonitor: ({ key, result }) =>
 			requestStats({ ...model, monitor: Keyed.accept(model.monitor, key, result) }, context, "Load"),
 		ClickedRetry: () => requestMonitor(model, context, "Supersede"),
+		ClickedRetryStats: () => requestStats(model, context, "Supersede"),
 		UpdatedDestinations: ({ orgId, rows }) =>
 			orgId === context.orgId ? { model: { ...model, destinations: rows } } : { model },
 		UpdatedIncidents: ({ orgId, rows }) =>

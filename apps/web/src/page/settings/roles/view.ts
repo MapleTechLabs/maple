@@ -230,8 +230,13 @@ const affectedMembers = (h: H, model: Model): ReadonlyArray<Html> =>
 	AsyncData.match(model.deleteMembers, {
 		onIdle: () => [],
 		onLoading: () => [skeleton(h, "h-9 w-full")],
-		onFailure: () => [
-			typography(h, { size: "xs", tone: "muted", as: "p" }, ["Couldn't load who holds it."]),
+		onFailure: (failure) => [
+			errorState(h, {
+				failure,
+				title: "Couldn't load who holds it",
+				variant: "quiet",
+				onRetry: Message.ClickedRetryDeleteMembers(),
+			}),
 		],
 		onSuccess: ({ members }) => [
 			dividedList(

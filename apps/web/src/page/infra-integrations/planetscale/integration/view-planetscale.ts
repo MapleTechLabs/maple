@@ -16,7 +16,7 @@ import { PlanetscaleMessage } from "./planetscale"
 import type { Model } from "../../../integrations/model"
 import { isWatchExpired } from "./planetscale"
 import { disconnectDialog } from "../../../integrations/view-disconnect"
-import { connectedIntegrationCard, integrationStatusCard } from "../../../integrations/view-integration-card"
+import { integrationStatusCard } from "../../../integrations/view-integration-card"
 import { inventoryCountsOf } from "./flow-planetscale"
 import { metricsHealth, toHub } from "./view-planetscale-parts"
 import { planetscaleFeaturePanel } from "./view-planetscale-features"
@@ -214,8 +214,6 @@ export const planetscaleCard = (h: H, model: Model, timeZone: string): Html =>
 		render: (status) => byStatus(h, model, status, timeZone),
 		loading: () => skeletonBlock(h, { height: "40" }),
 		stale: "failure",
-		// No retry: its own card says to refresh, so the error state's title goes unused.
-		failure: () => statusFailed(h, model),
 	})
 
 const byStatus = (h: H, model: Model, status: V2PlanetScaleIntegration, timeZone: string): Html =>
@@ -237,16 +235,4 @@ const planetscaleReconnect = (h: H, text: string): Html =>
 			{ size: "sm", href: hrefOf(AppRoute.SourcesNew({ search: { integration: "planetscale" } })) },
 			["Reconnect"],
 		),
-	})
-
-/** A failed status read is not "not connected": no connect offer over a maybe-authorized org. */
-const statusFailed = (h: H, model: Model): Html =>
-	connectedIntegrationCard(h, model, {
-		integration: null,
-		brand: BRAND,
-		title: "PlanetScale",
-		badge: null,
-		summary: ["Couldn't load the PlanetScale connection status. Refresh the page to try again."],
-		actions: null,
-		contentGap: null,
 	})

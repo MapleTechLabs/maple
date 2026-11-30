@@ -223,6 +223,27 @@ const COPY = [
 	},
 ]
 
+/** Calls whose children are a control's label. */
+const LABEL_CALLS = new Set(["button", "linkButton", "menuItem", "textLink"])
+/** Option keys that hold a control's label. */
+const isLabelKey = (name) => name === "label" || name.endsWith("Label")
+
+/** A string that is a control's label: a label call's child, or a `label`-style option. */
+const isControlLabel = (node) => {
+	const parent = node.parent
+	if (parent?.type === "Property" && parent.value === node && parent.key.type === "Identifier")
+		return isLabelKey(parent.key.name)
+	const call = parent?.type === "ArrayExpression" ? parent.parent : undefined
+	return (
+		call?.type === "CallExpression" &&
+		call.callee.type === "Identifier" &&
+		LABEL_CALLS.has(call.callee.name)
+	)
+}
+
+/** A control labelled with the word Retry ("Retry sync"); field names like "Retry policy" are text, not controls. */
+const RETRY_LABEL = /\bRetry\b(?!ing)/
+
 const uiCopy = ratcheted("ui-copy", {
 	description: "UI copy follows docs/design-rules.md.",
 	message: '"{{text}}" breaks a copy rule. Write {{fix}} (docs/design-rules.md, Copy).',
@@ -230,6 +251,11 @@ const uiCopy = ratcheted("ui-copy", {
 		const check = (node, text) => {
 			const rule = COPY.find(({ pattern }) => pattern.test(text))
 			if (rule !== undefined) push(node, { text: text.slice(0, 60), fix: rule.fix })
+			else if (RETRY_LABEL.test(text) && isControlLabel(node))
+				push(node, {
+					text: text.slice(0, 60),
+					fix: '"Try again" (or "{verb} again"), the kit error-state\'s label',
+				})
 		}
 		return {
 			Literal(node) {
@@ -300,6 +326,27 @@ const emptyCopy = ratcheted("empty-copy", {
 			},
 		}
 	},
+})
+
+/** The text a call's children array starts with, when its first child is a string. */
+const leadingText = (node) => {
+	const first = node?.type === "ArrayExpression" ? node.elements[0] : undefined
+	if (first?.type === "Literal" && typeof first.value === "string") return first.value
+	if (first?.type === "TemplateLiteral") return first.quasis[0]?.value.cooked ?? ""
+	return undefined
+}
+
+const failureNotEmpty = ratcheted("failure-not-empty", {
+	description: "A failed load is an error state, not an empty message.",
+	message:
+		'"{{text}}" is a failure drawn as an empty message, with no Try again. Use `errorState` (ui/error-state), `variant: "quiet"` for one line, with the page\'s retry Message.',
+	collect: (_context, push) => ({
+		CallExpression(node) {
+			if (node.callee.type !== "Identifier" || node.callee.name !== "emptyMessage") return
+			const text = node.arguments.map(leadingText).find((value) => value !== undefined)
+			if (text !== undefined && /^Couldn['’]t\b/.test(text)) push(node, { text: text.slice(0, 60) })
+		},
+	}),
 })
 
 const tokenRatchet = (name, description, message, isBad) =>
@@ -420,6 +467,7 @@ const oneStepTrail = {
 
 export const consistencyRules = {
 	"empty-copy": emptyCopy,
+	"failure-not-empty": failureNotEmpty,
 	"kit-class-layout-only": kitClassLayoutOnly,
 	"no-arbitrary-z": noArbitraryZ,
 	"no-handrolled-kit-look": noHandrolledKitLook,

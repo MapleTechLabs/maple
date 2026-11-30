@@ -200,7 +200,7 @@ describe("alerts hub, Uptime tab", () => {
 			{ update: pageUpdate, view },
 			given(withMonitors([])),
 			expectView(text("No uptime checks yet")).toExist(),
-			expectView(role("link", { name: "New uptime check" })).toHaveAttr("href", "/alerts/uptime/new"),
+			expectView(role("link", { name: "New monitor" })).toHaveAttr("href", "/alerts/uptime/new"),
 		)
 	})
 
@@ -211,8 +211,8 @@ describe("alerts hub, Uptime tab", () => {
 			{ update: pageUpdate, view },
 			given(asMember(withMonitors([]))),
 			expectView(text("No uptime checks yet")).toExist(),
-			expectView(role("link", { name: "New uptime check" })).not.toExist(),
-			expectView(role("button", { name: "New uptime check" })).toBeDisabled(),
+			expectView(role("link", { name: "New monitor" })).not.toExist(),
+			expectView(role("button", { name: "New monitor" })).toBeDisabled(),
 			expectView(role("group", { name: Policy.denialFor("uptime_monitors:manage").message })).toExist(),
 		)
 		scene(
@@ -229,7 +229,7 @@ describe("alerts hub, Uptime tab", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(asUptimeOnly(withMonitors([]))),
-			expectView(role("link", { name: "New uptime check" })).toHaveAttr("href", "/alerts/uptime/new"),
+			expectView(role("link", { name: "New monitor" })).toHaveAttr("href", "/alerts/uptime/new"),
 		)
 		const listed = asUptimeOnly(withMonitors(THREE))
 		const menuId = monitorMenuId(httpMonitor().id)
@@ -258,7 +258,7 @@ describe("alerts hub, Uptime tab", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(asAlertsOnly(withMonitors([]))),
-			expectView(role("link", { name: "New uptime check" })).not.toExist(),
+			expectView(role("link", { name: "New monitor" })).not.toExist(),
 			expectView(role("group", { name: Policy.denialFor("uptime_monitors:manage").message })).toExist(),
 		)
 		scene(
@@ -392,8 +392,8 @@ describe("alerts hub, Uptime tab", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(withMonitors([])),
-			expectView(role("link", { name: "New monitor" })).not.toExist(),
-			expectView(role("link", { name: "New uptime check" })).toExist(),
+			expectView(text("No uptime checks yet")).toExist(),
+			expectView(role("link", { name: "New monitor" })).toExist(),
 		)
 		const asMember = pageUpdate(
 			withMonitors(THREE),

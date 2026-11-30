@@ -263,7 +263,11 @@ const projectsTable = (h: H, model: Model, status: SupabaseIntegrationStatus, ti
 			columnHead(h, { label: "Drain", width: "w-20", align: "right" }),
 		],
 		status.projects.length === 0
-			? [dataTableEmpty(h, ["No projects in this organization yet. Sync after creating one."])]
+			? [
+					dataTableEmpty(h, ["No projects in this organization yet"], {
+						description: "Sync after creating one.",
+					}),
+				]
 			: Arr.map(status.projects, (project) => projectRow(h, model, project, timeZone)),
 	)
 

@@ -171,7 +171,7 @@ const importedList = (
 			}),
 	)
 	return imported.length === 0
-		? typography(h, { size: "xs", tone: "muted", as: "p" }, ["No properties are imported yet."])
+		? typography(h, { size: "xs", tone: "muted", as: "p" }, ["No properties are imported yet"])
 		: list(imported)
 }
 

@@ -23,6 +23,7 @@ export const Message = defineMessageUnion({
 	CompletedFetchEscalation: result(Schema.NullOr(Escalation)),
 	ClickedPrimary: {},
 	ClickedRetrySync: {},
+	ClickedRetryEscalation: {},
 	CompletedResolve: { result: Schema.Result(Schema.Void, LoadFailure) },
 	CompletedRestart: { result: Schema.Result(Schema.Void, LoadFailure) },
 	ClickedFollowUp: {},

@@ -5,7 +5,7 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import { badge } from "@maple/views/ui/display"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
@@ -17,7 +17,7 @@ import { searchInput } from "@maple/views/ui/search-input"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { ROW_LINK_LIFT, rowLink } from "@maple/views/ui/table"
-import { emptyActions, filteredEmpty } from "@maple/views/ui/signal-empty-state"
+import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { listToolbar, toolbarStat } from "../../kit/list-toolbar"
 import { monitorHref, newMonitorHref } from "../../kit/uptime/commands"
 import {
@@ -70,28 +70,23 @@ const isKindFilter = (value: string): value is UptimeKindFilter =>
 	Arr.some(KIND_FILTERS, (kind) => kind.value === value)
 
 const uptimeEmptyState = (h: H, model: Model, serviceName: string | undefined): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "GlobeIcon", { size: 18 })]),
-				emptyTitle(h, ["No uptime checks yet"]),
-				emptyDescription(h, [
-					"Maple checks a URL, port or DNS record from outside on a schedule, or waits for your cron job to ping it. Each check is a trace, and a failing one opens an incident.",
-				]),
-			]),
-			emptyActions(h, [
-				gatedLinkButton(
-					h,
-					model,
-					"uptime_monitors:manage",
-					{ size: "sm", href: newMonitorHref({ serviceName }) },
-					[icon(h, "PlusIcon"), "New uptime check"],
-				),
-			]),
+	listEmpty(h, {
+		icon: "GlobeIcon",
+		title: "No uptime checks yet",
+		description: [
+			"Maple checks a URL, port or DNS record from outside on a schedule, or waits for your cron job to ping it. Each check is a trace, and a failing one opens an incident.",
 		],
-		"py-12",
-	)
+		actions: [
+			gatedLinkButton(
+				h,
+				model,
+				"uptime_monitors:manage",
+				{ size: "sm", href: newMonitorHref({ serviceName }) },
+				[icon(h, "PlusIcon"), "New monitor"],
+			),
+		],
+		docs: "uptimeChecks",
+	})
 
 /** The window's figures as the toolbar readout: the total, what is down now and the recent uptime. */
 const readout = (h: H, monitors: ReadonlyArray<UptimeMonitor>): ReadonlyArray<Html> => {

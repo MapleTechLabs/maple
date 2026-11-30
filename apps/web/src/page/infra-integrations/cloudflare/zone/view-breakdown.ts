@@ -14,6 +14,8 @@ import { listFooter } from "@maple/views/ui/list-footer"
 import { panel, panelHeader, panelTitle } from "@maple/views/ui/panel"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { skeleton } from "@maple/views/ui/skeleton"
+import { errorState } from "@maple/views/ui/error-state"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { columnHead, dataTable, dataTableEmpty } from "../../../kit/data-table"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import type { BreakdownTotal, ZoneBreakdown } from "../data"
@@ -286,17 +288,35 @@ const stored = (
 	return AsyncData.match(model.breakdown.data, {
 		onIdle: () => storedSkeleton(h),
 		onLoading: () => storedSkeleton(h),
-		onFailure: () => breakdownError(h, dimension),
-		onStale: () => breakdownError(h, dimension),
+		onFailure: (failure) => breakdownError(h, dimension, failure),
+		onStale: ({ error }) => breakdownError(h, dimension, error),
 		onSuccess: (data) => body(data, false),
 		onRefreshing: (data) => body(data, true),
 	})
 }
 
-const breakdownError = (h: H, dimension: DimensionDef): Html =>
-	h.p(
-		[h.Class("px-3 pb-3 font-mono text-2xs text-muted-foreground")],
-		["Couldn't load the ", Str.toLowerCase(dimension.column), " breakdown."],
+const breakdownError = (h: H, dimension: DimensionDef, failure: LoadFailure): Html =>
+	errorState(h, {
+		failure,
+		title: `Couldn't load the ${Str.toLowerCase(dimension.column)} breakdown`,
+		variant: "quiet",
+		onRetry: Message.ClickedRetryBreakdown(),
+		className: "px-3 pb-3",
+	})
+
+const liveError = (h: H, model: Model, dimension: DimensionDef, liveMeta: Html, failure: LoadFailure): Html =>
+	h.div(
+		[],
+		[
+			toolbar(h, model, dimension, 0, liveMeta),
+			errorState(h, {
+				failure,
+				title: "Couldn't reach Cloudflare's analytics API for this zone",
+				variant: "quiet",
+				onRetry: Message.ClickedRetryLiveTraffic(),
+				className: "px-3 pb-3",
+			}),
+		],
 	)
 
 const live = (h: H, model: Model, dimension: DimensionDef): Html => {
@@ -304,27 +324,11 @@ const live = (h: H, model: Model, dimension: DimensionDef): Html => {
 	const liveMeta = typography(h, { size: "3xs", tone: "muted", mono: true }, [
 		"Live from Cloudflare · no history",
 	])
-	const note = (text: ReadonlyArray<string>) =>
-		h.p([h.Class("px-3 pb-3 font-mono text-2xs text-muted-foreground")], text)
 	return AsyncData.match(model.liveTraffic.data, {
 		onIdle: () => liveLoading(h, model, dimension, liveMeta),
 		onLoading: () => liveLoading(h, model, dimension, liveMeta),
-		onFailure: () =>
-			h.div(
-				[],
-				[
-					toolbar(h, model, dimension, 0, liveMeta),
-					note(["Couldn't reach Cloudflare's analytics API for this zone right now"]),
-				],
-			),
-		onStale: () =>
-			h.div(
-				[],
-				[
-					toolbar(h, model, dimension, 0, liveMeta),
-					note(["Couldn't reach Cloudflare's analytics API for this zone right now"]),
-				],
-			),
+		onFailure: (failure) => liveError(h, model, dimension, liveMeta, failure),
+		onStale: ({ error }) => liveError(h, model, dimension, liveMeta, error),
 		onSuccess: (data) => liveBody(h, model, dimension, data, false, query, liveMeta),
 		onRefreshing: (data) => liveBody(h, model, dimension, data, true, query, liveMeta),
 	})

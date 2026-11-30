@@ -10,7 +10,8 @@ import {
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Result, Schema } from "effect"
-import { expect as expectView, given, role, scene, text, withViewInputs } from "foldkit/scene"
+import { Command, expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
+import { MountNetworkAutoRetry } from "@maple/views/ui/error-state"
 import { describe, expect, test } from "vitest"
 import {
 	budgetDestinationsOf,
@@ -22,7 +23,7 @@ import { AppRoute } from "../../../route"
 import type { CostBudgetNewSearch } from "../../../route/search"
 import { type PageContext, PageOutMessage } from "../../contract"
 import { budgetsHref } from "../kit/budget-format"
-import { SaveBudget } from "./command"
+import { FetchBudgetFormOptions, SaveBudget } from "./command"
 import { formIssues, scopeItemOf, scopeItemValue, wirePayload } from "./derive"
 import { Message, type Model } from "./model"
 import { enter, update } from "./update"
@@ -292,6 +293,14 @@ describe("cost budget editor", () => {
 			expectView(text("Couldn't read the org's spend")).toExist(),
 			expectView(text(/The currency is a guess \(USD\)/u)).toExist(),
 			expectView(create).toBeEnabled(),
+			// The error state retries a transient failure on its own, as it does on every page.
+			Mount.resolve(
+				MountNetworkAutoRetry({ retryKey: JSON.stringify(Message.ClickedRetryOptions()) }),
+				Message.ClickedRetryOptions(),
+			),
+			Command.resolve(FetchBudgetFormOptions(), options()),
+			Mount.expectEnded(MountNetworkAutoRetry),
+			expectView(text("Couldn't read the org's spend")).toBeAbsent(),
 		)
 		const retried = pageUpdate(failed, Message.ClickedRetryOptions())
 		expect(names(retried.commands)).toContain("FetchCostBudgetFormOptions")
