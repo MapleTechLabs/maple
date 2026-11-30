@@ -8,7 +8,7 @@ import { defineMessageUnion } from "foldkit/message"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SecurityCloudFindingSearch, SecurityCloudSearch } from "../../../route/search"
-import { laterPagesFields } from "../../kit/infinite-pages"
+import { laterPagesFields } from "@maple/views/data/infinite-pages"
 
 // `/security/cloud` and `/security/cloud/finding` as one page instance: the AWS and Google Cloud
 // findings list under the URL's filters, and one finding's detail. Both read the overview that

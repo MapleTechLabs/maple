@@ -1,5 +1,5 @@
 import { OrgId } from "@maple/domain"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { describe, expect, test } from "vitest"
 import type { PageContext } from "../../contract"
 import { CaretMessage } from "../../kit/where-autocomplete"
@@ -7,7 +7,8 @@ import { WhereFieldMessage } from "../../kit/where-field"
 import { autocompleteOf } from "../../kit/where-field-update"
 import { specOf } from "./advanced"
 import { ADVANCED_FIELD_ID } from "./advanced-model"
-import { chipId, listInput, logFilterChips, type Search, volumeInput } from "./derive"
+import type { Search } from "./derive"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { init, routeChanged, update } from "./update"
@@ -15,7 +16,15 @@ import { init, routeChanged, update } from "./update"
 const orgId = Schema.decodeSync(OrgId)("org_acme")
 const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
 const window = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
+const later = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:05:00" }
 const anchor = { left: 0, top: 0, bottom: 40, width: 300, viewportHeight: 800 }
+const ex = (message: LogsExplorer.Message) => Message.GotExplorerMessage({ message })
+
+/** The first command of `name` in a step's commands. */
+const commandNamed = (
+	commands: ReadonlyArray<{ readonly name: string; readonly args?: Record<string, unknown> }> | undefined,
+	name: string,
+) => Option.getOrUndefined(Arr.findFirst(commands ?? [], (command) => command.name === name))
 
 const pageUpdate = (model: Model, message: Message) => update(model, message, context)
 const names = (commands: ReadonlyArray<{ readonly name: string }> | undefined) =>
@@ -90,11 +99,14 @@ describe("logs advanced filter", () => {
 		expect(search.whereClause).toContain("attr.http.route")
 
 		const routed = routeChanged(applied.model, { search }, context)
-		expect(names(routed.commands)).toContain("FetchLogsFirstPage")
-		const input = listInput(routed.model.search, window, null)
-		expect(input.severities).toEqual(["ERROR"])
-		expect(input.attributeFilters).toEqual([{ key: "http.route", value: "/api", mode: "contains" }])
-		expect(input.resourceAttributeFilters).toEqual([{ key: "k8s.pod.name", mode: "exists" }])
+		const list = commandNamed(routed.commands, "FetchLogsFirstPage")
+		expect(list?.args?.["request"]).toMatchObject({
+			filters: {
+				severities: ["ERROR"],
+				attributeFilters: [{ key: "http.route", value: "/api", mode: "contains" }],
+				resourceAttributeFilters: [{ key: "k8s.pod.name", mode: "exists" }],
+			},
+		})
 	})
 
 	test("Enter with no suggestion open applies the filter", () => {
@@ -110,7 +122,7 @@ describe("logs advanced filter", () => {
 			}),
 		)
 		expect(searchOf(entered).search).toBe("timeout")
-		expect(entered.model.searchText).toBe("timeout")
+		expect(entered.model.explorer.searchText).toBe("timeout")
 	})
 
 	test("an attribute chip removes only its own predicate; the panel's clear drops the clause", () => {
@@ -121,10 +133,10 @@ describe("logs advanced filter", () => {
 				{ key: "b", value: "2", negated: true },
 			],
 		})
-		const chip = Arr.findFirst(logFilterChips(model.search), (c) => c.label === "b")
-		if (chip._tag === "None") throw new Error("no chip")
-		expect(chip.value.negated).toBe(true)
-		const removed = searchOf(pageUpdate(model, Message.RemovedFilterChip({ chipId: chipId(chip.value) })))
+		// The second clause predicate's chip, by its index in `attributeFilters`.
+		const removed = searchOf(
+			pageUpdate(model, ex(LogsExplorer.Message.RemovedFilterChip({ chipId: "attributeFilters:1" }))),
+		)
 		expect(removed.attributeFilters).toEqual([{ key: "a", value: "1" }])
 		// The clause no longer describes the list, so its panel goes with the chip.
 		expect(removed.whereClause).toBeUndefined()
@@ -135,22 +147,28 @@ describe("logs advanced filter", () => {
 	})
 
 	test("the volume chart matches environment and namespace the way the list does", () => {
-		const search = { deploymentEnvs: ["prod"], deploymentEnvMatchMode: "contains" as const }
-		expect(volumeInput(search, window, 300, null).filters).toMatchObject({
-			environments: ["prod"],
-			deploymentEnvMatchMode: "contains",
+		const model = windowed({ deploymentEnvs: ["prod"], deploymentEnvMatchMode: "contains" })
+		const resolved = pageUpdate(
+			model,
+			Message.CompletedResolveWindow({ window: later, nowMs: 0, mode: "Load" }),
+		)
+		const volume = commandNamed(resolved.commands, LogsExplorer.Commands.FetchVolume.name)
+		expect(volume?.args?.["request"]).toMatchObject({
+			filters: { environments: ["prod"], deploymentEnvMatchMode: "contains" },
 		})
 	})
 
 	test("removing the environment chip or picking one in the sidebar drops the substring mode", () => {
 		const model = windowed({ deploymentEnvs: ["prod"], deploymentEnvMatchMode: "contains" })
-		const chip = Arr.findFirst(logFilterChips(model.search), (c) => c.param === "deploymentEnvs")
-		if (chip._tag === "None") throw new Error("no chip")
-		expect(chip.value.operator).toBe("contains")
-		const removed = searchOf(pageUpdate(model, Message.RemovedFilterChip({ chipId: chipId(chip.value) })))
+		const removed = searchOf(
+			pageUpdate(model, ex(LogsExplorer.Message.RemovedFilterChip({ chipId: "deploymentEnvs" }))),
+		)
 		expect(removed.deploymentEnvMatchMode).toBeUndefined()
 		const picked = searchOf(
-			pageUpdate(model, Message.ToggledFacetOption({ facet: "deploymentEnvs", name: "staging" })),
+			pageUpdate(
+				model,
+				ex(LogsExplorer.Message.ToggledFacetOption({ facet: "deploymentEnvs", name: "staging" })),
+			),
 		)
 		expect(picked.deploymentEnvs).toEqual(["prod", "staging"])
 		expect(picked.deploymentEnvMatchMode).toBeUndefined()

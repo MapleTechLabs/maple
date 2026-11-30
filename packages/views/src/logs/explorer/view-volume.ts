@@ -1,24 +1,25 @@
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { SEVERITY_COLORS, SEVERITY_ORDER } from "@maple/ui/lib/severity"
 import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
-import { eyebrow } from "@maple/views/ui/eyebrow"
+import { eyebrow } from "../../ui/eyebrow"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { computeBucketSeconds } from "@maple/web-data/warehouse/timeseries-utils"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import * as Chart from "@maple/views/charts/chart"
-import type { ChartSpec } from "@maple/views/charts/chart-spec"
-import { plotFrame } from "@maple/views/charts/plot-frame"
-import { chartError, chartLoading } from "@maple/views/ui/chart-state"
-import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
+import * as Chart from "../../charts/chart"
+import type { ChartSpec } from "../../charts/chart-spec"
+import { plotFrame } from "../../charts/plot-frame"
+import { chartError, chartLoading } from "../../ui/chart-state"
+import { ResolveThemeColors, resolveColor, type ThemeColors } from "../../charts/theme-colors"
+import type { LogVolumeBucket } from "../log-source"
 import { HISTOGRAM_TARGET_POINTS, volumeSeriesKeys, volumeTotal } from "./derive"
 import { Message } from "./message"
-import type { Model, VolumeBrush, VolumeBucket } from "./model"
-import { bucketTooltipBody } from "@maple/views/charts/bucket-tooltip"
-import { typography } from "@maple/views/ui/typography"
-import { hstack, vstack } from "@maple/views/ui/stack"
+import type { Model, VolumeBrush } from "./model"
+import { bucketTooltipBody } from "../../charts/bucket-tooltip"
+import { typography } from "../../ui/typography"
+import { hstack, vstack } from "../../ui/stack"
 
 /** The strip is a scrubber above the list, not a chart in its own right. */
 export const LOGS_VOLUME_CHART_HEIGHT = 120
@@ -33,7 +34,7 @@ export const VOLUME_THEME_TOKENS = [
 const severityToken = (key: string) => SEVERITY_COLORS[Str.toUpperCase(key)] ?? FALLBACK_SEVERITY_TOKEN
 
 const volumeSpec = (
-	buckets: ReadonlyArray<VolumeBucket>,
+	buckets: ReadonlyArray<LogVolumeBucket>,
 	theme: ThemeColors,
 	timeZone: string,
 	brush: VolumeBrush,
@@ -211,7 +212,17 @@ const header = (h: HtmlBuilder<Message>, total: number): Html =>
 		typography(h, { size: "xs", tone: "muted" }, ["in this window"]),
 	])
 
-export const volumeChart = (h: HtmlBuilder<Message>, model: Model, timeZone: string): Html =>
+export type VolumeInputs = Readonly<{ timeZone: string }>
+
+/** The volume strip: counts per bucket and severity; a drag across it asks the host for that window. */
+export const volumeView = Submodel.defineView<Model, Message, VolumeInputs>((model, { timeZone }, h) =>
+	h.div(
+		[h.OnMount(ResolveThemeColors({ tokens: VOLUME_THEME_TOKENS }))],
+		[volumeChart(h, model, timeZone)],
+	),
+)
+
+const volumeChart = (h: HtmlBuilder<Message>, model: Model, timeZone: string): Html =>
 	AsyncData.matchData(model.volume.data, {
 		onEmpty: () => chartLoading(h, { variant: "bar", height: LOGS_VOLUME_CHART_HEIGHT }),
 		onFailure: (failure) => chartError(h, { height: LOGS_VOLUME_CHART_HEIGHT }, [failure.message]),

@@ -4,20 +4,21 @@ import { button } from "@maple/views/ui/button"
 import { excludedEmptyHint } from "@maple/views/ui/filters/excluded-empty-hint"
 import { docsLink, signalEmptyState } from "../../kit/signal-empty-state"
 import { presenceOf } from "@maple/views/data/signal-presence"
-import { type LogFilterChip, logFilterChips } from "./derive"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { toolbar } from "./view-toolbar"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { vstack } from "@maple/views/ui/stack"
 
 const exclusionsHint = (h: HtmlBuilder<Message>, model: Model): Html | null =>
 	excludedEmptyHint(h, {
-		excluded: Arr.flatMap(
-			Arr.filter(logFilterChips(model.search), (chip) => chip.negated),
-			(chip: LogFilterChip) => chip.values,
-		),
+		excluded: Arr.flatten([
+			model.search.excludedServices ?? [],
+			model.search.excludedSeverities ?? [],
+			model.search.excludedDeploymentEnvs ?? [],
+			model.search.excludedNamespaces ?? [],
+		]),
 		onClear: Message.ClickedClearExclusions(),
 		className: "max-w-lg",
 	})
@@ -91,13 +92,10 @@ const searchEmpty = (h: HtmlBuilder<Message>, model: Model): Html => {
 /** Unfiltered and the org never sent logs: the setup state is the answer, whatever the list says. */
 export const isNeverReceived = (model: Model): boolean =>
 	presenceOf(model.presence, "logs").status === "absent" &&
-	!model.search.search &&
-	!model.search.traceId &&
-	logFilterChips(model.search).length === 0
+	!LogsExplorer.hasActiveFilters(LogsExplorer.logsQueryOf(model.search))
 
 export const emptyState = (h: HtmlBuilder<Message>, model: Model, timeZone: string): Html =>
 	vstack(h, { gap: "4", grow: true, className: "min-h-0" }, [
-		toolbar(h, model),
 		model.search.search || model.search.traceId
 			? searchEmpty(h, model)
 			: h.div(
@@ -108,8 +106,8 @@ export const emptyState = (h: HtmlBuilder<Message>, model: Model, timeZone: stri
 							presence: presenceOf(model.presence, "logs"),
 							nowMs: model.nowMs,
 							timeZone,
-							isFiltered: logFilterChips(model.search).length > 0,
-							onClearFilters: Message.ClickedClearFilterChips(),
+							isFiltered: LogsExplorer.hasActiveFilters(LogsExplorer.logsQueryOf(model.search)),
+							onClearFilters: Message.ClickedClearFilters(),
 							onWidenRange: canWidenTimeRange(model.search, "")
 								? Message.ClickedWidenRange()
 								: undefined,

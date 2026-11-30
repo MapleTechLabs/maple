@@ -1,83 +1,36 @@
-import { ChartEnvMessages } from "@maple/views/charts/chart-env"
 import { RequestMode } from "@maple/views/data/keyed"
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
-import * as Chart from "@maple/views/charts/chart"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { TimeWindow } from "../../../data/time-range"
-import * as FilterSections from "@maple/views/ui/filters/filter-sections"
-import * as LogsStream from "@maple/views/ui/logs/logs-stream"
-import * as Menu from "@maple/views/ui/menu"
-import * as Popover from "@maple/views/ui/popover"
-import * as Tooltip from "@maple/views/ui/tooltip"
-import * as LogDetail from "@maple/views/logs/log-sheet"
-import * as InfraCorrelation from "../../kit/infra-correlation"
 import { SignalPresences } from "@maple/views/data/signal-presence"
+import * as Dialog from "@maple/views/ui/dialog"
+import * as Menu from "@maple/views/ui/menu"
+import { TimeWindow } from "../../../data/time-range"
+import { LookupNames } from "../../kit/autocomplete-lookups"
+import * as InfraCorrelation from "../../kit/infra-correlation"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
-import * as Dialog from "@maple/views/ui/dialog"
-import { LookupNames } from "../../kit/autocomplete-lookups"
 import { WhereFieldMessage } from "../../kit/where-field"
-import { Density } from "@maple/views/ui/logs/viewer"
-import { AttributeKey, LogsFacets, LogsPage, VolumeBucket } from "./model"
-
-/** The sidebar's facets, by their include param. */
-export const Facet = Schema.Literals(["severities", "deploymentEnvs", "namespaces", "services"])
-export type Facet = typeof Facet.Type
-
-const result = <A extends Schema.Top>(schema: A) => ({
-	key: Schema.String,
-	result: Schema.Result(schema, LoadFailure),
-})
 
 export const Message = defineMessageUnion({
 	CompletedResolveWindow: { window: TimeWindow, nowMs: Schema.Number, mode: RequestMode },
-	CompletedFetchFirstPage: result(LogsPage),
-	CompletedFetchNextPage: { generation: Schema.Number, ...result(LogsPage) },
-	CompletedFetchFacets: result(LogsFacets),
-	CompletedFetchVolume: result(Schema.Array(VolumeBucket)),
-	CompletedFetchAttributeKeys: result(Schema.Array(AttributeKey)),
-	CompletedReadPreferences: { wrap: Schema.Boolean, density: Density, locale: Schema.String },
-	CompletedSavePreference: {},
-	...ChartEnvMessages,
-	/** The filter sidebar mounted (inline, or in the sheet below `lg`): its facets read goes out. */
-	MountedFilterRail: {},
 	CompletedLoadSignalPresence: { result: Schema.Result(SignalPresences, LoadFailure) },
+	GotExplorerMessage: { message: LogsExplorer.Message },
 	ClickedReload: {},
-	/** "Try again" under the stream, after a later page failed. */
-	ClickedRetryNextPage: {},
 	CompletedReloadSpin: { version: Schema.Number },
 	TickedAutoRefresh: {},
 	ClickedJumpToLatest: {},
-	ClickedRetryFacets: {},
-	ToggledFacetOption: { facet: Facet, name: Schema.String },
-	ClickedOnlyFacetOption: { facet: Facet, name: Schema.String },
-	ClickedExcludeFacetOption: { facet: Facet, name: Schema.String },
-	ClickedClearAllFilters: {},
-	RemovedFilterChip: { chipId: Schema.String },
-	ClickedClearFilterChips: {},
-	ClickedClearExclusions: {},
-	ChangedSearchText: { text: Schema.String },
-	ElapsedSearchDebounce: { generation: Schema.Number },
-	ClickedWrap: {},
-	ClickedDensity: {},
 	ClickedResetTimeRange: {},
-	ClickedClearNamespacePin: {},
-	ClickedClearSearch: {},
 	ClickedWidenRange: {},
-	GotStreamMessage: { message: LogsStream.Message },
-	GotFilterSectionsMessage: { message: FilterSections.Message },
+	/** The empty state's actions. */
+	ClickedClearSearch: {},
+	ClickedClearFilters: {},
+	ClickedClearExclusions: {},
 	GotTimePickerMessage: { message: TimeRangePicker.Message },
 	GotRefreshMenuMessage: { message: Menu.Message },
 	GotSavedViewsMessage: { message: SavedViews.Message },
-	GotToolbarTooltipMessage: { message: Tooltip.Message },
-	GotColumnsPopoverMessage: { message: Popover.Message },
-	GotSearchHelpMessage: { message: Popover.Message },
-	GotDetailMessage: { message: LogDetail.Message },
 	GotDetailInfraMessage: { message: InfraCorrelation.Message },
-	ToggledColumn: { key: Schema.String },
-	GotVolumeChartMessage: { message: Chart.Message },
-	PressedVolumeChart: {},
 	/** The Advanced filter button, or `F` while nothing has focus. */
 	ClickedAdvancedFilter: {},
 	GotAdvancedDialogMessage: { message: Dialog.Message },
@@ -87,8 +40,6 @@ export const Message = defineMessageUnion({
 	ClickedClearAdvanced: {},
 	/** The applied clause panel's clear button. */
 	ClickedClearWhereClause: {},
-	CompletedFetchResourceKeys: result(LookupNames),
-	ReleasedVolumeChart: {},
-	LeftVolumeChart: {},
+	CompletedFetchResourceKeys: { key: Schema.String, result: Schema.Result(LookupNames, LoadFailure) },
 })
 export type Message = typeof Message.Type

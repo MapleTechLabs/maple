@@ -4,9 +4,9 @@ import {
 	type AttributeFilterEntry,
 	type AttributeMaps,
 	parseFilterClauses,
-} from "../kit/where-clause-filters"
+} from "@maple/views/lib/where-clause-filters"
 
-export { type AttributeFilterEntry, formatAttributeClause } from "../kit/where-clause-filters"
+export { type AttributeFilterEntry, formatAttributeClause } from "@maple/views/lib/where-clause-filters"
 
 export interface TracesSearchLike {
 	services?: string[]

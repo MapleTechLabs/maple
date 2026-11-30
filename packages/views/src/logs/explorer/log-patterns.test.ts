@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { clusterLogPatterns } from "@maple/query-engine/observability"
-import { patternSearchTerm, rankCounts, severityBreakdown, splitTemplate } from "./log-patterns"
+import {
+	patternSearchTerm,
+	rankCounts,
+	severityBreakdown,
+	splitTemplate,
+} from "@maple/views/logs/explorer/log-patterns"
 import { Array as Arr } from "effect"
 
 describe("splitTemplate", () => {

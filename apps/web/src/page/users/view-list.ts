@@ -30,7 +30,7 @@ import {
 	toolTableHead,
 	toolTableRow,
 } from "../kit/tools/table"
-import { pinnedNamespaceNotice } from "../kit/pinned-namespace-notice"
+import { pinnedNamespaceNotice } from "@maple/views/ui/filters/pinned-namespace-notice"
 import { listToolbar } from "../kit/list-toolbar"
 import { listRelativeTime } from "../kit/relative-time"
 import { statRail, statRailItem, statRailItemSkeleton } from "../kit/stat-rail"

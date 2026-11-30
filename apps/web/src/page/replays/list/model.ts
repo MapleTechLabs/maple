@@ -8,7 +8,7 @@ import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import { SessionRow } from "../kit/session-row"
 import { VirtualWindow } from "../kit/virtualize"
-import { laterPagesFields } from "../../kit/infinite-pages"
+import { laterPagesFields } from "@maple/views/data/infinite-pages"
 
 // The `/replays` list.
 
