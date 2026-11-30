@@ -115,6 +115,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Traces",
+			description: "Requests as they move through your services, one row per trace.",
 			width: "full",
 			filters: railSlot(railAt, [h, railOf(model), pinnedNamespace, inputs.isBelowLg === true]),
 			actions: actionsSlot(actions, [h, actionsOf(model)]),

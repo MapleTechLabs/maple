@@ -89,7 +89,7 @@ const uptimeEmptyState = (h: H, model: Model, serviceName: string | undefined): 
 					model,
 					"uptime_monitors:manage",
 					{ size: "sm", href: newMonitorHref({ serviceName }) },
-					[icon(h, "PlusIcon"), "New uptime check"],
+					[icon(h, "PlusIcon"), "New monitor"],
 				),
 			]),
 		],

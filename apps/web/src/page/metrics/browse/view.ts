@@ -216,15 +216,27 @@ const tableArea = (h: H, model: Model, timeZone: string): Html =>
 				: metricsTable(h, model, rows, AsyncData.isRefreshing(model.table.data), timeZone),
 	})
 
+const METRICS_DESCRIPTION =
+	"Every metric your services and collectors report, with its type and when it was last seen."
+
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	h.div(
 		[h.Class("contents"), h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS }))],
 		[
-			dashboardPage(h, { title: "Metrics", actions: actions(h, model), sticky: filters(h, model) }, [
-				(model.search.view ?? "grid") === "grid"
-					? gridArea(h, model, inputs.context.orgId, inputs.context.timeZone)
-					: tableArea(h, model, inputs.context.timeZone),
-			]),
+			dashboardPage(
+				h,
+				{
+					title: "Metrics",
+					description: METRICS_DESCRIPTION,
+					actions: actions(h, model),
+					sticky: filters(h, model),
+				},
+				[
+					(model.search.view ?? "grid") === "grid"
+						? gridArea(h, model, inputs.context.orgId, inputs.context.timeZone)
+						: tableArea(h, model, inputs.context.timeZone),
+				],
+			),
 		],
 	),
 )

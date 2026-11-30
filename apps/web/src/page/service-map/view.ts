@@ -231,31 +231,42 @@ const mapArea = (h: H, model: Model, inputs: PageViewInputs): Html =>
 		},
 	})
 
+const MAP_DESCRIPTION = "Your services and the calls between them, built from traces."
+
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	h.div(
 		[h.Class("contents"), h.OnMount(ResolveThemeColors({ tokens: DB_CHART_TOKENS }))],
 		[
-			dashboardPage(h, { title: "Service map", width: "full", actions: headerActions(h, model) }, [
-				Option.match(AsyncData.getError(model.facets.data), {
-					onSome: (failure) =>
-						errorState(h, {
-							failure,
-							title: "Couldn't load the service map",
-							onRetry: Message.ClickedRetryFacets(),
-						}),
-					onNone: () =>
-						h.div(
-							[h.Class("contents")],
-							[
-								...dbEdgesTimedOutNotice(h, model),
-								h.div(
-									[h.Class("-mx-4 -mb-4 h-[calc(100vh-9rem)]")],
-									[mapArea(h, model, inputs)],
-								),
-							],
-						),
-				}),
-			]),
+			dashboardPage(
+				h,
+				{
+					title: "Service map",
+					description: MAP_DESCRIPTION,
+					width: "full",
+					actions: headerActions(h, model),
+				},
+				[
+					Option.match(AsyncData.getError(model.facets.data), {
+						onSome: (failure) =>
+							errorState(h, {
+								failure,
+								title: "Couldn't load the service map",
+								onRetry: Message.ClickedRetryFacets(),
+							}),
+						onNone: () =>
+							h.div(
+								[h.Class("contents")],
+								[
+									...dbEdgesTimedOutNotice(h, model),
+									h.div(
+										[h.Class("-mx-4 -mb-4 h-[calc(100vh-9rem)]")],
+										[mapArea(h, model, inputs)],
+									),
+								],
+							),
+					}),
+				],
+			),
 		],
 	),
 )

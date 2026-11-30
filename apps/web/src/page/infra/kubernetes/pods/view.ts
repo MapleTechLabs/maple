@@ -20,7 +20,7 @@ import * as InstallModalView from "../../kit/install-modal-view"
 import { offsetPager, pageRangeLabel } from "../../kit/offset-pager"
 import { countLabel, searchToolbar, setupEmpty } from "../../kit/page-parts"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
-import { kubernetesViewTabs, pickTimeSearch } from "../../../kit/view-tabs"
+import { KUBERNETES_DESCRIPTION, kubernetesViewTabs, pickTimeSearch } from "../../../kit/view-tabs"
 import * as PeekView from "../peek/view"
 import { MountPodPeek } from "../peek-rows"
 import type { PodsPage } from "../pod-data"
@@ -247,6 +247,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: "Kubernetes",
+					description: KUBERNETES_DESCRIPTION,
+					gap: "lg",
 					actions: Frame.controls(
 						h,
 						model.frame,
@@ -257,7 +259,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					tabs: kubernetesViewTabs(h, "pods", model.search),
 					filters: filtersRail(h, model),
 				},
-				[h.div([h.Class("space-y-4")], [summaryBand(h, model), podsArea(h, model, inputs)])],
+				[summaryBand(h, model), podsArea(h, model, inputs)],
 			),
 			h.submodel({
 				slotId: "pod-peek",

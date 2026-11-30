@@ -225,6 +225,9 @@ const createKeyDialog = (h: H, model: Model): Html =>
 		viewInputs: { slotId: "mcp-create-key-popup" },
 	})
 
+/** The line under the MCP page title. */
+export const description = "Let AI agents and editors query this org's telemetry over MCP."
+
 export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) =>
 	settingsSections(h, [
 		connectSection(h, model),

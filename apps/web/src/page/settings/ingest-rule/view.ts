@@ -11,7 +11,7 @@ import { label } from "@maple/views/ui/label"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { switchControl } from "@maple/views/ui/switch"
 import type { PageViewInputs } from "../../contract"
-import { dashboardPage } from "../../kit/dashboard-page"
+import { type DashboardPageOptions, dashboardPage } from "../../kit/dashboard-page"
 import { managersOnlyPage } from "../../kit/form-section"
 import { draftProblems } from "./form"
 import { ingestionHref } from "./hrefs"
@@ -131,6 +131,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		title: model.editingId === null && !model.isBadId ? "New ingest rule" : "Edit ingest rule",
 		description: "Drop, parse or redact telemetry before Maple stores or bills it.",
 	}
+	const page = { ...header, width: "settings" } satisfies DashboardPageOptions
 	if (model.isSessionLoaded && !canManage(model))
 		return managersOnlyPage(h, {
 			header,
@@ -138,7 +139,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			back: { href: ingestionHref(), label: "Back to ingestion" },
 		})
 	if (model.isBadId)
-		return dashboardPage(h, header, [
+		return dashboardPage(h, page, [
 			alert(h, { variant: "warn" }, [
 				icon(h, "CircleWarningIcon"),
 				alertTitle(h, ["This rule does not exist"]),
@@ -146,13 +147,13 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			backLink(h),
 		])
 	if (AsyncData.isFailure(model.existing))
-		return dashboardPage(h, header, [
+		return dashboardPage(h, page, [
 			errorState(h, { failure: model.existing.error, title: "Couldn't load the rule" }),
 			backLink(h),
 		])
 	if (model.editingId !== null && !AsyncData.isSuccess(model.existing))
-		return dashboardPage(h, header, [skeleton(h, "h-10 w-full"), skeleton(h, "h-80 w-full")])
-	return dashboardPage(h, { ...header, gap: "lg" }, [
+		return dashboardPage(h, page, [skeleton(h, "h-10 w-full"), skeleton(h, "h-80 w-full")])
+	return dashboardPage(h, { ...page, gap: "lg" }, [
 		...impactPanel(h, model),
 		h.div(
 			[h.Class("grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_380px]")],

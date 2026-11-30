@@ -429,7 +429,7 @@ export const workloadPageView = (
 			dashboardPage(
 				h,
 				{
-					gap: "lg",
+					gap: "md",
 					titleContent: hero.title,
 					actions: pageTime(h, {
 						search: model.search,

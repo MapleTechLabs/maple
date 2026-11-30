@@ -91,6 +91,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				{
 					title: "Infrastructure",
 					description,
+					gap: "lg",
 					actions: Frame.controls(
 						h,
 						model.frame,
@@ -99,18 +100,13 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					),
 				},
 				[
-					h.div(
-						[h.Class("space-y-10")],
-						[
-							...(sources === null || sources.length > 0
-								? [
-										needsAttention(h, states, time, Message.ClickedRetry()),
-										sourcesTable(h, states, time, isFailureExplained),
-									]
-								: []),
-							...(missing.length > 0 ? [addSource(h, missing)] : []),
-						],
-					),
+					...(sources === null || sources.length > 0
+						? [
+								needsAttention(h, states, time, Message.ClickedRetry()),
+								sourcesTable(h, states, time, isFailureExplained),
+							]
+						: []),
+					...(missing.length > 0 ? [addSource(h, missing)] : []),
 					h.submodel({
 						slotId: "install-modal",
 						model: model.install,

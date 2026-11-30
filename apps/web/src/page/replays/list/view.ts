@@ -276,6 +276,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Replays",
+			description: "Recorded browser sessions, with the errors and requests each one hit.",
 			filters: filtersRail(h, model),
 			actions: hstack(h, { gap: "2", wrap: true }, [headerActions(h, model), timeCluster]),
 			sticky: replaysToolbar(h, {

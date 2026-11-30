@@ -266,7 +266,7 @@ export const zonePage = (h: H, model: Model, timeZone: string, options: ZonePage
 						return dashboardPage(
 							h,
 							{
-								gap: "lg",
+								gap: "md",
 								titleContent: hero.title,
 								actions:
 									headerActions.length === 0

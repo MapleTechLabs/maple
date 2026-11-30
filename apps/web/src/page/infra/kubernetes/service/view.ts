@@ -27,7 +27,7 @@ import { chartLoading } from "@maple/views/ui/chart-state"
 import { pageHero } from "../../kit/page-parts"
 import { docsLink } from "../../../kit/signal-empty-state"
 import { sectionHeading } from "../../../kit/section-heading"
-import { kubernetesViewTabs } from "../../../kit/view-tabs"
+import { KUBERNETES_DESCRIPTION, kubernetesViewTabs } from "../../../kit/view-tabs"
 import { lensRail, railState } from "../lens/rail-view"
 import type { PodRow } from "../pod-data"
 import { podTable, podTableLoading } from "../pod-table"
@@ -356,6 +356,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			dashboardPage(
 				h,
 				{
+					title: "Kubernetes",
+					description: KUBERNETES_DESCRIPTION,
 					actions: Frame.controls(
 						h,
 						model.frame,

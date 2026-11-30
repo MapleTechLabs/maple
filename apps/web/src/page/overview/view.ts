@@ -144,38 +144,46 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	return h.div(
 		[h.Class("contents"), h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS }))],
 		[
-			dashboardPage(h, { title: "Overview", actions: headerActions(h, model) }, [
-				...(model.setup === null
-					? []
-					: [
-							h.submodel({
-								slotId: "setup-checklist",
-								model: model.setup,
-								view: SetupChecklistView.view,
-								toParentMessage: (message) => Message.GotSetupMessage({ message }),
-							}),
-						]),
-				...Arr.map(failures, ({ failure, title, onRetry }) =>
-					errorState(h, { failure, title, variant: "row", onRetry, className: "mb-4" }),
-				),
-				healthOverview(h, { model, slice, nowMs }),
-				usageCards(h, model, isExplained),
-				metricsGrid(h, model, {
-					colors: model.themeColors ?? EMPTY_COLORS,
-					isChartReady: model.themeColors !== null && isChartRuntimeReady(model.chartRuntime),
-					timeZone: inputs.context.timeZone,
-					nowMs,
-					useRefinement: environments === undefined,
-					pageFailureKeys,
-				}),
-				healthList(h, {
-					model,
-					slice,
-					nowMs,
-					emptyState: servicesEmptyState(h, model, inputs.context.timeZone),
-					isNeverReceived: presenceOf(model.presence, "traces").status === "absent",
-				}),
-			]),
+			dashboardPage(
+				h,
+				{
+					title: "Overview",
+					description: "How your services are doing right now, and what changed in this window.",
+					actions: headerActions(h, model),
+				},
+				[
+					...(model.setup === null
+						? []
+						: [
+								h.submodel({
+									slotId: "setup-checklist",
+									model: model.setup,
+									view: SetupChecklistView.view,
+									toParentMessage: (message) => Message.GotSetupMessage({ message }),
+								}),
+							]),
+					...Arr.map(failures, ({ failure, title, onRetry }) =>
+						errorState(h, { failure, title, variant: "row", onRetry, className: "mb-4" }),
+					),
+					healthOverview(h, { model, slice, nowMs }),
+					usageCards(h, model, isExplained),
+					metricsGrid(h, model, {
+						colors: model.themeColors ?? EMPTY_COLORS,
+						isChartReady: model.themeColors !== null && isChartRuntimeReady(model.chartRuntime),
+						timeZone: inputs.context.timeZone,
+						nowMs,
+						useRefinement: environments === undefined,
+						pageFailureKeys,
+					}),
+					healthList(h, {
+						model,
+						slice,
+						nowMs,
+						emptyState: servicesEmptyState(h, model, inputs.context.timeZone),
+						isNeverReceived: presenceOf(model.presence, "traces").status === "absent",
+					}),
+				],
+			),
 		],
 	)
 })

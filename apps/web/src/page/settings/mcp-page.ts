@@ -1,6 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
-import { Result, Schema, Stream } from "effect"
+import { Array as Arr, Result, Schema, Stream } from "effect"
+import { absurd } from "effect/Function"
 import { Command, Submodel, Subscription } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import type { Resources } from "../../platform/resources"
@@ -11,7 +12,10 @@ import {
 	type PageSubscriptionInput,
 	type PageViewInputs,
 } from "../contract"
+import { AppRoute, hrefOf } from "../../route"
 import { dashboardPage } from "../kit/dashboard-page"
+import { type NavShellSection, navShell } from "../kit/nav-shell"
+import { settingsTabLabels, visibleSections } from "./nav"
 import { FetchSettingsSession, ReadSettingsClock } from "./command"
 import { Message as SettingsMessage } from "./message"
 import * as McpMessage from "./mcp/message"
@@ -74,16 +78,49 @@ const update = (model: Model, message: Message, _context: PageContext): Return =
 		},
 	})
 
-const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
-	dashboardPage(h, {}, [
-		h.submodel({
-			slotId: "mcp-page",
-			model: model.mcp,
-			view: McpView.view,
-			toParentMessage: toMcp,
-			viewInputs: { grants: model.grants, nowMs: model.nowMs, timeZone: inputs.context.timeZone },
+/** The settings nav as links: this page does not read the org flags, so data rows it can't confirm stay hidden. */
+const settingsNav = (grants: ReadonlyArray<Policy.Permission>): ReadonlyArray<NavShellSection<never>> =>
+	Arr.map(
+		visibleSections({
+			isClerk: isClerkAuthEnabled,
+			grants,
+			canAccessDataPlatform: false,
+			hasDataSources: false,
 		}),
-	]),
+		(section) => ({
+			...section,
+			items: Arr.map(section.items, (row) =>
+				row.kind === "link"
+					? row
+					: {
+							...row,
+							kind: "link" as const,
+							href: hrefOf(AppRoute.Settings({ search: { tab: row.id } })),
+						},
+			),
+		}),
+	)
+
+const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
+	dashboardPage(
+		h,
+		{
+			title: settingsTabLabels.mcp,
+			description: McpView.description,
+			width: "settings",
+			filtersLabel: "Settings",
+			filters: navShell(h, settingsNav(model.grants), "mcp", absurd<Message>),
+		},
+		[
+			h.submodel({
+				slotId: "mcp-page",
+				model: model.mcp,
+				view: McpView.view,
+				toParentMessage: toMcp,
+				viewInputs: { grants: model.grants, nowMs: model.nowMs, timeZone: inputs.context.timeZone },
+			}),
+		],
+	),
 )
 
 /** An MCP key creation preloads the `api_keys` shape. */

@@ -30,6 +30,18 @@ come from its options, and a look the options lack becomes a new variant in the 
 the kit call (`maple/no-handrolled-kit-look`). A class string repeated across 3+ page files is counted in `scripts/ui-class-patterns.json` and may
 only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CLAUDE.md`.
 
+## Page layout
+
+- A hub or list page names itself through `dashboardPage`: a `title` and a one-line `description`, a
+  plain sentence saying what the page shows. Counts can join it; no custom subtitle under the title.
+- The body's spacing is the `gap` option: `lg` on hubs and lists, `md` on detail pages. No
+  `space-y-*` or gap wrapper around the top-level blocks in its place.
+- Width: `settings` for settings pages and their sub-pages, `full` for a canvas, the default for the rest.
+- Search, filters and view switches above a list are `listToolbar`: view switches lead, search and
+  filters trail.
+- The primary "New X" button sits in the header actions once rows exist, and in the empty state
+  before; never both, and never as a row inside the list.
+
 ## Bars and sheets
 
 - A form, editor or step flow pins its actions in the kit `actionBar`: a floating card at the bottom

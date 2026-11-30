@@ -4,7 +4,6 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
 import { lockedControl } from "@maple/views/ui/locked-control"
 import { button, linkButton } from "@maple/views/ui/button"
-import { cardButton } from "@maple/views/ui/card-button"
 import {
 	empty,
 	emptyContent,
@@ -339,51 +338,6 @@ const dashboardRow = (h: H, context: RowContext, dashboard: ListDashboard, isFav
 	)
 }
 
-/** Pinned below the list so a filter can never make it read as a result. */
-const createRow = (h: H, model: Model, isReadOnly: boolean): Html =>
-	gatedControl(
-		h,
-		model,
-		"dashboards:edit",
-		(isLocked) =>
-			cardButton(
-				h,
-				{
-					onClick: Message.ClickedCreate(),
-					isDisabled: isReadOnly || isLocked,
-					className:
-						"mt-4 flex w-full shrink-0 items-center gap-3 border-dashed border-input py-3 pr-4 pl-3",
-				},
-				[
-					hstack(
-						h,
-						{ align: "center", justify: "center", as: "span", className: "size-5.5 shrink-0" },
-						[icon(h, "PlusIcon", { size: 14, className: "text-primary" })],
-					),
-					hstack(
-						h,
-						{
-							align: "baseline",
-							wrap: true,
-							shrink: true,
-							as: "span",
-							className: "grow gap-x-2.5 gap-y-0.5",
-						},
-						[
-							typography(h, { size: "sm", tone: "foreground", weight: "medium" }, [
-								"New dashboard",
-							]),
-							typography(h, { size: "2xs", tone: "muted" }, [
-								"Start blank, or pick a template already wired to metrics you send.",
-							]),
-						],
-					),
-					icon(h, "ArrowRightIcon", { size: 14, className: "text-muted-foreground shrink-0" }),
-				],
-			),
-		{ className: "w-full" },
-	)
-
 /** Templates lead, a blank canvas second. */
 const firstRunEmpty = (h: H, model: Model, isReadOnly: boolean): Html =>
 	empty(
@@ -540,7 +494,6 @@ export const listBody = (
 										dashboardRow(h, context, dashboard, false),
 									),
 								]),
-						createRow(h, model, isWriteDisabled),
 					]
 	return vstack(h, { className: "shrink-0 pb-6" }, [
 		toolbar(h, model, dashboards, sections.scoped),

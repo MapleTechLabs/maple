@@ -82,6 +82,10 @@ const kubernetesViews = (search: TimeSearch): ReadonlyArray<TabLink> => {
 	]
 }
 
+/** The Kubernetes list pages share one header line under their title. */
+export const KUBERNETES_DESCRIPTION =
+	"Nodes, pods and workloads from your clusters, with their use against requests and limits."
+
 export const kubernetesViewTabs = <M>(h: HtmlBuilder<M>, view: KubernetesView, search: TimeSearch): Html =>
 	viewTabStrip(h, "Kubernetes views", kubernetesViews(search), view)
 

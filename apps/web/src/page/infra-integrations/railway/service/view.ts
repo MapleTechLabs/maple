@@ -182,7 +182,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			dashboardPage(
 				h,
 				{
-					gap: "lg",
+					gap: "md",
 					titleContent: hero.title,
 					actions: timeControls(h, {
 						search: model.search,
