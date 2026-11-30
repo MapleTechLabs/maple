@@ -1,3 +1,4 @@
+import { cn } from "@maple/ui/lib/utils"
 import { SLO_BURN_WINDOWS_MINUTES, windowLabel } from "@maple/domain/slo"
 import { pluralize } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
@@ -123,6 +124,10 @@ const readout = (h: H, model: Model, rows: ReadonlyArray<SloListRow>): ReadonlyA
 /** "5m, 30m, 1h, 2h, 6h, 24h": every window a tier reads. */
 const BURN_WINDOWS = Arr.join(Arr.map(SLO_BURN_WINDOWS_MINUTES, windowLabel), ", ")
 
+// Below 720px of list a phone keeps the SLO, its SLI and its budget; the indicator moves under the
+// name and the burn and alerting columns drop, so the table fits without scrolling sideways.
+const WIDE_ONLY = "hidden @min-[720px]/slos:table-cell"
+
 const dash = (h: H): Html => typography(h, { size: "xs", tone: "faint" }, ["–"])
 
 const sloRow = (h: H, model: Model, row: SloListRow): Html => {
@@ -146,16 +151,25 @@ const sloRow = (h: H, model: Model, row: SloListRow): Html => {
 					typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }, [
 						scopeLine(slo),
 					]),
+					typography(
+						h,
+						{ size: "xs", tone: "muted", truncate: true, className: "@min-[720px]/slos:hidden" },
+						[`${sliLabel(slo.sli)} · ${formatTarget(slo)} over ${formatWindow(slo.window_days)}`],
+					),
 				]),
 			]),
-			tableCell(h, [
-				vstack(h, { gap: "0.5" }, [
-					typography(h, { size: "sm" }, [sliLabel(slo.sli)]),
-					typography(h, { size: "xs", tone: "muted" }, [
-						`${formatTarget(slo)} over ${formatWindow(slo.window_days)}`,
+			tableCell(
+				h,
+				[
+					vstack(h, { gap: "0.5" }, [
+						typography(h, { size: "sm" }, [sliLabel(slo.sli)]),
+						typography(h, { size: "xs", tone: "muted" }, [
+							`${formatTarget(slo)} over ${formatWindow(slo.window_days)}`,
+						]),
 					]),
-				]),
-			]),
+				],
+				WIDE_ONLY,
+			),
 			numericTableCell(h, [
 				figures === null
 					? dash(h)
@@ -174,14 +188,18 @@ const sloRow = (h: H, model: Model, row: SloListRow): Html => {
 							tone: budgetToneOf(slo, status),
 						}),
 			]),
-			numericTableCell(h, [
-				burn === null
-					? dash(h)
-					: typography(h, { size: "xs", numeric: true, tone: toneText(burnTone(slo, burn)) }, [
-							formatBurn(burn),
-						]),
-			]),
-			tableCell(h, [alertingState(h, slo, model.incidents ?? [])]),
+			numericTableCell(
+				h,
+				[
+					burn === null
+						? dash(h)
+						: typography(h, { size: "xs", numeric: true, tone: toneText(burnTone(slo, burn)) }, [
+								formatBurn(burn),
+							]),
+				],
+				WIDE_ONLY,
+			),
+			tableCell(h, [alertingState(h, slo, model.incidents ?? [])], WIDE_ONLY),
 		],
 		undefined,
 		[h.Key(slo.id)],
@@ -189,17 +207,17 @@ const sloRow = (h: H, model: Model, row: SloListRow): Html => {
 }
 
 const slosTable = (h: H, model: Model, rows: ReadonlyArray<SloListRow>): Html =>
-	table(h, { variant: "card", ariaLabel: "SLOs", className: "min-w-[760px]" }, [
+	table(h, { variant: "card", ariaLabel: "SLOs", className: "@min-[720px]/slos:min-w-[760px]" }, [
 		tableHeader(h, [
 			tableRow(h, [
 				tableHead(h, ["SLO"]),
-				tableHead(h, ["Indicator"]),
+				tableHead(h, ["Indicator"], WIDE_ONLY),
 				tableHead(h, ["Current SLI"], "text-right"),
 				tableHead(h, ["Budget left"]),
-				tableHead(h, ["Fastest burn"], "text-right", [
+				tableHead(h, ["Fastest burn"], cn("text-right", WIDE_ONLY), [
 					h.Title(`The fastest burn rate of the ${BURN_WINDOWS} windows`),
 				]),
-				tableHead(h, ["Alerting"]),
+				tableHead(h, ["Alerting"], WIDE_ONLY),
 			]),
 		]),
 		tableBody(
@@ -222,7 +240,7 @@ export const slosTab = (h: H, model: Model): Html => {
 		onSome: (rows) =>
 			rows.length === 0
 				? slosEmptyState(h, model, model.search.serviceName)
-				: vstack(h, { gap: "4" }, [
+				: vstack(h, { gap: "4", className: "@container/slos" }, [
 						listToolbar(h, { className: "pb-0", trailing: readout(h, model, rows) }),
 						slosTable(h, model, rows),
 					]),

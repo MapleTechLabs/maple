@@ -187,11 +187,24 @@ describe("profileForTurn", () => {
 			}
 		}
 		assert.property(tools, "create_dashboard")
-		// A member's turn on the same session still proposes every one of them.
+		// A member's turn proposes the changes a member may make, and not one needing more.
 		const member = appProfileFor(Policy.grantsOf(["org:member"]))
+		assert.equal(evaluatePermission(member.ruleset, "create_dashboard"), "ask")
+		assert.equal(evaluatePermission(member.ruleset, "propose_fix"), "ask")
+		assert.equal(evaluatePermission(member.ruleset, "manage_alert_destination"), "deny")
+		// An engineer holds every permission a change needs, so each one is proposed.
+		const engineer = appProfileFor(Policy.grantsOf(["org:engineer"]))
 		for (const name of MUTATING_TOOL_NAMES) {
-			assert.equal(evaluatePermission(member.ruleset, name), "ask", name)
+			assert.equal(evaluatePermission(engineer.ruleset, name), "ask", name)
 		}
+	})
+
+	it("does not propose a change the approver could not then run", () => {
+		const profile = appProfileFor(["telemetry:read", "ai:ask", "ai:act"])
+		assert.equal(evaluatePermission(profile.ruleset, "propose_fix"), "deny")
+		assert.equal(evaluatePermission(profile.ruleset, "link_pull_request"), "deny")
+		const triager = appProfileFor(["telemetry:read", "ai:ask", "ai:act", "error_issues:triage"])
+		assert.equal(evaluatePermission(triager.ruleset, "propose_fix"), "ask")
 	})
 
 	it("offers a custom role that only reads telemetry the read tools and no change at all", () => {
@@ -206,7 +219,9 @@ describe("profileForTurn", () => {
 	})
 
 	it("proposes no dashboard change to a custom role that acts through Maple AI but may not edit dashboards", () => {
-		const profile = appProfileFor(["telemetry:read", "ai:ask", "ai:act", "alerts:manage"])
+		const profile = appProfileFor(
+			Arr.filter(Policy.grantsOf(["org:engineer"]), (permission) => permission !== "dashboards:edit"),
+		)
 		for (const name of MUTATING_TOOL_NAMES) {
 			assert.equal(
 				evaluatePermission(profile.ruleset, name),

@@ -26,6 +26,7 @@ import {
 	ChatSendRequest,
 	ChatSendResponse,
 	encodeChatTurnTenant,
+	MAX_CHAT_SEND_TEXT_CHARS,
 	chatSessionKind,
 	orgIdFromChatSessionId,
 	originForTenant,
@@ -38,6 +39,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { Env } from "@maple/backend/platform/Env"
+import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { resolveChatSessionTenantContext } from "../mcp/lib/resolve-tenant"
 import type { TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -55,6 +57,8 @@ const problem = (message: string, status: number) => json({ message }, status)
 const encodeHistory = Schema.encodeUnknownSync(ChatHistoryResponse)
 const encodeSend = Schema.encodeUnknownSync(ChatSendResponse)
 const decodeSendRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(ChatSendRequest))
+/** Room for the longest allowed text JSON-escaped (6 bytes a char at worst), so the read stays bounded. */
+const MAX_SEND_BODY_BYTES = MAX_CHAT_SEND_TEXT_CHARS * 6 + 1024
 
 /**
  * A Durable Object call that did not complete.
@@ -202,10 +206,15 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 				const resolved = yield* resolveSession(request)
 				if (!resolved.ok) return resolved.failure
 				const { sessionId, tenant, stub } = resolved.session
-				const body = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
+				const body = yield* readBoundedText(request, MAX_SEND_BODY_BYTES).pipe(
+					Effect.orElseSucceed(() => ""),
+				)
 				const parsed = yield* decodeSendRequest(body).pipe(Effect.option)
 				if (parsed._tag === "None" || Str.trim(parsed.value.text) === "") {
-					return problem("A non-empty `text` is required", 400)
+					return problem(
+						`A non-empty \`text\` of at most ${MAX_CHAT_SEND_TEXT_CHARS} characters is required`,
+						400,
+					)
 				}
 
 				const messageId = yield* random.uuidV4()

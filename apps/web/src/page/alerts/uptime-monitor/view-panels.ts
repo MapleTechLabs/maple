@@ -1009,7 +1009,11 @@ const checkRows = (monitor: UptimeMonitor): ReadonlyArray<CheckRow> => {
 	)
 }
 
-const CHECK_GRID = "grid grid-cols-[130px_64px_90px_minmax(0,1fr)_80px] items-center gap-3"
+// Below 560px of panel (a phone) the error takes a line of its own under the check, so the time,
+// status, duration and trace still fit one row.
+const CHECK_GRID =
+	"grid grid-flow-row-dense grid-cols-[minmax(0,1fr)_56px_64px_72px] items-center gap-x-3 gap-y-1 @min-[560px]/checks:grid-cols-[130px_64px_90px_minmax(0,1fr)_80px]"
+const CHECK_ERROR = "col-span-4 empty:hidden @min-[560px]/checks:col-span-1 @min-[560px]/checks:empty:block"
 
 /** The window's failed checks, newest first, from their spans. */
 const failedRows = (stats: CheckStats): ReadonlyArray<CheckRow> =>
@@ -1093,7 +1097,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 		],
 		["View all checks in Traces"],
 	)
-	return panel(h, { attributes: [h.AriaLabel("Checks")] }, [
+	return panel(h, { className: "@container/checks", attributes: [h.AriaLabel("Checks")] }, [
 		panelHeader(h, {
 			title: "Checks",
 			action: hstack(h, { gap: "3", align: "center" }, [tracesLink, ...filter]),
@@ -1104,7 +1108,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 				eyebrow(h, {}, ["Time"]),
 				eyebrow(h, {}, ["Status"]),
 				eyebrow(h, {}, ["Duration"]),
-				eyebrow(h, {}, ["Error"]),
+				eyebrow(h, { className: "hidden @min-[560px]/checks:block" }, ["Error"]),
 				eyebrow(h, { className: "text-right" }, ["Trace"]),
 			],
 		),
@@ -1157,6 +1161,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 													cn(
 														typographyClass({ size: "xs", truncate: true }),
 														TONE_TEXT.crit,
+														CHECK_ERROR,
 													),
 												),
 												h.Title(row.result),

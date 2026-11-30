@@ -388,27 +388,3 @@ export function costBreakdownQuery(opts: CostBreakdownOpts) {
 		.format("JSON")
 		.route("ingest")
 }
-
-export interface CostSourceCoverageOutput {
-	readonly sourceId: string
-	/** First and last usage day stored for the source, at midnight UTC. */
-	readonly firstDate: DateTime.Utc
-	readonly lastDate: DateTime.Utc
-	readonly lastPulledAt: DateTime.Utc
-}
-
-/** The span of days each source has stored, over every pull. Params: orgId, startDate, endDate. */
-export function costSourceCoverageQuery(opts: CostFilters = {}) {
-	return from(Datasources.costDaily)
-		.select(($) => ({
-			sourceId: $.SourceId,
-			firstDate: CH.min_($.Date),
-			lastDate: CH.max_($.Date),
-			lastPulledAt: CH.max_($.IngestedAt),
-		}))
-		.where(($) => windowWhere($, opts, "startDate"))
-		.groupBy("sourceId")
-		.orderBy(["sourceId", "asc"])
-		.format("JSON")
-		.route("ingest")
-}

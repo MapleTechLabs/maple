@@ -614,10 +614,6 @@ const GetCustomChartServiceDetailInputSchema = Schema.Struct({
 
 type GetCustomChartServiceDetailInput = (typeof GetCustomChartServiceDetailInputSchema)["Encoded"]
 
-export function getCustomChartServiceDetail({ data }: { data: GetCustomChartServiceDetailInput }) {
-	return getCustomChartServiceDetailEffect({ data })
-}
-
 export function makeAllMetricsTimeseriesRequest(opts: {
 	startTime?: string
 	endTime?: string
@@ -812,43 +808,6 @@ export function buildServiceDetailPoints(
 	return fillServiceDetailPoints(points, startTime, endTime, bucketSeconds, nowMs)
 }
 
-const getCustomChartServiceDetailEffect = Effect.fn("QueryEngine.getCustomChartServiceDetail")(function* ({
-	data,
-}: {
-	data: GetCustomChartServiceDetailInput
-}) {
-	const input = yield* decodeInput(
-		GetCustomChartServiceDetailInputSchema,
-		data,
-		"getCustomChartServiceDetail",
-	)
-
-	const bucketSeconds = computeBucketSeconds(input.startTime, input.endTime)
-	const reqOpts = {
-		startTime: input.startTime,
-		endTime: input.endTime,
-		bucketSeconds,
-		serviceName: input.serviceName,
-		rootSpansOnly: true,
-		environments: toEnvFilter(input.environments),
-	}
-
-	// Throughput renders immediately from the sampling-aware `estimatedSpanCount`
-	// (sum of SampleRate). The exact pre-sampling SpanMetrics `calls` counter is a
-	// slow window scan, so it's fetched separately by
-	// `getServiceDetailThroughputRefinement` (sampling-gated, off the first-paint
-	// path) and merged client-side via `mergeExactThroughput`.
-	const allMetricsRes = yield* executeQueryEngine(
-		"queryEngine.serviceDetail.allMetrics",
-		makeAllMetricsTimeseriesRequest(reqOpts),
-	)
-
-	const nowMs = yield* Clock.currentTimeMillis
-	return {
-		data: buildServiceDetailPoints(allMetricsRes, input.startTime, input.endTime, bucketSeconds, nowMs),
-	}
-})
-
 /**
  * Service-detail Overview tab in one request: the primary all-metrics chart,
  * the releases timeline, and the service's distinct environments — run
@@ -948,7 +907,7 @@ const getOverviewTimeSeriesEffect = Effect.fn("QueryEngine.getOverviewTimeSeries
 
 	// Throughput renders from the sampling-aware `estimatedSpanCount`; exact
 	// pre-sampling counts come from `getOverviewThroughputRefinement` (sampling-
-	// gated, merged client-side). See `getCustomChartServiceDetail`.
+	// gated, merged client-side).
 	const allMetricsRes = yield* executeQueryEngine(
 		"queryEngine.overview.allMetrics",
 		makeAllMetricsTimeseriesRequest(reqOpts),
