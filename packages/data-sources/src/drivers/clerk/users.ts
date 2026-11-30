@@ -30,7 +30,7 @@ export const ClerkUserWire = Schema.Struct({
 	two_factor_enabled: Schema.optionalKey(Schema.Boolean),
 	password_enabled: Schema.optionalKey(Schema.Boolean),
 })
-export type ClerkUserWire = Schema.Schema.Type<typeof ClerkUserWire>
+export type ClerkUserWire = typeof ClerkUserWire.Type
 
 const TotalCount = Schema.Struct({ total_count: Schema.Number })
 

@@ -138,7 +138,7 @@ const SelfHostedSessionClaims = Schema.Struct({
 	session_exp: Schema.optionalKey(JwtSeconds),
 	nbf: Schema.optionalKey(JwtSeconds),
 })
-type SelfHostedSessionClaims = Schema.Schema.Type<typeof SelfHostedSessionClaims>
+type SelfHostedSessionClaims = typeof SelfHostedSessionClaims.Type
 
 const decodeOrgIdSync = Schema.decodeUnknownSync(OrgId)
 const decodeUserIdSync = Schema.decodeUnknownSync(UserId)

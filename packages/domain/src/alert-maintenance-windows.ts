@@ -15,7 +15,7 @@ export const MaintenanceWeekday = Schema.Literals(MAINTENANCE_WEEKDAYS).annotate
 	identifier: "@maple/MaintenanceWeekday",
 	title: "Maintenance Weekday",
 })
-export type MaintenanceWeekday = Schema.Schema.Type<typeof MaintenanceWeekday>
+export type MaintenanceWeekday = typeof MaintenanceWeekday.Type
 
 export const MaintenanceTimeZone = Schema.String.check(
 	Schema.makeFilter(
@@ -43,11 +43,11 @@ export const AlertMaintenanceScheduleWeekly = Schema.TaggedStruct("weekly", {
 	startTime: MaintenanceStartTime,
 	durationMinutes: MaintenanceDurationMinutes,
 })
-export type AlertMaintenanceScheduleWeekly = Schema.Schema.Type<typeof AlertMaintenanceScheduleWeekly>
+export type AlertMaintenanceScheduleWeekly = typeof AlertMaintenanceScheduleWeekly.Type
 
 /** The schedule as stored: one-off times are epoch ms. */
 export const StoredAlertMaintenanceSchedule = Schema.Union([
 	Schema.TaggedStruct("once", { startsAt: Schema.Number, endsAt: Schema.Number }),
 	AlertMaintenanceScheduleWeekly,
 ])
-export type StoredAlertMaintenanceSchedule = Schema.Schema.Type<typeof StoredAlertMaintenanceSchedule>
+export type StoredAlertMaintenanceSchedule = typeof StoredAlertMaintenanceSchedule.Type

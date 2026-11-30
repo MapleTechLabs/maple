@@ -50,7 +50,7 @@ export const V2McpConnection = Schema.Struct({
 		"An MCP client a member approved through OAuth. The client's access token rotates hourly; the connection is the grant behind it, and revoking it signs the client out.",
 	examples: [wireExample(mcpConnectionExample)],
 })
-export type V2McpConnection = Schema.Schema.Type<typeof V2McpConnection>
+export type V2McpConnection = typeof V2McpConnection.Type
 
 const persistence = publicError(McpConnectionPersistenceError)
 const notFound = publicError(McpConnectionNotFoundError)

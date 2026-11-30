@@ -23,11 +23,11 @@ export const SOURCE_LIMITS = {
 
 /** `paused` sources are accepted but their data is dropped; `expired` tokens are rejected. */
 export const SourceTokenStatus = Schema.Literals(["active", "paused", "expired"])
-export type SourceTokenStatus = Schema.Schema.Type<typeof SourceTokenStatus>
+export type SourceTokenStatus = typeof SourceTokenStatus.Type
 
 /** Worst first. */
 export const SourceHealthStatus = Schema.Literals(SOURCE_HEALTH_STATUSES)
-export type SourceHealthStatus = Schema.Schema.Type<typeof SourceHealthStatus>
+export type SourceHealthStatus = typeof SourceHealthStatus.Type
 
 export const SourceResourceCount = Schema.Struct({ total: Schema.Int, unhealthy: Schema.Int })
 

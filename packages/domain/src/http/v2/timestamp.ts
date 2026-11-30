@@ -17,4 +17,4 @@ export const Timestamp = Schema.String.pipe(
 		format: "date-time",
 	}),
 )
-export type Timestamp = Schema.Schema.Type<typeof Timestamp>
+export type Timestamp = typeof Timestamp.Type

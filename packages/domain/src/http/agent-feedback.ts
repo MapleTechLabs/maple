@@ -19,7 +19,7 @@ export const AgentFeedbackKind = Schema.Literals([
 	description:
 		"`bug`: something is broken or wrong. `feature_request`: a capability that does not exist. `improvement`: something that works but could work better. `documentation`: docs or tool descriptions are missing, wrong, or misleading. `praise`: something worked well. `other`: none of the above.",
 })
-export type AgentFeedbackKind = Schema.Schema.Type<typeof AgentFeedbackKind>
+export type AgentFeedbackKind = typeof AgentFeedbackKind.Type
 
 export const AgentFeedbackImpact = Schema.Literals(["blocking", "degraded", "minor"]).annotate({
 	identifier: "@maple/AgentFeedbackImpact",
@@ -27,7 +27,7 @@ export const AgentFeedbackImpact = Schema.Literals(["blocking", "degraded", "min
 	description:
 		"`blocking`: the task could not be finished. `degraded`: it finished with a workaround or a worse result. `minor`: a papercut.",
 })
-export type AgentFeedbackImpact = Schema.Schema.Type<typeof AgentFeedbackImpact>
+export type AgentFeedbackImpact = typeof AgentFeedbackImpact.Type
 
 export const AgentType = Schema.Literals([
 	"coding_agent",
@@ -41,10 +41,10 @@ export const AgentType = Schema.Literals([
 	description:
 		"`coding_agent`: an assistant working in a codebase (Claude Code, Cursor, Codex). `chat_assistant`: a conversational assistant answering a person. `autonomous_agent`: an unattended agent running on its own loop. `ci`: a pipeline or bot. `other`: none of the above.",
 })
-export type AgentType = Schema.Schema.Type<typeof AgentType>
+export type AgentType = typeof AgentType.Type
 
 export const AgentFeedbackSource = Schema.Literals(["api", "mcp"])
-export type AgentFeedbackSource = Schema.Schema.Type<typeof AgentFeedbackSource>
+export type AgentFeedbackSource = typeof AgentFeedbackSource.Type
 
 export class AgentFeedbackPersistenceError extends HttpTaggedError<AgentFeedbackPersistenceError>()(
 	"@maple/http/errors/AgentFeedbackPersistenceError",

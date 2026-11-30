@@ -169,7 +169,7 @@ const MemberPayload = Schema.Struct({
 		lastResort: Schema.optionalKey(Schema.Boolean),
 	}),
 })
-type MemberPayload = Schema.Schema.Type<typeof MemberPayload>
+type MemberPayload = typeof MemberPayload.Type
 
 const decodePayload = Schema.decodeUnknownOption(MemberPayload)
 const decodeSeverity = Schema.decodeUnknownOption(AlertSeverity)

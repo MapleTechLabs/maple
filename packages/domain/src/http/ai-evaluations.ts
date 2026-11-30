@@ -47,7 +47,7 @@ export const AiEvaluationMeasures = Schema.Struct({
 	/** Scores whose evaluation itself failed (`error.type`). */
 	errorCount: Schema.Number,
 })
-export type AiEvaluationMeasures = Schema.Schema.Type<typeof AiEvaluationMeasures>
+export type AiEvaluationMeasures = typeof AiEvaluationMeasures.Type
 
 export const AiEvaluatorSummary = Schema.Struct({
 	...AiEvaluationMeasures.fields,
@@ -61,7 +61,7 @@ export const AiEvaluatorSummary = Schema.Struct({
 	/** Warehouse datetime literal. */
 	lastSeen: Schema.String,
 })
-export type AiEvaluatorSummary = Schema.Schema.Type<typeof AiEvaluatorSummary>
+export type AiEvaluatorSummary = typeof AiEvaluatorSummary.Type
 
 export const AiEvaluationScore = Schema.Struct({
 	timestamp: Schema.String,
@@ -84,7 +84,7 @@ export const AiEvaluationScore = Schema.Struct({
 	judgeModel: Schema.String,
 	serviceName: Schema.String,
 })
-export type AiEvaluationScore = Schema.Schema.Type<typeof AiEvaluationScore>
+export type AiEvaluationScore = typeof AiEvaluationScore.Type
 
 const EvaluationWindow = {
 	startTime: TinybirdDateTime,
@@ -107,7 +107,7 @@ export const AiEvaluationFilter = Schema.Struct({
 	name: AiEvaluatorName,
 	verdict: Schema.Literals(["pass", "fail"]),
 })
-export type AiEvaluationFilter = Schema.Schema.Type<typeof AiEvaluationFilter>
+export type AiEvaluationFilter = typeof AiEvaluationFilter.Type
 
 export class ListAiEvaluatorsRequest extends Schema.Class<ListAiEvaluatorsRequest>("ListAiEvaluatorsRequest")(
 	{
@@ -133,14 +133,14 @@ export const AiEvaluationBucket = Schema.Struct({
 	...AiEvaluationMeasures.fields,
 	bucket: Schema.String,
 })
-export type AiEvaluationBucket = Schema.Schema.Type<typeof AiEvaluationBucket>
+export type AiEvaluationBucket = typeof AiEvaluationBucket.Type
 
 export const AiEvaluationBreakdownRow = Schema.Struct({
 	...AiEvaluationMeasures.fields,
 	serviceName: Schema.String,
 	deploymentEnv: Schema.String,
 })
-export type AiEvaluationBreakdownRow = Schema.Schema.Type<typeof AiEvaluationBreakdownRow>
+export type AiEvaluationBreakdownRow = typeof AiEvaluationBreakdownRow.Type
 
 export class GetAiEvaluatorResponse extends Schema.Class<GetAiEvaluatorResponse>("GetAiEvaluatorResponse")({
 	/** Absent when the evaluator wrote nothing in the window. */

@@ -90,7 +90,7 @@ export const V2WidgetSummaryIssue = Schema.Struct({
 	title: "Widget summary issue",
 	description: "One ongoing error issue, reduced to what a Home Screen row can render.",
 })
-export type V2WidgetSummaryIssue = Schema.Schema.Type<typeof V2WidgetSummaryIssue>
+export type V2WidgetSummaryIssue = typeof V2WidgetSummaryIssue.Type
 
 export const V2WidgetSummaryService = Schema.Struct({
 	name: ServiceName,
@@ -110,7 +110,7 @@ export const V2WidgetSummaryService = Schema.Struct({
 	title: "Widget summary service",
 	description: "One service's traffic over the throughput window.",
 })
-export type V2WidgetSummaryService = Schema.Schema.Type<typeof V2WidgetSummaryService>
+export type V2WidgetSummaryService = typeof V2WidgetSummaryService.Type
 
 export const V2WidgetSummaryIssues = Schema.Struct({
 	window_seconds: Schema.Number,
@@ -226,7 +226,7 @@ export const V2WidgetSummary = Schema.Struct({
 		}),
 	],
 })
-export type V2WidgetSummary = Schema.Schema.Type<typeof V2WidgetSummary>
+export type V2WidgetSummary = typeof V2WidgetSummary.Type
 
 export const V2WidgetSummaryQuery = Schema.Struct({
 	/**

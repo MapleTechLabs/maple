@@ -64,7 +64,7 @@ export const ListQuery = Schema.Struct({
 	title: "List query",
 	description: "Cursor-pagination query parameters shared by every v2 list endpoint.",
 })
-export type ListQuery = Schema.Schema.Type<typeof ListQuery>
+export type ListQuery = typeof ListQuery.Type
 
 /** Stripe-style list envelope: `{ object: "list", data, has_more, next_cursor }`. */
 export const ListOf = <S extends Schema.Top>(item: S) =>

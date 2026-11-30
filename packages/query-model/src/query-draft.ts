@@ -106,4 +106,4 @@ export const QueryBuilderQueryDraftSchema = Schema.Union([
 	MetricsQueryDraftSchema,
 	ProductEventsQueryDraftSchema,
 ])
-export type QueryBuilderQueryDraftPayload = Schema.Schema.Type<typeof QueryBuilderQueryDraftSchema>
+export type QueryBuilderQueryDraftPayload = typeof QueryBuilderQueryDraftSchema.Type

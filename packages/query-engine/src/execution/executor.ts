@@ -92,7 +92,7 @@ const CLIENT_CACHE_TTL_MS = 30_000
 const CAPABILITIES_CACHE_TTL_MS = 60 * 60_000
 const CAPABILITIES_INSPECTION_TIMEOUT = Duration.seconds(2)
 const WarehouseCapabilityMetadataTarget = Schema.Literals(["version", "indexes", "columns", "settings"])
-type WarehouseCapabilityMetadataTarget = Schema.Schema.Type<typeof WarehouseCapabilityMetadataTarget>
+type WarehouseCapabilityMetadataTarget = typeof WarehouseCapabilityMetadataTarget.Type
 
 /** SQL that reached the executor still carrying a `__PARAM_…__` placeholder. */
 class UnresolvedQueryParamError extends Schema.TaggedError<UnresolvedQueryParamError>()(

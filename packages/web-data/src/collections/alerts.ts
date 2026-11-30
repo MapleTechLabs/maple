@@ -435,7 +435,7 @@ const destinationDocument = (
 ): Option.Option<AlertDestinationDocument> => {
 	const publicConfig = Option.getOrElse(
 		decodeDestinationPublicConfig(row.config_json),
-		(): Schema.Schema.Type<typeof AlertDestinationPublicConfig> => ({
+		(): typeof AlertDestinationPublicConfig.Type => ({
 			summary: "Invalid destination config",
 			channelLabel: null,
 		}),

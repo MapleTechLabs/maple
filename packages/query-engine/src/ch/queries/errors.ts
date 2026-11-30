@@ -287,7 +287,7 @@ export const ErrorsSparkOutputSchema = Schema.Struct({
 	bucket: DateTimeUtcFromWarehouse,
 	count: CHNumber,
 })
-export type ErrorsSparkOutput = Schema.Schema.Type<typeof ErrorsSparkOutputSchema>
+export type ErrorsSparkOutput = typeof ErrorsSparkOutputSchema.Type
 
 export function errorsSparkQuery(opts: ErrorsSparkOpts) {
 	return from(Datasources.errorEvents)
@@ -1506,7 +1506,7 @@ export const ErrorIssueVersionsSinceOutputSchema = Schema.Struct({
 	serviceVersion: Schema.String,
 	count: CHNumber,
 })
-export type ErrorIssueVersionsSinceOutput = Schema.Schema.Type<typeof ErrorIssueVersionsSinceOutputSchema>
+export type ErrorIssueVersionsSinceOutput = typeof ErrorIssueVersionsSinceOutputSchema.Type
 
 export function errorIssueVersionsSinceQuery(opts: IssueFingerprintsOpts & { limit?: number }) {
 	return (

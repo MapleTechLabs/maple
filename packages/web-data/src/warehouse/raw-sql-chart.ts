@@ -35,7 +35,7 @@ const GetRawSqlChartInputSchema = Schema.Struct({
 	granularitySeconds: Schema.optional(Schema.Number),
 })
 
-export type GetRawSqlChartInput = Schema.Schema.Type<typeof GetRawSqlChartInputSchema>
+export type GetRawSqlChartInput = typeof GetRawSqlChartInputSchema.Type
 
 interface RawSqlChartResponse {
 	data: Array<Record<string, unknown>>

@@ -100,7 +100,7 @@ export const V2User = Schema.Struct({
 		}),
 	],
 })
-export type V2User = Schema.Schema.Type<typeof V2User>
+export type V2User = typeof V2User.Type
 
 export const V2UserDevice = Schema.Struct({
 	browser: Schema.String,
@@ -179,7 +179,7 @@ export const V2UserProfile = Schema.Struct({
 		}),
 	],
 })
-export type V2UserProfile = Schema.Schema.Type<typeof V2UserProfile>
+export type V2UserProfile = typeof V2UserProfile.Type
 
 export const V2UserSession = Schema.Struct({
 	id: SessionReplayPublicId,
@@ -262,7 +262,7 @@ export const V2UserActivity = Schema.Struct({
 	title: "User activity",
 	description: "What one end user did in the window, as lists and one merged timeline.",
 })
-export type V2UserActivity = Schema.Schema.Type<typeof V2UserActivity>
+export type V2UserActivity = typeof V2UserActivity.Type
 
 export const V2UserIssue = Schema.Struct({
 	object: Schema.Literal("user.issue").annotate({ description: 'The object type, always `"user.issue"`.' }),
@@ -278,7 +278,7 @@ export const V2UserIssue = Schema.Struct({
 	last_seen_at: Timestamp,
 	workflow_state: Schema.NullOr(WorkflowState),
 }).annotate({ identifier: "UserIssue", title: "User issue", description: "An error issue the user hit." })
-export type V2UserIssue = Schema.Schema.Type<typeof V2UserIssue>
+export type V2UserIssue = typeof V2UserIssue.Type
 
 const UserIssueListEnvelope = ListOf(V2UserIssue)
 
@@ -322,7 +322,7 @@ export const V2UserListQuery = Schema.Struct({
 		Schema.String.annotate({ description: "Only users in these group ids, comma-separated." }),
 	),
 }).annotate({ identifier: "UserListQuery", title: "User list query" })
-export type V2UserListQuery = Schema.Schema.Type<typeof V2UserListQuery>
+export type V2UserListQuery = typeof V2UserListQuery.Type
 
 export const V2UserWindowQuery = Schema.Struct(UsersWindow).annotate({
 	identifier: "UserWindowQuery",

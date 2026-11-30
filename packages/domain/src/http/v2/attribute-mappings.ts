@@ -83,7 +83,7 @@ export const V2AttributeMapping = Schema.Struct({
 		"An ingest-time attribute rewrite rule: when telemetry arrives, the value at `source_key` (in the span or resource context) is moved or copied to `target_key`. Useful for normalizing attribute names across services without redeploying them.",
 	examples: [wireExample(attributeMappingExample)],
 })
-export type V2AttributeMapping = Schema.Schema.Type<typeof V2AttributeMapping>
+export type V2AttributeMapping = typeof V2AttributeMapping.Type
 
 export const V2AttributeMappingCreateParams = Schema.Struct({
 	name: NonEmptyString.annotate({
@@ -121,7 +121,7 @@ export const V2AttributeMappingCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2AttributeMappingCreateParams = Schema.Schema.Type<typeof V2AttributeMappingCreateParams>
+export type V2AttributeMappingCreateParams = typeof V2AttributeMappingCreateParams.Type
 
 export const V2AttributeMappingUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(NonEmptyString),
@@ -136,7 +136,7 @@ export const V2AttributeMappingUpdateParams = Schema.Struct({
 	description: "Request body for updating an attribute mapping. Omitted fields are left unchanged.",
 	examples: [wireExample({ enabled: false })],
 })
-export type V2AttributeMappingUpdateParams = Schema.Schema.Type<typeof V2AttributeMappingUpdateParams>
+export type V2AttributeMappingUpdateParams = typeof V2AttributeMappingUpdateParams.Type
 
 export const V2AttributeMappingDeleteResponse = Schema.Struct({
 	id: AttributeMappingPublicId,
@@ -154,7 +154,7 @@ export const V2AttributeMappingDeleteResponse = Schema.Struct({
 		wireExample({ id: "amap_YofPTrK9782DWwcnXhpcCw", object: "attribute_mapping", deleted: true }),
 	],
 })
-export type V2AttributeMappingDeleteResponse = Schema.Schema.Type<typeof V2AttributeMappingDeleteResponse>
+export type V2AttributeMappingDeleteResponse = typeof V2AttributeMappingDeleteResponse.Type
 
 const [mappingNotFound, mappingValidation, mappingPersistence, mappingForbidden] = publicErrors(
 	IngestAttributeMappingNotFoundError,

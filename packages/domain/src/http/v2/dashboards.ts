@@ -132,7 +132,7 @@ export const V2Dashboard = Schema.Struct(liveDashboardFields)
 		title: "Dashboard",
 		description: "A complete Maple dashboard definition, including its widgets and variables.",
 	})
-export type V2Dashboard = Schema.Schema.Type<typeof V2Dashboard>
+export type V2Dashboard = typeof V2Dashboard.Type
 
 export const V2DashboardMutation = Schema.Struct({
 	...liveDashboardFields,
@@ -153,7 +153,7 @@ export const V2DashboardMutation = Schema.Struct({
 		description:
 			"The committed dashboard. `txid` is optional reconciliation metadata for ElectricSQL-integrated clients; other public API consumers do not need it.",
 	})
-export type V2DashboardMutation = Schema.Schema.Type<typeof V2DashboardMutation>
+export type V2DashboardMutation = typeof V2DashboardMutation.Type
 
 export const V2DashboardUpdateParams = Schema.Struct({
 	name: optional(Schema.String.check(Schema.isMinLength(1))),
@@ -191,7 +191,7 @@ export const V2DashboardUpdateParams = Schema.Struct({
 		description: "Fields to update. Omitted fields retain their current values.",
 		parseOptions: { reportInput: true },
 	})
-export type V2DashboardUpdateParams = Schema.Schema.Type<typeof V2DashboardUpdateParams>
+export type V2DashboardUpdateParams = typeof V2DashboardUpdateParams.Type
 
 export const V2DashboardDeleteResponse = Schema.Struct({
 	id: DashboardPublicId,
@@ -204,7 +204,7 @@ export const V2DashboardDeleteResponse = Schema.Struct({
 	description:
 		"A dashboard deletion tombstone. `txid` is optional reconciliation metadata for ElectricSQL-integrated clients.",
 })
-export type V2DashboardDeleteResponse = Schema.Schema.Type<typeof V2DashboardDeleteResponse>
+export type V2DashboardDeleteResponse = typeof V2DashboardDeleteResponse.Type
 
 const versionFields = {
 	id: DashboardVersionPublicId,
@@ -231,7 +231,7 @@ export const V2DashboardVersion = Schema.Struct(versionFields)
 		}),
 	)
 	.annotate({ identifier: "DashboardVersion", title: "Dashboard version" })
-export type V2DashboardVersion = Schema.Schema.Type<typeof V2DashboardVersion>
+export type V2DashboardVersion = typeof V2DashboardVersion.Type
 
 export const V2DashboardVersionDetail = Schema.Struct({
 	...versionFields,
@@ -249,7 +249,7 @@ export const V2DashboardVersionDetail = Schema.Struct({
 		}),
 	)
 	.annotate({ identifier: "DashboardVersionDetail", title: "Dashboard version detail" })
-export type V2DashboardVersionDetail = Schema.Schema.Type<typeof V2DashboardVersionDetail>
+export type V2DashboardVersionDetail = typeof V2DashboardVersionDetail.Type
 
 const V2DashboardTemplateParameter = Schema.Struct({
 	key: DashboardTemplateParameterKey,
@@ -302,7 +302,7 @@ export const V2DashboardTemplateRequirement = Schema.Struct({
 		title: "Dashboard template requirement",
 		description: "What an org needs before this template's widgets have anything to draw.",
 	})
-export type V2DashboardTemplateRequirement = Schema.Schema.Type<typeof V2DashboardTemplateRequirement>
+export type V2DashboardTemplateRequirement = typeof V2DashboardTemplateRequirement.Type
 
 export const V2DashboardTemplate = Schema.Struct({
 	id: DashboardTemplatePublicId,
@@ -322,7 +322,7 @@ export const V2DashboardTemplate = Schema.Struct({
 		identifier: "DashboardTemplate",
 		title: "Dashboard template",
 	})
-export type V2DashboardTemplate = Schema.Schema.Type<typeof V2DashboardTemplate>
+export type V2DashboardTemplate = typeof V2DashboardTemplate.Type
 
 export const V2DashboardTemplatePreviewParams = Schema.Struct({
 	parameters: optional(Schema.Record(DashboardTemplateParameterKey, Schema.String)),
@@ -330,7 +330,7 @@ export const V2DashboardTemplatePreviewParams = Schema.Struct({
 	identifier: "DashboardTemplatePreviewParams",
 	title: "Dashboard template preview parameters",
 })
-export type V2DashboardTemplatePreviewParams = Schema.Schema.Type<typeof V2DashboardTemplatePreviewParams>
+export type V2DashboardTemplatePreviewParams = typeof V2DashboardTemplatePreviewParams.Type
 
 export const V2DashboardTemplatePreview = Schema.Struct({
 	object: Schema.Literal("dashboard_template_preview"),
@@ -346,7 +346,7 @@ export const V2DashboardTemplatePreview = Schema.Struct({
 		description:
 			"The dashboard a template would build, without creating it. Nothing is persisted; the widgets are identical to what `instantiate` would save for the same parameters.",
 	})
-export type V2DashboardTemplatePreview = Schema.Schema.Type<typeof V2DashboardTemplatePreview>
+export type V2DashboardTemplatePreview = typeof V2DashboardTemplatePreview.Type
 
 export const V2DashboardTemplateInstantiateParams = Schema.Struct({
 	parameters: optional(Schema.Record(DashboardTemplateParameterKey, Schema.String)),
@@ -438,7 +438,7 @@ export const V2DashboardShare = Schema.Struct({
 		description:
 			"A share link for a dashboard, including its `token` when the caller can read the telemetry it serves. `mode` is `public` (anyone with the link) or `org` (signed-in members of the owning organization).",
 	})
-export type V2DashboardShare = Schema.Schema.Type<typeof V2DashboardShare>
+export type V2DashboardShare = typeof V2DashboardShare.Type
 
 export const V2DashboardShareParams = Schema.Struct({
 	mode: DashboardShareMode,
@@ -450,7 +450,7 @@ export const V2DashboardShareParams = Schema.Struct({
 })
 	.pipe(Schema.encodeKeys({ expiresAt: "expires_at" }))
 	.annotate({ identifier: "DashboardShareParams", title: "Dashboard share parameters" })
-export type V2DashboardShareParams = Schema.Schema.Type<typeof V2DashboardShareParams>
+export type V2DashboardShareParams = typeof V2DashboardShareParams.Type
 
 export const V2DashboardShareDeleteResponse = Schema.Struct({
 	dashboardId: DashboardPublicId,
@@ -464,7 +464,7 @@ export const V2DashboardShareDeleteResponse = Schema.Struct({
 		description:
 			"Returned whether or not a live share existed — revoking an unshared dashboard is a no-op, not an error.",
 	})
-export type V2DashboardShareDeleteResponse = Schema.Schema.Type<typeof V2DashboardShareDeleteResponse>
+export type V2DashboardShareDeleteResponse = typeof V2DashboardShareDeleteResponse.Type
 
 /** Widgets per `widget_data` call; the same per-request cost cap as the share page. */
 export const DASHBOARD_WIDGET_DATA_BATCH_MAX = SHARE_WIDGET_BATCH_MAX
@@ -490,7 +490,7 @@ export const V2DashboardWidgetDataParams = Schema.Struct({
 	title: "Dashboard widget data parameters",
 	parseOptions: { reportInput: true },
 })
-export type V2DashboardWidgetDataParams = Schema.Schema.Type<typeof V2DashboardWidgetDataParams>
+export type V2DashboardWidgetDataParams = typeof V2DashboardWidgetDataParams.Type
 
 export const V2DashboardWidgetDataOutcome = Schema.Struct({
 	widget_id: Schema.String,
@@ -508,7 +508,7 @@ export const V2DashboardWidgetDataOutcome = Schema.Struct({
 	description:
 		"One widget's result. A widget that cannot be served fails inside the 200 so its neighbours still render.",
 })
-export type V2DashboardWidgetDataOutcome = Schema.Schema.Type<typeof V2DashboardWidgetDataOutcome>
+export type V2DashboardWidgetDataOutcome = typeof V2DashboardWidgetDataOutcome.Type
 
 export const V2DashboardWidgetData = Schema.Struct({
 	object: Schema.Literal("dashboard_widget_data"),
@@ -520,7 +520,7 @@ export const V2DashboardWidgetData = Schema.Struct({
 	title: "Dashboard widget data",
 	description: "Per-widget data for one batch, in request order, plus the resolved variable values.",
 })
-export type V2DashboardWidgetData = Schema.Schema.Type<typeof V2DashboardWidgetData>
+export type V2DashboardWidgetData = typeof V2DashboardWidgetData.Type
 
 const DashboardList = ListOf(V2Dashboard).annotate({ identifier: "DashboardList" })
 const DashboardVersionList = ListOf(V2DashboardVersion).annotate({ identifier: "DashboardVersionList" })

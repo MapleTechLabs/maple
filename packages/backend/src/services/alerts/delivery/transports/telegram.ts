@@ -271,7 +271,7 @@ const decodeGetUpdates = Schema.decodeUnknownResult(Schema.fromJsonString(GetUpd
 
 const CHAT_TYPES = ["private", "group", "supergroup", "channel"] as const
 
-const chatLabel = (chat: Schema.Schema.Type<typeof TelegramChatSchema>): string =>
+const chatLabel = (chat: typeof TelegramChatSchema.Type): string =>
 	chat.title ?? chat.username ?? chat.first_name ?? `Chat ${chat.id}`
 
 const narrowChatType = (raw: string): TelegramChat["type"] | null =>

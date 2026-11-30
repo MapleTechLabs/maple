@@ -131,7 +131,7 @@ export const V2ScrapeTarget = Schema.Struct({
 		"A metrics endpoint Maple scrapes on a schedule — a Prometheus endpoint you host, or PlanetScale branch metrics discovered from an organization. Scraped samples flow into your metrics like any other telemetry. Credentials are write-only: responses carry `has_credentials` instead.",
 	examples: [wireExample(scrapeTargetExample)],
 })
-export type V2ScrapeTarget = Schema.Schema.Type<typeof V2ScrapeTarget>
+export type V2ScrapeTarget = typeof V2ScrapeTarget.Type
 
 export const V2ScrapeTargetCreateParams = Schema.Struct({
 	name: NonEmptyString.annotate({
@@ -198,7 +198,7 @@ export const V2ScrapeTargetCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2ScrapeTargetCreateParams = Schema.Schema.Type<typeof V2ScrapeTargetCreateParams>
+export type V2ScrapeTargetCreateParams = typeof V2ScrapeTargetCreateParams.Type
 
 export const V2ScrapeTargetUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(NonEmptyString),
@@ -235,7 +235,7 @@ export const V2ScrapeTargetUpdateParams = Schema.Struct({
 	description: "Request body for updating a scrape target. Omitted fields are left unchanged.",
 	examples: [wireExample({ enabled: false })],
 })
-export type V2ScrapeTargetUpdateParams = Schema.Schema.Type<typeof V2ScrapeTargetUpdateParams>
+export type V2ScrapeTargetUpdateParams = typeof V2ScrapeTargetUpdateParams.Type
 
 export const V2ScrapeTargetDeleteResponse = Schema.Struct({
 	id: ScrapeTargetPublicId,
@@ -251,7 +251,7 @@ export const V2ScrapeTargetDeleteResponse = Schema.Struct({
 	description: "Confirmation that a scrape target was deleted.",
 	examples: [wireExample({ id: "scrp_YofPTrK9782DWwcnXhpcCw", object: "scrape_target", deleted: true })],
 })
-export type V2ScrapeTargetDeleteResponse = Schema.Schema.Type<typeof V2ScrapeTargetDeleteResponse>
+export type V2ScrapeTargetDeleteResponse = typeof V2ScrapeTargetDeleteResponse.Type
 
 export const V2ScrapeTargetProbeResult = Schema.Struct({
 	object: Schema.Literal("scrape_target.probe_result").annotate({
@@ -280,7 +280,7 @@ export const V2ScrapeTargetProbeResult = Schema.Struct({
 		}),
 	],
 })
-export type V2ScrapeTargetProbeResult = Schema.Schema.Type<typeof V2ScrapeTargetProbeResult>
+export type V2ScrapeTargetProbeResult = typeof V2ScrapeTargetProbeResult.Type
 
 /** One persisted scheduled-scrape attempt. */
 export const V2ScrapeTargetCheck = Schema.Struct({
@@ -325,7 +325,7 @@ export const V2ScrapeTargetCheck = Schema.Struct({
 		}),
 	],
 })
-export type V2ScrapeTargetCheck = Schema.Schema.Type<typeof V2ScrapeTargetCheck>
+export type V2ScrapeTargetCheck = typeof V2ScrapeTargetCheck.Type
 
 export const V2ScrapeTargetChecksQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -344,7 +344,7 @@ export const V2ScrapeTargetChecksQuery = Schema.Struct({
 	title: "Scrape target checks query",
 	description: "Pagination plus optional time-window filters for the checks list.",
 })
-export type V2ScrapeTargetChecksQuery = Schema.Schema.Type<typeof V2ScrapeTargetChecksQuery>
+export type V2ScrapeTargetChecksQuery = typeof V2ScrapeTargetChecksQuery.Type
 
 const [
 	scrapeNotFound,

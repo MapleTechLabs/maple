@@ -6,7 +6,7 @@ import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 export const DashboardVariableName = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*$/u),
 ).annotate({ identifier: "@maple/DashboardVariableName", title: "Dashboard Variable Name" })
-export type DashboardVariableName = Schema.Schema.Type<typeof DashboardVariableName>
+export type DashboardVariableName = typeof DashboardVariableName.Type
 
 /**
  * Auto-refresh cadence in seconds; `0` or absent means off. A closed literal set

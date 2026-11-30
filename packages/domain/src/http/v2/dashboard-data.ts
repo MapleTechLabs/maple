@@ -621,4 +621,4 @@ const dashboardCreateParamsSchema = Schema.Struct({
 type V2DashboardCreateParamsSchemaType = typeof dashboardCreateParamsSchema
 export interface V2DashboardCreateParamsSchema extends V2DashboardCreateParamsSchemaType {}
 export const V2DashboardCreateParams: V2DashboardCreateParamsSchema = dashboardCreateParamsSchema
-export type V2DashboardCreateParams = Schema.Schema.Type<typeof V2DashboardCreateParams>
+export type V2DashboardCreateParams = typeof V2DashboardCreateParams.Type

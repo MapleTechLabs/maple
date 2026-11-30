@@ -12,7 +12,7 @@ export const PrReviewTelemetryKind = Schema.Literals(["span", "attribute", "metr
 	identifier: "@maple/PrReviewTelemetryKind",
 	title: "Pull Request Review Telemetry Kind",
 })
-export type PrReviewTelemetryKind = Schema.Schema.Type<typeof PrReviewTelemetryKind>
+export type PrReviewTelemetryKind = typeof PrReviewTelemetryKind.Type
 
 /** An alert rule or dashboard that reads a name. */
 export class PrReviewTelemetryReference extends Schema.Class<PrReviewTelemetryReference>(
@@ -165,4 +165,4 @@ export const PrReviewPostMergeStatus = Schema.Literals([
 	identifier: "@maple/PrReviewPostMergeStatus",
 	title: "Pull Request Review Post-Merge Status",
 })
-export type PrReviewPostMergeStatus = Schema.Schema.Type<typeof PrReviewPostMergeStatus>
+export type PrReviewPostMergeStatus = typeof PrReviewPostMergeStatus.Type

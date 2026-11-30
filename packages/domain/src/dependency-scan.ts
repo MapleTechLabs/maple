@@ -12,14 +12,14 @@ export const DependencyScanId = Schema.String.check(Schema.isUUID()).pipe(
 	Schema.brand("@maple/DependencyScanId"),
 	Schema.annotate({ identifier: "@maple/DependencyScanId", title: "Dependency Scan ID" }),
 )
-export type DependencyScanId = Schema.Schema.Type<typeof DependencyScanId>
+export type DependencyScanId = typeof DependencyScanId.Type
 
 /** Derived from the finding's key, so the same advisory on the same package keeps its id. */
 export const DependencyFindingId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).pipe(
 	Schema.brand("@maple/DependencyFindingId"),
 	Schema.annotate({ identifier: "@maple/DependencyFindingId", title: "Dependency Finding ID" }),
 )
-export type DependencyFindingId = Schema.Schema.Type<typeof DependencyFindingId>
+export type DependencyFindingId = typeof DependencyFindingId.Type
 
 export { DependencyScanTrigger }
 

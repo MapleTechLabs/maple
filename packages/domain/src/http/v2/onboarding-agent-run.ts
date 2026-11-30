@@ -40,7 +40,7 @@ export const V2OnboardingAgentStage = Schema.Struct({
 	title: "Onboarding agent stage",
 	description: "One stage of a coding agent's Maple setup.",
 })
-export type V2OnboardingAgentStage = Schema.Schema.Type<typeof V2OnboardingAgentStage>
+export type V2OnboardingAgentStage = typeof V2OnboardingAgentStage.Type
 
 export const V2OnboardingAgentRun = Schema.Struct({
 	object: Schema.Literal("onboarding_agent_run").annotate({
@@ -99,7 +99,7 @@ export const V2OnboardingAgentRun = Schema.Struct({
 		}),
 	],
 })
-export type V2OnboardingAgentRun = Schema.Schema.Type<typeof V2OnboardingAgentRun>
+export type V2OnboardingAgentRun = typeof V2OnboardingAgentRun.Type
 
 export const V2OnboardingAgentRunLookup = Schema.Struct({
 	object: Schema.Literal("onboarding_agent_run_lookup").annotate({
@@ -114,7 +114,7 @@ export const V2OnboardingAgentRunLookup = Schema.Struct({
 	title: "Onboarding agent run lookup",
 	description: "The caller's latest onboarding run, if any.",
 })
-export type V2OnboardingAgentRunLookup = Schema.Schema.Type<typeof V2OnboardingAgentRunLookup>
+export type V2OnboardingAgentRunLookup = typeof V2OnboardingAgentRunLookup.Type
 
 export const V2OnboardingAgentHandoff = Schema.Struct({
 	object: Schema.Literal("onboarding_agent_handoff").annotate({
@@ -132,7 +132,7 @@ export const V2OnboardingAgentHandoff = Schema.Struct({
 	title: "Onboarding agent handoff",
 	description: "A new onboarding run and the single-use code that hands it to a coding agent.",
 })
-export type V2OnboardingAgentHandoff = Schema.Schema.Type<typeof V2OnboardingAgentHandoff>
+export type V2OnboardingAgentHandoff = typeof V2OnboardingAgentHandoff.Type
 
 // Any OpenTelemetry `service.name` the user set, without control characters (rendered as text).
 const ServiceName = Schema.String.check(
@@ -175,7 +175,7 @@ export const V2OnboardingAgentReport = Schema.Struct({
 		}),
 	),
 }).annotate({ identifier: "OnboardingAgentReport", title: "Onboarding agent report" })
-export type V2OnboardingAgentReport = Schema.Schema.Type<typeof V2OnboardingAgentReport>
+export type V2OnboardingAgentReport = typeof V2OnboardingAgentReport.Type
 
 export class V2OnboardingAgentRunApiGroup extends HttpApiGroup.make("onboardingAgentRun")
 	.add(

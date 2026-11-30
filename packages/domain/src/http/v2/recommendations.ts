@@ -83,7 +83,7 @@ export const V2Recommendation = Schema.Struct({
 		"An instrumentation improvement detected from your live telemetry — for example a non-canonical attribute name that should be renamed. Recommendations are reconciled automatically against incoming data; dismiss ones you don't plan to act on.",
 	examples: [wireExample(recommendationExample)],
 })
-export type V2Recommendation = Schema.Schema.Type<typeof V2Recommendation>
+export type V2Recommendation = typeof V2Recommendation.Type
 
 const [recommendationNotFound, recommendationPersistence, recommendationTransition] = publicErrors(
 	RecommendationIssueNotFoundError,

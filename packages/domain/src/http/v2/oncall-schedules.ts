@@ -69,7 +69,7 @@ export const V2OnCallRotation = Schema.Union([
 	title: "On-call rotation",
 	description: "When the layer hands off from one participant to the next.",
 })
-export type V2OnCallRotation = Schema.Schema.Type<typeof V2OnCallRotation>
+export type V2OnCallRotation = typeof V2OnCallRotation.Type
 
 // Stored as epoch ms, so an instant before 1970 is refused on the wire with its field.
 const OnCallInstant = Timestamp.check(
@@ -93,7 +93,7 @@ export const V2OnCallRestriction = Schema.Struct({
 	title: "On-call restriction",
 	description: "A weekly local window the layer is active in.",
 })
-export type V2OnCallRestriction = Schema.Schema.Type<typeof V2OnCallRestriction>
+export type V2OnCallRestriction = typeof V2OnCallRestriction.Type
 
 export const V2OnCallLayer = Schema.Struct({
 	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).annotate({
@@ -122,7 +122,7 @@ export const V2OnCallLayer = Schema.Struct({
 	title: "On-call layer",
 	description: "One rotation. Later layers sit on top of earlier ones wherever they have someone on call.",
 })
-export type V2OnCallLayer = Schema.Schema.Type<typeof V2OnCallLayer>
+export type V2OnCallLayer = typeof V2OnCallLayer.Type
 
 export const V2OnCallLayers = Schema.Array(V2OnCallLayer)
 	.pipe(Schema.refine(Arr.isReadonlyArrayNonEmpty, { message: "needs at least one layer" }))
@@ -282,7 +282,7 @@ export const V2OnCallSchedule = Schema.Struct({
 		"Who is on call when. Each layer rotates its participants; later layers win where they have someone on call, and overrides beat every layer.",
 	examples: [wireExample(scheduleExample)],
 })
-export type V2OnCallSchedule = Schema.Schema.Type<typeof V2OnCallSchedule>
+export type V2OnCallSchedule = typeof V2OnCallSchedule.Type
 
 export const V2OnCallScheduleCreateParams = Schema.Struct({
 	name: OnCallScheduleName.annotate({ description: "Display name, 1 to 120 characters." }),
@@ -305,7 +305,7 @@ export const V2OnCallScheduleCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallScheduleCreateParams = Schema.Schema.Type<typeof V2OnCallScheduleCreateParams>
+export type V2OnCallScheduleCreateParams = typeof V2OnCallScheduleCreateParams.Type
 
 export const V2OnCallScheduleUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(OnCallScheduleName),
@@ -318,7 +318,7 @@ export const V2OnCallScheduleUpdateParams = Schema.Struct({
 	description: "Omitted fields are unchanged. Overrides are kept.",
 	examples: [wireExample({ time_zone: "America/New_York" })],
 })
-export type V2OnCallScheduleUpdateParams = Schema.Schema.Type<typeof V2OnCallScheduleUpdateParams>
+export type V2OnCallScheduleUpdateParams = typeof V2OnCallScheduleUpdateParams.Type
 
 export const V2OnCallScheduleDeleteResponse = Schema.Struct({
 	id: OnCallSchedulePublicId,
@@ -332,7 +332,7 @@ export const V2OnCallScheduleDeleteResponse = Schema.Struct({
 	description: "Confirmation that an on-call schedule and its overrides were deleted.",
 	examples: [wireExample({ id: scheduleExample.id, object: "oncall_schedule", deleted: true })],
 })
-export type V2OnCallScheduleDeleteResponse = Schema.Schema.Type<typeof V2OnCallScheduleDeleteResponse>
+export type V2OnCallScheduleDeleteResponse = typeof V2OnCallScheduleDeleteResponse.Type
 
 const calendarFeedExample = {
 	object: "oncall_calendar_feed",
@@ -358,7 +358,7 @@ export const V2OnCallCalendarFeed = Schema.Struct({
 		"A private iCalendar link for one schedule: its shifts from a week back to 60 days ahead, one event per shift.",
 	examples: [wireExample(calendarFeedExample)],
 })
-export type V2OnCallCalendarFeed = Schema.Schema.Type<typeof V2OnCallCalendarFeed>
+export type V2OnCallCalendarFeed = typeof V2OnCallCalendarFeed.Type
 
 export const V2OnCallCalendarFeedCreateQuery = Schema.Struct({
 	replace: Schema.optional(
@@ -384,7 +384,7 @@ export const V2OnCallCalendarFeedDeleteResponse = Schema.Struct({
 		wireExample({ object: "oncall_calendar_feed", schedule_id: scheduleExample.id, deleted: true }),
 	],
 })
-export type V2OnCallCalendarFeedDeleteResponse = Schema.Schema.Type<typeof V2OnCallCalendarFeedDeleteResponse>
+export type V2OnCallCalendarFeedDeleteResponse = typeof V2OnCallCalendarFeedDeleteResponse.Type
 
 export const V2OnCallShift = Schema.Struct({
 	user_id: UserId,
@@ -405,7 +405,7 @@ export const V2OnCallShift = Schema.Struct({
 	title: "On-call shift",
 	description: "One person on call over a time range.",
 })
-export type V2OnCallShift = Schema.Schema.Type<typeof V2OnCallShift>
+export type V2OnCallShift = typeof V2OnCallShift.Type
 
 const shiftExample = {
 	user_id: "user_2Nk8mXqPfR3yZ1aB4cD5eF6g",
@@ -435,7 +435,7 @@ export const V2OnCallAt = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallAt = Schema.Schema.Type<typeof V2OnCallAt>
+export type V2OnCallAt = typeof V2OnCallAt.Type
 
 export const V2OnCallShifts = Schema.Struct({
 	object: Schema.Literal("oncall_shifts").annotate({ description: 'Always `"oncall_shifts"`.' }),
@@ -463,7 +463,7 @@ export const V2OnCallShifts = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallShifts = Schema.Schema.Type<typeof V2OnCallShifts>
+export type V2OnCallShifts = typeof V2OnCallShifts.Type
 
 const overrideExample = {
 	id: "ovr_aMadCYFsFjn8nerC3aEWyG",
@@ -495,7 +495,7 @@ export const V2OnCallOverride = Schema.Struct({
 		"One person covering a schedule for a window. Beats every layer; the newest overlapping override wins.",
 	examples: [wireExample(overrideExample)],
 })
-export type V2OnCallOverride = Schema.Schema.Type<typeof V2OnCallOverride>
+export type V2OnCallOverride = typeof V2OnCallOverride.Type
 
 export const V2OnCallOverrideCreateParams = Schema.Struct({
 	user_id: ScheduleUserId,
@@ -515,7 +515,7 @@ export const V2OnCallOverrideCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallOverrideCreateParams = Schema.Schema.Type<typeof V2OnCallOverrideCreateParams>
+export type V2OnCallOverrideCreateParams = typeof V2OnCallOverrideCreateParams.Type
 
 export const V2OnCallOverrideDeleteResponse = Schema.Struct({
 	id: OnCallOverridePublicId,
@@ -529,7 +529,7 @@ export const V2OnCallOverrideDeleteResponse = Schema.Struct({
 	description: "Confirmation that an override was deleted.",
 	examples: [wireExample({ id: overrideExample.id, object: "oncall_override", deleted: true })],
 })
-export type V2OnCallOverrideDeleteResponse = Schema.Schema.Type<typeof V2OnCallOverrideDeleteResponse>
+export type V2OnCallOverrideDeleteResponse = typeof V2OnCallOverrideDeleteResponse.Type
 
 export const V2OnCallAtQuery = Schema.Struct({
 	at: Schema.optional(Timestamp.annotate({ description: "The instant to ask about. Defaults to now." })),

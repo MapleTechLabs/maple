@@ -101,4 +101,4 @@ export const CancellationCompanyEvidence = Schema.Struct({
 		}),
 	),
 })
-export type CancellationCompanyEvidence = Schema.Schema.Type<typeof CancellationCompanyEvidence>
+export type CancellationCompanyEvidence = typeof CancellationCompanyEvidence.Type

@@ -19,23 +19,23 @@ export const VerificationStatus = Schema.Literals([
 	identifier: "@maple/VerificationStatus",
 	title: "Verification Status",
 })
-export type VerificationStatus = Schema.Schema.Type<typeof VerificationStatus>
+export type VerificationStatus = typeof VerificationStatus.Type
 
 export const VerificationVerdict = Schema.Literals(["verified", "not_fixed", "inconclusive"]).annotate({
 	identifier: "@maple/VerificationVerdict",
 	title: "Verification Verdict",
 })
-export type VerificationVerdict = Schema.Schema.Type<typeof VerificationVerdict>
+export type VerificationVerdict = typeof VerificationVerdict.Type
 
 export const PullRequestLinkState = Schema.Literals(["open", "merged", "closed"]).annotate({
 	identifier: "@maple/PullRequestLinkState",
 	title: "Pull Request Link State",
 })
-export type PullRequestLinkState = Schema.Schema.Type<typeof PullRequestLinkState>
+export type PullRequestLinkState = typeof PullRequestLinkState.Type
 
 /** Who attached the pull request — an agent's `propose_fix`, a person, or the webhook's body scan. */
 export const PullRequestLinkSource = Schema.Literals(["agent", "user", "auto"]).annotate({
 	identifier: "@maple/PullRequestLinkSource",
 	title: "Pull Request Link Source",
 })
-export type PullRequestLinkSource = Schema.Schema.Type<typeof PullRequestLinkSource>
+export type PullRequestLinkSource = typeof PullRequestLinkSource.Type

@@ -20,7 +20,7 @@ export const CancellationSignalVolume = Schema.Struct({
 	logsGB: Volume,
 	metricsGB: Volume,
 })
-export type CancellationSignalVolume = Schema.Schema.Type<typeof CancellationSignalVolume>
+export type CancellationSignalVolume = typeof CancellationSignalVolume.Type
 
 /** One service, by its OpenTelemetry `service.name`, over the 60 days before the cancellation. */
 export const CancellationServiceUsage = Schema.Struct({
@@ -37,7 +37,7 @@ export const CancellationServiceUsage = Schema.Struct({
 	/** Days in `prior` on which it sent anything. */
 	activeDaysPrior: Count,
 })
-export type CancellationServiceUsage = Schema.Schema.Type<typeof CancellationServiceUsage>
+export type CancellationServiceUsage = typeof CancellationServiceUsage.Type
 
 export const CancellationServices = Schema.Struct({
 	/** Services that sent anything in `recent`. */
@@ -47,7 +47,7 @@ export const CancellationServices = Schema.Struct({
 	/** The 15 largest by billable volume over both windows, largest first. */
 	top: Schema.Array(CancellationServiceUsage),
 })
-export type CancellationServices = Schema.Schema.Type<typeof CancellationServices>
+export type CancellationServices = typeof CancellationServices.Type
 
 /**
  * Environments and SDKs. `environment` is `deployment.environment.name` and its
@@ -59,7 +59,7 @@ export const CancellationResourceKey = Schema.Literals([
 	"telemetry.sdk.name",
 	"telemetry.sdk.version",
 ])
-export type CancellationResourceKey = Schema.Schema.Type<typeof CancellationResourceKey>
+export type CancellationResourceKey = typeof CancellationResourceKey.Type
 
 /** One resource attribute over the 60 days' spans; shares are of all spans in that window. */
 export const CancellationResourceAttribute = Schema.Struct({
@@ -69,7 +69,7 @@ export const CancellationResourceAttribute = Schema.Struct({
 	/** Its 5 most common values, most common first, each cut to 80 characters. */
 	values: Schema.Array(Schema.Struct({ value: Schema.String, share: Share })),
 })
-export type CancellationResourceAttribute = Schema.Schema.Type<typeof CancellationResourceAttribute>
+export type CancellationResourceAttribute = typeof CancellationResourceAttribute.Type
 
 /** The org's alert rule evaluations in `recent`. */
 export const CancellationAlertChecks = Schema.Struct({
@@ -91,7 +91,7 @@ export const CancellationAlertChecks = Schema.Struct({
 	/** Distinct rules that breached at least once. */
 	rulesBreached: Count,
 })
-export type CancellationAlertChecks = Schema.Schema.Type<typeof CancellationAlertChecks>
+export type CancellationAlertChecks = typeof CancellationAlertChecks.Type
 
 /** Errors the org's own services recorded (exceptions and error spans). */
 export const CancellationErrorVolume = Schema.Struct({
@@ -102,7 +102,7 @@ export const CancellationErrorVolume = Schema.Struct({
 	/** Distinct error fingerprints seen in `prior`. */
 	fingerprintsPrior: Count,
 })
-export type CancellationErrorVolume = Schema.Schema.Type<typeof CancellationErrorVolume>
+export type CancellationErrorVolume = typeof CancellationErrorVolume.Type
 
 /** One custom or server-side product event Maple's own app recorded for the org (page views excluded). */
 export const CancellationProductEvent = Schema.Struct({
@@ -113,11 +113,11 @@ export const CancellationProductEvent = Schema.Struct({
 	/** The last one within the 60 days. */
 	lastDaysBeforeCancel: DaysBeforeCancel,
 })
-export type CancellationProductEvent = Schema.Schema.Type<typeof CancellationProductEvent>
+export type CancellationProductEvent = typeof CancellationProductEvent.Type
 
 /** Audit-log entries in each window. */
 export const CancellationAuditWindows = Schema.Struct({ recent: Count, prior: Count })
-export type CancellationAuditWindows = Schema.Schema.Type<typeof CancellationAuditWindows>
+export type CancellationAuditWindows = typeof CancellationAuditWindows.Type
 
 /** Every audit-log entry of the org over the 60 days, by who acted. */
 export const CancellationAuditActors = Schema.Struct({
@@ -130,7 +130,7 @@ export const CancellationAuditActors = Schema.Struct({
 	/** Maple acting on its own (automatic investigations, internal jobs): not the customer's activity. */
 	maple: CancellationAuditWindows,
 })
-export type CancellationAuditActors = Schema.Schema.Type<typeof CancellationAuditActors>
+export type CancellationAuditActors = typeof CancellationAuditActors.Type
 
 /**
  * One audit-log action of the org over the 60 days, reads and tool calls
@@ -144,7 +144,7 @@ export const CancellationAuditAction = Schema.Struct({
 	/** Entries over both windows whose outcome was not `allowed` (refused for a missing permission). */
 	denied: Count,
 })
-export type CancellationAuditAction = Schema.Schema.Type<typeof CancellationAuditAction>
+export type CancellationAuditAction = typeof CancellationAuditAction.Type
 
 /**
  * Calls of one Maple AI tool from one surface over the 60 days, by the org's
@@ -159,7 +159,7 @@ export const CancellationToolCalls = Schema.Struct({
 	/** Calls over both windows that returned an error. */
 	errors: Count,
 })
-export type CancellationToolCalls = Schema.Schema.Type<typeof CancellationToolCalls>
+export type CancellationToolCalls = typeof CancellationToolCalls.Type
 
 export const CancellationTelemetryEvidence = Schema.Struct({
 	services: Schema.NullOr(CancellationServices),
@@ -175,4 +175,4 @@ export const CancellationTelemetryEvidence = Schema.Struct({
 	/** Up to 15 tool and surface pairs, most called over both windows first. */
 	toolCalls: Schema.NullOr(Schema.Array(CancellationToolCalls)),
 })
-export type CancellationTelemetryEvidence = Schema.Schema.Type<typeof CancellationTelemetryEvidence>
+export type CancellationTelemetryEvidence = typeof CancellationTelemetryEvidence.Type

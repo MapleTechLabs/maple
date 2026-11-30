@@ -23,7 +23,7 @@ import {
 	succeeded,
 } from "./UptimeProbe"
 
-export type TcpProbeConfig = Schema.Schema.Type<typeof UptimeTcpConfig>
+export type TcpProbeConfig = typeof UptimeTcpConfig.Type
 
 export class TcpConnectError extends Schema.TaggedError<TcpConnectError>()("@maple/scraper/TcpConnectError", {
 	message: Schema.String,

@@ -4,7 +4,7 @@ import type { UptimeDnsConfig, UptimeDnsRecordType } from "@maple/domain/uptime"
 import { isPrivateAddress, parseExternalUrl } from "@maple/safe-fetch"
 import { errorCodeOf, failed, formatSeconds, type ProbeOutcome, succeeded } from "./UptimeProbe"
 
-export type DnsProbeConfig = Schema.Schema.Type<typeof UptimeDnsConfig>
+export type DnsProbeConfig = typeof UptimeDnsConfig.Type
 
 export class DnsQueryError extends Schema.TaggedError<DnsQueryError>()("@maple/scraper/DnsQueryError", {
 	message: Schema.String,

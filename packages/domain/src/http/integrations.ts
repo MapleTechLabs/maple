@@ -76,7 +76,7 @@ export const IntegrationReturnPath = Schema.String.check(
 			"Relative path in the Maple dashboard to send the user back to, e.g. `/integrations?connected=1`. Absolute URLs and schemes are rejected.",
 	}),
 )
-export type IntegrationReturnPath = Schema.Schema.Type<typeof IntegrationReturnPath>
+export type IntegrationReturnPath = typeof IntegrationReturnPath.Type
 
 /**
  * Runtime guard for the same rule, for values read back out of storage — rows
@@ -907,7 +907,7 @@ export const GithubConnectionState = Schema.Literals([
 	"suspended",
 	"not_connected",
 ]).annotate({ identifier: "@maple/GithubConnectionState", title: "GitHub Connection State" })
-export type GithubConnectionState = Schema.Schema.Type<typeof GithubConnectionState>
+export type GithubConnectionState = typeof GithubConnectionState.Type
 
 export class GithubIntegrationStatus extends Schema.Class<GithubIntegrationStatus>("GithubIntegrationStatus")(
 	{
@@ -1155,7 +1155,7 @@ export const GcpResource = Schema.Struct({
 	/** A Cloud SQL instance's settings; null for every other type, and until the sync reads them. */
 	details: Schema.NullOr(GcpCloudSqlSettings),
 })
-export type GcpResource = Schema.Schema.Type<typeof GcpResource>
+export type GcpResource = typeof GcpResource.Type
 
 export class GcpResourcesResponse extends Schema.Class<GcpResourcesResponse>("GcpResourcesResponse")({
 	/** The first `GCP_RESOURCES_LIMIT` resources matching the filter, by asset type and name. */
@@ -1253,7 +1253,7 @@ export class FleetDisconnectResponse extends Schema.Class<FleetDisconnectRespons
 ) {}
 
 export const VercelProjectScope = Schema.Literals(["all", "some"])
-export type VercelProjectScope = Schema.Schema.Type<typeof VercelProjectScope>
+export type VercelProjectScope = typeof VercelProjectScope.Type
 
 export const VercelDrainStatusValue = Schema.Literals([
 	"enabled",
@@ -1262,14 +1262,14 @@ export const VercelDrainStatusValue = Schema.Literals([
 	"missing",
 	"unknown",
 ])
-export type VercelDrainStatusValue = Schema.Schema.Type<typeof VercelDrainStatusValue>
+export type VercelDrainStatusValue = typeof VercelDrainStatusValue.Type
 
 /** What the last check of one drain found (stored on the connection row). */
 export const VercelDrainState = Schema.Struct({
 	status: VercelDrainStatusValue,
 	lastError: Schema.NullOr(Schema.String),
 })
-export type VercelDrainState = Schema.Schema.Type<typeof VercelDrainState>
+export type VercelDrainState = typeof VercelDrainState.Type
 
 const VercelProjectIds = Schema.Array(
 	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),

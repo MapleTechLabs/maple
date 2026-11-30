@@ -62,7 +62,7 @@ export const V2WidgetPage = Schema.Struct({
 	title: "Widget page",
 	description: "One open incident that paged the calling user, reduced to what a widget row draws.",
 })
-export type V2WidgetPage = Schema.Schema.Type<typeof V2WidgetPage>
+export type V2WidgetPage = typeof V2WidgetPage.Type
 
 export const V2WidgetPages = Schema.Struct({
 	object: Schema.Literal("widget_pages").annotate({
@@ -104,7 +104,7 @@ export const V2WidgetPages = Schema.Struct({
 		}),
 	],
 })
-export type V2WidgetPages = Schema.Schema.Type<typeof V2WidgetPages>
+export type V2WidgetPages = typeof V2WidgetPages.Type
 
 const alertPersistence = publicError(AlertPersistenceError)
 

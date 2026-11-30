@@ -40,13 +40,13 @@ export const AlertSilenceMatchers = Schema.Struct({
 		),
 	)
 	.annotate({ identifier: "@maple/AlertSilenceMatchers", title: "Alert Silence Matchers" })
-export type AlertSilenceMatchers = Schema.Schema.Type<typeof AlertSilenceMatchers>
+export type AlertSilenceMatchers = typeof AlertSilenceMatchers.Type
 
 export const AlertSilenceStatus = Schema.Literals(["scheduled", "active", "ended"]).annotate({
 	identifier: "@maple/AlertSilenceStatus",
 	title: "Alert Silence Status",
 })
-export type AlertSilenceStatus = Schema.Schema.Type<typeof AlertSilenceStatus>
+export type AlertSilenceStatus = typeof AlertSilenceStatus.Type
 
 export const AlertSilenceReason = Schema.String.check(
 	Schema.isMinLength(1),

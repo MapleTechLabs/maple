@@ -131,7 +131,7 @@ export const V2GcpConnector = Schema.Struct({
 	description: "One connected Google Cloud project, folder or organization.",
 	examples: [wireExample(connectorExample)],
 })
-export type V2GcpConnector = Schema.Schema.Type<typeof V2GcpConnector>
+export type V2GcpConnector = typeof V2GcpConnector.Type
 
 export const V2GcpIntegration = Schema.Struct({
 	object: Schema.Literal("gcp_integration").annotate({
@@ -154,7 +154,7 @@ export const V2GcpIntegration = Schema.Struct({
 		wireExample({ object: "gcp_integration", metrics_available: true, connectors: [connectorExample] }),
 	],
 })
-export type V2GcpIntegration = Schema.Schema.Type<typeof V2GcpIntegration>
+export type V2GcpIntegration = typeof V2GcpIntegration.Type
 
 const logsEnabledField = Schema.optionalKey(Schema.Boolean).annotate({
 	description: "Forward logs to Maple.",
@@ -218,7 +218,7 @@ export const V2GcpCreateConnectorRequest = Schema.Union([
 		}),
 	],
 })
-export type V2GcpCreateConnectorRequest = Schema.Schema.Type<typeof V2GcpCreateConnectorRequest>
+export type V2GcpCreateConnectorRequest = typeof V2GcpCreateConnectorRequest.Type
 
 export const V2GcpUpdateConnectorRequest = Schema.Struct({
 	logs_enabled: logsEnabledField,
@@ -231,7 +231,7 @@ export const V2GcpUpdateConnectorRequest = Schema.Struct({
 		"What the connector collects; omitted fields are unchanged. At least one must stay on: delete the connector to disconnect.",
 	examples: [wireExample({ metrics_enabled: true })],
 })
-export type V2GcpUpdateConnectorRequest = Schema.Schema.Type<typeof V2GcpUpdateConnectorRequest>
+export type V2GcpUpdateConnectorRequest = typeof V2GcpUpdateConnectorRequest.Type
 
 export const V2GcpSetupScriptsRequest = Schema.Struct({
 	application_logs: Schema.optionalKey(Schema.Array(GcpLogRuntime)).annotate({
@@ -245,7 +245,7 @@ export const V2GcpSetupScriptsRequest = Schema.Struct({
 	description: "Options for rendering a connector's scripts.",
 	examples: [wireExample({ application_logs: ["cloud_run", "cloud_functions", "app_engine"] })],
 })
-export type V2GcpSetupScriptsRequest = Schema.Schema.Type<typeof V2GcpSetupScriptsRequest>
+export type V2GcpSetupScriptsRequest = typeof V2GcpSetupScriptsRequest.Type
 
 // What a script field holds: the script as a here-document for a bash process of its own.
 const SCRIPT_EXAMPLE =
@@ -320,7 +320,7 @@ export const V2GcpSetupScripts = Schema.Struct({
 		}),
 	],
 })
-export type V2GcpSetupScripts = Schema.Schema.Type<typeof V2GcpSetupScripts>
+export type V2GcpSetupScripts = typeof V2GcpSetupScripts.Type
 
 export const V2GcpConnectorDeleteResponse = Schema.Struct({
 	id: GcpConnectorPublicId,
@@ -348,7 +348,7 @@ export const V2GcpConnectorDeleteResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2GcpConnectorDeleteResponse = Schema.Schema.Type<typeof V2GcpConnectorDeleteResponse>
+export type V2GcpConnectorDeleteResponse = typeof V2GcpConnectorDeleteResponse.Type
 
 const [scopeAlreadyConnected, metricsUnavailable, validation, connectorNotFound, integrationPersistence] =
 	publicErrors(

@@ -186,4 +186,4 @@ export const GcpCloudSqlSettings = Schema.Struct({
 	maxConnections: Schema.NullOr(Schema.Finite),
 	maxConnectionsSource: Schema.NullOr(Schema.Literals(["flag", "default"])),
 })
-export type GcpCloudSqlSettings = Schema.Schema.Type<typeof GcpCloudSqlSettings>
+export type GcpCloudSqlSettings = typeof GcpCloudSqlSettings.Type

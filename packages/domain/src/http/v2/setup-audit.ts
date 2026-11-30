@@ -35,7 +35,7 @@ export const V2SetupAuditAffectedEntity = Schema.Struct({
 	title: "Setup audit affected entity",
 	description: "One object a setup audit finding points at.",
 })
-export type V2SetupAuditAffectedEntity = Schema.Schema.Type<typeof V2SetupAuditAffectedEntity>
+export type V2SetupAuditAffectedEntity = typeof V2SetupAuditAffectedEntity.Type
 
 export const V2SetupAuditCheck = Schema.Struct({
 	object: Schema.Literal("setup_audit_check").annotate({
@@ -86,7 +86,7 @@ export const V2SetupAuditCheck = Schema.Struct({
 	title: "Setup audit check",
 	description: "The result of one setup audit check.",
 })
-export type V2SetupAuditCheck = Schema.Schema.Type<typeof V2SetupAuditCheck>
+export type V2SetupAuditCheck = typeof V2SetupAuditCheck.Type
 
 export const V2SetupAuditSummary = Schema.Struct({
 	critical: Schema.Number.annotate({ description: "Failing checks with `critical` severity." }),
@@ -165,7 +165,7 @@ export const V2SetupAudit = Schema.Struct({
 		}),
 	],
 })
-export type V2SetupAudit = Schema.Schema.Type<typeof V2SetupAudit>
+export type V2SetupAudit = typeof V2SetupAudit.Type
 
 export class V2InstrumentationAuditApiGroup extends HttpApiGroup.make("instrumentationAudit")
 	.add(

@@ -83,7 +83,7 @@ const desiredBody = (props: DashboardProps) => ({
 })
 
 /** Compare only the fields the user declared against the observed wire object. */
-const drifted = (props: DashboardProps, observed: Schema.Schema.Type<typeof WireDashboard>): boolean => {
+const drifted = (props: DashboardProps, observed: typeof WireDashboard.Type): boolean => {
 	const body = desiredBody(props) as Record<string, unknown>
 	// An API that predates sections omits the key entirely; treat that as "no
 	// groups" so declaring `sections: []` doesn't read as perpetual drift.
@@ -95,7 +95,7 @@ const drifted = (props: DashboardProps, observed: Schema.Schema.Type<typeof Wire
 }
 
 const toAttributes = (
-	observed: Schema.Schema.Type<typeof WireDashboard>,
+	observed: typeof WireDashboard.Type,
 	props: DashboardProps = { name: observed.name },
 ) => {
 	const seen = { ...observed, sections: observed.sections ?? [] }
@@ -138,7 +138,7 @@ export const DashboardProvider = () =>
 							requestedId: news.dashboardId,
 						})
 					}
-					let observed: Schema.Schema.Type<typeof WireDashboard> | undefined
+					let observed: typeof WireDashboard.Type | undefined
 					const dashboardId = news.dashboardId ?? output?.dashboardId
 					if (dashboardId !== undefined) {
 						const fetched = yield* api

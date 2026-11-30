@@ -25,7 +25,7 @@ export const OnboardingAgentReportedStatus = Schema.Literals([
 	"skipped",
 	"failed",
 ])
-export type OnboardingAgentReportedStatus = Schema.Schema.Type<typeof OnboardingAgentReportedStatus>
+export type OnboardingAgentReportedStatus = typeof OnboardingAgentReportedStatus.Type
 
 /** A stage's status as stored: `pending` until the agent first reports it. */
 export const OnboardingAgentStageStatus = Schema.Literals([
@@ -36,7 +36,7 @@ export const OnboardingAgentStageStatus = Schema.Literals([
 	"skipped",
 	"failed",
 ])
-export type OnboardingAgentStageStatus = Schema.Schema.Type<typeof OnboardingAgentStageStatus>
+export type OnboardingAgentStageStatus = typeof OnboardingAgentStageStatus.Type
 
 export const OnboardingAgentRunStatus = Schema.Literals([
 	"waiting_for_agent",
@@ -45,7 +45,7 @@ export const OnboardingAgentRunStatus = Schema.Literals([
 	"failed",
 	"expired",
 ])
-export type OnboardingAgentRunStatus = Schema.Schema.Type<typeof OnboardingAgentRunStatus>
+export type OnboardingAgentRunStatus = typeof OnboardingAgentRunStatus.Type
 
 /**
  * How long the handoff code signs a CLI in. Longer than a typed device login's 15 minutes: the
@@ -90,7 +90,7 @@ export const OnboardingAgentStageRecord = Schema.Struct({
 	note: Schema.NullOr(Schema.String),
 	updatedAt: Schema.NullOr(Schema.Number),
 })
-export type OnboardingAgentStageRecord = Schema.Schema.Type<typeof OnboardingAgentStageRecord>
+export type OnboardingAgentStageRecord = typeof OnboardingAgentStageRecord.Type
 
 export const emptyOnboardingAgentStages = (): ReadonlyArray<OnboardingAgentStageRecord> =>
 	Arr.map(ONBOARDING_AGENT_STAGES, (stage) => ({ stage, status: "pending", note: null, updatedAt: null }))

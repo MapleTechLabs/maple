@@ -94,7 +94,7 @@ export const V2ApiKey = Schema.Struct({
 		"A credential for programmatic access to the Maple API, scoped to one organization. The secret is shown only once (at creation or roll); afterward only its `key_prefix` is stored and returned.",
 	examples: [wireExample(apiKeyExample)],
 })
-export type V2ApiKey = Schema.Schema.Type<typeof V2ApiKey>
+export type V2ApiKey = typeof V2ApiKey.Type
 
 const MutationTxidFields = {
 	txid: Schema.optionalKey(PostgresTransactionId),
@@ -122,7 +122,7 @@ export const V2ApiKeyWithSecret = Schema.Struct({
 		}),
 	],
 })
-export type V2ApiKeyWithSecret = Schema.Schema.Type<typeof V2ApiKeyWithSecret>
+export type V2ApiKeyWithSecret = typeof V2ApiKeyWithSecret.Type
 
 /** Returned by revoke: the final resource plus optional Electric reconciliation metadata. */
 export const V2ApiKeyMutationResponse = Schema.Struct({
@@ -142,7 +142,7 @@ export const V2ApiKeyMutationResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2ApiKeyMutationResponse = Schema.Schema.Type<typeof V2ApiKeyMutationResponse>
+export type V2ApiKeyMutationResponse = typeof V2ApiKeyMutationResponse.Type
 
 export const V2ApiKeyCreateParams = Schema.Struct({
 	name: Schema.String.check(Schema.isMinLength(1)).annotate({
@@ -188,7 +188,7 @@ export const V2ApiKeyCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2ApiKeyCreateParams = Schema.Schema.Type<typeof V2ApiKeyCreateParams>
+export type V2ApiKeyCreateParams = typeof V2ApiKeyCreateParams.Type
 
 const apiKeyNotFound = publicError(ApiKeyNotFoundError)
 const apiKeyPersistence = publicError(ApiKeyPersistenceError)

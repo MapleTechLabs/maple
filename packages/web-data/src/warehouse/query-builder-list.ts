@@ -14,7 +14,7 @@ const QueryBuilderListInputSchema = Schema.Struct({
 	columns: Schema.optional(Schema.Array(Schema.String)),
 })
 
-export type QueryBuilderListInput = Schema.Schema.Type<typeof QueryBuilderListInputSchema>
+export type QueryBuilderListInput = typeof QueryBuilderListInputSchema.Type
 
 const executor = makeWarehouseExecutor("queryEngine.queryBuilderList")
 

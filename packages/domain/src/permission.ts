@@ -29,7 +29,7 @@ import { matchesGlob } from "./glob"
  *   which is a stronger and cheaper guarantee than refusing the call after the fact.
  */
 export const PermissionAction = Schema.Literals(["allow", "ask", "deny"])
-export type PermissionAction = Schema.Schema.Type<typeof PermissionAction>
+export type PermissionAction = typeof PermissionAction.Type
 
 export class PermissionRule extends Schema.Class<PermissionRule>("@maple/PermissionRule")({
 	/** Glob over the MCP tool's base name: `"*"`, `"create_*"`, `"update_dashboard"`. */
@@ -39,7 +39,7 @@ export class PermissionRule extends Schema.Class<PermissionRule>("@maple/Permiss
 
 /** Ordered, and the order is the semantics: **the last matching rule wins**. */
 export const PermissionRuleset = Schema.Array(PermissionRule)
-export type PermissionRuleset = Schema.Schema.Type<typeof PermissionRuleset>
+export type PermissionRuleset = typeof PermissionRuleset.Type
 
 /**
  * What an unmatched tool gets.

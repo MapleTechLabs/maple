@@ -106,7 +106,7 @@ export const AiTriageSubmission = Schema.Struct({
 		}),
 	),
 })
-export type AiTriageSubmission = Schema.Schema.Type<typeof AiTriageSubmission>
+export type AiTriageSubmission = typeof AiTriageSubmission.Type
 
 const TRIAGE_SEVERITIES: ReadonlySet<string> = new Set(["critical", "high", "medium", "low"])
 const TRIAGE_CONFIDENCES: ReadonlySet<string> = new Set(["high", "medium", "low"])

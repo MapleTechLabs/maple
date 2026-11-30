@@ -52,4 +52,4 @@ export const StoredDeliveryPayloadSchema = Schema.StructWithRest(
 	[Schema.Record(Schema.String, Schema.Unknown)],
 )
 
-export type StoredDeliveryPayload = Schema.Schema.Type<typeof StoredDeliveryPayloadSchema>
+export type StoredDeliveryPayload = typeof StoredDeliveryPayloadSchema.Type

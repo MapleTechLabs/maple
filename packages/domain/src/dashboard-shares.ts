@@ -4,4 +4,4 @@ import { Schema } from "effect"
 
 /** How a share link resolves. */
 export const DashboardShareMode = Schema.Literals(["public", "org"])
-export type DashboardShareMode = Schema.Schema.Type<typeof DashboardShareMode>
+export type DashboardShareMode = typeof DashboardShareMode.Type

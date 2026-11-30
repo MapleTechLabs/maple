@@ -97,7 +97,7 @@ export const V2IngestParseStep = Schema.Union([
 		description: "Sets the log timestamp.",
 	}),
 ]).annotate({ identifier: "IngestParseStep", title: "Parse step" })
-export type V2IngestParseStep = Schema.Schema.Type<typeof V2IngestParseStep>
+export type V2IngestParseStep = typeof V2IngestParseStep.Type
 
 const toV2Step = (step: IngestParseStep): V2IngestParseStep => {
 	switch (step._tag) {
@@ -191,7 +191,7 @@ export const V2IngestRuleAction = Schema.Union([
 		}),
 	}).annotate({ identifier: "IngestRuleParseAction", title: "Parse" }),
 ]).annotate({ identifier: "IngestRuleAction", title: "Ingest rule action" })
-export type V2IngestRuleAction = Schema.Schema.Type<typeof V2IngestRuleAction>
+export type V2IngestRuleAction = typeof V2IngestRuleAction.Type
 
 export const toV2IngestRuleAction = (action: IngestRuleAction): V2IngestRuleAction =>
 	action._tag === "drop"
@@ -274,7 +274,7 @@ export const V2IngestRule = Schema.Struct({
 		"A rule the ingest gateway applies before telemetry is stored or billed: drop matching records, parse log bodies into attributes, or redact values. Applies to new data within 30 seconds.",
 	examples: [wireExample(ingestRuleExample)],
 })
-export type V2IngestRule = Schema.Schema.Type<typeof V2IngestRule>
+export type V2IngestRule = typeof V2IngestRule.Type
 
 export const V2IngestRuleCreateParams = Schema.Struct({
 	name: RuleName,
@@ -296,7 +296,7 @@ export const V2IngestRuleCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2IngestRuleCreateParams = Schema.Schema.Type<typeof V2IngestRuleCreateParams>
+export type V2IngestRuleCreateParams = typeof V2IngestRuleCreateParams.Type
 
 export const V2IngestRuleUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(RuleName),
@@ -311,7 +311,7 @@ export const V2IngestRuleUpdateParams = Schema.Struct({
 	description: "Request body for updating an ingest rule. Omitted fields are left unchanged.",
 	examples: [wireExample({ enabled: false })],
 })
-export type V2IngestRuleUpdateParams = Schema.Schema.Type<typeof V2IngestRuleUpdateParams>
+export type V2IngestRuleUpdateParams = typeof V2IngestRuleUpdateParams.Type
 
 export const V2IngestRuleDeleteResponse = Schema.Struct({
 	id: IngestRulePublicId,
@@ -367,7 +367,7 @@ export const V2IngestRuleStats = Schema.Struct({
 	title: "Ingest rule stats",
 	description: "What the gateway's rules matched, dropped and redacted. Counts lag by up to a minute.",
 })
-export type V2IngestRuleStats = Schema.Schema.Type<typeof V2IngestRuleStats>
+export type V2IngestRuleStats = typeof V2IngestRuleStats.Type
 
 export const V2IngestRulePreviewParams = Schema.Struct({
 	signals: signalsField,
@@ -385,7 +385,7 @@ export const V2IngestRulePreviewParams = Schema.Struct({
 		}),
 	],
 })
-export type V2IngestRulePreviewParams = Schema.Schema.Type<typeof V2IngestRulePreviewParams>
+export type V2IngestRulePreviewParams = typeof V2IngestRulePreviewParams.Type
 
 export const V2IngestRulePreviewSignal = Schema.Struct({
 	signal: Schema.Literals(["traces", "logs"]),
@@ -406,7 +406,7 @@ export const V2IngestRulePreviewSignal = Schema.Struct({
 		Schema.Struct({ service_name: Schema.String, stored: Count, matched: Count }),
 	).annotate({ description: "The services with the most matches, at most 10." }),
 }).annotate({ identifier: "IngestRulePreviewSignal", title: "Ingest rule preview for one signal" })
-export type V2IngestRulePreviewSignal = Schema.Schema.Type<typeof V2IngestRulePreviewSignal>
+export type V2IngestRulePreviewSignal = typeof V2IngestRulePreviewSignal.Type
 
 export const V2IngestRulePreview = Schema.Struct({
 	object: Schema.Literal("ingest_rule_preview"),
@@ -421,7 +421,7 @@ export const V2IngestRulePreview = Schema.Struct({
 	description:
 		"What a draft rule would have matched in the last 24 hours of stored logs and spans. An estimate: data other rules already dropped is not stored, and regexes run on the warehouse's engine.",
 })
-export type V2IngestRulePreview = Schema.Schema.Type<typeof V2IngestRulePreview>
+export type V2IngestRulePreview = typeof V2IngestRulePreview.Type
 
 export const V2IngestRuleSuggestion = Schema.Struct({
 	signal: Schema.Literals(["traces", "logs"]),
@@ -446,7 +446,7 @@ export const V2IngestRuleSuggestion = Schema.Struct({
 		description: "`bytes` as a share (0 to 1) of the signal's stored bytes.",
 	}),
 }).annotate({ identifier: "IngestRuleSuggestion", title: "Suggested ingest rule" })
-export type V2IngestRuleSuggestion = Schema.Schema.Type<typeof V2IngestRuleSuggestion>
+export type V2IngestRuleSuggestion = typeof V2IngestRuleSuggestion.Type
 
 export const V2IngestRuleSuggestions = Schema.Struct({
 	object: Schema.Literal("ingest_rule_suggestions"),
@@ -461,7 +461,7 @@ export const V2IngestRuleSuggestions = Schema.Struct({
 	description:
 		"Rules the last 24 hours of stored logs and spans suggest: debug logs and health-check spans to drop, and a service's logs below warn to sample when its info logs dominate.",
 })
-export type V2IngestRuleSuggestions = Schema.Schema.Type<typeof V2IngestRuleSuggestions>
+export type V2IngestRuleSuggestions = typeof V2IngestRuleSuggestions.Type
 
 export const V2IngestRuleReorderParams = Schema.Struct({
 	ids: Schema.Array(IngestRulePublicId).annotate({

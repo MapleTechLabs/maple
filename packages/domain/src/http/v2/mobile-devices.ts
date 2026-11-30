@@ -96,7 +96,7 @@ export const V2MobileDevice = Schema.Struct({
 		"A phone registered for push notifications by the current user in the current organization. Alert incidents fan out to every enabled device whose preferences include the event.",
 	examples: [wireExample(mobileDeviceExample)],
 })
-export type V2MobileDevice = Schema.Schema.Type<typeof V2MobileDevice>
+export type V2MobileDevice = typeof V2MobileDevice.Type
 
 export const V2MobileDeviceRegisterParams = Schema.Struct({
 	platform: MobilePlatform,
@@ -112,7 +112,7 @@ export const V2MobileDeviceRegisterParams = Schema.Struct({
 	description:
 		"Registers or refreshes a device. Idempotent on `(platform, token)` within the organization: the app calls this on every launch and whenever the token or preferences change.",
 })
-export type V2MobileDeviceRegisterParams = Schema.Schema.Type<typeof V2MobileDeviceRegisterParams>
+export type V2MobileDeviceRegisterParams = typeof V2MobileDeviceRegisterParams.Type
 
 export const V2MobileDeviceDeleteResponse = Schema.Struct({
 	id: MobileDevicePublicId,
@@ -143,7 +143,7 @@ export const V2LiveActivity = Schema.Struct({
 		"A Lock Screen Live Activity running on one device for one alert incident. Maple pushes updates to it as the incident renotifies, and ends it when the incident resolves.",
 	examples: [wireExample(liveActivityExample)],
 })
-export type V2LiveActivity = Schema.Schema.Type<typeof V2LiveActivity>
+export type V2LiveActivity = typeof V2LiveActivity.Type
 
 export const V2LiveActivityRegisterParams = Schema.Struct({
 	activity_id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -159,7 +159,7 @@ export const V2LiveActivityRegisterParams = Schema.Struct({
 	description:
 		"Hands Maple the update token for an activity the device just started. Idempotent on `(device, incident)`.",
 })
-export type V2LiveActivityRegisterParams = Schema.Schema.Type<typeof V2LiveActivityRegisterParams>
+export type V2LiveActivityRegisterParams = typeof V2LiveActivityRegisterParams.Type
 
 export const V2LiveActivityDeleteResponse = Schema.Struct({
 	object: Schema.Literal("live_activity"),
@@ -190,7 +190,7 @@ export const V2MobileTestPage = Schema.Struct({
 		wireExample({ object: "mobile_test_page", configured: true, sent: 1, failed: 0, unregistered: 0 }),
 	],
 })
-export type V2MobileTestPage = Schema.Schema.Type<typeof V2MobileTestPage>
+export type V2MobileTestPage = typeof V2MobileTestPage.Type
 
 const persistence = publicError(MobileDevicePersistenceError)
 const notFound = publicError(MobileDeviceNotFoundError)

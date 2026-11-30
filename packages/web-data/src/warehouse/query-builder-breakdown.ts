@@ -31,7 +31,7 @@ const QueryBuilderBreakdownInputSchema = Schema.Struct({
 	defaultLimit: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 
-export type QueryBuilderBreakdownInput = Schema.Schema.Type<typeof QueryBuilderBreakdownInputSchema>
+export type QueryBuilderBreakdownInput = typeof QueryBuilderBreakdownInputSchema.Type
 
 /**
  * An empty window is a normal answer, not a failure.

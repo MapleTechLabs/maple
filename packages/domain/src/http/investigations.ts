@@ -47,7 +47,7 @@ export const INVESTIGATION_PROGRESS_STEPS = 12
 export const InvestigationSubjectType = Schema.Literals(
 	Arr.map(InvestigationSubject.members, (member) => member.fields.type.literal),
 ).annotate({ identifier: "@maple/InvestigationSubjectType", title: "Investigation Subject Type" })
-export type InvestigationSubjectType = Schema.Schema.Type<typeof InvestigationSubjectType>
+export type InvestigationSubjectType = typeof InvestigationSubjectType.Type
 
 /** A stored subject, read for its discriminator alone. See {@link InvestigationSubjectType}. */
 export const InvestigationSubjectDiscriminator = Schema.Struct({
