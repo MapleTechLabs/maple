@@ -254,6 +254,7 @@ import {
 import { mapSignalUnit, resolveSignalDisplay } from "./alert-signal-display"
 import { StoredDeliveryPayloadSchema, type StoredDeliveryPayload } from "./delivery/stored-payload"
 import { incidentAcknowledgedBy } from "./delivery/transports/chat"
+import type { WithinLease } from "./delivery/Transport"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
 
@@ -523,6 +524,8 @@ const TRIAGE_START_CONCURRENCY = 8
  */
 const LIVE_ACTIVITY_CHECK_HISTORY = 30
 const DELIVERY_LEASE_TTL_MS = 30_000
+/** How long before its claim ends a worker stops sending: clock skew between workers, and the abort. */
+const DELIVERY_LEASE_STOP_MARGIN_MS = 5_000
 
 const decodeAlertRuleIdSync = Schema.decodeUnknownSync(AlertRuleDocument.fields.id)
 const decodeAlertIncidentIdSync = Schema.decodeUnknownSync(AlertIncidentDocument.fields.id)
@@ -2730,7 +2733,10 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 
 			// Held while a claimed delivery is being worked: a slow provider (email goes to each member
 			// in turn) must not outlast the lease and let another worker send it again.
-			const keepDeliveryLease = (deliveryEventId: AlertDeliveryEventRow["id"]) =>
+			const keepDeliveryLease = (
+				deliveryEventId: AlertDeliveryEventRow["id"],
+				leaseUntil: Ref.Ref<number>,
+			) =>
 				Effect.gen(function* () {
 					const renewedAt = yield* now
 					const rows = yield* dbExecute((db) =>
@@ -2745,13 +2751,42 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								.returning("id"),
 						),
 					)
+					if (rows.length > 0) yield* Ref.set(leaseUntil, renewedAt + DELIVERY_LEASE_TTL_MS)
 					return rows.length > 0
 				}).pipe(
 					// A failed renewal is tried again; only a lost or finished claim ends the loop.
+					// It does not extend `leaseUntil`, so `withinDeliveryLease` stops the send in time.
 					Effect.orElseSucceed(() => true),
 					Effect.delay(Duration.millis(DELIVERY_LEASE_TTL_MS / 3)),
 					Effect.repeat({ while: (held) => held }),
 				)
+
+			// A send step runs only while this worker's last confirmed lease has more than the margin
+			// left, and is interrupted when it no longer has: from the lease's end another worker can
+			// claim the row and send it too. A stopped step is a retryable failure, so it is retried.
+			const withinDeliveryLease =
+				(leaseUntil: Ref.Ref<number>): WithinLease =>
+				(effect) => {
+					const remaining = Effect.map(
+						Effect.all([Ref.get(leaseUntil), now]),
+						([until, time]) => until - DELIVERY_LEASE_STOP_MARGIN_MS - time,
+					)
+					const leaseLost = new AlertDeliveryError({
+						message: "Stopped before the send: this worker could not renew its delivery claim",
+					})
+					const lapsed = remaining.pipe(
+						Effect.flatMap((left) =>
+							left <= 0
+								? Effect.succeed(true)
+								: Effect.as(Effect.sleep(Duration.millis(left)), false),
+						),
+						Effect.repeat({ while: (done) => !done }),
+						Effect.andThen(Effect.fail(leaseLost)),
+					)
+					return Effect.flatMap(remaining, (left) =>
+						left <= 0 ? Effect.fail(leaseLost) : Effect.raceFirst(effect, lapsed),
+					)
+				}
 
 			/**
 			 * A page that reached the pager after someone acknowledged the incident (its first attempts
@@ -3244,7 +3279,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					const claimTime = yield* now
 					const claimed = yield* claimDeliveryEvent(row.id, claimTime)
 					if (claimed.length === 0) return
-					yield* Effect.forkScoped(keepDeliveryLease(row.id))
+					const leaseUntil = yield* Ref.make(claimTime + DELIVERY_LEASE_TTL_MS)
+					yield* Effect.forkScoped(keepDeliveryLease(row.id, leaseUntil))
 
 					yield* Ref.update(processedCount, (count) => count + 1)
 					yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
@@ -3428,6 +3464,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							sentAtMs: deliveryStart,
 						},
 						payloadJson,
+						withinDeliveryLease(leaseUntil),
 					)
 					const deliveryEnd = yield* now
 					yield* Metric.update(

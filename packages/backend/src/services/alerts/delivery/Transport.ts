@@ -199,6 +199,14 @@ export interface LinearDeliveryPort {
 	readonly features: (orgId: OrgId) => Effect.Effect<LinearFeatureSwitches, AlertDeliveryFailure>
 }
 
+/**
+ * Bounds one outbound send step by the delivery's claim: the step does not start, or is interrupted,
+ * once the worker can no longer be sure it still holds the row. The identity outside a claimed delivery.
+ */
+export type WithinLease = <A, R>(
+	effect: Effect.Effect<A, AlertDeliveryFailure, R>,
+) => Effect.Effect<A, AlertDeliveryFailure, R>
+
 export interface EffectTransportDeps {
 	readonly sendEmail: (
 		to: string,

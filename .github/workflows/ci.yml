@@ -74,6 +74,8 @@ jobs:
                         - 'lib/**'
                         - 'scripts/**'
                         - 'skills/**'
+                        # TLA+ models; tla:check runs them in the quality shard.
+                        - 'specs/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
                         - 'apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json'
@@ -312,6 +314,11 @@ jobs:
                   - name: Find unused files and dependencies
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip
+
+                  # Each specs/tla config must give the verdict its `Expect:` line names.
+                  - name: Model-check the TLA+ specs
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun run tla:check
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.

@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
-// Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_Buggy*.cfg.
+// Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_*.cfg.
 import {
 	AlertIncidentId,
 	EmailAlertDestinationConfig,
@@ -154,6 +154,78 @@ describe("AlertsService delivery races", () => {
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 	})
+
+	// specs/tla/alerts/AlertDeliveryLease_BuggyRenewalLapse.cfg. Three refusals, not the model's two:
+	// the test clock gives a failed write no duration, so after two the third renewal lands in time.
+	it.effect(
+		"a worker that cannot renew its claim stops emailing before another worker can take over",
+		() => {
+			const refusals = 3
+			const testDb = createTestDb(trackedDbs)
+			const sent: Array<string> = []
+			const slowEmail = {
+				...stubEmailService(),
+				send: (to: string) =>
+					Effect.sleep(Duration.seconds(14)).pipe(Effect.andThen(Effect.sync(() => sent.push(to)))),
+			}
+			const otherWorkerTick = Effect.flatMap(alertServices, (alerts) => alerts.runSchedulerTick()).pipe(
+				Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)),
+			)
+
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(fixedTime)
+				const alerts = yield* seedQueuedPage(testDb, "renewal", emailDestination)
+				// The holder's renewal writes are refused (same worker, same row, only the lease moves);
+				// claims and every other write go through.
+				yield* Effect.promise(() => executeSql(testDb, "CREATE SEQUENCE renewal_refusals", []))
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE FUNCTION refuse_renewals() RETURNS trigger AS $$
+					 BEGIN
+					   IF OLD.status = 'processing' AND NEW.status = 'processing'
+					      AND NEW.claimed_by = OLD.claimed_by
+					      AND NEW.claim_expires_at IS DISTINCT FROM OLD.claim_expires_at
+					      AND nextval('renewal_refusals') <= ${refusals} THEN
+					     RAISE EXCEPTION 'renewal refused';
+					   END IF;
+					   RETURN NEW;
+					 END $$ LANGUAGE plpgsql`,
+						[],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE TRIGGER refuse_renewals BEFORE UPDATE ON alert_delivery_events
+					 FOR EACH ROW EXECUTE FUNCTION refuse_renewals()`,
+						[],
+					),
+				)
+				const first = yield* Effect.forkChild(alerts.runSchedulerTick())
+				yield* Effect.forEach(Arr.range(1, 40), () => TestClock.adjust(Duration.seconds(1)))
+				const second = yield* Effect.forkChild(otherWorkerTick)
+				yield* Effect.forEach(Arr.range(1, 120), () => TestClock.adjust(Duration.seconds(1)))
+				yield* Fiber.join(first)
+				yield* Fiber.join(second)
+				// The first member was emailed before the claim ran low; the second is cut off and the
+				// third never started. Nobody is emailed twice, and the row says who was not reached.
+				assert.deepStrictEqual(sent, ["ops@acme.test"])
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ status: string; provider_message: string | null }>(
+						testDb,
+						"select status, provider_message from alert_delivery_events where delivery_key = $1",
+						[DELIVERY_KEY],
+					),
+				)
+				assert.strictEqual(row?.status, "success")
+				assert.match(
+					row?.provider_message ?? "",
+					/^Emailed 1 of 3 members; failed: oncall@acme\.test/,
+				)
+			}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
+		},
+	)
 
 	it.effect("a page whose success write fails once is not sent again", () => {
 		const testDb = createTestDb(trackedDbs)
