@@ -4,7 +4,7 @@
 # executor's artifact promotion helper; `pnpm` installs pnpm lockfiles during prepare.
 # Every tag is pinned: `alchemy.run.ts` rebuilds on a content change, and `verify:image` runs this.
 FROM docker.io/cloudflare/sandbox:1.0.3 AS sandbox
-FROM docker.io/oven/bun:1.4.4-slim AS bun
+FROM docker.io/oven/bun:1.4.5-slim AS bun
 
 FROM docker.io/library/node:24-trixie-slim
 RUN apt-get update \
