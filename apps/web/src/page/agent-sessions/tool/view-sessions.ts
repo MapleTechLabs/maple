@@ -91,7 +91,7 @@ const sessionRow = (h: H, session: SessionRow, tool: string, nowMs: number, time
 				[h.Class("hidden w-56 shrink-0 items-baseline gap-2 @min-[560px]/panel:flex")],
 				[
 					h.span(
-						[h.Class("font-mono text-ui font-semibold tabular-nums text-foreground")],
+						[h.Class("text-ui font-semibold tabular-nums text-foreground")],
 						[formatSessionDuration(session.durationMs)],
 					),
 					typography(h, { size: "xs", tone: "muted", truncate: true }, [

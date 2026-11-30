@@ -33,7 +33,7 @@ export const badgeVariants = variants(
 			},
 			mono: {
 				false: "",
-				true: "font-mono tabular-nums",
+				true: "font-mono",
 			},
 			weight: {
 				normal: "font-normal",

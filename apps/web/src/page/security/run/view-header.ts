@@ -54,8 +54,8 @@ export const runTitle = (
 					value: run.startedAt,
 					timeZone,
 					nowMs,
+					format: "relative",
 					prefix: "started",
-					label: `${formatElapsed(nowMs - run.startedAt)} ago`,
 				}),
 			]
 		: [

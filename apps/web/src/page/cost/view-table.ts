@@ -19,6 +19,7 @@ import { emptyMessage } from "@maple/views/ui/empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { panel, panelHeader } from "@maple/views/ui/panel"
 import { icon } from "@maple/views/ui/icon"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { hstack } from "@maple/views/ui/stack"
 import { swatch } from "@maple/views/ui/swatch"
 import {
@@ -264,11 +265,7 @@ const linkCell = (
 	if (!canManageSources(model)) {
 		return truncatedTableCell(
 			h,
-			[
-				link === null
-					? EMPTY_VALUE
-					: truncatedText(h, { text: link.serviceName, className: "text-xs" }),
-			],
+			[link === null ? EMPTY_VALUE : serviceLabel(h, { serviceName: link.serviceName, size: "xs" })],
 			`max-w-40 ${LAST}`,
 		)
 	}
@@ -296,7 +293,7 @@ const linkCell = (
 				},
 				link === null
 					? [icon(h, "LinkIcon", { size: 12 }), "Link"]
-					: [icon(h, "ServerIcon", { size: 12 }), truncatedText(h, { text: link.serviceName })],
+					: [serviceLabel(h, { serviceName: link.serviceName })],
 			),
 		],
 		`max-w-40 ${LAST}`,

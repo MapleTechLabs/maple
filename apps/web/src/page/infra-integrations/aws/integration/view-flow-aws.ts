@@ -159,7 +159,7 @@ const accountForm = (h: H, model: Model): Html => {
 					input(h, {
 						id: ACCOUNT_IDS.control,
 						className: "min-w-48 flex-1",
-						controlClassName: typographyClass({ mono: true, numeric: true }),
+						controlClassName: typographyClass({ mono: true }),
 						fieldState: state,
 						attributes: [
 							h.Autocomplete("off"),
@@ -234,7 +234,7 @@ const accountLine = (h: H, connection: V2AwsConnection): Html =>
 	hstack(h, { gap: "2", align: "center", wrap: true, className: "text-sm" }, [
 		icon(h, "CircleCheckIcon", { size: 14, className: "text-severity-info" }),
 		h.span([], ["AWS account ID"]),
-		typography(h, { mono: true, numeric: true }, [connection.account_id]),
+		typography(h, { mono: true }, [connection.account_id]),
 		button(
 			h,
 			{ size: "sm", variant: "ghost", attributes: [h.OnClick(toHub(AwsMessage.ClickedAwsAdd()))] },
@@ -336,7 +336,7 @@ const roleDeployed = (
 				],
 				[
 					h.dt([h.Class("text-muted-foreground")], ["Account"]),
-					h.dd([h.Class(typographyClass({ mono: true, numeric: true }))], [connection.account_id]),
+					h.dd([h.Class(typographyClass({ mono: true }))], [connection.account_id]),
 					h.dt([h.Class("text-muted-foreground")], ["Role"]),
 					h.dd([h.Class("font-mono text-xs [overflow-wrap:anywhere]")], [connection.role_arn]),
 				],

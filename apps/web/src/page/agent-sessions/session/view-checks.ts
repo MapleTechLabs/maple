@@ -250,9 +250,7 @@ const disclosure = (
 				],
 				[options.title],
 			),
-			typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
-				String(options.checks.length),
-			]),
+			typography(h, { size: "xs", tone: "muted", numeric: true }, [String(options.checks.length)]),
 		]),
 		// Wraps so every collapsed check name stays readable.
 		typography(h, { size: "xs", tone: "muted", className: "min-w-0 leading-relaxed" }, [

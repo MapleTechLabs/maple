@@ -163,7 +163,7 @@ const cells = (h: H, row: Row, spec: MeasureSpec, isSelected: boolean): Readonly
 		[
 			h.Class(
 				cn(
-					"w-32 text-right font-mono text-xs tabular-nums text-foreground-soft",
+					"w-32 text-right text-xs tabular-nums text-foreground-soft",
 					row.hasValue && spec.className?.(row.value),
 				),
 			),

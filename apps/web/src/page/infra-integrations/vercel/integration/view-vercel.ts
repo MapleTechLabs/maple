@@ -339,7 +339,7 @@ const receivesSection = (h: H, model: Model, status: VercelIntegrationStatus): H
 									tableCell(
 										h,
 										[
-											typography(h, { size: "xs", mono: true, numeric: true }, [
+											typography(h, { size: "xs", numeric: true }, [
 												SAMPLED.has(key) && status[flag]
 													? `${Math.round(status.samplingRate * 100)}%`
 													: "—",

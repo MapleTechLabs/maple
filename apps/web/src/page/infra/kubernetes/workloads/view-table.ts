@@ -143,16 +143,16 @@ const workloadRow = (h: H, wl: WorkloadRow, inputs: WorkloadTableInputs): Html =
 				]),
 				metaLine(h, [wl.namespace && `ns ${wl.namespace}`, `kind ${inputs.kind}`]),
 			]),
-			h.div([h.Class("w-28 font-mono text-xs tabular-nums")], [replicaCell(h, wl, inputs.kind)]),
+			h.div([h.Class("w-28 text-xs tabular-nums")], [replicaCell(h, wl, inputs.kind)]),
 			h.div(
-				[h.Class("w-[60px] text-right font-mono text-xs tabular-nums text-foreground-soft")],
+				[h.Class("w-[60px] text-right text-xs tabular-nums text-foreground-soft")],
 				[wl.podCount.toLocaleString("en-US")],
 			),
 			h.div(
 				[
 					h.Class(
 						cn(
-							"flex w-36 flex-col items-end font-mono text-xs tabular-nums",
+							"flex w-36 flex-col items-end text-xs tabular-nums",
 							TONE_TEXT[restartTone(wl.restarts, wl.lastTerminatedReason)],
 						),
 					),

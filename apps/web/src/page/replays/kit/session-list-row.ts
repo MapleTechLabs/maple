@@ -252,7 +252,7 @@ export const sessionListRow = <M>(
 						[
 							h.Class(
 								cn(
-									"whitespace-nowrap font-mono text-sm font-semibold tabular-nums",
+									"whitespace-nowrap text-sm font-semibold tabular-nums",
 									lowSignal && typographyClass({ tone: "muted", weight: "normal" }),
 								),
 							),

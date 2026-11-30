@@ -50,7 +50,7 @@ const issueRow = (h: H, issue: SupabaseLogIssue, timeZone: string, nowMs: number
 				[h.Class("min-w-0 flex-1 truncate font-mono text-foreground"), h.Title(issue.message)],
 				[issue.message],
 			),
-			typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" }, [
+			typography(h, { size: "2xs", tone: "muted", numeric: true, className: "shrink-0" }, [
 				`${formatNumber(issue.count)}×`,
 			]),
 		],

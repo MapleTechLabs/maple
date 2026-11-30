@@ -152,7 +152,6 @@ export const aiProductCard = (
 								{
 									size: "3xs",
 									tone: "subtle",
-									mono: true,
 									numeric: true,
 									className: "shrink-0",
 									attributes: [
@@ -236,7 +235,7 @@ export const rankingTable = (h: H, ranks: ReadonlyArray<AiReferralRank>, surface
 				},
 				[
 					h.span(
-						[h.Class("w-5 text-right font-mono text-2xs tabular-nums text-foreground-subtle")],
+						[h.Class("w-5 text-right text-2xs tabular-nums text-foreground-subtle")],
 						[String(index + 1)],
 					),
 					hstack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }, [
@@ -244,19 +243,12 @@ export const rankingTable = (h: H, ranks: ReadonlyArray<AiReferralRank>, surface
 						typography(h, { size: "xs", tone: "soft", truncate: true }, [rank.product.label]),
 					]),
 					h.span(
-						[h.Class("w-14 text-right font-mono text-2xs tabular-nums text-muted-foreground")],
+						[h.Class("w-14 text-right text-2xs tabular-nums text-muted-foreground")],
 						[formatNumber(rank.visits)],
 					),
+					h.span([h.Class("w-14 text-right text-2xs tabular-nums")], [formatPercent(rank.share)]),
 					h.span(
-						[h.Class("w-14 text-right font-mono text-2xs tabular-nums")],
-						[formatPercent(rank.share)],
-					),
-					h.span(
-						[
-							h.Class(
-								"hidden w-20 justify-end font-mono text-3xs tabular-nums @min-[360px]/panel:flex",
-							),
-						],
+						[h.Class("hidden w-20 justify-end text-3xs tabular-nums @min-[360px]/panel:flex")],
 						[shareChange(h, rank.share, rank.shareDeltaPoints)],
 					),
 				],
@@ -333,7 +325,7 @@ export const crawlerTable = (
 						[
 							h.Class(
 								cn(
-									"w-12 text-right font-mono text-2xs tabular-nums",
+									"w-12 text-right text-2xs tabular-nums",
 									row.pages === 0 && "text-foreground-subtle",
 								),
 							),
@@ -343,7 +335,7 @@ export const crawlerTable = (
 					h.span(
 						[
 							h.Class(
-								"hidden w-14 text-right font-mono text-2xs tabular-nums text-muted-foreground @min-[380px]/panel:inline-block",
+								"hidden w-14 text-right text-2xs tabular-nums text-muted-foreground @min-[380px]/panel:inline-block",
 							),
 							...(row.failedRequests > 0
 								? [

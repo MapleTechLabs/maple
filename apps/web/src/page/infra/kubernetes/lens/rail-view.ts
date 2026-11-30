@@ -174,7 +174,7 @@ const railRow = <M>(
 				[
 					h.Class(
 						cn(
-							"w-[38px] shrink-0 text-right font-mono text-2xs tabular-nums",
+							"w-[38px] shrink-0 text-right text-2xs tabular-nums",
 							utilization === null ? undefined : BAR_VALUE_TONE[severityLevel(utilization)],
 						),
 					),
@@ -182,11 +182,7 @@ const railRow = <M>(
 				[utilization === null ? EMPTY_VALUE : formatPercent(utilization)],
 			),
 			h.span(
-				[
-					h.Class(
-						"w-[22px] shrink-0 text-right font-mono text-2xs tabular-nums text-muted-foreground",
-					),
-				],
+				[h.Class("w-[22px] shrink-0 text-right text-2xs tabular-nums text-muted-foreground")],
 				[String(service.podCount)],
 			),
 		],

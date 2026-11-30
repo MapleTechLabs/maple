@@ -280,7 +280,7 @@ const builtinForm = (h: H, model: QueryView, form: RuleForm): Html => {
 									inputGroupInput(h, {
 										id: "apdex-threshold",
 										type: "number",
-										controlClassName: typographyClass({ mono: true, numeric: true }),
+										controlClassName: typographyClass({ numeric: true }),
 										attributes: [
 											h.InputMode("numeric"),
 											h.Value(form.apdexThresholdMs),

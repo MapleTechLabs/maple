@@ -48,7 +48,7 @@ const metric = <M>(
 		[
 			h.Class(
 				cn(
-					"shrink-0 whitespace-nowrap text-right font-mono text-xs tabular-nums",
+					"shrink-0 whitespace-nowrap text-right text-xs tabular-nums",
 					options.width,
 					options.tone,
 					options.className,
@@ -288,7 +288,6 @@ const inlineLog = <M>(h: HtmlBuilder<M>, data: InlineLogData, timeZone: string, 
 										size: "2xs",
 										tone: "muted",
 										mono: true,
-										numeric: true,
 										className: "shrink-0",
 									}),
 								}),

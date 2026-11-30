@@ -151,9 +151,7 @@ const operationRow = (h: H, change: OperationChange): Html =>
 		),
 		title: truncatedText(h, { text: change.spanName, mono: true, className: "text-xs font-normal" }),
 		wrapMeta: true,
-		meta: typography(h, { size: "2xs", mono: true, numeric: true, tone: "muted" }, [
-			operationFigures(change),
-		]),
+		meta: typography(h, { size: "2xs", numeric: true, tone: "muted" }, [operationFigures(change)]),
 	})
 
 /**
@@ -211,11 +209,10 @@ const issuesSection = (h: H, issues: ReadonlyArray<Issue>): Html =>
 							className: PANEL_ROW_CLASS,
 							href: `/errors/issues/${issue.id}`,
 							title: truncatedText(h, { text: issue.title, className: "font-normal" }),
-							trailing: typography(
-								h,
-								{ size: "xs", tone: "muted", mono: true, numeric: true },
-								[formatNumber(issue.occurrenceCount), "×"],
-							),
+							trailing: typography(h, { size: "xs", tone: "muted", numeric: true }, [
+								formatNumber(issue.occurrenceCount),
+								"×",
+							]),
 						}),
 					),
 				),

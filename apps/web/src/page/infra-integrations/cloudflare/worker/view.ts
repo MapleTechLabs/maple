@@ -88,7 +88,6 @@ const figure = (h: H, value: string, caption: string, className?: string): Html 
 							size: "sm",
 							tone: "foreground",
 							weight: "semibold",
-							mono: true,
 							numeric: true,
 						}),
 						className,
@@ -168,7 +167,6 @@ const summary = (
 						size: "sm",
 						tone: "foreground",
 						weight: "semibold",
-						mono: true,
 						numeric: true,
 					}),
 					valueClassName,
@@ -363,14 +361,14 @@ const outcomes = (h: H, detail: WorkerDetail): Html => {
 							],
 						}),
 						h.span(
-							[h.Class("w-20 text-right font-mono text-xs tabular-nums text-foreground-soft")],
+							[h.Class("w-20 text-right text-xs tabular-nums text-foreground-soft")],
 							[formatNumber(count)],
 						),
 						h.span(
 							[
 								h.Class(
 									cn(
-										"w-16 text-right font-mono text-xs tabular-nums",
+										"w-16 text-right text-xs tabular-nums",
 										success ? "text-muted-foreground" : "text-severity-error",
 									),
 								),

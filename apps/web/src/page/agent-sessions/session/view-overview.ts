@@ -230,7 +230,7 @@ const ledgerRow = (
 							className: cn(LEDGER_NAME, "pl-[calc(--spacing(4)-1px)] text-xs"),
 						}),
 				h.span(
-					[h.Class(cn(LEDGER_COUNT, typographyClass({ size: "xs", mono: true, numeric: true })))],
+					[h.Class(cn(LEDGER_COUNT, typographyClass({ size: "xs", numeric: true })))],
 					[String(tool.calls)],
 				),
 				h.span(
@@ -238,7 +238,7 @@ const ledgerRow = (
 						h.Class(
 							cn(
 								LEDGER_COUNT,
-								typographyClass({ size: "xs", mono: true, numeric: true }),
+								typographyClass({ size: "xs", numeric: true }),
 								tool.failed > 0 ? "text-severity-error" : "text-foreground-faint",
 							),
 						),
@@ -246,18 +246,11 @@ const ledgerRow = (
 					[String(tool.failed)],
 				),
 				h.span(
-					[h.Class(cn(LEDGER_TIME, typographyClass({ size: "xs", mono: true, numeric: true })))],
+					[h.Class(cn(LEDGER_TIME, typographyClass({ size: "xs", numeric: true })))],
 					[formatDuration(tool.totalMs)],
 				),
 				h.span(
-					[
-						h.Class(
-							cn(
-								LEDGER_TIME,
-								typographyClass({ size: "xs", tone: "muted", mono: true, numeric: true }),
-							),
-						),
-					],
+					[h.Class(cn(LEDGER_TIME, typographyClass({ size: "xs", tone: "muted", numeric: true })))],
 					[formatDuration(tool.slowestMs)],
 				),
 				callLane(h, model, tool, axis, sessionStartMs),

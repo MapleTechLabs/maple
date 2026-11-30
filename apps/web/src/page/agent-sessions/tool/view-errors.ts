@@ -183,13 +183,13 @@ const errorRow = (
 				tone: { bar: TONE_FILL.crit, text: "text-muted-foreground" },
 			}),
 			h.span(
-				[h.Class("w-20 shrink-0 text-right font-mono text-xs tabular-nums text-foreground")],
+				[h.Class("w-20 shrink-0 text-right text-xs tabular-nums text-foreground")],
 				[formatNumber(row.calls)],
 			),
 			h.span(
 				[
 					h.Class(
-						"hidden w-20 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground @min-[640px]/panel:block",
+						"hidden w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground @min-[640px]/panel:block",
 					),
 				],
 				[formatNumber(row.sessions)],
@@ -200,7 +200,7 @@ const errorRow = (
 				nowMs: inputs.nowMs,
 				timeZone: inputs.timeZone,
 				className:
-					"hidden w-24 shrink-0 text-right font-mono text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
+					"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
 			}),
 			hstack(
 				h,

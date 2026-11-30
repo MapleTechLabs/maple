@@ -1,7 +1,6 @@
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { EMPTY_VALUE, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { cn } from "@maple/ui/lib/utils"
 import {
 	investigationFinding,
 	investigationHeadline,
@@ -232,17 +231,18 @@ const rowFinding = (h: H, investigation: V2Investigation): Html => {
 			[statusDot(h, { tone: "live" }), truncatedText(h, { text: finding.text })],
 		)
 	if (finding.kind === "none") return typography(h, { size: "xs", tone: "subtle" }, [EMPTY_VALUE])
-	return h.span(
-		[
-			h.Class(
-				cn(
-					"flex min-w-0 items-center gap-1.5 text-xs",
-					finding.kind === "failure" && "text-severity-error",
-					finding.kind === "partial" && "text-severity-warn",
-					finding.kind !== "failure" && finding.kind !== "partial" && "text-muted-foreground",
-				),
-			),
-		],
+	return hstack(
+		h,
+		{
+			gap: "1.5",
+			align: "center",
+			shrink: true,
+			as: "span",
+			className: typographyClass({
+				size: "xs",
+				tone: finding.kind === "failure" ? "error" : finding.kind === "partial" ? "warning" : "muted",
+			}),
+		},
 		[truncatedText(h, { text: finding.text })],
 	)
 }

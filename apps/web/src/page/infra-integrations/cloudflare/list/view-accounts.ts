@@ -112,7 +112,7 @@ export const accountsStrip = (
 							account.name,
 						]),
 						h.span(
-							[h.Class("ml-auto font-mono text-2xs tabular-nums text-foreground")],
+							[h.Class("ml-auto text-2xs tabular-nums text-foreground")],
 							[formatPercentColumn(fraction)],
 						),
 					]),

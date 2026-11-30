@@ -62,7 +62,7 @@ const containerRow = <M>(h: HtmlBuilder<M>, row: RestartRow): Html =>
 				[
 					h.Class(
 						cn(
-							"w-24 text-right font-mono text-xs tabular-nums",
+							"w-24 text-right text-xs tabular-nums",
 							TONE_TEXT[restartTone(row.restarts, row.lastTerminatedReason)],
 						),
 					),
@@ -70,7 +70,7 @@ const containerRow = <M>(h: HtmlBuilder<M>, row: RestartRow): Html =>
 				[String(row.restarts)],
 			),
 			h.span(
-				[h.Class("w-24 text-right font-mono text-xs tabular-nums text-muted-foreground")],
+				[h.Class("w-24 text-right text-xs tabular-nums text-muted-foreground")],
 				[String(row.totalRestarts)],
 			),
 			h.span(

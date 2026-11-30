@@ -8,7 +8,7 @@ import { AppRoute, hrefOf } from "../../../../route"
 import { detailRailField, detailRailGroup, detailRailMetaRow } from "@maple/views/ui/detail-rail"
 import { icon, type IconName } from "@maple/views/ui/icon"
 import { inlineCode } from "@maple/views/ui/inline-code"
-import { serviceDot } from "@maple/views/ui/values"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import type { Message } from "./model"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -172,17 +172,10 @@ export const workloadRail = (h: H, options: RailOptions): Html => {
 										),
 									],
 									[
-										hstack(
-											h,
-											{
-												align: "stretch",
-												justify: "center",
-												as: "span",
-												className: "w-3.5 shrink-0",
-											},
-											[serviceDot(h, { serviceName: options.traced.service })],
-										),
-										label(h, options.traced.service),
+										serviceLabel(h, {
+											serviceName: options.traced.service,
+											className: "flex-1",
+										}),
 										chevron(h),
 									],
 								),

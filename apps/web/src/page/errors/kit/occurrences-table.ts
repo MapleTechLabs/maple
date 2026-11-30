@@ -23,7 +23,7 @@ export type OccurrencesTableInputs = Readonly<{ nowMs: number; timeZone: string 
 
 const TRACE_PILL = cn(
 	"inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-sunken px-2 py-0.5",
-	typographyClass({ size: "2xs", tone: "muted", mono: true, numeric: true }),
+	typographyClass({ size: "2xs", tone: "muted", mono: true }),
 	"hover:border-primary-a4 active:border-primary-a4 hover:bg-primary-a2 active:bg-primary-a2 hover:text-primary active:text-primary",
 )
 

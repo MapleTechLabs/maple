@@ -259,7 +259,11 @@ export const sectionTitle = <M>(
 	])
 
 export const numberCell = <M>(h: HtmlBuilder<M>, value: string, className: string): Html =>
-	h.span([h.Class(cn("shrink-0 text-right font-mono text-xs tabular-nums", className))], [value])
+	h.span([h.Class(cn("shrink-0 text-right text-xs tabular-nums", className))], [value])
+
+/** A right-aligned machine-text cell (request id, trace id, clock time), in mono. */
+export const idCell = <M>(h: HtmlBuilder<M>, value: string, className: string): Html =>
+	h.span([h.Class(cn("shrink-0 text-right font-mono text-xs", className))], [value])
 
 /** The Agent Tools table's "Last call" cell: relative, a date once it is old, absolute on hover. */
 export const lastSeenCell = <M>(h: HtmlBuilder<M>, value: number, nowMs: number, timeZone: string): Html =>
@@ -269,7 +273,7 @@ export const lastSeenCell = <M>(h: HtmlBuilder<M>, value: number, nowMs: number,
 		nowMs,
 		timeZone,
 		className:
-			"hidden w-24 shrink-0 text-right font-mono text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
+			"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
 	})
 
 /** A tool's swatch colour, by its rank, so the same tool reads the same on every MCP view. */
@@ -354,10 +358,7 @@ export const durationMeterCell = <M>(
 			corners: "bar",
 			className: "hidden w-28 shrink-0 @min-[560px]/panel:block",
 		}),
-		h.span(
-			[h.Class("w-14 text-right font-mono text-xs tabular-nums")],
-			[formatDurationNs(options.durationNs)],
-		),
+		h.span([h.Class("w-14 text-right text-xs tabular-nums")], [formatDurationNs(options.durationNs)]),
 	])
 
 /** The result lane's width, shared by its header and cells. */

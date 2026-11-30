@@ -305,7 +305,7 @@ const leadCounts = (h: H, findings: ReadonlyArray<SecurityAuditFinding>): Html =
 			gap: "2.5",
 			align: "center",
 			as: "span",
-			className: typographyClass({ mono: true, size: "xs", numeric: true }),
+			className: typographyClass({ size: "xs", numeric: true }),
 		},
 		[
 			...Arr.map(["critical", "high", "medium", "low"] as const, (severity) =>
@@ -380,11 +380,9 @@ const coverageCell = (h: H, model: Model, run: SecurityAuditRun | undefined): Ht
 			className: "w-10",
 			label: `${closed} of ${total} units closed`,
 		}),
-		typography(
-			h,
-			{ size: "xs", tone: "muted", mono: true, numeric: true, className: "whitespace-nowrap" },
-			[`${closed} / ${total}`],
-		),
+		typography(h, { size: "xs", tone: "muted", numeric: true, className: "whitespace-nowrap" }, [
+			`${closed} / ${total}`,
+		]),
 	])
 }
 
@@ -462,7 +460,7 @@ const targetRow = (h: H, model: Model, target: SecurityAuditTarget): Html => {
 			tableCell(
 				h,
 				[run === undefined ? "" : formatUsd(runTotalUsd(run))],
-				cn(typographyClass({ mono: true, numeric: true, className: "text-right" }), WIDE_COLUMN),
+				cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 			),
 			tableCell(
 				h,
@@ -670,7 +668,7 @@ const recentRunsPanel = (h: H, model: Model, targets: ReadonlyArray<SecurityAudi
 								]),
 								h.span([h.Class("shrink-0")], [runStatusBadge(h, run)]),
 								h.span(
-									[h.Class("w-20 text-right font-mono text-sm tabular-nums")],
+									[h.Class("w-20 text-right text-sm tabular-nums")],
 									[formatUsd(runTotalUsd(run))],
 								),
 							],

@@ -45,7 +45,6 @@ const summary = (
 						size: "sm",
 						tone: "foreground",
 						weight: "semibold",
-						mono: true,
 						numeric: true,
 					}),
 					valueClassName,

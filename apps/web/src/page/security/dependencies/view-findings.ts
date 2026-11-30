@@ -271,7 +271,7 @@ const findingRow = (
 			tableCell(h, [
 				finding.fixedIn === null
 					? muted(h, "No fix yet")
-					: typography(h, { size: "xs", mono: true, numeric: true }, [finding.fixedIn]),
+					: typography(h, { size: "xs", mono: true }, [finding.fixedIn]),
 			]),
 			tableCell(h, [muted(h, RELATION_LABEL[finding.relation])], ROOMY_COLUMN),
 			tableCell(

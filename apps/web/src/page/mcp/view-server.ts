@@ -91,11 +91,10 @@ const TILE = "min-w-0 flex-1 border-l border-border first:border-l-0"
 const SPARK_BUCKETS = 24
 
 const subline = <M>(h: HtmlBuilder<M>, lead: string, rest: string): Html =>
-	hstack(
-		h,
-		{ gap: "1.5", align: "center", inline: true, as: "span", className: "font-mono tabular-nums" },
-		[h.span([], [lead]), typography(h, { tone: "subtle" }, [rest])],
-	)
+	hstack(h, { gap: "1.5", align: "center", inline: true, as: "span", className: "tabular-nums" }, [
+		h.span([], [lead]),
+		typography(h, { tone: "subtle" }, [rest]),
+	])
 
 const metricStrip = <M>(h: HtmlBuilder<M>, data: McpServerOverview, options: ServerBodyOptions<M>): Html => {
 	const { totals } = data

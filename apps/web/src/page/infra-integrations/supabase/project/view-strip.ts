@@ -38,7 +38,7 @@ const tile = (h: H, window: SparkWindow, options: TileOptions): Html =>
 			[
 				h.Class(
 					cn(
-						"font-mono text-xl font-semibold tabular-nums",
+						"text-xl font-semibold tabular-nums",
 						VALUE_TONE[options.isWarn === true ? "warn" : "neutral"],
 					),
 				),

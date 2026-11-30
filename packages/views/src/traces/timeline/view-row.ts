@@ -128,7 +128,6 @@ const labelCell = (h: H, bar: Bar, state: RowState, durationLabel: string): Html
 									typographyClass({
 										size: "3xs",
 										tone: "muted",
-										mono: true,
 										numeric: true,
 										className: "shrink-0",
 									}),
@@ -222,7 +221,7 @@ const labelCell = (h: H, bar: Bar, state: RowState, durationLabel: string): Html
 					]
 				: []),
 			h.span(
-				[attr(h, "ml-auto shrink-0 pl-2 font-mono text-3xs tabular-nums text-muted-foreground")],
+				[attr(h, "ml-auto shrink-0 pl-2 text-3xs tabular-nums text-muted-foreground")],
 				[durationLabel],
 			),
 		],

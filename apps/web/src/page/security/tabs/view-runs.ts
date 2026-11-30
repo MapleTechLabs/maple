@@ -127,7 +127,7 @@ const findingsCell = (
 					align: "center",
 					inline: true,
 					as: "span",
-					className: typographyClass({ mono: true, size: "xs", numeric: true }),
+					className: typographyClass({ size: "xs", numeric: true }),
 					attributes: [h.Key(bucket)],
 				},
 				[bucketDot(h, bucket), String(buckets[bucket])],
@@ -147,11 +147,9 @@ const coverageCell = (h: H, run: SecurityAuditRun, detail: SecurityAuditRunDetai
 			className: "w-10",
 			label: `${closed} of ${total} units closed`,
 		}),
-		typography(
-			h,
-			{ size: "xs", tone: "muted", mono: true, numeric: true, className: "whitespace-nowrap" },
-			[`${closed} / ${total}`],
-		),
+		typography(h, { size: "xs", tone: "muted", numeric: true, className: "whitespace-nowrap" }, [
+			`${closed} / ${total}`,
+		]),
 	])
 }
 
@@ -217,7 +215,7 @@ const runRow = (
 			tableCell(
 				h,
 				[formatUsd(runTotalUsd(run))],
-				cn(typographyClass({ mono: true, numeric: true, className: "text-right" }), WIDE_COLUMN),
+				cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 			),
 			tableCell(
 				h,

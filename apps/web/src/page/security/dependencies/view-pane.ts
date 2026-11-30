@@ -19,7 +19,7 @@ const switcherItem = (h: H, name: string, worst: AdvisorySeverity | null, open: 
 	hstack(h, { gap: "2", className: "w-full min-w-0" }, [
 		advisoryDot(h, worst),
 		typography(h, { truncate: true, className: "min-w-0 flex-1" }, [name]),
-		typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [String(open)]),
+		typography(h, { size: "xs", tone: "muted", numeric: true }, [String(open)]),
 	])
 
 /**

@@ -89,7 +89,7 @@ const planLine = (
 					[
 						h.Class(
 							cn(
-								typographyClass({ size: "sm", mono: true, numeric: true }),
+								typographyClass({ size: "sm", numeric: true }),
 								options.muted === true && "text-muted-foreground",
 							),
 						),
@@ -227,7 +227,7 @@ const customPlanPlate = (h: H, spend: SpendModel): Html => {
 					]),
 					hstack(h, { gap: "2", align: "baseline", className: "mt-3" }, [
 						h.span(
-							[h.Class("font-mono text-3xl font-semibold tabular-nums")],
+							[h.Class("text-3xl font-semibold tabular-nums")],
 							[isPriced ? `$${price}` : "Custom"],
 						),
 						typography(h, { size: "2xs", tone: "muted" }, [
@@ -299,7 +299,7 @@ const offerPanel = (
 					]),
 					hstack(h, { gap: "2", align: "baseline", className: "mt-3" }, [
 						h.span(
-							[h.Class("font-mono text-3xl font-semibold tabular-nums")],
+							[h.Class("text-3xl font-semibold tabular-nums")],
 							["$", String(plan.price?.amount ?? 0)],
 						),
 						typography(h, { size: "2xs", tone: "muted" }, [

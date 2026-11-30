@@ -160,11 +160,9 @@ const subList = (
 								sidebarMenuBadge(
 									h,
 									[
-										typography(
-											h,
-											{ size: "xs", mono: true, numeric: true, tone: "error" },
-											[String(count)],
-										),
+										typography(h, { size: "xs", numeric: true, tone: "error" }, [
+											String(count),
+										]),
 									],
 									"top-1/2 -translate-y-1/2",
 								),

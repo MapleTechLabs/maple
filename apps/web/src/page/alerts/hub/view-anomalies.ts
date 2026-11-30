@@ -148,12 +148,10 @@ const resolvedRow = (h: H, incident: AlertIncidentDocument, now: number): Html =
 				]),
 			],
 		),
-		typography(
-			h,
-			{ size: "xs", tone: "muted", mono: true, numeric: true, className: RESOLVED_WIDE_ONLY },
-			[incident.resolvedAt === null ? "" : formatRelativeFrom(toEpochMs(incident.resolvedAt), now)],
-		),
-		typography(h, { size: "xs", mono: true, numeric: true }, [
+		typography(h, { size: "xs", tone: "muted", numeric: true, className: RESOLVED_WIDE_ONLY }, [
+			incident.resolvedAt === null ? "" : formatRelativeFrom(toEpochMs(incident.resolvedAt), now),
+		]),
+		typography(h, { size: "xs", numeric: true }, [
 			formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt),
 		]),
 	])

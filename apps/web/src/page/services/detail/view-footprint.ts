@@ -58,11 +58,9 @@ const usageBody = (h: H, model: Model): Html => {
 		Arr.map(USAGE_STATS, (stat) =>
 			vstack(h, { gap: "0.5", attributes: [h.Key(stat.key)] }, [
 				typography(h, { size: "2xs", tone: "muted" }, [stat.label]),
-				typography(
-					h,
-					{ size: "sm", tone: "foreground", weight: "medium", mono: true, numeric: true },
-					[stat.format(totals[stat.key])],
-				),
+				typography(h, { size: "sm", tone: "foreground", weight: "medium", numeric: true }, [
+					stat.format(totals[stat.key]),
+				]),
 				delta(h, {
 					current: totals[stat.key],
 					previous: previous?.[stat.key],
@@ -92,11 +90,7 @@ const meterRow = (h: H, label: string, fraction: number): Html => {
 			fillClassName: BAR_FILL[level],
 		}),
 		h.span(
-			[
-				h.Class(
-					cn("w-9", "shrink-0 text-right font-mono text-2xs tabular-nums", BAR_VALUE_TONE[level]),
-				),
-			],
+			[h.Class(cn("w-9", "shrink-0 text-right text-2xs tabular-nums", BAR_VALUE_TONE[level]))],
 			[finite ? formatPercent(fraction) : EMPTY_VALUE],
 		),
 	])
@@ -144,7 +138,6 @@ const runsOnRow = (
 						typographyClass({
 							size: "2xs",
 							tone: "muted",
-							mono: true,
 							numeric: true,
 							className: "shrink-0",
 						}),

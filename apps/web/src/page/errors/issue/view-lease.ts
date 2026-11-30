@@ -102,7 +102,7 @@ export const leaseHud = <M>(
 						[
 							h.Class(
 								cn(
-									"font-mono text-base font-semibold tabular-nums leading-none",
+									"text-base font-semibold tabular-nums leading-none",
 									isExpired
 										? "text-muted-foreground"
 										: isDanger

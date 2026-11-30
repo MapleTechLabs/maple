@@ -395,7 +395,6 @@ const ruleRow = (h: H, row: RowInputs, menu: Menu.Model | undefined): Html => {
 						WIDE_ONLY,
 						typographyClass({
 							size: "xs",
-							mono: true,
 							numeric: true,
 							className: "text-right",
 						}),

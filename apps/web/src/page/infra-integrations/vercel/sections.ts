@@ -63,7 +63,7 @@ import {
 /** One read behind a section, and the message that asks for it again. */
 export type SectionRead<A, M> = Readonly<{ data: AsyncData.AsyncData<A, LoadFailure>; onRetry: M }>
 
-const NUM = typographyClass({ size: "xs", tone: "soft", mono: true, numeric: true, className: "text-right" })
+const NUM = typographyClass({ size: "xs", tone: "soft", numeric: true, className: "text-right" })
 
 /** A notice that a drain (or the drain a number needs) is off, with the way to turn it on. */
 export const drainNotice = <M>(

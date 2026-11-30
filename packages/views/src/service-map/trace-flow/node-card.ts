@@ -127,7 +127,7 @@ const missingCard = <M>(
 					[
 						h.Class(
 							cn(
-								typographyClass({ mono: true, numeric: true }),
+								typographyClass({ mono: true }),
 								typographyClass({ tone: "subtle", truncate: true }),
 							),
 						),

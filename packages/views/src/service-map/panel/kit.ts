@@ -24,7 +24,7 @@ export const healthTone = (errorRate: number): Tone => {
 export const sampled = (estimated: boolean, value: string): Children => (estimated ? ["~", value] : [value])
 
 export const metricValue = <M>(h: HtmlBuilder<M>, className: string | undefined, children: Children): Html =>
-	h.p([h.Class(cn("font-mono text-xl font-semibold tabular-nums text-foreground", className))], children)
+	h.p([h.Class(cn("text-xl font-semibold tabular-nums text-foreground", className))], children)
 
 /** A label over a big value, with an optional caption under it. */
 export const metricTile = <M>(h: HtmlBuilder<M>, label: string, value: Html, caption?: Children): Html =>
@@ -117,20 +117,13 @@ export const edgeRow = <M>(
 				? name
 				: textLink(h, { href: options.href, tone: "inherit", className: "min-w-0" }, [name]),
 			hstack(h, { gap: "2", align: "center", className: "shrink-0 text-3xs" }, [
-				typography(h, { tone: "muted", mono: true, numeric: true }, [
+				typography(h, { tone: "muted", numeric: true }, [
 					...sampled(edge.hasSampling, formatRate(reqPerSec)),
 					" ",
 					options.unit,
 				]),
 				h.span(
-					[
-						h.Class(
-							cn(
-								typographyClass({ mono: true, numeric: true }),
-								errorRateClass(edge.errorRate),
-							),
-						),
-					],
+					[h.Class(cn(typographyClass({ numeric: true }), errorRateClass(edge.errorRate)))],
 					[formatErrorRate(edge.errorRate)],
 				),
 			]),

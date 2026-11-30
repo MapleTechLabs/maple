@@ -58,7 +58,6 @@ export const uptimePanel = (h: H, model: Model): Html => {
 								{
 									size: "xs",
 									tone: "muted",
-									mono: true,
 									numeric: true,
 									className: "shrink-0",
 								},

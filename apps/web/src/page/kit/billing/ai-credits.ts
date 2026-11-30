@@ -69,8 +69,7 @@ const shareBar = <M>(h: HtmlBuilder<M>, value: number, total: number, color: str
 		segments: [{ key: "share", value, color }],
 	})
 
-const figure = <M>(h: HtmlBuilder<M>, value: string): Html =>
-	typography(h, { mono: true, numeric: true }, [value])
+const figure = <M>(h: HtmlBuilder<M>, value: string): Html => typography(h, { numeric: true }, [value])
 
 /** The breakdown's loading state: the totals rail's tiles. */
 export const aiCreditsBreakdownLoading = <M>(h: HtmlBuilder<M>): Html => statRailLoading(h, 4, 4)

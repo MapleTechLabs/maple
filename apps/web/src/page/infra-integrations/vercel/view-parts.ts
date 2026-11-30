@@ -190,7 +190,7 @@ export const pickableRow = <M>(
 				},
 				children,
 			)
-const NUM = "w-[96px] text-right font-mono text-xs tabular-nums text-foreground-soft"
+const NUM = "w-[96px] text-right text-xs tabular-nums text-foreground-soft"
 
 const errorRate = (errors: number, requests: number) => (requests > 0 ? errors / requests : 0)
 
@@ -285,11 +285,7 @@ const modelsTable = <M>(h: HtmlBuilder<M>, models: VercelAiGatewayResponse["mode
 							),
 							...usageCells(h, model),
 							h.div(
-								[
-									h.Class(
-										"w-[80px] text-right font-mono text-xs tabular-nums text-foreground-soft",
-									),
-								],
+								[h.Class("w-[80px] text-right text-xs tabular-nums text-foreground-soft")],
 								[
 									model.p95DurationMs === null
 										? EMPTY_VALUE

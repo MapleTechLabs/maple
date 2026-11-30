@@ -157,14 +157,10 @@ const environmentValue = (
 			vstack(h, { gap: "1", align: "stretch", shrink: true, as: "li" }, [
 				hstack(h, { gap: "3", align: "baseline", justify: "between", shrink: true }, [
 					typography(h, { size: "sm", tone: "foreground", truncate: true }, [env.name]),
-					typography(
-						h,
-						{ size: "2xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" },
-						[
-							formatNumber(env.count),
-							...(showShare && total > 0 ? [` · ${formatPercent(env.count / total)}`] : []),
-						],
-					),
+					typography(h, { size: "2xs", tone: "muted", numeric: true, className: "shrink-0" }, [
+						formatNumber(env.count),
+						...(showShare && total > 0 ? [` · ${formatPercent(env.count / total)}`] : []),
+					]),
 				]),
 				...(showShare ? [meter(h, { value: env.count, max: total, className: "h-1" })] : []),
 			]),

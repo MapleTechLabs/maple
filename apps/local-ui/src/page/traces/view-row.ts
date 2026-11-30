@@ -61,11 +61,11 @@ export const traceRow = (
 			"min-w-0",
 		),
 		tableCell(h, pills === null ? [] : [pills]),
-		tableCell(h, [formatDuration(row.durationMs)], "text-right font-mono tabular-nums"),
+		tableCell(h, [formatDuration(row.durationMs)], "text-right tabular-nums"),
 		tableCell(
 			h,
 			[row.spanCount === null ? EMPTY_VALUE : formatNumber(row.spanCount)],
-			"text-right font-mono tabular-nums text-muted-foreground",
+			"text-right tabular-nums text-muted-foreground",
 		),
 		tableCell(h, [traceStatusBadge(h, { hasError: row.hasError, httpStatusCode })]),
 		tableCell(

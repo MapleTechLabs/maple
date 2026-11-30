@@ -159,7 +159,7 @@ const expansion = (
 										},
 										[repositories.get(step.repositoryId)?.fullName ?? step.repositoryId],
 									),
-									typography(h, { mono: true, numeric: true, tone: "muted" }, [
+									typography(h, { mono: true, tone: "muted" }, [
 										step.target === null
 											? `${Arr.join(step.installed, ", ")}, no fix yet`
 											: `${Arr.join(step.installed, ", ")} → ${step.target}`,
@@ -200,11 +200,9 @@ const countCell = (h: H, count: number): Html =>
 	tableCell(
 		h,
 		[
-			typography(
-				h,
-				{ size: "sm", mono: true, numeric: true, tone: count === 0 ? "muted" : "foreground" },
-				[String(count)],
-			),
+			typography(h, { size: "sm", numeric: true, tone: count === 0 ? "muted" : "foreground" }, [
+				String(count),
+			]),
 		],
 		"text-right",
 	)
@@ -264,9 +262,7 @@ const matrixTable = (h: H, model: Model, digest: Digest, reachKnown: boolean): H
 								[
 									row.target === null
 										? typography(h, { size: "xs", tone: "muted" }, ["No fix yet"])
-										: typography(h, { size: "xs", mono: true, numeric: true }, [
-												row.target,
-											]),
+										: typography(h, { size: "xs", mono: true }, [row.target]),
 								],
 								"text-right",
 							),
