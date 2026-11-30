@@ -76,14 +76,15 @@ describe("no-yield-in-loop", () => {
 })
 
 describe("no-throw-in-effect", () => {
-	test("a throw in Effect.gen, Effect.fn and an Effect callback is flagged", () => {
+	test("a throw in Effect.gen, Effect.fn, an Effect callback and an option callback is flagged", () => {
 		const source = [
 			`const a = Effect.gen(function* () { throw new Error("a") })`,
 			`const b = Effect.fn("b")(function* () { throw new Error("b") })`,
 			`const c = Effect.sync(() => { throw new Error("c") })`,
 			`const d = effect.pipe(Effect.map((x) => { throw new Error("d") }))`,
+			`const e = Effect.retry(effect, { while: () => { throw new Error("e") } })`,
 		].join("\n")
-		expect(rulesOf(lint(source))).toEqual(Array(4).fill("no-throw-in-effect"))
+		expect(rulesOf(lint(source))).toEqual(Array(5).fill("no-throw-in-effect"))
 	})
 
 	test("a throw inside Effect.try, tryPromise and plain code passes", () => {
