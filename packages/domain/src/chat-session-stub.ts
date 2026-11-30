@@ -5,7 +5,7 @@
  * api, alerting and chat-bot, which hold a cross-script binding to it. Keeping them in one place
  * is what keeps those bindings structurally safe.
  */
-import { Effect, Schema, Stream, Array as Arr } from "effect"
+import { Effect, Option, Predicate, Schema, Stream, Array as Arr } from "effect"
 import type {
 	ChatEvent,
 	ChatEventInput,
@@ -117,6 +117,46 @@ export class ChatSessionCallError extends Schema.TaggedError<ChatSessionCallErro
 		cause: Schema.Defect(),
 	},
 ) {}
+
+/** Cloudflare's verdict on a failed Durable Object call, read off the error it threw. */
+export interface DurableObjectFailure {
+	/** Safe to retry on a fresh stub: a reset after a deploy, a dropped connection. */
+	readonly retryable: boolean
+	/** The object is overloaded; retrying only adds load. */
+	readonly overloaded: boolean
+	/** The innermost error's own message, for telemetry only. */
+	readonly detail: string
+}
+
+const flagOf = (value: unknown, key: "retryable" | "overloaded"): boolean =>
+	Predicate.hasProperty(value, key) && value[key] === true
+
+/**
+ * Walk a failure's `cause` chain (ours wraps alchemy's `RpcCallError`, which wraps the runtime's
+ * error) for the `retryable` and `overloaded` flags the Workers runtime sets on a DO exception.
+ */
+export const durableObjectFailure = (cause: unknown): DurableObjectFailure => {
+	// Bounded by depth, so a cyclic chain cannot spin.
+	const chain = Arr.unfold<readonly [unknown, number], unknown>([cause, 0], ([current, depth]) =>
+		current === undefined || current === null || depth >= 5
+			? Option.none()
+			: Option.some([
+					current,
+					[Predicate.hasProperty(current, "cause") ? current.cause : undefined, depth + 1],
+				]),
+	)
+	const innermost = chain[chain.length - 1]
+	return {
+		retryable: Arr.some(chain, (link) => flagOf(link, "retryable")),
+		overloaded: Arr.some(chain, (link) => flagOf(link, "overloaded")),
+		detail:
+			innermost instanceof Error
+				? innermost.message
+				: Predicate.hasProperty(innermost, "message") && typeof innermost.message === "string"
+					? innermost.message
+					: String(innermost),
+	}
+}
 
 /** A session as a caller holds it: every method an Effect that fails with `ChatSessionCallError`. */
 export type ChatSessionClient = EffectSurface<ChatSessionStub, ChatSessionCallError>
