@@ -1,5 +1,13 @@
 # @maple-dev/effect-sdk
 
+## 0.17.1
+
+### Patch Changes
+
+- edb4a4c: `dispose()` on the flushable presets now sends what a failed flush left in its 60s cooldown, and the spans, logs and metrics that land while its POST is in flight. `MapleEvents` sends its last batch in `maxBatchSize` chunks when its scope closes and refuses `track` afterwards.
+- c50dd39: Stopping the Effect SDK client session no longer drops events emitted while the final flush is in flight; they queue for the next session's sink, as in the browser SDK.
+- c50dd39: A session that rotates while the tab is hidden (for example on a background span after the idle timeout) now starts paused: it posts an `ended` row and stops capture at the idle timeout instead of posting `active` and arming a heartbeat that never gets an `ended` row. When that paused run stops (tab close, idle timeout or another rotation), it posts one more `ended` row if its trace ids or counts changed since, so traces from later background spans stay linked to the session.
+
 ## 0.17.0
 
 ### Minor Changes
