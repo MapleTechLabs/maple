@@ -79,24 +79,24 @@ export const detailTitle = <M>(h: HtmlBuilder<M>, options: DetailTitleOptions<M>
 			renamable: options.renamable,
 			attributes: options.titleAttributes,
 			// Phones have no hover for the tooltip, so the title wraps there instead.
-			className: "min-w-0 max-sm:whitespace-normal",
+			className: cn("min-w-0 max-sm:whitespace-normal", adornments.length > 0 && "flex items-center gap-2.5"),
 		},
-		options.title,
+		// Badges stay inside the heading so its accessible name carries the state.
+		adornments.length === 0
+			? options.title
+			: [
+					h.span([h.Class("truncate max-sm:whitespace-normal")], options.title),
+					hstack(h, { gap: "1.5", className: "shrink-0" }, adornments),
+				],
 	)
 	const description = options.description
 	return h.div(
 		[h.Class("min-w-0 space-y-2.5")],
 		[
 			...(eyebrowNode === null ? [] : [eyebrowNode]),
-			options.leading === undefined && adornments.length === 0
+			options.leading === undefined
 				? title
-				: hstack(h, { gap: "2.5", align: "center", shrink: true }, [
-						...(options.leading === undefined ? [] : [options.leading]),
-						title,
-						...(adornments.length === 0
-							? []
-							: [hstack(h, { gap: "1.5", className: "shrink-0" }, adornments)]),
-					]),
+				: hstack(h, { gap: "2.5", align: "center", shrink: true }, [options.leading, title]),
 			...(description === undefined || description.length === 0
 				? []
 				: [pageDescription(h, description, "max-w-2xl text-sm")]),
