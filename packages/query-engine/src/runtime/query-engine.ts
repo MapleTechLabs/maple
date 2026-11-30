@@ -317,9 +317,13 @@ export function cacheTtlForQueryKind(kind: string): number {
  * for one query. `canonicalJSON` is the same normalizer the bucket cache's
  * fingerprint uses, so both layers agree on when two queries are the same.
  */
-export function buildCacheKey(orgId: string, request: QueryEngineExecuteRequest): string {
+export function buildCacheKey(
+	orgId: string,
+	dataScopeKey: string,
+	request: QueryEngineExecuteRequest,
+): string {
 	const snap = snapWindowForQueryKind(request.query.kind)
-	return `${orgId}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(request.query)}`
+	return `${orgId}:${dataScopeKey}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(request.query)}`
 }
 
 const DIRECT_CACHE_SNAP_KEYS = new Set(["startTime", "endTime"])
@@ -378,14 +382,16 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 		: value
 }
 
+/** `dataScopeKey` is the reader's data scope (`Policy.dataScopeKey`): a limited role keys apart. */
 export function buildDirectRouteCacheKey(
 	orgId: string,
+	dataScopeKey: string,
 	routeName: string,
 	payload: unknown,
 	policyInput: DirectRouteCachePolicyInput = CACHE_SNAP_S,
 ): string {
 	const policy = resolveDirectRouteCachePolicy(policyInput)
-	return `direct:v${policy.version}:${orgId}:${routeName}:${stringifyJson(normalizeDirectCacheValue(payload, policy.snapWindowSeconds))}`
+	return `direct:v${policy.version}:${orgId}:${dataScopeKey}:${routeName}:${stringifyJson(normalizeDirectCacheValue(payload, policy.snapWindowSeconds))}`
 }
 
 const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
