@@ -2310,12 +2310,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				}
 				const plan = normalized.compiledPlan
 
-				// Beyond reading telemetry, a raw-SQL rule executes
-				// user-authored ClickHouse against the org's warehouse — the same
-				// capability `createRule`/`testRule` gate behind `alerts:manage` and `query:sql`.
-				// Previewing one must not be a cheaper route to that than creating it.
+				// A raw-SQL preview runs the author's ClickHouse once, as Explore does, so it takes
+				// `query:sql`. Only saving the rule (which runs it every check) needs `alerts:manage`.
 				if (plan.kind === "raw_sql") {
-					yield* requireRulePermissions(permissions, normalized.signalType)
+					yield* Policy.check(
+						permissions,
+						"query:sql",
+						(denial) => new AlertForbiddenError({ message: denial.message }),
+					)
 				}
 				// Alongside the series query, which spans many windows and so says nothing about one check.
 				const queryTiming = yield* Effect.forkChild(
