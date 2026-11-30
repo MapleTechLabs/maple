@@ -37,7 +37,7 @@ import { detailActions, detailTitle, detailTitleSkeleton } from "../../kit/detai
 import { resourceNotFound } from "../../kit/resource-not-found"
 import { linkTabStrip } from "../../kit/underline-tabs"
 import { severityBadge } from "../../kit/issue-severity"
-import { investigationKindLabel, statusBadge } from "../kit"
+import { investigationKindLabel, investigationStatusBadge } from "../kit"
 import { breadcrumbLabel, type Tab, tabOf, traceTips } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -65,7 +65,7 @@ const titleContent = (h: H, investigation: V2Investigation): Html => {
 		kind: ["Investigation", investigationKindLabel(investigation.subject)],
 		title: [investigationHeadline(investigation)],
 		meta: [
-			statusBadge(h, investigation.status),
+			investigationStatusBadge(h, investigation.status),
 			...(severity === null ? [] : [severityBadge(h, severity)]),
 			...(scope
 				? [

@@ -64,6 +64,7 @@ import { gatedControl } from "../../kit/session-grants"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { stripClass } from "@maple/views/ui/rule"
+import { statusBadge } from "../../kit/status-badge"
 
 // `/status-pages`: one card per page with its components as visitors see them, their daily
 // uptime, open incidents and the next maintenance; the builder's on-ramp when there is none.
@@ -142,7 +143,7 @@ const VISIBILITY_BADGE = {
 
 const lastPublished = (h: H, summary: StatusPageSummary, inputs: ViewInputs): Html => {
 	const page = summary.page
-	if (page.draft) return badge(h, { variant: "meta" }, ["Draft"])
+	if (page.draft) return statusBadge(h, "draft")
 	if (page.last_publish_error !== null)
 		return typography(
 			h,
@@ -293,7 +294,7 @@ const OVERALL_LABEL = {
 } as const satisfies Record<StatusPageComponentStatus, string>
 
 const draftMark = (h: H, incident: V2StatusPageIncident): ReadonlyArray<Html> =>
-	incident.published ? [] : [badge(h, { variant: "meta", size: "xs" }, ["Draft"])]
+	incident.published ? [] : [statusBadge(h, "draft", { size: "xs" })]
 
 const incidentsLine = (h: H, summary: StatusPageSummary): Html | null => {
 	const [first, ...rest] = summary.openIncidents
