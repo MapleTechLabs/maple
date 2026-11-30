@@ -222,6 +222,7 @@
 				"**/*.spec.tsx",
 				"**/test/**",
 				"**/tests/**",
+				"**/testing/**",
 				"**/__tests__/**"
 			],
 			"rules": {
