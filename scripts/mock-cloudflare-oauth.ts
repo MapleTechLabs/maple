@@ -13,6 +13,14 @@
 import { createHash } from "node:crypto"
 import { Schema, Array as Arr, String as Str } from "effect"
 
+const decodeGraphqlBody = Schema.decodeUnknownSync(
+	Schema.Struct({
+		query: Schema.optionalKey(Schema.String),
+		// GraphQL over HTTP reads a null `variables` as absent.
+		variables: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
+	}),
+)
+
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const issuedCodes = new Map<string, { challenge: string | null }>()
@@ -109,14 +117,14 @@ Bun.serve({
 		}
 
 		if (url.pathname === "/graphql" && req.method === "POST") {
-			const body = (await req.json()) as { query?: string; variables?: Record<string, unknown> }
+			const body = decodeGraphqlBody(await req.json())
 			const query = body.query ?? ""
 			if (Str.includes("MapleCfDatasetSettings")(query)) return json({ data: settingsData() })
 			if (Str.includes("MapleCfHttpAnalytics")(query)) {
-				return json({ data: httpAnalyticsData(body.variables) })
+				return json({ data: httpAnalyticsData(body.variables ?? undefined) })
 			}
 			if (Str.includes("MapleCfWorkersAnalytics")(query)) {
-				return json({ data: workersAnalyticsData(body.variables) })
+				return json({ data: workersAnalyticsData(body.variables ?? undefined) })
 			}
 			return json({
 				data: null,
@@ -191,7 +199,7 @@ const bucketsInWindow = (variables: Record<string, unknown> | undefined): string
 const jitter = (bucket: string, salt: number, max: number) => {
 	// Deterministic per (bucket, salt) so repeated polls of a window return identical data.
 	const h = createHash("sha256").update(`${bucket}:${salt}`).digest()
-	return (h[0] * 256 + h[1]) % max
+	return h.readUInt16BE(0) % max
 }
 
 const httpAnalyticsData = (variables: Record<string, unknown> | undefined) => {
