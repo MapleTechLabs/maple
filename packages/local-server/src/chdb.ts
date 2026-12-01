@@ -17,7 +17,7 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { decodeJsonSync } from "./json"
-import { durableJson } from "./durable-files"
+import { durableJsonPromise } from "./durable-files"
 import { markStoreClosed, markStoreOpen, storeHasData } from "./store-version"
 import { MAPLE_VERSION } from "./version"
 
@@ -224,7 +224,7 @@ export const configureRawTelemetryRetentionDays = async (
 			`refusing to shorten persistent raw telemetry retention from ${existing} to ${days} days`,
 		)
 	const config: RawTelemetryRetentionConfig = { formatVersion: 1, minimumDays: days }
-	await durableJson(rawTelemetryRetentionConfigPath(dataDir), config)
+	await durableJsonPromise(rawTelemetryRetentionConfigPath(dataDir), config)
 }
 
 export const rawTelemetryTtlStatements = (days: number): ReadonlyArray<string> => {

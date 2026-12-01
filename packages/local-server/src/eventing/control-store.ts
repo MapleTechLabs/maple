@@ -16,7 +16,10 @@ import {
 } from "@maple/eventing-core"
 import { Context, Effect, Layer, Result, Schema, type Scope, Array as Arr, String as Str } from "effect"
 import { encodeJson } from "../json"
-import { durableWrite, ensurePrivateDirectory } from "../durable-files"
+import {
+	durableWritePromise as durableWrite,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
+} from "../durable-files"
 import { observeEventing } from "./telemetry"
 
 const CONTROL_DIRECTORY = "control"

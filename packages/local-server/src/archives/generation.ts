@@ -20,7 +20,13 @@ import {
 	withRestoredCheckpoint,
 	type CheckpointManifest,
 } from "../checkpoints"
-import { durableJson, durableRename, durableWrite, syncDirectory, syncTree } from "../durable-files"
+import {
+	durableJsonPromise as durableJson,
+	durableRenamePromise as durableRename,
+	durableWritePromise as durableWrite,
+	syncDirectoryPromise as syncDirectory,
+	syncTreePromise as syncTree,
+} from "../durable-files"
 import { type ArchiveTuning, tuningRecord } from "./config"
 import { retireLegacyCalibration } from "./legacy-calibration"
 import {
