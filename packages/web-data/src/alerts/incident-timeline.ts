@@ -131,6 +131,14 @@ function activityEntry(event: V2AlertIncidentEvent): IncidentTimelineEntry {
 				detail: "The incident escalated, so it notified again",
 			}
 		case "resolved":
+			// The engine resolved it (handed to an alert flow, a flow run ended): its reason, no person.
+			if (event.actor == null && event.source == null)
+				return {
+					...base,
+					tone: "ok",
+					title: "Resolved",
+					detail: event.detail ?? null,
+				}
 			return {
 				...base,
 				tone: "ok",
