@@ -267,7 +267,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
 			writeFileSync(path, `${JSON.stringify({ ...raw, scratchRoot: outside })}\n`)
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/scratch root mismatch/,
 			)
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
@@ -297,7 +297,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			)
 			symlinkSync(outside, join(scratchRoot, `archive-${op}`))
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/refusing symlink in owned scratch/,
 			)
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
@@ -326,7 +326,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 				}),
 			)
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/refusing symlink in scratch root/,
 			)
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
@@ -356,7 +356,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 				}),
 			)
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/refusing symlink in scratch root/,
 			)
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
@@ -401,7 +401,7 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			symlinkSync(outside, join(ownedScratch, "store", "table-link"))
 			await Effect.runPromise(advancePhase(archiveDir, op, "scratch-allocated"))
 
-			await reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)
+			await Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot))
 
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
 			ok(!existsSync(pinPath), "exact owned pin released")
@@ -469,13 +469,13 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 				})}\n`,
 			)
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/pin identity or purpose mismatch/,
 			)
 			rmSync(pinPath)
 			await Effect.runPromise(advancePhase(archiveDir, op, "pin-acquired"))
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/pin is missing before release was authorized/,
 			)
 			ok(Effect.runSync(readActiveOperation(archiveDir)) !== null)
