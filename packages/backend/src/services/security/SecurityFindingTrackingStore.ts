@@ -96,6 +96,12 @@ export interface SecurityFindingTrackingStoreApi {
 		ref: FindingRef,
 		dueAt: number,
 	) => Effect.Effect<boolean, SecurityFindingTrackingPersistenceError>
+	/** Gives back a claim whose notice reached no destination, if it is still that due date's. */
+	readonly releaseOverdueNotice: (
+		orgId: OrgId,
+		ref: FindingRef,
+		dueAt: number,
+	) => Effect.Effect<void, SecurityFindingTrackingPersistenceError>
 	/** The caller's actor, if they ever got one; no row means they own nothing. */
 	readonly userActor: (
 		orgId: OrgId,
@@ -303,6 +309,24 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			Effect.mapError(persistence("Could not record the overdue notice")),
 		)
 
+		const releaseOverdueNotice = Effect.fn("SecurityFindingTrackingStore.releaseOverdueNotice")(
+			function* (orgId: OrgId, ref: FindingRef, dueAt: number) {
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(SecurityFindingTracking)
+							.set({ overdueNotifiedDueAt: null })
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.source.eq(ref.source),
+								$.findingKey.eq(ref.findingKey),
+								$.overdueNotifiedDueAt.eq(dueAt),
+							]),
+					),
+				)
+			},
+			Effect.mapError(persistence("Could not release the overdue notice")),
+		)
+
 		const userActor = Effect.fn("SecurityFindingTrackingStore.userActor")(
 			function* (orgId: OrgId, userId: UserId) {
 				const rows = yield* database.execute((db) =>
@@ -417,6 +441,7 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			getTracked,
 			patch,
 			claimOverdueNotice,
+			releaseOverdueNotice,
 			userActor,
 			policy,
 			putPolicy,
