@@ -35,13 +35,10 @@ import { ogMetaAdditions, ogMetaReplacements, type ShareOgMeta } from "./share-l
 import type { ApiTarget } from "../worker-env"
 
 /** The Worker's Cache API refused a read, or held an entry this module did not write. */
-export class ShareOgCacheError extends Schema.TaggedError<ShareOgCacheError>()(
-	"@maple/web/ShareOgCacheError",
-	{
-		message: Schema.String,
-		cause: Schema.Defect(),
-	},
-) {}
+class ShareOgCacheError extends Schema.TaggedError<ShareOgCacheError>()("@maple/web/ShareOgCacheError", {
+	message: Schema.String,
+	cause: Schema.Defect(),
+}) {}
 
 /** The org logo was not one the card may draw: not https, or past the size cap. */
 class OrgLogoRejectedError extends Schema.TaggedError<OrgLogoRejectedError>()(
@@ -90,10 +87,9 @@ const decodeCachedMeta = Schema.decodeUnknownEffect(Schema.fromJsonString(Cached
 const cacheCall = <A>(message: string, call: () => Promise<A>) =>
 	Effect.tryPromise({ try: call, catch: (cause) => new ShareOgCacheError({ message, cause }) })
 
+/** WebCrypto's SHA-256 does not fail on a string; a rejection here is a defect. */
 const digest = (value: string) =>
-	cacheCall("Could not digest the share token", () =>
-		crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-	).pipe(
+	Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).pipe(
 		Effect.map((bytes) =>
 			Arr.join(
 				Arr.map([...new Uint8Array(bytes)], (byte) => Str.padStart(2, "0")(byte.toString(16))),
@@ -137,24 +133,16 @@ const askApiForMeta = (api: ApiTarget, token: string) =>
 export const fetchShareOgMeta = (
 	api: ApiTarget,
 	token: string,
-): Effect.Effect<Option.Option<ShareOgMeta>, ShareOgCacheError, HttpClient.HttpClient> =>
+): Effect.Effect<Option.Option<ShareOgMeta>, never, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
+		// The cache is an optimisation: one that will not open or read is a miss, never a failed page.
 		const cache = yield* cacheCall("Could not open the share meta cache", () =>
 			caches.open("share-og-meta"),
-		)
+		).pipe(Effect.tapError(logCacheFailure), Effect.option)
 		const key = new Request(`https://share-og-meta.invalid/${yield* digest(token)}`)
 
-		const cached = yield* cacheCall("Could not read the share meta cache", () => cache.match(key))
-		if (cached !== undefined) {
-			const text = yield* cacheCall("Could not read a cached share meta entry", () => cached.text())
-			const entry = yield* decodeCachedMeta(text).pipe(
-				Effect.mapError(
-					(cause) =>
-						new ShareOgCacheError({ message: "A cached share meta entry did not decode", cause }),
-				),
-			)
-			return Option.fromUndefinedOr(entry.meta)
-		}
+		const hit = Option.isNone(cache) ? Option.none() : yield* readCached(cache.value, key)
+		if (Option.isSome(hit)) return hit.value
 
 		const answer = yield* askApiForMeta(api, token)
 		if (Option.isNone(answer)) return Option.none()
@@ -164,29 +152,48 @@ export const fetchShareOgMeta = (
 		// one — an org-only board is the case a crawler retries hardest. It is stored
 		// as a body rather than as a 204, because the Cache API refuses to store a
 		// null-body status and the `put` rejects.
-		yield* cacheCall("Could not store a share meta entry", () =>
-			cache.put(
-				key,
-				new Response(
-					encodeJson(
-						Option.match(meta, { onNone: () => ({}), onSome: (value) => ({ meta: value }) }),
-					),
-					{
-						headers: {
-							"content-type": "application/json",
-							"cache-control": `max-age=${META_CACHE_SECONDS}`,
+		if (Option.isSome(cache)) {
+			yield* cacheCall("Could not store a share meta entry", () =>
+				cache.value.put(
+					key,
+					new Response(
+						encodeJson(
+							Option.match(meta, { onNone: () => ({}), onSome: (value) => ({ meta: value }) }),
+						),
+						{
+							headers: {
+								"content-type": "application/json",
+								"cache-control": `max-age=${META_CACHE_SECONDS}`,
+							},
 						},
-					},
+					),
 				),
-			),
-		).pipe(
-			// Caching is an optimisation. Failing to store the answer must not fail
-			// the document the answer was for.
-			Effect.ignore,
-		)
+			).pipe(Effect.ignore)
+		}
 
 		return meta
 	})
+
+const logCacheFailure = (error: ShareOgCacheError) =>
+	Effect.logWarning(error.message).pipe(Effect.annotateLogs({ "error.type": error._tag }))
+
+/** A cached answer (itself "no preview" or a preview), or `None` on a miss or an entry that will not read. */
+const readCached = (cache: Cache, key: Request) =>
+	Effect.gen(function* () {
+		const cached = yield* cacheCall("Could not read the share meta cache", () => cache.match(key))
+		if (cached === undefined) return Option.none<Option.Option<ShareOgMeta>>()
+		const text = yield* cacheCall("Could not read a cached share meta entry", () => cached.text())
+		const entry = yield* decodeCachedMeta(text).pipe(
+			Effect.mapError(
+				(cause) =>
+					new ShareOgCacheError({ message: "A cached share meta entry did not decode", cause }),
+			),
+		)
+		return Option.some(Option.fromUndefinedOr(entry.meta))
+	}).pipe(
+		Effect.tapError(logCacheFailure),
+		Effect.orElseSucceed(() => Option.none<Option.Option<ShareOgMeta>>()),
+	)
 
 /** Rewrites the shell's placeholder tags in place. */
 export const shareOgMetaRewriter = (meta: ShareOgMeta, origin: string): Rewriter => {

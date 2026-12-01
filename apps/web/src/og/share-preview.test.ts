@@ -1,7 +1,8 @@
-import { Effect, Option, Array as Arr } from "effect"
+import { Effect, Layer, Option, Array as Arr } from "effect"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fetchShareOgMeta } from "./share-preview"
+import { OgRenderer, type EmbeddedImage } from "./render"
+import { fetchShareOgMeta, renderShareOgImage } from "./share-preview"
 import type { ApiTarget } from "../worker-env"
 
 /** An in-memory stand-in for the Worker's Cache API, keyed by URL. */
@@ -85,5 +86,118 @@ describe("fetchShareOgMeta", () => {
 		vi.useRealTimers()
 		expect(Option.isNone(await pending)).toBe(true)
 		expect(store.entries.size).toBe(0)
+	})
+})
+
+describe("fetchShareOgMeta with a cache that will not answer", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
+
+	it("asks the API rather than failing the page", async () => {
+		vi.stubGlobal("caches", { open: () => Promise.reject(new Error("cache unavailable")) })
+		const { api, calls } = apiAnswering(async () => Response.json(meta))
+		expect(Option.getOrUndefined(await run(fetchShareOgMeta(api, "tok")))).toMatchObject(meta)
+		expect(calls).toHaveLength(1)
+	})
+
+	it("treats an entry it cannot read as a miss", async () => {
+		const store = memoryCaches()
+		vi.stubGlobal("caches", store)
+		const { api, calls } = apiAnswering(async () => Response.json(meta))
+		await run(fetchShareOgMeta(api, "tok"))
+		const [key] = [...store.entries.keys()]
+		store.entries.set(key ?? "", new Response("not json"))
+		expect(Option.getOrUndefined(await run(fetchShareOgMeta(api, "tok")))).toMatchObject(meta)
+		expect(calls).toHaveLength(2)
+	})
+})
+
+describe("renderShareOgImage", () => {
+	const PNG = new Uint8Array([137, 80, 78, 71])
+	const LOGO = new Uint8Array([1, 2, 3])
+	const card = (imageUrl?: string) => ({
+		title: "Checkout",
+		widgetCount: 1,
+		tiles: [],
+		org: imageUrl === undefined ? { name: "Acme" } : { name: "Acme", imageUrl },
+	})
+
+	/** Renders with a stub renderer, recording the images each render was handed. */
+	const renderWith = async (answer: () => Promise<Response>, logo: () => Promise<Response>) => {
+		const rendered: Array<ReadonlyArray<EmbeddedImage>> = []
+		const logoCalls: Array<string> = []
+		vi.stubGlobal("fetch", async (input: URL) => {
+			logoCalls.push(input.href)
+			return logo()
+		})
+		const renderer = Layer.succeed(OgRenderer)(
+			OgRenderer.of({
+				render: (_node, _assets, _size, images = []) =>
+					Effect.sync(() => {
+						rendered.push(images)
+						return new Uint8Array(PNG)
+					}),
+			}),
+		)
+		const response = await Effect.runPromise(
+			renderShareOgImage(apiAnswering(answer).api, "og_1", {
+				fetch: async () => new Response(null),
+			}).pipe(Effect.provide(Layer.merge(renderer, FetchHttpClient.layer))),
+		)
+		return { response, rendered, logoCalls }
+	}
+
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
+
+	it("answers 404 with no body for an id the API refuses", async () => {
+		const { response, rendered } = await renderWith(
+			async () => new Response(null, { status: 404 }),
+			async () => new Response(LOGO),
+		)
+		expect([response.status, response.body]).toEqual([404, null])
+		expect(rendered).toEqual([])
+	})
+
+	it("draws the org's logo it could fetch", async () => {
+		const { response, rendered } = await renderWith(
+			async () => Response.json(card("https://img.test/logo.png")),
+			async () => new Response(LOGO),
+		)
+		expect(response.headers.get("content-type")).toBe("image/png")
+		expect(rendered).toEqual([[{ src: "https://img.test/logo.png", data: LOGO }]])
+	})
+
+	it("drops a logo that is not https, too large, or would not load, and still draws the card", async () => {
+		const plain = await renderWith(
+			async () => Response.json(card("http://img.test/logo.png")),
+			async () => new Response(LOGO),
+		)
+		const declared = await renderWith(
+			async () => Response.json(card("https://img.test/logo.png")),
+			async () => new Response(LOGO, { headers: { "content-length": String(1024 * 1024) } }),
+		)
+		const streamed = await renderWith(
+			async () => Response.json(card("https://img.test/logo.png")),
+			async () => new Response(new Uint8Array(600 * 1024)),
+		)
+		const failed = await renderWith(
+			async () => Response.json(card("https://img.test/logo.png")),
+			async () => new Response(null, { status: 500 }),
+		)
+		expect(plain.logoCalls).toEqual([])
+		expect(
+			Arr.map([plain, declared, streamed, failed], ({ response, rendered }) => [
+				response.status,
+				rendered,
+			]),
+		).toEqual([
+			[200, [[]]],
+			[200, [[]]],
+			[200, [[]]],
+			[200, [[]]],
+		])
 	})
 })

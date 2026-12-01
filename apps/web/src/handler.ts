@@ -5,12 +5,7 @@ import { forwardToApi } from "./api-proxy-forward"
 import { OG_IMAGE_PREFIX, ogIdFromPath, shareTokenFromPath } from "./og/share-links"
 import { CHART_KINDS, chartRequestFromPath, renderChartImage } from "./og/chart-image"
 import type { OgRenderError, OgRenderer } from "./og/render"
-import {
-	fetchShareOgMeta,
-	renderShareOgImage,
-	shareOgMetaRewriter,
-	type ShareOgCacheError,
-} from "./og/share-preview"
+import { fetchShareOgMeta, renderShareOgImage, shareOgMetaRewriter } from "./og/share-preview"
 import { apiTarget, type ApiTarget, type WebWorkerEnv } from "./worker-env"
 import { APP_DOCUMENT_HEADERS, documentHeaders } from "./document-headers"
 
@@ -21,7 +16,7 @@ export class WebAssetsError extends Schema.TaggedError<WebAssetsError>()("@maple
 	cause: Schema.Defect(),
 }) {}
 
-export type HandleRequestError = WebAssetsError | ShareOgCacheError | OgRenderError
+export type HandleRequestError = WebAssetsError | OgRenderError
 
 /** HTML only. A script or stylesheet is not framed, and `frame-ancestors` on one means nothing. */
 const isHtmlResponse = (response: Response): boolean =>
@@ -59,7 +54,7 @@ const applyShareOgMeta = (
 	response: Response,
 	url: URL,
 	api: ApiTarget | undefined,
-): Effect.Effect<Response, ShareOgCacheError, HttpClient.HttpClient> => {
+): Effect.Effect<Response, never, HttpClient.HttpClient> => {
 	const token = shareTokenFromPath(url.pathname)
 	if (api === undefined || token === undefined || !isHtmlResponse(response)) return Effect.succeed(response)
 
@@ -156,7 +151,7 @@ const serveDocument = (
 	url: URL,
 	env: WebWorkerEnv,
 	api: ApiTarget | undefined,
-): Effect.Effect<Response, WebAssetsError | ShareOgCacheError, HttpClient.HttpClient> =>
+): Effect.Effect<Response, WebAssetsError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const assetResponse = yield* fetchAsset(env, request, url.pathname)
 		if (assetResponse.status !== 404) {
