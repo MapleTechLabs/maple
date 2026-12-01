@@ -108,7 +108,10 @@ export const AlertFlowRunRow = Schema.Struct({
 export const ListAlertFlowRunsOutput = Schema.Struct({
 	flowId: Schema.String,
 	runs: Schema.Array(AlertFlowRunRow),
+	/** Runs on this page, not every run the flow has had. */
 	total: Schema.Number,
+	/** The offset that reads the next, older page; null on the last page. */
+	nextOffset: Schema.NullOr(Schema.Number),
 })
 
 export const GetAlertFlowRunOutput = Schema.Struct({ run: AlertFlowRunRow })
