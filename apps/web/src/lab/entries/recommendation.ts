@@ -4,15 +4,15 @@ import { defineMessageUnion } from "foldkit/message"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { nativeLabPage } from "../../native/lab"
 import {
-	FIXTURE_UUID,
 	recommendationFixture,
 	recommendationFixturePage,
+	recommendationFixtureProps,
 } from "../../native/pages/recommendations/fixtures"
 import { defineLabWithFlags } from "../define"
 
 // `/lab/recommendation?item=<state>`: the recommendation page (Effect UI) in one state, over fixtures.
 
-const props = { recommendationKey: FIXTURE_UUID, orgId: "org_lab_recommendation", timeZone: "UTC" }
+const props = recommendationFixtureProps("org_lab_recommendation")
 
 /** Each state's page, defined once: a lab mount is named by its state. */
 const PAGES = {

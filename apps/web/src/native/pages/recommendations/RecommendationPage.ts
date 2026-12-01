@@ -15,6 +15,7 @@ import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import type { BreadcrumbEntry } from "../../../shell"
 import { appRequestsLayer, ShowToast } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"
+import { nativePageProps } from "../../context"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { DetailTitleSkeleton } from "../../kit/DetailHeader"
 import { ResourceNotFound } from "../../kit/ResourceNotFound"
@@ -29,11 +30,7 @@ import {
 } from "./messages"
 import { Body, INGESTION_HREF, Sidebar, TitleContent } from "./view"
 
-export const RecommendationProps = Schema.Struct({
-	recommendationKey: Schema.String,
-	orgId: Schema.String,
-	timeZone: Schema.String,
-})
+export const RecommendationProps = nativePageProps({ recommendationKey: Schema.String })
 type RecommendationProps = typeof RecommendationProps.Type
 
 /** Try again: the list refetches. */
@@ -53,11 +50,11 @@ const RecommendationDef = Html.component({
 	}),
 	message: RecommendationMessage,
 	queries: {
-		list: { query: ListRecommendations, args: ({ props }) => ({ orgId: props.orgId }) },
+		list: { query: ListRecommendations, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// Self-hosted mode has no session and holds every permission.
 		grants: {
 			query: ReadSessionGrants,
-			args: ({ props }) => (isClerkAuthEnabled ? { orgId: props.orgId } : undefined),
+			args: ({ props }) => (isClerkAuthEnabled ? { orgId: props.context.orgId } : undefined),
 		},
 	},
 })
@@ -190,7 +187,7 @@ export const RecommendationPageNoDeps = RecommendationDef.make({
 									grants: grantsOf(h.queries.grants),
 									busy: model.busy,
 									nowMs: model.nowMs,
-									timeZone: h.props.timeZone,
+									timeZone: h.props.context.timeZone,
 								}),
 								rightPanelWidth: "w-80",
 							},

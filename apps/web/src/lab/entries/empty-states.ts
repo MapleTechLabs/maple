@@ -17,6 +17,7 @@ import { hubEmpty } from "../../page/errors/hub/view-empty"
 import { pagingFooter } from "../../page/errors/hub/view-list"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import { nativeLabPage } from "../../native/lab"
+import { DESKTOP_MEDIA, fixtureNativeContext } from "../../native/context"
 import { recommendationFixturePage } from "../../native/pages/recommendations/fixtures"
 import { defineLabWithFlags } from "../define"
 
@@ -105,8 +106,8 @@ const sessionView = Submodel.defineView<AgentSession.Model, AgentSessionMessage.
 /** The recommendation page with its list never answering. */
 const recommendationsLoading = nativeLabPage("recommendations-loading", recommendationFixturePage(null), {
 	recommendationKey: "lab",
-	orgId: context.orgId,
-	timeZone: context.timeZone,
+	context: fixtureNativeContext({ orgId: context.orgId, timeZone: context.timeZone }),
+	media: DESKTOP_MEDIA,
 })
 
 const itemView = (model: Model, h: HtmlBuilder<Message>): Html => {

@@ -26,7 +26,10 @@ needed.
   then deletes the Foldkit page; the native page stays held to the baselines.
 - **Kit:** 25 Effect UI kit modules (`packages/views/src/kit`, `apps/web/src/native/kit`), each
   with parity tests against its Foldkit original.
-- **Open:** G2 (devtools and hot state), lanes C1 (codemod), L1 (lint rules), F1 to F6.
+- **F1 done, F5 media flags done** (branch `eui/f1-app-requests`): every `PageOutMessage` case is
+  an app request, every page hook has a native form, and pages get the whole context and the media
+  flags as props. See "Island contract" below. The shell's page rails (rest of F5) are still open.
+- **Open:** G2 (devtools and hot state), lanes C1 (codemod), L1 (lint rules), F2 to F4, F6.
 
 ## What we have
 
@@ -97,18 +100,93 @@ The first plan was root first (Hazel's final shape). Maple's root (`update.ts`, 
 session, onboarding, plan gate, preload, parked pages) would serialise every lane behind the
 hardest port, so pages move first as **islands**: `defineNativePage` (`apps/web/src/native/island.ts`)
 registers an Effect UI page with the Foldkit page registry. The Foldkit wrapper draws one element
-with a Mount that runs `BrowserHost.mountEffect` on it, hands the page new props on route or
-context changes (`Root.setProps`), and turns what the page reports into the root's messages:
+with a Mount that runs `BrowserHost.mountEffect` on it, keeps the page's props current
+(`Root.setProps`), and turns what the page reports into the root's messages:
 
-- Requests are `Command.Service`s (`native/app-requests.ts`: `ShowToast`, `Navigate`, more as
-  pages need them) written to the island's `Outbox`, which the wrapper returns as `PageOutMessage`s.
-- Breadcrumbs are a Subscription keyed on the trail (`native/chrome.ts`).
+- Requests are `Command.Service`s (`native/app-requests.ts`) written to the island's `Outbox`,
+  which the wrapper returns as `PageOutMessage`s.
+- Chrome (breadcrumbs, the navigation guard, the source link, top bar props) are Subscriptions keyed
+  on their value (`native/chrome.ts`); what the root tells the page arrives through its `Inbox`.
 - The app's one `Resources` context (read cache, warehouse batcher, org collections) is captured
   once by a Foldkit Command, and every island runs on it.
 - Each island has its own Effect UI query cache (one per mount). Data that must survive a page
   change keeps going through `ReadCache` until the root swap gives the app one cache.
 
 The root swap (Z1) is the last serial step, once every page is a component.
+
+### Island contract
+
+Everything a Foldkit page can do through `PageSpec` and `PageOutMessage`, a native page does
+through `defineNativePage`, two channels and its props, so porting a page never touches the
+adapter. The `Outbox` carries the page's reports up (`IslandReport`); the `Inbox` carries the
+root's events down (`IslandEvent`), which a page turns into its messages with
+`onIslandEvents<Message>({ ... })` in its `subscriptions`.
+
+**Props.** A page builds its props Schema with `nativePageProps({ ...routeFields })`: its route
+fields plus `context` (the whole `PageContext` with its defaults applied: org, pinned namespace,
+time zone, infra surfaces or `null`, audience, the `profiling` and `llmEvals` rollouts, the AI card
+gate or `null`) and `media` (`isMobile`, `isBelowSm`, `isBelowLg`). `spec.props(route, envelope)`
+returns them. The island's Foldkit view encodes them into its element's `data-native-props`
+attribute on every render, and the mount watches that attribute (`MutationObserver`) and calls
+`setProps` when it changes; no remount. Why this channel: a Foldkit mount's args are fixed when its
+element is inserted, and the root calls `contextChanged` only for the namespace pin and time zone,
+not for infra, audience, rollouts, the AI gate or the media flags. The root's view already
+re-renders the page for each of those (`lazyPageView`'s inputs), so the view is the one place that
+sees every change in the same frame as Foldkit pages do. A second reader of the media queries
+(Effect UI's `HtmlSubscription.onMediaQuery` per page) was rejected: it covers only the media flags
+and can disagree with the shell for a frame.
+
+**App requests**, one silent `Command.Service` per `PageOutMessage` case, all in
+`appRequestsLayer`:
+
+| Command                   | Root message                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `ShowToast`               | `RequestedToast` (with `rootAction`, or an `action` whose button calls back)    |
+| `Navigate`                | `RequestedNavigation` (with `toast`, `followUpToast`, `refreshesCustomer`)      |
+| `LeavePage`               | `RequestedNavigation` past the page's guard (the answer to `BlockedNavigation`) |
+| `PinNamespace`            | `RequestedNamespacePin`                                                         |
+| `ReadInfraSurfaces`       | `RequestedInfraSurfaces`                                                        |
+| `ReconnectOrgCollections` | `RequestedReconnectOrgCollections`                                              |
+| `RefreshCustomer`         | `RequestedCustomerRefresh` (with `toast`)                                       |
+
+**Toast actions.** A Foldkit toast's `action` carries a page Message, which the root stores per
+toast and sends back to the open instance on click. A native page names its action instead:
+`ShowToast({ action: { label, actionId } })`. The island turns it into the root's request with its
+own `ClickedToastAction({ actionId })` as the message, so the root's existing path (stored per
+toast, dropped for another instance) brings the click back to the island, which publishes it to
+the page's inbox. The page handles `toastAction: (actionId) => Message`. Work that must outlive the
+page keeps using `rootAction`.
+
+**Navigation guard** (`isBlockingNavigation`, `blockedNavigation`). The page reports
+`reportBlocking(isDirty)`; the island's Foldkit Model holds it, so the root's synchronous checks
+(link, Back, `beforeunload`) read it. A held navigation reaches the page as
+`blockedNavigation: (url) => Message`; the page asks, then sends `LeavePage({ url })` or stays.
+`LeavePage` drops the guard before the navigation, because the page's own "not dirty" report can
+land after its request. The report trails a Model change by one Subscription restart, which is not
+something a user can click inside.
+
+**Revive.** `isRevivable: true` keeps the page's Effect UI root alive while the root parks it, in
+`native/live-islands.ts`: the root renders into its own `display: contents` container, which leaves
+the document on park and moves into the new element on revive, so the Model, queries (their data
+included), Commands in flight and DOM come back as they were, like a Foldkit revive shows its last
+data. The page hears `revived: () => Message` to re-resolve a relative window. Parked roots follow
+`parkPages`: at most 4, newest first, closed when another org's island opens or the root builds a
+new instance under the same key. The alternative, saving the Model and seeding a new root with it,
+was rejected: each island has its own query cache, so the page would come back loading, and Effect
+UI's own state restore is internal to its Router.
+
+**`infraSurfacesSettled`** arrives as `infraSurfacesSettled: () => Message`; the statuses are
+already in `context.infra` by then.
+
+**`source`.** `hasSource: true` tells the root to read the sources on entry; the page reports
+`reportSource(ref)` once it knows.
+
+**`topbarActions`** is a second island mount in the top bar slot: `topbar: nativeTopbar(Component,
+PropsSchema)`. The page reports the top bar's props with `reportTopbar(PropsSchema, props)`; the
+component's events come back as `topbar: { events, handle }`. This keeps the markup identical,
+because the controls are drawn by the same Effect UI kit code the page uses (one `display:
+contents` wrapper, as for the page itself). A description the shell draws was rejected: the shell
+would need a Foldkit renderer per control, a second copy of each kit piece that could drift.
 
 Maple rules that change the Hazel recipe:
 

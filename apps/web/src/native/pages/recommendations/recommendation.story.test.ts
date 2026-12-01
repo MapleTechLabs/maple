@@ -7,11 +7,12 @@ import { Story } from "@effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ShowToast } from "../../app-requests"
+import { recommendationFixtureProps } from "./fixtures"
 import { CreateMapping, DismissRecommendation, ReadClock, RecommendationMessage } from "./messages"
 import { RecommendationPageNoDeps } from "./RecommendationPage"
 
 const UUID = "0199a062-0000-7000-8000-000000000003"
-const props = { recommendationKey: UUID, orgId: "org_story", timeZone: "UTC" }
+const props = recommendationFixtureProps("org_story")
 
 const rename = Schema.decodeSync(V2Recommendation)({
 	id: encodePublicId(PublicIdPrefixes.recommendation, UUID),

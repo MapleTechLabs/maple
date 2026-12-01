@@ -9,10 +9,6 @@ export const page = defineNativePage("Recommendation", RecommendationPage, {
 	routes: ["Recommendation"],
 	key: (route) => route.recommendationKey,
 	propsSchema: RecommendationProps,
-	props: (route, context) => ({
-		recommendationKey: route.recommendationKey,
-		orgId: context.orgId,
-		timeZone: context.timeZone,
-	}),
+	props: (route, envelope) => ({ recommendationKey: route.recommendationKey, ...envelope }),
 	breadcrumbs: [{ label: "Ingestion", href: INGESTION_HREF }, { label: "Loading…" }],
 })
