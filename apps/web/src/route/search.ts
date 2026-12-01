@@ -1194,6 +1194,10 @@ export const SecurityAllFindingsSearch = Schema.Struct({
 	/** A triage state, or `all`; absent shows open findings. */
 	status: StringParam,
 	q: StringParam,
+	/** `mine`, `unassigned` or a member's user id; absent is anyone. */
+	owner: StringParam,
+	/** `1` shows only findings past their due date. */
+	overdue: StringParam,
 })
 export type SecurityAllFindingsSearch = typeof SecurityAllFindingsSearch.Type
 

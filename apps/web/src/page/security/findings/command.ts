@@ -1,4 +1,8 @@
-import type { SecurityFindingsListRequest } from "@maple/domain/http"
+import {
+	SecurityFindingPolicy,
+	type SecurityFindingsListRequest,
+	SecurityFindingTrackingRequest,
+} from "@maple/domain/http"
 import { readClock } from "@maple/views/data/timing"
 import { Effect, Schema } from "effect"
 import { Command } from "foldkit"
@@ -39,4 +43,36 @@ export const FetchNextPage = Command.define("SecurityApiFindingsNextPage", {
 		listFindings({ ...listRequestOf(search), limit: PAGE_LIMIT, offset }).pipe(
 			settleTo((result) => Message.CompletedFetchNextPage({ key, generation, offset, result })),
 		),
+})
+
+export const FetchOwners = Command.define("SecurityApiFindingOwners", {
+	messages: [Message.CompletedFetchOwners],
+	execute: Effect.flatMap(MapleInternalApiClient, (api) => api.securityFindings.owners()).pipe(
+		settleTo((result) => Message.CompletedFetchOwners({ result })),
+	),
+})
+
+export const FetchPolicy = Command.define("SecurityApiFindingPolicy", {
+	messages: [Message.CompletedFetchPolicy],
+	execute: Effect.flatMap(MapleInternalApiClient, (api) => api.securityFindings.policy()).pipe(
+		settleTo((result) => Message.CompletedFetchPolicy({ result })),
+	),
+})
+
+export const SetTracking = Command.define("SecurityApiSetFindingTracking", {
+	args: { rowKey: Schema.String, request: SecurityFindingTrackingRequest },
+	messages: [Message.CompletedSetTracking],
+	execute: ({ rowKey, request }) =>
+		Effect.flatMap(MapleInternalApiClient, (api) =>
+			api.securityFindings.setTracking({ payload: request }),
+		).pipe(settleTo((result) => Message.CompletedSetTracking({ rowKey, result }))),
+})
+
+export const SavePolicy = Command.define("SecurityApiSaveFindingPolicy", {
+	args: { policy: SecurityFindingPolicy },
+	messages: [Message.CompletedSavePolicy],
+	execute: ({ policy }) =>
+		Effect.flatMap(MapleInternalApiClient, (api) =>
+			api.securityFindings.updatePolicy({ payload: policy }),
+		).pipe(settleTo((result) => Message.CompletedSavePolicy({ result }))),
 })

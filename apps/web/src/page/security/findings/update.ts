@@ -1,12 +1,24 @@
+import type { SecurityArea } from "@maple/domain/mcp-outputs"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
-import { String as Str } from "effect"
+import * as Dialog from "@maple/views/ui/dialog"
+import { Array as Arr, Result, String as Str } from "effect"
+import { Command } from "foldkit"
+import { UserId } from "@maple/primitives"
 import { AppRoute, hrefOf } from "../../../route"
 import { type PageContext, PageOutMessage, type PageReturn } from "../../contract"
 import { appendedPage, fetchingNext, freshLaterPages } from "@maple/views/data/infinite-pages"
 import { chain, slotStep } from "../../kit/keyed-step"
-import { FetchFirstPage, FetchNextPage, ReadFindingsClock } from "./command"
-import { nextOffsetOf, SEARCH_MAX_LENGTH } from "./derive"
+import {
+	FetchFirstPage,
+	FetchNextPage,
+	FetchOwners,
+	FetchPolicy,
+	ReadFindingsClock,
+	SavePolicy,
+	SetTracking,
+} from "./command"
+import { dayToMs, draftOf, nextOffsetOf, policyOfDraft, SEARCH_MAX_LENGTH } from "./derive"
 import { type LaterPages, Message, type Model, type Search, type SelectFilter } from "./model"
 
 type Return = PageReturn<Model, Message>
@@ -72,6 +84,30 @@ const withFilter = (search: Search, filter: SelectFilter | "q", value: string): 
 	return value === "" ? rest : { ...rest, [filter]: value }
 }
 
+const toast = (type: "success" | "error", title: string, description = "") =>
+	PageOutMessage.RequestedToast({ type, title, description })
+
+const liftDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Return => ({
+	model: { ...model, policyDialog: step.model },
+	commands: Command.mapMessages(step.commands ?? [], (message) =>
+		Message.GotPolicyDialogMessage({ message }),
+	),
+})
+
+const writeTracking = (
+	model: Model,
+	source: SecurityArea,
+	findingKey: string,
+	change: Readonly<{ owner?: UserId | null; dueAt?: number | null }>,
+): Return => {
+	const rowKey = `${source}:${findingKey}`
+	if (model.saving.includes(rowKey)) return { model }
+	return {
+		model: { ...model, saving: [...model.saving, rowKey] },
+		commands: [SetTracking({ rowKey, request: { source, findingKey, ...change } })],
+	}
+}
+
 export const init = (route: SecurityFindingsRoute, context: PageContext): Return => {
 	const model: Model = {
 		search: route.search,
@@ -79,8 +115,17 @@ export const init = (route: SecurityFindingsRoute, context: PageContext): Return
 		firstPage: Keyed.idle(),
 		laterPages: freshPages(null, 0),
 		searchText: route.search.q ?? "",
+		owners: null,
+		policy: null,
+		overrides: {},
+		saving: [],
+		policyDialog: Dialog.init("security-finding-policy", "dialog"),
+		policyDraft: null,
+		isSavingPolicy: false,
+		destinations: null,
 	}
-	return chain({ model, commands: [ReadFindingsClock()] }, (next) => readFirstPage(next, context, "Load"))
+	const start: Return = { model, commands: [ReadFindingsClock(), FetchOwners(), FetchPolicy()] }
+	return chain(start, (next) => readFirstPage(next, context, "Load"))
 }
 
 /** Same instance, other filters: the URL is the state, so the read follows it. */
@@ -131,4 +176,83 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				? { model: { ...model, searchText: "" } }
 				: navigate({ ...model, searchText: "" }, withFilter(model.search, "q", "")),
 		ClickedClearFilters: () => navigate({ ...model, searchText: "" }, {}),
+		CompletedFetchOwners: ({ result }) => ({
+			model: { ...model, owners: Result.isSuccess(result) ? result.success.owners : null },
+		}),
+		CompletedFetchPolicy: ({ result }) => ({
+			model: { ...model, policy: Result.isSuccess(result) ? result.success : model.policy },
+		}),
+		ChangedOwner: ({ source, findingKey, value }) =>
+			writeTracking(model, source, findingKey, {
+				owner: value === "" ? null : UserId.make(value),
+			}),
+		ChangedDueDate: ({ source, findingKey, value }) => {
+			const dueAt = value === "" ? null : dayToMs(value)
+			if (value !== "" && dueAt === null) return { model }
+			return writeTracking(model, source, findingKey, { dueAt })
+		},
+		CompletedSetTracking: ({ rowKey, result }) => {
+			const saving = Arr.filter(model.saving, (key) => key !== rowKey)
+			return Result.match(result, {
+				onSuccess: (saved) => ({
+					model: {
+						...model,
+						saving,
+						overrides: {
+							...model.overrides,
+							[rowKey]: { owner: saved.owner, dueAt: saved.dueAt },
+						},
+					},
+				}),
+				onFailure: (failure) => ({
+					model: { ...model, saving },
+					outMessage: toast("error", "Couldn't save the finding", failure.message),
+				}),
+			})
+		},
+		ClickedEditPolicy: () =>
+			model.policy === null
+				? { model }
+				: liftDialog(
+						{ ...model, policyDraft: draftOf(model.policy) },
+						Dialog.open(model.policyDialog),
+					),
+		GotPolicyDialogMessage: ({ message: child }) =>
+			model.isSavingPolicy && Dialog.isDismissal(child)
+				? { model }
+				: liftDialog(model, Dialog.update(model.policyDialog, child)),
+		ChangedPolicyDays: ({ severity, value }) =>
+			model.policyDraft === null
+				? { model }
+				: { model: { ...model, policyDraft: { ...model.policyDraft, [severity]: value } } },
+		ToggledOverdueDestination: ({ destinationId }) => {
+			const draft = model.policyDraft
+			if (draft === null) return { model }
+			const destinationIds = draft.destinationIds.includes(destinationId)
+				? Arr.filter(draft.destinationIds, (id) => id !== destinationId)
+				: [...draft.destinationIds, destinationId]
+			return { model: { ...model, policyDraft: { ...draft, destinationIds } } }
+		},
+		SubmittedPolicy: () => {
+			const policy = model.policyDraft === null ? null : policyOfDraft(model.policyDraft)
+			if (policy === null || model.isSavingPolicy) return { model }
+			return { model: { ...model, isSavingPolicy: true }, commands: [SavePolicy({ policy })] }
+		},
+		CompletedSavePolicy: ({ result }) =>
+			Result.match(result, {
+				// Policy dates move on every row, so the list reads again.
+				onSuccess: (policy) =>
+					chain(
+						liftDialog(
+							{ ...model, isSavingPolicy: false, policy, policyDraft: null },
+							Dialog.close(model.policyDialog),
+						),
+						(next) => readFirstPage(next, context, "Supersede"),
+					),
+				onFailure: (failure) => ({
+					model: { ...model, isSavingPolicy: false },
+					outMessage: toast("error", "Couldn't save the due dates", failure.message),
+				}),
+			}),
+		UpdatedDestinations: ({ destinations }) => ({ model: { ...model, destinations } }),
 	})

@@ -10,6 +10,10 @@ const DAY = 24 * 60 * 60 * 1000
 const TARGET_ID = "5ec0a0d1-0000-4000-8000-000000000001"
 const REPOSITORY_ID = "5ec0a0d1-0000-4000-8000-0000000000aa"
 
+export const OWNER_ADA = { userId: "user_ada", name: "Ada Lovelace", email: "ada@acme.dev" }
+export const OWNER_GRACE = { userId: "user_grace", name: null, email: "grace@acme.dev" }
+export const findingOwners = [OWNER_ADA, OWNER_GRACE]
+
 const decode = (page: Encoded) => Schema.decodeSync(SecurityFindingsListResponse)(page)
 
 const windowOf = (nowMs: number) => ({ startTime: nowMs - 7 * DAY, endTime: nowMs })
@@ -38,6 +42,9 @@ export const populatedFindings = (nowMs: number) =>
 				firstSeenAt: nowMs - 12 * DAY,
 				lastSeenAt: nowMs - DAY,
 				link: { _tag: "code", targetId: TARGET_ID, fingerprint: "sqli-orders-export" },
+				owner: { actorId: "act_ada", userId: OWNER_ADA.userId },
+				due: { at: nowMs - 5 * DAY, source: "policy" },
+				overdue: true,
 			},
 			{
 				source: "exposure",
@@ -51,6 +58,9 @@ export const populatedFindings = (nowMs: number) =>
 				firstSeenAt: null,
 				lastSeenAt: nowMs - 2 * 60 * 60 * 1000,
 				link: { _tag: "exposure" },
+				owner: null,
+				due: null,
+				overdue: false,
 			},
 			{
 				source: "cloud",
@@ -70,6 +80,9 @@ export const populatedFindings = (nowMs: number) =>
 					source: "guardduty",
 					findingId: "9ac3f1",
 				},
+				owner: { actorId: "act_grace", userId: OWNER_GRACE.userId },
+				due: { at: nowMs + 10 * DAY, source: "manual" },
+				overdue: false,
 			},
 			{
 				source: "dependencies",
@@ -83,6 +96,9 @@ export const populatedFindings = (nowMs: number) =>
 				firstSeenAt: nowMs - 30 * DAY,
 				lastSeenAt: nowMs - DAY,
 				link: { _tag: "dependencies", repositoryId: REPOSITORY_ID },
+				owner: null,
+				due: null,
+				overdue: false,
 			},
 			{
 				source: "devices",
@@ -96,6 +112,9 @@ export const populatedFindings = (nowMs: number) =>
 				firstSeenAt: nowMs - 9 * DAY,
 				lastSeenAt: nowMs - 60 * 60 * 1000,
 				link: { _tag: "devices" },
+				owner: null,
+				due: null,
+				overdue: false,
 			},
 			{
 				source: "runtimes",
@@ -109,6 +128,9 @@ export const populatedFindings = (nowMs: number) =>
 				firstSeenAt: null,
 				lastSeenAt: nowMs - 10 * 60 * 1000,
 				link: { _tag: "runtimes" },
+				owner: null,
+				due: null,
+				overdue: false,
 			},
 		],
 		total: 6,
