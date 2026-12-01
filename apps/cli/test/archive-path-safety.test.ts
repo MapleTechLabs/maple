@@ -159,14 +159,16 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
 			await rejects(
-				promoteGeneration(
-					archiveDir,
-					"traces",
-					"2026-06-01",
-					generationId,
-					manifest(generationId),
-					building,
-					{},
+				Effect.runPromise(
+					promoteGeneration(
+						archiveDir,
+						"traces",
+						"2026-06-01",
+						generationId,
+						manifest(generationId),
+						building,
+						{},
+					),
 				),
 				/symlink/,
 			)

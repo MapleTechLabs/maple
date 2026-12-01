@@ -86,7 +86,12 @@ const grade = (submission: Submission): Grade => {
 	}
 }
 
-const submissions = decodeSubmissions(readFileSync(process.argv[2], "utf8"))
+const [, , submissionFile] = process.argv
+if (submissionFile === undefined) {
+	console.error("usage: bun run --cwd apps/ai eval:widgets <submission.json>")
+	process.exit(1)
+}
+const submissions = decodeSubmissions(readFileSync(submissionFile, "utf8"))
 const grades = Arr.map(submissions, grade)
 
 const clean = Arr.filter(

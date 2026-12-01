@@ -1,7 +1,7 @@
 import { generateKeyPairSync, createHash, randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { EdgeCacheService } from "@maple/cache"
-import { OrganizationWrongRegionError, OrgId, UserId } from "@maple/domain/http"
+import { OrganizationWrongRegionError, OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import {
@@ -16,7 +16,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -166,8 +166,7 @@ const testConfig = () =>
 	)
 
 const edgeCacheStub = Layer.succeed(EdgeCacheService, {
-	getOrCompute: (_options, compute) =>
-		compute.pipe(Effect.map((value) => ({ value, status: "miss" as const, readMs: 0, wrote: false }))),
+	getOrCompute: (_options, compute) => compute.pipe(Effect.map((value) => ({ value, hit: false }))),
 	invalidate: () => Effect.void,
 	rawGetDetailed: () => Effect.succeed({ status: "miss" as const, value: Option.none(), readMs: 0 }),
 	rawGet: () => Effect.succeedNone,
@@ -177,6 +176,7 @@ const edgeCacheStub = Layer.succeed(EdgeCacheService, {
 
 /** An instance in the US region serving no organization: every one lives in the EU. */
 const servedInEuOnly = Layer.mock(OrganizationRegionService)({
+	region: "us",
 	ensureServedHere: (orgId) =>
 		Effect.fail(
 			new OrganizationWrongRegionError({
@@ -255,7 +255,10 @@ const makeHarness = (
 		),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
@@ -268,7 +271,7 @@ const makeHarness = (
 				},
 				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return {
@@ -353,7 +356,7 @@ const makeHarness = (
 	/** Whoever the self-hosted session resolves to, read back from the registered row. */
 	const sessionUser = Effect.promise(() =>
 		testDb.pglite.query<{ user_id: string }>("select user_id from device_credentials limit 1"),
-	).pipe(Effect.map((result) => Schema.decodeSync(UserId)(result.rows[0]?.user_id)))
+	).pipe(Effect.map((result) => Schema.decodeUnknownSync(UserId)(result.rows[0]?.user_id)))
 
 	const sql = (statement: string, params: ReadonlyArray<unknown>) =>
 		testDb.pglite.query(statement, [...params])
@@ -390,7 +393,7 @@ const withHarness = (body: (harness: Harness) => Promise<void>, trustAnchor?: Ui
 const isAuthorized = (status: number) => status !== 401 && status !== 403
 
 /** Register as an arbitrary member, which the self-hosted session cannot be. */
-const registerAs = (harness: Harness, userId: UserId, key: DeviceKey, roles: ReadonlyArray<string> = []) =>
+const registerAs = (harness: Harness, userId: UserId, key: DeviceKey, roles: ReadonlyArray<RoleName> = []) =>
 	harness.runtime.runPromiseExit(
 		Effect.gen(function* () {
 			const devices = yield* DeviceCredentialsService
@@ -497,7 +500,7 @@ describe("device credential registration", () => {
 		withHarness(async (harness) => {
 			const key = await newDeviceKey()
 			const scopesAs = async (role: string) => {
-				const exit = await registerAs(harness, OTHER_USER, key, [role])
+				const exit = await registerAs(harness, OTHER_USER, key, [Schema.decodeSync(RoleName)(role)])
 				return Exit.isSuccess(exit) ? exit.value.scopes : null
 			}
 			expect(await scopesAs("org:member")).toEqual(["widget_summary:read", "widget_summary:write"])

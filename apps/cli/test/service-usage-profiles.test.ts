@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -86,10 +86,10 @@ describeWithChdb("v59 -> v60 service_usage profile columns", () => {
 		db.close()
 
 		const { migration, context } = migrationStep(STEP_ID, sourceDataDir, targetDataDir, Date.now())
-		const state = await migration.preflight(context)
-		await migration.prepareTarget(context, state)
-		const progress = await migration.apply(context, state, undefined)
-		await migration.verify(context, state, progress)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
 
 		const rows = await openStore(
 			targetDataDir,

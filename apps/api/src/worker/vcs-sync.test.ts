@@ -70,11 +70,20 @@ type Run = (
 	placement: string,
 ) => Effect.Effect<ReadonlyArray<MessageOutcome>, unknown>
 
+/** What the self binding was asked for: the path and the bearer it carried. */
+interface SeenCall {
+	readonly path: string
+	readonly authorization: string | null
+}
+
 /** The self binding, answering through the real route handler over `run`. */
-const selfBinding = (handlerEnv: Record<string, unknown>, run: Run, seen: Array<Request> = []) => ({
+const selfBinding = (handlerEnv: Record<string, unknown>, run: Run, seen: Array<SeenCall> = []) => ({
 	fetch: (input: RequestInfo, init?: RequestInit) => {
 		const request = new Request(input, init)
-		seen.push(request.clone())
+		seen.push({
+			path: new URL(request.url).pathname,
+			authorization: request.headers.get("authorization"),
+		})
 		return Effect.runPromise(
 			serveVcsSyncBatch(handlerEnv, run).pipe(
 				Effect.map((response) => HttpServerResponse.toWeb(response)),
@@ -97,7 +106,7 @@ describe("VCS sync batches over the self binding", () => {
 		Effect.gen(function* () {
 			const settled: Array<string> = []
 			const exhausted: Array<unknown> = []
-			const seen: Array<Request> = []
+			const seen: Array<SeenCall> = []
 			const env = { ...ENV, [SELF_BINDING]: selfBinding(ENV, placedRun(exhausted), seen) }
 			const handOff = yield* handOffVcsSyncBatch(env, [
 				message("a", "ok", settled),
@@ -108,8 +117,7 @@ describe("VCS sync batches over the self binding", () => {
 			assert.deepStrictEqual(handOff, { run: "placed" })
 			assert.deepStrictEqual(settled, ["a:ack", "b:retry:120", "c:ack", "d:retry"])
 			assert.deepStrictEqual(exhausted, [job("broken")])
-			assert.strictEqual(new URL(seen[0].url).pathname, VCS_SYNC_BATCH_PATH)
-			assert.strictEqual(seen[0].headers.get("authorization"), `Bearer ${TOKEN}`)
+			assert.deepStrictEqual(seen, [{ path: VCS_SYNC_BATCH_PATH, authorization: `Bearer ${TOKEN}` }])
 		}),
 	)
 

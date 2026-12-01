@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import {
@@ -72,7 +72,10 @@ const makeHarness = () => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (method: "GET" | "POST", path: string, token: string, body?: unknown) => {
@@ -82,10 +85,7 @@ const makeHarness = () => {
 			headers.set("content-type", "application/json")
 			init.body = JSON.stringify(body)
 		}
-		const response = await handler(
-			new Request(`http://maple.test${path}`, init),
-			Context.empty() as never,
-		)
+		const response = await handler(new Request(`http://maple.test${path}`, init), Context.empty())
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
 	}

@@ -21,7 +21,7 @@
 		"mcp:tools": "bun run scripts/generate-mcp-tool-descriptors.ts",
 		"measure-tokens": "bun run scripts/measure-token-cost.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",

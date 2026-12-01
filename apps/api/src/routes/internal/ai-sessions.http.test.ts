@@ -13,9 +13,9 @@ import {
 
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
 import { Context, Effect, Layer, Array as Arr, String as Str } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import type { WarehouseServiceStubOverrides } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
@@ -80,7 +80,7 @@ const spanRow = (index: number) => ({
 })
 
 const makeHarness = (
-	overrides: Partial<WarehouseQueryServiceApi>,
+	overrides: WarehouseServiceStubOverrides,
 	flags: { readonly llmEvals: boolean } = { llmEvals: false },
 ) => {
 	const routes = HttpApiBuilder.layer(AiSessionsOnlyApi).pipe(
@@ -93,9 +93,12 @@ const makeHarness = (
 		Layer.provideMerge(AuthorizationStubLayer),
 		Layer.provideMerge(Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub(overrides))),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes as never, {
-		disableLogger: true,
-	})
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 
 	const post = async (path: string, body: unknown) => {
 		// SAFETY: the handler's second argument is the Worker environment context,

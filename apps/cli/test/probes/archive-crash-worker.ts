@@ -157,14 +157,16 @@ const main = async (): Promise<void> => {
 	)
 	const faults = buildFaults(args)
 	try {
-		await createArchiveGeneration(
-			args.dataDir,
-			args.archiveDir,
-			args.signal,
-			args.rangeDate,
-			tuning,
-			"current",
-			faults,
+		await Effect.runPromise(
+			createArchiveGeneration(
+				args.dataDir,
+				args.archiveDir,
+				args.signal,
+				args.rangeDate,
+				tuning,
+				"current",
+				faults,
+			),
 		)
 		// If the operation completed despite the seam (e.g. boundary seam fired
 		// but block expired and the throw was swallowed), signal the harness that

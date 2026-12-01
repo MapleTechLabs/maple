@@ -13,7 +13,7 @@ import {
 } from "@maple/domain/http"
 import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
@@ -91,7 +91,10 @@ const makeHarness = (roles: ReadonlyArray<string>, testDb: TestDb = createTestDb
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	/** A call to a budgets endpoint: `path` is what follows `/budgets`. */
 	const budgets = async (method: string, path = "", body?: unknown) => {

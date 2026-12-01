@@ -1073,15 +1073,16 @@ export const start = Command.make("start", {
 					// before reset, compatibility, dirty-store, or directory creation logic.
 					yield* reconcileCheckpointRecovery(dataDir)
 
-					const migrationIncomplete = yield* Effect.tryPromise({
-						try: () => localMigrationIsIncomplete(dataDir),
-						catch: (error) =>
-							new LocalStoreMigrationError({
-								dataDir,
-								phase: "read-journal",
-								message: `cannot read the local migration journal: ${describeError(error)}`,
-							}),
-					})
+					const migrationIncomplete = yield* localMigrationIsIncomplete(dataDir).pipe(
+						Effect.mapError(
+							(error) =>
+								new LocalStoreMigrationError({
+									dataDir,
+									phase: "read-journal",
+									message: `cannot read the local migration journal: ${describeError(error)}`,
+								}),
+						),
+					)
 					if (migrationIncomplete && !a.reset) {
 						return yield* new LocalStoreMigrationError({
 							dataDir,
@@ -1095,15 +1096,16 @@ export const start = Command.make("start", {
 						})
 					}
 					if (migrationIncomplete) {
-						yield* Effect.tryPromise({
-							try: () => abandonLocalStoreMigration(dataDir),
-							catch: (error) =>
-								new LocalStoreMigrationError({
-									dataDir,
-									phase: "preserve",
-									message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
-								}),
-						})
+						yield* abandonLocalStoreMigration(dataDir).pipe(
+							Effect.mapError(
+								(error) =>
+									new LocalStoreMigrationError({
+										dataDir,
+										phase: "preserve",
+										message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
+									}),
+							),
+						)
 					}
 
 					if (a.reset) {
@@ -1530,15 +1532,16 @@ export const reset = Command.make("reset", { dataDir: dataDirFlag, yes: yesFlag 
 						claimPidFileExclusive(serverPidPath(dataDir), { busy: runningRefusal(scope) }),
 						() => releasePidFile(serverPidPath(dataDir)),
 					)
-					const abandonedMigration = yield* Effect.tryPromise({
-						try: () => abandonLocalStoreMigration(dataDir),
-						catch: (error) =>
-							new LocalStoreMigrationError({
-								dataDir,
-								phase: "preserve",
-								message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
-							}),
-					})
+					const abandonedMigration = yield* abandonLocalStoreMigration(dataDir).pipe(
+						Effect.mapError(
+							(error) =>
+								new LocalStoreMigrationError({
+									dataDir,
+									phase: "preserve",
+									message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
+								}),
+						),
+					)
 					const { preserved } = yield* resetLiveStorePreservingCheckpoints(dataDir)
 					yield* Effect.sync(() =>
 						process.stderr.write(

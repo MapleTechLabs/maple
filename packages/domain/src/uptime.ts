@@ -343,8 +343,10 @@ const quoted = (value: string): string =>
 export const capCheckError = (error: string): string =>
 	error.length <= UPTIME_MAX_ERROR_LENGTH ? error : `${Str.slice(0, UPTIME_MAX_ERROR_LENGTH - 3)(error)}...`
 
+const decodeJsonOption = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))
+
 const parseJson = (body: string | null): Option.Option<unknown> =>
-	body === null ? Option.none() : Option.liftThrowable(JSON.parse)(body)
+	body === null ? Option.none() : decodeJsonOption(body)
 
 /** The first failing assertion as one sentence, or `null` when every assertion passes. */
 export const firstFailedAssertion = (

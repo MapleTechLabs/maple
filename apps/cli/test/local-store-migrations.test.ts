@@ -9,21 +9,12 @@ import {
 	SCHEMA_DIGEST,
 	SCHEMA_FINGERPRINT,
 } from "@maple/local-server/schema-identity"
+import * as Migrations from "@maple/local-server/local-store-migrations"
 import {
-	abandonLocalStoreMigration,
-	abandonLocalStoreMigrationPreservingSource,
-	executeMigrationModule,
-	executeMigrationChain,
 	formatMigrationPlan,
 	identityFromMarker,
 	legacyToCurrentModule,
 	localStoreMigrations,
-	planMigration,
-	readMigrationJournal,
-	resolveMigrationChain,
-	runLocalStoreMigration,
-	promoteLocalStoreMigration,
-	validateMigrationRegistry,
 	type LocalStoreMigration,
 	type MigrationModuleContext,
 } from "@maple/local-server/local-store-migrations"
@@ -70,6 +61,27 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+
+// The coordinator is Effect; these run it the way a caller would, so assertions read as before.
+const abandonLocalStoreMigration = (dataDir: string) =>
+	Effect.runPromise(Migrations.abandonLocalStoreMigration(dataDir))
+const abandonLocalStoreMigrationPreservingSource = (dataDir: string) =>
+	Effect.runPromise(Migrations.abandonLocalStoreMigrationPreservingSource(dataDir))
+const executeMigrationModule = (...args: Parameters<typeof Migrations.executeMigrationModule>) =>
+	Effect.runPromise(Migrations.executeMigrationModule(...args))
+const executeMigrationChain = (...args: Parameters<typeof Migrations.executeMigrationChain>) =>
+	Effect.runPromise(Migrations.executeMigrationChain(...args))
+const readMigrationJournal = (dataDir: string) => Effect.runPromise(Migrations.readMigrationJournal(dataDir))
+const runLocalStoreMigration = (options: Migrations.RunMigrationOptions) =>
+	Effect.runPromise(Migrations.runLocalStoreMigration(options))
+const promoteLocalStoreMigration = (...args: Parameters<typeof Migrations.promoteLocalStoreMigration>) =>
+	Effect.runPromise(Migrations.promoteLocalStoreMigration(...args))
+const planMigration = (...args: Parameters<typeof Migrations.planMigration>) =>
+	Effect.runSync(Migrations.planMigration(...args))
+const resolveMigrationChain = (...args: Parameters<typeof Migrations.resolveMigrationChain>) =>
+	Effect.runSync(Migrations.resolveMigrationChain(...args))
+const validateMigrationRegistry = (...args: Parameters<typeof Migrations.validateMigrationRegistry>) =>
+	Effect.runSync(Migrations.validateMigrationRegistry(...args))
 
 const LOCAL_SCHEMA_V1 = localSchemaIdentity(1)
 
@@ -542,11 +554,11 @@ describe("local migration registry", () => {
 			dispositions: [],
 			decodeState: (value) => value,
 			decodeProgress: (value) => value,
-			preflight: async () => undefined,
-			prepareTarget: async (_context, state) => state,
-			apply: async (_context, _state, progress) => progress,
-			verify: async () => undefined,
-			recover: async () => ({}),
+			preflight: () => Effect.undefined,
+			prepareTarget: (_context, state) => Effect.succeed(state),
+			apply: (_context, _state, progress) => Effect.succeed(progress),
+			verify: () => Effect.void,
+			recover: () => Effect.succeed({}),
 		}
 		expect(() =>
 			validateMigrationRegistry([{ ...duplicate }, { ...duplicate, id: "duplicate-2" }]),
@@ -570,22 +582,26 @@ describe("local migration registry", () => {
 			dispositions: [],
 			decodeState: (value) => value,
 			decodeProgress: (value) => value,
-			preflight: async () => {
-				events.push("preflight")
-				return { state: "prepared" }
-			},
-			prepareTarget: async (_context, state) => {
-				events.push("prepareTarget")
-				return state
-			},
-			apply: async (_context, _state, _progress) => {
-				events.push("apply")
-				return { rows: 1 }
-			},
-			verify: async () => {
-				events.push("verify")
-			},
-			recover: async () => ({}),
+			preflight: () =>
+				Effect.gen(function* () {
+					events.push("preflight")
+					return { state: "prepared" }
+				}),
+			prepareTarget: (_context, state) =>
+				Effect.gen(function* () {
+					events.push("prepareTarget")
+					return state
+				}),
+			apply: (_context, _state, _progress) =>
+				Effect.gen(function* () {
+					events.push("apply")
+					return { rows: 1 }
+				}),
+			verify: () =>
+				Effect.gen(function* () {
+					events.push("verify")
+				}),
+			recover: () => Effect.succeed({}),
 		}
 		const chain = resolveMigrationChain(LEGACY_LOCAL_SCHEMA, v2.to, [legacyToCurrentModule, v2])
 		expect(Arr.map(chain, (migration) => migration.id)).toEqual([
@@ -607,11 +623,11 @@ describe("local migration registry", () => {
 				to: v2.to,
 				status: "pending",
 			},
-			openSource: () => Promise.reject(new Error("fixture module never opens the source")),
-			openTarget: () => Promise.reject(new Error("fixture module never opens the target")),
-			closeStores: async () => undefined,
-			ensureCapacity: async () => undefined,
-			saveStep: async () => undefined,
+			openSource: () => Effect.die("fixture module never opens the source"),
+			openTarget: () => Effect.die("fixture module never opens the target"),
+			closeStores: Effect.void,
+			ensureCapacity: Effect.void,
+			saveStep: () => Effect.void,
 		}
 		await executeMigrationModule(v2, context, context.step, { prepareTarget: true })
 		expect(events).toEqual(["preflight", "prepareTarget", "apply", "verify"])
@@ -619,21 +635,25 @@ describe("local migration registry", () => {
 		const verifiedEvents: string[] = []
 		const verifiedModule: LocalStoreMigration = {
 			...v2,
-			prepareTarget: async () => {
-				verifiedEvents.push("prepareTarget")
-				return { state: "unexpected" }
-			},
-			apply: async () => {
-				verifiedEvents.push("apply")
-				return { rows: 2 }
-			},
-			verify: async () => {
-				verifiedEvents.push("verify")
-			},
-			recover: async () => {
-				verifiedEvents.push("recover")
-				return {}
-			},
+			prepareTarget: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("prepareTarget")
+					return { state: "unexpected" }
+				}),
+			apply: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("apply")
+					return { rows: 2 }
+				}),
+			verify: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("verify")
+				}),
+			recover: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("recover")
+					return {}
+				}),
 		}
 		const verifiedStep = {
 			...context.step,
@@ -1069,28 +1089,33 @@ describe("durable migration recovery", () => {
 					throw new Error(`${id} progress is invalid`)
 				return value
 			},
-			preflight: async (context) => {
-				events.push(
-					`${id}:preflight:${context.sourceDataDir === context.targetDataDir ? "shared" : "separate"}`,
-				)
-				return { module: id, version: 1 }
-			},
-			prepareTarget: async (context, state) => {
-				events.push(`${id}:prepareTarget`)
-				await mkdir(context.targetDataDir, { recursive: true })
-				return state
-			},
-			apply: async (_context, _state, _progress) => {
-				events.push(`${id}:apply`)
-				return { rows: 1 }
-			},
-			verify: async () => {
-				events.push(`${id}:verify`)
-			},
-			recover: async () => {
-				events.push(`${id}:recover`)
-				return {}
-			},
+			preflight: (context) =>
+				Effect.gen(function* () {
+					events.push(
+						`${id}:preflight:${context.sourceDataDir === context.targetDataDir ? "shared" : "separate"}`,
+					)
+					return { module: id, version: 1 }
+				}),
+			prepareTarget: (context, state) =>
+				Effect.gen(function* () {
+					events.push(`${id}:prepareTarget`)
+					yield* Effect.promise(() => mkdir(context.targetDataDir, { recursive: true }))
+					return state
+				}),
+			apply: (_context, _state, _progress) =>
+				Effect.gen(function* () {
+					events.push(`${id}:apply`)
+					return { rows: 1 }
+				}),
+			verify: () =>
+				Effect.gen(function* () {
+					events.push(`${id}:verify`)
+				}),
+			recover: () =>
+				Effect.gen(function* () {
+					events.push(`${id}:recover`)
+					return {}
+				}),
 		})
 
 		const runScenario = async (scenarioRoot: string, resumeSecondStep: boolean): Promise<string[]> => {
@@ -1855,7 +1880,9 @@ describe("v10 -> v11 product events module", () => {
 	it("recovers by keeping whatever state and progress were persisted", async () => {
 		const progress = { installed: true } as const
 		await expect(
-			v10ToV11ProductEventsModule.recover({} as MigrationModuleContext, state as never, progress),
+			Effect.runPromise(
+				v10ToV11ProductEventsModule.recover({} as MigrationModuleContext, state as never, progress),
+			),
 		).resolves.toEqual({ state, progress })
 	})
 })
@@ -1925,18 +1952,18 @@ describe("legacy raw replay 64-bit exactness", () => {
 				to: LOCAL_SCHEMA_V1,
 				status: "running" as const,
 			},
-			openSource: async (fn) => fn(fakeSourceDb),
-			openTarget: async (fn) => fn(fakeTargetDb),
-			closeStores: async () => undefined,
-			ensureCapacity: async () => undefined,
-			saveStep: async () => undefined,
+			openSource: (fn) => fn(fakeSourceDb),
+			openTarget: (fn) => fn(fakeTargetDb),
+			closeStores: Effect.void,
+			ensureCapacity: Effect.void,
+			saveStep: () => Effect.void,
 		}
 		const columns = [
 			{ name: "Timestamp", type: "DateTime64(9)" },
 			{ name: "Duration", type: "UInt64" },
 		]
 		const initial: RawReplayProgress = { sourceInventory: {}, copied: {} }
-		await legacyTestables.copyTable(context, LEGACY_RAW_TABLES[1], columns, initial)
+		await Effect.runPromise(legacyTestables.copyTable(context, LEGACY_RAW_TABLES[1], columns, initial))
 
 		// The source SELECT must override the connection-wide unquoted 64-bit
 		// output; without it chDB emits Duration as a JSON number and the decode
