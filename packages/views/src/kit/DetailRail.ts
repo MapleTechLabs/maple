@@ -2,15 +2,18 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { DetailRailRowOptions } from "../ui/detail-rail"
+import { Array as Arr } from "effect"
+import type { DetailRailRowOptions, DetailRailStat } from "../ui/detail-rail"
+import { eyebrowVariants } from "../ui/eyebrow.styles"
 import { Eyebrow } from "./Eyebrow"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
+import { Typography } from "./Typography"
 
 // The detail page's right rail (Effect UI), as `../ui/detail-rail`. Each helper's builder is the
 // value hole: `DetailRailRow(h, { label }).children(value)` lands the value on the right.
 
-export type { DetailRailRowOptions } from "../ui/detail-rail"
+export type { DetailRailRowOptions, DetailRailStat } from "../ui/detail-rail"
 
 /** An eyebrow-titled section of the right rail; the children go under the eyebrow. */
 export const DetailRailGroup = <M>(h: Html.H<M>, label: string, className?: string) =>
@@ -57,4 +60,31 @@ export const DetailRailRow = <M>(h: Html.H<M>, options: DetailRailRowOptions) =>
 				),
 				value,
 			),
+	)
+
+/** `DetailRail.Stats`: a group's figures two to a line, value over label, so they read at a glance. */
+export const DetailRailStats = <M>(h: Html.H<M>, stats: ReadonlyArray<DetailRailStat>) =>
+	h.dl.attrs({ "data-slot": "detail-rail-stats", class: "grid grid-cols-2 gap-x-3 gap-y-3 py-1" }).children(
+		Arr.map(stats, (stat) =>
+			h.div.class("flex min-w-0 flex-col-reverse gap-0.5").children(
+				h.dt.class(`truncate ${eyebrowVariants({ variant: "overline" })}`).children(stat.label),
+				h.dd.class("flex min-w-0 items-baseline gap-1.5").children(
+					Typography(h, {
+						size: "sm",
+						weight: "medium",
+						numeric: true,
+						tone: stat.tone ?? "foreground",
+						as: "span",
+					}).children(stat.value),
+					stat.detail !== undefined &&
+						Typography(h, {
+							size: "2xs",
+							numeric: true,
+							tone: "muted",
+							truncate: true,
+							as: "span",
+						}).children(stat.detail),
+				),
+			),
+		),
 	)
