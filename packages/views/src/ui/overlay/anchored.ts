@@ -1,4 +1,4 @@
-import { Array, Effect, Option, Queue, Stream } from "effect"
+import { Array, Effect, Option, Queue, type Scope, Stream } from "effect"
 import { anchorPosition, type Placed, type PositionConfig, type Side } from "./position"
 import { lockBodyScroll, manageFocus, markOutside, portalToBody } from "./portal"
 
@@ -30,6 +30,8 @@ export type AnchoredOptions = Readonly<{
 	afterPlace?: (positioner: HTMLElement, popup: HTMLElement, side: Side) => void
 	/** Places the popup itself (Select aligned with its trigger); true skips the anchored coordinates. */
 	placeInstead?: (positioner: HTMLElement, popup: HTMLElement) => boolean
+	/** Lifts the root above the page; `portalToBody` unless a renderer keeps its nodes in place. */
+	lift?: (root: Element) => Effect.Effect<void, never, Scope.Scope>
 }>
 
 const MOUNTED: AnchoredEvent = { _tag: "Mounted" }
@@ -68,7 +70,7 @@ export const outsidePresses = (
 export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.Stream<AnchoredEvent> =>
 	Stream.unwrap(
 		Effect.gen(function* () {
-			yield* portalToBody(root)
+			yield* (options.lift ?? portalToBody)(root)
 			if (Option.isSome(options.markOutside)) yield* markOutside(root, options.markOutside.value)
 			if (options.lockScroll) yield* lockBodyScroll
 			const positioner = root.querySelector(options.positionerSelector)
@@ -92,7 +94,9 @@ export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.S
 	)
 
 const isInsidePortal = (target: EventTarget | null): boolean =>
-	typeof Element !== "undefined" && target instanceof Element && target.closest("[data-base-ui-portal]") !== null
+	typeof Element !== "undefined" &&
+	target instanceof Element &&
+	target.closest("[data-base-ui-portal]") !== null
 
 /**
  * Escape pressed while focus sits outside every portal (on `<body>` after the focused control
@@ -105,7 +109,9 @@ export const strayEscapes = (root: EventTarget): Stream.Stream<void> =>
 				const onKeyDown = (event: KeyboardEvent) => {
 					if (event.key !== "Escape" || event.defaultPrevented) return
 					if (isInsidePortal(event.target)) return
-					const portals = document.querySelectorAll("[data-base-ui-portal]:not([data-slot^=\"toast\"])")
+					const portals = document.querySelectorAll(
+						'[data-base-ui-portal]:not([data-slot^="toast"])',
+					)
 					if (portals[portals.length - 1] !== root) return
 					event.preventDefault()
 					Queue.offerUnsafe(queue, undefined)
