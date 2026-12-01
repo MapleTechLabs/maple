@@ -28,7 +28,7 @@ const GITLEAKS_MAX_TARGET_MB = 5
  */
 export const SCANNER_CONFIG_DIR = "/usr/local/share/maple/scan"
 export const GITLEAKS_CONFIG_PATH = `${SCANNER_CONFIG_DIR}/gitleaks.toml`
-/** An empty directory: gitleaks looks for `.gitleaksignore` here instead of in the checkout. */
+/** An empty directory for `--gitleaks-ignore-path`; the script also scans the git directory (below). */
 export const GITLEAKS_IGNORE_DIR = `${SCANNER_CONFIG_DIR}/no-ignore`
 export const TRIVY_CONFIG_PATH = `${SCANNER_CONFIG_DIR}/trivy.yaml`
 
@@ -46,8 +46,11 @@ export const SCAN_TIMED_OUT_EXIT = 124
 export const GITLEAKS_SCRIPT = Arr.join(
 	[
 		`if [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null; then range="$1..HEAD"; mode=incremental; else range=HEAD; mode=full; fi`,
+		// gitleaks reads a .gitleaksignore at its source path whatever --gitleaks-ignore-path says, so its
+		// source is the git directory, where the repository cannot put one.
+		`g="$(git rev-parse --absolute-git-dir)" || exit 1`,
 		`r="$HOME/gitleaks.json"; l="$HOME/gitleaks.log"; rm -f "$r"`,
-		`gitleaks git --config ${GITLEAKS_CONFIG_PATH} --gitleaks-ignore-path ${GITLEAKS_IGNORE_DIR} --redact --no-banner --no-color --log-level error --exit-code 0 --timeout "$2" --max-target-megabytes ${GITLEAKS_MAX_TARGET_MB} --report-format json --report-path "$r" --log-opts "$range" . 2>"$l"; s=$?`,
+		`gitleaks git --config ${GITLEAKS_CONFIG_PATH} --gitleaks-ignore-path ${GITLEAKS_IGNORE_DIR} --redact --no-banner --no-color --log-level error --exit-code 0 --timeout "$2" --max-target-megabytes ${GITLEAKS_MAX_TARGET_MB} --report-format json --report-path "$r" --log-opts "$range" "$g" 2>"$l"; s=$?`,
 		// gitleaks exits 1 on its timeout, after writing what it found so far.
 		`status=complete`,
 		`if [ "$s" -ne 0 ]; then if [ -f "$r" ] && grep -q "context deadline exceeded" "$l"; then status=timed_out; else cat "$l" >&2; exit "$s"; fi; fi`,
