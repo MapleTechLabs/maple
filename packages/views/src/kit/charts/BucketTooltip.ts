@@ -1,8 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { BucketTooltip } from "../../charts/bucket-tooltip"
+import type { ChartTooltip } from "../../charts/chart-spec"
 import { hstackClass } from "../../ui/stack"
 import { HStack } from "../Stack"
 import { Swatch } from "../Swatch"
@@ -59,4 +61,13 @@ export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) =>
 					tooltip.total,
 				),
 			),
+	)
+
+/** The bucket tooltip for a `Bucket` datum; a time chart shows no other kind. */
+export const BucketTooltipOf = <M>(
+	h: Html.H<M>,
+	tooltip: Option.Option<ChartTooltip>,
+): Option.Option<View.Content<M>> =>
+	Option.flatMap(tooltip, (datum): Option.Option<View.Content<M>> =>
+		datum._tag === "Bucket" ? Option.some(BucketTooltipBody(h, datum)) : Option.none(),
 	)

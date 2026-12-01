@@ -34,76 +34,90 @@ export type PathsTooltipInputs = Readonly<{
 	reverse: boolean
 }>
 
-const cameFrom = (h: H, inputs: PathsTooltipInputs): ReadonlyArray<Html> => {
+/** The top three flows into the node: where from, how many, and their share of the node. */
+export const cameFromRows = (inputs: PathsTooltipInputs) => {
 	const { node, graph, links } = inputs
+	return Arr.map(
+		Arr.sort(
+			Arr.filter(links, (link) => link.target === node.id),
+			Order.flip(Order.mapInput(Order.Number, (link: { readonly count: number }) => link.count)),
+		).slice(0, 3),
+		(link) => {
+			const from = graph.nodes.get(link.source)
+			return {
+				link,
+				from: from === undefined ? "" : labelOf(from),
+				share: node.count > 0 ? link.count / node.count : 0,
+			}
+		},
+	)
+}
+
+/** The card's place beside the node, held inside the chart. */
+export const pathsTooltipPlacement = (inputs: PathsTooltipInputs) => ({
+	left: `${Math.min(Math.max(0, inputs.node.x + NODE_W + 10), Math.max(0, inputs.width - TIP_W))}px`,
+	top: `${Math.min(inputs.node.y + 4, Math.max(0, inputs.height - 96))}px`,
+	width: `${TIP_W}px`,
+})
+
+/** The node's swatch fill by kind. */
+export const pathsSwatchClass = (kind: PlacedNode["kind"]): string =>
+	cn(
+		kind === "event" && "bg-chart-2",
+		kind === "end" && "bg-foreground/20",
+		kind === "other" && "bg-foreground/35",
+	)
+
+/** The node's step badge. */
+export const pathsStepLabel = (node: PlacedNode, reverse: boolean): string =>
+	node.column === 0 ? "anchor" : reverse ? `${node.column} before` : `step ${node.column}`
+
+const cameFrom = (h: H, inputs: PathsTooltipInputs): ReadonlyArray<Html> => {
 	return [
 		separator(h, "horizontal", "-mx-2.5 my-1.5 data-[orientation=horizontal]:w-auto"),
 		eyebrow(h, { as: "div", className: "mb-1" }, ["Came from"]),
-		...Arr.map(
-			Arr.sort(
-				Arr.filter(links, (link) => link.target === node.id),
-				Order.flip(Order.mapInput(Order.Number, (link: { readonly count: number }) => link.count)),
-			).slice(0, 3),
-			(link) => {
-				const from = graph.nodes.get(link.source)
-				const share = node.count > 0 ? link.count / node.count : 0
-				return h.div(
-					[h.Class("my-0.5")],
-					[
-						hstack(h, { gap: "2", align: "center", className: "tabular-nums" }, [
-							icon(h, "ArrowLeftIcon", {
-								size: 10,
-								className: "shrink-0 text-muted-foreground",
-							}),
-							h.span(
-								[h.Class("min-w-0 flex-1 truncate text-foreground-soft")],
-								[from === undefined ? "" : labelOf(from)],
-							),
-							typography(h, { tone: "muted" }, [link.count.toLocaleString("en-US")]),
-						]),
-						h.div(
-							[h.Class("relative mt-0.5 ml-4 h-1 rounded-sm bg-foreground/5")],
-							[
-								h.div([
-									h.Class("absolute inset-y-0 left-0 rounded-sm bg-chart-2/70"),
-									h.Style({ width: `${share * 100}%` }),
-								]),
-							],
-						),
-					],
-				)
-			},
+		...Arr.map(cameFromRows(inputs), ({ link, from, share }) =>
+			h.div(
+				[h.Class("my-0.5")],
+				[
+					hstack(h, { gap: "2", align: "center", className: "tabular-nums" }, [
+						icon(h, "ArrowLeftIcon", {
+							size: 10,
+							className: "shrink-0 text-muted-foreground",
+						}),
+						h.span([h.Class("min-w-0 flex-1 truncate text-foreground-soft")], [from]),
+						typography(h, { tone: "muted" }, [link.count.toLocaleString("en-US")]),
+					]),
+					h.div(
+						[h.Class("relative mt-0.5 ml-4 h-1 rounded-sm bg-foreground/5")],
+						[
+							h.div([
+								h.Class("absolute inset-y-0 left-0 rounded-sm bg-chart-2/70"),
+								h.Style({ width: `${share * 100}%` }),
+							]),
+						],
+					),
+				],
+			),
 		),
 	]
 }
 
 export const pathsTooltip = (h: H, inputs: PathsTooltipInputs): Html => {
-	const { node, anchor, width, height, reverse } = inputs
+	const { node, anchor, reverse } = inputs
 	return h.div(
 		[
 			h.Class(
 				"pointer-events-none absolute z-10 rounded-lg border bg-popover px-2.5 py-2 text-2xs shadow-popup",
 			),
-			h.Style({
-				left: `${Math.min(Math.max(0, node.x + NODE_W + 10), Math.max(0, width - TIP_W))}px`,
-				top: `${Math.min(node.y + 4, Math.max(0, height - 96))}px`,
-				width: `${TIP_W}px`,
-			}),
+			h.Style(pathsTooltipPlacement(inputs)),
 			h.DataAttribute("slot", "paths-tooltip"),
 		],
 		[
 			hstack(h, { gap: "1.5", align: "center", shrink: true, className: "mb-1.5" }, [
-				swatch(h, {
-					className: cn(
-						node.kind === "event" && "bg-chart-2",
-						node.kind === "end" && "bg-foreground/20",
-						node.kind === "other" && "bg-foreground/35",
-					),
-				}),
+				swatch(h, { className: pathsSwatchClass(node.kind) }),
 				typography(h, { tone: "foreground", weight: "medium", truncate: true }, [labelOf(node)]),
-				badge(h, { variant: "muted", size: "xs" }, [
-					node.column === 0 ? "anchor" : reverse ? `${node.column} before` : `step ${node.column}`,
-				]),
+				badge(h, { variant: "muted", size: "xs" }, [pathsStepLabel(node, reverse)]),
 			]),
 			h.div(
 				[h.Class("mb-1.5 h-1.5 overflow-hidden rounded-sm bg-foreground/5")],

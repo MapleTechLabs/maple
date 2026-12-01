@@ -23,9 +23,9 @@ import { chartNoData } from "../ui/chart-frame"
 type H = HtmlBuilder<Message>
 
 const STEP_MIN_W = 76
-const TIP_W = 264
-const LOST_CLASS = "bg-foreground/[0.06]"
-const STEP_GAP = 12
+export const DROPOFF_TIP_W = 264
+export const DROPOFF_LOST_CLASS = "bg-foreground/[0.06]"
+export const DROPOFF_STEP_GAP = 12
 const PILL_TIME_MIN_W = 150
 const PILL_LOSS_MIN_W = 104
 
@@ -102,7 +102,7 @@ const tooltip = (h: H, hovered: Step, prev: Step, left: number, unit: string | u
 			h.Class(
 				"pointer-events-none absolute top-5 z-10 rounded-lg border bg-popover px-2.5 py-2 text-2xs shadow-popup",
 			),
-			h.Style({ left: `${left}px`, width: `${TIP_W}px` }),
+			h.Style({ left: `${left}px`, width: `${DROPOFF_TIP_W}px` }),
 			h.DataAttribute("slot", "funnel-dropoff-tooltip"),
 		],
 		[
@@ -156,7 +156,7 @@ const tooltip = (h: H, hovered: Step, prev: Step, left: number, unit: string | u
 		],
 	)
 
-type ColumnContext = Readonly<{
+export type ColumnContext = Readonly<{
 	steps: ReadonlyArray<Step>
 	visible: ReadonlyArray<Step>
 	hover: number | null
@@ -184,7 +184,7 @@ const groupBars = (h: H, ctx: ColumnContext, step: Step, index: number): Html =>
 					...(index > 0 && capH > 0
 						? [
 								h.div([
-									h.Class(cn("absolute inset-x-0 rounded-xs", LOST_CLASS)),
+									h.Class(cn("absolute inset-x-0 rounded-xs", DROPOFF_LOST_CLASS)),
 									h.Style({ bottom: `${height * 100}%`, height: `${capH * 100}%` }),
 								]),
 							]
@@ -204,7 +204,7 @@ const plainBars = (h: H, step: Step, prev: Step | undefined): ReadonlyArray<Html
 		...(prev !== undefined && capH > 0
 			? [
 					h.div([
-						h.Class(cn("absolute inset-x-0 rounded-sm", LOST_CLASS)),
+						h.Class(cn("absolute inset-x-0 rounded-sm", DROPOFF_LOST_CLASS)),
 						h.Style({ bottom: `${step.ofFirst * 100}%`, height: `${capH * 100}%` }),
 						h.DataAttribute("slot", "funnel-dropoff-lost"),
 					]),
@@ -388,28 +388,30 @@ const header = (
 	)
 }
 
-export const view = Submodel.defineView<Model, Message, FunnelChartInputs>((model, inputs, h) => {
-	const { steps, legend } = toSteps(inputs.data, pickValueField(inputs.data))
-	if (steps.length === 0 || (steps[0]?.value ?? 0) <= 0)
-		return chartNoData(h, { className: inputs.className })
-	const width = model.containerWidth
-	const isGrouped = legend.length > 0
+/** The steps that fit the measured width, the hovered pair and the tooltip's left edge. */
+export const dropoffLayout = (
+	steps: ReadonlyArray<Step>,
+	isGrouped: boolean,
+	width: number,
+	hover: number | null,
+	inputs: Pick<FunnelChartInputs, "showStepPercent" | "unit">,
+) => {
 	const showPercent = inputs.showStepPercent !== false
 	const maxSteps =
-		width > 0 ? Math.max(1, Math.floor((width + STEP_GAP) / (STEP_MIN_W + STEP_GAP))) : steps.length
+		width > 0
+			? Math.max(1, Math.floor((width + DROPOFF_STEP_GAP) / (STEP_MIN_W + DROPOFF_STEP_GAP)))
+			: steps.length
 	const visible = steps.slice(0, maxSteps)
-	const hidden = steps.length - visible.length
-	const hover = Option.match(model.activeKey, { onNone: () => null, onSome: Number })
 	const hovered = hover !== null && hover > 0 ? visible[hover] : undefined
 	const hoveredPrev = hover !== null && hover > 0 ? visible[hover - 1] : undefined
-	const columnW = width > 0 ? (width - STEP_GAP * (visible.length - 1)) / visible.length : 0
-	const hoverLeft = hover === null ? 0 : hover * (columnW + STEP_GAP)
+	const columnW = width > 0 ? (width - DROPOFF_STEP_GAP * (visible.length - 1)) / visible.length : 0
+	const hoverLeft = hover === null ? 0 : hover * (columnW + DROPOFF_STEP_GAP)
 	const tipLeft =
 		hover === null
 			? 0
-			: hoverLeft + columnW + 8 + TIP_W <= width
+			: hoverLeft + columnW + 8 + DROPOFF_TIP_W <= width
 				? hoverLeft + columnW + 8
-				: Math.max(0, hoverLeft - TIP_W - 8)
+				: Math.max(0, hoverLeft - DROPOFF_TIP_W - 8)
 	const ctx: ColumnContext = {
 		steps,
 		visible,
@@ -420,6 +422,24 @@ export const view = Submodel.defineView<Model, Message, FunnelChartInputs>((mode
 		pillLoss: columnW === 0 || columnW >= PILL_LOSS_MIN_W,
 		unit: inputs.unit,
 	}
+	return { visible, hidden: steps.length - visible.length, hovered, hoveredPrev, tipLeft, ctx }
+}
+
+export const view = Submodel.defineView<Model, Message, FunnelChartInputs>((model, inputs, h) => {
+	const { steps, legend } = toSteps(inputs.data, pickValueField(inputs.data))
+	if (steps.length === 0 || (steps[0]?.value ?? 0) <= 0)
+		return chartNoData(h, { className: inputs.className })
+	const width = model.containerWidth
+	const hover = Option.match(model.activeKey, { onNone: () => null, onSome: Number })
+	const { visible, hidden, hovered, hoveredPrev, tipLeft, ctx } = dropoffLayout(
+		steps,
+		legend.length > 0,
+		width,
+		hover,
+		inputs,
+	)
+	const isGrouped = ctx.isGrouped
+	const showPercent = ctx.showPercent
 	return h.div(
 		[
 			h.Class(
@@ -436,7 +456,7 @@ export const view = Submodel.defineView<Model, Message, FunnelChartInputs>((mode
 					h.Class("grid min-h-0 flex-1"),
 					h.Style({
 						"grid-template-columns": `repeat(${visible.length}, minmax(0, 1fr))`,
-						"column-gap": `${STEP_GAP}px`,
+						"column-gap": `${DROPOFF_STEP_GAP}px`,
 					}),
 				],
 				Arr.map(visible, (step, index) => column(h, ctx, step, index)),

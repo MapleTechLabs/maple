@@ -4,7 +4,12 @@ import { Submodel } from "foldkit"
 import type { Attribute, Html } from "foldkit/html"
 import type { Message, Model } from "./chart"
 import { type ChartHostName, MeasureChartContainer } from "./chart-mounts"
-import { hiddenChartKeys, type SeriesMark, timeseriesLegend } from "./timeseries-legend"
+import {
+	hiddenChartKeys,
+	type SeriesMark,
+	type TimeseriesLegendInputs,
+	timeseriesLegend,
+} from "./timeseries-legend"
 import { bucketTimeseries, MAX_BAR_SERIES, OTHER_LABEL } from "./series/bucket-series"
 import { ChartSpec, ChartTooltip, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { bucketTooltipBody } from "./bucket-tooltip"
@@ -68,7 +73,8 @@ const barSpec = specCache(
 		ChartSpec.QueryBuilderBar({ data, ...rest }),
 )
 
-export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, inputs, h) => {
+/** The series, legend inputs and spec the inputs draw; shared with the Effect UI port. */
+export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 	const data = bucketBarSeries(inputs.data)
 	const { definitions } = seriesDefinitionsOf(data)
 	const tokens = seriesColorTokens(definitions)
@@ -92,6 +98,33 @@ export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, 
 		mark: inputs.seriesMarks?.[definition.rawKey],
 	}))
 	const hidden = hiddenChartKeys(model.hiddenKeys, definitions)
+	const spec = barSpec(data, {
+		colors,
+		fallbackColor: SERIES_FALLBACK_COLOR,
+		unit: inputs.unit ?? null,
+		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
+		timeZone: inputs.timeZone ?? null,
+		nowMs: inputs.nowMs,
+		stacked: inputs.stacked ?? false,
+		showTooltip: inputs.showTooltip ?? true,
+		...(hidden.length === 0 ? undefined : { hidden }),
+		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
+	})
+	const legend: TimeseriesLegendInputs = {
+		series,
+		data,
+		definitions,
+		unit: inputs.unit,
+		rateBasis: inputs.rateBasis ?? "per_bucket",
+		nowMs: inputs.nowMs,
+		legend: inputs.legend,
+		seriesStats: inputs.seriesStats === true,
+	}
+	return { legend, spec }
+}
+
+export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, inputs, h) => {
+	const parts = barChartParts(model, inputs)
 	const tooltipBody = (portal: Attribute<Message>): Option.Option<Html> =>
 		Option.flatMap(model.tooltip, (tooltip) =>
 			ChartTooltip.match(tooltip, {
@@ -110,28 +143,8 @@ export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, 
 				className: "h-full w-full",
 				ariaLabel: "Time series",
 				...(inputs.host === undefined ? undefined : { host: inputs.host }),
-				spec: barSpec(data, {
-					colors,
-					fallbackColor: SERIES_FALLBACK_COLOR,
-					unit: inputs.unit ?? null,
-					...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
-					timeZone: inputs.timeZone ?? null,
-					nowMs: inputs.nowMs,
-					stacked: inputs.stacked ?? false,
-					showTooltip: inputs.showTooltip ?? true,
-					...(hidden.length === 0 ? undefined : { hidden }),
-					...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
-				}),
-				legend: timeseriesLegend(h, model, {
-					series,
-					data,
-					definitions,
-					unit: inputs.unit,
-					rateBasis: inputs.rateBasis ?? "per_bucket",
-					nowMs: inputs.nowMs,
-					legend: inputs.legend,
-					seriesStats: inputs.seriesStats === true,
-				}),
+				spec: parts.spec,
+				legend: timeseriesLegend(h, model, parts.legend),
 				legendPlacement: inputs.legend === "right" ? "right" : "bottom",
 				tooltipBody,
 			}),
