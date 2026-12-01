@@ -253,6 +253,20 @@ export class SecurityFindingOwnerInvalidError extends HttpTaggedError<SecurityFi
 	},
 ) {}
 
+/** No finding with that source and key is in the list. */
+export class SecurityFindingNotFoundError extends HttpTaggedError<SecurityFindingNotFoundError>()(
+	"@maple/http/errors/SecurityFindingNotFoundError",
+	{ message: Schema.String },
+	{
+		status: 404,
+		code: "security_finding_not_found",
+		title: "Finding not found",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
 /** The org is not in the `securityPosture` rollout. */
 export class SecurityPostureDisabledError extends HttpTaggedError<SecurityPostureDisabledError>()(
 	"@maple/http/errors/SecurityPostureDisabledError",
@@ -303,6 +317,7 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 				SecurityFindingsForbiddenError,
 				SecurityFindingTrackingPersistenceError,
 				SecurityFindingOwnerInvalidError,
+				SecurityFindingNotFoundError,
 			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)

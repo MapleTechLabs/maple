@@ -1,5 +1,8 @@
 import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "vitest"
+import type { CloudSecurityFindingRow } from "@maple/db/tables"
+import { AwsAccountId, AwsConnectionId, AwsRegion } from "@maple/primitives"
+import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
@@ -44,6 +47,35 @@ const ORG_ID = Schema.decodeSync(OrgId)("org_findings_route")
 const USER_ID = Schema.decodeSync(UserId)("user_findings_route")
 const asFailure = Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))
 
+const CONNECTION_ID = Schema.decodeSync(AwsConnectionId)("5ec0a0d1-0000-4000-8000-0000000000aa")
+/** The one finding the org has, so tracking writes find it. */
+const CLOUD_ROW: CloudSecurityFindingRow = {
+	orgId: ORG_ID,
+	provider: "aws",
+	connectionId: CONNECTION_ID,
+	awsConnectionId: CONNECTION_ID,
+	gcpConnectorId: null,
+	accountId: Schema.decodeSync(AwsAccountId)("111111111111"),
+	region: Schema.decodeSync(AwsRegion)("us-east-1"),
+	source: "guardduty",
+	findingId: "f-1",
+	type: "UnauthorizedAccess:EC2/SSHBruteForce",
+	title: "SSH brute force",
+	description: "An EC2 instance is being probed.",
+	severity: "high",
+	status: "active",
+	resourceType: "Instance",
+	resourceId: "i-0abc",
+	resourceName: null,
+	occurrences: 1,
+	firstSeenAt: 1_000,
+	lastSeenAt: 2_000,
+	providerUpdatedAt: 2_000,
+	closedAt: null,
+	detail: null,
+	syncedAt: 2_000,
+}
+
 /** The real service and its rollout gate; every source it could read answers empty. */
 const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 	const asked: Array<SecurityFindingsListRequest> = []
@@ -58,13 +90,19 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 				Layer.mock(DependencyScanReader)({}),
 				Layer.mock(RuntimeReleaseCatalog)({}),
 				Layer.mock(RuntimeAdvisoryCatalog)({}),
-				Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub()),
+				Layer.succeed(
+					WarehouseQueryService,
+					makeWarehouseServiceStub({
+						compiledQuery: (_tenant, compiled) =>
+							compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+					}),
+				),
 				Layer.mock(CloudSecurityStore)({
 					orgServiceStates: () => Effect.succeed([]),
 					listFindings: (_orgId, filters) =>
 						Effect.sync(() => {
 							asked.push({ status: filters.status === "active" ? "open" : "all" })
-							return { rows: [], hasMore: false }
+							return { rows: filters.status === "active" ? [CLOUD_ROW] : [], hasMore: false }
 						}),
 				}),
 				Layer.mock(DeviceSecurityService)({}),
@@ -143,10 +181,10 @@ describe("POST /internal/security-findings/list", () => {
 		const response = await harness.list({ sources: ["cloud"] })
 		expect(response.status).toBe(200)
 		expect(response.body).toMatchObject({
-			findings: [],
-			total: 0,
+			findings: [{ source: "cloud", findingKey: `${CONNECTION_ID}:us-east-1:guardduty:f-1` }],
+			total: 1,
 			nextOffset: null,
-			sources: [{ source: "cloud", state: "not_connected", matched: 0 }],
+			sources: [{ source: "cloud", state: "findings", matched: 1 }],
 		})
 		expect(harness.asked).toEqual([{ status: "open" }])
 		await harness.dispose()
@@ -189,7 +227,7 @@ describe("POST /internal/security-findings/list", () => {
 })
 
 describe("owners, due dates and the due-date policy", () => {
-	const ref = { source: "cloud", findingKey: "conn:us-east-1:guardduty:f-1" }
+	const ref = { source: "cloud", findingKey: `${CONNECTION_ID}:us-east-1:guardduty:f-1` }
 
 	it("sets an owner and due date and records it in the audit trail", async () => {
 		const harness = makeHarness(true)
@@ -232,6 +270,19 @@ describe("owners, due dates and the due-date policy", () => {
 		expect(Arr.map(await harness.audited(), (entry) => entry.action)).toEqual([
 			"security_finding_policy.updated",
 		])
+		await harness.dispose()
+	})
+
+	it("refuses to track a finding the org does not have, and records nothing", async () => {
+		const harness = makeHarness(true)
+		const response = await harness.call("POST", "/tracking", {
+			source: "cloud",
+			findingKey: "junk",
+			dueAt: 1_800_000_000_000,
+		})
+		expect(response.status).toBe(404)
+		expect(asFailure(response.body)._tag).toBe("@maple/http/errors/SecurityFindingNotFoundError")
+		expect(await harness.audited()).toEqual([])
 		await harness.dispose()
 	})
 
