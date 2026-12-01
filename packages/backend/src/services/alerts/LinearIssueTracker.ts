@@ -16,26 +16,45 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertLinearIssues } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { Clock, Context, Effect, Layer } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import {
-	isNotFound,
-	linearGraphql,
-	type LinearGraphqlError,
-} from "@maple/backend/services/integrations/linear/LinearGraphql"
-import { linearEntityId } from "./delivery/transports/linear"
+	linearEntityId,
+	type LinearRequestRefusal,
+	makeLinearRequest,
+} from "@maple/backend/services/integrations/linear/LinearIssues"
 import { DELIVERY_USAGE_LIMIT_CODE } from "./expected-failures"
 import type { LinearDeliveryPort, LinearThread } from "./delivery/Transport"
 
-/** Linear's answer to a create whose caller-chosen id is taken. */
-const isDuplicate = (error: LinearGraphqlError) =>
-	/already exists|duplicate|unique constraint/i.test(error.message)
-
-/** Linear refusing a create because the workspace is at its plan's issue limit. */
-const isUsageLimit = (error: LinearGraphqlError) => /free issue limit|usage limit/i.test(error.message)
+/** A refusal as the alert delivery failure it has always been. */
+const refusalToDeliveryFailure = (refusal: LinearRequestRefusal): AlertDeliveryFailure => {
+	switch (refusal.reason) {
+		case "not_found":
+			return new AlertDeliveryTargetMissingError({
+				message: `Linear could not find what ${refusal.operationName} refers to. Check the destination's team.`,
+				destinationType: "linear",
+			})
+		case "forbidden":
+			return new AlertDeliveryTargetMissingError({
+				message:
+					"Maple no longer has access to this Linear team. Reconnect Linear or pick another team.",
+				destinationType: "linear",
+			})
+		case "usage_limit":
+			return new AlertDeliveryRejectedError({
+				message:
+					"The Linear workspace is at its plan's issue limit. Upgrade it in Linear or archive issues to resume delivery.",
+				destinationType: "linear",
+				providerErrorCode: DELIVERY_USAGE_LIMIT_CODE,
+			})
+		case "failed":
+		case "unexpected_payload":
+			return new AlertDeliveryError({ message: refusal.message, destinationType: "linear" })
+	}
+}
 
 const toDeliveryFailure = (
 	error:
@@ -81,67 +100,13 @@ export class LinearIssueTracker extends Context.Service<LinearIssueTracker, Line
 					}),
 			)
 
+			const linearRequest = makeLinearRequest(linearOAuth, httpClient)
+
 			const request: LinearDeliveryPort["request"] = (orgId, operation, schema, options = {}) =>
-				Effect.gen(function* () {
-					const result = yield* linearOAuth.withAccessToken(orgId, (accessToken) =>
-						linearGraphql(
-							httpClient,
-							accessToken,
-							operation.name,
-							operation.document,
-							operation.variables,
-						),
-					)
-					const forbidden = Arr.some(result.errors, (error) => error.code === "FORBIDDEN")
-					if (
-						(options.hiddenIsNull === true && forbidden) ||
-						(options.missingIsNull === true && Arr.some(result.errors, isNotFound))
-					) {
-						return null
-					}
-					if (Arr.some(result.errors, isNotFound)) {
-						return yield* new AlertDeliveryTargetMissingError({
-							message: `Linear could not find what ${operation.name} refers to. Check the destination's team.`,
-							destinationType: "linear",
-						})
-					}
-					if (forbidden) {
-						return yield* new AlertDeliveryTargetMissingError({
-							message:
-								"Maple no longer has access to this Linear team. Reconnect Linear or pick another team.",
-							destinationType: "linear",
-						})
-					}
-					if (options.duplicateIsSuccess === true && Arr.some(result.errors, isDuplicate))
-						return null
-					if (Arr.some(result.errors, isUsageLimit)) {
-						return yield* new AlertDeliveryRejectedError({
-							message:
-								"The Linear workspace is at its plan's issue limit. Upgrade it in Linear or archive issues to resume delivery.",
-							destinationType: "linear",
-							providerErrorCode: DELIVERY_USAGE_LIMIT_CODE,
-						})
-					}
-					if (result.errors.length > 0) {
-						return yield* new AlertDeliveryError({
-							message: `Linear ${operation.name} failed: ${Arr.join(
-								Arr.map(result.errors, (e) => e.message),
-								"; ",
-							)}`,
-							destinationType: "linear",
-						})
-					}
-					return yield* Schema.decodeEffect(schema)(result.data).pipe(
-						Effect.mapError(
-							() =>
-								new AlertDeliveryError({
-									message: `Linear ${operation.name} returned an unexpected payload`,
-									destinationType: "linear",
-								}),
-						),
-					)
-				}).pipe(
+				linearRequest(orgId, operation, schema, options).pipe(
 					Effect.catchTags({
+						"@maple/backend/integrations/LinearRequestRefusal": (refusal) =>
+							Effect.fail(refusalToDeliveryFailure(refusal)),
 						"@maple/http/errors/IntegrationsNotConnectedError": (e) =>
 							Effect.fail(toDeliveryFailure(e)),
 						"@maple/http/errors/IntegrationsRevokedError": (e) =>
