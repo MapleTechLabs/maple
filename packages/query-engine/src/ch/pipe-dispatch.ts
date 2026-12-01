@@ -947,7 +947,7 @@ const SUFFIXES = ["", "_2", "_3", "_4", "_5"] as const
 
 interface AttrFilter {
 	key: string
-	value?: string
+	value?: string | undefined
 	mode: "equals" | "exists"
 }
 

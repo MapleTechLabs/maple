@@ -55,7 +55,7 @@ export const CLOUDFLARE: ProviderModule<CloudflareIntegrationStatus, CloudflareC
 			const primed = prime(read.model)
 			return {
 				model: primed.model,
-				requests: read.requests,
+				...(read.requests === undefined ? undefined : { requests: read.requests }),
 				commands: [...(read.commands ?? []), ...(primed.commands ?? [])],
 			}
 		},

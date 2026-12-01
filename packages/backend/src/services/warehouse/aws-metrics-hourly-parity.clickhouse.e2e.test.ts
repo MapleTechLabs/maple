@@ -108,17 +108,14 @@ const mapLiteral = (entries: Readonly<Record<string, string>>): string =>
 
 const seed = async (): Promise<void> => {
 	for (const table of ["metrics_sum", "metrics_gauge"] as const) {
-		const rows = Arr.flatMap(
-			Arr.filter(
-				Arr.map(SERIES, (series, index) => [series, index] as const),
-				([series]) => series.table === table,
-			),
-			([series, index]) =>
-				Arr.map(
-					OFFSETS,
-					(offset, step) =>
-						`(${quote(ORG_ID)}, ${mapLiteral({ "cloud.region": series.region, "cloud.account.id": series.account })}, ${quote(series.service)}, ${quote(series.metric)}, ${mapLiteral(series.attributes)}, ${quote(at(offset))}, ${valueAt(index, step)})`,
-				),
+		const rows = Arr.flatMap(SERIES, (series, index) =>
+			series.table !== table
+				? []
+				: Arr.map(
+						OFFSETS,
+						(offset, step) =>
+							`(${quote(ORG_ID)}, ${mapLiteral({ "cloud.region": series.region, "cloud.account.id": series.account })}, ${quote(series.service)}, ${quote(series.metric)}, ${mapLiteral(series.attributes)}, ${quote(at(offset))}, ${valueAt(index, step)})`,
+					),
 		)
 		await clickhouseExec(
 			`INSERT INTO ${table} (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES\n${Arr.join(rows, ",\n")}`,
@@ -145,7 +142,10 @@ const WINDOWS: ReadonlyArray<{ readonly label: string; readonly start: number; r
 	{ label: "starting half a second past an hour's point", start: 3 * HOUR_MS + 500, end: 6 * HOUR_MS },
 ]
 
-const read = (kind: AwsInfraKindId, tier: Integrations.AwsMetricsTier, start: number, end: number) =>
+/** The tier a read targets, as the query takes it. */
+type AwsMetricsTier = Parameters<typeof Integrations.awsInfraMetricsSQL>[1]
+
+const read = (kind: AwsInfraKindId, tier: AwsMetricsTier, start: number, end: number) =>
 	runJson(
 		compileUnsafe(Integrations.awsInfraMetricsSQL(kind, tier), {
 			orgId: ORG_ID,

@@ -42,9 +42,9 @@ export const gcpServiceIcon = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{
 		service: GcpInfraServiceId
-		databaseVersion?: string | null
-		size?: keyof typeof TILE
-		className?: string
+		databaseVersion?: string | null | undefined
+		size?: keyof typeof TILE | undefined
+		className?: string | undefined
 	}>,
 ): Html => {
 	const name =

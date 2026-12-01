@@ -5,7 +5,11 @@ import { linkTabStrip } from "../../kit/underline-tabs"
 
 export type AgentSessionsTab = "sessions" | "tools" | "evals"
 
-export type TimeRangeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+export type TimeRangeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 /** Only the window travels between the tabs. */
 const pickWindow = (search: TimeRangeSearch | undefined): TimeRangeSearch =>
@@ -21,7 +25,7 @@ export const agentSessionsTabs = <M>(
 	options: Readonly<{
 		active: AgentSessionsTab
 		search?: TimeRangeSearch
-		counts?: Readonly<{ sessions?: number; tools?: number }>
+		counts?: Readonly<{ sessions?: number | undefined; tools?: number | undefined }> | undefined
 		/** `false` off the agent sessions routes (a lab): the router marks no link active. */
 		isOnRoute?: boolean
 		/** The org is in the `llmEvals` rollout: the Evals tab shows. */

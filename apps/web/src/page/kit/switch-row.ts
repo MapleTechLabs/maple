@@ -10,21 +10,21 @@ import { switchControl } from "@maple/views/ui/switch"
 export type SwitchRowOptions<M> = Readonly<{
 	id: string
 	label: string
-	description?: string
+	description?: string | undefined
 	/** A status beside the label (a badge); not part of the switch's name. */
-	status?: Html
+	status?: Html | undefined
 	isChecked: boolean
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	/** Why the viewer may not flip it: the switch draws disabled with this as its tooltip. */
-	lockReason?: string
-	onToggle?: M
-	className?: string
+	lockReason?: string | undefined
+	onToggle?: M | undefined
+	className?: string | undefined
 	/** `sm` for a switch nested under another row. */
-	size?: "default" | "sm"
-	framed?: boolean
-	icon?: Html
+	size?: "default" | "sm" | undefined
+	framed?: boolean | undefined
+	icon?: Html | undefined
 	/** Controls placed before the switch (a Preview button). */
-	before?: ReadonlyArray<Html>
+	before?: ReadonlyArray<Html> | undefined
 }>
 
 export const switchRow = <M>(

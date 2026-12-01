@@ -8,12 +8,12 @@ export type SeriesLegendSwatch = "dot" | "square" | "line" | "dashed"
 
 export interface SeriesLegendItem {
 	readonly key: string
-	readonly label?: Html | string
-	readonly title?: string
-	readonly color?: string
+	readonly label?: Html | string | undefined
+	readonly title?: string | undefined
+	readonly color?: string | undefined
 	/** The value: a number renders as its own text node. */
-	readonly value?: Html | string | number
-	readonly swatch?: SeriesLegendSwatch
+	readonly value?: Html | string | number | undefined
+	readonly swatch?: SeriesLegendSwatch | undefined
 }
 
 // The `size-2` rounded square the plot legends and widget headers use.

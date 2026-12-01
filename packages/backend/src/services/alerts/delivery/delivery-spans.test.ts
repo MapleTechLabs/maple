@@ -8,6 +8,7 @@ import { dispatchDelivery as dispatchDeliveryRaw } from "./dispatch"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./Transport"
 import type { DispatchContext } from "./context"
+import { unusedLinear } from "./delivery-test-support"
 
 type DispatchArgs = Parameters<typeof dispatchDeliveryRaw>
 
@@ -95,6 +96,7 @@ const deps: EffectTransportDeps = {
 	postChatAlert: failingChatPost,
 	sendEmail: () =>
 		Effect.fail(new AlertDeliveryError({ message: "unexpected sendEmail", destinationType: "email" })),
+	linear: unusedLinear,
 }
 
 const respondWith =

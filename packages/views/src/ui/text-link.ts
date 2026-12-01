@@ -64,7 +64,7 @@ export const textLinkClass = (
 	tone: TextLinkTone = "primary",
 	isMono = false,
 	className?: string,
-	look: Readonly<{ size?: TextLinkSize; weight?: TextLinkWeight }> = {},
+	look: Readonly<{ size?: TextLinkSize | undefined; weight?: TextLinkWeight | undefined }> = {},
 ): string => {
 	const weight = look.weight ?? (tone === "primary" ? "medium" : undefined)
 	return cn(

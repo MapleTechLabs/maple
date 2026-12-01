@@ -58,7 +58,12 @@ const metricPlot = (
 const metricCard = (
 	h: H,
 	model: Model,
-	options: Readonly<{ title: string; scope?: string; chart: MetricChart<Row>; theme: ThemeColors | null }>,
+	options: Readonly<{
+		title: string
+		scope?: string | undefined
+		chart: MetricChart<Row>
+		theme: ThemeColors | null
+	}>,
 	timeZone: string,
 ): Html =>
 	chartCard(

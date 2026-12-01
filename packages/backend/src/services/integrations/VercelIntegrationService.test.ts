@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { ConfigProvider, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
@@ -37,7 +38,7 @@ const makeConfig = () =>
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
-const decodeJson = Schema.decodeUnknownSync(Schema.UnknownFromJsonString)
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
 const asObject = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 
 const orgId = asOrgId("org_vercel")
@@ -95,7 +96,7 @@ interface Fake {
 	respond: (
 		call: VercelCall,
 		signal: AbortSignal | null | undefined,
-	) => Response | Promise<Response> | undefined
+	) => VendorFake.VendorFakeReply | Promise<VendorFake.VendorFakeReply>
 }
 
 const makeFake = (deployments?: ReadonlyArray<Deployment>): Fake => ({
@@ -1285,7 +1286,7 @@ describe("VercelIntegrationService", () => {
 			fake,
 			Effect.gen(function* () {
 				yield* connect()
-				fake.deployments = [{ ...many[0], readyState: "READY" }]
+				fake.deployments = [{ ...nth(many, 0), readyState: "READY" }]
 				yield* poll()
 				const deployments = yield* VercelIntegrationService.use((vercel) =>
 					vercel.deployments(orgId, "prj_web", 50),

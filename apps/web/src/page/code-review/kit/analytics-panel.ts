@@ -6,7 +6,7 @@ import { panel, panelBody, panelHeader } from "@maple/views/ui/panel"
 
 export const analyticsPanel = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ title: string; control?: Html; footer?: Html }>,
+	options: Readonly<{ title: string; control?: Html | undefined; footer?: Html | undefined }>,
 	children: ReadonlyArray<Html>,
 ): Html =>
 	panel(h, {}, [

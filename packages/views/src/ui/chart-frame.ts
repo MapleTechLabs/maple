@@ -16,7 +16,10 @@ export const chartFrameClass = (frame: keyof typeof FRAMES, className?: string):
 /** A chart's "No data" message, centred in the space the chart would take. */
 export const chartNoData = <M>(
 	h: HtmlBuilder<M>,
-	options: { readonly className?: string; readonly attributes?: ReadonlyArray<Attribute<M>> } = {},
+	options: {
+		readonly className?: string | undefined
+		readonly attributes?: ReadonlyArray<Attribute<M>>
+	} = {},
 ): Html =>
 	h.div(
 		[h.Class(chartFrameClass("centered", options.className)), ...(options.attributes ?? [])],

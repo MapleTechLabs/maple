@@ -4,12 +4,12 @@ import { strict as assert } from "node:assert"
 import { OrgId, UserId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import type { TenantContext } from "@maple/domain/http"
-import type { CompiledQuery } from "@maple/query-engine/ch"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import * as Policy from "@maple/domain/policy"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { makeEdgeCacheService, makeMemoryBackend, EdgeCacheService } from "@maple/cache"
 import { QueryEngineService } from "./QueryEngineService"
-import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
+import { WarehouseQueryService } from "./WarehouseQueryService"
+import { fakeCompiledQuery, makeWarehouseServiceStub } from "../../testing/warehouse-test-support"
 
 // A `promqlLabelValues` request answers through PromQL label discovery, as an attribute-values result.
 
@@ -17,6 +17,7 @@ const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_test"),
 	userId: Schema.decodeSync(UserId)("user_test"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -26,12 +27,10 @@ const ROWS = [
 	{ attributeKey: "http.route", attributeValue: "/api/orders", usageCount: 5 },
 ]
 
-// SAFETY: label discovery reads only `compiledQuery`; any other method would fail the test loudly.
-const stub = {
-	compiledQuery: <Output>(_tenant: unknown, compiled: CompiledQuery<Output>) =>
-		compiledQueryOf(compiled).decodeRows(ROWS).pipe(Effect.orDie),
-	warmRoute: () => Effect.void,
-} as WarehouseQueryServiceApi
+// Label discovery reads only `compiledQuery`; any other method dies and fails the test loudly.
+const stub = makeWarehouseServiceStub({
+	compiledQuery: fakeCompiledQuery((_tenant, compiled) => compiled.decodeRows(ROWS).pipe(Effect.orDie)),
+})
 
 const edge = Layer.succeed(EdgeCacheService, makeEdgeCacheService(makeMemoryBackend()))
 const layer = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(

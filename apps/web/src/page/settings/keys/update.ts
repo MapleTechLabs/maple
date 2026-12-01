@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import type { CreatableApiKeyKind } from "@maple/domain/http"
 import { Array, Option, Result } from "effect"
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
@@ -51,24 +51,32 @@ const liftRevoke = (model: Model, step: ReturnType<typeof Dialog.update>): Retur
 	),
 })
 
-const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>): Return => ({
-	model: { ...model, create: step.model },
-	commands: Command.mapMessages(step.commands ?? [], (message) => Message.GotCreateMessage({ message })),
-	outMessage:
+const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, create: step.model },
+			commands: Command.mapMessages(step.commands ?? [], (message) =>
+				Message.GotCreateMessage({ message }),
+			),
+		},
 		step.outMessage?._tag === "RequestedToast"
 			? toast(step.outMessage.type, step.outMessage.title, step.outMessage.description)
 			: // A created key needs nothing here: the table follows the synced shape.
 				undefined,
-})
+	)
 
-const liftRoll = (model: Model, step: ReturnType<typeof RollDialog.update>): Return => ({
-	model: { ...model, roll: step.model },
-	commands: Command.mapMessages(step.commands ?? [], (message) => Message.GotRollMessage({ message })),
-	outMessage:
+const liftRoll = (model: Model, step: ReturnType<typeof RollDialog.update>): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, roll: step.model },
+			commands: Command.mapMessages(step.commands ?? [], (message) =>
+				Message.GotRollMessage({ message }),
+			),
+		},
 		step.outMessage === undefined
 			? undefined
 			: toast(step.outMessage.type, step.outMessage.title, step.outMessage.description),
-})
+	)
 
 export const openCreate = (model: Model, kind: CreatableApiKeyKind): Return =>
 	liftCreate(model, CreateDialog.open(model.create, kind, model.grants))

@@ -28,9 +28,9 @@ export interface PlotFrameInputs {
 	readonly legend?: Html | undefined
 	readonly legendPlacement?: "bottom" | "right"
 	readonly footer?: Html
-	readonly overlay?: Html
+	readonly overlay?: Html | undefined
 	/** The chart reports its plot geometry (`Message.RenderedPlot`) so the page can draw `overlay`. */
-	readonly reportPlot?: boolean
+	readonly reportPlot?: boolean | undefined
 	/** A named chart host (`ChartHostName`); the full host when absent. */
 	readonly host?: ChartHostName
 	/**

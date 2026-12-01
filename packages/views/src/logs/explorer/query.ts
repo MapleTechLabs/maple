@@ -196,7 +196,7 @@ export interface LogFilterChip {
 	/** Set on advanced-filter attribute chips: the index of the entry the chip removes. */
 	readonly index?: number
 	/** The connector in place of is / is not (advanced-filter attribute chips). */
-	readonly operator?: string
+	readonly operator?: string | undefined
 }
 
 /** The substring mode an include list carries (`env contains "prod"`); it goes when the list changes. */

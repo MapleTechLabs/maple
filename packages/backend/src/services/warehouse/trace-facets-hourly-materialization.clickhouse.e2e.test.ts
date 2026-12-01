@@ -17,9 +17,10 @@ import {
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
 import { Array as Arr, Option, String as Str } from "effect"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_trace_facets_e2e")
-const ORG_ID = "org_trace_facets_e2e"
+const ORG_ID = OrgId.make("org_trace_facets_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const HOUR_MS = 3_600_000
@@ -175,7 +176,9 @@ describe.skipIf(!clickhouseE2eEnabled)("trace_facets_hourly materialization", ()
 
 				assert.deepStrictEqual(byFacet(await run(facets(false))), byFacet(await run(facets(true))))
 				const [spliced] = await run(stats(false))
+				assert.isDefined(spliced)
 				const [raw] = await run(stats(true))
+				assert.isDefined(raw)
 				assert.strictEqual(spliced.minDurationMs, raw.minDurationMs)
 				assert.strictEqual(spliced.maxDurationMs, longestMs)
 				assert.strictEqual(raw.maxDurationMs, longestMs)

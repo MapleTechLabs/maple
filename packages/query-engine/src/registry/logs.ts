@@ -10,13 +10,13 @@ import type { OrgId } from "@maple/domain"
 export interface LogsCountInput {
 	readonly startTime: string
 	readonly endTime: string
-	readonly filters?: LogsFilters
+	readonly filters?: LogsFilters | undefined
 }
 
 export interface LogsTimeseriesInput extends LogsCountInput {
 	readonly bucketSeconds: number
 	readonly groupBy?: LogsTimeseriesQuery["groupBy"]
-	readonly seriesLimit?: number
+	readonly seriesLimit?: number | undefined
 	readonly wholeRange?: boolean
 }
 

@@ -1,4 +1,4 @@
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Resources } from "../../platform/resources"
 import { PageOutMessage, type PageReturn } from "../contract"
@@ -53,7 +53,7 @@ export const pickerStep = <Model extends Readonly<{ timePicker: TimeRangePicker.
 	}
 	if (next.outMessage === undefined || next.outMessage._tag === "RejectedRange")
 		return options?.toastRejected === true ? TimeRangePicker.unpicked(lifted, next.outMessage) : lifted
-	return { ...lifted, outMessage: onPick(TimeRangePicker.searchPatchOf(next.outMessage)) }
+	return Update.withOutMessage(lifted, onPick(TimeRangePicker.searchPatchOf(next.outMessage)))
 }
 
 /** A preset clears the absolute bounds, a custom range the preset. */

@@ -18,7 +18,11 @@ export type PresetValue = (typeof LONG_RANGE_PRESET_VALUES)[number] | (typeof DA
 export const isPresetValue = (value: string): value is PresetValue =>
 	Arr.some(LONG_RANGE_PRESET_VALUES, (preset) => preset === value)
 
-export type TimeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+export type TimeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 /** The URL's own preset, else the default unless it pins an absolute range. */
 export const searchPreset = (search: TimeSearch, defaultPreset: PresetValue): string | undefined =>
@@ -35,9 +39,9 @@ export type TimeControlsOptions<M> = Readonly<{
 	onReload: M
 	isReloading: boolean
 	/** Replaces the plain Reload button (a refresh control with a cadence). */
-	reloadControls?: Html
+	reloadControls?: Html | undefined
 	/** Drops Reload while the page's failure card offers Try again, so there is one retry. */
-	isReloadHidden?: boolean
+	isReloadHidden?: boolean | undefined
 }>
 
 /** The header's time cluster. */

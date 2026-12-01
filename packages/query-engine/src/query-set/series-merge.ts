@@ -34,8 +34,8 @@ export function countSuccessfulQuerySeries(results: ReadonlyArray<QueryRunResult
  * "416849856400.0%" beside its real 0–1 hit rate.
  */
 export function collectHiddenResultIds(input: {
-	queries: ReadonlyArray<{ id: string; hidden?: boolean }>
-	formulas?: ReadonlyArray<{ id: string; hidden?: boolean }>
+	queries: ReadonlyArray<{ id: string; hidden?: boolean | undefined }>
+	formulas?: ReadonlyArray<{ id: string; hidden?: boolean | undefined }> | undefined
 }): Set<string> {
 	return new Set([
 		...Arr.map(
@@ -51,7 +51,7 @@ export function collectHiddenResultIds(input: {
 
 /** The label each query/formula draws under: its legend if set, else its name. */
 export function toDisplayNameById(
-	entries: ReadonlyArray<{ id: string; name: string; legend?: string }>,
+	entries: ReadonlyArray<{ id: string; name: string; legend?: string | undefined }>,
 ): Map<string, string> {
 	const map = new Map<string, string>()
 

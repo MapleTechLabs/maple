@@ -28,6 +28,7 @@ import { AnomalyDetectionService } from "./AnomalyDetectionService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
+import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asIncidentId = Schema.decodeUnknownSync(AnomalyIncidentId)
@@ -57,7 +58,7 @@ const makeConfig = () =>
 	)
 
 const warehouseStub: WarehouseQueryServiceApi = makeWarehouseServiceStub({
-	compiledQuery: (_tenant, compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+	compiledQuery: stubCompiledQuery(() => Effect.succeed([])),
 })
 
 const makeLayer = (testDb: TestDb) => {
@@ -231,8 +232,11 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 		const testDb = createTestDb(createdDbs)
 		const contexts: Array<string> = []
 		const warehouse = makeWarehouseServiceStub({
-			crossOrgQuery: () => Effect.succeed([{ orgId: ORG }]),
-			compiledQuery: (_tenant, compiled, options) => {
+			crossOrgQuery: (_tenant, compiled) =>
+				compiledQueryOf(compiled)
+					.decodeRows([{ orgId: ORG }])
+					.pipe(Effect.orDie),
+			compiledQuery: stubCompiledQuery((options) => {
 				contexts.push(options?.context ?? "")
 				// One live fingerprint, so the error-spike path reaches its baseline.
 				const rows =
@@ -247,8 +251,8 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 								},
 							]
 						: []
-				return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-			},
+				return Effect.succeed(rows)
+			}),
 		})
 		const configLive = makeConfig()
 		const layer = Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
@@ -293,8 +297,11 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 		const testDb = createTestDb(createdDbs)
 		const contexts: Array<string> = []
 		const warehouse = makeWarehouseServiceStub({
-			crossOrgQuery: () => Effect.succeed([{ orgId: ORG }]),
-			compiledQuery: (_tenant, compiled, options) => {
+			crossOrgQuery: (_tenant, compiled) =>
+				compiledQueryOf(compiled)
+					.decodeRows([{ orgId: ORG }])
+					.pipe(Effect.orDie),
+			compiledQuery: stubCompiledQuery((options) => {
 				contexts.push(options?.context ?? "")
 				const rows =
 					options?.context === "anomalyErrorSpikeCurrent"
@@ -308,8 +315,8 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 								},
 							]
 						: []
-				return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-			},
+				return Effect.succeed(rows)
+			}),
 		})
 		const configLive = makeConfig()
 		const layer = Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
@@ -397,11 +404,9 @@ describe("AnomalyDetectionService.runTick org config priming", () => {
 								.pipe(Effect.orDie),
 						),
 					warmRoute: (tenant) => resolveConfig(tenant.orgId),
-					compiledQuery: (tenant, compiled) =>
-						Effect.andThen(
-							resolveConfig(tenant.orgId),
-							compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-						),
+					compiledQuery: stubCompiledQuery((_options, tenant) =>
+						Effect.andThen(resolveConfig(tenant.orgId), Effect.succeed([])),
+					),
 				}),
 			)
 			const layer = Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
@@ -511,9 +516,9 @@ describe("AnomalyDetectionService.runTick outbound budget", () => {
 					compiledQueryOf(compiled)
 						.decodeRows(Arr.map(orgs, (orgId) => ({ orgId })))
 						.pipe(Effect.orDie),
-				compiledQuery: (tenant, compiled, queryOptions) => {
+				compiledQuery: stubCompiledQuery((queryOptions, tenant) => {
 					const context = queryOptions?.context ?? ""
-					const isBaseline = context.endsWith("Baseline")
+					const isBaseline = Str.endsWith("Baseline")(context)
 					const latencyMs =
 						tenant.orgId === orgs[0] && context === options.slowContext
 							? SLOW_MS
@@ -534,12 +539,9 @@ describe("AnomalyDetectionService.runTick outbound budget", () => {
 							: []
 					return Effect.andThen(
 						isBaseline ? Ref.update(model.baselineScans, (n) => n + 1) : Effect.void,
-						model.outbound(
-							latencyMs,
-							compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie),
-						),
+						model.outbound(latencyMs, Effect.succeed(rows)),
 					)
-				},
+				}),
 			})
 			const configLive = makeConfig()
 			const layer = Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
@@ -636,10 +638,10 @@ const interleaveBefore = (
 	let fired = false
 	Object.defineProperty(testDb.pglite, "query", {
 		configurable: true,
-		value: (sql: string, params: unknown[] = [], ...rest: unknown[]) => {
-			if (fired || !match(sql, params)) return original(sql, params, ...rest)
+		value: (sql: string, params: unknown[] = [], options?: Parameters<typeof original>[2]) => {
+			if (fired || !match(sql, params)) return original(sql, params, options)
 			fired = true
-			return original(sideSql, sideParams).then(() => original(sql, params, ...rest))
+			return original(sideSql, sideParams).then(() => original(sql, params, options))
 		},
 	})
 	return () => fired
@@ -820,7 +822,7 @@ describe("AnomalyDetectionService.runTick baseline resolve races", () => {
 				compiledQueryOf(compiled)
 					.decodeRows([{ orgId: ORG }])
 					.pipe(Effect.orDie),
-			compiledQuery: (_tenant, compiled, options) => {
+			compiledQuery: stubCompiledQuery((options) => {
 				const rows =
 					options?.context === "anomalyErrorSpikeCurrent" && fire43.value
 						? [
@@ -843,8 +845,8 @@ describe("AnomalyDetectionService.runTick baseline resolve races", () => {
 									},
 								]
 							: []
-				return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-			},
+				return Effect.succeed(rows)
+			}),
 		})
 		const configLive = makeConfig()
 		return Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
@@ -988,7 +990,7 @@ describe("AnomalyDetectionService.runTick re-keyed fingerprint baseline", () => 
 				compiledQueryOf(compiled)
 					.decodeRows([{ orgId: ORG }])
 					.pipe(Effect.orDie),
-			compiledQuery: (_tenant, compiled, options) => {
+			compiledQuery: stubCompiledQuery((options) => {
 				if (options?.context === "anomalyErrorSpikeLineage") {
 					return lineage === "failed"
 						? Effect.fail(
@@ -997,13 +999,11 @@ describe("AnomalyDetectionService.runTick re-keyed fingerprint baseline", () => 
 									pipeName: "anomalyErrorSpikeLineage",
 								}),
 							)
-						: compiledQueryOf(compiled)
-								.decodeRows(
-									lineage === "paired"
-										? [{ fingerprintHash: "52", previousFingerprintHash: "51" }]
-										: [],
-								)
-								.pipe(Effect.orDie)
+						: Effect.succeed(
+								lineage === "paired"
+									? [{ fingerprintHash: "52", previousFingerprintHash: "51" }]
+									: [],
+							)
 				}
 				const rows =
 					options?.context === "anomalyErrorSpikeCurrent"
@@ -1019,8 +1019,8 @@ describe("AnomalyDetectionService.runTick re-keyed fingerprint baseline", () => 
 						: options?.context === "anomalyErrorSpikeBaseline"
 							? [baseline("51", 33_400), baseline("52", 200)]
 							: []
-				return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-			},
+				return Effect.succeed(rows)
+			}),
 		})
 		const configLive = makeConfig()
 		return Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
