@@ -18,7 +18,7 @@ import {
 	resetLiveStorePreservingCheckpoints,
 	resolveChdbConfigFile,
 } from "./checkpoints"
-import { isMigrationIncomplete, readMigrationJournalStructure } from "./local-store-migration-journal"
+import { isMigrationIncomplete, readMigrationJournalStructureEffect } from "./local-store-migration-journal"
 import { NO_REMOTE_AUTH } from "./remote-auth"
 import { CURRENT_LOCAL_SCHEMA } from "./schema-identity"
 import { storeBlocker, type StoreBlocker } from "./store-gate"
@@ -102,15 +102,16 @@ const bindablePort = ({ port, strict }: PortChoice) =>
 /** Fail closed on any store the CLI would only open after an explicit choice. */
 const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy) =>
 	Effect.gen(function* () {
-		const journal = yield* Effect.tryPromise({
-			try: () => readMigrationJournalStructure(dataDir),
-			catch: (error) =>
-				new LocalStoreMigrationError({
-					dataDir,
-					phase: "read-journal",
-					message: describeError(error),
-				}),
-		})
+		const journal = yield* readMigrationJournalStructureEffect(dataDir).pipe(
+			Effect.mapError(
+				(error) =>
+					new LocalStoreMigrationError({
+						dataDir,
+						phase: "read-journal",
+						message: describeError(error),
+					}),
+			),
+		)
 		if (journal !== null && isMigrationIncomplete(journal.phase))
 			return yield* new LocalStoreMigrationError({
 				dataDir,
