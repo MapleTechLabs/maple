@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { SecurityAuditTargetId } from "../security-audit"
 
 // What the evaluator reads: open findings each source reports, checks a source ran and passed,
 // and which sources and settings are in place. The backend builds these from each source's store.
@@ -104,7 +105,7 @@ export const ComplianceEvidenceLink = Schema.Union([
 	}),
 	Schema.TaggedStruct("dependency", { repositoryId: Schema.String }),
 	Schema.TaggedStruct("devices", {}),
-	Schema.TaggedStruct("code", { targetId: Schema.String, fingerprint: Schema.String }),
+	Schema.TaggedStruct("code", { targetId: SecurityAuditTargetId, fingerprint: Schema.String }),
 	Schema.TaggedStruct("runtimes", { service: Schema.String }),
 	Schema.TaggedStruct("exposure", { category: Schema.String }),
 ])
