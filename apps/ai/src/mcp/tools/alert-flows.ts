@@ -200,7 +200,7 @@ export function registerValidateAlertFlowTool(server: McpToolRegistrar) {
 			notices: [
 				output.valid
 					? "Next: backtest_alert_flow with the same graph, then upsert_alert_flow to save it."
-					: "Fix every issue above (each names its node), then send the whole graph to validate_alert_flow again.",
+					: "Fix every issue above (each names its node, or (graph) for a whole-graph problem), then send the whole graph to validate_alert_flow again.",
 			],
 		}),
 	})
@@ -497,6 +497,7 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			flow_id: P.resourceId("alertFlow", "The flow, from list_alert_flows"),
 			limit: P.limit({ default: 20, max: MAX_RUNS_PER_PAGE, noun: "runs" }),
+			offset: P.offset({ max: 10_000 }),
 		}),
 		hints: { readOnly: true },
 		permission: "telemetry:read",
@@ -505,11 +506,18 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 			const tenant = yield* CurrentMcpTenant
 			const flows = yield* AlertFlowsService
 			const flowId = yield* P.decodeResourceId("alertFlow", "flow_id")(params.flow_id)
-			const runs = yield* flows
-				.listRuns(tenant.orgId, flowId, { limit: params.limit, offset: 0 })
+			// One run past the page says whether an older page exists.
+			const read = yield* flows
+				.listRuns(tenant.orgId, flowId, { limit: params.limit + 1, offset: params.offset })
 				.pipe(Effect.mapError(toFlowMcpError("list_alert_flow_runs")))
+			const runs = Arr.take(read, params.limit)
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": runs.length })
-			return { flowId, runs: Arr.map(runs, toAlertFlowRunRow), total: runs.length }
+			return {
+				flowId,
+				runs: Arr.map(runs, toAlertFlowRunRow),
+				total: runs.length,
+				nextOffset: read.length > params.limit ? params.offset + params.limit : null,
+			}
 		}),
 		render: (output) => ({
 			title: "Alert Flow Runs",
@@ -557,9 +565,27 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 								]),
 							),
 						],
-			next: Arr.map(Arr.take(output.runs, 2), (run) =>
-				doc.next("get_alert_flow_run", { run_id: run.publicId }, `every step of run ${run.publicId}`),
-			),
+			next: [
+				...Arr.map(Arr.take(output.runs, 2), (run) =>
+					doc.next(
+						"get_alert_flow_run",
+						{ run_id: run.publicId },
+						`every step of run ${run.publicId}`,
+					),
+				),
+				...(output.nextOffset === null
+					? []
+					: [
+							doc.next(
+								"list_alert_flow_runs",
+								{
+									flow_id: encodePublicId(PublicIdPrefixes.alertFlow, output.flowId),
+									offset: output.nextOffset,
+								},
+								"older runs",
+							),
+						]),
+			],
 		}),
 	})
 }
