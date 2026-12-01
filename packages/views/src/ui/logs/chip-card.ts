@@ -187,7 +187,7 @@ const cardView = (h: HtmlBuilder<Message>, index: number, chip: LogChip, canFilt
 													h.span([h.Class("select-text")], [chip.value]),
 													valueCopyButton(
 														h,
-														chip.key,
+														`${chip.key} value`,
 														Message.ClickedCardCopy({ part: "value" }),
 													),
 												],

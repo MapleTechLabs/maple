@@ -140,7 +140,7 @@ export const ChipCardView = <M>(
 									h.span.class("group/sel").children(
 										h.span.class("select-text").children(chip.value),
 										CopyButtonView(h, {
-											label: chip.key,
+											label: `${chip.key} value`,
 											status: "idle",
 											iconSize: 10,
 											className: VALUE_COPY_CLASS,
