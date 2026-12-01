@@ -77,7 +77,7 @@ import {
 	type CHUnionQuery,
 } from "@maple-dev/effect-orm/clickhouse"
 import { AI_TOOLS_BREAKDOWN_MAX, AI_TOOLS_OTHER_SERIES_KEY, type AiToolsPeriod } from "@maple/domain/http"
-import { Array as Arr, type DateTime, Option, Schema, Record as Rec, String as Str } from "effect"
+import { Array as Arr, type DateTime, Option, Schema, Record as Rec, String as Str, Struct } from "effect"
 import { QueryBuilderDefect } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { exactDateTime64, inTraces, orgIdParam, paramTraceWindow } from "@maple/query-engine/ch/tables"
@@ -587,7 +587,7 @@ export type AiToolsBreakdownsOutput = typeof aiToolsBreakdownsRowSchema.Type
  * empty-window guard: a key is in the result because a row produced it.
  */
 export function aiToolsBreakdownsQuery(opts: AiToolsFilterOpts = {}) {
-	return fromQuery(toolCalls({ ...opts, tool: undefined }, "current"), "tool_breakdown")
+	return fromQuery(toolCalls(Struct.omit(opts, ["tool"]), "current"), "tool_breakdown")
 		.select(($) => ({
 			key: $.toolName,
 			...measures($),
@@ -713,19 +713,18 @@ export type AiToolErrorsOutput = typeof aiToolErrorsRowSchema.Type
 export function aiToolErrorsQuery(opts: AiToolErrorsOpts = {}) {
 	// Column names differ from the aliases below (`callErrorType`, `failureMessage`):
 	// an aggregate aliased to its own input's name would read itself.
-	const numbered = fromQuery(
-		toolCalls({ ...opts, failingOnly: undefined }, "current"),
-		"tool_calls",
-	).select(($) => ({
-		ts: $.ts,
-		bucket: isoBucket($.ts),
-		sessionKey: $.sessionKey,
-		isError: $.isError,
-		callErrorType: $.errorType,
-		failureMessage: $.failureMessage,
-		fingerprint: $.fingerprint,
-		newerCalls: CH.rawExpr("row_number() OVER (ORDER BY ts DESC, spanId DESC) - 1", T.uint64),
-	}))
+	const numbered = fromQuery(toolCalls(Struct.omit(opts, ["failingOnly"]), "current"), "tool_calls").select(
+		($) => ({
+			ts: $.ts,
+			bucket: isoBucket($.ts),
+			sessionKey: $.sessionKey,
+			isError: $.isError,
+			callErrorType: $.errorType,
+			failureMessage: $.failureMessage,
+			fingerprint: $.fingerprint,
+			newerCalls: CH.rawExpr("row_number() OVER (ORDER BY ts DESC, spanId DESC) - 1", T.uint64),
+		}),
+	)
 	return (
 		fromQuery(numbered, "numbered_tool_calls")
 			.select(($) => ({
