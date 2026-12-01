@@ -3,6 +3,7 @@ import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { parityDifference } from "../parity/render"
 import * as FoldkitCheckbox from "../ui/checkbox"
+import { checkboxCard, radioCard } from "../ui/control-card"
 import { icon } from "../ui/icon"
 import * as FoldkitOtp from "../ui/otp-field"
 import * as FoldkitRadio from "../ui/radio-group"
@@ -11,6 +12,7 @@ import * as FoldkitSwitch from "../ui/switch"
 import { toggle, togglePrimitive } from "../ui/toggle"
 import * as FoldkitToggleGroup from "../ui/toggle-group"
 import { Checkbox } from "./Checkbox"
+import { CheckboxCard, RadioCard } from "./ControlCard"
 import { Icon } from "./Icon"
 import { OtpField, OtpFieldInput, OtpFieldSeparator } from "./OtpField"
 import { Radio, RadioGroup } from "./RadioGroup"
@@ -480,4 +482,95 @@ describe("otp field parity", () => {
 			).toBeNull()
 		})
 	}
+})
+
+describe("control card parity", () => {
+	const items: ReadonlyArray<FoldkitRadio.RadioItem> = [
+		{ value: "viewer", id: "role-viewer", inputId: "role-viewer-input" },
+		{ value: "admin", id: "role-admin", inputId: "role-admin-input", isDisabled: true },
+	]
+
+	it("a radio card per item, checked or not, in each tone, and nothing for an unknown value", async () => {
+		for (const [value, tone] of [
+			[undefined, undefined],
+			["viewer", "neutral"],
+			["viewer", "primary"],
+			["admin", "primary"],
+		] as const) {
+			const config = {
+				value: Option.fromUndefinedOr(value),
+				items,
+				onSelect: same,
+				onMove: () => "Moved",
+			}
+			expect(
+				await parityDifference(
+					(h) => {
+						const fk = { model: FoldkitRadio.init(value), toParentMessage: same, items }
+						return FoldkitRadio.radioGroup(h, { label: "Role" }, [
+							...radioCard(h, { config: fk, value: "viewer", tone }, [
+								h.span([], ["Viewer"]),
+								"Reads everything",
+							]),
+							...radioCard(h, { config: fk, value: "admin", tone }, ["Admin"]),
+							...radioCard(h, { config: fk, value: "nope", tone }, ["Nope"]),
+						])
+					},
+					(h) =>
+						RadioGroup(h, { label: "Role" }).children(
+							RadioCard(h, { config, value: "viewer", tone }, [
+								h.span.children("Viewer"),
+								"Reads everything",
+							]),
+							RadioCard(h, { config, value: "admin", tone }, ["Admin"]),
+							RadioCard(h, { config, value: "nope", tone }, ["Nope"]),
+						),
+				),
+			).toBeNull()
+		}
+	})
+
+	it("a checkbox card: unchecked, checked in each tone, disabled, with its own classes", async () => {
+		for (const [isChecked, tone, inputs] of [
+			[false, undefined, {}],
+			[true, "neutral", { className: "self-center" }],
+			[true, "primary", { ariaLabel: "Notify" }],
+			[false, "primary", { isDisabled: true }],
+		] as const) {
+			expect(
+				await parityDifference(
+					(h) =>
+						checkboxCard(
+							h,
+							{
+								config: {
+									model: FoldkitCheckbox.init(isChecked),
+									toParentMessage: same,
+									id: "notify",
+									inputId: "notify-input",
+									...inputs,
+								},
+								tone,
+							},
+							[h.span([], ["Notify me"])],
+						),
+					(h) =>
+						CheckboxCard(
+							h,
+							{
+								checkbox: {
+									id: "notify",
+									inputId: "notify-input",
+									isChecked,
+									onToggle: "Toggled",
+									...inputs,
+								},
+								tone,
+							},
+							[h.span.children("Notify me")],
+						),
+				),
+			).toBeNull()
+		}
+	})
 })
