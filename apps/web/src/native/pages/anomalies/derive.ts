@@ -1,40 +1,23 @@
+/** What the anomaly page derives from its incident: the not-found case, its crumb and its investigation. */
 import type { AnomalyIncidentDocument } from "@maple/domain/http"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { anomalyIncidentFromV2 } from "../../../data/anomaly-incidents"
+
 import { SIGNAL_LABEL } from "@maple/web-data/anomalies/format"
-import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import { Array as Arr } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import type { Model } from "./model"
+import { alertsHref } from "../../../page/kit/alert-links"
 
 const NOT_FOUND_TAG = "@maple/http/anomalies/AnomalyIncidentNotFoundError"
 
 /** A typed 404 renders the not-found body, not the error. */
 export const isNotFound = (failure: LoadFailure): boolean => failure._tag === NOT_FOUND_TAG
 
-export const incidentOf = (model: Model): Option.Option<AnomalyIncidentDocument> =>
-	Option.map(AsyncData.getData(model.incident.data), anomalyIncidentFromV2)
-
-export type PageState =
-	| { readonly _tag: "Loading" }
-	| { readonly _tag: "NotFound" }
-	| { readonly _tag: "Failed"; readonly failure: LoadFailure }
-	| { readonly _tag: "Loaded"; readonly incident: AnomalyIncidentDocument }
-
-export const pageStateOf = (model: Model): PageState =>
-	AsyncData.match(model.incident.data, {
-		onIdle: (): PageState => ({ _tag: "Loading" }),
-		onLoading: (): PageState => ({ _tag: "Loading" }),
-		onFailure: (failure): PageState =>
-			isNotFound(failure) ? { _tag: "NotFound" } : { _tag: "Failed", failure },
-		onStale: ({ error }): PageState =>
-			isNotFound(error) ? { _tag: "NotFound" } : { _tag: "Failed", failure: error },
-		onSuccess: (incident): PageState => ({ _tag: "Loaded", incident: anomalyIncidentFromV2(incident) }),
-		onRefreshing: (incident): PageState => ({
-			_tag: "Loaded",
-			incident: anomalyIncidentFromV2(incident),
-		}),
-	})
+/**
+ * The anomalies list is the Alerts Inbox's Anomalies view, which opens on open anomalies: a resolved
+ * one, or one that could not be found, links to all of them so the list can include it.
+ */
+export const anomaliesHref = (status: AnomalyIncidentDocument["status"] | null): string =>
+	alertsHref(status === "open" ? { signal: "anomaly" } : { signal: "anomaly", anomalyStatus: "all" })
 
 export const crumbOf = (incident: AnomalyIncidentDocument): string =>
 	Arr.join(
