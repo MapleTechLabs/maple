@@ -210,11 +210,18 @@ type Triage = ReturnType<typeof triageOf>
 /** Source, resource and first seen give way to owner, due date and issue below 2xl. */
 const XXL_COLUMN = "hidden 2xl:table-cell"
 
-/** "Ada · 4d overdue": owner and due date for a phone, which has no columns for them. */
-const phoneTriageLine = (model: Model, triage: Triage): string =>
-	`${triage.owner === null ? "Unassigned" : ownerLabel(triage.owner.userId, model.owners)} · ${
-		triage.due === null ? "No due date" : dueRelative(triage.due.at, model.nowMs)
-	}`
+/** "Ada · 4d overdue · SEC-12": owner, due date and issue for a phone, which has no columns for them. */
+const phoneTriageLine = (model: Model, entry: SecurityFindingEntry, triage: Triage): string => {
+	const ticket = model.tickets[rowKeyOf(entry)] ?? entry.ticket
+	return Arr.join(
+		[
+			triage.owner === null ? "Unassigned" : ownerLabel(triage.owner.userId, model.owners),
+			triage.due === null ? "No due date" : dueRelative(triage.due.at, model.nowMs),
+			...(ticket === null ? [] : [ticket.identifier]),
+		],
+		" · ",
+	)
+}
 
 const ownerCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Triage): Html => {
 	const current = triage.owner?.userId ?? ""
@@ -225,7 +232,7 @@ const ownerCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Tria
 		h,
 		{
 			size: "sm",
-			className: "w-36",
+			className: "w-32",
 			value: current,
 			isDisabled: model.saving.includes(rowKeyOf(entry)),
 			attributes: [
@@ -250,7 +257,7 @@ const dueCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Triage
 			id: `due-${rowKeyOf(entry)}`,
 			type: "date",
 			size: "sm",
-			className: "w-32",
+			className: "w-28",
 			isDisabled: model.saving.includes(rowKeyOf(entry)),
 			attributes: [
 				h.AriaLabel(`Due date of ${entry.title}`),
@@ -352,7 +359,7 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 								tone: triage.overdue ? "destructive" : "muted",
 								className: "sm:hidden",
 							},
-							[phoneTriageLine(model, triage)],
+							[phoneTriageLine(model, entry, triage)],
 						),
 					]),
 				],
@@ -372,9 +379,9 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 				`max-w-56 ${XXL_COLUMN}`,
 			),
 			tableCell(h, [firstSeenCell(h, entry, clock)], `w-24 ${XXL_COLUMN}`),
-			tableCell(h, [ownerCell(h, model, entry, triage)], `w-40 ${WIDE_COLUMN}`),
-			tableCell(h, [dueCell(h, model, entry, triage)], `w-36 ${WIDE_COLUMN}`),
-			tableCell(h, [ticketCell(h, model, entry)], `w-28 ${WIDE_COLUMN}`),
+			tableCell(h, [ownerCell(h, model, entry, triage)], `w-36 ${WIDE_COLUMN}`),
+			tableCell(h, [dueCell(h, model, entry, triage)], `w-32 ${WIDE_COLUMN}`),
+			tableCell(h, [ticketCell(h, model, entry)], `w-24 ${WIDE_COLUMN}`),
 			tableCell(h, [typography(h, { size: "xs" }, [STATUS_LABEL[entry.status]])], "w-28"),
 		],
 		undefined,
@@ -396,9 +403,9 @@ const findingsTable = (
 				tableHead(h, ["Source"], `w-28 ${XXL_COLUMN}`),
 				tableHead(h, ["Resource"], XXL_COLUMN),
 				tableHead(h, ["First seen"], `w-24 ${XXL_COLUMN}`),
-				tableHead(h, ["Owner"], `w-40 ${WIDE_COLUMN}`),
-				tableHead(h, ["Due"], `w-36 ${WIDE_COLUMN}`),
-				tableHead(h, ["Issue"], `w-28 ${WIDE_COLUMN}`),
+				tableHead(h, ["Owner"], `w-36 ${WIDE_COLUMN}`),
+				tableHead(h, ["Due"], `w-32 ${WIDE_COLUMN}`),
+				tableHead(h, ["Issue"], `w-24 ${WIDE_COLUMN}`),
 				tableHead(h, ["Status"], "w-28"),
 			]),
 		]),
