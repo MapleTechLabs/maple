@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing"
 import { projectAlertLifecycleEvent } from "@maple/alerting-core"
 import { AlertRuleUpsertRequest, OrgId, UserId } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi, interleaveAlertRulesByOrg } from "./AlertsService"
+import { interleaveAlertRulesByOrg } from "./AlertsService"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -15,7 +15,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import {
+import { type AlertServices,
 	getError,
 	emptyWarehouseRows,
 	tracesRow,
@@ -871,7 +871,7 @@ describe("AlertsService", () => {
 			}),
 		]
 
-		const createTieredSetup = (alerts: AlertsServiceApi, orgId: OrgId, userId: UserId) =>
+		const createTieredSetup = (alerts: AlertServices, orgId: OrgId, userId: UserId) =>
 			Effect.gen(function* () {
 				const warnHook = yield* alerts.createDestination(
 					orgId,
@@ -945,7 +945,7 @@ describe("AlertsService", () => {
 				return new Response("ok", { status: 200 })
 			}) as typeof fetch
 
-			const tick = (alerts: AlertsServiceApi) =>
+			const tick = (alerts: AlertServices) =>
 				Effect.gen(function* () {
 					yield* TestClock.adjust(Duration.minutes(1))
 					yield* alerts.runSchedulerTick()
@@ -1020,7 +1020,7 @@ describe("AlertsService", () => {
 			const testDb = createTestDb(trackedDbs)
 			const state = { tracesAggregateRows: errorRateRows(30) as ReadonlyArray<Record<string, unknown>> }
 			const requests: Array<string> = []
-			const tick = (alerts: AlertsServiceApi, minutes = 1) =>
+			const tick = (alerts: AlertServices, minutes = 1) =>
 				Effect.gen(function* () {
 					yield* TestClock.adjust(Duration.minutes(minutes))
 					yield* alerts.runSchedulerTick()
@@ -1065,7 +1065,7 @@ describe("AlertsService", () => {
 					tracesAggregateRows: errorRateRows(30) as ReadonlyArray<Record<string, unknown>>,
 				}
 				const requests: Array<string> = []
-				const tick = (alerts: AlertsServiceApi) =>
+				const tick = (alerts: AlertServices) =>
 					Effect.gen(function* () {
 						yield* TestClock.adjust(Duration.minutes(1))
 						yield* alerts.runSchedulerTick()

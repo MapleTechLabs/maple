@@ -29,7 +29,6 @@ import {
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, OrgId } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
 import {
 	baselineWarehouseCapabilities,
 	formatWarehouseDateTime,
@@ -48,7 +47,7 @@ import { compiledQueryOf } from "@maple/query-engine/execution"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
-import {
+import { type AlertServices,
 	tracesRow,
 	makeWarehouseStub,
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -67,7 +66,7 @@ const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
 describe("AlertsService evaluation cadence", () => {
-	const createCadenceRule = (alerts: AlertsServiceApi, orgId: OrgId, windowMinutes: number) =>
+	const createCadenceRule = (alerts: AlertServices, orgId: OrgId, windowMinutes: number) =>
 		createWebhookDestination(alerts, orgId, asUserId("user_cadence")).pipe(
 			Effect.flatMap((destination) =>
 				alerts.createRule(
@@ -89,7 +88,7 @@ describe("AlertsService evaluation cadence", () => {
 		)
 
 	// Runs `count` ticks a minute apart and returns each tick's evaluated count.
-	const tickEveryMinute = (alerts: AlertsServiceApi, count: number) =>
+	const tickEveryMinute = (alerts: AlertServices, count: number) =>
 		Effect.forEach(Arr.range(1, count), () =>
 			alerts.runSchedulerTick().pipe(
 				Effect.map((tick) => tick.evaluatedCount),
@@ -184,7 +183,7 @@ describe("AlertsService check intervals", () => {
 	}
 
 	const createIntervalRule = (
-		alerts: AlertsServiceApi,
+		alerts: AlertServices,
 		orgId: OrgId,
 		rule: {
 			readonly signalType: "raw_query" | "error_rate"
@@ -288,7 +287,7 @@ describe("AlertsService check intervals", () => {
 				Effect.andThen(Effect.sleep(Duration.seconds(26)), stub.rawSqlQuery(...args)),
 		} satisfies WarehouseQueryServiceApi
 		// A tick under the test clock, which moves a second at a time while the tick sleeps.
-		const tickWithClock = (alerts: AlertsServiceApi) =>
+		const tickWithClock = (alerts: AlertServices) =>
 			Effect.gen(function* () {
 				const tick = yield* Effect.forkChild(alerts.runSchedulerTick("long_query"))
 				yield* Effect.forEach(Arr.range(1, 90), () => TestClock.adjust(Duration.seconds(1)), {
@@ -370,7 +369,7 @@ describe("AlertsService check intervals", () => {
 	}
 
 	// Both lanes, once a minute.
-	const tickBothLanes = (alerts: AlertsServiceApi, minutes: number) =>
+	const tickBothLanes = (alerts: AlertServices, minutes: number) =>
 		Effect.forEach(
 			Arr.range(1, minutes),
 			() =>
@@ -527,7 +526,7 @@ describe("AlertsService scheduler pool", () => {
 
 	// Created in index order with distinct updatedAt, which is the scheduler's order
 	// for rules it has never claimed.
-	const createPoolRules = (alerts: AlertsServiceApi) =>
+	const createPoolRules = (alerts: AlertServices) =>
 		Effect.forEach(
 			Arr.range(0, RULE_COUNT - 1),
 			(index) =>
@@ -554,7 +553,7 @@ describe("AlertsService scheduler pool", () => {
 			{ discard: true },
 		)
 
-	const timedTick = (alerts: AlertsServiceApi) =>
+	const timedTick = (alerts: AlertServices) =>
 		Effect.gen(function* () {
 			const startedAt = yield* Clock.currentTimeMillis
 			yield* alerts.runSchedulerTick()

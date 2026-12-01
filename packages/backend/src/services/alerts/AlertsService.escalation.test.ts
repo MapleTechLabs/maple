@@ -19,11 +19,10 @@ import { Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str } f
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { type AlertsServiceApi } from "./AlertsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { applyEscalationPlan, planEscalationWork, selectEscalationWork } from "./alert-escalation-runs"
 import { EscalationChainsService } from "./EscalationChainsService"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -80,17 +79,17 @@ const layerFor = (
 		testDb.layer,
 	)
 
-const tick = (alerts: AlertsServiceApi, minutes = 1) =>
+const tick = (alerts: AlertServices, minutes = 1) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(minutes))
 		yield* alerts.runSchedulerTick()
 	})
 
 /** Ticks once a minute for `minutes` minutes. */
-const ticks = (alerts: AlertsServiceApi, minutes: number) =>
+const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
 
-const webhook = (alerts: AlertsServiceApi, orgId: OrgId, userId: UserId, name: string) =>
+const webhook = (alerts: AlertServices, orgId: OrgId, userId: UserId, name: string) =>
 	alerts.createDestination(
 		orgId,
 		userId,

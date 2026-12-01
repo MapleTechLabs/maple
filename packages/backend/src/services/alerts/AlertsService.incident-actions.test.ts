@@ -16,8 +16,8 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
-import { type AlertsServiceApi, QUIET_AFTER_RESOLVE_CEILING_MS } from "./AlertsService"
-import {
+import { QUIET_AFTER_RESOLVE_CEILING_MS } from "./AlertsService"
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	alertServices,
@@ -66,13 +66,13 @@ const recordingFetch = (requests: Array<Request>) =>
 		return new Response("ok", { status: 200 })
 	}) as typeof fetch
 
-const tick = (alerts: AlertsServiceApi, minutes = 1) =>
+const tick = (alerts: AlertServices, minutes = 1) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(minutes))
 		yield* alerts.runSchedulerTick()
 	})
 
-const ticks = (alerts: AlertsServiceApi, minutes: number) =>
+const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
 
 const critical = (destinationId: AlertThreshold["destinationIds"][number]): AlertThreshold => ({
@@ -122,7 +122,7 @@ const firing = (alerts: Effect.Success<typeof alertServices>, orgId: OrgId, user
 		return { ...incident, ruleId: rule.id, setEnabled }
 	})
 
-const statuses = (alerts: AlertsServiceApi, orgId: OrgId) =>
+const statuses = (alerts: AlertServices, orgId: OrgId) =>
 	Effect.map(alerts.listIncidents(orgId), (list) => Arr.map(list.incidents, (row) => row.status))
 
 describe("AlertsService manual resolve", () => {

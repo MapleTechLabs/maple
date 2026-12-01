@@ -17,12 +17,11 @@ import {
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { compiledQueryOf } from "@maple/query-engine/execution"
-import {
+import { type AlertServices,
 	tracesRow,
 	makeWarehouseStub,
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -1123,7 +1122,7 @@ describe("AlertsService.previewRule", () => {
 		}
 
 		const seedRules = (
-			alerts: AlertsServiceApi,
+			alerts: AlertServices,
 			orgId: ReturnType<typeof asOrgId>,
 			userId: ReturnType<typeof asUserId>,
 			destinationId: AlertDestinationId,

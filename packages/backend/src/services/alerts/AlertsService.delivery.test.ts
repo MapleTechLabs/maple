@@ -19,7 +19,6 @@ import {
 	WarehouseQueryError,
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import {
 	cleanupTestDbs,
@@ -29,7 +28,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { compiledQueryOf } from "@maple/query-engine/execution"
-import {
+import { type AlertServices,
 	emptyWarehouseRows,
 	tracesRow,
 	makeWarehouseStub,
@@ -1004,7 +1003,7 @@ describe("AlertsService held incidents", () => {
 	 * in the skipped path — see the multi-service test below.
 	 */
 	const createTwoServiceRule = (
-		alerts: AlertsServiceApi,
+		alerts: AlertServices,
 		orgId: ReturnType<typeof asOrgId>,
 		userId: ReturnType<typeof asUserId>,
 		destinationId: AlertDestinationId,
@@ -1033,14 +1032,14 @@ describe("AlertsService held incidents", () => {
 			}),
 		)
 
-	const tickAfter = (state: { liveness: LivenessState }, alerts: AlertsServiceApi, minutes: number) =>
+	const tickAfter = (state: { liveness: LivenessState }, alerts: AlertServices, minutes: number) =>
 		Effect.gen(function* () {
 			yield* TestClock.adjust(Duration.minutes(minutes))
 			state.liveness.nowMs = yield* Clock.currentTimeMillis
 			yield* alerts.runSchedulerTick()
 		})
 
-	const paymentsIncident = (alerts: AlertsServiceApi, orgId: ReturnType<typeof asOrgId>) =>
+	const paymentsIncident = (alerts: AlertServices, orgId: ReturnType<typeof asOrgId>) =>
 		Effect.map(alerts.listIncidents(orgId), (list) => {
 			const incident = Option.getOrUndefined(
 				Arr.findFirst(list.incidents, (i) => i.groupKey === "payments"),

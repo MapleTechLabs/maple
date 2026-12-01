@@ -14,7 +14,6 @@ import { TestClock } from "effect/testing"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { AlertDestinationId } from "@maple/primitives"
 import { WebhookAlertDestinationConfig } from "@maple/domain/http"
-import { type AlertsServiceApi } from "./AlertsService"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -25,7 +24,7 @@ import {
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { MAX_SLOS_PER_ORG, SlosService } from "@maple/backend/services/slos/SlosService"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -182,7 +181,7 @@ const createSlo = Effect.fn(function* (destinationId: AlertDestinationId | undef
 })
 
 /** A webhook destination of its own, so a test can tell which tier notified whom. */
-const createNamedWebhook = (alerts: AlertsServiceApi, name: string) =>
+const createNamedWebhook = (alerts: AlertServices, name: string) =>
 	alerts.createDestination(
 		orgId,
 		userId,
