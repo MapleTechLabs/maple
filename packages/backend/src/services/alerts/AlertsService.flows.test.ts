@@ -298,19 +298,65 @@ describe("alert flow runs", () => {
 		},
 	)
 
-	it.effect("shadow mode walks the whole flow and records what it would have sent", () => {
+	it.effect(
+		"shadow mode walks the whole flow, records what it would have sent, and leaves the rule alerting",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				yield* createFlow("shadow")
+				yield* minutes(7)
+				const after = yield* snapshot
+				// The rule pages on its own as before: one incident, not the flow's.
+				assert.deepStrictEqual(
+					Arr.map(after.incidents, (incident) => incident.flowId),
+					[null],
+				)
+				assert.deepStrictEqual(
+					Arr.map(yield* runSteps, (step) => [step.nodeId, step.outcome]),
+					[
+						["errors", "passed"],
+						["confirm", "passed"],
+						["tell", "would_send"],
+					],
+				)
+				// A shadow run that reached an action completed; suppressed is for gates.
+				assert.deepStrictEqual(
+					Arr.map(after.runs, (run) => run.status),
+					["completed"],
+				)
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
+
+	it.effect("switching a shadow flow to live mid-breach hands the rule's incident to the flow", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {
-			yield* createFlow("shadow")
+			const flows = yield* AlertFlowsService
+			const flow = yield* createFlow("shadow")
 			yield* minutes(7)
-			const after = yield* snapshot
-			assert.deepStrictEqual(after.incidents, [])
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ mode: "live" }),
+			)
+			yield* minutes(5)
+			const database = yield* Database
+			const incidents = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidents)
+						.select("flowId", "status", "firstTriggeredAt")
+						.where(($) => [$.orgId.eq(orgId)])
+						.orderBy(["firstTriggeredAt", "asc"]),
+				),
+			)
+			// The rule's own incident resolved at the handover; the flow's live run opened its own.
 			assert.deepStrictEqual(
-				Arr.map(yield* runSteps, (step) => [step.nodeId, step.outcome]),
+				Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
 				[
-					["errors", "passed"],
-					["confirm", "passed"],
-					["tell", "would_send"],
+					{ flowId: null, status: "resolved" },
+					{ flowId: flow.id, status: "open" },
 				],
 			)
 		}).pipe(Effect.provide(setup(state)))

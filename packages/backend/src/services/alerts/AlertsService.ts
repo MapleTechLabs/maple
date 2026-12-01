@@ -4126,8 +4126,11 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					// (orgId, ruleId, status, groupKey) combination. Composite group
 					// keys make serviceName ambiguous, so groupKey is authoritative.
 					const openIncident = prefetch.openIncidentFor(row.orgId, row.id, groupKey)
-					// A rule an enabled flow reads opens no incident: its episodes start flow runs.
-					const routedFlows = prefetch.flowsFor(row.orgId, row.id)
+					// A rule a live flow reads opens no incident: its episodes start flow runs. A shadow
+					// flow only watches: the rule alerts as before and its episodes start shadow runs.
+					const flows = prefetch.flowsFor(row.orgId, row.id)
+					const routedFlows = Arr.filter(flows, (flow) => flow.mode === "live")
+					const shadowFlows = Arr.filter(flows, (flow) => flow.mode === "shadow")
 
 					// Default for check-history ingest: carry open-incident linkage (if any),
 					// transition remains "none" unless a branch below overrides it.
@@ -4263,18 +4266,62 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						lifecycle.transition === "none" && lifecycle.hold === null,
 					)
 
-					if (routedFlows.length > 0 && openIncident == null) {
-						const groupBy = normalized.groupBy ?? []
+					const groupBy = normalized.groupBy ?? []
+					const episodeLabels: Readonly<Record<string, string>> =
+						groupBy.length === 1 && groupBy[0] !== undefined ? { [groupBy[0]]: groupKey } : {}
+					const routedResult = {
+						transition: "none" as const,
+						incidentId: null,
+						openedIncidentId: null,
+						consecutiveBreaches: lifecycle.state.consecutiveBreaches,
+						consecutiveHealthy: lifecycle.state.consecutiveHealthy,
+						severity: lifecycle.severity,
+					}
+
+					// A live flow took a rule whose own incident is still open (a shadow flow switched to
+					// live, or a flow saved mid-breach): the rule's incident ends and the flow's runs take
+					// its episode from the start. The next tick sees a routed group.
+					if (Arr.isReadonlyArrayNonEmpty(routedFlows) && openIncident != null) {
+						yield* Effect.annotateCurrentSpan({ "maple.alert_flow.handover": true })
+						yield* closeIncident(row.orgId, openIncident.id, {
+							actor: null,
+							note: `Handed to alert flow ${Arr.join(
+								Arr.map(routedFlows, (flow) => flow.name),
+								", ",
+							)}`,
+						}).pipe(
+							Effect.catchTags({
+								"@maple/http/errors/AlertIncidentResolvedError": () => Effect.void,
+								"@maple/http/errors/AlertIncidentNotFoundError": () => Effect.void,
+							}),
+						)
+						yield* writeUnderClaim(claim, (db) =>
+							openSignalEpisode(
+								db,
+								{
+									orgId: row.orgId,
+									ruleId: row.id,
+									groupKey,
+									severity: decodeAlertSeveritySync(openIncident.severity),
+									value: evaluation.value,
+									labels: episodeLabels,
+									nowMs: openIncident.firstTriggeredAt,
+								},
+								flows,
+								() => decodeAlertFlowRunIdSync(makeUuid()),
+							),
+						)
+						return routedResult
+					}
+
+					if (Arr.isReadonlyArrayNonEmpty(routedFlows) && openIncident == null) {
 						const episode: SignalEpisode = {
 							orgId: row.orgId,
 							ruleId: row.id,
 							groupKey,
 							severity: lifecycle.severity ?? normalized.severity,
 							value: evaluation.value,
-							labels:
-								groupBy.length === 1 && groupBy[0] !== undefined
-									? { [groupBy[0]]: groupKey }
-									: {},
+							labels: episodeLabels,
 							nowMs: timestamp,
 						}
 						yield* Effect.annotateCurrentSpan({
@@ -4283,7 +4330,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						})
 						if (lifecycle.transition === "opened")
 							yield* writeUnderClaim(claim, (db) =>
-								openSignalEpisode(db, episode, routedFlows, () =>
+								openSignalEpisode(db, episode, flows, () =>
 									decodeAlertFlowRunIdSync(makeUuid()),
 								),
 							)
@@ -4305,14 +4352,33 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							)
 							if (ended) yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
 						}
-						return {
-							transition: "none" as const,
-							incidentId: null,
-							openedIncidentId: null,
-							consecutiveBreaches: lifecycle.state.consecutiveBreaches,
-							consecutiveHealthy: lifecycle.state.consecutiveHealthy,
-							severity: lifecycle.severity,
+						return routedResult
+					}
+
+					// Shadow flows watch the rule's own episodes, which go on to alert below.
+					if (Arr.isReadonlyArrayNonEmpty(shadowFlows)) {
+						const episode: SignalEpisode = {
+							orgId: row.orgId,
+							ruleId: row.id,
+							groupKey,
+							severity: lifecycle.severity ?? normalized.severity,
+							value: evaluation.value,
+							labels: episodeLabels,
+							nowMs: timestamp,
 						}
+						if (lifecycle.transition === "opened")
+							yield* writeUnderClaim(claim, (db) =>
+								openSignalEpisode(db, episode, shadowFlows, () =>
+									decodeAlertFlowRunIdSync(makeUuid()),
+								),
+							)
+						else if (
+							lifecycle.transition === "escalated" ||
+							lifecycle.transition === "deescalated"
+						)
+							yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
+						else if (lifecycle.transition === "resolved")
+							yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
 					}
 
 					// Someone resolved this group's incident by hand while it still breached: it opens
