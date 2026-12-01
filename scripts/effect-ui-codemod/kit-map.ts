@@ -448,6 +448,57 @@ export const KIT = {
 		multiSegmentedSelect: entry("MultiSegmentedSelect", `${VIEWS}SegmentedSelect`, "same"),
 	},
 	"ui/otp-field": { otpFieldSeparator: entry("OtpFieldSeparator", `${VIEWS}OtpField`, "same") },
+	"ui/attributes/attribute-row": {
+		attributeFilterAction: clicked(
+			"AttributeFilterAction",
+			`${VIEWS}attributes/AttributeRow`,
+			"optsAttrs",
+		),
+	},
+	"ui/filters/active-filter-chips": {
+		activeFilterChips: entry("ActiveFilterChips", `${VIEWS}filters/ActiveFilterChips`, "same", false),
+	},
+	"ui/filters/excluded-empty-hint": {
+		excludedEmptyHint: entry("ExcludedEmptyHint", `${VIEWS}filters/ExcludedEmptyHint`, "same", false),
+	},
+	"ui/filters/pinned-namespace-notice": {
+		pinnedNamespaceNotice: entry(
+			"PinnedNamespaceNotice",
+			`${VIEWS}filters/PinnedNamespaceNotice`,
+			"same",
+		),
+	},
+	"ui/filters/filter-section": {
+		filterSection: entry("FilterSection", `${VIEWS}filters/FilterSection`, "same", false),
+		singleCheckboxFilter: entry("SingleCheckboxFilter", `${VIEWS}filters/FilterSection`, "same"),
+		filterDescriptionMark: entry("FilterDescriptionMark", `${VIEWS}filters/FilterSection`, "same"),
+	},
+	"ui/filters/filter-sidebar": {
+		filterSidebarFrame: entry("FilterSidebarFrame", `${VIEWS}filters/FilterSidebar`, "optsChain"),
+		filterSidebarHeader: entry("FilterSidebarHeader", `${VIEWS}filters/FilterSidebar`, "same"),
+		filterSidebarGroupLabel: entry("FilterSidebarGroupLabel", `${VIEWS}filters/FilterSidebar`, "same"),
+		filterSidebarDivider: entry("FilterSidebarDivider", `${VIEWS}filters/FilterSidebar`, "same"),
+		filterSidebarBody: entry("FilterSidebarBody", `${VIEWS}filters/FilterSidebar`, "same", false),
+		filterSidebarLoading: entry("FilterSidebarLoading", `${VIEWS}filters/FilterSidebar`, "same"),
+		filterSidebarEmpty: entry("FilterSidebarEmpty", `${VIEWS}filters/FilterSidebar`, "same"),
+		filterSidebarError: entry("FilterSidebarError", `${VIEWS}filters/FilterSidebar`, "same"),
+	},
+	"ui/filters/range-filter-section": {
+		rangeFilterSection: entry("RangeFilterSection", `${VIEWS}filters/RangeFilterSection`, "same"),
+	},
+	"ui/filters/range-histogram": {
+		rangeHistogram: entry("RangeHistogram", `${VIEWS}filters/RangeHistogram`, "same", false),
+	},
+	"ui/logs/highlight": {
+		highlightedText: entry("HighlightedText", `${VIEWS}logs/Highlight`, "same", false),
+	},
+	"ui/logs/log-message": {
+		truncationNote: entry("TruncationNote", `${VIEWS}logs/LogMessage`, "same"),
+		cappedCode: entry("CappedCode", `${VIEWS}logs/LogMessage`, "same", false),
+		logMessageView: entry("LogMessageView", `${VIEWS}logs/LogMessage`, "same"),
+	},
+	"ui/logs/severity-badge": { severityBadge: entry("SeverityBadge", `${VIEWS}logs/SeverityBadge`, "same") },
+	"ui/logs/log-row": { logRow: entry("LogRow", `${VIEWS}logs/LogRow`, "same") },
 	"page/kit/dashboard-page": {
 		dashboardPage: entry("DashboardPage", `${WEB}DashboardPage`, "optsKidsArg"),
 	},
@@ -582,16 +633,33 @@ export const COMPONENT_PORTS = {
 		"otpFieldInput is `OtpFieldInput(h, config, index, className?)` from @maple/views/kit/OtpField now",
 	controlAttributes:
 		"field controlAttributes has no port: the Field state lives in the page's Model; draw `FieldInput(h, { ids, state })` and chain the control's handlers",
+	copyableValue:
+		"copyableValue is `CopyableValue(h, model, { id, value, label, className }).children(...)` from @maple/views/kit/attributes/AttributeRow, inside the `AttributesPanel` component",
+	attributeRow:
+		"attributeRow is `AttributeRow(h, context, key, value, displayKey)` from @maple/views/kit/attributes/AttributeRow, inside the `AttributesPanel` component; mount that component instead",
+	attributesSection:
+		"attributesSection is drawn by the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit })` from @maple/views/kit/attributes/AttributesPanel",
+	"ui/attributes/attributes-view.view":
+		"AttributesView.view is the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit: { ChoseAttributeFilter } })` from @maple/views/kit/attributes/AttributesPanel; its model leaves the page",
+	logRowExpanded:
+		"logRowExpanded is `LogRowExpanded(h, log, { panelId, highlight, jsonStatus, canFilter }, { clickedDetails, clickedCopyJson, toPanelEvent })` from @maple/views/kit/logs/LogRowExpanded; its attributes panel is a child component keyed by `panelId`",
+	chipCard:
+		"chipCard is drawn by the `LogsStream` component now (`ChipCardView` in @maple/views/kit/logs/ChipCard)",
+	"ui/logs/logs-stream-view.view":
+		"LogsStreamView.view is the `LogsStream` component now: `LogsStream(h, { key, props: { id, rows, wrap, density, pinnedColumns, timeZone, isWaiting, footerText, canFilter, rowsKey, latestKey }, onEmit: { OpenedLog, ChangedInspecting, ChoseAttributeFilter } })` from @maple/views/kit/logs/LogsStream; `replaceRows` is a new `rowsKey`, `jumpToLatest` a new `latestKey`",
+	logsStreamToolbar:
+		"logsStreamToolbar is `LogsStreamToolbar(h, { isColumnsOpen, onRequestOpenColumns, onRequestCloseColumns, ... })` from @maple/views/kit/logs/LogsStreamToolbar: the page keeps the Columns picker's `open`; the tooltip and popover models leave the page",
 } as const satisfies Readonly<Record<string, string>>
 
 /**
- * The kit module key of an import source: `@maple/views/ui/button` is `ui/button`, and any path
+ * The kit module key of an import source: `@maple/views/ui/button` is `ui/button` (a family's
+ * `@maple/views/ui/logs/log-row` is `ui/logs/log-row`), and any path
  * ending in `page/kit/<file>` or a relative `kit/<file>` from a page is `page/kit/<file>`.
  */
 export const kitModuleOf = (source: string): string | undefined => {
-	const views = /^@maple\/views\/ui\/([\w-]+)$/.exec(source)
+	const views = /^@maple\/views\/ui\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
 	if (views !== null) return `ui/${views[1]}`
-	const relativeUi = /(?:^|\/)ui\/([\w-]+)$/.exec(source)
+	const relativeUi = /(?:^|\/)ui\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
 	if (relativeUi !== null && source.startsWith(".")) return `ui/${relativeUi[1]}`
 	const page = /(?:^|\/)(?:page\/)?kit\/([\w-]+)$/.exec(source)
 	if (page !== null && (source.startsWith(".") || source.startsWith("@/page/")))
