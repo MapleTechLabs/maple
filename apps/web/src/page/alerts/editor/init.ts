@@ -11,6 +11,7 @@ import * as DestinationDialog from "../destination/dialog"
 import * as ChatConnect from "../shared/chat-connect"
 import {
 	FetchEditorChains,
+	FetchRoutingFlows,
 	FetchEditorConnectors,
 	GenerateDraftId,
 	ReadEditorClock,
@@ -24,7 +25,7 @@ type CreateRoute = Extract<AppRoute, { readonly _tag: "AlertsCreate" }>
 /** Preview lookback the form opens on: a week shows how often the rule would really fire. */
 export const DEFAULT_PREVIEW_PRESET = "7d"
 
-export const init = (route: CreateRoute, _context: PageContext): PageReturn<Model, Message> => ({
+export const init = (route: CreateRoute, context: PageContext): PageReturn<Model, Message> => ({
 	model: {
 		search: route.search,
 		status: "Loading",
@@ -48,6 +49,7 @@ export const init = (route: CreateRoute, _context: PageContext): PageReturn<Mode
 		connectors: null,
 		escalationChains: null,
 		isEscalationChainsFailed: false,
+		routingFlows: null,
 		autocompleteWindow: null,
 		previewPreset: DEFAULT_PREVIEW_PRESET,
 		previewWindow: null,
@@ -96,5 +98,6 @@ export const init = (route: CreateRoute, _context: PageContext): PageReturn<Mode
 		FetchEditorConnectors(),
 		FetchEditorChains(),
 		LoadChartRuntime(),
+		...(context.hasAlertFlows === true ? [FetchRoutingFlows()] : []),
 	],
 })

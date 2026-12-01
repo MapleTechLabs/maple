@@ -20,6 +20,7 @@ import * as TimeRangePicker from "../../kit/time-range-picker"
 import { CheckSummary } from "../shared/check-summary"
 import { PreviewSlot } from "../shared/preview"
 import { LiveRows } from "../../kit/load-schemas"
+import { FlowRef } from "../flows/shared/routed-by"
 
 /** The newest checks page plus the summary. */
 export const ChecksResponse = Schema.Struct({
@@ -90,5 +91,7 @@ export const Model = Schema.Struct({
 	silenceDialog: SilenceDialog.Model,
 	/** What the session may do (`Policy.grantsOf`); none until it answers, so Silence stays hidden. */
 	grants: Schema.Array(Policy.PermissionName),
+	/** The org's alert flows (`alertFlows` rollout only): one that reads this rule routes it. */
+	routingFlows: Schema.NullOr(Schema.Array(FlowRef)),
 })
 export type Model = typeof Model.Type

@@ -14,6 +14,7 @@ import { fetchCheckSummary } from "../shared/check-summary"
 import { fetchPreview } from "../shared/preview"
 import { CheckStatusFilter } from "./model"
 import { Message } from "./message"
+import { fetchFlowRefs } from "../flows/shared/routed-by"
 
 const PAGE_LIMIT = 100
 /** The window, 24h by default: snapped on entry, against the real clock on Reload. */
@@ -138,6 +139,12 @@ export const FetchRuleSilences = Command.define("FetchAlertRuleSilences", {
 			Effect.result,
 			Effect.map((result) => Message.CompletedFetchSilences({ key, result })),
 		),
+})
+
+/** The org's alert flows, to show the one that routes this rule; `null` when unread. */
+export const FetchRuleRoutingFlows = Command.define("FetchAlertRuleRoutingFlows", {
+	messages: [Message.CompletedFetchRoutingFlows],
+	execute: Effect.map(fetchFlowRefs, (flows) => Message.CompletedFetchRoutingFlows({ flows })),
 })
 
 export const FetchRuleSession = Command.define("FetchAlertRuleSession", {

@@ -47,6 +47,9 @@ import { queryTimeCard } from "./view-query-time"
 import { sectionHeading } from "../../kit/section-heading"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
+import { flowHref } from "../flows/shared/data"
+import { textLink } from "@maple/views/ui/text-link"
+import { type FlowRef, routingFlowOf } from "../flows/shared/routed-by"
 
 type H = HtmlBuilder<Message>
 
@@ -74,7 +77,7 @@ const badgeList = (h: H, values: ReadonlyArray<string>, className: string): Html
 		Arr.map(values, (value) => badge(h, { variant: "outline", className }, [value])),
 	)
 
-const configuration = (h: H, rule: AlertRuleDocument): Html =>
+const configuration = (h: H, rule: AlertRuleDocument, routedBy: Option.Option<FlowRef>): Html =>
 	panel(h, {}, [
 		panelHeader(h, { title: "Configuration" }),
 		panelBody(
@@ -217,12 +220,22 @@ const configuration = (h: H, rule: AlertRuleDocument): Html =>
 								]),
 							]
 						: []),
-					configRow(h, "Destinations", [
-						typography(h, { weight: "medium" }, [
-							String(rule.destinationIds.length),
-							" configured",
-						]),
-					]),
+					Option.match(routedBy, {
+						onSome: (flow) =>
+							configRow(h, "Notify", [
+								typography(h, { weight: "medium" }, [
+									"Routed by ",
+									textLink(h, { href: flowHref(flow.id) }, [flow.name]),
+								]),
+							]),
+						onNone: () =>
+							configRow(h, "Destinations", [
+								typography(h, { weight: "medium" }, [
+									String(rule.destinationIds.length),
+									" configured",
+								]),
+							]),
+					}),
 					configRow(h, "Status", [
 						alertStatusBadge(h, rule.enabled ? "ok" : "disabled", {
 							label: rule.enabled ? "Enabled" : "Disabled",
@@ -389,7 +402,9 @@ export const overviewTab = (h: H, model: Model, rule: AlertRuleDocument, timeZon
 								[icon(h, "ChatBubbleSparkleIcon"), "Open investigation"],
 							),
 						]),
-			isAnomaly ? anomalyConfiguration(h, rule, destinationsOf(model)) : configuration(h, rule),
+			isAnomaly
+				? anomalyConfiguration(h, rule, destinationsOf(model))
+				: configuration(h, rule, routingFlowOf(model.routingFlows, rule.id)),
 			Option.match(checksFailureOf(model), {
 				onSome: (failure) =>
 					h.div(

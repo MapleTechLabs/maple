@@ -103,6 +103,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants } }),
 		CompletedFetchConnectors: ({ connectors }) => connectorsAnswered(model, connectors),
 		ReturnedToTab: () => ({ model, commands: [FetchEditorChains()] }),
+		CompletedFetchRoutingFlows: ({ flows }) => ({ model: { ...model, routingFlows: flows } }),
 		CompletedFetchEscalationChains: ({ chains }) => ({
 			model: { ...model, escalationChains: chains, isEscalationChainsFailed: chains === null },
 		}),

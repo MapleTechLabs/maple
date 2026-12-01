@@ -29,6 +29,7 @@ import {
 	ReadDiagnosisClock,
 	ResolveRuleWindow,
 	ToggleRuleEnabled,
+	FetchRuleRoutingFlows,
 	FetchRuleSession,
 	FetchRuleSilences,
 } from "./command"
@@ -220,6 +221,7 @@ export const init = (route: RuleRoute, context: PageContext): Return => {
 		silences: Keyed.idle(),
 		silenceDialog: SilenceDialog.init("alert-rule-silence"),
 		grants: [],
+		routingFlows: null,
 	}
 	const silences = requestSilences(model, context, "Load")
 	const followed = followData(silences.model, context, "Load")
@@ -228,6 +230,7 @@ export const init = (route: RuleRoute, context: PageContext): Return => {
 		commands: [
 			...(silences.commands ?? []),
 			FetchRuleSession(),
+			...(context.hasAlertFlows === true ? [FetchRuleRoutingFlows()] : []),
 			resolveCommand(model, context, "Load"),
 			ReadDiagnosisClock(),
 			...(followed.commands ?? []),
@@ -560,6 +563,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		}),
 		ClickedSilence: () => openSilence(model, context),
 		CompletedFetchSession: ({ grants }) => ({ model: { ...model, grants } }),
+		CompletedFetchRoutingFlows: ({ flows }) => ({ model: { ...model, routingFlows: flows } }),
 		GotSilenceDialogMessage: ({ message: child }) =>
 			liftSilenceDialog(model, context, SilenceDialog.update(model.silenceDialog, child)),
 		GotChartMessage: ({ message: child }) => {

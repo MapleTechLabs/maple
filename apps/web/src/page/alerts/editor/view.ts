@@ -7,6 +7,11 @@ import { alert, alertDescription, alertTitle } from "@maple/views/ui/alert"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { skeleton } from "@maple/views/ui/skeleton"
+import { hstack } from "@maple/views/ui/stack"
+import { textLink } from "@maple/views/ui/text-link"
+import { typography } from "@maple/views/ui/typography"
+import { newFlowHref } from "../flows/shared/data"
+import { routedByLine, routingFlowOf } from "../flows/shared/routed-by"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
 import { detailTitle, detailTitleSkeleton } from "../../kit/detail-header"
@@ -206,7 +211,54 @@ const ruleCard = (
 	)
 }
 
-const surface = (h: H, model: Model, form: RuleForm, timeZone: string): ReadonlyArray<Html> => {
+/** The quiet way out of the simple editor: a flow seeded with this rule and its destinations. */
+const addStepsAction = (h: H, ruleId: string): Html =>
+	hstack(
+		h,
+		{ gap: "2", wrap: true, className: "pt-2", attributes: [h.DataAttribute("slot", "add-steps")] },
+		[
+			typography(h, { size: "xs", tone: "muted" }, [
+				"Need to wait, correlate or investigate before notifying?",
+			]),
+			textLink(h, { href: newFlowHref({ fromRule: ruleId }), size: "xs" }, ["Add steps"]),
+		],
+	)
+
+const notifyCard = (h: H, model: Model, form: RuleForm, hasFlows: boolean): CardSpec => {
+	const routedBy = hasFlows ? routingFlowOf(model.routingFlows, model.editingRuleId) : Option.none()
+	return Option.match(routedBy, {
+		onSome: (flow): CardSpec => ({
+			card: "notify",
+			lead: "Notify",
+			summary: `Routed by ${flow.name}`,
+			bodyClassName: SHORT_FIELDS,
+			body: () => [
+				routedByLine(h, flow),
+				typography(h, { size: "xs", tone: "muted", as: "p" }, [
+					"The flow decides who hears about it. This rule still checks and records breaches, and opens no incident of its own.",
+				]),
+			],
+		}),
+		onNone: (): CardSpec => ({
+			card: "notify",
+			lead: "Notify",
+			summary: notifySummary(form, notifyNamesOf(model)),
+			bodyClassName: SHORT_FIELDS,
+			body: () => [
+				notificationsSection(h, model, form),
+				...(hasFlows && model.editingRuleId !== null ? [addStepsAction(h, model.editingRuleId)] : []),
+			],
+		}),
+	})
+}
+
+const surface = (
+	h: H,
+	model: Model,
+	form: RuleForm,
+	timeZone: string,
+	hasFlows: boolean,
+): ReadonlyArray<Html> => {
 	const evaluated = evaluatedFormOf(form)
 	// An anomaly rule has no condition to tune: the detector decides, so "Alert when" and the chart go.
 	const isAnomaly = form.signalType === "anomaly"
@@ -231,13 +283,7 @@ const surface = (h: H, model: Model, form: RuleForm, timeZone: string): Readonly
 			body: () => [querySection(h, model, evaluated)],
 		},
 		...(isAnomaly ? [] : [condition]),
-		{
-			card: "notify",
-			lead: "Notify",
-			summary: notifySummary(form, notifyNamesOf(model)),
-			bodyClassName: SHORT_FIELDS,
-			body: () => [notificationsSection(h, model, form)],
-		},
+		notifyCard(h, model, form, hasFlows),
 		{
 			card: "name",
 			lead: "Name",
@@ -297,7 +343,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{ titleContent: titleOf(h, model) },
 				form !== null
-					? surface(h, model, form, inputs.context.timeZone)
+					? surface(h, model, form, inputs.context.timeZone, inputs.context.hasAlertFlows === true)
 					: [
 							model.status === "Failed"
 								? loadError(h)

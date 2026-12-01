@@ -29,6 +29,7 @@ import * as ChatConnect from "../shared/chat-connect"
 import { PreviewSlot } from "../shared/preview"
 import { RuleCard, RuleForm, Tier } from "./form"
 import { LiveRows } from "../../kit/load-schemas"
+import { FlowRef } from "../flows/shared/routed-by"
 
 export const Notice = Schema.Struct({
 	severity: Schema.Literals(["warning", "error"]),
@@ -94,6 +95,8 @@ export const Model = Schema.Struct({
 	escalationChains: Schema.NullOr(Schema.Array(V2EscalationChain)),
 	/** The chain list could not be read: a saved chain is kept, not called deleted. */
 	isEscalationChainsFailed: Schema.Boolean,
+	/** The org's alert flows (`alertFlows` rollout only): one that reads this rule routes it. */
+	routingFlows: Schema.NullOr(Schema.Array(FlowRef)),
 	/** The 24h window the autocomplete provider reads, and the preview's own lookback. */
 	autocompleteWindow: Schema.NullOr(TimeWindow),
 	previewPreset: Schema.String,

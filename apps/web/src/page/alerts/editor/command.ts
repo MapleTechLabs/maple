@@ -22,6 +22,7 @@ import { readGrants } from "../../../data/session-tenant"
 import { fetchPreview } from "../shared/preview"
 import { testSendFailureMessage } from "../shared/delivery-failure"
 import { listEscalationChains } from "../shared/escalation-chains"
+import { fetchFlowRefs } from "../flows/shared/routed-by"
 import { Message } from "./message"
 import { listChatConnectors } from "../shared/commands"
 
@@ -52,6 +53,12 @@ export const FetchEditorChains = Command.define("FetchAlertEditorChains", {
 		Effect.map((chains) => Message.CompletedFetchEscalationChains({ chains })),
 		Effect.orElseSucceed(() => Message.CompletedFetchEscalationChains({ chains: null })),
 	),
+})
+
+/** The org's alert flows, to show the one that routes this rule; `null` when unread. */
+export const FetchRoutingFlows = Command.define("FetchAlertEditorRoutingFlows", {
+	messages: [Message.CompletedFetchRoutingFlows],
+	execute: Effect.map(fetchFlowRefs, (flows) => Message.CompletedFetchRoutingFlows({ flows })),
 })
 
 /** The provider's traces facets: the scope pickers' services and environments. */
