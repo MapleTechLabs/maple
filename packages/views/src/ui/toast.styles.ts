@@ -8,7 +8,7 @@ export const toastViewportStyles = [
 ] as const
 
 export const toastRootStyles = [
-	"absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full select-none rounded-lg border bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-popup [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s,background-color_.5s] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover",
+	"absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full select-none rounded-lg border bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-popup [transition:transform_.4s_var(--ease-out),opacity_.4s_var(--ease-out),height_.15s_var(--ease-out)] motion-reduce:[transition:opacity_.4s_var(--ease-out)] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover",
 	"data-[position*=right]:right-0 data-[position*=right]:left-auto",
 	"data-[position*=left]:right-auto data-[position*=left]:left-0",
 	"data-[position*=center]:right-0 data-[position*=center]:left-0",

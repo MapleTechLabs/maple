@@ -15,6 +15,7 @@ import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platfo
 import { makeQueryRunners } from "@maple/backend/queries/query-runner"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { filtersByService, serviceLinkRulesQuery } from "./CostServiceLinksService"
 import { utcToday } from "./sync-plan"
 
 type ProgressError = CloudCostPersistenceError | QueryEngineDirectError
@@ -79,6 +80,10 @@ export class CostBudgetSource extends Context.Service<CostBudgetSource, CostBudg
 					)
 				}
 				const sourceIds = Arr.map(sources, (source) => source.id)
+				// A budget on a service counts the cost its links resolve to it.
+				const serviceLinks = Arr.some(budgets, (budget) => filtersByService(budget.filters))
+					? yield* dbExecute((db) => db.run(serviceLinkRulesQuery(tenant.orgId)))
+					: []
 				const written = Arr.reduce(sources, 0, (latest, source) => Math.max(latest, source.updatedAt))
 				const today = utcToday(nowMs)
 				return yield* Effect.forEach(
@@ -91,6 +96,7 @@ export class CostBudgetSource extends Context.Service<CostBudgetSource, CostBudg
 							filters: budget.filters,
 							currency: budget.currency,
 							sourceIds,
+							...(filtersByService(budget.filters) ? { serviceLinks } : undefined),
 							written,
 						}).pipe(
 							Effect.map(

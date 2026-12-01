@@ -14,7 +14,7 @@ export const MobileDevicePreferencesColumn = Schema.Struct({
 	newErrorIssues: Schema.optionalKey(Schema.Boolean),
 	anomalies: Schema.optionalKey(Schema.Boolean),
 })
-export type MobileDevicePreferences = Schema.Schema.Type<typeof MobileDevicePreferencesColumn>
+export type MobileDevicePreferences = typeof MobileDevicePreferencesColumn.Type
 
 /**
  * A phone that wants push notifications for an organization.

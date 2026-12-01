@@ -145,9 +145,23 @@ Errors use Prometheus' envelope, `{"status":"error","errorType":"â€¦","error":"â
 
 For `execution` and `timeout`, narrow the selector with more label matchers, aggregate with `sum by (...)`, or use a larger `step`. Authentication and rate-limit errors (`401`, `403`, `429`) use the [v2 API error format](/docs/reference/api#errors) instead.
 
+## Remote write
+
+This API only reads. To push metrics from a Prometheus server, point its `remote_write` at the ingest gateway, not at this URL:
+
+|                |                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| URL            | `https://ingest.maple.dev/v1/prometheus/write`, or your [region's](/docs/reference/regions) ingest host                 |
+| Auth           | An [ingest key](/docs/reference/authentication#ingest-keys) as a Bearer token, in `x-maple-ingest-key`, or as the basic-auth password (any username) |
+| Payload        | Remote write 1.0: a snappy-compressed `prometheus.WriteRequest` protobuf. Remote write 2.0 gets `415`                   |
+| Stored as      | OTLP gauges and cumulative sums, typed from the request's metadata or, without it, from the name (`_total`, `_count`, `_sum` and `_bucket` are sums) |
+| Not stored     | Staleness markers, NaN and infinite values, exemplars and native histograms                                             |
+
+Remote-written metrics are queried through this API like any other metric. [Prometheus remote write](/docs/integrations/prometheus#remote-write) has the full setup, and [Ingest API](/docs/reference/ingest) the status codes.
+
 ## Not supported
 
-- Writing data: no remote write, and `/api/v1/admin/*` is not served. Send metrics with [OpenTelemetry](/docs/getting-started/quickstart) or [Prometheus scraping](/docs/integrations/prometheus).
+- Writing data through this API: `/api/v1/admin/*` is not served. Send metrics with [OpenTelemetry](/docs/getting-started/quickstart), [Prometheus scraping](/docs/integrations/prometheus) or [remote write](#remote-write) to the ingest gateway.
 - Recording and alerting rules: `rules` and `alerts` are always empty.
 - Exemplars: `query_exemplars` is always empty.
 - `parse_query`, `targets`, `status/tsdb`, `status/runtimeinfo` and the other status endpoints, and `label/<name>/values` over POST (Prometheus serves it as GET only too).

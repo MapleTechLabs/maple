@@ -219,7 +219,7 @@ const tracedPanel = (h: H, service: TracedService | null, kind: AwsInfraKindId, 
 							{
 								align: "center",
 								wrap: true,
-								className: "gap-x-6 gap-y-2 font-mono tabular-nums",
+								className: "gap-x-6 gap-y-2 tabular-nums",
 							},
 							[
 								h.span(
@@ -378,6 +378,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					),
 				]
 	const hero = pageHeroParts(h, {
+		kind: kind === null ? "Resource" : AWS_INFRA_KINDS[kind].label,
 		title: titleOf(model),
 		trailing:
 			judgement === null
@@ -385,7 +386,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				: [badge(h, { variant: BADGE[judgement.health] }, [judgement.reason ?? "Healthy"])],
 		description: Arr.join(
 			[
-				kind === null ? "Unknown resource" : AWS_INFRA_KINDS[kind].label,
 				...(cluster === "" ? [] : [`${cluster} cluster`]),
 				...(region === "" ? [] : [region]),
 				...(model.search.account === undefined ? [] : [model.search.account]),

@@ -79,6 +79,7 @@ export const layerChatSessions = (namespace: ChatSessionNamespace, env: Record<s
 			const region = yield* Config.option(Config.String("MAPLE_REGION"))
 			const addressed = Option.contains(region, "eu") ? namespace.jurisdiction("eu") : namespace
 			return { session: (sessionId: string) => chatSessionClient(addressed.getByName(sessionId)) }
+			// oxlint-disable-next-line maple/no-effect-or-die -- an unreadable MAPLE_REGION is a misconfigured Worker
 		}).pipe(Effect.orDie),
 	).pipe(Layer.provide(workerEnvLayer(env)))
 

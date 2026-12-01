@@ -59,14 +59,13 @@ const header = (h: H, model: Model, data: PageData) => {
 	const { row, accountName, traced, currentVersion } = data
 	const tracedService = traced?.service ?? null
 	return pageHeroParts(h, {
-		title: hstack(h, { gap: "3", as: "span" }, [
-			...(row === null
-				? []
-				: [statusDot(h, { tone: WORKER_HEALTH_TONE[workerHealth(row)], size: "lg" })]),
-			model.scriptName,
-		]),
+		kind: "Worker",
+		leading:
+			row === null
+				? undefined
+				: statusDot(h, { tone: WORKER_HEALTH_TONE[workerHealth(row)], size: "lg" }),
+		title: model.scriptName,
 		meta: [
-			heroChip(h, "worker"),
 			...(accountName === null ? [] : [heroChip(h, ["account ", accountName])]),
 			tracedService === null
 				? heroChip(h, "no traces matched")
@@ -89,7 +88,6 @@ const figure = (h: H, value: string, caption: string, className?: string): Html 
 							size: "sm",
 							tone: "foreground",
 							weight: "semibold",
-							mono: true,
 							numeric: true,
 						}),
 						className,
@@ -169,7 +167,6 @@ const summary = (
 						size: "sm",
 						tone: "foreground",
 						weight: "semibold",
-						mono: true,
 						numeric: true,
 					}),
 					valueClassName,
@@ -364,14 +361,14 @@ const outcomes = (h: H, detail: WorkerDetail): Html => {
 							],
 						}),
 						h.span(
-							[h.Class("w-20 text-right font-mono text-xs tabular-nums text-foreground-soft")],
+							[h.Class("w-20 text-right text-xs tabular-nums text-foreground-soft")],
 							[formatNumber(count)],
 						),
 						h.span(
 							[
 								h.Class(
 									cn(
-										"w-16 text-right font-mono text-xs tabular-nums",
+										"w-16 text-right text-xs tabular-nums",
 										success ? "text-muted-foreground" : "text-severity-error",
 									),
 								),
@@ -513,7 +510,7 @@ export const workerPage = (h: H, model: Model, timeZone: string, isTimed = true)
 			dashboardPage(
 				h,
 				{
-					gap: "lg",
+					gap: "md",
 					titleContent: hero.title,
 					actions: !isTimed
 						? undefined

@@ -2165,7 +2165,12 @@ export const startServer = (
 					}),
 			),
 		)
-		const inserts = InsertBatcher.attach(db)
+		// Released after the listener and before chDB, which closes last: rows queued by a
+		// request that outlived the drain still commit, and later ones are refused.
+		const inserts = yield* Effect.acquireRelease(
+			Effect.sync(() => InsertBatcher.attach(db)),
+			(batcher) => Effect.sync(() => batcher.close()),
+		)
 		const runSpan: SpanRunner = (effect) => runtime.runPromise(effect)
 		const eventing = Context.get(services, LocalEventingRuntime)
 		const readiness = new ReadinessRecovery(

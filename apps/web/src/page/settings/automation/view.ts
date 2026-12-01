@@ -270,7 +270,7 @@ const decisionText = (h: H, model: Model): ReadonlyArray<Html | string> => {
 		]
 	const destinations = model.destinations ?? []
 	return [
-		badge(h, { variant: "outline", className: "capitalize" }, [evaluated.outcome]),
+		badge(h, { variant: "outline" }, [Str.capitalize(evaluated.outcome)]),
 		typography(h, { size: "sm", tone: "muted" }, [
 			evaluated.outcome === "route"
 				? Arr.join(

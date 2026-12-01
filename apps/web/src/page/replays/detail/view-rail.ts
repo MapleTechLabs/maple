@@ -20,6 +20,7 @@ import { pressable } from "@maple/views/ui/pressable"
 import { dividedList } from "@maple/views/ui/rule"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { textLink } from "@maple/views/ui/text-link"
+import { badge } from "@maple/views/ui/display"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import { MARKER_SOFT, MARKER_TEXT } from "../kit/replay-meta"
 import { realOffsetFrom } from "./derive"
@@ -169,7 +170,7 @@ const filterButton = (
 				config.count === 0 && !config.isActive && "text-muted-foreground opacity-45",
 			),
 		},
-		[...children, typography(h, { size: "3xs", mono: true, numeric: true }, [String(config.count)])],
+		[...children, typography(h, { size: "3xs", numeric: true }, [String(config.count)])],
 	)
 
 const filterBar = (h: H, model: RailView, events: ReadonlyArray<EventRow>): Html => {
@@ -218,8 +219,8 @@ const filterBar = (h: H, model: RailView, events: ReadonlyArray<EventRow>): Html
 					label: "What the event icons mean",
 					size: "icon-xs",
 					hasTooltip: false,
-					className:
-						"ml-auto size-5 text-muted-foreground sm:size-5 data-[popup-open]:bg-muted data-[popup-open]:text-foreground",
+					variant: "ghost-muted",
+					className: "ml-auto size-5 sm:size-5 data-[popup-open]:bg-muted",
 					attributes: [
 						h.AriaHasPopup("dialog"),
 						h.AriaExpanded(false),
@@ -282,14 +283,16 @@ const eventDetail = (h: H, ev: EventRow): Html => {
 			: []),
 		...(ev.traceId
 			? [
-					textLink(
+					badge(
 						h,
 						{
 							href: hrefOf(
 								AppRoute.Trace({ traceId: ev.traceId, search: { t: ev.timestamp } }),
 							),
-							tone: "muted",
-							className: "w-fit rounded-sm border border-input px-2 py-0.5 text-3xs",
+							variant: "meta",
+							size: "xs",
+							weight: "normal",
+							className: "h-auto w-fit px-2 py-0.5 sm:h-auto",
 						},
 						["Open trace"],
 					),
@@ -410,7 +413,8 @@ const eventLine = (h: H, model: RailView, ev: EventRow, index: number, showNetwo
 										: isSlowRequest(ev.netDurationMs)
 											? TONE_FILL.warn
 											: "bg-chart-1",
-									className: "h-[3px] w-full bg-muted",
+									track: "muted",
+									className: "h-[3px] w-full",
 								}),
 							],
 						),
@@ -486,7 +490,8 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary): Html => {
 						tone: "muted",
 						isMono: true,
 						onClick: Message.RequestedSeekToTimestamp({ timestamp: summary.startTime }),
-						className: "w-10 shrink-0 text-left text-xs tabular-nums",
+						size: "xs",
+						className: "w-10 shrink-0 text-left tabular-nums",
 					},
 					[clockAt(model, summary.startTime)],
 				),
@@ -504,7 +509,7 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary): Html => {
 					[
 						h.Class(
 							cn(
-								"shrink-0 font-mono text-2xs tabular-nums",
+								"shrink-0 text-2xs tabular-nums",
 								isError ? "font-semibold text-severity-error" : "text-muted-foreground",
 							),
 						),
@@ -529,7 +534,8 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary): Html => {
 							}),
 						),
 						tone: "inherit",
-						className: "shrink-0 text-2xs text-severity-debug",
+						size: "2xs",
+						className: "shrink-0 text-severity-debug",
 						attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 					},
 					["open", icon(h, "ExternalLinkIcon", { className: "size-3" })],
@@ -541,11 +547,7 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary): Html => {
 
 const tracesTab = (h: H, model: RailView, traceIds: ReadonlyArray<string>): Html =>
 	traceIds.length === 0
-		? emptyMessage(
-				h,
-				{ className: "leading-relaxed" },
-				noLinkedTraces(inlineCode(h, {}, ["@maple-dev/browser"])),
-			)
+		? emptyMessage(h, { prose: true }, noLinkedTraces(inlineCode(h, {}, ["@maple-dev/browser"])))
 		: AsyncData.matchData(model.traceSummaries.data, {
 				onEmpty: () =>
 					h.div([h.Class("space-y-2 p-4")], [skeleton(h, "h-4 w-2/3"), skeleton(h, "h-4 w-1/2")]),
@@ -579,7 +581,7 @@ const railTabItem = (
 })
 
 const tabCount = (h: H, count: number): Html =>
-	typography(h, { size: "3xs", tone: "muted", mono: true, numeric: true }, [String(count)])
+	typography(h, { size: "3xs", tone: "muted", numeric: true }, [String(count)])
 
 const railSlot = createLazy()
 

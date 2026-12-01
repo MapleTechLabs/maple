@@ -1,9 +1,12 @@
 import { cn } from "@maple/ui/lib/utils"
 import {
 	panelBodyStyles,
+	panelDividedStyles,
+	panelEdgeStyles,
 	panelHeaderActionStyles,
 	panelHeaderDividedStyles,
 	panelHeaderStyles,
+	panelHeaderTitleStackStyles,
 	panelHeaderTitleRowStyles,
 	panelHeaderUndividedStyles,
 	panelPaddingStyles,
@@ -12,6 +15,7 @@ import {
 	panelToneStyles,
 } from "./panel.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
+import { typographyClass } from "./typography"
 
 // The flat bordered section frame.
 
@@ -23,6 +27,9 @@ export const panel = <M>(
 	options: {
 		readonly padded?: boolean | "sm"
 		readonly tone?: PanelTone
+		readonly edge?: keyof typeof panelEdgeStyles
+		/** Hairlines between the panel's rows. */
+		readonly divided?: boolean
 		readonly className?: string
 		/** Props spread after the panel's own (a `ref` target marker, an id). */
 		readonly attributes?: ReadonlyArray<Attribute<M>>
@@ -36,6 +43,8 @@ export const panel = <M>(
 			cn(
 				panelStyles,
 				panelToneStyles[options.tone ?? "default"],
+				panelEdgeStyles[options.edge ?? "default"],
+				options.divided === true && panelDividedStyles,
 				options.padded === "sm"
 					? panelPaddingStyles.sm
 					: options.padded === true
@@ -62,6 +71,8 @@ export const panelTitle = <M>(h: HtmlBuilder<M>, children: Children, className?:
 
 export interface PanelHeaderOptions {
 	readonly title?: Html | string
+	/** A quiet line under the title saying what the panel holds. */
+	readonly description?: Html | string
 	/** Marker beside the title saying what the panel is filtered to. */
 	readonly scope?: Html
 	readonly action?: Html
@@ -73,10 +84,21 @@ export interface PanelHeaderOptions {
 }
 
 const titleRow = <M>(h: HtmlBuilder<M>, options: PanelHeaderOptions): Html =>
+	options.description === undefined
+		? titleLine(h, options)
+		: h.div(
+				[h.Class(panelHeaderTitleStackStyles)],
+				[
+					titleLine(h, options),
+					h.p([h.Class(typographyClass({ size: "2xs", tone: "subtle" }))], [options.description]),
+				],
+			)
+
+const titleLine = <M>(h: HtmlBuilder<M>, options: PanelHeaderOptions): Html =>
 	h.div(
 		[h.Class(panelHeaderTitleRowStyles)],
 		[
-			panelTitle(h, options.title === undefined ? [] : [options.title]),
+			...(options.title === undefined ? [] : [panelTitle(h, [options.title])]),
 			...(options.scope ? [options.scope] : []),
 		],
 	)

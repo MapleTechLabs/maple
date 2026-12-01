@@ -5,7 +5,7 @@ import { incidentTitle } from "@maple/web-data/alerts/overview-derive"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { Array as Arr, Order } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { card, cardPanel } from "@maple/views/ui/card"
+import { panel, panelBody, panelHeader } from "@maple/views/ui/panel"
 import { badge } from "@maple/views/ui/display"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
@@ -13,7 +13,6 @@ import { dividedList } from "@maple/views/ui/rule"
 import { hstack } from "@maple/views/ui/stack"
 import { rowLink } from "@maple/views/ui/table"
 import { typography } from "@maple/views/ui/typography"
-import { sectionHeading } from "../../kit/section-heading"
 import { alertStatusBadge, severityBadge, ALERT_SEVERITY_LABEL } from "../shared/badges"
 import { incidentHref } from "../../kit/alert-links"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -86,7 +85,7 @@ export const anomalyIncidentsSection = <M>(
 										},
 										[incidentTitle(incident)],
 									),
-									typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+									typography(h, { size: "xs", tone: "muted", numeric: true }, [
 										incident.status === "open"
 											? `open since ${at(incident.firstTriggeredAt)}`
 											: `${at(incident.firstTriggeredAt)} · lasted ${formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt)}`,
@@ -105,7 +104,7 @@ const valueList = <M>(h: HtmlBuilder<M>, values: ReadonlyArray<string>, all: str
 		: hstack(
 				h,
 				{ gap: "1", align: "stretch", justify: "end", wrap: true },
-				Arr.map(values, (value) => badge(h, { variant: "outline", className: "text-xs" }, [value])),
+				Arr.map(values, (value) => badge(h, { variant: "outline" }, [value])),
 			)
 
 const tierDestinations = <M>(
@@ -136,58 +135,42 @@ export const anomalyConfiguration = <M>(
 		Arr.flatMap(rule.thresholds, (threshold): ReadonlyArray<string> =>
 			threshold.severity === severity ? threshold.destinationIds : [],
 		)
-	return h.div(
-		[h.Class("space-y-3")],
-		[
-			sectionHeading(h, { title: "Configuration" }),
-			card(h, [
-				cardPanel(
-					h,
-					[
-						keyValueList(
+	return panel(h, {}, [
+		panelHeader(h, { title: "Configuration" }),
+		panelBody(
+			h,
+			[
+				keyValueList(h, { className: "grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2" }, [
+					...(rule.notes
+						? [row(h, "Notes", [h.span([h.Class("whitespace-pre-wrap")], [rule.notes])])]
+						: []),
+					row(h, "Signal", [typography(h, { weight: "medium" }, ["Anomaly"])]),
+					row(h, "Services", [valueList(h, rule.serviceNames, "all")]),
+					row(h, "Environments", [valueList(h, rule.environments, "all")]),
+					row(h, "Signals", [
+						valueList(
 							h,
-							{ className: "grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2" },
-							[
-								...(rule.notes
-									? [
-											row(h, "Notes", [
-												h.span([h.Class("whitespace-pre-wrap")], [rule.notes]),
-											]),
-										]
-									: []),
-								row(h, "Signal", [typography(h, { weight: "medium" }, ["Anomaly"])]),
-								row(h, "Services", [valueList(h, rule.serviceNames, "all")]),
-								row(h, "Environments", [valueList(h, rule.environments, "all")]),
-								row(h, "Signals", [
-									valueList(
-										h,
-										Arr.map(
-											rule.anomalySignals ?? [],
-											(signal) => ANOMALY_SIGNAL_LABELS[signal],
-										),
-										"all",
-									),
-								]),
-								row(h, ALERT_SEVERITY_LABEL.warning, [
-									tierDestinations(h, tier("warning"), destinations),
-								]),
-								row(h, ALERT_SEVERITY_LABEL.critical, [
-									tierDestinations(h, tier("critical"), destinations),
-								]),
-								row(h, "Checked", [typography(h, { weight: "medium" }, ["every 1m"])]),
-								row(h, "Status", [
-									hstack(h, { gap: "2", justify: "end" }, [
-										alertStatusBadge(h, rule.enabled ? "ok" : "disabled", {
-											label: rule.enabled ? "Enabled" : "Disabled",
-										}),
-									]),
-								]),
-							],
+							Arr.map(rule.anomalySignals ?? [], (signal) => ANOMALY_SIGNAL_LABELS[signal]),
+							"all",
 						),
-					],
-					"p-5",
-				),
-			]),
-		],
-	)
+					]),
+					row(h, ALERT_SEVERITY_LABEL.warning, [
+						tierDestinations(h, tier("warning"), destinations),
+					]),
+					row(h, ALERT_SEVERITY_LABEL.critical, [
+						tierDestinations(h, tier("critical"), destinations),
+					]),
+					row(h, "Checked", [typography(h, { weight: "medium" }, ["every 1m"])]),
+					row(h, "Status", [
+						hstack(h, { gap: "2", justify: "end" }, [
+							alertStatusBadge(h, rule.enabled ? "ok" : "disabled", {
+								label: rule.enabled ? "Enabled" : "Disabled",
+							}),
+						]),
+					]),
+				]),
+			],
+			"p-5",
+		),
+	])
 }

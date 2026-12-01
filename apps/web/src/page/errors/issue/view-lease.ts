@@ -54,10 +54,9 @@ export const leaseHud = <M>(
 	return panel(
 		h,
 		{
-			className: cn(
-				"flex-row items-center gap-3 border-border-subtle bg-surface-faint px-3 py-2.5",
-				isDanger && "border-severity-error-a4",
-			),
+			tone: "faint",
+			edge: isDanger ? "crit" : "subtle",
+			className: "flex-row items-center gap-3 px-3 py-2.5",
 		},
 		[
 			h.div(
@@ -103,7 +102,7 @@ export const leaseHud = <M>(
 						[
 							h.Class(
 								cn(
-									"font-mono text-base font-semibold tabular-nums leading-none",
+									"text-base font-semibold tabular-nums leading-none",
 									isExpired
 										? "text-muted-foreground"
 										: isDanger

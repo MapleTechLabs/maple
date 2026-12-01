@@ -275,7 +275,9 @@ export const update = (model: Model, message: Message): Return =>
 			return { ...after, commands: [...commands, ...(after.commands ?? [])] }
 		},
 		GotRemoveDialogMessage: ({ message: child }) =>
-			model.isBusy ? { model } : liftRemove(model, Dialog.update(model.removeDialog, child)),
+			model.isBusy && Dialog.isDismissal(child)
+				? { model }
+				: liftRemove(model, Dialog.update(model.removeDialog, child)),
 		ClickedConfirmRemove: () =>
 			model.removing === null || model.isBusy
 				? { model }

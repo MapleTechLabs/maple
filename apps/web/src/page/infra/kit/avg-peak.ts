@@ -22,7 +22,7 @@ export const avgPeak = <M>(
 	h.span(
 		[
 			...(trigger ?? [h.DataAttribute("base-ui-tooltip-trigger", "")]),
-			h.Class("cursor-default font-mono text-2xs tabular-nums text-foreground"),
+			h.Class("cursor-default text-2xs tabular-nums text-foreground"),
 			h.DataAttribute("slot", "tooltip-trigger"),
 		],
 		[
@@ -35,7 +35,7 @@ export const avgPeak = <M>(
 export const avgPeakContent = <M>(h: HtmlBuilder<M>, options: AvgPeakOptions): Html =>
 	vstack(h, { gap: "1.5", className: "py-0.5" }, [
 		h.div(
-			[h.Class("grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 font-mono tabular-nums")],
+			[h.Class("grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 tabular-nums")],
 			[
 				typography(h, { tone: "muted" }, ["Average"]),
 				h.span([h.Class("text-right")], [options.format(options.avg)]),

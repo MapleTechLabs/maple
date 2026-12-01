@@ -26,6 +26,7 @@ import { statusDot } from "@maple/views/ui/status-dot"
 import { table, tableBody, tableCell, tableHeader, tableRow } from "@maple/views/ui/table"
 import { docsLink } from "../../kit/signal-empty-state"
 import { statRail, statRailLoading } from "../../kit/stat-rail"
+import { dataTableEmpty } from "../../kit/data-table"
 import { windowSeconds } from "./derive"
 import {
 	apiKpis,
@@ -535,12 +536,9 @@ const endpointsTable = (
 							tableRow(
 								h,
 								[
-									tableCell(
-										h,
-										["No endpoints match these filters"],
-										"py-8 text-center text-xs text-muted-foreground",
-										[h.Attribute("colspan", String(COLUMN_COUNT))],
-									),
+									tableCell(h, [endpointsFilteredEmpty(h)], "p-0", [
+										h.Attribute("colspan", String(COLUMN_COUNT)),
+									]),
 								],
 								"hover:bg-transparent active:bg-transparent",
 							),
@@ -552,6 +550,11 @@ const endpointsTable = (
 		]),
 	])
 }
+
+const endpointsFilteredEmpty = (h: H): Html =>
+	dataTableEmpty(h, ["No endpoints match these filters"], {
+		onClear: Message.ClickedClearEndpointFilters(),
+	})
 
 const loadingState = (h: H): Html =>
 	vstack(h, { gap: "3" }, [

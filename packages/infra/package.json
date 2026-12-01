@@ -5,6 +5,7 @@
 	"sideEffects": false,
 	"exports": {
 		"./acm": "./src/aws/acm-dns-validation.ts",
+		"./ai-routes": "./src/cloudflare/ai-routes.ts",
 		"./aws": "./src/aws/index.ts",
 		"./cached-recoverable": "./src/cloudflare/cached-recoverable.ts",
 		"./cloudflare": "./src/cloudflare/index.ts",

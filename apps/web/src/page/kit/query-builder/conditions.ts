@@ -62,7 +62,7 @@ export const conditionRowsOf = (
 	Option.orElse(keptRowsOf(model, query), () => parseConditionRows(query.whereClause, query.dataSource))
 
 /** A fresh parse renumbers the rows: drop the query's rows, pickers, drills and operator selects. */
-export const withoutBuilderState = (model: Model, queryId: string): Model => {
+const withoutBuilderState = (model: Model, queryId: string): Model => {
 	const pickerPrefix = `cond-${queryId}-`
 	return {
 		...model,
@@ -315,7 +315,7 @@ export const fieldStep = (
  * Whether a row holds several values: "is" only where the engine ORs (attribute filters),
  * "is not" as AND-ed excludes except on product events, whose excludes replace each other.
  */
-export const holdsManyValues = (row: Pick<ConditionRow, "key" | "operator">, query: QueryDraft): boolean =>
+const holdsManyValues = (row: Pick<ConditionRow, "key" | "operator">, query: QueryDraft): boolean =>
 	isAnyOf(row.operator)
 		? canMatchAnyOf(fieldOf(row.key, query.dataSource), query.dataSource)
 		: isNoneOf(row.operator) && query.dataSource !== "product_events"

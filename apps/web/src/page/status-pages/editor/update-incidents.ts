@@ -11,7 +11,7 @@ import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { AsyncData } from "foldkit"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { PageContext } from "../../contract"
-import { componentStatus, isOpenIncident, STATUSES_OF_KIND } from "../shared/derive"
+import { closingStatus, componentStatus, isOpenIncident } from "../shared/derive"
 import * as Dialog from "@maple/views/ui/dialog"
 import {
 	CreateIncident,
@@ -37,6 +37,7 @@ import {
 	type UpdateForm,
 	updateFormFor,
 	updatePayload,
+	updateStatusIssue,
 } from "../shared/form"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -261,6 +262,18 @@ export const selectIncident = (model: Model, incidentId: StatusPageIncidentId): 
 		? { model: { ...model, panel: { _tag: "Incident", incidentId } } }
 		: { model }
 
+/** The next status along, or the closing one when the API would refuse it (maintenance past its window). */
+const allowedUpdateForm = (
+	incident: V2StatusPageIncident,
+	isResolving: boolean,
+	nowMs: number,
+): UpdateForm => {
+	const form = updateFormFor(incident, isResolving)
+	return updateStatusIssue(incident, form.status, nowMs) === null
+		? form
+		: { ...form, status: closingStatus(incident.kind) }
+}
+
 /** The Post update dialog on its write step: the next status along, or the closing one for Resolve. */
 export const openUpdate = (model: Model, incidentId: StatusPageIncidentId, isResolving: boolean): Return => {
 	const incident = Option.getOrUndefined(Arr.findFirst(incidentsOf(model), (row) => row.id === incidentId))
@@ -270,7 +283,10 @@ export const openUpdate = (model: Model, incidentId: StatusPageIncidentId, isRes
 				{
 					...model,
 					panel: { _tag: "Incident", incidentId },
-					updateForm: { _tag: "Writing", form: updateFormFor(incident, isResolving) },
+					updateForm: {
+						_tag: "Writing",
+						form: allowedUpdateForm(incident, isResolving, nowOf(model)),
+					},
 				},
 				Dialog.open(model.updateDialog),
 			)
@@ -283,10 +299,13 @@ export const changeUpdate = (model: Model, field: "status" | "body" | "endedAt",
 	const withForm = (form: UpdateForm): Return => ({ model: { ...model, updateForm: { ...state, form } } })
 	if (field === "body") return withForm({ ...state.form, body: value })
 	if (field === "endedAt") return withClock(withForm({ ...state.form, endedAt: value }))
-	const allowed: ReadonlyArray<string> = STATUSES_OF_KIND[state.form.kind]
+	const incident = Arr.findFirst(incidentsOf(model), (row) => row.id === state.form.incidentId)
 	return Option.match(decodeStatus(value), {
 		onNone: () => ({ model }),
-		onSome: (status) => (allowed.includes(status) ? withForm({ ...state.form, status }) : { model }),
+		onSome: (status) =>
+			Option.isSome(incident) && updateStatusIssue(incident.value, status, nowOf(model)) === null
+				? withForm({ ...state.form, status })
+				: { model },
 	})
 }
 
@@ -507,7 +526,7 @@ export const deleteIncidentDialog = (model: Model, step: ReturnType<typeof Dialo
 }
 
 export const askDeleteIncident = (model: Model, incidentId: StatusPageIncidentId): Return =>
-	Arr.some(incidentsOf(model), (incident) => incident.id === incidentId)
+	!model.isDeletingIncident && Arr.some(incidentsOf(model), (incident) => incident.id === incidentId)
 		? deleteIncidentDialog(
 				{ ...model, confirmDeleteIncidentId: incidentId },
 				Dialog.open(model.deleteIncidentDialog),
@@ -524,13 +543,13 @@ export const confirmDeleteIncident = (model: Model): Return => {
 /** A deleted incident leaves the page: its panel closes and the list is read again. */
 export const deletedIncident = (
 	model: Model,
+	removedId: StatusPageIncidentId,
 	result: Result.Result<void, LoadFailure>,
 	context: PageContext,
 ): Return => {
 	const settled = { ...model, isDeletingIncident: false }
 	return Result.match(result, {
 		onSuccess: (): Return => {
-			const removedId = model.confirmDeleteIncidentId
 			const removed = Arr.findFirst(incidentsOf(model), (row) => row.id === removedId)
 			const closed = deleteIncidentDialog(settled, Dialog.close(settled.deleteIncidentDialog))
 			const isShown =

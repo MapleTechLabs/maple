@@ -237,7 +237,8 @@ const filterChipRail = (h: H, model: Model): ReadonlyArray<Html> => {
 				{
 					tone: "muted",
 					isMono: true,
-					className: "ml-1 text-3xs",
+					size: "3xs",
+					className: "ml-1",
 					onClick: Message.ClickedClearFilters(),
 				},
 				["Clear all"],
@@ -327,6 +328,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					),
 				]
 	const hero = pageHeroParts(h, {
+		kind: "Database",
 		title: model.dbName,
 		description: "Branch-level health, live from PlanetScale.",
 		meta:
@@ -360,7 +362,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						dashboardPage(
 							h,
 							{
-								gap: "lg",
+								gap: "md",
 								filters: planetscaleSidebar(
 									h,
 									model,

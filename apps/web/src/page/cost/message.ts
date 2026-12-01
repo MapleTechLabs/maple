@@ -2,6 +2,7 @@ import {
 	CostBreakdownResponse,
 	CostBreakdownRow,
 	CostBreakdownSortBy,
+	CostServiceLinkListResponse,
 	CostSourcesResponse,
 	CostTimeseriesResponse,
 	CostTotalsResponse,
@@ -36,6 +37,7 @@ import { COST_GROUP_BYS } from "../../route/search"
 import { perDimension } from "./derive"
 import * as FeatureRequest from "../kit/feature-request"
 import * as TimeRangePicker from "../kit/time-range-picker"
+import * as LinkDialog from "./link-dialog"
 import { CredentialProvider } from "./providers"
 
 /** A read's answer; `key` is what it was requested under, so a stale one is dropped. */
@@ -74,7 +76,8 @@ export const Message = defineMessageUnion({
 	ClickedClearFilters: {},
 	GotTimePickerMessage: { message: TimeRangePicker.Message },
 	GotChartMessage: { message: Chart.Message },
-	CompletedReadGrants: { grants: Schema.Array(Policy.PermissionName) },
+	/** `null`: the session could not be read, so the grants are still unknown. */
+	CompletedReadGrants: { grants: Schema.NullOr(Schema.Array(Policy.PermissionName)) },
 	/** Opens the add-source dialog on the providers. */
 	ClickedAddSource: {},
 	ChangedProviderSearch: { value: Schema.String },
@@ -133,6 +136,10 @@ export const Message = defineMessageUnion({
 	CompletedRemoveVercel: { result: Schema.Result(VercelCostSourceRemoved, LoadFailure) },
 	CompletedRemovePlanetScale: { result: Schema.Result(PlanetScaleCostSourceRemoved, LoadFailure) },
 	CompletedRemoveGcp: { result: Schema.Result(GcpCostSourceRemoved, LoadFailure) },
+	CompletedLoadServiceLinks: { result: Schema.Result(CostServiceLinkListResponse, LoadFailure) },
+	/** A table row's link action: opens the dialog on the row. */
+	ClickedLinkRow: { target: LinkDialog.LinkTarget },
+	GotLinkDialogMessage: { message: LinkDialog.Message },
 	...ChartEnvMessages,
 })
 export type Message = typeof Message.Type

@@ -2,6 +2,9 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder, KeyboardModifiers, TextareaAttribute } from "foldkit/html"
 import { Array as Arr, Option, String as Str } from "effect"
 
+// `CodeEditor`: a textarea with syntax colouring drawn under it and an optional suggestion list
+// (the where-clause and query editors).
+
 /** A coloured run of an editor's text: `start` is its offset, `className` its colour (none is plain). */
 export type CodeToken = Readonly<{ text: string; start: number; className?: string }>
 
@@ -44,8 +47,8 @@ export type CodeEditorOptions<M> = Readonly<{
 const SURFACE = "whitespace-pre-wrap break-words rounded-sm border px-2 py-1.5 leading-5"
 const ERROR_MARK = "underline decoration-wavy decoration-destructive underline-offset-4"
 
-export const suggestionListId = (id: string): string => `${id}-suggestions`
-export const suggestionId = (id: string, index: number): string => `${id}-suggestion-${index}`
+const suggestionListId = (id: string): string => `${id}-suggestions`
+const suggestionId = (id: string, index: number): string => `${id}-suggestion-${index}`
 
 /** The tokens cut at the error's edges, so the marked span is its own runs. */
 const marked = (

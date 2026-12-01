@@ -74,6 +74,8 @@ jobs:
                         - 'lib/**'
                         - 'scripts/**'
                         - 'skills/**'
+                        # TLA+ models; tla:check runs them in the quality shard.
+                        - 'specs/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
                         - 'apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json'
@@ -282,6 +284,16 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run ui:patterns:check
 
+                  # The maple/* copy rules that read page states, run on planted fixtures.
+                  - name: Test dashboard state copy lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts
+
+                  # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code) on planted files.
+                  - name: Test Effect convention lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/effect-rules.test.ts
+
                   # oxlint reads no CSS: raw colours in dashboard stylesheets belong in tokens.css.
                   - name: Validate dashboard CSS colours
                     if: ${{ matrix.shard == 'quality' }}
@@ -302,6 +314,11 @@ jobs:
                   - name: Find unused files and dependencies
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip
+
+                  # Each specs/tla config must give the verdict its `Expect:` line names.
+                  - name: Model-check the TLA+ specs
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun run tla:check
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
@@ -506,6 +523,7 @@ jobs:
                   src/services/warehouse/slo-parity.clickhouse.e2e.test.ts
                   src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
                   src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
+                  src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
                   src/services/users/users-groups.clickhouse.e2e.test.ts
 
             # The fingerprint the error views compute, against the TS mirror every
@@ -593,7 +611,7 @@ jobs:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
               run: |
-                  for file in tenant-isolation scoped-delete ai-evaluations local-service-map-rollup checkpoint-merge-freeze local-store-traces-rekey local-query-guard local-query-guard.fuzz funnel-scenarios retention-scenarios person-properties users-identity histogram-metrics exponential-histogram-metrics metric-distribution-exemplars release-verification profile-sample-types audit-trail-action-family profile-hotspots service-usage-profiles search-traces-filters cloud-resources traces-numeric-aggregation search-console-reads ingest-rule-preview service-identity trace-facets-rollup-retention local-store-trace-index-retention self-managed-retention-sorting-key; do
+                  for file in tenant-isolation scoped-delete ai-evaluations local-service-map-rollup checkpoint-merge-freeze local-store-traces-rekey local-query-guard local-query-guard.fuzz funnel-scenarios retention-scenarios person-properties users-identity histogram-metrics exponential-histogram-metrics metric-distribution-exemplars release-verification profile-sample-types audit-trail-action-family profile-hotspots service-usage-profiles search-traces-filters cloud-resources traces-numeric-aggregation search-console-reads ingest-rule-preview service-identity cost-service-links span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention local-store-trace-index-retention self-managed-retention-sorting-key; do
                       bun test --timeout 30000 "test/$file.test.ts"
                   done
 

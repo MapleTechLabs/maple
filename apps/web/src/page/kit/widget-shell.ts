@@ -147,11 +147,7 @@ export const widgetShell = <M>(h: HtmlBuilder<M>, options: WidgetShellOptions, c
 							? []
 							: [
 									h.div(
-										[
-											h.Class(
-												"ml-auto shrink-0 font-mono font-semibold text-xs tabular-nums",
-											),
-										],
+										[h.Class("ml-auto shrink-0 font-semibold text-xs tabular-nums")],
 										[options.headerValue],
 									),
 								]),

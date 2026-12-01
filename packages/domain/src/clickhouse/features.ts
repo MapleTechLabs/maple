@@ -12,7 +12,7 @@ import { Schema, String as Str } from "effect"
 export const ClickHouseSchemaFeatureId = Schema.String.pipe(
 	Schema.brand("@maple/domain/ClickHouseSchemaFeatureId"),
 )
-export type ClickHouseSchemaFeatureId = Schema.Schema.Type<typeof ClickHouseSchemaFeatureId>
+export type ClickHouseSchemaFeatureId = typeof ClickHouseSchemaFeatureId.Type
 
 export interface ClickHouseSchemaFeature {
 	readonly id: ClickHouseSchemaFeatureId

@@ -68,6 +68,8 @@ export type ViewInputs = Readonly<{
 	isDisabled?: boolean
 	/** `<SelectPositioner alignItemWithTrigger={false}>`: the popup opens below the trigger. */
 	alignItemWithTrigger?: boolean
+	/** `<SelectValue placeholder>`: shown while no listed option matches the value. */
+	placeholder?: string
 }>
 
 /** The popup sits over the trigger (`data-side="none"`), unless the caller anchors it below. */
@@ -336,9 +338,18 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 		[
 			...(inputs.leading ?? []),
 			h.span(
-				[h.Class(selectValueStyles), h.DataAttribute("slot", "select-value")],
+				[
+					h.Class(selectValueStyles),
+					...(inputs.renderValue === undefined && Option.isNone(selected)
+						? [h.DataAttribute("placeholder", "")]
+						: []),
+					h.DataAttribute("slot", "select-value"),
+				],
 				inputs.renderValue?.(model.value) ??
-					Option.match(selected, { onNone: () => [""], onSome: (item) => [item.label] }),
+					Option.match(selected, {
+						onNone: () => [inputs.placeholder ?? ""],
+						onSome: (item) => [item.label],
+					}),
 			),
 			h.span(
 				[

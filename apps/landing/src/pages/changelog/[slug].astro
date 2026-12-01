@@ -56,9 +56,9 @@ const jsonLd = {
     ...(canonicalUrl ? { mainEntityOfPage: canonicalUrl } : undefined),
 };
 
-const key = "font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted";
+const key = "font-mono text-[10px] uppercase tracking-overline text-fg-muted";
 const backLink =
-    "inline-flex items-center gap-1.5 font-mono text-xs text-fg-muted transition-colors hover:text-primary";
+    "inline-flex items-center gap-1.5 font-mono text-xs text-fg-muted hover:text-primary";
 ---
 
 <Layout title={pageTitle} description={description} image={cover} ogType="article" alternates={["en"]} mdHref={`/changelog/${release.id}.md`}>
@@ -86,7 +86,7 @@ const backLink =
                     class="grid grid-cols-1 gap-px border border-border bg-border sm:grid-cols-2 lg:ml-[calc(var(--cl-gutter)+3rem)] lg:max-w-[680px]"
                 >
                     {older ? (
-                        <a href={`/changelog/${older.id}`} class="group bg-bg px-4 py-4 transition-colors hover:bg-bg-elevated md:px-5">
+                        <a href={`/changelog/${older.id}`} class="group bg-bg px-4 py-4 hover:bg-bg-elevated md:px-5">
                             <span class={key}>← older</span>
                             <span class="mt-1.5 block text-[13px] font-medium text-foreground group-hover:text-primary">
                                 {older.data.title}
@@ -99,7 +99,7 @@ const backLink =
                         </span>
                     )}
                     {newer ? (
-                        <a href={`/changelog/${newer.id}`} class="group bg-bg px-4 py-4 transition-colors hover:bg-bg-elevated sm:text-right md:px-5">
+                        <a href={`/changelog/${newer.id}`} class="group bg-bg px-4 py-4 hover:bg-bg-elevated sm:text-right md:px-5">
                             <span class={key}>newer →</span>
                             <span class="mt-1.5 block text-[13px] font-medium text-foreground group-hover:text-primary">
                                 {newer.data.title}

@@ -108,15 +108,20 @@ export const filteredEmpty = <M>(
 /** Presence still loading: the empty state's frame in skeleton, so no copy paints and then flips. */
 export const presenceLoading = <M>(h: HtmlBuilder<M>, className?: string): Html =>
 	h.div(
-		[h.AriaBusy(true), h.AriaLabel("Loading"), h.DataAttribute("slot", "presence-loading")],
+		[
+			h.Role("status"),
+			h.AriaBusy(true),
+			h.AriaLabel("Loading"),
+			h.DataAttribute("slot", "presence-loading"),
+		],
 		[
 			empty(
 				h,
 				[
 					emptyHeader(h, [
-						skeleton(h, "size-10 rounded-md"),
-						skeleton(h, "h-5 w-40"),
-						skeleton(h, "h-4 w-64"),
+						skeleton(h, "mb-6 size-9 rounded-md"),
+						skeleton(h, "h-7 w-40"),
+						skeleton(h, "mt-1 h-5 w-64"),
 					]),
 				],
 				className,

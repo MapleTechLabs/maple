@@ -184,10 +184,21 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 }
 
 /**
- * Raw hex per HTTP method — the single source of truth for method colors.
- * Chart series, badges, and the mobile app all derive from these values.
+ * Raw hex per HTTP method for badge fills under white labels (each clears 4.5:1).
+ * Badges and the mobile app derive from these; chart lines use `HTTP_METHOD_SERIES_HEX`.
  */
 export const HTTP_METHOD_HEX: Record<string, string> = {
+	GET: "#096ACB",
+	POST: "#B74D00",
+	PUT: "#11813C",
+	PATCH: "#776959",
+	DELETE: "#C22823",
+	HEAD: "#776959",
+	OPTIONS: "#5A5248",
+} satisfies Record<string, string>
+
+/** The same hues, brighter, for chart series: they must clear 3:1 on the dark canvas too. */
+export const HTTP_METHOD_SERIES_HEX: Record<string, string> = {
 	GET: "#4A9EFF",
 	POST: "#E8872B",
 	PUT: "#4AA865",

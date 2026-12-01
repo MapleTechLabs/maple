@@ -37,11 +37,11 @@ const workloadRows = [
 <section class="bg-bg-deep">
 	<div class="shell py-14 md:py-20">
 		<div class="mb-10 max-w-2xl md:mb-14">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 				{m.page_k8s_views_eyebrow()}
 			</p>
 			<h2
-				class="mt-4 font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+				class="mt-4 font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 			>
 				{m.page_k8s_views_title()}
 			</h2>
@@ -194,7 +194,6 @@ const workloadRows = [
 	}
 	.k8s-mini-table tbody tr {
 		border-bottom: 1px solid color-mix(in oklab, var(--border) 40%, transparent);
-		transition: background 200ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
 	.k8s-mini-table tbody tr:last-child {
 		border-bottom: none;

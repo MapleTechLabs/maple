@@ -118,7 +118,7 @@ export const renderCallbackPage = (params: {
         --border: oklch(0.92 0.004 286.32);
         --primary: oklch(0.66 0.16 59);
         --primary-foreground: oklch(0.21 0.008 67);
-        --destructive: oklch(0.577 0.245 27.325);
+        --destructive: oklch(0.555 0.205 26);
         --success: oklch(0.508 0.118 165.612);
       }
       @media (prefers-color-scheme: dark) {

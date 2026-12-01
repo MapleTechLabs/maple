@@ -32,6 +32,7 @@ import {
 	initKitSelect,
 	kitAutocomplete,
 	kitCombobox,
+	kitMoreControls,
 	kitComboboxChips,
 	kitSelect,
 } from "../../kit/pickers"
@@ -498,6 +499,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 			kitSection(h, "Select, combobox, autocomplete (closed)", pickers(model, h)),
 			kitSection(h, "OTP field and label", [otpField(model, h)]),
 			kitSection(h, "Color picker", [colorPickers(model, h)]),
+			kitSection(h, "More controls", kitMoreControls(h, Message.ClickedClearSearch())),
 		],
 	)
 

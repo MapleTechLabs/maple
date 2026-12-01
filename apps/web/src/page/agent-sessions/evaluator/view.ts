@@ -128,7 +128,6 @@ const breakdownTable = (h: H, rows: ReadonlyArray<AiEvaluationBreakdownRow>): Ht
 								h,
 								{
 									size: "xs",
-									mono: true,
 									numeric: true,
 									align: "right",
 									tone: "foreground",
@@ -140,7 +139,6 @@ const breakdownTable = (h: H, rows: ReadonlyArray<AiEvaluationBreakdownRow>): Ht
 								h,
 								{
 									size: "xs",
-									mono: true,
 									numeric: true,
 									align: "right",
 									tone: passRateTone(row),
@@ -152,7 +150,6 @@ const breakdownTable = (h: H, rows: ReadonlyArray<AiEvaluationBreakdownRow>): Ht
 								h,
 								{
 									size: "xs",
-									mono: true,
 									numeric: true,
 									align: "right",
 									tone: "muted",

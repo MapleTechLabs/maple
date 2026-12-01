@@ -126,6 +126,8 @@ describe("dashboards list", () => {
 			given(loaded({}, [])),
 			expectView(text("No dashboards yet")).toExist(),
 			expectView(role("button", { name: "Create blank dashboard" })).toExist(),
+			// The first-run state offers create; the header holds no second one.
+			expectView(role("button", { name: "Create dashboard" })).not.toExist(),
 		)
 	})
 
@@ -148,7 +150,7 @@ describe("dashboards list", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(model),
-			expectView(text("No dashboard matches “zzz”")).toExist(),
+			expectView(text('No dashboards match "zzz"')).toExist(),
 			expectView(role("button", { name: "Clear search" })).toExist(),
 		)
 	})

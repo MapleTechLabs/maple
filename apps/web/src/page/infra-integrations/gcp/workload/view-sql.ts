@@ -143,7 +143,7 @@ const statementRow = (
 				[h.Class("hidden w-28 items-center gap-2 md:flex")],
 				[
 					meter(h, { value: row.executionShare, tone: "neutral", className: "w-14" }),
-					typography(h, { size: "2xs", tone: "soft", mono: true, numeric: true }, [
+					typography(h, { size: "2xs", tone: "soft", numeric: true }, [
 						formatPercent(row.executionShare),
 					]),
 				],
@@ -160,7 +160,7 @@ const statementRow = (
 }
 
 const notice = (h: H, text: string): Html =>
-	emptyMessage(h, { dashed: true, className: "bg-surface-faint px-3 py-4 text-xs" }, [text])
+	emptyMessage(h, { dashed: true, fill: "faint", size: "xs", className: "px-3 py-4" }, [text])
 
 export type TopQueriesInputs = Readonly<{
 	slot: AsyncData.AsyncData<ReadonlyArray<Statement>, LoadFailure>
@@ -255,7 +255,6 @@ export const figure = (h: H, value: string, caption: string, className?: string)
 							size: "sm",
 							tone: "foreground",
 							weight: "semibold",
-							mono: true,
 							numeric: true,
 						}),
 						className,

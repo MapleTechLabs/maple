@@ -16,11 +16,10 @@ import {
 import { filterChipItem } from "@maple/views/ui/filter-chip"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { stripClass } from "@maple/views/ui/rule"
-import { heading } from "@maple/views/ui/heading"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { icon } from "@maple/views/ui/icon"
-import { panel, panelHeader } from "@maple/views/ui/panel"
+import { panel, panelHeader, panelTitle } from "@maple/views/ui/panel"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { statusDot } from "@maple/views/ui/status-dot"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
@@ -68,12 +67,12 @@ const workloads = (h: H, model: Model, className: string): Html => {
 	)
 	const manyProjects =
 		new Set(Arr.map(all, (row) => gcpWorkloadProject(row.service, row.workload.keys))).size > 1
-	return panel(h, { className: cn("@container border-border-subtle", className) }, [
+	return panel(h, { edge: "subtle", className: cn("@container", className) }, [
 		panelHeader(h, {
 			className: "gap-2 border-border-subtle pr-2.5",
 			children: [
 				hstack(h, { gap: "3", align: "baseline", shrink: true, grow: true }, [
-					heading(h, { level: 3, variant: "section" }, ["Workloads"]),
+					panelTitle(h, ["Workloads"]),
 					typography(h, { size: "2xs", tone: "muted", truncate: true }, ["last 24h"]),
 				]),
 				...(services.length > 1
@@ -220,10 +219,10 @@ const resources = (h: H, model: Model, className: string): Html => {
 						Order.mapInput(Order.Number, (type: { readonly count: number }) => type.count),
 					),
 				)
-	return panel(h, { className: cn("h-fit border-border-subtle", className) }, [
+	return panel(h, { edge: "subtle", className: cn("h-fit", className) }, [
 		panelHeader(h, {
 			className: "border-border-subtle",
-			children: [heading(h, { level: 3, variant: "section" }, ["Resources"])],
+			title: "Resources",
 			action: typography(h, { size: "2xs", tone: "muted" }, ["listed hourly"]),
 		}),
 		types.length === 0
@@ -289,9 +288,8 @@ const resources = (h: H, model: Model, className: string): Html => {
 								h,
 								{
 									href: hrefOf(AppRoute.InfraGcp({ search: { tab: GCP_RESOURCES_TAB } })),
-									tone: "inherit",
-									className:
-										"shrink-0 text-foreground hover:text-primary active:text-primary",
+									tone: "foreground",
+									className: "shrink-0",
 								},
 								[
 									types.length > TYPES_SHOWN

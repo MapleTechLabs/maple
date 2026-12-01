@@ -2,6 +2,8 @@ import { cn } from "@maple/ui/lib/utils"
 import { inlineCodeChipStyles, inlineCodePlainStyles, inlineCodeStyles } from "./inline-code.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
+// `InlineCode`: inline monospace for identifiers and commands inside prose, as a chip or plain.
+
 export const inlineCodeClassName = (variant: "chip" | "plain", className?: string): string =>
 	cn(inlineCodeStyles, variant === "chip" ? inlineCodeChipStyles : inlineCodePlainStyles, className)
 

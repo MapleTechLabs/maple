@@ -26,7 +26,8 @@ import { Clock, Effect, Option, Result, Schema, String as Str } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
-import { applyIssueReopen, issueReopenFor } from "@maple/backend/services/errors/issue-reopen"
+import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
+import { applyIssueReopen } from "@maple/backend/services/errors/issue-reopen"
 
 /**
  * PlanetScale webhook event handling: signature verification, payload decode,
@@ -56,7 +57,7 @@ export const PlanetScaleWebhookPayload = Schema.Struct({
 	database: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	resource: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 })
-export type PlanetScaleWebhookPayload = Schema.Schema.Type<typeof PlanetScaleWebhookPayload>
+export type PlanetScaleWebhookPayload = typeof PlanetScaleWebhookPayload.Type
 
 export const decodePlanetScaleWebhookPayload = Schema.decodeUnknownEffect(
 	Schema.fromJsonString(PlanetScaleWebhookPayload),
@@ -739,10 +740,8 @@ export const upsertPlanetScaleIssue: (
 						Effect.gen(function* () {
 							const issueId = prior.id
 							// A wontfix issue with an active or indefinite snooze stays untouched.
-							const snoozeActive =
-								prior.workflowState === "wontfix" &&
-								(prior.snoozeUntil == null || prior.snoozeUntil > input.timestamp)
-							if (snoozeActive) return { issueId, action: "skipped" as const }
+							if (snoozeHolds(prior, input.timestamp))
+								return { issueId, action: "skipped" as const }
 
 							yield* db.run(
 								PG.update(ErrorIssues)

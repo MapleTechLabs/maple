@@ -165,6 +165,7 @@ const toTimePicker = (message: TimeRangePicker.Message) => Message.GotTimePicker
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const service = serviceOf(model)
 	const hero = pageHeroParts(h, {
+		kind: "Service",
 		title: titleOf(model),
 		description: "Resource usage for this Railway service, summed across its replicas.",
 		meta:
@@ -182,7 +183,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			dashboardPage(
 				h,
 				{
-					gap: "lg",
+					gap: "md",
 					titleContent: hero.title,
 					actions: timeControls(h, {
 						search: model.search,

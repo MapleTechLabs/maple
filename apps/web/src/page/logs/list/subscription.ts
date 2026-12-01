@@ -2,12 +2,11 @@ import { resolveRefreshIntervalSeconds } from "../../../route/dashboard-controls
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { Duration, Option, Schema, Stream } from "effect"
 import { Dom, Subscription } from "foldkit"
-import * as LogsStream from "@maple/views/ui/logs/logs-stream"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import type { PageSubscriptionInput } from "../../contract"
 import { searchPreset } from "../../kit/time-controls"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { isInspectingOf } from "./derive"
 import { DEFAULT_PRESET } from "./update"
 import { pollTicks } from "../../../data/poll"
 
@@ -41,11 +40,11 @@ export const subscriptions = Subscription.make<Input, Message>()((entry) => ({
 	navigationKeys: entry(
 		{ hasRows: Schema.Boolean },
 		{
-			modelToDependencies: ({ model }) => ({ hasRows: model.stream.rows.length > 0 }),
+			modelToDependencies: ({ model }) => ({ hasRows: LogsExplorer.hasRows(model.explorer) }),
 			dependenciesToStream: ({ hasRows }) =>
 				hasRows
-					? Stream.map(LogsStream.navigationKeys, (message) =>
-							Message.GotStreamMessage({ message }),
+					? Stream.map(LogsExplorer.navigationKeys, (message) =>
+							Message.GotExplorerMessage({ message }),
 						)
 					: Stream.empty,
 		},
@@ -59,7 +58,8 @@ export const subscriptions = Subscription.make<Input, Message>()((entry) => ({
 		{
 			modelToDependencies: ({ model }) => ({
 				intervalSeconds:
-					isInspectingOf(model) || searchPreset(model.search, DEFAULT_PRESET) === undefined
+					LogsExplorer.isInspectingOf(model.explorer) ||
+					searchPreset(model.search, DEFAULT_PRESET) === undefined
 						? 0
 						: resolveRefreshIntervalSeconds(model.search.refresh, undefined),
 			}),

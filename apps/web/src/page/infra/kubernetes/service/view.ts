@@ -24,7 +24,9 @@ import { dashboardPage } from "../../../kit/dashboard-page"
 import * as Frame from "../../../kit/time-frame"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { chartLoading } from "@maple/views/ui/chart-state"
-import { pageHero } from "../../kit/page-parts"
+import { detailTitle } from "../../../kit/detail-header"
+import { heading } from "@maple/views/ui/heading"
+import { pageDescription } from "@maple/views/ui/page-layout"
 import { docsLink } from "../../../kit/signal-empty-state"
 import { sectionHeading } from "../../../kit/section-heading"
 import { kubernetesViewTabs } from "../../../kit/view-tabs"
@@ -117,7 +119,7 @@ const podsSection = (
 			sectionHeading(h, {
 				title: "The pods behind this service",
 				hint: "worst first, by peak saturation",
-				actions: typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true }, [
+				actions: typography(h, { size: "2xs", tone: "muted", numeric: true }, [
 					totalPods > pods.length
 						? `Top ${pods.length} of ${formatNumber(totalPods)}`
 						: countLabel(totalPods, "pod"),
@@ -226,15 +228,27 @@ const lensBody = (h: H, model: Model, serviceName: string, inputs: PageViewInput
 							workloadMeta(h, model, serviceName, workload),
 						],
 					)
-				: pageHero(h, {
-						title: evidenceMissing
-							? `${serviceName}: evidence incomplete.`
-							: lensHeadline(verdict, serviceName),
-						description: evidenceMissing
-							? "The pod list or the CPU series failed to load, so this page can't say whether Kubernetes is involved. The charts below show what did arrive."
-							: lensSubhead(verdict),
-						meta: workload === null ? undefined : [workloadMeta(h, model, serviceName, workload)],
-					}),
+				: h.header(
+						[h.Class("space-y-3")],
+						[
+							// The page title names the service; the verdict is this page's first section.
+							heading(h, { level: 2, variant: "title" }, [
+								evidenceMissing
+									? `${serviceName}: evidence incomplete.`
+									: lensHeadline(verdict, serviceName),
+							]),
+							pageDescription(
+								h,
+								[
+									evidenceMissing
+										? "The pod list or the CPU series failed to load, so this page can't say whether Kubernetes is involved. The charts below show what did arrive."
+										: lensSubhead(verdict),
+								],
+								"max-w-2xl text-sm",
+							),
+							...(workload === null ? [] : [workloadMeta(h, model, serviceName, workload)]),
+						],
+					),
 			...(workload === null && !isLoading
 				? [noWorkload(h, serviceName)]
 				: [
@@ -356,6 +370,12 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			dashboardPage(
 				h,
 				{
+					title: "Kubernetes",
+					description: "One service beside the nodes and pods it runs on, to tell its own faults from the cluster's.",
+					titleContent:
+						model.serviceName === null
+							? undefined
+							: detailTitle(h, { kind: ["Service"], title: [model.serviceName] }),
 					actions: Frame.controls(
 						h,
 						model.frame,

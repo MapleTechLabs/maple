@@ -8,7 +8,7 @@ import { modifyFields } from "foldkit/struct"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
 
 /**
- * Base UI `RadioGroup`: the checked value. The checked radio is the group's tab stop; arrow keys
+ * `RadioGroup`: one choice from a short visible list, the checked radio its tab stop. Arrow keys
  * move to the next enabled radio and check it, as a native radio group does.
  */
 

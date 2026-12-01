@@ -13,14 +13,17 @@ import {
 	levelMeterStyles,
 	meterFillStyles,
 	meterFillUntonedStyles,
+	meterCornerStyles,
 	meterStyles,
+	meterToneTrackStyles,
 	segmentedBarSegmentStyles,
 	segmentedBarStyles,
 } from "./meter.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 
-// Meter, SegmentedBar, BackdropBar and LevelMeter.
+// Horizontal bars for a share of a whole: a single `meter`, a `segmentedBar` of parts, a
+// `backdropBar` behind a row, and a stepped `levelMeter`.
 
 /** Width for a fraction: clamped to 0..1, and a non-zero value is never thinner than `minVisible`%. */
 const widthPercent = (fraction: number, minVisible: number): number =>
@@ -31,6 +34,9 @@ export interface MeterOptions {
 	readonly max?: number
 	readonly minVisible?: number
 	readonly tone?: Tone
+	/** The track: the `surface-strong` wash, the solid `muted` grey, or the tone's own wash. */
+	readonly track?: "default" | "muted" | "tone"
+	readonly corners?: keyof typeof meterCornerStyles
 	readonly fillClassName?: string
 	readonly className?: string
 	/** Accessible name; the bar is decorative without one. */
@@ -43,7 +49,15 @@ export const meter = <M>(h: HtmlBuilder<M>, options: MeterOptions): Html => {
 	const label = options.label
 	return h.div(
 		[
-			h.Class(cn(meterStyles, options.className)),
+			h.Class(
+				cn(
+					meterStyles,
+					options.track === "muted" && "bg-muted",
+					options.track === "tone" && meterToneTrackStyles[options.tone ?? "neutral"],
+					meterCornerStyles[options.corners ?? "pill"],
+					options.className,
+				),
+			),
 			h.DataAttribute("slot", "meter"),
 			...(label
 				? [

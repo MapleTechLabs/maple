@@ -196,9 +196,9 @@ const pullRequestItem = (h: H, pr: PullRequestSummary): ReadonlyArray<Html> => [
 				h,
 				{
 					variant: "outline",
-					className: cn("shrink-0 capitalize", PULL_REQUEST_STATE_TONE[pr.state]),
+					className: cn("shrink-0", PULL_REQUEST_STATE_TONE[pr.state]),
 				},
-				[pr.isDraft && pr.state === "open" ? "draft" : pr.state],
+				[Str.capitalize(pr.isDraft && pr.state === "open" ? "draft" : pr.state)],
 			),
 		]),
 		typography(h, { size: "2xs", tone: "muted", truncate: true }, [

@@ -1,9 +1,9 @@
-export const sheetBackdropStyles =
-	"fixed inset-0 z-50 bg-scrim backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"
+import { scrimMotion, sheetPopupMotion } from "./overlay/motion"
+
+export const sheetBackdropStyles = `fixed inset-0 z-50 bg-scrim backdrop-blur-sm ${scrimMotion}`
 
 /** Behind a side panel: a lighter dim and no blur, so the page it edits stays readable. */
-export const sheetBackdropPanelStyles =
-	"fixed inset-0 z-50 bg-scrim-panel transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"
+export const sheetBackdropPanelStyles = `fixed inset-0 z-50 bg-scrim-panel ${scrimMotion}`
 
 export const sheetViewportStyles = "fixed inset-0 z-50 grid"
 
@@ -15,8 +15,7 @@ export const sheetViewportLeftStyles = "flex justify-start"
 
 export const sheetViewportRightStyles = "flex justify-end"
 
-export const sheetPopupStyles =
-	"relative flex max-h-full min-h-0 w-full min-w-0 flex-col bg-popover [--action-bar-backdrop:var(--color-popover)] not-dark:bg-clip-padding text-popover-foreground shadow-popup transition-[opacity,translate] duration-200 ease-in-out will-change-transform before:pointer-events-none before:absolute before:inset-0 before:shadow-control data-ending-style:opacity-0 data-starting-style:opacity-0 max-sm:before:hidden"
+export const sheetPopupStyles = `${sheetPopupMotion} relative flex max-h-full min-h-0 w-full min-w-0 flex-col bg-popover [--action-bar-backdrop:var(--color-popover)] not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none will-change-transform before:pointer-events-none before:absolute before:inset-0 before:shadow-control max-sm:before:hidden`
 
 export const sheetPopupBottomStyles =
 	"row-start-2 border-t data-ending-style:translate-y-8 data-starting-style:translate-y-8"
@@ -52,7 +51,7 @@ export const sheetFooterStyles = "flex flex-col-reverse gap-2 px-6 sm:flex-row s
 
 export const sheetFooterDefaultStyles = "border-t bg-surface-strong py-4"
 
-export const sheetTitleStyles = "font-heading font-semibold text-xl leading-none"
+export const sheetTitleStyles = "font-semibold text-xl leading-none"
 
 export const sheetDescriptionStyles = "text-muted-foreground text-sm"
 

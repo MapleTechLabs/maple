@@ -5,7 +5,7 @@ import {
 	decodeChatEvent,
 } from "@maple/domain/chat-session"
 import { apiBaseUrl } from "../../../../platform/api-base-url"
-import { Clock, Effect, Option, Ref, Schema, Stream, Array as Arr, String as Str } from "effect"
+import { Clock, Effect, Option, Ref, Schedule, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { MapleSyncHttpClient } from "../../../../platform/api-clients"
 import { taskOf } from "./fold"
@@ -37,15 +37,42 @@ const failWith =
 			isChatRequestError(error) ? error : new ChatRequestError({ message }),
 		)
 
-/** `GET .../history`: the durable transcript, its resume cursor, and whether a turn is running. */
+/** How long a history load waits before its one retry of a `503`. */
+export const HISTORY_RETRY_DELAY = "500 millis"
+
+/** A `503` from the session: the object was busy or resetting, worth one more try. */
+class ChatSessionUnavailable extends Schema.TaggedError<ChatSessionUnavailable>()(
+	"@maple/web/chat/ChatSessionUnavailable",
+	{ message: Schema.String },
+) {}
+
+/**
+ * `GET .../history`: the durable transcript, its resume cursor, and whether a turn is running. A
+ * `503` is retried once after a short pause; opening an investigation just as its object resets
+ * should not land on an error.
+ */
 export const loadHistory = (sessionId: string) =>
 	Effect.gen(function* () {
 		const client = yield* MapleSyncHttpClient
 		const response = yield* client.get(sessionUrl(sessionId, "/history"))
+		if (response.status === 503)
+			return yield* new ChatSessionUnavailable({ message: "Couldn't load chat history: 503" })
 		if (response.status < 200 || response.status >= 300)
 			return yield* new ChatRequestError({ message: `Couldn't load chat history: ${response.status}` })
 		return yield* HttpClientResponse.schemaBodyJson(ChatHistoryResponse)(response)
-	}).pipe(failWith("Couldn't load chat history."))
+	}).pipe(
+		Effect.retry({
+			while: (error) => error._tag === "@maple/web/chat/ChatSessionUnavailable",
+			schedule: Schedule.spaced(HISTORY_RETRY_DELAY),
+			times: 1,
+		}),
+		Effect.mapError((error) =>
+			error._tag === "@maple/web/chat/ChatSessionUnavailable"
+				? new ChatRequestError({ message: error.message })
+				: error,
+		),
+		failWith("Couldn't load chat history."),
+	)
 
 /** `POST .../messages` with the (preamble-wrapped) text; `409` is a turn already in flight. */
 export const postMessage = (sessionId: string, text: string) =>

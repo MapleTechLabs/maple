@@ -76,7 +76,7 @@ export const V2AgentFeedback = Schema.Struct({
 		"Feedback about Maple sent by an agent: a bug it hit, a capability it missed, docs that misled it. Read by the Maple team.",
 	examples: [wireExample(agentFeedbackExample)],
 })
-export type V2AgentFeedback = Schema.Schema.Type<typeof V2AgentFeedback>
+export type V2AgentFeedback = typeof V2AgentFeedback.Type
 
 export const V2AgentFeedbackCreateParams = Schema.Struct({
 	kind: AgentFeedbackKind,
@@ -120,7 +120,7 @@ export const V2AgentFeedbackCreateParams = Schema.Struct({
 		},
 	],
 })
-export type V2AgentFeedbackCreateParams = Schema.Schema.Type<typeof V2AgentFeedbackCreateParams>
+export type V2AgentFeedbackCreateParams = typeof V2AgentFeedbackCreateParams.Type
 
 const persistence = publicError(AgentFeedbackPersistenceError)
 

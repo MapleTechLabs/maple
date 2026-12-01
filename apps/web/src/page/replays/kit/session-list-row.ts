@@ -102,11 +102,9 @@ const sessionBadges = <M>(h: HtmlBuilder<M>, session: SessionRow): ReadonlyArray
 		: []),
 	...(session.recorded === "false"
 		? [
-				badge(
-					h,
-					{ variant: "meta", pill: true, size: "xs", className: "border-dashed border-border" },
-					["Transcript only"],
-				),
+				badge(h, { variant: "meta", pill: true, size: "xs", className: "border-dashed" }, [
+					"Transcript only",
+				]),
 			]
 		: []),
 ]
@@ -115,10 +113,10 @@ const longBadge = <M>(h: HtmlBuilder<M>, p95: number): Html =>
 	badge(
 		h,
 		{
-			variant: "muted",
+			variant: "secondary",
 			pill: true,
 			size: "xs",
-			className: "self-center bg-accent text-accent-foreground",
+			className: "self-center",
 			attributes: [
 				h.Title(`Longer than 95% of sessions in this view (p95: ${formatSessionDuration(p95)})`),
 			],
@@ -254,7 +252,7 @@ export const sessionListRow = <M>(
 						[
 							h.Class(
 								cn(
-									"whitespace-nowrap font-mono text-sm font-semibold tabular-nums",
+									"whitespace-nowrap text-sm font-semibold tabular-nums",
 									lowSignal && typographyClass({ tone: "muted", weight: "normal" }),
 								),
 							),

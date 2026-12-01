@@ -23,6 +23,7 @@ type H = HtmlBuilder<Message>
 const RAIL_ORDER = [
 	"provider",
 	"account",
+	"service",
 	"cloud_service",
 	"resource",
 	"service_category",
@@ -30,7 +31,7 @@ const RAIL_ORDER = [
 ] as const satisfies ReadonlyArray<CostGroupBy>
 
 /** Long lists get a search field. */
-const SEARCHABLE = new Set<CostGroupBy>(["cloud_service", "resource", "region", "account"])
+const SEARCHABLE = new Set<CostGroupBy>(["service", "cloud_service", "resource", "region", "account"])
 
 /**
  * The sections on show: a dimension no cost splits by is left out, unless the URL filters by it

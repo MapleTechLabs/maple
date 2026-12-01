@@ -21,7 +21,6 @@ import { latencyValue } from "@maple/views/ui/values"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { timestamp } from "@maple/views/ui/timestamp"
-import { textLink } from "@maple/views/ui/text-link"
 
 // The inline reference cards: a service, an error
 // fingerprint, a trace and a log line the model wrote as `<<maple:…>>`.
@@ -49,7 +48,7 @@ const metric = <M>(
 		[
 			h.Class(
 				cn(
-					"shrink-0 whitespace-nowrap text-right font-mono text-xs tabular-nums",
+					"shrink-0 whitespace-nowrap text-right text-xs tabular-nums",
 					options.width,
 					options.tone,
 					options.className,
@@ -68,14 +67,15 @@ const serviceChips = <M>(h: HtmlBuilder<M>, services: ReadonlyArray<string>): Re
 	const shown = services.slice(0, 4)
 	return [
 		...Arr.map(shown, (service) =>
-			h.span(
-				[
-					h.Class(
-						"min-w-0 truncate rounded-sm border border-border-subtle bg-surface-well px-1.5 py-0.5 text-2xs text-muted-foreground",
-					),
-					h.Title(service),
-				],
-				[service],
+			badge(
+				h,
+				{
+					variant: "meta",
+					size: "dense",
+					className: "min-w-0 px-1.5",
+					attributes: [h.Title(service)],
+				},
+				[typography(h, { truncate: true }, [service])],
 			),
 		),
 		...(services.length > shown.length
@@ -240,7 +240,10 @@ const severityBadge = <M>(h: HtmlBuilder<M>, severity: string): Html => {
 		h,
 		{
 			variant: "secondary",
-			className: "font-mono text-3xs uppercase shrink-0",
+			size: "xs",
+			mono: true,
+			caps: true,
+			className: "shrink-0",
 			attributes: [
 				h.Style({
 					color: getSeverityInk(label),
@@ -285,7 +288,6 @@ const inlineLog = <M>(h: HtmlBuilder<M>, data: InlineLogData, timeZone: string, 
 										size: "2xs",
 										tone: "muted",
 										mono: true,
-										numeric: true,
 										className: "shrink-0",
 									}),
 								}),
@@ -293,13 +295,14 @@ const inlineLog = <M>(h: HtmlBuilder<M>, data: InlineLogData, timeZone: string, 
 						: []),
 					...(data.traceId
 						? [
-								textLink(
+								badge(
 									h,
 									{
 										href: `/traces/${encodeURIComponent(data.traceId)}${data.timestamp ? `?t=${encodeURIComponent(encodeJson(data.timestamp))}` : ""}`,
-										tone: "muted",
-										className:
-											"shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-2xs hover:no-underline active:no-underline",
+										variant: "muted",
+										size: "dense",
+										weight: "normal",
+										className: "h-auto shrink-0 px-1.5 py-0.5 sm:h-auto",
 										attributes: [
 											h.Target("_blank"),
 											h.Rel("noreferrer"),

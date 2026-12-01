@@ -16,6 +16,8 @@ import { Array as Arr } from "effect"
 
 type H = HtmlBuilder<Message>
 
+// The infrastructure panel beside a trace or log: the hosts and workloads it ran on, as charts.
+
 export type ViewInputs = Readonly<{
 	resourceAttributes: Readonly<Record<string, string>>
 	/** The log's timestamp or the span's start, and the span's duration (0 for a log). */

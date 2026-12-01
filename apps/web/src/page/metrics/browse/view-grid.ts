@@ -8,7 +8,7 @@ import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors
 import { cardButton } from "@maple/views/ui/card-button"
 import { badge } from "@maple/views/ui/display"
 import { listFooter } from "@maple/views/ui/list-footer"
-import { skeletonList } from "@maple/views/ui/skeleton"
+import { skeleton, skeletonList } from "@maple/views/ui/skeleton"
 import { truncatedText } from "@maple/views/ui/truncated-text"
 import { METRIC_TYPE_COLORS, metricTypeBadge } from "@maple/views/ui/metric-type"
 import { SPARKLINE_METRIC_TYPES } from "../shared"
@@ -119,11 +119,9 @@ const sparkline = (h: H, theme: ThemeColors, entry: PreviewEntry, values: Readon
 const previewCard = (h: H, theme: ThemeColors, entry: PreviewEntry, sparklines: PageSparklines): Html => {
 	const points = sparklines.pointsByMetric.get(entryKey(entry.metricName, entry.metricType)) ?? []
 	const values = Arr.map(sparklineValues(entry.metricType, points), finiteOrZero)
-	const status = sparklines.isLoading
-		? "Loading…"
-		: sparklines.failedTypes.has(entry.metricType)
-			? "Preview unavailable"
-			: "Not enough datapoints for a preview"
+	const status = sparklines.failedTypes.has(entry.metricType)
+		? "Preview unavailable"
+		: "Not enough datapoints for a preview"
 	return cardButton(
 		h,
 		{
@@ -148,9 +146,13 @@ const previewCard = (h: H, theme: ThemeColors, entry: PreviewEntry, sparklines: 
 				[
 					values.length >= 2
 						? sparkline(h, theme, entry, values)
-						: hstack(h, { align: "center", className: "h-full text-3xs text-muted-foreground" }, [
-								status,
-							]),
+						: sparklines.isLoading
+							? skeleton(h, "h-full w-full")
+							: hstack(
+									h,
+									{ align: "center", className: "h-full text-3xs text-muted-foreground" },
+									[status],
+								),
 				],
 			),
 			hstack(
@@ -177,7 +179,6 @@ const previewCard = (h: H, theme: ThemeColors, entry: PreviewEntry, sparklines: 
 											variant: "outline",
 											size: "xs",
 											mono: true,
-											className: "text-4xs",
 										},
 										[entry.metricUnit],
 									),

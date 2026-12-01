@@ -316,7 +316,6 @@ const suggestingInput = <M>(
 										{
 											size: "3xs",
 											tone: "muted",
-											mono: true,
 											numeric: true,
 											className: "shrink-0",
 										},
@@ -489,7 +488,7 @@ const stepRow = <M>(
 						h.span(
 							[
 								h.Class(
-									"grid shrink-0 place-items-center rounded-sm bg-muted font-mono text-3xs tabular-nums text-muted-foreground size-5",
+									"grid shrink-0 place-items-center rounded-sm bg-muted text-3xs tabular-nums text-muted-foreground size-5",
 								),
 								h.AriaLabel(`Step ${index + 1}`),
 							],

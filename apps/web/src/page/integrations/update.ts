@@ -370,8 +370,9 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			),
 		ClickedDisconnect: () => withDisconnectDialog(model, Dialog.open(model.disconnect.dialog)),
 		GotDisconnectDialogMessage: ({ message: child }) =>
-			model.disconnect.isPending ||
-			Arr.some(PROVIDER_MODULES, (provider) => provider.isDisconnecting(model))
+			(model.disconnect.isPending ||
+				Arr.some(PROVIDER_MODULES, (provider) => provider.isDisconnecting(model))) &&
+			Dialog.isDismissal(child)
 				? { model }
 				: withDisconnectDialog(model, Dialog.update(model.disconnect.dialog, child)),
 		ConfirmedDisconnect: () => {

@@ -37,7 +37,7 @@ export const TracesMetric = Schema.Literals([
 	"error_rate",
 	"apdex",
 ])
-export type TracesMetric = Schema.Schema.Type<typeof TracesMetric>
+export type TracesMetric = typeof TracesMetric.Type
 
 /** How each series is reduced within a bucket (the time aggregation). */
 export const MetricsMetric = Schema.Literals([
@@ -55,7 +55,7 @@ export const MetricsMetric = Schema.Literals([
 	"p95",
 	"p99",
 ])
-export type MetricsMetric = Schema.Schema.Type<typeof MetricsMetric>
+export type MetricsMetric = typeof MetricsMetric.Type
 
 /**
  * The quantile each percentile aggregation reads. On a histogram it is
@@ -80,7 +80,7 @@ export const isMetricsPercentile = (metric: MetricsMetric): metric is MetricsPer
  * buckets merge across series.
  */
 export const MetricsSpaceAggregation = Schema.Literals(QUERY_BUILDER_SPACE_AGGREGATIONS)
-export type MetricsSpaceAggregation = Schema.Schema.Type<typeof MetricsSpaceAggregation>
+export type MetricsSpaceAggregation = typeof MetricsSpaceAggregation.Type
 
 export const defaultSpaceAggregation = (metric: MetricsMetric): MetricsSpaceAggregation =>
 	metric === "avg" || metric === "min" || metric === "max"
@@ -94,7 +94,7 @@ export const defaultSpaceAggregation = (metric: MetricsMetric): MetricsSpaceAggr
 export const MAX_METRICS_GROUP_BY_KEYS = 5
 
 export const MetricType = Schema.Literals(QUERY_BUILDER_METRIC_TYPES)
-export type MetricType = Schema.Schema.Type<typeof MetricType>
+export type MetricType = typeof MetricType.Type
 
 const attributeFilterFields = {
 	key: Schema.String,
@@ -107,7 +107,7 @@ const attributeFilterFields = {
 
 /** One attribute predicate, the member type of an `or` group. */
 export const AttributeFilterLeaf = Schema.Struct(attributeFilterFields)
-export type AttributeFilterLeaf = Schema.Schema.Type<typeof AttributeFilterLeaf>
+export type AttributeFilterLeaf = typeof AttributeFilterLeaf.Type
 
 export const AttributeFilter = Schema.Struct({
 	...attributeFilterFields,
@@ -118,7 +118,7 @@ export const AttributeFilter = Schema.Struct({
 	 */
 	or: Schema.optional(Schema.Array(AttributeFilterLeaf)),
 })
-export type AttributeFilter = Schema.Schema.Type<typeof AttributeFilter>
+export type AttributeFilter = typeof AttributeFilter.Type
 
 export const TracesMatchModes = Schema.Struct({
 	serviceName: Schema.optional(Schema.Literals(["contains"])),
@@ -126,11 +126,11 @@ export const TracesMatchModes = Schema.Struct({
 	deploymentEnv: Schema.optional(Schema.Literals(["contains"])),
 	serviceNamespace: Schema.optional(Schema.Literals(["contains"])),
 })
-export type TracesMatchModes = Schema.Schema.Type<typeof TracesMatchModes>
+export type TracesMatchModes = typeof TracesMatchModes.Type
 
 export const TRACES_NUMERIC_AGGREGATION_FNS = ["avg", "sum", "min", "max", "p50", "p95", "p99"] as const
 export const TracesNumericAggregationFn = Schema.Literals(TRACES_NUMERIC_AGGREGATION_FNS)
-export type TracesNumericAggregationFn = Schema.Schema.Type<typeof TracesNumericAggregationFn>
+export type TracesNumericAggregationFn = typeof TracesNumericAggregationFn.Type
 
 export const TRACES_NUMERIC_ATTRIBUTE_KEY_MAX_LENGTH = 256
 
@@ -143,7 +143,7 @@ export const TracesNumericAggregation = Schema.Struct({
 	),
 	fn: TracesNumericAggregationFn,
 })
-export type TracesNumericAggregation = Schema.Schema.Type<typeof TracesNumericAggregation>
+export type TracesNumericAggregation = typeof TracesNumericAggregation.Type
 
 export const TracesFilters = Schema.Struct({
 	serviceName: Schema.optional(ServiceName),
@@ -180,7 +180,7 @@ export const TracesFilters = Schema.Struct({
 	// The spec keeps `metric: "count"`; this replaces the charted value.
 	numericAggregation: Schema.optionalKey(TracesNumericAggregation),
 })
-export type TracesFilters = Schema.Schema.Type<typeof TracesFilters>
+export type TracesFilters = typeof TracesFilters.Type
 
 export const LogsFilters = Schema.Struct({
 	serviceName: Schema.optional(ServiceName),
@@ -211,7 +211,7 @@ export const LogsFilters = Schema.Struct({
 	groupByAttributeKey: Schema.optional(Schema.String),
 	groupByResourceAttributeKey: Schema.optional(Schema.String),
 })
-export type LogsFilters = Schema.Schema.Type<typeof LogsFilters>
+export type LogsFilters = typeof LogsFilters.Type
 
 export const ErrorsFilters = Schema.Struct({
 	rootOnly: Schema.optional(Schema.Boolean),
@@ -227,7 +227,7 @@ export const ErrorsFilters = Schema.Struct({
 	excludedErrorLabels: Schema.optional(Schema.Array(Schema.String)),
 	excludedServiceVersions: Schema.optional(Schema.Array(Schema.String)),
 })
-export type ErrorsFilters = Schema.Schema.Type<typeof ErrorsFilters>
+export type ErrorsFilters = typeof ErrorsFilters.Type
 
 export const MetricsFilters = Schema.Struct({
 	metricName: MetricName,
@@ -256,7 +256,7 @@ export const MetricsFilters = Schema.Struct({
 	attributeFilters: Schema.optional(Schema.Array(AttributeFilter)),
 	resourceAttributeFilters: Schema.optional(Schema.Array(AttributeFilter)),
 })
-export type MetricsFilters = Schema.Schema.Type<typeof MetricsFilters>
+export type MetricsFilters = typeof MetricsFilters.Type
 
 /** Aggregations over a numeric `track()` prop; each needs `filters.valueAttributeKey`. */
 export const PRODUCT_EVENTS_NUMERIC_METRICS = ["sum", "avg", "min", "max", "p50", "p95", "p99"] as const
@@ -271,7 +271,7 @@ export const ProductEventsMetric = Schema.Literals([
 	"groups",
 	...PRODUCT_EVENTS_NUMERIC_METRICS,
 ])
-export type ProductEventsMetric = Schema.Schema.Type<typeof ProductEventsMetric>
+export type ProductEventsMetric = typeof ProductEventsMetric.Type
 
 /** Dimensions of the event's session (`session_replays`); a row with no session groups as unset. */
 export const PRODUCT_EVENTS_SESSION_GROUP_BY = [
@@ -300,13 +300,13 @@ export const PRODUCT_EVENTS_GROUP_BY = [
 	...PRODUCT_EVENTS_SESSION_GROUP_BY,
 ] as const
 export const ProductEventsGroupBy = Schema.Literals(PRODUCT_EVENTS_GROUP_BY)
-export type ProductEventsGroupBy = Schema.Schema.Type<typeof ProductEventsGroupBy>
+export type ProductEventsGroupBy = typeof ProductEventsGroupBy.Type
 
 export const ProductEventKind = Schema.Literals(["navigation", "custom", "screen"])
-export type ProductEventKind = Schema.Schema.Type<typeof ProductEventKind>
+export type ProductEventKind = typeof ProductEventKind.Type
 
 export const ProductEventSource = Schema.Literals(["browser", "server", "mobile", "trace"])
-export type ProductEventSource = Schema.Schema.Type<typeof ProductEventSource>
+export type ProductEventSource = typeof ProductEventSource.Type
 
 /**
  * Filters over `product_events`. The event-side fields lower to predicates on
@@ -358,7 +358,7 @@ export const ProductEventsFilters = Schema.Struct({
 	utmCampaign: Schema.optional(Schema.String),
 	visitorType: Schema.optional(Schema.Literals(["new", "returning"])),
 })
-export type ProductEventsFilters = Schema.Schema.Type<typeof ProductEventsFilters>
+export type ProductEventsFilters = typeof ProductEventsFilters.Type
 
 export const TracesTimeseriesQuery = Schema.Struct({
 	kind: Schema.Literal("timeseries"),
@@ -378,7 +378,7 @@ export const TracesTimeseriesQuery = Schema.Struct({
 	// group-by. Ignored when there is no real group-by.
 	seriesLimit: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 })
-export type TracesTimeseriesQuery = Schema.Schema.Type<typeof TracesTimeseriesQuery>
+export type TracesTimeseriesQuery = typeof TracesTimeseriesQuery.Type
 
 export const LogsTimeseriesQuery = Schema.Struct({
 	kind: Schema.Literal("timeseries"),
@@ -391,7 +391,7 @@ export const LogsTimeseriesQuery = Schema.Struct({
 	// across buckets). Ignored when there is no real group-by.
 	seriesLimit: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 })
-export type LogsTimeseriesQuery = Schema.Schema.Type<typeof LogsTimeseriesQuery>
+export type LogsTimeseriesQuery = typeof LogsTimeseriesQuery.Type
 
 export const MetricsTimeseriesQuery = Schema.Struct({
 	kind: Schema.Literal("timeseries"),
@@ -405,7 +405,7 @@ export const MetricsTimeseriesQuery = Schema.Struct({
 	bucketSeconds: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 	seriesLimit: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 })
-export type MetricsTimeseriesQuery = Schema.Schema.Type<typeof MetricsTimeseriesQuery>
+export type MetricsTimeseriesQuery = typeof MetricsTimeseriesQuery.Type
 
 export const ProductEventsTimeseriesQuery = Schema.Struct({
 	kind: Schema.Literal("timeseries"),
@@ -416,7 +416,7 @@ export const ProductEventsTimeseriesQuery = Schema.Struct({
 	bucketSeconds: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 	seriesLimit: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 })
-export type ProductEventsTimeseriesQuery = Schema.Schema.Type<typeof ProductEventsTimeseriesQuery>
+export type ProductEventsTimeseriesQuery = typeof ProductEventsTimeseriesQuery.Type
 
 export const TracesBreakdownQuery = Schema.Struct({
 	kind: Schema.Literal("breakdown"),
@@ -429,7 +429,7 @@ export const TracesBreakdownQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
 	),
 })
-export type TracesBreakdownQuery = Schema.Schema.Type<typeof TracesBreakdownQuery>
+export type TracesBreakdownQuery = typeof TracesBreakdownQuery.Type
 
 export const LogsBreakdownQuery = Schema.Struct({
 	kind: Schema.Literal("breakdown"),
@@ -441,7 +441,7 @@ export const LogsBreakdownQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
 	),
 })
-export type LogsBreakdownQuery = Schema.Schema.Type<typeof LogsBreakdownQuery>
+export type LogsBreakdownQuery = typeof LogsBreakdownQuery.Type
 
 export const MetricsBreakdownQuery = Schema.Struct({
 	kind: Schema.Literal("breakdown"),
@@ -454,7 +454,7 @@ export const MetricsBreakdownQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
 	),
 })
-export type MetricsBreakdownQuery = Schema.Schema.Type<typeof MetricsBreakdownQuery>
+export type MetricsBreakdownQuery = typeof MetricsBreakdownQuery.Type
 
 export const ProductEventsBreakdownQuery = Schema.Struct({
 	kind: Schema.Literal("breakdown"),
@@ -466,7 +466,7 @@ export const ProductEventsBreakdownQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
 	),
 })
-export type ProductEventsBreakdownQuery = Schema.Schema.Type<typeof ProductEventsBreakdownQuery>
+export type ProductEventsBreakdownQuery = typeof ProductEventsBreakdownQuery.Type
 
 // Batched preview series for the metrics-explorer browse grid: one query
 // returns a small timeseries per metric name (matched with `MetricName IN`),
@@ -479,7 +479,7 @@ export const MetricsSparklinesQuery = Schema.Struct({
 	metricNames: Schema.Array(MetricName),
 	bucketSeconds: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 })
-export type MetricsSparklinesQuery = Schema.Schema.Type<typeof MetricsSparklinesQuery>
+export type MetricsSparklinesQuery = typeof MetricsSparklinesQuery.Type
 
 /**
  * The deepest offset the trace list reads. The client pages by rows consumed (noise
@@ -514,7 +514,7 @@ export const TracesListQuery = Schema.Struct({
 	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
 	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
 })
-export type TracesListQuery = Schema.Schema.Type<typeof TracesListQuery>
+export type TracesListQuery = typeof TracesListQuery.Type
 
 export const LogsListQuery = Schema.Struct({
 	kind: Schema.Literal("list"),
@@ -525,7 +525,7 @@ export const LogsListQuery = Schema.Struct({
 	),
 	cursor: Schema.optional(Schema.String),
 })
-export type LogsListQuery = Schema.Schema.Type<typeof LogsListQuery>
+export type LogsListQuery = typeof LogsListQuery.Type
 
 export const ProductEventsListQuery = Schema.Struct({
 	kind: Schema.Literal("list"),
@@ -536,7 +536,7 @@ export const ProductEventsListQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(200)),
 	),
 })
-export type ProductEventsListQuery = Schema.Schema.Type<typeof ProductEventsListQuery>
+export type ProductEventsListQuery = typeof ProductEventsListQuery.Type
 
 export const AttributeKeysQuery = Schema.Struct({
 	kind: Schema.Literal("attributeKeys"),
@@ -551,7 +551,7 @@ export const AttributeKeysQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(500)),
 	),
 })
-export type AttributeKeysQuery = Schema.Schema.Type<typeof AttributeKeysQuery>
+export type AttributeKeysQuery = typeof AttributeKeysQuery.Type
 
 // Scopes a facets query to a single dimension so only that UNION branch runs
 // (dashboard variables need one dropdown list, not the full facet sidebar).
@@ -574,7 +574,7 @@ export const TracesFacetsQuery = Schema.Struct({
 	filters: Schema.optional(TracesFilters),
 	facet: Schema.optional(TracesFacetDimension),
 })
-export type TracesFacetsQuery = Schema.Schema.Type<typeof TracesFacetsQuery>
+export type TracesFacetsQuery = typeof TracesFacetsQuery.Type
 
 export const LogsFacetsQuery = Schema.Struct({
 	kind: Schema.Literal("facets"),
@@ -582,27 +582,27 @@ export const LogsFacetsQuery = Schema.Struct({
 	filters: Schema.optional(LogsFilters),
 	facet: Schema.optional(LogsFacetDimension),
 })
-export type LogsFacetsQuery = Schema.Schema.Type<typeof LogsFacetsQuery>
+export type LogsFacetsQuery = typeof LogsFacetsQuery.Type
 
 export const ErrorsFacetsQuery = Schema.Struct({
 	kind: Schema.Literal("facets"),
 	source: Schema.Literal("errors"),
 	filters: Schema.optional(ErrorsFilters),
 })
-export type ErrorsFacetsQuery = Schema.Schema.Type<typeof ErrorsFacetsQuery>
+export type ErrorsFacetsQuery = typeof ErrorsFacetsQuery.Type
 
 export const ServicesFacetsQuery = Schema.Struct({
 	kind: Schema.Literal("facets"),
 	source: Schema.Literal("services"),
 })
-export type ServicesFacetsQuery = Schema.Schema.Type<typeof ServicesFacetsQuery>
+export type ServicesFacetsQuery = typeof ServicesFacetsQuery.Type
 
 export const TracesStatsQuery = Schema.Struct({
 	kind: Schema.Literal("stats"),
 	source: Schema.Literal("traces"),
 	filters: Schema.optional(TracesFilters),
 })
-export type TracesStatsQuery = Schema.Schema.Type<typeof TracesStatsQuery>
+export type TracesStatsQuery = typeof TracesStatsQuery.Type
 
 export const AttributeValuesQuery = Schema.Struct({
 	kind: Schema.Literal("attributeValues"),
@@ -622,7 +622,7 @@ export const AttributeValuesQuery = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(500)),
 	),
 })
-export type AttributeValuesQuery = Schema.Schema.Type<typeof AttributeValuesQuery>
+export type AttributeValuesQuery = typeof AttributeValuesQuery.Type
 
 /**
  * Prometheus `label/<label>/values?match[]=<match>` over the metric tables: the same discovery
@@ -635,14 +635,14 @@ export const PromqlLabelValuesQuery = Schema.Struct({
 	label: Schema.String.check(Schema.isMaxLength(256)),
 	match: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
 })
-export type PromqlLabelValuesQuery = Schema.Schema.Type<typeof PromqlLabelValuesQuery>
+export type PromqlLabelValuesQuery = typeof PromqlLabelValuesQuery.Type
 
 export const LogsCountQuery = Schema.Struct({
 	kind: Schema.Literal("count"),
 	source: Schema.Literal("logs"),
 	filters: Schema.optional(LogsFilters),
 })
-export type LogsCountQuery = Schema.Schema.Type<typeof LogsCountQuery>
+export type LogsCountQuery = typeof LogsCountQuery.Type
 
 export const QuerySpec = Schema.Union([
 	TracesTimeseriesQuery,
@@ -667,7 +667,7 @@ export const QuerySpec = Schema.Union([
 	PromqlLabelValuesQuery,
 	LogsCountQuery,
 ])
-export type QuerySpec = Schema.Schema.Type<typeof QuerySpec>
+export type QuerySpec = typeof QuerySpec.Type
 
 // The aggregation arms by `source:kind`, so a decode failure can be reported
 // against the arm the caller targeted instead of a dump of every union member.
@@ -718,29 +718,29 @@ export const TimeseriesPoint = Schema.Struct({
 	bucket: Schema.String,
 	series: Schema.Record(Schema.String, Schema.Number),
 })
-export type TimeseriesPoint = Schema.Schema.Type<typeof TimeseriesPoint>
+export type TimeseriesPoint = typeof TimeseriesPoint.Type
 
 export const BreakdownItem = Schema.Struct({
 	name: Schema.String,
 	value: Schema.Number,
 })
-export type BreakdownItem = Schema.Schema.Type<typeof BreakdownItem>
+export type BreakdownItem = typeof BreakdownItem.Type
 
 export const ListRow = WireRow
-export type ListRow = Schema.Schema.Type<typeof ListRow>
+export type ListRow = typeof ListRow.Type
 
 export const AttributeKeyItem = Schema.Struct({
 	key: Schema.String,
 	count: Schema.Number,
 })
-export type AttributeKeyItem = Schema.Schema.Type<typeof AttributeKeyItem>
+export type AttributeKeyItem = typeof AttributeKeyItem.Type
 
 export const FacetItem = Schema.Struct({
 	facetType: Schema.String,
 	name: Schema.String,
 	count: Schema.Number,
 })
-export type FacetItem = Schema.Schema.Type<typeof FacetItem>
+export type FacetItem = typeof FacetItem.Type
 
 export const DurationStats = Schema.Struct({
 	minDurationMs: Schema.Number,
@@ -748,13 +748,13 @@ export const DurationStats = Schema.Struct({
 	p50DurationMs: Schema.Number,
 	p95DurationMs: Schema.Number,
 })
-export type DurationStats = Schema.Schema.Type<typeof DurationStats>
+export type DurationStats = typeof DurationStats.Type
 
 export const AttributeValueItem = Schema.Struct({
 	value: Schema.String,
 	count: Schema.Number,
 })
-export type AttributeValueItem = Schema.Schema.Type<typeof AttributeValueItem>
+export type AttributeValueItem = typeof AttributeValueItem.Type
 
 export const SparklinePoint = Schema.Struct({
 	bucket: Schema.String,
@@ -762,13 +762,13 @@ export const SparklinePoint = Schema.Struct({
 	sumValue: Schema.Number,
 	dataPointCount: Schema.Number,
 })
-export type SparklinePoint = Schema.Schema.Type<typeof SparklinePoint>
+export type SparklinePoint = typeof SparklinePoint.Type
 
 export const SparklineSeries = Schema.Struct({
 	metricName: Schema.String,
 	points: Schema.Array(SparklinePoint),
 })
-export type SparklineSeries = Schema.Schema.Type<typeof SparklineSeries>
+export type SparklineSeries = typeof SparklineSeries.Type
 
 export const QueryEngineResult = Schema.Union([
 	Schema.Struct({
@@ -817,7 +817,7 @@ export const QueryEngineResult = Schema.Union([
 		data: Schema.Array(SparklineSeries),
 	}),
 ])
-export type QueryEngineResult = Schema.Schema.Type<typeof QueryEngineResult>
+export type QueryEngineResult = typeof QueryEngineResult.Type
 
 export class QueryEngineExecuteResponse extends Schema.Class<QueryEngineExecuteResponse>(
 	"QueryEngineExecuteResponse",
@@ -847,7 +847,7 @@ export const QUERY_ENGINE_BATCH_MAX = 4
 
 /** A per-item failure uses the same complete public body as a failed HTTP response. */
 export const QueryEngineBatchFailure = PublicHttpErrorBodySchema
-export type QueryEngineBatchFailure = Schema.Schema.Type<typeof QueryEngineBatchFailure>
+export type QueryEngineBatchFailure = typeof QueryEngineBatchFailure.Type
 
 /**
  * Per-item outcome. Deliberately part of the SUCCESS type: one failing widget
@@ -857,7 +857,7 @@ export const QueryEngineBatchOutcome = Schema.Union([
 	Schema.Struct({ outcome: Schema.Literal("success"), result: QueryEngineResult }),
 	Schema.Struct({ outcome: Schema.Literal("failure"), error: QueryEngineBatchFailure }),
 ])
-export type QueryEngineBatchOutcome = Schema.Schema.Type<typeof QueryEngineBatchOutcome>
+export type QueryEngineBatchOutcome = typeof QueryEngineBatchOutcome.Type
 
 export class QueryEngineExecuteBatchRequest extends Schema.Class<QueryEngineExecuteBatchRequest>(
 	"QueryEngineExecuteBatchRequest",
@@ -884,7 +884,7 @@ export class QueryEngineExecuteBatchResponse extends Schema.Class<QueryEngineExe
 export const QueryEngineAlertReducer = Schema.Literals(ALERT_REDUCERS).annotate({
 	identifier: "@maple/QueryEngineAlertReducer",
 })
-export type QueryEngineAlertReducer = Schema.Schema.Type<typeof QueryEngineAlertReducer>
+export type QueryEngineAlertReducer = typeof QueryEngineAlertReducer.Type
 
 export const QueryEngineSampleCountStrategy = Schema.Literals([
 	"trace_count",
@@ -894,7 +894,7 @@ export const QueryEngineSampleCountStrategy = Schema.Literals([
 ]).annotate({
 	identifier: "@maple/QueryEngineSampleCountStrategy",
 })
-export type QueryEngineSampleCountStrategy = Schema.Schema.Type<typeof QueryEngineSampleCountStrategy>
+export type QueryEngineSampleCountStrategy = typeof QueryEngineSampleCountStrategy.Type
 
 /**
  * What an empty window evaluates to: `skip` the check, read it as `zero`, or
@@ -903,7 +903,7 @@ export type QueryEngineSampleCountStrategy = Schema.Schema.Type<typeof QueryEngi
 export const QueryEngineNoDataBehavior = Schema.Literals(["skip", "zero", "alert"]).annotate({
 	identifier: "@maple/QueryEngineNoDataBehavior",
 })
-export type QueryEngineNoDataBehavior = Schema.Schema.Type<typeof QueryEngineNoDataBehavior>
+export type QueryEngineNoDataBehavior = typeof QueryEngineNoDataBehavior.Type
 
 export const QueryEngineAlertObservation = Schema.Struct({
 	value: Schema.NullOr(Schema.Number),
@@ -911,7 +911,7 @@ export const QueryEngineAlertObservation = Schema.Struct({
 	hasData: Schema.Boolean,
 	label: Schema.optional(Schema.String),
 })
-export type QueryEngineAlertObservation = Schema.Schema.Type<typeof QueryEngineAlertObservation>
+export type QueryEngineAlertObservation = typeof QueryEngineAlertObservation.Type
 
 export class QueryEngineEvaluateRequest extends Schema.Class<QueryEngineEvaluateRequest>(
 	"QueryEngineEvaluateRequest",

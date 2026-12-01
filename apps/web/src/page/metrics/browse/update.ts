@@ -14,7 +14,7 @@ import type { MetricsSearch } from "../../../route/search"
 import * as Select from "@maple/views/ui/select"
 import { type PageContext, PageOutMessage, type PageReturn } from "../../contract"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { routeWindowStep, snapModeOf } from "../../kit/route-window"
+import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import * as SavedViews from "../../kit/saved-views"
 import { browseViewsExplorer } from "../saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
@@ -159,6 +159,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	const model: Model = {
 		search: route.search,
 		window: null,
+		windowZone: null,
 		nowMs: 0,
 		catalog: Keyed.idle(),
 		visiblePages: 1,
@@ -216,8 +217,13 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 	})
 }
 
+/** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
 export const contextChanged = (model: Model, context: PageContext): Return =>
-	model.window === null ? { model } : requestAll(model, context, model.window, "Load")
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const metricHref = (model: Model, metricName: string, metricType: string) =>
 	hrefOf(
@@ -300,7 +306,7 @@ const liftTimePicker = (model: Model, message: TimeRangePicker.Message): Return 
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedResolveWindow: ({ window, nowMs, mode }) =>
-			requestAll({ ...model, nowMs }, context, window, mode),
+			requestAll({ ...model, nowMs, windowZone: context.timeZone }, context, window, mode),
 		CompletedFetchCatalog: ({ key, result }) =>
 			requestSparklines(
 				{ ...model, catalog: Keyed.accept(model.catalog, key, result) },

@@ -25,8 +25,8 @@ const labels = billRowLabels();
 
 <section class={`relative bg-bg-deep ${className}`}>
 	<div class="shell py-16 md:py-32">
-		<div class="text-[10px] uppercase tracking-[0.18em] text-fg-muted mb-4">{eyebrow}</div>
-		<h2 class="max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] md:text-[40px] lg:text-[54px]">
+		<div class="text-[10px] uppercase tracking-overline text-fg-muted mb-4">{eyebrow}</div>
+		<h2 class="max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-tight md:text-[40px] lg:text-[54px]">
 			{title}
 		</h2>
 		<p class="mt-4 text-sm md:text-base text-fg-muted max-w-xl leading-relaxed">{lede}</p>
@@ -36,7 +36,7 @@ const labels = billRowLabels();
 				<!-- border-separate: a sticky cell keeps its rule while the row scrolls under it. -->
 				<table class="w-full border-separate border-spacing-0 text-[12.5px] tabular-nums">
 					<thead>
-						<tr class="text-[10px] uppercase tracking-wider text-fg-muted">
+						<tr class="text-[10px] uppercase tracking-caption text-fg-muted">
 							<th class="sticky left-0 z-10 bg-bg-elevated text-left font-medium px-4 py-3 border-b border-border">{m.bill_col_metric()}</th>
 							{vendors.map((vendor) => (
 								<th class:list={["text-left font-medium px-4 py-3 border-b border-border", vendor.id === "maple" && "bg-primary/12 text-primary"]}>{vendor.name}</th>

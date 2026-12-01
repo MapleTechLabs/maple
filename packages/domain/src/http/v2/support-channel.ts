@@ -12,7 +12,7 @@ import { publicError, publicErrors } from "./public-error"
 import { EndpointAccess, requires } from "../endpoint-access"
 
 export const V2SupportChannelStatus = Schema.Literals(["unavailable", "not_created", "active"])
-export type V2SupportChannelStatus = Schema.Schema.Type<typeof V2SupportChannelStatus>
+export type V2SupportChannelStatus = typeof V2SupportChannelStatus.Type
 
 export const V2SupportChannel = Schema.Struct({
 	object: Schema.Literal("support_channel").annotate({
@@ -56,7 +56,7 @@ export const V2SupportChannel = Schema.Struct({
 		}),
 	],
 })
-export type V2SupportChannel = Schema.Schema.Type<typeof V2SupportChannel>
+export type V2SupportChannel = typeof V2SupportChannel.Type
 
 export class V2SupportChannelApiGroup extends HttpApiGroup.make("supportChannel")
 	.add(

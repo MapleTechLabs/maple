@@ -14,7 +14,7 @@ export const IngestRuleRow = Schema.Struct({
 	/** One line: what the rule does, for tables. */
 	summary: Schema.String,
 })
-export type IngestRuleRow = Schema.Schema.Type<typeof IngestRuleRow>
+export type IngestRuleRow = typeof IngestRuleRow.Type
 
 export const ListIngestRulesOutput = Schema.Struct({ rules: Schema.Array(IngestRuleRow) })
 

@@ -9,8 +9,9 @@
 		".": {
 			"entry": ["alchemy.run.ts", "scripts/**/*.ts", "scripts/oxlint-plugins/*.mjs"],
 			"ignoreBinaries": ["tb", "pscale", "infisical"],
-			// alchemy's optional peer, dynamic-imported when the deploy applies migrations.
-			"ignoreDependencies": ["pg"]
+			// pg: alchemy's optional peer, dynamic-imported when the deploy applies migrations.
+			// everystate: scripts/tla-check.ts runs its bin by path.
+			"ignoreDependencies": ["pg", "everystate"]
 		},
 		"apps/landing": {
 			// scripts/figures/*.mjs generate blog figures and covers, run by hand with node.
@@ -87,7 +88,6 @@
 		"apps/sandbox": {
 			// The stand-in gateway is started by path inside a container (`verify:executor`).
 			"entry": ["src/worker.ts", "alchemy.run.ts", "scripts/executor-gateway-stand-in.ts"],
-			"ignoreDependencies": ["cloudflare"],
 			// The probe's TLS test makes its certificate with the system openssl, skipping where there is none.
 			"ignoreBinaries": ["openssl"]
 		},
@@ -113,8 +113,7 @@
 				"test/archive-probe-helpers.ts",
 				"test/merge-injection-probe.ts",
 				"test/native-local-store-migration-fixture.ts",
-				"test/native-service-map-ingest-bridge-probe.ts",
-				"test/native-projector-modules.ts"
+				"test/native-service-map-ingest-bridge-probe.ts"
 			],
 			"ignoreBinaries": ["duckdb"]
 		},
@@ -135,8 +134,7 @@
 		},
 		"packages/email": {
 			"entry": ["scripts/**/*.ts"],
-			"ignore": ["src/generated/**"],
-			"ignoreDependencies": ["tailwindcss"]
+			"ignore": ["src/generated/**"]
 		},
 		"lib/promql": {
 			"entry": ["scripts/compliance/run.ts"]

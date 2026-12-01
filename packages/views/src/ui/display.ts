@@ -1,5 +1,12 @@
 import { cn } from "@maple/ui/lib/utils"
-import { avatarFallbackStyles, avatarImageStyles, avatarStyles } from "./avatar.styles"
+import {
+	avatarFallbackStyles,
+	avatarFillStyles,
+	avatarImageStyles,
+	avatarCornerStyles,
+	avatarSizeStyles,
+	avatarStyles,
+} from "./avatar.styles"
 import { badgeVariants } from "./badge.styles"
 import { kbdGroupStyles, kbdStyles } from "./kbd.styles"
 import { separatorStyles } from "./separator.styles"
@@ -41,11 +48,13 @@ export const badgeClass = (
 ): string =>
 	cn(
 		badgeVariants({
+			caps: options.caps ?? false,
 			className: options.className,
 			mono: options.mono ?? false,
 			pill: options.pill ?? false,
 			size: options.size,
 			variant: options.variant,
+			weight: options.weight,
 		}),
 	)
 
@@ -88,6 +97,13 @@ export const separator = <Message>(
 		[],
 	)
 
+/** A `separator` on the quieter `border-subtle` hairline: rules inside a card, between turns or along a rail. */
+export const subtleSeparator = <Message>(
+	h: HtmlBuilder<Message>,
+	orientation: "horizontal" | "vertical",
+	className?: string,
+): Html => separator(h, orientation, className, "separator", cn(separatorStyles, "bg-border-subtle"))
+
 /**
  * An avatar: the initials, with `imageUrl` (a Clerk avatar, an org
  * logo) laid over them. Until it loads, or if it fails (`alt=""` draws nothing), the initials show;
@@ -98,6 +114,12 @@ export const avatarFallback = <Message>(
 	h: HtmlBuilder<Message>,
 	options: Readonly<{
 		className?: string
+		/** `square` for an org, a workspace or the signed-in account tile; `round` (default) for a person. */
+		corners?: keyof typeof avatarCornerStyles
+		/** The frame's fill: `background` (default), `muted`, or `none` for a logo on its own surface. */
+		fill?: keyof typeof avatarFillStyles
+		/** The initials' size: `xs` 9px, `sm` 10px, `default` 12px, `lg` 14px. */
+		size?: keyof typeof avatarSizeStyles
 		fallbackClassName?: string
 		imageUrl?: string
 		imageLabel?: string
@@ -108,16 +130,32 @@ export const avatarFallback = <Message>(
 	initials: string | Html,
 ): Html => {
 	const imageUrl = options.imageUrl ?? ""
+	const corners = options.corners ?? "round"
 	return h.span(
 		[
-			h.Class(cn(avatarStyles, imageUrl === "" ? undefined : "relative", options.className)),
+			h.Class(
+				cn(
+					avatarStyles,
+					avatarCornerStyles[corners].frame,
+					avatarFillStyles[options.fill ?? "background"],
+					avatarSizeStyles[options.size ?? "default"],
+					imageUrl === "" ? undefined : "relative",
+					options.className,
+				),
+			),
 			h.DataAttribute("slot", "avatar"),
 			...(options.attributes ?? []),
 		],
 		[
 			h.span(
 				[
-					h.Class(cn(avatarFallbackStyles, options.fallbackClassName)),
+					h.Class(
+						cn(
+							avatarFallbackStyles,
+							avatarCornerStyles[corners].fallback,
+							options.fallbackClassName,
+						),
+					),
 					h.DataAttribute("slot", "avatar-fallback"),
 					...(imageUrl === "" ? [] : [h.AriaHidden(true)]),
 				],

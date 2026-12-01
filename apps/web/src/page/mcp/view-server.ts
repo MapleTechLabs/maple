@@ -91,11 +91,10 @@ const TILE = "min-w-0 flex-1 border-l border-border first:border-l-0"
 const SPARK_BUCKETS = 24
 
 const subline = <M>(h: HtmlBuilder<M>, lead: string, rest: string): Html =>
-	hstack(
-		h,
-		{ gap: "1.5", align: "center", inline: true, as: "span", className: "font-mono tabular-nums" },
-		[h.span([], [lead]), typography(h, { tone: "subtle" }, [rest])],
-	)
+	hstack(h, { gap: "1.5", align: "center", inline: true, as: "span", className: "tabular-nums" }, [
+		h.span([], [lead]),
+		typography(h, { tone: "subtle" }, [rest]),
+	])
 
 const metricStrip = <M>(h: HtmlBuilder<M>, data: McpServerOverview, options: ServerBodyOptions<M>): Html => {
 	const { totals } = data
@@ -343,7 +342,7 @@ const toolsSection = <M>(h: HtmlBuilder<M>, data: McpServerOverview, options: Se
 					h,
 					data.tools.length === 0
 						? [
-								emptyMessage(h, { className: "py-8 font-mono" }, [
+								emptyMessage(h, { mono: true }, [
 									options.isFiltered
 										? "No tools match these filters"
 										: "No tool calls in this window",
@@ -432,7 +431,9 @@ const clientRow = <M>(h: HtmlBuilder<M>, row: McpClientRow, max: number, hasConn
 								max,
 								minVisible: 2,
 								fillClassName: "bg-primary/70",
-								className: "h-1 w-full rounded-xs bg-muted",
+								track: "muted",
+								corners: "bar",
+								className: "h-1 w-full",
 							}),
 						]),
 			]),
@@ -486,7 +487,9 @@ const clientInfoRow = <M>(
 			max,
 			minVisible: 2,
 			fillClassName: "bg-primary/70",
-			className: "h-1.5 min-w-0 flex-1 rounded-xs bg-muted",
+			track: "muted",
+			corners: "bar",
+			className: "h-1.5 min-w-0 flex-1",
 		}),
 		numberCell(h, formatNumber(row.count), "w-14 text-foreground"),
 	])
@@ -570,10 +573,10 @@ const externalLink = <M>(h: HtmlBuilder<M>, label: string, href: string): Html =
 	textLink(
 		h,
 		{
+			size: "2xs",
 			href,
 			tone: "muted",
 			isMono: true,
-			className: "text-2xs",
 			attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 		},
 		[label, icon(h, "ExternalLinkIcon", { size: 10 })],

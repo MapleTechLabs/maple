@@ -150,15 +150,9 @@ const appUpdatePill = (h: HtmlBuilder<Message>): Html =>
 		},
 		[
 			typography(h, { size: "sm", tone: "soft" }, ["Maple was updated"]),
-			button(
-				h,
-				{
-					size: "xs",
-					className: "rounded-full before:rounded-full",
-					attributes: [h.OnClick(Message.ClickedReload())],
-				},
-				["Reload"],
-			),
+			button(h, { shape: "pill", size: "xs", attributes: [h.OnClick(Message.ClickedReload())] }, [
+				"Reload",
+			]),
 		],
 	)
 

@@ -10,7 +10,8 @@ import {
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Result, Schema } from "effect"
-import { expect as expectView, given, role, scene, text, withViewInputs } from "foldkit/scene"
+import { Command, expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
+import { MountNetworkAutoRetry } from "@maple/views/ui/error-state"
 import { describe, expect, test } from "vitest"
 import {
 	budgetDestinationsOf,
@@ -22,7 +23,7 @@ import { AppRoute } from "../../../route"
 import type { CostBudgetNewSearch } from "../../../route/search"
 import { type PageContext, PageOutMessage } from "../../contract"
 import { budgetsHref } from "../kit/budget-format"
-import { SaveBudget } from "./command"
+import { FetchBudgetFormOptions, SaveBudget } from "./command"
 import { formIssues, scopeItemOf, scopeItemValue, wirePayload } from "./derive"
 import { Message, type Model } from "./model"
 import { enter, update } from "./update"
@@ -292,6 +293,14 @@ describe("cost budget editor", () => {
 			expectView(text("Couldn't read the org's spend")).toExist(),
 			expectView(text(/The currency is a guess \(USD\)/u)).toExist(),
 			expectView(create).toBeEnabled(),
+			// The error state retries a transient failure on its own, as it does on every page.
+			Mount.resolve(
+				MountNetworkAutoRetry({ retryKey: JSON.stringify(Message.ClickedRetryOptions()) }),
+				Message.ClickedRetryOptions(),
+			),
+			Command.resolve(FetchBudgetFormOptions(), options()),
+			Mount.expectEnded(MountNetworkAutoRetry),
+			expectView(text("Couldn't read the org's spend")).toBeAbsent(),
 		)
 		const retried = pageUpdate(failed, Message.ClickedRetryOptions())
 		expect(names(retried.commands)).toContain("FetchCostBudgetFormOptions")
@@ -314,8 +323,8 @@ describe("cost budget editor", () => {
 		])
 	})
 
-	// The API takes two dimensions the form's menu does not offer.
-	test("an edit shows and keeps the filters only the API can set", () => {
+	// The API takes a dimension the form's menu does not offer: it shows and stays beside the rest.
+	test("an edit shows and keeps a filter only the API can set, beside a service", () => {
 		const narrowed = {
 			...EDITED,
 			filters: { ...EDITED.filters, usage_type: ["BoxUsage"], service: ["checkout"] },
@@ -327,7 +336,7 @@ describe("cost budget editor", () => {
 			{ update: pageUpdate, view },
 			given(model),
 			expectView(text("Usage type: BoxUsage")).toExist(),
-			expectView(role("button", { name: "Remove Telemetry service: checkout" })).toExist(),
+			expectView(role("button", { name: "Remove Service: checkout" })).toExist(),
 		)
 	})
 
@@ -432,6 +441,23 @@ describe("cost budget editor", () => {
 			given(fold(init().model, [grantsRead(Policy.grantsOf(["org:analyst"]))])),
 			expectView(text(Policy.denialFor("slos:manage").message)).toExist(),
 			expectView(create).toBeAbsent(),
+		)
+	})
+
+	// A failed session read is neither: the editor shows and the API decides on save.
+	test("a session that could not be read refuses no one", () => {
+		const unread = fold(init().model, [() => Message.CompletedReadGrants({ orgId: ORG, grants: null })])
+		scene(
+			{ update: pageUpdate, view },
+			given(fold(unread, [destinations, options])),
+			expectView(text(Policy.denialFor("slos:manage").message)).not.toExist(),
+			expectView(create).toExist(),
+		)
+		scene(
+			{ update: pageUpdate, view },
+			given(fold(unread, [grantsRead(ENGINEER), destinations, options])),
+			expectView(text(Policy.denialFor("slos:manage").message)).not.toExist(),
+			expectView(create).toExist(),
 		)
 	})
 

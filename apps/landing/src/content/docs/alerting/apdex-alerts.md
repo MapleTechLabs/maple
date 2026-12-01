@@ -11,12 +11,12 @@ A p95 latency alert tells you that 5% of requests were slower than some number. 
 
 <div class="my-7 grid gap-3 sm:grid-cols-2 not-prose">
   <div class="rounded-lg border border-border p-4" style="background: color-mix(in oklab, var(--bg-elevated) 45%, transparent)">
-    <div class="text-[10px] uppercase tracking-wider" style="color: var(--muted-foreground)">A p95 alert says</div>
+    <div class="text-[10px] uppercase tracking-caption" style="color: var(--muted-foreground)">A p95 alert says</div>
     <div class="mt-2 text-sm text-fg">“The slow 5% crossed 1 second.”</div>
     <div class="mt-2 text-xs text-fg-muted">Shape of the tail. Silent when requests fail fast.</div>
   </div>
   <div class="rounded-lg border p-4" style="border-color: color-mix(in oklab, var(--primary) 45%, var(--border)); background: color-mix(in oklab, var(--primary) 8%, transparent)">
-    <div class="text-[10px] uppercase tracking-wider" style="color: var(--primary)">An Apdex alert says</div>
+    <div class="text-[10px] uppercase tracking-caption" style="color: var(--primary)">An Apdex alert says</div>
     <div class="mt-2 text-sm text-fg">“One request in five was slow or broken.”</div>
     <div class="mt-2 text-xs text-fg-muted">Size of the tail, counting failures as unhappy users.</div>
   </div>

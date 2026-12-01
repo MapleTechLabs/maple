@@ -1,12 +1,22 @@
 import { cn } from "@maple/ui/lib/utils"
 import {
 	tableSkeletonBarStyles,
+	tableSkeletonCardStyles,
 	tableSkeletonDefaultBarStyles,
 	tableSkeletonStyles,
 } from "./table-skeleton.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { skeleton, skeletonSlowNote } from "./skeleton"
-import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "./table"
+import {
+	table,
+	tableBody,
+	tableCell,
+	tableHead,
+	tableHeader,
+	tableRow,
+	type TableSize,
+	type TableVariant,
+} from "./table"
 import { Array as Arr } from "effect"
 
 // The loading placeholder for row tables.
@@ -15,7 +25,7 @@ export interface TableSkeletonColumn {
 	readonly header?: Html | string
 	readonly headClassName?: string
 	readonly cellClassName?: string
-	/** Bar classes (`h-4` unless overridden); `null` leaves the cell empty. */
+	/** Bar classes (`h-3.5` unless overridden); `null` leaves the cell empty. */
 	readonly skeleton?: string | null
 	readonly width?: string | number
 }
@@ -27,6 +37,9 @@ export interface TableSkeletonOptions {
 	readonly tableClassName?: string
 	readonly className?: string
 	readonly rowClassName?: string
+	/** The real table's frame and density, so nothing moves when data lands. */
+	readonly variant?: TableVariant
+	readonly size?: TableSize
 }
 
 export const tableSkeleton = <M>(h: HtmlBuilder<M>, options: TableSkeletonOptions): Html => {
@@ -78,16 +91,32 @@ export const tableSkeleton = <M>(h: HtmlBuilder<M>, options: TableSkeletonOption
 		),
 	)
 	return h.div(
-		[h.Class(cn(tableSkeletonStyles, options.className))],
+		[
+			h.Class(
+				cn(
+					options.variant === "card" ? tableSkeletonCardStyles : tableSkeletonStyles,
+					options.className,
+				),
+			),
+			h.Role("status"),
+			h.AriaBusy(true),
+			h.AriaLabel("Loading"),
+		],
 		[
 			// A table that never loads says so after 8s instead of shimmering forever: collapsed until
 			// then, on top so a tall skeleton on a short screen still shows it, and outside the table's
 			// scroll container so a sideways scroll keeps it in view.
 			skeletonSlowNote(h, "skeleton-slow-note-collapse px-3"),
-			table(h, { className: options.tableClassName }, [
-				...((options.showHeader ?? true) ? [header] : []),
-				tableBody(h, rows),
-			]),
+			h.div(
+				[h.AriaHidden(true)],
+				[
+					table(
+						h,
+						{ variant: options.variant, size: options.size, className: options.tableClassName },
+						[...((options.showHeader ?? true) ? [header] : []), tableBody(h, rows)],
+					),
+				],
+			),
 		],
 	)
 }

@@ -160,7 +160,9 @@ export const update = (model: Model, message: Message): Return =>
 				(next, value) => pickedRowAction(next, menuId, value),
 			),
 		GotRevokeDialogMessage: ({ message: child }) =>
-			model.isRevoking ? { model } : liftRevoke(model, Dialog.update(model.revokeDialog, child)),
+			model.isRevoking && Dialog.isDismissal(child)
+				? { model }
+				: liftRevoke(model, Dialog.update(model.revokeDialog, child)),
 		ClickedConfirmRevoke: () =>
 			model.isRevoking || model.revoking === null
 				? { model }

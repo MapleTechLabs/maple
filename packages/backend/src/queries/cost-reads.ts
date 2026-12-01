@@ -39,6 +39,7 @@ import {
 	utcToday,
 } from "@maple/backend/services/cost/sync-plan"
 import { isCostConnectionProvider } from "@maple/backend/services/cost/cost-connection-sources"
+import { filtersByService, serviceLinkRulesQuery } from "@maple/backend/services/cost/CostServiceLinksService"
 
 export interface CostReadsDeps extends QueryRunnerDeps {
 	readonly database: DatabaseApi
@@ -175,7 +176,6 @@ export const makeCostReads = (deps: CostReadsDeps) => {
 	 */
 	const windowOf = (tenant: TenantContext, payload: CostWindowRequest) =>
 		Effect.gen(function* () {
-			const sources = yield* orgSources(tenant.orgId)
 			// Flooring moves a reversed window's end up to its start day: it would read as that one day.
 			if (parseWarehouseDateTime(payload.startTime) > parseWarehouseDateTime(payload.endTime)) {
 				return yield* new QueryEngineValidationError({
@@ -190,6 +190,20 @@ export const makeCostReads = (deps: CostReadsDeps) => {
 					details: [],
 				})
 			}
+			// Only a read by service changes with the links: the rest keep their SQL, and their cache.
+			const byService =
+				("groupBy" in payload && payload.groupBy === "service") || filtersByService(payload.filters)
+			const [sources, serviceLinks] = yield* Effect.all(
+				[
+					orgSources(tenant.orgId),
+					byService
+						? dbExecute((db) => db.run(serviceLinkRulesQuery(tenant.orgId)))
+						: Effect.succeed([]),
+				],
+				{ concurrency: "unbounded" },
+			)
+			if (byService)
+				yield* Effect.annotateCurrentSpan({ "maple.cost.service_links": serviceLinks.length })
 			return sources.length === 0
 				? null
 				: {
@@ -198,6 +212,7 @@ export const makeCostReads = (deps: CostReadsDeps) => {
 						metric: payload.metric,
 						filters: payload.filters,
 						sourceIds: Arr.map(sources, (source) => source.id),
+						...(byService ? { serviceLinks } : undefined),
 						// A sync stamps its source at every step it writes.
 						written: Arr.reduce(sources, 0, (latest, source) =>
 							Math.max(latest, source.updatedAt),

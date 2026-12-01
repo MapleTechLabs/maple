@@ -240,8 +240,8 @@ describe("cost page", () => {
 			given(loading),
 			resolveTheme,
 			expectView(text("Group by")).toExist(),
-			expectView(text("Cost by service")).toExist(),
-			expectView(role("columnheader", { name: "Service" })).toExist(),
+			expectView(text("Cost by cloud service")).toExist(),
+			expectView(role("columnheader", { name: "Cloud service" })).toExist(),
 			expectView(role("columnheader", { name: "Previous period" })).toExist(),
 			expectView(text("No cost source yet")).not.toExist(),
 		)
@@ -257,8 +257,11 @@ describe("cost page", () => {
 			expectView(text("No cost source yet")).toExist(),
 			// Free while in beta, said before anything is connected.
 			expectView(text("Free during the beta")).toExist(),
-			expectView(text(/a PlanetScale organization by database and branch/)).toExist(),
 			expectView(role("button", { name: "Add a cost source" })).toExist(),
+			expectView(role("link", { name: "Read the docs" })).toHaveAttr(
+				"href",
+				"https://maple.dev/docs/cost/overview",
+			),
 			expectView(text("Group by")).not.toExist(),
 			expectView(text("Sources")).not.toExist(),
 		)
@@ -1658,12 +1661,12 @@ describe("cost page", () => {
 			requestsThisMonth: 0,
 		})
 		const byRegion = answered(entered({ groupBy: "region" }, [source(), planetScale]).model)
-		// Under Service, a region's lowercase key would read as a PlanetScale database.
+		// Under Cloud service, a region's lowercase key would read as a PlanetScale database.
 		scene(
 			{ update: pageUpdate, view },
 			given(routeChanged(byRegion, { search: { groupBy: "cloud_service" } }, context).model),
 			resolveTheme,
-			expectView(role("columnheader", { name: "Service" })).toExist(),
+			expectView(role("columnheader", { name: "Cloud service" })).toExist(),
 			expectView(role("link", { name: "north-1" })).not.toExist(),
 		)
 		scene(
@@ -2138,6 +2141,38 @@ describe("cost page", () => {
 			expectView(text("No cost source yet")).toExist(),
 			expectView(text(Policy.denialFor("integrations:manage").message)).not.toExist(),
 			expectView(role("button", { name: "Add a cost source" })).not.toExist(),
+		)
+		// A session read that failed is not a denial: nothing is locked, and a later answer decides.
+		const unread = pageUpdate(
+			{ ...entered({}, []).model, grants: null },
+			Message.CompletedReadGrants({ grants: null }),
+		).model
+		scene(
+			{ update: pageUpdate, view },
+			given(unread),
+			resolveTheme,
+			expectView(text(Policy.denialFor("integrations:manage").message)).not.toExist(),
+			expectView(role("button", { name: "Add a cost source" })).not.toExist(),
+		)
+		scene(
+			{ update: pageUpdate, view },
+			given(
+				pageUpdate(unread, Message.CompletedReadGrants({ grants: Policy.grantsOf(["org:engineer"]) }))
+					.model,
+			),
+			resolveTheme,
+			expectView(role("button", { name: "Add a cost source" })).toExist(),
+		)
+		// A failed re-read keeps grants an earlier read answered.
+		const engineer = pageUpdate(
+			entered({}, []).model,
+			Message.CompletedReadGrants({ grants: Policy.grantsOf(["org:engineer"]) }),
+		).model
+		scene(
+			{ update: pageUpdate, view },
+			given(pageUpdate(engineer, Message.CompletedReadGrants({ grants: null })).model),
+			resolveTheme,
+			expectView(role("button", { name: "Add a cost source" })).toExist(),
 		)
 		// An engineer is offered them.
 		scene(

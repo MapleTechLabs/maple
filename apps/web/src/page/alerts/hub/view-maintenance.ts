@@ -7,13 +7,12 @@ import { dividedList } from "@maple/views/ui/rule"
 import { button } from "@maple/views/ui/button"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import { badge } from "@maple/views/ui/display"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon, rowIcon } from "@maple/views/ui/icon"
 import * as Menu from "@maple/views/ui/menu"
 import type { MenuEntry } from "@maple/views/ui/menu-view"
 import { rowActionsMenu } from "@maple/views/ui/row-actions-menu"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { switchControl } from "@maple/views/ui/switch"
@@ -126,7 +125,8 @@ export const windowRow = (
 						{
 							href: windowSilencesHref(window.id),
 							tone: "muted",
-							className: "self-start text-xs",
+							size: "xs",
+							className: "self-start",
 						},
 						["Occurrences"],
 					),
@@ -156,33 +156,27 @@ export const windowRow = (
 }
 
 const windowsEmpty = (h: H, model: Model): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "CalendarIcon", { size: 18 })]),
-				emptyTitle(h, ["No maintenance windows yet"]),
-				emptyDescription(h, [
-					"Plan quiet periods once or every week, like a nightly backup or a weekend migration. Each occurrence silences the rules it covers, so no one is paged.",
-					...(canManageAlerts(model) ? [] : [" Ask an org admin to create one."]),
-				]),
-			]),
-			emptyActions(h, [
-				gatedControl(h, model, "alerts:manage", (isLocked) =>
-					button(
-						h,
-						{
-							size: "sm",
-							isDisabled: isLocked || model.nowMs === null,
-							attributes: [h.OnClick(Message.ClickedNewWindow())],
-						},
-						[icon(h, "PlusIcon"), "Create window"],
-					),
-				),
-			]),
+	listEmpty(h, {
+		icon: "CalendarIcon",
+		title: "No maintenance windows yet",
+		description: [
+			"Plan quiet periods once or every week, like a nightly backup or a weekend migration. Each occurrence silences the rules it covers, so no one is paged.",
+			...(canManageAlerts(model) ? [] : [" Ask an org admin to create one."]),
 		],
-		"py-12",
-	)
+		actions: [
+			gatedControl(h, model, "alerts:manage", (isLocked) =>
+				button(
+					h,
+					{
+						size: "sm",
+						isDisabled: isLocked || model.nowMs === null,
+						attributes: [h.OnClick(Message.ClickedNewWindow())],
+					},
+					[icon(h, "PlusIcon"), "Create window"],
+				),
+			),
+		],
+	})
 
 const windowsList = (
 	h: H,

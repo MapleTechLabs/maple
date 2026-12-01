@@ -57,11 +57,10 @@ const variantsSection = (
 	return vstack(h, { gap: "2", as: "section", className: "border-b border-border p-4" }, [
 		hstack(h, { gap: "2", align: "baseline", className: "pb-1" }, [
 			h.span([h.Class(RAIL_TITLE)], ["Variants"]),
-			typography(
-				h,
-				{ size: "2xs", tone: "subtle", mono: true, numeric: true, className: "leading-3.5" },
-				[formatNumber(total), " raw messages"],
-			),
+			typography(h, { size: "2xs", tone: "subtle", numeric: true, className: "leading-3.5" }, [
+				formatNumber(total),
+				" raw messages",
+			]),
 		]),
 		...Arr.map(detail.variants, (row) => {
 			const isSelected = row.message === selected
@@ -93,7 +92,9 @@ const variantsSection = (
 						max,
 						minVisible: 4,
 						tone: "crit",
-						className: "w-12 shrink-0 rounded-xs bg-muted",
+						track: "muted",
+						corners: "bar",
+						className: "w-12 shrink-0",
 					}),
 					h.span(
 						[h.Class("w-7 shrink-0 text-right tabular-nums text-foreground")],
@@ -180,7 +181,7 @@ const sessionRowClass = (isSelected: boolean) =>
 		!isSelected && "hover:bg-surface-sunken active:bg-surface-sunken",
 	)
 
-const LAST_CLASS = "w-14 shrink-0 text-right font-mono text-2xs tabular-nums text-foreground-subtle"
+const LAST_CLASS = "w-14 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle"
 
 /** Which sessions hit this group; `All sessions` is the way back out of a selection. */
 const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorDetail): Html => {
@@ -189,18 +190,16 @@ const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorD
 	return vstack(h, { as: "section" }, [
 		hstack(h, { gap: "2", align: "baseline", className: "px-4 pt-4 pb-2.5" }, [
 			h.span([h.Class(RAIL_TITLE)], ["Sessions"]),
-			typography(
-				h,
-				{ size: "2xs", tone: "subtle", mono: true, numeric: true, className: "leading-3.5" },
-				[formatNumber(group.sessions)],
-			),
+			typography(h, { size: "2xs", tone: "subtle", numeric: true, className: "leading-3.5" }, [
+				formatNumber(group.sessions),
+			]),
 		]),
 		eyebrow(
 			h,
 			{
 				variant: "mono",
 				as: "div",
-				className: "flex h-8 shrink-0 items-center gap-3 border-y border-border px-4",
+				className: "flex h-8 shrink-0 items-center gap-3 border-y px-4",
 			},
 			[
 				h.span([h.Class("grow")], ["Session"]),
@@ -219,7 +218,7 @@ const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorD
 			[
 				h.span([h.Class("grow font-mono text-xs font-medium text-foreground")], ["All sessions"]),
 				h.span(
-					[h.Class("w-10 shrink-0 text-right font-mono text-xs tabular-nums text-foreground")],
+					[h.Class("w-10 shrink-0 text-right text-xs tabular-nums text-foreground")],
 					[formatNumber(group.calls)],
 				),
 				relativeTime(h, {
@@ -281,11 +280,7 @@ const sessionsSection = (h: H, model: Model, inputs: ModalInputs, detail: ErrorD
 								],
 							),
 							h.span(
-								[
-									h.Class(
-										"w-10 shrink-0 text-right font-mono text-xs tabular-nums text-foreground",
-									),
-								],
+								[h.Class("w-10 shrink-0 text-right text-xs tabular-nums text-foreground")],
 								[formatNumber(row.hits)],
 							),
 							relativeTime(h, {
@@ -384,7 +379,9 @@ const breakdown = (
 						max,
 						minVisible: 4,
 						fillClassName: "bg-muted-foreground",
-						className: "w-14 shrink-0 rounded-xs bg-muted",
+						track: "muted",
+						corners: "bar",
+						className: "w-14 shrink-0",
 					}),
 					h.span(
 						[

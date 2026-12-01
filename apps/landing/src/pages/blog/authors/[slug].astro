@@ -52,7 +52,7 @@ const jsonLd = {
                     </span>
                 )}
                 <div class="min-w-0">
-                    <h1 class="m-0 font-display text-[clamp(30px,5vw,48px)] font-semibold leading-[1.05] tracking-[-0.03em] text-foreground">
+                    <h1 class="m-0 font-display text-[clamp(30px,5vw,48px)] font-semibold leading-[1.05] tracking-tight text-foreground">
                         {author.name}
                     </h1>
                     <div class="mt-2 font-mono text-xs text-fg-muted">{author.role}</div>
@@ -60,7 +60,7 @@ const jsonLd = {
                     {author.sameAs.length > 0 && (
                         <div class="mt-4 flex flex-wrap gap-4 font-mono text-xs">
                             {author.sameAs.map((link) => (
-                                <a href={link.url} rel="me noopener" target="_blank" class="text-fg/80 underline decoration-border underline-offset-4 transition-colors hover:text-primary">
+                                <a href={link.url} rel="me noopener" target="_blank" class="text-fg/80 underline decoration-border underline-offset-4 hover:text-primary">
                                     {link.label}
                                 </a>
                             ))}
@@ -78,7 +78,7 @@ const jsonLd = {
                 <div class="border-t border-border pt-8 font-display text-[15px] text-fg-muted">No published posts yet.</div>
             ) : (
                 <>
-                    <h2 class="m-0 mb-2 font-display text-xl font-semibold tracking-[-0.015em] text-foreground">
+                    <h2 class="m-0 mb-2 font-display text-xl font-semibold text-foreground">
                         {posts.length === 1 ? "1 post" : `${posts.length} posts`}
                     </h2>
                     <div class="border-b border-border">

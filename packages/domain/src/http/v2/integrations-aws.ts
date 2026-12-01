@@ -121,7 +121,7 @@ export const V2AwsConnection = Schema.Struct({
 	description: "One connected AWS account.",
 	examples: [wireExample(connectionExample)],
 })
-export type V2AwsConnection = Schema.Schema.Type<typeof V2AwsConnection>
+export type V2AwsConnection = typeof V2AwsConnection.Type
 
 export const V2AwsModuleInfo = Schema.Struct({
 	module: AwsModule,
@@ -162,7 +162,7 @@ export const V2AwsIntegration = Schema.Struct({
 		}),
 	],
 })
-export type V2AwsIntegration = Schema.Schema.Type<typeof V2AwsIntegration>
+export type V2AwsIntegration = typeof V2AwsIntegration.Type
 
 const modulesField = (description: string) =>
 	Schema.optionalKey(Schema.Array(AwsModule)).annotate({ description, examples: [[]] })
@@ -178,7 +178,7 @@ export const V2AwsCreateConnectionRequest = Schema.Struct({
 	title: "AWS connection create request",
 	examples: [wireExample({ account_id: "123456789012" })],
 })
-export type V2AwsCreateConnectionRequest = Schema.Schema.Type<typeof V2AwsCreateConnectionRequest>
+export type V2AwsCreateConnectionRequest = typeof V2AwsCreateConnectionRequest.Type
 
 export const V2AwsUpdateConnectionRequest = Schema.Struct({
 	modules: modulesField(
@@ -195,7 +195,7 @@ export const V2AwsUpdateConnectionRequest = Schema.Struct({
 	description: "Omitted fields are unchanged. AWS follows once the stack from `setup` is deployed again.",
 	examples: [wireExample({ modules: [] })],
 })
-export type V2AwsUpdateConnectionRequest = Schema.Schema.Type<typeof V2AwsUpdateConnectionRequest>
+export type V2AwsUpdateConnectionRequest = typeof V2AwsUpdateConnectionRequest.Type
 
 const SCRIPT_EXAMPLE = "set -euo pipefail\n…\naws cloudformation deploy --stack-name maple-integration-…\n"
 
@@ -244,7 +244,7 @@ export const V2AwsSetup = Schema.Struct({
 	description:
 		"The ways to set up one AWS connection: the CloudShell script, or the same resources in the console or as code. Maple confirms the setup by assuming the role.",
 })
-export type V2AwsSetup = Schema.Schema.Type<typeof V2AwsSetup>
+export type V2AwsSetup = typeof V2AwsSetup.Type
 
 export const V2AwsIngestGroup = Schema.Struct({
 	namespace: Schema.String.annotate({
@@ -266,7 +266,7 @@ export const V2AwsIngestGroup = Schema.Struct({
 	}),
 	last_point_at: Timestamp.annotate({ description: "The newest data point." }),
 }).annotate({ identifier: "AwsIngestGroup", title: "AWS ingest by namespace and region" })
-export type V2AwsIngestGroup = Schema.Schema.Type<typeof V2AwsIngestGroup>
+export type V2AwsIngestGroup = typeof V2AwsIngestGroup.Type
 
 export const V2AwsIngest = Schema.Struct({
 	object: Schema.Literal("aws_connection.ingest").annotate({
@@ -286,7 +286,7 @@ export const V2AwsIngest = Schema.Struct({
 	title: "AWS connection ingest",
 	description: "The metrics one connection's stream delivered over the last hour, as Maple stored them.",
 })
-export type V2AwsIngest = Schema.Schema.Type<typeof V2AwsIngest>
+export type V2AwsIngest = typeof V2AwsIngest.Type
 
 export const V2AwsConnectionDeleteResponse = Schema.Struct({
 	id: AwsConnectionPublicId,
@@ -304,7 +304,7 @@ export const V2AwsConnectionDeleteResponse = Schema.Struct({
 	identifier: "AwsConnectionDeleteResponse",
 	title: "AWS connection delete response",
 })
-export type V2AwsConnectionDeleteResponse = Schema.Schema.Type<typeof V2AwsConnectionDeleteResponse>
+export type V2AwsConnectionDeleteResponse = typeof V2AwsConnectionDeleteResponse.Type
 
 const [alreadyConnected, unavailable, validation, connectionNotFound, integrationPersistence] = publicErrors(
 	AwsAccountAlreadyConnectedError,

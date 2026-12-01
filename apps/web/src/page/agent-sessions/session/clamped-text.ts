@@ -5,7 +5,7 @@ import { Effect, Queue, Schema, Stream, Array as Arr, String as Str, Option } fr
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import { type CodeActions, messageResponse } from "../../kit/message-response"
 import { typographyClass } from "@maple/views/ui/typography"
 
@@ -148,14 +148,15 @@ export const clampedText = <M>(h: HtmlBuilder<M>, options: ClampedTextOptions<M>
 			),
 			...(isClamped || isExpanded
 				? [
-						button(
+						textLink(
 							h,
 							{
-								variant: "link",
+								tone: "muted",
 								size: "xs",
-								className:
-									"mt-1 h-auto p-0 text-muted-foreground text-xs hover:text-foreground active:text-foreground",
-								attributes: [h.AriaExpanded(isExpanded), h.OnClick(options.onToggleExpanded)],
+								weight: "medium",
+								className: "mt-1",
+								onClick: options.onToggleExpanded,
+								attributes: [h.AriaExpanded(isExpanded)],
 							},
 							[isExpanded ? "Show less" : "Show full"],
 						),

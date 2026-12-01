@@ -35,8 +35,10 @@ const orgAvatar = (h: H, name: string, imageUrl: string | null, className = "siz
 	avatarFallback(
 		h,
 		{
-			className: cn("shrink-0 rounded-md bg-transparent", className),
-			fallbackClassName: cn("rounded-[inherit] text-xs font-semibold", warmAvatarTone(name)),
+			corners: "square",
+			fill: "none",
+			className: cn("shrink-0", className),
+			fallbackClassName: cn("font-semibold", warmAvatarTone(name)),
 			imageUrl: imageUrl ?? "",
 			imageLabel: name,
 			imageClassName: "object-cover",
@@ -97,7 +99,7 @@ const volumeCell = (h: H, model: Model, member: BillingAccountOrg): Html =>
 		onLoading: () => skeleton(h, "h-3.5 w-20"),
 		onFailure: () => typography(h, { size: "sm", tone: "muted" }, [EMPTY_VALUE]),
 		onData: (usage) => {
-			return typography(h, { size: "sm", mono: true, numeric: true }, [
+			return typography(h, { size: "sm", numeric: true }, [
 				Option.match(
 					Arr.findFirst(usage.orgs, (org) => org.orgId === member.orgId),
 					{ onNone: () => EMPTY_VALUE, onSome: volumeLabel },
@@ -177,7 +179,7 @@ export const billedOrgsSection = (h: H, model: Model, account: BillingAccount, t
 		[
 			panel(
 				h,
-				{ className: "divide-y divide-border-subtle" },
+				{ divided: true },
 				Arr.map(account.members, (member) => memberRow(h, model, member, timeZone)),
 			),
 			...(AsyncData.isFailure(model.accountUsage)

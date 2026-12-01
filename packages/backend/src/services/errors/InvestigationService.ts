@@ -19,14 +19,12 @@ import {
 	type InvestigationStatus,
 	InvestigationSubject,
 	type AnomalyTriageStatus,
-	MANUAL_INVESTIGATION_TRANSITIONS,
-	RESTARTABLE_INVESTIGATION_STATUSES,
-	reopenedInvestigationStatus,
 	type OrgId,
 	type SubmitDiagnosisRequest,
 	type UserId,
 } from "@maple/domain/http"
 import { AnomalyIncidentId, ErrorIssueId, InvestigationId, type RoleName } from "@maple/primitives"
+import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -660,7 +658,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							{
 								table: "investigations",
 								id,
-								from: RESTARTABLE_INVESTIGATION_STATUSES,
+								from: INVESTIGATION_TRANSITIONS.restart.from,
 								to: "investigating",
 							},
 							(from) =>
@@ -729,7 +727,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					})
 				}
 				const fromStatus = current.status
-				if (fromStatus === status) return yield* documentFor(orgId, current)
 				const refuse = (message: string) =>
 					new InvestigationTransitionError({
 						message,
@@ -737,26 +734,17 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						fromStatus,
 						toStatus: status,
 					})
-				// A resolved run reopens only to the verdict it reached, so that is its one allowed target.
-				const reopened =
-					fromStatus === "resolved"
-						? reopenedInvestigationStatus({
-								failed: current.error !== null,
-								diagnosed: current.diagnosedAt !== null,
-								hasReport: current.reportJson !== null,
-							})
-						: null
-				const allowed: ReadonlyArray<InvestigationStatus> =
-					reopened === null ? MANUAL_INVESTIGATION_TRANSITIONS[fromStatus] : [reopened]
-				if (!allowed.includes(status)) {
-					return yield* refuse(
-						fromStatus === "investigating"
-							? "This investigation is still running; its status settles when the run ends."
-							: reopened !== null
-								? `A resolved investigation can only reopen to '${reopened}', the verdict its run reached, not '${status}'.`
-								: `An investigation cannot move from '${fromStatus}' to '${status}' by hand. From '${fromStatus}' it can go to: ${Arr.join(allowed, ", ")}.`,
-					)
-				}
+				const decision = decideManualStatusChange(
+					{
+						status: fromStatus,
+						failed: current.error !== null,
+						diagnosed: current.diagnosedAt !== null,
+						hasReport: current.reportJson !== null,
+					},
+					status,
+				)
+				if (decision._tag === "Unchanged") return yield* documentFor(orgId, current)
+				if (decision._tag === "Refused") return yield* refuse(decision.message)
 				const updated = yield* dbExecute((db) =>
 					transitionRow({ table: "investigations", id, from: [fromStatus], to: status }, (from) =>
 						db.run(

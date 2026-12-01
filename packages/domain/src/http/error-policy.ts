@@ -11,7 +11,7 @@ export const HttpErrorRecovery = Schema.Literals([
 	"retry",
 	"contact_support",
 ])
-export type HttpErrorRecovery = Schema.Schema.Type<typeof HttpErrorRecovery>
+export type HttpErrorRecovery = typeof HttpErrorRecovery.Type
 
 /** Closed public category shared by HTTP errors and every Maple client. */
 export const PublicHttpErrorType = Schema.Literals([
@@ -24,7 +24,7 @@ export const PublicHttpErrorType = Schema.Literals([
 	"rate_limit_error",
 	"api_error",
 ])
-export type PublicHttpErrorType = Schema.Schema.Type<typeof PublicHttpErrorType>
+export type PublicHttpErrorType = typeof PublicHttpErrorType.Type
 
 export type HttpErrorRetry = "never" | "backoff" | "after"
 export type PublicHttpErrorStatus =
@@ -172,7 +172,7 @@ export const PublicHttpErrorBodySchema = makePublicHttpErrorBodySchema(
 	Schema.String.check(Schema.isPattern(/^@maple\//u)),
 	PublicHttpErrorType,
 )
-export type AnyPublicHttpErrorBody = Schema.Schema.Type<typeof PublicHttpErrorBodySchema>
+export type AnyPublicHttpErrorBody = typeof PublicHttpErrorBodySchema.Type
 
 type ErrorValue<Error, Value> = Value | ((error: Error) => Value)
 

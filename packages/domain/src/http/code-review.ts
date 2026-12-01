@@ -50,13 +50,13 @@ const filterFields = {
 }
 
 export const CodeReviewAnalyticsQuery = Schema.Struct(filterFields)
-export type CodeReviewAnalyticsQuery = Schema.Schema.Type<typeof CodeReviewAnalyticsQuery>
+export type CodeReviewAnalyticsQuery = typeof CodeReviewAnalyticsQuery.Type
 
 /** The review list's sort columns; reviews without the value sort last either way. */
 export const CodeReviewSortKey = Schema.Literals(["reviewed", "issues", "quality", "confidence"])
-export type CodeReviewSortKey = Schema.Schema.Type<typeof CodeReviewSortKey>
+export type CodeReviewSortKey = typeof CodeReviewSortKey.Type
 export const CodeReviewSortDir = Schema.Literals(["asc", "desc"])
-export type CodeReviewSortDir = Schema.Schema.Type<typeof CodeReviewSortDir>
+export type CodeReviewSortDir = typeof CodeReviewSortDir.Type
 
 export const CodeReviewListQuery = Schema.Struct({
 	...filterFields,
@@ -68,7 +68,7 @@ export const CodeReviewListQuery = Schema.Struct({
 	limit: Schema.optional(PageLimit),
 	cursor: Schema.optional(ListCursor),
 })
-export type CodeReviewListQuery = Schema.Schema.Type<typeof CodeReviewListQuery>
+export type CodeReviewListQuery = typeof CodeReviewListQuery.Type
 
 export const CodeReviewFindingsQuery = Schema.Struct({
 	...filterFields,
@@ -79,7 +79,7 @@ export const CodeReviewFindingsQuery = Schema.Struct({
 	limit: Schema.optional(PageLimit),
 	cursor: Schema.optional(PageCursor),
 })
-export type CodeReviewFindingsQuery = Schema.Schema.Type<typeof CodeReviewFindingsQuery>
+export type CodeReviewFindingsQuery = typeof CodeReviewFindingsQuery.Type
 
 /** One window's headline numbers. Averages are null when nothing in the window has the input. */
 export class CodeReviewTotals extends Schema.Class<CodeReviewTotals>("CodeReviewTotals")({
@@ -295,7 +295,7 @@ const ciFilterFields = {
 }
 
 export const CodeReviewCiQuery = Schema.Struct(ciFilterFields)
-export type CodeReviewCiQuery = Schema.Schema.Type<typeof CodeReviewCiQuery>
+export type CodeReviewCiQuery = typeof CodeReviewCiQuery.Type
 
 export const CodeReviewCiRunsQuery = Schema.Struct({
 	...ciFilterFields,
@@ -305,7 +305,7 @@ export const CodeReviewCiRunsQuery = Schema.Struct({
 	limit: Schema.optional(PageLimit),
 	cursor: Schema.optional(CiRunCursor),
 })
-export type CodeReviewCiRunsQuery = Schema.Schema.Type<typeof CodeReviewCiRunsQuery>
+export type CodeReviewCiRunsQuery = typeof CodeReviewCiRunsQuery.Type
 
 /** One window's run numbers. Skipped runs did nothing and are not counted. */
 export class CodeReviewCiTotals extends Schema.Class<CodeReviewCiTotals>("CodeReviewCiTotals")({
@@ -435,7 +435,7 @@ export const CodeReviewTeamQuery = Schema.Struct({
 	/** The zone the activity calendar's days are in; UTC when absent. */
 	timeZone: Schema.optional(DigestTimeZone),
 })
-export type CodeReviewTeamQuery = Schema.Schema.Type<typeof CodeReviewTeamQuery>
+export type CodeReviewTeamQuery = typeof CodeReviewTeamQuery.Type
 
 /** Counts, not rates: the page divides, so a team median is over the same inputs. */
 export class CodeReviewTeamMember extends Schema.Class<CodeReviewTeamMember>("CodeReviewTeamMember")({

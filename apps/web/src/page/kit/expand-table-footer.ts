@@ -25,6 +25,6 @@ export const expandTableFooter = <M>(
 		},
 		[
 			hstack(h, { gap: "1.5", as: "span" }, [icon(h, "MaximizeIcon", { size: 12 }), "Expand table"]),
-			typography(h, { mono: true, numeric: true }, [options.count]),
+			typography(h, { numeric: true }, [options.count]),
 		],
 	)

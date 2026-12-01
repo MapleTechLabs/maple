@@ -1,12 +1,33 @@
 # Source build for a local image. Build context: repo root (workspace deps @maple/domain +
 # @maple-dev/effect-sdk). Deploys use Dockerfile.prebuilt (apps/scraper/alchemy.run.ts).
-FROM oven/bun:1.4.4 AS runner
+
+# Pulls out just what `bun install` reads. This stage reruns on any change, but its output
+# is identical unless a manifest changed, so the install below stays cached.
+FROM oven/bun:1.4.5 AS manifests
+WORKDIR /src
+COPY . .
+RUN mkdir /out \
+	&& cp --parents package.json bun.lock bunfig.toml \
+		apps/*/package.json packages/*/package.json lib/*/package.json examples/*/package.json /out/ \
+	&& cp -r patches /out/patches
+
+FROM oven/bun:1.4.5 AS runner
 WORKDIR /app
 
+COPY --from=manifests /out/ ./
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+	bun install --frozen-lockfile
+
+# Build the workspace SDK consumed by the scraper; reruns only when its inputs change.
+# It bundles browser-session and sdk-core, and emits types through the dts tsconfig.
+COPY packages/tsconfig.effect-sdk.dts.json packages/
+COPY packages/browser-session packages/browser-session
+COPY packages/sdk-core packages/sdk-core
+COPY packages/effect-sdk packages/effect-sdk
+RUN bun run --cwd packages/effect-sdk build
+
+# Everything else last: an edit outside the SDK and the manifests costs one COPY.
 COPY . .
-# Build the workspace SDK consumed by the scraper.
-RUN bun install --frozen-lockfile \
-	&& bun run --cwd packages/effect-sdk build
 
 USER bun
 

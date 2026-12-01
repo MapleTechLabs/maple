@@ -89,6 +89,7 @@ const hostList = (
 						isWaiting,
 						sort: model.sort,
 						onSort: (key) => Message.ClickedSort({ key }),
+						onClearFilters: Message.ClickedClearSearch(),
 					}),
 		],
 	)
@@ -108,6 +109,13 @@ const body = (h: H, model: Model, inputs: PageViewInputs): Html =>
 
 const toFrame = (message: Frame.Message) => Message.GotFrameMessage({ message })
 
+const showsSetupEmpty = (model: Model): boolean =>
+	AsyncData.matchData(model.hosts.data, {
+		onEmpty: () => false,
+		onFailure: () => false,
+		onData: (hosts) => hosts.length === 0,
+	})
+
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	h.div(
 		[h.Class("contents")],
@@ -119,10 +127,20 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					description:
 						"Every machine sending CPU, memory, disk and network metrics, busiest first.",
 					actions: hstack(h, { gap: "2", wrap: true }, [
-						button(h, { size: "sm", variant: "outline", attributes: [h.OnClick(openInstall)] }, [
-							icon(h, "PlusIcon"),
-							"Add host",
-						]),
+						// With no host yet, the setup empty state offers it instead.
+						...(showsSetupEmpty(model)
+							? []
+							: [
+									button(
+										h,
+										{
+											size: "sm",
+											variant: "outline",
+											attributes: [h.OnClick(openInstall)],
+										},
+										[icon(h, "PlusIcon"), "Add host"],
+									),
+								]),
 						Frame.controls(
 							h,
 							model.frame,

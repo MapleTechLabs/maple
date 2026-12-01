@@ -18,7 +18,7 @@ import * as Menu from "@maple/views/ui/menu"
 import * as Select from "@maple/views/ui/select"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
-import { memberDisplayName, otherAdminName } from "../kit/members"
+import { listAdmins, memberDisplayName, otherAdminName } from "../kit/members"
 import {
 	builtInEntries,
 	builtInKeyOf,
@@ -63,11 +63,8 @@ export const FetchOrganization = Command.define("FetchMembersOrganization", {
 
 const FetchAdminName = Command.define("FetchMembersAdminName", {
 	messages: [Message.CompletedFetchAdminName],
-	execute: currentClerkOrganization.pipe(
-		Effect.flatMap((organization) =>
-			clerkTry("", () => organization.getMemberships({ role: ["org:admin"], pageSize: 2 })),
-		),
-		Effect.map((page) => otherAdminName(page.data, window.Clerk?.user?.id)),
+	execute: listAdmins.pipe(
+		Effect.map((admins) => otherAdminName(admins, window.Clerk?.user?.id)),
 		Effect.orElseSucceed(() => null),
 		Effect.map((name) => Message.CompletedFetchAdminName({ name })),
 	),
@@ -611,8 +608,11 @@ export const update = (model: Model, message: Message): Return =>
 							},
 			}),
 		ClickedInvite: () => liftInvite(model, Dialog.open(model.inviteDialog)),
+		// Held open while the invite is out, so its answer lands in the dialog that sent it.
 		GotInviteDialogMessage: ({ message: child }) =>
-			liftInvite(model, Dialog.update(model.inviteDialog, child)),
+			model.isInviting && Dialog.isDismissal(child)
+				? { model }
+				: liftInvite(model, Dialog.update(model.inviteDialog, child)),
 		GotInviteEmailMessage: ({ message: child }) => {
 			const step = Field.update(model.inviteEmail, child)
 			return {
@@ -640,31 +640,33 @@ export const update = (model: Model, message: Message): Return =>
 			}
 		},
 		CompletedInvite: ({ email, role, result }) =>
-			Result.match(result, {
-				onSuccess: () => {
-					const reset = {
-						...model,
-						isInviting: false,
-						inviteEmail: Field.init(),
-						inviteRole: roleSelect("invite-role", "org:member"),
-					}
-					const closed = liftInvite(reset, Dialog.close(model.inviteDialog))
-					const refreshed = revalidateInvitations(closed.model)
-					return {
-						model: refreshed.model,
-						commands: [
-							...(closed.commands ?? []),
-							...(refreshed.commands ?? []),
-							TrackMemberInvited({ role }),
-						],
-						outMessage: toast("success", `Invitation sent to ${email}`),
-					}
-				},
-				onFailure: (error) => ({
-					model: { ...model, isInviting: false },
-					outMessage: toast("error", error),
-				}),
-			}),
+			!model.isInviting
+				? { model }
+				: Result.match(result, {
+						onSuccess: () => {
+							const reset = {
+								...model,
+								isInviting: false,
+								inviteEmail: Field.init(),
+								inviteRole: roleSelect("invite-role", "org:member"),
+							}
+							const closed = liftInvite(reset, Dialog.close(model.inviteDialog))
+							const refreshed = revalidateInvitations(closed.model)
+							return {
+								model: refreshed.model,
+								commands: [
+									...(closed.commands ?? []),
+									...(refreshed.commands ?? []),
+									TrackMemberInvited({ role }),
+								],
+								outMessage: toast("success", `Invitation sent to ${email}`),
+							}
+						},
+						onFailure: (error) => ({
+							model: { ...model, isInviting: false },
+							outMessage: toast("error", error),
+						}),
+					}),
 		CompletedTrackMemberInvited: () => ({ model }),
 		GotRoleSelectMessage: ({ memberId, message: child }) =>
 			Option.match(
@@ -776,7 +778,9 @@ export const update = (model: Model, message: Message): Return =>
 			return { ...after, commands: [...commands, ...(after.commands ?? [])] }
 		},
 		GotRemoveDialogMessage: ({ message: child }) =>
-			model.isRemoving ? { model } : liftRemove(model, Dialog.update(model.removeDialog, child)),
+			model.isRemoving && Dialog.isDismissal(child)
+				? { model }
+				: liftRemove(model, Dialog.update(model.removeDialog, child)),
 		ClickedConfirmRemove: () =>
 			model.removing === null || model.isRemoving
 				? { model }
@@ -805,7 +809,9 @@ export const update = (model: Model, message: Message): Return =>
 				}),
 			}),
 		GotRevokeDialogMessage: ({ message: child }) =>
-			model.isRevoking ? { model } : liftRevoke(model, Dialog.update(model.revokeDialog, child)),
+			model.isRevoking && Dialog.isDismissal(child)
+				? { model }
+				: liftRevoke(model, Dialog.update(model.revokeDialog, child)),
 		ClickedConfirmRevoke: () =>
 			model.revoking === null || model.isRevoking
 				? { model }

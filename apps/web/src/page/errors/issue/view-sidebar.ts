@@ -157,14 +157,10 @@ const environmentValue = (
 			vstack(h, { gap: "1", align: "stretch", shrink: true, as: "li" }, [
 				hstack(h, { gap: "3", align: "baseline", justify: "between", shrink: true }, [
 					typography(h, { size: "sm", tone: "foreground", truncate: true }, [env.name]),
-					typography(
-						h,
-						{ size: "2xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" },
-						[
-							formatNumber(env.count),
-							...(showShare && total > 0 ? [` · ${formatPercent(env.count / total)}`] : []),
-						],
-					),
+					typography(h, { size: "2xs", tone: "muted", numeric: true, className: "shrink-0" }, [
+						formatNumber(env.count),
+						...(showShare && total > 0 ? [` · ${formatPercent(env.count / total)}`] : []),
+					]),
 				]),
 				...(showShare ? [meter(h, { value: env.count, max: total, className: "h-1" })] : []),
 			]),
@@ -179,11 +175,11 @@ const issueIdCopy = (h: H, model: Model, id: string): Html =>
 	button(
 		h,
 		{
-			variant: "ghost",
+			variant: "ghost-muted",
 			size: "xs",
+			mono: true,
 			slot: "tooltip-trigger",
-			className:
-				"group/copy -mr-1.5 px-1.5 font-mono tabular-nums text-muted-foreground hover:text-foreground active:text-foreground",
+			className: "group/copy -mr-1.5 px-1.5 tabular-nums",
 			attributes: [
 				h.OnClick(
 					Message.GotIssueIdCopyMessage({ message: CopyButton.Message.ClickedCopy({ text: id }) }),

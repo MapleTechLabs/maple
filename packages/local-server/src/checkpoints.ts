@@ -81,13 +81,13 @@ const requiredString = (record: Record<string, unknown>, key: string): string =>
 }
 
 export const CheckpointId = CheckpointUuid.pipe(Schema.brand("@maple/cli/CheckpointId"))
-export type CheckpointId = Schema.Schema.Type<typeof CheckpointId>
+export type CheckpointId = typeof CheckpointId.Type
 
 export const CheckpointOperationId = CheckpointUuid.pipe(Schema.brand("@maple/cli/CheckpointOperationId"))
-export type CheckpointOperationId = Schema.Schema.Type<typeof CheckpointOperationId>
+export type CheckpointOperationId = typeof CheckpointOperationId.Type
 
 export const CheckpointQuarantineId = CheckpointUuid.pipe(Schema.brand("@maple/cli/CheckpointQuarantineId"))
-export type CheckpointQuarantineId = Schema.Schema.Type<typeof CheckpointQuarantineId>
+export type CheckpointQuarantineId = typeof CheckpointQuarantineId.Type
 
 const IsoDateTime = Schema.String.check(
 	Schema.makeFilter((value: string) => Number.isFinite(Date.parse(value)), {
@@ -107,7 +107,7 @@ const RetainedDaysSchema = Schema.Struct({
 	),
 })
 
-export type RetainedDays = Schema.Schema.Type<typeof RetainedDaysSchema>
+export type RetainedDays = typeof RetainedDaysSchema.Type
 
 const CheckpointValidationSchema = Schema.Struct({
 	validatedAt: IsoDateTime,
@@ -122,7 +122,7 @@ const CheckpointValidationSchema = Schema.Struct({
 	retained: Schema.optionalKey(RetainedDaysSchema),
 })
 
-export type CheckpointValidation = Schema.Schema.Type<typeof CheckpointValidationSchema>
+export type CheckpointValidation = typeof CheckpointValidationSchema.Type
 
 const CheckpointManifestFields = {
 	checkpointId: CheckpointId,
@@ -157,7 +157,7 @@ const CheckpointManifestSchema = Schema.Union([
 	}),
 ])
 
-export type CheckpointManifest = Schema.Schema.Type<typeof CheckpointManifestSchema>
+export type CheckpointManifest = typeof CheckpointManifestSchema.Type
 
 const CheckpointStateSchema = Schema.Struct({
 	formatVersion: Schema.Literal(STATE_FORMAT_VERSION),
@@ -167,7 +167,7 @@ const CheckpointStateSchema = Schema.Struct({
 	committedAt: IsoDateTime,
 })
 
-export type CheckpointState = Schema.Schema.Type<typeof CheckpointStateSchema>
+export type CheckpointState = typeof CheckpointStateSchema.Type
 
 const CheckpointOperationPhase = Schema.Literals([
 	"intent",
@@ -197,7 +197,7 @@ const CheckpointOperationSchema = Schema.Struct({
 	startedAt: IsoDateTime,
 })
 
-type CheckpointOperation = Schema.Schema.Type<typeof CheckpointOperationSchema>
+type CheckpointOperation = typeof CheckpointOperationSchema.Type
 
 const MaintenanceOwnerSchema = Schema.Struct({
 	formatVersion: Schema.Literal(1),
@@ -209,7 +209,7 @@ const MaintenanceOwnerSchema = Schema.Struct({
 	instanceId: Schema.optionalKey(Schema.String),
 })
 
-type MaintenanceOwner = Schema.Schema.Type<typeof MaintenanceOwnerSchema>
+type MaintenanceOwner = typeof MaintenanceOwnerSchema.Type
 
 const RestoreTransactionSchema = Schema.Struct({
 	formatVersion: Schema.Literal(RESTORE_TRANSACTION_FORMAT_VERSION),
@@ -223,7 +223,7 @@ const RestoreTransactionSchema = Schema.Struct({
 	registry: Schema.optionalKey(Schema.Literal("moved")),
 })
 
-type RestoreTransaction = Schema.Schema.Type<typeof RestoreTransactionSchema>
+type RestoreTransaction = typeof RestoreTransactionSchema.Type
 
 const ResetTransactionSchema = Schema.Struct({
 	formatVersion: Schema.Literal(RESET_TRANSACTION_FORMAT_VERSION),
@@ -234,7 +234,7 @@ const ResetTransactionSchema = Schema.Struct({
 	createdAt: IsoDateTime,
 })
 
-type ResetTransaction = Schema.Schema.Type<typeof ResetTransactionSchema>
+type ResetTransaction = typeof ResetTransactionSchema.Type
 
 const RetirementRecordSchema = Schema.Struct({
 	formatVersion: Schema.Literal(1),
@@ -1343,7 +1343,7 @@ const LockHolderSchema = Schema.Struct({
 	pid: NonNegativeInt,
 	instanceId: Schema.optionalKey(Schema.String),
 })
-type LockHolder = Schema.Schema.Type<typeof LockHolderSchema>
+type LockHolder = typeof LockHolderSchema.Type
 const decodeLockHolder = Schema.decodeUnknownOption(Schema.fromJsonString(LockHolderSchema))
 
 /** Is a checkpoint/restore/archive operation holding this store's maintenance lock? Read
@@ -2050,16 +2050,20 @@ export const sweepUnreferencedCheckpoints = (
 			try: () => unreferencedCheckpointIds(dataDir, state),
 			catch: checkpointFileError,
 		}).pipe(Effect.orElseSucceed((): ReadonlyArray<CheckpointId> => []))
-		const retired: CheckpointId[] = []
-		for (const checkpointId of candidates) {
-			const outcome = yield* Effect.tryPromise({
+		const outcomes = yield* Effect.forEach(candidates, (checkpointId) =>
+			Effect.tryPromise({
 				try: () => retireUnreferencedCheckpoint(dataDir, checkpointId, state),
 				catch: checkpointFileError,
-			}).pipe(Effect.option)
-			if (Option.isSome(outcome) && !existsSync(checkpointSnapshotDir(dataDir, checkpointId))) {
-				retired.push(checkpointId)
-			}
-		}
+			}).pipe(
+				Effect.option,
+				Effect.map((outcome) =>
+					Option.isSome(outcome) && !existsSync(checkpointSnapshotDir(dataDir, checkpointId))
+						? Option.some(checkpointId)
+						: Option.none(),
+				),
+			),
+		)
+		const retired = Arr.getSomes(outcomes)
 		yield* Effect.annotateCurrentSpan("maple.checkpoint.swept", retired.length)
 		return retired
 	}).pipe(Effect.withSpan("CheckpointService.sweep"))
@@ -2089,28 +2093,29 @@ const preserveCheckpointsAcrossReset = (
 			try: () => snapshotIds(dataDir),
 			catch: checkpointFileError,
 		})
-		const preserved: CheckpointId[] = []
-		for (const checkpointId of candidates) {
-			const resolved = yield* Effect.tryPromise({
-				try: () => resolveCheckpointById(dataDir, checkpointId, "registry"),
-				catch: checkpointFileError,
-			}).pipe(Effect.option)
-			if (Option.isNone(resolved)) continue
-			// A failed pin write fails the reset: clearing the store while a kept
-			// checkpoint stays retirable would break the promise the reset makes.
-			yield* Effect.tryPromise({
-				try: () =>
-					writeCheckpointPin(
-						dataDir,
-						checkpointId,
-						`${RESET_PRESERVED_PIN_PURPOSE}:${operationId}`,
-						randomUUID(),
-					),
-				catch: checkpointFileError,
-			})
-			preserved.push(checkpointId)
-		}
-		return preserved
+		const preserved = yield* Effect.forEach(candidates, (checkpointId) =>
+			Effect.gen(function* () {
+				const resolved = yield* Effect.tryPromise({
+					try: () => resolveCheckpointById(dataDir, checkpointId, "registry"),
+					catch: checkpointFileError,
+				}).pipe(Effect.option)
+				if (Option.isNone(resolved)) return Option.none<CheckpointId>()
+				// A failed pin write fails the reset: clearing the store while a kept
+				// checkpoint stays retirable would break the promise the reset makes.
+				yield* Effect.tryPromise({
+					try: () =>
+						writeCheckpointPin(
+							dataDir,
+							checkpointId,
+							`${RESET_PRESERVED_PIN_PURPOSE}:${operationId}`,
+							randomUUID(),
+						),
+					catch: checkpointFileError,
+				})
+				return Option.some(checkpointId)
+			}),
+		)
+		return Arr.getSomes(preserved)
 	})
 
 const snapshotIds = async (dataDir: string): Promise<ReadonlyArray<CheckpointId>> => {
@@ -2184,12 +2189,15 @@ export const releasePreservedCheckpoints = (
 				try: () => listPreservedCheckpointPins(dataDir),
 				catch: retainedError,
 			})
-			for (const pin of pins) {
-				yield* Effect.tryPromise({
-					try: () => releaseCheckpointPin(dataDir, pin.checkpointId, pin.pinPath, pin.purpose),
-					catch: retainedError,
-				})
-			}
+			yield* Effect.forEach(
+				pins,
+				(pin) =>
+					Effect.tryPromise({
+						try: () => releaseCheckpointPin(dataDir, pin.checkpointId, pin.pinPath, pin.purpose),
+						catch: retainedError,
+					}),
+				{ discard: true },
+			)
 			const state = yield* Effect.tryPromise({
 				try: () => readStateFileOptional(dataDir),
 				catch: retainedError,
@@ -2207,7 +2215,7 @@ const CheckpointFailuresSchema = Schema.Struct({
 	lastError: Schema.String,
 })
 
-type CheckpointFailures = Schema.Schema.Type<typeof CheckpointFailuresSchema>
+type CheckpointFailures = typeof CheckpointFailuresSchema.Type
 
 const readCheckpointFailures = (dataDir: string): Effect.Effect<CheckpointFailures | null> =>
 	Effect.tryPromise({
@@ -2559,10 +2567,7 @@ const readResetTransaction = async (dataDir: string): Promise<ResetTransaction |
 const writeResetTransaction = async (dataDir: string, transaction: ResetTransaction): Promise<void> =>
 	durableJson(resetTransactionPath(dataDir), transaction)
 
-const assertResetTarget = async (
-	path: string,
-	target: Schema.Schema.Type<typeof ResetTarget>,
-): Promise<void> => {
+const assertResetTarget = async (path: string, target: typeof ResetTarget.Type): Promise<void> => {
 	if (target === "status") {
 		await assertRealFile(path, "reset target status")
 	} else {
@@ -2630,7 +2635,7 @@ const beginResetTransactionUnlocked = async (
 ): Promise<void> => {
 	await assertCheckpointInfrastructureSafe(dataDir)
 	const live = resolve(dataDir)
-	const targets: Array<Schema.Schema.Type<typeof ResetTarget>> = []
+	const targets: Array<typeof ResetTarget.Type> = []
 	const unknown: string[] = []
 	if (existsSync(live)) {
 		await assertRealDirectory(live, "live data directory")

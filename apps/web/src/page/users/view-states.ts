@@ -101,7 +101,8 @@ export const noUsersState = <M>(
 							{
 								href: options.docsHref,
 								tone: "muted",
-								className: "gap-1.5 text-sm underline-offset-4",
+								size: "sm",
+								className: "gap-1.5 underline-offset-4",
 								attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 							},
 							["How to identify users", icon(h, "ExternalLinkIcon", { size: 12 })],

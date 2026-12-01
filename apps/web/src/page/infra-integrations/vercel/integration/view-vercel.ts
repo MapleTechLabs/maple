@@ -1,5 +1,6 @@
 import type { VercelIntegrationStatus, VercelProjectStatus } from "@maple/domain/http"
 import { Array as Arr, Order, String as Str } from "effect"
+import { sectionHeading } from "../../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import {
 	drainState,
@@ -16,7 +17,6 @@ import { choiceCheckClass } from "@maple/views/ui/choice-card"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import { badge } from "@maple/views/ui/display"
 import { emptyMessage } from "@maple/views/ui/empty"
-import { heading } from "@maple/views/ui/heading"
 import { icon } from "@maple/views/ui/icon"
 import { panel } from "@maple/views/ui/panel"
 import { dividedList } from "@maple/views/ui/rule"
@@ -24,7 +24,8 @@ import { skeleton } from "@maple/views/ui/skeleton"
 import { integrationStatusCard } from "../../../integrations/view-integration-card"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
-import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
+import { columnHead, dataTable } from "../../../kit/data-table"
+import { stripClass } from "@maple/views/ui/rule"
 import { textLink } from "@maple/views/ui/text-link"
 import { typography } from "@maple/views/ui/typography"
 import {
@@ -181,7 +182,7 @@ const section = (
 	vstack(h, { as: "section", gap: "3" }, [
 		hstack(h, { gap: "3", justify: "between", align: "end", wrap: true }, [
 			vstack(h, { gap: "0.5", shrink: true }, [
-				heading(h, { level: 2, variant: "section" }, [options.title]),
+				sectionHeading(h, { title: options.title }),
 				typography(h, { as: "p", size: "xs", tone: "muted" }, [options.hint]),
 			]),
 			...(options.action === undefined ? [] : [options.action]),
@@ -294,83 +295,82 @@ const receivesSection = (h: H, model: Model, status: VercelIntegrationStatus): H
 			action: configureButton(h, model, "Configure"),
 		},
 		[
-			panel(h, {}, [
-				table(h, { ariaLabel: "Vercel drains" }, [
-					tableHeader(h, [
-						tableRow(h, [
-							tableHead(h, ["Signal"], "w-full pl-4"),
-							tableHead(h, ["Powers"], "hidden md:table-cell"),
-							tableHead(h, ["Sampling"], "text-right"),
-							tableHead(h, ["State"], "pr-4 text-right"),
-						]),
-					]),
-					tableBody(
+			dataTable(
+				h,
+				{ ariaLabel: "Vercel drains", isTable: true },
+				[
+					columnHead(h, { label: "Signal", width: "min-w-0 flex-1", isTable: true }),
+					columnHead(h, { label: "Powers", width: "w-56", hidden: "max-md:hidden", isTable: true }),
+					columnHead(h, { label: "Sampling", width: "w-20", align: "right", isTable: true }),
+					columnHead(h, { label: "State", width: "w-40", align: "right", isTable: true }),
+				],
+				Arr.map(VERCEL_DRAINS, ({ flag, key }) => {
+					const signal = SIGNALS[key]
+					const state = drainState(status[flag], status.drains[key])
+					return hstack(
 						h,
-						Arr.map(VERCEL_DRAINS, ({ flag, key }) => {
-							const signal = SIGNALS[key]
-							const state = drainState(status[flag], status.drains[key])
-							return tableRow(
+						{ gap: "4", className: stripClass("row"), attributes: [h.Key(key), h.Role("row")] },
+						[
+							hstack(
 								h,
+								{
+									gap: "2.5",
+									align: "start",
+									shrink: true,
+									className: "min-w-0 flex-1",
+									attributes: [h.Role("cell")],
+								},
 								[
-									tableCell(
-										h,
-										[
-											hstack(h, { gap: "2.5", align: "start" }, [
-												statusDot(h, { tone: state.tone, className: "mt-1.5" }),
-												vstack(h, { gap: "1", shrink: true }, [
-													typography(h, { weight: "medium", mono: true }, [
-														signal.title,
-													]),
-													typography(
-														h,
-														{ size: "xs", tone: "muted", truncate: true },
-														[signal.carries],
-													),
-												]),
-											]),
-										],
-										"max-w-0 pl-4",
-									),
-									tableCell(
-										h,
-										[typography(h, { size: "xs", tone: "muted" }, [signal.powers])],
-										"hidden md:table-cell",
-									),
-									tableCell(
-										h,
-										[
-											typography(h, { size: "xs", mono: true, numeric: true }, [
-												SAMPLED.has(key) && status[flag]
-													? `${Math.round(status.samplingRate * 100)}%`
-													: "—",
-											]),
-										],
-										"text-right",
-									),
-									tableCell(
-										h,
-										[
-											typography(
-												h,
-												{
-													size: "xs",
-													tone: TONE_TEXT[state.tone],
-													className: "inline-block max-w-64 truncate align-middle",
-													attributes: [h.Title(state.label)],
-												},
-												[state.label],
-											),
-										],
-										"pr-4 text-right",
-									),
+									statusDot(h, { tone: state.tone, className: "mt-1.5" }),
+									vstack(h, { gap: "1", shrink: true }, [
+										typography(h, { size: "sm", weight: "medium", mono: true }, [
+											signal.title,
+										]),
+										typography(h, { size: "xs", tone: "muted", truncate: true }, [
+											signal.carries,
+										]),
+									]),
 								],
-								undefined,
-								[h.Key(key)],
-							)
-						}),
-					),
-				]),
-			]),
+							),
+							typography(
+								h,
+								{
+									size: "xs",
+									tone: "muted",
+									className: "w-56 shrink-0 max-md:hidden",
+									attributes: [h.Role("cell")],
+								},
+								[signal.powers],
+							),
+							typography(
+								h,
+								{
+									size: "xs",
+									numeric: true,
+									className: "w-20 shrink-0 text-right",
+									attributes: [h.Role("cell")],
+								},
+								[
+									SAMPLED.has(key) && status[flag]
+										? `${Math.round(status.samplingRate * 100)}%`
+										: "—",
+								],
+							),
+							typography(
+								h,
+								{
+									size: "xs",
+									tone: TONE_TEXT[state.tone],
+									truncate: true,
+									className: "w-40 shrink-0 text-right",
+									attributes: [h.Title(state.label), h.Role("cell")],
+								},
+								[state.label],
+							),
+						],
+					)
+				}),
+			),
 		],
 	)
 
@@ -477,7 +477,7 @@ const projectsSection = (h: H, model: Model, status: VercelIntegrationStatus, ti
 /** The saved token: where it is scoped, whether Vercel still accepts it, and the actions that end it. */
 const accessSection = (h: H, model: Model, status: VercelIntegrationStatus, timeZone: string): Html =>
 	vstack(h, { as: "section", gap: "3" }, [
-		heading(h, { level: 2, variant: "section" }, ["Access"]),
+		sectionHeading(h, { title: "Access" }),
 		panel(h, { padded: true }, [
 			hstack(h, { gap: "3", wrap: true }, [
 				icon(h, "KeyIcon", { size: 16, className: "shrink-0 text-muted-foreground" }),

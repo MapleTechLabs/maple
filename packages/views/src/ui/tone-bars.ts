@@ -3,7 +3,8 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 
-// `ToneBars`.
+// `ToneBars`: a row of small bars scaled to the tallest, each in its own tone (a build history
+// with failed builds in red).
 
 export type ToneBar = Readonly<{ key: string; value: number; tone: Tone; title: string }>
 

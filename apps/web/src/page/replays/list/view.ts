@@ -136,8 +136,9 @@ const activeUserFilter = (
 			iconButton(
 				h,
 				{
+					shape: "pill",
+					variant: "ghost-muted",
 					label: config.clearLabel,
-					className: "rounded-full text-muted-foreground before:rounded-full",
 					attributes: [h.OnClick(config.onClear)],
 				},
 				[icon(h, "XmarkIcon")],
@@ -275,6 +276,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Replays",
+			description: "Recorded browser sessions, with the errors and requests each one hit.",
 			filters: filtersRail(h, model),
 			actions: hstack(h, { gap: "2", wrap: true }, [headerActions(h, model), timeCluster]),
 			sticky: replaysToolbar(h, {

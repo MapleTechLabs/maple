@@ -13,7 +13,7 @@ import * as Policy from "@maple/domain/policy"
 import { Array as Arr } from "effect"
 import { holdsToolPermission } from "../mcp/tools/types"
 import type { AgentDefinition } from "./agents"
-import { approvalPermission } from "./approval-permission"
+import { approvalPermission, toolPermissionOf } from "./approval-permission"
 import { READ_ONLY_RULESET, READ_TOOL_PERMISSIONS } from "./permissions"
 import { CONNECTOR_ANONYMOUS_SYSTEM_PROMPT, CONNECTOR_SYSTEM_PROMPT } from "./prompts"
 import type { LlmCallTags } from "../platform/Llm"
@@ -43,10 +43,16 @@ export const profileForTenant = (
 	profile: TurnProfile,
 	tenant: Pick<TenantContext, "permissions" | "turnOrigin" | "turnStarter">,
 ): TurnProfile => {
+	// An approved call still runs as the tenant, so a tool it may not run is not proposed either.
+	const mayPropose = (tool: string) => {
+		const own = toolPermissionOf(tool)
+		return (
+			Policy.can(tenant.permissions, approvalPermission(tool)) &&
+			(own === undefined || holdsToolPermission(tenant, own))
+		)
+	}
 	const ruleset = Arr.map(profile.ruleset, (rule) =>
-		rule.action === "ask" && !Policy.can(tenant.permissions, approvalPermission(rule.tool))
-			? deny(rule.tool)
-			: rule,
+		rule.action === "ask" && !mayPropose(rule.tool) ? deny(rule.tool) : rule,
 	)
 	const unreachable = Arr.filter(
 		READ_TOOL_PERMISSIONS,

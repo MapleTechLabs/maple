@@ -177,7 +177,8 @@ const tabBar = (h: H, model: Model, section: Section, activeTabId: string, isEdi
 							{
 								size: "icon-xs",
 								label: "Add tab",
-								className: "shrink-0 text-muted-foreground",
+								variant: "ghost-muted",
+								className: "shrink-0",
 								attributes: [h.OnClick(Message.ClickedAddTab({ sectionId: section.id }))],
 							},
 							[icon(h, "PlusIcon")],

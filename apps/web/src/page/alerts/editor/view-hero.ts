@@ -58,17 +58,14 @@ const breachPill = (h: H, stats: BreachStats): ReadonlyArray<Html> => {
 			icon(h, "FireIcon", { size: 12 }),
 			"Would have fired",
 			" ",
-			typography(h, { weight: "semibold", mono: true, numeric: true }, [
-				String(stats.breachCount),
-				"×",
-			]),
+			typography(h, { weight: "semibold", numeric: true }, [String(stats.breachCount), "×"]),
 			...(stats.longestRunMs === null
 				? []
 				: [
 						" ",
 						"· longest",
 						" ",
-						typography(h, { weight: "semibold", mono: true, numeric: true }, [
+						typography(h, { weight: "semibold", numeric: true }, [
 							formatBreachDuration(stats.longestRunMs),
 						]),
 					]),
@@ -85,7 +82,7 @@ const dryRunBadge = (h: H, dryRun: DryRun, form: RuleForm): Html => {
 			[
 				h.Class(
 					cn(
-						typographyClass({ size: "sm", weight: "semibold", mono: true, numeric: true }),
+						typographyClass({ size: "sm", weight: "semibold", numeric: true }),
 						isBreached ? "text-severity-error" : "text-severity-info",
 					),
 				),
@@ -101,7 +98,7 @@ const dryRunBadge = (h: H, dryRun: DryRun, form: RuleForm): Html => {
 /** The card's header: the condition, the replay's breaches, the dry run and the range picker. */
 type HeaderView = Pick<
 	Model,
-	"preview" | "previewWindow" | "dryRun" | "timePicker" | "previewPreset" | "isDryRunning"
+	"preview" | "previewWindow" | "dryRun" | "timePicker" | "previewPreset" | "test"
 >
 
 const header = (h: H, model: HeaderView, form: RuleForm, timeZone: string): Html => {
@@ -148,7 +145,7 @@ const header = (h: H, model: HeaderView, form: RuleForm, timeZone: string): Html
 					{
 						variant: "outline",
 						size: "sm",
-						isLoading: model.isDryRunning,
+						isLoading: model.test?.kind === "dryRun",
 						attributes: [h.OnClick(Message.ClickedDryRun())],
 					},
 					[icon(h, "EyeIcon", { size: 14 }), "Dry run"],
@@ -231,7 +228,7 @@ const headerSlot = createLazy()
 const impactSlot = createLazy()
 const chartSlot = createLazy()
 const headerOf = stableSlice((model: Model): HeaderView =>
-	Struct.pick(model, ["preview", "previewWindow", "dryRun", "timePicker", "previewPreset", "isDryRunning"]),
+	Struct.pick(model, ["preview", "previewWindow", "dryRun", "timePicker", "previewPreset", "test"]),
 )
 const impactOf = stableSlice((model: Model): ImpactView =>
 	Struct.pick(model, [

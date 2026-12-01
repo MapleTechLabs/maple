@@ -520,7 +520,9 @@ pub(crate) struct AutumnEntitlements {
     secret_key: String,
     api_url: String,
     billing: BillingOrgResolver,
-    decisions: Cache<DecisionKey, Decision>,
+    decisions: Cache<DecisionKey, CachedDecision>,
+    allow_ttl: Duration,
+    deny_ttl: Duration,
 }
 
 /// `(billing customer, feature)`: sub-orgs sharing a billing org share its decision.
@@ -544,23 +546,43 @@ impl Decision {
     }
 }
 
-/// Allows are cached for the long TTL, denials and fail-opens for the short one.
-struct DecisionExpiry {
-    allow_ttl: Duration,
-    deny_ttl: Duration,
+/// A decision with its own deadline. `is_allowed` checks the deadline itself, so a
+/// cache entry that outlives its TTL is still re-fetched: moka 0.12.13 left a
+/// decision written over an expired one without any expiry, and an EU org was
+/// held at 402 for a day after Autumn allowed it again.
+#[derive(Clone, Copy, Debug)]
+struct CachedDecision {
+    decision: Decision,
+    expires_at: Instant,
 }
 
-impl moka::Expiry<DecisionKey, Decision> for DecisionExpiry {
+impl CachedDecision {
+    fn is_fresh(self) -> bool {
+        Instant::now() < self.expires_at
+    }
+}
+
+/// Evicts each entry at its own deadline; the deadline itself is what counts.
+struct DecisionExpiry;
+
+impl moka::Expiry<DecisionKey, CachedDecision> for DecisionExpiry {
     fn expire_after_create(
         &self,
         _key: &DecisionKey,
-        value: &Decision,
+        value: &CachedDecision,
         _created_at: std::time::Instant,
     ) -> Option<Duration> {
-        Some(match value {
-            Decision::Allow => self.allow_ttl,
-            Decision::Deny | Decision::Unavailable => self.deny_ttl,
-        })
+        Some(value.expires_at.saturating_duration_since(Instant::now()))
+    }
+
+    fn expire_after_update(
+        &self,
+        key: &DecisionKey,
+        value: &CachedDecision,
+        updated_at: std::time::Instant,
+        _duration_until_expiry: Option<Duration>,
+    ) -> Option<Duration> {
+        self.expire_after_create(key, value, updated_at)
     }
 }
 
@@ -592,12 +614,23 @@ impl AutumnEntitlements {
             api_url,
             billing,
             decisions: Cache::builder()
-                .expire_after(DecisionExpiry {
-                    allow_ttl: Duration::from_secs(allow_ttl_secs),
-                    deny_ttl: Duration::from_secs(deny_ttl_secs),
-                })
+                .expire_after(DecisionExpiry)
                 .max_capacity(10_000)
                 .build(),
+            allow_ttl: Duration::from_secs(allow_ttl_secs),
+            deny_ttl: Duration::from_secs(deny_ttl_secs),
+        }
+    }
+
+    /// Allows are cached for the long TTL, denials and fail-opens for the short one.
+    fn cached(&self, decision: Decision) -> CachedDecision {
+        let ttl = match decision {
+            Decision::Allow => self.allow_ttl,
+            Decision::Deny | Decision::Unavailable => self.deny_ttl,
+        };
+        CachedDecision {
+            decision,
+            expires_at: Instant::now() + ttl,
         }
     }
 
@@ -624,23 +657,30 @@ impl AutumnEntitlements {
         tracing::Span::current().record("maple.billing_org_id", customer_id.as_str());
 
         let key = (customer_id, feature_id);
-        if let Some(cached) = self.decisions.get(&key).await {
-            tracing::Span::current().record("maple.ingest.cache_hit", true);
-            metrics::autumn_entitlement_decision("hit");
-            return cached.allowed();
+        match self.decisions.get(&key).await {
+            Some(cached) if cached.is_fresh() => {
+                tracing::Span::current().record("maple.ingest.cache_hit", true);
+                metrics::autumn_entitlement_decision("hit");
+                return cached.decision.allowed();
+            }
+            // Past its deadline though the cache still holds it: drop it so the
+            // single-flight fetch below runs instead of returning it again.
+            Some(_) => self.decisions.invalidate(&key).await,
+            None => {}
         }
 
         tracing::Span::current().record("maple.ingest.cache_hit", false);
         metrics::autumn_entitlement_decision("miss");
         self.decisions
             .get_with_by_ref(&key, async {
-                match self.post_check(org_id, &key.0, feature_id).await {
+                self.cached(match self.post_check(org_id, &key.0, feature_id).await {
                     Some(true) => Decision::Allow,
                     Some(false) => Decision::Deny,
                     None => Decision::Unavailable,
-                }
+                })
             })
             .await
+            .decision
             .allowed()
     }
 
@@ -1177,6 +1217,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_decision_written_over_an_expired_one_still_expires() {
+        // Production 2026-11-29: a denial re-fetched over an expired entry that
+        // housekeeping had not evicted yet never expired (moka 0.12.13 cleared its
+        // expiry on that update), so an EU org stayed at 402 for a day after
+        // Autumn allowed it again. The write goes straight to the cache because a
+        // read first would let housekeeping evict the expired entry.
+        let (api_url, stub) = spawn_check_stub(false, Duration::ZERO).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            3_600,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+        let key = ("org_pinned".to_owned(), "metrics");
+
+        assert!(!entitlements.is_allowed("org_pinned", "metrics").await);
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        entitlements
+            .decisions
+            .insert(key, entitlements.cached(Decision::Deny))
+            .await;
+
+        stub.allow.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        assert!(entitlements.is_allowed("org_pinned", "metrics").await);
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
     async fn an_unreachable_autumn_fails_open_without_pinning_the_org_open() {
         // Port 1 is closed => connection refused => allow, but on the SHORT TTL:
         // a fail-open must not hold an org open for a full allow window.
@@ -1193,7 +1264,8 @@ mod tests {
             entitlements
                 .decisions
                 .get(&("org_outage".to_owned(), "logs"))
-                .await,
+                .await
+                .map(|cached| cached.decision),
             Some(Decision::Unavailable)
         );
     }

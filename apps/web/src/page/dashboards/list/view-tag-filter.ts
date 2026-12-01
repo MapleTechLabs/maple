@@ -54,7 +54,7 @@ export const tagFilterView = Submodel.defineView<Combobox.Model, Combobox.Messag
 						...(selected.length === 0
 							? []
 							: [
-									badge(h, { className: "ml-1.5 h-4 px-1.5 py-0 font-mono text-4xs" }, [
+									badge(h, { mono: true, size: "xs", className: "ml-1.5 px-1.5" }, [
 										String(selected.length),
 									]),
 								]),
@@ -111,9 +111,9 @@ const popup = (
 									button(
 										h,
 										{
-											className: "w-full justify-start text-muted-foreground",
+											className: "w-full justify-start",
 											size: "sm",
-											variant: "ghost",
+											variant: "ghost-muted",
 											attributes: [h.OnClick(Combobox.Message.ClearedSelection())],
 										},
 										["Clear tags"],

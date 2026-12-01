@@ -49,7 +49,8 @@ const activityRow = (h: H, event: EventEntry, clock: Clock): Html => {
 								onClick: Message.SelectedBranch({ branch: event.branchName }),
 								tone: "muted",
 								isMono: true,
-								className: "block min-w-0 max-w-[40%] truncate text-2xs",
+								size: "2xs",
+								className: "block min-w-0 max-w-[40%] truncate",
 								attributes: [h.Title(event.branchName)],
 							},
 							[event.branchName],
@@ -143,7 +144,7 @@ export const activitySection = (
 }
 
 const insightsNotice = (h: H, children: ReadonlyArray<Html | string>): Html =>
-	emptyMessage(h, { dashed: true, className: "bg-surface-faint px-3 py-4 text-xs" }, children)
+	emptyMessage(h, { dashed: true, fill: "faint", size: "xs", className: "px-3 py-4" }, children)
 
 export const topQueries = (
 	h: H,
@@ -200,7 +201,7 @@ const insightsList = (h: H, response: QueryInsights, database: string, clock: Cl
 						[
 							h.Class(
 								cn(
-									"shrink-0 font-mono text-3xs tabular-nums",
+									"shrink-0 text-3xs tabular-nums",
 									errorRateLevel(row.errorRate) === "neutral"
 										? "text-muted-foreground"
 										: errorRateClass(row.errorRate),
@@ -218,11 +219,8 @@ const insightsList = (h: H, response: QueryInsights, database: string, clock: Cl
 						className: "mt-1.5 gap-x-3 gap-y-1 text-3xs text-muted-foreground",
 					},
 					[
-						typography(h, { mono: true, numeric: true }, [
-							formatNumber(row.queryCount),
-							" calls",
-						]),
-						typography(h, { mono: true, numeric: true }, [
+						typography(h, { numeric: true }, [formatNumber(row.queryCount), " calls"]),
+						typography(h, { numeric: true }, [
 							"p50 ",
 							latencyValue(h, {
 								ms: row.p50LatencyMillis,
@@ -230,7 +228,7 @@ const insightsList = (h: H, response: QueryInsights, database: string, clock: Cl
 								className: "text-3xs",
 							}),
 						]),
-						typography(h, { mono: true, numeric: true }, [
+						typography(h, { numeric: true }, [
 							"p99 ",
 							latencyValue(h, {
 								ms: row.p99LatencyMillis,
@@ -238,7 +236,7 @@ const insightsList = (h: H, response: QueryInsights, database: string, clock: Cl
 								className: "text-3xs",
 							}),
 						]),
-						typography(h, { mono: true, numeric: true }, [
+						typography(h, { numeric: true }, [
 							formatNumber(row.rowsReadPerQuery),
 							" rows read/query",
 						]),

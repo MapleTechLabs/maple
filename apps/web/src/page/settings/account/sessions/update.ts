@@ -109,7 +109,9 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedSignOut: ({ session }) =>
 			liftRevoke({ ...model, revoking: session }, Dialog.open(model.revokeDialog)),
 		GotRevokeDialogMessage: ({ message: child }) =>
-			model.isRevoking ? { model } : liftRevoke(model, Dialog.update(model.revokeDialog, child)),
+			model.isRevoking && Dialog.isDismissal(child)
+				? { model }
+				: liftRevoke(model, Dialog.update(model.revokeDialog, child)),
 		ClickedConfirmSignOut: () =>
 			model.revoking === null || model.isRevoking
 				? { model }

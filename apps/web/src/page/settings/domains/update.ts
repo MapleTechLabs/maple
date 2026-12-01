@@ -252,7 +252,9 @@ export const update = (model: Model, message: Message): Return =>
 		}),
 		ClickedAdd: () => liftAdd(model, Dialog.open(model.addDialog)),
 		GotAddDialogMessage: ({ message: child }) =>
-			model.isAdding ? { model } : liftAdd(model, Dialog.update(model.addDialog, child)),
+			model.isAdding && Dialog.isDismissal(child)
+				? { model }
+				: liftAdd(model, Dialog.update(model.addDialog, child)),
 		GotDomainFieldMessage: ({ message: child }) =>
 			fieldStep(model, "domainField", child, (inner) =>
 				Message.GotDomainFieldMessage({ message: inner }),
@@ -440,7 +442,9 @@ export const update = (model: Model, message: Message): Return =>
 			})
 		},
 		GotRemoveDialogMessage: ({ message: child }) =>
-			model.isRemoving ? { model } : liftRemove(model, Dialog.update(model.removeDialog, child)),
+			model.isRemoving && Dialog.isDismissal(child)
+				? { model }
+				: liftRemove(model, Dialog.update(model.removeDialog, child)),
 		ClickedConfirmRemove: () =>
 			model.removing === null || model.isRemoving
 				? { model }

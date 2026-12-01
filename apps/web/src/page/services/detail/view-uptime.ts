@@ -28,7 +28,7 @@ export const uptimePanel = (h: H, model: Model): Html => {
 		panelHeader(h, {
 			title: "Uptime",
 			scope: typography(h, { size: "2xs", tone: "subtle" }, ["checked from outside"]),
-			action: textLink(h, { href: uptimeTabHref(), className: "text-xs" }, ["Open in Alerts"]),
+			action: textLink(h, { size: "xs", href: uptimeTabHref() }, ["Open in Alerts"]),
 		}),
 		uptimePanelBody(h, [
 			vstack(
@@ -44,7 +44,8 @@ export const uptimePanel = (h: H, model: Model): Html => {
 									{
 										href: monitorHref(monitor.id),
 										tone: "inherit",
-										className: "block truncate text-sm",
+										size: "sm",
+										className: "block truncate",
 									},
 									[targetLine(monitor, nowMs)],
 								),
@@ -57,7 +58,6 @@ export const uptimePanel = (h: H, model: Model): Html => {
 								{
 									size: "xs",
 									tone: "muted",
-									mono: true,
 									numeric: true,
 									className: "shrink-0",
 								},
@@ -79,7 +79,8 @@ export const uptimePanel = (h: H, model: Model): Html => {
 							{
 								tone: "muted",
 								href: newMonitorHref({ serviceName: model.serviceName }),
-								className: "mt-3 gap-1.5 text-xs",
+								size: "xs",
+								className: "mt-3 gap-1.5",
 							},
 							[icon(h, "PlusIcon", { size: 14 }), "Add uptime check for this service"],
 						),

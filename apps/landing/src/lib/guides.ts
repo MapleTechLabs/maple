@@ -12,6 +12,8 @@ export type Guide = {
 	icon: IconName
 	title: string
 	description: string
+	/** Hrefs shown as related guides, in order. Defaults to the guide's category. */
+	related?: readonly string[]
 }
 
 export type GuideCategory = {
@@ -99,6 +101,28 @@ export const guideCategories: GuideCategory[] = [
 				title: "Metric cardinality",
 				description:
 					"What a time series is, how one attribute multiplies a bill, and how to find and fix it.",
+			},
+		],
+	},
+	{
+		id: "cloudflare-workers",
+		icon: "CloudflareIcon",
+		title: "Cloudflare Workers",
+		description: "Tracing a Worker and mapping its bundled error stacks back to source.",
+		guides: [
+			{
+				href: "/guides/cloudflare-workers-tracing",
+				icon: "CloudflareIcon",
+				title: "Cloudflare Workers tracing with OpenTelemetry",
+				description:
+					"OTLP destinations for the native export, the OpenTelemetry JS SDK with Wrangler, and source maps.",
+			},
+			{
+				href: "/guides/effect-alchemy-cloudflare-workers-tracing",
+				icon: "AlchemyIcon",
+				title: "Effect and Alchemy on Cloudflare Workers: OpenTelemetry tracing",
+				description:
+					"One layer for traces, one stack resource for source maps, and destinations created from the stack.",
 			},
 		],
 	},
@@ -218,6 +242,98 @@ export const guideCategories: GuideCategory[] = [
 		],
 	},
 	{
+		id: "frameworks",
+		icon: "CodeIcon",
+		title: "Frameworks",
+		description: "Traces, logs and trace IDs for a specific language or framework, with code that runs.",
+		guides: [
+			{
+				href: "/guides/nextjs-opentelemetry",
+				related: [
+					"/guides/express-opentelemetry",
+					"/guides/pino-logger",
+					"/guides/opentelemetry-context-propagation",
+				],
+				icon: "FrameworkNextjsIcon",
+				title: "OpenTelemetry in Next.js",
+				description:
+					"Trace Next.js with instrumentation.ts: @vercel/otel vs the Node SDK, built-in spans, propagation and common errors.",
+			},
+			{
+				href: "/guides/express-opentelemetry",
+				related: [
+					"/guides/nextjs-opentelemetry",
+					"/guides/pino-logger",
+					"/guides/fastapi-opentelemetry",
+				],
+				icon: "FrameworkNodejsIcon",
+				title: "OpenTelemetry for Express",
+				description:
+					"Trace Express 4 and 5: load order, ESM, middleware span noise, route names and logs with trace_id.",
+			},
+			{
+				href: "/guides/fastapi-opentelemetry",
+				related: ["/guides/django-logging", "/guides/loguru", "/guides/python-logging-levels"],
+				icon: "FrameworkPythonIcon",
+				title: "OpenTelemetry for FastAPI",
+				description:
+					"Add tracing to FastAPI with native telemetry, the zero-code agent or FastAPIInstrumentor, and fix missing spans.",
+			},
+			{
+				href: "/guides/django-logging",
+				related: ["/guides/fastapi-opentelemetry", "/guides/python-logging-levels", "/guides/loguru"],
+				icon: "FrameworkPythonIcon",
+				title: "Django logging",
+				description:
+					"Configure Django's LOGGING setting, then add JSON output, request IDs and trace IDs for production.",
+			},
+			{
+				href: "/guides/go-slog",
+				related: ["/guides/opentelemetry-context-propagation", "/guides/otlp", "/guides/pino-logger"],
+				icon: "FrameworkGoIcon",
+				title: "Go slog: structured logging with log/slog",
+				description:
+					"Go's log/slog in production: handlers, levels, typed attrs, trace IDs on every line and OTLP export.",
+			},
+			{
+				href: "/guides/spring-boot-opentelemetry",
+				related: [
+					"/guides/aspnet-core-opentelemetry",
+					"/guides/opentelemetry-sampling",
+					"/guides/otlp",
+				],
+				icon: "SpringIcon",
+				title: "OpenTelemetry in Spring Boot",
+				description:
+					"Java agent, OpenTelemetry starter or Micrometer Tracing: set up tracing, logs with trace_id, and fix common errors.",
+			},
+			{
+				href: "/guides/rails-opentelemetry",
+				related: [
+					"/guides/django-logging",
+					"/guides/opentelemetry-sampling",
+					"/guides/express-opentelemetry",
+				],
+				icon: "RubyIcon",
+				title: "OpenTelemetry for Ruby on Rails",
+				description:
+					"The initializer, Active Record and Sidekiq spans, trace IDs in logs, and Puma forking.",
+			},
+			{
+				href: "/guides/aspnet-core-opentelemetry",
+				related: [
+					"/guides/spring-boot-opentelemetry",
+					"/guides/otlp",
+					"/guides/opentelemetry-sampling",
+				],
+				icon: "CsharpIcon",
+				title: "OpenTelemetry for ASP.NET Core",
+				description:
+					"Traces, metrics and logs with the OpenTelemetry .NET SDK, plus fixes for missing spans.",
+			},
+		],
+	},
+	{
 		id: "troubleshooting",
 		icon: "MagnifierIcon",
 		title: "Troubleshooting",
@@ -268,7 +384,7 @@ export const guideCategories: GuideCategory[] = [
 			{
 				href: "/guides/sentry-pricing",
 				icon: "CreditCardIcon",
-				title: "Sentry pricing in 2026",
+				title: "Sentry pricing, explained",
 				description:
 					"Plans, per-unit rates for errors, spans and replays, and two worked monthly bills.",
 			},
@@ -289,7 +405,7 @@ export const guideCategories: GuideCategory[] = [
 			{
 				href: "/guides/honeycomb-pricing",
 				icon: "CreditCardIcon",
-				title: "Honeycomb pricing in 2026",
+				title: "Honeycomb pricing, explained",
 				description:
 					"The free plan, the new $3.00 per million Pro rate, what counts as an event, and three worked bills.",
 			},

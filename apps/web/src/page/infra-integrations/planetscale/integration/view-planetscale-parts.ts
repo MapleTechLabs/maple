@@ -2,7 +2,7 @@ import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { metricsAuthOf, metricsHealthState, metricsLastCollectedAt, metricsLastError } from "../setup-steps"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route/index"
-import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { relativeTime } from "../../../kit/relative-time"
 import { Message } from "../../../integrations/message"
@@ -82,15 +82,14 @@ export const metricsHealth = (
 				{ gap: "2", className: "ml-auto" },
 				state === "degraded"
 					? [
-							button(
+							textLink(
 								h,
 								{
-									variant: "link",
-									size: "xs",
-									className: `h-auto p-0 font-normal ${QUIET_LINK}`,
-									attributes: [
-										h.OnClick(toHub(PlanetscaleMessage.ClickedMetricsDetails())),
-									],
+									tone: "muted",
+									size: "ui",
+									weight: "normal",
+									className: "underline decoration-border",
+									onClick: toHub(PlanetscaleMessage.ClickedMetricsDetails()),
 								},
 								[isOpen ? "Hide details" : "Show details"],
 							),

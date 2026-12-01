@@ -1,6 +1,6 @@
 {
 	"name": "@maple/cli",
-	"version": "0.6.0",
+	"version": "0.6.2",
 	"private": true,
 	"bin": {
 		"maple": "./src/bin.ts"
@@ -10,6 +10,7 @@
 		"start": "bun run src/bin.ts",
 		"bench:ingest": "bun bench/ingest-http.ts",
 		"bench:ingest:chdb": "bun bench/ingest-chdb.ts",
+		"bench:cost-links:chdb": "bun bench/cost-service-links-chdb.ts",
 		"test": "bun test --max-concurrency=1 test/*.test.ts src/core/*.test.ts src/commands/*.test.ts",
 		"typecheck": "tsrs --noEmit"
 	},

@@ -6,13 +6,12 @@ import { Array as Arr, Option } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { meter } from "@maple/views/ui/meter"
 import { panel } from "@maple/views/ui/panel"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
 import { skeletonList } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { switchControl } from "@maple/views/ui/switch"
@@ -234,20 +233,15 @@ const budgetsTable = (h: H, model: Model, budgets: ReadonlyArray<CostBudgetStatu
 
 /** Nothing set up yet: what a budget is, and the way to the first one for who may make it. */
 const onRamp = (h: H, model: Model): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "GaugeIcon")]),
-				emptyTitle(h, ["No budgets yet"]),
-				emptyDescription(h, [
-					"Set an amount for all spend or for one provider, service or account. Maple tells you when the spend, or its forecast for the period, gets there.",
-				]),
-			]),
-			...(showsActions(model) ? [emptyActions(h, [newBudgetButton(h, model)])] : []),
+	listEmpty(h, {
+		icon: "GaugeIcon",
+		title: "No budgets yet",
+		description: [
+			"Set an amount for all spend or for one provider, service or account. Maple tells you when the spend, or its forecast for the period, gets there.",
 		],
-		"py-12",
-	)
+		actions: showsActions(model) ? [newBudgetButton(h, model)] : [],
+		docs: "cost",
+	})
 
 const listBody = (h: H, model: Model): ReadonlyArray<Html> =>
 	AsyncData.matchData(model.list.data, {

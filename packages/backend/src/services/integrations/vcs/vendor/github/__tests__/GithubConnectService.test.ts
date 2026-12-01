@@ -160,6 +160,7 @@ describe("connecting an existing GitHub installation", () => {
 						externalInstallationId: "42",
 						reason: "created",
 						requestId: connected.repositoryDiscovery?.requestId,
+						eventAt: 0,
 					},
 				])
 				const replay = findError(

@@ -21,7 +21,7 @@ import type { ChatAlertPosterApi } from "./ChatAlertPoster"
 import { buildAlertRuleUrl, type DispatchContext as DeliveryDispatchContext } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
 import type { DispatchDestination, DispatchResult } from "./delivery/context"
-import type { LinearDeliveryPort } from "./delivery/Transport"
+import type { LinearDeliveryPort, WithinLease } from "./delivery/Transport"
 import { hydrateDestinationRow, type StoredDestinationConfig } from "./AlertDestinationHydration"
 
 /** The destination columns delivery reads; any stored row shape satisfies it. */
@@ -120,6 +120,7 @@ export const makeAlertDestinationDelivery = (options: {
 	const dispatchDelivery = (
 		context: AlertDispatchContext,
 		payloadJson: string,
+		withinLease?: WithinLease,
 	): Effect.Effect<DispatchResult, AlertDeliveryFailure> =>
 		dispatchDeliveryImpl(
 			context,
@@ -128,6 +129,7 @@ export const makeAlertDestinationDelivery = (options: {
 			context.linkUrl,
 			context.isRuleDeleted === true ? context.linkUrl : composeRuleUrl(context),
 			{ sendEmail, postChatAlert: options.postChatAlert, linear: options.linear },
+			withinLease,
 		).pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
 
 	const buildPayloadValue = (context: AlertDeliveryPayloadContext, tenantId: string) =>

@@ -25,6 +25,7 @@ import {
 	type WarehouseReadError,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { ErrorIncidentId } from "@maple/primitives"
 import { ErrorIncidents, type ErrorIncidentRow, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -55,6 +56,8 @@ const LATEST_SPAN_WINDOW_MS = 60_000
 /** Fallback fingerprint-scan window for the issue list's env filter when the
  * caller provides no time range (30d ≈ the issue-list retention horizon). */
 const ENV_FINGERPRINT_DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+/** Most-recent fingerprints the env filter keeps; past it, older issues drop out of the filtered list. */
+const ENV_FINGERPRINT_LIMIT = 1000
 export const ACTIONABLE_WORKFLOW_STATES: ReadonlyArray<WorkflowState> = [
 	"triage",
 	// A fix that did not hold is the most actionable state there is; omitting it
@@ -188,6 +191,11 @@ export interface ErrorIssueReadModelsPublicApi {
 		orgId: OrgId,
 		opts?: { readonly limit?: number },
 	) => Effect.Effect<ErrorIncidentsListResponse, ErrorPersistenceError>
+	/** One error incident by id, so a caller holding an id of the wrong kind can be redirected. */
+	readonly findIncident: (
+		orgId: OrgId,
+		incidentId: ErrorIncidentId,
+	) => Effect.Effect<Option.Option<ErrorIncidentDocument>, ErrorPersistenceError>
 	/** Incidents of several issues in one read, newest first; an unknown issue id has none. */
 	readonly listIncidentsOfIssues: (
 		orgId: OrgId,
@@ -371,6 +379,8 @@ const make: Effect.Effect<
 				CH.errorFingerprintsQuery({
 					services: opts.service ? [opts.service] : undefined,
 					deploymentEnvs: [deploymentEnv],
+					// One extra row tells a full set from a truncated one.
+					limit: ENV_FINGERPRINT_LIMIT + 1,
 				}),
 				{
 					orgId,
@@ -386,8 +396,18 @@ const make: Effect.Effect<
 					context: "errorIssueEnvFingerprints",
 				},
 			)
+			const truncated = fingerprintRows.length > ENV_FINGERPRINT_LIMIT
+			yield* Effect.annotateCurrentSpan({
+				"maple.errors.env_fingerprint_count": Math.min(fingerprintRows.length, ENV_FINGERPRINT_LIMIT),
+				"maple.errors.env_fingerprints_truncated": truncated,
+			})
+			if (truncated) {
+				yield* Effect.logWarning(
+					"Deployment-env issue filter truncated to the most recently seen fingerprints",
+				).pipe(Effect.annotateLogs({ orgId, deploymentEnv, limit: ENV_FINGERPRINT_LIMIT }))
+			}
 			return Arr.filter(
-				Arr.map(fingerprintRows, (row) => row.fingerprintHash),
+				Arr.map(Arr.take(fingerprintRows, ENV_FINGERPRINT_LIMIT), (row) => row.fingerprintHash),
 				(hash) => hash.length > 0,
 			)
 		})
@@ -795,6 +815,21 @@ const make: Effect.Effect<
 		})
 	})
 
+	const findIncident: ErrorIssueReadModelsServiceApi["findIncident"] = Effect.fn(
+		"ErrorIssueReadModelsService.findIncident",
+	)(function* (orgId, incidentId) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.incident.id": incidentId })
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIncidents)
+					.select()
+					.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
+					.limit(1),
+			),
+		)
+		return Option.map(Arr.head(rows), rowToIncident)
+	})
+
 	const listIncidentsOfIssues: ErrorIssueReadModelsServiceApi["listIncidentsOfIssues"] = Effect.fn(
 		"ErrorIssueReadModelsService.listIncidentsOfIssues",
 	)(function* (orgId, issueIds, opts) {
@@ -823,6 +858,7 @@ const make: Effect.Effect<
 		listIssueAffectedUsers,
 		listIssueIncidents,
 		listOpenIncidents,
+		findIncident,
 		listIncidentsOfIssues,
 	})
 })

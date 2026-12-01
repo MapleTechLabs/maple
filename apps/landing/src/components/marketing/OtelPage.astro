@@ -47,8 +47,8 @@ const crossLinks = ["distributed-tracing", "log-management", "metrics-dashboards
 	return feature ? [{ href: featurePath(locale, feature.slug), name: feature.navLabel(), desc: feature.navDesc() }] : [];
 });
 
-const eyebrow = "text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted";
-const h2 = "mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl";
+const eyebrow = "text-[10px] font-medium uppercase tracking-overline text-fg-muted";
+const h2 = "mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl";
 const prose = "text-sm leading-relaxed text-fg-muted md:text-base";
 ---
 

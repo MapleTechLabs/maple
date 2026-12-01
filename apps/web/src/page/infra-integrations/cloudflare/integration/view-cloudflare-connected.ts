@@ -41,7 +41,7 @@ type H = HtmlBuilder<Message>
 const accountsStrip = (h: H, accounts: ReadonlyArray<ConnectedAccountEntry>): Html | null =>
 	accounts.length < 2
 		? null
-		: panel(h, { className: "border-border-subtle" }, [
+		: panel(h, { edge: "subtle" }, [
 				panelHeader(h, {
 					title: `Connected accounts (${accounts.length})`,
 					className: "border-border-subtle",
@@ -144,7 +144,8 @@ const statCards = (h: H, usage: CloudflareUsageResponse | null): Html => {
 				{
 					href: hrefOf(AppRoute.InfraCloudflare({ search: {} })),
 					tone: "muted",
-					className: "shrink-0 text-2xs",
+					size: "2xs",
+					className: "shrink-0",
 				},
 				["Open", icon(h, "ArrowRightIcon", { size: 12 })],
 			),

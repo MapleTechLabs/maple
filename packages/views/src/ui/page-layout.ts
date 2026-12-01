@@ -29,12 +29,30 @@ export const pageTitle = <M>(
 		readonly level?: 1 | 2
 		/** A title that is a sentence (a status line): wraps onto a second line, never truncates. */
 		readonly wrap?: boolean
+		/** `row` sets a 32px line, so the title centres on a row of header actions. */
+		readonly leading?: "default" | "row"
+		/** A title that is machine text: a tool name, an id. */
+		readonly mono?: boolean
+		/** An unnamed item's stand-in name ("Untitled dashboard"), in muted ink. */
+		readonly placeholder?: boolean
+		/** A title that renames on click: it lightens on hover and press. */
+		readonly renamable?: boolean
 	},
 	children: Children,
 ): Html => {
 	const attributes = [
 		h.DataAttribute("slot", "page-title"),
-		h.Class(cn(options.wrap === true ? pageTitleWrapStyles : pageTitleStyles, options.className)),
+		h.Class(
+			cn(
+				options.wrap === true ? pageTitleWrapStyles : pageTitleStyles,
+				options.leading === "row" && "leading-8",
+				options.mono === true && "font-mono",
+				options.renamable === true &&
+					"cursor-pointer hover:text-foreground-soft active:text-foreground-soft",
+				options.placeholder === true && "text-muted-foreground",
+				options.className,
+			),
+		),
 		...(options.title === undefined ? [] : [h.Title(options.title)]),
 		...(options.attributes ?? []),
 	]

@@ -49,7 +49,12 @@ import type {
 } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { anchorComments } from "@maple/backend/services/integrations/vcs/diff-anchors"
-import { githubAuditEvent, githubForcedBranch, githubRuleSuiteAuditEvent } from "./github-audit-events"
+import {
+	deliveryTimeMs,
+	githubAuditEvent,
+	githubForcedBranch,
+	githubRuleSuiteAuditEvent,
+} from "./github-audit-events"
 import { type FileChange, rangeDiffPaths } from "@maple/backend/services/integrations/vcs/range-diff"
 import {
 	type GithubApiCommit,
@@ -144,6 +149,8 @@ const PullRequestPayload = Schema.Struct({
 		merged: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 		merge_commit_sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		merged_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		updated_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		state: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		draft: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 		// The review's inputs. Optional so a payload that omits them (or a fixture
 		// written before they were read) still maps to the issue-link job.
@@ -669,6 +676,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					// job (guaranteed progress), so a lone commit bigger than the budget — a
 					// pathologically huge message, which the branch's commit backfill re-fetches
 					// in full anyway — gets its own job rather than stalling the loop.
+					// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 					const envelopeJson = yield* encodeJson(makeJob([])).pipe(Effect.orDie)
 					const jobs = Arr.map(packCommits(commits, Buffer.byteLength(envelopeJson)), makeJob)
 					yield* Effect.annotateCurrentSpan({
@@ -805,6 +813,7 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					const headSha = Option.getOrUndefined(decodeGitShaOption(pr.head?.sha))
 					const baseSha = Option.getOrUndefined(decodeGitShaOption(pr.base?.sha))
 					const mergedAtMs = pr.merged_at ? finiteOrNull(timestampMs(pr.merged_at)) : null
+					const updatedAtMs = pr.updated_at ? finiteOrNull(timestampMs(pr.updated_at)) : null
 					yield* Effect.annotateCurrentSpan({
 						"vcs.webhook.outcome": "handled",
 						"vcs.pull_request.merged": merged,
@@ -827,6 +836,8 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 						merged,
 						mergeCommitSha: pr.merge_commit_sha ?? null,
 						mergedAtMs,
+						...(updatedAtMs === null ? undefined : { updatedAtMs }),
+						...(pr.state === "open" || pr.state === "closed" ? { prState: pr.state } : undefined),
 						...(headSha === undefined ? undefined : { headSha }),
 						...(baseSha === undefined ? undefined : { baseSha }),
 						...(pr.head?.ref === undefined ? undefined : { headRef: pr.head.ref }),
@@ -1207,7 +1218,12 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 					// webhook's receive span (both carry `vcs.webhook.delivery_id`). Every
 					// webhook-origin job kind (installation-sync / push / branch-event) carries
 					// the optional field; Schema strips it from any kind that doesn't.
-					return deliveryId ? Arr.map(jobs, (job) => ({ ...job, deliveryId })) : jobs
+					const stamped = deliveryId ? Arr.map(jobs, (job) => ({ ...job, deliveryId })) : jobs
+					// Status events carry GitHub's send time, which a redelivery keeps, to order them.
+					const eventAt = deliveryId ? deliveryTimeMs(deliveryId, now) : now
+					return Arr.map(stamped, (job) =>
+						job.kind === "installation-sync" ? { ...job, eventAt } : job,
+					)
 				}).pipe(
 					Effect.withSpan("GithubProvider.webhookToJobs", {
 						attributes: {

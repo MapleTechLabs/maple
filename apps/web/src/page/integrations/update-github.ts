@@ -465,7 +465,7 @@ export const update = (model: GithubCardModel, message: GithubMessage, env: Env)
 		ClickedRepoDelete: ({ repoId }) =>
 			deleteDialogStep(withCard(model, { repoToDelete: repoId }), Dialog.open(model.deleteDialog)),
 		GotRepoDeleteDialogMessage: ({ message: child }) =>
-			model.deletingRepo !== null
+			model.deletingRepo !== null && Dialog.isDismissal(child)
 				? { model }
 				: deleteDialogStep(model, Dialog.update(model.deleteDialog, child)),
 		ConfirmedRepoDelete: () => confirmedRepoDelete(model),

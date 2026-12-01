@@ -149,8 +149,6 @@ export type IntegrationStatusCardOptions<S> = Readonly<{
 	onRetry?: Message
 	/** A failed refresh over shown data: keep `render`ing it (default), or show the failure. */
 	stale?: "render" | "failure"
-	/** Replaces the failure's error state. */
-	failure?: () => Html
 }>
 
 /** A status read's card: a skeleton while loading, a retry on failure, else `render`. */
@@ -161,7 +159,6 @@ export const integrationStatusCard = <S>(
 ): Html => {
 	const loading = options.loading ?? (() => skeletonBlock(h, { height: "32" }))
 	const failed = (failure: LoadFailure) =>
-		options.failure?.() ??
 		errorState(h, {
 			failure,
 			title: options.failureTitle,

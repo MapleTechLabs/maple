@@ -16,7 +16,7 @@ import { ratcheted } from "./ratchet.mjs"
 const KIT_SOURCE = /(?:@maple\/views\/ui\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
  * Kit components that own their whole look. Wrappers that draw none (`pressable`, `truncatedText`,
- * `hstack`, `typography`) take type and colour in className by design.
+ * `hstack`, `typography`) are not checked yet; their className is still layout only.
  */
 const LOOK_OWNERS = new Set([
 	"avatarFallback",
@@ -35,7 +35,7 @@ const LOOK_OWNERS = new Set([
 	"panel",
 	"sectionHeading",
 	"separator",
-	"sortableHead",
+	"sortButton",
 	"tableHead",
 	"textLink",
 ])
@@ -153,7 +153,7 @@ const stackElement = (node) => {
 /** A raw element whose classes rebuild a kit look → the kit call that draws it. */
 const KIT_LOOKS = [
 	{
-		kit: "`statusDot` (ui/display)",
+		kit: "`statusDot` (ui/status-dot)",
 		element: /^(span|div)$/,
 		match: (t) =>
 			t.some((x) => /^rounded-(full|dot)$/.test(x)) &&
@@ -223,6 +223,27 @@ const COPY = [
 	},
 ]
 
+/** Calls whose children are a control's label. */
+const LABEL_CALLS = new Set(["button", "linkButton", "menuItem", "textLink"])
+/** Option keys that hold a control's label. */
+const isLabelKey = (name) => name === "label" || name.endsWith("Label")
+
+/** A string that is a control's label: a label call's child, or a `label`-style option. */
+const isControlLabel = (node) => {
+	const parent = node.parent
+	if (parent?.type === "Property" && parent.value === node && parent.key.type === "Identifier")
+		return isLabelKey(parent.key.name)
+	const call = parent?.type === "ArrayExpression" ? parent.parent : undefined
+	return (
+		call?.type === "CallExpression" &&
+		call.callee.type === "Identifier" &&
+		LABEL_CALLS.has(call.callee.name)
+	)
+}
+
+/** A control labelled with the word Retry ("Retry sync"); field names like "Retry policy" are text, not controls. */
+const RETRY_LABEL = /\bRetry\b(?!ing)/
+
 const uiCopy = ratcheted("ui-copy", {
 	description: "UI copy follows docs/design-rules.md.",
 	message: '"{{text}}" breaks a copy rule. Write {{fix}} (docs/design-rules.md, Copy).',
@@ -230,6 +251,11 @@ const uiCopy = ratcheted("ui-copy", {
 		const check = (node, text) => {
 			const rule = COPY.find(({ pattern }) => pattern.test(text))
 			if (rule !== undefined) push(node, { text: text.slice(0, 60), fix: rule.fix })
+			else if (RETRY_LABEL.test(text) && isControlLabel(node))
+				push(node, {
+					text: text.slice(0, 60),
+					fix: '"Try again" (or "{verb} again"), the kit error-state\'s label',
+				})
 		}
 		return {
 			Literal(node) {
@@ -257,7 +283,7 @@ const uiCopy = ratcheted("ui-copy", {
 })
 
 /** Kit calls and option keys that hold a one-line empty message. */
-const EMPTY_CALLS = new Set(["emptyTitle", "emptyMessage", "dataTableEmpty", "tableEmpty"])
+const EMPTY_CALLS = new Set(["emptyTitle", "emptyMessage", "dataTableEmpty"])
 const EMPTY_KEYS = new Set(["emptyText", "emptyMessage", "emptyTitle"])
 const isOneLineSentence = (text) => /[^.]\.$/.test(text.trim()) && !/[.?!]\s/.test(text.trim())
 
@@ -302,6 +328,27 @@ const emptyCopy = ratcheted("empty-copy", {
 	},
 })
 
+/** The text a call's children array starts with, when its first child is a string. */
+const leadingText = (node) => {
+	const first = node?.type === "ArrayExpression" ? node.elements[0] : undefined
+	if (first?.type === "Literal" && typeof first.value === "string") return first.value
+	if (first?.type === "TemplateLiteral") return first.quasis[0]?.value.cooked ?? ""
+	return undefined
+}
+
+const failureNotEmpty = ratcheted("failure-not-empty", {
+	description: "A failed load is an error state, not an empty message.",
+	message:
+		'"{{text}}" is a failure drawn as an empty message, with no Try again. Use `errorState` (ui/error-state), `variant: "quiet"` for one line, with the page\'s retry Message.',
+	collect: (_context, push) => ({
+		CallExpression(node) {
+			if (node.callee.type !== "Identifier" || node.callee.name !== "emptyMessage") return
+			const text = node.arguments.map(leadingText).find((value) => value !== undefined)
+			if (text !== undefined && /^Couldn['’]t\b/.test(text)) push(node, { text: text.slice(0, 60) })
+		},
+	}),
+})
+
 const tokenRatchet = (name, description, message, isBad) =>
 	ratcheted(name, {
 		description,
@@ -315,7 +362,7 @@ const tokenRatchet = (name, description, message, isBad) =>
 const surfaceTranslucency = tokenRatchet(
 	"surface-translucency",
 	"A translucent surface is a surface token.",
-	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) or `bg-scrim` (behind a dialog); a new role gets a new token in tokens.css.",
+	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) `bg-scrim` (behind a dialog) or `bg-scrim-panel` (beside a side panel); a new role gets a new token in tokens.css.",
 	({ utility }) => /^bg-(background|card|popover|sidebar)\/\d+$/.test(utility),
 )
 
@@ -349,7 +396,7 @@ const SHEET_WIDTH = /^!?(?:min-w|max-w|w)-.+$/
 const sheetSize = ratcheted("sheet-size", {
 	description: "A side sheet's width is its `size`.",
 	message:
-		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (a form or filters), `detail` (a peek at one item), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
+		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (filters or a few fields), `detail` (a peek at one item), `form` (a create or edit form), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
 	collect: (_context, push) => ({
 		ObjectExpression(node) {
 			const property = (key) =>
@@ -420,6 +467,7 @@ const oneStepTrail = {
 
 export const consistencyRules = {
 	"empty-copy": emptyCopy,
+	"failure-not-empty": failureNotEmpty,
 	"kit-class-layout-only": kitClassLayoutOnly,
 	"no-arbitrary-z": noArbitraryZ,
 	"no-handrolled-kit-look": noHandrolledKitLook,

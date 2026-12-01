@@ -81,12 +81,10 @@ const header = (h: H, model: Model, hasFilters: boolean): HeaderParts => {
 				: [heroChip(h, ["account ", account.name])]
 	const chips = filterChips(h, model, filters)
 	const hero = pageHeroParts(h, {
-		title: hstack(h, { gap: "3", as: "span" }, [
-			...(severity === null ? [] : [statusDot(h, { tone: severity, size: "lg" })]),
-			model.zoneName,
-		]),
+		kind: "Zone",
+		leading: severity === null ? undefined : statusDot(h, { tone: severity, size: "lg" }),
+		title: model.zoneName,
 		meta: [
-			heroChip(h, "zone"),
 			...accountChip,
 			...(!hasFilters || chips === null ? [] : [chips]),
 			...(hasFilters ? [filterPopover(h, model, filters)] : []),
@@ -266,7 +264,7 @@ export const zonePage = (h: H, model: Model, timeZone: string, options: ZonePage
 						return dashboardPage(
 							h,
 							{
-								gap: "lg",
+								gap: "md",
 								titleContent: hero.title,
 								actions:
 									headerActions.length === 0

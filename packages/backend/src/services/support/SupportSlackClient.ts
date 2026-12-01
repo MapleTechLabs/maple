@@ -48,7 +48,7 @@ const SlackResponse = Schema.Struct({
 		}),
 	),
 })
-type SlackResponse = Schema.Schema.Type<typeof SlackResponse>
+type SlackResponse = typeof SlackResponse.Type
 const decodeSlackResponse = Schema.decodeUnknownEffect(SlackResponse)
 
 /**

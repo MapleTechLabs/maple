@@ -5,7 +5,7 @@ import { defineMessageUnion } from "foldkit/message"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SecurityAuditLogSearch } from "../../../route/search"
-import { laterPagesFields } from "../../kit/infinite-pages"
+import { laterPagesFields } from "@maple/views/data/infinite-pages"
 import { SessionGrants } from "../../kit/session-grants"
 import * as Select from "@maple/views/ui/select"
 

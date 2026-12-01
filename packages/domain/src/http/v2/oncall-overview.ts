@@ -39,7 +39,7 @@ export const V2OnCallOverviewShift = Schema.Struct({
 	title: "On-call overview shift",
 	description: "One person on call over a time range.",
 })
-export type V2OnCallOverviewShift = Schema.Schema.Type<typeof V2OnCallOverviewShift>
+export type V2OnCallOverviewShift = typeof V2OnCallOverviewShift.Type
 
 export const V2OnCallOverviewSchedule = Schema.Struct({
 	id: OnCallSchedulePublicId,
@@ -70,7 +70,7 @@ export const V2OnCallOverviewSchedule = Schema.Struct({
 	title: "On-call overview schedule",
 	description: "One schedule as a phone draws it.",
 })
-export type V2OnCallOverviewSchedule = Schema.Schema.Type<typeof V2OnCallOverviewSchedule>
+export type V2OnCallOverviewSchedule = typeof V2OnCallOverviewSchedule.Type
 
 export const V2OnCallMyShift = Schema.Struct({
 	schedule_id: OnCallSchedulePublicId,
@@ -90,7 +90,7 @@ export const V2OnCallMyShift = Schema.Struct({
 	title: "My on-call shift",
 	description: "One of the calling user's own shifts.",
 })
-export type V2OnCallMyShift = Schema.Schema.Type<typeof V2OnCallMyShift>
+export type V2OnCallMyShift = typeof V2OnCallMyShift.Type
 
 export const V2OnCallPerson = Schema.Struct({
 	user_id: UserId,
@@ -171,7 +171,7 @@ export const V2OnCallOverview = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallOverview = Schema.Schema.Type<typeof V2OnCallOverview>
+export type V2OnCallOverview = typeof V2OnCallOverview.Type
 
 const alertPersistence = publicError(AlertPersistenceError)
 

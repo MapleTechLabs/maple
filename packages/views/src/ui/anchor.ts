@@ -2,9 +2,8 @@ import { Schema } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 /**
- * Base UI's anchor positioning (`internals/useAnchorPositioning.mjs` over Floating UI) for the
- * cases the kit uses: offset, flip, shift with `limitShift`, size and the `transformOrigin`
- * middleware, absolute strategy, collision padding 5, no arrow, left-to-right.
+ * Places a popup next to its anchor (offset, flip, shift, size) for popovers, menus and selects.
+ * Follows Base UI's anchor positioning over Floating UI: absolute strategy, collision padding 5.
  */
 
 export const Side = Schema.Literals(["top", "right", "bottom", "left"])

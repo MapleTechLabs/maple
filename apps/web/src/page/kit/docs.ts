@@ -36,6 +36,10 @@ export const DOCS = {
 	aiAgents: "/docs/getting-started/ai-agents",
 	mcp: "/docs/reference/mcp",
 	alertRules: "/docs/alerting/alert-rules",
+	uptimeChecks: "/docs/alerting/uptime-checks",
+	slos: "/docs/alerting/slos",
+	onCallSchedules: "/docs/alerting/on-call-schedules",
+	escalationChains: "/docs/alerting/escalation-chains",
 	incidents: "/docs/alerting/incidents",
 	statusPages: "/docs/alerting/status-pages",
 	destinations: "/docs/alerting/notification-destinations",
@@ -61,6 +65,7 @@ export const DOCS = {
 	warpstream: "/docs/integrations/warpstream",
 	github: "/docs/integrations/github",
 	slack: "/docs/integrations/slack",
+	cost: "/docs/cost/overview",
 } as const
 
 export type DocsPage = keyof typeof DOCS

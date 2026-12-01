@@ -85,7 +85,7 @@ const createBody = (props: ApiKeyProps): Record<string, unknown> => {
 	return body
 }
 
-const fromSecretResponse = (wire: Schema.Schema.Type<typeof WireApiKeyWithSecret>) => ({
+const fromSecretResponse = (wire: typeof WireApiKeyWithSecret.Type) => ({
 	keyId: wire.id,
 	name: wire.name,
 	keyPrefix: wire.key_prefix,
@@ -116,7 +116,7 @@ export const ApiKeyProvider = () =>
 					return undefined
 				}),
 				reconcile: Effect.fn(function* ({ news, olds, output }) {
-					let observed: Schema.Schema.Type<typeof WireApiKey> | undefined
+					let observed: typeof WireApiKey.Type | undefined
 					if (output?.keyId) {
 						const fetched = yield* api
 							.get(`/v2/api_keys/${output.keyId}`)

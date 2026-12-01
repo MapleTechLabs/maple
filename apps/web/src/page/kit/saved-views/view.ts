@@ -13,7 +13,7 @@ import { typography, typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { type ActiveView, activeViewOf, Message, type Model, type SavedView } from "./model"
+import { type ActiveView, activeViewOf, isFormPending, Message, type Model, type SavedView } from "./model"
 import { lastBy } from "../last-by"
 import type { Explorer } from "./state"
 import { ITEM, viewItem } from "./update"
@@ -163,7 +163,7 @@ const nameField = (h: H, model: Model): Html => {
 		]),
 		input(h, {
 			id,
-			isDisabled: model.form.isPending,
+			isDisabled: isFormPending(model.form),
 			attributes: [
 				...(error === null ? [] : [h.AriaInvalid(true)]),
 				h.Value(model.form.name),
@@ -186,7 +186,7 @@ const shareField = (h: H, model: Model): Html => {
 				toParentMessage: () => Message.ToggledShared(),
 				id: `${inputId}-root`,
 				inputId,
-				isDisabled: model.form.isPending,
+				isDisabled: isFormPending(model.form),
 			}),
 			"Share with organization",
 		]),
@@ -208,14 +208,15 @@ const formView = (h: H, model: Model): Html => {
 		panelClassName: "space-y-4",
 		onSubmit: Message.SubmittedForm(),
 		submitLabel: isSave ? "Save view" : "Rename view",
-		isPending: model.form.isPending,
+		isPending: isFormPending(model.form),
 		isSubmitDisabled: Str.trim(model.form.name) === "",
 		fields: [nameField(h, model), ...(isSave ? [shareField(h, model)] : [])],
 	})
 }
 
 const deleteView = (h: H, model: Model): Html => {
-	const target = model.deleteTarget
+	const target = model.delete?.view ?? null
+	const deleteError = model.delete?._tag === "Confirming" ? model.delete.error : null
 	return confirmDialog(h, {
 		slotId: `${model.deleteDialog.id}-dialog`,
 		model: model.deleteDialog,
@@ -227,10 +228,10 @@ const deleteView = (h: H, model: Model): Html => {
 				: "This can't be undone.",
 		confirmLabel: "Delete view",
 		onConfirm: Message.ConfirmedDelete(),
-		isPending: model.isDeleting,
-		...(model.deleteError === null
+		isPending: model.delete?._tag === "Deleting",
+		...(deleteError === null
 			? undefined
-			: { children: [fieldErrorText(h, { attributes: [h.Role("alert")] }, model.deleteError)] }),
+			: { children: [fieldErrorText(h, { attributes: [h.Role("alert")] }, deleteError)] }),
 	})
 }
 

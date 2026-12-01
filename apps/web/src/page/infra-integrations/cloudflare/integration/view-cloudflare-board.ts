@@ -3,13 +3,12 @@ import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { filterChipItem } from "@maple/views/ui/filter-chip"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { heading } from "@maple/views/ui/heading"
 import * as Chart from "@maple/views/charts/chart"
 import * as Sparkline from "@maple/views/charts/sparkline"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { button } from "@maple/views/ui/button"
 import { emptyMessage } from "@maple/views/ui/empty"
-import { panel, panelHeader } from "@maple/views/ui/panel"
+import { panel, panelHeader, panelTitle } from "@maple/views/ui/panel"
 import { stripClass } from "@maple/views/ui/rule"
 import { searchInput } from "@maple/views/ui/search-input"
 import { statusDot } from "@maple/views/ui/status-dot"
@@ -215,11 +214,11 @@ export const zoneBoard = (
 				onSort: toHub(CloudflareMessage.ClickedZoneSort({ key })),
 			},
 		})
-	return panel(h, { className: cn("@container border-border-subtle", className) }, [
+	return panel(h, { edge: "subtle", className: cn("@container", className) }, [
 		panelHeader(h, {
 			className: "gap-2 border-border-subtle pl-4 pr-2.5",
 			children: [
-				heading(h, { level: 3, variant: "section" }, ["Zones"]),
+				panelTitle(h, ["Zones"]),
 				ToggleGroup.view(h, {
 					model: card.zoneFilter,
 					toParentMessage: (message) => toHub(CloudflareMessage.GotZoneFilterMessage({ message })),
@@ -313,13 +312,13 @@ export const workersCard = (
 	)
 	const expanded = model.cloudflareCard.workersExpanded
 	const visible = expanded ? scripts : scripts.slice(0, WORKERS_COLLAPSED_COUNT)
-	return panel(h, { className: "h-fit border-border-subtle lg:w-72 lg:shrink-0 xl:w-80" }, [
+	return panel(h, { edge: "subtle", className: "h-fit lg:w-72 lg:shrink-0 xl:w-80" }, [
 		panelHeader(h, {
 			className: "border-border-subtle py-3",
-			children: [heading(h, { level: 3, variant: "section" }, ["Workers"])],
+			title: "Workers",
 			action: textLink(
 				h,
-				{ href: hrefOf(AppRoute.ServiceMap({ search: {} })), tone: "muted", className: "text-xs" },
+				{ size: "xs", href: hrefOf(AppRoute.ServiceMap({ search: {} })), tone: "muted" },
 				["View on map →"],
 			),
 		}),
@@ -387,16 +386,14 @@ export const workersCard = (
 					),
 					...(scripts.length > WORKERS_COLLAPSED_COUNT
 						? [
-								button(
+								textLink(
 									h,
 									{
-										variant: "link",
-										size: "xs",
-										className:
-											"h-auto justify-start p-0 pb-1 pt-2.5 text-2xs font-normal text-muted-foreground hover:text-foreground active:text-foreground",
-										attributes: [
-											h.OnClick(toHub(CloudflareMessage.ClickedWorkersExpand())),
-										],
+										tone: "muted",
+										size: "2xs",
+										weight: "normal",
+										className: "justify-start pb-1 pt-2.5",
+										onClick: toHub(CloudflareMessage.ClickedWorkersExpand()),
 									},
 									[
 										expanded

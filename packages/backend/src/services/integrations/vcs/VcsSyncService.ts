@@ -740,6 +740,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					provider: VcsProviderClient,
 					installation: VcsInstallation,
 					job: InstallationSyncJob,
+					startedAt: number,
 				) {
 					yield* Effect.annotateCurrentSpan({
 						"vcs.installation.sync_reason": job.reason,
@@ -749,11 +750,20 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					})
 					// Status-transition reasons change the gate's answer for subsequent jobs
 					// rather than processing data themselves.
+					// A job enqueued before events carried a time counts as starting now, the same
+					// time its own `gone` verdict would carry.
+					const eventAt = job.eventAt ?? startedAt
 					if (job.reason === "suspend" || job.reason === "deleted") {
-						const status = job.reason === "suspend" ? "suspended" : "disconnected"
-						yield* repo.markInstallationStatus(installation.id, status)
+						const result = yield* repo.transitionInstallationStatus(
+							installation.id,
+							job.reason,
+							eventAt,
+						)
 						yield* Effect.annotateCurrentSpan({
-							"vcs.installation.transition": status,
+							"vcs.installation.transition": Option.match(result, {
+								onNone: () => "missing",
+								onSome: (r) => (r.applied ? r.status : "stale_ignored"),
+							}),
 							"vcs.installation_sync.outcome": "handled",
 							"vcs.installation_sync.reason": job.reason,
 						})
@@ -772,14 +782,33 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					// removed on GitHub.
 					const reactivates =
 						job.reason === "unsuspend" || job.reason === "created" || job.reason === "updated"
-					if (reactivates && installation.status !== "active") {
-						// Reflect the new status on the entity we already hold rather than re-reading it.
-						yield* repo.markInstallationStatus(installation.id, "active")
-						active = new VcsInstallation({ ...installation, status: "active", suspendedAt: null })
-						yield* Effect.annotateCurrentSpan({ "vcs.installation.transition": "active" })
+					if (reactivates) {
+						// Always recorded, even when already active, so an older suspend/deleted stays stale.
+						const result = yield* repo.transitionInstallationStatus(
+							installation.id,
+							job.reason,
+							eventAt,
+						)
+						if (Option.isSome(result)) {
+							const { status, suspendedAt, applied } = result.value
+							active = new VcsInstallation({ ...installation, status, suspendedAt })
+							yield* Effect.annotateCurrentSpan({
+								"vcs.installation.transition": applied ? status : "stale_ignored",
+							})
+						}
 					}
 
 					if (!(yield* ensureProcessable(active, job.kind))) {
+						// A newer suspend/delete superseded this connect: settle its discovery so the
+						// dashboard offers a reconnect instead of waiting forever.
+						if (job.requestId !== undefined) {
+							yield* repo.finishRepositoryDiscovery(installation.id, {
+								_tag: "Failed",
+								requestId: job.requestId,
+								message:
+									"The GitHub installation is no longer available. Reconnect to retry.",
+							})
+						}
 						yield* Effect.annotateCurrentSpan({
 							"vcs.installation_sync.outcome": "skipped",
 							"vcs.installation_sync.reason": "installation_not_processable",
@@ -1388,6 +1417,8 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 			})
 
 			const processMessage = Effect.fn("VcsSyncService.processMessage")(function* (raw: unknown) {
+				// A provider "gone" verdict is as old as the calls that produced it, not as the handler.
+				const startedAt = yield* Clock.currentTimeMillis
 				const jobOpt = yield* decodeJob(raw).pipe(
 					Effect.asSome,
 					Effect.catch((cause) =>
@@ -1473,7 +1504,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				// decision-making for its job. No kind-specific branching lives here.
 				const run = Match.value(job).pipe(
 					Match.discriminator("kind")("installation-sync", (job) =>
-						handleInstallationSync(provider, installation, job),
+						handleInstallationSync(provider, installation, job, startedAt),
 					),
 					Match.discriminator("kind")("sync-commits", (job) =>
 						handleSyncCommits(provider, installation, job),
@@ -1528,22 +1559,31 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 										"The GitHub installation is no longer available. Reconnect to retry.",
 								})
 							}
+							const result = yield* repo.transitionInstallationStatus(
+								installation.id,
+								"gone",
+								startedAt,
+							)
+							const transition = Option.match(result, {
+								onNone: () => "missing",
+								onSome: (r) => (r.applied ? r.status : "stale_ignored"),
+							})
 							yield* Effect.annotateCurrentSpan({
 								"vcs.process.outcome": "handled",
 								"vcs.process.reason": "installation_gone",
-								"vcs.installation.transition": "disconnected",
-							}).pipe(
-								Effect.andThen(repo.markInstallationStatus(installation.id, "disconnected")),
-								Effect.flatMap(() =>
-									Effect.logWarning(
-										"[VCS] VCS installation reported gone by provider — marked disconnected",
-									).pipe(
-										Effect.annotateLogs({
-											provider: installation.provider,
-											externalInstallationId: installation.externalInstallationId,
-										}),
-									),
-								),
+								"vcs.installation.transition": transition,
+							})
+							yield* Effect.logWarning(
+								transition === "missing"
+									? "[VCS] VCS installation reported gone by provider, row no longer exists"
+									: transition === "stale_ignored"
+										? "[VCS] VCS installation reported gone by provider, ignored as older than its status"
+										: "[VCS] VCS installation reported gone by provider, marked disconnected",
+							).pipe(
+								Effect.annotateLogs({
+									provider: installation.provider,
+									externalInstallationId: installation.externalInstallationId,
+								}),
 							)
 						}),
 					),

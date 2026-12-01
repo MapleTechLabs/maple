@@ -14,6 +14,7 @@ import { bulletList, ciResultBadge, section, traceLink } from "./parts"
 import { type ReviewSheet, SheetMessage } from "./review-sheet"
 import { CI_RUNS_SHOWN } from "./review-sheet-update"
 import { emptyMessage } from "@maple/views/ui/empty"
+import { errorState } from "@maple/views/ui/error-state"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 
@@ -134,8 +135,15 @@ const ciSection = (h: H, children: ReadonlyArray<Html>): Html => section(h, "CI 
 export const ciRunsSection = (h: H, sheet: ReviewSheet): Html =>
 	AsyncData.matchData(sheet.ciRuns.data, {
 		onEmpty: () => ciSection(h, [ciRunsSkeleton(h)]),
-		onFailure: () =>
-			ciSection(h, [typography(h, { size: "sm", tone: "muted", as: "p" }, ["Couldn't load CI runs"])]),
+		onFailure: (failure) =>
+			ciSection(h, [
+				errorState(h, {
+					failure,
+					title: "Couldn't load CI runs",
+					variant: "quiet",
+					onRetry: SheetMessage.ClickedRetryCiRuns(),
+				}),
+			]),
 		onData: (response) =>
 			response.runs.length === 0
 				? ciSection(h, [emptyMessage(h, {}, ["No CI runs in the last 90 days"])])

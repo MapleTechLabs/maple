@@ -2,13 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
-import {
-	costBreakdownQuery,
-	costCurrenciesQuery,
-	costSourceCoverageQuery,
-	costTimeseriesQuery,
-	costTotalsQuery,
-} from "./cost"
+import { costBreakdownQuery, costCurrenciesQuery, costTimeseriesQuery, costTotalsQuery } from "./cost"
 
 // What the queries return is asserted against real rows in
 // packages/backend/src/services/warehouse/cost-daily.clickhouse.e2e.test.ts.
@@ -28,7 +22,6 @@ describe("cost queries", () => {
 		["timeseries", () => compileUnsafe(costTimeseriesQuery({ dimension: "region" }), params)],
 		["breakdown", () => compileUnsafe(costBreakdownQuery({ dimension: "cloud_service" }), params)],
 		["currencies", () => compileUnsafe(costCurrenciesQuery(), params)],
-		["source coverage", () => compileUnsafe(costSourceCoverageQuery(), params)],
 	])("%s reads one tenant on the managed route", (_, compiled) => {
 		const { tenantScope, route } = compiled()
 		expect(tenantScope).toBe("single-tenant")

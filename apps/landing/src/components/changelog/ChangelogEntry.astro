@@ -27,7 +27,7 @@ const permalink = Astro.site ? new URL(href, Astro.site).toString() : href;
 const contributors = authors.map((id) => CONTRIBUTORS[id]);
 const Heading = standalone ? "h1" : "h2";
 
-const tag = "border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em]";
+const tag = "border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-overline";
 ---
 
 <article
@@ -66,12 +66,12 @@ const tag = "border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14
             class:list={[
                 "mt-4 font-display font-semibold text-balance text-foreground",
                 standalone
-                    ? "text-[clamp(30px,5vw,44px)] leading-[1.05] tracking-[-0.03em]"
-                    : "text-2xl leading-[1.15] tracking-[-0.02em] md:text-[28px]",
+                    ? "text-[clamp(30px,5vw,44px)] leading-[1.05] tracking-tight"
+                    : "text-2xl leading-[1.15] tracking-tight md:text-[28px]",
             ]}
         >
             {standalone ? title : (
-                <a href={href} class="transition-colors hover:text-primary">{title}</a>
+                <a href={href} class="hover:text-primary">{title}</a>
             )}
         </Heading>
 
@@ -116,7 +116,7 @@ const tag = "border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14
                                 <a
                                     href={`https://github.com/${c.github}`}
                                     rel="noopener"
-                                    class="transition-colors hover:text-foreground"
+                                    class="hover:text-foreground"
                                 >
                                     {c.name}
                                 </a>
@@ -130,7 +130,7 @@ const tag = "border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14
             <span data-copy={permalink} class="changelog-copy">
                 <button
                     type="button"
-                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-fg-muted transition-colors hover:text-foreground [&.is-done]:text-primary"
+                    class="font-mono text-[11px] uppercase tracking-overline text-fg-muted hover:text-foreground [&.is-done]:text-primary"
                 >
                     copy link
                 </button>

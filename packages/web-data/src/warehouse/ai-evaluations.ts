@@ -18,7 +18,7 @@ const EvaluationWindowInput = Schema.Struct({
 	startTime: WarehouseDateTimeString,
 	endTime: WarehouseDateTimeString,
 })
-export type EvaluationWindowInput = Schema.Schema.Type<typeof EvaluationWindowInput>
+export type EvaluationWindowInput = typeof EvaluationWindowInput.Type
 
 // Bounds mirror the domain request so a bad value is a decode failure, not a defect.
 const AiEvaluatorInput = Schema.Struct({
@@ -27,7 +27,7 @@ const AiEvaluatorInput = Schema.Struct({
 	bucketSeconds: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
 	verdict: Schema.optional(Schema.Literals(["pass", "fail"])),
 })
-export type AiEvaluatorInput = Schema.Schema.Type<typeof AiEvaluatorInput>
+export type AiEvaluatorInput = typeof AiEvaluatorInput.Type
 
 const AiSessionEvaluationsInput = Schema.Struct({
 	...EvaluationWindowInput.fields,
@@ -37,7 +37,7 @@ const AiSessionEvaluationsInput = Schema.Struct({
 		Schema.isMaxLength(AI_EVALUATION_SESSION_MAX_TRACES),
 	),
 })
-export type AiSessionEvaluationsInput = Schema.Schema.Type<typeof AiSessionEvaluationsInput>
+export type AiSessionEvaluationsInput = typeof AiSessionEvaluationsInput.Type
 
 /** Every evaluator that wrote a score in the window, with its measures. */
 export const listAiEvaluators = Effect.fn("AiEvaluations.list")(function* ({

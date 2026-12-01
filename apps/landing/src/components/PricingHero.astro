@@ -128,7 +128,7 @@ const claims = [m.pricing_no_seat(), m.pricing_no_host(), m.pricing_no_series()]
 				<a href="/eu" class="group inline-flex items-center gap-2">
 					<PixelIcon name="earth" class="h-3.5 w-3.5 shrink-0 text-primary" />
 					{/* Underline the text only: a decoration on the link would run under the chips too. */}
-					<span class="underline decoration-border underline-offset-4 transition-colors group-hover:decoration-primary">
+					<span class="underline decoration-border underline-offset-4 group-hover:decoration-primary">
 						{m.pricing_region_claim()}
 					</span>
 					<span class="inline-flex gap-1">
@@ -154,7 +154,7 @@ const claims = [m.pricing_no_seat(), m.pricing_no_host(), m.pricing_no_series()]
 		    included. This is the whole price list; the offer card below repeats
 		    it only to attach the plan and the button. */}
 		<div class="pricing-rates">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 				{m.pricing_rates_eyebrow()}
 			</p>
 			<div
@@ -165,7 +165,7 @@ const claims = [m.pricing_no_seat(), m.pricing_no_host(), m.pricing_no_series()]
 						<div class="pricing-rates__cell">
 							<div class="text-[12.5px] text-fg">{c.label}</div>
 							<div class="pricing-rates__amount">
-								<span class="font-mono text-2xl tabular-nums tracking-[-0.02em] text-fg">{c.price}</span>
+								<span class="font-mono text-2xl tabular-nums tracking-tight text-fg">{c.price}</span>
 								<span class="font-mono text-[11px] text-fg-muted">{c.unit}</span>
 							</div>
 							<div class="mt-3 space-y-1 text-[12px] leading-relaxed text-fg-muted">

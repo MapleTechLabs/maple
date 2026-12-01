@@ -82,6 +82,7 @@ describe("traces saved views", () => {
 						},
 					},
 					visibility: "private",
+					requestId: 1,
 				},
 			},
 		])
@@ -95,6 +96,7 @@ describe("traces saved views", () => {
 			name: "Slow checkout",
 			state: SLOW.state,
 			visibility: "private",
+			requestId: 1,
 		})
 	})
 

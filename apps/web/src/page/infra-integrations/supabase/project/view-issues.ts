@@ -3,12 +3,13 @@ import { formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { formatClockInTimezone } from "@maple/ui/lib/timezone-format"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
 import { logSourceLabel, severityOf } from "../health"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { keyedBody, MANAGE_HREF, panelEmpty, panelLink, sectionPanel } from "../panel"
+import { keyedBody, MANAGE_HREF, panelEmpty, panelLink } from "../panel"
 import { timestamp } from "@maple/views/ui/timestamp"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
@@ -50,7 +51,7 @@ const issueRow = (h: H, issue: SupabaseLogIssue, timeZone: string, nowMs: number
 				[h.Class("min-w-0 flex-1 truncate font-mono text-foreground"), h.Title(issue.message)],
 				[issue.message],
 			),
-			typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" }, [
+			typography(h, { size: "2xs", tone: "muted", numeric: true, className: "shrink-0" }, [
 				`${formatNumber(issue.count)}×`,
 			]),
 		],
@@ -62,32 +63,29 @@ export const issuesPanel = (
 	model: Model,
 	options: Readonly<{ timeZone: string; isLogsEnabled: boolean; logsHref: string }>,
 ): Html =>
-	sectionPanel(
-		h,
-		{
+	panel(h, {}, [
+		panelHeader(h, {
 			title: "Errors and warnings",
 			description: "Postgres, Auth, REST, Storage and Realtime logs",
 			action: panelLink(h, options.logsHref, "All logs"),
-		},
-		[
-			keyedBody(h, model.issues, {
-				rows: 4,
-				failureTitle: "Couldn't load errors and warnings",
-				onRetry: Message.ClickedRetry({ section: "issues" }),
-				render: (response) =>
-					response.issues.length > 0
-						? h.ul(
-								[h.AriaLabel("Errors and warnings")],
-								Arr.map(response.issues, (issue) =>
-									issueRow(h, issue, options.timeZone, model.nowMs),
-								),
-							)
-						: options.isLogsEnabled
-							? panelEmpty(h, ["No warnings or errors in this window"])
-							: panelEmpty(h, [
-									"Turn on Logs for this project to see its warnings and errors here. ",
-									panelLink(h, MANAGE_HREF, "Manage projects"),
-								]),
-			}),
-		],
-	)
+		}),
+		keyedBody(h, model.issues, {
+			rows: 4,
+			failureTitle: "Couldn't load errors and warnings",
+			onRetry: Message.ClickedRetry({ section: "issues" }),
+			render: (response) =>
+				response.issues.length > 0
+					? h.ul(
+							[h.AriaLabel("Errors and warnings")],
+							Arr.map(response.issues, (issue) =>
+								issueRow(h, issue, options.timeZone, model.nowMs),
+							),
+						)
+					: options.isLogsEnabled
+						? panelEmpty(h, ["No warnings or errors in this window"])
+						: panelEmpty(h, [
+								"Turn on Logs for this project to see its warnings and errors here. ",
+								panelLink(h, MANAGE_HREF, "Manage projects"),
+							]),
+		}),
+	])

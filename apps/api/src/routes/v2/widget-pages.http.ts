@@ -137,6 +137,7 @@ export const HttpV2WidgetPagesLive = HttpApiBuilder.group(MapleApiV2, "widgetPag
 						source: "mobile",
 					})
 					const rows = yield* rowsOf(tenant.orgId, tenant.userId, [result.incident])
+					// oxlint-disable-next-line maple/no-effect-or-die -- the incident was just acknowledged, so its row exists
 					return yield* Effect.fromNullishOr(rows[0]).pipe(Effect.orDie)
 				}).pipe(Effect.withSpan("HttpV2WidgetPages.acknowledge")),
 			)

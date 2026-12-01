@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Effect, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { afterEach, expect, vi } from "vitest"
 import { make, makeHandle, MapleEvents } from "./events.js"
@@ -211,6 +211,39 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("sends the backlog built up behind a slow POST in one request", () =>
+		Effect.gen(function* () {
+			const released = yield* Deferred.make<void>()
+			const posts: Array<number> = []
+			const client = HttpClient.make((request) => {
+				const body = request.body
+				const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+				posts.push(Arr.filter(Str.split("\n")(text), (line) => line.length > 0).length)
+				const answer = Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+				)
+				return posts.length === 1 ? Effect.andThen(Deferred.await(released), answer) : answer
+			})
+			yield* withEvents(
+				{ ...config, maxBatchSize: 2 },
+				Layer.succeed(HttpClient.HttpClient, client),
+				(events) =>
+					Effect.gen(function* () {
+						yield* Effect.forEach(["a", "b"], (name) => events.track(name), { discard: true })
+						yield* Effect.yieldNow
+						yield* Effect.yieldNow
+						// The first POST is still in flight while six more events arrive.
+						yield* Effect.forEach(["c", "d", "e", "f", "g", "h"], (name) => events.track(name), {
+							discard: true,
+						})
+						yield* Deferred.succeed(released, undefined)
+						yield* events.flush
+						expect(posts).toEqual([2, 6])
+					}),
+			)
+		}),
+	)
+
 	it.effect("drains the buffer when the scope closes", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
@@ -221,6 +254,75 @@ describe("MapleEvents (server)", () => {
 			yield* Scope.close(scope, undefined as never)
 			expect(posts).toHaveLength(1)
 			expect(Arr.getUnsafe(Arr.getUnsafe(posts, 0).lines, 0).name).toBe("shutdown_event")
+		}),
+	)
+
+	it.effect("closes with the scope: the last events go out, later tracks are refused", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			const { posts, layer } = stubClient()
+			const scope = yield* Scope.make()
+			const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+				Effect.provide(layer),
+				Scope.provide(scope),
+			)
+			yield* Effect.forEach(["a", "b", "c", "d", "e"], (name) => events.track(name), {
+				discard: true,
+			})
+			yield* Scope.close(scope, undefined as never)
+			expect(Arr.map(posts, (post) => Arr.map(post.lines, (line) => line.name))).toEqual([
+				["a", "b", "c", "d", "e"],
+			])
+
+			yield* events.track("late")
+			yield* events.flush
+			expect(posts).toHaveLength(1)
+			expect(warn).toHaveBeenCalledTimes(1)
+		}),
+	)
+
+	it.effect("closing during a POST waits for it, then sends the rest once", () =>
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<void>()
+			const released = yield* Deferred.make<void>()
+			const posts: Array<Array<unknown>> = []
+			const client = HttpClient.make((request) => {
+				const body = request.body
+				const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+				posts.push(
+					Arr.map(
+						Arr.filter(Str.split("\n")(text), (line) => line.length > 0),
+						(line) => parseLine(line).name,
+					),
+				)
+				const answer = Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+				)
+				return posts.length === 1
+					? Deferred.succeed(started, undefined).pipe(
+							Effect.andThen(Deferred.await(released)),
+							Effect.andThen(answer),
+						)
+					: answer
+			})
+			const scope = yield* Scope.make()
+			const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+				Effect.provideService(HttpClient.HttpClient, client),
+				Scope.provide(scope),
+			)
+			yield* Effect.forEach(["a", "b"], (name) => events.track(name), { discard: true })
+			yield* Deferred.await(started)
+			yield* events.track("c")
+
+			const closing = yield* Effect.forkChild(Scope.close(scope, undefined as never))
+			yield* Effect.yieldNow
+			yield* Effect.yieldNow
+			expect(closing.pollUnsafe()).toBeUndefined()
+			expect(posts).toHaveLength(1)
+
+			yield* Deferred.succeed(released, undefined)
+			yield* Fiber.join(closing)
+			expect(posts).toEqual([["a", "b"], ["c"]])
 		}),
 	)
 

@@ -33,7 +33,7 @@ export const SHARE_NOT_FOUND_MESSAGE = "This link is no longer available."
 
 /** What a share link exposes: a whole dashboard, or one widget on it. */
 export const DashboardShareScope = Schema.Literals(["dashboard", "widget"])
-export type DashboardShareScope = Schema.Schema.Type<typeof DashboardShareScope>
+export type DashboardShareScope = typeof DashboardShareScope.Type
 
 /**
  * The raw token, as it appears in a share URL.
@@ -49,7 +49,7 @@ export const ShareToken = Schema.String.check(
 	Schema.isMaxLength(128),
 	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 ).pipe(Schema.annotate({ identifier: "@maple/ShareToken", title: "Dashboard share token" }))
-export type ShareToken = Schema.Schema.Type<typeof ShareToken>
+export type ShareToken = typeof ShareToken.Type
 
 /**
  * A share as its owner sees it, raw token included.
@@ -371,7 +371,7 @@ export const ShareTimeRange = Schema.Struct({
 	startTime: Schema.String,
 	endTime: Schema.String,
 }).annotate({ identifier: "ShareTimeRange", title: "Shared dashboard time range" })
-export type ShareTimeRange = Schema.Schema.Type<typeof ShareTimeRange>
+export type ShareTimeRange = typeof ShareTimeRange.Type
 
 /**
  * One widget's data request.
@@ -401,7 +401,7 @@ export const ShareWidgetDataRequest = Schema.Struct({
 	 */
 	maxDataPoints: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 }).annotate({ identifier: "ShareWidgetDataRequest", title: "Shared widget data request" })
-export type ShareWidgetDataRequest = Schema.Schema.Type<typeof ShareWidgetDataRequest>
+export type ShareWidgetDataRequest = typeof ShareWidgetDataRequest.Type
 
 /** Matches the query-engine batch cap, for the same per-request cost reason. */
 export const SHARE_WIDGET_BATCH_MAX = 4
@@ -420,7 +420,7 @@ export const ShareWidgetDataPayload = Schema.Struct({
 	/** Selected values, keyed by variable name. Validated against the board's own definitions. */
 	variableValues: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 }).annotate({ identifier: "ShareWidgetDataPayload" })
-export type ShareWidgetDataPayload = Schema.Schema.Type<typeof ShareWidgetDataPayload>
+export type ShareWidgetDataPayload = typeof ShareWidgetDataPayload.Type
 
 /** `unsupported` draws a muted tile; `failed` draws a retryable error. */
 export const ShareWidgetFailureReason = Schema.Literals(["unsupported", "not_found", "failed"])
@@ -444,7 +444,7 @@ export const ShareWidgetDataOutcome = Schema.Union([
 		message: Schema.String,
 	}),
 ]).annotate({ identifier: "ShareWidgetDataOutcome" })
-export type ShareWidgetDataOutcome = Schema.Schema.Type<typeof ShareWidgetDataOutcome>
+export type ShareWidgetDataOutcome = typeof ShareWidgetDataOutcome.Type
 
 export class ShareWidgetDataResponse extends Schema.Class<ShareWidgetDataResponse>("ShareWidgetDataResponse")(
 	{
@@ -473,7 +473,7 @@ export class ShareWidgetDataResponse extends Schema.Class<ShareWidgetDataRespons
 export const ShareOgId = Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(256)).pipe(
 	Schema.annotate({ identifier: "@maple/ShareOgId", title: "Share preview image id" }),
 )
-export type ShareOgId = Schema.Schema.Type<typeof ShareOgId>
+export type ShareOgId = typeof ShareOgId.Type
 
 export const ShareOgMetaRequest = Schema.Struct({
 	token: ShareToken,
@@ -514,7 +514,7 @@ export const ShareOgCardTile = Schema.Struct({
 	section: Schema.optionalKey(Schema.String),
 	visualization: Schema.String,
 }).annotate({ identifier: "ShareOgCardTile" })
-export type ShareOgCardTile = Schema.Schema.Type<typeof ShareOgCardTile>
+export type ShareOgCardTile = typeof ShareOgCardTile.Type
 
 /**
  * Who shared the board.
@@ -529,7 +529,7 @@ export const ShareOgCardOrg = Schema.Struct({
 	/** Absent when the org uses no logo; the card draws its initials instead. */
 	imageUrl: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "ShareOgCardOrg" })
-export type ShareOgCardOrg = Schema.Schema.Type<typeof ShareOgCardOrg>
+export type ShareOgCardOrg = typeof ShareOgCardOrg.Type
 
 /**
  * What the preview image draws.

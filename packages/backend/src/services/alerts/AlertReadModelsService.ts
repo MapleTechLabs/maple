@@ -177,7 +177,7 @@ const decodeAlertDeliveryStatusSync = Schema.decodeUnknownSync(AlertDeliveryStat
 // An unknown source (a newer writer) reads as none rather than failing the page.
 const decodeAlertIncidentAckSource = Schema.decodeUnknownOption(AlertIncidentAckSource)
 
-type IsoDateTimeValue = Schema.Schema.Type<typeof AlertDestinationDocument.fields.createdAt>
+type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
 	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())

@@ -8,4 +8,4 @@ export const QueryBuilderFormulaSchema = Schema.Struct({
 	legend: Schema.String,
 	hidden: Schema.optional(Schema.Boolean),
 })
-export type QueryBuilderFormulaPayload = Schema.Schema.Type<typeof QueryBuilderFormulaSchema>
+export type QueryBuilderFormulaPayload = typeof QueryBuilderFormulaSchema.Type

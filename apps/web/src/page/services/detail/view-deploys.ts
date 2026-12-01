@@ -25,7 +25,9 @@ import {
 	railOrder,
 } from "./derive-deploys"
 import { verdictBadge, verdictFigure } from "./view-verdict"
-import { Message } from "./message"
+import { Message, type RetryTarget } from "./message"
+import { errorState } from "@maple/views/ui/error-state"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Issue, Model } from "./model"
 import { DEPLOYS_EXPANDED, DEPLOYS_RAIL } from "./update"
 import { sectionCard } from "./view-panels"
@@ -87,7 +89,7 @@ const issueLine = (
 					h,
 					deployBefore(deploys, parseWarehouseDateTime(issue.firstSeenAt), dataEndMs),
 				),
-				typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+				typography(h, { size: "xs", tone: "muted", numeric: true }, [
 					formatNumber(issue.occurrenceCount),
 					"×",
 				]),
@@ -109,11 +111,20 @@ const issuesFrame = (h: H, isLimited: boolean, children: ReadonlyArray<Html>): H
 			title: "Open issues",
 			action: hstack(h, { gap: "3" }, [
 				...(isLimited ? [typography(h, { size: "2xs", tone: "muted" }, ["Latest 90 days"])] : []),
-				textLink(h, { href: "/errors", className: "text-xs" }, ["View all →"]),
+				textLink(h, { size: "xs", href: "/errors" }, ["View all →"]),
 			]),
 		},
 		children,
 	)
+
+const loadError = (h: H, failure: LoadFailure, title: string, target: RetryTarget): Html =>
+	errorState(h, {
+		failure,
+		title,
+		variant: "quiet",
+		onRetry: Message.ClickedRetry({ target }),
+		className: "p-3",
+	})
 
 /** Skeleton, the "Couldn't load" line, or up to five issue rows. */
 export const issuesPanel = (
@@ -126,8 +137,10 @@ export const issuesPanel = (
 	AsyncData.match(model.issues.data, {
 		onIdle: () => issuesFrame(h, false, [skeletonList(h, { rows: 4, className: "p-2" })]),
 		onLoading: () => issuesFrame(h, false, [skeletonList(h, { rows: 4, className: "p-2" })]),
-		onFailure: () => issuesFrame(h, false, [emptyMessage(h, {}, ["Couldn't load issues"])]),
-		onStale: () => issuesFrame(h, false, [emptyMessage(h, {}, ["Couldn't load issues"])]),
+		onFailure: (failure) =>
+			issuesFrame(h, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
+		onStale: ({ error: failure }) =>
+			issuesFrame(h, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
 		onRefreshing: (issues) => issuesReady(h, issues, clock, isLimited, deploys, deployDataEndOf(model)),
 		onSuccess: (issues) => issuesReady(h, issues, clock, isLimited, deploys, deployDataEndOf(model)),
 	})
@@ -174,9 +187,7 @@ const rowMeta = (
 		...(showEnvironment && deploy.environment !== ""
 			? [typography(h, { className: "shrink-0" }, [deploy.environment])]
 			: []),
-		...(figure === undefined
-			? []
-			: [typography(h, { mono: true, numeric: true, className: "shrink-0" }, [figure])]),
+		...(figure === undefined ? [] : [typography(h, { numeric: true, className: "shrink-0" }, [figure])]),
 		relativeTime(h, {
 			value: deploy.firstSeenMs,
 			...clock,
@@ -242,8 +253,10 @@ export const deploysPanel = (h: H, model: Model, clock: Clock): Html =>
 	AsyncData.match(model.deploys.data, {
 		onIdle: () => deploysLoading(h),
 		onLoading: () => deploysLoading(h),
-		onFailure: () => deploysFrame(h, undefined, [emptyMessage(h, {}, ["Couldn't load deploys"])]),
-		onStale: () => deploysFrame(h, undefined, [emptyMessage(h, {}, ["Couldn't load deploys"])]),
+		onFailure: (failure) =>
+			deploysFrame(h, undefined, [loadError(h, failure, "Couldn't load deploys", "Deploys")]),
+		onStale: ({ error: failure }) =>
+			deploysFrame(h, undefined, [loadError(h, failure, "Couldn't load deploys", "Deploys")]),
 		onRefreshing: () => deploysReady(h, model, clock),
 		onSuccess: () => deploysReady(h, model, clock),
 	})
@@ -300,10 +313,9 @@ const deploysReady = (h: H, model: Model, clock: Clock): Html => {
 										button(
 											h,
 											{
-												variant: "ghost",
+												variant: "ghost-muted",
 												size: "sm",
-												className:
-													"w-full text-xs text-muted-foreground hover:text-foreground active:text-foreground",
+												className: "w-full",
 												attributes: [h.OnClick(Message.ClickedToggleDeploys())],
 											},
 											[
@@ -426,11 +438,9 @@ const resolvedRow = (
 			clock,
 			[
 				typography(h, { truncate: true, className: "min-w-0" }, [author]),
-				typography(
-					h,
-					{ mono: true, numeric: true, className: "shrink-0", attributes: [h.Title(deploy.sha)] },
-					[shortId(deploy.sha, "sha")],
-				),
+				typography(h, { mono: true, className: "shrink-0", attributes: [h.Title(deploy.sha)] }, [
+					shortId(deploy.sha, "sha"),
+				]),
 			],
 			showEnvironment,
 		),

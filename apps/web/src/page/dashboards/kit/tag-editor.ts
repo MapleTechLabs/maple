@@ -142,7 +142,7 @@ const draftChips = (h: H, model: Model): Html =>
 				h,
 				{ gap: "1", align: "stretch", wrap: true },
 				Arr.map(model.drafts, (tag) =>
-					badge(h, { variant: "secondary", className: "gap-1 pr-1 font-mono text-2xs" }, [
+					badge(h, { variant: "secondary", mono: true, size: "dense", className: "gap-1 pr-1" }, [
 						tag,
 						iconButton(
 							h,
@@ -150,8 +150,8 @@ const draftChips = (h: H, model: Model): Html =>
 								size: "icon-xs",
 								label: `Remove tag ${tag}`,
 								hasTooltip: false,
-								className:
-									"size-4 text-muted-foreground hover:text-foreground active:text-foreground",
+								variant: "ghost-muted",
+								className: "size-4",
 								attributes: [h.OnClick(Message.ClickedRemoveTag({ tag }))],
 							},
 							[icon(h, "XmarkIcon")],

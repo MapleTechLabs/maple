@@ -99,6 +99,7 @@ import { MorphCostConnectionService } from "@maple/backend/services/cost/MorphCo
 import { GithubCostSourceService } from "@maple/backend/services/cost/GithubCostSourceService"
 import { OpenRouterCostConnectionService } from "@maple/backend/services/cost/OpenRouterCostConnectionService"
 import { CostBudgetsService } from "@maple/backend/services/cost/CostBudgetsService"
+import { CostServiceLinksService } from "@maple/backend/services/cost/CostServiceLinksService"
 import { PlanetScaleCostSourceService } from "@maple/backend/services/cost/PlanetScaleCostSourceService"
 import { VercelCostSourceService } from "@maple/backend/services/cost/VercelCostSourceService"
 import { GcpCostSourceService } from "@maple/backend/services/cost/GcpCostSourceService"
@@ -158,6 +159,7 @@ import { CloudSecurityReadService } from "@maple/backend/services/cloud-security
 import { SecurityAuditAccess } from "@maple/backend/services/security-audit/SecurityAuditAccess"
 import { CloudSecurityEventsService } from "@maple/backend/services/cloud-security/CloudSecurityEventsService"
 import { AwsEventsRateLimiter } from "@maple/backend/services/cloud-security/AwsEventsRateLimiter"
+import { GcpSecurityEventsService } from "@maple/backend/services/cloud-security/GcpSecurityEventsService"
 import { AuditDetectionsService } from "@maple/backend/services/audit-trail/AuditDetectionsService"
 import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -284,6 +286,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	VercelCostSourceService.layer,
 	GcpCostSourceService.layer,
 	CostBudgetsService.layer,
+	CostServiceLinksService.layer,
 	ServiceMapWorldService.layer,
 	AuditLogService.layer,
 	AuditTrailService.layer,
@@ -291,6 +294,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	SecurityAuditAccess.layer,
 	CloudSecurityEventsService.layer,
 	AwsEventsRateLimiter.layer,
+	GcpSecurityEventsService.layer,
 	AuditDetectionsService.layer,
 	IntegrationInventoryService.layer,
 	WarehouseQueryService.layer,

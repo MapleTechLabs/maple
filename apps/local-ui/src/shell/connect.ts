@@ -14,16 +14,12 @@ import { connectGuide } from "../page/kit/connect-guide"
 export const CONNECT_POPOVER_ID = "connect"
 
 const note = (h: HtmlBuilder<Message>): Html =>
-	typography(
-		h,
-		{ as: "p", size: "xs", tone: "muted" },
-		[
-			"Recording browser sessions? Point",
-			" ",
-			inlineCode(h, {}, ["@maple-dev/browser"]),
-			" at the same endpoint.",
-		],
-	)
+	typography(h, { as: "p", size: "xs", tone: "muted" }, [
+		"Recording browser sessions? Point",
+		" ",
+		inlineCode(h, {}, ["@maple-dev/browser"]),
+		" at the same endpoint.",
+	])
 
 export const connectButton = (h: HtmlBuilder<Message>, model: Model): Html =>
 	h.submodel({
@@ -33,6 +29,8 @@ export const connectButton = (h: HtmlBuilder<Message>, model: Model): Html =>
 		toParentMessage: (message) => Message.GotConnectMessage({ message }),
 		viewInputs: {
 			className: "w-[min(26rem,calc(100vw-2rem))]",
+			hasTitle: true,
+			hasDescription: true,
 			toView: ({ trigger, withTrigger }) =>
 				h.div(
 					[h.Class("contents")],
@@ -47,7 +45,10 @@ export const connectButton = (h: HtmlBuilder<Message>, model: Model): Html =>
 								slot: "popover-trigger",
 								attributes: [h.AriaLabel("Connect your app"), ...trigger],
 							},
-							[icon(h, "ConnectionIcon"), h.span([h.Class("group-data-[collapsible=icon]:hidden")], ["Connect"])],
+							[
+								icon(h, "ConnectionIcon"),
+								h.span([h.Class("group-data-[collapsible=icon]:hidden")], ["Connect"]),
+							],
 						),
 					),
 				),

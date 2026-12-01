@@ -212,9 +212,9 @@ const overrideRow = (h: H, model: Model, schedule: V2OnCallSchedule, override: V
 					iconButton(
 						h,
 						{
+							variant: "ghost-muted",
 							label: `Delete ${name}'s override, ${rangeText(toEpochMs(override.starts_at), toEpochMs(override.ends_at), schedule.time_zone)}`,
 							isDisabled: isLocked || model.deletingOverrideId === override.id,
-							className: "text-muted-foreground",
 							attributes: [
 								h.OnClick(Message.ClickedDeleteOverride({ overrideId: override.id })),
 							],

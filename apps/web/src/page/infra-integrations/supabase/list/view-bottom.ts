@@ -2,13 +2,14 @@ import type { SupabaseLogIssue } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { FLEET_INSIGHTS_LIMIT } from "../data"
 import { logSourceLabel, severityOf } from "../health"
 import { supabaseLogsHref } from "../links"
-import { keyedBody, MANAGE_HREF, panelEmpty, panelLink, panelMeta, sectionPanel } from "../panel"
+import { keyedBody, MANAGE_HREF, panelEmpty, panelLink, panelMeta } from "../panel"
 import type { SupabaseFleetInsights } from "../model"
 import { type AdvisorFinding, advisorFindings, advisorsChecked } from "./derive"
 import { Message } from "./message"
@@ -24,8 +25,7 @@ type H = HtmlBuilder<Message>
 const MAX_ROWS = 6
 
 const listRow = (h: H, key: string, href: string | null, children: ReadonlyArray<Html>): Html => {
-	const className =
-		"flex items-center gap-4 border-t border-border-subtle px-4 py-2.5 first:border-t-0"
+	const className = "flex items-center gap-4 border-t border-border-subtle px-4 py-2.5 first:border-t-0"
 	return h.li(
 		[h.Key(key)],
 		[
@@ -81,34 +81,31 @@ export const issuesPanel = (
 	model: Model,
 	options: Readonly<{ names: ReadonlyMap<string, string>; hasLogs: boolean }>,
 ): Html =>
-	sectionPanel(
-		h,
-		{
+	panel(h, {}, [
+		panelHeader(h, {
 			title: "Top errors across projects",
 			action: panelLink(h, supabaseLogsHref(model.search), "All logs"),
-		},
-		[
-			keyedBody(h, model.issues, {
-				rows: 4,
-				failureTitle: "Couldn't load errors and warnings",
-				onRetry: Message.ClickedRetryIssues(),
-				render: (response) =>
-					response.issues.length > 0
-						? h.ul(
-								[h.AriaLabel("Top errors across projects")],
-								Arr.map(response.issues.slice(0, MAX_ROWS), (issue) =>
-									issueRow(h, issue, options.names, model.search),
-								),
-							)
-						: options.hasLogs
-							? panelEmpty(h, ["No warnings or errors in this window"])
-							: panelEmpty(h, [
-									"Turn on Logs for a project to see its warnings and errors here. ",
-									panelLink(h, MANAGE_HREF, "Manage projects"),
-								]),
-			}),
-		],
-	)
+		}),
+		keyedBody(h, model.issues, {
+			rows: 4,
+			failureTitle: "Couldn't load errors and warnings",
+			onRetry: Message.ClickedRetryIssues(),
+			render: (response) =>
+				response.issues.length > 0
+					? h.ul(
+							[h.AriaLabel("Top errors across projects")],
+							Arr.map(response.issues.slice(0, MAX_ROWS), (issue) =>
+								issueRow(h, issue, options.names, model.search),
+							),
+						)
+					: options.hasLogs
+						? panelEmpty(h, ["No warnings or errors in this window"])
+						: panelEmpty(h, [
+								"Turn on Logs for a project to see its warnings and errors here. ",
+								panelLink(h, MANAGE_HREF, "Manage projects"),
+							]),
+		}),
+	])
 
 const findingRow = (h: H, finding: AdvisorFinding): Html =>
 	listRow(
@@ -183,18 +180,15 @@ export const advisorsPanel = (
 	model: Model,
 	options: Readonly<{ names: ReadonlyMap<string, string>; total: number }>,
 ): Html =>
-	sectionPanel(
-		h,
-		{
+	panel(h, {}, [
+		panelHeader(h, {
 			title: "Advisor findings",
 			action: panelMeta(h, "security and performance lints"),
-		},
-		[
-			keyedBody(h, model.insights, {
-				rows: 4,
-				failureTitle: "Couldn't load advisor findings",
-				onRetry: Message.ClickedRetryInsights(),
-				render: (fleet) => findingsBody(h, fleet, options.names, options.total),
-			}),
-		],
-	)
+		}),
+		keyedBody(h, model.insights, {
+			rows: 4,
+			failureTitle: "Couldn't load advisor findings",
+			onRetry: Message.ClickedRetryInsights(),
+			render: (fleet) => findingsBody(h, fleet, options.names, options.total),
+		}),
+	])

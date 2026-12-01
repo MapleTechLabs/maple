@@ -117,7 +117,7 @@ export const codeBlock = <M>(h: HtmlBuilder<M>, options: CodeBlockOptions<M>): H
 						: [h.Tabindex(0), h.Role("region"), h.AriaLabel(options.scrollLabel)]),
 					h.Class(
 						cn(
-							"overflow-x-auto bg-surface-well py-3",
+							"overflow-x-auto bg-card py-3",
 							options.scrollLabel !== undefined &&
 								"outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
 							options.secret === true && REPLAY_BLOCK_CLASS,

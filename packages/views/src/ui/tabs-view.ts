@@ -17,7 +17,7 @@ import { defineView } from "foldkit/submodel"
 import { type IndicatorRect, MeasureTabIndicator, Message, type Model, panelId, TabKey, tabId } from "./tabs"
 import { tooltipTrigger } from "./tooltip-host"
 
-// Base UI's Tabs DOM: the same data attributes, roles, roving tabindex and `useId` ids.
+// The tab strip and its panels, with roving focus. Data attributes, roles and ids match Base UI's Tabs.
 
 export type TabsVariant = "default" | "underline"
 

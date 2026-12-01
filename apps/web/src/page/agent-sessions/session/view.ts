@@ -78,7 +78,8 @@ export const views = (h: H, model: Model, data: SessionData, timeZone: string): 
 				variant: "underline",
 				labels: TAB_LABELS,
 				className: "flex grow flex-col gap-0",
-				listClassName: "shrink-0",
+				// A phone scrolls the tabs sideways rather than cut the last one off.
+				listClassName: "min-w-0 max-w-full shrink-0 overflow-x-auto [scrollbar-width:none]",
 				panelClassName:
 					view === "flow" ? "flex flex-[1_1_auto] flex-col" : "flex flex-[1_1_auto] flex-col pb-4",
 				tabContent: (value: string, label: string) => [

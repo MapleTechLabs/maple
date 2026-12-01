@@ -366,6 +366,8 @@ const tabDescription = (h: H, model: Model): Html | string | undefined => {
 			return AuditLogView.description
 		case "SetupHealth":
 			return SetupHealthView.description
+		case "Mcp":
+			return McpView.description
 		default:
 			return undefined
 	}

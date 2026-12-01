@@ -11,7 +11,7 @@ import { uptimeMonitorHeadersSlot } from "@maple/backend/platform/secret-slots"
 
 const HeaderMap = Schema.Record(Schema.String, Schema.String)
 const SealedRequest = Schema.Struct({ headers: HeaderMap, body: Schema.optionalKey(Schema.String) })
-type SealedRequest = Schema.Schema.Type<typeof SealedRequest>
+type SealedRequest = typeof SealedRequest.Type
 /**
  * The sealed JSON: one entry per request, in step order (an HTTP check has one). `v` is a number,
  * which no header map holds, so this never reads as one of the older shapes below.

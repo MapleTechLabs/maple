@@ -254,7 +254,9 @@ const sessionCell = (h: H, row: DisplayRow, context: RowContext): Html => {
 					{
 						href,
 						tone: "inherit",
-						className: "block min-w-0 truncate text-sm font-medium focus-visible:underline",
+						weight: "medium",
+						size: "sm",
+						className: "block min-w-0 truncate focus-visible:underline",
 						attributes: triggerAttributes(
 							h,
 							row.agentNames.length > 0
@@ -444,7 +446,7 @@ const tokenBar = (h: H, row: DisplayRow): Html | null => {
 			align: "baseline",
 			inline: true,
 			as: "span",
-			className: "whitespace-nowrap font-mono text-xs tabular-nums",
+			className: "whitespace-nowrap text-xs tabular-nums",
 			attributes: [...triggerAttributes(h, tokenTooltip(row, total))],
 		},
 		[side(input), typography(h, { tone: "muted" }, ["→"]), side(output)],
@@ -466,10 +468,7 @@ const errorChip = (
 const errorChips = (h: H, row: DisplayRow): Html => {
 	// A measured zero reads "0"; the dash is kept for a value that does not apply.
 	if (row.errorSpanCount === 0)
-		return h.span(
-			[h.Class(cn(typographyClass({ size: "xs", mono: true, numeric: true }), NIL_VALUE))],
-			["0"],
-		)
+		return h.span([h.Class(cn(typographyClass({ size: "xs", numeric: true }), NIL_VALUE))], ["0"])
 	const classified = row.toolErrorCount + row.turnErrorCount
 	const other = row.errorSpanCount - classified
 	return vstack(h, { gap: "1", align: "start" }, [
@@ -533,7 +532,7 @@ const cellsOf = (h: H, row: DisplayRow, context: RowContext): ReadonlyArray<Html
 	// Traces and spans describe ingestion, so they live in the tooltip.
 	hint(
 		h,
-		typographyClass({ size: "xs", mono: true, numeric: true }),
+		typographyClass({ size: "xs", numeric: true }),
 		`Across ${countLabel(row.traceCount, "trace")} · ${countLabel(row.spanCount, "span")}`,
 		measure(h, formatSessionDuration(row.durationMs)),
 	),
@@ -541,12 +540,9 @@ const cellsOf = (h: H, row: DisplayRow, context: RowContext): ReadonlyArray<Html
 	workCount(h, "GearIcon", "text-chart-ai-tool", row.toolCalls, "tool call"),
 	tokenBar(h, row),
 	row.cost > 0
-		? hint(
-				h,
-				typographyClass({ size: "xs", mono: true, numeric: true }),
-				"As priced by the instrumentation",
-				[formatCost(row.cost)],
-			)
+		? hint(h, typographyClass({ size: "xs", numeric: true }), "As priced by the instrumentation", [
+				formatCost(row.cost),
+			])
 		: null,
 	errorChips(h, row),
 	startedAt(h, row, context, "block truncate text-xs text-muted-foreground"),

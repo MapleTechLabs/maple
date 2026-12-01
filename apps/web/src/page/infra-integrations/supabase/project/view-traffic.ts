@@ -2,6 +2,7 @@ import type { SupabaseApiTopPathsResponse, SupabaseApiTrafficResponse } from "@m
 import { formatErrorRate, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { cn } from "@maple/ui/lib/utils"
+import { panel, panelHeader } from "@maple/views/ui/panel"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { textLink } from "@maple/views/ui/text-link"
 import * as BarChart from "@maple/views/charts/bar-chart"
@@ -12,7 +13,7 @@ import { ERROR_RATE_LIMIT } from "../health"
 import { STATUS_CLASSES, trafficRows, trafficShares } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { keyedBody, MANAGE_HREF, panelEmpty, panelLink, sectionPanel } from "../panel"
+import { keyedBody, MANAGE_HREF, panelEmpty, panelLink } from "../panel"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -26,10 +27,7 @@ const STATUS_COLORS = resolveSeriesColors([...STATUS_CLASSES])
 
 const total = (h: H, value: string, label: string, className?: string): Html =>
 	vstack(h, { gap: "0.5", align: "end" }, [
-		h.span(
-			[h.Class(cn("font-mono text-lg font-semibold tabular-nums text-foreground", className))],
-			[value],
-		),
+		h.span([h.Class(cn("text-lg font-semibold tabular-nums text-foreground", className))], [value]),
 		typography(h, { size: "2xs", tone: "muted" }, [label]),
 	])
 
@@ -76,9 +74,9 @@ const legend = (h: H, traffic: SupabaseApiTrafficResponse, isOpen: boolean): Htm
 		textLink(
 			h,
 			{
+				size: "2xs",
 				onClick: Message.ClickedToggleTopPaths(),
 				tone: "muted",
-				className: "text-2xs",
 				attributes: [h.AriaExpanded(isOpen)],
 			},
 			[isOpen ? "Hide top paths" : "Top paths →"],
@@ -132,15 +130,12 @@ const topPathsList = (h: H, paths: SupabaseApiTopPathsResponse): Html =>
 								[h.Class("min-w-0 flex-1 truncate font-mono"), h.Title(path.path)],
 								[path.path],
 							),
-							h.span(
-								[h.Class("w-20 text-right font-mono tabular-nums")],
-								[formatNumber(path.requests)],
-							),
+							h.span([h.Class("w-20 text-right tabular-nums")], [formatNumber(path.requests)]),
 							h.span(
 								[
 									h.Class(
 										cn(
-											"w-16 text-right font-mono tabular-nums",
+											"w-16 text-right tabular-nums",
 											path.errors5xx > 0
 												? "text-severity-error"
 												: "text-muted-foreground",
@@ -150,7 +145,7 @@ const topPathsList = (h: H, paths: SupabaseApiTopPathsResponse): Html =>
 								[`${formatNumber(path.errors5xx)} 5xx`],
 							),
 							h.span(
-								[h.Class("w-20 text-right font-mono tabular-nums text-muted-foreground")],
+								[h.Class("w-20 text-right tabular-nums text-muted-foreground")],
 								[formatLatency(path.p95OriginMs)],
 							),
 						],
@@ -200,19 +195,15 @@ export const trafficPanel = (
 	timeZone: string,
 	isLogsEnabled: boolean,
 ): Html =>
-	sectionPanel(
-		h,
-		{
+	panel(h, { className: "lg:col-span-2" }, [
+		panelHeader(h, {
 			title: "API requests",
 			description: "REST, Auth, Storage and Realtime through the Supabase gateway",
-			className: "lg:col-span-2",
-		},
-		[
-			keyedBody(h, model.traffic, {
-				rows: 6,
-				failureTitle: "Couldn't load API requests",
-				onRetry: Message.ClickedRetry({ section: "traffic" }),
-				render: (traffic) => trafficBody(h, model, traffic, theme, timeZone, isLogsEnabled),
-			}),
-		],
-	)
+		}),
+		keyedBody(h, model.traffic, {
+			rows: 6,
+			failureTitle: "Couldn't load API requests",
+			onRetry: Message.ClickedRetry({ section: "traffic" }),
+			render: (traffic) => trafficBody(h, model, traffic, theme, timeZone, isLogsEnabled),
+		}),
+	])

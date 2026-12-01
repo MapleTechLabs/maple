@@ -1,4 +1,5 @@
 import {
+	CostServiceLink,
 	GithubCostInstallations,
 	GithubCostSourceAdded,
 	GithubCostSourceRemoved,
@@ -15,7 +16,7 @@ import { VcsInstallationId } from "@maple/domain/vcs"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/ui/field"
-import { Array as Arr, Effect, Option, Result, Schema } from "effect"
+import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
@@ -30,6 +31,7 @@ import {
 	FacetsInput,
 	FetchCostBreakdown,
 	FetchCostFacets,
+	FetchCostServiceLinks,
 	FetchCostSources,
 	FetchCostTimeseries,
 	FetchCostTotals,
@@ -55,6 +57,10 @@ import {
 	WindowInput,
 } from "../page/cost/command"
 import * as FeatureRequest from "../page/kit/feature-request"
+import * as LinkDialog from "../page/cost/link-dialog"
+import * as Combobox from "@maple/views/ui/combobox"
+import { CostLinkMatch } from "@maple/domain/cost"
+import { CostServiceLinkId } from "@maple/primitives"
 import { Message as CostMessage } from "../page/cost/message"
 import { Model as CostModel, type Search } from "../page/cost/model"
 import { CredentialProvider } from "../page/cost/providers"
@@ -68,6 +74,7 @@ import {
 	LAB_SOURCES,
 	LAB_TODAY,
 	LAB_PLANETSCALE_ORGANIZATION,
+	LAB_SERVICE_LINKS,
 	LAB_VERCEL_TEAM,
 	LabCredentialChange,
 	type LabSourceChanges,
@@ -98,6 +105,9 @@ export const LabState = Schema.Literals([
 	"by-provider",
 	"cloudflare",
 	"by-resource",
+	"by-service",
+	"link-service",
+	"change-link",
 	"add-source",
 	"add-source-added",
 	"add-source-search",
@@ -163,6 +173,8 @@ export const Model = Schema.Struct({
 	vercel: Schema.NullOr(Schema.Boolean),
 	/** The same for PlanetScale. */
 	planetScale: Schema.NullOr(Schema.Boolean),
+	/** The service links as the reader left them. */
+	links: Schema.optionalKey(Schema.Array(CostServiceLink)),
 	cost: CostModel,
 })
 export type Model = typeof Model.Type
@@ -180,13 +192,15 @@ const searchFor = (state: LabState): Search =>
 		? { groupBy: "region", cloud_service: ["Example Compute"] }
 		: state === "by-provider"
 			? { groupBy: "provider" }
-			: state === "by-resource"
+			: state === "by-resource" || state === "link-service" || state === "change-link"
 				? { groupBy: "resource" }
-				: state === "cloudflare"
-					? { provider: ["cloudflare"] }
-					: state === "model-vendors"
-						? { provider: ["anthropic", "openai"], groupBy: "cloud_service" }
-						: {}
+				: state === "by-service"
+					? { groupBy: "service" }
+					: state === "cloudflare"
+						? { provider: ["cloudflare"] }
+						: state === "model-vendors"
+							? { provider: ["anthropic", "openai"], groupBy: "cloud_service" }
+							: {}
 
 /** The states that start with nothing connected, so the dialog offers every provider. */
 const startsEmpty = (state: LabState): boolean =>
@@ -331,6 +345,30 @@ const openingOf = (state: LabState): ReadonlyArray<CostMessage> => {
 					}),
 				}),
 				...(state === "gcp-refused" ? [CostMessage.SubmittedGcpExport()] : []),
+			]
+		case "link-service":
+			return [
+				CostMessage.ClickedLinkRow({
+					target: { match: "resource", value: "example-site", label: "example-site", link: null },
+				}),
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.GotServiceMessage({
+						message: Combobox.Message.ChangedInput({ value: "marketing-site" }),
+					}),
+				}),
+			]
+		case "change-link":
+			return [
+				CostMessage.ClickedLinkRow({
+					target: {
+						match: "resource",
+						value: "example-web",
+						label: "example-web",
+						link: Option.getOrNull(
+							Arr.findFirst(LAB_SERVICE_LINKS, (link) => link.value === "example-web"),
+						),
+					},
+				}),
 			]
 		// Without Clerk the page starts with every permission: the member states take them away.
 		case "member":
@@ -501,6 +539,31 @@ const breakdownArgs = argsOf(BreakdownInput)
 const installationArgs = Schema.decodeUnknownOption(Schema.Struct({ installationId: VcsInstallationId }))
 const readArgs = Schema.decodeUnknownOption(Schema.Struct({ request: Schema.Number }))
 const facetsArgs = argsOf(FacetsInput)
+const linkArgs = Schema.decodeUnknownOption(
+	Schema.Struct({ match: CostLinkMatch, value: Schema.String, serviceName: Schema.String }),
+)
+/** The services the lab's traces name, as the link dialog suggests them. */
+const LAB_TRACED_SERVICES = [
+	"checkout-api",
+	"docs",
+	"edge-gateway",
+	"marketing-site",
+	"orders-api",
+	"storefront",
+	"support-agent",
+]
+const removeArgs = Schema.decodeUnknownOption(Schema.Struct({ id: CostServiceLinkId }))
+/** A new link's id, one no link the reader holds has: one past the highest the lab gave out. */
+const NEW_LINK_PREFIX = "0190f2b3-0000-4000-8001-"
+const newLabLinkId = (links: ReadonlyArray<CostServiceLink>) => {
+	const given = Arr.filterMap(links, (link) =>
+		Str.startsWith(NEW_LINK_PREFIX)(link.id)
+			? Result.succeed(Number(Str.slice(NEW_LINK_PREFIX.length)(link.id)))
+			: Result.failVoid,
+	)
+	const next = Arr.reduce(given, 0, (highest, n) => Math.max(highest, n)) + 1
+	return Schema.decodeSync(CostServiceLinkId)(`${NEW_LINK_PREFIX}${Str.padStart(12, "0")(String(next))}`)
+}
 
 /** A read's answer: the fixture's, or the outage in the `error` state. */
 const settled = <A>(state: LabState, value: () => A): Result.Result<A, typeof failure> =>
@@ -524,6 +587,7 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 		state === "empty-window" ? { account: ["000000000000"] } : filters
 	// A removed source's cost is not read any more, under any filter.
 	const without = labRemovedProviders(world)
+	const links = world.links ?? LAB_SERVICE_LINKS
 	switch (command.name) {
 		case FetchCostSources.name:
 			return Option.map(keyArgs(command.args), ({ key }) =>
@@ -537,7 +601,7 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 				CostMessage.CompletedLoadTotals({
 					key,
 					result: settled(state, () =>
-						labTotals({ days, filters: filtersOf(input.filters), without }),
+						labTotals({ days, filters: filtersOf(input.filters), without, links }),
 					),
 				}),
 			)
@@ -550,6 +614,7 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 							days,
 							filters: filtersOf(input.filters),
 							without,
+							links,
 							groupBy: input.groupBy,
 							limit: input.limit,
 						}),
@@ -565,6 +630,7 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 							days,
 							filters: filtersOf(input.filters),
 							without,
+							links,
 							groupBy: input.groupBy,
 							sortBy: input.sortBy,
 						}),
@@ -582,11 +648,54 @@ const answerOf = (world: World, search: Search, command: CostCommand): Option.Op
 									days,
 									filters: filtersOf(input.filters[groupBy]),
 									without,
+									links,
 									groupBy,
 									sortBy: "cost",
 								}).rows,
 						),
 					),
+				}),
+			)
+		case FetchCostServiceLinks.name:
+			return Option.some(
+				CostMessage.CompletedLoadServiceLinks({
+					result: Result.succeed({ links }),
+				}),
+			)
+		case "FetchCostLinkServiceNames":
+			return Option.some(
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.CompletedFetchServices({
+						result: Result.succeed(LAB_TRACED_SERVICES),
+					}),
+				}),
+			)
+		case LinkDialog.PutCostServiceLink.name:
+			return Option.map(linkArgs(command.args), (args) =>
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.CompletedSave({
+						result: Result.succeed({
+							...args,
+							// Linking a value again moves its link, which keeps its id.
+							id: Option.getOrElse(
+								Option.map(
+									Arr.findFirst(
+										links,
+										(link) => link.match === args.match && link.value === args.value,
+									),
+									(link) => link.id,
+								),
+								() => newLabLinkId(links),
+							),
+							updatedAt: LAB_NOW_MS,
+						}),
+					}),
+				}),
+			)
+		case LinkDialog.RemoveCostServiceLink.name:
+			return Option.some(
+				CostMessage.GotLinkDialogMessage({
+					message: LinkDialog.Message.CompletedRemove({ result: Result.succeed(undefined) }),
 				}),
 			)
 		case ReadCostGrants.name:
@@ -756,11 +865,18 @@ const removedAnswer = (provider: CredentialProvider) =>
 	CostMessage.CompletedRemoveCredential({ provider, result: Result.succeed(undefined) })
 
 /** `changes` alone, without whatever else the value carries. */
-const changesOf = ({ credentials, github, vercel, planetScale }: LabSourceChanges): LabSourceChanges => ({
+const changesOf = ({
 	credentials,
 	github,
 	vercel,
 	planetScale,
+	links,
+}: LabSourceChanges): LabSourceChanges => ({
+	credentials,
+	github,
+	vercel,
+	planetScale,
+	...(links === undefined ? undefined : { links }),
 })
 
 type Step = Readonly<{ model: CostModel; commands: ReadonlyArray<CostCommand> }>
@@ -804,6 +920,33 @@ const changesAfter = (changes: LabSourceChanges, answered: ReadonlyArray<Answere
 				return Result.isSuccess(answer.result) ? { ...current, planetScale: true } : current
 			case "CompletedRemovePlanetScale":
 				return Result.isSuccess(answer.result) ? { ...current, planetScale: false } : current
+			// A saved link replaces the one on its value; a removal takes out the one asked for.
+			case "GotLinkDialogMessage": {
+				const inner = answer.message
+				if (inner._tag === "CompletedSave" && Result.isSuccess(inner.result)) {
+					const saved = inner.result.success
+					return {
+						...current,
+						links: [
+							...Arr.filter(
+								current.links ?? LAB_SERVICE_LINKS,
+								(link) => !(link.match === saved.match && link.value === saved.value),
+							),
+							saved,
+						],
+					}
+				}
+				if (inner._tag === "CompletedRemove" && Result.isSuccess(inner.result)) {
+					return Option.match(removeArgs(command.args), {
+						onNone: () => current,
+						onSome: ({ id }) => ({
+							...current,
+							links: Arr.filter(current.links ?? LAB_SERVICE_LINKS, (link) => link.id !== id),
+						}),
+					})
+				}
+				return current
+			}
 			default:
 				return current
 		}
@@ -857,6 +1000,7 @@ export const init = (flags: Flags): Return => {
 		github: {},
 		vercel: null,
 		planetScale: null,
+		links: LAB_SERVICE_LINKS,
 	}
 	const loaded = settle(world, { model: entered.model, commands: entered.commands ?? [] })
 	const ready = Arr.reduce(openingOf(flags.state), loaded, (step, message) => {

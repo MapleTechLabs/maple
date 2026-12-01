@@ -378,7 +378,7 @@ const GetLogAttributeKeysInputSchema = Schema.Struct({
 	endTime: Schema.optional(WarehouseDateTimeString),
 })
 
-export type GetLogAttributeKeysInput = Schema.Schema.Type<typeof GetLogAttributeKeysInputSchema>
+export type GetLogAttributeKeysInput = typeof GetLogAttributeKeysInputSchema.Type
 
 export function getLogAttributeKeys({ data }: { data: GetLogAttributeKeysInput }) {
 	return getLogAttributeKeysEffect({ data })

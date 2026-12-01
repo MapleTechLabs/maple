@@ -64,6 +64,24 @@ export interface SignalState {
 export const makeSignalState = (): SignalState => ({ disabledUntil: 0, failures: 0 })
 
 /**
+ * Why a flush runs, which decides how it treats cooldowns and the buffers.
+ * - `Regular`: timer or manual flush; a signal in cooldown waits it out.
+ * - `Hidden` / `Unload` (browser): each signal goes out as at most two requests, its newest items
+ *   first in a body of at most `tailBytes()`. `Unload` (`pagehide`) also sends past a cooldown.
+ * - `Final` (`dispose`): sends everything past a cooldown, seals the buffers, then sends what
+ *   ended meanwhile, so nothing buffered before it returns is left behind.
+ * `Unload` and `Final` ignore the cooldown because no later flush is coming.
+ */
+export type FlushMode =
+	| { readonly _tag: "Regular" }
+	| { readonly _tag: "Hidden"; readonly tailBytes: () => number }
+	| { readonly _tag: "Unload"; readonly tailBytes: () => number }
+	| { readonly _tag: "Final" }
+
+export const regularFlush: FlushMode = { _tag: "Regular" }
+export const finalFlush: FlushMode = { _tag: "Final" }
+
+/**
  * How a preset delivers an encoded OTLP body. The default {@link fetchTransport}
  * is a plain POST; the browser client swaps in a `keepalive` POST so flushes on
  * `pagehide` survive the unload.
@@ -183,24 +201,30 @@ export const fetchTransport: FlushTransport = { post }
 const flushSignal = async <A>(args: {
 	readonly url: string
 	readonly headers: Record<string, string>
-	readonly buffer: { readonly drain: () => Array<A>; readonly restore: (items: ReadonlyArray<A>) => void }
+	readonly buffer: {
+		readonly drain: () => Array<A>
+		readonly epoch: () => number
+		readonly restore: (items: ReadonlyArray<A>, drainedAt: number) => void
+	}
 	readonly body: (items: ReadonlyArray<A>) => unknown
 	readonly state: SignalState
 	readonly signal: string
 	readonly transport: FlushTransport
 	readonly logPrefix: string
-	readonly tailBytes: (() => number) | undefined
-	readonly ignoreCooldown: boolean | undefined
+	readonly mode: FlushMode
 }): Promise<void> => {
-	const { url, headers, buffer, body, state, signal, transport, logPrefix, tailBytes } = args
+	const { url, headers, buffer, body, state, signal, transport, logPrefix, mode } = args
+	const ignoreCooldown = mode._tag === "Unload" || mode._tag === "Final"
 	// Silent: the failure line already announced the cooldown, and this runs on every flush tick.
-	if (!args.ignoreCooldown && state.disabledUntil > 0 && Date.now() < state.disabledUntil) return
+	if (!ignoreCooldown && state.disabledUntil > 0 && Date.now() < state.disabledUntil) return
 	state.disabledUntil = 0
+	// A purge (consent withdrawn) while the POST is out bumps the epoch, so a failed batch stays dropped.
+	const drainedAt = buffer.epoch()
 	const batch = buffer.drain()
 	if (batch.length === 0) return
 	// Asked per signal, right before the split: the room depends on what the
 	// signals before this one have just reserved.
-	const tail = tailBytes?.()
+	const tail = mode._tag === "Hidden" || mode._tag === "Unload" ? mode.tailBytes() : undefined
 	const chunks = tail !== undefined && tail !== 0 ? newestFirst(batch, body, tail) : [batch]
 	const posted = await Promise.all(
 		Arr.map(chunks, async (chunk) => ({
@@ -224,7 +248,7 @@ const flushSignal = async <A>(args: {
 	if (first === undefined) {
 		// Not the unload flush: its transport reports a POST the page could not wait for as sent,
 		// so it proves nothing. A real recovery is announced by the next regular flush.
-		if (state.failures > 0 && !args.ignoreCooldown) {
+		if (state.failures > 0 && mode._tag !== "Unload") {
 			const attempts = state.failures === 1 ? "1 failed attempt" : `${state.failures} failed attempts`
 			console.info(`${logPrefix} ${signal} flush recovered after ${attempts}`)
 			state.failures = 0
@@ -232,7 +256,10 @@ const flushSignal = async <A>(args: {
 		return
 	}
 	// One restore, back in drain order.
-	buffer.restore(Arr.flatMap(failed.reverse(), ({ chunk }) => chunk))
+	buffer.restore(
+		Arr.flatMap(failed.reverse(), ({ chunk }) => chunk),
+		drainedAt,
+	)
 	state.disabledUntil = Date.now() + COOLDOWN_MS
 	state.failures += 1
 	// Once per outage: an endpoint a browser blocks fails every cooldown for the whole session.
@@ -356,12 +383,8 @@ const settledWithin = (start: Promise<void>, promise: Promise<unknown>, ms: numb
  * - `noOp`: drain so the buffers don't grow unbounded, fire `onNoOp` (one-shot
  *   "telemetry disabled" notice), never POST.
  * - empty buffers: short-circuit without a request.
- * - `tailBytes` (browser, document hidden or unloading): each signal goes out
- *   as at most two requests, its newest items first in a body of at most the
- *   size this returns for it. Every request is issued before `runFlush`
- *   returns, traces first.
- * - `ignoreCooldown` (browser `pagehide`): no later flush is coming, so a
- *   signal in cooldown is sent anyway.
+ * - `mode` (default `Regular`): see {@link FlushMode}. With a split, every
+ *   request is issued before `runFlush` returns, traces first.
  */
 export const runFlush = async (args: {
 	readonly resolved: Resolved
@@ -374,8 +397,9 @@ export const runFlush = async (args: {
 	readonly transport: FlushTransport
 	readonly logPrefix: string
 	readonly onNoOp?: (() => void) | undefined
-	readonly tailBytes?: (() => number) | undefined
-	readonly ignoreCooldown?: boolean | undefined
+	readonly mode?: FlushMode | undefined
+	/** Checked again before `Final`'s second pass; false purges the buffers and sends nothing. */
+	readonly canSend?: (() => boolean) | undefined
 }): Promise<void> => {
 	const {
 		resolved: r,
@@ -388,11 +412,18 @@ export const runFlush = async (args: {
 		transport,
 		logPrefix,
 		onNoOp,
-		tailBytes,
-		ignoreCooldown,
+		mode = regularFlush,
+		canSend,
 	} = args
 
+	const seal = (): void => {
+		spans.seal()
+		logs.seal()
+		metrics.seal()
+	}
+
 	if (r.noOp) {
+		if (mode._tag === "Final") seal()
 		spans.drain()
 		logs.drain()
 		metrics.drain()
@@ -400,44 +431,55 @@ export const runFlush = async (args: {
 		return
 	}
 
-	await Promise.all([
-		flushSignal({
-			url: r.tracesUrl,
-			headers: r.headers,
-			buffer: spans,
-			body: (items) => makeTracesBody(items, r),
-			state: tracesState,
-			signal: "traces",
-			transport,
-			logPrefix,
-			tailBytes,
-			ignoreCooldown,
-		}),
-		flushSignal({
-			url: r.logsUrl,
-			headers: r.headers,
-			buffer: logs,
-			body: (items) => makeLogsBody(items, r),
-			state: logsState,
-			signal: "logs",
-			transport,
-			logPrefix,
-			tailBytes,
-			ignoreCooldown,
-		}),
-		flushSignal({
-			url: r.metricsUrl,
-			headers: r.headers,
-			buffer: metrics,
-			body: (items) => makeMetricsBody(items, r),
-			state: metricsState,
-			signal: "metrics",
-			transport,
-			logPrefix,
-			tailBytes,
-			ignoreCooldown,
-		}),
-	])
+	const sendAll = (pass: FlushMode) =>
+		Promise.all([
+			flushSignal({
+				url: r.tracesUrl,
+				headers: r.headers,
+				buffer: spans,
+				body: (items) => makeTracesBody(items, r),
+				state: tracesState,
+				signal: "traces",
+				transport,
+				logPrefix,
+				mode: pass,
+			}),
+			flushSignal({
+				url: r.logsUrl,
+				headers: r.headers,
+				buffer: logs,
+				body: (items) => makeLogsBody(items, r),
+				state: logsState,
+				signal: "logs",
+				transport,
+				logPrefix,
+				mode: pass,
+			}),
+			flushSignal({
+				url: r.metricsUrl,
+				headers: r.headers,
+				buffer: metrics,
+				body: (items) => makeMetricsBody(items, r),
+				state: metricsState,
+				signal: "metrics",
+				transport,
+				logPrefix,
+				mode: pass,
+			}),
+		])
+
+	await sendAll(mode)
+	if (mode._tag !== "Final") return
+	// What ended during that POST goes out too. A signal whose final POST just failed is in
+	// cooldown again, so this pass leaves it alone rather than retrying a dead collector at once.
+	seal()
+	if (canSend !== undefined && !canSend()) {
+		spans.drain()
+		logs.drain()
+		metrics.drain()
+		return
+	}
+	await sendAll(regularFlush)
 }
 
 const makeTracesBody = (spans: ReadonlyArray<OtlpSpan>, r: Resolved) => ({

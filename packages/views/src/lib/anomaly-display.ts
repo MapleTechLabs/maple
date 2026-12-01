@@ -55,4 +55,4 @@ export const TRIAGE_STATUS_CHIP: Record<AnomalyTriageStatus, TriageChip | null> 
 } satisfies Record<AnomalyTriageStatus, TriageChip | null>
 
 /** Keeps the 20px / 11px meta-pill size on anomaly rows and cards (Badge `size="sm"` shrinks on sm+). */
-export const META_CHIP_CLASS = "h-5 gap-1.5 font-normal text-2xs sm:h-5 sm:text-2xs"
+export const META_CHIP_CLASS = "h-5 gap-1.5 text-2xs sm:h-5 sm:text-2xs"

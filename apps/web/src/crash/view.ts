@@ -140,9 +140,7 @@ export const crashView = (context: CrashContext<unknown, unknown>, h: HtmlBuilde
 					[
 						mapleMark(h),
 						vstack(h, { gap: "3" }, [
-							eyebrow(h, { variant: "label", className: "text-muted-foreground" }, [
-								"Unexpected error",
-							]),
+							eyebrow(h, { variant: "label" }, ["Unexpected error"]),
 							heading(h, { level: 1, variant: "display", className: "text-balance" }, [
 								"Something came loose",
 							]),
@@ -193,17 +191,18 @@ export const crashView = (context: CrashContext<unknown, unknown>, h: HtmlBuilde
 									inlineCode(
 										h,
 										{
+											tone: "muted",
 											className:
-												"min-w-0 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs [overflow-wrap:anywhere] select-all",
+												"min-w-0 rounded-md px-1.5 py-0.5 text-xs [overflow-wrap:anywhere] select-all",
 										},
 										[reference],
 									),
 									button(
 										h,
 										{
-											variant: "ghost",
+											variant: "ghost-muted",
 											size: "xs",
-											className: "shrink-0 text-muted-foreground",
+											className: "shrink-0",
 											attributes: [h.DataAttribute("copy", details)],
 										},
 										[

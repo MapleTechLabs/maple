@@ -56,6 +56,8 @@ export const Model = Schema.Struct({
 	grants: Schema.Array(Policy.PermissionName),
 	/** False until the session answers: the page says nothing about access before it knows. */
 	isGrantsRead: Schema.Boolean,
+	/** The session could not be read: the form is offered and the API decides on save. */
+	isGrantsUnknown: Schema.Boolean,
 })
 export type Model = typeof Model.Type
 
@@ -63,8 +65,10 @@ export type Model = typeof Model.Type
  * What the session says. An analyst holds no permission at all, so an answer without
  * `slos:manage` is a refusal, as it is in the SLO and uptime editors.
  */
-export const accessOf = (model: Pick<Model, "grants" | "isGrantsRead">): "unknown" | "ask" | "denied" =>
-	!model.isGrantsRead ? "unknown" : canManageSlos(model) ? "ask" : "denied"
+export const accessOf = (
+	model: Pick<Model, "grants" | "isGrantsRead" | "isGrantsUnknown">,
+): "unknown" | "ask" | "denied" =>
+	!model.isGrantsRead ? "unknown" : model.isGrantsUnknown || canManageSlos(model) ? "ask" : "denied"
 
 /**
  * A new budget waits for the options: until they answer its currency is a guess, and a budget in

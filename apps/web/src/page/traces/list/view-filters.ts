@@ -14,7 +14,7 @@ import {
 } from "@maple/views/ui/filters/filter-sidebar"
 import { formatValue } from "@maple/views/ui/filters/range-format"
 import { type RangePreset, rangeFilterSection } from "@maple/views/ui/filters/range-filter-section"
-import { pinnedNamespaceNotice } from "../../kit/pinned-namespace-notice"
+import { pinnedNamespaceNotice } from "@maple/views/ui/filters/pinned-namespace-notice"
 import { excludedOf, hasSidebarFilters } from "./derive"
 import { type Facet, Message } from "./message"
 import type { Model, TracesFacets } from "./model"
@@ -35,7 +35,11 @@ const facetSection = (
 	filterSection(h, {
 		title,
 		options,
-		selected: model.search[facet] ?? [],
+		// A typed `contains` search is text, not one of the listed names: the box shows it.
+		selected:
+			facet === "spanNames" && model.search.spanNameMatchMode === "contains"
+				? []
+				: (model.search[facet] ?? []),
 		excluded: model.search[excludedOf(facet)] ?? [],
 		isSearchable: extra.isSearchable ?? false,
 		colorOf: extra.colorOf,

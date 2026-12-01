@@ -109,6 +109,7 @@ export const init = (sessionId: string, readOnly: ReadOnly = null): Return => ({
 		failedSend: null,
 		stream: null,
 		generation: 1,
+		sendGeneration: 0,
 		lastSeq: 0,
 		draft: "",
 		openPanels: [],
@@ -144,6 +145,7 @@ const send = (model: Model, text: string): Return => {
 			error: null,
 			failedSend: null,
 			generation,
+			sendGeneration: generation,
 		},
 		commands: [PostMessage({ sessionId: model.sessionId, generation, localId, text: trimmed })],
 	}
@@ -257,24 +259,32 @@ const step = (model: Model, message: Message): Return =>
 		CompletedPostMessage: ({ generation, localId, text, result }) => {
 			if (!Arr.some(model.messages, (entry) => entry.id === localId)) return { model }
 			const tail = generation === model.generation ? generation : model.generation + 1
+			// Stopped and followed by a newer send: this answer only settles its own bubble.
+			const isSuperseded = generation !== model.sendGeneration
 			return Result.match(result, {
-				onSuccess: (sent) => ({
-					model: {
-						...model,
-						messages: Arr.map(model.messages, (entry) =>
-							entry.id === localId ? { ...entry, id: sent.messageId } : entry,
-						),
-						generation: tail,
-						stream: { generation: tail, cursor: sent.cursor },
-						lastSeq: sent.cursor,
-					},
-				}),
+				onSuccess: (sent) => {
+					const messages = Arr.map(model.messages, (entry) =>
+						entry.id === localId ? { ...entry, id: sent.messageId } : entry,
+					)
+					return isSuperseded
+						? { model: { ...model, messages } }
+						: {
+								model: {
+									...model,
+									messages,
+									generation: tail,
+									stream: { generation: tail, cursor: sent.cursor },
+									lastSeq: sent.cursor,
+								},
+							}
+				},
 				onFailure: (error) => ({
 					model: {
 						...model,
-						status: "ready",
+						status: isSuperseded ? model.status : "ready",
 						messages: Arr.filter(model.messages, (entry) => entry.id !== localId),
-						failedSend: { message: text, error },
+						// A stopped send must not offer a retry that the newer send would block.
+						failedSend: isSuperseded ? model.failedSend : { message: text, error },
 					},
 				}),
 			})

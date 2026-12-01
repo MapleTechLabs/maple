@@ -18,6 +18,7 @@ import { qrCode } from "@maple/views/ui/qr-code"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
+import { statusBadge } from "../../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -35,7 +36,7 @@ const authenticatorSection = (h: H, model: Model, user: AccountUser): Html =>
 						icon(h, "CircleCheckIcon", { size: 12 }),
 						"Enabled",
 					])
-				: badge(h, { variant: "outline", className: "text-muted-foreground" }, ["Not set up"]),
+				: badge(h, { variant: "meta" }, ["Not set up"]),
 		},
 		[
 			user.totpEnabled
@@ -82,7 +83,7 @@ const backupSection = (h: H, model: Model, user: AccountUser): ReadonlyArray<Htm
 							"Single-use codes for signing in when you cannot reach your authenticator. Generating a new set invalidates the old one.",
 						],
 						...(user.backupCodeEnabled && {
-							actions: badge(h, { variant: "secondary" }, ["Active"]),
+							actions: statusBadge(h, "active"),
 						}),
 					},
 					[

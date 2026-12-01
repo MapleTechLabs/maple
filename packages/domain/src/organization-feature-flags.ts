@@ -51,7 +51,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	}),
 )
 
-export type OrganizationFeatureFlags = Schema.Schema.Type<typeof OrganizationFeatureFlags>
+export type OrganizationFeatureFlags = typeof OrganizationFeatureFlags.Type
 
 const decodeOrganizationFeatureFlags = Schema.decodeUnknownOption(OrganizationFeatureFlags)
 

@@ -198,7 +198,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		},
 		ClickedDelete: () => updateDeleteDialog(model, Dialog.open(model.deleteDialog)),
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting
+			model.isDeleting && Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
 		ClickedConfirmDelete: () => confirmDelete(model),

@@ -787,28 +787,36 @@ impl AppConfig {
                     .map(|v| v.trim().to_owned())
                     .filter(|v| !v.is_empty())
                     .unwrap_or_else(|| format!("https://s3.{region}.amazonaws.com"));
+                let store = maple_ingest::wal_store::WalStoreConfig {
+                    endpoint,
+                    bucket,
+                    region,
+                    prefix: std::env::var("INGEST_WAL_S3_PREFIX")
+                        .ok()
+                        .map(|v| v.trim().to_owned())
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or_else(|| "wal".to_owned()),
+                    timeout: Duration::from_millis(parse_u64(
+                        "INGEST_WAL_S3_TIMEOUT_MS",
+                        std::env::var("INGEST_WAL_S3_TIMEOUT_MS").ok(),
+                        10_000,
+                    )?),
+                    orphan_after: Duration::from_secs(parse_u64(
+                        "INGEST_WAL_S3_ORPHAN_AFTER_SECS",
+                        std::env::var("INGEST_WAL_S3_ORPHAN_AFTER_SECS").ok(),
+                        maple_ingest::wal_store::DEFAULT_ORPHAN_AFTER.as_secs(),
+                    )?),
+                    heartbeat_interval: Duration::from_secs(heartbeat_secs),
+                    ship_grace: Duration::from_millis(parse_u64(
+                        "INGEST_WAL_S3_SHIP_GRACE_MS",
+                        std::env::var("INGEST_WAL_S3_SHIP_GRACE_MS").ok(),
+                        u64::try_from(maple_ingest::wal_store::DEFAULT_SHIP_GRACE.as_millis())
+                            .unwrap_or(u64::MAX),
+                    )?),
+                };
+                store.validate()?;
                 Some(WalStoreSettings {
-                    store: maple_ingest::wal_store::WalStoreConfig {
-                        endpoint,
-                        bucket,
-                        region,
-                        prefix: std::env::var("INGEST_WAL_S3_PREFIX")
-                            .ok()
-                            .map(|v| v.trim().to_owned())
-                            .filter(|v| !v.is_empty())
-                            .unwrap_or_else(|| "wal".to_owned()),
-                        timeout: Duration::from_millis(parse_u64(
-                            "INGEST_WAL_S3_TIMEOUT_MS",
-                            std::env::var("INGEST_WAL_S3_TIMEOUT_MS").ok(),
-                            10_000,
-                        )?),
-                        orphan_after: Duration::from_secs(parse_u64(
-                            "INGEST_WAL_S3_ORPHAN_AFTER_SECS",
-                            std::env::var("INGEST_WAL_S3_ORPHAN_AFTER_SECS").ok(),
-                            maple_ingest::wal_store::DEFAULT_ORPHAN_AFTER.as_secs(),
-                        )?),
-                        heartbeat_interval: Duration::from_secs(heartbeat_secs),
-                    },
+                    store,
                     access_key_id: std::env::var("INGEST_WAL_S3_ACCESS_KEY_ID").ok(),
                     secret_access_key: std::env::var("INGEST_WAL_S3_SECRET_ACCESS_KEY").ok(),
                 })

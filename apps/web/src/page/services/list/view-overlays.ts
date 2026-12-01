@@ -114,7 +114,7 @@ const UNNAMED_CONTENT = (h: H): ReadonlyArray<Html | string> => [
 
 /** The unnamed-service warn badge that triggers the tooltip. */
 export const unnamedServiceHint = (h: H, trigger: ReadonlyArray<ChildAttribute>): Html =>
-	badge(h, { variant: "warn", size: "sm", className: "shrink-0 font-normal", attributes: trigger }, [
+	badge(h, { variant: "warn", size: "sm", weight: "normal", className: "shrink-0", attributes: trigger }, [
 		"no service.name",
 	])
 

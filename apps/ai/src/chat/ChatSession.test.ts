@@ -441,8 +441,10 @@ describe("ChatSession turn slot transitions", () => {
 		Arr.filter(session.since(0), (event) => event.type === "turn-end" && event.messageId === messageId)
 
 	it("reads a stale claim without expiring it; only a transition does", () => {
-		const { session } = makeSession()
-		const turn = begin(session)!.turnMessageId
+		const { state, session: evicted } = makeSession()
+		const turn = begin(evicted)!.turnMessageId
+		// A fresh activation: no fiber backs the claim, so its age is what judges it.
+		const session = new ChatSession(state, {})
 		outliveClaim()
 
 		assert.isFalse(session.running())
@@ -691,6 +693,83 @@ describe("ChatSession eviction recovery", () => {
 		assert.strictEqual(revived.runs[0]?.sessionId, "org_test:prr-reply_1")
 	})
 
+	/** A missed heartbeat leaves the claim to go stale; expiring it must still settle the row. */
+	it("settles a pull request reply whose claim went stale before the alarm found it", () => {
+		const { session, state } = recording()
+		const orphaned = session.beginTurn({
+			sessionId: "org_test:prr-reply_1",
+			messageId: "kickoff",
+			text: "Answer the comment",
+			tenant: TENANT,
+			origin: { kind: "autonomous" },
+		})!.turnMessageId
+
+		const revived = recording(state)
+		outliveClaim()
+		revived.session.alarm()
+
+		assert.isFalse(revived.session.running())
+		assert.lengthOf(revived.runs, 1)
+		assert.deepEqual(revived.runs[0]?.abandoned, { attempts: 1, fileFindings: false })
+		assert.strictEqual(revived.runs[0]?.messageId, orphaned)
+	})
+
+	/** The new kickoff serves the same (requeued) review row; settling the old claim would fail it. */
+	it("leaves a stale review's row to the new review kickoff that expires its claim", () => {
+		const { session, state } = recording()
+		beginReview(session)
+
+		const revived = recording(state)
+		outliveClaim()
+		const next = beginReview(revived.session)
+
+		assert.isDefined(next)
+		assert.lengthOf(
+			Arr.filter(revived.runs, (run) => run.abandoned !== undefined),
+			0,
+		)
+	})
+
+	it("settles a stale review's row when a person's turn expires its claim", () => {
+		const { session, state } = recording()
+		const orphaned = beginReview(session)!.turnMessageId
+
+		const revived = recording(state)
+		outliveClaim()
+		const next = revived.session.beginTurn({
+			sessionId: REVIEW_SESSION,
+			messageId: "u1",
+			text: "why this finding?",
+			tenant: TENANT,
+			origin: APP,
+		})
+
+		assert.isDefined(next)
+		const settled = Arr.filter(revived.runs, (run) => run.abandoned !== undefined)
+		assert.lengthOf(settled, 1)
+		assert.strictEqual(settled[0]?.messageId, orphaned)
+		assert.deepEqual(settled[0]?.abandoned, { attempts: 1, fileFindings: false })
+	})
+
+	it("retries arming the heartbeat when setAlarm fails", async () => {
+		const base = makeFakeDurableObjectState()
+		let failures = 1
+		const state = {
+			...base,
+			storage: {
+				...base.storage,
+				setAlarm: (scheduledTime: number) =>
+					failures-- > 0
+						? Promise.reject(new Error("storage busy"))
+						: base.storage.setAlarm(scheduledTime),
+			},
+		}
+		const { session } = recording(state)
+		beginReview(session)
+		// The turn itself never settles, so wait on the alarm rather than on everything pending.
+		await vi.waitFor(() => assert.lengthOf(base.alarms, 1, "armed after one failed attempt"))
+	})
+
 	/** A person writing into a reply's session retries their own message, like any chat turn. */
 	it("does not record a person's evicted turn on a reply session as abandoned", () => {
 		const { session, state } = recording()
@@ -777,16 +856,37 @@ describe("ChatSession abort interrupts the running turn", () => {
 		assert.strictEqual(runs[0]?.signal?.reason, "user")
 	})
 
-	it("interrupts a turn whose claim went stale", async () => {
-		const { session, runs } = recording()
-		begin(session, "u1")
-		const span = interruptedSpan(runs[0]?.signal)
+	it("never expires a turn this activation is still running, however long it runs", () => {
+		const { session, runs, state } = recording()
+		const turn = begin(session, "u1")!.turnMessageId
+		vi.useFakeTimers({ toFake: ["Date"] })
+		const heartbeats = Math.ceil(TURN_STALE_MS / 30_000) + 10
+		Arr.forEach(Arr.range(1, heartbeats), () => {
+			vi.setSystemTime(Date.now() + 30_000)
+			session.alarm()
+		})
+
+		assert.isTrue(session.holdsTurn(turn), "the run keeps writing past the ceiling")
+		assert.isFalse(runs[0]?.signal?.aborted)
+		assert.lengthOf(state.alarms, heartbeats + 1, "the heartbeat keeps re-arming")
+		assert.isFalse(
+			Arr.some(session.since(0), (event) => event.type === "turn-end"),
+			"no turn-end for a live turn",
+		)
+	})
+
+	it("still expires a claim no live fiber backs once it outlives the ceiling", () => {
+		const { session, state } = recording()
+		const turn = begin(session, "u1")!.turnMessageId
+		const revived = recording(state)
 		outliveClaim()
 
-		assert.isFalse(session.running())
-		session.alarm()
+		revived.session.alarm()
 
-		assert.strictEqual((await span)?.attributes.get("maple.chat.abort_reason"), "stale")
+		assert.isFalse(revived.session.running())
+		assert.lengthOf(revived.runs, 0, "a stale claim is released, not resumed")
+		const last = revived.session.since(0).at(-1)
+		assert.strictEqual(last?.type === "turn-end" ? last.messageId : undefined, turn)
 	})
 
 	it("never interrupts a newer turn on behalf of an older one", () => {

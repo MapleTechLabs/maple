@@ -76,11 +76,9 @@ const workloadRow = (h: H, workload: ServiceWorkload, time: TimeSearch): Html =>
 			),
 			vstack(h, { align: "end", className: "gap-px shrink-0" }, [
 				eyebrow(h, {}, ["Pods"]),
-				typography(
-					h,
-					{ size: "sm", tone: "foreground", weight: "semibold", mono: true, numeric: true },
-					[String(workload.podCount)],
-				),
+				typography(h, { size: "sm", tone: "foreground", weight: "semibold", numeric: true }, [
+					String(workload.podCount),
+				]),
 			]),
 		]),
 		keyValueList(h, { className: "grid grid-cols-2 gap-2 text-3xs" }, [

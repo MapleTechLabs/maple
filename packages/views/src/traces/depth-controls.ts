@@ -29,10 +29,9 @@ const depthButton = <M>(
 	button(
 		h,
 		{
-			variant: "ghost",
+			variant: "ghost-muted",
 			size: "sm",
-			className:
-				"h-5 w-6 rounded-xs p-0 text-muted-foreground hover:text-foreground active:text-foreground pointer-coarse:h-7 pointer-coarse:w-8",
+			className: "h-5 w-6 rounded-xs p-0 pointer-coarse:h-7 pointer-coarse:w-8",
 			slot: "tooltip-trigger",
 			attributes: [
 				h.AriaLabel(label),
@@ -50,7 +49,7 @@ const depthButton = <M>(
 
 export const depthControls = <M>(h: HtmlBuilder<M>, options: DepthControlsOptions<M>): Html => {
 	const showShortcuts = options.showShortcuts ?? false
-	return hstack(h, { align: "center", className: "gap-px rounded-md bg-background/70 p-px" }, [
+	return hstack(h, { align: "center", className: "gap-px rounded-md bg-surface-well p-px" }, [
 		depthButton(
 			h,
 			"MinusIcon",

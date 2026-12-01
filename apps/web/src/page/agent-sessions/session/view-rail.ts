@@ -18,6 +18,7 @@ import {
 	type TimeBandKind,
 } from "./span-visuals"
 import { sectionHeading } from "../../kit/section-heading"
+import { badge } from "@maple/views/ui/display"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
@@ -39,7 +40,7 @@ const sharePercent = (value: number, total: number): number => (total <= 0 ? 0 :
 const clock = (h: H, label: string, value: string, className?: string): Html =>
 	hstack(h, { gap: "1.5", align: "baseline", as: "span" }, [
 		eyebrow(h, {}, [label]),
-		h.span([h.Class(cn("font-mono font-semibold text-xs tabular-nums", className))], [value]),
+		h.span([h.Class(cn("font-semibold text-xs tabular-nums", className))], [value]),
 	])
 
 const timeComposition = (h: H, summary: SessionSummary): Html => {
@@ -78,7 +79,7 @@ const timeComposition = (h: H, summary: SessionSummary): Html => {
 					attributes: [h.AriaHidden(true)],
 				}),
 				h.span([h.Class("min-w-0 flex-1 truncate text-xs")], [AGENT_TIME_LABEL[band.kind]]),
-				typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+				typography(h, { size: "xs", tone: "muted", numeric: true }, [
 					formatSessionDuration(band.ms),
 					" · ",
 					formatPercent(band.percent / 100),
@@ -129,7 +130,9 @@ const costSection = (h: H, summary: SessionSummary, detect: (model: string) => D
 												max: topModelCost,
 												minVisible: 0,
 												fillClassName: "bg-primary",
-												className: "w-full rounded-xs bg-muted",
+												track: "muted",
+												corners: "bar",
+												className: "w-full",
 											}),
 										]
 									: []),
@@ -176,7 +179,7 @@ const tokensSection = (h: H, summary: SessionSummary): Html => {
 								attributes: [h.AriaHidden(true)],
 							}),
 							h.span([h.Class("min-w-0 flex-1 truncate text-xs")], [bucket.label]),
-							typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+							typography(h, { size: "xs", tone: "muted", numeric: true }, [
 								formatNumber(summary.tokens[bucket.key]),
 							]),
 						]),
@@ -217,19 +220,17 @@ const agentsSection = (h: H, summary: SessionSummary): Html =>
 									}),
 								]
 							: []),
-						h.span(
-							[
-								h.Class(
-									cn(
-										"min-w-0 truncate rounded-sm px-2 py-0.5 font-mono text-2xs",
-										index === 0
-											? "bg-primary-a2 text-primary"
-											: "bg-muted text-muted-foreground",
-									),
-								),
-								h.Title(name),
-							],
-							[name],
+						badge(
+							h,
+							{
+								variant: index === 0 ? "live" : "muted",
+								size: "dense",
+								mono: true,
+								weight: "normal",
+								className: "min-w-0 px-2",
+								attributes: [h.Title(name)],
+							},
+							[typography(h, { truncate: true }, [name])],
 						),
 					],
 				),

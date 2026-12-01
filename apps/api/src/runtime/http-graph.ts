@@ -20,6 +20,7 @@ import { HttpMorphCostLive } from "@/routes/internal/morph-cost.http"
 import { HttpGithubCostLive } from "@/routes/internal/github-cost.http"
 import { HttpOpenRouterCostLive } from "@/routes/internal/openrouter-cost.http"
 import { HttpCostBudgetsLive } from "@/routes/internal/cost-budgets.http"
+import { HttpCostServiceLinksLive } from "@/routes/internal/cost-service-links.http"
 import { HttpOpenRouterKeyLive } from "@/routes/internal/openrouter-key.http"
 import { HttpEnterpriseSsoLive } from "@/routes/internal/enterprise-sso.http"
 import { HttpPlanetScaleCostLive } from "@/routes/internal/planetscale-cost.http"
@@ -58,6 +59,7 @@ import {
 } from "@/routes/internal/organizations.http"
 import { PlanetScaleWebhookRouter } from "@/routes/webhooks/planetscale.http"
 import { AwsEventsRouter } from "@/routes/webhooks/aws-events.http"
+import { GcpSecurityEventsRouter } from "@/routes/webhooks/gcp-security.http"
 import { HttpQueryEngineLive } from "@/routes/internal/query-engine.http"
 import { HttpSessionReplaysInternalLive } from "@/routes/internal/session-replays.http"
 import { ScraperInternalRouter } from "@/routes/scraper-internal.http"
@@ -214,6 +216,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpPlanetScaleCostLive,
 			HttpOpenRouterCostLive,
 			HttpCostBudgetsLive,
+			HttpCostServiceLinksLive,
 			HttpOpenRouterKeyLive,
 			HttpEnterpriseSsoLive,
 			HttpServiceMapWorldLive,
@@ -307,6 +310,7 @@ const RawRoutes = rawRoutes<Layer.Success<ApiPortsLayer>>()(
 		OAuthDiscoveryRouter,
 		PlanetScaleWebhookRouter,
 		AwsEventsRouter,
+		GcpSecurityEventsRouter,
 		ScraperInternalRouter,
 		UptimeInternalRouter,
 		UptimeHeartbeatRouter,

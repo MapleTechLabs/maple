@@ -159,14 +159,7 @@ export const metricCell = <M>(
 	vstack(h, { className: "gap-px" }, [
 		eyebrow(h, { variant: "mono", className: "text-4xs" }, [label]),
 		h.span(
-			[
-				h.Class(
-					cn(
-						"text-2xs font-medium font-mono tabular-nums text-secondary-foreground",
-						valueClassName,
-					),
-				),
-			],
+			[h.Class(cn("text-2xs font-medium tabular-nums text-secondary-foreground", valueClassName))],
 			[value],
 		),
 	])

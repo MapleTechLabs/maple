@@ -9,6 +9,7 @@ import { Message } from "./message"
 import type { Model } from "./model"
 import { peekPosition, traceHrefFrom } from "./peek"
 import { hstack } from "@maple/views/ui/stack"
+import { typography } from "@maple/views/ui/typography"
 
 // The trace peek sheet's frame: the sheet, the trace page's peek body, and the footer that walks the list and opens the page.
 
@@ -55,10 +56,11 @@ const footer = (h: H, model: Model): Html => {
 				...(position === null
 					? []
 					: [
-							h.span(
-								[h.Class("ml-1 font-mono text-2xs tabular-nums text-muted-foreground")],
-								[String(position.index + 1), " of ", String(position.count)],
-							),
+							typography(h, { size: "2xs", tone: "muted", numeric: true, className: "ml-1" }, [
+								String(position.index + 1),
+								" of ",
+								String(position.count),
+							]),
 						]),
 			]),
 			linkButton(h, { size: "sm", href: openHref(model) }, [

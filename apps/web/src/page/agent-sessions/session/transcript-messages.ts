@@ -37,7 +37,8 @@ const historyToggle = (h: H, model: Model, user: Extract<TranscriptRow, { kind: 
 		{
 			tone: "muted",
 			onClick: Message.ToggledRow({ key: historyKey }),
-			className: cn("shrink-0 text-2xs", !isShown && ON_HOVER),
+			size: "2xs",
+			className: cn("shrink-0", !isShown && ON_HOVER),
 			attributes: [
 				h.AriaExpanded(isShown),
 				h.DataAttribute("base-ui-tooltip-trigger", ""),

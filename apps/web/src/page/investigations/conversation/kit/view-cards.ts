@@ -6,6 +6,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
+import { textLink } from "@maple/views/ui/text-link"
 import { icon, type IconName } from "@maple/views/ui/icon"
 import { item, itemContent, itemMedia, itemTitle } from "@maple/views/ui/item"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
@@ -133,14 +134,14 @@ export const approvalCard = <M>(h: HtmlBuilder<M>, options: ApprovalCardOptions<
 				[
 					dashboardSummary(h, options.toolName, options.input) ??
 						approvalSummary(h, options.input, options.timeZone),
-					button(
+					textLink(
 						h,
 						{
-							variant: "link",
-							size: "xs",
-							className:
-								"mt-3 text-muted-foreground hover:text-foreground active:text-foreground",
-							attributes: [h.OnClick(options.onToggleRaw)],
+							tone: "muted",
+							size: "ui",
+							weight: "medium",
+							className: "mt-3 gap-1.5",
+							onClick: options.onToggleRaw,
 						},
 						[
 							icon(h, options.isRawOpen ? "ChevronDownIcon" : "ChevronRightIcon"),

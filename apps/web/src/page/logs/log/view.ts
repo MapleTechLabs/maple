@@ -7,9 +7,11 @@ import { errorState } from "@maple/views/ui/error-state"
 import { heading } from "@maple/views/ui/heading"
 import { icon } from "@maple/views/ui/icon"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { skeleton, skeletonBlock } from "@maple/views/ui/skeleton"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
+import { detailTitle, detailTitleSkeleton } from "../../kit/detail-header"
 import * as LogDetail from "@maple/views/logs/log-sheet"
 import { logTraceHref } from "../log-links"
 import { Message, type Model } from "./model"
@@ -71,7 +73,7 @@ const notFound = (h: H, key: NonNullable<Model["key"]>): Html =>
 		title: "Log not found",
 		description: "This log could not be found. It may have aged out of retention.",
 		detail: keyValueList(h, { layout: "grid", className: "text-sm" }, [
-			keyValue(h, { label: "Service", mono: true }, [key.serviceName]),
+			keyValue(h, { label: "Service" }, [serviceLabel(h, { serviceName: key.serviceName })]),
 			keyValue(h, { label: "Timestamp", mono: true }, [key.timestamp]),
 		]),
 	})
@@ -109,10 +111,22 @@ const body = (h: H, model: Model, timeZone: string): ReadonlyArray<Html> => {
 const isMissing = (model: Model): boolean =>
 	model.key === null || Option.getOrUndefined(AsyncData.getData(model.log.data)) === null
 
+/** The log's first line as the page title, its service in the label above. */
+const titleOf = (h: H, model: Model): Html | undefined =>
+	AsyncData.matchData(model.log.data, {
+		onEmpty: () => detailTitleSkeleton(h, false),
+		onFailure: () => undefined,
+		onData: (log) => {
+			if (log === null) return undefined
+			const firstLine = Str.trim(Str.split("\n")(Str.trim(log.body))[0] ?? "") || "Log"
+			return detailTitle(h, { kind: ["Log", log.serviceName], title: [firstLine] })
+		},
+	})
+
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	dashboardPage(
 		h,
-		isMissing(model) ? { title: "Logs", gap: "sm" } : { gap: "sm" },
+		isMissing(model) ? { title: "Logs", gap: "sm" } : { titleContent: titleOf(h, model), gap: "sm" },
 		body(h, model, inputs.context.timeZone),
 	),
 )

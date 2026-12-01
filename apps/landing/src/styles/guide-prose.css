@@ -102,7 +102,6 @@
 	text-decoration: underline;
 	text-decoration-color: color-mix(in oklab, var(--primary) 42%, transparent);
 	text-underline-offset: 3px;
-	transition: color 150ms ease;
 }
 .guide-prose a:not(.guide-button):hover {
 	color: var(--foreground);
@@ -293,9 +292,6 @@
 	font-weight: 550;
 	color: var(--foreground);
 	text-decoration: none;
-	transition:
-		background-color 150ms ease,
-		border-color 150ms ease;
 }
 .guide-prose .guide-button:hover {
 	border-color: var(--primary);
@@ -348,9 +344,6 @@
 	text-transform: uppercase;
 	color: var(--muted-foreground);
 	opacity: 0;
-	transition:
-		color 150ms ease,
-		border-color 150ms ease;
 }
 .guide-prose pre:hover .code-copy,
 .guide-prose .code-copy:focus-visible,

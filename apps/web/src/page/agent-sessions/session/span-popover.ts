@@ -112,7 +112,7 @@ const expansion = (
 						{
 							variant: "outline",
 							size: "sm",
-							className: "h-6.5 gap-1.5 text-xs",
+							className: "h-6.5 gap-1.5",
 							href: `${hrefOf(AppRoute.Trace({ traceId: span.traceId, search: {} }))}${orderedSearch(
 								[
 									["t", span.timestamp],
@@ -217,9 +217,7 @@ export const spanPopover = (h: H, model: Model, inputs: SpanPopoverInputs | unde
 	})
 
 const tabCount = (h: H, count: number): ReadonlyArray<Html> =>
-	count === 0
-		? []
-		: [typography(h, { size: "3xs", tone: "muted", mono: true, numeric: true }, [String(count)])]
+	count === 0 ? [] : [typography(h, { size: "3xs", tone: "muted", numeric: true }, [String(count)])]
 
 const isSpanTab = (value: string): value is SpanDetailTab =>
 	value === "details" || value === "messages" || value === "tools" || value === "logs"

@@ -268,7 +268,7 @@ const spanRow = (
 				className: "min-w-0 flex-1",
 			}),
 			h.span(
-				[h.Class(cn("w-14 shrink-0 text-right font-mono text-xs tabular-nums", tone))],
+				[h.Class(cn("w-14 shrink-0 text-right text-xs tabular-nums", tone))],
 				[formatLatency(span.durationMs)],
 			),
 			typography(h, { tone: "muted" }, [icon(h, "ArrowRightIcon", { size: 14 })]),
@@ -292,7 +292,7 @@ const slowestCalls = (h: H, inputs: QueryPeekInputs): Html => {
 			}),
 		onData: (spans) =>
 			spans.length === 0
-				? emptyMessage(h, { dashed: true, className: "px-3 py-4 text-xs" }, [
+				? emptyMessage(h, { dashed: true, size: "xs", className: "px-3 py-4" }, [
 						"No traced call of it was kept in this window",
 					])
 				: h.div(
@@ -360,7 +360,7 @@ const footer = (h: H, peek: QueryPeek, timeSearch: TimeSearch): Html =>
 		h,
 		"sheet",
 		[
-			typography(h, { size: "2xs", tone: "muted", mono: true, numeric: true }, [
+			typography(h, { size: "2xs", tone: "muted", numeric: true }, [
 				`${peek.index + 1} of ${peek.count} statements`,
 			]),
 			...(peek.traced === undefined

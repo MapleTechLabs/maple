@@ -461,6 +461,9 @@ const step = (model: Model, message: Message, context: PageContext): Return =>
 		}),
 		// The scores read again: an idle slot lets `follow` request it as on first load.
 		ClickedRetryScores: () => follow(context)({ model: { ...model, scores: Keyed.idle() } }),
+		ClickedRetrySpanDetail: () => ({
+			model: { ...model, spanPanel: { ...model.spanPanel, detail: Keyed.idle() } },
+		}),
 		ClickedRetryLoad: () =>
 			model.more.status === "failed"
 				? drain({ model: { ...model, more: { ...model.more, status: "loading" } } })
@@ -494,6 +497,15 @@ const step = (model: Model, message: Message, context: PageContext): Return =>
 			}
 		},
 		ChangedQuery: ({ value }) => ({ model: { ...model, query: value, isFlowRelaid: isFlowOpen(model) } }),
+		// The span filters: the search and the agent-spans-only toggle.
+		ClickedClearFilters: () => ({
+			model: {
+				...model,
+				query: "",
+				options: { ...model.options, agentSpansOnly: false },
+				isFlowRelaid: isFlowOpen(model),
+			},
+		}),
 		ToggledOption: ({ option }) => ({
 			model: {
 				...model,

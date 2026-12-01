@@ -120,11 +120,29 @@ const release = (model: Model, context: PageContext, gesture: GridGesture, isCom
  */
 export const cancelStaleGesture = (model: Model, context: PageContext): Return => {
 	const { gesture, keyboardMove } = model
-	if (gesture !== null && !isGestureGrid(gridOfWidget(model, gesture.widgetId), gesture))
-		return { model: { ...model, gesture: null } }
-	if (keyboardMove !== null && !isGestureGrid(gridOfWidget(model, keyboardMove.widgetId), keyboardMove))
+	if (gesture === null && keyboardMove === null) return { model }
+	// Edit mode ended (Back, a failed write, a preview): the grips unmount, often without a blur.
+	const isEditable = isEditing(model)
+	if (gesture !== null && (!isEditable || !isGestureGrid(gridOfWidget(model, gesture.widgetId), gesture)))
+		return cancelStaleGesture({ ...model, gesture: null }, context)
+	if (
+		keyboardMove !== null &&
+		(!isEditable || !isGestureGrid(gridOfWidget(model, keyboardMove.widgetId), keyboardMove))
+	)
 		return endKeyboardMove(model, context, keyboardMove, false)
 	return { model }
+}
+
+/** A step that may have left edit mode ends whatever move was under way. */
+export const endMovesOutsideEdit = (stepped: Return, context: PageContext): Return => {
+	const { gesture, keyboardMove } = stepped.model
+	if ((gesture === null && keyboardMove === null) || isEditing(stepped.model)) return stepped
+	const ended = cancelStaleGesture(stepped.model, context)
+	return {
+		...stepped,
+		model: ended.model,
+		commands: [...(stepped.commands ?? []), ...(ended.commands ?? [])],
+	}
 }
 
 export const gestureStep = (model: Model, context: PageContext, message: GestureMessage): Return => {

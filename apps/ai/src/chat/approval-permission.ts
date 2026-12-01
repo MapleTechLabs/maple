@@ -19,3 +19,10 @@ export const DASHBOARD_AUTHORING_TOOLS: ReadonlySet<string> = new Set(
  */
 export const approvalPermission = (tool: string): Permission =>
 	DASHBOARD_AUTHORING_TOOLS.has(tool) ? "dashboards:edit" : "ai:act"
+
+const TOOL_PERMISSIONS = new Map(
+	Arr.map(MCP_TOOL_MODULES, (entry) => [entry.name, entry.permission] as const),
+)
+
+/** What running `tool` itself needs, or undefined for a name no module defines (a glob, say). */
+export const toolPermissionOf = (tool: string) => TOOL_PERMISSIONS.get(tool)

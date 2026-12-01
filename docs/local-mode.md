@@ -275,6 +275,20 @@ supervisor retrying a failing `--in-memory` start still backs off. A run
 killed with `kill -9` leaves its temp directory behind, and the next
 `--in-memory` start deletes every such directory whose server is gone.
 
+### Vite dev servers
+
+`mapleLocal()` in `@maple-dev/vite` (`packages/vite/src/local.ts`) runs
+`maple start --offline` beside `vite dev`, one server per project: the store is
+`<root>/.maple/local/data` (or `--in-memory` with `mode: "memory"`) and the
+port is derived from the store path, falling back to any free port. Its output
+goes to the store's `maple.log`, not a pipe, so a server still checkpointing
+after Vite exits never writes to a closed pipe. A Vite restart keeps the
+server (references are counted per resolved config and released on Vite 8's
+`closeServer` hook, or `server.close()` before it, after a 2s grace); the last
+close sends SIGTERM. A server already running on the same store, found through
+its `maple-server.json`, is reused and never stopped. The browser reaches the
+server directly: loopback origins already pass the CORS check.
+
 ### Service map rollup
 
 `service_map_edges_hourly` has no materialized view: an edge needs a
@@ -598,6 +612,16 @@ a hosted loopback client.
 `MAPLE_LOCAL_ADVERTISE_HOST` (or `--advertise-host`) controls the client-facing
 URL printed for wildcard binds. If omitted, wildcard IPv4/IPv6 binds advertise
 their matching loopback address instead of the unusable `0.0.0.0` or `::`.
+
+### Pages shared with the dashboard
+
+A telemetry page both apps show is one component in `packages/views` that reads through a
+source service: the dashboard implements it over the API, Maple Local over `/local/query` with
+the same `@maple/query-engine` builders. The logs page is `@maple/views/logs/explorer` on
+`LogSource` (`apps/local-ui/src/data/log-explorer-reads.ts` is Local's half, and
+`apps/cli/test/local-log-explorer.test.ts` runs its reads on chDB). A feature only one backend
+has is an optional source method: Local mines log patterns in the browser, so its source has
+`logPatterns` and the page shows a Patterns mode; the dashboard's source does not, so it hides it.
 
 ## Dev workflow
 

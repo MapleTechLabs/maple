@@ -1057,7 +1057,7 @@
 	"cmp_gf_query_maple": "\ubaa8\ub4e0 \uc2dc\uadf8\ub110\uc744 \uc544\uc6b0\ub974\ub294 \ud558\ub098\uc758 \ube44\uc8fc\uc5bc \ube4c\ub354. \ud544\uc694\ud558\uba74 API\uc640 MCP \uc11c\ubc84\ub85c SQL\ub3c4 \uc4f8 \uc218 \uc788\uc2b5\ub2c8\ub2e4.",
 	"cmp_gf_query_them": "메트릭은 PromQL, 로그는 LogQL, 트레이스는 TraceQL.",
 	"cmp_gf_pricing_maple": "월 $39에 시그널당 100 GB 포함, 이후 GB당 $0.15. 저장 데이터는 포함 용량을 기본 보존 기간 동안 저장하는 분은 포함되며(트레이스와 로그 100 GB·월, 메트릭 300 GB·월), 초과분은 GB·월당 $0.15. 사용자당 요금은 없습니다.",
-	"cmp_gf_pricing_them": "무료 티어 이후 월 $19에 더해 활성 사용자당 $8, 활성 메트릭 시리즈 1,000개당 $6.50, 로그와 트레이스는 GB당 $0.55(처리 $0.05, 쓰기 $0.40, 30일 보존 $0.10).",
+	"cmp_gf_pricing_them": "무료 티어 이후 월 $19에 더해 활성 사용자당 $8, 활성 메트릭 시리즈 1,000개당 $6.50, 로그와 트레이스는 GB당 $0.45(모든 GB에 처리 $0.05, 무료 50GB 초과분에 쓰기 $0.40, 30일 보존 포함).",
 	"cmp_gf_seats_maple": "\ubb34\uc81c\ud55c. \uc5d4\uc9c0\ub2c8\uc5b4, \uc628\ucf5c \ub2f4\ub2f9\uc790, \ub9e4\ub2c8\uc800 \ubaa8\ub450\uc5d0\uac8c \ub85c\uadf8\uc778\uc774 \uc8fc\uc5b4\uc9d1\ub2c8\ub2e4.",
 	"cmp_gf_seats_them": "Pro\uc5d0 \ud3ec\ud568\ub41c 3\uba85\uc744 \ub118\uc73c\uba74 \ud65c\uc131 \uc0ac\uc6a9\uc790\ub2f9 $8.",
 	"cmp_gf_setup_maple": "OTLP \uc775\uc2a4\ud3ec\ud130\ub97c Maple\ub85c \ud5a5\ud558\uac8c \ud558\uc138\uc694. \uccab \ud2b8\ub808\uc774\uc2a4\ub294 \uba87 \ubd84 \uc548\uc5d0 \ub3c4\ucc29\ud569\ub2c8\ub2e4.",

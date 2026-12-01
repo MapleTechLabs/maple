@@ -95,7 +95,7 @@ const productEventRow = (h: HtmlBuilder<Message>, event: ProductEvent): Html => 
 			: serviceLabel(h, { serviceName: event.serviceName, tone: "muted", truncate: "none" }),
 		person === "" ? null : typography(h, { tone: "muted" }, ["· ", person]),
 		...Arr.map(Rec.toEntries(event.attributes), ([key, value]) =>
-			badge(h, { variant: "secondary", className: "font-normal" }, [key, ": ", value]),
+			badge(h, { variant: "secondary", weight: "normal" }, [key, ": ", value]),
 		),
 	]
 	const rowClassName = "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-left text-xs"

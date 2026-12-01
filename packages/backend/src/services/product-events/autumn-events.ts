@@ -56,11 +56,11 @@ export const AutumnWebhookEnvelope = Schema.Struct({
 	occurred_at: Schema.optionalKey(Schema.Number),
 	data: Schema.Unknown,
 })
-export type AutumnWebhookEnvelope = Schema.Schema.Type<typeof AutumnWebhookEnvelope>
+export type AutumnWebhookEnvelope = typeof AutumnWebhookEnvelope.Type
 
 export const decodeAutumnEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(AutumnWebhookEnvelope))
 export const decodeAutumnBillingUpdated = Schema.decodeUnknownEffect(AutumnBillingUpdatedData)
-type AutumnBillingUpdatedData = Schema.Schema.Type<typeof AutumnBillingUpdatedData>
+type AutumnBillingUpdatedData = typeof AutumnBillingUpdatedData.Type
 
 export const AUTUMN_BILLING_UPDATED = "billing.updated"
 

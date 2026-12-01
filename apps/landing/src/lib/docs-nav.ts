@@ -18,6 +18,7 @@ export const SECTIONS = [
 		groups: [
 			"Getting Started",
 			"Concepts",
+			"Ingestion",
 			"Explore",
 			"Errors",
 			"Session Replay",
@@ -26,7 +27,9 @@ export const SECTIONS = [
 			"MCP Servers",
 			"Dashboards",
 			"Alerting",
+			"Investigations",
 			"Code Review",
+			"Cost",
 			"Infrastructure",
 			"Integrations",
 			"Infrastructure as Code",

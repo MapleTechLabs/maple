@@ -53,7 +53,6 @@ const bumpCell = (h: H, step: UpgradeStep): Html =>
 				{
 					size: "xs",
 					mono: true,
-					numeric: true,
 					tone: "muted",
 					truncate: true,
 					attributes: [h.Title(Arr.join(step.installed, ", "))],
@@ -69,7 +68,6 @@ const bumpCell = (h: H, step: UpgradeStep): Html =>
 							{
 								size: "xs",
 								mono: true,
-								numeric: true,
 								tone: "foreground",
 								className: "shrink-0",
 							},

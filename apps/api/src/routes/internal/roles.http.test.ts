@@ -6,6 +6,8 @@ import {
 	CurrentTenant,
 	CustomRoleResponse,
 	OrgId,
+	OrgMemberResponse,
+	OrgMembersResponse,
 	RoleName,
 	RolesApiGroup,
 	UserId,
@@ -48,6 +50,20 @@ const makeHarness = (role: string) => {
 	const unused = () => Effect.die("unused")
 	const service = Layer.succeed(RolesService, {
 		list: unused,
+		directory: () =>
+			Effect.succeed(
+				new OrgMembersResponse({
+					members: [
+						new OrgMemberResponse({
+							userId: USER_ID,
+							name: "Ana Analyst",
+							identifier: "ana@acme.test",
+							imageUrl: null,
+							permissions: ["telemetry:read"],
+						}),
+					],
+				}),
+			),
 		members: unused,
 		create: (_tenant, request) => Effect.sync(() => (creates.push(request.name), created)),
 		update: (_tenant, _roleId, request) =>
@@ -119,6 +135,21 @@ const makeHarness = (role: string) => {
 }
 
 describe("/internal/roles", () => {
+	it("lists the organization's members for an analyst", async () => {
+		const harness = makeHarness("org:analyst")
+		const response = await harness.send("GET", "/members", undefined)
+		expect(response.status).toBe(200)
+		expect(response.body.members).toEqual([
+			{
+				userId: "user_roles_route",
+				name: "Ana Analyst",
+				identifier: "ana@acme.test",
+				imageUrl: null,
+				permissions: ["telemetry:read"],
+			},
+		])
+	})
+
 	it("refuses to create a role for a member without roles:manage, and changes nothing", async () => {
 		const harness = makeHarness("org:engineer")
 		const response = await harness.createRole()

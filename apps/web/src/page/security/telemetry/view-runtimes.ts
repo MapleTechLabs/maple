@@ -137,11 +137,7 @@ const runtimeCell = (h: H, entry: RuntimeEntry): Html =>
 		runtimeLabelOf(entry),
 		...(entry.row.runtimeVersion === ""
 			? []
-			: [
-					typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
-						entry.row.runtimeVersion,
-					]),
-				]),
+			: [typography(h, { size: "xs", tone: "muted", mono: true }, [entry.row.runtimeVersion])]),
 	])
 
 const severityCounts = (counts: Record<AdvisorySeverity, number>): string =>
@@ -212,9 +208,7 @@ const vulnerabilitiesCell = (h: H, entry: RuntimeEntry): Html => {
 				[
 					hstack(h, { gap: "1.5", align: "center", as: "span", className: "whitespace-nowrap" }, [
 						advisorySeverityBadge(h, summary.worst),
-						typography(h, { size: "xs", mono: true, numeric: true }, [
-							String(summary.counts[summary.worst]),
-						]),
+						typography(h, { size: "xs", numeric: true }, [String(summary.counts[summary.worst])]),
 					]),
 					...(rest === 0
 						? []
@@ -408,7 +402,9 @@ const advisoryRow = (h: H, advisory: RuntimeAdvisory): Html =>
 		textLink(
 			h,
 			{
-				className: "shrink-0 font-mono text-xs",
+				isMono: true,
+				size: "xs",
+				className: "shrink-0",
 				href: advisory.url,
 				attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 			},
@@ -428,7 +424,6 @@ const advisoryRow = (h: H, advisory: RuntimeAdvisory): Html =>
 							size: "xs",
 							tone: "muted",
 							mono: true,
-							numeric: true,
 							className: "shrink-0 whitespace-nowrap",
 						},
 						[`fixed in ${advisory.fixedIn}`],
@@ -484,7 +479,7 @@ const upgradeItem = (h: H, upgrade: CriticalUpgrade): Html => {
 }
 
 const upgradesPanel = (h: H, upgrades: ReadonlyArray<CriticalUpgrade>): Html =>
-	panel(h, { className: "overflow-hidden border-severity-error-a3" }, [
+	panel(h, { edge: "crit", className: "overflow-hidden" }, [
 		panelHeader(h, {
 			className: "bg-severity-error-a1",
 			title: hstack(h, { gap: "2", as: "span" }, [

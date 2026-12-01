@@ -5,7 +5,7 @@ import { Option, Schema, Array as Arr, String as Str } from "effect"
  * separate Maple deployment (`app.maple.dev`, `app.eu.maple.dev`); nothing crosses between them.
  */
 export const MapleRegion = Schema.Literals(["us", "eu"])
-export type MapleRegion = Schema.Schema.Type<typeof MapleRegion>
+export type MapleRegion = typeof MapleRegion.Type
 
 export const DEFAULT_MAPLE_REGION: MapleRegion = "us"
 

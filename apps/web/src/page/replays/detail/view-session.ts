@@ -44,7 +44,7 @@ const value = (h: H, text: string, options: Readonly<{ isMono?: boolean; classNa
 			h.Class(
 				cn(
 					typographyClass({ size: "xs", tone: "foreground" }),
-					options.isMono === true && typographyClass({ mono: true, numeric: true }),
+					options.isMono === true && typographyClass({ mono: true }),
 					options.className,
 				),
 			),
@@ -103,7 +103,7 @@ const stat = (h: H, iconName: IconName, label: string, count: number, isDanger =
 				[
 					h.Class(
 						cn(
-							typographyClass({ size: "sm", weight: "semibold", mono: true, numeric: true }),
+							typographyClass({ size: "sm", weight: "semibold", numeric: true }),
 							isDanger ? "text-severity-error" : "text-foreground",
 						),
 					),
@@ -117,7 +117,7 @@ const legend = (h: H, swatch: string, label: string, text: string): Html =>
 	hstack(h, { gap: "1.5", as: "span" }, [
 		statusDot(h, { tone: "custom", className: swatch }),
 		label,
-		typography(h, { tone: "foreground", mono: true, numeric: true }, [text]),
+		typography(h, { tone: "foreground", numeric: true }, [text]),
 	])
 
 const summary = (h: H, session: ReplayDetail): Html => {

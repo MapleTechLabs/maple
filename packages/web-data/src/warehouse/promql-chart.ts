@@ -21,7 +21,7 @@ const GetPromqlChartInputSchema = Schema.Struct({
 	displayType: Schema.optional(Schema.String),
 })
 
-export type GetPromqlChartInput = Schema.Schema.Type<typeof GetPromqlChartInputSchema>
+export type GetPromqlChartInput = typeof GetPromqlChartInputSchema.Type
 
 export const getPromqlChart = Effect.fn("QueryEngine.getPromqlChart")(function* ({
 	data,

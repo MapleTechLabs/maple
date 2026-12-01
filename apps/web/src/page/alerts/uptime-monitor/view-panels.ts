@@ -22,6 +22,7 @@ import { chartSkeleton } from "@maple/views/ui/chart-skeleton"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { errorState } from "@maple/views/ui/error-state"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { relativeTime } from "../../kit/relative-time"
 import { statRail, statRailItem } from "../../kit/stat-rail"
@@ -46,6 +47,7 @@ import {
 import { Message } from "./message"
 import type { CheckPoint, CheckSample, CheckStats, Model, PhasePoint, UptimeWindow } from "./model"
 import { CHECK_HEALTH_FILL, uptimePanelBody } from "../../kit/uptime/view"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
 import { chartFrameClass } from "@maple/views/ui/chart-frame"
@@ -622,7 +624,7 @@ const cardRow = (h: H, key: string, color: string, label: string, value: string)
 			h.span([h.Class("inline-block size-2 rounded-xs"), h.Style({ background: color })], []),
 			label,
 		]),
-		typography(h, { mono: true, numeric: true }, [value]),
+		typography(h, { numeric: true }, [value]),
 	])
 
 /** The hovered check's card: when, what it returned, and where its time went. */
@@ -646,7 +648,7 @@ const hoverCard = (h: H, sample: CheckSample, domain: Domain, timeZone: string):
 				{ gap: "4", align: "center", justify: "between", as: "span", className: "font-medium" },
 				[
 					h.span([h.Class(sample.ok ? TONE_TEXT.info : TONE_TEXT.crit)], [result]),
-					typography(h, { mono: true, numeric: true }, [formatMs(sample.durationMs)]),
+					typography(h, { numeric: true }, [formatMs(sample.durationMs)]),
 				],
 			),
 			...(sample.phases === null
@@ -725,6 +727,26 @@ const barsLegend = (h: H, samples: ReadonlyArray<CheckSample>, yMax: number): Ht
 	)
 }
 
+/** One part of the stats read failed; the rest of the read landed. */
+const PART_FAILURE: LoadFailure = {
+	_tag: "@maple/web/uptime/StatsPartFailed",
+	type: "api_error",
+	code: "uptime_stats_part_unavailable",
+	title: "Couldn't load this part",
+	message: "The other figures are unaffected.",
+	retryable: false,
+	recovery: "retry",
+}
+
+const partError = (h: H, title: string, className: string): Html =>
+	errorState(h, {
+		failure: PART_FAILURE,
+		title,
+		onRetry: Message.ClickedRetryStats(),
+		variant: "quiet",
+		className: cn("justify-center", className),
+	})
+
 /** Every check in the window as a bar, its height its duration and its stack its phases. */
 export const checksScatterPanel = (h: H, model: Model, timeZone: string): Html | null =>
 	Option.match(statsOf(model), {
@@ -733,12 +755,7 @@ export const checksScatterPanel = (h: H, model: Model, timeZone: string): Html |
 			if (stats.samplesFailed)
 				return panel(h, {}, [
 					panelHeader(h, { title: "Every check" }),
-					uptimePanelBody(h, [
-						h.p(
-							[h.Class("py-10 text-center text-sm text-muted-foreground")],
-							["Couldn't load the checks. The other figures are unaffected."],
-						),
-					]),
+					uptimePanelBody(h, [partError(h, "Couldn't load the checks", "py-10")]),
 				])
 			if (stats.samples.length === 0) return null
 			const yMax = scatterMax(stats.samples)
@@ -772,7 +789,7 @@ export const checksScatterPanel = (h: H, model: Model, timeZone: string): Html |
 									[
 										h.AriaHidden(true),
 										h.Class(
-											"relative w-16 shrink-0 font-mono text-2xs text-muted-foreground tabular-nums",
+											"relative w-16 shrink-0 text-2xs text-muted-foreground tabular-nums",
 										),
 									],
 									Arr.map(yTicks, (share) =>
@@ -944,15 +961,17 @@ const PhaseChartView = Submodel.defineView<
 export const phaseBreakdownPanel = (h: H, model: Model, context: ChartContext | null): Html => {
 	const data = model.stats.data
 	const body = AsyncData.isFailure(data)
-		? errorState(h, { failure: data.error, title: "Couldn't load the breakdown", className: "py-8" })
+		? errorState(h, {
+				failure: data.error,
+				title: "Couldn't load the breakdown",
+				onRetry: Message.ClickedRetryStats(),
+				className: "py-8",
+			})
 		: Option.match(statsOf(model), {
 				onNone: () => h.div([h.Class("h-56")], [chartSkeleton(h, "area")]),
 				onSome: (stats) =>
 					stats.phasesFailed
-						? h.p(
-								[h.Class("py-16 text-center text-sm text-muted-foreground")],
-								["Couldn't load the breakdown. The other figures are unaffected."],
-							)
+						? partError(h, "Couldn't load the breakdown", "py-16")
 						: Arr.every(stats.phases, untimed)
 							? h.p(
 									[h.Class("py-16 text-center text-sm text-muted-foreground")],
@@ -1009,7 +1028,11 @@ const checkRows = (monitor: UptimeMonitor): ReadonlyArray<CheckRow> => {
 	)
 }
 
-const CHECK_GRID = "grid grid-cols-[130px_64px_90px_minmax(0,1fr)_80px] items-center gap-3"
+// Below 560px of panel (a phone) the error takes a line of its own under the check, so the time,
+// status, duration and trace still fit one row.
+const CHECK_GRID =
+	"grid grid-flow-row-dense grid-cols-[minmax(0,1fr)_56px_64px_72px] items-center gap-x-3 gap-y-1 @min-[560px]/checks:grid-cols-[130px_64px_90px_minmax(0,1fr)_80px]"
+const CHECK_ERROR = "col-span-4 empty:hidden @min-[560px]/checks:col-span-1 @min-[560px]/checks:empty:block"
 
 /** The window's failed checks, newest first, from their spans. */
 const failedRows = (stats: CheckStats): ReadonlyArray<CheckRow> =>
@@ -1093,7 +1116,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 		],
 		["View all checks in Traces"],
 	)
-	return panel(h, { attributes: [h.AriaLabel("Checks")] }, [
+	return panel(h, { className: "@container/checks", attributes: [h.AriaLabel("Checks")] }, [
 		panelHeader(h, {
 			title: "Checks",
 			action: hstack(h, { gap: "3", align: "center" }, [tracesLink, ...filter]),
@@ -1104,7 +1127,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 				eyebrow(h, {}, ["Time"]),
 				eyebrow(h, {}, ["Status"]),
 				eyebrow(h, {}, ["Duration"]),
-				eyebrow(h, {}, ["Error"]),
+				eyebrow(h, { className: "hidden @min-[560px]/checks:block" }, ["Error"]),
 				eyebrow(h, { className: "text-right" }, ["Trace"]),
 			],
 		),
@@ -1148,7 +1171,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 													: String(row.statusCode),
 											],
 										),
-										typography(h, { size: "xs", mono: true, numeric: true }, [
+										typography(h, { size: "xs", numeric: true }, [
 											formatMs(row.durationMs),
 										]),
 										h.span(
@@ -1157,6 +1180,7 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 													cn(
 														typographyClass({ size: "xs", truncate: true }),
 														TONE_TEXT.crit,
+														CHECK_ERROR,
 													),
 												),
 												h.Title(row.result),
@@ -1174,7 +1198,9 @@ export const checksPanel = (h: H, model: Model, monitor: UptimeMonitor, timeZone
 													{
 														href: traceHref(row.traceId),
 														isMono: true,
-														className: "text-right text-xs font-normal",
+														weight: "normal",
+														size: "xs",
+														className: "text-right",
 													},
 													[
 														`${Str.slice(0, 4)(row.traceId)}…${Str.slice(-4)(row.traceId)}`,
@@ -1286,7 +1312,7 @@ export const setupPanel = (h: H, model: Model, monitor: UptimeMonitor, serviceHr
 								}),
 							),
 						],
-						[monitor.service_name],
+						[serviceLabel(h, { serviceName: monitor.service_name, tone: "primary" })],
 					),
 				),
 	])

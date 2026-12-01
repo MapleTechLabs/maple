@@ -8,4 +8,4 @@ export const deltaGoodStyles = "text-severity-info"
 
 export const deltaBadStyles = "text-severity-error"
 
-export const deltaSuffixStyles = "text-foreground-faint"
+export const deltaSuffixStyles = "text-foreground-subtle"

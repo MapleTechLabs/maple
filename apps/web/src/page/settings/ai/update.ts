@@ -277,7 +277,7 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedRemoveKey: () =>
 			model.keyWrite !== "Idle" ? { model } : liftRemoveDialog(model, Dialog.open(model.removeDialog)),
 		GotRemoveDialogMessage: ({ message: child }) =>
-			model.keyWrite === "Removing"
+			model.keyWrite === "Removing" && Dialog.isDismissal(child)
 				? { model }
 				: liftRemoveDialog(model, Dialog.update(model.removeDialog, child)),
 		ClickedConfirmRemove: () =>
@@ -301,7 +301,7 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedAddOn: () =>
 			model.isAttachingAddOn ? { model } : liftAddOnDialog(model, Dialog.open(model.addOnDialog)),
 		GotAddOnDialogMessage: ({ message: child }) =>
-			model.isAttachingAddOn
+			model.isAttachingAddOn && Dialog.isDismissal(child)
 				? { model }
 				: liftAddOnDialog(model, Dialog.update(model.addOnDialog, child)),
 		ClickedConfirmAddOn: () =>

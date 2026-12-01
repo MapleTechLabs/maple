@@ -15,6 +15,19 @@ export const Navigate = Command.define("NavigateLocal", {
 		(isReplace ? replaceUrl(hash) : pushUrl(hash)).pipe(Effect.as(Message.CompletedNavigate())),
 })
 
+/** The page's search, tagged `data-shortcut-focus="search"`, focused and selected. */
+export const FocusShortcutSearch = Command.define("FocusLocalShortcutSearch", {
+	messages: [Message.CompletedFocusSearch],
+	execute: Effect.sync(() => {
+		const target = document.querySelector('[data-shortcut-focus="search"]')
+		if (target instanceof HTMLInputElement) {
+			target.focus()
+			target.select()
+		}
+		return Message.CompletedFocusSearch()
+	}),
+})
+
 /** A link to another origin (docs) is a full navigation. */
 export const LoadExternal = Command.define("LoadLocalExternal", {
 	args: { href: Schema.String },

@@ -25,7 +25,7 @@ export * from "./org-clickhouse-settings-errors"
  * cluster at all.
  */
 export const OrgClickHouseSettingsStatus = Schema.Literals(["connected", "error"])
-export type OrgClickHouseSettingsStatus = Schema.Schema.Type<typeof OrgClickHouseSettingsStatus>
+export type OrgClickHouseSettingsStatus = typeof OrgClickHouseSettingsStatus.Type
 
 export class OrgClickHouseSettingsResponse extends Schema.Class<OrgClickHouseSettingsResponse>(
 	"OrgClickHouseSettingsResponse",
@@ -70,7 +70,7 @@ export class OrgClickHouseSettingsDeleteResponse extends Schema.Class<OrgClickHo
 }) {}
 
 export const ClickHouseTableKind = Schema.Literals(["table", "materialized_view"])
-export type ClickHouseTableKind = Schema.Schema.Type<typeof ClickHouseTableKind>
+export type ClickHouseTableKind = typeof ClickHouseTableKind.Type
 
 export const ClickHouseColumnDriftMissing = Schema.Struct({
 	kind: Schema.Literal("missing"),
@@ -96,7 +96,7 @@ export const ClickHouseColumnDrift = Schema.Union([
 	ClickHouseColumnDriftExtra,
 	ClickHouseColumnDriftTypeMismatch,
 ])
-export type ClickHouseColumnDrift = Schema.Schema.Type<typeof ClickHouseColumnDrift>
+export type ClickHouseColumnDrift = typeof ClickHouseColumnDrift.Type
 
 export const ClickHouseTableDiffEntry = Schema.Union([
 	Schema.Struct({
@@ -127,7 +127,7 @@ export const ClickHouseTableDiffEntry = Schema.Union([
 		actualKind: ClickHouseTableKind,
 	}),
 ])
-export type ClickHouseTableDiffEntry = Schema.Schema.Type<typeof ClickHouseTableDiffEntry>
+export type ClickHouseTableDiffEntry = typeof ClickHouseTableDiffEntry.Type
 
 export class OrgClickHouseSchemaDiffResponse extends Schema.Class<OrgClickHouseSchemaDiffResponse>(
 	"OrgClickHouseSchemaDiffResponse",

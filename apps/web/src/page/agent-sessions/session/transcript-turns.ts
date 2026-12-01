@@ -2,7 +2,7 @@ import { formatCost, type SessionTurn, tokenFlowLabel, type TranscriptRow } from
 import { countLabel, formatDuration } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { separator } from "@maple/views/ui/display"
+import { subtleSeparator } from "@maple/views/ui/display"
 import { heading } from "@maple/views/ui/heading"
 import { icon } from "@maple/views/ui/icon"
 import { pressable } from "@maple/views/ui/pressable"
@@ -28,7 +28,7 @@ const summariseTurn = (chapter: Extract<TranscriptRow, { kind: "turn" }>): strin
 		" · ",
 	)
 
-const rule = (h: H): Html => separator(h, "horizontal", "flex-1 bg-border-subtle")
+const rule = (h: H): Html => subtleSeparator(h, "horizontal", "flex-1")
 
 export const turnChapter = (
 	h: H,

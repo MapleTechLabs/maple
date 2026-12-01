@@ -58,8 +58,11 @@ const BUCKETS: ReadonlyArray<{ value: RuleBucket; label: string; tone: Tone }> =
 const BUCKET_TONE = new Map<RuleBucket, Tone>(Arr.map(BUCKETS, (bucket) => [bucket.value, bucket.tone]))
 
 // The ribbon is 28 cells of 4px; Routes takes the width that leaves, and Fired fits its heading on one line.
+// Below 900px of list (a phone) a row keeps its dot, name and menu, with the headroom on a line under
+// the name; the ribbon, routes and fired count drop rather than make the list scroll sideways.
 const ROW_GRID =
-	"grid grid-cols-[12px_minmax(0,1fr)_170px_112px_minmax(0,200px)_68px_32px] items-center gap-4"
+	"grid grid-flow-row-dense grid-cols-[12px_minmax(0,1fr)_32px] items-center gap-x-4 gap-y-2 @min-[900px]/rules:gap-y-4 @min-[900px]/rules:grid-cols-[12px_minmax(0,1fr)_170px_112px_minmax(0,200px)_68px_32px]"
+const WIDE_ONLY = "hidden min-w-0 @min-[900px]/rules:block"
 
 const capGroups = <T>(groups: ReadonlyArray<TagGroup<T>>, limit: number): Array<TagGroup<T>> =>
 	Arr.reduce<TagGroup<T>, { out: Array<TagGroup<T>>; left: number }>(
@@ -201,9 +204,9 @@ const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<
 						onClear: Message.ClickedClearRuleFilters(),
 						className: "py-12",
 					})
-				: borderedBox(h, { overflow: "x-auto" }, [
+				: borderedBox(h, { overflow: "hidden", className: "@container/rules" }, [
 						h.div(
-							[h.Class("min-w-[900px]")],
+							[],
 							[
 								h.div(
 									[
@@ -221,11 +224,11 @@ const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<
 									[
 										h.span([], []),
 										h.span([], ["Rule"]),
-										h.span([], ["Headroom now"]),
-										h.span([], ["Last ", String(RIBBON_DAYS), " days"]),
-										h.span([], ["Routes to"]),
+										h.span([h.Class(WIDE_ONLY)], ["Headroom now"]),
+										h.span([h.Class(WIDE_ONLY)], ["Last ", String(RIBBON_DAYS), " days"]),
+										h.span([h.Class(WIDE_ONLY)], ["Routes to"]),
 										h.span(
-											[h.Class("whitespace-nowrap text-right")],
+											[h.Class(cn("whitespace-nowrap text-right", WIDE_ONLY))],
 											["Fired ", String(FIRED_WINDOW_DAYS), "d"],
 										),
 										h.span([], []),
@@ -379,16 +382,19 @@ const ruleRow = (h: H, row: RowInputs, menu: Menu.Model | undefined): Html => {
 				]),
 			],
 		),
-		headroomMeter(h, rule, row.derived, row.lastValue),
-		stateRibbon(h, row.ribbon),
-		routesTo(h, row.destinations, rule.enabled && !isDefault),
+		h.div(
+			[h.Class("col-start-2 min-w-0 @min-[900px]/rules:col-start-auto")],
+			[headroomMeter(h, rule, row.derived, row.lastValue)],
+		),
+		h.div([h.Class(WIDE_ONLY)], [stateRibbon(h, row.ribbon)]),
+		h.div([h.Class(WIDE_ONLY)], [routesTo(h, row.destinations, rule.enabled && !isDefault)]),
 		h.span(
 			[
 				h.Class(
 					cn(
+						WIDE_ONLY,
 						typographyClass({
 							size: "xs",
-							mono: true,
 							numeric: true,
 							className: "text-right",
 						}),

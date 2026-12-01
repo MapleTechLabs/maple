@@ -9,6 +9,7 @@ import { heading } from "@maple/views/ui/heading"
 import { icon } from "@maple/views/ui/icon"
 import { truncationNote } from "@maple/views/ui/logs/log-message"
 import { pressable } from "@maple/views/ui/pressable"
+import { dividedList } from "@maple/views/ui/rule"
 import { copyableValue, copyButton, selectableValue } from "./copy"
 import { type AttributeScope, Message } from "./message"
 import type { PanelState as Model } from "./model"
@@ -231,8 +232,9 @@ const attributesTable = (
 				[h.Class("space-y-1.5")],
 				[
 					tableTitle(h, title),
-					h.div(
-						[h.Class("divide-y divide-border-subtle overflow-hidden rounded-md border")],
+					dividedList(
+						h,
+						{ as: "div", className: "overflow-hidden" },
 						Arr.map(entries, ([attrKey, value]) =>
 							attributeRow(h, model, { scope, attrKey, value, isFilterable }),
 						),
@@ -254,8 +256,9 @@ const genAiSection = (
 				[h.Class("space-y-1.5")],
 				[
 					tableTitle(h, "AI attributes"),
-					h.div(
-						[h.Class("divide-y divide-border-subtle overflow-hidden rounded-md border")],
+					dividedList(
+						h,
+						{ as: "div", className: "overflow-hidden" },
 						Arr.map(groups, (group) =>
 							h.div(
 								[],

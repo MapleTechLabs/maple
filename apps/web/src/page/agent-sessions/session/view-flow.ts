@@ -12,7 +12,6 @@ import {
 	flowNode,
 	nodesLayer,
 } from "@maple/views/service-map/xyflow/view"
-import { emptyMessage } from "@maple/views/ui/empty"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
@@ -30,6 +29,7 @@ import {
 	translateExtentOf,
 } from "./flow-layout"
 import { Message } from "./message"
+import { spansFilteredEmpty } from "./view-kit"
 import type { Model } from "./model"
 import { CATEGORY_ICON, CATEGORY_TEXT } from "./span-visuals"
 import { typography, typographyClass } from "@maple/views/ui/typography"
@@ -121,7 +121,7 @@ const laneLabel = (h: H, lane: FlowLane): Html => {
 			h.div(
 				[h.Class("pointer-events-none w-28 text-xs")],
 				[
-					eyebrow(h, { as: "p", className: "text-primary" }, ["Turn ", String(lane.turn.index)]),
+					eyebrow(h, { as: "p", tone: "primary" }, ["Turn ", String(lane.turn.index)]),
 					h.p(
 						[
 							h.Class(
@@ -284,7 +284,7 @@ export const flow = (h: H, model: Model, data: SessionData): Html => {
 		h,
 		{ className: "relative grow" },
 		lanes.length === 0
-			? [emptyMessage(h, {}, ["No spans match these filters"])]
+			? [spansFilteredEmpty(h)]
 			: [
 					h.div(
 						[h.Class("relative min-h-48 grow")],

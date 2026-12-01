@@ -10,7 +10,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { linkButton } from "@maple/views/ui/button"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
-import { pageDescription, pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../../kit/detail-header"
 import { skeleton } from "@maple/views/ui/skeleton"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import { serviceDot } from "@maple/views/ui/values"
@@ -237,17 +237,12 @@ const clockStamp = (h: H, epochMs: number, timeZone: string, nowMs: number): Htm
 	timestamp(h, { value: epochMs, timeZone, nowMs, label: formatClock(epochMs, timeZone) })
 
 const serverTitle = (h: H, name: string, description: Description): Html =>
-	vstack(h, { gap: "1" }, [
-		pageTitle(h, { title: name, className: "leading-8" }, [
-			serviceDot(h, {
-				serviceName: name,
-				size: "lg",
-				className: "relative -top-px mr-2.5 inline-block align-middle",
-			}),
-			name,
-		]),
-		pageDescription(h, description, "text-sm"),
-	])
+	detailTitle(h, {
+		kind: ["MCP server"],
+		leading: serviceDot(h, { serviceName: name, size: "lg" }),
+		title: [name],
+		description,
+	})
 
 const openInstrumentDocs = Message.ClickedInstrument()
 
@@ -531,24 +526,30 @@ const sessionView = (h: H, model: Model, service: string, sessionId: string, tim
 	return dashboardPage(
 		h,
 		{
-			titleContent: vstack(h, { gap: "1", shrink: true }, [
-				pageTitle(h, { title, className: "truncate font-mono leading-8" }, [title]),
-				pageDescription(h, description, "text-sm"),
-				...(data === undefined || data.user === null
-					? []
-					: [
-							linkButton(
-								h,
-								{
-									variant: "link",
-									size: "xs",
-									className: "h-auto self-start p-0",
-									href: userHref(data.user, model.search),
-								},
-								[icon(h, "UserIcon", { size: 12 }), `View user ${userLabel ?? data.user}`],
-							),
-						]),
-			]),
+			titleContent: detailTitle(h, {
+				kind: ["MCP session"],
+				title: [title],
+				mono: true,
+				description,
+				meta:
+					data === undefined || data.user === null
+						? []
+						: [
+								linkButton(
+									h,
+									{
+										variant: "link",
+										size: "xs",
+										className: "h-auto self-start p-0",
+										href: userHref(data.user, model.search),
+									},
+									[
+										icon(h, "UserIcon", { size: 12 }),
+										`View user ${userLabel ?? data.user}`,
+									],
+								),
+							],
+			}),
 			actions: timeActions(h, model),
 			scrollClassName: "p-0",
 		},
@@ -607,10 +608,7 @@ const toolView = (h: H, model: Model, service: string, tool: string, timeZone: s
 	return dashboardPage(
 		h,
 		{
-			titleContent: vstack(h, { gap: "1" }, [
-				pageTitle(h, { title: tool, className: "font-mono leading-8" }, [tool]),
-				pageDescription(h, description, "text-sm"),
-			]),
+			titleContent: detailTitle(h, { kind: ["MCP tool"], title: [tool], mono: true, description }),
 			actions: timeActions(h, model),
 			scrollClassName: "p-0",
 		},

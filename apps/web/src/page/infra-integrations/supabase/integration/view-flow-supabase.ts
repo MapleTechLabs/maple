@@ -126,7 +126,7 @@ const selfHostedLine = (h: H): Html =>
 		},
 		[
 			h.span([], ["Self-hosted Supabase? Scrape its metrics endpoint as a Prometheus source."]),
-			textLink(h, { href: PROMETHEUS_HREF, tone: "inherit", className: "text-foreground" }, [
+			textLink(h, { href: PROMETHEUS_HREF, tone: "foreground" }, [
 				"Use Prometheus",
 				icon(h, "ArrowRightIcon", { size: 12 }),
 			]),

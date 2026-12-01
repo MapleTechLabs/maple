@@ -1,6 +1,6 @@
 import type { ErrorIssueDocument, ErrorIssuePullRequestDocument } from "@maple/domain/http"
 import { AlertRuleId } from "@maple/primitives"
-import { Option, Schema, Array as Arr } from "effect"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -12,7 +12,7 @@ import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { item, itemContent, itemDescription, itemMedia } from "@maple/views/ui/item"
 import { panel, panelHeader } from "@maple/views/ui/panel"
-import { textLink, textLinkClass } from "@maple/views/ui/text-link"
+import { textLink } from "@maple/views/ui/text-link"
 import { docsLink } from "../../kit/signal-empty-state"
 import { Message } from "./message"
 import { sectionHeading } from "../../kit/section-heading"
@@ -70,8 +70,10 @@ const pullRequestRow = (h: H, pr: ErrorIssuePullRequestDocument, state: PanelSta
 					h,
 					{
 						href: pr.url,
-						tone: "inherit",
-						className: "block truncate text-sm font-medium text-foreground",
+						tone: "foreground",
+						weight: "medium",
+						size: "sm",
+						className: "block truncate",
 						attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 					},
 					[pr.repoFullName, "#", String(pr.number)],
@@ -80,9 +82,9 @@ const pullRequestRow = (h: H, pr: ErrorIssuePullRequestDocument, state: PanelSta
 					h,
 					{
 						variant: "outline",
-						className: cn("shrink-0 capitalize", PULL_REQUEST_STATE_TONE[pr.state]),
+						className: cn("shrink-0", PULL_REQUEST_STATE_TONE[pr.state]),
 					},
-					[pr.state],
+					[Str.capitalize(pr.state)],
 				),
 			]),
 			...(pr.title ? [itemDescription(h, [pr.title], "line-clamp-1")] : []),
@@ -106,7 +108,7 @@ export const pullRequestsPanel = (
 					{
 						size: "sm",
 						variant: "ghost",
-						className: "gap-1 px-2 text-xs",
+						className: "gap-1 px-2",
 						isDisabled: isLocked || state.isBusy,
 						attributes: [h.OnClick(Message.ClickedAttach())],
 					},
@@ -144,7 +146,7 @@ export const attachNudge = (h: H): Html =>
 			{
 				size: "sm",
 				variant: "outline",
-				className: "mt-2 h-auto w-full whitespace-normal py-1.5 text-xs",
+				className: "mt-2 h-auto w-full whitespace-normal py-1.5",
 				attributes: [h.OnClick(Message.ClickedAttach())],
 			},
 			["Attach the PR that fixes this"],
@@ -176,24 +178,24 @@ export const alertSourceCard = (h: H, issue: ErrorIssueDocument): Html => {
 	const ruleId = Option.getOrNull(decodeRuleId(sourceRef?.ruleId))
 	const signalType = typeof sourceRef?.signalType === "string" ? sourceRef.signalType : null
 	const groupKey = typeof sourceRef?.groupKey === "string" ? sourceRef.groupKey : null
-	return panel(h, { className: "shrink-0 gap-2 px-5 py-4" }, [
-		sectionHeading(h, { title: "Alert source" }),
-		typography(h, { size: "sm", tone: "muted", as: "p" }, [
-			"This issue is fed by alert rule incidents",
-			...(signalType ? [` (${signalType})`] : []),
-			...(groupKey && groupKey !== "__total__" ? [` for group "${groupKey}"`] : []),
-			".",
+	return panel(h, { className: "shrink-0" }, [
+		panelHeader(h, { title: "Alert source" }),
+		vstack(h, { gap: "2", className: "px-4 py-3" }, [
+			typography(h, { size: "sm", tone: "muted", as: "p" }, [
+				"This issue is fed by alert rule incidents",
+				...(signalType ? [` (${signalType})`] : []),
+				...(groupKey && groupKey !== "__total__" ? [` for group "${groupKey}"`] : []),
+				".",
+			]),
+			...(ruleId === null
+				? []
+				: [
+						textLink(
+							h,
+							{ href: hrefOf(AppRoute.AlertRule({ ruleId, search: {} })), size: "sm" },
+							["View alert rule →"],
+						),
+					]),
 		]),
-		...(ruleId === null
-			? []
-			: [
-					h.a(
-						[
-							h.Href(hrefOf(AppRoute.AlertRule({ ruleId, search: {} }))),
-							h.Class(textLinkClass("primary", false, "text-sm")),
-						],
-						["View alert rule →"],
-					),
-				]),
 	])
 }

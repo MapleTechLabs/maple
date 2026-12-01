@@ -67,6 +67,7 @@ import {
 import { SOURCES } from "../kit/source"
 import type { IssuePage, Model, PageSlot } from "./model"
 import type { LoadFailure } from "@maple/views/data/load-failure"
+import { contextWindowStep } from "../../kit/route-window"
 import { acceptGrants } from "../../kit/session-grants"
 import { initialGrants, readsSessionGrants } from "../kit/grants"
 
@@ -324,6 +325,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 		search,
 		grants: initialGrants,
 		window: null,
+		windowZone: null,
 		nowMs: 0,
 		summary: Keyed.idle(),
 		serviceCounts: Keyed.idle(),
@@ -398,8 +400,13 @@ export const routeChanged = (
 	return next.window === null ? { model: next } : requestAll(next, context, next.window, "Load")
 }
 
+/** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
 export const contextChanged = (model: Model, context: PageContext): Return =>
-	model.window === null ? { model } : requestAll(model, context, model.window, "Load")
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const isIssueKind = (value: string): value is IssueKind => Arr.some(SOURCES, (kind) => kind === value)
 
@@ -493,7 +500,7 @@ const settled = <
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedResolveWindow: ({ window, nowMs, mode }) =>
-			requestAll({ ...model, nowMs }, context, window, mode),
+			requestAll({ ...model, nowMs, windowZone: context.timeZone }, context, window, mode),
 		CompletedFetchSession: (answer) => ({ model: acceptGrants(model, context.orgId, answer) }),
 		CompletedFetchSummary: ({ key, result }) => ({
 			model: settled(model, "summary", Keyed.accept(model.summary, key, result)),

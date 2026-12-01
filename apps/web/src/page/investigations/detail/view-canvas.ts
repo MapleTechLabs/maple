@@ -131,10 +131,8 @@ const spineNode = (h: H, id: string, data: SpineNodeData, clock: Clock): Readonl
 			eyebrow(
 				h,
 				{
-					className: cn(
-						"min-w-0 flex-1 truncate tracking-caption",
-						isCurrent ? "text-primary" : "text-muted-foreground",
-					),
+					tone: isCurrent ? "primary" : "muted",
+					className: "min-w-0 flex-1 truncate",
 				},
 				[data.eyebrow],
 			),
@@ -159,7 +157,9 @@ const spineNode = (h: H, id: string, data: SpineNodeData, clock: Clock): Readonl
 						h,
 						{
 							as: "p",
-							className: "truncate text-4xs leading-3 text-primary",
+							size: "micro",
+							tone: "primary",
+							className: "truncate",
 							attributes: [h.Title(data.phase)],
 						},
 						[data.phase],
@@ -269,7 +269,7 @@ const pendingVerdictNode = (h: H, id: string, data: PendingVerdictNodeData): Rea
 					},
 					[icon(h, "ClockIcon", { size: 14, className: "text-muted-foreground" })],
 				),
-				eyebrow(h, { className: "min-w-0 flex-1 leading-tight text-muted-foreground" }, [data.word]),
+				eyebrow(h, { className: "min-w-0 flex-1 leading-tight" }, [data.word]),
 			]),
 			...(data.note
 				? [
@@ -341,11 +341,9 @@ const actionNode = (h: H, id: string, data: ActionNodeData): ReadonlyArray<Html>
 					h,
 					{ gap: "1.5", align: "center", as: "span", className: "w-4 shrink-0 self-start pt-3" },
 					[
-						typography(
-							h,
-							{ size: "3xs", tone: "muted", mono: true, numeric: true, className: "leading-3" },
-							[data.ordinal],
-						),
+						typography(h, { size: "3xs", tone: "muted", numeric: true, className: "leading-3" }, [
+							data.ordinal,
+						]),
 						hstack(
 							h,
 							{
@@ -412,8 +410,8 @@ export const nodeChildren = (h: H, node: ProvenanceNode, clock: Clock): Readonly
 				eyebrow(
 					h,
 					{
-						className:
-							"pointer-events-none block whitespace-nowrap text-4xs leading-3 tracking-overline text-muted-foreground",
+						size: "micro",
+						className: "pointer-events-none block whitespace-nowrap tracking-overline",
 					},
 					[node.data.text],
 				),
@@ -512,8 +510,9 @@ export const edgeLabel = (h: H, edge: ProvenanceEdge, anchors: Anchors): Html | 
 		h,
 		{
 			variant: "mono",
-			className:
-				"pointer-events-none absolute z-10 whitespace-pre text-center text-4xs leading-3 text-muted-foreground",
+			size: "micro",
+			tone: "muted",
+			className: "pointer-events-none absolute z-10 whitespace-pre text-center",
 			attributes: [
 				h.Style({
 					transform: `translate(-50%, -100%) translate(${geometry.labelX}px, ${geometry.from.y - 7}px)`,
@@ -620,7 +619,7 @@ const caption = (h: H, graph: ProvenanceGraph, nowMs: number): Html => {
 							gap: "1.5",
 							align: "center",
 							as: "span",
-							className: "shrink-0 font-mono text-xs text-muted-foreground tabular-nums",
+							className: "shrink-0 text-xs text-muted-foreground tabular-nums",
 						},
 						[
 							...(running === null ? [] : [statusDot(h, { tone: "live" })]),
@@ -857,16 +856,7 @@ export const provenanceLoading = (h: H): Html =>
 			typography(h, { size: "xs", tone: "muted", truncate: true, className: "min-w-0 flex-1" }, [
 				PROVENANCE_HINT,
 			]),
-			eyebrow(h, { variant: "mono", className: hstackClass({ gap: "1.5", className: "shrink-0" }) }, [
-				h.span([], ["Mapping the chain"]),
-				hstack(
-					h,
-					{ align: "stretch", inline: true, as: "span", attributes: [h.AriaHidden(true)] },
-					Arr.map([0, 1, 2], (index) =>
-						h.span([h.Key(String(index)), h.Class("pulse-dot")], ["."]),
-					),
-				),
-			]),
+			eyebrow(h, { variant: "mono", className: "shrink-0" }, ["Mapping the chain…"]),
 		]),
 		h.svg(
 			[

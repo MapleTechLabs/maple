@@ -193,7 +193,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 			h.div(
 				[
 					h.Class(
-						"border-border bg-bg-elevated text-fg-muted flex justify-between border-t px-3.5 py-2.5 text-[10px] uppercase tracking-wider",
+						"border-border bg-bg-elevated text-fg-muted flex justify-between border-t px-3.5 py-2.5 text-[10px] uppercase tracking-caption",
 					),
 				],
 				[

@@ -16,7 +16,6 @@ export const CLOCK = typographyClass({
 	size: "2xs",
 	tone: "muted",
 	mono: true,
-	numeric: true,
 	className: "shrink-0",
 })
 export const ON_HOVER =

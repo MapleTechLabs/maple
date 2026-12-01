@@ -251,7 +251,7 @@ describe("overview, analyst", () => {
 			given(after("loading", noErrors)),
 			mounted,
 			expectView(text("No open errors in the last 24 hours")).toBeAbsent(),
-			expectView(text("No open errors found")).toExist(),
+			expectView(text("No open errors")).toExist(),
 		)
 	})
 

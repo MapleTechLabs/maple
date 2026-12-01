@@ -85,7 +85,8 @@ const selectedRow = (h: H, model: NotifyView, tier: Tier, destination: AlertDest
 			h,
 			{
 				label: `Stop notifying ${primary}`,
-				className: "-my-1 shrink-0 text-muted-foreground",
+				variant: "ghost-muted",
+				className: "-my-1 shrink-0",
 				attributes: [h.OnClick(Message.ClickedRemoveDestination({ tier, id: destination.id }))],
 			},
 			[icon(h, "XmarkIcon")],
@@ -275,7 +276,7 @@ export const destinationList = (
 	const available = Arr.filter(destinations, (d) => !ids.includes(d.id))
 	const unresolved = Arr.filter(ids, (id) => !Arr.some(destinations, (d) => d.id === id))
 	const canAdd = available.length > 0 || canManageAlerts(model)
-	return panel(h, { className: "divide-y divide-border-subtle border-border-subtle" }, [
+	return panel(h, { edge: "subtle", divided: true }, [
 		...Arr.map(selected, (destination) => selectedRow(h, model, tier, destination)),
 		...Arr.map(unresolved, (id) => unresolvedRow(h, tier, id)),
 		...(selected.length === 0 && unresolved.length === 0
@@ -304,7 +305,8 @@ const unresolvedRow = (h: H, tier: Tier, id: AlertDestinationId): Html =>
 			h,
 			{
 				label: "Stop notifying this unavailable destination",
-				className: "-my-1 shrink-0 text-muted-foreground",
+				variant: "ghost-muted",
+				className: "-my-1 shrink-0",
 				attributes: [h.OnClick(Message.ClickedRemoveDestination({ tier, id }))],
 			},
 			[icon(h, "XmarkIcon")],

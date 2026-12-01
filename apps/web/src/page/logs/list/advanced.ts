@@ -1,7 +1,8 @@
-import { applyLogsWhereClause } from "./advanced-filter-sync"
+import { applyLogsWhereClause } from "@maple/views/logs/explorer/advanced-filter-sync"
 import { Option, type Result } from "effect"
 import { AsyncData, Command, type Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { requestKey } from "@maple/views/data/request-key"
 import * as Dialog from "@maple/views/ui/dialog"
@@ -31,7 +32,7 @@ export const initAdvanced = (): AdvancedFilter => ({
 
 /** The dialog's field: the logs vocabulary, the facets' values and the window's attribute keys. */
 export const specOf = (model: Model): WhereFieldSpec => {
-	const facets = Option.getOrUndefined(AsyncData.getData(model.facets.data))
+	const facets = Option.getOrUndefined(AsyncData.getData(model.explorer.facets.data))
 	const resourceKeys = Option.getOrUndefined(AsyncData.getData(model.advanced.resourceKeys.data))
 	const window = model.window
 	return {
@@ -44,7 +45,7 @@ export const specOf = (model: Model): WhereFieldSpec => {
 			severities: names(facets?.severities),
 			environments: names(facets?.deploymentEnvs),
 			namespaces: names(facets?.namespaces),
-			attributeKeys: names(Option.getOrUndefined(AsyncData.getData(model.attributeKeys.data))),
+			attributeKeys: names(Option.getOrUndefined(AsyncData.getData(model.explorer.attributeKeys.data))),
 			resourceAttributeKeys: [...lookupField(resourceKeys, "keys")],
 		},
 		// Resource attributes are shared across signals; log attribute values have no lookup.
@@ -98,7 +99,13 @@ const applied = (model: Model, clause: string): Return => {
 	const closed = liftDialog(model, Dialog.close(model.advanced.dialog))
 	const search = applyLogsWhereClause(model.search, clause)
 	return {
-		...navigate({ ...closed.model, searchText: search.search ?? "" }, search),
+		...navigate(
+			{
+				...closed.model,
+				explorer: LogsExplorer.withSearchText(closed.model.explorer, search.search ?? ""),
+			},
+			search,
+		),
 		commands: closed.commands,
 	}
 }

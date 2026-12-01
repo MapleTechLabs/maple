@@ -10,7 +10,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { button, linkButton } from "@maple/views/ui/button"
 import { gatedBy } from "../../kit/gated-controls"
 import { badge } from "@maple/views/ui/display"
-import { card, cardPanel } from "@maple/views/ui/card"
+import { panel } from "@maple/views/ui/panel"
 import { detailTitle } from "../../kit/detail-header"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
@@ -143,8 +143,9 @@ export const linkedIssueCard = (
 										inlineCode(
 											h,
 											{
-												className:
-													"inline-block px-1.5 py-0.5 text-2xs text-muted-foreground",
+												size: "2xs",
+												tone: "muted",
+												className: "inline-block px-1.5 py-0.5",
 											},
 											["fingerprint ", incident.fingerprintHash],
 										),
@@ -203,19 +204,28 @@ export const linkedIssueCard = (
 										size: "xs",
 										tone: "muted",
 										mono: true,
-										numeric: true,
 									}),
 								),
 							],
 							[shortIssueId(issue.id)],
 						),
-						badge(h, { variant: "meta", pill: true, size: "sm", className: META_CHIP_CLASS }, [
-							serviceLabel(h, {
-								serviceName: issue.serviceName,
-								dot: "sm",
-								className: "max-w-[140px]",
-							}),
-						]),
+						badge(
+							h,
+							{
+								variant: "meta",
+								pill: true,
+								size: "sm",
+								weight: "normal",
+								className: META_CHIP_CLASS,
+							},
+							[
+								serviceLabel(h, {
+									serviceName: issue.serviceName,
+									dot: "sm",
+									className: "max-w-[140px]",
+								}),
+							],
+						),
 					]),
 					typography(
 						h,
@@ -255,5 +265,5 @@ export const linkedIssueCard = (
 			cardActions(h, issue.id, isBusy, canRespond),
 		])
 	}
-	return card(h, [cardPanel(h, [content], "space-y-3 p-4 text-sm")])
+	return panel(h, { padded: true }, [typography(h, { size: "sm", as: "div" }, [content])])
 }

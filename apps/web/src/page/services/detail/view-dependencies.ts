@@ -61,7 +61,7 @@ const typeBadge = (h: H, kind: DependencyKind): Html => {
 	const entry: KindBadge = BADGE.get(kind) ?? { label: kind, icon: "GlobeIcon" }
 	return badge(
 		h,
-		{ variant: entry.variant ?? "secondary", size: "sm", className: cn("uppercase", entry.tone) },
+		{ variant: entry.variant ?? "secondary", size: "sm", caps: true, className: entry.tone },
 		[icon(h, entry.icon, { size: 10 }), entry.label],
 	)
 }
@@ -69,7 +69,7 @@ const typeBadge = (h: H, kind: DependencyKind): Html => {
 /** "~" when estimated; an estimate carries its tooltip trigger. */
 const sampledRate = (h: H, row: DependencyRow): Html =>
 	h.span(
-		[h.Class(cn(row.hasSampling && "cursor-help", "tabular-nums font-mono text-xs text-foreground"))],
+		[h.Class(cn(row.hasSampling && "cursor-help", "tabular-nums text-xs text-foreground"))],
 		[...(row.hasSampling ? ["~"] : []), formatRate(row.callsPerSec)],
 	)
 
@@ -212,10 +212,7 @@ const headlineFact = (
 				eyebrow(h, {}, [label]),
 				h.span([h.Class("max-w-[60vw] truncate text-foreground sm:max-w-[140px]")], [name]),
 			]),
-			h.span(
-				[h.Class(cn("shrink-0 tabular-nums font-mono", valueClassName ?? "text-foreground"))],
-				[value],
-			),
+			h.span([h.Class(cn("shrink-0 tabular-nums", valueClassName ?? "text-foreground"))], [value]),
 		],
 	)
 

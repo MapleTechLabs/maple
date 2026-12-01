@@ -142,7 +142,7 @@ export interface NormalizedRule {
 	readonly rawQueryReducer: QueryEngineAlertReducer | null
 	readonly alertOnNoData: boolean
 	readonly destinationIds: ReadonlyArray<AlertDestinationId>
-	readonly compiledPlan: Schema.Schema.Type<typeof CompiledAlertQueryPlan>
+	readonly compiledPlan: CompiledAlertQueryPlan
 	readonly createdAt: number
 	readonly updatedAt: number
 }
@@ -157,7 +157,7 @@ export const normalizedRuleToDocument = (
 	rule: NormalizedRule,
 	options: {
 		readonly notes: string | null
-		readonly userId: Schema.Schema.Type<typeof UserId>
+		readonly userId: UserId
 		readonly timestamp: number
 		readonly txid?: AlertRuleDocument["txid"]
 	},
@@ -238,9 +238,7 @@ const normalizeTags = (tags: ReadonlyArray<string> | undefined): ReadonlyArray<s
 	)
 }
 
-const planGroupingTokens = (
-	plan: Schema.Schema.Type<typeof CompiledAlertQueryPlan>,
-): ReadonlyArray<string> | null => {
+const planGroupingTokens = (plan: CompiledAlertQueryPlan): ReadonlyArray<string> | null => {
 	if (plan.kind !== "spec" || plan.query == null || plan.query.kind !== "timeseries") return null
 	const groupBy = plan.query.groupBy
 	if (groupBy == null || groupBy.length === 0 || groupBy.includes("none")) return null
@@ -351,7 +349,7 @@ export const uptimeRuleFields = (monitor: {
 	} as const
 }
 
-export const isGroupedPlan = (plan: Schema.Schema.Type<typeof CompiledAlertQueryPlan>): boolean =>
+export const isGroupedPlan = (plan: CompiledAlertQueryPlan): boolean =>
 	plan.kind === "raw_sql" || planGroupingTokens(plan) != null
 
 /**
@@ -367,10 +365,8 @@ export const isGroupedPlan = (plan: Schema.Schema.Type<typeof CompiledAlertQuery
  * `evaluateRule` and `previewRule` are the only boundaries; everything
  * downstream of them is already in storage vocabulary.
  */
-export const toStorageGroupKey = (
-	plan: Schema.Schema.Type<typeof CompiledAlertQueryPlan>,
-	engineGroupKey: string,
-): string => (isGroupedPlan(plan) ? engineGroupKey : UNGROUPED_GROUP_KEY)
+export const toStorageGroupKey = (plan: CompiledAlertQueryPlan, engineGroupKey: string): string =>
+	isGroupedPlan(plan) ? engineGroupKey : UNGROUPED_GROUP_KEY
 
 /** The scheduler lane a rule runs in: `long_query` for raw SQL allowed more than the 1-minute time limit. */
 export type AlertSchedulerLane = "standard" | "long_query"
@@ -387,7 +383,7 @@ export const alertSchedulerLaneOf = (
 		: "standard"
 
 export const planEvaluateSource = (
-	plan: Schema.Schema.Type<typeof CompiledAlertQueryPlan>,
+	plan: CompiledAlertQueryPlan,
 	rule: Parameters<typeof alertRuleIntervalMinutes>[0],
 ): Effect.Effect<AlertBucketSource, AlertValidationError> => {
 	if (plan.kind === "raw_sql") {
@@ -449,7 +445,7 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 	readonly windowMinutes: number
 	readonly groupBy: AlertGroupBy | null
 	readonly alertOnNoData: boolean
-}): Effect.fn.Return<Schema.Schema.Type<typeof CompiledAlertQueryPlan>, AlertValidationError> {
+}): Effect.fn.Return<CompiledAlertQueryPlan, AlertValidationError> {
 	const bucketSeconds = alertWindowBucketSeconds(rule.windowMinutes)
 	const envFilter = rule.environments.length > 0 ? { environments: rule.environments } : {}
 	const baseTraceFilters = {
@@ -582,7 +578,7 @@ const parseCompiledPlan = (
 		| "sampleCountStrategy"
 		| "noDataBehavior"
 	>,
-): Effect.Effect<Schema.Schema.Type<typeof CompiledAlertQueryPlan>, AlertRuleStoredConfigInvalidError> => {
+): Effect.Effect<CompiledAlertQueryPlan, AlertRuleStoredConfigInvalidError> => {
 	const invalid = (message: string, cause: unknown) =>
 		new AlertRuleStoredConfigInvalidError({
 			message,
@@ -622,7 +618,7 @@ const parseCompiledPlan = (
 	)
 }
 
-type IsoDateTimeValue = Schema.Schema.Type<typeof AlertDestinationDocument.fields.createdAt>
+type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
 	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())

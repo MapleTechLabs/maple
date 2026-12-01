@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { getServiceColor } from "../colors"
-import { HTTP_METHOD_HEX } from "../http"
+import { HTTP_METHOD_SERIES_HEX } from "../http"
 import { getSemanticSeriesColor, resolveSeriesColors } from "../semantic-series-colors"
 import { Array as Arr } from "effect"
 
@@ -38,8 +38,8 @@ describe("getSemanticSeriesColor", () => {
 	})
 
 	it("resolves HTTP methods to the shared hex palette", () => {
-		expect(getSemanticSeriesColor("get")).toBe(HTTP_METHOD_HEX.GET)
-		expect(getSemanticSeriesColor("DELETE")).toBe(HTTP_METHOD_HEX.DELETE)
+		expect(getSemanticSeriesColor("get")).toBe(HTTP_METHOD_SERIES_HEX.GET)
+		expect(getSemanticSeriesColor("DELETE")).toBe(HTTP_METHOD_SERIES_HEX.DELETE)
 	})
 })
 

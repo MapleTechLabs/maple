@@ -16,12 +16,13 @@ import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { AsyncData } from "foldkit"
 import type { ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { emptyMessage } from "@maple/views/ui/empty"
+import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { inlineCode } from "@maple/views/ui/inline-code"
 import { panel } from "@maple/views/ui/panel"
 import { pressable } from "@maple/views/ui/pressable"
-import { skeleton } from "@maple/views/ui/skeleton"
+import { skeleton, skeletonLine } from "@maple/views/ui/skeleton"
 import { timestamp } from "@maple/views/ui/timestamp"
 import { serviceLabel } from "@maple/views/ui/service-label"
 import { sectionHeading } from "../../kit/section-heading"
@@ -35,6 +36,7 @@ import {
 	traceTipId,
 } from "./derive"
 import { Message } from "./message"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Escalation, LogBucket, Model, OverviewRow, TracesRow } from "./model"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -145,7 +147,7 @@ const rowLabel = (h: H, label: string): Html => eyebrow(h, { className: "w-14 sh
 
 const figure = (h: H, value: string, unit: string, tone?: string): Html =>
 	hstack(h, { gap: "1.5", align: "baseline", as: "span" }, [
-		h.span([h.Class(cn("font-mono text-base text-foreground tabular-nums", tone))], [value]),
+		h.span([h.Class(cn("text-base text-foreground tabular-nums", tone))], [value]),
 		typography(h, { size: "xs", tone: "muted" }, [unit]),
 	])
 
@@ -306,13 +308,29 @@ const pair = (h: H, label: string, children: ReadonlyArray<Html | string>): Html
 
 const ESCALATION_LABEL = { queued: "Queued", sent: "Sent", skipped: "Skipped", failed: "Failed" } as const
 
-/** `Escalation`: whether this run's diagnosis reached anyone; absent while loading or on failure. */
+const escalationLoading = (h: H): ReadonlyArray<Html> => [
+	hstack(h, { gap: "2", align: "center", as: "span" }, [
+		typography(h, { tone: "muted" }, ["Escalation"]),
+		skeletonLine(h, { width: "24" }),
+	]),
+]
+
+const escalationFailed = (h: H, failure: LoadFailure): ReadonlyArray<Html> => [
+	errorState(h, {
+		failure,
+		title: "Couldn't load the escalation",
+		variant: "quiet",
+		onRetry: Message.ClickedRetryEscalation(),
+	}),
+]
+
+/** `Escalation`: whether this run's diagnosis reached anyone, its skeleton, or its failure. */
 const escalation = (h: H, model: Model): ReadonlyArray<Html> =>
 	AsyncData.match(model.escalation.data, {
-		onIdle: () => [],
-		onLoading: () => [],
-		onFailure: () => [],
-		onStale: () => [],
+		onIdle: () => escalationLoading(h),
+		onLoading: () => escalationLoading(h),
+		onFailure: (failure) => escalationFailed(h, failure),
+		onStale: ({ error }) => escalationFailed(h, error),
 		onSuccess: (attempt) => escalationPair(h, attempt),
 		onRefreshing: (attempt) => escalationPair(h, attempt),
 	})
@@ -355,7 +373,8 @@ const referenceLink = (h: H, label: string, url: string): Html =>
 		h,
 		{
 			href: url,
-			className: "block truncate font-normal",
+			weight: "normal",
+			className: "block truncate",
 			attributes: Str.startsWith("/")(url) ? [] : [h.Rel("noreferrer"), h.Target("_blank")],
 		},
 		[label],
@@ -387,7 +406,8 @@ export const investigationMeta = (h: H, model: Model, investigation: V2Investiga
 								{
 									href: `/errors/issues/${issueId}`,
 									isMono: true,
-									className: "block max-w-60 truncate font-normal",
+									weight: "normal",
+									className: "block max-w-60 truncate",
 									attributes: [h.Title(issueId)],
 								},
 								[issueId],
@@ -470,8 +490,9 @@ export const evidenceChips = (h: H, item: EvidenceItem, place: ChipPlace, trigge
 							inlineCode(
 								h,
 								{
+									size: "2xs",
 									className:
-										"px-1.5 py-0.5 text-2xs text-primary hover:bg-surface-strong active:bg-surface-strong",
+										"px-1.5 py-0.5 text-primary hover:bg-surface-strong active:bg-surface-strong",
 								},
 								[shortId(traceId, "generic", { ellipsis: true })],
 							),
@@ -481,7 +502,7 @@ export const evidenceChips = (h: H, item: EvidenceItem, place: ChipPlace, trigge
 				...Arr.map(item.logPatterns, (pattern) =>
 					inlineCode(
 						h,
-						{ className: "bg-surface-strong px-1.5 py-0.5 text-2xs text-muted-foreground" },
+						{ size: "2xs", tone: "muted", className: "bg-surface-strong px-1.5 py-0.5" },
 						[pattern],
 					),
 				),
@@ -505,7 +526,7 @@ const causeRecap = (h: H, investigation: V2Investigation): ReadonlyArray<Html> =
 			},
 			[
 				h.span([h.AriaHidden(true), h.Class("h-full w-[3px] shrink-0 self-stretch bg-primary")]),
-				eyebrow(h, { className: "shrink-0 pl-4 text-primary" }, ["Cause"]),
+				eyebrow(h, { tone: "primary", className: "shrink-0 pl-4" }, ["Cause"]),
 				h.p([h.Class("min-w-0 flex-1 text-sm text-foreground")], [cause]),
 			],
 		),
@@ -520,7 +541,7 @@ export const evidenceTab = (h: H, investigation: V2Investigation, trigger: TipTr
 	if (evidence.length === 0)
 		return vstack(h, { gap: "6", className: "shrink-0" }, [
 			...causeRecap(h, investigation),
-			emptyMessage(h, { className: "py-10 text-sm" }, [
+			emptyMessage(h, { size: "sm", className: "py-10" }, [
 				investigation.status === "investigating"
 					? "Evidence appears here as the lenses report."
 					: investigation.status === "inconclusive"
@@ -547,7 +568,7 @@ export const evidenceTab = (h: H, investigation: V2Investigation, trigger: TipTr
 							h.span(
 								[
 									h.Class(
-										"mt-0.5 w-5.5 shrink-0 font-mono text-xs font-medium text-muted-foreground tabular-nums",
+										"mt-0.5 w-5.5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums",
 									),
 								],
 								[Str.padStart(2, "0")(String(index + 1))],

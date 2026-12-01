@@ -158,9 +158,11 @@ export const erasureBackoffMs = (attempts: number): number =>
 		Duration.toMillis(MAX_BACKOFF),
 	)
 
-type Outcome = "done" | "more"
+/** "released": the step already gave its claim back, with whatever it wrote. */
+type Outcome = "done" | "more" | "released"
 const DONE: Outcome = "done"
 const MORE: Outcome = "more"
+const RELEASED: Outcome = "released"
 
 const eraseChatSession = (row: OrgErasureRow): Effect.Effect<Outcome, OrgErasureError> =>
 	Effect.gen(function* () {
@@ -206,18 +208,81 @@ const eraseReplayBlobs = (row: OrgErasureRow) =>
 const eraseSourceMaps = (row: OrgErasureRow) =>
 	Effect.flatMap(Effect.serviceOption(SourceMapEraser), (eraser) => erasePrefix(row, eraser))
 
-const setJob = (database: DatabaseApi, id: string, jobId: string | null) =>
+/** A tick holds a row this long; past it, the row is free for the next tick to claim. */
+export const ERASURE_LEASE_MS = Duration.toMillis(Duration.minutes(15))
+
+/**
+ * A row as this tick claimed it. Every later write matches the lease and `attempts` (and `jobId`
+ * where it sets one), so a tick whose lease lapsed changes nothing a newer tick wrote.
+ */
+interface Claim {
+	readonly row: OrgErasureRow
+	readonly lease: number
+}
+
+/** Takes the row unless another tick holds it or changed it since it was read. */
+const claimRow = (database: DatabaseApi, row: OrgErasureRow, now: number) =>
+	database
+		.execute((db) =>
+			db.run(
+				PG.update(OrgErasures)
+					.set({ claimedUntil: now + ERASURE_LEASE_MS })
+					.where(($) => [
+						$.id.eq(row.id),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+						$.attempts.eq(row.attempts),
+						row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
+					])
+					.returning(($) => ({ id: $.id })),
+			),
+		)
+		.pipe(
+			Effect.map((rows) =>
+				rows.length > 0
+					? Option.some<Claim>({ row, lease: now + ERASURE_LEASE_MS })
+					: Option.none<Claim>(),
+			),
+		)
+
+/** Applies `set` while this tick still holds the row as it last wrote it; false when it does not. */
+const updateClaimed = (
+	database: DatabaseApi,
+	claim: Claim,
+	jobId: string | null,
+	set: Partial<Pick<OrgErasureRow, "jobId" | "claimedUntil" | "attempts" | "lastError" | "nextAttemptAt">>,
+) =>
+	database
+		.execute((db) =>
+			db.run(
+				PG.update(OrgErasures)
+					.set(set)
+					.where(($) => [
+						$.id.eq(claim.row.id),
+						$.claimedUntil.eq(claim.lease),
+						$.attempts.eq(claim.row.attempts),
+						jobId === null ? $.jobId.isNull() : $.jobId.eq(jobId),
+					])
+					.returning(($) => ({ id: $.id })),
+			),
+		)
+		.pipe(Effect.map((rows) => rows.length > 0))
+
+/** Deletes the finished row unless another tick took it over. */
+const deleteClaimed = (database: DatabaseApi, claim: Claim) =>
 	database.execute((db) =>
 		db.run(
-			PG.update(OrgErasures)
-				.set({ jobId })
-				.where(($) => [$.id.eq(id)]),
+			PG.deleteFrom(OrgErasures).where(($) => [
+				$.id.eq(claim.row.id),
+				$.claimedUntil.eq(claim.lease),
+				$.attempts.eq(claim.row.attempts),
+			]),
 		),
 	)
 
 /** Starts the datasource's delete job, then polls it on later ticks until it finishes. */
-const eraseWarehouseRows = (row: OrgErasureRow, database: DatabaseApi) =>
+const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 	Effect.gen(function* () {
+		const row = claim.row
 		const client = yield* Effect.serviceOption(WarehouseDeleteClient)
 		if (Option.isNone(client)) {
 			return yield* new OrgErasureError({
@@ -229,18 +294,24 @@ const eraseWarehouseRows = (row: OrgErasureRow, database: DatabaseApi) =>
 			new OrgErasureError({ message: error.message, cause: error.cause })
 		if (row.jobId === null) {
 			const jobId = yield* client.value.submit(row.target, row.orgId).pipe(Effect.mapError(failed))
-			yield* setJob(database, row.id, jobId)
-			return MORE
+			const recorded = yield* updateClaimed(database, claim, null, { jobId, claimedUntil: null })
+			if (!recorded) {
+				yield* Effect.logWarning("[org-erasure] Lease lost before the job was recorded").pipe(
+					Effect.annotateLogs({ orgId: row.orgId, "maple.org_erasure.job_id": jobId }),
+				)
+			}
+			return RELEASED
 		}
 		const state = yield* client.value.status(row.jobId).pipe(Effect.mapError(failed))
 		if (state._tag === "Pending") return MORE
 		if (state._tag === "Done") return DONE
-		// A failed job is started afresh after the backoff.
-		yield* setJob(database, row.id, null)
+		// A failed job is started afresh after the backoff; a newer tick's job is left alone.
+		yield* updateClaimed(database, claim, row.jobId, { jobId: null })
 		return yield* new OrgErasureError({ message: state.message, cause: row.jobId })
 	})
 
-const eraseTarget = (row: OrgErasureRow, database: DatabaseApi) => {
+const eraseTarget = (claim: Claim, database: DatabaseApi) => {
+	const row = claim.row
 	switch (row.kind) {
 		case "chat_session":
 			return eraseChatSession(row)
@@ -249,7 +320,7 @@ const eraseTarget = (row: OrgErasureRow, database: DatabaseApi) => {
 		case "source_maps":
 			return eraseSourceMaps(row)
 		case "warehouse":
-			return eraseWarehouseRows(row, database)
+			return eraseWarehouseRows(claim, database)
 	}
 }
 
@@ -312,6 +383,65 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 		return [...inFlight, ...Arr.take(fresh, slots)]
 	})
 
+/** Erases one claimed row and records the outcome; false when the erase failed. */
+const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
+	const row = claim.row
+	return eraseTarget(claim, database).pipe(
+		Effect.flatMap((outcome) => {
+			if (outcome === "done") return deleteClaimed(database, claim)
+			// "more" gives the row back still due, so the next tick carries on where this one stopped.
+			if (outcome === "more") return updateClaimed(database, claim, row.jobId, { claimedUntil: null })
+			return Effect.void
+		}),
+		Effect.as(true),
+		Effect.catchTag("@maple/backend/org/OrgErasureError", (error) =>
+			Effect.logWarning("[org-erasure] Erase failed; retrying later").pipe(
+				Effect.annotateLogs({
+					"maple.org_erasure.kind": row.kind,
+					"maple.org_erasure.attempts": row.attempts + 1,
+					orgId: row.orgId,
+					cause: describeCause(error.cause) ?? "",
+				}),
+				Effect.andThen(
+					database.execute((db) =>
+						Effect.gen(function* () {
+							const retryAt = now + erasureBackoffMs(row.attempts)
+							// The lease is the guard here: a failed job already cleared its own jobId.
+							const recorded = yield* db.run(
+								PG.update(OrgErasures)
+									.set({
+										attempts: row.attempts + 1,
+										lastError: error.message,
+										nextAttemptAt: retryAt,
+										claimedUntil: null,
+									})
+									.where(($) => [
+										$.id.eq(row.id),
+										$.claimedUntil.eq(claim.lease),
+										$.attempts.eq(row.attempts),
+									])
+									.returning(($) => ({ id: $.id })),
+							)
+							// The org's other warehouse targets wait behind this one, so they wait as long.
+							if (row.kind !== "warehouse" || recorded.length === 0) return
+							yield* db.run(
+								PG.update(OrgErasures)
+									.set({ nextAttemptAt: retryAt })
+									.where(($) => [
+										$.orgId.eq(row.orgId),
+										$.kind.eq("warehouse"),
+										$.nextAttemptAt.lt(retryAt),
+									]),
+							)
+						}),
+					),
+				),
+				Effect.as(false),
+			),
+		),
+	)
+}
+
 /**
  * One drain tick: erase every due target. A finished one loses its row; one with more to delete
  * is due again next tick; a failed erase keeps its error and backs off without stopping the tick.
@@ -334,60 +464,19 @@ export const runOrgErasures = Effect.gen(function* () {
 	const results = yield* Effect.forEach(
 		due,
 		(row) =>
-			eraseTarget(row, database).pipe(
-				// "more" leaves the row due, so the next tick carries on where this one stopped.
-				Effect.flatMap((outcome) =>
-					outcome === "done"
-						? database.execute((db) =>
-								db.run(PG.deleteFrom(OrgErasures).where(($) => [$.id.eq(row.id)])),
-							)
-						: Effect.void,
-				),
-				Effect.as(true),
-				Effect.catchTag("@maple/backend/org/OrgErasureError", (error) =>
-					Effect.logWarning("[org-erasure] Erase failed; retrying later").pipe(
-						Effect.annotateLogs({
-							"maple.org_erasure.kind": row.kind,
-							"maple.org_erasure.attempts": row.attempts + 1,
-							orgId: row.orgId,
-							cause: describeCause(error.cause) ?? "",
-						}),
-						Effect.andThen(
-							database.execute((db) =>
-								Effect.gen(function* () {
-									const retryAt = now + erasureBackoffMs(row.attempts)
-									yield* db.run(
-										PG.update(OrgErasures)
-											.set({
-												attempts: row.attempts + 1,
-												lastError: error.message,
-												nextAttemptAt: retryAt,
-											})
-											.where(($) => [$.id.eq(row.id)]),
-									)
-									// The org's other warehouse targets wait behind this one, so they wait as long.
-									if (row.kind !== "warehouse") return
-									yield* db.run(
-										PG.update(OrgErasures)
-											.set({ nextAttemptAt: retryAt })
-											.where(($) => [
-												$.orgId.eq(row.orgId),
-												$.kind.eq("warehouse"),
-												$.nextAttemptAt.lt(retryAt),
-											]),
-									)
-								}),
-							),
-						),
-						Effect.as(false),
-					),
-				),
+			Effect.flatMap(claimRow(database, row, now), (claim) =>
+				// Another tick holds the row, or changed it since this one read it.
+				Option.isNone(claim)
+					? Effect.succeed(Option.none<boolean>())
+					: Effect.asSome(eraseClaimed(claim.value, database, now)),
 			),
 		{ concurrency: SESSION_CONCURRENCY },
 	)
-	const failed = Arr.filter(results, (ok) => !ok).length
+	const ran = Arr.getSomes(results)
+	const failed = Arr.filter(ran, (ok) => !ok).length
 	yield* Effect.annotateCurrentSpan({
 		"maple.org_erasure.due": due.length,
+		"maple.org_erasure.skipped": due.length - ran.length,
 		"maple.org_erasure.failed": failed,
 	})
 }).pipe(

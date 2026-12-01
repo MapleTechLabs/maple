@@ -287,7 +287,7 @@ export const ErrorsSparkOutputSchema = Schema.Struct({
 	bucket: DateTimeUtcFromWarehouse,
 	count: CHNumber,
 })
-export type ErrorsSparkOutput = Schema.Schema.Type<typeof ErrorsSparkOutputSchema>
+export type ErrorsSparkOutput = typeof ErrorsSparkOutputSchema.Type
 
 export function errorsSparkQuery(opts: ErrorsSparkOpts) {
 	return from(Datasources.errorEvents)
@@ -1375,6 +1375,7 @@ export interface ErrorFingerprintsOpts {
 
 export interface ErrorFingerprintsOutput {
 	readonly fingerprintHash: string
+	readonly lastSeen: DateTime.Utc
 }
 
 /**
@@ -1382,12 +1383,15 @@ export interface ErrorFingerprintsOutput {
  * window. Backs the issue list's deployment-environment filter: the Postgres
  * `error_issues` rows carry no environment (a fingerprint spans environments),
  * so the filter intersects against the fingerprints the warehouse actually
- * observed in the selected environment.
+ * observed in the selected environment. Ranked by when each was last seen in
+ * that environment, so a truncated set keeps the fingerprints most recently seen
+ * there; the list sorts by last seen in any environment, which can differ.
  */
 export function errorFingerprintsQuery(opts: ErrorFingerprintsOpts) {
 	return from(Datasources.errorEventsByTime)
 		.select(($) => ({
 			fingerprintHash: CH.toString_($.FingerprintHash),
+			lastSeen: CH.max_($.Timestamp),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1401,6 +1405,7 @@ export function errorFingerprintsQuery(opts: ErrorFingerprintsOpts) {
 				: undefined,
 		])
 		.groupBy("fingerprintHash")
+		.orderBy(["lastSeen", "desc"], ["fingerprintHash", "asc"])
 		.limit(opts.limit ?? 1000)
 		.format("JSON")
 }
@@ -1513,7 +1518,7 @@ export const ErrorIssueVersionsSinceOutputSchema = Schema.Struct({
 	serviceVersion: Schema.String,
 	count: CHNumber,
 })
-export type ErrorIssueVersionsSinceOutput = Schema.Schema.Type<typeof ErrorIssueVersionsSinceOutputSchema>
+export type ErrorIssueVersionsSinceOutput = typeof ErrorIssueVersionsSinceOutputSchema.Type
 
 export function errorIssueVersionsSinceQuery(opts: IssueFingerprintsOpts & { limit?: number }) {
 	return (

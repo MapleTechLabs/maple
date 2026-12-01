@@ -73,9 +73,9 @@ export const manageAccessLink = <M>(h: HtmlBuilder<M>): Html =>
 		h,
 		{
 			href: hrefOf(AppRoute.SourcesNew({ search: { integration: "github" } })),
-			tone: "inherit",
+			tone: "foreground",
 			className:
-				"text-foreground underline decoration-muted-foreground/40 hover:decoration-foreground active:decoration-foreground",
+				"underline decoration-muted-foreground/40 hover:decoration-foreground active:decoration-foreground",
 		},
 		["Manage GitHub access", icon(h, "ArrowRightIcon", { size: 12, className: "shrink-0" })],
 	)
@@ -119,7 +119,9 @@ const repositoryRow = <M>(h: HtmlBuilder<M>, repo: GithubRepoSummary, options: R
 					{
 						href: repo.htmlUrl,
 						tone: "inherit",
-						className: "group min-w-0 text-sm font-medium",
+						weight: "medium",
+						size: "sm",
+						className: "group min-w-0",
 						attributes: [h.Rel("noreferrer"), h.Target("_blank")],
 					},
 					[repositoryName(h, repo.fullName), revealIcon(h, "ExternalLinkIcon", { size: 12 })],
@@ -139,8 +141,8 @@ const repositoryRow = <M>(h: HtmlBuilder<M>, repo: GithubRepoSummary, options: R
 				h,
 				{
 					size: "sm",
-					variant: "ghost",
-					className: "shrink-0 text-muted-foreground",
+					variant: "ghost-muted",
+					className: "shrink-0",
 					isDisabled: !isEnabled,
 					attributes: [
 						h.AriaLabel(`Configure ${repo.fullName}`),
@@ -253,7 +255,7 @@ export const repositoryList = <M>(h: HtmlBuilder<M>, options: RepoListOptions<M>
 							[],
 							[
 								isSearching
-									? `No repositories match “${Str.trim(state.search)}”`
+									? `No repositories match "${Str.trim(state.search)}"`
 									: state.filter === "reviewed"
 										? "No repositories are reviewed yet"
 										: "Every repository is reviewed",

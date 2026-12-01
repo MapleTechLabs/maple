@@ -10,7 +10,6 @@ import { Option, Array as Arr } from "effect"
 import { heading } from "@maple/views/ui/heading"
 import { button } from "@maple/views/ui/button"
 import { choiceCard, choiceCheckClass } from "@maple/views/ui/choice-card"
-import { badge } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { skeletonBlock } from "@maple/views/ui/skeleton"
@@ -36,6 +35,7 @@ import {
 } from "./search-console"
 import { connectedIntegrationCard, integrationStatusCard } from "./view-integration-card"
 import { providerBrand } from "../kit/providers"
+import { statusBadge } from "../kit/status-badge"
 
 /** A Search Console message, as the hub carries it. */
 const toHub = (message: SearchConsoleMessage): Message => Message.GotSearchConsoleMessage({ message })
@@ -171,7 +171,7 @@ const importedList = (
 			}),
 	)
 	return imported.length === 0
-		? typography(h, { size: "xs", tone: "muted", as: "p" }, ["No properties are imported yet."])
+		? typography(h, { size: "xs", tone: "muted", as: "p" }, ["No properties are imported yet"])
 		: list(imported)
 }
 
@@ -242,9 +242,7 @@ const connected = (h: H, model: Model, status: SearchConsoleIntegrationStatus): 
 		integration: "google-search-console",
 		brand: BRAND,
 		title: "Google Search Console",
-		badge: status.revoked
-			? badge(h, { variant: "warn" }, ["Revoked"])
-			: badge(h, { variant: "ok" }, ["Connected"]),
+		badge: status.revoked ? statusBadge(h, "revoked") : statusBadge(h, "connected"),
 		titleWraps: false,
 		summary: [
 			status.revoked

@@ -3,6 +3,8 @@ import { statusDotVariants } from "./status-dot.styles"
 import type { VariantProps } from "@maple/ui/lib/variants"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
+// `StatusDot`: a small static status dot in one of the kit's tones, decorative beside a label.
+
 export type StatusDotOptions<Message = never> = VariantProps<typeof statusDotVariants> &
 	Readonly<{
 		className?: string

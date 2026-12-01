@@ -73,11 +73,9 @@ const summary = (
 	caption: string,
 	tones: Readonly<{ value?: TypographyTone; caption?: TypographyTone }> = {},
 ): ReadonlyArray<Html> => [
-	typography(
-		h,
-		{ size: "sm", tone: tones.value ?? "foreground", weight: "semibold", mono: true, numeric: true },
-		[value],
-	),
+	typography(h, { size: "sm", tone: tones.value ?? "foreground", weight: "semibold", numeric: true }, [
+		value,
+	]),
 	typography(h, { size: "3xs", tone: tones.caption ?? "muted", mono: true }, [caption]),
 ]
 
@@ -213,7 +211,7 @@ export const signalsLoading = (h: H): Html => skeleton(h, "h-96 w-full")
 
 const figure = (h: H, value: string, caption: string, tone: TypographyTone): Html =>
 	vstack(h, { gap: "0.5", align: "end" }, [
-		typography(h, { size: "sm", tone, weight: "semibold", mono: true, numeric: true }, [value]),
+		typography(h, { size: "sm", tone, weight: "semibold", numeric: true }, [value]),
 		typography(h, { size: "3xs", tone: "muted", mono: true }, [caption]),
 	])
 

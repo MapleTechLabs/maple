@@ -56,6 +56,9 @@ const GROUP_ART = new Map([
 	["Session Replay", "browser-sessions"],
 	["Product Events", "browser-sessions"],
 	["Integrations", "service-catalog"],
+	["Investigations", "ai-mcp-integration"],
+	["Ingestion", "log-management"],
+	["Cost", "metrics-dashboards"],
 ])
 const DEFAULT_ART = "log-management"
 

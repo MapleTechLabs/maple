@@ -49,11 +49,7 @@ export const selectableTile = <M>(h: HtmlBuilder<M>, options: TileOptions<M>): H
 	})
 
 const sublineText = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html | string>): Html =>
-	hstack(
-		h,
-		{ gap: "1.5", align: "center", inline: true, as: "span", className: "font-mono tabular-nums" },
-		children,
-	)
+	hstack(h, { gap: "1.5", align: "center", inline: true, as: "span", className: "tabular-nums" }, children)
 
 /** The change in the metric's own unit, graded by `toolDelta`. */
 const deltaValue = <M>(h: HtmlBuilder<M>, change: ToolDelta): Html =>

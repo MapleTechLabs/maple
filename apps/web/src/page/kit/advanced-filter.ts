@@ -94,10 +94,7 @@ export const advancedFilterDialog = <M>(
 	})
 
 /** The clauses the parser dropped, under the editor. */
-export const whereClauseWarnings = <M>(
-	h: HtmlBuilder<M>,
-	warnings: ReadonlyArray<string>,
-): ReadonlyArray<Html> =>
+const whereClauseWarnings = <M>(h: HtmlBuilder<M>, warnings: ReadonlyArray<string>): ReadonlyArray<Html> =>
 	warnings.length === 0
 		? []
 		: [

@@ -50,7 +50,7 @@ const QueryBuilderTimeseriesInputSchema = Schema.Struct({
 	maxDataPoints: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 
-export type QueryBuilderTimeseriesInput = Schema.Schema.Type<typeof QueryBuilderTimeseriesInputSchema>
+export type QueryBuilderTimeseriesInput = typeof QueryBuilderTimeseriesInputSchema.Type
 
 interface QueryBuilderTimeseriesResponse {
 	data: Array<Record<string, string | number>>

@@ -47,15 +47,11 @@ export const searchBar = (h: H, model: Model, matchCount: number, totalCount: nu
 			...(model.searchQuery === ""
 				? []
 				: [
-						typography(
-							h,
-							{ size: "3xs", tone: "muted", mono: true, numeric: true, className: "shrink-0" },
-							[
-								model.matchCursor > 0
-									? `${model.matchCursor}/${matchCount}`
-									: `${matchCount} of ${totalCount}`,
-							],
-						),
+						typography(h, { size: "3xs", tone: "muted", numeric: true, className: "shrink-0" }, [
+							model.matchCursor > 0
+								? `${model.matchCursor}/${matchCount}`
+								: `${matchCount} of ${totalCount}`,
+						]),
 						iconButton(
 							h,
 							{
@@ -120,7 +116,20 @@ export const attributeKeys = (rootSpans: ReadonlyArray<SpanNodeData>): ReadonlyA
 const PRESETS = ["preset:service", "preset:spanKind", "preset:statusCode"] as const
 
 /** The color-by groups: presets, then the trace's span and resource attribute keys. */
+const colorByEntriesCache = new WeakMap<ReadonlyArray<SpanNodeData>, ReadonlyArray<SelectView.SelectEntry>>()
+
+/** The picker's entries, built once per trace: walking every span's attributes on each render is costly. */
 const colorByEntries = (rootSpans: ReadonlyArray<SpanNodeData>): ReadonlyArray<SelectView.SelectEntry> => {
+	const cached = colorByEntriesCache.get(rootSpans)
+	if (cached !== undefined) return cached
+	const entries = buildColorByEntries(rootSpans)
+	colorByEntriesCache.set(rootSpans, entries)
+	return entries
+}
+
+const buildColorByEntries = (
+	rootSpans: ReadonlyArray<SpanNodeData>,
+): ReadonlyArray<SelectView.SelectEntry> => {
 	const keys = attributeKeys(rootSpans)
 	const group = (label: string, kind: AttributeKey["kind"]): ReadonlyArray<SelectView.SelectEntry> => {
 		const items = Arr.filter(keys, (key) => key.kind === kind)
@@ -341,14 +350,14 @@ export const minimap = (h: H, model: Model): Html => {
 			]),
 			h.div(
 				[
-					h.Class("pointer-events-none absolute inset-y-0 left-0 bg-background/60"),
+					h.Class("pointer-events-none absolute inset-y-0 left-0 bg-surface-well"),
 					h.Style({ width: `${leftPct}%` }),
 				],
 				[],
 			),
 			h.div(
 				[
-					h.Class("pointer-events-none absolute inset-y-0 right-0 bg-background/60"),
+					h.Class("pointer-events-none absolute inset-y-0 right-0 bg-surface-well"),
 					h.Style({ left: `${leftPct + widthPct}%` }),
 				],
 				[],

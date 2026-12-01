@@ -84,7 +84,7 @@ export const ApiMetricSeries = Schema.Struct({
 		}),
 	),
 })
-export type ApiMetricSeries = Schema.Schema.Type<typeof ApiMetricSeries>
+export type ApiMetricSeries = typeof ApiMetricSeries.Type
 
 export interface ApiMetricBranch {
 	readonly organization: string

@@ -10,7 +10,7 @@ import { Array as Arr } from "effect"
 // The one "how to send telemetry here" block.
 
 /** `otelEnvBlock`: `http/protobuf` spelled out, the server speaks OTLP over HTTP only. */
-export const otelEnvBlock = (endpoint: string, serviceName = "my-service"): string =>
+const otelEnvBlock = (endpoint: string, serviceName = "my-service"): string =>
 	Arr.join(
 		[
 			`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint}`,

@@ -33,7 +33,8 @@ export const Message = defineMessageUnion({
 	ChangedLastName: { value: Schema.String },
 	ClickedSaveName: {},
 	ClickedDiscardName: {},
-	CompletedSaveName: done,
+	/** The names sent, for the user they were sent for: committed locally before the re-read lands. */
+	CompletedSaveName: { userId: Schema.String, firstName: Schema.String, lastName: Schema.String, ...done },
 	ClickedPickAvatar: {},
 	CompletedPickAvatar: {},
 	DraggedOverAvatar: {},

@@ -4,7 +4,7 @@ import {
 	OnboardingHandoffArm,
 	onboardingHandoffArm,
 } from "@maple/domain/onboarding-agent-run"
-import { Effect, Option, Predicate, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { Command } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import * as CopyButton from "@maple/views/ui/copy-button"
@@ -22,8 +22,8 @@ import { agentSetupPrompt } from "./onboard-skill"
  * the run's stages are read back while the connect step polls.
  */
 
-export const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
-export type AgentSurface = typeof AgentSurface.Type
+const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
+type AgentSurface = typeof AgentSurface.Type
 
 export const Model = Schema.Struct({
 	surface: AgentSurface,
@@ -38,7 +38,7 @@ export const Model = Schema.Struct({
 	isTrackingUnavailable: Schema.Boolean,
 	isShownTracked: Schema.Boolean,
 	run: Schema.NullOr(V2OnboardingAgentRun),
-	/** The last read answered 404 (no run yet): reads pause until a copy starts one. */
+	/** The last read found no open run: reads pause until a copy starts one. */
 	isRunMissing: Schema.Boolean,
 	/** The org's arm of the handoff experiment, once read; `control` copies the prompt without a code. */
 	arm: Schema.NullOr(OnboardingHandoffArm),
@@ -64,8 +64,8 @@ export const init = (surface: AgentSurface): Model => ({
  * write in the gesture (a `ClipboardItem` holding the pending prompt), `not_attempted` where it has
  * no `ClipboardItem`, so the prompt is written once it exists.
  */
-export const ClipboardOutcome = Schema.Literals(["written", "refused", "not_attempted"])
-export type ClipboardOutcome = typeof ClipboardOutcome.Type
+const ClipboardOutcome = Schema.Literals(["written", "refused", "not_attempted"])
+type ClipboardOutcome = typeof ClipboardOutcome.Type
 
 export const Message = defineMessageUnion({
 	ClickedCopyPrompt: { publicKey: Schema.String },
@@ -80,8 +80,9 @@ export const Message = defineMessageUnion({
 	ResolvedArm: { arm: OnboardingHandoffArm },
 	GotCopyMessage: { message: CopyButton.Message },
 	ClickedShowPrompt: {},
-	SucceededLoadRun: { run: V2OnboardingAgentRun },
-	FailedLoadRun: { isMissing: Schema.Boolean },
+	/** `null`: the person has no run yet. */
+	SucceededLoadRun: { run: Schema.NullOr(V2OnboardingAgentRun) },
+	FailedLoadRun: {},
 	CompletedTrack: {},
 })
 export type Message = typeof Message.Type
@@ -145,21 +146,18 @@ export const MintHandoff = Command.define("MintOnboardingAgentHandoff", {
 	execute: ({ publicKey }) => mintHandoff(publicKey, readArm),
 })
 
-/** The API's 404 for a person with no run yet, as the client decodes it (the public envelope). */
-const isRunNotFound = (error: unknown): boolean =>
-	Predicate.hasProperty(error, "error") &&
-	Predicate.isTagged(error.error, "@maple/http/errors/OnboardingAgentRunNotFoundError")
+/** `GET /v2/onboarding/agent_run/latest`: the caller's latest run, `null` (a 200) before there is one. */
+export const loadAgentRun = Effect.gen(function* () {
+	const client = yield* MapleApiV2Client
+	return yield* client.onboardingAgentRun.latest()
+}).pipe(
+	Effect.map((lookup) => Message.SucceededLoadRun({ run: lookup.run })),
+	Effect.orElseSucceed(() => Message.FailedLoadRun()),
+)
 
-/** `GET /v2/onboarding/agent_run`: the caller's latest run; none yet (404) is a failed read. */
 export const LoadAgentRun = Command.define("LoadOnboardingAgentRun", {
 	messages: [Message.SucceededLoadRun, Message.FailedLoadRun],
-	execute: Effect.gen(function* () {
-		const client = yield* MapleApiV2Client
-		return yield* client.onboardingAgentRun.retrieve()
-	}).pipe(
-		Effect.map((run) => Message.SucceededLoadRun({ run })),
-		Effect.catch((error) => Effect.succeed(Message.FailedLoadRun({ isMissing: isRunNotFound(error) }))),
-	),
+	execute: loadAgentRun,
 })
 
 const AgentEvent = Schema.Literals([
@@ -187,12 +185,9 @@ export const TrackAgentEvent = Command.define("TrackOnboardingAgentEvent", {
 export const isRunOpen = (run: V2OnboardingAgentRun): boolean =>
 	run.status === "waiting_for_agent" || run.status === "in_progress"
 
-/** The connect step's poll reads the run only while one is open. */
-export const isPolling = (model: Model): boolean => model.run !== null && isRunOpen(model.run)
-
 /**
  * Whether a poll reads the run: an open one, or none known yet until a read says there is none
- * (a failed read retries; a 404 waits for a copy, so the console is not a 404 every 5 seconds).
+ * (a failed read retries; "no run yet" waits for a copy, so the page does not read every 5 seconds).
  */
 export const shouldReadRun = (model: Model): boolean =>
 	model.run === null ? !model.isRunMissing : isRunOpen(model.run)
@@ -276,8 +271,13 @@ const isOlderRead = (run: V2OnboardingAgentRun, shown: V2OnboardingAgentRun): bo
  * A read run replaces the shown one when it is the same run or a newer one; with none shown, only
  * an open run is picked up. The first report and completing are tracked once each.
  */
-const loadedRun = (model: Model, run: V2OnboardingAgentRun): Step => {
+const loadedRun = (model: Model, run: V2OnboardingAgentRun | null): Step => {
 	const previous = model.run
+	// No run at all: a run already shown (just minted) stays; otherwise reads pause until a copy.
+	if (run === null)
+		return previous === null
+			? { model: { ...model, isRunMissing: true }, commands: [] }
+			: { model, commands: [] }
 	// A closed run from an earlier visit is not shown, and counts as "none yet": reads pause until a copy.
 	if (previous === null)
 		return isRunOpen(run)
@@ -336,6 +336,6 @@ export const update = (model: Model, message: Message): Step =>
 		GotCopyMessage: ({ message: child }) => copyStep(model, child),
 		ClickedShowPrompt: () => ({ model: { ...model, isPromptShown: !model.isPromptShown }, commands: [] }),
 		SucceededLoadRun: ({ run }) => loadedRun(model, run),
-		FailedLoadRun: ({ isMissing }) => ({ model: { ...model, isRunMissing: isMissing }, commands: [] }),
+		FailedLoadRun: () => ({ model: { ...model, isRunMissing: false }, commands: [] }),
 		CompletedTrack: () => ({ model, commands: [] }),
 	})

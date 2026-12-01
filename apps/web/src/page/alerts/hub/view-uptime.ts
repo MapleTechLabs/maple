@@ -5,7 +5,7 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { confirmDialog } from "@maple/views/ui/confirm-dialog"
 import { badge } from "@maple/views/ui/display"
-import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@maple/views/ui/empty"
+import { listEmpty } from "../../kit/list-empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
@@ -17,7 +17,7 @@ import { searchInput } from "@maple/views/ui/search-input"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { ROW_LINK_LIFT, rowLink } from "@maple/views/ui/table"
-import { emptyActions, filteredEmpty } from "@maple/views/ui/signal-empty-state"
+import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { listToolbar, toolbarStat } from "../../kit/list-toolbar"
 import { monitorHref, newMonitorHref } from "../../kit/uptime/commands"
 import {
@@ -54,8 +54,11 @@ import { gatedEntries, gatedLinkButton } from "../../kit/gated-controls"
 type H = HtmlBuilder<Message>
 
 // The checks strip shares the slack with the name, so no column floats in dead space.
+// Below 860px of list (a phone) a row keeps the monitor, its uptime and its menu; the checks strip
+// and latencies drop instead of the list scrolling sideways.
 const ROW_GRID =
-	"grid grid-cols-[minmax(220px,1.25fr)_minmax(160px,1fr)_56px_64px_64px_64px_28px] items-center gap-x-5"
+	"grid grid-cols-[minmax(0,1fr)_56px_28px] items-center gap-x-5 @min-[860px]/uptime:grid-cols-[minmax(220px,1.25fr)_minmax(160px,1fr)_56px_64px_64px_64px_28px]"
+const WIDE_ONLY = "hidden @min-[860px]/uptime:block"
 const RECENT_SLOTS = 40
 
 const KIND_FILTERS: ReadonlyArray<{ value: UptimeKindFilter; label: string }> = [
@@ -70,28 +73,23 @@ const isKindFilter = (value: string): value is UptimeKindFilter =>
 	Arr.some(KIND_FILTERS, (kind) => kind.value === value)
 
 const uptimeEmptyState = (h: H, model: Model, serviceName: string | undefined): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyMedia(h, { variant: "icon" }, [icon(h, "GlobeIcon", { size: 18 })]),
-				emptyTitle(h, ["No uptime checks yet"]),
-				emptyDescription(h, [
-					"Maple checks a URL, port or DNS record from outside on a schedule, or waits for your cron job to ping it. Each check is a trace, and a failing one opens an incident.",
-				]),
-			]),
-			emptyActions(h, [
-				gatedLinkButton(
-					h,
-					model,
-					"uptime_monitors:manage",
-					{ size: "sm", href: newMonitorHref({ serviceName }) },
-					[icon(h, "PlusIcon"), "New uptime check"],
-				),
-			]),
+	listEmpty(h, {
+		icon: "GlobeIcon",
+		title: "No uptime checks yet",
+		description: [
+			"Maple checks a URL, port or DNS record from outside on a schedule, or waits for your cron job to ping it. Each check is a trace, and a failing one opens an incident.",
 		],
-		"py-12",
-	)
+		actions: [
+			gatedLinkButton(
+				h,
+				model,
+				"uptime_monitors:manage",
+				{ size: "sm", href: newMonitorHref({ serviceName }) },
+				[icon(h, "PlusIcon"), "New monitor"],
+			),
+		],
+		docs: "uptimeChecks",
+	})
 
 /** The window's figures as the toolbar readout: the total, what is down now and the recent uptime. */
 const readout = (h: H, monitors: ReadonlyArray<UptimeMonitor>): ReadonlyArray<Html> => {
@@ -213,7 +211,8 @@ const latencyCells = (h: H, monitor: UptimeMonitor): ReadonlyArray<Html> => {
 			[
 				h.Class(
 					cn(
-						typographyClass({ size: "xs", mono: true, numeric: true, className: "text-right" }),
+						typographyClass({ size: "xs", numeric: true, className: "text-right" }),
+						WIDE_ONLY,
 						column.key === "p50" ? "text-foreground" : "text-muted-foreground",
 					),
 				),
@@ -273,8 +272,11 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number): 
 							],
 						),
 					]),
-					recentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused }),
-					typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }, [
+					h.div(
+						[h.Class(cn("min-w-0", WIDE_ONLY))],
+						[recentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused })],
+					),
+					typography(h, { size: "xs", numeric: true, className: "text-right" }, [
 						isPaused ? "–" : formatShare(uptimeShare(recent)),
 					]),
 					...latencyCells(h, monitor),
@@ -287,7 +289,7 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number): 
 
 const namespaceLabel = (h: H, namespace: string): Html =>
 	namespace === NO_NAMESPACE
-		? badge(h, { variant: "secondary", className: "text-muted-foreground" }, ["No namespace"])
+		? badge(h, { variant: "muted" }, ["No namespace"])
 		: badge(h, { variant: "secondary" }, [namespace])
 
 const groupHeader = (h: H, [namespace, monitors]: MonitorGroup): Html =>
@@ -307,20 +309,25 @@ const groupHeader = (h: H, [namespace, monitors]: MonitorGroup): Html =>
 	)
 
 const table = (h: H, model: Model, groups: ReadonlyArray<MonitorGroup>, nowMs: number): Html =>
-	borderedBox(h, { overflow: "x-auto" }, [
+	borderedBox(h, { overflow: "hidden", className: "@container/uptime" }, [
 		h.div(
-			[h.Class("min-w-[860px]")],
+			[],
 			[
 				h.div(
 					[h.Class(cn(ROW_GRID, "border-b py-2 pr-2 pl-4"))],
 					[
 						eyebrow(h, {}, ["Monitor"]),
-						eyebrow(h, {}, ["Recent checks"]),
+						eyebrow(h, { className: WIDE_ONLY }, ["Recent checks"]),
 						eyebrow(h, { className: "text-right" }, ["Uptime"]),
 						...Arr.map(PERCENTILE_COLUMNS, (column) =>
-							eyebrow(h, { className: "text-right", attributes: [h.Title(PERCENTILE_TITLE)] }, [
-								column.label,
-							]),
+							eyebrow(
+								h,
+								{
+									className: cn("text-right", WIDE_ONLY),
+									attributes: [h.Title(PERCENTILE_TITLE)],
+								},
+								[column.label],
+							),
 						),
 						h.span([], []),
 					],

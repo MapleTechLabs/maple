@@ -102,6 +102,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/traces",
+		title: "Traces",
+		description:
+			"The traces list over fixtures: the span name search, the filter rail and its chips, each re-reading the fixtures (`?q=` starts a search).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/grouping-rules",
 		title: "Error grouping rules",
 		description:

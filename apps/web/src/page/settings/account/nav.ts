@@ -15,6 +15,18 @@ export const accountTabLabels = {
 	"email-preferences": "Email preferences",
 } as const satisfies { readonly [Tab in AccountTab]: string }
 
+/** The line under each tab's page title. */
+export const accountTabDescriptions = {
+	profile: "Your name and picture, and deleting your account.",
+	emails: "The addresses you sign in with and get mail at.",
+	password: "The password you sign in with.",
+	"two-factor": "A second step at sign-in, from an authenticator app or a backup code.",
+	passkeys: "Sign in with your device instead of a password.",
+	connections: "Accounts from other providers you can sign in with.",
+	sessions: "Where you are signed in right now, and signing a device out.",
+	"email-preferences": "Which emails Maple sends you.",
+} as const satisfies { readonly [Tab in AccountTab]: string }
+
 export const accountNavSections: ReadonlyArray<NavShellSection<AccountTab>> = [
 	{
 		id: "profile",

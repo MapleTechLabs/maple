@@ -1,7 +1,6 @@
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { EMPTY_VALUE, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { cn } from "@maple/ui/lib/utils"
 import {
 	investigationFinding,
 	investigationHeadline,
@@ -21,7 +20,8 @@ import { eyebrow } from "@maple/views/ui/eyebrow"
 import { pageTitle } from "@maple/views/ui/page-layout"
 import { icon } from "@maple/views/ui/icon"
 import { listRow } from "@maple/views/ui/list-row"
-import { panel } from "@maple/views/ui/panel"
+import { borderedBox } from "@maple/views/ui/bordered-box"
+import { dividedList } from "@maple/views/ui/rule"
 import { pressable } from "@maple/views/ui/pressable"
 import { searchInput } from "@maple/views/ui/search-input"
 import * as SelectView from "@maple/views/ui/select-view"
@@ -37,7 +37,7 @@ import { docsLink } from "../../kit/signal-empty-state"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { severityBadge } from "../../kit/issue-severity"
-import { confidenceMeter, investigateBar, kindMarker, statusBadge } from "../kit"
+import { confidenceMeter, investigateBar, kindMarker, investigationStatusBadge } from "../kit"
 import { ROW_ATTRIBUTE } from "../clicks"
 import { MountInvestigationRows } from "./command"
 import {
@@ -106,7 +106,6 @@ const toolbar = (
 	visible: ReadonlyArray<V2Investigation>,
 	hasMore: boolean,
 	isKnown: boolean,
-	isFramed: boolean,
 ): Html => {
 	const activeCount = Arr.filter(all, isActive).length
 	const counts = new Map([
@@ -115,7 +114,6 @@ const toolbar = (
 	])
 	const stats = triageStatsOf(all, model.nowMs)
 	return listToolbar(h, {
-		framed: isFramed,
 		leading: h.submodel({
 			slotId: "investigations-view-tabs",
 			model: model.tabs,
@@ -232,17 +230,18 @@ const rowFinding = (h: H, investigation: V2Investigation): Html => {
 			[statusDot(h, { tone: "live" }), truncatedText(h, { text: finding.text })],
 		)
 	if (finding.kind === "none") return typography(h, { size: "xs", tone: "subtle" }, [EMPTY_VALUE])
-	return h.span(
-		[
-			h.Class(
-				cn(
-					"flex min-w-0 items-center gap-1.5 text-xs",
-					finding.kind === "failure" && "text-severity-error",
-					finding.kind === "partial" && "text-severity-warn",
-					finding.kind !== "failure" && finding.kind !== "partial" && "text-muted-foreground",
-				),
-			),
-		],
+	return hstack(
+		h,
+		{
+			gap: "1.5",
+			align: "center",
+			shrink: true,
+			as: "span",
+			className: typographyClass({
+				size: "xs",
+				tone: finding.kind === "failure" ? "error" : finding.kind === "partial" ? "warning" : "muted",
+			}),
+		},
 		[truncatedText(h, { text: finding.text })],
 	)
 }
@@ -260,7 +259,6 @@ const row = (
 		h,
 		{
 			as: "li",
-			divided: true,
 			isFocused,
 			className: "cursor-pointer gap-3.5 py-3.5",
 			leading: hstack(h, { align: "center", justify: "center", as: "span", className: "w-5" }, [
@@ -271,8 +269,10 @@ const row = (
 					h,
 					{
 						href: hrefOf(AppRoute.Investigation({ id: investigation.id, search: {} })),
-						tone: "inherit",
-						className: "block min-w-0 truncate font-medium text-sm text-foreground",
+						tone: "foreground",
+						weight: "medium",
+						size: "sm",
+						className: "block min-w-0 truncate",
 						attributes: [h.Title(headline)],
 					},
 					[headline],
@@ -296,7 +296,10 @@ const row = (
 					[h.Class("w-18 shrink-0 max-sm:hidden")],
 					[severityBadge(h, investigationSeverity(investigation))],
 				),
-				h.span([h.Class("w-24 shrink-0 max-lg:hidden")], [statusBadge(h, investigation.status)]),
+				h.span(
+					[h.Class("w-24 shrink-0 max-lg:hidden")],
+					[investigationStatusBadge(h, investigation.status)],
+				),
 				listRelativeTime(h, {
 					value: investigation.updated_at,
 					nowMs,
@@ -374,11 +377,11 @@ const hubHero = (h: H, model: Model, aiCardGate: AiCardGate | undefined): Html =
 		h,
 		{ gap: "5", justify: "center", className: "mx-auto min-h-full w-full max-w-2xl py-16" },
 		[
-			eyebrow(h, { className: "text-primary" }, ["Investigations"]),
+			eyebrow(h, { tone: "primary" }, ["Investigations"]),
 			hstack(h, { align: "start", wrap: true, as: "header", className: "gap-x-6 gap-y-3" }, [
 				spaced(h, { space: "1", fill: true }, [
 					hstack(h, { gap: "3", align: "baseline", wrap: true }, [
-						pageTitle(h, { className: "min-w-0 whitespace-normal text-foreground" }, [HUB_TITLE]),
+						pageTitle(h, { className: "min-w-0 whitespace-normal" }, [HUB_TITLE]),
 					]),
 					h.p(
 						[h.Class("max-w-2xl text-sm text-muted-foreground")],
@@ -573,9 +576,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		return h.div(
 			[h.Class("contents")],
 			[
-				vstack(
+				dividedList(
 					h,
-					{ as: "ul", attributes: [h.OnMount(MountInvestigationRows())] },
+					{ as: "ul", bordered: false, attributes: [h.OnMount(MountInvestigationRows())] },
 					Arr.map(visible, (investigation, index) =>
 						row(h, investigation, model.nowMs, timeZone, model.focusedIndex === index),
 					),
@@ -599,9 +602,9 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			],
 		)
 	}
-	// A failed load shows the error block bare: inside the panel it would double the border.
+	// A failed load shows the error block bare: inside the box it would double the border.
 	const isFailed = AsyncData.isFailure(model.firstPage.data) || AsyncData.hasError(model.firstPage.data)
-	const filters = (isFramed: boolean) =>
+	const filters = () =>
 		toolbar(
 			h,
 			model,
@@ -609,12 +612,12 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			visible,
 			hasMore,
 			AsyncData.hasData(model.firstPage.data) && !AsyncData.hasError(model.firstPage.data),
-			isFramed,
 		)
 	return dashboardPage(
 		h,
 		{
 			title: "Investigations",
+			description: "AI runs that read your telemetry to find the cause of an alert or error.",
 			sticky: h.div(
 				[h.Class("contents")],
 				[
@@ -629,9 +632,10 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			),
 		},
 		[
-			isFailed
-				? h.div([h.Class("shrink-0")], [filters(false), body])
-				: panel(h, { className: "shrink-0" }, [filters(true), body]),
+			h.div(
+				[h.Class("shrink-0")],
+				[filters(), isFailed ? body : borderedBox(h, { overflow: "hidden" }, [body])],
+			),
 		],
 	)
 })

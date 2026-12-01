@@ -111,7 +111,7 @@ const templateRow = (
 const filteredEmpty = (h: H, query: string): Html =>
 	filteredEmptyState(h, {
 		noun: "templates",
-		title: `No template matches “${Str.trim(query)}”`,
+		title: `No templates match "${Str.trim(query)}"`,
 		description: "Try a shorter term. Or start blank and add the widgets you want.",
 		icon: icon(h, "MagnifierIcon", { size: 16 }),
 		onClear: Message.ChangedSearchDraft({ value: "" }),

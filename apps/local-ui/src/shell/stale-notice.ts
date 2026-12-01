@@ -80,9 +80,9 @@ export const staleNotice = <M>(h: HtmlBuilder<M>, notice: Notice, onRetry: M): H
 								button(
 									h,
 									{
+										shape: "pill",
 										variant: "ghost",
 										size: "xs",
-										className: "rounded-full",
 										attributes: [h.OnClick(onRetry)],
 									},
 									["Try again"],

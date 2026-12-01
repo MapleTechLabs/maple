@@ -59,7 +59,6 @@ const summaryView = (h: H, summary: GcpStripSummary): ReadonlyArray<Html> => [
 						size: "sm",
 						tone: "foreground",
 						weight: "semibold",
-						mono: true,
 						numeric: true,
 					}),
 					summary.alert === true && "text-severity-error",
@@ -180,8 +179,7 @@ export const workloadCharts = (
 							},
 						}),
 					),
-					tone: "inherit",
-					className: "text-foreground-subtle hover:text-foreground active:text-foreground",
+					tone: "muted",
 					attributes: [
 						h.AriaLabel(`Open ${metric.name} in the metrics explorer`),
 						h.Title(`Open ${metric.name} in the metrics explorer`),

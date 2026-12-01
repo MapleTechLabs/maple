@@ -643,30 +643,32 @@ const checkpointRefreshLoop = (
 	Effect.gen(function* () {
 		let lastTakenAtMs = Option.getOrUndefined(initialTakenAtMs)
 		const statusUrl = serverUrl(target.host, target.port)
-		while (true) {
-			const backoff = yield* checkpointRefreshBackoff(target.dataDir, interval)
-			const note = formatCheckpointRefreshBackoff(
-				backoff,
-				mapleCommand(
-					"checkpoint",
-					commandScope({ dataDir: target.dataDir, port: target.port, host: target.host }),
-				),
-			)
-			if (note !== null) yield* Effect.sync(() => process.stderr.write(dim(`◌ ${note}\n`)))
-			yield* Effect.sleep(backoff.delay)
-			if (lastTakenAtMs !== undefined) {
-				const status = yield* fetchLocalStatus(statusUrl, "5 seconds")
-				if (!storeChangedSince(Option.getOrUndefined(status), lastTakenAtMs)) {
-					debugLog(
-						"checkpoint refresh skipped",
-						"nothing ingested or deleted since the last checkpoint",
-					)
-					continue
+		return yield* Effect.forever(
+			Effect.gen(function* () {
+				const backoff = yield* checkpointRefreshBackoff(target.dataDir, interval)
+				const note = formatCheckpointRefreshBackoff(
+					backoff,
+					mapleCommand(
+						"checkpoint",
+						commandScope({ dataDir: target.dataDir, port: target.port, host: target.host }),
+					),
+				)
+				if (note !== null) yield* Effect.sync(() => process.stderr.write(dim(`◌ ${note}\n`)))
+				yield* Effect.sleep(backoff.delay)
+				if (lastTakenAtMs !== undefined) {
+					const status = yield* fetchLocalStatus(statusUrl, "5 seconds")
+					if (!storeChangedSince(Option.getOrUndefined(status), lastTakenAtMs)) {
+						debugLog(
+							"checkpoint refresh skipped",
+							"nothing ingested or deleted since the last checkpoint",
+						)
+						return
+					}
 				}
-			}
-			const startedAt = yield* Clock.currentTimeMillis
-			if (yield* takeCheckpointQuietly(target, "refresh")) lastTakenAtMs = startedAt
-		}
+				const startedAt = yield* Clock.currentTimeMillis
+				if (yield* takeCheckpointQuietly(target, "refresh")) lastTakenAtMs = startedAt
+			}),
+		)
 	})
 
 const fileSize = (path: string): number =>
@@ -791,41 +793,50 @@ const startDetached = (options: DetachedStart) =>
 		// One span for the whole readiness wait, never one per probe.
 		const readiness = yield* Effect.gen(function* () {
 			const startedAt = yield* Clock.currentTimeMillis
-			let noticed = false
-			for (
-				let attempt = 1;
-				(yield* Clock.currentTimeMillis) - startedAt < BACKGROUND_READY_TIMEOUT_MS;
-				attempt++
-			) {
-				yield* Effect.sleep(`${BACKGROUND_READY_POLL_MS} millis`)
-				if (!childRunning()) {
-					yield* Effect.annotateCurrentSpan({
-						"maple.server.probe_attempt": attempt,
-						"maple.server.exited_early": true,
-					})
-					return { kind: "exited" } satisfies ChildReadiness
-				}
-				const status = yield* fetchLocalStatus(probeAddr)
-				// Fallback for a server without `/local/status`: the discovery file
-				// is only written once the child is listening.
-				const discovery: Option.Option<ServerDiscovery> = Option.isSome(status)
-					? Option.none()
-					: yield* readDiscovery(serverDiscoveryPath(options.dataDir))
-				if (
-					(Option.isSome(status) && status.value.pid === child.pid) ||
-					(Option.isSome(discovery) && discovery.value.pid === child.pid)
-				) {
-					yield* Effect.annotateCurrentSpan({ "maple.server.probe_attempt": attempt })
-					return { kind: "ready" } satisfies ChildReadiness
-				}
-				if (!noticed && (yield* Clock.currentTimeMillis) - startedAt > BACKGROUND_SLOW_NOTICE_MS) {
-					noticed = true
-					yield* Effect.sync(() =>
-						process.stderr.write(dim("◌ still opening the store (large stores take longer)…\n")),
-					)
-				}
-			}
-			return { kind: "timeout" } satisfies ChildReadiness
+			// Recursion depth is bounded by the readiness timeout over the poll interval.
+			const probe = (
+				attempt: number,
+				noticed: boolean,
+			): Effect.Effect<ChildReadiness, never, HttpClient.HttpClient> =>
+				Effect.gen(function* () {
+					if ((yield* Clock.currentTimeMillis) - startedAt >= BACKGROUND_READY_TIMEOUT_MS) {
+						return { kind: "timeout" } satisfies ChildReadiness
+					}
+					yield* Effect.sleep(`${BACKGROUND_READY_POLL_MS} millis`)
+					if (!childRunning()) {
+						yield* Effect.annotateCurrentSpan({
+							"maple.server.probe_attempt": attempt,
+							"maple.server.exited_early": true,
+						})
+						return { kind: "exited" } satisfies ChildReadiness
+					}
+					const status = yield* fetchLocalStatus(probeAddr)
+					// Fallback for a server without `/local/status`: the discovery file
+					// is only written once the child is listening.
+					const discovery: Option.Option<ServerDiscovery> = Option.isSome(status)
+						? Option.none()
+						: yield* readDiscovery(serverDiscoveryPath(options.dataDir))
+					if (
+						(Option.isSome(status) && status.value.pid === child.pid) ||
+						(Option.isSome(discovery) && discovery.value.pid === child.pid)
+					) {
+						yield* Effect.annotateCurrentSpan({ "maple.server.probe_attempt": attempt })
+						return { kind: "ready" } satisfies ChildReadiness
+					}
+					if (
+						!noticed &&
+						(yield* Clock.currentTimeMillis) - startedAt > BACKGROUND_SLOW_NOTICE_MS
+					) {
+						yield* Effect.sync(() =>
+							process.stderr.write(
+								dim("◌ still opening the store (large stores take longer)…\n"),
+							),
+						)
+						return yield* probe(attempt + 1, true)
+					}
+					return yield* probe(attempt + 1, noticed)
+				})
+			return yield* probe(1, false)
 		}).pipe(Effect.withSpan("server.wait_ready", { attributes: { "server.address": probeAddr } }))
 
 		if (readiness.kind === "exited") {
@@ -1374,11 +1385,13 @@ const statusConfirmsPid = (
 			...(Option.isSome(discovery) && discovery.value.pid === pid ? [discovery.value.url] : []),
 			serverProbeUrl(probeHost, scope.port ?? DEFAULT_LOCAL_PORT),
 		]
-		for (const url of urls) {
-			const status = yield* fetchLocalStatus(url, "1 second")
-			if (Option.isSome(status) && status.value.pid === pid) return true
-		}
-		return false
+		const match = yield* Effect.findFirst(urls, (url) =>
+			Effect.map(
+				fetchLocalStatus(url, "1 second"),
+				(status) => Option.isSome(status) && status.value.pid === pid,
+			),
+		)
+		return Option.isSome(match)
 	})
 
 export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
@@ -1441,37 +1454,49 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 				),
 			)
 
-			let waitingNoted = checkpointRunning
-			// The ordinary budget restarts once a running checkpoint releases the lock.
-			let deadline = STOP_TIMEOUT_MS
-			for (let elapsed = 0; signalled; elapsed += STOP_POLL_MS) {
-				yield* Effect.sleep(`${STOP_POLL_MS} millis`)
-				if (!isProcessAlive(pid)) break
-				// One dot per half-second regardless of the poll rate.
-				if (elapsed % 500 === 0) yield* Effect.sync(() => process.stderr.write(dim(".")))
-				const busy = maintenanceInProgress(dataDir)
-				if (busy) deadline = elapsed + STOP_TIMEOUT_MS
-				if (busy && !waitingNoted) {
-					waitingNoted = true
-					yield* Effect.sync(() =>
-						process.stderr.write(
-							dim("\n◌ a checkpoint is in progress, waiting for it to finish"),
-						),
-					)
-				}
-				if (elapsed >= Math.min(deadline, STOP_CHECKPOINT_TIMEOUT_MS)) {
-					yield* Effect.sync(() => process.stderr.write("\n"))
-					return yield* new ServerStopTimeoutError({
-						pid,
-						timeoutMs: busy ? STOP_CHECKPOINT_TIMEOUT_MS : STOP_TIMEOUT_MS,
-						message: busy
-							? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
-								`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
-							: `maple did not stop within ${STOP_TIMEOUT_MS / 1000}s. As a last resort, ` +
-								`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,
-					})
-				}
+			interface StopWait {
+				readonly elapsed: number
+				readonly deadline: number
+				readonly waitingNoted: boolean
 			}
+			// Tail recursion through flatMap keeps a long checkpoint wait stack-flat.
+			const waitForExit = (wait: StopWait): Effect.Effect<void, ServerStopTimeoutError> =>
+				Effect.gen(function* () {
+					const { elapsed } = wait
+					yield* Effect.sleep(`${STOP_POLL_MS} millis`)
+					if (!isProcessAlive(pid)) return Option.none<StopWait>()
+					// One dot per half-second regardless of the poll rate.
+					if (elapsed % 500 === 0) yield* Effect.sync(() => process.stderr.write(dim(".")))
+					const busy = maintenanceInProgress(dataDir)
+					// The ordinary budget restarts once a running checkpoint releases the lock.
+					const deadline = busy ? elapsed + STOP_TIMEOUT_MS : wait.deadline
+					if (busy && !wait.waitingNoted) {
+						yield* Effect.sync(() =>
+							process.stderr.write(
+								dim("\n◌ a checkpoint is in progress, waiting for it to finish"),
+							),
+						)
+					}
+					if (elapsed >= Math.min(deadline, STOP_CHECKPOINT_TIMEOUT_MS)) {
+						yield* Effect.sync(() => process.stderr.write("\n"))
+						return yield* new ServerStopTimeoutError({
+							pid,
+							timeoutMs: busy ? STOP_CHECKPOINT_TIMEOUT_MS : STOP_TIMEOUT_MS,
+							message: busy
+								? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
+									`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
+								: `maple did not stop within ${STOP_TIMEOUT_MS / 1000}s. As a last resort, ` +
+									`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,
+						})
+					}
+					return Option.some({
+						elapsed: elapsed + STOP_POLL_MS,
+						deadline,
+						waitingNoted: wait.waitingNoted || busy,
+					})
+				}).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: waitForExit })))
+			if (signalled)
+				yield* waitForExit({ elapsed: 0, deadline: STOP_TIMEOUT_MS, waitingNoted: checkpointRunning })
 
 			const current = yield* readPidSnapshot(pidPath)
 			if (Option.isSome(current) && current.value.pid === pid)

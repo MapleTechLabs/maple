@@ -66,9 +66,13 @@ describe("productEventsPathsQuery", () => {
 		expect(sql).toContain("arrayFirstIndex(x -> x.4 = 1, arrayReverse(evs))")
 	})
 
-	it("reads product_events twice: once for the anchor, once for the hops", () => {
+	// An org-scoped warehouse token resolves a CTE only at the level that declares it,
+	// and the hop rows are read from inside join subqueries: a CTE there was a 409.
+	it("declares no CTE, so an org-scoped token can resolve every read", () => {
 		const { sql } = compileUnsafe(Result.getOrThrow(productEventsPathsQuery(base)), params)
-		expect(Arr.fromIterable(Str.matchAll(/FROM product_events AS e/g)(sql)).length).toBe(2)
+		expect(sql).not.toMatch(/\bWITH\s+\w+\s+AS\s*\(/i)
+		// The anchor and the hop rows, in each of the three reads of the sequence.
+		expect(Arr.fromIterable(Str.matchAll(/FROM product_events AS e/g)(sql)).length).toBe(6)
 	})
 
 	it("names page views by path and applies include / exclude before sequencing", () => {

@@ -4,14 +4,14 @@ import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { Array as Arr, Option, Result } from "effect"
 import { AsyncData, Command } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
-import { requestKey } from "@maple/views/data/request-key"
+import { encodeJson, requestKey } from "@maple/views/data/request-key"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
 import type { Resources } from "../../../platform/resources"
 import { AppRoute, hrefOf } from "../../../route"
 import * as FilterSections from "@maple/views/ui/filters/filter-sections"
 import { type PageContext, PageOutMessage, type PageReturn, pickCommands } from "../../contract"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { routeWindowStep, snapModeOf } from "../../kit/route-window"
+import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import {
@@ -41,8 +41,8 @@ import {
 import { Message } from "./message"
 import type { Model, Pagination, TraceRow } from "./model"
 import { viewsExplorer } from "./saved-views"
-import { durationDraftOf } from "./search-edits"
-import { appendedPage, fetchingNext, freshLaterPages, pagedRows } from "../../kit/infinite-pages"
+import { durationDraftOf, spanSearchTextOf } from "./search-edits"
+import { appendedPage, fetchingNext, freshLaterPages, pagedRows } from "@maple/views/data/infinite-pages"
 import { listStepOf, steppedFocus } from "../../kit/list-keys"
 
 type Return = PageReturn<Model, Message>
@@ -216,6 +216,11 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 		savedViews: SavedViews.init("traces-views"),
 		durationDraft: durationDraftOf(route.search),
 		durationDraftVersion: 0,
+		spanSearch: {
+			text: spanSearchTextOf(route.search),
+			sentHref: null,
+			version: 0,
+		},
 		refreshVersion: 0,
 		isReloading: false,
 		focusedIndex: null,
@@ -265,6 +270,25 @@ export const preload = (route: { readonly search: Search }, context: PageContext
 	return pickCommands(requestAll(model, context, window, "Load"), [FetchFacets.name])
 }
 
+const spanFilterOf = (search: Search) =>
+	encodeJson([search.spanNames ?? [], search.spanNameMatchMode ?? null])
+
+/**
+ * A route change that leaves the root span filter alone keeps the box, and its pending pause then
+ * applies over the new search. The box's own URL arriving keeps text typed since. Anything else
+ * (a rail pick, a removed chip, a saved view) shows the URL's text and cancels the pause.
+ */
+const syncedSpanSearch = (
+	current: Model["spanSearch"],
+	previous: Search,
+	route: Search,
+): Model["spanSearch"] => {
+	const href = searchHref(route)
+	if (current.sentHref === href) return { ...current, sentHref: null }
+	if (spanFilterOf(route) === spanFilterOf(previous)) return current
+	return { text: spanSearchTextOf(route), version: current.version + 1, sentHref: null }
+}
+
 const routed = (model: Model, route: { readonly search: Search }, context: PageContext): Return => {
 	if (searchHref(model.search) === searchHref(route.search)) return { model }
 	if (searchHref(listSearchOf(model.search)) === searchHref(listSearchOf(route.search)))
@@ -276,6 +300,7 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 		...model,
 		search: route.search,
 		durationDraft: isSameDuration ? model.durationDraft : durationDraftOf(route.search),
+		spanSearch: syncedSpanSearch(model.spanSearch, model.search, route.search),
 	}
 	const resolve = (): Return => ({
 		model: next,
@@ -289,15 +314,12 @@ const routed = (model: Model, route: { readonly search: Search }, context: PageC
 }
 
 /** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
-export const contextChanged = (model: Model, context: PageContext): Return => {
-	if (model.window === null) return { model }
-	if (model.windowZone !== null && model.windowZone !== context.timeZone)
-		return {
-			model,
-			commands: [resolveCommand(model, context, model.refreshVersion === 0 ? "Load" : "Refresh")],
-		}
-	return requestAll(model, context, model.window, "Load")
-}
+export const contextChanged = (model: Model, context: PageContext): Return =>
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => requestAll(model, context, window, "Load"),
+	})
 
 const lift = <A>(
 	model: Model,

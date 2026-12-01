@@ -163,7 +163,7 @@ const cells = (h: H, row: Row, spec: MeasureSpec, isSelected: boolean): Readonly
 		[
 			h.Class(
 				cn(
-					"w-32 text-right font-mono text-xs tabular-nums text-foreground-soft",
+					"w-32 text-right text-xs tabular-nums text-foreground-soft",
 					row.hasValue && spec.className?.(row.value),
 				),
 			),
@@ -188,7 +188,7 @@ export const breakdownPanel = (h: H, inputs: BreakdownInputs): Html => {
 	const { rows, total, max } = rowsOf(inputs.candidates, spec)
 	const sortRows = Arr.map(rows, toSortRow)
 	const sorted = sortRowsByField(sortRows, inputs.sort, (row) => !row.isOther && row.production)
-	return panel(h, { className: "border-border-subtle" }, [
+	return panel(h, { edge: "subtle" }, [
 		panelHeader(h, {
 			title: "Branches",
 			className: "border-border-subtle px-3 py-2",
@@ -269,7 +269,7 @@ export const breakdownPanel = (h: H, inputs: BreakdownInputs): Html => {
 }
 
 export const breakdownLoading = (h: H): Html =>
-	panel(h, { className: "border-border-subtle" }, [
+	panel(h, { edge: "subtle" }, [
 		panelHeader(h, { className: "border-border-subtle px-3 py-2", children: [skeleton(h, "h-4 w-56")] }),
 		skeletonList(h, { rows: 5, rowClassName: "h-4", gap: "2", className: "p-3" }),
 	])

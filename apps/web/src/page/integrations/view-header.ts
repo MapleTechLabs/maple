@@ -1,8 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
 import { icon } from "@maple/views/ui/icon"
-import { iconButton } from "@maple/views/ui/icon-button"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailTitle } from "../kit/detail-header"
 import { statusDot } from "@maple/views/ui/status-dot"
 import type { CatalogEntry } from "./catalog"
 import { cardStatusOf, HEALTH_TONE, lastSyncText, overviewOf } from "./derive"
@@ -11,7 +10,7 @@ import { Message } from "./message"
 import type { Model } from "./model"
 import { entryPlate } from "./view-entry"
 import { typography, typographyClass } from "@maple/views/ui/typography"
-import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
+import { hstack, hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
 
 type H = HtmlBuilder<Message>
@@ -49,62 +48,57 @@ export const integrationHeader = (
 		" · ",
 	)
 	return hstack(h, { wrap: true, className: "gap-x-3 gap-y-2" }, [
-		iconButton(
-			h,
-			{
-				label: "Back to integrations",
-				attributes: [h.OnClick(Message.ClickedIntegration({ integration: null }))],
-			},
-			[icon(h, "ArrowLeftIcon")],
-		),
-		entryPlate(h, entry, { size: 18, plateClassName: "size-9 rounded-lg" }),
-		vstack(h, { gap: "0.5", shrink: true, grow: true }, [
-			hstack(h, { gap: "2", shrink: true }, [
-				pageTitle(h, { title: entry.name, className: "min-w-0" }, [entry.name]),
-				...(connected === null && status !== null
-					? [badge(h, { variant: status.variant }, [status.label])]
-					: []),
-			]),
-			...(connected !== null && slots.statusLine !== undefined
-				? [slots.statusLine]
-				: connected !== null && statusLine !== ""
-					? [
-							hstack(h, { gap: "1.5" }, [
-								statusDot(h, { tone: HEALTH_TONE[connected.health] }),
-								typography(
-									h,
-									{
-										size: "xs",
-										tone: "muted",
-										truncate: true,
-										attributes: [h.Title(statusLine)],
-									},
-									[
-										Arr.join(statusParts, " · "),
-										...(lastSync === null
-											? []
-											: [
-													statusParts.length === 0 ? "" : " · ",
-													relativeTime(h, {
-														value: lastSync.at,
-														nowMs: model.nowMs,
-														timeZone,
-														prefix: lastSync.verb,
-													}),
-												]),
-									],
-								),
-							]),
-						]
-					: []),
-		]),
+		detailTitle(h, {
+			kind: ["Integration"],
+			leading: entryPlate(h, entry, { size: 18, plateClassName: "size-9 rounded-lg" }),
+			title: [entry.name],
+			adornment:
+				connected === null && status !== null
+					? badge(h, { variant: status.variant }, [status.label])
+					: undefined,
+			meta:
+				connected !== null && slots.statusLine !== undefined
+					? [slots.statusLine]
+					: connected !== null && statusLine !== ""
+						? [
+								hstack(h, { gap: "1.5" }, [
+									statusDot(h, { tone: HEALTH_TONE[connected.health] }),
+									typography(
+										h,
+										{
+											size: "xs",
+											tone: "muted",
+											truncate: true,
+											attributes: [h.Title(statusLine)],
+										},
+										[
+											Arr.join(statusParts, " · "),
+											...(lastSync === null
+												? []
+												: [
+														statusParts.length === 0 ? "" : " · ",
+														relativeTime(h, {
+															value: lastSync.at,
+															nowMs: model.nowMs,
+															timeZone,
+															prefix: lastSync.verb,
+														}),
+													]),
+										],
+									),
+								]),
+							]
+						: [],
+		}),
 		hstack(
 			h,
 			{
 				gap: "3",
 				align: "center",
 				justify: "end",
-				className: "ml-auto shrink-0 basis-full sm:basis-auto",
+				// A phone wraps the buttons rather than push the last one off screen.
+				wrap: true,
+				className: "ml-auto min-w-0 basis-full gap-y-2 sm:shrink-0 sm:basis-auto",
 			},
 			[
 				...(entry.docsUrl !== undefined

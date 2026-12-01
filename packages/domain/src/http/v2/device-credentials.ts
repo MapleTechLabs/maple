@@ -127,7 +127,7 @@ export const V2DeviceCredential = Schema.Struct({
 		}),
 	],
 })
-export type V2DeviceCredential = Schema.Schema.Type<typeof V2DeviceCredential>
+export type V2DeviceCredential = typeof V2DeviceCredential.Type
 
 export const V2DeviceCredentialDeleteResponse = Schema.Struct({
 	object: Schema.Literal("device_credential"),

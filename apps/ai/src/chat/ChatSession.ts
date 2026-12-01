@@ -34,7 +34,17 @@
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { Effect, FileSystem, Layer, Option, Path, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	Effect,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Schedule,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+} from "effect"
 import {
 	ChatTurnOrigin as ChatTurnOriginSchema,
 	ChatTurnTenant,
@@ -150,7 +160,8 @@ const frameChatEvent = (event: ChatEvent): string => `id: ${event.seq}\ndata: ${
 const RETRY_HINT = "retry: 1000\n\n"
 
 /**
- * How long a claimed turn may go without finishing before the claim is treated as abandoned.
+ * How long a claimed turn may go unrefreshed before the claim is treated as abandoned. The
+ * heartbeat refreshes a turn this activation still runs, so only a claim with no fiber ages out.
  *
  * Without this, any way of losing the turn — isolate eviction, an unhandled defect, a deploy
  * mid-stream — leaves `running = 1` forever: `beginTurn` returns `undefined`, the route 409s every
@@ -169,6 +180,8 @@ const CHAT_TURN_FAILED = "Maple couldn't complete this response."
  * for 15 minutes per operation, shorter than {@link TURN_STALE_MS}; the alarm covers the rest.
  */
 const TURN_HEARTBEAT_MS = 30 * 1000
+/** Retries of a failed `setAlarm` before the heartbeat is logged as unarmed. */
+const HEARTBEAT_ARM_RETRIES = 3
 
 /**
  * How many times an evicted turn is started again before it is given up.
@@ -210,6 +223,7 @@ type SlotChange =
 	| { readonly _tag: "End"; readonly messageId: string; readonly ending: TurnEnding }
 	| { readonly _tag: "Abort"; readonly reason: ChatAbortReason }
 	| { readonly _tag: "Expire" }
+	| { readonly _tag: "Refresh"; readonly messageId: string }
 	| {
 			readonly _tag: "Resume"
 			readonly from: string
@@ -243,7 +257,7 @@ const encodeTurnInput = Schema.encodeSync(Schema.fromJsonString(TurnInput))
  * against a second report; a person's chat turn is theirs to retry, and an investigation already
  * has its own abandoned-run sweep.
  */
-const resumable = (input: TurnInput): boolean =>
+const resumable = (input: Pick<TurnInput, "sessionId" | "origin">): boolean =>
 	input.origin.kind === "autonomous" && chatSessionKind(input.sessionId).mode === "pr-review"
 
 /**
@@ -415,6 +429,12 @@ export class ChatSession {
 				this.release(slot.messageId, TURN_ABANDONED, "stale")
 				return true
 			}
+			case "Refresh": {
+				// The heartbeat of a turn this activation still runs: it is alive, however long it takes.
+				if (slot._tag === "Idle" || slot.messageId !== change.messageId) return false
+				this.sql.exec("UPDATE session SET running_since = ? WHERE id = 1", Date.now())
+				return true
+			}
 			case "Resume": {
 				if (slot._tag !== "Held" || slot.messageId !== change.from) return false
 				this.append({
@@ -584,7 +604,7 @@ export class ChatSession {
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
 		if (Option.isNone(origin)) return undefined
-		this.transition({ _tag: "Expire" })
+		this.expireStale({ sessionId: input.sessionId, origin: origin.value })
 		const cursor = this.cursor()
 		// The assistant's message needs an id of its OWN. Reusing the user's meant `history()` found
 		// the user message when opening the assistant one, so every text delta was appended to the
@@ -753,7 +773,8 @@ export class ChatSession {
 	}
 
 	/**
-	 * The heartbeat. Re-arms while this activation runs the turn that holds the slot.
+	 * The heartbeat. Re-arms while this activation runs the turn that holds the slot, and refreshes
+	 * its start time, so only a claim no live fiber backs can go stale.
 	 *
 	 * A stale claim is expired. A slot held by a turn this activation is not running means the
 	 * object was evicted mid-turn (a deploy, or eviction before the heartbeat existed): the fiber is
@@ -761,15 +782,17 @@ export class ChatSession {
 	 */
 	alarm(): void {
 		if (this.erased) return
+		const live = this.liveTurn?.messageId
+		if (live !== undefined && this.transition({ _tag: "Refresh", messageId: live })) {
+			return this.armHeartbeat()
+		}
 		const slot = this.slot()
 		switch (slot._tag) {
 			case "Idle":
 				return
 			case "Stale":
-				this.transition({ _tag: "Expire" })
-				return
+				return this.expireStale()
 			case "Held":
-				if (this.liveTurn?.messageId === slot.messageId) return this.armHeartbeat()
 				return this.recoverEvictedTurn(slot.messageId)
 		}
 	}
@@ -815,21 +838,42 @@ export class ChatSession {
 			return
 		}
 		if (!this.endTurn(messageId, TURN_FAILED)) return
-		if (Option.isSome(turn) && settlesWhenAbandoned(turn.value)) {
-			const input = {
-				...this.turnRunInput(messageId, turn.value),
-				abandoned: { attempts: Math.min(resumes, MAX_TURN_RESUMES) + 1, fileFindings: false },
-			}
-			this.ctx.waitUntil(
-				Effect.runPromise(
-					attempt("Failed to record an abandoned turn", () => this.runner(input)).pipe(
-						Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
-							Effect.logError("[chat.turn] Failed to record an abandoned turn", error.cause),
-						),
+		if (Option.isSome(turn)) this.settleAbandoned(messageId, turn.value, resumes)
+	}
+
+	/**
+	 * Release a stale claim. Its fiber is as gone as an evicted one's, so a review or reply it held
+	 * is settled the same way; else the row stays `running` and its check run in progress.
+	 */
+	private expireStale(next?: Pick<TurnInput, "sessionId" | "origin">): void {
+		const row = this.sessionRow()
+		if (!this.transition({ _tag: "Expire" })) return
+		const messageId = row.running_message_id
+		if (messageId === null || row.running_input === null) return
+		const turn = decodeTurnInput(row.running_input)
+		if (Option.isNone(turn)) return
+		// A new review kickoff on this session serves the same (possibly requeued) row and settles it
+		// itself; failing it here would fail the new attempt.
+		if (next !== undefined && resumable(turn.value) && resumable(next)) return
+		this.settleAbandoned(messageId, turn.value, row.running_resumes ?? 0)
+	}
+
+	/** Run a released turn once more, only to settle the rows nothing else would move off `running`. */
+	private settleAbandoned(messageId: string, turn: TurnInput, resumes: number): void {
+		if (!settlesWhenAbandoned(turn)) return
+		const input = {
+			...this.turnRunInput(messageId, turn),
+			abandoned: { attempts: Math.min(resumes, MAX_TURN_RESUMES) + 1, fileFindings: false },
+		}
+		this.ctx.waitUntil(
+			Effect.runPromise(
+				attempt("Failed to record an abandoned turn", () => this.runner(input)).pipe(
+					Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
+						Effect.logError("[chat.turn] Failed to record an abandoned turn", error.cause),
 					),
 				),
-			)
-		}
+			),
+		)
 	}
 
 	private turnRunInput(messageId: string, turn: TurnInput): RunChatSessionTurnInput {
@@ -867,10 +911,17 @@ export class ChatSession {
 
 	private armHeartbeat(): void {
 		const scheduledTime = Date.now() + TURN_HEARTBEAT_MS
+		// Without the alarm an evicted turn is only found once its claim goes stale, so retry and log.
 		this.ctx.waitUntil(
 			Effect.runPromise(
-				Effect.ignore(
-					attempt("Could not arm the heartbeat", () => this.ctx.storage.setAlarm(scheduledTime)),
+				attempt("Could not arm the heartbeat", () => this.ctx.storage.setAlarm(scheduledTime)).pipe(
+					Effect.retry({
+						times: HEARTBEAT_ARM_RETRIES,
+						schedule: Schedule.exponential("100 millis"),
+					}),
+					Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
+						Effect.logError("[chat.turn] Could not arm the heartbeat", error.cause),
+					),
 				),
 			),
 		)
@@ -1036,7 +1087,7 @@ export const makeChatSessionActivation = <SE, SR, R>(
 			)
 			return Effect.gen(function* () {
 				yield* Effect.sync(() => addMissingSessionColumns(state.raw.storage.sql))
-				// An object whose schema cannot be brought current cannot serve a single call.
+				// oxlint-disable-next-line maple/no-effect-or-die -- an object whose schema cannot be brought current cannot serve a single call.
 				yield* schema.apply().pipe(Effect.orDie)
 				return chatSessionRpc(
 					new ChatSession(

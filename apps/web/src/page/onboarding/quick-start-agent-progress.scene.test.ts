@@ -179,12 +179,12 @@ describe("agent run polling", () => {
 	test("after the API says there is no run, polls stop reading until a copy starts one", () => {
 		const missing = AgentHandoff.update(
 			AgentHandoff.init("connect_step"),
-			AgentHandoff.Message.FailedLoadRun({ isMissing: true }),
+			AgentHandoff.Message.SucceededLoadRun({ run: null }),
 		).model
 		expect(AgentHandoff.shouldReadRun(missing)).toBe(false)
 		const flaky = AgentHandoff.update(
 			AgentHandoff.init("connect_step"),
-			AgentHandoff.Message.FailedLoadRun({ isMissing: false }),
+			AgentHandoff.Message.FailedLoadRun(),
 		).model
 		expect(AgentHandoff.shouldReadRun(flaky)).toBe(true)
 	})

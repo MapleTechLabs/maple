@@ -335,6 +335,35 @@ The SDK sends spans in batches, on a 2-second timer. Started inside Angular's zo
 
 `provideMapleTracing()` already runs outside the zone for navigation spans. The router still resumes inside Angular's zone, so change detection works as before.
 
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. The Angular CLI builds with esbuild, not Vite, so use the Maple CLI.
+
+1. Emit hidden source maps in the production build. In `angular.json`, under `architect.build.configurations.production`, set `"sourceMap": { "scripts": true, "hidden": true }`. Hidden maps are written without a `sourceMappingURL` comment.
+2. After the build, add debug ids and upload the maps with the [Maple CLI](/docs/reference/cli) 0.6.0 or later:
+
+    ```bash
+    maple sourcemaps inject dist/acme-web/browser
+    maple sourcemaps upload dist/acme-web/browser --service acme-web
+    ```
+
+3. Delete the `.map` files from `dist/acme-web/browser` before you deploy if you do not want them served.
+4. If the app uses Angular's service worker, regenerate `ngsw.json` after injecting, because `inject` changes the files it lists hashes for: `npx ngsw-config dist/acme-web/browser ngsw-config.json`.
+
+`inject` rewrites the built scripts. With `subresourceIntegrity` on in `angular.json`, the `integrity` hashes in `index.html` no longer match and the browser refuses to load the app. In that case skip `inject` and match by release instead: run only `upload` with `--service` and `--release`, and set `serviceVersion` in `init()` to the same release.
+
+`upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI: the token is an API key with the **Source maps** write scope, from **Settings → Keys**. Set `--service` to the `serviceName` you pass to `init()`. Matching by debug id needs `@maple-dev/browser` 0.17.0 or later. Replace `acme-web` in the path with your project's name. The [Source maps](/docs/errors/source-maps#upload-with-the-cli) page has every flag.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that `src/main.ts` imports `./maple` on its first line. With `@angular/ssr`, the browser runs only `main.ts`, not `main.server.ts`.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
+
 ## Next steps
 
 - [Browser SDK reference](/docs/session-replay/browser-sdk): sampling, privacy, logs, Web Vitals and every `init()` option.

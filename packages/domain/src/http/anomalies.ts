@@ -87,7 +87,7 @@ export const AnomalyTimeseriesUnit = Schema.Literals([
 	identifier: "@maple/AnomalyTimeseriesUnit",
 	title: "Anomaly Timeseries Unit",
 })
-export type AnomalyTimeseriesUnit = Schema.Schema.Type<typeof AnomalyTimeseriesUnit>
+export type AnomalyTimeseriesUnit = typeof AnomalyTimeseriesUnit.Type
 
 export class AnomalyTimeseriesBucket extends Schema.Class<AnomalyTimeseriesBucket>("AnomalyTimeseriesBucket")(
 	{

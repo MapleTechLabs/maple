@@ -2,6 +2,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { type IconOptions, iconNode } from "./icon-node"
 import { ICON_DEFAULT_SIZES, ICON_TREES, type IconName } from "./icons.generated"
 
+// `icon`: a generated Nucleo icon by name, with its size, class and colour.
+
 export type { IconOptions } from "./icon-node"
 export type { IconName } from "./icons.generated"
 

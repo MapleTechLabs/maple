@@ -1,5 +1,6 @@
 import type { AiCardGate } from "@maple/domain/billing"
 import { aiCardAction } from "../../kit/billing/ai-card-gate"
+import { listEmpty } from "../../kit/list-empty"
 import type { SecurityAuditRun, SecurityAuditRunDetail, SecurityAuditTarget } from "@maple/domain/http"
 import { AsyncData } from "foldkit"
 import { countLabel } from "@maple/ui/lib/format"
@@ -126,7 +127,7 @@ const findingsCell = (
 					align: "center",
 					inline: true,
 					as: "span",
-					className: typographyClass({ mono: true, size: "xs", numeric: true }),
+					className: typographyClass({ size: "xs", numeric: true }),
 					attributes: [h.Key(bucket)],
 				},
 				[bucketDot(h, bucket), String(buckets[bucket])],
@@ -146,11 +147,9 @@ const coverageCell = (h: H, run: SecurityAuditRun, detail: SecurityAuditRunDetai
 			className: "w-10",
 			label: `${closed} of ${total} units closed`,
 		}),
-		typography(
-			h,
-			{ size: "xs", tone: "muted", mono: true, numeric: true, className: "whitespace-nowrap" },
-			[`${closed} / ${total}`],
-		),
+		typography(h, { size: "xs", tone: "muted", numeric: true, className: "whitespace-nowrap" }, [
+			`${closed} / ${total}`,
+		]),
 	])
 }
 
@@ -216,7 +215,7 @@ const runRow = (
 			tableCell(
 				h,
 				[formatUsd(runTotalUsd(run))],
-				cn(typographyClass({ mono: true, numeric: true, className: "text-right" }), WIDE_COLUMN),
+				cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 			),
 			tableCell(
 				h,
@@ -298,13 +297,11 @@ export const startRunAction = (h: H, model: Model, aiCardGate: AiCardGate | unde
 
 /** No target yet: the way to add one, or to the overview for a member who cannot. */
 const noTargets = (h: H, model: Model): Html =>
-	empty(
-		h,
-		[
-			emptyHeader(h, [
-				emptyTitle(h, ["No runs yet"]),
-				emptyDescription(h, ["Add a target, then start its first run."]),
-			]),
+	listEmpty(h, {
+		icon: "ShieldIcon",
+		title: "No runs yet",
+		description: ["Add a target, then start its first run."],
+		actions: [
 			gatedControl(h, model, "security_audit:run", (isDisabled) =>
 				button(h, { size: "sm", isDisabled, attributes: [h.OnClick(Message.ClickedAddTarget())] }, [
 					icon(h, "PlusIcon"),
@@ -312,8 +309,8 @@ const noTargets = (h: H, model: Model): Html =>
 				]),
 			),
 		],
-		emptyFrameClass("dashed"),
-	)
+		frame: "dashed",
+	})
 
 export const runsBody = (h: H, model: Model, timeZone: string): ReadonlyArray<Html> => {
 	// A failed load drops the table frame and draws the same error block as Overview and Findings.

@@ -35,12 +35,10 @@ const progressChip = (h: H, completed: number, total: number): Html =>
 		h,
 		{
 			pill: true,
-			size: "xs",
+			size: "dense",
 			mono: true,
-			className: cn(
-				"text-2xs font-semibold sm:text-2xs",
-				completed === total ? "bg-primary text-primary-foreground" : "bg-primary-a2 text-primary",
-			),
+			variant: completed === total ? "default" : "live",
+			weight: "semibold",
 		},
 		[String(completed), "/", String(total)],
 	)
@@ -86,7 +84,8 @@ const rewardCallout = (h: H, checklist: V2OnboardingChecklist): Html =>
 					h,
 					{
 						label: "Got it",
-						className: "-mt-1 shrink-0 text-muted-foreground",
+						variant: "ghost-muted",
+						className: "-mt-1 shrink-0",
 						attributes: [h.OnClick(Message.ClickedGotIt())],
 					},
 					[icon(h, "XmarkIcon")],
@@ -199,8 +198,8 @@ export const checklistPanel = (h: H, model: Model, checklist: V2OnboardingCheckl
 						meter(h, {
 							value: progress,
 							minVisible: 0,
-							className: "bg-primary-a2",
-							fillClassName: "bg-primary",
+							tone: "live",
+							track: "tone",
 						}),
 					],
 				),
@@ -258,7 +257,7 @@ export const view = Submodel.defineView<Model, Message>((model, h) => {
 									icon(h, "StarIcon", { className: "text-primary" }),
 									isClaimable || deadlineMs === null
 										? h.span([], ["Claim ", credits(checklist), " credits"])
-										: typography(h, { mono: true, numeric: true }, [
+										: typography(h, { numeric: true }, [
 												formatCountdown(deadlineMs - model.nowMs, {
 													fixedHours: true,
 												}),
@@ -313,7 +312,7 @@ const panelFooter = (
 				]
 			: [typography(h, { tone: "muted" }, ["All done. Ask an org admin to claim the credits."])]
 	return [
-		typography(h, { tone: "muted", mono: true, numeric: true }, [
+		typography(h, { tone: "muted", numeric: true }, [
 			String(checklist.completed_count),
 			" of ",
 			String(checklist.total_count),
@@ -329,7 +328,7 @@ const panelFooter = (
 							align: "center",
 							inline: true,
 							as: "span",
-							className: "font-mono tabular-nums text-muted-foreground",
+							className: "tabular-nums text-muted-foreground",
 						},
 						[icon(h, "ClockIcon", { size: 12 }), timeLeft],
 					),

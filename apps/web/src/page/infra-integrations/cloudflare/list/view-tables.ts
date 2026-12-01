@@ -195,7 +195,7 @@ const statusMix = (h: H, zone: ZoneRow, rated: boolean): Html => {
 				[
 					h.Class(
 						cn(
-							"truncate font-mono text-2xs tabular-nums",
+							"truncate text-2xs tabular-nums",
 							rated ? label.className : "text-muted-foreground",
 						),
 					),
@@ -262,10 +262,9 @@ const zoneRow = (
 						),
 					]),
 			hstack(h, { gap: "3", align: "center", className: "w-48" }, [
-				h.span(
-					[h.Class("w-[56px] shrink-0 font-mono text-xs tabular-nums text-foreground-soft")],
-					[formatNumber(zone.requests)],
-				),
+				typography(h, { size: "xs", tone: "soft", numeric: true, className: "w-[56px] shrink-0" }, [
+					formatNumber(zone.requests),
+				]),
 				requestSpark(h, options.spark, zone, options.sparks?.get(zone.serviceName)),
 			]),
 			statusMix(h, zone, rated),
@@ -284,10 +283,10 @@ const zoneRow = (
 			h.div(
 				[h.Class("hidden w-32 flex-col items-end gap-0.5 lg:flex")],
 				[
-					typography(h, { size: "xs", tone: "soft", mono: true, numeric: true }, [
+					typography(h, { size: "xs", tone: "soft", numeric: true }, [
 						zone.cacheHitRate === null ? EMPTY_VALUE : formatPercentColumn(zone.cacheHitRate),
 					]),
-					typography(h, { size: "3xs", tone: "muted", mono: true }, [
+					typography(h, { size: "3xs", tone: "muted", numeric: true }, [
 						zone.cacheHitRate === null
 							? "nothing cacheable"
 							: `of ${formatPercentColumn(zone.requests > 0 ? zone.cacheableRequests / zone.requests : 0)} cacheable`,
@@ -488,12 +487,15 @@ const QUEUE_ROW = hstackClass({
 })
 
 const numCell = (h: H, value: string, hidden?: boolean): Html =>
-	h.div(
-		[
-			h.Class(
-				`w-28 text-right font-mono text-xs tabular-nums text-foreground-soft ${hidden === true ? "hidden md:block" : ""}`,
-			),
-		],
+	typography(
+		h,
+		{
+			as: "div",
+			size: "xs",
+			tone: "soft",
+			numeric: true,
+			className: cn("w-28 text-right", hidden === true && "hidden md:block"),
+		},
 		[value],
 	)
 

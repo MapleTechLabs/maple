@@ -6,13 +6,13 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { errorState } from "@maple/views/ui/error-state"
-import { pageTitle } from "@maple/views/ui/page-layout"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { timestamp } from "@maple/views/ui/timestamp"
-import { tooltipTrigger } from "@maple/views/ui/tooltip-host"
+import { typography } from "@maple/views/ui/typography"
 import { relativeTime } from "../../kit/relative-time"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
+import { detailTitle, detailTitleSkeleton } from "../../kit/detail-header"
 import { timeControls } from "../../kit/time-controls"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import { DEFAULT_TOOL_PRESET, type ToolSeriesPoint, type TotalsResult } from "../../kit/tools/model"
@@ -27,7 +27,7 @@ import { errorsTable, prepare } from "./view-errors"
 import * as ErrorModal from "./error-modal-model"
 import * as ErrorModalView from "./view-error-modal"
 import { sessionsPanel } from "./view-sessions"
-import { hstack, vstack } from "@maple/views/ui/stack"
+import { vstack } from "@maple/views/ui/stack"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
 
 type H = HtmlBuilder<Message>
@@ -38,13 +38,8 @@ const failureOf = <A>(data: AsyncData.AsyncData<A, LoadFailure>): LoadFailure | 
 const isPendingFirst = <A>(data: AsyncData.AsyncData<A, LoadFailure>): boolean =>
 	!AsyncData.hasData(data) && failureOf(data) === undefined
 
-const header = (
-	h: H,
-	model: Model,
-	totals: TotalsResult,
-	timeZone: string,
-	controls: Html | undefined,
-): Html => {
+/** The tool's name, what it does, then its call counts and when it was first and last called. */
+const toolTitle = (h: H, model: Model, totals: TotalsResult, timeZone: string): Html => {
 	const { current } = totals
 	const subtitle: ReadonlyArray<Html | string> = [
 		`${formatNumber(current.calls)} ${pluralize(current.calls, "call")} in ${formatNumber(current.sessions)} ${pluralize(current.sessions, "session")}`,
@@ -72,46 +67,22 @@ const header = (
 				]
 			: []),
 	]
-	return hstack(
-		h,
-		{
-			align: "start",
-			justify: "between",
-			wrap: true,
-			as: "header",
-			className: "gap-x-6 gap-y-3 px-6 pt-5 pb-4",
-		},
-		[
-			vstack(h, { gap: "1.5", shrink: true, grow: true }, [
-				hstack(h, { gap: "3", align: "baseline", shrink: true }, [
-					pageTitle(h, { title: model.toolName, className: "font-mono" }, [model.toolName]),
-					...(totals.description === undefined
-						? []
-						: [
-								h.span(
-									[
-										h.Class(
-											"w-0 min-w-0 flex-1 cursor-default truncate text-ui text-muted-foreground",
-										),
-										h.DataAttribute("base-ui-tooltip-trigger", ""),
-										h.DataAttribute("slot", "tooltip-trigger"),
-										...tooltipTrigger(h, totals.description, {
-											isOverflowOnly: true,
-										}),
-										h.Tabindex(0),
-									],
-									[totals.description],
-								),
-							]),
-				]),
-				h.p([h.Class("font-mono text-ui text-muted-foreground")], subtitle),
-			]),
-			...(controls === undefined
-				? []
-				: [hstack(h, { gap: "2", align: "center", className: "shrink-0 pt-1" }, [controls])]),
-		],
-	)
+	return detailTitle(h, {
+		kind: ["Agent tool"],
+		title: [model.toolName],
+		mono: true,
+		description: totals.description === undefined ? undefined : [totals.description],
+		meta: [typography(h, { size: "ui", tone: "muted", mono: true, as: "p" }, subtitle)],
+	})
 }
+
+/** The page title: the tool's header once its totals load. */
+export const toolTitleContent = (h: H, model: Model, timeZone: string): Html =>
+	AsyncData.matchData(model.totals.data, {
+		onEmpty: () => detailTitleSkeleton(h),
+		onFailure: () => detailTitle(h, { kind: ["Agent tool"], title: [model.toolName], mono: true }),
+		onData: (totals) => toolTitle(h, model, totals, timeZone),
+	})
 
 const toolbar = (h: H, model: Model, isWaiting: boolean): Html => {
 	const facets = Option.getOrUndefined(AsyncData.getData(model.facets.data))
@@ -189,7 +160,8 @@ const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, 
 	})
 	const sessions = AsyncData.getOrElse(model.sessions.data, () => ({ data: [] })).data
 	return vstack(h, {}, [
-		header(h, model, totals, timeZone, isRoute ? timeActions(h, model) : undefined),
+		// The route puts the title in the page header; the lab draws it here.
+		...(isRoute ? [] : [h.div([h.Class("px-6 pt-5 pb-4")], [toolTitle(h, model, totals, timeZone)])]),
 		toolbar(h, model, isWaiting),
 		scopeRow(h, {
 			chips: model.search.model === undefined ? [] : [{ kind: "model", value: model.search.model }],
@@ -291,9 +263,15 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	h.div(
 		[h.Class("contents"), h.OnMount(ResolveThemeColors({ tokens: GRID_TOKENS }))],
 		[
-			dashboardPage(h, { scrollClassName: "p-0" }, [
-				toolDetailBody(h, model, { timeZone: inputs.context.timeZone, isRoute: true }),
-			]),
+			dashboardPage(
+				h,
+				{
+					titleContent: toolTitleContent(h, model, inputs.context.timeZone),
+					actions: timeActions(h, model),
+					scrollClassName: "p-0",
+				},
+				[toolDetailBody(h, model, { timeZone: inputs.context.timeZone, isRoute: true })],
+			),
 		],
 	),
 )

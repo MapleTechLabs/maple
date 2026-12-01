@@ -326,7 +326,7 @@ const GetServicesFacetsInput = Schema.Struct({
 	endTime: Schema.optional(dateTimeString),
 })
 
-export type GetServicesFacetsInput = Schema.Schema.Type<typeof GetServicesFacetsInput>
+export type GetServicesFacetsInput = typeof GetServicesFacetsInput.Type
 
 const defaultServicesTimeRange = (nowMillis: number) => {
 	return {

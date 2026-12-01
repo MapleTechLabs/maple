@@ -16,15 +16,14 @@ import {
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
+import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { type ObjectStore, ObjectStoreError } from "@maple/backend/platform/bindings"
-import type { StackSymbolicatorApi } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Cause, Config, Effect, Option, Ref } from "effect"
+import { Cause, Config, Context, Effect, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
@@ -51,7 +50,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("alerting", stack),
 		workersDev: false,
-		build: { pure: WORKER_PURE_OPTIONS },
+		build: { pure: WORKER_PURE_OPTIONS, output: WORKER_SOURCE_MAP_OUTPUT },
 		// Ticks run in the fetch handler (`./tick-dispatch.ts`), which gets 30 s CPU by default where
 		// an hourly cron got 15 min. The paid-plan ceiling keeps the long ticks within budget.
 		limits: { cpuMs: 300_000 },
@@ -105,6 +104,9 @@ const readOnlyObjectStore = (client: Cloudflare.R2.ReadBucketClient): ObjectStor
 		),
 })
 
+/** The env of the fire that builds the isolate's symbolicator. */
+class FireEnv extends Context.Service<FireEnv, Record<string, unknown>>()("@maple/alerting/FireEnv") {}
+
 export default class Alerting extends Cloudflare.Worker<Alerting>()(
 	"alerting",
 	props,
@@ -123,9 +125,15 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 		// Uploaded source maps, read-only: the errors tick keys minified stacks on their mapped frames.
 		const sourceMapsClient = yield* Cloudflare.R2.ReadBucket(SourceMapsBucket)
 		const sourceMaps = readOnlyObjectStore(sourceMapsClient)
-		// The symbolicator, built on the first fire (it needs the env) and kept for the isolate, so
-		// its parsed-map and lookup caches outlive one tick.
-		const symbolicator = yield* Ref.make(Option.none<StackSymbolicatorApi>())
+		// The symbolicator, built once per isolate on the first fire (it needs the env), so its
+		// parsed-map and lookup caches outlive one tick. Single-flight: concurrent lanes share one.
+		const symbolicator = yield* cachedRecoverable(
+			Effect.gen(function* () {
+				const { makeStackSymbolicator } = yield* scheduled
+				const env = yield* FireEnv
+				return yield* makeStackSymbolicator(env, sourceMaps)
+			}),
+		)
 		// Once per isolate, not once per fire.
 		const loggedNonProdSkip = yield* Ref.make(false)
 		// Once per isolate too: an isolate never changes data center.
@@ -136,13 +144,8 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 
 		const runTick = (cron: string, lane: string, env: Record<string, unknown>) =>
 			Effect.gen(function* () {
-				const { runScheduled, makeStackSymbolicator } = yield* scheduled
-				const built = yield* Ref.get(symbolicator)
-				const stacks = Option.isSome(built)
-					? built.value
-					: yield* makeStackSymbolicator(env, sourceMaps).pipe(
-							Effect.tap((made) => Ref.set(symbolicator, Option.some(made))),
-						)
+				const { runScheduled } = yield* scheduled
+				const stacks = yield* symbolicator.pipe(Effect.provideService(FireEnv, env))
 				const [kv, bucket] = yield* dischargeRuntimeContext(
 					Effect.all([statusKv.raw, statusBucket.raw]),
 				)

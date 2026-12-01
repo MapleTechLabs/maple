@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { PageContext } from "../../contract"
 import * as LogDetail from "@maple/views/logs/log-sheet"
+import * as LogsExplorer from "@maple/views/logs/explorer"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { subscriptions } from "./subscription"
@@ -33,9 +34,11 @@ const withRows = (model: Model, body: string, mode: "Load" | "Refresh"): Model =
 	const resolved = step(model, Message.CompletedResolveWindow({ window, nowMs: NOW + 1, mode }))
 	return step(
 		resolved,
-		Message.CompletedFetchFirstPage({
-			key: resolved.firstPage.key ?? "",
-			result: Result.succeed({ logs: [log(body)], cursor: null }),
+		Message.GotExplorerMessage({
+			message: LogsExplorer.Message.CompletedFetchFirstPage({
+				key: resolved.explorer.firstPage.key ?? "",
+				result: Result.succeed({ logs: [log(body)], cursor: null }),
+			}),
 		}),
 	)
 }
@@ -49,9 +52,17 @@ describe("logs live tail", () => {
 	test("stays paused while the detail sheet is open, even after new rows arrive", () => {
 		const loaded = withRows(init({ search: { refresh: 5 } }, context).model, "first", "Load")
 		expect(interval(loaded)).toBe(5)
-		const opened = { ...loaded, detail: LogDetail.open(loaded.detail, log("first"), context).model, selectedIndex: 0 }
+		const explorer = loaded.explorer
+		const opened = {
+			...loaded,
+			explorer: {
+				...explorer,
+				detail: LogDetail.open(explorer.detail, log("first"), context).model,
+				selectedIndex: 0,
+			},
+		}
 		const refreshed = withRows({ ...opened, refreshVersion: 1 }, "second", "Refresh")
-		expect(refreshed.selectedIndex).toBeNull()
+		expect(refreshed.explorer.selectedIndex).toBeNull()
 		expect(interval(refreshed)).toBe(0)
 	})
 
@@ -62,8 +73,9 @@ describe("logs live tail", () => {
 				vi.stubGlobal("document", hidden)
 				const ticks = yield* Ref.make(0)
 				const fiber = yield* Effect.forkChild(
-					Stream.runForEach(subscriptions.autoRefresh.dependenciesToStream({ intervalSeconds: 5 }), () =>
-						Ref.update(ticks, (n) => n + 1),
+					Stream.runForEach(
+						subscriptions.autoRefresh.dependenciesToStream({ intervalSeconds: 5 }),
+						() => Ref.update(ticks, (n) => n + 1),
 					),
 				)
 				yield* TestClock.adjust("30 seconds")

@@ -39,12 +39,46 @@ public struct MapleAPIErrorBody: Codable, Hashable, Sendable {
 	public let retryAfterSeconds: Double?
 	public let retryAt: String?
 	public let param: String?
+	/// Failure-specific values the server allowlists, such as `org_region`.
+	public let details: [String: MapleErrorDetail]?
 
 	private enum CodingKeys: String, CodingKey {
 		case tag = "_tag"
-		case type, code, title, message, retryable, recovery, param
+		case type, code, title, message, retryable, recovery, param, details
 		case retryAfterSeconds = "retry_after_seconds"
 		case retryAt = "retry_at"
+	}
+}
+
+/// One value of an error's `details`: the server sends strings, numbers or booleans.
+public enum MapleErrorDetail: Codable, Hashable, Sendable {
+	case string(String)
+	case number(Double)
+	case bool(Bool)
+
+	public init(from decoder: any Decoder) throws {
+		let container = try decoder.singleValueContainer()
+		if let value = try? container.decode(Bool.self) {
+			self = .bool(value)
+		} else if let value = try? container.decode(Double.self) {
+			self = .number(value)
+		} else {
+			self = .string(try container.decode(String.self))
+		}
+	}
+
+	public func encode(to encoder: any Encoder) throws {
+		var container = encoder.singleValueContainer()
+		switch self {
+		case .string(let value): try container.encode(value)
+		case .number(let value): try container.encode(value)
+		case .bool(let value): try container.encode(value)
+		}
+	}
+
+	public var stringValue: String? {
+		if case .string(let value) = self { return value }
+		return nil
 	}
 }
 

@@ -14,10 +14,10 @@ export const CancellationStripeReason = Schema.Literals([
 	"payment_failed",
 	"payment_disputed",
 ])
-export type CancellationStripeReason = Schema.Schema.Type<typeof CancellationStripeReason>
+export type CancellationStripeReason = typeof CancellationStripeReason.Type
 
 export const CancellationBillingInterval = Schema.Literals(["day", "week", "month", "year"])
-export type CancellationBillingInterval = Schema.Schema.Type<typeof CancellationBillingInterval>
+export type CancellationBillingInterval = typeof CancellationBillingInterval.Type
 
 /** The cancelled Stripe subscription. */
 export const CancellationReviewedSubscription = Schema.Struct({
@@ -48,7 +48,7 @@ export const CancellationReviewedSubscription = Schema.Struct({
 		}),
 	),
 })
-export type CancellationReviewedSubscription = Schema.Schema.Type<typeof CancellationReviewedSubscription>
+export type CancellationReviewedSubscription = typeof CancellationReviewedSubscription.Type
 
 /**
  * Another Stripe subscription of the same customer started by the cancellation,
@@ -69,7 +69,7 @@ export const CancellationOtherSubscription = Schema.Struct({
 	/** The cancellation survey's answer code (`too_expensive`, `unused`, ...); null when none. */
 	surveyFeedback: Schema.NullOr(Schema.String),
 })
-export type CancellationOtherSubscription = Schema.Schema.Type<typeof CancellationOtherSubscription>
+export type CancellationOtherSubscription = typeof CancellationOtherSubscription.Type
 
 export const CancellationInvoice = Schema.Struct({
 	daysBeforeCancel: Schema.Int,
@@ -79,7 +79,7 @@ export const CancellationInvoice = Schema.Struct({
 	/** Autumn plan ids the invoice billed; empty when Autumn names none. */
 	planIds: Schema.Array(Schema.String),
 })
-export type CancellationInvoice = Schema.Schema.Type<typeof CancellationInvoice>
+export type CancellationInvoice = typeof CancellationInvoice.Type
 
 export const CancellationBillingEvidence = Schema.Struct({
 	/** From Stripe's subscription list; null when it could not be read or there is no Stripe customer. */
@@ -128,4 +128,4 @@ export const CancellationBillingEvidence = Schema.Struct({
 		}),
 	),
 })
-export type CancellationBillingEvidence = Schema.Schema.Type<typeof CancellationBillingEvidence>
+export type CancellationBillingEvidence = typeof CancellationBillingEvidence.Type

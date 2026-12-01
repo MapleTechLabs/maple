@@ -145,9 +145,9 @@ const attributeRows = <P>(h: HtmlBuilder<P>, config: RulesViewConfig<P>): Html =
 			button(
 				h,
 				{
-					variant: "ghost",
+					variant: "ghost-primary",
 					size: "sm",
-					className: "text-primary -ml-2",
+					className: "-ml-2",
 					isDisabled,
 					attributes: [h.OnClick(config.toParentMessage(Message.ClickedAddAttribute()))],
 				},
@@ -204,7 +204,7 @@ export const view = <P>(h: HtmlBuilder<P>, config: RulesViewConfig<P>): Html => 
 				inputGroup(h, { className: "w-44" }, [
 					inputGroupInput(h, {
 						id: rateIds.control,
-						controlClassName: typographyClass({ mono: true, numeric: true }),
+						controlClassName: typographyClass({ numeric: true }),
 						attributes: [
 							h.Attribute("inputmode", "numeric"),
 							h.Placeholder("No limit"),

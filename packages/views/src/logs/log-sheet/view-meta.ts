@@ -104,9 +104,11 @@ export const metaStrip = (
 							h,
 							{
 								href: traceHref(log.traceId, log.spanId, log.timestamp),
+								variant: "live-outline",
+								size: "dense",
 								mono: true,
-								className:
-									"h-auto border-primary-a3 bg-primary-a1 px-1.5 py-0.5 font-normal text-2xs text-primary sm:h-auto sm:text-2xs [button&,a&]:hover:bg-primary-a2 [button&,a&]:active:bg-primary-a2",
+								weight: "normal",
+								className: "h-auto px-1.5 py-0.5 sm:h-auto",
 								attributes: [h.Title(`View trace ${log.traceId}`)],
 							},
 							[
@@ -164,8 +166,7 @@ const logPageControls = (
 						h,
 						{
 							size: "icon-xs",
-							variant: "ghost",
-							className: "text-muted-foreground",
+							variant: "ghost-muted",
 							slot: "icon-button",
 							href: path,
 							attributes: [

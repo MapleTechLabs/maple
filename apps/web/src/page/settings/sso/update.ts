@@ -502,7 +502,7 @@ const closeDialog = (model: Model, key: DialogKey): Return => dialogStep(model, 
 
 /** A dialog's own messages; it stays put while its write is in flight. */
 const updateDialog = (model: Model, key: DialogKey, message: Dialog.Message): Return =>
-	model.pending !== null && key !== "tokenDialog"
+	model.pending !== null && key !== "tokenDialog" && Dialog.isDismissal(message)
 		? { model }
 		: dialogStep(model, key, Dialog.update(model[key], message))
 

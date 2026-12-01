@@ -65,9 +65,9 @@ const manualStepBody = (h: H, model: Model, step: GcpManualStep): Html =>
 				textLink(
 					h,
 					{
+						weight: "medium",
 						href: step.consoleUrl,
-						tone: "inherit",
-						className: "font-medium text-foreground",
+						tone: "foreground",
 						attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 					},
 					["Open in console", icon(h, "ExternalLinkIcon", { size: 12 })],

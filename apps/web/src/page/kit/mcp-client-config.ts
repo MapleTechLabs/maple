@@ -1,5 +1,7 @@
 import { Schema, Array as Arr } from "effect"
 
+// MCP client setup: the config snippet, CLI command or install link for each supported client.
+
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 

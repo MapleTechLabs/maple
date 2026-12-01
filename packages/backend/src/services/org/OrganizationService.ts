@@ -103,6 +103,7 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"GcpResources",
 	// Before the connections they point at: a surviving row would keep the cost sync pulling.
 	"CostSources",
+	"CostServiceLinks",
 	// Also removed with their connection, by the foreign key.
 	"CloudSecurityFindings",
 	"CloudSecurityServiceStates",

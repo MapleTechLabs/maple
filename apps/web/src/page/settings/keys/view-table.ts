@@ -23,6 +23,7 @@ import { denialReason } from "../../kit/session-grants"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, hstackClass, vstack, vstackClass } from "@maple/views/ui/stack"
 import { timestamp } from "@maple/views/ui/timestamp"
+import { statusBadge } from "../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 type Inputs = Readonly<{ nowMs: number; timeZone: string }>
@@ -73,12 +74,12 @@ const expiresInLabel = (expiresAt: number, now: number): string => {
 const epochOf = (iso: string | null): number | null =>
 	iso === null ? null : Option.getOrNull(Option.map(DateTime.make(iso), DateTime.toEpochMillis))
 
-const statusBadge = (h: H, row: KeyRow, now: number): ReadonlyArray<Html> => {
+const keyStatus = (h: H, row: KeyRow, now: number): ReadonlyArray<Html> => {
 	const expiresAt = epochOf(row.key.expires_at)
-	if (row.status === "revoked") return [badge(h, { variant: "crit", size: "sm" }, ["Revoked"])]
-	if (row.status === "expired") return [badge(h, { variant: "outline", size: "sm" }, ["Expired"])]
+	if (row.status === "revoked") return [statusBadge(h, "revoked", { size: "sm" })]
+	if (row.status === "expired") return [statusBadge(h, "expired", { size: "sm" })]
 	if (row.status === "expiring" && expiresAt !== null)
-		return [badge(h, { variant: "warn", size: "sm" }, [expiresInLabel(expiresAt, now)])]
+		return [statusBadge(h, "expiring", { size: "sm", label: expiresInLabel(expiresAt, now) })]
 	return []
 }
 
@@ -180,7 +181,7 @@ const apiRow = (h: H, model: Model, row: KeyRow, inputs: Inputs, formatDate: (is
 			h.div(
 				[h.Class(cn(COL.expires, "flex flex-col items-start gap-0.5 text-2xs"))],
 				[
-					...statusBadge(h, row, inputs.nowMs),
+					...keyStatus(h, row, inputs.nowMs),
 					h.span(
 						[h.Class(row.status === "expiring" ? "text-severity-warn" : "text-muted-foreground")],
 						[key.expires_at ? formatDate(key.expires_at) : "Never"],

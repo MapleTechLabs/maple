@@ -54,6 +54,8 @@ export const Model = Schema.Struct({
 	/** Add components: the monitors not on the page yet, a URL to monitor, a component by hand. */
 	addSheet: Dialog.Model,
 	addPicker: Picker,
+	/** Bumped each time the sheet opens; a monitor create answers only the sheet it came from. */
+	addSession: Schema.Number,
 	preset: StatusPageThemePreset,
 	appearance: StatusPageThemeAppearance,
 	previewScheme: PreviewScheme,

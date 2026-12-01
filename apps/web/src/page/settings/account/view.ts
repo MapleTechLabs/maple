@@ -5,7 +5,7 @@ import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
 import { navShell } from "../../kit/nav-shell"
 import { Message, type Model } from "./model"
-import { accountNavSections, accountTabLabels } from "./nav"
+import { accountNavSections, accountTabDescriptions, accountTabLabels } from "./nav"
 import * as ProfileView from "./profile/view"
 import * as EmailPreferencesView from "./email-preferences/view"
 import * as TwoFactorView from "./two-factor/view"
@@ -116,6 +116,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		: dashboardPage(
 				h,
 				{
+					title: accountTabLabels[activeTabOf(model)],
+					description: accountTabDescriptions[activeTabOf(model)],
 					filtersLabel: "Account settings",
 					filters: navShell(h, accountNavSections, activeTabOf(model), (tab) =>
 						Message.ClickedTab({ tab }),

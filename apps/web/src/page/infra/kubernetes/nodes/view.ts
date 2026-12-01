@@ -28,7 +28,7 @@ import * as InstallModalView from "../../kit/install-modal-view"
 import { countLabel, searchToolbar, setupEmpty } from "../../kit/page-parts"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { type SortAccessors, sortRowsBy } from "../../../kit/table-sort"
-import { kubernetesViewTabs } from "../../../kit/view-tabs"
+import { KUBERNETES_DESCRIPTION, kubernetesViewTabs } from "../../../kit/view-tabs"
 import { Message } from "./message"
 import { type Model, NODE_LIST_LIMIT, type NodeFacets, type NodeRow } from "./model"
 import { DEFAULT_PRESET, filtersOf } from "./update"
@@ -165,7 +165,7 @@ const nodeList = (h: H, model: Model, nodes: ReadonlyArray<NodeRow>, inputs: Pag
 								title: "No nodes match",
 								description:
 									q !== ""
-										? `Nothing named “${searchText}” in this scope.`
+										? `Nothing named "${searchText}" in this scope.`
 										: "Nothing in this scope right now, which is good news.",
 								onClear: Message.ClickedClearSearch(),
 								clearLabel: q !== "" ? "Clear search" : "Show all nodes",
@@ -201,6 +201,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: "Kubernetes",
+					description: KUBERNETES_DESCRIPTION,
+					gap: "lg",
 					actions: Frame.controls(
 						h,
 						model.frame,

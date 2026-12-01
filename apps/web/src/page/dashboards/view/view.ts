@@ -1,6 +1,5 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -21,7 +20,7 @@ import {
 import { icon } from "@maple/views/ui/icon"
 import { inlineCode } from "@maple/views/ui/inline-code"
 import { inlineRenameInput } from "@maple/views/ui/inline-rename-input"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { detailEyebrow, detailTitle } from "../../kit/detail-header"
 import { skeleton } from "@maple/views/ui/skeleton"
 import type { PageContext, PageViewInputs } from "../../contract"
 import { variablesOf } from "./plan"
@@ -54,46 +53,44 @@ type H = HtmlBuilder<Message>
 const title = (h: H, model: Model, name: string): Html => {
 	const isReadOnly = !canEditDashboard(model) || isWriteBlocked(model) || model.history.previewed !== null
 	if (model.titleDraft !== null && !isReadOnly)
-		return h.form(
-			[h.OnSubmit(Message.SubmittedTitle())],
-			[
-				inlineRenameInput(h, {
-					isPageTitle: true,
-					className: "w-full",
-					attributes: [
-						h.Value(model.titleDraft),
-						h.OnInput((value) => Message.ChangedTitleDraft({ value })),
-						h.OnBlur(Message.SubmittedTitle()),
-						h.OnKeyDownPreventDefault((key) =>
-							key === "Escape" ? Option.some(Message.CancelledTitle()) : Option.none(),
-						),
-						h.Autofocus(true),
-					],
-				}),
-			],
-		)
+		return vstack(h, { gap: "2.5", shrink: true }, [
+			detailEyebrow(h, ["Dashboard"]),
+			h.form(
+				[h.OnSubmit(Message.SubmittedTitle())],
+				[
+					inlineRenameInput(h, {
+						isPageTitle: true,
+						className: "w-full",
+						attributes: [
+							h.Value(model.titleDraft),
+							h.OnInput((value) => Message.ChangedTitleDraft({ value })),
+							h.OnBlur(Message.SubmittedTitle()),
+							h.OnKeyDownPreventDefault((key) =>
+								key === "Escape" ? Option.some(Message.CancelledTitle()) : Option.none(),
+							),
+							h.Autofocus(true),
+						],
+					}),
+				],
+			),
+		])
 	const isBlank = Str.trim(name) === ""
 	const shown = isBlank ? "Untitled dashboard" : name
-	return pageTitle(
-		h,
-		{
-			title: shown,
-			className: cn(
-				!isReadOnly && "cursor-pointer hover:text-foreground-soft active:text-foreground-soft",
-				isBlank && "text-muted-foreground",
+	return detailTitle(h, {
+		kind: ["Dashboard"],
+		title: [shown],
+		renamable: !isReadOnly,
+		placeholder: isBlank,
+		titleAttributes: [
+			h.Role("button"),
+			h.Tabindex(0),
+			h.OnClick(Message.ClickedTitle()),
+			h.OnKeyDownPreventDefault((key) =>
+				key === "Enter" || key === " " ? Option.some(Message.ClickedTitle()) : Option.none(),
 			),
-			attributes: [
-				h.Role("button"),
-				h.Tabindex(0),
-				h.OnClick(Message.ClickedTitle()),
-				h.OnKeyDownPreventDefault((key) =>
-					key === "Enter" || key === " " ? Option.some(Message.ClickedTitle()) : Option.none(),
-				),
-				h.AriaDisabled(isReadOnly),
-			],
-		},
-		[shown],
-	)
+			h.AriaDisabled(isReadOnly),
+		],
+	})
 }
 
 /** TODO(skeleton): ghost tiles use the line ghost for every variant. */
@@ -156,7 +153,7 @@ const blankDashboard = (h: H, model: Model, isReadOnly: boolean): Html =>
 						h.div(
 							[
 								h.Class(
-									`${className} flex items-center justify-center rounded-md border border-dashed border-border bg-card/40`,
+									`${className} flex items-center justify-center rounded-md border border-dashed border-border bg-surface-well`,
 								),
 							],
 							[icon(h, glyph, { size: 16, className: "text-foreground-faint" })],

@@ -10,7 +10,7 @@ export const DigestSubscriptionId = Schema.String.check(Schema.isUUID()).pipe(
 		title: "Digest Subscription ID",
 	}),
 )
-export type DigestSubscriptionId = Schema.Schema.Type<typeof DigestSubscriptionId>
+export type DigestSubscriptionId = typeof DigestSubscriptionId.Type
 
 export class DigestSubscriptionResponse extends Schema.Class<DigestSubscriptionResponse>(
 	"DigestSubscriptionResponse",

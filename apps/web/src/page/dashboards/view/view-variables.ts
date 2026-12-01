@@ -79,7 +79,8 @@ const chipView = Submodel.defineView<Combobox.Model, Combobox.Message, ChipInput
 						{
 							variant: "outline",
 							size: "sm",
-							className: "max-w-64 gap-1.5 font-mono",
+							mono: true,
+							className: "max-w-64 gap-1.5",
 							isDisabled: inputs.resolved === undefined && inputs.options.loading,
 							slot: "combobox-trigger",
 							attributes: [
@@ -244,9 +245,8 @@ export const variableSelects = (
 						button(
 							h,
 							{
-								variant: "ghost",
+								variant: "ghost-muted",
 								size: "sm",
-								className: "text-muted-foreground",
 								attributes: [
 									h.AriaLabel(
 										variables.length === 0

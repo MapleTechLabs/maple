@@ -53,6 +53,11 @@ import {
 	type PollOutcome,
 	reportPoll,
 } from "@maple/backend/services/integrations/integration-sources"
+import {
+	decideInstallationStatus,
+	type InstallationStatusEvent,
+	type InstallationStatusTransition,
+} from "./installation-status"
 
 // Postgres caps bind parameters at 65535. Chunk unbounded `in_(...)` filters
 // and bulk inserts so a large installation (every repo/commit at once) stays well
@@ -202,7 +207,7 @@ const rowToBranch = (row: VcsRepositoryBranchRow): VcsBranch =>
 
 // Note: `status` is intentionally not part of the upsert input. A new row gets
 // the schema column default ("active"); all status transitions (suspend /
-// disconnect / unsuspend) go through `markInstallationStatus`, so a reconciling
+// disconnect / unsuspend) go through `transitionInstallationStatus`, so a reconciling
 // upsert never touches an existing installation's status.
 interface UpsertInstallationInput {
 	readonly orgId: OrgId
@@ -451,22 +456,15 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 					),
 				)
 
-			const markInstallationStatus = Effect.fn("VcsRepository.markInstallationStatus")(function* (
+			// A reactivation reconnects the source at once with its repositories' health: an
+			// installation without repositories never settles a sync that would.
+			const reportInstallationStatus = (
 				installationId: VcsInstallationId,
 				status: VcsInstallStatus,
-			) {
-				const now = yield* Clock.currentTimeMillis
-				const rows = yield* dbExecute((db) =>
-					db.run(
-						PG.update(VcsInstallations)
-							.set({ status, suspendedAt: status === "suspended" ? now : null, updatedAt: now })
-							.where(($) => [$.id.eq(installationId)])
-							.returning("sourceId"),
-					),
-				)
-				// A reactivation reconnects the source at once with its repositories' health: an
-				// installation without repositories never settles a sync that would.
-				yield* Effect.forEach(
+				rows: ReadonlyArray<{ readonly sourceId: VcsInstallationRow["sourceId"] }>,
+				now: number,
+			) =>
+				Effect.forEach(
 					rows,
 					(row) =>
 						reportBestEffort(
@@ -485,7 +483,114 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 						),
 					{ discard: true },
 				)
+
+			/** Sets a status unconditionally. Queue events go through `transitionInstallationStatus`. */
+			const markInstallationStatus = Effect.fn("VcsRepository.markInstallationStatus")(function* (
+				installationId: VcsInstallationId,
+				status: VcsInstallStatus,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.update(VcsInstallations)
+							.set({
+								status,
+								suspendedAt: status === "suspended" ? now : null,
+								statusChangedAt: now,
+								updatedAt: now,
+							})
+							.where(($) => [$.id.eq(installationId)])
+							.returning("sourceId"),
+					),
+				)
+				yield* reportInstallationStatus(installationId, status, rows, now)
 			})
+
+			// Compare-and-set on the status and ordering mark that were read: a concurrent writer
+			// makes the update miss, and the event is decided again against the new row.
+			const attemptStatusTransition = (
+				installationId: VcsInstallationId,
+				event: InstallationStatusEvent,
+				eventAt: number,
+				attemptsLeft: number,
+			): Effect.Effect<Option.Option<InstallationStatusTransition>, VcsRepoPersistenceError> =>
+				Effect.gen(function* () {
+					const rows = yield* dbExecute((db) =>
+						db.run(
+							PG.from(VcsInstallations)
+								.select("status", "suspendedAt", "statusChangedAt")
+								.where(($) => [$.id.eq(installationId)])
+								.limit(1),
+						),
+					)
+					const current = rows[0]
+					if (current === undefined) return Option.none<InstallationStatusTransition>()
+					const decision = decideInstallationStatus({
+						event,
+						eventAt,
+						statusChangedAt: current.statusChangedAt,
+					})
+					if (decision._tag === "Ignore") {
+						return Option.some({
+							applied: false,
+							status: current.status,
+							suspendedAt: current.suspendedAt,
+						})
+					}
+					const now = yield* Clock.currentTimeMillis
+					const changes = decision.status !== current.status
+					const suspendedAt = changes
+						? decision.status === "suspended"
+							? now
+							: null
+						: current.suspendedAt
+					const updated = yield* dbExecute((db) =>
+						db.run(
+							PG.update(VcsInstallations)
+								.set({
+									status: decision.status,
+									suspendedAt,
+									statusChangedAt: eventAt,
+									updatedAt: now,
+								})
+								.where(($) => [
+									$.id.eq(installationId),
+									$.status.eq(current.status),
+									current.statusChangedAt === null
+										? $.statusChangedAt.isNull()
+										: $.statusChangedAt.eq(current.statusChangedAt),
+								])
+								.returning("sourceId"),
+						),
+					)
+					if (updated.length === 0) {
+						if (attemptsLeft > 1) {
+							return yield* attemptStatusTransition(
+								installationId,
+								event,
+								eventAt,
+								attemptsLeft - 1,
+							)
+						}
+						return yield* new VcsRepoPersistenceError({
+							message: "Installation status changed concurrently; the job will be retried",
+						})
+					}
+					if (changes)
+						yield* reportInstallationStatus(installationId, decision.status, updated, now)
+					return Option.some({ applied: true, status: decision.status, suspendedAt })
+				})
+
+			/** Applies a status event in event order, so a retried or reordered job can't undo a newer one. */
+			const transitionInstallationStatus = Effect.fn("VcsRepository.transitionInstallationStatus")(
+				function* (
+					installationId: VcsInstallationId,
+					event: InstallationStatusEvent,
+					eventAt: number,
+				) {
+					return yield* attemptStatusTransition(installationId, event, eventAt, 3)
+				},
+			)
 
 			/** An installation's repositories as one poll outcome: Ok, or the first failing one's error. */
 			const installationOutcome = Effect.fnUntraced(function* (
@@ -1529,6 +1634,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				upsertInstallation,
 				finishRepositoryDiscovery,
 				markInstallationStatus,
+				transitionInstallationStatus,
 				setCiTracesEnabled,
 				setAuditLogEnabled,
 				setAuditCategories,

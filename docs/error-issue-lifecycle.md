@@ -123,10 +123,15 @@ Three actors move issues:
 `regressed` and `verifying` are therefore in `MACHINE_OWNED_WORKFLOW_STATES`: legal edges in
 `WORKFLOW_TRANSITIONS` because the ticks travel them, but filtered out of every surface that lets
 somebody _choose_ a state: the web state picker, the bulk bar, and the `transition_error_issue`
-MCP tool, which rejects them with an explanation.
+MCP tool, which rejects them with an explanation. That tool also takes `triage`/`todo`/`regressed`
+to `in_review` as two recorded moves, claiming the issue (`in_progress`) first, since a fix is
+proposed by whoever holds it; the table itself keeps `in_review` reachable only from `in_progress`.
 
 The source of truth is `WORKFLOW_TRANSITIONS` in
-`packages/domain/src/http/errors.ts`. The MCP tool description is rendered from it at registration
+`packages/domain/src/http/errors.ts`. The moves Maple makes by itself (a fixed issue regressing, a snooze waking)
+and the snooze rule they share (`snoozeHolds`, `issueReopenFor`) live in
+`packages/domain/src/error-issue-lifecycle.ts`, whose tests hold every one of them to an edge of
+that table. The MCP tool description is rendered from it at registration
 time by `describeWorkflowTransitions()`, so the rules an agent is told can never drift from the
 rules the server enforces.
 
@@ -226,6 +231,9 @@ loop in verification without a human ever seeing it.
 - **A pull request link is verified once.** GitHub reports `merged: true` on every event after the
   merge, so a later edit or a redelivery must not reopen a settled check. The guard is on the link
   row, so unlinking a PR and linking it again is a new link and verifies again.
+- **A link's PR state only moves forward.** Webhooks and attach both write through
+  `applyPullRequestState`: `merged` is final, and a view older than the stored provider
+  `updated_at` is dropped, so a late `closed` or a summary read before the merge changes nothing.
 - **One verification row cannot starve the rest.** The tick reads due rows least recently
   touched first. A row whose issue or link is gone is settled as `abandoned`. One whose
   occurrences cannot be read is touched and goes to the back of the queue with its window

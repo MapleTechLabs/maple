@@ -32,11 +32,12 @@ export const ManagedMapleDb = Cloudflare.Hyperdrive.Connection(
 	MAPLE_DB_BINDING,
 	Effect.gen(function* () {
 		const { stage, region } = yield* stageDeployment
-		// A dev stage without its database URL cannot be planned: a defect, not a branch.
+		// oxlint-disable-next-line maple/no-effect-or-die -- A dev stage without its database URL cannot be planned: a defect, not a branch.
 		const rawPgUrl = yield* Effect.orDie(resolveAs("managed-db", managedDbSecrets))
 		const pgUrl = yield* Effect.try({
 			try: () => new URL(Redacted.value(rawPgUrl)),
 			catch: (cause) => new MaplePgUrlError({ message: "MAPLE_PG_URL is not a valid URL", cause }),
+			// oxlint-disable-next-line maple/no-effect-or-die -- an unparsable MAPLE_PG_URL is a misconfigured deploy
 		}).pipe(Effect.orDie)
 		const props: Cloudflare.Hyperdrive.Props = {
 			name: resolveWorkerName("db", stage, region),

@@ -93,8 +93,14 @@ const clerkWorkspace = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs): 
 		),
 	)
 
-/** The header's account actions: the org switcher and the user menu. */
-const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, label: Html): Html => {
+/** The header's account actions: the org switcher (Clerk mode only) and the user menu. */
+export const accountCluster = (
+	h: HtmlBuilder<Message>,
+	model: Model,
+	inputs: Inputs,
+	label: Html,
+	isClerk: boolean = isClerkAuthEnabled,
+): Html => {
 	const orgName = Option.match(inputs.maybeOrganization, {
 		onNone: () => "Select organization",
 		onSome: (org) => org.name,
@@ -107,7 +113,7 @@ const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, l
 			view: MenuView.view,
 			viewInputs: {
 				entries: AccountMenu.userMenuEntries(h, inputs.maybeUser),
-				className: isClerkAuthEnabled ? "min-w-56" : "min-w-44",
+				className: isClerk ? "min-w-56" : "min-w-44",
 				side: "bottom",
 				align: "end",
 				sideOffset: 4,
@@ -131,13 +137,17 @@ const accountCluster = (h: HtmlBuilder<Message>, model: Model, inputs: Inputs, l
 			},
 			toParentMessage: toUserMenu,
 		})
-	if (!isClerkAuthEnabled) return userMenu([])
+	if (!isClerk) return userMenu([])
+	// New users have exactly one org; a switcher there only drew repeated clicks.
+	if (Option.isSome(inputs.maybeOrganization) && !AccountMenu.hasOrgChoice(inputs.memberships)) {
+		return userMenu([AccountMenu.orgLabel(h, orgName)])
+	}
 	return switcher(h, model, inputs, "end", ({ trigger, withTrigger }) =>
 		userMenu(
 			withTrigger(
 				button(
 					h,
-					{ variant: "outline", size: "sm", className: "pl-1.5 text-xs", attributes: trigger },
+					{ variant: "outline", size: "sm", className: "pl-1.5", attributes: trigger },
 					AccountMenu.orgTriggerChildren(h, orgName),
 				),
 			),

@@ -52,3 +52,8 @@ const SEVERITY_RANK: Record<string, number> = {
 export function severityRank(severity: string): number {
 	return SEVERITY_RANK[Str.toUpperCase(severity)] ?? 99
 }
+
+/** Most severe first; unknown levels after the known ones, alphabetically. */
+export function compareSeverity(a: string, b: string): number {
+	return severityRank(a) !== severityRank(b) ? severityRank(a) - severityRank(b) : Str.localeCompare(b)(a)
+}

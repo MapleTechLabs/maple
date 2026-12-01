@@ -187,7 +187,7 @@ const dash0: AlternativesPage = {
 			name: "Grafana Cloud / LGTM",
 			url: "https://grafana.com",
 			pickIf: "PromQL and dashboards-as-code are how your team works.",
-			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.55 per GB of logs and traces",
+			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.45 per GB of logs and traces",
 			openSource: "AGPL-3.0 (Grafana, Loki, Tempo, Mimir); Cloud is proprietary",
 			keyFact: "Yes",
 			summary:
@@ -476,7 +476,7 @@ const datadog: AlternativesPage = {
 			name: "Grafana Cloud / LGTM",
 			url: "https://grafana.com",
 			pickIf: "Your metrics are already Prometheus, and you want logs and traces next to them.",
-			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.55 per GB of logs and traces",
+			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.45 per GB of logs and traces",
 			openSource: "AGPL-3.0 (Grafana, Loki, Tempo, Mimir); Cloud is proprietary",
 			keyFact: "Yes, as four services (Grafana, Loki, Tempo, Mimir)",
 			summary:
@@ -656,7 +656,7 @@ const grafana: AlternativesPage = {
 	baseline: {
 		name: "Grafana Cloud / LGTM (for reference)",
 		pricing:
-			"Free tier, then $19/mo + $8 per user beyond three, $6.50 per 1k active series, $0.55 per GB of logs and traces",
+			"Free tier, then $19/mo + $8 per user beyond three, $6.50 per 1k active series, $0.45 per GB of logs and traces",
 		openSource: "AGPL-3.0 (Grafana, Loki, Tempo, Mimir); Cloud is proprietary",
 		keyFact: "Yes",
 	},
@@ -868,7 +868,7 @@ const grafana: AlternativesPage = {
 		},
 		{
 			question: "When does Grafana Cloud get expensive?",
-			answer: "When users and metric series grow. Pro includes three active users, then charges $8 per user. Metrics cost $6.50 per thousand active series, so a label with many values multiplies the bill. Logs and traces cost $0.55 per GB with 30 days of retention. The Maple vs Grafana page prices one month on both at list price.",
+			answer: "When users and metric series grow. Pro includes three active users, then charges $8 per user. Metrics cost $6.50 per thousand active series, so a label with many values multiplies the bill. Logs and traces cost $0.45 per GB ($0.05 to process plus $0.40 to write past 50 GB free), with 30 days of retention included. The Maple vs Grafana page prices one month on both at list price.",
 		},
 	],
 	sources: [
@@ -1037,7 +1037,7 @@ const newRelic: AlternativesPage = {
 			name: "Grafana Cloud / LGTM",
 			url: "https://grafana.com",
 			pickIf: "Your metrics are Prometheus, and three included users plus $8 each beats full-platform seats.",
-			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.55 per GB of logs and traces",
+			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.45 per GB of logs and traces",
 			openSource: "AGPL-3.0 (Grafana, Loki, Tempo, Mimir); Cloud is proprietary",
 			keyFact: "$8 per active user beyond three",
 			summary:
@@ -1566,7 +1566,7 @@ const uptrace: AlternativesPage = {
 			name: "Grafana / LGTM",
 			url: "https://grafana.com",
 			pickIf: "Your team works in PromQL and dashboards-as-code, and you can run several services.",
-			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.55 per GB of logs and traces",
+			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.45 per GB of logs and traces",
 			openSource: "AGPL-3.0 (Grafana, Loki, Tempo, Mimir); Cloud is proprietary",
 			keyFact: "Everything, under AGPL-3.0, as four services to run",
 			summary:
@@ -1625,7 +1625,7 @@ const uptrace: AlternativesPage = {
 		},
 		{
 			question: "Is anything cheaper than Uptrace?",
-			answer: "Not among the hosted plans here. At list prices, 1 TB a month of logs and traces split evenly costs about $71 on Uptrace Cloud (950 GB past the free 50 GB at its starting $0.075; volume discounts may lower it), about $279 on Maple ($39 including 100 GB of each, then 800 GB at $0.30), about $300 on SigNoz Cloud and about $500 on OpenObserve Cloud before its query charge. Grafana Cloud ($0.55 per GB) and Better Stack ($0.10 per GB ingested plus $0.05 per GB-month stored) also price above Uptrace's starting rate. The free self-hosted options (Uptrace Community, SigNoz, OpenObserve, ClickStack, Grafana) cost only the infrastructure you run them on.",
+			answer: "Not among the hosted plans here. At list prices, 1 TB a month of logs and traces split evenly costs about $71 on Uptrace Cloud (950 GB past the free 50 GB at its starting $0.075; volume discounts may lower it), about $279 on Maple ($39 including 100 GB of each, then 800 GB at $0.30), about $300 on SigNoz Cloud and about $500 on OpenObserve Cloud before its query charge. Grafana Cloud ($0.45 per GB) and Better Stack ($0.10 per GB ingested plus $0.05 per GB-month stored) also price above Uptrace's starting rate. The free self-hosted options (Uptrace Community, SigNoz, OpenObserve, ClickStack, Grafana) cost only the infrastructure you run them on.",
 		},
 		{
 			question: "How hard is it to move off Uptrace?",
@@ -1793,7 +1793,7 @@ const openobserve: AlternativesPage = {
 			name: "Grafana / LGTM",
 			url: "https://grafana.com",
 			pickIf: "PromQL and dashboards-as-code are how your team works.",
-			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.55 per GB of logs and traces",
+			pricing: "Free tier, then $19/mo + $8 per user beyond three, $0.45 per GB of logs and traces",
 			openSource: "AGPL-3.0 (Grafana, Loki, Tempo, Mimir); Cloud is proprietary",
 			keyFact: "Yes",
 			summary:

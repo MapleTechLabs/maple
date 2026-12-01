@@ -164,8 +164,8 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 		description:
 			"Full attribute set for one span, with its stored name, status and duration; `inspect_trace` shows only a trimmed set per span. For a span that ran on a cloud platform (a Cloudflare Worker, a Lambda or other `cloud.*`/`faas.*` producer) it summarizes the platform fields. For an AI agent span (an LLM call, a tool execution, an agent invocation) it also decodes the captured messages and the tool calls it made or executed, with each call's result resolved from the rest of the trace.",
 		parameters: Schema.Struct({
-			trace_id: P.text("The trace ID the span belongs to"),
-			span_id: P.text("The span ID to inspect (from `inspect_trace` output)"),
+			trace_id: P.traceId("The trace ID the span belongs to"),
+			span_id: P.spanId("The span ID to inspect (from `inspect_trace` output)"),
 			timestamp: P.optionalTimestamp(
 				"Timestamp of the span (from search_traces or inspect_trace). Reads the hour around it and skips the lookup of the trace's bounds",
 			),

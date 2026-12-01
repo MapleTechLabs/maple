@@ -15,7 +15,8 @@ import { type BuildOutcome, buildTimes, slowestFunctions, topDependencies } from
 import { percentOf } from "../integration/vercel-model"
 import { relativeTime } from "../../../kit/relative-time"
 import { type Clock, dataOf, failureOf } from "../view-parts"
-import type { Message, Model } from "./model"
+import { Message, type Model } from "./model"
+import { errorState } from "@maple/views/ui/error-state"
 
 // `VercelProjectRail`: the project's facts, its slowest functions, the hosts it calls and its
 // recent build times, on every tab.
@@ -65,7 +66,7 @@ const figureRow = (h: H, key: string, figures: ReadonlyArray<Html>): Html =>
 	])
 
 const figure = (h: H, text: string, tone: "soft" | "muted" | "warning" = "soft"): Html =>
-	typography(h, { size: "2xs", tone, mono: true, numeric: true, className: "shrink-0" }, [text])
+	typography(h, { size: "2xs", tone, numeric: true, className: "shrink-0" }, [text])
 
 const forwarding = (status: VercelIntegrationStatus): string => {
 	const drains = Arr.filter(
@@ -87,9 +88,15 @@ const forwarding = (status: VercelIntegrationStatus): string => {
 }
 
 const projectGroup = (h: H, model: Model, clock: Clock): Html => {
-	if (failureOf(model.status.data) !== null)
+	const failure = failureOf(model.status.data)
+	if (failure !== null)
 		return detailRailGroup(h, "Project", [
-			typography(h, { size: "2xs", tone: "muted" }, ["Couldn't load the Vercel connection"]),
+			errorState(h, {
+				failure,
+				title: "Couldn't load the Vercel connection",
+				variant: "quiet",
+				onRetry: Message.ClickedRetryStatus(),
+			}),
 		])
 	const status = dataOf(model.status.data)
 	if (status === null) return detailRailGroup(h, "Project", railLoading(h))

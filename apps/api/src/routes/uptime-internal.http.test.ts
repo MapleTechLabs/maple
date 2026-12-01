@@ -187,6 +187,15 @@ describe("uptime internal routes", () => {
 			expect((await harness.request("GET", "/api/internal/uptime-targets", { token })).status).toBe(401)
 		}))
 
+	it("refuses a results body over the size cap with 413 before decoding it", () =>
+		withHarness(async (harness) => {
+			const oversized = await harness.request("POST", "/api/internal/uptime-results", {
+				token: "sd-token",
+				body: Str.repeat(8 * 1024 * 1024)("x"),
+			})
+			expect(oversized.status).toBe(413)
+		}))
+
 	it("lists probe targets with the org's ingest key and applies reported results", () =>
 		withHarness(async (harness) => {
 			const { http } = await harness.run(createMonitors)

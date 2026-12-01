@@ -1,22 +1,30 @@
 ---
 title: "Uptime monitoring"
-description: "Monitor availability in Maple: hosted HTTP, TCP and DNS checks, heartbeats for cron jobs, alerts on traffic stopping or failing from your traces, and HTTP checks from your own OpenTelemetry Collector for private endpoints. Which one fits which failure, and how to set up the trace alerts and Collector checks."
+description: "Choose how to monitor availability in Maple: hosted uptime checks, heartbeats for cron jobs, alerts on traffic stopping or failing from your traces, or HTTP checks from your own OpenTelemetry Collector for private endpoints. Which one fits which failure, and how to set up the trace alerts and Collector checks."
 group: "Alerting"
 order: 5
 ---
 
 Maple watches availability four ways. Each one catches failures the others miss, and most services use two of them.
 
-| Monitor                                                               | What it does                                                                                   | Use it for                                                           |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [Uptime checks](/docs/alerting/uptime-checks)                         | Maple sends an HTTP request, opens a TCP connection or resolves a DNS name every 30 s to 1 h   | Public sites, APIs, databases and DNS records, including idle ones   |
+| Monitor                                                               | What it does                                                                                                          | Use it for                                                           |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [Uptime checks](/docs/alerting/uptime-checks)                         | Maple sends an HTTP request, runs a multi-step API flow, opens a TCP connection or resolves a DNS name every 30 s to 1 h | Public sites, APIs, databases and DNS records, including idle ones   |
 | [Heartbeat monitors](/docs/alerting/heartbeat-monitors)               | Your job pings a URL when it finishes; Maple alerts when a ping is late or reports a failure   | Cron jobs, nightly exports, queue workers                            |
 | [Alerts on traces](#alert-on-real-traffic)                            | Alert rules on the requests your services already handle: traffic stops, errors rise, it slows | Services with steady traffic; failures only some users or routes hit |
 | [Collector HTTP checks](#check-private-endpoints-from-your-collector) | Your OpenTelemetry Collector requests URLs and sends the results as metrics                    | Endpoints inside a private network that Maple cannot reach           |
 
 A check tells you the endpoint answers from outside. Traces tell you what real users get, including a checkout that fails for one region or one route while the health endpoint stays green. A failed HTTP check from Maple opens as a trace too, so both end up in the same place.
 
-Hosted checks and heartbeats live under **Alerts → Uptime** and have their own pages. This page covers alerts on traces and Collector checks.
+## Choose a monitor
+
+- **A public endpoint, even when it sits idle:** an [uptime check](/docs/alerting/uptime-checks). It runs whether or not users send traffic, can show on a [status page](/docs/alerting/status-pages), and warns 14 days before an HTTPS certificate expires. For a flow such as log in, then read an order, use a [multi-step check](/docs/alerting/uptime-checks#multi-step-checks).
+- **A job that runs on a schedule:** a [heartbeat monitor](/docs/alerting/heartbeat-monitors). The failure there is that nothing happens, which no request from outside can see.
+- **A service with steady traffic:** [alerts on traces](#alert-on-real-traffic). They see failures that only some users, routes or regions hit while the health endpoint stays green.
+- **An endpoint inside a private network:** [Collector HTTP checks](#check-private-endpoints-from-your-collector). Maple's hosted checks only reach public addresses.
+- **An availability target over weeks:** an [SLO](/docs/alerting/slos) on the service's requests, which pages on how fast the error budget burns.
+
+Hosted checks and heartbeats live under **Alerts → Uptime** and have their own pages, which cover their settings and limits. This page covers alerts on traces and Collector checks.
 
 > **Background.** [Uptime monitoring with checks and traces](/guides/uptime-monitoring) explains which failures a probe catches, which ones only traces see, and when to add one. This page is the setup.
 
@@ -149,7 +157,7 @@ A grouped rule skips a window with no data, so a stopped Collector would go unno
 
 ### Alert before a certificate expires
 
-Create a rule on `httpcheck.tls.cert_remaining`:
+Hosted HTTPS checks warn 14 days before expiry on their own ([Certificate expiry](/docs/alerting/uptime-checks#certificate-expiry)). Use this rule for a private endpoint, or for a different warning window. Create a rule on `httpcheck.tls.cert_remaining`:
 
 - **Aggregate** `min`, **Group by** `attr.http.url`
 - Condition **is below**, **Threshold** `1209600` (14 days in seconds)
@@ -159,7 +167,9 @@ Create a rule on `httpcheck.tls.cert_remaining`:
 
 Open **Metrics** and search for `httpcheck`. The metrics appear after the first check, emitted by the service `uptime-checks`. Open `httpcheck.status` and group by `attr.http.url` to see one series per target.
 
-## Limits
+## Collector check limits
+
+Limits of hosted checks are on the [uptime checks](/docs/alerting/uptime-checks#limits) page.
 
 - One Collector probes from one place, through one DNS resolver. A network problem next to the Collector looks the same as an outage.
 - Collector checks are metrics, not monitors: they do not appear under **Alerts → Uptime** or on a [status page](/docs/alerting/status-pages). Use [uptime checks](/docs/alerting/uptime-checks) for public endpoints.
@@ -176,6 +186,6 @@ Open **Metrics** and search for `httpcheck`. The metrics appear after the first 
 - [Alert rules](/docs/alerting/alert-rules): every signal, field and template.
 - [Incidents](/docs/alerting/incidents): what happens after a rule fires.
 - [Metrics](/docs/explore/metrics): chart `httpcheck.duration` and the other check metrics.
-- [Uptime checks](/docs/alerting/uptime-checks): hosted HTTP, TCP and DNS checks.
+- [Uptime checks](/docs/alerting/uptime-checks): hosted HTTP, TCP, DNS and multi-step checks.
 - [Heartbeat monitors](/docs/alerting/heartbeat-monitors): cron jobs and workers.
 - [Uptime monitoring with checks and traces](/guides/uptime-monitoring): the reasoning behind this setup.

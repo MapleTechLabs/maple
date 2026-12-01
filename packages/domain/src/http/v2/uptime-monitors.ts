@@ -106,7 +106,7 @@ export const V2UptimeAssertion = Schema.Union([
 	title: "Uptime assertion",
 	description: "One condition an HTTP check must meet. The first one that fails marks the check failed.",
 })
-export type V2UptimeAssertion = Schema.Schema.Type<typeof V2UptimeAssertion>
+export type V2UptimeAssertion = typeof V2UptimeAssertion.Type
 
 export const V2UptimeTcpConfig = Schema.Struct({
 	type: Schema.Literal("tcp"),
@@ -299,7 +299,7 @@ const wireConfig = (requests: ReturnType<typeof wireRequestSchemas>) =>
 
 /** A monitor's config as a response carries it. */
 export const V2UptimeMonitorConfig = wireConfig(wireRequests)
-export type V2UptimeMonitorConfig = Schema.Schema.Type<typeof V2UptimeMonitorConfig>
+export type V2UptimeMonitorConfig = typeof V2UptimeMonitorConfig.Type
 /** A config a request sends: the same shape, held to the size limits. */
 export const V2UptimeMonitorConfigInput = wireConfig(wireRequestInputs)
 
@@ -347,16 +347,12 @@ const assertionToWire = (assertion: UptimeAssertion): V2UptimeAssertion => {
 	}
 }
 
-const scheduleFromWire = (
-	schedule: Schema.Schema.Type<typeof V2UptimeHeartbeatSchedule>,
-): UptimeHeartbeatSchedule =>
+const scheduleFromWire = (schedule: typeof V2UptimeHeartbeatSchedule.Type): UptimeHeartbeatSchedule =>
 	schedule.type === "interval"
 		? { _tag: "interval", seconds: schedule.seconds }
 		: { _tag: "cron", expression: schedule.expression, timezone: schedule.timezone }
 
-const scheduleToWire = (
-	schedule: UptimeHeartbeatSchedule,
-): Schema.Schema.Type<typeof V2UptimeHeartbeatSchedule> =>
+const scheduleToWire = (schedule: UptimeHeartbeatSchedule): typeof V2UptimeHeartbeatSchedule.Type =>
 	schedule._tag === "interval"
 		? { type: "interval", seconds: schedule.seconds }
 		: { type: "cron", expression: schedule.expression, timezone: schedule.timezone }
@@ -625,7 +621,7 @@ export const V2UptimeMonitor = Schema.Struct({
 		"A check Maple runs on a schedule from outside your infrastructure (HTTP, TCP or DNS), or a heartbeat your own job sends. Each check is recorded as a span in your traces.",
 	examples: [wireExample(uptimeMonitorExample)],
 })
-export type V2UptimeMonitor = Schema.Schema.Type<typeof V2UptimeMonitor>
+export type V2UptimeMonitor = typeof V2UptimeMonitor.Type
 
 export const V2UptimeMonitorCreateParams = Schema.Struct({
 	name: NonEmptyString.annotate({
@@ -656,7 +652,7 @@ export const V2UptimeMonitorCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2UptimeMonitorCreateParams = Schema.Schema.Type<typeof V2UptimeMonitorCreateParams>
+export type V2UptimeMonitorCreateParams = typeof V2UptimeMonitorCreateParams.Type
 
 export const V2UptimeMonitorUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(NonEmptyString),
@@ -681,7 +677,7 @@ export const V2UptimeMonitorUpdateParams = Schema.Struct({
 	description: "Request body for updating an uptime monitor. Omitted fields are left unchanged.",
 	examples: [wireExample({ enabled: false })],
 })
-export type V2UptimeMonitorUpdateParams = Schema.Schema.Type<typeof V2UptimeMonitorUpdateParams>
+export type V2UptimeMonitorUpdateParams = typeof V2UptimeMonitorUpdateParams.Type
 
 export const V2UptimeMonitorDeleteResponse = Schema.Struct({
 	id: UptimeMonitorPublicId,
@@ -693,7 +689,7 @@ export const V2UptimeMonitorDeleteResponse = Schema.Struct({
 	description: "Confirmation that an uptime monitor was deleted.",
 	examples: [wireExample({ id: "upm_YofPTrK9782DWwcnXhpcCw", object: "uptime_monitor", deleted: true })],
 })
-export type V2UptimeMonitorDeleteResponse = Schema.Schema.Type<typeof V2UptimeMonitorDeleteResponse>
+export type V2UptimeMonitorDeleteResponse = typeof V2UptimeMonitorDeleteResponse.Type
 
 export const V2UptimeMonitorTestParams = Schema.Struct({
 	config: V2UptimeMonitorConfigInput.annotate({
@@ -705,7 +701,7 @@ export const V2UptimeMonitorTestParams = Schema.Struct({
 	description: "A config to run once, before saving it.",
 	examples: [wireExample({ config: { type: "http", url: "https://api.example.com/health" } })],
 })
-export type V2UptimeMonitorTestParams = Schema.Schema.Type<typeof V2UptimeMonitorTestParams>
+export type V2UptimeMonitorTestParams = typeof V2UptimeMonitorTestParams.Type
 
 export const V2UptimeMonitorTestResult = Schema.Struct({
 	object: Schema.Literal("uptime_monitor.test_result"),
@@ -743,7 +739,7 @@ export const V2UptimeMonitorTestResult = Schema.Struct({
 		}),
 	],
 })
-export type V2UptimeMonitorTestResult = Schema.Schema.Type<typeof V2UptimeMonitorTestResult>
+export type V2UptimeMonitorTestResult = typeof V2UptimeMonitorTestResult.Type
 
 const [uptimeNotFound, uptimeValidation, uptimePersistence, uptimeLimitReached] = publicErrors(
 	UptimeMonitorNotFoundError,

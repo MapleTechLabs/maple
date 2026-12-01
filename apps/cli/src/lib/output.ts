@@ -26,6 +26,7 @@ export const OutputFormatSetting = GlobalFlag.Setting("format")({
 
 export const printJson = (data: unknown) =>
 	encodeJsonPrettyEffect(data).pipe(
+		// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 		Effect.orDie,
 		Effect.flatMap((text) => Effect.sync(() => process.stdout.write(`${text}\n`))),
 	)
@@ -313,6 +314,7 @@ export const printResult = <A>(data: A, view?: View<A>): Effect.Effect<void> =>
 			const replacer = view?.raw ? undefined : utcTimestampReplacer()
 			const text = yield* Schema.encodeEffect(
 				Schema.fromJsonString(Schema.Unknown, { replacer, space: 2 }),
+				// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 			)(data).pipe(Effect.orDie)
 			process.stdout.write(`${text}\n`)
 		} else if (!empty) {

@@ -23,8 +23,7 @@ import { Stream, Array as Arr } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
-import { badge, separator } from "@maple/views/ui/display"
-import { emptyMessage } from "@maple/views/ui/empty"
+import { badge, separator, subtleSeparator } from "@maple/views/ui/display"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { segmentedBar } from "@maple/views/ui/meter"
@@ -37,7 +36,7 @@ import type { SessionData } from "./derive"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { CATEGORY_FILL, CATEGORY_ICON, CATEGORY_TEXT } from "./span-visuals"
-import { failedBadge } from "./view-kit"
+import { failedBadge, spansFilteredEmpty } from "./view-kit"
 import { rowHeight, spanHeading, spanTarget, type WaterfallRow, waterfallRowsOf } from "./waterfall-rows"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, hstackClass, vstack } from "@maple/views/ui/stack"
@@ -71,7 +70,7 @@ const axisGrid = (h: H, ticks: ReadonlyArray<AxisTick>): ReadonlyArray<Html> =>
 				h.Class("absolute inset-y-0"),
 				h.Style({ left: `${tick.fraction * 100}%` }),
 			],
-			[separator(h, "vertical", "h-full bg-border-subtle")],
+			[subtleSeparator(h, "vertical", "h-full")],
 		),
 	)
 
@@ -143,7 +142,7 @@ const turnToggle = (h: H, row: Extract<WaterfallRow, { kind: "turn" }>, isCollap
 				size: 12,
 				className: "shrink-0 text-muted-foreground",
 			}),
-			eyebrow(h, { className: "shrink-0 text-primary" }, [
+			eyebrow(h, { tone: "primary", className: "shrink-0" }, [
 				`${row.turn.anchorKind === "trace" ? "Segment" : "Turn"} ${row.turn.index}`,
 			]),
 			typography(h, { tone: "muted", truncate: true, className: "min-w-0" }, [
@@ -393,7 +392,7 @@ const ruler = (
 				{
 					variant: "label",
 					as: "div",
-					className: "flex h-7 items-center border-border border-b px-2.5",
+					className: "flex h-7 items-center border-b px-2.5",
 				},
 				[
 					h.span([h.Class(COL_SPAN)], ["Span"]),
@@ -488,7 +487,7 @@ export const waterfall = (h: H, model: Model, data: SessionData): Html => {
 			],
 			[
 				rows.length === 0
-					? emptyMessage(h, {}, ["No spans match these filters"])
+					? spansFilteredEmpty(h)
 					: h.div(
 							[h.Class("relative w-full"), h.Style({ height: `${totalSize}px` })],
 							Arr.flatMap(items, (item) => {

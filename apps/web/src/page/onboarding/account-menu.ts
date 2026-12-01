@@ -15,7 +15,7 @@ import { hstack } from "@maple/views/ui/stack"
 
 // The account actions in the onboarding header: the org switcher and the user menu.
 
-const AVATAR_CLASS = "size-5 rounded-md text-3xs"
+const AVATAR_CLASS = "size-5"
 export const LOG_OUT = "log-out"
 
 /** Initials on the name's warm tile (no image in a stubbed or fresh account). */
@@ -23,8 +23,11 @@ const userAvatar = <M>(h: HtmlBuilder<M>, name: string): Html =>
 	avatarFallback(
 		h,
 		{
-			className: `bg-muted ${AVATAR_CLASS}`,
-			fallbackClassName: `rounded-[inherit] font-medium ${warmAvatarTone(name)}`,
+			corners: "square",
+			fill: "muted",
+			size: "sm",
+			className: AVATAR_CLASS,
+			fallbackClassName: `font-medium ${warmAvatarTone(name)}`,
 		},
 		initialsFrom(name),
 	)
@@ -38,6 +41,26 @@ export const orgTriggerChildren = (h: HtmlBuilder<Message>, orgName: string): Re
 	h.span([h.Class("max-w-[10rem] truncate"), h.Title(orgName)], [orgName]),
 	icon(h, "ChevronExpandYIcon", { className: "ml-0.5 text-muted-foreground" }),
 ]
+
+/** With one org there is nothing to switch to: the header names it instead of offering a menu. */
+export const hasOrgChoice = (memberships: ReadonlyArray<unknown>): boolean => memberships.length > 1
+
+/** The active org's avatar and name as plain text, for a user who belongs to one org. */
+export const orgLabel = <M>(h: HtmlBuilder<M>, orgName: string): Html =>
+	hstack(h, { gap: "1.5", align: "center", className: "shrink-0 px-1.5" }, [
+		orgAvatar(h, orgName, "size-5"),
+		typography(
+			h,
+			{
+				size: "sm",
+				weight: "medium",
+				truncate: true,
+				className: "max-w-40",
+				attributes: [h.Title(orgName)],
+			},
+			[orgName],
+		),
+	])
 
 export const userTriggerChildren = (
 	h: HtmlBuilder<Message>,

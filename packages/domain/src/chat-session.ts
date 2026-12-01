@@ -74,7 +74,7 @@ export const prReplySessionId = (orgId: string, replyId: string): string => `${o
  * connector is answering in, and it stays free to be anchored on an alert later.
  */
 export const ChatMode = Schema.Literals(["default", "investigate", "pr-review", "pr-reply"])
-export type ChatMode = Schema.Schema.Type<typeof ChatMode>
+export type ChatMode = typeof ChatMode.Type
 
 /**
  * A session's mode, read off its tab prefix, and for a row-backed mode the raw id after it.
@@ -123,7 +123,7 @@ export const connectorSessionId = (
 ): ChatSessionId => makeChatSessionId(orgId, `${CONNECTOR_TAB_PREFIX}${connectorId}-${conversationKey}`)
 
 export const ChatRole = Schema.Literals(["user", "assistant"])
-export type ChatRole = Schema.Schema.Type<typeof ChatRole>
+export type ChatRole = typeof ChatRole.Type
 
 /**
  * A tool call made *by* a sub-agent.
@@ -238,7 +238,7 @@ export const ChatTaskRef = Schema.Struct({
 	/** The assistant message that owns the `task` tool call. */
 	parentMessageId: Schema.String,
 })
-export type ChatTaskRef = Schema.Schema.Type<typeof ChatTaskRef>
+export type ChatTaskRef = typeof ChatTaskRef.Type
 
 /**
  * The prefix every delegation tool carries: one tool per sub-agent, named `task_<agent>`. Shared
@@ -369,7 +369,7 @@ export const ChatEvent = Schema.Union([
 	ChatTurnRetryEvent,
 	ChatTurnEndEvent,
 ]).pipe(Schema.toTaggedUnion("type"))
-export type ChatEvent = Schema.Schema.Type<typeof ChatEvent>
+export type ChatEvent = typeof ChatEvent.Type
 
 /** Distributive `Omit`, so each union member keeps its own discriminated shape. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
@@ -450,7 +450,7 @@ export const ChatTurnTenant = Schema.Struct({
 	/** Pre-resolved agent identity, when the caller authenticated as one. */
 	actorId: Schema.optionalKey(ActorId),
 })
-export type ChatTurnTenant = Schema.Schema.Type<typeof ChatTurnTenant>
+export type ChatTurnTenant = typeof ChatTurnTenant.Type
 
 /**
  * The plain, structured-cloneable form that actually crosses the Durable Object boundary.
@@ -611,7 +611,7 @@ export type ChatConnectorOrigin = Extract<ChatTurnOrigin, { readonly kind: "conn
  * matches them silently keeps looking for two.
  */
 export const ChatProposalDecision = Schema.Literals(["approve", "deny"])
-export type ChatProposalDecision = Schema.Schema.Type<typeof ChatProposalDecision>
+export type ChatProposalDecision = typeof ChatProposalDecision.Type
 
 /** Every decision there is, for a caller that has to match a wire value against them. */
 export const CHAT_PROPOSAL_DECISIONS = ChatProposalDecision.literals
@@ -668,9 +668,12 @@ export const originForTenant = (tenant: ChatTurnTenantEncoded): ChatTurnOrigin =
 	kind: tenant.userId === "internal-service" ? "autonomous" : "app",
 })
 
+/** The longest message a client may send; a longer one is a 400, never a stored turn. */
+export const MAX_CHAT_SEND_TEXT_CHARS = 32_000
+
 export class ChatSendRequest extends Schema.Class<ChatSendRequest>("@maple/ChatSendRequest")({
 	/** The full message text, with any client-side context preamble already folded in. */
-	text: Schema.String,
+	text: Schema.String.check(Schema.isMaxLength(MAX_CHAT_SEND_TEXT_CHARS)),
 }) {}
 
 export class ChatSendResponse extends Schema.Class<ChatSendResponse>("@maple/ChatSendResponse")({

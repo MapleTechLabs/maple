@@ -60,6 +60,27 @@ const baseConfig = {
 	autoFlushInterval: false as const,
 }
 
+const traceCallsOf = (calls: ReadonlyArray<FetchCall>) =>
+	Arr.filter(calls, (c) => Str.endsWith("/v1/traces")(c.url))
+
+interface TracesBody {
+	readonly resourceSpans: ReadonlyArray<{
+		readonly scopeSpans: ReadonlyArray<{ readonly spans: ReadonlyArray<{ readonly name: string }> }>
+	}>
+}
+
+const isTracesBody = (body: unknown): body is TracesBody =>
+	typeof body === "object" && body !== null && "resourceSpans" in body
+
+const spanNamesOf = (calls: ReadonlyArray<FetchCall>): Array<string> =>
+	Arr.flatMap(calls, (c) =>
+		isTracesBody(c.body)
+			? Arr.flatMap(c.body.resourceSpans, (rs) =>
+					Arr.flatMap(rs.scopeSpans, (ss) => Arr.map(ss.spans, (span) => span.name)),
+				)
+			: [],
+	)
+
 describe("MapleFlush.make (server)", () => {
 	let restore: () => void
 
@@ -267,6 +288,48 @@ describe("MapleFlush.make (server)", () => {
 		await telemetry.flush() // within cooldown, no POST
 		expect(calls.length).toBe(failedCount)
 		expect(consoleErrorSpy).toHaveBeenCalled()
+	})
+
+	it("dispose sends spans a failed flush put in cooldown once the collector is back", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {})
+		let status = 500
+		const { calls, restore: r } = setupFetch(() => new Response(null, { status }))
+		restore = () => {
+			r()
+			vi.restoreAllMocks()
+		}
+		const telemetry = make(baseConfig)
+		const record = (name: string) =>
+			Effect.runPromise(Effect.undefined.pipe(Effect.withSpan(name), Effect.provide(telemetry.layer)))
+
+		await record("rejected")
+		await telemetry.flush()
+		status = 200
+		await record("queued")
+		await telemetry.dispose()
+		expect(spanNamesOf(traceCallsOf(calls).slice(1))).toEqual(["rejected", "queued"])
+	})
+
+	it("dispose sends spans that end while its POST is in flight, and refuses later ones", async () => {
+		let record: (name: string) => Promise<void> = async () => {}
+		let first = true
+		const { calls, restore: r } = setupFetch((url) => {
+			if (first && Str.endsWith("/v1/traces")(url)) {
+				first = false
+				void record("during")
+			}
+			return new Response(null, { status: 200 })
+		})
+		restore = r
+		const telemetry = make(baseConfig)
+		record = (name) =>
+			Effect.runPromise(Effect.undefined.pipe(Effect.withSpan(name), Effect.provide(telemetry.layer)))
+
+		await record("before")
+		await telemetry.dispose()
+		await record("after")
+		await telemetry.flush()
+		expect(spanNamesOf(traceCallsOf(calls))).toEqual(["before", "during"])
 	})
 
 	it("auto-flushes on the interval without a manual flush, and dispose() stops the timer", async () => {

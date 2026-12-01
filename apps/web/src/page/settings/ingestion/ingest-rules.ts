@@ -248,7 +248,9 @@ export const update = (model: Model, message: Message): Return =>
 				: after
 		},
 		GotDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : liftDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: liftDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
 		ClickedConfirmDelete: () =>
 			model.deleting === null || model.isDeleting
 				? { model }

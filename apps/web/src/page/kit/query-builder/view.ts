@@ -2,12 +2,10 @@ import {
 	AGGREGATIONS_BY_SOURCE,
 	buildTimeseriesQuerySpec,
 	getMetricsAggregations,
-	queryBadgeColor,
 } from "@maple/query-engine/query-builder"
 import { QUERY_BUILDER_DATA_SOURCES } from "@maple/query-model"
 import type { WhereClauseAutocompleteValues } from "./where-clause-autocomplete"
-import { cn } from "@maple/ui/lib/utils"
-import { badgeVariants } from "@maple/views/ui/badge.styles"
+import { queryBadge } from "../query-badge"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { alert, alertDescription } from "@maple/views/ui/alert"
@@ -86,23 +84,7 @@ const header = (h: H, model: Model, inputs: QueryPanelInputs): Html => {
 					className: "shrink-0",
 				})
 			: []),
-		h.span(
-			[
-				h.Class(
-					cn(
-						badgeVariants({
-							variant: "outline",
-							className: cn(
-								"font-mono text-2xs text-on-fill border-0 shrink-0",
-								queryBadgeColor(index),
-							),
-						}),
-					),
-				),
-				h.DataAttribute("slot", "badge"),
-			],
-			[query.name],
-		),
+		queryBadge(h, index, query.name),
 	]
 	const actions = (label: string, message: Message, isDisabled: boolean) =>
 		button(h, { variant: "ghost", size: "xs", isDisabled, attributes: [h.OnClick(message)] }, [label])
@@ -199,7 +181,7 @@ const OR_RULE = "Only attribute filters can be OR-ed."
  * The engine's warnings in the panel's words: a dropped OR group names its group, one line per
  * distinct group. `isRuleStated`: the editor's note already says the field can't be OR-ed.
  */
-export const panelWarningsOf = (
+const panelWarningsOf = (
 	warnings: ReadonlyArray<string>,
 	options: Readonly<{ isRuleStated?: boolean }> = {},
 ): ReadonlyArray<string> =>

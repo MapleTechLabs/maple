@@ -6,6 +6,7 @@ import {
 	RecommendationIssueNotFoundError,
 	RecommendationIssuePersistenceError,
 	RecommendationIssueStatus,
+	RecommendationIssueTransitionError,
 } from "../recommendation-issues"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
@@ -82,11 +83,12 @@ export const V2Recommendation = Schema.Struct({
 		"An instrumentation improvement detected from your live telemetry — for example a non-canonical attribute name that should be renamed. Recommendations are reconciled automatically against incoming data; dismiss ones you don't plan to act on.",
 	examples: [wireExample(recommendationExample)],
 })
-export type V2Recommendation = Schema.Schema.Type<typeof V2Recommendation>
+export type V2Recommendation = typeof V2Recommendation.Type
 
-const [recommendationNotFound, recommendationPersistence] = publicErrors(
+const [recommendationNotFound, recommendationPersistence, recommendationTransition] = publicErrors(
 	RecommendationIssueNotFoundError,
 	RecommendationIssuePersistenceError,
+	RecommendationIssueTransitionError,
 )
 
 const RecommendationList = ListOf(V2Recommendation).annotate({
@@ -116,7 +118,7 @@ export class V2InstrumentationRecommendationsApiGroup extends HttpApiGroup.make(
 		HttpApiEndpoint.post("dismiss", "/:id/dismiss", {
 			params: { id: RecommendationPublicId },
 			success: V2Recommendation,
-			error: [recommendationNotFound, recommendationPersistence],
+			error: [recommendationNotFound, recommendationTransition, recommendationPersistence],
 		})
 			.annotate(EndpointAccess, requires("recommendations:triage"))
 			.annotateMerge(
@@ -132,7 +134,7 @@ export class V2InstrumentationRecommendationsApiGroup extends HttpApiGroup.make(
 		HttpApiEndpoint.post("reopen", "/:id/reopen", {
 			params: { id: RecommendationPublicId },
 			success: V2Recommendation,
-			error: [recommendationNotFound, recommendationPersistence],
+			error: [recommendationNotFound, recommendationTransition, recommendationPersistence],
 		})
 			.annotate(EndpointAccess, requires("recommendations:triage"))
 			.annotateMerge(

@@ -1,7 +1,8 @@
 import type { V2IngestRule, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
 import { AsyncData } from "foldkit"
-import { card, cardAction, cardDescription, cardHeader, cardTitle } from "@maple/views/ui/card"
+import { eyebrow } from "@maple/views/ui/eyebrow"
+import { settingsSection } from "../../kit/settings-section"
 import type { Html } from "foldkit/html"
 import { separator } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
@@ -114,7 +115,7 @@ type Totals = RuleCounts & { readonly signals: V2IngestRuleStats["rules"][number
 /** One row per signal: its share of the rule's effect as a meter, then its counts. */
 const signalRows = (h: H, rule: V2IngestRule, effect: Effect, totals: Totals): Html =>
 	vstack(h, { gap: "3" }, [
-		typography(h, { size: "ui", tone: "soft", weight: "medium" }, ["By signal"]),
+		eyebrow(h, {}, ["By signal"]),
 		vstack(
 			h,
 			{ gap: "3" },
@@ -230,38 +231,43 @@ export const impactPanel = (h: H, model: Model): ReadonlyArray<Html> => {
 	if (model.editingId === null || !AsyncData.isSuccess(model.existing)) return []
 	const rule = model.existing.data
 	return [
-		card(h, [
-			cardHeader(h, [
-				cardTitle(h, ["Impact"]),
-				cardDescription(h, ["What the gateway did with the records this rule matched."]),
-				cardAction(h, [
-					segmentedSelect<ImpactWindow, Message>(h, {
-						size: "xs",
-						ariaLabel: "Impact window",
-						value: model.impactWindow,
-						onChange: (window) => Message.PickedImpactWindow({ window }),
-						options: [
-							{ value: "24h", label: "24h" },
-							{ value: "7d", label: "7d" },
-						],
+		settingsSection(
+			h,
+			{
+				id: "ingest-rule-impact",
+				title: "Impact",
+				description: ["What the gateway did with the records this rule matched."],
+				padded: false,
+				actions: segmentedSelect<ImpactWindow, Message>(h, {
+					size: "xs",
+					ariaLabel: "Impact window",
+					value: model.impactWindow,
+					onChange: (window) => Message.PickedImpactWindow({ window }),
+					options: [
+						{ value: "24h", label: "24h" },
+						{ value: "7d", label: "7d" },
+					],
+				}),
+			},
+			[
+				vstack(h, { className: "pt-4" }, [
+					AsyncData.matchData(model.impact, {
+						onEmpty: () =>
+							vstack(h, { gap: "3", className: "px-4 pb-4" }, [
+								skeleton(h, "h-24 w-full"),
+								skeleton(h, "h-20 w-full"),
+							]),
+						onFailure: (error) =>
+							errorState(h, {
+								failure: error,
+								title: "Couldn't load this rule's counts",
+								onRetry: Message.ClickedRetryImpact(),
+								className: "border-0",
+							}),
+						onData: (stats) => body(h, model, rule, stats),
 					}),
 				]),
-			]),
-			AsyncData.matchData(model.impact, {
-				onEmpty: () =>
-					vstack(h, { gap: "3", className: "px-4 pb-4" }, [
-						skeleton(h, "h-24 w-full"),
-						skeleton(h, "h-20 w-full"),
-					]),
-				onFailure: (error) =>
-					errorState(h, {
-						failure: error,
-						title: "Couldn't load this rule's counts",
-						onRetry: Message.ClickedRetryImpact(),
-						className: "border-0",
-					}),
-				onData: (stats) => body(h, model, rule, stats),
-			}),
-		]),
+			],
+		),
 	]
 }

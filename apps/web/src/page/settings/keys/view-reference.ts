@@ -106,8 +106,8 @@ const scopeRow = (h: H, family: (typeof SCOPE_FAMILY_ROWS)[number]): Html =>
 				typography(h, { size: "xs", tone: "muted", as: "div" }, [family.description]),
 			]),
 			hstack(h, { gap: "1.5", className: "shrink-0" }, [
-				badge(h, { variant: "outline", mono: true, className: "text-2xs" }, [family.id, ":read"]),
-				badge(h, { variant: "outline", mono: true, className: "text-2xs" }, [family.id, ":write"]),
+				badge(h, { variant: "outline", mono: true, size: "dense" }, [family.id, ":read"]),
+				badge(h, { variant: "outline", mono: true, size: "dense" }, [family.id, ":write"]),
 			]),
 		],
 	)

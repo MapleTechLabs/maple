@@ -19,7 +19,7 @@ export const GroupingRuleKind = Schema.Literals(["merge", "library-frames", "app
 	identifier: "@maple/GroupingRuleKind",
 	title: "Grouping Rule Kind",
 })
-export type GroupingRuleKind = Schema.Schema.Type<typeof GroupingRuleKind>
+export type GroupingRuleKind = typeof GroupingRuleKind.Type
 
 const Pattern = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_GROUPING_PATTERN_CHARS))
 

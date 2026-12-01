@@ -219,12 +219,12 @@ const rules = [
                 </p>
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">Lockup</div>
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">Lockup</div>
             <div class="grid sm:grid-cols-2 gap-4 mb-12">
                 {lockups.map((a) => <BrandAssetTile {...a} wide />)}
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">Mark</div>
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">Mark</div>
             <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {marks.map((a) => <BrandAssetTile {...a} />)}
             </div>
@@ -247,7 +247,7 @@ const rules = [
                 </p>
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">
                 Artwork: hex is authoritative
             </div>
             <div class="grid sm:grid-cols-3 gap-4 mb-12">
@@ -269,7 +269,7 @@ const rules = [
                 }
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">
                 Interface: oklch is authoritative
             </div>
             <div class="ui-tokens">
@@ -439,7 +439,6 @@ const rules = [
         font-weight: 500;
         padding: 10px 18px;
         border-radius: 8px;
-        transition: background 0.15s;
     }
     .brand-cta:hover {
         background: var(--amber-soft);
@@ -500,7 +499,6 @@ const rules = [
         cursor: pointer;
         flex-shrink: 0;
         min-width: 52px;
-        transition: color 0.15s, border-color 0.15s;
     }
     .sw__copy:hover,
     .ui-token__copy:hover {

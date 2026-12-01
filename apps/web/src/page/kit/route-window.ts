@@ -32,3 +32,29 @@ export const routeWindowStep = <R>(
 	next: WindowFields,
 	steps: { readonly resolve: () => R; readonly requestAll: (mode: RequestMode) => R },
 ): R => (isWindowChange(previous, next) ? steps.resolve() : steps.requestAll("Load"))
+
+/** A resolved window and the time zone it was resolved in (`null` until the first resolve). */
+export interface ZonedWindow<W> {
+	readonly window: W | null
+	readonly windowZone: string | null
+	readonly refreshVersion: number
+}
+
+/**
+ * The step a context change (a pin, the time zone) takes: a window resolved under another zone
+ * re-resolves, as "today" moves; else every slot is requested under the kept window in `Load`.
+ */
+export const contextWindowStep = <W, R>(
+	state: ZonedWindow<W>,
+	timeZone: string,
+	steps: {
+		readonly idle: () => R
+		readonly resolve: (mode: RequestMode) => R
+		readonly requestAll: (window: W) => R
+	},
+): R => {
+	if (state.window === null) return steps.idle()
+	if (state.windowZone !== null && state.windowZone !== timeZone)
+		return steps.resolve(snapModeOf(state.refreshVersion))
+	return steps.requestAll(state.window)
+}

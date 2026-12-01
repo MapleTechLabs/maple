@@ -248,4 +248,5 @@ The API returns when each map last resolved a stack, to the day, as `last_used_a
 
 - [Errors and issues](/docs/errors/overview): how issues are grouped and worked.
 - [Frontend](/docs/frontend): set up `@maple-dev/browser`.
+- Cloudflare Workers: [with Alchemy and Effect](/docs/guides/cloudflare-workers-alchemy) or [with Wrangler](/docs/guides/cloudflare-workers-wrangler).
 - [CLI reference](/docs/reference/cli#maple-sourcemaps-inject-dir): every `maple sourcemaps` flag.

@@ -13,7 +13,7 @@ import { publicError, publicErrors } from "./public-error"
 import { EndpointAccess, handlerChecks } from "../endpoint-access"
 
 export const V2OnboardingChecklistStepId = Schema.Literals(ONBOARDING_CHECKLIST_STEP_IDS)
-export type V2OnboardingChecklistStepId = Schema.Schema.Type<typeof V2OnboardingChecklistStepId>
+export type V2OnboardingChecklistStepId = typeof V2OnboardingChecklistStepId.Type
 
 export const V2OnboardingChecklistStep = Schema.Struct({
 	object: Schema.Literal("onboarding_checklist_step").annotate({
@@ -47,10 +47,10 @@ export const V2OnboardingChecklistStep = Schema.Struct({
 	title: "Onboarding checklist step",
 	description: "One activation step of the onboarding reward checklist.",
 })
-export type V2OnboardingChecklistStep = Schema.Schema.Type<typeof V2OnboardingChecklistStep>
+export type V2OnboardingChecklistStep = typeof V2OnboardingChecklistStep.Type
 
 export const V2OnboardingChecklistStatus = Schema.Literals(["in_progress", "claimable", "claimed", "expired"])
-export type V2OnboardingChecklistStatus = Schema.Schema.Type<typeof V2OnboardingChecklistStatus>
+export type V2OnboardingChecklistStatus = typeof V2OnboardingChecklistStatus.Type
 
 export const V2OnboardingChecklist = Schema.Struct({
 	object: Schema.Literal("onboarding_checklist").annotate({
@@ -149,7 +149,7 @@ export const V2OnboardingChecklist = Schema.Struct({
 		}),
 	],
 })
-export type V2OnboardingChecklist = Schema.Schema.Type<typeof V2OnboardingChecklist>
+export type V2OnboardingChecklist = typeof V2OnboardingChecklist.Type
 
 const checklistUnavailable = publicError(OnboardingChecklistUnavailableError)
 

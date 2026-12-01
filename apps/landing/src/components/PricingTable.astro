@@ -94,10 +94,10 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
             (eyebrow || title || lede) && (
                 <div class="mb-10 md:mb-14">
                     {eyebrow && (
-                        <p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{eyebrow}</p>
+                        <p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{eyebrow}</p>
                     )}
                     {title && (
-                        <h2 class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]">
+                        <h2 class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]">
                             {title}
                         </h2>
                     )}
@@ -114,7 +114,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                 {/* The claim. */}
                 <div class="bg-primary/[0.06] p-6 md:p-8">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-[11px] uppercase tracking-widest text-fg-muted">{offer.name}</span>
+                        <span class="text-[11px] uppercase tracking-overline text-fg-muted">{offer.name}</span>
                         {offer.hasTrial && offer.trialDuration && (
                             <span class="inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
                                 {m.pricing_trial_badge({ duration: String(offer.trialDuration) })}
@@ -123,7 +123,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                     </div>
 
                     <div class="mt-5 flex items-baseline gap-1.5">
-                        <span class="font-mono text-[44px] font-medium leading-none tracking-[-0.03em] tabular-nums text-fg md:text-[56px]">
+                        <span class="font-mono text-[44px] font-medium leading-none tracking-tight tabular-nums text-fg md:text-[56px]">
                             {money(offer.price)}
                         </span>
                         {offer.interval && (
@@ -137,7 +137,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                         {[m.pricing_zero_host(), m.pricing_zero_seat(), m.pricing_zero_query()].map((label) => (
                             <div>
                                 <div class="font-mono text-xl tabular-nums text-fg">$0</div>
-                                <div class="mt-1 text-[10px] uppercase tracking-widest text-fg-muted">{label}</div>
+                                <div class="mt-1 text-[10px] uppercase tracking-overline text-fg-muted">{label}</div>
                             </div>
                         ))}
                     </div>
@@ -149,7 +149,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                         data-track-label={offer.ctaLabel}
                         data-track-destination={APP_SIGN_UP_URL}
                         data-track-location="pricing_offer_card"
-                        class="mt-8 flex h-11 w-full items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                        class="mt-8 flex h-11 w-full items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                     >
                         {offer.ctaLabel}
                     </a>
@@ -162,14 +162,14 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                     {variant === "home" && (
                         <p class="mt-2 text-pretty text-[11px] leading-relaxed text-fg-muted">
                             {m.pricing_regions_note()}{" "}
-                            <a href="/eu" class="text-fg underline underline-offset-2 transition-colors hover:text-primary">{m.pricing_regions_link()}</a>
+                            <a href="/eu" class="text-fg underline underline-offset-2 hover:text-primary">{m.pricing_regions_link()}</a>
                         </p>
                     )}
                 </div>
 
                 {/* The meter that backs it. */}
                 <div class="bg-bg-elevated p-6 md:p-8">
-                    <span class="text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+                    <span class="text-[10px] uppercase tracking-overline text-fg-muted">
                         {m.pricing_included_monthly()}
                     </span>
 
@@ -331,7 +331,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                         calculator, not a canned example. */}
                     <a
                         href="/pricing#calculator"
-                        class="mt-5 inline-block text-[12.5px] text-primary transition-colors hover:text-fg"
+                        class="mt-5 inline-block text-[12.5px] text-primary hover:text-fg"
                     >
                         {m.pricing_estimate_link()}
                     </a>
@@ -345,14 +345,14 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
             {variant === "page" && (
                 <div class="mt-4"><div class="grid gap-px overflow-hidden rounded-xl border border-border bg-border md:grid-cols-2 lg:grid-cols-4">
                     <div class="bg-bg-elevated px-6 py-5">
-                        <span class="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-fg-muted"><PixelIcon name="location" class="size-3.5" />{m.pricing_region_eyebrow()}</span>
+                        <span class="flex items-center gap-2 text-[10px] uppercase tracking-overline text-fg-muted"><PixelIcon name="location" class="size-3.5" />{m.pricing_region_eyebrow()}</span>
                         <p class="mt-3 flex items-center gap-2 text-sm font-medium text-fg">
                             <RegionChip region="us" />{m.pricing_region_us_name()}
                         </p>
                         <p class="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{m.pricing_region_us_detail()}</p>
                     </div>
                     <div class="bg-bg-elevated px-6 py-5">
-                        <span class="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-fg-muted"><PixelIcon name="location" class="size-3.5" />{m.pricing_region_eyebrow()}</span>
+                        <span class="flex items-center gap-2 text-[10px] uppercase tracking-overline text-fg-muted"><PixelIcon name="location" class="size-3.5" />{m.pricing_region_eyebrow()}</span>
                         <p class="mt-3 flex items-center gap-2 text-sm font-medium text-fg">
                             <RegionChip region="eu" />{m.pricing_region_eu_name()}
                         </p>
@@ -363,18 +363,18 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                             <PixelIcon name="tag" class="size-4 text-primary" />{m.pricing_region_same()}
                         </p>
                         <p class="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{m.pricing_region_same_body()}</p>
-                        <a href="/eu" class="mt-3 text-[12.5px] text-primary transition-colors hover:text-fg">
+                        <a href="/eu" class="mt-3 text-[12.5px] text-primary hover:text-fg">
                             {m.pricing_region_link()} →
                         </a>
                     </div>
                     {/* Sits with the region: both answer "can my company buy this".
                         The DPA and audit log are stated as held; the audits stay in the body. */}
                     <div class="flex flex-col bg-bg-elevated px-6 py-5">
-                        <span class="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-fg-muted"><PixelIcon name="lock" class="size-3.5" />{m.compliance_title()}</span>
+                        <span class="flex items-center gap-2 text-[10px] uppercase tracking-overline text-fg-muted"><PixelIcon name="lock" class="size-3.5" />{m.compliance_title()}</span>
                         <p class="mt-3 text-sm font-medium text-fg">{m.compliance_dpa_held()}</p>
                         <p class="text-sm font-medium text-fg">{m.compliance_audit_log_held()}</p>
                         <p class="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{m.compliance_audits()}</p>
-                        <a href={DPA_REQUEST_URL} class="mt-3 text-[12.5px] text-primary transition-colors hover:text-fg">
+                        <a href={DPA_REQUEST_URL} class="mt-3 text-[12.5px] text-primary hover:text-fg">
                             {m.compliance_dpa_link()} →
                         </a>
                     </div>
@@ -387,7 +387,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                 primary action while this still reads as a real second door. */}
             <div class="mt-4 flex flex-col gap-5 rounded-xl border border-primary/25 bg-primary/[0.04] px-6 py-5 sm:flex-row sm:items-center sm:justify-between md:px-8">
                 <div>
-                    <span class="text-[11px] uppercase tracking-widest text-primary">
+                    <span class="text-[11px] uppercase tracking-overline text-primary">
                         {m.pricing_enterprise()}
                     </span>
                     <p class="mt-2 max-w-[48ch] text-[13px] leading-relaxed text-fg">
@@ -397,7 +397,7 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                 <div class="flex shrink-0 items-center justify-between gap-5 sm:justify-end">
                     <a
                         href="https://cal.com/david-granzin/30min?overlayCalendar=true"
-                        class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 px-4 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
+                        class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 px-4 text-[13px] font-medium text-primary hover:bg-primary/20"
                     >
                         {m.pricing_talk_to_founder()} →
                     </a>

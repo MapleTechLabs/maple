@@ -14,11 +14,7 @@
 	// outside a generator and rewrites to `yield *`, a multiplication.
 	"ignorePatterns": [
 		".agents/**",
-		".codex/**",
 		".context/**",
-		".factory/**",
-		".impeccable/**",
-		".superset/**",
 		"deploy",
 		"skills",
 		"packages/db/drizzle",

@@ -121,7 +121,6 @@ export const transcript = <M>(
 									{
 										size: "2xs",
 										tone: "muted",
-										mono: true,
 										numeric: true,
 										className: "shrink-0",
 									},

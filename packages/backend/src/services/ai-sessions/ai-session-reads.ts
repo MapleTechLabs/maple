@@ -414,61 +414,72 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 		return new GetAiSessionSpansResponse({ data: [] })
 	}
 	const limit = payload.limit ?? AI_SESSION_SPANS_MAX_SPANS
-	// One row past the page: the extra row is what distinguishes a
-	// session that exactly fills the page from one with a page after.
-	const opts = {
-		limit: limit + 1,
-		scope: payload.scope,
-		after: payload.after,
-	}
-	const rowSchema = { rowSchema: Integrations.aiSessionSpansRowSchema }
 	const context =
 		payload.traceIds !== undefined
 			? "aiTracesSpans"
 			: traceId === undefined
 				? "aiSessionSpans"
 				: "aiTraceSpans"
-	const compiled =
-		payload.traceIds !== undefined
-			? CH.compile(
-					Integrations.aiTraceSpansQuery({ ...opts, traceIds: payload.traceIds }),
-					{ orgId: tenant.orgId, ...window },
-					rowSchema,
-				)
-			: traceId === undefined
+	const readRows = (fetch: number) => {
+		const opts = {
+			limit: fetch,
+			scope: payload.scope,
+			after: payload.after,
+		}
+		const rowSchema = { rowSchema: Integrations.aiSessionSpansRowSchema }
+		const compiled =
+			payload.traceIds !== undefined
 				? CH.compile(
-						Integrations.aiSessionSpansQuery(opts),
-						{ orgId: tenant.orgId, sessionId: payload.sessionId, ...window },
+						Integrations.aiTraceSpansQuery({ ...opts, traceIds: payload.traceIds }),
+						{ orgId: tenant.orgId, ...window },
 						rowSchema,
 					)
-				: CH.compile(
-						Integrations.aiTraceSpansQuery(opts),
-						{ orgId: tenant.orgId, traceId, ...window },
-						rowSchema,
-					)
-	const rows = yield* warehouse
-		.compiledQueryBounded(tenant, compiled, {
-			profile: "list",
-			context,
-			responseLimits: {
-				maxRows: limit + 1,
-				maxBytes: MAX_AI_SESSION_SPANS_RESPONSE_BYTES,
-			},
-		})
-		.pipe(
-			Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", () =>
-				Effect.fail(
-					new AiSessionTooLargeError({
-						sessionId: payload.sessionId,
-						message: "AI session spans exceeded the response byte limit.",
-					}),
+				: traceId === undefined
+					? CH.compile(
+							Integrations.aiSessionSpansQuery(opts),
+							{ orgId: tenant.orgId, sessionId: payload.sessionId, ...window },
+							rowSchema,
+						)
+					: CH.compile(
+							Integrations.aiTraceSpansQuery(opts),
+							{ orgId: tenant.orgId, traceId, ...window },
+							rowSchema,
+						)
+		return warehouse
+			.compiledQueryBounded(tenant, compiled, {
+				profile: "list",
+				context,
+				responseLimits: {
+					maxRows: fetch,
+					maxBytes: MAX_AI_SESSION_SPANS_RESPONSE_BYTES,
+				},
+			})
+			.pipe(
+				Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", () =>
+					Effect.fail(
+						new AiSessionTooLargeError({
+							sessionId: payload.sessionId,
+							message: "AI session spans exceeded the response byte limit.",
+						}),
+					),
 				),
-			),
-		)
+			)
+	}
+	// One row past the page tells a full last page from one with more after it. A one-span page
+	// whose lookahead row alone breaks the byte cap is read again without it, keeping its cursor.
+	const lookahead = yield* readRows(limit + 1).pipe(
+		Effect.map((rows) => ({ rows, assumeMore: false })),
+		Effect.catchTag("@maple/http/ai-sessions/AiSessionTooLargeError", (error) =>
+			limit === 1
+				? readRows(1).pipe(Effect.map((rows) => ({ rows, assumeMore: true })))
+				: Effect.fail(error),
+		),
+	)
+	const rows = lookahead.rows
 	const page = rows.slice(0, limit)
 	const last = page[page.length - 1]
 	const nextCursor =
-		rows.length > limit && last !== undefined
+		(rows.length > limit || (lookahead.assumeMore && rows.length === limit)) && last !== undefined
 			? { timestamp: last.timestamp, spanId: last.spanId }
 			: undefined
 	yield* Effect.annotateCurrentSpan({

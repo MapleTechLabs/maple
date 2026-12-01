@@ -3,6 +3,8 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { icon, type IconName } from "./icon"
 
+// `ToneGlyph`: a glyph on a small tile tinted in one tone, naming a row's kind at a glance.
+
 export type ToneGlyphOptions = Readonly<{
 	iconName: IconName
 	tone: Tone

@@ -25,7 +25,7 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 		description:
 			"Span tree and logs for one trace: request flow, bottlenecks, error context. Logs show their cause attributes (log.error, error.*, exception.*). Large traces are bounded to an overview (errors and longest spans first) plus a per span name rollup (count, total/max duration, errors) of every span; raise `max_spans` for more detail. `inspect_span` gives one span's full attributes. With `timestamp` the read covers ±1h around it; without one (or when it misses) the trace is located in the trace index first, as far back as the organization keeps traces, which costs an extra lookup.",
 		parameters: Schema.Struct({
-			trace_id: P.text("The trace ID to inspect"),
+			trace_id: P.traceId("The trace ID to inspect"),
 			timestamp: P.optionalTimestamp(
 				"Any timestamp from the trace (e.g. a search_traces Start). Reads ±1h around it and skips the trace index lookup",
 			),

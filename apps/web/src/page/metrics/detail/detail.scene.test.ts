@@ -293,7 +293,13 @@ describe("metric detail", () => {
 	describe("add to dashboard", () => {
 		const landed = (sync: "Synced" | "Behind") => {
 			const model = loaded([row("checkout-api")])
-			const adding = { ...model, addToDashboard: { ...model.addToDashboard, addingTo: "dash_1" } }
+			const adding = {
+				...model,
+				addToDashboard: {
+					...model.addToDashboard,
+					busy: AddToDashboard.Busy.Adding({ dashboardId: "dash_1" }),
+				},
+			}
 			return pageUpdate(
 				adding,
 				Message.GotAddToDashboardMessage({

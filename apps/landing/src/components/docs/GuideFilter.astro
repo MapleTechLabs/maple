@@ -40,7 +40,6 @@ const chips = [
         font: inherit;
         font-size: 12.5px;
         cursor: pointer;
-        transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
     }
     .guide-filter__chip:hover {
         color: var(--foreground);
@@ -52,7 +51,7 @@ const chips = [
         border-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
     }
     .guide-filter__chip:focus-visible {
-        outline: 2px solid var(--primary);
+        outline: 2px solid var(--ring);
         outline-offset: 2px;
     }
 </style>

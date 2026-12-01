@@ -8,7 +8,7 @@ import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import { SessionRow } from "../kit/session-row"
 import { VirtualWindow } from "../kit/virtualize"
-import { laterPagesFields } from "../../kit/infinite-pages"
+import { laterPagesFields } from "@maple/views/data/infinite-pages"
 
 // The `/replays` list.
 
@@ -55,6 +55,8 @@ const Draft = Schema.Struct({ min: Schema.String, max: Schema.String })
 export const Model = Schema.Struct({
 	search: ReplaysSearch,
 	window: Schema.NullOr(TimeWindow),
+	/** The time zone `window` was resolved in: a new zone re-resolves it. */
+	windowZone: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	firstPage: KeyedSchema(ReplaysPage, LoadFailure),
 	pagination: Pagination,

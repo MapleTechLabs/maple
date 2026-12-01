@@ -45,6 +45,7 @@ import {
 	type WarehouseReadExecutionError,
 } from "./errors"
 import { WarehouseResponseLimitError, type WarehouseResponseLimits } from "./response-limits"
+import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
 import {
 	SQL_LOG_MAX,
 	SQL_TRACE_MAX,
@@ -91,7 +92,7 @@ const CLIENT_CACHE_TTL_MS = 30_000
 const CAPABILITIES_CACHE_TTL_MS = 60 * 60_000
 const CAPABILITIES_INSPECTION_TIMEOUT = Duration.seconds(2)
 const WarehouseCapabilityMetadataTarget = Schema.Literals(["version", "indexes", "columns", "settings"])
-type WarehouseCapabilityMetadataTarget = Schema.Schema.Type<typeof WarehouseCapabilityMetadataTarget>
+type WarehouseCapabilityMetadataTarget = typeof WarehouseCapabilityMetadataTarget.Type
 
 /** SQL that reached the executor still carrying a `__PARAM_…__` placeholder. */
 class UnresolvedQueryParamError extends Schema.TaggedError<UnresolvedQueryParamError>()(
@@ -651,7 +652,12 @@ WHERE name = 'enable_full_text_index'`,
 								// WarehouseUpstreamError, so the transient retry loop skips it
 								// instead of re-running a read that already exhausted the heap.
 								execution === "raw"
-								? new RawSqlValidationError({ code: "ResourceLimit", message: error.message })
+								? new RawSqlValidationError({
+										code: "ResourceLimit",
+										// The overflow row trips the driver's row cap first; say it the way callers match it.
+										message:
+											error.kind === "rows" ? RAW_SQL_ROW_CAP_MESSAGE : error.message,
+									})
 								: error
 							: // `execution` decides authorship: raw SQL comes from the caller (the
 								// raw_sql widget, the `run_sql` MCP tool), so an analyzer complaint
@@ -1091,6 +1097,7 @@ WHERE name = 'enable_full_text_index'`,
 			? // The capability-aware form is only reachable from the two methods that
 				// resolve capabilities first. Baseline is the conservative stand-in — it
 				// generates the widest SQL — if a caller ever reaches here without them.
+				// oxlint-disable-next-line maple/no-effect-or-die -- the executor is the seam that decides a compile failure is a defect
 				Effect.orDie(compiled(capabilities ?? baselineWarehouseCapabilities()))
 			: resolveCompiledQuery(compiled)
 

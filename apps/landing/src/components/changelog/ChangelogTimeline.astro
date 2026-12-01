@@ -29,7 +29,7 @@ const rows = entries.map((release, i) => {
     return { release, month: turns ? monthName(release.data.date) : null };
 });
 
-const key = "font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted";
+const key = "font-mono text-[10px] uppercase tracking-overline text-fg-muted";
 const numbers = Array.from({ length: pages }, (_, i) => i + 1);
 ---
 
@@ -62,7 +62,7 @@ const numbers = Array.from({ length: pages }, (_, i) => i + 1);
         class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 lg:ml-[var(--cl-gutter)] lg:pl-12 [--cl-gutter:9rem]"
     >
         {page > 1 ? (
-            <a href={pageHref(page - 1)} class="font-mono text-xs text-fg-muted transition-colors hover:text-primary">
+            <a href={pageHref(page - 1)} class="font-mono text-xs text-fg-muted hover:text-primary">
                 <span aria-hidden="true">←</span> newer
             </a>
         ) : (
@@ -76,7 +76,7 @@ const numbers = Array.from({ length: pages }, (_, i) => i + 1);
                         href={pageHref(n)}
                         aria-current={n === page ? "page" : undefined}
                         class:list={[
-                            "flex h-7 min-w-7 items-center justify-center border px-2 transition-colors",
+                            "flex h-7 min-w-7 items-center justify-center border px-2",
                             n === page
                                 ? "border-foreground/60 text-foreground"
                                 : "border-transparent text-fg-muted hover:border-border hover:text-foreground",
@@ -89,7 +89,7 @@ const numbers = Array.from({ length: pages }, (_, i) => i + 1);
         </ol>
 
         {page < pages ? (
-            <a href={pageHref(page + 1)} class="font-mono text-xs text-fg-muted transition-colors hover:text-primary">
+            <a href={pageHref(page + 1)} class="font-mono text-xs text-fg-muted hover:text-primary">
                 older <span aria-hidden="true">→</span>
             </a>
         ) : (

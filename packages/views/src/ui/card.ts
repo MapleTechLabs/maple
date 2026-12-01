@@ -10,7 +10,7 @@ import {
 } from "./card.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
-// The Card surface (styles in ./card.styles.ts): rounded-md, and its parts.
+// `Card`: a bordered surface with header, title, description, panel, footer and action slots.
 
 type Children = ReadonlyArray<Html | string>
 
@@ -26,8 +26,22 @@ const part =
 
 export const card = part(cardStyles, "card")
 export const cardHeader = part(cardHeaderStyles, "card-header")
-// A card's title and description are prose, in the same sans faces as dialog and alert copy.
-export const cardTitle = part(cn(cardTitleStyles, "font-display tracking-tight"), "card-title")
+// A card's title and description are prose, in the same sans faces as dialog and alert copy. The
+// title is an `h3` on the `heading` card size, so assistive tech lists it with the page's headings.
+export const cardTitle = <M>(
+	h: HtmlBuilder<M>,
+	children: Children,
+	className?: string,
+	attributes: ReadonlyArray<Attribute<M>> = [],
+): Html =>
+	h.h3(
+		[
+			h.Class(cn(cardTitleStyles, "font-display tracking-tight", className)),
+			h.DataAttribute("slot", "card-title"),
+			...attributes,
+		],
+		children,
+	)
 export const cardDescription = part(cn(cardDescriptionStyles, "font-prose"), "card-description")
 export const cardPanel = part(cardPanelStyles, "card-panel")
 export const cardFooter = part(cardFooterStyles, "card-footer")

@@ -34,7 +34,7 @@ export const V2SloSli = Schema.Union([
 	title: "SLO indicator",
 	description: "What counts as a good event among the service's entry-point spans.",
 })
-export type V2SloSli = Schema.Schema.Type<typeof V2SloSli>
+export type V2SloSli = typeof V2SloSli.Type
 
 export const sloSliFromWire = (sli: V2SloSli): SloSli =>
 	sli.type === "availability"
@@ -98,7 +98,7 @@ export const V2SloAlertingParams = Schema.Struct({
 	title: "SLO burn-rate alerting parameters",
 	description: "Omitted fields keep their value; a new SLO alerts with no destinations until you add some.",
 })
-export type V2SloAlertingParams = Schema.Schema.Type<typeof V2SloAlertingParams>
+export type V2SloAlertingParams = typeof V2SloAlertingParams.Type
 
 const sloExample = {
 	id: "slo_YofPTrK9782DWwcnXhpcCw",
@@ -146,7 +146,7 @@ export const V2Slo = Schema.Struct({
 		"A service level objective: the share of a service's entry-point spans that must be good over a rolling window.",
 	examples: [wireExample(sloExample)],
 })
-export type V2Slo = Schema.Schema.Type<typeof V2Slo>
+export type V2Slo = typeof V2Slo.Type
 
 export const V2SloCreateParams = Schema.Struct({
 	name: nameField,
@@ -171,7 +171,7 @@ export const V2SloCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2SloCreateParams = Schema.Schema.Type<typeof V2SloCreateParams>
+export type V2SloCreateParams = typeof V2SloCreateParams.Type
 
 export const V2SloUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(nameField),
@@ -188,7 +188,7 @@ export const V2SloUpdateParams = Schema.Struct({
 	description: "Request body for updating an SLO. Omitted fields are left unchanged.",
 	examples: [wireExample({ target_percent: 99.95 })],
 })
-export type V2SloUpdateParams = Schema.Schema.Type<typeof V2SloUpdateParams>
+export type V2SloUpdateParams = typeof V2SloUpdateParams.Type
 
 export const V2SloDeleteResponse = Schema.Struct({
 	id: SloPublicId,
@@ -200,7 +200,7 @@ export const V2SloDeleteResponse = Schema.Struct({
 	description: "Confirmation that an SLO was deleted.",
 	examples: [wireExample({ id: "slo_YofPTrK9782DWwcnXhpcCw", object: "slo", deleted: true })],
 })
-export type V2SloDeleteResponse = Schema.Schema.Type<typeof V2SloDeleteResponse>
+export type V2SloDeleteResponse = typeof V2SloDeleteResponse.Type
 
 const ratioField = (description: string) => Schema.Number.annotate({ description })
 
@@ -242,7 +242,7 @@ export const V2SloStatus = Schema.Struct({
 	title: "SLO status",
 	description: "Where an SLO stands now: its SLI, the budget left and how fast it burns.",
 })
-export type V2SloStatus = Schema.Schema.Type<typeof V2SloStatus>
+export type V2SloStatus = typeof V2SloStatus.Type
 
 export const V2SloStatusList = Schema.Struct({
 	object: Schema.Literal("slo.status_list"),
@@ -252,7 +252,7 @@ export const V2SloStatusList = Schema.Struct({
 	title: "SLO status list",
 	description: "Every SLO's status at once, read together rather than one request per SLO.",
 })
-export type V2SloStatusList = Schema.Schema.Type<typeof V2SloStatusList>
+export type V2SloStatusList = typeof V2SloStatusList.Type
 
 export const V2SloHistoryPoint = Schema.Struct({
 	at: Timestamp,
@@ -274,7 +274,7 @@ export const V2SloHistory = Schema.Struct({
 	title: "SLO history",
 	description: "The error budget over the SLO window, one point per hour.",
 })
-export type V2SloHistory = Schema.Schema.Type<typeof V2SloHistory>
+export type V2SloHistory = typeof V2SloHistory.Type
 
 const [sloNotFound, sloValidation, sloPersistence] = publicErrors(
 	SloNotFoundError,

@@ -189,6 +189,7 @@ export const init = (route: BuilderRoute, context: PageContext): Return => {
 		groupPicker: initGroupPicker("status-page-builder-group"),
 		addSheet: Dialog.init("status-page-builder-add", "sheet"),
 		addPicker: emptyPicker,
+		addSession: 0,
 		preset: "default",
 		appearance: "auto",
 		previewScheme: "light",
@@ -326,11 +327,13 @@ const openAdd = (model: Model): Return => {
 	const used = new Set(
 		Arr.flatMap(model.rows, (row) => (row.form.monitorId === "" ? [] : [row.form.monitorId])),
 	)
+	if (model.addSheet.isOpen) return { model }
 	const step = Dialog.open(model.addSheet)
 	return {
 		model: {
 			...model,
 			addSheet: step.model,
+			addSession: model.addSession + 1,
 			addPicker: seedPicker(
 				Arr.filter(monitorsOf(model), (monitor) => !used.has(monitor.id)),
 				false,
@@ -348,6 +351,10 @@ const formOf = (component: StatusPageDraftComponent): ComponentForm => ({
 	manualStatus: component.manual_status ?? "",
 	showUptime: component.show_uptime ?? true,
 })
+
+/** Whether the Add sheet open now is the one `session` started in. */
+const isAddSession = (model: Model, session: number): boolean =>
+	model.addSheet.isOpen && model.addSession === session
 
 /** What is ticked joins the page at the end, and the sheet closes. */
 const submitAdd = (model: Model): Return => {
@@ -377,7 +384,7 @@ const addPickerStep = (model: Model, message: PickerMessage): Return => {
 		model: { ...model, addPicker: step.picker },
 		commands: Option.match(step.createMonitor, {
 			onNone: () => [],
-			onSome: (url) => [CreateBuilderMonitor({ url })],
+			onSome: (url) => [CreateBuilderMonitor({ session: model.addSession, url })],
 		}),
 	}
 }
@@ -445,32 +452,38 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		},
 		PressedMoveGroup: ({ group, offset }) => nudgeGroup(model, group, offset),
 		ClickedAddComponents: () => openAdd(model),
+		// Held open while a monitor is created, so a reopened sheet cannot start a second create.
 		GotAddSheetMessage: ({ message: child }) => {
+			if (model.addPicker.isCreatingMonitor && Dialog.isDismissal(child)) return { model }
 			const step = Dialog.update(model.addSheet, child)
 			return { model: { ...model, addSheet: step.model }, commands: sheetCommands(step) }
 		},
 		GotAddPickerMessage: ({ message: child }) => addPickerStep(model, child),
 		ClickedSubmitAdd: () => submitAdd(model),
 		// A monitored URL goes straight onto the page, with any rows already ticked beside it.
-		CompletedCreateMonitor: ({ result }) =>
+		CompletedCreateMonitor: ({ session, result }) =>
 			Result.match(result, {
 				onSuccess: (monitor): Return => {
-					const next = submitAdd({
+					const withMonitor = {
 						...model,
 						monitors: {
 							...model.monitors,
 							data: AsyncData.map(model.monitors.data, (monitors) => [...monitors, monitor]),
 						},
+					}
+					const track = TrackMonitorCreated({ kind: monitor.kind })
+					// Closed or reopened since: keep the monitor, touch nothing else.
+					if (!isAddSession(model, session)) return { model: withMonitor, commands: [track] }
+					const next = submitAdd({
+						...withMonitor,
 						addPicker: monitorCreated(model.addPicker, monitor),
 					})
-					return {
-						...next,
-						commands: [...(next.commands ?? []), TrackMonitorCreated({ kind: monitor.kind })],
-					}
+					return { ...next, commands: [...(next.commands ?? []), track] }
 				},
-				onFailure: (failure): Return => ({
-					model: { ...model, addPicker: monitorFailed(model.addPicker, failure.message) },
-				}),
+				onFailure: (failure): Return =>
+					isAddSession(model, session)
+						? { model: { ...model, addPicker: monitorFailed(model.addPicker, failure.message) } }
+						: { model },
 			}),
 		CompletedFocus: () => ({ model }),
 		PickedPreset: ({ preset }) => edited({ ...model, preset }),

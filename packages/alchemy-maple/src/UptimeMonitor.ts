@@ -78,7 +78,7 @@ const WireMonitor = Schema.Struct({
 	heartbeat_url: Schema.NullOr(Schema.String),
 	alert_rule_id: Schema.NullOr(Schema.String),
 })
-type WireMonitor = Schema.Schema.Type<typeof WireMonitor>
+type WireMonitor = typeof WireMonitor.Type
 const decodeWireMonitor = Schema.decodeUnknownEffect(WireMonitor)
 
 /** The update body. Removing an optional prop clears it; unset timings keep the API's. */

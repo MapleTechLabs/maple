@@ -69,7 +69,7 @@ const openApiJson = (origin: string) =>
 							openApiDocument = document
 						}),
 					),
-					// The spec is plain data; an unencodable one is a bug, as the old throw was.
+					// oxlint-disable-next-line maple/no-effect-or-die -- the spec is plain data; an unencodable one is a bug, as the old throw was.
 					Effect.orDie,
 				)
 			: Effect.succeed(openApiDocument),

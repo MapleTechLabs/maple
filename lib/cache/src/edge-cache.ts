@@ -376,7 +376,8 @@ export const makeEdgeCacheService = (
 		// converge through the cache backend.
 		const writeValue = Effect.fnUntraced(function* (value: A) {
 			const stored: unknown = options.schema
-				? yield* Schema.encodeUnknownEffect(options.schema)(value).pipe(Effect.orDie)
+				? // oxlint-disable-next-line maple/no-effect-or-die -- the value was produced by this schema's own decode
+					yield* Schema.encodeUnknownEffect(options.schema)(value).pipe(Effect.orDie)
 				: value
 			const ttlSeconds =
 				typeof options.ttlSeconds === "function" ? options.ttlSeconds(value) : options.ttlSeconds

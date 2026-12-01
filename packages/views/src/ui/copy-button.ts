@@ -32,7 +32,7 @@ export const CopyStatus = Schema.Literals(["idle", "copied", "error"])
 export type CopyStatus = typeof CopyStatus.Type
 
 /** How long a finished copy holds its `copied`/`error` status before it reads idle again. */
-export const COPY_STATUS_HOLD = Duration.millis(2000)
+const COPY_STATUS_HOLD = Duration.millis(2000)
 
 /** `message` once a finished copy's status hold is over: every copy's reset command answers it. */
 export const afterCopyStatusHold = <A>(message: A): Effect.Effect<A> =>

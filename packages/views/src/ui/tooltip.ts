@@ -14,7 +14,15 @@ import {
 import { defineMessageUnion } from "foldkit/message"
 import { anchoredPopup } from "./overlay/anchored"
 import { fitPositionerToPopup } from "./overlay/auto-resize"
-import { initPopup, makeTransition, PopupState, popupId, portalId, triggerId } from "./overlay/popup-state"
+import {
+	containTriggerEscape,
+	initPopup,
+	makeTransition,
+	PopupState,
+	popupId,
+	portalId,
+	triggerId,
+} from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isMounted, stateAttributes } from "./overlay/transition"
 
@@ -107,6 +115,8 @@ const transition = makeTransition<Model, Message>(
 	(message) => Message.GotAnimationMessage({ message }),
 	"WaitForTooltipExit",
 )
+/** The exit transition's wait, for tests that close an open tooltip. */
+export const WaitForTooltipExit = transition.WaitForExit
 type UpdateReturn = Update.Return<Model, Message>
 
 const cancelled = (model: Model): Model => ({
@@ -183,6 +193,7 @@ export const MountTooltip = Mount.defineStream("MountTooltip", {
 					? Message.ChangedPlacement({ side: event.placed.side, align: event.placed.align })
 					: Message.CompletedMountTooltip(),
 			),
+			Stream.merge(containTriggerEscape(anchorId)),
 		),
 })
 
@@ -285,6 +296,10 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 			// `render={<div />}` trigger opens when keyboard focus reaches the item it wraps.
 			h.OnFocusEnter(Message.FocusedTrigger({ triggerId: id })),
 			h.OnFocusLeave(Message.BlurredTrigger()),
+			// Escape from the focused trigger: the popup itself never takes focus (WCAG 1.4.13).
+			h.OnKeyDownPreventDefault((key) =>
+				key === "Escape" && model.isOpen ? Option.some(Message.PressedEscape()) : Option.none(),
+			),
 		])
 	// Built here, not when `toView` asks: handlers bind to the boundary that builds them.
 	const triggers = new Map(

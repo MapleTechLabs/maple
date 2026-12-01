@@ -10,6 +10,8 @@ import { type WhereFields, WhereFieldMessage } from "../where-field"
 import { MountWhereFieldCaret, MountWhereFieldListbox } from "../where-field-command"
 import { autocompleteOf, caretOf, type WhereFieldSpec } from "../where-field-update"
 
+// A query's where-clause editor: the highlighted textarea and its suggestions.
+
 /** The suggestions of a field kept in the owner's `WhereFields` (`page/kit/where-field.ts`). */
 export type WhereEditorAutocomplete<M> = Readonly<{
 	fields: WhereFields
@@ -130,7 +132,7 @@ export const whereEditor = <M>(h: HtmlBuilder<M>, options: WhereEditorOptions<M>
 }
 
 /** The colored tokens drawn over a transparent textarea, matching its box. */
-export const highlightOverlay = <M>(
+const highlightOverlay = <M>(
 	h: HtmlBuilder<M>,
 	whereClause: string,
 	textareaClassName: string,

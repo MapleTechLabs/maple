@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -17,6 +17,7 @@ import {
 	WarehouseDeleteClient,
 } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
 import {
+	ERASURE_LEASE_MS,
 	erasureBackoffMs,
 	MAX_WAREHOUSE_JOBS,
 	purgeConversationRows,
@@ -96,6 +97,7 @@ const warehouseRow = (
 	kind: "warehouse",
 	target: datasource,
 	jobId,
+	claimedUntil: null,
 	attempts: 0,
 	lastError: null,
 	nextAttemptAt,
@@ -439,6 +441,86 @@ describe("runOrgErasures", () => {
 			assert.strictEqual(waiting?.attempts, 1)
 			assert.strictEqual(waiting?.lastError, "The warehouse delete token is not provisioned")
 		}).pipe(Effect.provide([testDb.layer, unprovisioned]))
+	})
+
+	it.effect("submits one job when two ticks overlap on the same row", () => {
+		const testDb = createTestDb(trackedDbs)
+		const entered = Deferred.makeUnsafe<void>()
+		const release = Deferred.makeUnsafe<void>()
+		const submitted: Array<string> = []
+		const client = Layer.succeed(WarehouseDeleteClient, {
+			submit: (datasource) =>
+				Effect.gen(function* () {
+					submitted.push(datasource)
+					const n = submitted.length
+					if (n === 1) {
+						yield* Deferred.succeed(entered, undefined)
+						yield* Deferred.await(release)
+					}
+					return `job-${n}`
+				}),
+			status: () => Effect.succeed<WarehouseDeleteJobState>({ _tag: "Pending" }),
+		})
+		return Effect.gen(function* () {
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(PG.insertInto(OrgErasures).values([warehouseRow("traces", null)])),
+			)
+			const first = yield* Effect.forkChild(runOrgErasures)
+			yield* Deferred.await(entered)
+			// The second tick runs to the end while the first is still submitting.
+			yield* runOrgErasures
+			yield* Deferred.succeed(release, undefined)
+			yield* Fiber.join(first)
+
+			assert.deepStrictEqual(submitted, ["traces"])
+			const [row] = yield* erasures
+			assert.strictEqual(row?.jobId, "job-1")
+			assert.strictEqual(row?.attempts, 0)
+		}).pipe(Effect.provide([testDb.layer, client]))
+	})
+
+	it.effect("leaves a newer tick's job alone when a stale tick sees the old one fail", () => {
+		const testDb = createTestDb(trackedDbs)
+		const stalled = Deferred.makeUnsafe<void>()
+		const release = Deferred.makeUnsafe<void>()
+		let polls = 0
+		const client = Layer.succeed(WarehouseDeleteClient, {
+			submit: () => Effect.succeed("job-new"),
+			status: (jobId) =>
+				Effect.gen(function* () {
+					polls += 1
+					// The first poll hangs past its lease, then reports the old job failed.
+					if (polls === 1) {
+						yield* Deferred.succeed(stalled, undefined)
+						yield* Deferred.await(release)
+					}
+					return jobId === "job-old"
+						? { _tag: "Failed", message: "too many parts" }
+						: { _tag: "Pending" }
+				}),
+		})
+		return Effect.gen(function* () {
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(PG.insertInto(OrgErasures).values([warehouseRow("traces", "job-old")])),
+			)
+			const stale = yield* Effect.forkChild(runOrgErasures)
+			yield* Deferred.await(stalled)
+			// Past the stale tick's lease, later ticks see the failure and start a new job.
+			yield* TestClock.adjust(ERASURE_LEASE_MS + 1)
+			yield* runOrgErasures
+			yield* TestClock.adjust(erasureBackoffMs(0))
+			yield* runOrgErasures
+			const [restarted] = yield* erasures
+			assert.strictEqual(restarted?.jobId, "job-new")
+
+			yield* Deferred.succeed(release, undefined)
+			yield* Fiber.join(stale)
+			const [row] = yield* erasures
+			assert.strictEqual(row?.jobId, "job-new")
+			assert.strictEqual(row?.attempts, 1)
+		}).pipe(Effect.provide([testDb.layer, client]))
 	})
 
 	it.effect("backs off quickly first and settles at a day", () => {

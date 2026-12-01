@@ -17,6 +17,7 @@ export const resolveCompiledQuery = <T>(input: CompiledQueryInput<T>): Effect.Ef
 	// `sql` is what a compiled query has and an unrun compile does not, which is
 	// enough to narrow — and cheaper to read than a runtime Effect check, which
 	// would need a cast to keep `T`.
+	// oxlint-disable-next-line maple/no-effect-or-die -- the executor is the seam that decides a compile failure is a defect
 	"sql" in input ? Effect.succeed(input) : Effect.orDie(input)
 
 /**

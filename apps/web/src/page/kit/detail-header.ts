@@ -1,7 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
-import type { Html, HtmlBuilder } from "foldkit/html"
+import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { eyebrow } from "@maple/views/ui/eyebrow"
-import { pageTitle } from "@maple/views/ui/page-layout"
+import { pageDescription, pageTitle } from "@maple/views/ui/page-layout"
+import { hstack } from "@maple/views/ui/stack"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { Array as Arr } from "effect"
 
@@ -34,41 +35,78 @@ export const detailEyebrow = <M>(
 			)
 }
 
-export type DetailTitleOptions = Readonly<{
+export type DetailTitleOptions<M = never> = Readonly<{
+	/** The small label above the title naming the kind of thing ("Pod", "Alert rule"). */
 	kind?: ReadonlyArray<Html | string | null>
 	title: Children
 	/** The truncating title's tooltip (`titleText`, or the title when it is a string). */
 	titleText?: string
-	adornment?: Html
+	/** Before the title, outside its truncation: a status dot, an avatar, a provider mark. */
+	leading?: Html
+	/** Beside the title: a status badge or two. */
+	adornment?: Html | ReadonlyArray<Html>
+	/** Beside the heading, outside it: a count or a connection chip that is not the item's state. */
+	trailing?: Html | ReadonlyArray<Html>
+	/** One line of prose under the title. */
+	description?: Children
+	/** Badges and chips under the title. */
 	meta?: Children
+	/** A title that is machine text: a host, a pod, a trace id. */
+	mono?: boolean
+	/** An unnamed item's stand-in name, in muted ink. */
+	placeholder?: boolean
+	/** A title that renames on click; `titleAttributes` carries the click. */
+	renamable?: boolean
+	titleAttributes?: ReadonlyArray<Attribute<M>>
 }>
 
-export const detailTitle = <M>(h: HtmlBuilder<M>, options: DetailTitleOptions): Html => {
+const isHtmlList = (value: Html | ReadonlyArray<Html>): value is ReadonlyArray<Html> => Arr.isArray(value)
+
+const htmlList = (value: Html | ReadonlyArray<Html> | undefined): ReadonlyArray<Html> =>
+	value === undefined ? [] : isHtmlList(value) ? value : [value]
+
+/** A detail page's header: the kind above, the title with its leading mark and badges, then meta. */
+export const detailTitle = <M>(h: HtmlBuilder<M>, options: DetailTitleOptions<M>): Html => {
 	const eyebrowNode = options.kind === undefined ? null : detailEyebrow(h, options.kind)
 	const tooltip =
 		options.titleText ??
 		(options.title.length === 1 && typeof options.title[0] === "string" ? options.title[0] : undefined)
+	const adornments = htmlList(options.adornment)
+	const trailing = htmlList(options.trailing)
+	const title = pageTitle(
+		h,
+		{
+			title: tooltip,
+			mono: options.mono,
+			placeholder: options.placeholder,
+			renamable: options.renamable,
+			attributes: options.titleAttributes,
+			// Phones have no hover for the tooltip, so the title wraps there instead.
+			className: cn("min-w-0 max-sm:whitespace-normal", adornments.length > 0 && "flex items-center gap-2.5"),
+		},
+		// Badges stay inside the heading so its accessible name carries the state.
+		adornments.length === 0
+			? options.title
+			: [
+					h.span([h.Class("truncate max-sm:whitespace-normal")], options.title),
+					hstack(h, { gap: "1.5", className: "shrink-0" }, adornments),
+				],
+	)
+	const description = options.description
 	return h.div(
 		[h.Class("min-w-0 space-y-2.5")],
 		[
 			...(eyebrowNode === null ? [] : [eyebrowNode]),
-			pageTitle(
-				h,
-				{
-					title: tooltip,
-					// Phones have no hover for the tooltip, so the title wraps there instead.
-					className: cn(
-						"max-sm:whitespace-normal",
-						options.adornment !== undefined && "flex items-center gap-2.5",
-					),
-				},
-				options.adornment === undefined
-					? options.title
-					: [
-							h.span([h.Class("truncate max-sm:whitespace-normal")], options.title),
-							options.adornment,
-						],
-			),
+			options.leading === undefined && trailing.length === 0
+				? title
+				: hstack(h, { gap: "2.5", align: "center", shrink: true }, [
+						...(options.leading === undefined ? [] : [options.leading]),
+						title,
+						...trailing,
+					]),
+			...(description === undefined || description.length === 0
+				? []
+				: [pageDescription(h, description, "max-w-2xl text-sm")]),
 			...(options.meta === undefined || options.meta.length === 0
 				? []
 				: [h.div([h.Class("flex flex-wrap items-center gap-2")], options.meta)]),

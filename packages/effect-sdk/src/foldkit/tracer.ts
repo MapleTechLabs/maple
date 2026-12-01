@@ -169,7 +169,8 @@ export const makeFoldkitTracing = (options: CommandTracingOptions) => {
 	const commandEnded = (navigation: Navigation, endTime: bigint): void => {
 		navigation.pending -= 1
 		if (endTime > navigation.lastEnd) navigation.lastEnd = endTime
-		if (navigation.pending > 0) return
+		// A navigation the cap already closed must not re-arm a timer that keeps it alive.
+		if (navigation.pending > 0 || !navigations.has(navigation.id)) return
 		// A Command's result Message forks its follow-up Commands right after it ends.
 		armQuietTimer(navigation, options.navigationQuietMs)
 	}

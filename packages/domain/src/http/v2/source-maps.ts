@@ -79,7 +79,7 @@ export const V2SourceMap = Schema.Struct({
 		"A JavaScript source map Maple uses to turn minified browser stack traces back into your original code. Matched to a stack frame by debug id, else by service, version and file path.",
 	examples: [wireExample(sourceMapExample)],
 })
-export type V2SourceMap = Schema.Schema.Type<typeof V2SourceMap>
+export type V2SourceMap = typeof V2SourceMap.Type
 
 export const V2SourceMapUploadQuery = Schema.Struct({
 	minified_path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)).annotate({
@@ -105,7 +105,7 @@ export const V2SourceMapUploadQuery = Schema.Struct({
 	title: "Source map upload parameters",
 	description: "Identify the uploaded map with `debug_id`, or with both `service` and `version`.",
 })
-export type V2SourceMapUploadQuery = Schema.Schema.Type<typeof V2SourceMapUploadQuery>
+export type V2SourceMapUploadQuery = typeof V2SourceMapUploadQuery.Type
 
 export const V2SourceMapListQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -117,7 +117,7 @@ export const V2SourceMapListQuery = Schema.Struct({
 	title: "Source map list query",
 	description: "Pagination plus optional filters on service, version and debug id.",
 })
-export type V2SourceMapListQuery = Schema.Schema.Type<typeof V2SourceMapListQuery>
+export type V2SourceMapListQuery = typeof V2SourceMapListQuery.Type
 
 /** The raw map bytes, sent as either content type. */
 const SourceMapBody = [

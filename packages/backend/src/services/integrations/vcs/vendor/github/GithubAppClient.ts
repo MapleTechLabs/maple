@@ -299,7 +299,7 @@ const GithubApiCommitSchema = Schema.Struct({
 	}),
 	author: Schema.NullOr(GithubApiCommitUser),
 })
-export type GithubApiCommit = Schema.Schema.Type<typeof GithubApiCommitSchema>
+export type GithubApiCommit = typeof GithubApiCommitSchema.Type
 
 /** A commit walk: complete, or cut short with the commits fetched so far. */
 type CommitWalk =
@@ -340,7 +340,7 @@ const GithubApiPullRequestSchema = Schema.Struct({
 	head: Schema.Struct({ ref: Schema.String }),
 	base: Schema.Struct({ ref: Schema.String }),
 })
-export type GithubApiPullRequest = Schema.Schema.Type<typeof GithubApiPullRequestSchema>
+export type GithubApiPullRequest = typeof GithubApiPullRequestSchema.Type
 const GithubApiPullRequestList = Schema.Array(GithubApiPullRequestSchema)
 
 /** A push or merge a repository's rulesets evaluated (`GET /repos/{o}/{r}/rulesets/rule-suites`). */
@@ -354,7 +354,7 @@ const GithubApiRuleSuiteSchema = Schema.Struct({
 	pushed_at: Schema.String,
 	result: Schema.String,
 })
-export type GithubApiRuleSuite = Schema.Schema.Type<typeof GithubApiRuleSuiteSchema>
+export type GithubApiRuleSuite = typeof GithubApiRuleSuiteSchema.Type
 const GithubApiRuleSuiteList = Schema.Array(GithubApiRuleSuiteSchema)
 
 /** Which rules of one rule suite passed or failed. */
@@ -369,7 +369,7 @@ const GithubApiRuleSuiteDetailSchema = Schema.Struct({
 		),
 	),
 })
-export type GithubApiRuleSuiteDetail = Schema.Schema.Type<typeof GithubApiRuleSuiteDetailSchema>
+export type GithubApiRuleSuiteDetail = typeof GithubApiRuleSuiteDetailSchema.Type
 
 // One file of a pull request's diff. `patch` is absent for binary files and for
 // files GitHub judges too large to inline; the caller reads those another way.
@@ -428,7 +428,7 @@ const GithubApiPullRequestHead = Schema.Struct({
 		),
 	}),
 })
-export type GithubApiPullRequestHead = Schema.Schema.Type<typeof GithubApiPullRequestHead>
+export type GithubApiPullRequestHead = typeof GithubApiPullRequestHead.Type
 const GithubApiCreatedComment = Schema.Struct({ id: Schema.Number, html_url: Schema.String })
 const GithubApiCollaboratorPermission = Schema.Struct({ permission: Schema.String })
 const GithubApiGitCommit = Schema.Struct({
@@ -491,7 +491,7 @@ const GithubApiComparison = Schema.Struct({
 		),
 	),
 })
-export type GithubApiComparison = Schema.Schema.Type<typeof GithubApiComparison>
+export type GithubApiComparison = typeof GithubApiComparison.Type
 const GithubGraphqlErrors = Schema.optionalKey(
 	Schema.NullOr(Schema.Array(Schema.Struct({ message: Schema.String }))),
 )
@@ -551,7 +551,7 @@ const GithubReviewThreadsResponse = Schema.Struct({
 	errors: GithubGraphqlErrors,
 })
 const GithubMutationResponse = Schema.Struct({ errors: GithubGraphqlErrors })
-export type GithubApiDiscussionComment = Schema.Schema.Type<typeof GithubApiDiscussionCommentList>[number]
+export type GithubApiDiscussionComment = (typeof GithubApiDiscussionCommentList.Type)[number]
 
 const GithubApiCheckRunSchema = Schema.Struct({
 	id: Schema.Number,
@@ -584,7 +584,7 @@ const GithubApiListedReview = Schema.Struct({
 	/** The head the review was given on; absent when its commit is gone from the repository. */
 	commit_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
-export type GithubApiListedReview = Schema.Schema.Type<typeof GithubApiListedReview>
+export type GithubApiListedReview = typeof GithubApiListedReview.Type
 const GithubApiListedReviewList = Schema.Array(GithubApiListedReview)
 
 /** GitHub accepts at most this many annotations per check-run request. */
@@ -654,7 +654,7 @@ const GithubContentFileSchema = Schema.Struct({
 	encoding: Schema.String,
 	content: Schema.String,
 })
-type GithubContentFile = Schema.Schema.Type<typeof GithubContentFileSchema>
+type GithubContentFile = typeof GithubContentFileSchema.Type
 
 const decodeRepositorySize = Schema.decodeUnknownEffect(Schema.Struct({ size: Schema.Number }))
 const decodeOAuthToken = Schema.decodeUnknownEffect(GithubOAuthTokenResponse)
@@ -1697,8 +1697,8 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 
 			/**
 			 * Hide this App's earlier comments that start with `prefix` as outdated, all but the one
-			 * carrying `keep`. Already hidden ones are skipped, so a push costs one call per newly
-			 * outdated comment. Answers how many it hid.
+			 * carrying `keep` and any posted after it. Already hidden ones are skipped, so a push costs
+			 * one call per newly outdated comment. Answers how many it hid.
 			 */
 			const minimizeEarlierComments = Effect.fn("GithubAppClient.minimizeEarlierComments")(function* (
 				externalInstallationId: string,
@@ -1711,7 +1711,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				const config = yield* resolveConfig
 				const token = yield* mintInstallationToken(externalInstallationId)
 				const base = `${config.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
-				const earlier = yield* Stream.paginate(1, (page: number) =>
+				const matching = yield* Stream.paginate(1, (page: number) =>
 					Effect.gen(function* () {
 						const response = yield* authedGet(
 							config,
@@ -1734,10 +1734,17 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					Stream.filter(
 						(comment) =>
 							String(comment.performed_via_github_app?.id ?? "") === config.appId &&
-							Str.startsWith(prefix)(comment.body ?? "") &&
-							!Str.includes(keep)(comment.body ?? ""),
+							Str.startsWith(prefix)(comment.body ?? ""),
 					),
 					Stream.runCollect,
+				)
+				// Only comments posted before the kept one: a newer review's comment stays shown.
+				const kept = Arr.filter(matching, (comment) => Str.includes(keep)(comment.body ?? ""))
+				const keptId =
+					kept.length === 0 ? Infinity : Math.max(...Arr.map(kept, (comment) => comment.id))
+				const earlier = Arr.filter(
+					matching,
+					(comment) => comment.id < keptId && !Str.includes(keep)(comment.body ?? ""),
 				)
 				const ids = Arr.flatMap(earlier, (comment) =>
 					comment.node_id === undefined ? [] : [comment.node_id],
@@ -1987,7 +1994,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				)
 				// An edited file keeps its mode (an executable stays executable); only a new file is
 				// 100644. Walked one directory at a time, since a recursive listing truncates.
-				const trees = new Map<string, Schema.Schema.Type<typeof GithubApiGitTreeListing>["tree"]>()
+				const trees = new Map<string, (typeof GithubApiGitTreeListing.Type)["tree"]>()
 				const listTree = Effect.fnUntraced(function* (sha: string) {
 					const cached = trees.get(sha)
 					if (cached !== undefined) return cached

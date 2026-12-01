@@ -252,6 +252,8 @@ export const AccountSearch = Schema.Struct({
 
 export const CliLoginSearch = Schema.Struct({
 	user_code: StringParam,
+	/** The region whose API issued the code, set by that API in the link it prints. */
+	region: StringParam,
 })
 
 // Keeps `tab` only when it is a string; the route redirects to /integrations.
@@ -651,6 +653,7 @@ export const COST_GROUP_BYS = [
 	"region",
 	"resource",
 	"account",
+	"service",
 ] as const
 
 /**
@@ -667,6 +670,7 @@ export const CostSearch = Schema.Struct({
 	region: OptionalStringArrayParam,
 	resource: OptionalStringArrayParam,
 	account: OptionalStringArrayParam,
+	service: OptionalStringArrayParam,
 })
 
 /**
@@ -681,6 +685,7 @@ export const CostBudgetNewSearch = Schema.Struct({
 	region: OptionalStringArrayParam,
 	resource: OptionalStringArrayParam,
 	account: OptionalStringArrayParam,
+	service: OptionalStringArrayParam,
 })
 export type CostBudgetNewSearch = typeof CostBudgetNewSearch.Type
 
@@ -1198,6 +1203,8 @@ export type SecurityAuditLogSearch = typeof SecurityAuditLogSearch.Type
 export const SecurityCloudSearch = Schema.Struct({
 	status: StringParam,
 	severity: StringParam,
+	/** `aws` or `gcp`. */
+	provider: StringParam,
 	source: StringParam,
 	account: StringParam,
 	region: StringParam,

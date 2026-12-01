@@ -11,7 +11,7 @@ export const ClerkOrganizationWire = Schema.Struct({
 	created_at: Schema.Number,
 	updated_at: Schema.Number,
 })
-export type ClerkOrganizationWire = Schema.Schema.Type<typeof ClerkOrganizationWire>
+export type ClerkOrganizationWire = typeof ClerkOrganizationWire.Type
 
 const OrganizationsPage = Schema.Struct({
 	data: Schema.Array(ClerkOrganizationWire),

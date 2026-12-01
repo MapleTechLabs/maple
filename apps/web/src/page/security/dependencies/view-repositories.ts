@@ -176,11 +176,7 @@ export const severityTally = (h: H, findings: ReadonlyArray<DependencyFindingVie
 	const counts = openSeverityCounts(findings)
 	return h.span(
 		// Two by two on phones, where the row has room for one narrow column beside the name.
-		[
-			h.Class(
-				"grid grid-cols-2 gap-x-2.5 gap-y-1 font-mono text-xs tabular-nums sm:flex sm:items-center",
-			),
-		],
+		[h.Class("grid grid-cols-2 gap-x-2.5 gap-y-1 text-xs tabular-nums sm:flex sm:items-center")],
 		[
 			...Arr.map(RANKED, (severity) =>
 				h.span(

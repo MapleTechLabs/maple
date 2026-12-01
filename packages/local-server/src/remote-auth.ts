@@ -316,7 +316,7 @@ export const loginPage = (options: {
 <title>Sign in · Maple Local</title>
 <style>
 :root{--bg:oklch(0.207 0.008 67);--fg:oklch(0.91 0.016 74);--card:oklch(0.224 0.009 75);--muted:oklch(0.603 0.023 72);--border:oklch(0.268 0.012 67);--input:oklch(0.33 0.015 72);--primary:oklch(0.714 0.154 59);--on-primary:oklch(0.207 0.008 67);--danger:oklch(0.654 0.176 30)}
-@media (prefers-color-scheme: light){:root{--bg:oklch(1 0 0);--fg:oklch(0.141 0.005 285.823);--card:oklch(1 0 0);--muted:oklch(0.552 0.016 285.938);--border:oklch(0.92 0.004 286.32);--input:oklch(0.92 0.004 286.32);--primary:oklch(0.66 0.16 59);--on-primary:oklch(0.21 0.008 67);--danger:oklch(0.577 0.245 27.325)}}
+@media (prefers-color-scheme: light){:root{--bg:oklch(1 0 0);--fg:oklch(0.141 0.005 285.823);--card:oklch(1 0 0);--muted:oklch(0.552 0.016 285.938);--border:oklch(0.92 0.004 286.32);--input:oklch(0.92 0.004 286.32);--primary:oklch(0.66 0.16 59);--on-primary:oklch(0.21 0.008 67);--danger:oklch(0.555 0.205 26)}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 main{width:min(360px,calc(100vw - 32px));border:1px solid var(--border);background:var(--card);border-radius:8px;padding:24px}

@@ -448,7 +448,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			return openOverride(model, start, start + 8 * HOUR_MS)
 		},
 		GotOverrideDialogMessage: ({ message: child }) =>
-			model.isCreatingOverride
+			model.isCreatingOverride && Dialog.isDismissal(child)
 				? { model }
 				: liftDialog(model, Dialog.update(model.overrideDialog, child)),
 		ChangedOverrideUser: ({ value }) => ({
@@ -499,7 +499,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		},
 		GotDeleteOverrideDialogMessage: ({ message: child }) =>
 			// The dialog ignores dismissal while the delete is in flight.
-			model.deletingOverrideId !== null
+			model.deletingOverrideId !== null && Dialog.isDismissal(child)
 				? { model }
 				: updateDeleteDialog(model, Dialog.update(model.deleteOverrideDialog, child)),
 		ClickedCreateCalendarFeed: () => changeCalendarFeed(model, "create"),
@@ -515,7 +515,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			),
 		// Escape and Cancel are ignored while the change runs.
 		GotCalendarFeedDialogMessage: ({ message: child }) =>
-			model.isChangingCalendarFeed
+			model.isChangingCalendarFeed && Dialog.isDismissal(child)
 				? { model }
 				: updateCalendarDialog(model, Dialog.update(model.calendarFeedDialog, child)),
 		ClickedConfirmCalendarFeed: () =>

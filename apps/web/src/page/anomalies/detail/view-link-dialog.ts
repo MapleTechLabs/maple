@@ -14,7 +14,7 @@ import {
 } from "@maple/views/ui/command"
 import { view as dialogView } from "@maple/views/ui/dialog-view"
 import { scrollArea } from "@maple/views/ui/scroll-area"
-import { spinner } from "@maple/views/ui/spinner"
+import { skeletonList } from "@maple/views/ui/skeleton"
 import { relativeTime } from "../../kit/relative-time"
 import { workflowRingIcon } from "../../kit/issue-workflow"
 import { shortIssueId } from "@maple/ui/lib/ids"
@@ -79,10 +79,7 @@ const item = (h: H, model: Model, issue: ErrorIssueDocument, index: number, time
 					className: "ml-auto shrink-0 text-xs text-muted-foreground",
 				},
 				[
-					h.code(
-						[h.Class(typographyClass({ mono: true, numeric: true }))],
-						[shortIssueId(issue.id)],
-					),
+					h.code([h.Class(typographyClass({ mono: true }))], [shortIssueId(issue.id)]),
 					relativeTime(h, {
 						value: issue.lastSeenAt,
 						nowMs: model.nowMs,
@@ -102,24 +99,13 @@ const listBody = (
 ): ReadonlyArray<Html> => {
 	const query = model.linkCombobox.inputValue
 	if (AsyncData.isLoading(model.linkIssues.data) || AsyncData.isIdle(model.linkIssues.data))
-		return [
-			hstack(
-				h,
-				{
-					gap: "2",
-					align: "center",
-					justify: "center",
-					className: "py-6 text-sm text-muted-foreground",
-				},
-				[spinner(h, "size-3.5"), " Loading issues…"],
-			),
-		]
+		return [skeletonList(h, { rows: 4, className: "p-2", label: "Loading issues" })]
 	const filtered = filteredOf(model, incident)
 	if (filtered.length === 0)
 		return [
 			commandEmpty(h, {}, [
 				query.length > 0
-					? `No issues matching “${query}”`
+					? `No issues match "${query}"`
 					: model.linkAllServices
 						? "No issues found"
 						: `No issues for ${incident.serviceName}`,
@@ -148,6 +134,8 @@ export const linkIssueDialog = (
 		viewInputs: {
 			hasTrigger: false,
 			isReturningFocus: false,
+			hasTitle: false,
+			ariaLabel: "Link an issue",
 			toView: ({ portal }) => portal,
 			toContent: () =>
 				model.linkDialog.isOpen
@@ -203,15 +191,11 @@ export const linkIssueDialog = (
 											? "Showing issues across all services"
 											: `Scoped to ${incident.serviceName}`,
 									]),
-									textLink(
-										h,
-										{ className: "text-xs", onClick: Message.ToggledLinkScope() },
-										[
-											model.linkAllServices
-												? `Only ${incident.serviceName}`
-												: "Search all services",
-										],
-									),
+									textLink(h, { size: "xs", onClick: Message.ToggledLinkScope() }, [
+										model.linkAllServices
+											? `Only ${incident.serviceName}`
+											: "Search all services",
+									]),
 								],
 							),
 							commandHiddenInput(h, model.linkCombobox),

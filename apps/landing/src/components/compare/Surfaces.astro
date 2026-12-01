@@ -78,9 +78,9 @@ const rows = surfaces.rows.map((row) => ({
 
 <section id="surfaces" class="scroll-mt-28 bg-bg">
 	<div class="shell py-16 md:py-24">
-		<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cmp_surfaces_eyebrow()}</p>
+		<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_surfaces_eyebrow()}</p>
 		<h2
-			class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+			class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 		>
 			{title}
 		</h2>
@@ -105,7 +105,7 @@ const rows = surfaces.rows.map((row) => ({
 							{/* Copy first in the DOM so it reads first on mobile; the
 							    odd rows move it right of the artifact at lg. */}
 							<div class:list={["min-w-0", i % 2 === 1 && "lg:order-last"]}>
-								<h3 class="font-display text-xl leading-snug tracking-[-0.01em] text-fg md:text-2xl">
+								<h3 class="font-display text-xl leading-snug text-fg md:text-2xl">
 									{surface.name()}
 								</h3>
 								<p class="mt-3 max-w-[52ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">
@@ -119,7 +119,7 @@ const rows = surfaces.rows.map((row) => ({
 
 								<a
 									href={surface.href(locale)}
-									class="group mt-5 inline-flex items-center gap-1.5 text-[13px] text-fg-muted transition-colors hover:text-fg"
+									class="group mt-5 inline-flex items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg"
 								>
 									{m.cmp_surfaces_link()}
 									<span class="transition-transform group-hover:translate-x-0.5">→</span>

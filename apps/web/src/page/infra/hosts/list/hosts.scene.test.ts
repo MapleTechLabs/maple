@@ -1,6 +1,16 @@
 import { OrgId } from "@maple/domain"
 import { Result, Schema, Array as Arr } from "effect"
-import { click, expect as expectView, given, role, scene, text, withViewInputs } from "foldkit/scene"
+import {
+	all,
+	click,
+	expect as expectView,
+	given,
+	nth,
+	role,
+	scene,
+	text,
+	withViewInputs,
+} from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { PageOutMessage, type PageContext } from "../../../contract"
 import * as Frame from "../../../kit/time-frame"
@@ -76,6 +86,7 @@ describe("hosts list", () => {
 			{ update: pageUpdate, view },
 			given(loaded([host("quiet", 0.1), host("busy", 0.7)])),
 			expectView(text("2 hosts")).toExist(),
+			expectView(role("button", { name: "Add host" })).toExist(),
 			expectView(role("link", { name: /busy/ })).toHaveAttr("href", "/infra/hosts/busy"),
 			click(role("button", { name: /Elevated/ })),
 		)
@@ -90,6 +101,9 @@ describe("hosts list", () => {
 			{ update: pageUpdate, view },
 			given(loaded([])),
 			expectView(text("No hosts reporting yet")).toExist(),
+			// The setup state offers Add host; the header holds no second one.
+			expectView(nth(all.role("button", { name: "Add host" }), 0)).toExist(),
+			expectView(nth(all.role("button", { name: "Add host" }), 1)).not.toExist(),
 		)
 		scene(
 			{ update: pageUpdate, view },

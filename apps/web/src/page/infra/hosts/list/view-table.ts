@@ -70,6 +70,8 @@ export type HostTableInputs<M> = Readonly<{
 	isWaiting: boolean
 	sort: SortState
 	onSort: OnSort<M>
+	/** The empty table's way out when the search excluded every host. */
+	onClearFilters?: M
 }>
 
 type RowInputs = Readonly<{ nowMs: number; timeZone: string }>
@@ -118,11 +120,7 @@ const hostRow = <M>(h: HtmlBuilder<M>, host: HostRow, inputs: RowInputs): Html =
 				],
 			),
 			h.div(
-				[
-					h.Class(
-						"hidden w-20 text-right font-mono text-xs tabular-nums text-foreground-soft lg:block",
-					),
-				],
+				[h.Class("hidden w-20 text-right text-xs tabular-nums text-foreground-soft lg:block")],
 				[formatLoad(host.load15)],
 			),
 			h.div(
@@ -159,7 +157,7 @@ export const hostTable = <M>(
 		{ ariaLabel: "Hosts", isWaiting: inputs.isWaiting },
 		columns(h, inputs.sort, inputs.onSort),
 		hosts.length === 0
-			? [dataTableEmpty(h, ["No hosts match these filters"])]
+			? [dataTableEmpty(h, ["No hosts match these filters"], { onClear: inputs.onClearFilters })]
 			: Arr.map(hosts, (host) =>
 					lazyRow(host.hostName, renderRow, [h, host, inputs.nowMs, inputs.timeZone]),
 				),

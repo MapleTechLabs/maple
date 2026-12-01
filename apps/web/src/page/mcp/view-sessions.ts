@@ -34,6 +34,7 @@ import {
 	type McpChartEnv,
 	mcpPlot,
 	mcpScopeRow,
+	idCell,
 	numberCell,
 	resultCell,
 	sectionTitle,
@@ -142,7 +143,7 @@ const sessionRow = <M>(h: HtmlBuilder<M>, row: McpSessionItem, options: Sessions
 			formatLatency(row.lastSeenMs - row.firstSeenMs),
 			"hidden w-20 text-muted-foreground @min-[560px]/panel:block",
 		),
-		numberCell(h, formatClock(row.firstSeenMs, options.timeZone), "w-16 text-muted-foreground"),
+		idCell(h, formatClock(row.firstSeenMs, options.timeZone), "w-16 text-muted-foreground"),
 		lastSeenCell(h, row.lastSeenMs, options.nowMs, options.timeZone),
 		arrowCell(h),
 	])
@@ -409,7 +410,7 @@ const requestRow = <M>(
 			isFailed: row.errorType !== null,
 		}),
 		resultCell(h, row.errorType),
-		numberCell(
+		idCell(
 			h,
 			formatClock(row.timeMs, context.options.timeZone),
 			"hidden w-14 text-foreground-subtle @min-[640px]/panel:block",
@@ -532,11 +533,7 @@ const toolsPanel = <M>(h: HtmlBuilder<M>, data: McpSessionResponse, options: Ses
 				toolTableBody(
 					h,
 					tools.length === 0
-						? [
-								emptyMessage(h, { className: "py-8 font-mono" }, [
-									"No tool calls in this session",
-								]),
-							]
+						? [emptyMessage(h, { mono: true }, ["No tool calls in this session"])]
 						: Arr.map(tools, (tool) => toolRow(h, tool, max, options)),
 				),
 			]),

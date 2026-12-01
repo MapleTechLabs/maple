@@ -111,8 +111,8 @@ export const Model = Schema.Struct({
 	preview: PreviewSlot,
 	savedPreview: PreviewSlot,
 	dryRun: Schema.NullOr(DryRun),
-	isDryRunning: Schema.Boolean,
-	isSendingTest: Schema.Boolean,
+	/** The dry run or Send test in flight, keyed by the form it ran; an answer for another is dropped. */
+	test: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(["dryRun", "send"]), key: Schema.String })),
 	isSaving: Schema.Boolean,
 	/** The switch notice under the mode toggle, cleared by the next switch. */
 	kindNotice: Schema.NullOr(Schema.String),

@@ -108,7 +108,7 @@ const assertionIssue = (row: AssertionDraft): string | null => {
 
 const EVERY_SECONDS = { seconds: 1, minutes: 60, hours: 3600 } as const
 
-export const everySeconds = (form: Form): number =>
+const everySeconds = (form: Form): number =>
 	isWhole(form.everyValue) ? whole(form.everyValue) * EVERY_SECONDS[form.everyUnit] : Number.NaN
 
 export const graceSeconds = (form: Form): number =>
@@ -215,7 +215,7 @@ export const formIssues = (form: Form): ReadonlyArray<string> => {
 }
 
 /** `Name: value` lines as a header record; lines without a colon are skipped. */
-export const parseHeaders = (text: string): Readonly<Record<string, string>> =>
+const parseHeaders = (text: string): Readonly<Record<string, string>> =>
 	Rec.fromEntries(
 		Arr.flatMap(Str.split("\n")(text), (line) =>
 			Option.match(Str.indexOf(":")(line), {

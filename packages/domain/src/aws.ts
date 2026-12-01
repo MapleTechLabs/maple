@@ -173,7 +173,7 @@ export const AwsMetricStream = Schema.Struct({
 	regions: Schema.Array(AwsRegion).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
 	namespaces: Schema.Array(AwsMetricNamespace).check(Schema.isMinLength(1)),
 })
-export type AwsMetricStream = Schema.Schema.Type<typeof AwsMetricStream>
+export type AwsMetricStream = typeof AwsMetricStream.Type
 
 export const awsRoleArn = (accountId: AwsAccountId, roleName: string) =>
 	`arn:aws:iam::${accountId}:role/${roleName}`

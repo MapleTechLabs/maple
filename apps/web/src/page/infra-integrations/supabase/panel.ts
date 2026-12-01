@@ -7,44 +7,19 @@ import { AppRoute, hrefOf } from "../../../route"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { errorState } from "@maple/views/ui/error-state"
 import { skeleton } from "@maple/views/ui/skeleton"
-import { panel, panelHeader, panelTitle } from "@maple/views/ui/panel"
-import { typography, typographyClass } from "@maple/views/ui/typography"
-import { vstack } from "@maple/views/ui/stack"
+import { typographyClass } from "@maple/views/ui/typography"
 import { textLink } from "@maple/views/ui/text-link"
 
-// The Supabase pages' panel frame, header link, row skeleton and load states.
+// The Supabase pages' panel header link, row skeleton and load states.
 
 /** Where a project's Metrics and Logs switches live. */
 export const MANAGE_HREF = hrefOf(AppRoute.SourcesNew({ search: { integration: "supabase" } }))
 
-export const sectionPanel = <M>(
-	h: HtmlBuilder<M>,
-	options: Readonly<{ title: string; description?: string; action?: Html; className?: string }>,
-	children: ReadonlyArray<Html>,
-): Html =>
-	panel(h, { className: options.className }, [
-		panelHeader(h, {
-			action: options.action,
-			children: [
-				vstack(h, { gap: "0.5", shrink: true }, [
-					panelTitle(h, [options.title]),
-					...(options.description === undefined
-						? []
-						: [typography(h, { size: "2xs", tone: "subtle", as: "p" }, [options.description])]),
-				]),
-			],
-		}),
-		...children,
-	])
-
 export const panelLink = <M>(h: HtmlBuilder<M>, href: string, label: string): Html =>
-	textLink(h, { href, tone: "muted", className: "text-2xs" }, [`${label} →`])
+	textLink(h, { size: "2xs", href, tone: "muted" }, [`${label} →`])
 
 export const panelMeta = <M>(h: HtmlBuilder<M>, text: string, className?: string): Html =>
-	h.span(
-		[h.Class(cn(typographyClass({ size: "2xs", tone: "muted", mono: true, numeric: true }), className))],
-		[text],
-	)
+	h.span([h.Class(cn(typographyClass({ size: "2xs", tone: "muted", numeric: true }), className))], [text])
 
 export const rowsLoading = <M>(h: HtmlBuilder<M>, count: number): Html =>
 	h.div(

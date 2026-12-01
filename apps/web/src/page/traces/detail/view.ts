@@ -91,7 +91,8 @@ export const traceViewTabs = (h: HtmlBuilder<Message>, model: Model): Html =>
 			variant: "underline",
 			labels: ["Waterfall", "Timeline", "Flow"],
 			className: vstackClass({ className: "h-full" }),
-			listClassName: "shrink-0",
+			// A phone scrolls the tabs sideways rather than cut the last one off.
+			listClassName: "min-w-0 max-w-full shrink-0 overflow-x-auto [scrollbar-width:none]",
 			panelClassName: "flex-1 min-h-0",
 			tabContent: (value: string, label: string) => [
 				icon(h, TAB_ICON.get(value) ?? "MenuIcon", { size: 14 }),
@@ -261,7 +262,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				trace !== undefined
 					? titleContent(h, trace)
 					: AsyncData.isFailure(model.hierarchy.data)
-						? pageTitle(h, { title: model.traceId, className: "leading-8" }, ["Trace"])
+						? pageTitle(h, { title: model.traceId, leading: "row" }, ["Trace"])
 						: undefined,
 			actions:
 				trace !== undefined

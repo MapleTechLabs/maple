@@ -10,7 +10,7 @@ import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import { Model as TraceDetailModel } from "../detail/model"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
-import { laterPagesFields } from "../../kit/infinite-pages"
+import { laterPagesFields } from "@maple/views/data/infinite-pages"
 
 const FacetItem = Schema.Struct({ name: Schema.String, count: Schema.Number })
 
@@ -91,6 +91,15 @@ export const Model = Schema.Struct({
 	/** The duration inputs' text while typing; committed on blur, Enter or a 400 ms pause. */
 	durationDraft: Schema.Struct({ min: Schema.String, max: Schema.String }),
 	durationDraftVersion: Schema.Number,
+	/**
+	 * The span name search box: its text, the debounce version, and the URL its pause navigated to,
+	 * until that URL arrives (the one route change that keeps a newer, unsent text).
+	 */
+	spanSearch: Schema.Struct({
+		text: Schema.String,
+		version: Schema.Number,
+		sentHref: Schema.NullOr(Schema.String),
+	}),
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	/** The keyboard-focused row, by index (the list is append-only per query). */

@@ -58,6 +58,7 @@ export const anomalyRow = <M>(h: HtmlBuilder<M>, options: AnomalyRowOptions<M>):
 				variant: "meta",
 				pill: true,
 				size: "sm",
+				weight: "normal",
 				className: cn(META_CHIP_CLASS, className),
 				attributes: title === null ? [] : [h.Title(title)],
 			},
@@ -123,7 +124,7 @@ export const anomalyRow = <M>(h: HtmlBuilder<M>, options: AnomalyRowOptions<M>):
 				[
 					h.Class(
 						cn(
-							"relative z-10 w-28 shrink-0 whitespace-nowrap text-right font-mono text-xs tabular-nums",
+							"relative z-10 w-28 shrink-0 whitespace-nowrap text-right text-xs tabular-nums",
 							isLive ? tone.text : "text-muted-foreground",
 						),
 					),
@@ -136,7 +137,7 @@ export const anomalyRow = <M>(h: HtmlBuilder<M>, options: AnomalyRowOptions<M>):
 			h.span(
 				[
 					h.Class(
-						"relative z-10 hidden w-44 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground lg:inline-block",
+						"relative z-10 hidden w-44 shrink-0 text-right text-xs tabular-nums text-muted-foreground lg:inline-block",
 					),
 				],
 				[
@@ -188,7 +189,7 @@ export const anomalyRow = <M>(h: HtmlBuilder<M>, options: AnomalyRowOptions<M>):
 								pill: true,
 								size: "sm",
 								variant: triageChip.variant,
-								className: cn(META_CHIP_CLASS, "z-10 hidden font-medium sm:inline-flex"),
+								className: cn(META_CHIP_CLASS, "z-10 hidden sm:inline-flex"),
 							},
 							[triageChip.label],
 						),
@@ -217,6 +218,7 @@ const linkedIssueChip = <M>(h: HtmlBuilder<M>, issueId: ErrorIssueId): Html =>
 			pill: true,
 			size: "sm",
 			mono: false,
+			weight: "normal",
 			className: cn(
 				META_CHIP_CLASS,
 				"z-10 hidden gap-1 sm:inline-flex hover:border-border active:border-border hover:text-foreground active:text-foreground",

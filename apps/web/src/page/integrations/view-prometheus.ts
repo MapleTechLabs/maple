@@ -16,6 +16,7 @@ import { inlineCode } from "@maple/views/ui/inline-code"
 import * as Menu from "@maple/views/ui/menu"
 import { panel } from "@maple/views/ui/panel"
 import { rowActionsMenu } from "@maple/views/ui/row-actions-menu"
+import { serviceLabel } from "@maple/views/ui/service-label"
 import { skeletonList } from "@maple/views/ui/skeleton"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { switchControl } from "@maple/views/ui/switch"
@@ -198,7 +199,12 @@ const targetRow = (h: H, model: Model, target: V2ScrapeTarget, timeZone: string)
 													className: "min-w-0 max-w-40",
 													attributes: [h.Title(target.service_name)],
 												},
-												[typography(h, { truncate: true }, [target.service_name])],
+												[
+													serviceLabel(h, {
+														serviceName: target.service_name,
+														dot: "sm",
+													}),
+												],
 											),
 										]
 									: []),
@@ -454,8 +460,8 @@ const setupGuide = (h: H, page: "prometheus" | "warpstream"): Html =>
 		h,
 		{
 			href: docsUrl(page),
-			tone: "inherit",
-			className: "inline text-foreground underline hover:no-underline active:no-underline",
+			tone: "foreground",
+			className: "inline underline hover:no-underline active:no-underline",
 			attributes: [h.Target("_blank"), h.Rel("noreferrer")],
 		},
 		["Setup guide"],

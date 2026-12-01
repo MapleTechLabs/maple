@@ -166,6 +166,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const isLogsEnabled = project?.logsEnabled === true
 	const isStatusLoaded = AsyncData.isSuccess(model.status.data) || AsyncData.isRefreshing(model.status.data)
 	const hero = pageHeroParts(h, {
+		kind: "Project",
 		title: titleOf(model),
 		trailing: isStatusLoaded
 			? healthPill(

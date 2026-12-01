@@ -20,6 +20,7 @@ import { logBodySearchMode, type WarehouseCapabilities } from "../capabilities"
 import { makeWarehouseExecutor } from "./executor"
 import { WarehouseDriverError, warehouseDriverFailure } from "./driver-error"
 import { WarehouseResponseLimitError } from "./response-limits"
+import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
 import type {
 	ExecutionTenant,
 	ResolvedWarehouseConfig,
@@ -1466,6 +1467,33 @@ describe("makeWarehouseExecutor raw response limits", () => {
 			)
 			assert.instanceOf(error, RawSqlValidationError)
 			assert.strictEqual(error.code, "ResourceLimit")
+		}),
+	)
+
+	it.effect("states a driver row abort as the raw SQL row cap", () =>
+		Effect.gen(function* () {
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.try({
+								try: () => {
+									throw new WarehouseResponseLimitError({
+										kind: "rows",
+										message: "ClickHouse response exceeded rows limit (1000)",
+									})
+								},
+								catch: warehouseDriverFailure,
+							}),
+						insert: () => Effect.void,
+					}),
+			})
+			const error = yield* Effect.flip(
+				executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+			)
+			assert.instanceOf(error, RawSqlValidationError)
+			assert.strictEqual(error.message, RAW_SQL_ROW_CAP_MESSAGE)
 		}),
 	)
 

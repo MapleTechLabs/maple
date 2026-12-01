@@ -1,7 +1,12 @@
 import { HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
 import { Schema, Array as Arr, String as Str } from "effect"
 import { ApiKeyLookupPersistenceError, type ApiKeyKind } from "../api-keys"
-import { AuthorizationUnavailableError, Context, UnauthorizedError } from "../current-tenant"
+import {
+	AuthorizationUnavailableError,
+	Context,
+	OrganizationWrongRegionError,
+	UnauthorizedError,
+} from "../current-tenant"
 import {
 	type CalledEndpoint,
 	decideEndpointAccess,
@@ -46,6 +51,7 @@ export class AuthorizationV2 extends HttpApiMiddleware.Service<
 		V2RateLimited.schema,
 		V2OrganizationAccessDenied.schema,
 		V2NoActiveOrganization.schema,
+		publicError(OrganizationWrongRegionError),
 		publicError(ApiKeyLookupPersistenceError),
 		publicError(UnauthorizedError),
 		publicError(AuthorizationUnavailableError),
@@ -90,7 +96,7 @@ export const V2Scope = Schema.String.check(
 		"Permission grant on a restricted API key. Grammar: `<family>:read`, `<family>:write`, or `*` (all). The family is the first path segment under `/v2` (e.g. `api_keys`, `dashboards`, `alerts`). `write` implies `read`; a key with no scopes has full access.",
 	examples: ["api_keys:read", "dashboards:write", "*"],
 })
-export type V2Scope = Schema.Schema.Type<typeof V2Scope>
+export type V2Scope = typeof V2Scope.Type
 
 export interface RequiredScope {
 	/** First path segment under /v2, e.g. "api_keys". */

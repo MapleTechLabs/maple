@@ -126,7 +126,10 @@ const confirmDelete = (model: Model): Return =>
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedReadGrants: (answer) => ({
-			model: acceptGrants(model, context.orgId, answer, { isGrantsRead: true }),
+			// A session that could not be read leaves access unknown rather than denied.
+			model: acceptGrants(model, context.orgId, answer, {
+				isGrantsRead: model.isGrantsRead || answer.grants !== null,
+			}),
 		}),
 		CompletedFetchBudgets: ({ key, result }) => ({
 			model: { ...model, list: Keyed.accept(model.list, key, result) },
@@ -172,7 +175,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			}),
 		GotDeleteDialogMessage: ({ message: child }) =>
 			// A delete in flight keeps its dialog: closing it would hide whether it went through.
-			model.deletingId !== null
+			model.deletingId !== null && Dialog.isDismissal(child)
 				? { model }
 				: stepDeleteDialog(model, Dialog.update(model.deleteDialog, child)),
 		ClickedConfirmDelete: () => confirmDelete(model),

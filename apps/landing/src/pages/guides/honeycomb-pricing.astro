@@ -12,9 +12,9 @@ import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { highlight } from "../../lib/guide-highlight";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
-const pageTitle = "Honeycomb Pricing 2026: Event Tiers, Free Plan and Limits | Maple";
+const pageTitle = "Honeycomb Pricing: Event Tiers, Free Plan and Limits | Maple";
 const pageDescription =
-    "Honeycomb pricing for 2026: the free plan, the new $3.00 per million Pro rate, what counts as an event, how throttling works, and three worked monthly bills.";
+    "Honeycomb pricing explained: the free plan, the new $3.00 per million Pro rate, what counts as an event, how throttling works, and three worked monthly bills.";
 const published = "2026-11-21";
 const updated = "2026-11-21";
 const updatedLabel = "November 21, 2026";
@@ -132,7 +132,7 @@ const faqs = [
     {
         question: "Can I keep Honeycomb's legacy Pro pricing?",
         answer:
-            "Until December 31, 2026, a team on a legacy Pro plan can commit to an annual term on its current tier and keep legacy pricing for that year at a 20% increase. There is no monthly option at legacy pricing. Teams that do nothing move to the closest 2026 tier at their next billing boundary after the grace period.",
+            "Until December 31, 2026, a team on a legacy Pro plan can commit to an annual term on its current tier and keep legacy pricing for that year at a 20% increase. There is no monthly option at legacy pricing. Teams that do nothing move to the closest 2026 tier at their next billing boundary after the grace period, and locked-in plans move when their annual term ends.",
     },
 ];
 
@@ -140,7 +140,7 @@ const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev"
 const articleJsonLd = {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    headline: "Honeycomb pricing in 2026",
+    headline: "Honeycomb pricing, explained",
     description: pageDescription,
     datePublished: published,
     dateModified: updated,
@@ -170,24 +170,22 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
             <div class="shell relative pb-16 pt-20 md:pb-20 md:pt-28">
-                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                     <span class="border border-primary/40 px-2 py-1 text-primary">Pricing</span>
                     <span>9 min read</span>
                 </div>
                 <h1 class="mt-6 max-w-[18ch] font-display text-[clamp(40px,6.3vw,72px)] font-medium leading-[0.98] tracking-[-0.045em] text-fg">
-                    Honeycomb pricing in 2026
+                    Honeycomb pricing, explained
                 </h1>
                 <p class="mt-7 max-w-[54ch] font-display text-[17px] leading-[1.6] text-fg-muted md:text-lg">
                     What the free plan covers, what an event is, what changed on Pro this year, and three monthly bills worked out.
                 </p>
                 <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 transition-colors hover:text-fg">
+                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
                         <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                         <span>By {author.name}</span>
                     </a>
@@ -203,7 +201,7 @@ const articleJsonLd = {
                         <strong>Honeycomb</strong> is an observability platform built around querying wide events: spans and structured logs with many attributes. It bills by the number of events and metrics data points you send each month, with unlimited seats and unlimited queries on every plan.
                     </p>
                     <p>
-                        This guide covers the plans, what counts as an event, the Pro price change that takes effect for legacy plans after December 31, 2026, what happens when you send too much, and three worked monthly bills.
+                        This guide covers the plans, what counts as an event, the 2026 Pro price change and how it reaches legacy plans, what happens when you send too much, and three worked monthly bills.
                     </p>
                     <p class="guide-disclosure">
                         Maple publishes this guide and competes with Honeycomb. Section 06 compares the two; every Honeycomb figure comes from Honeycomb's own pages, linked at the end.
@@ -260,7 +258,7 @@ const articleJsonLd = {
                         As of July 1, 2026, Pro includes time series metrics and Honeycomb Intelligence features such as Canvas and the Honeycomb MCP server. The new generation of Pro plans moves from three tiers to four and raises the rate from <strong>$1.30 to $3.00 per million events</strong>. Teams already on Pro keep their legacy plan until a grace period ends on <strong>December 31, 2026</strong>.
                     </p>
                     <p>
-                        During the grace period, a legacy team can commit to an annual term on its current tier and keep legacy pricing for that year at a 20% increase. There is no monthly option at legacy pricing. A team that does nothing moves to the 2026 tier closest to its current plan at the next billing boundary. Honeycomb notes that it picks that tier from your plan, not your actual usage.
+                        During the grace period, a legacy team can commit to an annual term on its current tier and keep legacy pricing for that year at a 20% increase. There is no monthly option at legacy pricing. A team that does nothing moves to the 2026 tier closest to its current plan at its first billing boundary after December 31, 2026, and a locked-in plan moves the same way when its annual term ends. Honeycomb picks that tier from your plan, not your actual usage.
                     </p>
                     <p class="guide-verified">
                         Verified {verified} against <a href="https://www.honeycomb.io/pricing" target="_blank" rel="noopener noreferrer">honeycomb.io/pricing</a>, <a href="https://docs.honeycomb.io/get-started/honeycomb/2026-pro-plan-changes" target="_blank" rel="noopener noreferrer">2026 Pro Plan Changes</a> and <a href="https://docs.honeycomb.io/get-started/manage-costs/how-honeycomb-calculates-usage" target="_blank" rel="noopener noreferrer">How Honeycomb Calculates Usage</a>.

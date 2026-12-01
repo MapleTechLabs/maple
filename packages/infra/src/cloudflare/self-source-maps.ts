@@ -1,5 +1,7 @@
-// The dashboard's own source maps, uploaded into Maple's org after each prd build of `web`.
+// Maple's own source maps (web and the Workers), uploaded into Maple's org after each prd build.
 import * as Maple from "@maple-dev/alchemy"
+import * as Bundle from "alchemy/Bundle"
+import { Stack } from "alchemy/Stack"
 import { Effect, Layer, Option, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { commitSha } from "../env.ts"
@@ -22,16 +24,18 @@ export const selfMapleProviders = Maple.providersWithDependencies().pipe(
 				baseUrl: Maple.DEFAULT_BASE_URL,
 				apiKey: Option.getOrElse(key, () => Redacted.make("")),
 			})),
+			// oxlint-disable-next-line maple/no-effect-or-die -- unreadable deploy config should stop the deploy
 		).pipe(Layer.orDie),
 	),
 )
 
 /**
- * Uploads web's maps from `dir` under the service and release its browser telemetry reports
- * (`service.version` is `VITE_COMMIT_SHA`, resolved here as `web`'s env resolves it). A no-op
- * without the key.
+ * Uploads maps from `dir` under the service and the release its telemetry reports
+ * (`service.version` is the commit SHA). Our telemetry sends no debug ids, so each release keeps
+ * its own id-less maps. A no-op without the key, which only prd holds.
  */
-export const uploadWebSourceMaps = (input: {
+const uploadSelfSourceMaps = (input: {
+	readonly id: string
 	readonly dir: string
 	readonly service: string
 	readonly after: unknown
@@ -40,12 +44,38 @@ export const uploadWebSourceMaps = (input: {
 		const key = yield* resolveAs("web", webSourceMapsApiKey)
 		if (Option.isNone(key)) return
 		const release = yield* commitSha("VITE_COMMIT_SHA")
-		yield* Maple.SourceMaps("web-sourcemaps", {
+		yield* Maple.SourceMaps(input.id, {
 			dir: input.dir,
 			service: input.service,
 			...(release === "" ? undefined : { release }),
-			// web's telemetry reports no debug ids: each release keeps its own id-less maps.
 			matchBy: "release",
+			after: input.after,
+		})
+	})
+
+/** web's maps, moved out of its assets by the Vite plugin (`apps/web/vite.config.ts`). */
+export const uploadWebSourceMaps = (input: {
+	readonly dir: string
+	readonly service: string
+	readonly after: unknown
+}) => uploadSelfSourceMaps({ id: "web-sourcemaps", ...input })
+
+/**
+ * A Worker's maps, from the bundle alchemy writes to `.alchemy/bundles/<stack>-<stage>-<fqn>` (JS
+ * with each `.map` beside it). Its frames read `file:///bundle/<chunk>.js`, which match by path.
+ */
+export const uploadWorkerSourceMaps = (input: {
+	readonly fqn: string
+	readonly service: string
+	readonly after: unknown
+}) =>
+	Effect.gen(function* () {
+		const stack = yield* Stack
+		const dir = yield* Bundle.outputDirectory({ stack: stack.name, stage: stack.stage, fqn: input.fqn })
+		yield* uploadSelfSourceMaps({
+			id: `${input.fqn}-sourcemaps`,
+			dir,
+			service: input.service,
 			after: input.after,
 		})
 	})

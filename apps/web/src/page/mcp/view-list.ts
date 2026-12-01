@@ -131,7 +131,8 @@ const addServerStrip = <M>(h: HtmlBuilder<M>, onInstrument: M): Html =>
 					{
 						href: SEMCONV_MCP_URL,
 						tone: "muted",
-						className: "gap-1.5 text-sm",
+						size: "sm",
+						className: "gap-1.5",
 						attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 					},
 					["MCP conventions", icon(h, "ExternalLinkIcon", { size: 12 })],

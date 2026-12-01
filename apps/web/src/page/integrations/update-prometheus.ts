@@ -348,13 +348,17 @@ export const update = (model: PrometheusCardModel, message: PrometheusMessage, e
 		ClickedDeleteTarget: ({ id }) => clickedDelete(model, id),
 		GotTargetMenuMessage: ({ id, message: child }) => gotTargetMenu(model, env, id, child),
 		GotFormDialogMessage: ({ message: child }) =>
-			model.isSaving ? { model } : formDialogStep(model, Dialog.update(model.formDialog, child)),
+			model.isSaving && Dialog.isDismissal(child)
+				? { model }
+				: formDialogStep(model, Dialog.update(model.formDialog, child)),
 		GotFormFieldMessage: ({ field, message: child }) => gotFormField(model, field, child),
 		GotAuthSelectMessage: ({ message: child }) => gotAuthSelect(model, child),
 		SubmittedTargetForm: () => submittedForm(model),
 		CompletedSave: ({ isEdit, id, failure }) => completedSave(model, env, isEdit, id, failure),
 		GotTargetDeleteDialogMessage: ({ message: child }) =>
-			model.isDeleting ? { model } : deleteDialogStep(model, Dialog.update(model.deleteDialog, child)),
+			model.isDeleting && Dialog.isDismissal(child)
+				? { model }
+				: deleteDialogStep(model, Dialog.update(model.deleteDialog, child)),
 		ConfirmedTargetDelete: () => confirmedDelete(model),
 		CompletedTargetDelete: ({ id, failure }) => completedDelete(model, id, failure),
 	})

@@ -11,10 +11,12 @@ import { LogRowView } from "./log-row-view"
 import { Message, type NavigationKey, VirtualRow } from "./logs-stream-message"
 import { CopyLogLink, CopyText, ScrollStreamToIndex, ScrollStreamToTop } from "./virtualize"
 
+// The logs stream as a Submodel: rows, expanded rows, attribute chips and keyboard navigation.
+
 export { Message } from "./logs-stream-message"
 
-export const ChipRef = Schema.Struct({ index: Schema.Number, key: Schema.String })
-export type ChipRef = typeof ChipRef.Type
+const ChipRef = Schema.Struct({ index: Schema.Number, key: Schema.String })
+type ChipRef = typeof ChipRef.Type
 
 /**
  * One virtualized logs stream: its rows (derived by the parent and
@@ -106,7 +108,7 @@ export const WaitChipDelay = Command.define("WaitChipDelay", {
 		Effect.sleep(Duration.millis(millis)).pipe(Effect.as(Message.ElapsedChipDelay({ generation }))),
 })
 
-export const WriteLogJson = Command.define("WriteLogJson", {
+const WriteLogJson = Command.define("WriteLogJson", {
 	args: { text: Schema.String, generation: Schema.Number },
 	messages: [Message.SucceededCopyJson, Message.FailedCopyJson],
 	execute: ({ text, generation }) =>
@@ -115,7 +117,7 @@ export const WriteLogJson = Command.define("WriteLogJson", {
 		),
 })
 
-export const WaitLogJsonStatus = Command.define("WaitLogJsonStatus", {
+const WaitLogJsonStatus = Command.define("WaitLogJsonStatus", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedCopyJsonStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyJsonStatus({ generation })),

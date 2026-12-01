@@ -14,7 +14,6 @@ import type { Model } from "./model"
 import { DEFAULT_PRESET } from "./update"
 import { type HostHeaderParts, hostDetailHeader, hostDetailHeaderLoading } from "./view-header"
 import { hostMetadataPanel, metricsPanel } from "./view-panels"
-import { typography } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
 
@@ -24,7 +23,7 @@ const header = (h: H, model: Model, inputs: PageViewInputs): HostHeaderParts =>
 	AsyncData.matchData(model.summary.data, {
 		onEmpty: () => hostDetailHeaderLoading(h),
 		onFailure: (failure) => ({
-			title: pageHeroParts(h, { title: typography(h, { mono: true }, [model.hostName]) }).title,
+			title: pageHeroParts(h, { kind: "Host", title: model.hostName, mono: true }).title,
 			actions: [],
 			body: errorState(h, {
 				variant: "inline",

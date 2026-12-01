@@ -29,6 +29,7 @@ import {
 	type McpWindow,
 	mcpPlot,
 	mcpScopeRow,
+	idCell,
 	numberCell,
 	resultCell,
 	sectionTitle,
@@ -215,11 +216,7 @@ const failures = <M>(h: HtmlBuilder<M>, data: McpToolDetail, options: ToolBodyOp
 				toolTableBody(
 					h,
 					data.errorGroups.length === 0
-						? [
-								emptyMessage(h, { className: "py-8 font-mono" }, [
-									"No failed calls in this window",
-								]),
-							]
+						? [emptyMessage(h, { mono: true }, ["No failed calls in this window"])]
 						: Arr.map(data.errorGroups, (group) => errorRow(h, group, data.errors, options)),
 				),
 			]),
@@ -261,7 +258,7 @@ const failures = <M>(h: HtmlBuilder<M>, data: McpToolDetail, options: ToolBodyOp
 const callRow = <M>(h: HtmlBuilder<M>, call: McpCallRow, max: number, options: ToolBodyOptions<M>): Html =>
 	toolTableRow(h, { onClick: options.onOpenTrace(call.traceId) }, [
 		h.span(
-			[h.Class("w-20 shrink-0 font-mono text-xs tabular-nums text-muted-foreground")],
+			[h.Class("w-20 shrink-0 font-mono text-xs text-muted-foreground")],
 			[formatClock(call.timeMs, options.env.timeZone)],
 		),
 		hstack(
@@ -276,10 +273,10 @@ const callRow = <M>(h: HtmlBuilder<M>, call: McpCallRow, max: number, options: T
 			},
 			[clientIcon(h, call.client, 12), typography(h, { truncate: true }, [call.client])],
 		),
-		numberCell(h, `#${call.requestId}`, "hidden w-16 text-foreground-subtle @min-[640px]/panel:block"),
+		idCell(h, `#${call.requestId}`, "hidden w-16 text-foreground-subtle @min-[640px]/panel:block"),
 		durationMeterCell(h, { durationNs: call.durationNs, max, isFailed: call.errorType !== null }),
 		resultCell(h, call.errorType),
-		numberCell(
+		idCell(
 			h,
 			Str.slice(0, 8)(call.traceId),
 			"hidden w-20 text-muted-foreground @min-[800px]/panel:block",

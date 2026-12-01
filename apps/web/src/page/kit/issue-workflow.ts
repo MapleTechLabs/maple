@@ -3,6 +3,8 @@ import { TONE_COLOR } from "@maple/ui/lib/tone"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 
+// An error issue's workflow state: its label and the ring icon that fills as work progresses.
+
 export const WORKFLOW_LABEL = {
 	triage: "Triage",
 	regressed: "Regressed",

@@ -9,17 +9,19 @@ import {
 import * as FilterSections from "@maple/views/ui/filters/filter-sections"
 import {
 	filterSidebarBody,
+	filterSidebarError,
 	filterSidebarFrame,
+	filterSidebarLoading,
 	filterSidebarHeader,
 } from "@maple/views/ui/filters/filter-sidebar"
 import { icon } from "@maple/views/ui/icon"
 import { miniBars } from "@maple/views/ui/mini-bars"
 import { searchInput } from "@maple/views/ui/search-input"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
-import { button } from "@maple/views/ui/button"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	th,
 	toolTable,
@@ -28,7 +30,8 @@ import {
 	toolTableHead,
 	toolTableRow,
 } from "../kit/tools/table"
-import { pinnedNamespaceNotice } from "../kit/pinned-namespace-notice"
+import { pinnedNamespaceNotice } from "@maple/views/ui/filters/pinned-namespace-notice"
+import { listToolbar } from "../kit/list-toolbar"
 import { listRelativeTime } from "../kit/relative-time"
 import { statRail, statRailItem, statRailItemSkeleton } from "../kit/stat-rail"
 import { channelSummary, groupLabel, perUserText, type UserRow } from "./data"
@@ -107,7 +110,7 @@ export type UsersListOptions<M> = Readonly<{
 }>
 
 /** The rail's counts, or why it has none: still loading, or the facets read failed. */
-export type UsersRailFacets = UsersFacets | "loading" | "failed"
+export type UsersRailFacets = UsersFacets | "loading" | Readonly<{ failure: LoadFailure }>
 
 export type UsersRailOptions<M> = Readonly<{
 	filters: UsersFilters
@@ -130,27 +133,11 @@ export type UsersRailOptions<M> = Readonly<{
 const hasRailFilters = (filters: UsersFilters): boolean =>
 	filters.hasErrors || filters.hasReplay || filters.namespaces.length > 0 || filters.groups.length > 0
 
-/** While the facets are out or failed: no counts and no options, only the picks already made. */
-const NO_FACETS: UsersFacets = { namespaces: [], groups: [], withErrors: 0, withReplay: 0 }
-
-const railStatus = <M>(h: HtmlBuilder<M>, facets: UsersRailFacets, onRetry: M): ReadonlyArray<Html> =>
-	facets === "loading"
-		? [typography(h, { size: "xs", tone: "subtle", className: "px-1" }, ["Loading filter counts…"])]
-		: facets === "failed"
-			? [
-					hstack(h, { gap: "2", className: "px-1" }, [
-						typography(h, { size: "xs", tone: "muted" }, ["Couldn't load the filters"]),
-						button(h, { size: "xs", variant: "ghost", attributes: [h.OnClick(onRetry)] }, [
-							"Try again",
-						]),
-					]),
-				]
-			: []
-
 /** The users filter rail: the toggles, then Namespace (or the pin's notice) and Group. */
 export const usersFilterRail = <M>(h: HtmlBuilder<M>, options: UsersRailOptions<M>): Html => {
-	const ready = typeof options.facets === "string" ? undefined : options.facets
-	const facets = ready ?? NO_FACETS
+	if (options.facets === "loading") return filterSidebarLoading(h)
+	if ("failure" in options.facets) return filterSidebarError(h, options.facets.failure, options.onRetry)
+	const facets = options.facets
 	const groupNames = new Map(
 		Arr.flatMap(facets.groups, (group) =>
 			group.label === null ? [] : [[group.name, group.label] as const],
@@ -159,18 +146,17 @@ export const usersFilterRail = <M>(h: HtmlBuilder<M>, options: UsersRailOptions<
 	return filterSidebarFrame(h, {}, [
 		filterSidebarHeader(h, hasRailFilters(options.filters) ? { onClear: options.onClearAll } : {}),
 		...filterSidebarBody(h, "users-filters", [
-			...railStatus(h, options.facets, options.onRetry),
 			singleCheckboxFilter(h, {
 				title: "Has errors",
 				isChecked: options.filters.hasErrors,
 				onToggle: options.onToggleErrors,
-				...(ready !== undefined && { count: ready.withErrors }),
+				count: facets.withErrors,
 			}),
 			singleCheckboxFilter(h, {
 				title: "Has replay",
 				isChecked: options.filters.hasReplay,
 				onToggle: options.onToggleReplay,
-				...(ready !== undefined && { count: ready.withReplay }),
+				count: facets.withReplay,
 			}),
 			options.pinnedNamespace !== null
 				? pinnedNamespaceNotice(h, options.pinnedNamespace, options.onClearNamespacePin)
@@ -309,24 +295,28 @@ export const usersToolbar = <M>(
 	h: HtmlBuilder<M>,
 	options: Pick<UsersListOptions<M>, "filters" | "onSearch" | "onClearSearch" | "groupBy" | "onGroupBy">,
 ): Html =>
-	hstack(h, { gap: "2", wrap: true, justify: "between", className: "px-(--page-gutter) py-3" }, [
-		searchInput(h, {
-			id: "users-search",
-			value: options.filters.search,
-			placeholder: "Search by id, name or email…",
-			ariaLabel: "Search users",
-			onInput: options.onSearch,
-			onClear: options.onClearSearch,
-			className: "w-full max-w-sm",
-		}),
-		segmentedSelect(h, {
+	// The page scrolls edge to edge (the flush stat rail), so the toolbar pads to the gutter itself.
+	listToolbar(h, {
+		className: "px-(--page-gutter) pt-3",
+		leading: segmentedSelect(h, {
 			size: "sm",
 			ariaLabel: "Group by",
 			value: options.groupBy,
 			onChange: options.onGroupBy,
 			options: GROUP_BY_OPTIONS,
 		}),
-	])
+		trailing: [
+			searchInput(h, {
+				id: "users-search",
+				value: options.filters.search,
+				placeholder: "Search by id, name or email…",
+				ariaLabel: "Search users",
+				onInput: options.onSearch,
+				onClear: options.onClearSearch,
+				className: "w-72 max-w-full",
+			}),
+		],
+	})
 
 const numberCell = <M>(
 	h: HtmlBuilder<M>,
@@ -406,6 +396,8 @@ const LAST_SEEN_LANE = "w-24 min-w-20 whitespace-nowrap"
 const CHANNEL_LANE = columnClass({ width: "28", inset: "4", className: "min-w-24" })
 /** Tags cannot truncate, so the lane keeps its width. */
 const SIGNALS_LANE = "w-36 shrink-0"
+// A phone keeps Errors and drops Sessions: name, last seen and both counts overflow a 390px row.
+const SESSIONS_LANE = "hidden w-16 @min-[440px]/panel:block"
 
 /** The channel most requests came from and its share, the whole split on hover. */
 const channelCell = <M>(h: HtmlBuilder<M>, row: UserRow): Html => {
@@ -486,7 +478,7 @@ const userRow = <M>(h: HtmlBuilder<M>, row: UserRow, options: UsersListOptions<M
 			numberCell(
 				h,
 				row.sessions === 0 ? "0" : formatNumber(row.sessions),
-				"w-16",
+				SESSIONS_LANE,
 				row.sessions === 0 ? "subtle" : undefined,
 			),
 			numberCell(h, formatNumber(row.errors), "w-14", row.errors > 0 ? "error" : "subtle"),
@@ -565,7 +557,12 @@ export const usersListBody = <M>(
 								hidden: "hidden @min-[680px]/panel:flex",
 							}),
 							th(h, { label: "Last seen", width: LAST_SEEN_LANE, align: "right" }),
-							th(h, { label: "Sessions", width: "w-16 shrink-0", align: "right" }),
+							th(h, {
+								label: "Sessions",
+								width: "w-16 shrink-0",
+								align: "right",
+								hidden: "hidden @min-[440px]/panel:flex",
+							}),
 							th(h, { label: "Errors", width: "w-14 shrink-0", align: "right" }),
 							th(h, {
 								label: "Requests",

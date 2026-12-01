@@ -22,6 +22,45 @@ private final class HostRecordingTransport: ClientTransport, @unchecked Sendable
 	}
 }
 
+/// Serves only the organizations whose region it is, refusing the rest the way the API does.
+private final class RegionalTransport: ClientTransport, @unchecked Sendable {
+	private(set) var baseURLs: [URL] = []
+	let homes: [URL: Set<String>]
+	let actualRegion: [String: String]
+	let namesRegion: Bool
+
+	init(homes: [URL: Set<String>], actualRegion: [String: String], namesRegion: Bool = true) {
+		self.homes = homes
+		self.actualRegion = actualRegion
+		self.namesRegion = namesRegion
+	}
+
+	func send(
+		_ request: HTTPRequest,
+		body: HTTPBody?,
+		baseURL: URL,
+		operationID: String
+	) async throws -> (HTTPResponse, HTTPBody?) {
+		baseURLs.append(baseURL)
+		let organizationId = request.headerFields[.authorization].flatMap(SessionTokenClaims.organizationId(inBearer:)) ?? ""
+		if homes[baseURL]?.contains(organizationId) == true {
+			var response = HTTPResponse(status: .ok)
+			response.headerFields[.contentType] = "application/json"
+			return (response, HTTPBody(#"{"object":"list","has_more":false,"next_cursor":null,"data":[]}"#))
+		}
+		let region = actualRegion[organizationId] ?? "us"
+		let details = namesRegion ? #","details":{"org_region":"\#(region)"}"# : ""
+		var response = HTTPResponse(status: .forbidden)
+		response.headerFields[.contentType] = "application/json"
+		return (
+			response,
+			HTTPBody(
+				#"{"error":{"_tag":"@maple/http/errors/OrganizationWrongRegionError","type":"permission_error","code":"organization_wrong_region","title":"Organization is in another region","message":"This organization lives in the EU region.","retryable":false,"recovery":"none"\#(details)}}"#
+			)
+		)
+	}
+}
+
 /// A Clerk-shaped session token whose payload names `claims`; the signature is never checked here.
 private func sessionToken(_ claims: [String: Any]) -> String {
 	let payload = try! JSONSerialization.data(withJSONObject: claims)
@@ -124,5 +163,38 @@ struct RegionRoutingTests {
 		)
 		_ = try await api.services(window: window, limit: 50)
 		#expect(transport.baseURLs == [local])
+	}
+
+	@Test("A host that refuses an organization for living elsewhere sends the request there, and later ones go straight there")
+	func staleRegion() async throws {
+		let transport = RegionalTransport(homes: [us: ["org_us"], eu: ["org_moved"]], actualRegion: ["org_moved": "eu"])
+		let regions = OrganizationRegions(["org_moved": .us])
+		let api = MapleClient(
+			tokens: FixedToken(value: sessionToken(["o": ["id": "org_moved"]])),
+			servers: try .production(),
+			regions: regions,
+			transport: transport
+		)
+		_ = try await api.services(window: window, limit: 50)
+		_ = try await api.services(window: window, limit: 50)
+		#expect(transport.baseURLs == [us, eu, eu])
+		#expect(regions.region(of: "org_moved") == .eu)
+	}
+
+	@Test("A wrong-region refusal that names no region is the caller's error, not a retry")
+	func wrongRegionWithoutRegion() async throws {
+		let transport = RegionalTransport(homes: [eu: ["org_moved"]], actualRegion: [:], namesRegion: false)
+		let api = MapleClient(
+			tokens: FixedToken(value: sessionToken(["o": ["id": "org_moved"]])),
+			servers: try .production(),
+			regions: OrganizationRegions(["org_moved": .us]),
+			transport: transport
+		)
+		await #expect {
+			_ = try await api.services(window: window, limit: 50)
+		} throws: { error in
+			(error as? MapleAPIError)?.body?.code == "organization_wrong_region"
+		}
+		#expect(transport.baseURLs == [us])
 	}
 }

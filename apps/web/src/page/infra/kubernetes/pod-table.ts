@@ -132,6 +132,8 @@ export type PodTableInputs<M> = Readonly<{
 	sortDir: SortDir
 	/** Absent for embedded lists: the heads show the server's order but do nothing. */
 	onSort?: (key: PodSortKey) => M
+	/** The empty table's way out when filters excluded every pod. */
+	onClearFilters?: M
 	/** The row open in the peek sheet, by `podKey`; rows peek through `MountPodPeek`. */
 	activeKey?: string
 	/** Rows carry `data-peek-key` and plain clicks peek instead of navigating. */
@@ -251,6 +253,6 @@ export const podTable = <M>(
 		{ ariaLabel: "Pods", isWaiting: inputs.isWaiting },
 		columns(h, { key: inputs.sortBy, dir: inputs.sortDir }, inputs.onSort),
 		pods.length === 0
-			? [dataTableEmpty(h, ["No pods match these filters"])]
+			? [dataTableEmpty(h, ["No pods match these filters"], { onClear: inputs.onClearFilters })]
 			: Arr.map(pods, (pod) => podRow(h, pod, inputs)),
 	)

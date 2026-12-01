@@ -73,7 +73,7 @@ export const STATUS_PAGE_UPDATE_MAX_LENGTH = 20_000
 export const StatusPageSlug = Schema.String.check(
 	Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/u),
 ).annotate({ identifier: "@maple/StatusPageSlug", title: "Status Page Slug" })
-export type StatusPageSlug = Schema.Schema.Type<typeof StatusPageSlug>
+export type StatusPageSlug = typeof StatusPageSlug.Type
 
 /**
  * The org's part of a hosted address: the first 12 hex digits of SHA-256 over the org id. It
@@ -216,9 +216,7 @@ export const customDomainIssue = (hostname: string): string | null => {
 
 /** Why a customer adds a DNS record: to route the hostname to Maple, prove they own it, or get its certificate. */
 export const StatusPageCustomDomainRecordPurpose = Schema.Literals(["routing", "ownership", "certificate"])
-export type StatusPageCustomDomainRecordPurpose = Schema.Schema.Type<
-	typeof StatusPageCustomDomainRecordPurpose
->
+export type StatusPageCustomDomainRecordPurpose = typeof StatusPageCustomDomainRecordPurpose.Type
 
 /** One DNS record the customer adds at their DNS provider. */
 export const StatusPageCustomDomainDnsRecord = Schema.Struct({
@@ -227,7 +225,7 @@ export const StatusPageCustomDomainDnsRecord = Schema.Struct({
 	value: Schema.String,
 	purpose: StatusPageCustomDomainRecordPurpose,
 })
-export type StatusPageCustomDomainDnsRecord = Schema.Schema.Type<typeof StatusPageCustomDomainDnsRecord>
+export type StatusPageCustomDomainDnsRecord = typeof StatusPageCustomDomainDnsRecord.Type
 
 /** The DNS label, under the hostname, of the TXT record that proves a claim on a custom domain. */
 export const CUSTOM_DOMAIN_CHALLENGE_LABEL = "_maple-challenge"
@@ -261,7 +259,7 @@ export const StatusPageDay = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-
 
 /** How one day of a component's uptime bar reads, mildest first; {@link classifyDay} decides it. */
 export const StatusPageDayState = Schema.Literals(["none", "ok", "maintenance", "degraded", "down"])
-export type StatusPageDayState = Schema.Schema.Type<typeof StatusPageDayState>
+export type StatusPageDayState = typeof StatusPageDayState.Type
 
 export const StatusPageDayBar = Schema.Struct({
 	day: StatusPageDay,
@@ -270,7 +268,7 @@ export const StatusPageDayBar = Schema.Struct({
 	/** Checks taken while the monitor was down: the downtime share of the day. */
 	downChecks: Schema.Number,
 })
-export type StatusPageDayBar = Schema.Schema.Type<typeof StatusPageDayBar>
+export type StatusPageDayBar = typeof StatusPageDayBar.Type
 
 export const StatusPageSnapshotComponent = Schema.Struct({
 	id: StatusPageComponentId,
@@ -286,7 +284,7 @@ export const StatusPageSnapshotComponent = Schema.Struct({
 	/** Oldest first; empty when the component has no monitor or hides uptime. */
 	days: Schema.Array(StatusPageDayBar),
 })
-export type StatusPageSnapshotComponent = Schema.Schema.Type<typeof StatusPageSnapshotComponent>
+export type StatusPageSnapshotComponent = typeof StatusPageSnapshotComponent.Type
 
 export const StatusPageSnapshotUpdate = Schema.Struct({
 	id: Schema.String,
@@ -297,7 +295,7 @@ export const StatusPageSnapshotUpdate = Schema.Struct({
 	/** The break-glass entry this update was imported from, so the edge stops overlaying it. */
 	overlayEntryId: Schema.NullOr(Schema.String),
 })
-export type StatusPageSnapshotUpdate = Schema.Schema.Type<typeof StatusPageSnapshotUpdate>
+export type StatusPageSnapshotUpdate = typeof StatusPageSnapshotUpdate.Type
 
 export const StatusPageSnapshotIncident = Schema.Struct({
 	id: Schema.String,
@@ -315,7 +313,7 @@ export const StatusPageSnapshotIncident = Schema.Struct({
 	/** Newest first. */
 	updates: Schema.Array(StatusPageSnapshotUpdate),
 })
-export type StatusPageSnapshotIncident = Schema.Schema.Type<typeof StatusPageSnapshotIncident>
+export type StatusPageSnapshotIncident = typeof StatusPageSnapshotIncident.Type
 
 /** One incident in the year-long calendar index: enough to mark its days, without updates. */
 export const StatusPageIncidentHistoryEntry = Schema.Struct({
@@ -328,16 +326,16 @@ export const StatusPageIncidentHistoryEntry = Schema.Struct({
 	/** The components it affected, so their bars carry it; older snapshots carry none. */
 	componentIds: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
 })
-export type StatusPageIncidentHistoryEntry = Schema.Schema.Type<typeof StatusPageIncidentHistoryEntry>
+export type StatusPageIncidentHistoryEntry = typeof StatusPageIncidentHistoryEntry.Type
 
 export const StatusPageThemePreset = Schema.Literals(["default", "maple", "mono", "midnight", "paper"])
-export type StatusPageThemePreset = Schema.Schema.Type<typeof StatusPageThemePreset>
+export type StatusPageThemePreset = typeof StatusPageThemePreset.Type
 export const StatusPageThemeAppearance = Schema.Literals(["auto", "light", "dark"])
-export type StatusPageThemeAppearance = Schema.Schema.Type<typeof StatusPageThemeAppearance>
+export type StatusPageThemeAppearance = typeof StatusPageThemeAppearance.Type
 export const StatusPageThemeRadius = Schema.Literals(["none", "sm", "md", "lg"])
-export type StatusPageThemeRadius = Schema.Schema.Type<typeof StatusPageThemeRadius>
+export type StatusPageThemeRadius = typeof StatusPageThemeRadius.Type
 export const StatusPageThemeFont = Schema.Literals(["sans", "serif", "mono"])
-export type StatusPageThemeFont = Schema.Schema.Type<typeof StatusPageThemeFont>
+export type StatusPageThemeFont = typeof StatusPageThemeFont.Type
 
 export const STATUS_PAGE_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/u
 /** `#rrggbb`: the only colour form a theme stores, so nothing else can reach a stylesheet. */
@@ -356,7 +354,7 @@ export const StatusPageTheme = Schema.Struct({
 	radius: StatusPageThemeRadius,
 	font: StatusPageThemeFont,
 })
-export type StatusPageTheme = Schema.Schema.Type<typeof StatusPageTheme>
+export type StatusPageTheme = typeof StatusPageTheme.Type
 
 export const DEFAULT_STATUS_PAGE_THEME: StatusPageTheme = {
 	preset: "default",
@@ -820,7 +818,7 @@ export const StatusPageSnapshotPage = Schema.Struct({
 		Schema.withDecodingDefaultTypeKey(Effect.succeed("public" as const)),
 	),
 })
-export type StatusPageSnapshotPage = Schema.Schema.Type<typeof StatusPageSnapshotPage>
+export type StatusPageSnapshotPage = typeof StatusPageSnapshotPage.Type
 
 /** Everything a status page shows, self-contained: serving it needs no other read. */
 export const StatusPageSnapshot = Schema.Struct({
@@ -847,14 +845,14 @@ export const StatusPageSnapshot = Schema.Struct({
 		Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
 	),
 })
-export type StatusPageSnapshot = Schema.Schema.Type<typeof StatusPageSnapshot>
+export type StatusPageSnapshot = typeof StatusPageSnapshot.Type
 
 /** The credentials only the edge holds. */
 const SNAPSHOT_SECRETS = ["breakGlassTokenSha256", "passwordHash"] as const
 
 /** A snapshot as the API returns it to members: without the credentials the edge checks. */
 export const StatusPagePublicSnapshot = StatusPageSnapshot.mapFields(Struct.omit(SNAPSHOT_SECRETS))
-export type StatusPagePublicSnapshot = Schema.Schema.Type<typeof StatusPagePublicSnapshot>
+export type StatusPagePublicSnapshot = typeof StatusPagePublicSnapshot.Type
 
 export const toPublicStatusPageSnapshot = (snapshot: StatusPageSnapshot): StatusPagePublicSnapshot =>
 	Struct.omit(snapshot, SNAPSHOT_SECRETS)
@@ -867,7 +865,7 @@ export const StatusPagePublisherHeartbeat = Schema.Struct({
 	at: Schema.Number,
 	probesSeenAt: Schema.NullOr(Schema.Number),
 })
-export type StatusPagePublisherHeartbeat = Schema.Schema.Type<typeof StatusPagePublisherHeartbeat>
+export type StatusPagePublisherHeartbeat = typeof StatusPagePublisherHeartbeat.Type
 
 /** An update posted straight to the status Worker while Maple is down; imported into Postgres later. */
 export const StatusPageOverlayEntry = Schema.Struct({
@@ -884,10 +882,10 @@ export const StatusPageOverlayEntry = Schema.Struct({
 	body: Schema.String,
 	componentIds: Schema.Array(Schema.String),
 })
-export type StatusPageOverlayEntry = Schema.Schema.Type<typeof StatusPageOverlayEntry>
+export type StatusPageOverlayEntry = typeof StatusPageOverlayEntry.Type
 
 export const StatusPageOverlay = Schema.Struct({ entries: Schema.Array(StatusPageOverlayEntry) })
-export type StatusPageOverlay = Schema.Schema.Type<typeof StatusPageOverlay>
+export type StatusPageOverlay = typeof StatusPageOverlay.Type
 
 const INCIDENT_STATUSES = ["investigating", "identified", "monitoring", "resolved"] as const
 const MAINTENANCE_STATUSES = ["scheduled", "in_progress", "completed"] as const
@@ -897,6 +895,34 @@ export const statusFitsKind = (kind: StatusPageIncidentKind, status: StatusPageI
 	kind === "incident"
 		? Arr.some(INCIDENT_STATUSES, (allowed) => allowed === status)
 		: Arr.some(MAINTENANCE_STATUSES, (allowed) => allowed === status)
+
+export interface IncidentTransitionContext {
+	readonly scheduledStart: number | null
+	readonly scheduledEnd: number | null
+	readonly now: number
+}
+
+/**
+ * Why a status change is refused, or null when allowed. Incidents move freely within their
+ * lifecycle (back a step, reopen). Maintenance may not reopen into a status the minute sweep
+ * would advance at once: scheduled needs a start ahead, a move into in progress an end ahead.
+ */
+export const incidentTransitionIssue = (
+	kind: StatusPageIncidentKind,
+	from: StatusPageIncidentStatus,
+	to: StatusPageIncidentStatus,
+	context: IncidentTransitionContext,
+): string | null => {
+	if (!statusFitsKind(kind, to))
+		return `Status '${to}' does not apply to ${kind === "maintenance" ? "maintenance" : "an incident"}`
+	if (kind === "incident") return null
+	const { scheduledStart, scheduledEnd, now } = context
+	if (to === "scheduled" && from !== "scheduled" && (scheduledStart === null || scheduledStart <= now))
+		return "Maintenance whose start has passed can't go back to scheduled"
+	if (to === "in_progress" && from !== "in_progress" && (scheduledEnd === null || scheduledEnd <= now))
+		return "Maintenance whose window has ended can't be in progress; post Completed instead"
+	return null
+}
 
 export const STATUS_PAGE_OVERLAY_MAX_ENTRIES = 50
 

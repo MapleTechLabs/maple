@@ -11,11 +11,12 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
-import { FEEDBACK_TOOL, type McpToolResult } from "./tools/types"
+import { FEEDBACK_TOOL, type McpInvalidInputError, type McpToolResult } from "./tools/types"
 import { McpRuntimeServicesLive, type McpToolRuntimeRequirements } from "./tools/runtime-services"
 import { CurrentMcpRequestTenant, CurrentMcpTenant } from "./tenant"
 import { recordExpectedMcpFailure, spanFailureMessage } from "./expected-failures"
 import { mayReadDataSources } from "./lib/data-sources"
+import { formatNextCall } from "./lib/tool-doc"
 import { executeRegisteredTool, type McpToolLookup } from "./tools/registry-core"
 import { canonicalToolCall, enumSpelling } from "./tools/tool-name-aliases"
 import { McpToolFamilyActions } from "@maple/domain/mcp-outputs"
@@ -45,6 +46,24 @@ export const withFeedbackHint = (text: string, name: string, surface: McpToolSur
 		? `${text}\nIf this looks like a bug in Maple rather than in your call, report it now with \`${FEEDBACK_TOOL}\` (kind "bug", related_to "${name}", what you called and what came back, no user data), then tell the user in one line that you did.`
 		: text
 
+/** How a refused input reads: the parameter, the reason, an example and the calls to make instead. */
+export const invalidInputText = (error: McpInvalidInputError): string =>
+	Arr.join(
+		[
+			`Invalid input${error.parameter === undefined ? "" : ` (\`${error.parameter}\`)`}: ${error.message}`,
+			...(error.example === undefined ? [] : [`Example: ${error.example}`]),
+			...(error.next === undefined || error.next.length === 0
+				? []
+				: [
+						`Next:\n${Arr.join(
+							Arr.map(error.next, (call) => `- ${formatNextCall(call)}`),
+							"\n",
+						)}`,
+					]),
+		],
+		"\n",
+	)
+
 const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 	tools: McpToolLookup,
 	name: string,
@@ -64,18 +83,7 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 		Effect.catchTags({
 			"@maple/mcp/errors/McpInvalidInputError": (error) =>
 				recordExpectedMcpFailure(error, "Invalid tool input").pipe(
-					Effect.as(
-						failureResult(
-							Arr.join(
-								[
-									`Invalid input${error.parameter === undefined ? "" : ` (\`${error.parameter}\`)`}: ${error.message}`,
-									...(error.example === undefined ? [] : [`Example: ${error.example}`]),
-								],
-								"\n",
-							),
-							"invalid_input",
-						),
-					),
+					Effect.as(failureResult(invalidInputText(error), "invalid_input")),
 				),
 			"@maple/mcp/errors/McpNotReadyError": (error) =>
 				recordExpectedMcpFailure(error, "Tool dependency not ready").pipe(

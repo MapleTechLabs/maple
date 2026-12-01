@@ -107,7 +107,7 @@ const groupsSection = <M>(
 							[
 								h.Class(
 									cn(
-										typographyClass({ size: "xs", mono: true, numeric: true }),
+										typographyClass({ size: "xs", numeric: true }),
 										breached ? "text-severity-error" : "text-muted-foreground",
 									),
 								),
@@ -271,7 +271,12 @@ const ruleSection = <M>(
 						: [
 								textLink(
 									h,
-									{ href: ruleHref(rule.id), tone: "inherit", className: "block text-sm" },
+									{
+										href: ruleHref(rule.id),
+										tone: "inherit",
+										size: "sm",
+										className: "block",
+									},
 									[rule.name],
 								),
 								typography(
@@ -311,7 +316,7 @@ export const escalationSection = <M>(
 	return railSection(
 		h,
 		["Escalation"],
-		textLink(h, { href: routingTabHref(), tone: "muted", className: "text-xs" }, ["View chains"]),
+		textLink(h, { size: "xs", href: routingTabHref(), tone: "muted" }, ["View chains"]),
 		[
 			vstack(h, { gap: "1.5" }, [
 				hstack(h, { gap: "2" }, [

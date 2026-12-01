@@ -87,6 +87,13 @@ const languages: HubTile[] = [
 		icon: { lang: "python" },
 	},
 	{
+		name: "Apache Airflow",
+		keywords: "python dag scheduler workflow orchestration etl",
+		hint: "DAG runs, task failures, scheduler",
+		href: doc("guides/instrumentation-airflow"),
+		icon: { mark: "apacheairflow" },
+	},
+	{
 		name: "Go",
 		hint: "net/http, gRPC, database/sql",
 		href: doc("guides/instrumentation-go"),

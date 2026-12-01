@@ -86,19 +86,13 @@ const header = (h: H, model: Model, data: PageData) => {
 					: [heroChip(h, `queried by ${services} ${services === 1 ? "service" : "services"}`)]),
 				...(machine.length === 0 ? [] : [heroChip(h, Arr.join(machine, " · "))]),
 			]
-		: [
-				heroChip(h, SERVICE_KIND[service]),
-				...Arr.flatMap(GCP_INFRA_SERVICES[service].identity.slice(1), ([label], index) => {
-					const value = keys[index + 1]
-					if (!value || RAIL_IDENTITY.includes(label)) return []
-					return [
-						heroChip(
-							h,
-							BARE_IDENTITY.includes(label) ? value : `${Str.toLowerCase(label)} ${value}`,
-						),
-					]
-				}),
-			]
+		: Arr.flatMap(GCP_INFRA_SERVICES[service].identity.slice(1), ([label], index) => {
+				const value = keys[index + 1]
+				if (!value || RAIL_IDENTITY.includes(label)) return []
+				return [
+					heroChip(h, BARE_IDENTITY.includes(label) ? value : `${Str.toLowerCase(label)} ${value}`),
+				]
+			})
 	return pageHeroParts(h, {
 		leading: h.span(
 			[h.Class("relative shrink-0")],
@@ -114,6 +108,7 @@ const header = (h: H, model: Model, data: PageData) => {
 						]),
 			],
 		),
+		kind: SERVICE_KIND[service],
 		title: gcpWorkloadName(service, keys),
 		meta,
 	})
@@ -429,7 +424,7 @@ export const workloadPageView = (
 			dashboardPage(
 				h,
 				{
-					gap: "lg",
+					gap: "md",
 					titleContent: hero.title,
 					actions: pageTime(h, {
 						search: model.search,

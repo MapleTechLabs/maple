@@ -180,7 +180,7 @@ export const noiseNote = (h: HtmlBuilder<Message>, hidden: number): Html =>
 					variant: "link",
 					size: "xs",
 					className:
-						"h-auto p-0 text-primary underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
+						"h-auto p-0 underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
 					attributes: [h.OnClick(Message.ClickedShowNoise())],
 				},
 				["show"],

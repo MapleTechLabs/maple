@@ -495,7 +495,7 @@ const playButton = (h: H, playback: Playback): Html =>
 			isDisabled: playback._tag === "Buffering",
 			variant: "default",
 			size: "icon",
-			className: "rounded-full before:rounded-full",
+			shape: "pill",
 			attributes: [h.AriaKeyshortcuts("Space"), h.OnClick(Message.ClickedPlay())],
 		},
 		[
@@ -527,8 +527,8 @@ const settings = (h: H, speed: number, isSkippingIdle: boolean, isFullscreen: bo
 				{
 					label: isFullscreen ? "Exit fullscreen" : "Enter fullscreen",
 					size: "icon",
-					className:
-						"text-muted-foreground hover:text-foreground active:text-foreground max-sm:ml-auto",
+					variant: "ghost-muted",
+					className: "max-sm:ml-auto",
 					attributes: [h.OnClick(Message.ClickedFullscreen())],
 				},
 				[icon(h, isFullscreen ? "MinimizeIcon" : "MaximizeIcon")],
@@ -563,7 +563,7 @@ export const replayControls = (h: H, model: Model, isDetached: boolean): Html =>
 						{
 							gap: "1",
 							align: "center",
-							className: "shrink-0 font-mono text-xs tabular-nums text-muted-foreground",
+							className: "shrink-0 text-xs tabular-nums text-muted-foreground",
 						},
 						[
 							typography(h, { tone: "foreground" }, [formatClock(playhead.currentMs)]),

@@ -203,6 +203,7 @@ describe("MapleApiV2 OpenAPI", () => {
 			"GET /v2/metrics/prometheus/api/v1/status/flags",
 			"GET /v2/mobile_devices",
 			"GET /v2/onboarding/agent_run",
+			"GET /v2/onboarding/agent_run/latest",
 			"GET /v2/onboarding/checklist",
 			"GET /v2/organization",
 			"GET /v2/retention",
@@ -725,6 +726,8 @@ describe("MapleApiV2 OpenAPI", () => {
 			"@maple/http/v2/OrganizationAccessDeniedError",
 			// Also `AuthorizationV2`: a session token with no active organization.
 			"@maple/http/v2/NoActiveOrganizationError",
+			// Also `AuthorizationV2`: a session for an organization another region serves.
+			"@maple/http/errors/OrganizationWrongRegionError",
 		])
 		expect(responseErrorTags("get", "/v2/ingest_keys", "403")).toEqual([
 			"@maple/http/v2/InsufficientPermissionsError",
@@ -734,6 +737,8 @@ describe("MapleApiV2 OpenAPI", () => {
 			"@maple/http/v2/OrganizationAccessDeniedError",
 			// Also `AuthorizationV2`: a session token with no active organization.
 			"@maple/http/v2/NoActiveOrganizationError",
+			// Also `AuthorizationV2`: a session for an organization another region serves.
+			"@maple/http/errors/OrganizationWrongRegionError",
 		])
 	})
 

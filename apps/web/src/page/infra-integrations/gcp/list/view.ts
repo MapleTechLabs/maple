@@ -221,7 +221,8 @@ const regionChip = (h: H, region: string): Html => {
 			{
 				tone: "muted",
 				isMono: true,
-				className: "ml-1 text-3xs",
+				size: "3xs",
+				className: "ml-1",
 				onClick: Message.ClickedClearRegion(),
 			},
 			["Clear all"],
@@ -303,11 +304,9 @@ const projectsStrip = (
 									className: "ml-auto whitespace-nowrap",
 								},
 								[
-									typography(
-										h,
-										{ size: "2xs", tone: "foreground", mono: true, numeric: true },
-										[formatPercentColumn(fraction)],
-									),
+									typography(h, { size: "2xs", tone: "foreground", numeric: true }, [
+										formatPercentColumn(fraction),
+									]),
 									typography(h, { size: "3xs", tone: "muted" }, [shareUnit]),
 								],
 							),

@@ -9,7 +9,7 @@ const Volume = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** `scheduled`: cancels at period end, access continues. `ended`: the plan is gone now. */
 export const CancellationPhase = Schema.Literals(["scheduled", "ended"])
-export type CancellationPhase = Schema.Schema.Type<typeof CancellationPhase>
+export type CancellationPhase = typeof CancellationPhase.Type
 
 /** Billable volume over one 30-day window, in the units the plan is metered in. */
 export const CancellationVolume = Schema.Struct({
@@ -20,7 +20,7 @@ export const CancellationVolume = Schema.Struct({
 	/** Days in the window on which anything arrived. */
 	activeDays: Count,
 })
-export type CancellationVolume = Schema.Schema.Type<typeof CancellationVolume>
+export type CancellationVolume = typeof CancellationVolume.Type
 
 /** People from the org using the app over one 30-day window. */
 export const CancellationVisits = Schema.Struct({
@@ -29,7 +29,7 @@ export const CancellationVisits = Schema.Struct({
 	/** The most distinct people seen on a single day. */
 	peakDailyUsers: Count,
 })
-export type CancellationVisits = Schema.Schema.Type<typeof CancellationVisits>
+export type CancellationVisits = typeof CancellationVisits.Type
 
 /**
  * Every section but `plan` is nullable: a source that could not be read is
@@ -104,11 +104,11 @@ export const CancellationReason = Schema.Literals([
 	"payment_failure",
 	"unclear",
 ]).annotate({ identifier: "@maple/CancellationReason", title: "Cancellation Reason" })
-export type CancellationReason = Schema.Schema.Type<typeof CancellationReason>
+export type CancellationReason = typeof CancellationReason.Type
 
 /** `agree`: the rules' reason stands. `override`: the evidence shows a different one. */
 export const CancellationModelVerdict = Schema.Literals(["agree", "override"])
-export type CancellationModelVerdict = Schema.Schema.Type<typeof CancellationModelVerdict>
+export type CancellationModelVerdict = typeof CancellationModelVerdict.Type
 
 /**
  * An override's reason as a fixed label, so stored reads can be counted against
@@ -123,10 +123,10 @@ export const CancellationModelCategory = Schema.Literals([
 	"switched_service",
 	"other",
 ])
-export type CancellationModelCategory = Schema.Schema.Type<typeof CancellationModelCategory>
+export type CancellationModelCategory = typeof CancellationModelCategory.Type
 
 export const CancellationCompanyConfidence = Schema.Literals(["high", "medium", "low"])
-export type CancellationCompanyConfidence = Schema.Schema.Type<typeof CancellationCompanyConfidence>
+export type CancellationCompanyConfidence = typeof CancellationCompanyConfidence.Type
 
 /** The model's best guess at who the customer is, from the company evidence. */
 export const CancellationCompanyGuess = Schema.Struct({
@@ -140,7 +140,7 @@ export const CancellationCompanyGuess = Schema.Struct({
 	/** The clues the guess rests on, in a few words. */
 	basis: Schema.String,
 })
-export type CancellationCompanyGuess = Schema.Schema.Type<typeof CancellationCompanyGuess>
+export type CancellationCompanyGuess = typeof CancellationCompanyGuess.Type
 
 export class CancellationModelRead extends Schema.Class<CancellationModelRead>("CancellationModelRead")({
 	/** Null when the evidence says nothing about who the customer is. */

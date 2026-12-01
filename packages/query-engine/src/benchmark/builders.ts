@@ -1576,9 +1576,21 @@ const costFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "cost",
-		name: "costSourceCoverageQuery",
-		label: "default",
-		compile: () => CH.compileUnsafe(CH.costSourceCoverageQuery(costFilters), costWindow),
+		name: "costBreakdownQuery",
+		label: "byServiceWithLinks",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.costBreakdownQuery({
+					...costRead,
+					dimension: "service",
+					serviceLinks: [
+						{ match: "resource", value: "web", serviceName: "storefront" },
+						{ match: "cloud_service", value: "AWS Lambda", serviceName: "checkout" },
+						{ match: "account", value: "123456789012", serviceName: "platform" },
+					],
+				}),
+				costWindow,
+			),
 	},
 ]
 
@@ -1587,20 +1599,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	...searchConsoleFixtures,
 	...productEventsFixtures,
 	...productEventsExploreFixtures,
-	// Person and group properties: one user's, and a batch of accounts'.
-	{
-		module: "person-properties",
-		name: "personPropertiesQuery",
-		label: "user",
-		compile: () => CH.compileUnsafe(CH.personPropertiesQuery({ kind: "user", ids: ["user_a"] }), window),
-	},
-	{
-		module: "person-properties",
-		name: "personPropertiesQuery",
-		label: "groups",
-		compile: () =>
-			CH.compileUnsafe(CH.personPropertiesQuery({ kind: "group", ids: ["acme", "globex"] }), window),
-	},
+	// Person and group properties.
 	{
 		module: "person-properties",
 		name: "personPropertyStatesQuery",

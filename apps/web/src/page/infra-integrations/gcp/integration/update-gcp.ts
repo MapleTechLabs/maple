@@ -234,7 +234,9 @@ export const retriedScripts = (model: GcpCardModel, env: Env): Return => {
 }
 
 export const gotDisconnectDialog = (model: GcpCardModel, message: Dialog.Message): Return =>
-	model.isDisconnecting ? { model } : disconnectStep(model, Dialog.update(model.disconnectDialog, message))
+	model.isDisconnecting && Dialog.isDismissal(message)
+		? { model }
+		: disconnectStep(model, Dialog.update(model.disconnectDialog, message))
 
 export const confirmedDisconnect = (model: GcpCardModel): Return => {
 	const id = model.disconnectId

@@ -88,6 +88,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		h,
 		{
 			title: "Agent sessions",
+			description: "Conversations your AI agents ran, with their model calls, tools and cost.",
 			filters: filtersRail(h, model),
 			tabs: agentSessionsTabs(h, {
 				active: "sessions",

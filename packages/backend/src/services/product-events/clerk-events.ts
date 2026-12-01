@@ -45,13 +45,15 @@ export const ClerkUserCreatedData = Schema.Struct({
  * with is still re-read from Clerk.
  */
 export const ClerkOrganizationMembershipData = Schema.Struct({
+	/** The membership's own id (`orgmem_...`); a rejoin gets a new one. */
+	id: Schema.optionalKey(Schema.String),
 	organization: Schema.Struct({ id: Schema.String }),
 	public_user_data: Schema.Struct({ user_id: Schema.String }),
 	role: Schema.optionalKey(Schema.String),
 	/** Carries a custom role's permissions (`maple_role`); read with `Policy.customPermissionsFromMembershipMetadata`. */
 	public_metadata: Schema.optionalKey(Schema.Unknown),
 })
-export type ClerkOrganizationMembershipData = Schema.Schema.Type<typeof ClerkOrganizationMembershipData>
+export type ClerkOrganizationMembershipData = typeof ClerkOrganizationMembershipData.Type
 
 /** The membership verbs Maple audits, keyed by Clerk's event type. */
 export const CLERK_MEMBERSHIP_EVENTS = {
@@ -104,7 +106,7 @@ export const ClerkWebhookEnvelope = Schema.Struct({
 	/** Epoch ms of the event (Clerk stamps this on every delivery). */
 	timestamp: Schema.optionalKey(Schema.Number),
 })
-export type ClerkWebhookEnvelope = Schema.Schema.Type<typeof ClerkWebhookEnvelope>
+export type ClerkWebhookEnvelope = typeof ClerkWebhookEnvelope.Type
 
 export const decodeClerkEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(ClerkWebhookEnvelope))
 export const decodeClerkUserCreated = Schema.decodeUnknownEffect(ClerkUserCreatedData)
@@ -112,7 +114,7 @@ export const decodeClerkOrganizationMembership = Schema.decodeUnknownEffect(Cler
 export const decodeClerkUserDeleted = Schema.decodeUnknownEffect(ClerkUserDeletedData)
 export const decodeClerkUserUpdated = Schema.decodeUnknownEffect(ClerkUserUpdatedData)
 export const decodeClerkDirectoryGroup = Schema.decodeUnknownEffect(ClerkDirectoryGroupData)
-type ClerkUserCreatedData = Schema.Schema.Type<typeof ClerkUserCreatedData>
+type ClerkUserCreatedData = typeof ClerkUserCreatedData.Type
 
 const emailDomain = (data: ClerkUserCreatedData): string | undefined => {
 	const addresses = data.email_addresses ?? []

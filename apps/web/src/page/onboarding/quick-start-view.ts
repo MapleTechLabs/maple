@@ -38,6 +38,7 @@ import { Message, type Model, MountDitherField } from "./quick-start"
 import { type QuickStartState, resolveQuickStartStep, type StepId } from "./quick-start-state"
 import { eyebrow, eyebrowVariants } from "@maple/views/ui/eyebrow"
 import { statusDot } from "@maple/views/ui/status-dot"
+import { badge } from "@maple/views/ui/display"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { crossfade } from "@maple/views/ui/crossfade"
 import { dividedList } from "@maple/views/ui/rule"
@@ -773,16 +774,10 @@ const connectPreview = (h: H, orgName: string, model: Model, state: QuickStartSt
 					],
 				),
 			]),
-			hstack(
-				h,
-				{
-					gap: "1.5",
-					align: "center",
-					as: "span",
-					className: "rounded-sm border border-border px-2 py-0.5 text-2xs text-muted-foreground",
-				},
-				[statusDot(h, { tone: "ok" }), "Listening"],
-			),
+			badge(h, { variant: "meta", size: "dense", className: "gap-1.5 px-2" }, [
+				statusDot(h, { tone: "ok" }),
+				"Listening",
+			]),
 		]),
 		dividedList(
 			h,
@@ -1161,15 +1156,9 @@ export const liveStep = (h: H, model: Model, state: QuickStartState, orgName: st
 						),
 					],
 				),
-				textLink(
-					h,
-					{
-						tone: "muted",
-						className: "text-xs",
-						href: hrefOf(AppRoute.Alerts({ search: {} })),
-					},
-					["Or set up your first alert"],
-				),
+				textLink(h, { size: "xs", tone: "muted", href: hrefOf(AppRoute.Alerts({ search: {} })) }, [
+					"Or set up your first alert",
+				]),
 			]),
 		]),
 	])

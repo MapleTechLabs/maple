@@ -36,7 +36,7 @@ export const variantId = (event: ReplayEvent): string =>
 		.slice(0, 16)
 
 export const Label = Schema.Struct({ a: Schema.String, b: Schema.String, same: Schema.Boolean })
-export type Label = Schema.Schema.Type<typeof Label>
+export type Label = typeof Label.Type
 
 export interface Pair {
 	readonly a: ReplayEvent

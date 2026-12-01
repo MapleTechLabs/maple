@@ -2,7 +2,7 @@ import { Duration, Effect, Fiber, Layer, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { describe, expect, it } from "@effect/vitest"
-import { MapleApi, MapleApiFromHttpClient } from "../src/MapleApi"
+import { listAll, MapleApi, MapleApiFromHttpClient, type MapleApiContract } from "../src/MapleApi"
 import { isMapleApiResponseError } from "../src/errors"
 import { MapleEnvironment } from "../src/MapleEnvironment"
 
@@ -250,4 +250,62 @@ describe("MapleApi errors", () => {
 			Effect.provide(MapleApiFromHttpClient().pipe(Layer.provide(environment), Layer.provide(http))),
 		)
 	})
+})
+
+describe("listAll", () => {
+	const pagedApi = (pages: Record<string, unknown>, requested: Array<string>): MapleApiContract => {
+		const unused = () => Effect.undefined
+		return {
+			get: (path) => {
+				requested.push(path)
+				return Effect.succeed(pages[path])
+			},
+			post: unused,
+			patch: unused,
+			put: unused,
+			delete: unused,
+			upload: unused,
+		}
+	}
+
+	it.effect("follows next_cursor in order and stops when has_more is false", () =>
+		Effect.gen(function* () {
+			const requested: Array<string> = []
+			const api = pagedApi(
+				{
+					"/api/v2/dashboards?limit=100": { data: [1, 2], has_more: true, next_cursor: "c 1" },
+					"/api/v2/dashboards?limit=100&cursor=c%201": {
+						data: [3],
+						has_more: true,
+						next_cursor: "c2",
+					},
+					"/api/v2/dashboards?limit=100&cursor=c2": {
+						data: [4],
+						has_more: false,
+						next_cursor: null,
+					},
+				},
+				requested,
+			)
+			const items = yield* listAll(api, "/api/v2/dashboards")
+			expect(items).toEqual([1, 2, 3, 4])
+			expect(requested).toEqual([
+				"/api/v2/dashboards?limit=100",
+				"/api/v2/dashboards?limit=100&cursor=c%201",
+				"/api/v2/dashboards?limit=100&cursor=c2",
+			])
+		}),
+	)
+
+	it.effect("appends paging params with & when the path already has a query", () =>
+		Effect.gen(function* () {
+			const requested: Array<string> = []
+			const api = pagedApi(
+				{ "/api/v2/keys?kind=ingest&limit=100": { data: [], has_more: false } },
+				requested,
+			)
+			expect(yield* listAll(api, "/api/v2/keys?kind=ingest")).toEqual([])
+			expect(requested).toEqual(["/api/v2/keys?kind=ingest&limit=100"])
+		}),
+	)
 })

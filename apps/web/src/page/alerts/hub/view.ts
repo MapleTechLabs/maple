@@ -69,6 +69,17 @@ const TAB_LABEL = {
 	routing: "Routing",
 } as const satisfies Record<AlertsTab, string>
 
+const TAB_DESCRIPTION = {
+	inbox: "Incidents opened by your rules, monitors and SLOs.",
+	rules: "The conditions that open an incident, and where each one notifies.",
+	uptime: "Monitors that check your endpoints and services on a schedule.",
+	slos: "Objectives over a rolling window, and how much error budget each has left.",
+	silences: "Rules, services or environments muted for a while. Incidents still open, but no one is paged.",
+	maintenance: "Recurring windows that silence alerts on a schedule, such as a weekly deploy.",
+	"on-call": "Who gets paged, on which schedule, and how alerts escalate.",
+	routing: "Where notifications go, and a log of every delivery.",
+} as const satisfies Record<AlertsTab, string>
+
 const HUB_SKELETON_ROWS = ["h-14 w-1/2", "h-40 w-full", "h-48 w-full"]
 
 /** `Alerts › <section>`: the sidebar's current sub-item names the page. */
@@ -412,6 +423,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					title: TAB_LABEL[tab],
+					description: TAB_DESCRIPTION[tab],
 					actions: headerActions(h, model, tab, overview, inputs.context.audience),
 				},
 				[

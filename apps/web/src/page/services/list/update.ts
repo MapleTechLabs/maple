@@ -41,8 +41,9 @@ import {
 } from "./derive"
 import { listKeyAction, scrollFocusedRowCommand } from "../../kit/list-keys"
 import { type Facet, Message } from "./message"
-import { editFacet, excludedValue, onlyValue, toggledValue } from "../../kit/facets"
+import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/ui/filters/facet-lists"
 import type { Model, ServiceRow } from "./model"
+import { contextWindowStep } from "../../kit/route-window"
 import { anomaliesKey, failedIncidents, IncidentsData, receivedIncidents } from "../../kit/service-health"
 import {
 	clickedCopySha,
@@ -311,6 +312,7 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	const model: Model = {
 		search: route.search,
 		window: null,
+		windowZone: null,
 		nowMs: 0,
 		refreshVersion: 0,
 		isReloading: false,
@@ -428,13 +430,20 @@ const isWindowChange = (a: Search, b: Search) =>
 
 const searchHref = (search: Search) => hrefOf(AppRoute.Services({ search }))
 
+/** A pin re-requests the same window; a new zone re-resolves it, as "today" moves. */
 export const contextChanged = (model: Model, context: PageContext): Return =>
-	model.window === null ? { model } : followData(context)(requestAll(model, context, model.window, "Load"))
+	contextWindowStep(model, context.timeZone, {
+		idle: () => ({ model }),
+		resolve: (mode) => ({ model, commands: [resolveCommand(model, context, mode)] }),
+		requestAll: (window) => followData(context)(requestAll(model, context, window, "Load")),
+	})
 
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedResolveWindow: ({ window, nowMs, mode }) =>
-			followData(context)(requestAll({ ...model, nowMs }, context, window, mode)),
+			followData(context)(
+				requestAll({ ...model, nowMs, windowZone: context.timeZone }, context, window, mode),
+			),
 		CompletedFetchOverview: ({ key, result }) => {
 			const overview = Keyed.accept(model.overview, key, result)
 			return followData(context)({

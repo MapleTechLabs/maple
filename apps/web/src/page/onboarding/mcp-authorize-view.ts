@@ -17,7 +17,7 @@ const failure = (h: H, message: string): Html =>
 	h.div(
 		[h.Class("space-y-3")],
 		[
-			alert(h, { variant: "crit" }, [
+			alert(h, { variant: "crit", role: "alert" }, [
 				icon(h, "CircleWarningIcon", { size: 16 }),
 				alertDescription(h, [message], "text-destructive"),
 			]),

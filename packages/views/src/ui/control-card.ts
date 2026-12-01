@@ -14,7 +14,8 @@ export type ControlCardTone = "neutral" | "primary"
 
 const FRAME = "flex cursor-pointer items-start gap-2.5 rounded-md border p-3 font-normal"
 
-const UNCHECKED = "hover:bg-surface-sunken active:bg-surface-sunken"
+const UNCHECKED =
+	"hover:border-border-strong active:border-border-strong hover:bg-surface-sunken active:bg-surface-sunken"
 
 const CHECKED = {
 	neutral: "border-border-strong bg-surface-strong",

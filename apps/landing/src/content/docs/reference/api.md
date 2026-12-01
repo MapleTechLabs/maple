@@ -28,9 +28,12 @@ curl https://api.maple.dev/v2/services \
   -H "Authorization: Bearer maple_ak_…"
 ```
 
-Keys can be **scoped** at creation. A scope is `<family>:read`, `<family>:write`, or `*`. The family is the first path segment under `/v2`, listed in the resource index below. `write` implies `read`, and a key with no scopes has full access.
+Keys can be **scoped** at creation. A scope is `<family>:read`, `<family>:write`, or `*`. The family is the first path segment under `/v2`; [Scope families](#scope-families) lists them. `write` implies `read`, and a key with no scopes has full access.
 
-`GET` requests need `read`. `POST`, `PATCH`, `PUT` and `DELETE` need `write`, except the search, timeseries, breakdown and preview `POST`s, which need only `read`.
+`GET` requests need `read`. `POST`, `PATCH`, `PUT` and `DELETE` need `write`, with these exceptions:
+
+- These `POST`s only read, so they need `read`: `traces/search`, `traces/timeseries`, `traces/breakdown`, `logs/search`, `logs/timeseries`, `logs/breakdown`, `metrics/timeseries`, `metrics/breakdown`, `services/health`, `session_replays/search`, `session_replays/for_trace`, `alerts/rules/preview`, `status_pages/preview`, `ingest_rules/preview`, `dashboards/{id}/widget_data`, `dashboards/templates/{id}/preview`, `integrations/planetscale/query_insights`, `integrations/planetscale/events`, and the Prometheus query API under `metrics/prometheus/api/v1/` (`query`, `query_range`, `series`, `labels`, `query_exemplars`, `format_query`).
+- These `GET`s return a stored secret, so they need `write`: `integrations/planetscale/webhook_config` and `integrations/aws/connections/{id}/setup`.
 
 A request outside a key's scopes fails with `403`, `type: "permission_error"` and `code: "insufficient_scope"`.
 
@@ -38,7 +41,11 @@ Keys belong to one organization. [Authentication](/docs/reference/authentication
 
 ## Resources
 
-Each row is one scope family. The [interactive reference](https://api.maple.dev/v2/docs) documents every operation.
+The [interactive reference](https://api.maple.dev/v2/docs) documents every operation.
+
+### Scope families
+
+These are the families offered when you create a restricted key under **Settings → Keys**. A member without **Manage all API keys** can only grant these families, and only the ones their [role](/docs/reference/roles) lets them use; any other scope is refused with `403` when the key is created. Each row is one family:
 
 | Family                  | Endpoints                                                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,9 +61,8 @@ Each row is one scope family. The [interactive reference](https://api.maple.dev/
 | `metrics`               | List metrics, time series and breakdowns                                                                                                                         |
 | `services`              | Services, one service, and a service overview                                                                                                                    |
 | `service_map`           | Service dependency edges                                                                                                                                         |
-| `environments`          | Deployment environments seen in your data                                                                                                                        |
 | `session_replays`       | Search replays, the replays for a trace, one replay's manifest, events and transcript                                                                            |
-| `users`                 | The end users your apps identified, one user, their activity and the issues they hit                                                                             |
+| `source_maps`           | JavaScript source maps used to map error stack traces: upload, list and delete                                                                                   |
 | `data_sources`          | External databases and APIs connected for querying in place: create, update, test, and their catalog                                                             |
 | `scrape_targets`        | Prometheus scrape targets, their checks, and a test probe                                                                                                        |
 | `ingest_rules`          | Rules that drop or redact telemetry at ingest, their order, and per-rule stats                                                                                   |
@@ -70,8 +76,11 @@ Each row is one scope family. The [interactive reference](https://api.maple.dev/
 | `sources`               | Connected sources and their source tokens: create, update, pause, resume, roll, usage                                                                            |
 | `investigations`        | AI investigations: list, start, get and restart                                                                                                                  |
 | `anomalies`             | Detected anomaly incidents, their time series, and anomaly detection settings                                                                                    |
-| `mcp_connections`       | MCP clients connected over OAuth: list them and revoke one                                                                                                       |
-| `agent_feedback`        | Send feedback about Maple to the Maple team and list what you sent. Any key may call it, whatever its scopes                                                     |
+| `query`                 | Structured telemetry queries. No endpoint or MCP tool checks this scope today, so granting it alone opens nothing                                                |
+
+A few endpoints sit under a first path segment that is not in this list: `/v2/environments` (deployment environments seen in your data), `/v2/users` (the end users your apps identified) and `/v2/mcp_connections` (MCP clients connected over OAuth). A restricted key reaches them only if an Admin created it through the API with that segment as a scope, such as `users:read`. Full-access keys reach them as usual.
+
+`GET` and `POST /v2/agent_feedback`, which send feedback about Maple to the Maple team and list what you sent, accept any API key of the organization, whatever its scopes.
 
 ## Conventions
 
@@ -111,7 +120,7 @@ Every failure, including an unknown route, returns a JSON envelope with the same
 | Field              | Meaning                                                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `_tag`             | The exact failure. Branch on this. The OpenAPI spec lists the tags each operation can return                                                                                                                                    |
-| `type`             | The status family: `invalid_request_error` (400), `authentication_error` (401), `payment_error` (402), `permission_error` (403), `not_found_error` (404), `conflict_error` (409), `rate_limit_error` (429) or `api_error` (5xx) |
+| `type`             | The status family: `invalid_request_error` (400, 413 or 422), `authentication_error` (401), `payment_error` (402), `permission_error` (403), `not_found_error` (404), `conflict_error` (409), `rate_limit_error` (429) or `api_error` (5xx) |
 | `code`             | A short category for display                                                                                                                                                                                                    |
 | `title`, `message` | Human-readable text, safe to show to users                                                                                                                                                                                      |
 | `retryable`        | `true` when the same request can succeed later. The response then also carries `Retry-After`                                                                                                                                    |

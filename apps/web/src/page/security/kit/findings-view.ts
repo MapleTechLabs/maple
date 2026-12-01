@@ -279,7 +279,7 @@ export const findingGroups = <M>(h: HtmlBuilder<M>, options: FindingGroupsOption
 							}),
 							bucketIcon(h, bucket),
 							typography(h, { size: "sm", weight: "medium" }, [BUCKET_LABEL[bucket]]),
-							typography(h, { size: "xs", tone: "muted", mono: true, numeric: true }, [
+							typography(h, { size: "xs", tone: "muted", numeric: true }, [
 								String(rows.length),
 							]),
 							...unverifiedNote(h, rows),

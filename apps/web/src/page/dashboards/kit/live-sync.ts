@@ -37,10 +37,10 @@ export const snapshotBanner = <M>(h: HtmlBuilder<M>, subject: string, onRetry: M
 				{
 					size: "xs",
 					variant: "ghost",
-					className: "-my-1 shrink-0 hover:text-foreground active:text-foreground",
+					className: "-my-1 shrink-0",
 					attributes: [h.OnClick(onRetry)],
 				},
-				["Retry sync"],
+				["Sync again"],
 			),
 		],
 	)
