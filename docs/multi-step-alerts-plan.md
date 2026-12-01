@@ -268,4 +268,8 @@ one incident. Ack, resolve and escalation work on it as on any incident.
   top error types, `recent_deploys` the releases.
 - Correlation across different group keys (`match_groups_on` with differently grouped rules)
   can start one run per group; runs are not merged.
-- The `alertFlows` flag gates the product surface; enabled flows keep running if it is turned off.
+- The `alertFlows` flag gates creating flows only, so a flow can always be read, disabled or
+  deleted; enabled flows keep running if it is turned off.
+- A routed group that goes quiet ends its episode only once the liveness probe sees its
+  telemetry flowing; unlike an incident's hold, an episode has no ceiling, so a group whose
+  telemetry stays gone keeps its flow incident open until it reports again.
