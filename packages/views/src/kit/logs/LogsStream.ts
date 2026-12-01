@@ -472,7 +472,11 @@ export const LogsStream = LogsStreamDef.make({
 			),
 		PressedNavigationKey: ($, { key }) => {
 			const count = $.props.rows.length
-			const focused = Option.getOrElse($.model.focusedIndex, () => -1)
+			// A focus left past the end by fewer new rows counts as none.
+			const focused = Option.getOrElse(
+				Option.filter($.model.focusedIndex, (index) => index < count),
+				() => -1,
+			)
 			const moveTo = (index: number) =>
 				$.evolve({ focusedIndex: Option.some(index) }).run(
 					ScrollStreamToIndex.make({ streamId: $.props.id, index }),

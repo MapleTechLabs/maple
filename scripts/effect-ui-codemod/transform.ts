@@ -626,6 +626,18 @@ export const transform = (
 				return { port: port(), text: split.text, steps: split.steps }
 			}
 			const key = click.key ?? "onClick"
+			// Options held in a variable cannot be split: their click would be lost silently.
+			if (node !== undefined && node.type !== "ObjectExpression" && !isUndefined(node))
+				return {
+					port: port(),
+					text: print(node),
+					steps: [
+						{
+							kind: "todo",
+							reason: `${name} options \`${slice(node)}\` are not a literal: move its \`${key}\` to \`.on("click", ...)\` by hand`,
+						},
+					],
+				}
 			const split = splitOptions(node, [key, "clickOptions", "stopPropagation"])
 			const handler = split.taken.get(key)
 			const clickOptions = split.taken.get("clickOptions")

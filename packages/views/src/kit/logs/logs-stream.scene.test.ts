@@ -368,6 +368,25 @@ describe("logs stream: expanded row", () => {
 			}),
 		))
 
+	it("a focus left past the end by fewer new rows opens nothing", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* streamAt(0, 24)
+				s.subscription("LogsStreamNavigationKeys", pressed("Next"))
+					.resolve(ScrollStreamToIndex, Component.noop)
+					.subscription("LogsStreamNavigationKeys", pressed("Next"))
+					.resolve(ScrollStreamToIndex, Component.noop)
+					.props({ ...PROPS, rows: Arr.take(ROWS, 1), rowsKey: "reload-2" })
+					.subscription(
+						'LogsStreamRows:"reload-2"',
+						LogsStreamMessage.ChangedRows({ rowsKey: "reload-2" }),
+					)
+					.subscription("LogsStreamNavigationKeys", pressed("Open"))
+					// An OpenedLog for row 1 would be left unacknowledged and fail this next step.
+					.subscription("LogsStreamNavigationKeys", pressed("Clear"))
+			}),
+		))
+
 	it("new data collapses every row; Jump to latest also scrolls to the top", () =>
 		expectSteps(
 			Effect.gen(function* () {
