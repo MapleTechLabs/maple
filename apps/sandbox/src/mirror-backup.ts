@@ -53,35 +53,44 @@ export class MirrorBackupError extends Schema.TaggedError<MirrorBackupError>()(
 	{ message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
+/** One of the host's calls failed; `cause` is what the container, R2 or storage answered. */
+export class MirrorHostCallError extends Schema.TaggedError<MirrorHostCallError>()(
+	"@maple/sandbox/MirrorHostCallError",
+	{ cause: Schema.Defect() },
+) {}
+
+type HostCall<A> = Effect.Effect<A, MirrorHostCallError>
+
 /** The slice of the Sandbox Durable Object this module drives. */
 export interface MirrorBackupHost {
 	/** False when the Worker has no bucket or no R2 credentials: backups are off, clones still work. */
 	readonly configured: boolean
-	readonly exec: (command: string) => Promise<{ readonly exitCode: number; readonly stderr: string }>
+	readonly exec: (command: string) => HostCall<{ readonly exitCode: number; readonly stderr: string }>
 	readonly createBackup: (options: {
 		readonly dir: string
 		readonly name: string
-	}) => Promise<MirrorBackupRecord>
+	}) => HostCall<MirrorBackupRecord>
 	/** `"gone"` when R2 no longer has the archive, or it no longer matches its record. */
-	readonly restoreBackup: (record: MirrorBackupRecord, dir: string) => Promise<"restored" | "gone">
+	readonly restoreBackup: (record: MirrorBackupRecord, dir: string) => HostCall<"restored" | "gone">
 	/** The latest backup's record from the Durable Object's storage, decoded. */
-	readonly readBackup: () => Promise<Option.Option<StoredMirrorBackup>>
-	readonly writeBackup: (backup: StoredMirrorBackup) => Promise<void>
-	readonly forgetBackup: () => Promise<void>
+	readonly readBackup: HostCall<Option.Option<StoredMirrorBackup>>
+	readonly writeBackup: (backup: StoredMirrorBackup) => HostCall<void>
+	readonly forgetBackup: HostCall<void>
 	readonly now: () => number
 }
 
-const call = <A>(what: string, run: () => Promise<A>) =>
-	Effect.tryPromise({
-		try: run,
-		catch: (cause) =>
+/** A host call, failing with what it was doing and why. */
+const call = <A>(what: string, effect: HostCall<A>) =>
+	Effect.mapError(
+		effect,
+		({ cause }) =>
 			new MirrorBackupError({
 				message: `${what}: ${cause instanceof Error ? cause.message : String(cause)}`,
 				cause,
 			}),
-	})
+	)
 
-const stored = (host: MirrorBackupHost) => call("read the backup record", () => host.readBackup())
+const stored = (host: MirrorBackupHost) => call("read the backup record", host.readBackup)
 
 export type RestoreOutcome = "unconfigured" | "none" | "present" | "restored" | "gone"
 
@@ -94,13 +103,15 @@ export const restoreMirror = (host: MirrorBackupHost): Effect.Effect<RestoreOutc
 		if (!host.configured) return "unconfigured"
 		const backup = yield* stored(host)
 		if (Option.isNone(backup)) return "none"
-		const present = yield* call("look for a mirror", () =>
+		const present = yield* call(
+			"look for a mirror",
 			host.exec(
 				`test -d ${shellQuote(SANDBOX_MIRROR_DIR)}/objects || test -d ${shellQuote(SANDBOX_SEED_DIR)}/objects`,
 			),
 		)
 		if (present.exitCode === 0) return "present"
-		const restored = yield* call("restore the mirror", () =>
+		const restored = yield* call(
+			"restore the mirror",
 			host.restoreBackup(backup.value.record, SANDBOX_SEED_DIR),
 		).pipe(
 			Effect.timeoutOrElse({
@@ -116,7 +127,7 @@ export const restoreMirror = (host: MirrorBackupHost): Effect.Effect<RestoreOutc
 		if (restored === "restored") return "restored"
 		// The bucket's lifecycle rule aged it out, or R2 lost it: forget it, or every cold container
 		// would try again.
-		yield* call("forget a missing backup", () => host.forgetBackup())
+		yield* call("forget a missing backup", host.forgetBackup)
 		return "gone"
 	})
 
@@ -137,23 +148,25 @@ export const backupMirror = (host: MirrorBackupHost): Effect.Effect<BackupOutcom
 			host.now() - previous.value.createdAt < Duration.toMillis(MIRROR_BACKUP_REFRESH)
 		)
 			return "fresh"
-		const snapshot = yield* call("snapshot the mirror", () => host.exec(snapshotScript()))
+		const snapshot = yield* call("snapshot the mirror", host.exec(snapshotScript()))
 		if (snapshot.exitCode === 3) return "no-mirror"
 		if (snapshot.exitCode !== 0)
 			return yield* new MirrorBackupError({
 				message: `snapshot the mirror: exit ${snapshot.exitCode}: ${Str.slice(0, 500)(Str.trim(snapshot.stderr))}`,
 			})
 		const createdAt = host.now()
-		const record = yield* call("archive the mirror", () =>
+		const record = yield* call(
+			"archive the mirror",
 			host.createBackup({ dir: SANDBOX_SNAPSHOT_DIR, name: "maple-mirror" }),
 		).pipe(
 			Effect.ensuring(
-				call("remove the snapshot", () =>
-					host.exec(`rm -rf ${shellQuote(SANDBOX_SNAPSHOT_DIR)}`),
-				).pipe(Effect.ignore),
+				call("remove the snapshot", host.exec(`rm -rf ${shellQuote(SANDBOX_SNAPSHOT_DIR)}`)).pipe(
+					Effect.ignore,
+				),
 			),
 		)
-		yield* call("store the backup record", () =>
+		yield* call(
+			"store the backup record",
 			host.writeBackup(new StoredMirrorBackup({ record, createdAt })),
 		)
 		return "created"
