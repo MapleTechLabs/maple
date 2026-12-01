@@ -1,0 +1,33 @@
+import { typographyClass } from "@maple/views/ui/typography"
+import { heading } from "@maple/views/ui/heading"
+import * as CopyButton from "@maple/views/ui/copy-button"
+import { DashboardPage } from "@/native/kit/DashboardPage"
+import { GatedControl } from "@/native/kit/GatedControl"
+import { Button } from "@maple/views/kit/Button"
+import { DetailRailGroup } from "@maple/views/kit/DetailRail"
+import { BadgeButton, BadgeLink, Kbd } from "@maple/views/kit/Display"
+import { EmptyMedia } from "@maple/views/kit/Empty"
+import { Icon } from "@maple/views/kit/Icon"
+import { PanelBody } from "@maple/views/kit/Panel"
+import { Skeleton } from "@maple/views/kit/Skeleton"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+
+const a = Button(h, { variant: "outline" }, [Icon(h, "CheckIcon"), "Save"]).attr("title", "Save").on("click", Message.Saved())
+const b = HStack(h, { gap: "2" }).children(Typography(h, { tone: "muted" }).children("Hi"), VStack(h).children(rows))
+const c = BadgeButton(h, { variant: "outline" }).on("click", Message.Removed()).children("tag")
+const d = BadgeLink(h, { href: "/x" }).children("link")
+const e = DetailRailGroup(h, "Details", "mt-2").children(row)
+const f = PanelBody(h, "px-4").children(content)
+const g = Kbd(h).children("⌘K")
+const i = Skeleton(h, { className: "h-4 w-20", style: { width: "40%" } })
+const j = EmptyMedia(h, { variant: "icon" }).children(Icon(h, "BoltIcon", { size: 16 }))
+const k = DashboardPage(h, { title: "Logs" }, [body])
+const l = GatedControl(h, model, "alerts:manage", (isDisabled) => Button(h, { isDisabled }, ["Edit"]))
+const m = heading(h, { level: 2, attributes: [h.Id("x")] }, ["Title"])
+// EUI-TODO: no Effect UI kit port of `heading` (ui/heading) yet: port it to the kit first
+
+const n = CopyButton.view(h, { model: model.copy, value: "x", toParentMessage: (message) => Message.GotCopy({ message }) })
+// EUI-TODO: CopyButton.view is the `CopyButton` component now: `CopyButton(h, { props: { value, label, ... }, onEmit: { Copied, FailedCopy } })` from @maple/views/kit/CopyButton; its model leaves the page
+
+const o = typographyClass({ tone: "muted" })
