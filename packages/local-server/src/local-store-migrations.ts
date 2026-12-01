@@ -22,11 +22,11 @@ import {
 import { localSchemaIdentity } from "./local-schema-history"
 import {
 	checkStoreCompatible,
-	ensureStoreMarkerDurable,
+	ensureStoreMarkerDurablePromise as ensureStoreMarkerDurable,
 	isStoreDirty,
 	legacySidecarPath,
-	markStoreClosedDurable,
-	markStoreOpenDurable,
+	markStoreClosedDurablePromise as markStoreClosedDurable,
+	markStoreOpenDurablePromise as markStoreOpenDurable,
 	ownsLegacySidecars,
 	readMarker,
 	serverPidPath,
@@ -37,7 +37,12 @@ import {
 	type StoreMarker,
 	type StoreMarkerV2,
 } from "./store-version"
-import { durableJson, durableRename, ensurePrivateDirectory, syncTree } from "./durable-files"
+import {
+	durableJsonPromise as durableJson,
+	durableRenamePromise as durableRename,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
+	syncTreePromise as syncTree,
+} from "./durable-files"
 import { describeError, errnoCode, syscallError } from "./store-errors"
 import { livePidInFile } from "./process-liveness"
 import { MAPLE_VERSION } from "./version"

@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { ArchiveProbe, readRows } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { Array as Arr } from "effect"
+import { Effect, Array as Arr } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -41,12 +41,14 @@ try {
 		(r) => String(r.TraceId),
 	).sort()
 
-	const written = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
 	const archived: string[] = []
 	for (const s of written) {
 		for (const r of readRows(db.query(`SELECT TraceId FROM file('${s.path}', Parquet)`, "JSONEachRow")))

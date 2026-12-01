@@ -423,12 +423,12 @@ export type ViewInputs = Readonly<{
 	selectedPreset: string | undefined
 	presets: ReadonlyArray<string>
 	/** The effective timezone for the footer (default UTC). */
-	timeZone?: string
+	timeZone?: string | undefined
 	/** Only the page-level picker answers "D" and titles itself with it (default false). */
-	hasHotkey?: boolean
+	hasHotkey?: boolean | undefined
 	/** The window the custom tab opens on (`startTime`/`endTime` props). */
-	startTime?: string
-	endTime?: string
+	startTime?: string | undefined
+	endTime?: string | undefined
 	/** A wider pick is refused with a toast. */
 	maxRangeSeconds?: number | undefined
 	/** Quick-select ranges shorter than this are not offered: a page that reads whole days. */

@@ -2,7 +2,7 @@
 import { Chdb } from "@maple/local-server/chdb"
 import { LOCAL_SCHEMA_SQL } from "@maple/local-server/schema-identity"
 import { markStoreClosedDurable, markStoreOpenDurable } from "@maple/local-server/store-version"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Array as Arr, String as Str } from "effect"
 
 const [dataDir, configFile] = process.argv.slice(2)
 if (!dataDir || !configFile)
@@ -17,7 +17,7 @@ const firstRow = <A>(jsonEachRow: string): A => {
 	return JSON.parse(line.value) as A
 }
 
-await markStoreOpenDurable(dataDir)
+await Effect.runPromise(markStoreOpenDurable(dataDir))
 let db: Chdb | undefined
 let closed = false
 try {
@@ -80,5 +80,5 @@ WHERE OrgId = 'native-migration' AND ErrorLabel = 'v3 trigger probe'`),
 	closed = true
 } finally {
 	if (db !== undefined) db.close()
-	if (closed) await markStoreClosedDurable(dataDir)
+	if (closed) await Effect.runPromise(markStoreClosedDurable(dataDir))
 }

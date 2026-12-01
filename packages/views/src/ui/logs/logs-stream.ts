@@ -1,5 +1,5 @@
 import { Array, Duration, Effect, Option, Record, Schema, Stream } from "effect"
-import { Command, Dom, type Update } from "foldkit"
+import { Command, Dom, Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { modifyFields } from "foldkit/struct"
 import { Found, foundAfterWindow, foundOf } from "../../lib/findable"
@@ -232,18 +232,19 @@ const panelMessage = (model: Model, index: number, message: AttributesPanel.Mess
 		onNone: () => ({ model }),
 		onSome: (panel) => {
 			const result = AttributesPanel.update(panel, message)
-			return {
-				model: modifyFields(model, {
-					panels: (panels) => Record.set(panels, String(index), result.model),
-				}),
-				commands: Command.mapMessages(result.commands ?? [], (inner) =>
-					Message.GotPanelMessage({ index, message: inner }),
-				),
-				outMessage:
-					result.outMessage === undefined
-						? undefined
-						: OutMessage.ChoseAttributeFilter(result.outMessage),
-			}
+			return Update.withOutMessage(
+				{
+					model: modifyFields(model, {
+						panels: (panels) => Record.set(panels, String(index), result.model),
+					}),
+					commands: Command.mapMessages(result.commands ?? [], (inner) =>
+						Message.GotPanelMessage({ index, message: inner }),
+					),
+				},
+				result.outMessage === undefined
+					? undefined
+					: OutMessage.ChoseAttributeFilter(result.outMessage),
+			)
 		},
 	})
 

@@ -1321,33 +1321,37 @@ describe("durable filesystem primitives", () => {
 	it("atomically replaces a file and syncs a directory on this platform", async () => {
 		await withDataDir(async (dataDir) => {
 			const path = join(dataDir, "state.json")
-			await durableWrite(path, "old\n")
-			await durableWrite(path, "new\n")
+			await Effect.runPromise(durableWrite(path, "old\n"))
+			await Effect.runPromise(durableWrite(path, "new\n"))
 			strictEqual(readFileSync(path, "utf8"), "new\n")
 			strictEqual(lstatSync(path).mode & 0o777, 0o600)
-			await syncDirectory(dataDir)
+			await Effect.runPromise(syncDirectory(dataDir))
 		})
 	})
 
 	it("leaves the old destination intact when injected before file sync or rename", async () => {
 		await withDataDir(async (dataDir) => {
 			const path = join(dataDir, "state.json")
-			await durableWrite(path, "old\n")
+			await Effect.runPromise(durableWrite(path, "old\n"))
 			await rejects(
-				durableWrite(path, "new\n", {
-					beforeFileSync: () => {
-						throw new Error("sync fault")
-					},
-				}),
+				Effect.runPromise(
+					durableWrite(path, "new\n", {
+						beforeFileSync: () => {
+							throw new Error("sync fault")
+						},
+					}),
+				),
 				/sync fault/,
 			)
 			strictEqual(readFileSync(path, "utf8"), "old\n")
 			await rejects(
-				durableWrite(path, "new\n", {
-					beforeRename: () => {
-						throw new Error("rename fault")
-					},
-				}),
+				Effect.runPromise(
+					durableWrite(path, "new\n", {
+						beforeRename: () => {
+							throw new Error("rename fault")
+						},
+					}),
+				),
 				/rename fault/,
 			)
 			strictEqual(readFileSync(path, "utf8"), "old\n")
@@ -1367,8 +1371,8 @@ describe("durable filesystem primitives", () => {
 			const outside = join(dirname(dataDir), "outside.txt")
 			writeFileSync(outside, "outside")
 			symlinkSync(outside, join(dataDir, "link"))
-			await rejects(syncTree(dataDir), /non-file checkpoint entry/)
-			await syncTree(dataDir, { allowSymlinks: true })
+			await rejects(Effect.runPromise(syncTree(dataDir)), /non-file checkpoint entry/)
+			await Effect.runPromise(syncTree(dataDir, { allowSymlinks: true }))
 			ok(existsSync(outside))
 		})
 	})

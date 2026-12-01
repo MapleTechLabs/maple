@@ -8,7 +8,7 @@
 
 import { ArchiveProbe } from "../archive-probe-helpers"
 import { compareSchema } from "@maple/local-server/archives/export"
-import { Array as Arr } from "effect"
+import { Effect, Array as Arr } from "effect"
 
 const h = ArchiveProbe.create("schema-substitution")
 
@@ -35,12 +35,14 @@ try {
 		Timestamp: "DateTime64(9, 'UTC')",
 		Min: "Nullable(Float64)",
 	} satisfies Record<string, string>
-	compareSchema(source, parquetFrom(valid), "<valid>") // must not throw
+	Effect.runSync(compareSchema(source, parquetFrom(valid), "<valid>")) // must not throw
 
 	// 2. Array(UInt64) -> Array(String) must be rejected.
 	let rejected = false
 	try {
-		compareSchema(source, parquetFrom({ ...valid, BucketCounts: "Array(String)" }), "<attack>")
+		Effect.runSync(
+			compareSchema(source, parquetFrom({ ...valid, BucketCounts: "Array(String)" }), "<attack>"),
+		)
 	} catch {
 		rejected = true
 	}
@@ -49,7 +51,9 @@ try {
 	// 3. Map value-type substitution must be rejected.
 	let mapRejected = false
 	try {
-		compareSchema(source, parquetFrom({ ...valid, Attributes: "Map(String, Int64)" }), "<attack2>")
+		Effect.runSync(
+			compareSchema(source, parquetFrom({ ...valid, Attributes: "Map(String, Int64)" }), "<attack2>"),
+		)
 	} catch {
 		mapRejected = true
 	}

@@ -754,20 +754,20 @@ export const serviceDbTopQueries = defineQuery({
 
 const webAnalyticsFilters = (
 	payload: {
-		readonly host?: string
-		readonly pagePath?: string
-		readonly referrerHost?: string
-		readonly country?: string
-		readonly deviceType?: string
-		readonly browserName?: string
-		readonly osName?: string
-		readonly language?: string
-		readonly utmSource?: string
-		readonly utmMedium?: string
-		readonly utmCampaign?: string
-		readonly visitorType?: "new" | "returning"
-		readonly traffic?: "all" | "humans" | "bots"
-		readonly eventName?: string
+		readonly host?: string | undefined
+		readonly pagePath?: string | undefined
+		readonly referrerHost?: string | undefined
+		readonly country?: string | undefined
+		readonly deviceType?: string | undefined
+		readonly browserName?: string | undefined
+		readonly osName?: string | undefined
+		readonly language?: string | undefined
+		readonly utmSource?: string | undefined
+		readonly utmMedium?: string | undefined
+		readonly utmCampaign?: string | undefined
+		readonly visitorType?: "new" | "returning" | undefined
+		readonly traffic?: "all" | "humans" | "bots" | undefined
+		readonly eventName?: string | undefined
 	},
 	useProductEvents: boolean,
 ): CH.WebAnalyticsFilters => ({

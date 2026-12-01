@@ -32,19 +32,19 @@ export const kbdGroup = <Message>(
 
 export type BadgeOptions<Message = never> = VariantProps<typeof badgeVariants> &
 	Readonly<{
-		className?: string
-		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute>
+		className?: string | undefined
+		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute> | undefined
 		/** Renders the badge as a button (a removable filter chip). */
-		onClick?: Message
+		onClick?: Message | undefined
 		/** `h.OnClick` options for `onClick`, for a chip inside another click target. */
-		clickOptions?: ClickOptions
+		clickOptions?: ClickOptions | undefined
 		/** Renders the badge as a link (a chip that opens what it names). */
-		href?: string
+		href?: string | undefined
 	}>
 
 /** The badge's classes, for a control that must look like a badge (a picker chip trigger). */
 export const badgeClass = (
-	options: VariantProps<typeof badgeVariants> & Readonly<{ className?: string }>,
+	options: VariantProps<typeof badgeVariants> & Readonly<{ className?: string | undefined }>,
 ): string =>
 	cn(
 		badgeVariants({

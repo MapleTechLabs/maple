@@ -549,9 +549,9 @@ const userSignals = (scope: UsersScope, candidates?: Candidates) => {
 
 interface UserRowsWindow {
 	/** Only rows after this exact `toString` DateTime64 (exclusive). */
-	readonly since?: string
+	readonly since?: string | undefined
 	/** Only rows at or before this exact `toString` DateTime64. */
-	readonly through?: string
+	readonly through?: string | undefined
 	/** Read the span sources (the rollup or MCP spans); off where only groups count. */
 	readonly spans?: boolean
 }

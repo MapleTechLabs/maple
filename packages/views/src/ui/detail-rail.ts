@@ -185,15 +185,15 @@ export const detailRailMetaRow = <M>(
 	options: Readonly<{
 		label: string
 		value: string | null | undefined
-		valueClassName?: string
+		valueClassName?: string | undefined
 		/** A glyph before the label; give every row in a rail one or none. */
-		icon?: IconName
+		icon?: IconName | undefined
 		/** `copyable`: the hover-revealed copy button, its status and click owned by the page. */
-		copy?: Readonly<{ status: CopyStatus; onClick: M }>
+		copy?: Readonly<{ status: CopyStatus; onClick: M }> | undefined
 		/** `tooltip`: shown over the value on hover. */
-		tooltip?: string
+		tooltip?: string | undefined
 		/** An element shown in place of `value`'s text (a `timestamp`); `value` still gates and copies the row. */
-		display?: Html
+		display?: Html | undefined
 	}>,
 ): Html | null =>
 	options.value === null || options.value === undefined || options.value === ""

@@ -11,7 +11,7 @@ const MESSAGE_BASE = "flex items-center justify-center px-3 text-center font-mon
 
 const stateBox = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ height?: number; className?: string }>,
+	options: Readonly<{ height?: number | undefined; className?: string | undefined }>,
 	children: ReadonlyArray<Html | string>,
 ): Html =>
 	h.div(
@@ -68,7 +68,7 @@ const emptyAxes = <M>(h: HtmlBuilder<M>): Html =>
 /** An ordinary "nothing to draw" outcome, muted. */
 export const chartEmpty = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ hint?: string; height?: number; className?: string }>,
+	options: Readonly<{ hint?: string; height?: number | undefined; className?: string | undefined }>,
 	children: ReadonlyArray<Html | string>,
 ): Html =>
 	stateBox(
@@ -99,7 +99,7 @@ export const chartEmpty = <M>(
 /** A chart whose query failed. */
 export const chartError = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ height?: number; className?: string }>,
+	options: Readonly<{ height?: number | undefined; className?: string | undefined }>,
 	children: ReadonlyArray<Html | string>,
 ): Html =>
 	stateBox(

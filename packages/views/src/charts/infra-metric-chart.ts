@@ -42,18 +42,18 @@ const canvasSafeThresholdColor = (theme: ThemeColors, color: string): string => 
 export type InfraMetricOptions = Readonly<{
 	rows: ReadonlyArray<LongRow>
 	unit: ChartUnit
-	seriesLabel?: string
-	stacked?: boolean
-	showThreshold?: boolean
-	xDomain?: ReadonlyArray<string>
-	gaps?: boolean
+	seriesLabel?: string | undefined
+	stacked?: boolean | undefined
+	showThreshold?: boolean | undefined
+	xDomain?: ReadonlyArray<string> | undefined
+	gaps?: boolean | undefined
 	/** Fixed colours (tokens or literals) for series the name hash cannot see. */
-	seriesColors?: Readonly<Record<string, string>>
+	seriesColors?: Readonly<Record<string, string>> | undefined
 	theme: ThemeColors
 	timeZone: string
 	gradientPrefix: string
 	/** Deploys, drawn on every strip at the same instant. */
-	markers?: ReadonlyArray<ChartEventMarker>
+	markers?: ReadonlyArray<ChartEventMarker> | undefined
 }>
 
 export type InfraSeriesInfo = Readonly<{
@@ -126,18 +126,18 @@ export const infraMetricSpec = (options: InfraMetricOptions): InfraMetricSpec =>
 export interface InfraMetricChartInputs {
 	readonly chartId: string
 	readonly spec: InfraMetricSpec
-	readonly linkedChartId?: string
-	readonly isWaiting?: boolean
+	readonly linkedChartId?: string | undefined
+	readonly isWaiting?: boolean | undefined
 	/** The plot's height, and the empty state's (else it fills its plot area). */
-	readonly height?: number
+	readonly height?: number | undefined
 	/** The surrounding `chartPlotArea`'s height. */
-	readonly plotAreaHeight?: number
-	readonly className?: string
+	readonly plotAreaHeight?: number | undefined
+	readonly className?: string | undefined
 	/** The last-value strip above the plot (`header`). */
-	readonly header?: Html
+	readonly header?: Html | undefined
 	/** Drawn over the plot (deploy markers); `reportPlot` makes the chart report its geometry for it. */
-	readonly overlay?: Html
-	readonly reportPlot?: boolean
+	readonly overlay?: Html | undefined
+	readonly reportPlot?: boolean | undefined
 }
 
 const chartBody = (h: HtmlBuilder<Message>, model: Model, inputs: InfraMetricChartInputs): Html => {
@@ -202,12 +202,17 @@ export type MetricChartInputs = Readonly<
 
 /** `InfraMetricChart` over raw rows: the spec and the header's series info derived here. */
 export const metricView = Submodel.defineView<Model, Message, MetricChartInputs>((model, inputs, h) => {
+	const { header, ...rest } = inputs
 	const { spec, info } = infraMetricModel({
-		...inputs,
+		...rest,
 		unit: asChartUnit(inputs.unit),
 		gradientPrefix: `infra-${inputs.chartId}`,
 	})
-	return chartBody(h, model, { ...inputs, spec, header: inputs.header?.(h, info) })
+	return chartBody(h, model, {
+		...rest,
+		spec,
+		...(header === undefined ? undefined : { header: header(h, info) }),
+	})
 })
 
 type SeriesHeader = (h: HtmlBuilder<Message>, info: InfraSeriesInfo) => Html

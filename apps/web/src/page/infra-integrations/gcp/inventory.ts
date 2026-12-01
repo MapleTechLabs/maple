@@ -79,11 +79,15 @@ export const gcpCloudSqlInstances = (
 	)
 
 /** The inventory read that finds a workload's resource: see `gcpMatchResource`. */
-export const gcpResourceQuery = (service: GcpInfraServiceId, keys: ReadonlyArray<string>) => ({
-	assetType: RESOURCE_OF[service].assetType,
-	projectId: gcpWorkloadProject(service, keys) || undefined,
-	name: RESOURCE_OF[service].name(keys) || undefined,
-})
+export const gcpResourceQuery = (service: GcpInfraServiceId, keys: ReadonlyArray<string>) => {
+	const projectId = gcpWorkloadProject(service, keys)
+	const name = RESOURCE_OF[service].name(keys)
+	return {
+		assetType: RESOURCE_OF[service].assetType,
+		...(projectId ? { projectId } : undefined),
+		...(name ? { name } : undefined),
+	}
+}
 
 /**
  * The one inventory resource a workload is, or undefined: none listed, or more than one that the

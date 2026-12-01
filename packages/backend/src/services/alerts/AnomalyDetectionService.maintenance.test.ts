@@ -12,6 +12,7 @@ import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { AnomalyDetectionService } from "./AnomalyDetectionService"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
+import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const ORG = Schema.decodeSync(OrgId)("org_anomaly_maintenance")
 const HOUR_MS = 60 * 60_000
@@ -55,17 +56,19 @@ const makeLayer = (testDb: TestDb, currentHourStartMs: number) => {
 		),
 	)
 	const warehouse = makeWarehouseServiceStub({
-		crossOrgQuery: () => Effect.succeed([{ orgId: ORG }]),
-		compiledQuery: (_tenant, compiled, options) =>
+		crossOrgQuery: (_tenant, compiled) =>
 			compiledQueryOf(compiled)
-				.decodeRows(
-					options?.context === "anomalyTraceSignalsBaseline"
-						? baseline
-						: options?.context === "anomalyTraceSignalsCurrent"
-							? [goldenRow(currentHourStartMs, 200)]
-							: [],
-				)
+				.decodeRows([{ orgId: ORG }])
 				.pipe(Effect.orDie),
+		compiledQuery: stubCompiledQuery((options) =>
+			Effect.succeed(
+				options?.context === "anomalyTraceSignalsBaseline"
+					? baseline
+					: options?.context === "anomalyTraceSignalsCurrent"
+						? [goldenRow(currentHourStartMs, 200)]
+						: [],
+			),
+		),
 	})
 	return Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),

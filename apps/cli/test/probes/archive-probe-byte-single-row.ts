@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { ArchiveProbe } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -34,12 +34,14 @@ try {
 	)
 
 	try {
-		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
-			writerThreads: 1,
-			rowGroupRows: 10_000,
-			maxShardRows: 500_000,
-			maxShardBytes: BYTE_BOUND,
-		})
+		Effect.runSync(
+			exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
+				writerThreads: 1,
+				rowGroupRows: 10_000,
+				maxShardRows: 500_000,
+				maxShardBytes: BYTE_BOUND,
+			}),
+		)
 		h.fail("single oversized row was archived (should have failed distinctly)")
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e)

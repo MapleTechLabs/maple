@@ -26,7 +26,7 @@ import {
 	storeMarkerPath,
 	UNVERSIONED_STORE,
 } from "@maple/local-server/store-version"
-import { durableWrite } from "@maple/local-server/durable-files"
+import { durableJson } from "@maple/local-server/durable-files"
 import {
 	abandonLocalStoreMigration,
 	localMigrationIsIncomplete,
@@ -122,7 +122,6 @@ import {
 	isLoopbackHostname,
 	optionalEnvString,
 } from "@maple/local-server/local-address"
-import { encodeJsonPretty } from "@maple/local-server/json"
 
 const remoteUiUrl = (): Effect.Effect<string, ServerOptionError> =>
 	Effect.flatMap(configuredLocalUiUrl, (configured) =>
@@ -1291,19 +1290,13 @@ export const start = Command.make("start", {
 					}
 					const startedAt = yield* Effect.map(DateTime.now, DateTime.formatIso)
 					yield* Effect.acquireRelease(
-						Effect.tryPromise({
-							try: () =>
-								durableWrite(
-									discoveryPath,
-									`${encodeJsonPretty({
-										pid: process.pid,
-										url: probeAddr,
-										dataDir,
-										startedAt,
-									} satisfies ServerDiscovery)}\n`,
-								),
-							catch: stateFileError(discoveryPath, "write"),
-						}).pipe(
+						durableJson(discoveryPath, {
+							pid: process.pid,
+							url: probeAddr,
+							dataDir,
+							startedAt,
+						} satisfies ServerDiscovery).pipe(
+							Effect.mapError(stateFileError(discoveryPath, "write")),
 							Effect.catch((error) =>
 								Effect.sync(() => process.stderr.write(dim(`◌ ${error.message}\n`))),
 							),

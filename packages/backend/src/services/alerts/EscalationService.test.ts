@@ -509,10 +509,14 @@ describe("EscalationService.runEscalationTick", () => {
 			const original = testDb.pglite.query.bind(testDb.pglite)
 			Object.defineProperty(testDb.pglite, "query", {
 				configurable: true,
-				value: (sql: string, ...rest: unknown[]) =>
+				value: (
+					sql: string,
+					params?: Parameters<typeof original>[1],
+					options?: Parameters<typeof original>[2],
+				) =>
 					Str.startsWith("SELECT")(sql) && Str.includes('FROM "error_issues"')(sql)
 						? Promise.reject(new Error("issue read failed"))
-						: original(sql, ...rest),
+						: original(sql, params, options),
 			})
 
 			const service = yield* EscalationService

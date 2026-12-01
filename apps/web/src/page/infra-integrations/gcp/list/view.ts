@@ -117,7 +117,11 @@ export const THEME_TOKENS = ["--chart-2", "--severity-error", "--muted-foregroun
 const TITLE = "Google Cloud"
 
 /** What the page's title row carries: the badge beside the title, the controls before the time picker. */
-type HeaderParts = Readonly<{ description?: string; trailing?: Html; actions: ReadonlyArray<Html> }>
+type HeaderParts = Readonly<{
+	description?: string | undefined
+	trailing?: Html | undefined
+	actions: ReadonlyArray<Html>
+}>
 
 const intro: HeaderParts = {
 	description:
@@ -148,7 +152,7 @@ const loadedDescription = (
 /** `tabs` goes to the header's `tabs` slot, pinned under the title row. */
 export type PageParts = Readonly<{
 	header: HeaderParts
-	tabs?: Html
+	tabs?: Html | undefined
 	body: ReadonlyArray<Html>
 	/** The body is a failure card with Try again, so the header drops Reload. */
 	isFailed?: boolean

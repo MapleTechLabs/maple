@@ -15,7 +15,7 @@ import { parseArchiveGenerationManifest } from "@maple/local-server/archives/man
 import { randomUUID } from "node:crypto"
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 
 const h = ArchiveProbe.create("timezone-bound")
 
@@ -67,7 +67,7 @@ const manifest = {
 }
 
 try {
-	parseArchiveGenerationManifest(manifest, "traces", "2026-06-29")
+	Effect.runSync(parseArchiveGenerationManifest(manifest, "traces", "2026-06-29"))
 	h.ok("valid 23:30 UTC bound accepted under America/New_York")
 } catch (e) {
 	const msg = e instanceof Error ? e.message : String(e)

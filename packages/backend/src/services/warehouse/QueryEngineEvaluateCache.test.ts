@@ -6,7 +6,6 @@ import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recordin
 import { OrgId, UserId } from "@maple/domain"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { type QueryEngineEvaluateRequest } from "@maple/domain/query-engine"
-import type { CompiledQuery } from "@maple/query-engine/ch"
 import {
 	makeQueryEngineEvaluate,
 	makeQueryEngineEvaluateSeries,
@@ -22,6 +21,12 @@ import { EdgeCacheService, type EdgeCacheServiceApi } from "@maple/cache"
 import { traceCacheTtlSeconds } from "@maple/backend/services/warehouse/trace-detail-cache"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import type { TenantContext } from "@maple/domain/http"
+import type { WarehouseCompiledQueryError } from "@maple/query-engine/execution"
+import {
+	fakeCompiledQuery,
+	makeWarehouseServiceStub,
+	resolveFakeQuery,
+} from "../../testing/warehouse-test-support"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -74,20 +79,20 @@ const COUNT_ROWS = [
 	traceRow({ bucket: "2026-01-01 00:10:00", count: 5 }),
 ]
 
-const countRequest = (reducer: QueryEngineEvaluateRequest["reducer"]): AlertEvaluateRequest => ({
-	startTime: "2026-01-01 00:00:00",
-	endTime: "2026-01-01 00:15:00",
-	source: {
-		kind: "spec",
-		query: { kind: "timeseries", source: "traces", metric: "count", bucketSeconds: 300 },
-	},
-	reducer,
-	sampleCountStrategy: "trace_count",
-})
+const countRequest = (reducer: QueryEngineEvaluateRequest["reducer"]) =>
+	({
+		startTime: "2026-01-01 00:00:00",
+		endTime: "2026-01-01 00:15:00",
+		source: {
+			kind: "spec",
+			query: { kind: "timeseries", source: "traces", metric: "count", bucketSeconds: 300 },
+		},
+		reducer,
+		sampleCountStrategy: "trace_count",
+	}) satisfies AlertEvaluateRequest
 
 const evalStub = (rows: ReadonlyArray<Record<string, unknown>>) =>
 	({
-		sqlQuery: () => Effect.succeed(rows as never),
 		rawSqlQuery: () => Effect.die(new Error("rawSqlQuery is not used by evaluate cache tests")),
 		compiledQuery: (_tenant, compiled) => compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie),
 		compiledQueryWithCapabilities: (_tenant, compile) =>
@@ -188,7 +193,6 @@ describe("makeQueryEngineEvaluateSeries (per-bucket preview core)", () => {
 
 const rawStub = (rows: ReadonlyArray<Record<string, unknown>>) =>
 	({
-		sqlQuery: () => Effect.die(new Error("sqlQuery is not used by raw SQL tests")),
 		rawSqlQuery: () => Effect.succeed(rows),
 		compiledQuery: () => Effect.die(new Error("compiledQuery is not used by raw SQL tests")),
 		compiledQueryWithCapabilities: () =>
@@ -202,6 +206,7 @@ const rawRequest = (reducer: QueryEngineEvaluateRequest["reducer"]): AlertEvalua
 		kind: "raw_sql",
 		sql: "SELECT $__timeGroup(Timestamp) AS bucket, count() AS value FROM Logs WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY bucket",
 		windowMinutes: 5,
+		intervalMinutes: 1,
 	},
 	reducer,
 	sampleCountStrategy: null,
@@ -258,37 +263,31 @@ const makeFullStub = (
 	rows: ReadonlyArray<Record<string, unknown>>,
 	counter: { n: number },
 ): WarehouseQueryServiceApi =>
-	({
+	makeWarehouseServiceStub({
 		query: () => Effect.die(new Error("query not expected")),
-		sqlQuery: () => {
+		compiledQuery: fakeCompiledQuery((_tenant, compiled) => {
 			counter.n += 1
-			return Effect.succeed(rows as never)
+			return compiled.decodeRows(rows).pipe(Effect.orDie)
+		}),
+		compiledQueryWithCapabilities: (_tenant, compile) => {
+			counter.n += 1
+			return resolveFakeQuery(compile).pipe(
+				Effect.flatMap((compiled) => compiled.decodeRows(rows)),
+				Effect.orDie,
+			)
 		},
-		compiledQuery: <Output>(_tenant: unknown, compiled: CompiledQuery<Output>) => {
+		compiledQueryFirst: (_tenant, input) => {
 			counter.n += 1
-			return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-		},
-		compiledQueryWithCapabilities: <Output>(
-			_tenant: unknown,
-			compile: (
-				capabilities: ReturnType<typeof baselineWarehouseCapabilities>,
-			) => CompiledQuery<Output>,
-		) => {
-			counter.n += 1
-			return Effect.runSync(compile(baselineWarehouseCapabilities()))
-				.decodeRows(rows)
-				.pipe(Effect.orDie)
-		},
-		compiledQueryFirst: <Output>(_tenant: unknown, compiled: CompiledQuery<Output>) => {
-			counter.n += 1
-			return compiledQueryOf(compiled).decodeFirstRow(rows).pipe(Effect.orDie)
+			return resolveFakeQuery(input).pipe(
+				Effect.flatMap((compiled) => compiled.decodeFirstRow(rows)),
+				Effect.orDie,
+			)
 		},
 		// Deliberately does not touch `counter`: warming resolves route config, it
 		// does not issue a warehouse query, and these tests assert query counts.
 		warmRoute: () => Effect.void,
 		ingest: () => Effect.void,
-		sql: () => Promise.resolve({ data: [] }),
-	}) as WarehouseQueryServiceApi
+	})
 
 // Records cache options so we can assert both TTL plumbing and the matching
 // time-snap window used by each direct route key.
@@ -453,8 +452,9 @@ describe("QueryEngineService.evaluate", () => {
 			const base = makeFullStub(COUNT_ROWS, { n: 0 })
 			const warehouse: WarehouseQueryServiceApi = {
 				...base,
-				compiledQuery: (tenant, compiled, options) =>
+				compiledQuery: fakeCompiledQuery<WarehouseCompiledQueryError>((tenant, compiled, options) =>
 					countQuery.pipe(Effect.andThen(base.compiledQuery(tenant, compiled, options))),
+				),
 				compiledQueryWithCapabilities: (tenant, compile, options) =>
 					countQuery.pipe(
 						Effect.andThen(base.compiledQueryWithCapabilities(tenant, compile, options)),

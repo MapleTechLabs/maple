@@ -43,7 +43,7 @@ export const containTriggerEscape = (triggerElementId: string): Stream.Stream<ne
 
 export const initPopup = (
 	id: string,
-	options: Readonly<{ isOpen?: boolean; side: Side; align: Align }>,
+	options: Readonly<{ isOpen?: boolean | undefined; side: Side; align: Align }>,
 ): PopupState => ({
 	id,
 	isOpen: options.isOpen ?? false,

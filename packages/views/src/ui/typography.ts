@@ -51,24 +51,24 @@ const WEIGHT = {
 } as const satisfies Record<TypographyWeight, string>
 
 export type TypographyOptions<M> = Readonly<{
-	size?: TypographySize
-	tone?: TypographyTone
-	weight?: TypographyWeight
+	size?: TypographySize | undefined
+	tone?: TypographyTone | undefined
+	weight?: TypographyWeight | undefined
 	/** Monospace. */
-	mono?: boolean
+	mono?: boolean | undefined
 	/** `tabular-nums`, for figures that line up. */
-	numeric?: boolean
-	truncate?: boolean
+	numeric?: boolean | undefined
+	truncate?: boolean | undefined
 	/** `"right"` for a figure that lines up at its end (a count column). */
-	align?: "right"
+	align?: "right" | undefined
 	/** The tone on hover and press, for text that is a control (a quiet link, a ghost icon button). */
-	hoverTone?: TypographyHoverTone
+	hoverTone?: TypographyHoverTone | undefined
 	/** Underlined on hover and press, for a link set in running text. */
-	hoverUnderline?: boolean
-	as?: "span" | "p" | "div"
+	hoverUnderline?: boolean | undefined
+	as?: "span" | "p" | "div" | undefined
 	/** Layout only (margins, `min-w-0`, `shrink-0`); type goes through the options. */
-	className?: string
-	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
+	className?: string | undefined
+	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute> | undefined
 }>
 
 export type TypographyHoverTone = "foreground"

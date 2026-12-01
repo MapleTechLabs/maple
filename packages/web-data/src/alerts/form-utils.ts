@@ -218,7 +218,7 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 /** What decides a threshold's unit: the signal, and for builder rules the aggregation. */
 export type ThresholdSubject = {
 	readonly signalType: AlertSignalType
-	readonly queryBuilderDraft?: { readonly dataSource: string; readonly aggregation: string }
+	readonly queryBuilderDraft?: { readonly dataSource: string; readonly aggregation: string } | undefined
 }
 
 const isPercentSignal = (subject: ThresholdSubject): boolean =>

@@ -2,7 +2,7 @@ import { chartEnvHandlers } from "@maple/views/charts/chart-env"
 import { CiRunResult, type CodeReviewCiRunsResponse } from "@maple/domain/http"
 import { type Result, Schema } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import * as Keyed from "@maple/views/data/keyed"
@@ -185,7 +185,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		}),
 		GotResultSelectMessage: ({ message: inner }) => {
 			const next = Select.update(model.resultSelect, inner)
-			const lifted: Return = {
+			const lifted = {
 				model: { ...model, resultSelect: next.model },
 				commands: Command.mapMessages(next.commands ?? [], (m) =>
 					Message.GotResultSelectMessage({ message: m }),
@@ -193,11 +193,10 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			}
 			if (next.outMessage === undefined) return lifted
 			const value = next.outMessage.value
-			return {
-				...lifted,
-				outMessage: navigate(lifted.model, { result: isRunResult(value) ? value : undefined })
-					.outMessage,
-			}
+			return Update.withOutMessage(
+				lifted,
+				navigate(lifted.model, { result: isRunResult(value) ? value : undefined }).outMessage,
+			)
 		},
 		GotChartMessage: ({ chart, message: inner }) => {
 			const next = Chart.update(chart === "runs" ? model.runsChart : model.durationChart, inner)

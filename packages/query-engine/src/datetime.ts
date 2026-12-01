@@ -707,7 +707,7 @@ export interface ResolveTimeRangeWindowOptions {
 	 * `true`; pass `false` on an explicit reload so the window actually advances
 	 * to "now".
 	 */
-	readonly snap?: boolean
+	readonly snap?: boolean | undefined
 	/** Injectable clock for tests. */
 	readonly nowMs?: number
 	/** The zone day-aligned presets ("today", "7d") start their day in; the runtime's local zone by default. */

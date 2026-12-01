@@ -46,8 +46,8 @@ type Tile = Readonly<{
 	eyebrow: string
 	value: string
 	subline: string
-	tone?: Tone
-	spark?: ReadonlyArray<number>
+	tone?: Tone | undefined
+	spark?: ReadonlyArray<number> | undefined
 }>
 
 type TileContext = Readonly<{ windowMs: number }>
