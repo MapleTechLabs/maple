@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -1775,10 +1776,23 @@ describe("v2 raw SQL widgets", () => {
 			["org_dashboard_e2e"],
 		)
 
+		// Everything the request logs: a dropped diff warns, it must not record a rendered 500.
+		const logged: Array<string> = []
+		const capture = (...args: ReadonlyArray<unknown>) => {
+			logged.push(Arr.join(Arr.map(args, String), " "))
+		}
+		const spies = [
+			vi.spyOn(console, "log").mockImplementation(capture),
+			vi.spyOn(console, "warn").mockImplementation(capture),
+			vi.spyOn(console, "error").mockImplementation(capture),
+		]
 		const repaired = await harness.request("PATCH", `/v2/dashboards/${created.body.id}`, author.secret, {
 			widgets: [],
 		})
+		for (const spy of spies) spy.mockRestore()
 		expect(repaired.status).toBe(200)
+		expect(Arr.some(logged, Str.includes("Dashboard audit diff skipped"))).toBe(true)
+		expect(Arr.some(logged, Str.includes("failed the v2 widget schema"))).toBe(false)
 		const read = await harness.request("GET", `/v2/dashboards/${created.body.id}`, author.secret)
 		expect(read.body.widgets).toEqual([])
 		await harness.dispose()
