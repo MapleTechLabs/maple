@@ -5,20 +5,19 @@ import {
 	deriveServiceHealthFromCauses,
 	type LatencyBaselineSignal,
 	type ServiceHealth,
-} from "../../kit/service-health-rollup"
+} from "../../../page/kit/service-health-rollup"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, String as Str, Option, Order, Record as Rec, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import { Array as Arr, String as Str, Order, Record as Rec, Schema } from "effect"
 import type { IconName } from "@maple/views/ui/icon"
 import { VcsProviderId } from "@maple/domain/vcs"
-import { PROVIDERS } from "../../kit/providers"
+import { PROVIDERS } from "../../../page/kit/providers"
 import type { ServicesSearch } from "../../../route/search"
-import { type HealthIncident, serviceHealthCauses } from "../../kit/service-health"
-import { isResolvableSha } from "../../kit/commit-card"
+import { type HealthIncident, serviceHealthCauses } from "../../../page/kit/service-health"
+import { isResolvableSha } from "../../../page/kit/commit-card"
 import { VCS_COMMIT_DETAILS_MAX_SHAS } from "@maple/domain/http"
-import type { CommitSummary, Model, ServiceRow } from "./model"
+import type { CommitSummary, ServiceRow } from "./list-data"
 
-// Pure derivations of the services table and its health summary.
+// Pure derivations of the services table, its health summary and its overlays.
 
 export type Search = typeof ServicesSearch.Type
 export type { ServiceHealth }
@@ -259,12 +258,6 @@ export const releaseDescription = (
 		: value
 }
 
-/** The resolved commits by sha; empty until the lookup lands, and when it fails. */
-export const commitSummariesOf = (
-	model: Pick<Model, "commitSummaries">,
-): Readonly<Record<string, CommitSummary>> =>
-	Option.getOrElse(AsyncData.getData(model.commitSummaries.data), () => ({}))
-
 /**
  * `releaseLabeler`: a release's label is its commit subject once resolved (with the short sha when
  * another resolved commit shares the subject), else the short sha, else the raw value.
@@ -360,3 +353,23 @@ export const sparklineHoverScope = (
 	const isOwnSeries = singleRows.has(service.serviceName)
 	return { throughput: isOwnSeries, errorRate: isOwnSeries && !service.hasSampling }
 }
+
+/** `isUnnamedService`: the SDK's `unknown_service[:runtime]` default, or no name at all. */
+export const isUnnamedService = (serviceName: string): boolean =>
+	serviceName === "" || Str.startsWith("unknown_service")(serviceName)
+
+/** The row id the trigger ids hang off: desktop rows plain, mobile rows prefixed. */
+export const rowIdOf = (service: ServiceRow, isMobile = false): string =>
+	`${isMobile ? "m-" : ""}${service.serviceName}-${service.serviceNamespace}-${service.environment}`
+
+export type RowOverlay = "rollout" | "sampling" | "unnamed" | "commit"
+
+/** A DOM-safe trigger id for one row's overlay; commit triggers end in the sha they look up. */
+export const overlayTriggerId = (overlay: RowOverlay, rowKey: string, sha = ""): string =>
+	`services-${overlay}-${Str.replace(/[^A-Za-z0-9_-]/g, "_")(rowKey)}${sha === "" ? "" : `-${sha}`}`
+
+/** Where a click in the table goes: a service link is the link's alone (the row ignores it). */
+export const tableLinkClick = (
+	click: Readonly<{ href: string | null; button: number; hasModifier: boolean }>,
+): "Row" | "Browser" | "Navigate" =>
+	click.href === null ? "Row" : click.button !== 0 || click.hasModifier ? "Browser" : "Navigate"

@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The services, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|investigations|dashboards|alerts`; the metrics table is `/lab/metrics?item=table`).",
+			"The investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=investigations|dashboards|alerts`; the services table is `/lab/services`, the metrics table `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -680,6 +680,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Service profiles",
 		description:
 			"The service page's Profiles tab over one hour of checkout-api: the flame chart and the top functions from 31 hand-written stacks; ?state=empty is a service that sent no profiles, ?state=failed a failed read.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/services",
+		title: "Services",
+		description:
+			"The `/services` list (Effect UI) over fixture services: namespaces, deploys mid-rollout and with errors since, sampling, an unnamed service, alert and anomaly health; `&data=worst` is long names in many environments; one state at a time (`?item=list|releases|by-environment|unhealthy|health-gap|pinned|empty|never-received|loading|failed`). Its rows take the list keys.",
 		kind: "lab",
 		session: "none",
 	},

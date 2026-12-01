@@ -103,7 +103,7 @@ import * as ServiceMap from "./service-map"
 import * as ReplayDetail from "./replays/detail"
 import * as ReplaysList from "./replays/list"
 import * as Users from "../native/pages/users"
-import * as ServicesList from "./services/list"
+import * as ServicesList from "../native/pages/services"
 import * as Settings from "./settings"
 import * as Account from "./settings/account"
 import * as McpPage from "./settings/mcp-page"
@@ -123,7 +123,7 @@ import * as TracesList from "./traces/list"
  * that is the only shared file a page touches. Shell routes without a page render the placeholder.
  */
 export const pages = [
-	ServicesList.page,
+	ServicesList.listPage,
 	Overview.page,
 	Metrics.browsePage,
 	Metrics.metricPage,
