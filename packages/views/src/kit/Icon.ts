@@ -4,6 +4,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { ICON_CLASS_MARK, ICON_ID_MARK, ICON_SIZE_MARK, type IconNode } from "../ui/icon-node"
+import { styleText } from "./style-text"
 import { ICON_DEFAULT_SIZES, ICON_TREES, type IconName } from "../ui/icons.generated"
 
 // `Icon` (Effect UI): a generated Nucleo icon as an `<svg>`, drawn as `../ui/icon` draws it.
@@ -39,16 +40,6 @@ const attributesOf = (
 
 const hasClassMark = (attributes: IconNode[1]) =>
 	Arr.some(attributes, ([, value]) => value === ICON_CLASS_MARK)
-
-/** The style object as CSS text, `fontSize` written `font-size`. */
-const styleText = (style: Readonly<Record<string, string>>) =>
-	Arr.join(
-		Arr.map(
-			Rec.toEntries(style),
-			([property, value]) => `${Str.snakeToKebab(Str.camelToSnake(property))}: ${value}`,
-		),
-		"; ",
-	)
 
 /** One element of the tree with its children, drawn with only the tree's own attributes below the root. */
 const renderNode = <M>(

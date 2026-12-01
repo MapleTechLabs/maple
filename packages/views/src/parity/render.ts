@@ -16,11 +16,15 @@ const MARKERS = [/<!--[^>]*-->/g, / data-ui-[a-z-]+="[^"]*"/g, / data-fk-[a-z-]+
 const START_TAG = /<([a-zA-Z][\w-]*)((?:\s+[^\s=>]+(?:="[^"]*")?)+)(\s*\/?)>/g
 const ATTRIBUTE = /[^\s=>]+(?:="[^"]*")?/g
 
-/** One start tag with its attributes sorted; a bare boolean (`disabled`) is the same DOM as `disabled=""`. */
+/**
+ * One start tag with its attributes sorted; a bare boolean (`disabled`) is the same DOM as `disabled=""`,
+ * and `&gt;` in a quoted value (Effect UI escapes it, Foldkit does not) the same value as `>`.
+ */
 const sortedStartTag = (tag: string, attributes: string, end: string): string => {
 	const list = Arr.map(
 		Option.getOrElse(Str.match(ATTRIBUTE)(attributes), () => []),
-		(attribute) => (Str.includes("=")(attribute) ? attribute : `${attribute}=""`),
+		(attribute) =>
+			Str.includes("=")(attribute) ? Str.replaceAll("&gt;", ">")(attribute) : `${attribute}=""`,
 	)
 	return `<${tag} ${Arr.join(Arr.sort(list, Str.Order), " ")}${end}>`
 }
@@ -35,23 +39,24 @@ const normalise = (html: string): string =>
 interface EmptyModel {}
 
 /** The Foldkit view's HTML. */
-export const foldkitHtml = (view: (h: HtmlBuilder<never>) => FoldkitHtml): Promise<string> =>
+export const foldkitHtml = (view: (h: HtmlBuilder<unknown>) => FoldkitHtml): Promise<string> =>
 	Effect.runPromise(
 		renderToString(
 			{
 				init: () => ({ model: {} }),
-				view: (_model: EmptyModel, h: HtmlBuilder<never>) => ({ title: "", body: view(h) }),
+				view: (_model: EmptyModel, h: HtmlBuilder<unknown>) => ({ title: "", body: view(h) }),
 			},
 			{ isHydratable: false },
 		),
 	).then(({ html }) => normalise(html))
 
 /** The Effect UI view's HTML. */
-export const effectUiHtml = (view: (h: Html.H<never>) => View.Content<never>): Promise<string> => {
+export const effectUiHtml = (view: (h: Html.H<unknown>) => View.Content<unknown>): Promise<string> => {
 	const Probe = Html.component({
 		name: "ParityProbe",
 		model: Schema.Struct({}),
-		message: Schema.Never,
+		// Any value is a message, so a view under test can carry a handler's message.
+		message: Schema.Unknown,
 	}).make({ init: () => ({}), update: ($) => $.model, view: (h) => view(h) })
 	return Effect.runPromise(HtmlServer.renderToHtml(Probe, {}, { static: true })).then(({ html }) =>
 		normalise(html),
@@ -71,8 +76,8 @@ export const firstDifference = (want: string, got: string): string | null => {
 
 /** The Foldkit view and its Effect UI port, rendered: `null` when the markup is the same. */
 export const parityDifference = async (
-	foldkit: (h: HtmlBuilder<never>) => FoldkitHtml,
-	effectUi: (h: Html.H<never>) => View.Content<never>,
+	foldkit: (h: HtmlBuilder<unknown>) => FoldkitHtml,
+	effectUi: (h: Html.H<unknown>) => View.Content<unknown>,
 ): Promise<string | null> => {
 	const [want, got] = await Promise.all([foldkitHtml(foldkit), effectUiHtml(effectUi)])
 	return firstDifference(want, got)
