@@ -154,6 +154,91 @@ export const openForAlertIncident = (db: MapleDb, input: OpenForAlertIncidentInp
 		return toOpen.length
 	})
 
+export interface OpenForFlowComponentInput {
+	readonly orgId: OrgId
+	readonly alertIncidentId: AlertIncidentId
+	readonly pageId: StatusPageId
+	readonly componentId: StatusPageComponentId
+	readonly status: "degraded" | "down"
+	readonly at: number
+}
+
+/**
+ * An alert flow's status page node: one incident on the named component, published when the page
+ * publishes automatic incidents and a draft otherwise. Idempotent per alert incident and page.
+ */
+export const openForFlowComponent = (db: MapleDb, input: OpenForFlowComponentInput) =>
+	Effect.gen(function* () {
+		const rows = yield* db.run(
+			PG.from(StatusPageComponents, "c")
+				.innerJoin(StatusPages, "p", (c, p) => c.pageId.eq(p.id).and(c.orgId.eq(p.orgId)))
+				.select(($) => ({ name: $.name, autoIncidents: $.p.autoIncidents }))
+				.where(($) => [
+					$.orgId.eq(input.orgId),
+					$.id.eq(input.componentId),
+					$.pageId.eq(input.pageId),
+				])
+				.limit(1),
+		)
+		const component = rows[0]
+		if (component === undefined) return 0
+		yield* db.execute(
+			Orm.sql`select pg_advisory_xact_lock(hashtext(${input.alertIncidentId}), hashtext('status_page_auto_incident'))`,
+		)
+		const existing = yield* db.run(
+			PG.from(StatusPageIncidents)
+				.select("id")
+				.where(($) => [
+					$.orgId.eq(input.orgId),
+					$.alertIncidentId.eq(input.alertIncidentId),
+					$.pageId.eq(input.pageId),
+				]),
+		)
+		if (existing.length > 0) return 0
+		const id = StatusPageIncidentId.make(randomUUID())
+		const down = input.status === "down"
+		yield* db.run(
+			PG.insertInto(StatusPageIncidents).values({
+				id,
+				orgId: input.orgId,
+				pageId: input.pageId,
+				kind: "incident",
+				title: down ? `${component.name} is down` : `${component.name} is degraded`,
+				impact: down ? "major" : "minor",
+				status: "investigating",
+				published: component.autoIncidents === "publish",
+				alertIncidentId: input.alertIncidentId,
+				scheduledStart: null,
+				scheduledEnd: null,
+				startedAt: input.at,
+				resolvedAt: null,
+				createdBy: null,
+				createdAt: input.at,
+				updatedAt: input.at,
+			}),
+		)
+		yield* db.run(
+			PG.insertInto(StatusPageIncidentComponents)
+				.values({ incidentId: id, componentId: input.componentId, orgId: input.orgId })
+				.onConflictDoNothing(),
+		)
+		yield* db.run(
+			PG.insertInto(StatusPageIncidentUpdates).values({
+				id: StatusPageIncidentUpdateId.make(randomUUID()),
+				orgId: input.orgId,
+				incidentId: id,
+				status: "investigating",
+				body: `We are investigating ${down ? "an outage" : "degraded performance"} of ${component.name}.`,
+				source: "auto",
+				createdBy: null,
+				overlayEntryId: null,
+				createdAt: input.at,
+			}),
+		)
+		yield* bumpPage(db, input.orgId, input.pageId)
+		return 1
+	})
+
 /** Posts the auto resolve update on each just-resolved incident and republishes its page. */
 const announceResolved = (
 	db: MapleDb,

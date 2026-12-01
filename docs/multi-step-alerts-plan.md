@@ -236,3 +236,36 @@ one incident. Ack, resolve and escalation work on it as on any incident.
   flow through the tools against the local API and asserts the stored graph.
 - Preview: full `preview` label (alerts hub needs Electric), a separate agent builds and runs a
   flow, traces checked for the tick and executors.
+
+## How the engine works (as built)
+
+- **Routing.** A rule an enabled flow reads keeps its own evaluation, N-of-M and hysteresis, but
+  opens no incident. Its breach episode is kept on `alert_rule_states.signal_since` and planned
+  as a virtual open incident, so the existing lifecycle decides when an episode starts and ends.
+  An episode start inserts one run per flow and group (`alert_flow_runs_active_group_idx`); its
+  end wakes those runs. A disabled flow gives the rule its incidents back.
+- **Runner.** `AlertFlowRunner` rides the escalation lane each minute: claims due runs under a
+  90s lease (`attempt` CAS), walks tokens with the pure decisions in `@maple/alerting-core/flows`,
+  and writes the run and one `alert_flow_run_steps` row per node back fenced by the attempt.
+- **Acts.** `AlertsService.flowAct` opens one incident per run (`flow_id`, `flow_run_id`, named
+  after the flow), queues deliveries, starts the chain or opens a status page incident on the
+  named component. It locks the run row on the claim's attempt, so a tick whose lease lapsed
+  mid-act cannot page twice (`specs/tla/alerts/AlertFlowRun.tla`, fenced and unfenced configs).
+  Shadow mode records `would_send` and acts on nothing.
+- **Resolve.** The run's incident resolves when the triggering signal's episode ends; the
+  all-clear goes only to destinations the run told. `incident_event` nodes fire on unacknowledged
+  (after N minutes), resolved, and repeated (N incidents from this flow in a window).
+- **Investigate.** Starts one investigation under the org's daily budget (producer
+  `incident_triage`, freeform subject with the flow's context) and polls it until the node's
+  timeout. `classify` asks the agent to lead its headline with one choice; the runner reads it
+  back as `diagnosis.classification`.
+
+### Known gaps (follow-ups)
+
+- `classify` is read from the headline; a structured `classification` field on
+  `submit_diagnosis` would be exact.
+- Gather `error_traces` and `recent_logs` record nothing yet; `top_failing_routes` gathers the
+  top error types, `recent_deploys` the releases.
+- Correlation across different group keys (`match_groups_on` with differently grouped rules)
+  can start one run per group; runs are not merged.
+- The `alertFlows` flag gates the product surface; enabled flows keep running if it is turned off.

@@ -196,6 +196,12 @@ export const AlertRuleStates = PG.table("alert_rule_states", {
 		lastError: PG.column(PG.nullable(PG.text), { name: "last_error" }),
 		/** `AlertEvaluationErrorKind` of `lastError`. */
 		lastErrorKind: PG.column(PG.nullable(PG.text), { name: "last_error_kind" }),
+		/**
+		 * Rules an alert flow routes open no incident; this is when the group's current breach
+		 * episode began (null when it is not breaching), the incident the hysteresis plans against.
+		 */
+		signalSince: PG.column(PG.nullable(PG.timestamptzMillis), { name: "signal_since" }),
+		signalSeverity: PG.column(PG.nullable(PG.text), { name: "signal_severity" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},
 	primaryKey: {
