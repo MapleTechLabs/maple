@@ -118,6 +118,10 @@ const repositoryRow = (h: H, model: Model, repository: RepoScanRepository, clock
 						...(scan?.error === null || scan?.error === undefined
 							? []
 							: [typography(h, { size: "xs", tone: "error", as: "p" }, [scan.error])]),
+						// Phones drop the scan column, so its button rides here.
+						hstack(h, { gap: "2", align: "center", className: "pt-1 sm:hidden" }, [
+							scanButton(h, model, repository),
+						]),
 					]),
 				],
 				"whitespace-normal align-top sm:w-full",
