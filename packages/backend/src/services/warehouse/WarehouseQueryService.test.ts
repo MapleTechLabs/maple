@@ -1264,6 +1264,7 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 
 		assert.strictEqual(captured.length, 1)
 		const req = captured[0]
+		assert.isDefined(req)
 		assert.strictEqual(req.method, "POST")
 		assert.isTrue(Str.startsWith("https://api.tinybird.co/v0/events?name=traces")(req.url))
 		assert.strictEqual(req.contentType, "application/x-ndjson")

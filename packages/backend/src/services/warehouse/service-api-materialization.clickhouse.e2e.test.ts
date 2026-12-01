@@ -13,9 +13,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_service_api_e2e")
-const ORG_ID = "org_service_api_e2e"
+const ORG_ID = OrgId.make("org_service_api_e2e")
 
 const MINUTE = 60_000
 const HOUR = 3_600_000

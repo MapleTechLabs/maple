@@ -37,9 +37,10 @@ import {
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_service_overview_parity_e2e")
-const ORG_ID = "org_service_overview_parity"
+const ORG_ID = OrgId.make("org_service_overview_parity")
 
 /**
  * The seed window is anchored to *now*, not to a fixed calendar date.

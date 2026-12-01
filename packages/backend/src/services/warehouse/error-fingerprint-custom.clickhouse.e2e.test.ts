@@ -12,9 +12,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_error_fingerprint_custom_e2e")
-const ORG_ID = "org_error_fingerprint_custom"
+const ORG_ID = OrgId.make("org_error_fingerprint_custom")
 const KEY = "checkout-payment-declined"
 
 /** Now-relative: the tables enforce a TTL at insert time. */

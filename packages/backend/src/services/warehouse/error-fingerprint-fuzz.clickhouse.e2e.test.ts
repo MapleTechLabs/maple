@@ -22,9 +22,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_error_fingerprint_fuzz_e2e")
-const ORG_ID = "org_error_fingerprint_fuzz"
+const ORG_ID = OrgId.make("org_error_fingerprint_fuzz")
 const SERVICE = "api"
 const RUNS = 2000
 const SEED = Number(process.env.FINGERPRINT_FUZZ_SEED || Date.now() % 2 ** 31)

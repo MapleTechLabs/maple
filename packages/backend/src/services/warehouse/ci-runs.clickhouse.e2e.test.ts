@@ -12,10 +12,11 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_ci_runs_e2e")
-const ORG_ID = "org_ci_runs_e2e"
-const READS_ORG_ID = "org_ci_reads_e2e"
+const ORG_ID = OrgId.make("org_ci_runs_e2e")
+const READS_ORG_ID = OrgId.make("org_ci_reads_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const BASE_MS = Date.now() - 2 * 3_600_000

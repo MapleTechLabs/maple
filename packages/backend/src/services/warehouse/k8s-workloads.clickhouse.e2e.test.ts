@@ -16,7 +16,7 @@ import {
 } from "../../testing/clickhouse-e2e-support"
 
 const database = uniqueDatabase("maple_k8s_workloads_e2e")
-const ORG = "org_k8s"
+const ORG = OrgId.make("org_k8s")
 
 const MINUTE_MS = 60_000
 // Anchored to now so the table TTL never drops the seed.
@@ -189,6 +189,7 @@ describe.skipIf(!clickhouseE2eEnabled)("listWorkloadsQuery against ClickHouse", 
 			["checkout-api", "orphan", "api"],
 		)
 		const orphan = rows[1]
+		assert.isDefined(orphan)
 		assert.strictEqual(orphan.podCount, 0)
 		assert.strictEqual(orphan.shortfall, 2)
 	})
@@ -213,6 +214,7 @@ describe.skipIf(!clickhouseE2eEnabled)("listWorkloadsQuery against ClickHouse", 
 
 	it("reports the worst pod's peak, not where it ended", async () => {
 		const [api] = await run({ kind: "deployment", workloadNames: ["api"] })
+		assert.isDefined(api)
 		assert.closeTo(api.peakCpuLimitPct, 0.93, 1e-9)
 		assert.closeTo(api.saturation, 0.93, 1e-9)
 		assert.strictEqual(api.shortfall, 0)

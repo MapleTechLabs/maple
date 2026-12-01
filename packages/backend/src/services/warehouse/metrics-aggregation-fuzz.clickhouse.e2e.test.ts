@@ -190,6 +190,7 @@ const deltasOf = (points: ReadonlyArray<Point>, fromMs: number): ReadonlyArray<P
 	const visible = Arr.filter(points, (p) => p.ms >= fromMs)
 	return Arr.map(visible, (p, i) => {
 		const prev = i === 0 ? p : visible[i - 1]
+		assert.isDefined(prev)
 		const restarted = p.startMs > prev.ms && p.startMs < p.ms
 		const delta = p.value < prev.value || restarted ? p.value : p.value - prev.value
 		return { ...p, value: delta }

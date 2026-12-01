@@ -12,9 +12,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_error_events_attrs_e2e")
-const ORG_ID = "org_error_events_attrs"
+const ORG_ID = OrgId.make("org_error_events_attrs")
 const SERVICE = "cf-worker"
 
 /**
