@@ -96,7 +96,7 @@ describe("ClerkRolesGateway", () => {
 				version: 3,
 				roles: [
 					{
-						id: "role_abcdefabcdef",
+						id: Schema.decodeSync(Policy.CustomRoleId)("role_abcdefabcdef"),
 						name: "On-call",
 						description: "",
 						permissions: [36],
@@ -142,7 +142,7 @@ describe("ClerkRolesGateway", () => {
 			const clerk = yield* ClerkRolesGateway
 			assert.deepStrictEqual(yield* clerk.memberships(ORG), [
 				{
-					userId: "user_jane",
+					userId: Schema.decodeSync(UserId)("user_jane"),
 					role: "org:custom",
 					metadata,
 					name: "Jane Doe",
@@ -151,7 +151,7 @@ describe("ClerkRolesGateway", () => {
 					hasImage: true,
 				},
 				{
-					userId: "user_john",
+					userId: Schema.decodeSync(UserId)("user_john"),
 					role: "org:member",
 					metadata: {},
 					name: "Doe",
