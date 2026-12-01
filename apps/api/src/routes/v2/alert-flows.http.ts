@@ -7,10 +7,10 @@ import {
 	type AlertFlowRunDocument,
 } from "@maple/domain/http"
 import type { V2AlertFlow, V2AlertFlowDeleteResponse, V2AlertFlowRun } from "@maple/domain/http/v2"
-import { MapleApiV2, paginateArray, timestamp } from "@maple/domain/http/v2"
+import { MapleApiV2, paginateArray, paginateOffsetQuery, timestamp } from "@maple/domain/http/v2"
 import { Array as Arr, Effect } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AlertFlowsService, MAX_RUNS_PER_PAGE } from "@maple/backend/services/alerts/AlertFlowsService"
+import { AlertFlowsService } from "@maple/backend/services/alerts/AlertFlowsService"
 
 export const toV2AlertFlow = (doc: AlertFlowDocument): V2AlertFlow => ({
 	id: doc.id,
@@ -163,9 +163,10 @@ export const HttpV2AlertFlowsLive = HttpApiBuilder.group(MapleApiV2, "alertFlows
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const runs = yield* flows.listRuns(tenant.orgId, params.id, MAX_RUNS_PER_PAGE)
-					const page = yield* paginateArray(Arr.map(runs, toV2AlertFlowRun), query)
-					return { object: "list" as const, ...page }
+					const page = yield* paginateOffsetQuery(query, (window) =>
+						flows.listRuns(tenant.orgId, params.id, window),
+					)
+					return { object: "list" as const, ...page, data: Arr.map(page.data, toV2AlertFlowRun) }
 				}),
 			)
 	}),
