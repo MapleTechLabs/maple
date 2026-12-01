@@ -196,30 +196,32 @@ const seedPublishedOperation = async (
 			},
 		],
 	}
-	await writeInitialIntent({
-		archiveDir,
-		operationId,
-		generationId,
-		signal: "traces",
-		rangeStart: "2026-06-01",
-		checkpointId,
-		dataDir,
-		scratchRoot,
-		pinId,
-		pinPurpose: `archive:${generationId}`,
-		scratchSubdir: `archive-${operationId}`,
-		baseActiveGenerationId: null,
-	})
+	await Effect.runPromise(
+		writeInitialIntent({
+			archiveDir,
+			operationId,
+			generationId,
+			signal: "traces",
+			rangeStart: "2026-06-01",
+			checkpointId,
+			dataDir,
+			scratchRoot,
+			pinId,
+			pinPurpose: `archive:${generationId}`,
+			scratchSubdir: `archive-${operationId}`,
+			baseActiveGenerationId: null,
+		}),
+	)
 	await promoteGeneration(archiveDir, "traces", "2026-06-01", generationId, exactManifest, building)
 	const finalManifestPath = generationManifestPath(archiveDir, "traces", "2026-06-01", generationId)
 	const manifestSha256 = createHash("sha256").update(readFileSync(finalManifestPath)).digest("hex")
-	await advancePhase(archiveDir, operationId, "manifest-written", manifestSha256)
-	await advancePhase(archiveDir, operationId, "promoted")
+	await Effect.runPromise(advancePhase(archiveDir, operationId, "manifest-written", manifestSha256))
+	await Effect.runPromise(advancePhase(archiveDir, operationId, "promoted"))
 	if (options.pointer) {
 		await selectActiveGeneration(archiveDir, "traces", "2026-06-01", generationId, null)
 	}
 	if (options.catalog) await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
-	if (phase !== "promoted") await advancePhase(archiveDir, operationId, phase)
+	if (phase !== "promoted") await Effect.runPromise(advancePhase(archiveDir, operationId, phase))
 	return {
 		archiveDir,
 		dataDir,
@@ -371,7 +373,7 @@ describe("archive generation promotion", () => {
 				}),
 				/below the required/,
 			)
-			strictEqual(listActiveOperationIds(archiveDir).length, 0)
+			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
 		})
 	})
 
@@ -411,21 +413,23 @@ describe("archive generation promotion", () => {
 			)
 			await preLock
 			await withMaintenanceLock(dataDir, randomUUID(), () =>
-				new RetiredDayAuthority(dataDir).commit({
-					rangeDate: "2026-06-01",
-					retiredAt: "2026-06-03T00:00:00.000Z",
-					signals: Arr.map(ARCHIVE_SIGNALS, (signal) => ({
-						signal: signal.name,
-						generationId: randomUUID(),
-						manifestSha256: Str.repeat(64)("a"),
-						archivedRowCount: 1,
-						contentDigest: "1:2:3:4",
-					})),
-				}),
+				Effect.runPromise(
+					new RetiredDayAuthority(dataDir).commit({
+						rangeDate: "2026-06-01",
+						retiredAt: "2026-06-03T00:00:00.000Z",
+						signals: Arr.map(ARCHIVE_SIGNALS, (signal) => ({
+							signal: signal.name,
+							generationId: randomUUID(),
+							manifestSha256: Str.repeat(64)("a"),
+							archivedRowCount: 1,
+							contentDigest: "1:2:3:4",
+						})),
+					}),
+				),
 			)
 			resumeCreate()
 			await rejects(creating, /permanently retired/)
-			strictEqual(listActiveOperationIds(archiveDir).length, 0)
+			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
 			strictEqual(existsSync(activePointerPath(archiveDir, "traces", "2026-06-01")), false)
 		})
 	})
@@ -640,25 +644,27 @@ describe("archive generation promotion", () => {
 					{ ...Arr.getUnsafe(baseManifest.shards, 0), bytes: shardBytes, sha256: shardSha256 },
 				],
 			}
-			await writeInitialIntent({
-				archiveDir,
-				operationId,
-				generationId,
-				signal: "traces",
-				rangeStart: "2026-06-01",
-				checkpointId,
-				dataDir,
-				scratchRoot,
-				pinId,
-				pinPurpose: `archive:${generationId}`,
-				scratchSubdir: `archive-${operationId}`,
-				baseActiveGenerationId: null,
-			})
+			await Effect.runPromise(
+				writeInitialIntent({
+					archiveDir,
+					operationId,
+					generationId,
+					signal: "traces",
+					rangeStart: "2026-06-01",
+					checkpointId,
+					dataDir,
+					scratchRoot,
+					pinId,
+					pinPurpose: `archive:${generationId}`,
+					scratchSubdir: `archive-${operationId}`,
+					baseActiveGenerationId: null,
+				}),
+			)
 			await promoteGeneration(archiveDir, "traces", "2026-06-01", generationId, exactManifest, building)
 			const finalManifestPath = generationManifestPath(archiveDir, "traces", "2026-06-01", generationId)
 			const manifestSha256 = createHash("sha256").update(readFileSync(finalManifestPath)).digest("hex")
-			await advancePhase(archiveDir, operationId, "manifest-written", manifestSha256)
-			await advancePhase(archiveDir, operationId, "promoted")
+			await Effect.runPromise(advancePhase(archiveDir, operationId, "manifest-written", manifestSha256))
+			await Effect.runPromise(advancePhase(archiveDir, operationId, "promoted"))
 			const pinPath = join(checkpointPinsRoot(dataDir), checkpointId, `${pinId}.json`)
 			mkdirSync(join(pinPath, ".."), { recursive: true })
 			writeFileSync(
@@ -694,20 +700,22 @@ describe("archive generation promotion", () => {
 			mkdirSync(scratchRoot, { recursive: true })
 			const operationId = randomUUID()
 			const generationId = randomUUID()
-			await writeInitialIntent({
-				archiveDir,
-				operationId,
-				generationId,
-				signal: "traces",
-				rangeStart: "2026-06-01",
-				checkpointId: randomUUID(),
-				dataDir,
-				scratchRoot,
-				pinId: randomUUID(),
-				pinPurpose: `archive:${generationId}`,
-				scratchSubdir: `archive-${operationId}`,
-				baseActiveGenerationId: null,
-			})
+			await Effect.runPromise(
+				writeInitialIntent({
+					archiveDir,
+					operationId,
+					generationId,
+					signal: "traces",
+					rangeStart: "2026-06-01",
+					checkpointId: randomUUID(),
+					dataDir,
+					scratchRoot,
+					pinId: randomUUID(),
+					pinPurpose: `archive:${generationId}`,
+					scratchSubdir: `archive-${operationId}`,
+					baseActiveGenerationId: null,
+				}),
+			)
 			const impossibleFinal = generationRoot(archiveDir, "traces", "2026-06-01", generationId)
 			mkdirSync(join(impossibleFinal, "shards"), { recursive: true })
 			await rejects(
@@ -732,7 +740,7 @@ describe("archive generation promotion", () => {
 			)
 			strictEqual(pointer.generationId, seeded.generationId)
 			Effect.runSync(assertCatalogExact(archiveDir, "traces"))
-			strictEqual(listActiveOperationIds(archiveDir).length, 0)
+			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
 		})
 	})
 

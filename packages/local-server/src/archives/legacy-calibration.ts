@@ -9,7 +9,7 @@ import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { assertCheckpointPinIdentity, checkpointPinsRoot, releaseCheckpointPin } from "../checkpoints"
 import { debugLog } from "../debug-log"
 import { ArchiveError } from "./errors"
-import { classifyArchivePathSyncOrThrow as classifyArchivePathSync } from "./paths"
+import { classifyArchivePathSync } from "./paths"
 
 /** The pin purpose every calibration run used (`archive-calibrate:<operation-id>`). */
 const PIN_PURPOSE_PREFIX = "archive-calibrate:"
@@ -37,7 +37,7 @@ const removeOwnedDirectory = (
 	path: string,
 	label: string,
 ): Effect.Effect<boolean, ArchiveError> =>
-	Effect.try({ try: () => classifyArchivePathSync(root, path, label), catch: archiveError }).pipe(
+	classifyArchivePathSync(root, path, label).pipe(
 		Effect.flatMap((topology) =>
 			topology === "real-directory"
 				? Effect.tryPromise({
