@@ -6,7 +6,6 @@ import { Cause, Duration, Effect, Exit, Schema, Array as Arr, String as Str, Dat
 import { TestClock } from "effect/testing"
 import { projectAlertLifecycleEvent } from "@maple/alerting-core"
 import { AlertRuleUpsertRequest, OrgId, UserId } from "@maple/domain/http"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { interleaveAlertRulesByOrg } from "./AlertsService"
 import {
 	cleanupTestDbs,
@@ -33,6 +32,7 @@ import {
 	makeUuidSequence,
 	alertServices,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries } from "./alerts-warehouse-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -261,14 +261,7 @@ describe("AlertsService", () => {
 				beforeQuery = Effect.void
 				return Effect.andThen(hook, effect)
 			})
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (...args) => hooked(base.sqlQuery(...args)),
-			rawSqlQuery: (...args) => hooked(base.rawSqlQuery(...args)),
-			compiledQuery: (...args) => hooked(base.compiledQuery(...args)),
-			compiledQueryWithCapabilities: (...args) => hooked(base.compiledQueryWithCapabilities(...args)),
-			compiledQueryFirst: (...args) => hooked(base.compiledQueryFirst(...args)),
-		}
+		const stub = aroundWarehouseQueries(base, (_call, effect) => hooked(effect))
 		const requests: Array<string> = []
 		const fetchImpl = (async (input: RequestInfo | URL) => {
 			requests.push(String(input instanceof Request ? input.url : input))
@@ -1283,8 +1276,11 @@ describe("AlertsService", () => {
 						signalType: rule.signalType,
 						comparator: rule.comparator,
 						thresholds: [
-							rule.thresholds[0],
-							{ ...rule.thresholds[1], destinationIds: [warnHook.id] },
+							Option.getOrThrow(Arr.get(rule.thresholds, 0)),
+							{
+								...Option.getOrThrow(Arr.get(rule.thresholds, 1)),
+								destinationIds: [warnHook.id],
+							},
 						],
 						windowMinutes: rule.windowMinutes,
 						minimumSampleCount: rule.minimumSampleCount,

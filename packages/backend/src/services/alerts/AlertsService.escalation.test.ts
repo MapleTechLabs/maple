@@ -22,7 +22,8 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { applyEscalationPlan, planEscalationWork, selectEscalationWork } from "./alert-escalation-runs"
 import { EscalationChainsService } from "./EscalationChainsService"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -732,7 +733,7 @@ describe("escalation chains", () => {
 			const userId = asUserId("user_esc_silenced_renotify")
 			const team = yield* webhook(alerts, orgId, userId, "team")
 			const step = {
-				targets: [{ type: "destination" as const, destinationId: team.id }],
+				targets: [{ type: "destination", destinationId: team.id }] as const,
 				waitMinutes: 5,
 			}
 			const chain = yield* chains.create(

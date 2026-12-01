@@ -2,7 +2,7 @@ import type { AlertDestinationRow } from "@maple/db/tables"
 import { OrgId } from "@maple/primitives"
 import { AlertDestinationId } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import type { DispatchContext } from "../context"
 import type { RenderInput, SecretConfigOf } from "../Transport"
@@ -101,7 +101,7 @@ const SendMessageBody = Schema.Struct({
 const decodeSendMessageBody = Schema.decodeUnknownSync(Schema.fromJsonString(SendMessageBody))
 
 const render = (input: RenderInput<typeof config> = inputFor()) => {
-	const spec = telegramTransport.render(input, undefined)
+	const spec = telegramTransport.render(input)
 	return { spec, body: decodeSendMessageBody(spec.body) }
 }
 
@@ -234,7 +234,7 @@ describe("verifyTelegramCredentials", () => {
 		let index = 0
 		const fetchFn: typeof fetch = async (input) => {
 			calls.push(String(input instanceof Request ? input.url : input))
-			const next = responses[Math.min(index++, responses.length - 1)]
+			const next = Option.getOrThrow(Arr.get(responses, Math.min(index++, responses.length - 1)))
 			return new Response(JSON.stringify(next.body), {
 				status: next.status,
 				headers: { "content-type": "application/json" },

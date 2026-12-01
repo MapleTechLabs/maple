@@ -370,12 +370,7 @@ describe("audit detection notifications", () => {
 
 describe("buildDiscordEmbedsFromTemplate", () => {
 	it("maps title/body to the embed and color-codes by severity", () => {
-		const [embed] = buildDiscordEmbedsFromTemplate("T", "B", baseContext, LINK) as Array<{
-			title: string
-			description: string
-			color: number
-			url: string
-		}>
+		const embed = Option.getOrThrow(Arr.head(buildDiscordEmbedsFromTemplate("T", "B", baseContext, LINK)))
 		assert.strictEqual(embed.title, "T")
 		assert.strictEqual(embed.description, "B")
 		assert.strictEqual(embed.url, LINK)

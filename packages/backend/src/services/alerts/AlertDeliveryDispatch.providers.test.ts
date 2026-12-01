@@ -7,6 +7,7 @@ import type { DispatchContext } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryRaw } from "./delivery/dispatch"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./delivery/Transport"
+import { unusedLinear } from "./delivery/delivery-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -43,18 +44,6 @@ const dispatchDelivery = (
 /** Chat posts must not happen for these destinations. */
 const failingChatPost = () =>
 	Effect.fail(new AlertDeliveryError({ message: "unexpected postChatAlert", destinationType: "chat" }))
-
-/** These tests send to no Linear destination. */
-const unusedLinear: EffectTransportDeps["linear"] = {
-	request: () =>
-		Effect.fail(new AlertDeliveryError({ message: "unexpected Linear call", destinationType: "linear" })),
-	findThread: () =>
-		Effect.fail(new AlertDeliveryError({ message: "unexpected Linear call", destinationType: "linear" })),
-	saveThread: () =>
-		Effect.fail(new AlertDeliveryError({ message: "unexpected Linear call", destinationType: "linear" })),
-	features: () =>
-		Effect.fail(new AlertDeliveryError({ message: "unexpected Linear call", destinationType: "linear" })),
-}
 
 const DESTINATION_ID = Schema.decodeSync(AlertDestinationId)("7c6b5a49-3821-4e0f-9d8c-7b6a59483726")
 
