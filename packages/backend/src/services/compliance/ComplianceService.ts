@@ -2,6 +2,7 @@ import {
 	COMPLIANCE_COVERAGE_KEYS,
 	COMPLIANCE_FRAMEWORKS,
 	COVERAGE_LABELS,
+	READ_SOURCE_OF_COVERAGE,
 	type ComplianceCoverageKey,
 	type ComplianceFrameworkId,
 	type ComplianceReadSource,
@@ -74,7 +75,7 @@ import {
 export const COMPLIANCE_TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 /** Open findings listed per control; the count covers the rest. */
 export const FAILING_LISTED = 25
-/** Rows listed per source as evidence at most, most severe first; counts cover every row. */
+/** Rows listed per source as evidence at most, newest first; failing counts cover every row. */
 const SOURCE_ROWS_LIMIT = 2000
 
 /** A source's contribution, or none when it could not be read. */
@@ -115,9 +116,22 @@ export interface ComplianceServiceApi {
 	) => Effect.Effect<string, ComplianceDisabledError | CompliancePersistenceError>
 }
 
+/** A key whose source could not be read says so, instead of the advice to set it up. */
+const coverageLabel = (
+	key: ComplianceCoverageKey,
+	present: ReadonlySet<ComplianceCoverageKey>,
+	unavailable: ReadonlyArray<ComplianceReadSource>,
+): string =>
+	present.has(key)
+		? COVERAGE_LABELS[key].present
+		: unavailable.includes(READ_SOURCE_OF_COVERAGE[key])
+			? `Not checked: the ${READ_SOURCE_OF_COVERAGE[key]} source could not be read`
+			: COVERAGE_LABELS[key].missing
+
 const coverageRows = (
 	present: ReadonlySet<ComplianceCoverageKey>,
 	keys: ReadonlyArray<ComplianceCoverageKey>,
+	unavailable: ReadonlyArray<ComplianceReadSource>,
 ) =>
 	Arr.map(
 		keys,
@@ -125,7 +139,7 @@ const coverageRows = (
 			new ComplianceCoverage({
 				key,
 				present: present.has(key),
-				label: present.has(key) ? COVERAGE_LABELS[key].present : COVERAGE_LABELS[key].missing,
+				label: coverageLabel(key, present, unavailable),
 			}),
 	)
 
@@ -147,6 +161,7 @@ const frameworkSummary = (
 const controlResult = (
 	evaluation: ControlEvaluation,
 	present: ReadonlySet<ComplianceCoverageKey>,
+	unavailable: ReadonlyArray<ComplianceReadSource>,
 ): ComplianceControlResult =>
 	new ComplianceControlResult({
 		id: evaluation.control.id,
@@ -175,12 +190,12 @@ const controlResult = (
 				}),
 		),
 		coverage: [
-			...coverageRows(present, evaluation.coverage),
+			...coverageRows(present, evaluation.coverage, unavailable),
 			...Arr.map(
-				coverageRows(present, evaluation.supporting),
+				coverageRows(present, evaluation.supporting, unavailable),
 				(row) => new ComplianceCoverage({ ...row, supporting: true }),
 			),
-			...coverageRows(present, evaluation.missing),
+			...coverageRows(present, evaluation.missing, unavailable),
 		],
 		unavailable: evaluation.unavailable,
 	})
@@ -217,7 +232,9 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 							Effect.as({ name, result: Option.none<SourceRead>() }),
 						),
 					),
-					Effect.withSpan(`ComplianceService.read.${name}`),
+					Effect.withSpan("ComplianceService.readSource", {
+						attributes: { "maple.compliance.source": name },
+					}),
 				)
 
 			const exists = <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>) =>
@@ -325,6 +342,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 												failingDeviceCount: $.failingDeviceCount,
 											}))
 											.where(($) => [$.orgId.eq(orgId), $.failingDeviceCount.gt(0)])
+											.orderBy(($) => [[$.lastSeenAt, "desc"]])
 											.limit(SOURCE_ROWS_LIMIT),
 									),
 								),
@@ -604,7 +622,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					frameworks: Arr.map(COMPLIANCE_FRAMEWORKS, (framework) =>
 						frameworkSummary(framework.id, evaluateFramework(framework.id, signals)),
 					),
-					coverage: coverageRows(present, COMPLIANCE_COVERAGE_KEYS),
+					coverage: coverageRows(present, COMPLIANCE_COVERAGE_KEYS, unavailable),
 					unavailable,
 					cisEvidence: cisEvidenceOf(signals),
 					evaluatedAt,
@@ -621,7 +639,9 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 				const present = new Set(signals.coverage)
 				return new ComplianceControlsResponse({
 					framework: frameworkSummary(framework, evaluations),
-					controls: Arr.map(evaluations, (evaluation) => controlResult(evaluation, present)),
+					controls: Arr.map(evaluations, (evaluation) =>
+						controlResult(evaluation, present, unavailable),
+					),
 					unavailable,
 					cisEvidence: cisEvidenceOf(signals),
 					evaluatedAt,

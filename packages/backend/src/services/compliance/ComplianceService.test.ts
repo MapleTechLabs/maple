@@ -338,6 +338,17 @@ describe("ComplianceService", () => {
 				"sso_configured",
 				"alert_destinations",
 			])
+			const labelOf = (key: string) =>
+				Arr.findFirst(summary.coverage, (entry) => entry.key === key).pipe(
+					Option.map((entry) => entry.label),
+					Option.getOrUndefined,
+				)
+			// Telemetry could not be read: its keys say so instead of asking to set them up.
+			assert.strictEqual(
+				labelOf("runtime_telemetry"),
+				"Not checked: the telemetry source could not be read",
+			)
+			assert.notInclude(labelOf("audit_detections") ?? "", "Not checked")
 			const soc2 = summary.frameworks[0]
 			assert.strictEqual(
 				(soc2?.passing ?? 0) +
