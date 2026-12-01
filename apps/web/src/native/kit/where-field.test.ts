@@ -224,7 +224,7 @@ describe("where field scene", () => {
 			}),
 		))
 
-	it("Escape dismisses the list and its keyup does not reopen it; Enter then does nothing", () =>
+	it("Escape dismisses the list and its keyup does not reopen it; Enter then asks the owner to apply", () =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
@@ -248,10 +248,11 @@ describe("where field scene", () => {
 					.keydown(textarea, "Enter")
 					.expectDefaultPrevented()
 					.expectNone()
+					.emitted(WhereFieldEvents.PressedEnterWithoutList())
 			}),
 		))
 
-	it("Enter after blur leaves the text alone", () =>
+	it("Enter after blur leaves the text alone and asks the owner to apply", () =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
@@ -263,7 +264,7 @@ describe("where field scene", () => {
 					.toBeAbsent()
 					.keydown(textarea, "Enter")
 					.expectNone()
-					.check((current) => expect(current.emitted).toEqual([]))
+					.emitted(WhereFieldEvents.PressedEnterWithoutList())
 			}),
 		))
 

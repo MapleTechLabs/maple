@@ -5,7 +5,7 @@ import { button } from "@maple/views/ui/button"
 import * as LogsStreamView from "@maple/views/ui/logs/logs-stream-view"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import * as ToastView from "@maple/views/ui/toast-view"
-import { liveControls } from "../../page/logs/live-controls"
+import { liveControls } from "./live-controls"
 import { labShellView } from "../app-shell"
 import { Message, type Model, PIN_OPTIONS, type Toggle } from "./model"
 

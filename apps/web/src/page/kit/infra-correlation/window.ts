@@ -30,7 +30,7 @@ export const anchoredWindow = (anchor: string, spanDurationMs: number): Option.O
 }
 
 /** An unparseable anchor falls back to the last 30 minutes, snapped (it reads the clock). */
-const correlationWindow = (
+export const correlationWindow = (
 	anchor: string,
 	spanDurationMs: number,
 	timeZone: string,
