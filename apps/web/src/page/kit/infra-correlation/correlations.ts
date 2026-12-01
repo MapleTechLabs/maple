@@ -40,12 +40,12 @@ export type InfraCorrelation =
 	| (InfraCorrelationBase & {
 			kind: "container"
 			/** Narrows the deep-link — container names collide across hosts. */
-			hostName?: string
+			hostName?: string | undefined
 			charts: ReadonlyArray<{ label: string; metric: ContainerInfraMetric }>
 	  })
 	| (InfraCorrelationBase & {
 			kind: "pod"
-			namespace?: string
+			namespace?: string | undefined
 			charts: ReadonlyArray<{ label: string; metric: PodInfraMetric }>
 	  })
 	| (InfraCorrelationBase & {
@@ -130,25 +130,23 @@ export function getActiveInfraCorrelations(
 		Arr.findFirst(CONTAINER_RUNTIME_KEYS, (key) => Option.fromUndefinedOr(attr(resourceAttributes, key))),
 	)
 	if (containerName && !podName && (containerRuntime === undefined || containerRuntime === "docker")) {
-		const hostName = attr(resourceAttributes, HOST_NAME_KEY)
 		out.push({
 			kind: "container",
 			title: "Container",
 			detectAttribute: CONTAINER_NAME_KEY,
 			identifier: containerName,
-			...(hostName === undefined ? undefined : { hostName }),
+			hostName: attr(resourceAttributes, HOST_NAME_KEY),
 			charts: CONTAINER_CHARTS,
 		})
 	}
 
 	if (podName) {
-		const namespace = attr(resourceAttributes, POD_NAMESPACE_KEY)
 		out.push({
 			kind: "pod",
 			title: "Pod",
 			detectAttribute: POD_NAME_KEY,
 			identifier: podName,
-			...(namespace === undefined ? undefined : { namespace }),
+			namespace: attr(resourceAttributes, POD_NAMESPACE_KEY),
 			charts: POD_CHARTS,
 		})
 	}
