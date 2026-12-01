@@ -22,7 +22,7 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as 
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import type { MisconfigurationResult, SecretResult } from "./reports"
+import type { MisconfigurationResult, SecretResult } from "@maple/domain/repo-scan-reports"
 
 export class RepoScanPersistenceError extends Schema.TaggedError<RepoScanPersistenceError>()(
 	"@maple/repo-scan/RepoScanPersistenceError",

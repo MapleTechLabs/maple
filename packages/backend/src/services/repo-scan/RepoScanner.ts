@@ -40,7 +40,7 @@ import {
 	parseMisconfigurationReport,
 	parseSecretReport,
 	TRIVY_SCRIPT,
-} from "./reports"
+} from "@maple/domain/repo-scan-reports"
 import { RepoScanStore } from "./RepoScanStore"
 
 // Scans a repository's tracked branch head in the repository sandbox: gitleaks over the history

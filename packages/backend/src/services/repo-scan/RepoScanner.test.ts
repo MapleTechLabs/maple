@@ -19,9 +19,7 @@ import {
 	type ReportOptions,
 	type SandboxCommandResult,
 } from "@maple/backend/services/sandbox/RepoSandboxService"
-import gitleaksReport from "./__fixtures__/gitleaks-report.json" with { type: "json" }
-import trivyReport from "./__fixtures__/trivy-report.json" with { type: "json" }
-import { GITLEAKS_SCRIPT, TRIVY_SCRIPT } from "./reports"
+import { GITLEAKS_SCRIPT, TRIVY_SCRIPT } from "@maple/domain/repo-scan-reports"
 import { MAX_CHECKOUT_WAITS, RepoScanHeads, RepoScanner, RepoScanSinkLive } from "./RepoScanner"
 import { RepoScanStore } from "./RepoScanStore"
 
@@ -82,8 +80,40 @@ const ok = (stdout: string): SandboxCommandResult => ({
 	truncated: false,
 })
 
-const secretOutput = (mode: "full" | "incremental") => ok(`${mode}\n${JSON.stringify(gitleaksReport)}`)
-const trivyOutput = ok(JSON.stringify(trivyReport))
+// Shaped like the real reports (`packages/domain/fixtures/repo-scan-*.json`), cut to what the scanner reads.
+const secretRow = (rule: string, line: number) => ({
+	RuleID: rule,
+	Description: "Identified a pattern that may indicate AWS credentials",
+	StartLine: line,
+	EndLine: line,
+	File: "config.ini",
+	Commit: "1a8482839377fe69328e9d260bb288eb33c63267",
+	Date: "2026-12-01T18:10:32Z",
+	Fingerprint: `1a8482839377fe69328e9d260bb288eb33c63267:config.ini:${rule}:${line}`,
+})
+const secretOutput = (mode: "full" | "incremental") =>
+	ok(`${mode}\n${JSON.stringify([secretRow("aws-access-token", 1), secretRow("generic-api-key", 2)])}`)
+const misconfiguration = (id: string, resource: string) => ({
+	ID: id,
+	Title: id,
+	Severity: "HIGH",
+	Status: "FAIL",
+	CauseMetadata: { Resource: resource, StartLine: 7, EndLine: 7 },
+})
+const trivyOutput = ok(
+	JSON.stringify({
+		Results: [
+			{
+				Target: "infra/main.tf",
+				Type: "terraform",
+				Misconfigurations: [
+					misconfiguration("AWS-0086", "aws_s3_bucket_public_access_block.assets"),
+					misconfiguration("AWS-0087", "aws_s3_bucket_public_access_block.assets"),
+				],
+			},
+		],
+	}),
+)
 
 interface Harness {
 	/** The ref each report call asked for and the arguments after the script. */
@@ -163,7 +193,7 @@ describe("RepoScanner", () => {
 			assert.strictEqual(first.scan.secretMode, "full")
 			assert.strictEqual(first.scan.secretBaseSha, null)
 			assert.strictEqual(first.scan.secretCount, 2)
-			assert.strictEqual(first.scan.misconfigurationCount, 8)
+			assert.strictEqual(first.scan.misconfigurationCount, 2)
 			assert.deepStrictEqual(
 				Arr.map(h.calls, (call) => [
 					call.script === GITLEAKS_SCRIPT ? "gitleaks" : "trivy",
@@ -186,7 +216,7 @@ describe("RepoScanner", () => {
 			assert.strictEqual(second.scan.secretBaseSha, sha("a"))
 			assert.strictEqual(h.calls[2]?.args[0], sha("a"))
 			assert.strictEqual((yield* findingsOf("secret")).length, 2)
-			assert.strictEqual((yield* findingsOf("misconfiguration")).length, 8)
+			assert.strictEqual((yield* findingsOf("misconfiguration")).length, 2)
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 

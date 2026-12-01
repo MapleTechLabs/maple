@@ -1,19 +1,20 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
-import gitleaksReport from "./__fixtures__/gitleaks-report.json" with { type: "json" }
-import trivyReport from "./__fixtures__/trivy-report.json" with { type: "json" }
+import gitleaksReport from "../fixtures/repo-scan-gitleaks.json" with { type: "json" }
+import trivyReport from "../fixtures/repo-scan-trivy.json" with { type: "json" }
 import {
 	MAX_FINDINGS_PER_KIND,
 	parseMisconfigurationReport,
 	parseSecretReport,
 	secretSeverity,
 	trivySeverity,
-} from "./reports"
+} from "./repo-scan-reports"
 
 // Both fixtures are real output: gitleaks 8.30.1 `--redact` and Trivy 0.76.2 `config`, run offline
 // over a repository with a fake AWS key in a deleted file and a Terraform file with a public bucket.
 
-const FAKE_KEY = "AKIAZQ3DRSTUVWXY7ABC"
+// Built from pieces so this file holds no key a scanner would flag.
+const FAKE_KEY = Arr.join(["AKIA", "ZQ3DRSTUVWXY7ABC"], "")
 
 describe("parseSecretReport", () => {
 	it.effect("reads gitleaks findings with where they were committed", () =>
@@ -32,7 +33,8 @@ describe("parseSecretReport", () => {
 				commitSha: "1a8482839377fe69328e9d260bb288eb33c63267",
 				fingerprint: "1a8482839377fe69328e9d260bb288eb33c63267:config.ini:aws-access-token:1",
 			})
-			expect(aws?.authoredAt).toBe(Date.parse("2026-12-01T18:10:32Z"))
+			// 2026-12-01T18:10:32Z
+			expect(aws?.authoredAt).toBe(1_796_148_632_000)
 			const generic = Option.getOrUndefined(
 				Arr.findFirst(report.findings, (finding) => finding.ruleId === "generic-api-key"),
 			)

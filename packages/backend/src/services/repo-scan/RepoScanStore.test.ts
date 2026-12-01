@@ -4,7 +4,7 @@ import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import type { MisconfigurationResult, SecretResult } from "./reports"
+import type { MisconfigurationResult, SecretResult } from "@maple/domain/repo-scan-reports"
 import { RepoScanStore, type RepoScanStoreApi } from "./RepoScanStore"
 
 const trackedDbs: TestDb[] = []

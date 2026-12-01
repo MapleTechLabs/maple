@@ -1,13 +1,13 @@
 /**
  * The two scanner commands the repository sandbox runs, and the parsers for what they print.
  *
+ * Shared by the api's scanner and the sandbox image check (`apps/sandbox/scripts/verify-image.ts`).
  * Both run through `RepoSandboxService.report`, so they inherit the sandbox's posture: the
  * unprivileged account, a read-only checkout, no network. Every value reaches the shell as a
  * positional argument, never inside the script.
  */
-import type { RepoScanSecretMode, RepoScanSeverity } from "@maple/domain/repo-scan"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
-import { timestampMs } from "@maple/backend/platform/time"
+import type { RepoScanSecretMode, RepoScanSeverity } from "./repo-scan"
+import { Array as Arr, DateTime, Effect, Option, Schema, String as Str } from "effect"
 
 export class RepoScanReportError extends Schema.TaggedError<RepoScanReportError>()(
 	"@maple/repo-scan/RepoScanReportError",
@@ -193,8 +193,8 @@ const nonEmpty = (value: string | undefined): string | null =>
 
 const parseTime = (value: string | undefined): number | null => {
 	if (value === undefined) return null
-	const ms = timestampMs(value)
-	return Number.isFinite(ms) ? ms : null
+	// gitleaks writes RFC 3339 with a zone (`2026-12-01T18:10:32Z`); anything else is dropped.
+	return Option.getOrNull(Option.map(DateTime.make(value), DateTime.toEpochMillis))
 }
 
 const reportError = (message: string) => (cause: unknown) => new RepoScanReportError({ message, cause })
