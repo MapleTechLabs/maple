@@ -165,6 +165,7 @@ describe("VcsSyncQueue routing", () => {
 			const queue = yield* VcsSyncQueue
 			yield* queue.sendBatch([installSyncJob(1), pushJob(1, 10), scan, connectSync])
 			yield* queue.send(scan)
+			yield* queue.send({ ...scan, kind: "repo-scan" })
 			yield* queue.send(pushJob(2, 10))
 			const kindsOn = (name: VcsQueueName) => {
 				const sent = Arr.filter(sentTo, (s) => s.queue === name)
@@ -175,6 +176,7 @@ describe("VcsSyncQueue routing", () => {
 				"installation-sync",
 				"dependency-scan",
 				"dependency-scan",
+				"repo-scan",
 			])
 		}).pipe(provideQueue(layer))
 	})

@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import { RepoScanService } from "@maple/backend/services/repo-scan/RepoScanService"
 
 /** The caller's tenant, once they hold `security:manage`. The rollout gate is the service's. */
-const scanTenant = Effect.tap(CurrentTenant.Context, (tenant) =>
+export const repoScanTenant = Effect.tap(CurrentTenant.Context, (tenant) =>
 	Policy.check(
 		tenant.permissions,
 		"security:manage",
@@ -19,16 +19,18 @@ export const HttpRepoScanLive = HttpApiBuilder.group(MapleInternalApi, "repoScan
 
 		return handlers
 			.handle("listRepositories", () =>
-				Effect.flatMap(scanTenant, (tenant) => scans.listRepositories(tenant.orgId)),
+				Effect.flatMap(repoScanTenant, (tenant) => scans.listRepositories(tenant.orgId)),
 			)
 			.handle("scanRepository", ({ params }) =>
-				Effect.flatMap(scanTenant, (tenant) => scans.requestScan(tenant.orgId, params.repositoryId)),
+				Effect.flatMap(repoScanTenant, (tenant) =>
+					scans.requestScan(tenant.orgId, params.repositoryId),
+				),
 			)
 			.handle("listFindings", ({ query }) =>
-				Effect.flatMap(scanTenant, (tenant) => scans.listFindings(tenant.orgId, query)),
+				Effect.flatMap(repoScanTenant, (tenant) => scans.listFindings(tenant.orgId, query)),
 			)
 			.handle("updateFinding", ({ params, payload }) =>
-				Effect.flatMap(scanTenant, (tenant) =>
+				Effect.flatMap(repoScanTenant, (tenant) =>
 					scans.updateFinding(tenant.orgId, tenant.userId, params.findingId, payload),
 				),
 			)
