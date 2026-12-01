@@ -47,6 +47,11 @@ export const chatDeliveryFailure = (error: ChatOutboundError): AlertDeliveryFail
 		cause: error,
 		...(error.status === undefined ? undefined : { providerStatus: error.status }),
 	}
+	// No reason given: the status decides.
+	if (error.reason === undefined)
+		return error.status === undefined
+			? new AlertDeliveryError(fields)
+			: failureForStatus(error.status, { ...fields, providerStatus: error.status })
 	switch (error.reason) {
 		case "auth":
 			return new AlertDeliveryAuthError(fields)
@@ -57,11 +62,6 @@ export const chatDeliveryFailure = (error: ChatOutboundError): AlertDeliveryFail
 		// Asked to slow down: retried even when the status reads like a refusal (a connector that reports a rate limit with a 400).
 		case "rate_limited":
 			return new AlertDeliveryError(fields)
-		// No reason given (or one this build does not know): the status decides.
-		default:
-			return error.status === undefined
-				? new AlertDeliveryError(fields)
-				: failureForStatus(error.status, { ...fields, providerStatus: error.status })
 	}
 }
 
