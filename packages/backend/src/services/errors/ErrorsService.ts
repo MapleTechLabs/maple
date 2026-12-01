@@ -506,8 +506,8 @@ const make: Effect.Effect<
 			}
 
 			const updated = yield* applyTransition(orgId, actorId, current, toState, {
-				...(opts?.note === undefined ? {} : { note: opts.note }),
-				...(snoozeUntilMs === undefined ? {} : { snoozeUntilMs }),
+				...(opts?.note === undefined ? undefined : { note: opts.note }),
+				...(snoozeUntilMs === undefined ? undefined : { snoozeUntilMs }),
 				timestamp,
 			})
 

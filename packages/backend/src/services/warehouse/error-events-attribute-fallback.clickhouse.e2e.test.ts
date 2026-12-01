@@ -348,7 +348,9 @@ describe.skipIf(!clickhouseE2eEnabled)("error_events attribute fallback (ClickHo
 				),
 			)
 			assert.isDefined(view)
-			return view.slice(view.indexOf(" AS\n") + 4)
+			const selectAt = Str.indexOf(" AS\n")(view)
+			assert(Option.isSome(selectAt))
+			return Str.slice(selectAt.value + 4)(view)
 		}
 		const previousRows = await readErrorEvents(`(${frozenSelect(20)})`)
 		const fallbackRows = await readErrorEvents(`(${frozenSelect(30)})`)

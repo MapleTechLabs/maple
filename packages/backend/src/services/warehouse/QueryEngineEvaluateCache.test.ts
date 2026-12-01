@@ -6,7 +6,6 @@ import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recordin
 import { OrgId, UserId } from "@maple/domain"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { type QueryEngineEvaluateRequest } from "@maple/domain/query-engine"
-import type { CompiledQuery } from "@maple/query-engine/ch"
 import {
 	makeQueryEngineEvaluate,
 	makeQueryEngineEvaluateSeries,

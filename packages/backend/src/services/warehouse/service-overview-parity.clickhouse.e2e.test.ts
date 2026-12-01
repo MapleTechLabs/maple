@@ -242,7 +242,7 @@ const splicedSql = (bucketSeconds: number, groupByService: boolean): string =>
 			needsSampling: true,
 			rootOnly: true,
 			bucketSeconds,
-			...(groupByService ? { groupBy: ["service"] } : {}),
+			...(groupByService ? { groupBy: ["service"] } : undefined),
 		}),
 		{ ...window, bucketSeconds },
 	).sql

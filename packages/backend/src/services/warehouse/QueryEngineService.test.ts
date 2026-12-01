@@ -215,7 +215,7 @@ describe("makeQueryEngineExecute", () => {
 					sqlQuery: (_tenant, sql, options) => {
 						calls.push({ context: options?.context, profile: options?.profile, sql })
 						return Effect.succeed(
-							sql.includes("AS bucket")
+							Str.includes("AS bucket")(sql)
 								? [
 										{
 											bucket: "2026-01-01 00:00:00",
@@ -415,10 +415,10 @@ describe("makeQueryEngineExecute", () => {
 		const stub = makeTinybirdStub({
 			sqlQuery: (_tenant, sql) => {
 				queries.push(sql)
-				return sql.includes("trace_facets_hourly")
+				return Str.includes("trace_facets_hourly")(sql)
 					? Effect.fail(failRollup() as WarehouseConfigError)
 					: Effect.succeed(
-							sql.includes("facetType")
+							Str.includes("facetType")(sql)
 								? [{ name: "api", count: 3, facetType: "service" }]
 								: [
 										{

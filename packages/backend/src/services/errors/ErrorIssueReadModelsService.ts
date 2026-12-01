@@ -377,7 +377,7 @@ const make: Effect.Effect<
 				: scanEndMs - ENV_FINGERPRINT_DEFAULT_WINDOW_MS
 			const compiled = CH.compile(
 				CH.errorFingerprintsQuery({
-					...(opts.service ? { services: [opts.service] } : {}),
+					...(opts.service ? { services: [opts.service] } : undefined),
 					deploymentEnvs: [deploymentEnv],
 					// One extra row tells a full set from a truncated one.
 					limit: ENV_FINGERPRINT_LIMIT + 1,

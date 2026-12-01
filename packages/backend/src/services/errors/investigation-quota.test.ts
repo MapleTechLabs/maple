@@ -31,7 +31,7 @@ const verdict = (input: {
 		limits: input.limits,
 		passCount: input.passCount,
 		nowMs: NOW,
-		...(input.severity === undefined ? {} : { severity: input.severity }),
+		...(input.severity === undefined ? undefined : { severity: input.severity }),
 	})
 
 const reserved = (input: {

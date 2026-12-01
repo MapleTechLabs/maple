@@ -59,7 +59,6 @@ import {
 	OrgClickHouseSettings,
 	OrgIngestKeys,
 } from "@maple/db/tables"
-import type { CompiledQuery } from "@maple/query-engine/ch"
 import {
 	EdgeCacheService,
 	makeEdgeCacheService,
@@ -70,10 +69,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import type {
-	SqlQueryOptions,
-	WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
+import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
@@ -2723,10 +2719,13 @@ describe("ErrorsService.runTick", () => {
 				Arr.map(survivorIncidents, (incident) => incident.status),
 				["open"],
 			)
-			assert.sameDeepMembers([...states], [
-				{ issueId: first, openIncidentId: null },
-				{ issueId: worked, openIncidentId: survivorIncidents[0]?.id ?? null },
-			])
+			assert.sameDeepMembers(
+				[...states],
+				[
+					{ issueId: first, openIncidentId: null },
+					{ issueId: worked, openIncidentId: survivorIncidents[0]?.id ?? null },
+				],
+			)
 		}).pipe(
 			Effect.provide(
 				makeErrorsLayer(
@@ -4019,7 +4018,7 @@ const makeIdleTickHarness = (
 		// would make the org active and scanned every tick.
 		layer: makeTickLayerOver(db, warehouse, {
 			edgeBackend,
-			...(opts.dispatcher === undefined ? {} : { dispatcher: opts.dispatcher }),
+			...(opts.dispatcher === undefined ? undefined : { dispatcher: opts.dispatcher }),
 			earlyPromotionsPerDay: 0,
 		}),
 		db,

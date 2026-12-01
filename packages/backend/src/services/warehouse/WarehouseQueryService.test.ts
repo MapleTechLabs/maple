@@ -59,7 +59,7 @@ import {
 	makeSwitchableDatabase,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-stub"
+import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-test-support"
 import type { RetentionOverrides } from "@maple/domain/retention"
 import { defined } from "../../testing/defined"
 

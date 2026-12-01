@@ -30,7 +30,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { CurrentDataScope } from "./data-scope"
-import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-stub"
+import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-test-support"
 
 // A caller limited to namespaces reads through an org token whose row filters keep every
 // datasource to them, or not at all. These drive the service with a recording driver and read the

@@ -57,7 +57,7 @@ const usage = (
 	org?: string,
 ): ReadonlyArray<Point> =>
 	Arr.map(["used", "free", "reserved"] as const, (state) => ({
-		...(org === undefined ? {} : { org }),
+		...(org === undefined ? undefined : { org }),
 		host,
 		metric: "system.filesystem.usage",
 		ms,

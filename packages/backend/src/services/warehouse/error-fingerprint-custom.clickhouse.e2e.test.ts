@@ -183,7 +183,7 @@ const mirroredSql = Arr.join(
 			exceptionType: row.type,
 			exceptionStacktrace: row.stacktrace,
 			statusMessage: row.message,
-			...(customFingerprint === undefined ? {} : { customFingerprint }),
+			...(customFingerprint === undefined ? undefined : { customFingerprint }),
 		})
 		return `SELECT ${quote(row.spanId)} AS SpanId, toString(cityHash64(${Arr.join(Arr.map([ORG_ID, row.service, ...inputs.hashInputs], quote), ", ")})) AS Hash, ${quote(inputs.topFrame)} AS TopFrame, ${quote(inputs.label)} AS ErrorLabel`
 	}),

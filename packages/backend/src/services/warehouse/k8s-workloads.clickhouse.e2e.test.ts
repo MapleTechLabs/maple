@@ -131,7 +131,7 @@ function restarts(
 			? baseAttrs
 			: { ...baseAttrs, "eks.amazonaws.com/compute-type": computeType }
 	return Arr.map(totals, (value, index) => ({
-		...(org === undefined ? {} : { org }),
+		...(org === undefined ? undefined : { org }),
 		metric: "k8s.container.restarts",
 		minutesBeforeEnd: 45 - index * 20,
 		value,

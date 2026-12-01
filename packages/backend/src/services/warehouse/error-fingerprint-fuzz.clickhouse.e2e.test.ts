@@ -372,7 +372,7 @@ const mirrorRow = (c: Case, spanId: string) => {
 		statusMessage: c.message,
 		messageFromEvent: messageFromEvent(c),
 		span: c.span,
-		...(customFingerprint === undefined ? {} : { customFingerprint }),
+		...(customFingerprint === undefined ? undefined : { customFingerprint }),
 	})
 	return JSON.stringify({
 		SpanId: spanId,
@@ -480,8 +480,10 @@ describe.skipIf(!clickhouseE2eEnabled)("error fingerprint differential fuzz (Cli
 			),
 		)
 		assert.isDefined(previousView)
+		const selectAt = Str.indexOf(" AS\n")(previousView)
+		assert(Option.isSome(selectAt))
 		const real = `SELECT DISTINCT e.FingerprintHash AS FingerprintHash, p.FingerprintHash AS PreviousFingerprintHash
-			FROM error_events AS e INNER JOIN (${previousView.slice(previousView.indexOf(" AS\n") + 4)}) AS p ON e.SpanId = p.SpanId
+			FROM error_events AS e INNER JOIN (${Str.slice(selectAt.value + 4)(previousView)}) AS p ON e.SpanId = p.SpanId
 			WHERE e.OrgId = '${ORG_ID}'`
 		unrealLineage = Number(
 			Str.trim(await clickhouseExec(`SELECT count() FROM (${actual} EXCEPT ${real})`, database)),
