@@ -448,6 +448,11 @@ export function registerBacktestAlertFlowTool(server: McpToolRegistrar) {
 					["Incidents the flow opens", output.incidentsOpened],
 					["Incidents the rules open alone", output.ruleIncidents],
 				]),
+				doc.heading("Nodes"),
+				doc.table(
+					["Node", "Runs"],
+					Arr.map(output.nodes, (node) => [node.nodeId, String(node.reached)]),
+				),
 				doc.heading("Edges"),
 				doc.table(
 					["From", "To", "Runs"],
