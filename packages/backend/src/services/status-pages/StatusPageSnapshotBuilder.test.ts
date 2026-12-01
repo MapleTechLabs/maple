@@ -1,3 +1,4 @@
+import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Array as Arr, DateTime } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -48,14 +49,20 @@ const baseInput = (overrides: Partial<SnapshotInput> = {}): SnapshotInput => ({
 		id: newPageId(),
 		name: "Acme",
 		slug: "acme",
+		orgKey: "acme1234",
 		description: null,
 		websiteUrl: null,
 		logoUrl: null,
+		logoDarkUrl: null,
+		faviconUrl: null,
+		supportUrl: null,
 		privacyUrl: null,
 		termsUrl: "https://acme.example/terms",
 		theme: DEFAULT_STATUS_PAGE_THEME,
 		showPoweredBy: true,
 		breakGlassTokenSha256: null,
+		visibility: "public",
+		passwordHash: null,
 		revision: 3,
 		customDomain: null,
 	},
@@ -301,7 +308,7 @@ describe("toSnapshot", () => {
 		assert.strictEqual(opened.incidents[0]?.openedByOverlayEntryId, "entry-1")
 		// An imported entry keeps its overlay id, so the feed does not show it twice after import.
 		assert.deepStrictEqual(
-			Arr.map(opened.incidents[0]?.updates, (u) => [u.id, u.overlayEntryId]),
+			Arr.map(at(opened.incidents, 0).updates, (u) => [u.id, u.overlayEntryId]),
 			[
 				["later", null],
 				["entry-1", "entry-1"],

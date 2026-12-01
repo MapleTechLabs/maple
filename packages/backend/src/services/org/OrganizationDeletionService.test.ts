@@ -1,3 +1,4 @@
+import { at } from "../../testing/indexed"
 import * as Policy from "@maple/domain/policy"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -270,7 +271,7 @@ describe("OrganizationDeletionService.delete", () => {
 
 			assert.isTrue(deleted.deleted)
 			// The caller is told which vendors may still hold access.
-			assert.sameMembers(deleted.incompleteTeardowns ?? [], ["linear", "supabase", "chat"])
+			assert.sameMembers([...(deleted.incompleteTeardowns ?? [])], ["linear", "supabase", "chat"])
 			assert.sameMembers(started, [...OFFBOARDED_PROVIDERS])
 			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
 			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
@@ -295,7 +296,8 @@ describe("OrganizationDeletionService.delete", () => {
 				provider === "linear" ? Effect.sync(() => void (teardowns.count += 1)) : Effect.void,
 		})
 		// The table the purge reaches last: renamed away, its delete fails after every other ran.
-		const last = Arr.lastNonEmpty(ORG_DELETE_REGISTRY.approvedOrgScoped).ddl.table.name
+		const scoped = ORG_DELETE_REGISTRY.approvedOrgScoped
+		const last = at(scoped, scoped.length - 1).ddl.table.name
 		const rename = (from: string, to: string) =>
 			Effect.promise(() => executeSql(testDb, `alter table "${from}" rename to "${to}"`))
 		return Effect.gen(function* () {

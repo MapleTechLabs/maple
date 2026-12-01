@@ -25,6 +25,7 @@ import {
 	UptimeCheckReport,
 	type UptimeMonitorConfig,
 	StoredUptimeMonitorConfig,
+	type UptimeStep,
 } from "@maple/domain/uptime"
 import { Env } from "@maple/backend/platform/Env"
 import { sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
@@ -1842,7 +1843,7 @@ describe("UptimeMonitorsService backing alert rule", () => {
 
 		it.effect("opens a multi-step row sealed as one header map per step", () => {
 			const testDb = createTestDb(trackedDbs)
-			const steps = [
+			const steps: ReadonlyArray<UptimeStep> = [
 				{
 					name: "Log in",
 					method: "POST" as const,

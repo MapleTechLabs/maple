@@ -1,3 +1,4 @@
+import { at } from "../../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { Array as Arr, ConfigProvider, Effect, Exit, Layer, Option, Schema, String as Str } from "effect"
@@ -604,17 +605,20 @@ describe("EnterpriseSsoService", () => {
 					assert.isFalse(doc.scimEntitled)
 					assert.strictEqual(doc.connection?.enforced, true)
 
-					for (const write of [
-						sso.addDomain(ORG, ADMIN, "acme.io"),
-						sso.createDirectory(ORG),
-						sso.setEnforcement(ORG, true),
-					]) {
-						const error = yield* write.pipe(Effect.flip)
-						assert.strictEqual(
-							error._tag,
-							"@maple/http/enterprise-sso/EnterpriseSsoNotEntitledError",
-						)
-					}
+					yield* Effect.forEach(
+						[
+							Effect.asVoid(sso.addDomain(ORG, ADMIN, "acme.io")),
+							Effect.asVoid(sso.createDirectory(ORG)),
+							Effect.asVoid(sso.setEnforcement(ORG, true)),
+						],
+						(write) =>
+							Effect.map(Effect.flip(write), (error) =>
+								assert.strictEqual(
+									error._tag,
+									"@maple/http/enterprise-sso/EnterpriseSsoNotEntitledError",
+								),
+							),
+					)
 					const relaxed = yield* sso.setEnforcement(ORG, false)
 					assert.strictEqual(relaxed.connection?.enforced, false)
 				}),
@@ -814,7 +818,7 @@ describe("EnterpriseSsoService", () => {
 				yield* sso.createConnection(ORG, ADMIN, samlRequest(["acme.com"]))
 				// Another org's connection serves the user's second address.
 				world.clerk.connections.set("ent_partner", {
-					...[...world.clerk.connections.values()][0],
+					...at([...world.clerk.connections.values()], 0),
 					id: "ent_partner",
 					organizationId: OTHER_ORG,
 					domains: ["partner.io"],
@@ -945,7 +949,7 @@ describe("EnterpriseSsoService", () => {
 				// Another org added the user while they were only on its domain; both now serve them.
 				world.clerk.bypass.push("user_dual")
 				world.clerk.connections.set("ent_partner", {
-					...[...world.clerk.connections.values()][0],
+					...at([...world.clerk.connections.values()], 0),
 					id: "ent_partner",
 					organizationId: OTHER_ORG,
 					domains: ["partner.io"],
@@ -1520,7 +1524,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
 				const record = added.domains[0]
 				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
@@ -1557,7 +1561,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				// Added in the Domains tab, e.g. for automatic invitations.
 				world.clerk.orgDomains.set("dmn_enrollment", { orgId: ORG, name: "acme.com" })
 				const verified = yield* verifiedDomain(world.dns, "acme.com")
@@ -1588,7 +1592,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				yield* verifiedDomain(world.dns, "acme.com")
 				// While this removal waits on the provider, another one finishes and the domain is
 				// added and verified again.
@@ -1617,7 +1621,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				yield* verifiedDomain(world.dns, "acme.com")
 				const [id, record] = [...world.clerk.orgDomains][0] ?? ["", { orgId: "", name: "" }]
 				// While this removal deletes the record, another removal sees it already gone, and the
@@ -1656,7 +1660,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
 				const record = added.domains[0]
 				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
@@ -1698,7 +1702,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
 				const record = added.domains[0]
 				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
@@ -1725,7 +1729,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
 				const record = added.domains[0]
 				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
@@ -1756,7 +1760,7 @@ describe("EnterpriseSsoService", () => {
 			world,
 			Effect.gen(function* () {
 				const sso = yield* EnterpriseSsoService
-				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
 				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
 				const record = added.domains[0]
 				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])

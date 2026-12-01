@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
@@ -13,6 +14,7 @@ import {
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "./AuthService"
 import { matchesMcpOAuthRedirectUri, McpOAuthService, validateMcpOAuthRedirectUri } from "./McpOAuthService"
+import { at } from "../../testing/indexed"
 
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
@@ -47,7 +49,7 @@ const verifier = "maple-mcp-oauth-verifier-that-is-long-enough-1234567890"
 const challenge = createHash("sha256").update(verifier).digest("base64url")
 
 /** Register → authorize → approve → exchange, the shortest path to a live grant. */
-const issueGrant = Effect.fnUntraced(function* (oauth: McpOAuthService, clientName: string) {
+const issueGrant = Effect.fnUntraced(function* (oauth: McpOAuthService["Service"], clientName: string) {
 	const client = yield* oauth.register({ clientName, redirectUris: [redirectUri] }, "127.0.0.1")
 	const started = yield* oauth.startAuthorization(
 		{
@@ -66,6 +68,7 @@ const issueGrant = Effect.fnUntraced(function* (oauth: McpOAuthService, clientNa
 		orgId,
 		userId,
 		roles: [memberRole],
+		permissions: Policy.grantsOf([memberRole]),
 		userEmail: null,
 	})
 	const tokens = yield* oauth.exchangeAuthorizationCode(
@@ -185,6 +188,7 @@ describe("McpOAuthService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: "member@example.com",
 			})
 			const callback = new URL(approved.redirectUri)
@@ -271,6 +275,7 @@ describe("McpOAuthService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			const first = yield* oauth.exchangeAuthorizationCode(
@@ -355,7 +360,13 @@ describe("McpOAuthService", () => {
 					"127.0.0.1",
 				)
 				const approvedRequest = new URL((yield* authorize).consentUrl).searchParams.get("request_id")!
-				yield* oauth.approve(approvedRequest, { orgId, userId, roles: [memberRole], userEmail: null })
+				yield* oauth.approve(approvedRequest, {
+					orgId,
+					userId,
+					roles: [memberRole],
+					permissions: Policy.grantsOf([memberRole]),
+					userEmail: null,
+				})
 
 				const plantedCode = "attacker-chosen-authorization-code"
 				yield* Effect.promise(() =>
@@ -393,7 +404,13 @@ describe("McpOAuthService", () => {
 					),
 				)
 				const approval = yield* oauth
-					.approve(pendingRequest, { orgId, userId, roles: [memberRole], userEmail: null })
+					.approve(pendingRequest, {
+						orgId,
+						userId,
+						roles: [memberRole],
+						permissions: Policy.grantsOf([memberRole]),
+						userEmail: null,
+					})
 					.pipe(Effect.flip)
 				expect(approval._tag).toBe("@maple/http/errors/McpOAuthAuthorizationNotFoundError")
 			}).pipe(Effect.provide(makeLayer(db)))
@@ -534,8 +551,8 @@ describe("McpOAuthService", () => {
 					"select family_expires_at from mcp_oauth_refresh_tokens order by created_at desc limit 1",
 				),
 			)
-			expect(DateTime.toEpochMillis(DateTime.makeUnsafe(after.rows[0].family_expires_at))).toBe(
-				DateTime.toEpochMillis(DateTime.makeUnsafe(before.rows[0].family_expires_at)),
+			expect(DateTime.toEpochMillis(DateTime.makeUnsafe(at(after.rows, 0).family_expires_at))).toBe(
+				DateTime.toEpochMillis(DateTime.makeUnsafe(at(before.rows, 0).family_expires_at)),
 			)
 		}).pipe(Effect.provide(makeLayer(db)))
 	})
@@ -569,7 +586,13 @@ describe("McpOAuthService", () => {
 			expect(callback.searchParams.get("state")).toBe("denial-state")
 			expect((yield* oauth.inspect(requestId)).status).toBe("denied")
 			const conflict = yield* oauth
-				.approve(requestId, { orgId, userId, roles: [memberRole], userEmail: null })
+				.approve(requestId, {
+					orgId,
+					userId,
+					roles: [memberRole],
+					permissions: Policy.grantsOf([memberRole]),
+					userEmail: null,
+				})
 				.pipe(Effect.flip)
 			expect(conflict._tag).toBe("@maple/http/errors/McpOAuthAuthorizationConflictError")
 		}).pipe(Effect.provide(makeLayer(db)))

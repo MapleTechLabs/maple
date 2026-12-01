@@ -19,17 +19,19 @@ const dropDebug: IngestRuleSpec = {
 	conditions: [{ field: "severity", op: "lt", value: "info" }],
 	action: { _tag: "drop", keepPercent: 0 },
 }
+const emailRedaction: Extract<IngestRuleSpec["action"], { readonly _tag: "redact" }> = {
+	_tag: "redact",
+	keys: [],
+	detectors: ["email"],
+	patterns: [],
+	scopes: ["attributes"],
+	method: "mask",
+}
+
 const maskEmails: IngestRuleSpec = {
 	signals: ["logs", "traces"],
 	conditions: [],
-	action: {
-		_tag: "redact",
-		keys: [],
-		detectors: ["email"],
-		patterns: [],
-		scopes: ["attributes"],
-		method: "mask",
-	},
+	action: emailRedaction,
 }
 
 describe("IngestRuleService", () => {
@@ -174,7 +176,7 @@ describe("IngestRuleService", () => {
 		const patterns = (count: number): IngestRuleSpec => ({
 			...maskEmails,
 			action: {
-				...maskEmails.action,
+				...emailRedaction,
 				detectors: [],
 				patterns: Array.from({ length: count }, () => "\\d{170}"),
 			},

@@ -122,6 +122,7 @@ describe("CliDeviceAuthService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: "member@example.com",
 			})
 			const [first, second] = yield* Effect.all(

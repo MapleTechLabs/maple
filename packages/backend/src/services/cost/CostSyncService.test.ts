@@ -211,7 +211,7 @@ const harness = (options: FakeProviderOptions = {}) => {
 							),
 							...(options.strayDays ?? []),
 						],
-						(day) => Arr.replicate(pullRow(day), options.rowsOn?.[day] ?? 1),
+						(day: string) => Arr.replicate(pullRow(day), options.rowsOn?.[day] ?? 1),
 					),
 					requests: REQUESTS_PER_PULL,
 				}
@@ -423,7 +423,7 @@ const harness = (options: FakeProviderOptions = {}) => {
 		),
 	)
 	const writtenRows = () => Arr.flatten(writes)
-	const windows = () => Arr.map(pulls, (pull) => [pull.startDay, pull.endDay])
+	const windows = () => Arr.map(pulls, (pull) => [pull.startDay, pull.endDay] as const)
 	return {
 		layer,
 		pulls,
@@ -570,7 +570,10 @@ describe("CostSyncService sources of a pasted credential", () => {
 					[state?.watermark, state?.backfill, state?.error],
 					["2026-11-10", "2025-12-01", null],
 				)
-				assert.deepStrictEqual(Arr.last(h.windows()), Option.some(["2025-12-01", "2025-12-31"]))
+				assert.deepStrictEqual(
+					Arr.last(h.windows()),
+					Option.some(["2025-12-01", "2025-12-31"] as const),
+				)
 				assert.isTrue(Arr.every(h.windows(), ([startDay]) => startDay >= "2025-12-01"))
 			}).pipe(Effect.provide(h.layer))
 		},
@@ -837,7 +840,7 @@ describe("CostSyncService PlanetScale sources", () => {
 				[state?.watermark, state?.backfill, state?.error],
 				["2026-11-11", "2025-11-01", null],
 			)
-			assert.deepStrictEqual(Arr.last(h.windows()), Option.some(["2025-11-01", "2025-11-30"]))
+			assert.deepStrictEqual(Arr.last(h.windows()), Option.some(["2025-11-01", "2025-11-30"] as const))
 			assert.isTrue(Arr.every(h.windows(), ([startDay]) => startDay >= "2025-11-01"))
 		}).pipe(Effect.provide(h.layer))
 	})
@@ -1427,6 +1430,7 @@ describe("CostSyncService failures", () => {
 				[NOW - 24 * HOUR_MS, CONNECTION_C],
 			)
 			const before = yield* h.sourceStateOf("org_a", CONNECTION_C)
+			assert.isDefined(before)
 			const pullsBefore = h.pulls.length
 			// While the first two are pulled, an overlapping tick fails the third and holds it.
 			yield* h.holdDuringPulls(CONNECTION_C)

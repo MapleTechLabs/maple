@@ -305,7 +305,7 @@ describe("SecretResealService", () => {
 			const ring = yield* keyring(1)
 			// How writers sealed this column before it named a destination.
 			const v2Slot = { name: clickHousePasswordSlot.name, binding: clickHousePasswordSlot.binding }
-			const v2 = yield* sealSecret(ring, v2Slot, { orgId: "org_a" }, "ch-pass", fail)
+			const v2 = yield* sealSecret(ring, v2Slot, { orgId: "org_a", chUrl: CH_URL }, "ch-pass", fail)
 			yield* seedClickHouseSettings(testDb, "org_a", v2)
 
 			assert.deepStrictEqual(yield* sweep(testDb, 1), { resealed: 0, failed: 1, remaining: 1 })
