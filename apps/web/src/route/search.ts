@@ -1197,6 +1197,12 @@ export const SecurityAllFindingsSearch = Schema.Struct({
 })
 export type SecurityAllFindingsSearch = typeof SecurityAllFindingsSearch.Type
 
+/** The Compliance page's framework; absent or unknown shows SOC 2. */
+export const SecurityComplianceSearch = Schema.Struct({
+	framework: Schema.optional(Schema.Literals(["soc2", "iso27001", "cis_aws"])),
+})
+export type SecurityComplianceSearch = typeof SecurityComplianceSearch.Type
+
 export const SecurityDependenciesSearch = Schema.Struct({
 	repo: StringParam,
 	/** The repositories or advisories table; absent shows the matrix, or a repository's upgrade plan. */
