@@ -4477,7 +4477,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									)
 								: null
 
-						// `alert_incidents_open_group_idx` allows one open incident per
+						// `alert_incidents_rule_open_group_idx` allows one open incident per
 						// (org, rule, group). `writeUnderClaim` stops a tick whose claim
 						// expired; this is the backstop for the tick that re-claimed it,
 						// whose tick-head prefetch can predate the open. The loser lands
