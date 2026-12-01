@@ -65,7 +65,8 @@ const fieldShell = (
 		name: string
 		label: string | ReadonlyArray<Html | string>
 		description?: string | ReadonlyArray<Html | string>
-		error?: string
+		/** The field's validation message, undefined while it is valid. */
+		error?: string | undefined
 		isFilled: boolean
 	}>,
 	control: (ids: Field.FieldIds, state: ReturnType<typeof Field.stateOf>) => Html,

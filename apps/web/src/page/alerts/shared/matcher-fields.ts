@@ -92,7 +92,8 @@ export type DialogTextFieldOptions<M> = Readonly<{
 	type?: string
 	description?: string
 	error?: Option.Option<string>
-	isDisabled?: boolean
+	/** Forwarded from the form's own optional flag. */
+	isDisabled?: boolean | undefined
 }>
 
 /** A labelled dialog text field with an optional description and error; `idPrefix` keeps ids unique. */

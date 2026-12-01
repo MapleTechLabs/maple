@@ -201,7 +201,7 @@ const issuesQuery = (model: Model, window: TimeWindow) => {
 	const endMs = parseWarehouseDateTime(window.endTime)
 	const isLimited = endMs - parseWarehouseDateTime(window.startTime) > ISSUES_DETAIL_LIMIT_MS
 	return buildServiceOpenIssuesQuery(model.serviceName, {
-		environment,
+		...(environment !== undefined && { environment }),
 		startTime: isLimited ? new Date(endMs - ISSUES_DETAIL_LIMIT_MS).toISOString() : window.startTime,
 		endTime: window.endTime,
 	})
@@ -616,7 +616,14 @@ const syncDeployPeek = (result: Return, context: PageContext, mode: RequestMode)
 					true,
 				).outMessage,
 			}
-		: { ...result, model: peeked.model, commands, outMessage: result.outMessage ?? peeked.outMessage }
+		: {
+				...result,
+				model: peeked.model,
+				commands,
+				...(peeked.outMessage !== undefined && {
+					outMessage: result.outMessage ?? peeked.outMessage,
+				}),
+			}
 }
 
 /**

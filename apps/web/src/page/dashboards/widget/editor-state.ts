@@ -36,11 +36,12 @@ export type PointsMode = typeof PointsMode.Type
 
 export const Threshold = Schema.Struct({ value: Schema.Number, color: Schema.String })
 
+/** Copied from a widget's decoded display columns, where an unset key may be undefined. */
 export const ListColumn = Schema.Struct({
 	field: Schema.String,
 	header: Schema.String,
-	unit: Schema.optionalKey(Schema.String),
-	align: Schema.optionalKey(Schema.Literals(["left", "center", "right"])),
+	unit: Schema.optional(Schema.String),
+	align: Schema.optional(Schema.Literals(["left", "center", "right"])),
 })
 export type ListColumn = typeof ListColumn.Type
 

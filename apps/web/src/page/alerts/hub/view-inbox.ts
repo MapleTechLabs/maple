@@ -488,10 +488,12 @@ const ruleValue = (rule: AlertRuleDocument, value: number): string => {
 	return formatSignalValue(
 		displaySignalType({
 			signalType: rule.signalType,
-			queryBuilderDraft:
-				draft == null
-					? undefined
-					: { dataSource: draft.dataSource ?? "", aggregation: draft.aggregation ?? "" },
+			...(draft != null && {
+				queryBuilderDraft: {
+					dataSource: draft.dataSource ?? "",
+					aggregation: draft.aggregation ?? "",
+				},
+			}),
 		}),
 		value,
 	)

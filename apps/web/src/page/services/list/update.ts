@@ -73,8 +73,8 @@ const resolveCommand = (model: Model, context: PageContext, mode: RequestMode) =
 /** The pin overrides the URL's namespace filters. */
 const withPin = <
 	A extends {
-		readonly namespaces?: ReadonlyArray<string>
-		readonly excludedNamespaces?: ReadonlyArray<string>
+		readonly namespaces?: ReadonlyArray<string> | undefined
+		readonly excludedNamespaces?: ReadonlyArray<string> | undefined
 	},
 >(
 	input: A,

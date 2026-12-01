@@ -315,10 +315,10 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 					filterKey: "pagePath",
 					noun: "page",
 					nounPlural: "pages",
-					renderIcon: isMultiSite
-						? (h: H, row: { readonly secondary?: string }) =>
-								favicon(h, model, row.secondary ?? "")
-						: undefined,
+					...(isMultiSite && {
+						renderIcon: (h: H, row: { readonly secondary?: string }) =>
+							favicon(h, model, row.secondary ?? ""),
+					}),
 					emptyMessage: (h: H) => [
 						"No page views in this window",
 						hstack(h, { align: "stretch", justify: "center", as: "span", className: "mt-2" }, [

@@ -17,9 +17,9 @@ type H = HtmlBuilder<Message>
 
 export type HeaderSlots = Readonly<{
 	/** Google Cloud's status line, replacing the default one while it is connected. */
-	statusLine?: Html
+	statusLine?: Html | undefined
 	/** Controls before the Connect button (Cloudflare's). */
-	actions?: ReadonlyArray<Html>
+	actions?: ReadonlyArray<Html> | undefined
 	/** The Connect button, shown while the integration is available. */
 	connect?: Html
 }>

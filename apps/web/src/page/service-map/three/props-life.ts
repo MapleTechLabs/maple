@@ -179,7 +179,7 @@ const prism = (
 	tone,
 	prism: size,
 	at,
-	lie,
+	...(lie !== undefined && { lie }),
 })
 
 /** A sheet pegged to the washing line. */

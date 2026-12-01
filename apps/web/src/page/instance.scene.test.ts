@@ -137,7 +137,7 @@ describe("page instances", () => {
 })
 
 type Node = Readonly<{
-	sel?: string
+	sel?: string | undefined
 	key?: PropertyKey
 	data?: Readonly<Record<string, unknown>>
 	children?: ReadonlyArray<Node | string>

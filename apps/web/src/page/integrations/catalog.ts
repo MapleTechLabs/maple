@@ -92,8 +92,8 @@ const providerEntry = (provider: Provider): CatalogEntry => ({
 	icon: named(provider.icon),
 	accent: provider.accent,
 	category: provider.category,
-	iconClassName: provider.iconClassName,
-	docsUrl: provider.docsUrl,
+	...(provider.iconClassName !== undefined && { iconClassName: provider.iconClassName }),
+	...(provider.docsUrl !== undefined && { docsUrl: provider.docsUrl }),
 	isNew: provider.isNew,
 })
 

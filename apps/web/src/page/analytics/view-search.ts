@@ -339,10 +339,9 @@ const pageColumns = (
 					label: "Conversions",
 					width: "w-28",
 					from: "full" as const,
-					tooltip:
-						eventName === undefined
-							? undefined
-							: `Sessions that started on this page and fired ${eventName}`,
+					...(eventName !== undefined && {
+						tooltip: `Sessions that started on this page and fired ${eventName}`,
+					}),
 					text: (row: SearchConsoleLandingPage) =>
 						row.conversions === null ? EMPTY_VALUE : formatNumber(row.conversions),
 					isQuiet: (row: SearchConsoleLandingPage) =>

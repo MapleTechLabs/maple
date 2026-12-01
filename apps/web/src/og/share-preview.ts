@@ -120,7 +120,7 @@ export const fetchShareOgMeta = async (api: ApiTarget, token: string): Promise<S
 	try {
 		await cache.put(
 			key,
-			new Response(encodeJson({ meta } satisfies CachedMeta), {
+			new Response(encodeJson({ ...(meta !== undefined && { meta }) } satisfies CachedMeta), {
 				headers: {
 					"content-type": "application/json",
 					"cache-control": `max-age=${META_CACHE_SECONDS}`,
@@ -245,7 +245,11 @@ export const renderShareOgImage = async (
 	// renderer cannot resolve: the org then draws as its lettered tile.
 	const org = card.org === undefined ? undefined : logo === undefined ? { name: card.org.name } : card.org
 
-	const png = await renderOgCard(ogCardNode({ ...card, org }), assets, logo === undefined ? [] : [logo])
+	const png = await renderOgCard(
+		ogCardNode(org === undefined ? card : { ...card, org }),
+		assets,
+		logo === undefined ? [] : [logo],
+	)
 
 	return new Response(png as BodyInit, {
 		headers: {

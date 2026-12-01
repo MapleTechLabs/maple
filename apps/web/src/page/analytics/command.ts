@@ -109,8 +109,8 @@ export const FetchSearchStatus = define("FetchSearchConsoleStatus", {}, () =>
 
 const SearchWindow = { siteUrl: Schema.String, ...Window, completeThrough: Schema.String }
 const SearchOrder = {
-	sortBy: Schema.optional(Schema.Literals(["clicks", "impressions", "ctr", "position"])),
-	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
+	sortBy: Schema.optionalKey(Schema.Literals(["clicks", "impressions", "ctr", "position"])),
+	sortDir: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
 }
 const SearchList = { ...SearchWindow, ...SearchOrder, limit: N }
 
