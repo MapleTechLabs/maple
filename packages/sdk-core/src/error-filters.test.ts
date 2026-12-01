@@ -10,7 +10,8 @@ const FIREFOX_STACK = `render@https://app.test/assets/index-abc.js:10:5
 const errorWith = (message: string, stack?: string, name = "Error"): Error => {
 	const error = new Error(message)
 	error.name = name
-	error.stack = stack
+	if (stack === undefined) delete error.stack
+	else error.stack = stack
 	return error
 }
 let shouldCapture: ErrorFilter = makeErrorFilter()

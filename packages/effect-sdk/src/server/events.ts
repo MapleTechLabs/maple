@@ -344,6 +344,12 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				return false
 			}
 			const buffer = state.buffer
+			const set = propertyWrites(options.set)
+			const setOnce = propertyWrites(options.setOnce)
+			const unset = propertyNames(options.unset)
+			const groupSet = propertyWrites(options.groupSet)
+			const groupSetOnce = propertyWrites(options.groupSetOnce)
+			const groupUnset = propertyNames(options.groupUnset)
 			buffer.push({
 				name: Str.slice(0, MAX_EVENT_NAME_LENGTH)(trimmed),
 				timestamp: toTimestamp(options.timestamp),
@@ -356,12 +362,12 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				url: options.url ?? "",
 				page_path: options.pagePath ?? "",
 				attributes: coerceTrackProps(options.attributes),
-				set: propertyWrites(options.set),
-				set_once: propertyWrites(options.setOnce),
-				unset: propertyNames(options.unset),
-				group_set: propertyWrites(options.groupSet),
-				group_set_once: propertyWrites(options.groupSetOnce),
-				group_unset: propertyNames(options.groupUnset),
+				...(set === undefined ? undefined : { set }),
+				...(setOnce === undefined ? undefined : { set_once: setOnce }),
+				...(unset === undefined ? undefined : { unset }),
+				...(groupSet === undefined ? undefined : { group_set: groupSet }),
+				...(groupSetOnce === undefined ? undefined : { group_set_once: groupSetOnce }),
+				...(groupUnset === undefined ? undefined : { group_unset: groupUnset }),
 			})
 			if (buffer.length > MAX_BUFFERED_EVENTS) buffer.splice(0, buffer.length - MAX_BUFFERED_EVENTS)
 			return buffer.length >= maxBatchSize

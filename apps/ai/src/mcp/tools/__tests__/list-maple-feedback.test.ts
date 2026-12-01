@@ -30,7 +30,8 @@ const OAUTH_USER: AuditActorInfo = { type: "user", source: "mcp" }
 const layer = (
 	orgId: OrgId,
 	options: {
-		readonly actor?: AuditActorInfo
+		/** An explicit undefined is a call with no transport actor; a missing one is the OAuth user. */
+		readonly actor?: AuditActorInfo | undefined
 		readonly env?: Record<string, unknown>
 		readonly role?: string
 	} = {},

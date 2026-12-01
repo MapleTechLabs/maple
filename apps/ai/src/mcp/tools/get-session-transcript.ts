@@ -115,8 +115,10 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 			const rows = yield* withTenantExecutor(
 				getSessionTranscript({
 					sessionId: params.session_id,
-					types: types.length > 0 ? types : undefined,
-					traceId: params.around_trace_id,
+					...(types.length > 0 ? { types } : undefined),
+					...(params.around_trace_id === undefined
+						? undefined
+						: { traceId: params.around_trace_id }),
 					errorsOnly,
 					limit: lim + 1,
 					offset: off,

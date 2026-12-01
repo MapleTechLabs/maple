@@ -1263,13 +1263,17 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						corsOrigin: hostedUiUrl === undefined ? undefined : hostedUiOrigin(hostedUiUrl),
+						...(hostedUiUrl === undefined
+							? undefined
+							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
 						advertiseHost,
 						port: a.port,
 						dataDir,
-						configFile: chdbConfigFile,
-						minimumRawTelemetryRetentionDays: requestedRetentionDays,
-						assets,
+						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
+						...(requestedRetentionDays === undefined
+							? undefined
+							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
+						...(assets === undefined ? undefined : { assets }),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,

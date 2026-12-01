@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 import { createHash } from "node:crypto"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
 import { decodeJsonEachRow, decodeJsonObjectRows } from "../chdb-rows"
 import { LEGACY_LOCAL_SCHEMA } from "../schema-identity"
 import { localSchemaIdentity, localSchemaSnapshot } from "../local-schema-history"
@@ -779,9 +779,8 @@ const copyBatch = Effect.fnUntraced(function* (
 		duplicateGroupExhausted: pending.lastKeyExhausted,
 	}
 	loop.current = {
-		...loop.current,
+		...Struct.omit(loop.current, ["pendingBatch"]),
 		copied: { ...loop.current.copied, [table.name]: loop.progress },
-		pendingBatch: undefined,
 	}
 	yield* context.saveStep({ progress: loop.current })
 	return true
@@ -823,7 +822,7 @@ const recoverPendingBatch = Effect.fnUntraced(function* (
 	const current = yield* inventory(context, "target", table, columns, context.cutoffAt)
 	const previous = copyProgressFor(progress, table.name)
 	const targetRows = Number(current.rowCount)
-	if (targetRows === previous.rows) return { ...progress, pendingBatch: undefined }
+	if (targetRows === previous.rows) return Struct.omit(progress, ["pendingBatch"])
 	if (targetRows !== previous.rows + pending.rowCount)
 		return yield* migrationFailed(
 			"pending migration batch has ambiguous target state; refusing to guess or duplicate rows",
@@ -854,7 +853,7 @@ const recoverPendingBatch = Effect.fnUntraced(function* (
 			"pending migration batch signature does not match target rows; refusing to guess",
 		)
 	return {
-		...progress,
+		...Struct.omit(progress, ["pendingBatch"]),
 		copied: {
 			...progress.copied,
 			[table.name]: {
@@ -867,7 +866,6 @@ const recoverPendingBatch = Effect.fnUntraced(function* (
 				duplicateGroupExhausted: pending.lastKeyExhausted,
 			},
 		},
-		pendingBatch: undefined,
 	} satisfies RawReplayProgress
 })
 
@@ -1090,7 +1088,7 @@ const legacyRecover = (
 	state: LegacyModuleState | undefined,
 	progressValue: RawReplayProgress | undefined,
 ): Effect.Effect<
-	{ readonly state?: LegacyModuleState; readonly progress?: RawReplayProgress },
+	{ readonly state?: LegacyModuleState | undefined; readonly progress?: RawReplayProgress | undefined },
 	MigrationError
 > =>
 	Effect.map(recoverPendingBatch(context, asProgress(progressValue)), (progress) => ({

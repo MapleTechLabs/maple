@@ -62,7 +62,9 @@ const sections = (dashboard: RedactedDashboard): ReadonlyArray<{ id: string; tit
 	Arr.isArray(dashboard.sections)
 		? Arr.flatMap(dashboard.sections, (section) => {
 				const record = section as { readonly id?: unknown; readonly title?: unknown }
-				return typeof record.id === "string" ? [{ id: record.id, title: clean(record.title) }] : []
+				if (typeof record.id !== "string") return []
+				const title = clean(record.title)
+				return [title === undefined ? { id: record.id } : { id: record.id, title }]
 			})
 		: []
 

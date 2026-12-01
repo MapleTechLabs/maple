@@ -351,7 +351,10 @@ describe("browser origin policy", () => {
 	const requestUrl = new URL("http://node-a.example.test:4418/local/query")
 	const hostedOrigin = "https://local.maple.dev"
 	const browserHosts = ["node-a.example.test", "127.0.0.1"]
-	const makePolicy = (options: { hostedOrigin?: string; extraOrigins?: string; hosts?: string[] } = {}) => {
+	// An explicit undefined `hostedOrigin` disables the hosted UI; a missing one keeps the default.
+	const makePolicy = (
+		options: { hostedOrigin?: string | undefined; extraOrigins?: string; hosts?: string[] } = {},
+	) => {
 		const policy = makeBrowserOriginPolicy({
 			browserHosts: options.hosts ?? browserHosts,
 			hostedOrigin: "hostedOrigin" in options ? options.hostedOrigin : hostedOrigin,

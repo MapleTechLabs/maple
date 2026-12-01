@@ -97,11 +97,12 @@ const errorEnvelope = (body: unknown) => {
 	const error = body.error
 	if (!Predicate.isObject(error)) return undefined
 	return {
-		code: Predicate.hasProperty(error, "code") && Predicate.isNumber(error.code) ? error.code : undefined,
-		message:
-			Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
-				? error.message
-				: undefined,
+		...(Predicate.hasProperty(error, "code") && Predicate.isNumber(error.code)
+			? { code: error.code }
+			: undefined),
+		...(Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
+			? { message: error.message }
+			: undefined),
 	}
 }
 

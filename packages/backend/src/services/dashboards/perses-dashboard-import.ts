@@ -95,7 +95,7 @@ const displayTypeForPanelKind = (kind: string | undefined): RawSqlDisplayType =>
 function displayForPanel(args: {
 	kind: string | undefined
 	title: string
-	description?: string
+	description?: string | undefined
 	pluginSpec: UnknownRecord | null
 }): Record<string, unknown> {
 	const unit = asString(args.pluginSpec?.unit)
@@ -221,10 +221,12 @@ function placeholderWidget(args: {
 	panelKind?: string
 	querySummaries?: readonly string[]
 }): DashboardWidget {
+	const { panelKind, description, ...rest } = args
 	return sharedPlaceholderWidget({
-		...args,
+		...rest,
 		source: "Perses",
-		panelKind: args.panelKind === undefined ? undefined : ["Panel plugin", args.panelKind],
+		...(description === undefined ? undefined : { description }),
+		...(panelKind === undefined ? undefined : { panelKind: ["Panel plugin", panelKind] as const }),
 	})
 }
 

@@ -144,9 +144,10 @@ class TraceContextPropagator extends W3CTraceContextPropagator {
 		const state = span?.spanContext().traceState
 		if (span !== undefined && crossOriginRequests.has(span) && state?.get("ot") !== undefined) {
 			const rest = state.unset("ot")
+			const { traceState: _dropped, ...spanContext } = span.spanContext()
 			ctx = trace.setSpanContext(ctx, {
-				...span.spanContext(),
-				traceState: rest.serialize() ? rest : undefined,
+				...spanContext,
+				...(rest.serialize() ? { traceState: rest } : undefined),
 			})
 		}
 		super.inject(ctx, carrier, setter)

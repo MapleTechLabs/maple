@@ -255,7 +255,11 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 			Effect.gen(function* () {
 				const window = yield* discoveryWindow(params, HOUR_MS)
 				const limit = yield* parseLimit(params.limit)
-				return { ...window, matches: params["match[]"] ?? [], limit }
+				return {
+					...window,
+					matches: params["match[]"] ?? [],
+					...(limit === undefined ? undefined : { limit }),
+				}
 			})
 
 		const series = Effect.fn("PrometheusApi.series")(function* (params: Params) {
@@ -280,7 +284,11 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 			const tenant = yield* CurrentTenant.Context
 			const window = yield* discoveryWindow(params, 24 * HOUR_MS)
 			const limit = yield* parseLimit(params.limit)
-			const found = yield* promql.metadata(tenant, { ...window, metric: params.metric, limit })
+			const found = yield* promql.metadata(tenant, {
+				...window,
+				...(params.metric === undefined ? undefined : { metric: params.metric }),
+				...(limit === undefined ? undefined : { limit }),
+			})
 			return Rec.fromEntries([...found])
 		})
 

@@ -181,7 +181,7 @@ function simpleSpecToWidget(
 		aggregation: metric,
 		whereClause: where,
 		groupBy,
-		metricName: spec.metric_name,
+		...(spec.metric_name === undefined ? undefined : { metricName: spec.metric_name }),
 		...(metricType === undefined ? undefined : { metricType }),
 	})
 

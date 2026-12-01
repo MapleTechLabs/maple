@@ -78,10 +78,12 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 
 			const input = {
 				timeRange: { startTime: st, endTime: et },
-				service: params.service,
-				environment: params.environment,
-				identity: params.identity,
-				namespacePrefix: params.namespace_prefix,
+				...(params.service === undefined ? undefined : { service: params.service }),
+				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...(params.identity === undefined ? undefined : { identity: params.identity }),
+				...(params.namespace_prefix === undefined
+					? undefined
+					: { namespacePrefix: params.namespace_prefix }),
 			}
 			const [errors, totals] = yield* Effect.all(
 				[

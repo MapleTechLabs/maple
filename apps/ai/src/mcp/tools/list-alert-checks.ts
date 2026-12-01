@@ -70,8 +70,8 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 
 			const result = yield* readModels
 				.listRuleChecks(tenant.orgId, ruleId, {
-					groupKey: params.group_key,
-					status: params.status,
+					...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
+					...(params.status === undefined ? undefined : { status: params.status }),
 					since: st,
 					until: et,
 					limit: params.limit,
