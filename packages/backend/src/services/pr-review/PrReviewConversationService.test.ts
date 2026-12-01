@@ -37,6 +37,7 @@ import { FindingEmbedder } from "./FindingEmbedder"
 import { PrReviewService } from "./PrReviewService"
 import { PrReviewTelemetryService } from "./telemetry/PrReviewTelemetryService"
 import { applyEdits, editablePath, PrReviewConversationService } from "./PrReviewConversationService"
+import { at } from "../../testing/indexed"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -956,8 +957,8 @@ describe("PrReviewConversationService", () => {
 					files: [{ path: "src/a.ts", content: "const a = 1\nif (x != null) {\n}\n" }],
 				},
 			])
-			assert.include(recorded.posted[0].body, "Guarded the null case.")
-			assert.include(recorded.posted[0].body, "Pushed `ccccccc` to `feat/orders`.")
+			assert.include(at(recorded.posted, 0).body, "Guarded the null case.")
+			assert.include(at(recorded.posted, 0).body, "Pushed `ccccccc` to `feat/orders`.")
 		}).pipe(
 			Effect.provide(
 				layerFor(testDb, recorded, { files: { "src/a.ts": "const a = 1\nif (x) {\n}\n" } }),
@@ -975,7 +976,7 @@ describe("PrReviewConversationService", () => {
 				comment({ body: "@maple fix it" }),
 			)
 			assert.equal(outcome.outcome, "failed")
-			assert.include(recordedA.posted[0].body, "write access")
+			assert.include(at(recordedA.posted, 0).body, "write access")
 			assert.lengthOf(recordedA.begun, 0)
 		}).pipe(Effect.provide(layerFor(createTestDb(trackedDbs), recordedA, { permission: "read" })))
 
@@ -988,7 +989,7 @@ describe("PrReviewConversationService", () => {
 				comment({ body: "@maple fix it" }),
 			)
 			assert.equal(outcome.outcome, "failed")
-			assert.include(recordedB.posted[0].body, "fork")
+			assert.include(at(recordedB.posted, 0).body, "fork")
 		}).pipe(
 			Effect.provide(
 				layerFor(createTestDb(trackedDbs), recordedB, {
@@ -1014,7 +1015,7 @@ describe("PrReviewConversationService", () => {
 			moved.current = head({ headSha: sha("2222222222222222222222222222222222222222") })
 			yield* conversations.submitReply(orgId, outcome.replyId!, "Done.")
 			assert.lengthOf(recordedC.commits, 0)
-			assert.include(recordedC.posted[0].body, "the branch moved")
+			assert.include(at(recordedC.posted, 0).body, "the branch moved")
 		}).pipe(
 			Effect.provide(
 				Layer.suspend(() =>

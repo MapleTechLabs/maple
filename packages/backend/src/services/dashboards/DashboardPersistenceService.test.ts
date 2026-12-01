@@ -26,6 +26,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
+import { at } from "../../testing/indexed"
 
 const trackedDbs: TestDb[] = []
 
@@ -113,8 +114,8 @@ describe("DashboardPersistenceService", () => {
 			const dashboards = yield* persistence.list(asOrgId("org_a"))
 
 			assert.strictEqual(dashboards.dashboards.length, 1)
-			assert.strictEqual(dashboards.dashboards[0].document.id, orgA.id)
-			assert.strictEqual(dashboards.dashboards[0].document.name, "Org A")
+			assert.strictEqual(at(dashboards.dashboards, 0).document.id, orgA.id)
+			assert.strictEqual(at(dashboards.dashboards, 0).document.name, "Org A")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -135,8 +136,8 @@ describe("DashboardPersistenceService", () => {
 			const dashboards = yield* persistence.list(org)
 
 			assert.strictEqual(dashboards.dashboards.length, 1)
-			assert.strictEqual(dashboards.dashboards[0].document.name, "Second Name")
-			assert.strictEqual(dashboards.dashboards[0].document.updatedAt, later)
+			assert.strictEqual(at(dashboards.dashboards, 0).document.name, "Second Name")
+			assert.strictEqual(at(dashboards.dashboards, 0).document.updatedAt, later)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -165,7 +166,7 @@ describe("DashboardPersistenceService", () => {
 			assert.strictEqual(typeof created.createdAt, "string")
 			assert.strictEqual(typeof created.updatedAt, "string")
 			assert.strictEqual(listed.dashboards.length, 1)
-			assert.strictEqual(listed.dashboards[0].document.id, created.id)
+			assert.strictEqual(at(listed.dashboards, 0).document.id, created.id)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -189,7 +190,7 @@ describe("DashboardPersistenceService", () => {
 			assert.strictEqual(created.description, undefined)
 			assert.strictEqual(created.tags, undefined)
 			assert.strictEqual(listed.dashboards.length, 1)
-			assert.strictEqual(listed.dashboards[0].document.id, created.id)
+			assert.strictEqual(at(listed.dashboards, 0).document.id, created.id)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -249,7 +250,7 @@ describe("DashboardPersistenceService", () => {
 			)
 
 			const listed = yield* persistence.list(asOrgId("org_a"))
-			const stored = listed.dashboards[0].document
+			const stored = at(listed.dashboards, 0).document
 			const [orphan, dangling] = stored.widgets
 
 			// A widget pointing at a section that is gone becomes ungrouped, and
@@ -269,7 +270,7 @@ describe("DashboardPersistenceService", () => {
 			const persistence = yield* DashboardPersistenceService
 			yield* persistence.create(org, user, makePortableDashboard({ name: "Flat" }))
 			const listed = yield* persistence.list(asOrgId("org_a"))
-			assert.isFalse("sections" in listed.dashboards[0].document)
+			assert.isFalse("sections" in at(listed.dashboards, 0).document)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -750,7 +751,7 @@ describe("DashboardPersistenceService", () => {
 				),
 			)
 			const { versions } = yield* persistence.listVersions(org, created.id)
-			const restored = yield* persistence.restoreVersion(org, user, created.id, versions[0].id)
+			const restored = yield* persistence.restoreVersion(org, user, created.id, at(versions, 0).id)
 
 			const restoredSql = restored.document.widgets[0]?.dataSource
 			assert.deepInclude(restoredSql, { sql: UNBOUNDED_SQL })
@@ -806,7 +807,7 @@ describe("DashboardPersistenceService", () => {
 					[1, "created"],
 				],
 			)
-			const latest = yield* persistence.getVersion(org, created.id, history.versions[0].id)
+			const latest = yield* persistence.getVersion(org, created.id, at(history.versions, 0).id)
 			assert.strictEqual(latest.snapshot.name, "v3")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
