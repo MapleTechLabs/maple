@@ -1,0 +1,9 @@
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
+const a = h.div.class("row").class(isActive ? "bg-accent" : undefined).attr("aria-current", isActive ? "page" : undefined).disabled(!isEnabled ? true : false).on("click", () => (isEnabled ? Message.Picked() : undefined)).children(label)
+const b = h.span.class("chip").attrs(tooltipTrigger("Copy")).children(text)
+const c = h.div.class("box")
+// EUI-TODO: spread attributes `...options.attributes`: chain them on the builder where they are built
+
+const d = h.div
+// EUI-TODO: attributes `attributes` are not a literal list; chain them by hand
+.children(children)

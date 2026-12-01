@@ -1,0 +1,28 @@
+import { button } from "@maple/views/ui/button"
+import { badge, kbd } from "@maple/views/ui/display"
+import { detailRailGroup } from "@maple/views/ui/detail-rail"
+import { emptyMedia } from "@maple/views/ui/empty"
+import { icon } from "@maple/views/ui/icon"
+import { panelBody } from "@maple/views/ui/panel"
+import { skeleton } from "@maple/views/ui/skeleton"
+import { hstack, vstack } from "@maple/views/ui/stack"
+import { typography, typographyClass } from "@maple/views/ui/typography"
+import { heading } from "@maple/views/ui/heading"
+import * as CopyButton from "@maple/views/ui/copy-button"
+import { dashboardPage } from "../kit/dashboard-page"
+import { gatedControl } from "../kit/session-grants"
+
+const a = button(h, { variant: "outline", attributes: [h.OnClick(Message.Saved()), h.Title("Save")] }, [icon(h, "CheckIcon"), "Save"])
+const b = hstack(h, { gap: "2" }, [typography(h, { tone: "muted" }, ["Hi"]), vstack(h, {}, rows)])
+const c = badge(h, { variant: "outline", onClick: Message.Removed() }, ["tag"])
+const d = badge(h, { href: "/x" }, ["link"])
+const e = detailRailGroup(h, "Details", [row], "mt-2")
+const f = panelBody(h, [content], "px-4")
+const g = kbd(h, undefined, ["⌘K"])
+const i = skeleton(h, "h-4 w-20", { width: "40%" })
+const j = emptyMedia(h, { variant: "icon" }, [icon(h, "BoltIcon", { size: 16 })])
+const k = dashboardPage(h, { title: "Logs" }, [body])
+const l = gatedControl(h, model, "alerts:manage", (isDisabled) => button(h, { isDisabled }, ["Edit"]))
+const m = heading(h, { level: 2, attributes: [h.Id("x")] }, ["Title"])
+const n = CopyButton.view(h, { model: model.copy, value: "x", toParentMessage: (message) => Message.GotCopy({ message }) })
+const o = typographyClass({ tone: "muted" })
