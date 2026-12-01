@@ -66,10 +66,11 @@ const slotStep = <A>(
 
 const chain = (first: Return, next: (model: Model) => Return): Return => {
 	const second = next(first.model)
+	const outMessage = second.outMessage ?? first.outMessage
 	return {
 		model: second.model,
 		commands: [...(first.commands ?? []), ...(second.commands ?? [])],
-		outMessage: second.outMessage ?? first.outMessage,
+		...(outMessage !== undefined && { outMessage }),
 	}
 }
 
@@ -193,7 +194,11 @@ export const routeChanged = (model: Model, route: InvestigationRoute, context: P
 /** A pin change re-keys the signals card's overview read. */
 export const contextChanged = (model: Model, context: PageContext): Return => followOverview(model, context)
 
-const navigateSearch = (model: Model, search: Model["search"], isReplace: boolean): Return => ({
+const navigateSearch = (
+	model: Model,
+	search: Model["search"],
+	isReplace: boolean,
+): Return & { readonly outMessage: NonNullable<Return["outMessage"]> } => ({
 	model,
 	outMessage: PageOutMessage.RequestedNavigation({
 		url: hrefOf(AppRoute.Investigation({ id: model.id, search })),

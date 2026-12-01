@@ -103,12 +103,12 @@ const resolveCommand = (model: Model, context: PageContext, mode: RequestMode): 
 		timeZone: context.timeZone,
 	})
 
+const navigation = (search: Search, isReplace = false) =>
+	PageOutMessage.RequestedNavigation({ url: hrefOf(AppRoute.Analytics({ search })), isReplace })
+
 const navigate = (model: Model, search: Search, isReplace = false): Return => ({
 	model,
-	outMessage: PageOutMessage.RequestedNavigation({
-		url: hrefOf(AppRoute.Analytics({ search })),
-		isReplace,
-	}),
+	outMessage: navigation(search, isReplace),
 })
 
 /** An empty value drops out of the URL. */
@@ -402,10 +402,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			const filters = filtersOf(model.search)
 			return {
 				...closed,
-				outMessage: navigate(
-					model,
-					withFilter(model.search, key, toggleFilterValue(filters[key], value)),
-				).outMessage,
+				outMessage: navigation(withFilter(model.search, key, toggleFilterValue(filters[key], value))),
 			}
 		},
 		FailedFavicon: ({ host }) =>

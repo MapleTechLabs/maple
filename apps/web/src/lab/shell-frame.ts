@@ -58,13 +58,19 @@ export const labShellView = <Message>(
 		model: shell,
 		view: sheetLayerView,
 		toParentMessage,
-		viewInputs: { currentPath: frame.currentPath, clerk: frame.clerk },
+		viewInputs: {
+			currentPath: frame.currentPath,
+			...(frame.clerk !== undefined && { clerk: frame.clerk }),
+		},
 	}),
 	h.submodel({
 		slotId: "shell-menu",
 		model: shell,
 		view: menuLayerView,
 		toParentMessage,
-		viewInputs: { currentPath: frame.currentPath, clerk: frame.clerk },
+		viewInputs: {
+			currentPath: frame.currentPath,
+			...(frame.clerk !== undefined && { clerk: frame.clerk }),
+		},
 	}),
 ]

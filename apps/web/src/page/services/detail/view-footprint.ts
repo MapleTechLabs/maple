@@ -63,7 +63,7 @@ const usageBody = (h: H, model: Model): Html => {
 				]),
 				delta(h, {
 					current: totals[stat.key],
-					previous: previous?.[stat.key],
+					...(previous !== null && { previous: previous[stat.key] }),
 					suffix: "vs prev",
 					flatThreshold: 0.005,
 					className: typographyClass({ size: "3xs", tone: "muted" }),

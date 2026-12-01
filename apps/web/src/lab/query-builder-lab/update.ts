@@ -79,11 +79,11 @@ const requestLookups = (model: Model, orgId: OrgId): Return =>
 				onSome: (next) =>
 					withCommands(
 						{
+							...step,
 							model: {
 								...step.model,
 								autocomplete: { ...step.model.autocomplete, [lookup]: next },
 							},
-							commands: step.commands,
 						},
 						[FetchAutocomplete({ key, lookup, window: step.model.window })],
 					),

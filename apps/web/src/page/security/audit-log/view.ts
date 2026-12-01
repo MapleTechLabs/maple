@@ -542,13 +542,14 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 		return securityLayout(h, { hasCloud: inputs.context.hasCloudSecurity === true, source: "auditLog" }, [
 			adminsOnly(h),
 		])
+	const actions = alertControl(h, model)
 	return securityLayout(
 		h,
 		// In the header, beside the title: the toolbar is full at laptop width and would wrap it.
 		{
 			hasCloud: inputs.context.hasCloudSecurity === true,
 			source: "auditLog",
-			actions: alertControl(h, model),
+			...(actions !== undefined && { actions }),
 		},
 		[
 			...Arr.filter([sourcesPanel(h, model, clock)], (part): part is Html => part !== null),

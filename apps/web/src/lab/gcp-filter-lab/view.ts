@@ -22,7 +22,7 @@ const cardView = Submodel.defineView<
 		[
 			filterField(h, state, {
 				sinkExists: inputs.sinkExists,
-				logRouter: inputs.sinkExists ? "https://console.cloud.google.com/logs/router" : undefined,
+				...(inputs.sinkExists && { logRouter: "https://console.cloud.google.com/logs/router" }),
 				labelId: `gcp-lab-filter-${inputs.index}-label`,
 				forwardId: `gcp-lab-filter-${inputs.index}-forward`,
 			}),

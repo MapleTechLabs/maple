@@ -240,20 +240,18 @@ const gridItem = (
 				skeleton: "area",
 				legend: body._tag === "Chart" ? throughputChips(rows, true, context) : [],
 				body,
-				footer: !showSummary
-					? undefined
-					: Option.match(footerError, {
-							onNone: () => [
-								"Total",
-								" ",
-								typography(h, { tone: "foreground", weight: "medium", numeric: true }, [
-									formatNumber(
-										Arr.reduce(points, 0, (sum, point) => sum + point.throughput),
-									),
-								]),
-							],
-							onSome: (error) => [error],
-						}),
+				...(showSummary && {
+					footer: Option.match(footerError, {
+						onNone: () => [
+							"Total",
+							" ",
+							typography(h, { tone: "foreground", weight: "medium", numeric: true }, [
+								formatNumber(Arr.reduce(points, 0, (sum, point) => sum + point.throughput)),
+							]),
+						],
+						onSome: (error) => [error],
+					}),
+				}),
 			}
 		}
 		case "error-rate": {
@@ -276,9 +274,12 @@ const gridItem = (
 						),
 					"Error rate",
 				),
-				headerValue: showSummary
-					? h.span([h.Class("text-chart-error")], [formatErrorRate(total > 0 ? errors / total : 0)])
-					: undefined,
+				...(showSummary && {
+					headerValue: h.span(
+						[h.Class("text-chart-error")],
+						[formatErrorRate(total > 0 ? errors / total : 0)],
+					),
+				}),
 			}
 		}
 		case "latency": {

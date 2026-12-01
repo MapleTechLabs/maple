@@ -122,10 +122,11 @@ const settle = (
 	if (pending.length === 0 || depth > 6) return result
 	const next = Arr.reduce(pending, result, (acc, message): PageReturn<PageModel, PageMessage> => {
 		const answered = DetailUpdate.update(acc.model, message, CONTEXT)
+		const outMessage = acc.outMessage ?? answered.outMessage
 		return {
 			model: answered.model,
 			commands: [...(acc.commands ?? []), ...(answered.commands ?? [])],
-			outMessage: acc.outMessage ?? answered.outMessage,
+			...(outMessage !== undefined && { outMessage }),
 		}
 	})
 	return settle(next, isFailed, depth + 1)

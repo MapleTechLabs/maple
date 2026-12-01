@@ -56,10 +56,11 @@ const slotStep = <A>(
 
 const chain = (first: Return, next: (model: Model) => Return): Return => {
 	const second = next(first.model)
+	const outMessage = second.outMessage ?? first.outMessage
 	return {
 		...second,
 		commands: [...(first.commands ?? []), ...(second.commands ?? [])],
-		outMessage: second.outMessage ?? first.outMessage,
+		...(outMessage !== undefined && { outMessage }),
 	}
 }
 

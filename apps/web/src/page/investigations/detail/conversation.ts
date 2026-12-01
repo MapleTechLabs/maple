@@ -61,13 +61,12 @@ const liftConversation = (model: Model, step: Conversation.Return): Return => ({
 	commands: Command.mapMessages(step.commands ?? [], (message) =>
 		Message.GotConversationMessage({ message }),
 	),
-	outMessage:
-		step.outMessage === undefined
-			? undefined
-			: ConversationOut.match(step.outMessage, {
-					RequestedToast: ({ type, title }) =>
-						PageOutMessage.RequestedToast({ type, title, description: "" }),
-				}),
+	...(step.outMessage !== undefined && {
+		outMessage: ConversationOut.match(step.outMessage, {
+			RequestedToast: ({ type, title }) =>
+				PageOutMessage.RequestedToast({ type, title, description: "" }),
+		}),
+	}),
 })
 
 /**

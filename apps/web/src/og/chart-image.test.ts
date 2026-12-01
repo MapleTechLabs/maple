@@ -116,7 +116,7 @@ describe("axis placement", () => {
 	interface Placed {
 		readonly style: { top?: number; left?: number; right?: number }
 		readonly text: string
-		readonly color?: string
+		readonly color?: string | undefined
 	}
 	const placed = (node: Node): ReadonlyArray<Placed> =>
 		Arr.map((node as { children?: ReadonlyArray<Record<string, unknown>> }).children ?? [], (child) => {

@@ -139,7 +139,10 @@ const remounted = (model: Model, isNewQuery: boolean): Model => {
 }
 
 /** Filter and view changes replace the history entry. */
-const patchSearch = (model: Model, search: Search): Return => ({
+const patchSearch = (
+	model: Model,
+	search: Search,
+): Return & { readonly outMessage: NonNullable<Return["outMessage"]> } => ({
 	model,
 	outMessage: PageOutMessage.RequestedNavigation({
 		url: hrefOf(AppRoute.Metrics({ search })),

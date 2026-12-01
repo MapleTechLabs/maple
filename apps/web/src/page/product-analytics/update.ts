@@ -156,7 +156,10 @@ const lift = <A>(
 	commands: ReadonlyArray<Command.Command<A, never, Resources>> | undefined,
 	wrap: (inner: A) => Message,
 	patch: Partial<Model>,
-): Return => ({ model: { ...model, ...patch }, commands: Command.mapMessages(commands ?? [], wrap) })
+): Return & { readonly commands: NonNullable<Return["commands"]> } => ({
+	model: { ...model, ...patch },
+	commands: Command.mapMessages(commands ?? [], wrap),
+})
 
 /** `onClearFilters`: the window, the tab and the definitions stay; the filters go. */
 const clearedFilters = (search: Search): Search => Struct.omit(search, FUNNEL_POPULATION_FILTER_FIELDS)

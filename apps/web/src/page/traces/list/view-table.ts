@@ -75,13 +75,16 @@ const loadingState = (h: HtmlBuilder<Message>): Html =>
 			rows: 10,
 			rowClassName: "h-11",
 			tableClassName: "w-full table-fixed",
-			columns: Arr.map(COLUMNS, (column) => ({
-				header: column.header,
-				headClassName: responsiveOf(column),
-				cellClassName: responsiveOf(column),
-				skeleton: column.skeleton,
-				width: widthOf(column),
-			})),
+			columns: Arr.map(COLUMNS, (column) => {
+				const responsive = responsiveOf(column)
+				const width = widthOf(column)
+				return {
+					header: column.header,
+					...(responsive !== undefined && { headClassName: responsive, cellClassName: responsive }),
+					skeleton: column.skeleton,
+					...(width !== undefined && { width }),
+				}
+			}),
 		}),
 	])
 

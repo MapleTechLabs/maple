@@ -42,7 +42,7 @@ export const loadServicesFacets = (
 						...spec,
 						operation: SERVICES_FACETS,
 						input: { data: window },
-						orgId: options?.orgId,
+						...(options?.orgId !== undefined && { orgId: options.orgId }),
 					},
 					load,
 				)

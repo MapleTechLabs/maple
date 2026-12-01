@@ -144,11 +144,9 @@ const actionText = <M>(h: HtmlBuilder<M>, action: string): Children => {
 	const parts = Arr.filter(Str.split(IDENTIFIER)(action), (part) => part.length > 0)
 	return Arr.map(parts, (part, index) =>
 		IDENTIFIER.test(part)
-			? inlineCode(
-					h,
-					{ className: PUNCTUATION_AFTER.test(parts[index + 1] ?? "") ? "pr-px" : undefined },
-					[Str.replace(/^`|`$/g, "")(part)],
-				)
+			? inlineCode(h, PUNCTUATION_AFTER.test(parts[index + 1] ?? "") ? { className: "pr-px" } : {}, [
+					Str.replace(/^`|`$/g, "")(part),
+				])
 			: part,
 	)
 }

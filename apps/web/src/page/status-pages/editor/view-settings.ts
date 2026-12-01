@@ -484,12 +484,13 @@ const saveBars = (
 			: section === "basic"
 				? accessSaveBar(h, model, page)
 				: []
+	const context = saveContext(model, form, section)
 	return sectionBar.length > 0
 		? sectionBar
 		: saveBar(h, {
 				isDirty: isSettingsDirty(model),
 				isPending: model.isSavingSettings,
-				context: saveContext(model, form, section),
+				...(context !== undefined && { context }),
 				onDiscard: Message.ClickedDiscardSettings(),
 				onSave: Message.ClickedSaveSettings(),
 				isSaveDisabled: hasSettingsIssues(form) || model.isApplyingJson,
