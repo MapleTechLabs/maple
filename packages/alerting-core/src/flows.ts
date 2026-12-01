@@ -15,7 +15,7 @@ import {
 	isAlertFlowIncidentKind,
 } from "@maple/domain/alert-flows"
 import type { AlertRuleId } from "@maple/primitives"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, DateTime, Option, String as Str } from "effect"
 
 // ---- Edges -------------------------------------------------------------------------------------
 
@@ -396,6 +396,7 @@ export type NodeDecision =
 	| { readonly kind: "take"; readonly port: string }
 	| { readonly kind: "wait"; readonly untilMs: number }
 
+/** The caller picks each input's breach: the run's own group when `match_groups_on` is set. */
 export interface SignalState {
 	readonly nodeId: string
 	/** When the signal's current breach began for a matching group; null when it is not breaching. */
@@ -442,32 +443,38 @@ export interface GateFacts {
 	readonly silenced: boolean
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
-
-/** Day of week (0 = Sunday) and hour in a time zone; an unknown zone reads as UTC. */
+/** Day of week (0 = Sunday) and hour in a time zone; the schema only admits zones that resolve. */
 export const zonedDayHour = (
 	nowMs: number,
 	timeZone: string,
-): { readonly day: number; readonly hour: number } => {
-	const zone =
-		timeZone === "UTC" || Arr.contains(Intl.supportedValuesOf("timeZone"), timeZone) ? timeZone : "UTC"
-	const parts = new Intl.DateTimeFormat("en-US", {
-		timeZone: zone,
-		weekday: "short",
-		hour: "numeric",
-		hourCycle: "h23",
-	}).formatToParts(new Date(nowMs))
-	const part = (type: Intl.DateTimeFormatPartTypes) =>
-		Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === type))?.value
-	const weekday = part("weekday") ?? "Sun"
-	return {
-		day: Option.getOrElse(
-			Arr.findFirstIndex(WEEKDAYS, (day) => day === weekday),
-			() => 0,
+): { readonly day: number; readonly hour: number } =>
+	Option.match(
+		Option.flatMap(DateTime.zoneMakeNamed(timeZone), (zone) =>
+			DateTime.makeZoned(nowMs, { timeZone: zone }),
 		),
-		hour: Number(part("hour") ?? "0"),
-	}
-}
+		{
+			onNone: () => {
+				const utc = DateTime.toPartsUtc(DateTime.makeUnsafe(nowMs))
+				return { day: utc.weekDay, hour: utc.hour }
+			},
+			onSome: (zoned) => {
+				const parts = DateTime.toParts(zoned)
+				return { day: parts.weekDay, hour: parts.hour }
+			},
+		},
+	)
+
+/** Inside a weekly window; one that ends at or before its start runs past midnight into the next day. */
+export const insideWeeklyWindow = (
+	days: ReadonlyArray<number>,
+	startHour: number,
+	endHour: number,
+	at: { readonly day: number; readonly hour: number },
+): boolean =>
+	startHour < endHour
+		? Arr.contains(days, at.day) && at.hour >= startHour && at.hour < endHour
+		: (Arr.contains(days, at.day) && at.hour >= startHour) ||
+			(Arr.contains(days, (at.day + 6) % 7) && at.hour < endHour)
 
 type GateCondition = AlertFlowNodeOf<"gate">["conditions"][number]
 
@@ -485,9 +492,12 @@ const gateHolds = (
 		case "silence":
 			return facts.silenced
 		case "schedule": {
-			const { day, hour } = zonedDayHour(nowMs, condition.time_zone)
-			const inside =
-				Arr.contains(condition.days, day) && hour >= condition.start_hour && hour < condition.end_hour
+			const inside = insideWeeklyWindow(
+				condition.days,
+				condition.start_hour,
+				condition.end_hour,
+				zonedDayHour(nowMs, condition.time_zone),
+			)
 			return inside === condition.suppress_inside
 		}
 		case "condition":

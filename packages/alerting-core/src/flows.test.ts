@@ -15,6 +15,7 @@ import {
 	dueTokens,
 	evaluateCondition,
 	firstHoldingGate,
+	insideWeeklyWindow,
 	flowRuleIds,
 	startLifecycleToken,
 	startTokens,
@@ -365,5 +366,43 @@ describe("summary", () => {
 			`  page_leads: page chain ${CHAIN} at critical`,
 		])
 		expect(flowRuleIds(outage)).toEqual([RULE_A, RULE_B])
+	})
+})
+
+describe("schedule gates (review)", () => {
+	test("a zone alias reads in its own zone, and an unknown zone does not decode", () => {
+		const at = Date.UTC(2026, 11, 1, 3)
+		expect(zonedDayHour(at, "US/Pacific")).toEqual({ day: 1, hour: 19 })
+		const gate = (zone: string) => ({
+			nodes: [
+				{ id: "s", kind: "signal", rule_id: RULE_A },
+				{
+					id: "g",
+					kind: "gate",
+					conditions: [
+						{
+							type: "schedule",
+							time_zone: zone,
+							days: [1],
+							start_hour: 9,
+							end_hour: 17,
+							suppress_inside: false,
+						},
+					],
+				},
+			],
+			edges: [{ from: "s", to: "g" }],
+		})
+		expect(() => decode(gate("Mars/Olympus_Mons"))).toThrow()
+		expect(() => decode(gate("US/Pacific"))).not.toThrow()
+	})
+
+	test("a window that ends before it starts runs past midnight into the next day", () => {
+		// Fridays 22:00 to 06:00: Friday 23:00 and Saturday 05:00 are inside, Saturday 07:00 is not.
+		expect(insideWeeklyWindow([5], 22, 6, { day: 5, hour: 23 })).toBe(true)
+		expect(insideWeeklyWindow([5], 22, 6, { day: 6, hour: 5 })).toBe(true)
+		expect(insideWeeklyWindow([5], 22, 6, { day: 6, hour: 7 })).toBe(false)
+		expect(insideWeeklyWindow([5], 22, 6, { day: 5, hour: 5 })).toBe(false)
+		expect(insideWeeklyWindow([1, 2], 9, 17, { day: 2, hour: 16 })).toBe(true)
 	})
 })
