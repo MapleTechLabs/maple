@@ -1,3 +1,4 @@
+import { saveFile } from "../../kit/save-file"
 import { ChatApplyRequest } from "@maple/domain/http"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { Command } from "foldkit"
@@ -86,18 +87,6 @@ const EXTENSIONS = new Map([
 	["rust", "rs"],
 	["markdown", "md"],
 ])
-
-const saveFile = (name: string, contents: string, type: string) =>
-	Effect.sync(() => {
-		const url = URL.createObjectURL(new Blob([contents], { type }))
-		const anchor = document.createElement("a")
-		anchor.href = url
-		anchor.download = name
-		document.body.appendChild(anchor)
-		anchor.click()
-		document.body.removeChild(anchor)
-		URL.revokeObjectURL(url)
-	})
 
 export const CopyCode = Command.define("CopyChatCode", {
 	args: { code: Schema.String },

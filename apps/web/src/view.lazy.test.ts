@@ -101,6 +101,7 @@ const SAMPLE_PATHS = [
 	"/security/cloud",
 	"/security/devices",
 	"/security/findings",
+	"/security/compliance",
 	"/security/detections",
 	"/security/detections/new",
 	"/security/code/runs/run_1",

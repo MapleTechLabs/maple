@@ -1,3 +1,4 @@
+import { saveFile } from "../../kit/save-file"
 import { type DashboardDocument, PortableDashboardDocument } from "@maple/domain/http"
 import type { V2DashboardCreateParams } from "@maple/domain/http/v2"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
@@ -113,14 +114,5 @@ const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 /** The JSON file through a temporary anchor. */
 export const downloadPortable = (document: DashboardDocument) =>
 	Effect.flatMap(encodePrettyJson(toPortable(document)), (json) =>
-		Effect.sync(() => {
-			const url = URL.createObjectURL(new Blob([json], { type: "application/json" }))
-			const anchor = window.document.createElement("a")
-			anchor.href = url
-			anchor.download = `${sanitizeFilenameSegment(document.name)}.json`
-			window.document.body.appendChild(anchor)
-			anchor.click()
-			window.document.body.removeChild(anchor)
-			URL.revokeObjectURL(url)
-		}),
+		saveFile(`${sanitizeFilenameSegment(document.name)}.json`, json, "application/json"),
 	)
