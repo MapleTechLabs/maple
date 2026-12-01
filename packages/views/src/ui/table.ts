@@ -36,11 +36,11 @@ export type TableSize = "default" | "sm" | "xs"
 export const table = <M>(
 	h: HtmlBuilder<M>,
 	options: {
-		readonly variant?: TableVariant
-		readonly size?: TableSize
-		readonly scroll?: boolean
-		readonly className?: string
-		readonly ariaLabel?: string
+		readonly variant?: TableVariant | undefined
+		readonly size?: TableSize | undefined
+		readonly scroll?: boolean | undefined
+		readonly className?: string | undefined
+		readonly ariaLabel?: string | undefined
 	},
 	children: ReadonlyArray<Html>,
 ): Html =>

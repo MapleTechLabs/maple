@@ -224,7 +224,9 @@ export type SheetStep = ReturnType<typeof Dialog.update>
  */
 export const followUrl = (sheet: Dialog.Model, isOpenInUrl: boolean): SheetStep => {
 	const step = isOpenInUrl ? Dialog.open(sheet) : Dialog.close(sheet)
-	return { model: step.model, commands: step.commands }
+	return step.commands === undefined
+		? { model: step.model }
+		: { model: step.model, commands: step.commands }
 }
 
 /** The sheet closed itself (Escape, backdrop, close button): the caller clears its URL state. */

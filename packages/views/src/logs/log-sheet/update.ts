@@ -1,5 +1,5 @@
 import { Effect, Schema, Array as Arr } from "effect"
-import { Command, type Update } from "foldkit"
+import { Command, Update } from "foldkit"
 import * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
 import { afterCopyStatusHold, type CopyStatus } from "@maple/views/ui/copy-button"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
@@ -63,7 +63,7 @@ export type InitOptions = Readonly<{
 	/** `/logs/$logId` shows every panel at once, outside a sheet. */
 	isPage?: boolean
 	/** The app's path for one log's page, before its key; without it, no full-page link or permalink. */
-	logPagePath?: string
+	logPagePath?: string | undefined
 }>
 
 export const init = (id: string, options: InitOptions = {}): Model => ({
@@ -87,11 +87,16 @@ export const init = (id: string, options: InitOptions = {}): Model => ({
 	tooltip: Tooltip.init(`${id}-tooltip`),
 })
 
-const liftDialog = (model: Model, result: ReturnType<typeof Dialog.update>): Return => ({
-	model: { ...model, dialog: result.model },
-	commands: Command.mapMessages(result.commands ?? [], (message) => Message.GotDialogMessage({ message })),
-	outMessage: result.outMessage?._tag === "Closed" ? OutMessage.Closed() : undefined,
-})
+const liftDialog = (model: Model, result: ReturnType<typeof Dialog.update>): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, dialog: result.model },
+			commands: Command.mapMessages(result.commands ?? [], (message) =>
+				Message.GotDialogMessage({ message }),
+			),
+		},
+		result.outMessage?._tag === "Closed" ? OutMessage.Closed() : undefined,
+	)
 
 /** A log on show: the attributes and context panels start fresh, the tooltip closed. */
 const viewing = (model: Model, log: LogRecord, selected: string, hasInfra: boolean): Model => {
@@ -219,21 +224,22 @@ export const update = (model: Model, message: Message): Return =>
 		}),
 		GotAttributesMessage: ({ message: inner }) => {
 			const next = AttributesPanel.update(model.attributes, inner)
-			return {
-				model: { ...model, attributes: next.model },
-				commands: Command.mapMessages(next.commands ?? [], (m) =>
-					Message.GotAttributesMessage({ message: m }),
-				),
-				outMessage:
-					next.outMessage === undefined
-						? undefined
-						: OutMessage.ChoseAttributeFilter({
-								source: next.outMessage.source,
-								key: next.outMessage.key,
-								value: next.outMessage.value,
-								negated: next.outMessage.negated,
-							}),
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, attributes: next.model },
+					commands: Command.mapMessages(next.commands ?? [], (m) =>
+						Message.GotAttributesMessage({ message: m }),
+					),
+				},
+				next.outMessage === undefined
+					? undefined
+					: OutMessage.ChoseAttributeFilter({
+							source: next.outMessage.source,
+							key: next.outMessage.key,
+							value: next.outMessage.value,
+							negated: next.outMessage.negated,
+						}),
+			)
 		},
 		GotTooltipMessage: ({ message: inner }) => {
 			const next = Tooltip.update(model.tooltip, inner)

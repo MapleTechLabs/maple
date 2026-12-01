@@ -141,7 +141,7 @@ export const timestampCard = <M>(
  */
 export const timestampTrigger = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ epochMs: number; timeZone: string; nowMs?: number }>,
+	options: Readonly<{ epochMs: number; timeZone: string; nowMs?: number | undefined }>,
 ): ReadonlyArray<Attribute<M>> => [
 	h.DataAttribute(
 		"tooltip",
@@ -156,8 +156,10 @@ const formatText = (epochMs: number, options: TimestampOptions): string => {
 	if (options.format === undefined || options.format === "absolute")
 		return formatTimestampInTimezone(epochMs, {
 			timeZone: options.timeZone,
-			withYear: options.withYear,
-			withMilliseconds: options.withMilliseconds,
+			...(options.withYear === undefined ? undefined : { withYear: options.withYear }),
+			...(options.withMilliseconds === undefined
+				? undefined
+				: { withMilliseconds: options.withMilliseconds }),
 		})
 	switch (options.format) {
 		case "relative":

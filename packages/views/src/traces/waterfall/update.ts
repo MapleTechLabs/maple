@@ -24,9 +24,10 @@ const nodesOf = (model: Pick<Model, "rootSpans">) => Arr.map(model.rootSpans, to
 /** `useState(() => computeDefaultExpandedSpanIds(rootSpans, { keepVisibleSpanId }))`. */
 export const init = (input: InitInput): UpdateReturn => {
 	const rootSpans = input.trace.rootSpans
-	const expanded = computeDefaultExpandedSpanIds(Arr.map(rootSpans, toSpanNode), {
-		keepVisibleSpanId: input.selectedSpanId ?? undefined,
-	})
+	const expanded = computeDefaultExpandedSpanIds(
+		Arr.map(rootSpans, toSpanNode),
+		input.selectedSpanId === null ? {} : { keepVisibleSpanId: input.selectedSpanId },
+	)
 	return {
 		model: {
 			rootSpans,

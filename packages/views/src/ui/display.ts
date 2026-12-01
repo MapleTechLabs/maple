@@ -44,7 +44,7 @@ export type BadgeOptions<Message = never> = VariantProps<typeof badgeVariants> &
 
 /** The badge's classes, for a control that must look like a badge (a picker chip trigger). */
 export const badgeClass = (
-	options: VariantProps<typeof badgeVariants> & Readonly<{ className?: string }>,
+	options: VariantProps<typeof badgeVariants> & Readonly<{ className?: string | undefined }>,
 ): string =>
 	cn(
 		badgeVariants({

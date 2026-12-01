@@ -13,9 +13,9 @@ import { Array as Arr } from "effect"
 
 export interface MiddleTruncateOptions {
 	readonly text: string
-	readonly tail?: number
-	readonly mono?: boolean
-	readonly className?: string
+	readonly tail?: number | undefined
+	readonly mono?: boolean | undefined
+	readonly className?: string | undefined
 }
 
 export const middleTruncate = <M>(h: HtmlBuilder<M>, options: MiddleTruncateOptions): Html => {
