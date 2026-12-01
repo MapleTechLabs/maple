@@ -28,7 +28,8 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
-		"@maple/domain": "workspace:*"
+		"@maple/domain": "workspace:*",
+		"effect": "catalog:effect"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:tooling",
