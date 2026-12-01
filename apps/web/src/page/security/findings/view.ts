@@ -26,6 +26,7 @@ import { icon, type IconName } from "@maple/views/ui/icon"
 import { input } from "@maple/views/ui/input"
 import { field, fieldLabel, type FieldState } from "@maple/views/ui/field"
 import { formDialog } from "@maple/views/ui/form-dialog"
+import { grid } from "@maple/views/ui/grid"
 import { multiSegmentedSelect } from "@maple/views/ui/segmented-select"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { nativeOption, nativeSelect } from "@maple/views/ui/native-select"
@@ -502,8 +503,9 @@ const policyDialog = (h: H, model: Model): Html => {
 			draft === null
 				? []
 				: [
-						h.div(
-							[h.Class("grid grid-cols-2 gap-3")],
+						grid(
+							h,
+							{ cols: 2, gap: "3" },
 							Arr.map(DUE_SEVERITIES, (severity) => daysField(h, severity, draft[severity])),
 						),
 						destinationsField(h, model, draft),
