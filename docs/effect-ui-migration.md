@@ -35,7 +35,18 @@ needed.
     - G2: native page state survives Vite reloads (`native/hot.ts`); Effect UI devtools need
       `@effect/ui-devtools` and `@effect/ui-kit` (not yet added).
     - L1: the design lint rules read Effect UI views. C1: the codemod in `scripts/effect-ui-codemod`.
-- **Open:** F2 (session as root-shared state), F6 (lab shell in the app frame), kit families.
+- **Kit merged:** form controls (K3), feedback and skeletons (K5), tables, lists, cards and tabs (K6),
+  overlays (K1). Overlays do not portal to `<body>` (Effect UI keeps events and removal on the node
+  it drew): each overlay lifts its portal into the browser top layer in place (`kit/Overlay.ts`,
+  `liftToTopLayer`). Server markup is unchanged.
+- **Open:**
+  - Toasts sit under an open native dialog (top layer); with Foldkit they sat above. Decide before
+    the first page with a dialog ports: lift the toast region into the top layer after each overlay
+    opens, or accept it.
+  - The topmost dialog for a stray Escape is judged by document order, not open order.
+  - Codemod kit-map rows for the overlay, menu and select families; full radio and checkbox card
+    parity now that both ports exist.
+  - F2 (session as root-shared state), F6 (lab shell in the app frame), remaining kit families.
 
 ## Data in native pages
 
