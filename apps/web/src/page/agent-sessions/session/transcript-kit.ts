@@ -17,11 +17,11 @@ export const clampedBody = (
 	options: Readonly<{
 		text: string
 		textKey: string
-		rendering?: ClampedRendering
-		isMono?: boolean
-		clampLines?: ClampLines
-		toneClass?: string
-		proseClassName?: string
+		rendering?: ClampedRendering | undefined
+		isMono?: boolean | undefined
+		clampLines?: ClampLines | undefined
+		toneClass?: string | undefined
+		proseClassName?: string | undefined
 	}>,
 ): Html =>
 	clampedText(h, {

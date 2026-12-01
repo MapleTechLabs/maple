@@ -273,7 +273,7 @@ const TITLE = "Cloudflare"
 const DESCRIPTION = "Traffic, errors and cache for your zones and Workers."
 
 /** The title row's badge; the account switch appears once there is data to scope. */
-type HeaderParts = Readonly<{ trailing?: Html; actions: ReadonlyArray<Html> }>
+type HeaderParts = Readonly<{ trailing?: Html | undefined; actions: ReadonlyArray<Html> }>
 
 const header = (
 	h: H,

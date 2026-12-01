@@ -14,11 +14,11 @@ const TONE = { inherit: "", foreground: "text-foreground", muted: "text-muted-fo
 export const inlineCode = <Message>(
 	h: HtmlBuilder<Message>,
 	options: {
-		readonly variant?: "chip" | "plain"
+		readonly variant?: "chip" | "plain" | undefined
 		/** `2xs` for ids in dense detail grids; otherwise it follows the surrounding text. */
-		readonly size?: keyof typeof SIZE
-		readonly tone?: keyof typeof TONE
-		readonly className?: string
+		readonly size?: keyof typeof SIZE | undefined
+		readonly tone?: keyof typeof TONE | undefined
+		readonly className?: string | undefined
 	},
 	children: ReadonlyArray<Html | string>,
 ): Html =>

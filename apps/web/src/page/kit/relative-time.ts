@@ -8,12 +8,12 @@ export type RelativeTimeOptions = Readonly<{
 	value: TimeInput
 	nowMs: number
 	timeZone: string
-	variant?: "long" | "short" | "orDate"
-	prefix?: string
-	mono?: boolean
+	variant?: "long" | "short" | "orDate" | undefined
+	prefix?: string | undefined
+	mono?: boolean | undefined
 	/** A page Tooltip's trigger attributes; without them the timezone card shows. */
-	trigger?: ReadonlyArray<ChildAttribute>
-	className?: string
+	trigger?: ReadonlyArray<ChildAttribute> | undefined
+	className?: string | undefined
 }>
 
 const FORMAT = {

@@ -80,9 +80,9 @@ export const selectableValue = (
 	options: Readonly<{
 		id: string
 		value: string
-		label?: string
-		className?: string
-		textClassName?: string
+		label?: string | undefined
+		className?: string | undefined
+		textClassName?: string | undefined
 	}>,
 	children?: ReadonlyArray<Html | string>,
 ): Html =>

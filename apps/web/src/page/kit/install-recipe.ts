@@ -123,9 +123,9 @@ export const selectedRecipe = (
 export type RecipeKey = Readonly<{
 	isLoading: boolean
 	value: string
-	masked?: string
+	masked?: string | undefined
 	/** Why there is no key (the read failed): commands that need it show this instead. */
-	unavailable?: string
+	unavailable?: string | undefined
 }>
 
 export type RecipeViewConfig<P> = Readonly<{
