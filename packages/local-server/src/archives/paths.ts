@@ -74,7 +74,8 @@ export const validateRangeDate = (value: string): Effect.Effect<string, ArchiveE
 
 // Path builders run in synchronous code and take IDs and dates their callers
 // already validated, so a bad one here is a broken invariant, raised as such.
-const validIdOrDie = (value: string, kind: string): string => Effect.runSync(validateArchiveId(value, kind))
+export const validateArchiveIdOrThrow = (value: string, kind: string): string =>
+	Effect.runSync(validateArchiveId(value, kind))
 const validDateOrDie = (value: string): string => Effect.runSync(validateRangeDate(value))
 
 /**
@@ -108,7 +109,8 @@ export const validateSealedRangeDate = (
 		}),
 	)
 
-export const newArchiveGenerationId = (): string => validIdOrDie(randomUUID(), "archive generation")
+export const newArchiveGenerationId = (): string =>
+	validateArchiveIdOrThrow(randomUUID(), "archive generation")
 
 export const archiveRoot = (archiveDir: string): string => resolve(archiveDir)
 
@@ -126,7 +128,8 @@ export const generationRoot = (
 	signal: string,
 	rangeDate: string,
 	generationId: string,
-): string => join(generationsRoot(archiveDir, signal, rangeDate), validIdOrDie(generationId, "generation"))
+): string =>
+	join(generationsRoot(archiveDir, signal, rangeDate), validateArchiveIdOrThrow(generationId, "generation"))
 
 export const generationManifestPath = (
 	archiveDir: string,
@@ -151,7 +154,7 @@ export const catalogPath = (archiveDir: string, signal: string): string =>
 export const buildingRoot = (archiveDir: string): string => join(archiveRoot(archiveDir), "building")
 
 export const buildingGenerationRoot = (archiveDir: string, generationId: string): string =>
-	join(buildingRoot(archiveDir), validIdOrDie(generationId, "generation"))
+	join(buildingRoot(archiveDir), validateArchiveIdOrThrow(generationId, "generation"))
 
 /**
  * Resolve `candidate` and prove it stays inside `root`. Returns the absolute
@@ -363,35 +366,3 @@ export const assertArchiveRootSeparate = (
 		})
 		if (isSymlink) return yield* refuse(`archive root must not be a symlink: ${archive}`)
 	})
-
-// Edge for archive modules not yet on Effect (journal, gc, retention,
-// legacy calibration, generation); removed as each one moves over.
-export const validateArchiveIdOrThrow = (value: string, kind: string): string =>
-	Effect.runSync(validateArchiveId(value, kind))
-export const validateRangeDateOrThrow = (value: string): string => Effect.runSync(validateRangeDate(value))
-export const validateSealedRangeDateOrThrow = (
-	value: string,
-	sealingLagHours?: number,
-	now?: number,
-): string => Effect.runSync(validateSealedRangeDate(value, sealingLagHours, now))
-export const assertContainedOrThrow = (root: string, candidate: string, label: string): string =>
-	Effect.runSync(assertContained(root, candidate, label))
-export const assertNoSymlinkSyncOrThrow = (root: string, candidate: string, label: string): void =>
-	Effect.runSync(assertNoSymlinkSync(root, candidate, label))
-export const classifyArchivePathSyncOrThrow = (
-	root: string,
-	candidate: string,
-	label: string,
-): ArchivePathTopology => Effect.runSync(classifyArchivePathSync(root, candidate, label))
-export const assertRealFileSyncOrThrow = (path: string, label: string): void =>
-	Effect.runSync(assertRealFileSync(path, label))
-export const assertArchiveRootSeparateOrThrow = (archiveDir: string, dataDir: string): void =>
-	Effect.runSync(assertArchiveRootSeparate(archiveDir, dataDir))
-export const assertNoSymlinkPromise = (root: string, candidate: string, label: string): Promise<void> =>
-	Effect.runPromise(assertNoSymlink(root, candidate, label))
-export const assertRealDirectoryPromise = (path: string, label: string): Promise<void> =>
-	Effect.runPromise(assertRealDirectory(path, label))
-export const assertRealFilePromise = (path: string, label: string): Promise<void> =>
-	Effect.runPromise(assertRealFile(path, label))
-export const ensurePrivateDirectoryPromise = (path: string, root: string): Promise<void> =>
-	Effect.runPromise(ensurePrivateDirectory(path, root))
