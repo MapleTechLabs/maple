@@ -17,6 +17,7 @@ import {
 	evaluateCondition,
 	firstHoldingGate,
 	insideWeeklyWindow,
+	resolveField,
 	flowRuleIds,
 	startLifecycleToken,
 	startTokens,
@@ -488,8 +489,14 @@ describe("validation (review)", () => {
 	})
 
 	test("a group label lookup reads only the labels the trigger stored", () => {
-		expect(evaluateCondition(context(), { field: "group.constructor", op: "eq", value: "x" })).toBe(false)
-		expect(evaluateCondition(context(), { field: "group.constructor", op: "neq", value: "x" })).toBe(true)
+		expect(resolveField(context(), "group.constructor")).toBeNull()
+		const stored = context()
+		const withLabel: FlowRunContext = {
+			...stored,
+			trigger: { ...stored.trigger, labels: { constructor: "x" } },
+		}
+		expect(resolveField(withLabel, "group.constructor")).toBe("x")
+		expect(evaluateCondition(withLabel, { field: "group.constructor", op: "eq", value: "x" })).toBe(true)
 	})
 })
 

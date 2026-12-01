@@ -39,17 +39,17 @@ On resolve -> Post summary to the incident thread
 
 ### Step catalog
 
-| Kind | Steps | Notes |
-| --- | --- | --- |
-| Trigger | signal (any current `AlertSignalType`), error issue opened/regressed, anomaly, deploy event, inbound webhook | A flow can have several triggers combined with `all` / `any`. |
-| Correlate | `and` / `or` over other signals, `then within <d>` (sequence), `compare to` (last week, baseline) | Read the existing per-rule check state; no new query per flow. |
-| Gate | `unless` (deploy in progress, maintenance, silence, outside hours), `only if` (env, service tier, group key matches) | Gates end the run as `suppressed`, recorded with the reason. |
-| Time | `wait d then recheck`, `wait until acked or d` | Confirms or times out; max 24h per wait. |
-| Enrich | run a saved query or builder query, attach recent deploys, owner lookup, attach traces/logs sample | Results land in the run context and in notification templates. |
-| Investigate | start one investigation (one agent turn ending in `submit_diagnosis`), wait up to `d` | Its diagnosis is typed output the next branch can read. Never split into planner/lanes. |
-| Branch | `if <expr>` on severity, values, group labels, enrich results, diagnosis fields; `else` | Expressions from a small typed grammar, not free JS. |
-| Act | notify destinations, page a chain, open incident, create Linear issue, post to chat, webhook, status page update, silence related rules | Every side effect is idempotent per (run, step path). |
-| Lifecycle | `after unacked d`, `on resolve`, `on reopen`, `if fired N times in d` | Hang off the incident the flow opened. |
+| Kind        | Steps                                                                                                                                   | Notes                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Trigger     | signal (any current `AlertSignalType`), error issue opened/regressed, anomaly, deploy event, inbound webhook                            | A flow can have several triggers combined with `all` / `any`.                           |
+| Correlate   | `and` / `or` over other signals, `then within <d>` (sequence), `compare to` (last week, baseline)                                       | Read the existing per-rule check state; no new query per flow.                          |
+| Gate        | `unless` (deploy in progress, maintenance, silence, outside hours), `only if` (env, service tier, group key matches)                    | Gates end the run as `suppressed`, recorded with the reason.                            |
+| Time        | `wait d then recheck`, `wait until acked or d`                                                                                          | Confirms or times out; max 24h per wait.                                                |
+| Enrich      | run a saved query or builder query, attach recent deploys, owner lookup, attach traces/logs sample                                      | Results land in the run context and in notification templates.                          |
+| Investigate | start one investigation (one agent turn ending in `submit_diagnosis`), wait up to `d`                                                   | Its diagnosis is typed output the next branch can read. Never split into planner/lanes. |
+| Branch      | `if <expr>` on severity, values, group labels, enrich results, diagnosis fields; `else`                                                 | Expressions from a small typed grammar, not free JS.                                    |
+| Act         | notify destinations, page a chain, open incident, create Linear issue, post to chat, webhook, status page update, silence related rules | Every side effect is idempotent per (run, step path).                                   |
+| Lifecycle   | `after unacked d`, `on resolve`, `on reopen`, `if fired N times in d`                                                                   | Hang off the incident the flow opened.                                                  |
 
 ### What stays the same
 
@@ -77,6 +77,12 @@ with compare-and-set on its position so each step is sent at most once
   nodes already run), `next_wake_at` (the earliest token wake), `context` (trigger values,
   gathered counts, diagnosis), `incident_id`. Parallel paths are parallel tokens; the run ends when
   no token is left and its incident (if any) has resolved.
+- **Resolution**: a run with no tokens and an open incident is `incident_open` and keeps a wake: the
+  next `after unacked` due time, else a 5 minute poll. The rule tick also sets `next_wake_at = now`
+  on the group's runs when the trigger's breach episode ends. When the claimed run sees its trigger
+  no longer breaching, it resolves the incident in that fenced write. A resolved incident (by the
+  trigger or by a person) starts a token on each `on resolve` node; once those finish the run is
+  `completed` and frees its (flow, group key) slot.
 - **Interpreter**: pure decisions per node in `@maple/alerting-core/flows` (`decideCorrelate`,
   `decideWait`, `decideInvestigate`, `decideBranch`, `firstHoldingGate`) and token moves
   (`takePort`, `sleepToken`). Each due token is decided on its own; the backend writes the run
@@ -122,15 +128,15 @@ with compare-and-set on its position so each step is sent at most once
 
 ## Phases
 
-| Phase | Ships | Exit check |
-| --- | --- | --- |
-| 0 Spec | Domain schema, pure interpreter + tests, TLA+ run spec | Interpreter tests cover every step kind; TLC clean |
-| 1 Runs behind rules | Tables, migration, tick runs, existing rules run as 1-step flows in shadow alongside the old path | Shadow runs match real incidents 1:1 for a week in prd |
-| 2 Correlate + gate + wait | Multi-trigger, `and/then/unless/only if`, wait-recheck, backtest API | Backtest on our own org shows fewer opens with no missed page |
-| 3 Editor | Add-step editor, inspector, branches, run detail waterfall, shadow switch | Scene tests per step kind, screenshots on preview |
-| 4 Enrich + investigate + branch | Query/deploy enrich, investigate step, diagnosis-typed branches | Investigation waits and times out cleanly; budget enforced |
-| 5 Act + lifecycle | Linear, webhook, status page, silence acts, after-unacked, on-resolve, repeat-offender | Idempotency tests under lease loss |
-| 6 Surfaces | v2 API, MCP tools, CLI, templates, flip old path off | Old evaluator path deleted |
+| Phase                           | Ships                                                                                             | Exit check                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 0 Spec                          | Domain schema, pure interpreter + tests, TLA+ run spec                                            | Interpreter tests cover every step kind; TLC clean            |
+| 1 Runs behind rules             | Tables, migration, tick runs, existing rules run as 1-step flows in shadow alongside the old path | Shadow runs match real incidents 1:1 for a week in prd        |
+| 2 Correlate + gate + wait       | Multi-trigger, `and/then/unless/only if`, wait-recheck, backtest API                              | Backtest on our own org shows fewer opens with no missed page |
+| 3 Editor                        | Add-step editor, inspector, branches, run detail waterfall, shadow switch                         | Scene tests per step kind, screenshots on preview             |
+| 4 Enrich + investigate + branch | Query/deploy enrich, investigate step, diagnosis-typed branches                                   | Investigation waits and times out cleanly; budget enforced    |
+| 5 Act + lifecycle               | Linear, webhook, status page, silence acts, after-unacked, on-resolve, repeat-offender            | Idempotency tests under lease loss                            |
+| 6 Surfaces                      | v2 API, MCP tools, CLI, templates, flip old path off                                              | Old evaluator path deleted                                    |
 
 Behind a `alertFlows` rollout flag until phase 3 ships.
 
@@ -200,14 +206,14 @@ Behind a `alertFlows` rollout flag until phase 3 ships.
 
 ### Stack (gh stack, each PR reviewable alone)
 
-| Branch | Ships | Depends on |
-| --- | --- | --- |
-| `alert-flows/domain` | Graph schema, validation, sentence summary, pure run interpreter, TLA+ run spec | main |
-| `alert-flows/storage-api` | Tables + migration, `AlertFlowsService` (versions), HTTP API, `alertFlows` rollout flag | domain |
-| `alert-flows/engine` | Run starter hooked into rule transitions, tick advancing runs, v1 node executors, shadow mode, spans | storage-api |
-| `alert-flows/canvas` | `/alerts/flows` list, canvas editor on the service map's xyflow canvas (+ handle connect), inspector, run detail, Add steps, lab page | domain (fixtures), storage-api for live data |
-| `alert-flows/backtest` | Replay over `alert_checks`, edge counts overlay | engine, canvas |
-| `alert-flows/agents` | MCP tools above, outputs in `mcp-outputs`, v2 resource | storage-api, backtest |
+| Branch                    | Ships                                                                                                                                 | Depends on                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `alert-flows/domain`      | Graph schema, validation, sentence summary, pure run interpreter, TLA+ run spec                                                       | main                                         |
+| `alert-flows/storage-api` | Tables + migration, `AlertFlowsService` (versions), HTTP API, `alertFlows` rollout flag                                               | domain                                       |
+| `alert-flows/engine`      | Run starter hooked into rule transitions, tick advancing runs, v1 node executors, shadow mode, spans                                  | storage-api                                  |
+| `alert-flows/canvas`      | `/alerts/flows` list, canvas editor on the service map's xyflow canvas (+ handle connect), inspector, run detail, Add steps, lab page | domain (fixtures), storage-api for live data |
+| `alert-flows/backtest`    | Replay over `alert_checks`, edge counts overlay                                                                                       | engine, canvas                               |
+| `alert-flows/agents`      | MCP tools above, outputs in `mcp-outputs`, v2 resource                                                                                | storage-api, backtest                        |
 
 `canvas` runs in parallel with `storage-api`/`engine` on fixtures. Everything is behind
 `alertFlows` until the stack is in.
