@@ -7,7 +7,7 @@ import {
 	UNGROUPED_GROUP_KEY,
 } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Fiber, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Fiber, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	buildAlertRuleUrl,
@@ -627,11 +627,11 @@ describe("dispatchDelivery", () => {
 				Arr.map(sent, (s) => s.to),
 				["ops@acme.test", "oncall@acme.test"],
 			)
-			assert.include(sent[0].subject, "Test alert")
-			assert.include(sent[0].subject, "Test")
-			assert.include(sent[0].html, "Test alert")
-			assert.include(sent[0].html, LINK)
-			assert.notInclude(sent[0].html, CHAT)
+			assert.include(Option.getOrThrow(Arr.head(sent)).subject, "Test alert")
+			assert.include(Option.getOrThrow(Arr.head(sent)).subject, "Test")
+			assert.include(Option.getOrThrow(Arr.head(sent)).html, "Test alert")
+			assert.include(Option.getOrThrow(Arr.head(sent)).html, LINK)
+			assert.notInclude(Option.getOrThrow(Arr.head(sent)).html, CHAT)
 			assert.strictEqual(result.providerMessage, "Emailed 2 members")
 			assert.strictEqual(result.responseCode, null)
 		}),

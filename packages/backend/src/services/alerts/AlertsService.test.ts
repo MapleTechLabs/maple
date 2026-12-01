@@ -15,7 +15,8 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { type AlertServices,
+import {
+	type AlertServices,
 	getError,
 	emptyWarehouseRows,
 	tracesRow,
@@ -150,7 +151,7 @@ describe("AlertsService", () => {
 			const incidentsAfterSecondTick = yield* alerts.listIncidents(orgId)
 			const retrievedIncident = yield* alerts.getIncident(
 				orgId,
-				incidentsAfterSecondTick.incidents[0].id,
+				Option.getOrThrow(Arr.head(incidentsAfterSecondTick.incidents)).id,
 			)
 			const events = yield* alerts.listDeliveryEvents(orgId)
 
@@ -401,7 +402,7 @@ describe("AlertsService", () => {
 			// The webhook body is the snapshotted delivery payload — it carries the
 			// template so retries and downstream consumers render the same message.
 			assert.lengthOf(bodies, 1)
-			const payload = JSON.parse(bodies[0]) as {
+			const payload = JSON.parse(Option.getOrThrow(Arr.head(bodies))) as {
 				template?: { title?: string; body?: string }
 			}
 			assert.strictEqual(payload.template?.title, "{{ severity }} on {{ rule.name }}")
@@ -447,10 +448,12 @@ describe("AlertsService", () => {
 			const incidents = yield* alerts.listIncidents(orgId)
 			assert.lengthOf(incidents.incidents, 1)
 			assert.lengthOf(bodies, 1)
-			const payload = JSON.parse(bodies[0]) as { linkUrl?: string }
+			const payload = JSON.parse(Option.getOrThrow(Arr.head(bodies))) as { linkUrl?: string }
 			assert.isTrue(
 				payload.linkUrl !== undefined &&
-					Str.endsWith(`/alerts/incidents/${incidents.incidents[0].id}`)(payload.linkUrl),
+					Str.endsWith(`/alerts/incidents/${Option.getOrThrow(Arr.head(incidents.incidents)).id}`)(
+						payload.linkUrl,
+					),
 				payload.linkUrl,
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
