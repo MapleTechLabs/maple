@@ -226,10 +226,10 @@ describe("DashboardPersistenceService", () => {
 	it.effect("repairs dangling section membership before persisting", () => {
 		const testDb = createTestDb(trackedDbs)
 
-		const widget = (id: string, membership: Record<string, string>) => ({
+		const widget = (id: string, membership: { readonly sectionId: string; readonly tabId: string }) => ({
 			id,
-			visualization: "chart",
-			dataSource: { kind: "query", resultShape: "timeseries", queries: [] },
+			visualization: "chart" as const,
+			dataSource: { kind: "query" as const, resultShape: "timeseries" as const, queries: [] },
 			display: {},
 			layout: { x: 0, y: 0, w: 4, h: 4 },
 			...membership,
@@ -251,7 +251,8 @@ describe("DashboardPersistenceService", () => {
 
 			const listed = yield* persistence.list(asOrgId("org_a"))
 			const stored = at(listed.dashboards, 0).document
-			const [orphan, dangling] = stored.widgets
+			const orphan = at(stored.widgets, 0)
+			const dangling = at(stored.widgets, 1)
 
 			// A widget pointing at a section that is gone becomes ungrouped, and
 			// the keys are absent rather than `undefined` — they are optionalKey.
@@ -629,7 +630,7 @@ describe("DashboardPersistenceService", () => {
 
 	const rawSqlWidget = (id: string, sql: string) => ({
 		id,
-		visualization: "stat",
+		visualization: "stat" as const,
 		dataSource: { kind: "raw_sql" as const, sql },
 		display: {},
 		layout: { x: 0, y: 0, w: 4, h: 4 },
