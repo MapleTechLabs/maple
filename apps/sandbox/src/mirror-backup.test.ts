@@ -5,6 +5,7 @@ import {
 	MIRROR_BACKUP_KEY,
 	MIRROR_BACKUP_REFRESH,
 	type MirrorBackupHost,
+	MirrorHostCallError,
 	type MirrorBackupRecord,
 	StoredMirrorBackup,
 	backupMirror,
@@ -49,27 +50,28 @@ const fakeHost = (options: {
 		store,
 		calls,
 		configured: options.configured ?? true,
-		exec: async (command) => {
-			calls.push(`exec:${Str.split("\n")(command).at(-1)}`)
-			return { exitCode: options.exits?.[next++] ?? 0, stderr: "" }
-		},
-		createBackup: async (backup) => {
-			calls.push(`create:${backup.dir}`)
-			if (options.createFails) throw new Error("upload refused")
-			return record("backup-2")
-		},
-		restoreBackup: async (backup, dir) => {
-			calls.push(`restore:${backup.id}->${dir}`)
-			if (options.restoreFails === "error") throw new Error("restore refused")
-			return options.restoreFails === "gone" ? "gone" : "restored"
-		},
-		readBackup: async () => Option.fromNullishOr(store.get(MIRROR_BACKUP_KEY)),
-		writeBackup: async (backup) => {
-			store.set(MIRROR_BACKUP_KEY, backup)
-		},
-		forgetBackup: async () => {
-			store.delete(MIRROR_BACKUP_KEY)
-		},
+		exec: (command) =>
+			Effect.sync(() => {
+				calls.push(`exec:${Str.split("\n")(command).at(-1)}`)
+				return { exitCode: options.exits?.[next++] ?? 0, stderr: "" }
+			}),
+		createBackup: (backup) =>
+			Effect.suspend(() => {
+				calls.push(`create:${backup.dir}`)
+				return options.createFails
+					? Effect.fail(new MirrorHostCallError({ cause: new Error("upload refused") }))
+					: Effect.succeed(record("backup-2"))
+			}),
+		restoreBackup: (backup, dir) =>
+			Effect.suspend(() => {
+				calls.push(`restore:${backup.id}->${dir}`)
+				if (options.restoreFails === "error")
+					return Effect.fail(new MirrorHostCallError({ cause: new Error("restore refused") }))
+				return Effect.succeed(options.restoreFails === "gone" ? "gone" : "restored")
+			}),
+		readBackup: Effect.sync(() => Option.fromNullishOr(store.get(MIRROR_BACKUP_KEY))),
+		writeBackup: (backup) => Effect.sync(() => void store.set(MIRROR_BACKUP_KEY, backup)),
+		forgetBackup: Effect.sync(() => void store.delete(MIRROR_BACKUP_KEY)),
 		now: () => NOW,
 	}
 }
