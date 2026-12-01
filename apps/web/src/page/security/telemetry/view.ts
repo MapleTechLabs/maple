@@ -1,6 +1,6 @@
 import { Submodel } from "foldkit"
 import type { PageViewInputs } from "../../contract"
-import { securityLayout } from "../kit/layout"
+import { securityLayout, securityRailFlags } from "../kit/layout"
 import { Message, type Model } from "./model"
 import { exposureBody } from "./view-exposure"
 import { runtimesBody } from "./view-runtimes"
@@ -11,12 +11,12 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	model.tab === "exposure"
 		? securityLayout(
 				h,
-				{ hasCloud: inputs.context.hasCloudSecurity === true, source: "exposure" },
+				{ ...securityRailFlags(inputs.context), source: "exposure" },
 				exposureBody(h, model, inputs.context.timeZone),
 			)
 		: securityLayout(
 				h,
-				{ hasCloud: inputs.context.hasCloudSecurity === true, source: "runtimes" },
+				{ ...securityRailFlags(inputs.context), source: "runtimes" },
 				runtimesBody(h, model, inputs.context.timeZone),
 			),
 )

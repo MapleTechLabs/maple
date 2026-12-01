@@ -184,6 +184,7 @@ export const context: PageContext = {
 	pinnedNamespace: null,
 	timeZone: "UTC",
 	hasCloudSecurity: true,
+	hasSecurityPosture: true,
 	...labAiCardGate(),
 }
 

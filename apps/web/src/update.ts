@@ -61,6 +61,7 @@ import * as SignIn from "./page/sign-in"
 import type { Resources } from "./platform/resources"
 import { ClerkSnapshot } from "./platform/clerk"
 import * as Policy from "@maple/domain/policy"
+import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { identityOf, isSameIdentity, type SessionIdentity } from "./platform/session-identity"
 import { getActivePlan, getAiCardGate, hasSelectedPlan } from "./page/kit/billing/plan-gating"
 import {
@@ -783,13 +784,13 @@ export const planGateOf: (model: Model) => Option.Option<Gate> = lastByModel((mo
 const isWrongRegion = (model: Model): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-/** A rollout-gated route the active Clerk org is outside of; self-hosted has every rollout. */
+/** Where the active Clerk org's rollouts send a route; self-hosted has every rollout. */
 const flagRedirectOf = (model: Model): Option.Option<Redirect> =>
 	isClerkAuthEnabled
 		? Option.flatMap(clerkOrganizationOf(model), (organization) =>
 				flaggedRouteRedirect(model.route, organization.flags),
 			)
-		: Option.none()
+		: flaggedRouteRedirect(model.route, ENABLED_ORGANIZATION_FEATURE_FLAGS)
 
 /**
  * A page the viewer's role cannot read: anything but the telemetry pages for a role limited to

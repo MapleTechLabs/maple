@@ -52,6 +52,7 @@ import * as SecurityTabs from "./security/tabs"
 import * as SecurityTelemetry from "./security/telemetry"
 import * as SecurityCloud from "./security/cloud"
 import * as SecurityDevices from "./security/devices"
+import * as SecurityFindings from "./security/findings"
 import * as ErrorsHub from "./errors/hub"
 import * as ErrorIssue from "./errors/issue"
 import * as InfraContainer from "./infra/containers/detail"
@@ -184,6 +185,7 @@ export const pages = [
 	SecurityTelemetry.page,
 	SecurityCloud.page,
 	SecurityDevices.page,
+	SecurityFindings.page,
 	SecurityDependencies.page,
 	SecurityAuditLog.page,
 	SecurityDetections.page,

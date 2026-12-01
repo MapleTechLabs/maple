@@ -278,14 +278,18 @@ describe("routes", () => {
 
 	test("every org opens /product-analytics, with no rollout flag on", () => {
 		for (const path of ["/product-analytics", "/product-analytics?tab=funnels&timePreset=7d"]) {
-			expect(flaggedRouteRedirect(parse(path), { cloudSecurity: false, llmEvals: false })).toEqual(
-				Option.none(),
-			)
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					cloudSecurity: false,
+					llmEvals: false,
+					securityPosture: false,
+				}),
+			).toEqual(Option.none())
 		}
 	})
 
 	test("an org outside the llmEvals rollout is sent home from the Evals pages", () => {
-		const flags = { cloudSecurity: true }
+		const flags = { cloudSecurity: true, securityPosture: false }
 		for (const path of ["/agent-sessions/evals", "/agent-sessions/evals/faithfulness?failing=true"]) {
 			expect(flaggedRouteRedirect(parse(path), { ...flags, llmEvals: false })).toEqual(
 				Option.some({ url: "/", isReplace: true }),
@@ -314,7 +318,7 @@ describe("routes", () => {
 	})
 
 	test("every org opens the cost pages, with no rollout flag on", () => {
-		const off = { cloudSecurity: false, llmEvals: false }
+		const off = { cloudSecurity: false, llmEvals: false, securityPosture: false }
 		for (const path of ["/cost", "/cost?groupBy=region", "/cost/budgets", "/cost/budgets/new"]) {
 			expect(flaggedRouteRedirect(parse(path), off)).toEqual(Option.none())
 		}
@@ -322,12 +326,20 @@ describe("routes", () => {
 
 	test("an org outside the cloudSecurity rollout is sent home from the Cloud findings and their detail", () => {
 		for (const path of ["/security/cloud?severity=critical", "/security/cloud/finding?id=f-1"]) {
-			expect(flaggedRouteRedirect(parse(path), { cloudSecurity: false, llmEvals: true })).toEqual(
-				Option.some({ url: "/", isReplace: true }),
-			)
-			expect(flaggedRouteRedirect(parse(path), { cloudSecurity: true, llmEvals: true })).toEqual(
-				Option.none(),
-			)
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					cloudSecurity: false,
+					llmEvals: true,
+					securityPosture: false,
+				}),
+			).toEqual(Option.some({ url: "/", isReplace: true }))
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					cloudSecurity: true,
+					llmEvals: true,
+					securityPosture: false,
+				}),
+			).toEqual(Option.none())
 		}
 	})
 
@@ -507,11 +519,6 @@ describe("routes", () => {
 
 	test("the code audit's old links open the same page under /security/code", () => {
 		const redirectOf = (path: string) => Option.map(routeRedirect(parse(path)), ({ url }) => url)
-		expect(redirectOf("/security")).toEqual(Option.some("/security/code"))
-		expect(redirectOf("/security/findings")).toEqual(Option.some("/security/code/findings"))
-		expect(redirectOf("/security/findings?status=%22all%22&q=%22tenant%22")).toEqual(
-			Option.some(hrefOf(AppRoute.SecurityCodeFindings({ search: { status: "all", q: "tenant" } }))),
-		)
 		expect(redirectOf("/security/runs?target=%22tgt_1%22")).toEqual(
 			Option.some(hrefOf(AppRoute.SecurityCodeRuns({ search: { target: "tgt_1" } }))),
 		)
@@ -525,6 +532,27 @@ describe("routes", () => {
 		)
 		expect(routeRedirect(parse("/security/code"))).toEqual(Option.none())
 		expect(routeRedirect(parse("/security/exposure"))).toEqual(Option.none())
+	})
+
+	test("/security opens All findings with the securityPosture rollout, the code audit without it", () => {
+		const on = { cloudSecurity: false, llmEvals: false, securityPosture: true }
+		const off = { ...on, securityPosture: false }
+		const urlOf = (path: string, flags: typeof on) =>
+			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)
+		expect(urlOf("/security", on)).toEqual(Option.some("/security/findings"))
+		expect(urlOf("/security", off)).toEqual(Option.some("/security/code"))
+		expect(parse("/security/findings?source=cloud&severity=high")).toEqual(
+			AppRoute.SecurityFindings({ search: { source: "cloud", severity: "high" } }),
+		)
+		expect(urlOf("/security/findings?source=cloud", on)).toEqual(Option.none())
+		// Outside the rollout the path is the code audit's old findings list, with what fits carried over.
+		expect(urlOf("/security/findings", off)).toEqual(Option.some("/security/code/findings"))
+		expect(urlOf("/security/findings?status=%22all%22&q=%22tenant%22&source=%22cloud%22", off)).toEqual(
+			Option.some(hrefOf(AppRoute.SecurityCodeFindings({ search: { status: "all", q: "tenant" } }))),
+		)
+		expect(securityRouteRedirect(parse("/security/findings"), false)).toEqual(
+			Option.some({ url: "/", isReplace: true }),
+		)
 	})
 
 	test("an unknown path is NotFound", () => {
