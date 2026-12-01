@@ -5,7 +5,7 @@ import { DEFAULT_RETENTION_DAYS } from "../retention"
  * workspace. Set it to `false` in the PR right after: every one-shot config below then reverts.
  * Left on, the next deploy that copies a table resets its rows' stamps (docs/warehouse-rollups.md).
  */
-export const RETENTION_ROLLOUT_PENDING: boolean = true
+export const RETENTION_ROLLOUT_PENDING: boolean = false
 
 /**
  * A datasource fed from a raw table copies its rows from the live deployment while the raw tables
