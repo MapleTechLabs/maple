@@ -3,7 +3,7 @@
  *
  * Auth: GITHUB_REPOSITORY + GITHUB_TOKEN/GH_TOKEN.
  */
-import { arrayField, numberField, stringField } from "./json-shape"
+import { arrayField, isMalformedArrayField, numberField, stringField } from "./json-shape"
 
 /** `live`: open with a preview label. `retired`: closed, or open without one. */
 export type PreviewState = "live" | "retired" | "unknown"
@@ -52,7 +52,11 @@ export const hasActivePreviewRun = async (prNumber: string): Promise<boolean | "
 				console.log(`⚠ Could not list ${status} preview runs (HTTP ${response.status})`)
 				return "unknown"
 			}
-			const runs = arrayField(await response.json(), "workflow_runs") ?? []
+			const body: unknown = await response.json()
+			// An answer we cannot read must not clear the guard.
+			if (isMalformedArrayField(body, "workflow_runs")) return "unknown"
+			const runs = arrayField(body, "workflow_runs") ?? []
+			if (runs.some((run) => isMalformedArrayField(run, "pull_requests"))) return "unknown"
 			const forThisPull = (pull: unknown) => String(numberField(pull, "number")) === prNumber
 			if (runs.some((run) => arrayField(run, "pull_requests")?.some(forThisPull))) {
 				return true
@@ -88,6 +92,8 @@ export const fetchPreviewState = async (prNumber: string): Promise<PreviewState>
 			return "unknown"
 		}
 		const pull: unknown = await response.json()
+		// Unreadable labels could make an open PR look retired, and "retired" lets a preview be deleted.
+		if (isMalformedArrayField(pull, "labels")) return "unknown"
 		const state = stringField(pull, "state")
 		const labels = (arrayField(pull, "labels") ?? []).map((label) => {
 			const name = stringField(label, "name")

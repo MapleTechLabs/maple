@@ -38,3 +38,9 @@ export const stringRecordField = (
 				Object.entries(found).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as const] : [])),
 			)
 }
+
+/** A field that is there but is not an array: an answer this script cannot read. */
+export const isMalformedArrayField = (value: unknown, key: string): boolean => {
+	const found = isRecord(value) ? value[key] : undefined
+	return found !== undefined && found !== null && !Array.isArray(found)
+}
