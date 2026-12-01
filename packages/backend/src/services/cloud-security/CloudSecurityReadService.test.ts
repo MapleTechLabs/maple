@@ -10,11 +10,10 @@ import {
 import { RoleName, type TenantContext, WarehouseUpstreamError } from "@maple/domain/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { CH } from "@maple/query-engine"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Env } from "@maple/backend/platform/Env"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { GcpConnectorService } from "../integrations/GcpConnectorService"
@@ -56,8 +55,7 @@ const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answ
 	const testDb = createTestDb(trackedDbs)
 	const reads: Array<string> = []
 	const warehouseStub = makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled) => {
-			const query = compiledQueryOf(compiled)
+		compiledQuery: compiledQueryReading((query) => {
 			reads.push(query.sql)
 			return warehouse === "fails"
 				? Effect.fail(
@@ -67,35 +65,31 @@ const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answ
 						}),
 					)
 				: warehouse === "capped"
-					? query
-							.decodeRows(
-								Arr.makeBy(CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS + 1, (index) => ({
-									match: matchTag("host.id", "", "i-0abc1234def567890"),
-									service: `service-${index}`,
-									requests: "1",
-								})),
-							)
-							.pipe(Effect.orDie)
-					: query
-							.decodeRows([
-								{
-									match: matchTag("host.id", "", "i-0abc1234def567890"),
-									service: "checkout-api",
-									requests: "1200",
-								},
-								{
-									match: matchTag("host.id", "", "i-0abc1234def567890"),
-									service: "cart",
-									requests: "40",
-								},
-								{
-									match: matchTag("faas.name", "111111111111/us-east-1", "checkout-fn"),
-									service: "payments",
-									requests: "9",
-								},
-							])
-							.pipe(Effect.orDie)
-		},
+					? Effect.succeed(
+							Arr.makeBy(CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS + 1, (index) => ({
+								match: matchTag("host.id", "", "i-0abc1234def567890"),
+								service: `service-${index}`,
+								requests: "1",
+							})),
+						)
+					: Effect.succeed([
+							{
+								match: matchTag("host.id", "", "i-0abc1234def567890"),
+								service: "checkout-api",
+								requests: "1200",
+							},
+							{
+								match: matchTag("host.id", "", "i-0abc1234def567890"),
+								service: "cart",
+								requests: "40",
+							},
+							{
+								match: matchTag("faas.name", "111111111111/us-east-1", "checkout-fn"),
+								service: "payments",
+								requests: "9",
+							},
+						])
+		}),
 	})
 	const layer = Layer.effect(CloudSecurityReadService, CloudSecurityReadService.make).pipe(
 		Layer.provideMerge(
@@ -115,7 +109,7 @@ const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answ
 	return { testDb, layer, reads }
 }
 
-const connect = (modules: ReadonlyArray<"security" | "metrics">) =>
+const connect = (modules: ReadonlyArray<"security">) =>
 	AwsConnectionService.use((connections) =>
 		connections.create(orgId, userId, {
 			accountId: Schema.decodeSync(AwsAccountId)("111111111111"),

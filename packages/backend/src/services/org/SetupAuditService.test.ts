@@ -80,7 +80,7 @@ const signalPresence = (probe: Probe) =>
 const sqlByContext = new Map<string, string>()
 
 /** Rows served to any query whose SQL contains the key; everything else returns no rows. */
-let rowsBySql: ReadonlyArray<readonly [string, ReadonlyArray<unknown>]> = []
+let rowsBySql: ReadonlyArray<readonly [string, ReadonlyArray<Record<string, unknown>>]> = []
 const allSql: Array<string> = []
 
 const warehouse = Layer.succeed(
@@ -100,7 +100,7 @@ const warehouse = Layer.succeed(
 
 const ORG_CREATED_AT = Date.UTC(2025, 0, 1)
 
-const organizations = Layer.succeed(OrganizationService, {
+const organizations = Layer.mock(OrganizationService)({
 	retrieve: (orgId) =>
 		Effect.succeed({ id: orgId, name: null, slug: null, imageUrl: null, createdAtMs: ORG_CREATED_AT }),
 })

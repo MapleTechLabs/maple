@@ -35,7 +35,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviewMergeSteps, PrReviews } from "@maple/db/tables"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Schema, Array as Arr, String as Str, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -165,6 +165,16 @@ const layerFor = (
 	// One comment per marker, the way the provider finds them.
 	const commentsByMarker = new Map<string, string>()
 	const provider: VcsProviderClient = {
+		fetchRefusedPushes: unused,
+		repositorySizeBytes: unused,
+		fetchTreeFiles: unused,
+		fetchBlobText: unused,
+		fetchWorkflowJobAnnotations: unused,
+		streamWorkflowJobLog: () => Stream.die("not used by the review service"),
+		canReadRuleSuites: unused,
+		canReadWorkflowLogs: unused,
+		fetchBillingUsage: unused,
+		installationSettingsUrl: () => "https://github.com/settings/installations/1",
 		id: "github",
 		reviewerMention: "@maple-review-bot",
 		webhookSignatureHeader: "x-hub-signature-256",
@@ -321,7 +331,11 @@ const layerFor = (
 			? Layer.empty
 			: Layer.merge(
 					envPorts({}),
-					chatSessionsFake(options.begun ?? [], options.aborted ?? [], { busy: options.busy }),
+					chatSessionsFake(
+						options.begun ?? [],
+						options.aborted ?? [],
+						options.busy === undefined ? {} : { busy: options.busy },
+					),
 				)
 	const repo = testRepoLayer(testDb)
 	return Layer.effect(PrReviewService, PrReviewService.make).pipe(
@@ -481,7 +495,7 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			const reviews = yield* PrReviewService
 			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
 			assert.equal(comments.length, 1)
-			assert.isTrue(Str.startsWith(prReviewCommentMarker(outcome.reviewId!))(comments[0]))
+			assert.isTrue(Str.startsWith(prReviewCommentMarker(outcome.reviewId!))(at(comments, 0)))
 			assert.include(comments[0], "Maple is reviewing this pull request")
 			assert.include(comments[0], Str.slice(0, 7)(HEAD))
 		}).pipe(Effect.provide(layerFor(testDb, { comments })))
@@ -620,7 +634,9 @@ describe("PrReviewService.onPullRequestEvent", () => {
 				orgId,
 				job({ action: "synchronize", headSha: HEAD_2 }),
 			)
-			const [notice, result, next] = comments
+			const notice = at(comments, 0)
+			const result = at(comments, 1)
+			const next = at(comments, 2)
 			assert.equal(comments.length, 3)
 			assert.isTrue(Str.startsWith(prReviewCommentMarker(first.reviewId!))(notice))
 			assert.isTrue(
@@ -992,7 +1008,8 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			const repeat = yield* reviews.reviewNow(orgId, job())
 			// The same row, reclaimed: only the comment it writes to is new.
 			assert.equal(repeat.reviewId, first.reviewId)
-			const [, result, notice] = comments
+			const result = at(comments, 1)
+			const notice = at(comments, 2)
 			assert.equal(comments.length, 3)
 			assert.isTrue(
 				Str.startsWith(`${prReviewCommentMarker(first.reviewId!, 0)}\n## Maple review`)(result),
@@ -2114,6 +2131,7 @@ describe("withReviewStatus", () => {
 			{ kind: "reviewing", headSha: HEAD },
 			"@maple-review-bot",
 		)
+		assert.isNotNull(reviewing)
 		const superseded = withReviewStatus(
 			reviewing,
 			MARKER,

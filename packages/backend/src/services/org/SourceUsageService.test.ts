@@ -4,10 +4,12 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { SourceUsageService } from "@maple/backend/services/org/SourceUsageService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 
 const asRole = Schema.decodeSync(RoleName)
 
@@ -36,11 +38,10 @@ const makeLayer = (sql: Array<string>) =>
 			Layer.succeed(
 				WarehouseQueryService,
 				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, compiled, options) => {
-						sql.push(compiledQueryOf(compiled).sql)
-						const rows = options?.context === "sourceUsageTotals" ? totalsRows : hourlyRows
-						return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-					},
+					compiledQuery: compiledQueryAnswering((compiled, options) => {
+						sql.push(compiled.sql)
+						return options?.context === "sourceUsageTotals" ? totalsRows : hourlyRows
+					}),
 				}),
 			),
 		),

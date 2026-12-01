@@ -1,4 +1,5 @@
 import * as Policy from "@maple/domain/policy"
+import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
@@ -188,10 +189,13 @@ describe("CiAnalyticsService.analytics", () => {
 				const bucketMs = analytics.bucketSeconds * 1000
 				assert.strictEqual(bucketMs, 7 * 24 * HOUR)
 				const buckets = Arr.map(analytics.series, (bucket) => bucket.bucket)
-				assert.isAtMost(buckets[0], analytics.startTime)
-				assert.isAbove(buckets[buckets.length - 1] + bucketMs, END - 1)
+				assert.isAtMost(at(buckets, 0), analytics.startTime)
+				assert.isAbove(at(buckets, buckets.length - 1) + bucketMs, END - 1)
 				assert.isTrue(
-					Arr.every(buckets, (bucket, i) => i === 0 || bucket - buckets[i - 1] === bucketMs),
+					Arr.every(
+						Arr.zip(Arr.drop(buckets, 1), buckets),
+						([next, previous]) => next - previous === bucketMs,
+					),
 				)
 				// Each week's row lands in its own bar; the weeks around it stay empty.
 				const failedIn = (weeksAgo: number) =>
@@ -409,11 +413,11 @@ describe("CiAnalyticsService.listRuns", () => {
 						[traceId(3), traceId(2)],
 					)
 					assert.strictEqual(page.nextCursor, `${END - 2 * HOUR}_${traceId(2)}`)
-					const failed = page.runs[0]
-					assert.strictEqual(failed?.pullRequest, 42)
-					assert.strictEqual(failed?.attempt, 2)
+					const failed = at(page.runs, 0)
+					assert.strictEqual(failed.pullRequest, 42)
+					assert.strictEqual(failed.attempt, 2)
 					assert.deepStrictEqual(
-						Arr.map(failed?.failedJobs, (job) => job.reason),
+						Arr.map(failed.failedJobs ?? [], (job) => job.reason),
 						["expected 1 to be 2"],
 					)
 					assert.strictEqual(page.runs[1]?.pullRequest, null)

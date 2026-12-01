@@ -16,7 +16,7 @@ import {
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Deferred, Effect, Fiber, Layer, Option, Schema, Array as Arr } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema, Array as Arr, Stream } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviewReplies } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -105,6 +105,16 @@ const layerFor = (
 ) => {
 	const unused = () => Effect.die("not used by the conversation service")
 	const provider: VcsProviderClient = {
+		fetchRefusedPushes: unused,
+		repositorySizeBytes: unused,
+		fetchTreeFiles: unused,
+		fetchBlobText: unused,
+		fetchWorkflowJobAnnotations: unused,
+		streamWorkflowJobLog: () => Stream.die("not used by the review service"),
+		canReadRuleSuites: unused,
+		canReadWorkflowLogs: unused,
+		fetchBillingUsage: unused,
+		installationSettingsUrl: () => "https://github.com/settings/installations/1",
 		id: "github",
 		reviewerMention: "@maple-review-bot",
 		webhookSignatureHeader: "x-hub-signature-256",

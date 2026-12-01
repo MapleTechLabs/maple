@@ -36,12 +36,14 @@ export const makeWarehouseServiceStub = (
 export type CompiledRowsFor = (
 	compiled: CompiledQuery<unknown>,
 	options: SqlQueryOptions | undefined,
+	tenant: ExecutionTenant,
 ) => ReadonlyArray<Record<string, unknown>>
 
 /** As {@link CompiledRowsFor}, for a double that can also fail the read. */
 export type CompiledReadFor = (
 	compiled: CompiledQuery<unknown>,
 	options: SqlQueryOptions | undefined,
+	tenant: ExecutionTenant,
 ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, WarehouseReadError>
 
 /**
@@ -51,18 +53,18 @@ export type CompiledReadFor = (
 export const compiledQueryReading =
 	(readFor: CompiledReadFor): WarehouseQueryServiceApi["compiledQuery"] =>
 	<T>(
-		_tenant: ExecutionTenant,
+		tenant: ExecutionTenant,
 		input: CompiledQueryInput<T> | CapabilityCompile<T>,
 		options?: SqlQueryOptions,
 	): Effect.Effect<ReadonlyArray<T>, WarehouseReadError> => {
 		if (typeof input === "function")
 			return Effect.die("capability compiles are not modelled by this stub")
 		const compiled = compiledQueryOf(input)
-		return readFor(compiled, options).pipe(
+		return readFor(compiled, options, tenant).pipe(
 			Effect.flatMap((rows) => compiled.decodeRows(rows).pipe(Effect.orDie)),
 		)
 	}
 
 /** A `compiledQuery` that always answers with the wire rows `rowsFor` returns. */
 export const compiledQueryAnswering = (rowsFor: CompiledRowsFor): WarehouseQueryServiceApi["compiledQuery"] =>
-	compiledQueryReading((compiled, options) => Effect.succeed(rowsFor(compiled, options)))
+	compiledQueryReading((compiled, options, tenant) => Effect.succeed(rowsFor(compiled, options, tenant)))

@@ -309,9 +309,8 @@ describe("CodeReviewTeamService.team", () => {
 	)
 
 	it.effect("judges default-branch runs by each repository's own default branch", () =>
-		withService({}, (_service, reads) =>
+		withService({}, (service, reads) =>
 			Effect.gen(function* () {
-				const service = yield* CodeReviewTeamService
 				yield* service.team(tenant, { ...window, repositoryId: REPO })
 				const sql = Option.match(
 					Arr.findFirst(reads, (read) => read.context === "ciActorStats"),
