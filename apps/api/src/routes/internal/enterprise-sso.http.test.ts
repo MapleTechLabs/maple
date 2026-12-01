@@ -84,7 +84,13 @@ const makeHarness = (role: string) => {
 	const audited: Array<Pick<AuditLogRecordInput, "action" | "metadata">> = []
 	const audit = Layer.succeed(AuditLogService, {
 		record: (input) =>
-			Effect.sync(() => void audited.push({ action: input.action, metadata: input.metadata })),
+			Effect.sync(
+				() =>
+					void audited.push({
+						action: input.action,
+						...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+					}),
+			),
 		list: () => Effect.die("unused"),
 	})
 	const authorization = Layer.succeed(

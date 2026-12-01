@@ -45,7 +45,7 @@ import {
 } from "@maple/domain/http"
 import { DailySpendService } from "@maple/backend/services/billing/DailySpendService"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { StripeClient } from "@maple/backend/services/billing/stripe-http"
+import { StripeClient, type StripeClientApi } from "@maple/backend/services/billing/stripe-http"
 import { decodeInvoices, HttpBillingLive, resolveCycleWindow, sumDailySpend } from "./billing.http"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 
@@ -111,7 +111,7 @@ describe("AutumnClient.updateCustomerBillingControls", () => {
 	it("uses Autumn's canonical customer update route and v2.3 wire shape", async () => {
 		let request: { readonly url: string; readonly init?: RequestInit } | undefined
 		const fetch = (async (input, init) => {
-			request = { url: new Request(input).url, init }
+			request = { url: new Request(input).url, ...(init === undefined ? {} : { init }) }
 			return new Response(JSON.stringify({ id: ORG }), { status: 200 })
 		}) as typeof globalThis.fetch
 
@@ -366,10 +366,14 @@ describe("readCustomerCached", () => {
 					}),
 			}
 			yield* readCustomerCached(makeCache(), autumn, CUSTOMER)
-			assert.strictEqual(requests.length, 1)
-			assert.strictEqual(requests[0]?.customerId, ORG)
-			assert.include(requests[0]?.expand, "trials_used")
-			assert.include(requests[0]?.expand, "subscriptions.plan")
+			assert.deepStrictEqual(
+				Arr.map(requests, (request) => request.customerId),
+				[ORG],
+			)
+			assert.includeMembers(
+				Arr.flatMap(requests, (request) => request.expand),
+				["trials_used", "subscriptions.plan"],
+			)
 		}),
 	)
 
@@ -700,7 +704,7 @@ describe("billing writes over HTTP", () => {
 			readonly autumn?: object
 			readonly organizations?: object
 			readonly auth?: object
-			readonly stripe?: object
+			readonly stripe?: Partial<StripeClientApi>
 			/** The org this one is billed through, when it is a member org. */
 			readonly billedThrough?: OrgId
 			readonly billingOrgs?: object
@@ -749,8 +753,10 @@ describe("billing writes over HTTP", () => {
 					...overrides.billingOrgs,
 				} as never),
 			),
-			Layer.provideMerge(Layer.succeed(ProductEventsService, { track: die, trackMany: die })),
-			Layer.provideMerge(Layer.succeed(StripeClient, { request: die, ...overrides.stripe })),
+			Layer.provideMerge(
+				Layer.succeed(ProductEventsService, { track: die, trackAll: die, enabled: false }),
+			),
+			Layer.provideMerge(Layer.mock(StripeClient)(overrides.stripe ?? {})),
 			Layer.provideMerge(
 				Layer.succeed(OrganizationService, { retrieve: die, ...overrides.organizations } as never),
 			),

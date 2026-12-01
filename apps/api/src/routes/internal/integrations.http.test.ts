@@ -115,7 +115,7 @@ const makeHarness = (role: string) => {
 			getStatus: unused,
 			getFeatures: unused,
 			setFeatures: unused,
-			getValidAccessToken: unused,
+			withAccessToken: unused,
 			listTeams: () =>
 				Effect.sync(() => {
 					asked.push("linear")
