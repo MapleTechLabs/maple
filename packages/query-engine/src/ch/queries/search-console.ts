@@ -20,11 +20,11 @@ export type SearchConsoleSortKey = (typeof SEARCH_CONSOLE_SORT_KEYS)[number]
 /** Optional narrowing shared by the page and query lists. Values are inlined as escaped literals. */
 export interface SearchConsoleFilters {
 	/** Lowercase ISO 3166 alpha-3, as Google reports it. */
-	readonly country?: string
-	readonly device?: string
+	readonly country?: string | undefined
+	readonly device?: string | undefined
 	/** A full page URL. */
-	readonly page?: string
-	readonly query?: string
+	readonly page?: string | undefined
+	readonly query?: string | undefined
 }
 
 /**
@@ -219,10 +219,10 @@ export function searchConsoleTimeseriesQuery() {
 }
 
 export interface SearchConsoleSortOpts {
-	readonly sortBy?: SearchConsoleSortKey
+	readonly sortBy?: SearchConsoleSortKey | undefined
 	/** Defaults to descending, except position, where lower is better. */
-	readonly sortDir?: "asc" | "desc"
-	readonly limit?: number
+	readonly sortDir?: "asc" | "desc" | undefined
+	readonly limit?: number | undefined
 }
 
 export interface SearchConsoleListOpts extends SearchConsoleFilters, SearchConsoleSortOpts {}
@@ -230,7 +230,7 @@ export interface SearchConsoleListOpts extends SearchConsoleFilters, SearchConso
 /** The page grain has no query, country or device, so a page list narrows by page only. */
 export interface SearchConsolePageListOpts extends SearchConsoleSortOpts {
 	/** A full page URL. */
-	readonly page?: string
+	readonly page?: string | undefined
 }
 
 const sortDirOf = (opts: SearchConsoleSortOpts): "asc" | "desc" =>

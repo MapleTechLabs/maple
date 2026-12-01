@@ -30,7 +30,10 @@ export interface QueryDefinition<Payload, Row> {
 	/** Bump when compilation or decoded-row semantics change incompatibly. */
 	readonly revision: number
 	readonly profile: QueryProfileName
-	readonly settings?: WarehouseQuerySettings | ((payload: Payload) => WarehouseQuerySettings | undefined)
+	readonly settings?:
+		| WarehouseQuerySettings
+		| ((payload: Payload) => WarehouseQuerySettings | undefined)
+		| undefined
 	/** Required; `undefined` explicitly disables caching. */
 	readonly cache: QueryCachePolicy<Payload>
 	/** Resolve live skip-index capabilities only when the compiled plan can use them. */

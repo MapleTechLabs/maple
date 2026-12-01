@@ -1220,8 +1220,8 @@ export const mergeQueryCatalogs = (...catalogs: ReadonlyArray<ReadonlyArray<Cata
  * Analyzer-only decoder metadata stays on the in-memory catalog. */
 export const suiteFromCatalog = (
 	entries: ReadonlyArray<CatalogEntry>,
-): Effect.Effect<Suite, BenchmarkError> =>
-	validateSuite({
+): Effect.Effect<Suite, BenchmarkError> => {
+	const suite: Suite = {
 		source: "maple-query-catalog",
 		samples: Arr.map(entries, (entry) => ({
 			id: entry.id,
@@ -1231,7 +1231,10 @@ export const suiteFromCatalog = (
 			fingerprint: entry.fingerprint,
 			inputs: "sql-catalog-fixtures-v1",
 		})),
-	})
+	}
+	// validateSuite succeeds with its input; its declared result type is wider than `Suite`.
+	return validateSuite(suite).pipe(Effect.as(suite))
+}
 
 /** One entry per distinct SQL shape, keeping the first fixture that produced it. */
 export function dedupeByFingerprint(entries: ReadonlyArray<CatalogEntry>): ReadonlyArray<CatalogEntry> {

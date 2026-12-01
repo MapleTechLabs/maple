@@ -26,19 +26,19 @@ export const COST_OTHER_KEY = "__other__"
  * list reads no rows. In `values`, an empty or missing list does not narrow its dimension.
  */
 export interface CostFilters {
-	readonly sourceIds?: ReadonlyArray<string>
-	readonly values?: Partial<Record<CostDimension, ReadonlyArray<string>>>
+	readonly sourceIds?: ReadonlyArray<string> | undefined
+	readonly values?: Partial<Record<CostDimension, ReadonlyArray<string>>> | undefined
 	/**
 	 * Keeps only the rows billed in this currency, '' included. Nothing converts, so a read
 	 * without it adds every currency together: only `costCurrenciesQuery` may go without.
 	 */
-	readonly currency?: string
+	readonly currency?: string | undefined
 	/**
 	 * The org's service links. A row with no `ServiceName` of its own takes the service its
 	 * resource, else its cloud service, else its account is linked to. Only reads that group or
 	 * filter by service need them: the rest sum the same either way.
 	 */
-	readonly serviceLinks?: ReadonlyArray<CostServiceLinkRule>
+	readonly serviceLinks?: ReadonlyArray<CostServiceLinkRule> | undefined
 }
 
 type DailyAccessor = ColumnAccessor<typeof Datasources.costDaily.columns>
@@ -233,7 +233,7 @@ const total = (sum: CH.Expr<number | null>): CH.Expr<number> => CH.ifNull(sum, C
 
 export interface CostReadOpts extends CostFilters {
 	/** Defaults to `billed`. */
-	readonly metric?: CostMetric
+	readonly metric?: CostMetric | undefined
 }
 
 export interface CostTotalsOutput {
@@ -310,9 +310,9 @@ export function costCurrenciesQuery(opts: Omit<CostReadOpts, "currency"> = {}) {
 
 export interface CostTimeseriesOpts extends CostReadOpts {
 	/** Splits each day by this dimension. Without it every day is one row with key ''. */
-	readonly dimension?: CostDimension
+	readonly dimension?: CostDimension | undefined
 	/** With `dimension`: the keys to keep as their own series; the rest fold into `COST_OTHER_KEY`. */
-	readonly keys?: ReadonlyArray<string>
+	readonly keys?: ReadonlyArray<string> | undefined
 }
 
 export interface CostTimeseriesOutput {
@@ -353,8 +353,8 @@ export type CostBreakdownSortKey = (typeof COST_BREAKDOWN_SORT_KEYS)[number]
 export interface CostBreakdownOpts extends CostReadOpts {
 	readonly dimension: CostDimension
 	/** `cost`: largest in the window first. `change`: largest move against the period before, either way. */
-	readonly sortBy?: CostBreakdownSortKey
-	readonly limit?: number
+	readonly sortBy?: CostBreakdownSortKey | undefined
+	readonly limit?: number | undefined
 }
 
 export interface CostBreakdownOutput {

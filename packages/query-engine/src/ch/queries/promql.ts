@@ -1064,14 +1064,16 @@ export interface PromqlSeriesLabelsOpts {
 	/** Label matchers as WHERE conditions, built from the table's columns. */
 	readonly conditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
 	/** `le` matchers, checked before the limit on the bucket bounds or, for other series, the attributes. */
-	readonly le?: {
-		/** Stored metrics read as `_bucket` series; a row needs one bound passing `boundConditions`. */
-		readonly buckets: PromqlStoredMetrics | undefined
-		/** Stored metrics read as series without a bound; a row must pass `otherConditions`. */
-		readonly others: PromqlStoredMetrics | undefined
-		readonly boundConditions: (le: CH.Expr<number>) => ReadonlyArray<CH.Condition | undefined>
-		readonly otherConditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
-	}
+	readonly le?:
+		| {
+				/** Stored metrics read as `_bucket` series; a row needs one bound passing `boundConditions`. */
+				readonly buckets: PromqlStoredMetrics | undefined
+				/** Stored metrics read as series without a bound; a row must pass `otherConditions`. */
+				readonly others: PromqlStoredMetrics | undefined
+				readonly boundConditions: (le: CH.Expr<number>) => ReadonlyArray<CH.Condition | undefined>
+				readonly otherConditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
+		  }
+		| undefined
 	readonly limit: number
 }
 
