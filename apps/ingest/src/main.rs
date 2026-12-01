@@ -13,6 +13,7 @@ static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 mod autumn;
 mod rules_gateway;
 mod sources;
+mod storage_ledger;
 mod task_protection;
 
 use std::collections::{HashMap, HashSet};
@@ -77,9 +78,9 @@ use maple_ingest::session_analytics::{
 };
 use maple_ingest::telemetry::{
     AcceptStats, AttributeMappingRule, ClickHouseBreakerConfig, ClickHouseTarget,
-    ClickHouseTargetProvider, DatasourceNames, ExportDestination, HttpClient, MappingOperation,
-    MappingSourceContext, PipelineError, PlannedFailure, RowBatchesError, RowSource,
-    SamplingPolicy, SourceStamps, TelemetryPipeline, TelemetrySignal, TinybirdConfig,
+    ClickHouseTargetProvider, DatasourceNames, EventsStamps, ExportDestination, HttpClient,
+    MappingOperation, MappingSourceContext, PipelineError, PlannedFailure, RowBatchesError,
+    RowSource, SamplingPolicy, SourceStamps, TelemetryPipeline, TelemetrySignal, TinybirdConfig,
 };
 use maple_ingest::usage_metrics::{billable_gb, usage_cardinality_view, UsageMetrics};
 use maple_ingest::vercel_ai_gateway_drain;
@@ -122,6 +123,7 @@ use sources::{
     OverrideMode, PauseWindow, SourceConfigRow, SourcePolicy, SourceRateLimiter, SourceRef,
     SourceSignal, MAX_PUBLIC_ID_LEN, SOURCE_ID_ATTRIBUTE, SOURCE_TOKEN_PREFIX,
 };
+use storage_ledger::{LedgerWriteError, StorageLedgerRow, StorageLedgerSink};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::Instrument;
 use tracing::{debug, error, info, warn, Span};
@@ -1143,6 +1145,9 @@ struct ClickHouseTargetResolver {
 /// How often per-rule ingest stats are written to `org_ingest_rule_stats`.
 const INGEST_RULE_STATS_FLUSH_INTERVAL: Duration = Duration::from_mins(1);
 
+/// How often the bytes each day keeps are written to `ingest_storage_ledger`.
+const STORAGE_LEDGER_FLUSH_INTERVAL: Duration = Duration::from_mins(1);
+
 /// How long a resolved ClickHouse target is reused.
 const CLICKHOUSE_TARGET_TTL: Duration = Duration::from_mins(1);
 /// How long "no ready ClickHouse target" is remembered. Matches the ingest-key
@@ -1244,6 +1249,9 @@ trait KeyStore: Send + Sync {
 
     /// Adds per-rule counts into `org_ingest_rule_stats`, one statement for all `rows`.
     async fn record_ingest_rule_stats(&self, rows: &[IngestRuleStatRow]) -> Result<(), String>;
+
+    /// Adds stored bytes into `ingest_storage_ledger`, one statement for all `rows`.
+    async fn record_storage_ledger(&self, rows: &[StorageLedgerRow]) -> Result<(), LedgerWriteError>;
 
     async fn fetch_clickhouse_target(
         &self,
@@ -1763,6 +1771,8 @@ struct AppState {
     ingest_rule_resolver: IngestRuleResolver,
     /// Per-rule counts awaiting the next flush to `org_ingest_rule_stats`.
     ingest_rule_stats: Arc<IngestRuleStatsSink>,
+    /// Billed bytes per retention stamp awaiting the next flush to `ingest_storage_ledger`.
+    storage_ledger: Arc<StorageLedgerSink>,
     cloudflare_resolver: CloudflareConnectorResolver,
     gcp_resolver: GcpConnectorResolver,
     aws_resolver: AwsConnectionResolver,
@@ -2063,6 +2073,39 @@ impl DecodedPayload {
             Self::Metrics(request) => request
                 .resource_metrics
                 .sort_by_key(|resource| stamps.of(resource.resource.as_ref())),
+        }
+    }
+
+    /// The items of each resource with the period they are stored for, to split billed bytes by.
+    fn stamp_shares(&self, stamps: SourceStamps<'_>) -> Vec<(u16, usize)> {
+        if stamps.is_uniform() {
+            return vec![(stamps.of(None), 1)];
+        }
+        match self {
+            Self::Traces(request) => request
+                .resource_spans
+                .iter()
+                .map(|resource| {
+                    let items: usize = resource.scope_spans.iter().map(|scope| scope.spans.len()).sum();
+                    (stamps.of(resource.resource.as_ref()), items)
+                })
+                .collect(),
+            Self::Logs(request) => request
+                .resource_logs
+                .iter()
+                .map(|resource| {
+                    let items: usize = resource.scope_logs.iter().map(|scope| scope.log_records.len()).sum();
+                    (stamps.of(resource.resource.as_ref()), items)
+                })
+                .collect(),
+            Self::Metrics(request) => request
+                .resource_metrics
+                .iter()
+                .map(|resource| {
+                    let items: usize = resource.scope_metrics.iter().map(|scope| scope.metrics.len()).sum();
+                    (stamps.of(resource.resource.as_ref()), items)
+                })
+                .collect(),
         }
     }
 
@@ -3427,6 +3470,19 @@ async fn main() {
     }
     let stats_store = Arc::clone(&store);
 
+    // Storage is billed from the ledger, so it is written only where ingest is billed.
+    let storage_ledger = Arc::new(StorageLedgerSink::default());
+    let storage_ledger_enabled = autumn_tracker.is_some();
+    let (stop_ledger_flusher, ledger_flusher_stopped) = tokio::sync::watch::channel(false);
+    let ledger_flusher = storage_ledger_enabled.then(|| {
+        tokio::spawn(storage_ledger::run_ledger_flusher(
+            Arc::clone(&storage_ledger),
+            Arc::clone(&store),
+            STORAGE_LEDGER_FLUSH_INTERVAL,
+            ledger_flusher_stopped,
+        ))
+    });
+
     // Same pooled client as every other outbound call; `http_client` itself is
     // moved into the state below.
     let http_client_for_blobs = http_client.clone();
@@ -3475,6 +3531,7 @@ async fn main() {
             10_000,
         ),
         ingest_rule_stats: Arc::clone(&ingest_rule_stats),
+        storage_ledger: Arc::clone(&storage_ledger),
         cloudflare_resolver: CloudflareConnectorResolver {
             store: Arc::clone(&store),
             lookup_hmac_key: config.lookup_hmac_key.clone(),
@@ -3634,6 +3691,16 @@ async fn main() {
     // Counts since the last periodic flush; best effort like the flusher itself.
     if ingest_rules_enabled {
         ingest_rule_stats.flush(stats_store.as_ref()).await;
+    }
+    if storage_ledger_enabled {
+        // Stop the periodic flusher first: a flush in flight puts back what it could not write.
+        if stop_ledger_flusher.send(true).is_err() {
+            warn!("Storage ledger flusher had already stopped");
+        }
+        if let Some(flusher) = ledger_flusher {
+            drop(flusher.await);
+        }
+        storage_ledger.flush_final(stats_store.as_ref()).await;
     }
 
     if let Some(providers) = telemetry_providers {
@@ -4231,6 +4298,8 @@ async fn accept_grpc_decoded(
                         billable_gb(decoded_bytes as u64),
                     );
                 }
+                let shares = request_stamp_shares(resolved, &claims.named_sources, &decoded);
+                record_stored_bytes(state, resolved, signal.path(), &shares, decoded_bytes as u64);
             }
             Ok(())
         }
@@ -5267,6 +5336,15 @@ fn stamp_retention(row: &mut JsonMap<String, JsonValue>, retention_days: u16) {
     row.insert("retention_days".to_owned(), JsonValue::from(retention_days));
 }
 
+/// Sets a session event's `events_retention_days`, the period the `product_events` row a
+/// view derives from it is kept for. The gateway's too: a sender's value is overwritten.
+fn stamp_events_retention(row: &mut JsonMap<String, JsonValue>, events_retention_days: u16) {
+    row.insert(
+        "events_retention_days".to_owned(),
+        JsonValue::from(events_retention_days),
+    );
+}
+
 /// Auth shared by the replay and session endpoints. `Ok(None)` is the sentinel
 /// token or a paused key: silently dropped like the OTLP path.
 async fn resolve_replay_key(
@@ -5602,8 +5680,10 @@ async fn handle_session_events_inner(
     };
     let (allow_sessions, allow_events) =
         (allows(SourceSignal::Sessions), allows(SourceSignal::Events));
-    // Every row of this table is kept as a session row, `custom` ones included.
+    // Every row of this table is kept as a session row, `custom` ones included; the
+    // `product_events` row a `custom` one becomes keeps the events period.
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
+    let events_retention_days = resolved_key.retention.get(RetentionSignal::Events);
     let org_id = resolved_key.org_id.clone();
     Span::current().record("maple.org_id", org_id.as_str());
     Span::current().record(
@@ -5684,6 +5764,7 @@ async fn handle_session_events_inner(
             serde_json::Value::String(org_id.clone()),
         );
         stamp_retention(obj, retention_days);
+        stamp_events_retention(obj, events_retention_days);
         rows.push(
             serde_json::to_vec(&value)
                 .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?,
@@ -6219,6 +6300,15 @@ async fn handle_profiles_inner(
         if let Some(tracker) = &state.autumn_tracker {
             tracker.track(&org_id, PROFILES_FEATURE_ID, billable_gb(decoded_bytes as u64));
         }
+        let shares = [(retention_days, 1_usize)];
+        // Pinned to Maple's storage above, so recorded even for an org on its own ClickHouse.
+        record_managed_stored_bytes(
+            state,
+            &resolved_key,
+            PROFILES_FEATURE_ID,
+            &shares,
+            decoded_bytes as u64,
+        );
     }
     state.resolver.note_source_use(&resolved_key, false);
     Ok(accepted)
@@ -6907,7 +6997,12 @@ async fn handle_replay_blob_inner(
     // bucket's lifecycle rule.
     let events_json = match (&state.replay_blob_store, events_json) {
         (Some(store), _) => {
-            let key = replay_object_key(&org_id, &session_id, chunk_seq);
+            let key = replay_object_key(
+                replay_key_retention_days(destination, retention_days),
+                &org_id,
+                &session_id,
+                chunk_seq,
+            );
             Span::current().record("maple.replay.storage", "r2");
             Span::current().record("maple.replay.object_key", key.as_str());
             let started = Instant::now();
@@ -6962,8 +7057,8 @@ async fn handle_replay_blob_inner(
             // degrading before it starts losing chunks outright.
             span.record("maple.replay.blob_attempts", outcome.attempts);
             span.record("maple.replay.blob_status", 200u16);
-            // The index row carries the chunk's metadata; the payload lives in
-            // R2 under a key derived from (OrgId, SessionId, ChunkSeq). An empty
+            // The index row carries the chunk's metadata; the payload lives in R2
+            // under a key derived from (RetentionDays, OrgId, SessionId, ChunkSeq). An empty
             // `events` is what marks the row as blob-backed on read — the SDK
             // never posts an empty chunk, so it cannot occur otherwise.
             String::new()
@@ -7553,6 +7648,9 @@ async fn handle_signal_inner(
         state
             .resolver
             .note_claimed_source_use(&claims.claimed_sources);
+        // The same bytes `handle_signal` bills, split by the period each resource is kept for.
+        let shares = request_stamp_shares(&resolved_key, &claims.named_sources, &decoded);
+        record_stored_bytes(state, &resolved_key, signal.path(), &shares, decoded_bytes as u64);
     }
 
     Ok((
@@ -7805,6 +7903,14 @@ async fn handle_cloudflare_logpush_inner(
                         billable_gb(metered_bytes as u64),
                     );
                 }
+                let shares = [(resolved_key.retention.get(RetentionSignal::Logs), 1_usize)];
+                record_stored_bytes(
+                    state,
+                    &resolved_key,
+                    Signal::Logs.path(),
+                    &shares,
+                    metered_bytes as u64,
+                );
             }
 
             Ok((
@@ -8222,6 +8328,8 @@ async fn handle_gcp_logpush_inner(
         if let Some(tracker) = &state.autumn_tracker {
             tracker.track(org_id, Signal::Logs.path(), billable_gb(metered_bytes as u64));
         }
+        let shares = [(resolved.key.retention.get(RetentionSignal::Logs), 1_usize)];
+        record_stored_bytes(state, &resolved.key, Signal::Logs.path(), &shares, metered_bytes as u64);
     }
 
     Ok((response, GcpPushOutcome::Accepted))
@@ -8573,6 +8681,8 @@ async fn store_delivery(
         if let Some(tracker) = &state.autumn_tracker {
             tracker.track(org_id, signal, billable_gb(metered_bytes as u64));
         }
+        let shares = [(key.retention.get(RetentionSignal::Metrics), 1_usize)];
+        record_stored_bytes(state, key, signal, &shares, metered_bytes as u64);
     }
     Ok(stored)
 }
@@ -9829,6 +9939,16 @@ fn upsert_string_attribute(attributes: &mut Vec<KeyValue>, key: &str, value: &st
     });
 }
 
+/// The period a replay chunk's object key carries: the one its row will read back, since the
+/// reader finds the object from the row. Rows bound for an org's own ClickHouse omit
+/// `RetentionDays`, so they hold the column default, not the resolved period.
+fn replay_key_retention_days(destination: ExportDestination, resolved_days: u16) -> u16 {
+    match destination {
+        ExportDestination::ClickHouse => RetentionSignal::Sessions.default_stamp(),
+        ExportDestination::Tinybird => resolved_days,
+    }
+}
+
 fn native_destination_for(resolved_key: &ResolvedIngestKey) -> ExportDestination {
     if resolved_key.clickhouse_ready {
         ExportDestination::ClickHouse
@@ -10275,6 +10395,11 @@ async fn process_decoded_payload(
         if !stamps.is_uniform() {
             decoded.group_by_stamp(stamps);
         }
+        // Only trace rows carry the events period.
+        let events = match &*decoded {
+            DecodedPayload::Traces(_) => events_stamps(resolved_key, named_sources),
+            DecodedPayload::Logs(_) | DecodedPayload::Metrics(_) => EventsStamps::default(),
+        };
         accept_native_decoded_payload(
             state,
             signal,
@@ -10283,6 +10408,7 @@ async fn process_decoded_payload(
                 org_id: &resolved_key.org_id,
                 destination,
                 stamps,
+                events: &events,
             },
             stage,
             &mut memory,
@@ -10348,12 +10474,69 @@ fn named_source_stamps(
         .collect()
 }
 
+/// A request's items per storage period, as its resources are stamped.
+fn request_stamp_shares(
+    resolved_key: &ResolvedIngestKey,
+    named_sources: &[NamedSource],
+    decoded: &DecodedPayload,
+) -> Vec<(u16, usize)> {
+    let signal = decoded.retention_signal();
+    let named = named_source_stamps(resolved_key, named_sources, signal);
+    decoded.stamp_shares(SourceStamps::new(resolved_key.retention.get(signal), &named))
+}
+
+/// Adds billed bytes to the storage ledger, split over the periods they are kept for.
+/// Only billed ingest is recorded, and nothing an org's own ClickHouse stores.
+fn record_stored_bytes(
+    state: &AppState,
+    resolved_key: &ResolvedIngestKey,
+    feature_id: &'static str,
+    shares: &[(u16, usize)],
+    bytes: u64,
+) {
+    if native_destination_for(resolved_key) == ExportDestination::ClickHouse {
+        return;
+    }
+    record_managed_stored_bytes(state, resolved_key, feature_id, shares, bytes);
+}
+
+/// `record_stored_bytes` for a signal Maple stores whatever the org's routing, as profiles are.
+fn record_managed_stored_bytes(
+    state: &AppState,
+    resolved_key: &ResolvedIngestKey,
+    feature_id: &'static str,
+    shares: &[(u16, usize)],
+    bytes: u64,
+) {
+    if state.autumn_tracker.is_none() || resolved_key.org_id == SENTINEL_ORG_ID {
+        return;
+    }
+    state.storage_ledger.record_split(
+        &resolved_key.org_id,
+        feature_id,
+        shares,
+        bytes,
+        current_time_millis(),
+    );
+}
+
+/// The events period each resource of a request carries as `events_retention_days`, so
+/// the `product_events` rows views derive from its spans keep its source's period.
+fn events_stamps(resolved_key: &ResolvedIngestKey, named_sources: &[NamedSource]) -> EventsStamps {
+    EventsStamps::new(
+        resolved_key.retention.get(RetentionSignal::Events),
+        named_source_stamps(resolved_key, named_sources, RetentionSignal::Events),
+    )
+}
+
 /// Where a request's rows are written and what they are stamped with.
 #[derive(Clone, Copy)]
 struct NativeTarget<'a> {
     org_id: &'a str,
     destination: ExportDestination,
     stamps: SourceStamps<'a>,
+    /// Read by trace rows only.
+    events: &'a EventsStamps,
 }
 
 #[hotpath::measure]
@@ -10430,12 +10613,15 @@ async fn accept_row_source(
         org_id,
         destination,
         stamps,
+        events,
     } = target;
     let pipeline = state
         .telemetry_pipeline
         .as_ref()
         .ok_or_else(|| ApiError::service_unavailable("Telemetry pipeline is not configured"))?;
-    let plan = source.plan_stamped(org_id, state.config.row_piece_bytes, stamps);
+    let plan = source
+        .plan_stamped(org_id, state.config.row_piece_bytes, stamps)
+        .with_events(events.clone());
     Span::current().record("maple.ingest.row_pieces", plan.pieces.len());
     admit_rows(
         state,
@@ -12111,6 +12297,55 @@ impl KeyStore for PostgresKeyStore {
         Ok(())
     }
 
+    async fn record_storage_ledger(&self, rows: &[StorageLedgerRow]) -> Result<(), LedgerWriteError> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let numbers: Vec<(i64, i32, i64)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.day_ms,
+                    i32::from(row.retention_days),
+                    i64::try_from(row.bytes).unwrap_or(i64::MAX),
+                )
+            })
+            .collect();
+        let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            Vec::with_capacity(rows.len() * 5);
+        for (row, (day_ms, retention_days, bytes)) in rows.iter().zip(&numbers) {
+            params.push(&row.org_id);
+            params.push(&row.signal);
+            params.push(day_ms);
+            params.push(retention_days);
+            params.push(bytes);
+        }
+        let client = self.client().await.map_err(LedgerWriteError::NotWritten)?;
+        client
+            .execute(
+                storage_ledger::storage_ledger_upsert_sql(rows.len()).as_str(),
+                &params,
+            )
+            .instrument(postgres_client_span(
+                "record_storage_ledger",
+                "INSERT",
+                "ingest_storage_ledger",
+                &self.target,
+            ))
+            .await
+            .map_err(|error| {
+                let message = format!("postgres record_storage_ledger failed: {error}");
+                // Postgres answered with an error, so the statement rolled back; anything else
+                // (a dropped connection) may have come after it committed.
+                if error.as_db_error().is_some() {
+                    LedgerWriteError::NotWritten(message)
+                } else {
+                    LedgerWriteError::Unknown(message)
+                }
+            })?;
+        Ok(())
+    }
+
     async fn fetch_clickhouse_target(
         &self,
         org_id: &str,
@@ -12663,6 +12898,10 @@ impl KeyStore for StaticKeyStore {
     }
 
     async fn record_ingest_rule_stats(&self, _rows: &[IngestRuleStatRow]) -> Result<(), String> {
+        Ok(())
+    }
+
+    async fn record_storage_ledger(&self, _rows: &[StorageLedgerRow]) -> Result<(), LedgerWriteError> {
         Ok(())
     }
 
@@ -13265,6 +13504,19 @@ fn parse_fleet_size(raw: Option<String>) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replay_blob_key_matches_the_period_its_row_stores() {
+        // An org on its own ClickHouse: the row holds the column default, so the key does too.
+        let own_clickhouse = replay_key_retention_days(ExportDestination::ClickHouse, 180);
+        assert_eq!(own_clickhouse, RetentionSignal::Sessions.default_stamp());
+        assert_eq!(
+            replay_object_key(own_clickhouse, "org_a", "sess", 3),
+            "r30/v1/org_a/sess/00000003.json.gz"
+        );
+        // Tinybird rows store the resolved period.
+        assert_eq!(replay_key_retention_days(ExportDestination::Tinybird, 180), 180);
+    }
+
     #[test]
     fn clickhouse_private_endpoints_are_opt_in_or_self_hosted() {
         let allow = |raw: Option<&str>, mode: Option<&str>| {
@@ -14339,6 +14591,12 @@ mod tests {
         ingest_rule_errors: AtomicBool,
         /// Every row `record_ingest_rule_stats` was given.
         ingest_rule_stats: std::sync::Mutex<Vec<IngestRuleStatRow>>,
+        /// Every row `record_storage_ledger` was given.
+        storage_ledger: std::sync::Mutex<Vec<StorageLedgerRow>>,
+        /// Fails `record_storage_ledger`.
+        storage_ledger_errors: AtomicBool,
+        /// Fails `record_storage_ledger` as if the connection dropped after it was sent.
+        storage_ledger_unconfirmed: AtomicBool,
     }
 
     impl FakeKeyStore {
@@ -14592,6 +14850,19 @@ mod tests {
             rows: &[IngestRuleStatRow],
         ) -> Result<(), String> {
             self.ingest_rule_stats.lock().unwrap().extend_from_slice(rows);
+            Ok(())
+        }
+        async fn record_storage_ledger(
+            &self,
+            rows: &[StorageLedgerRow],
+        ) -> Result<(), LedgerWriteError> {
+            if self.storage_ledger_errors.load(Ordering::Relaxed) {
+                return Err(LedgerWriteError::NotWritten("storage ledger store down".to_owned()));
+            }
+            if self.storage_ledger_unconfirmed.load(Ordering::Relaxed) {
+                return Err(LedgerWriteError::Unknown("connection lost after the write".to_owned()));
+            }
+            self.storage_ledger.lock().unwrap().extend_from_slice(rows);
             Ok(())
         }
         async fn fetch_clickhouse_target(
@@ -15000,6 +15271,7 @@ mod tests {
                 16,
             ),
             ingest_rule_stats: Arc::new(IngestRuleStatsSink::default()),
+            storage_ledger: Arc::new(StorageLedgerSink::default()),
             cloudflare_resolver: CloudflareConnectorResolver {
                 store: Arc::clone(&key_store),
                 lookup_hmac_key: "test-hmac-key".to_owned(),
@@ -15224,11 +15496,11 @@ mod tests {
 
         let captured = rx.recv().await.expect("the blob store should see a PUT");
 
-        // Key scheme: bucket first, then the v1/{org}/{session}/{seq}.json.gz
-        // that the API side reconstructs from the ClickHouse row.
+        // Key scheme: bucket first, then the r{days}/v1/{org}/{session}/{seq}.json.gz
+        // the API side reconstructs from the ClickHouse row; no policy stamps 30 days.
         assert_eq!(
             captured.path,
-            "replays/v1/org_replay_blob/sess_42/00000007.json.gz"
+            "replays/r30/v1/org_replay_blob/sess_42/00000007.json.gz"
         );
         // Stored verbatim — not re-gzipped, not the decompressed text. A
         // recompression here would silently double ingest CPU and break the
@@ -16104,6 +16376,94 @@ mod tests {
         assert!((billed[0].1 - expected).abs() < 1e-12, "{billed:?}");
         drop(std::fs::remove_dir_all(&refused_dir));
         drop(std::fs::remove_dir_all(&resent_dir));
+    }
+
+    // The billed bytes of a stored export wait in the storage ledger under the org's period.
+    #[tokio::test]
+    async fn a_billed_profiles_export_adds_its_bytes_to_the_storage_ledger() {
+        let queue_dir = unique_main_test_dir("profiles-storage-ledger");
+        let key = "maple_sk_test_profiles_ledger";
+        let store = private_key_store(key, "org_profiles_ledger", false);
+        let (state, mut imports) = profiles_test_state(store, queue_dir.clone()).await;
+        let (state, _rx) = with_fake_autumn(state).await;
+        send_sdk_profiles(&state, key).await.expect("the export is stored");
+        assert_eq!(
+            imported_profile_rows(&mut imports, PROFILES_SDK_ROWS).await.len(),
+            PROFILES_SDK_ROWS
+        );
+        let rows = state.storage_ledger.take();
+        assert_ne!(rows, Vec::new());
+        assert!(rows
+            .iter()
+            .all(|row| row.org_id == "org_profiles_ledger" && row.signal == PROFILES_FEATURE_ID));
+        assert!(rows.iter().map(|row| row.bytes).sum::<u64>() > 0);
+        drop(std::fs::remove_dir_all(&queue_dir));
+    }
+
+    // Storage is billed only for what Maple stores: never the sentinel org, never an org's own
+    // ClickHouse, and nothing where ingest is not billed.
+    #[tokio::test]
+    async fn stored_bytes_skip_the_sentinel_org_and_own_clickhouse() {
+        let queue_dir = unique_main_test_dir("storage-ledger-skips");
+        let store = private_key_store("maple_sk_test_ledger_skips", "org_real", false);
+        let (state, _imports) = profiles_test_state(store, queue_dir.clone()).await;
+        let shares = [(30_u16, 1_usize)];
+        record_stored_bytes(&state, &test_key(), "logs", &shares, 10);
+        assert_eq!(state.storage_ledger.take(), Vec::new(), "ingest is not billed here");
+
+        let (state, _rx) = with_fake_autumn(state).await;
+        let sentinel = ResolvedIngestKey {
+            org_id: SENTINEL_ORG_ID.to_owned(),
+            ..test_key()
+        };
+        let own_clickhouse = ResolvedIngestKey {
+            clickhouse_ready: true,
+            ..test_key()
+        };
+        record_stored_bytes(&state, &sentinel, "logs", &shares, 10);
+        record_stored_bytes(&state, &own_clickhouse, "logs", &shares, 10);
+        assert_eq!(state.storage_ledger.take(), Vec::new());
+        record_stored_bytes(&state, &test_key(), "logs", &shares, 10);
+        let rows = state.storage_ledger.take();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].org_id.as_str(), rows[0].bytes), ("org_real", 10));
+        // Profiles stay in Maple's storage for an org on its own ClickHouse, so they are billed.
+        record_managed_stored_bytes(&state, &own_clickhouse, PROFILES_FEATURE_ID, &shares, 10);
+        assert_eq!(state.storage_ledger.take().len(), 1);
+        drop(std::fs::remove_dir_all(&queue_dir));
+    }
+
+    // A store that keeps failing loses nothing: the rows wait, however many flushes fail.
+    #[tokio::test]
+    async fn a_failing_store_keeps_the_storage_ledger_rows() {
+        let store = FakeKeyStore::default();
+        store.storage_ledger_errors.store(true, Ordering::Relaxed);
+        let sink = StorageLedgerSink::default();
+        sink.record("org_a", "logs", 30, 10, 1_764_072_000_000);
+        for _ in 0..40 {
+            assert_eq!(sink.flush(&store).await, 0);
+        }
+        assert_eq!(*store.storage_ledger.lock().unwrap(), Vec::new());
+
+        store.storage_ledger_errors.store(false, Ordering::Relaxed);
+        sink.flush(&store).await;
+        let written = store.storage_ledger.lock().unwrap().clone();
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].bytes, 10);
+    }
+
+    // A write that may have committed is not retried: the upsert adds, so it could bill twice.
+    #[tokio::test]
+    async fn a_write_that_may_have_committed_is_not_retried() {
+        let store = FakeKeyStore::default();
+        store.storage_ledger_unconfirmed.store(true, Ordering::Relaxed);
+        let sink = StorageLedgerSink::default();
+        sink.record("org_a", "logs", 30, 10, 1_764_072_000_000);
+        sink.flush(&store).await;
+
+        store.storage_ledger_unconfirmed.store(false, Ordering::Relaxed);
+        sink.flush(&store).await;
+        assert_eq!(*store.storage_ledger.lock().unwrap(), Vec::new());
     }
 
     // The spec's development path and the path it moves to both take an export.
@@ -24537,6 +24897,33 @@ mod tests {
             (state, imports, queue_dir)
         }
 
+        #[test]
+        fn billed_bytes_split_by_the_items_each_period_keeps() {
+            let resource = |source: Option<&str>, logs: usize| ResourceLogs {
+                resource: Some(Resource {
+                    attributes: source
+                        .map(|id| vec![string_attribute(SOURCE_ID_ATTRIBUTE, id)])
+                        .unwrap_or_default(),
+                    ..Resource::default()
+                }),
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![LogRecord::default(); logs],
+                    ..ScopeLogs::default()
+                }],
+                ..ResourceLogs::default()
+            };
+            let decoded = DecodedPayload::Logs(ExportLogsServiceRequest {
+                resource_logs: vec![resource(Some("src_long"), 3), resource(None, 1)],
+            });
+            let named = [("src_long".to_owned(), 90_u16)];
+            assert_eq!(
+                decoded.stamp_shares(SourceStamps::new(30, &named)),
+                vec![(90, 3), (30, 1)]
+            );
+            // One period for the whole request: no resource is read.
+            assert_eq!(decoded.stamp_shares(SourceStamps::uniform(30)), vec![(30, 1)]);
+        }
+
         /// One `/v0/events` body: its datasource and rows.
         type Body = (String, Vec<serde_json::Value>);
 
@@ -24594,7 +24981,7 @@ mod tests {
 
             let key = resolved(&store, KEY).await;
             // traces, logs, metrics, sessions, events, profiles
-            assert_eq!(periods(&key.retention), [60, 7, 90, 30, 550, 14]);
+            assert_eq!(periods(&key.retention), [60, 7, 90, 30, 730, 14]);
 
             // Read with the key and cached with it: a second request asks nothing more.
             let resolver = make_resolver(Arc::clone(&store));
@@ -24698,6 +25085,26 @@ mod tests {
             assert_eq!(stamp(RetentionSignal::Logs), vec![("src_named".to_owned(), 30)]);
         }
 
+        #[test]
+        fn trace_rows_take_each_named_sources_events_period_else_the_keys() {
+            let key = test_key();
+            let named = [
+                (
+                    "src_short".to_owned(),
+                    RetentionOverrides::default().with(RetentionSignal::Events, 30),
+                ),
+                ("src_plain".to_owned(), RetentionOverrides::default()),
+            ];
+            // A source that sets nothing keeps the events default, as the key's own rows do.
+            assert_eq!(
+                events_stamps(&key, &named),
+                EventsStamps::new(
+                    365,
+                    vec![("src_short".to_owned(), 30), ("src_plain".to_owned(), 365)]
+                )
+            );
+        }
+
         #[tokio::test]
         async fn a_connector_keeps_its_sources_period_else_its_orgs() {
             let store = Arc::new(FakeKeyStore::default());
@@ -24778,7 +25185,7 @@ mod tests {
                 .await
                 .unwrap()
                 .expect("the connection resolves");
-            assert_eq!(aws.key.retention.get(RetentionSignal::Metrics), 550);
+            assert_eq!(aws.key.retention.get(RetentionSignal::Metrics), 730);
             drop(std::fs::remove_dir_all(&queue_dir));
         }
 
@@ -24796,9 +25203,9 @@ mod tests {
                 .await
                 .expect("session metadata is accepted");
             let events = concat!(
-                r#"{"type":"click","message":"a","retention_days":800}"#,
+                r#"{"type":"click","message":"a","retention_days":800,"events_retention_days":800}"#,
                 "\n",
-                r#"{"type":"custom","message":"signup","retention_days":"800"}"#,
+                r#"{"type":"custom","message":"signup","retention_days":"800","events_retention_days":"800"}"#,
             );
             handle_session_events_inner(&state, &headers, Bytes::from_static(events.as_bytes()))
                 .await
@@ -24829,6 +25236,15 @@ mod tests {
                     stamped("session_replays", 7),
                 ])
             );
+            // A session event also carries the events period its `product_events` row keeps.
+            let session_events = bodies
+                .iter()
+                .filter(|(datasource, _)| datasource == "session_events")
+                .flat_map(|(_, rows)| rows);
+            let events_periods: Vec<Option<u64>> = session_events
+                .map(|row| row["events_retention_days"].as_u64())
+                .collect();
+            assert_eq!(events_periods, vec![Some(180), Some(180)]);
             drop(std::fs::remove_dir_all(&queue_dir));
         }
 

@@ -1489,38 +1489,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						.onConflictDoNothing(),
 				)
 
-			const insertDeliveryEvent = Effect.fn("AlertsService.insertDeliveryEvent")(function* (
-				orgId: OrgId,
-				incidentId: AlertIncidentId | null,
-				ruleId: AlertRuleId,
-				destinationId: AlertDestinationId,
-				eventType: AlertEventTypeValue,
-				payload: Record<string, unknown>,
-				scheduledAt: number,
-				deliveryKey: string,
-				attemptNumber: number,
-			) {
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"maple.alert.rule_id": ruleId,
-					"maple.alert.destination_id": destinationId,
-				})
-				yield* dbExecute((db) =>
-					insertDeliveryEventRecord(
-						db,
-						orgId,
-						incidentId,
-						ruleId,
-						destinationId,
-						eventType,
-						payload,
-						scheduledAt,
-						deliveryKey,
-						attemptNumber,
-					),
-				)
-			})
-
 			const resolveNotificationLinkUrl = (
 				rule: Pick<NormalizedRule, "serviceNames" | "groupBy">,
 				groupKey: string | null,
@@ -1537,7 +1505,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			): DeliveryAttemptFailure => ({
 				message: error.message,
 				kind: error.error.code,
-				retryable: error.error.retryable,
+				// Credentials Maple cannot read are usually a deploy or key rotation in flight, so they
+				// take the bounded retries rather than dropping the page on its first attempt.
+				retryable:
+					error.error.retryable ||
+					error._tag === "@maple/http/errors/AlertDestinationDecryptionError" ||
+					error._tag === "@maple/http/errors/AlertDestinationStoredConfigInvalidError",
 			})
 
 			/**
@@ -3573,6 +3546,57 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					)
 				}
 
+				/** The next attempt of `row`, failed at `failedAt`: its payload, event type and due time. */
+				const prepareRetry = Effect.fnUntraced(function* (
+					row: AlertDeliveryEventRow,
+					failedAt: number,
+				) {
+					// Carry the original delivery payload through the retry. Empty
+					// payloads here would force the next attempt to fall back on
+					// rule-row defaults, losing observed value, sample count,
+					// dedupe context, and links.
+					const retryPayload = yield* parseDeliveryPayload(row.payloadJson).pipe(
+						// Validate known fields, but retain the original object so additive
+						// payload fields (including the CloudEvent) survive every retry.
+						// An unreadable one still retries, on rule-row defaults, and says so.
+						Effect.catch((error) =>
+							Effect.logWarning(
+								"Alert delivery retry payload unreadable, retrying without it",
+							).pipe(
+								Effect.annotateLogs({
+									deliveryId: row.id,
+									deliveryKey: row.deliveryKey,
+									ruleId: row.ruleId,
+									errorMessage: error.message,
+								}),
+								Effect.as({}),
+							),
+						),
+					)
+					// An all-clear whose rule went while it was on its way out still carries links
+					// to what is gone; its retry points at the alerts list, as a kept one does.
+					// A failed lookup keeps the links rather than losing the retry.
+					const ruleStillThere =
+						row.eventType !== "resolve"
+							? null
+							: yield* dbExecute((db) =>
+									db.run(
+										PG.from(AlertRules)
+											.select("id")
+											.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.ruleId)])
+											.limit(1),
+									),
+								).pipe(Effect.orElseSucceed(() => null))
+					const outlivedRule = ruleStillThere !== null && ruleStillThere.length === 0
+					return {
+						eventType: decodeAlertEventTypeSync(row.eventType),
+						payload: outlivedRule
+							? Option.getOrElse(relinkedToAlertsList(retryPayload), () => retryPayload)
+							: retryPayload,
+						scheduledAt: failedAt + (yield* computeRetryDelayMs(row.attemptNumber)),
+					}
+				})
+
 				const recordFailedAttempt = Effect.fnUntraced(function* (
 					row: AlertDeliveryEventRow,
 					failure: DeliveryAttemptFailure,
@@ -3584,64 +3608,62 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					const failedAt = yield* now
 					yield* Ref.update(failureCount, (count) => count + 1)
 					yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
-					const held = yield* finalizeClaimedDelivery(row.id, failedAt, {
-						status: "failed",
-						attemptedAt: failedAt,
-						errorMessage: failure.message,
-					})
-					// Another worker reclaimed the row and owns its retry; queueing one here would send it again.
-					if (!held) return
-
 					const willRetry = canRetryAlertDelivery(row.attemptNumber, failure.retryable)
-					if (willRetry) {
-						// Carry the original delivery payload through the retry. Empty
-						// payloads here would force the next attempt to fall back on
-						// rule-row defaults, losing observed value, sample count,
-						// dedupe context, and links.
-						const retryPayload = yield* parseDeliveryPayload(row.payloadJson).pipe(
-							// Validate known fields, but retain the original object so additive
-							// payload fields (including the CloudEvent) survive every retry.
-							// An unreadable one still retries, on rule-row defaults, and says so.
-							Effect.catch((error) =>
-								Effect.logWarning(
-									"Alert delivery retry payload unreadable, retrying without it",
-								).pipe(
-									Effect.annotateLogs({
-										deliveryId: row.id,
-										deliveryKey: row.deliveryKey,
-										ruleId: row.ruleId,
-										errorMessage: error.message,
-									}),
-									Effect.as({}),
-								),
-							),
-						)
-						// An all-clear whose rule went while it was on its way out still carries links
-						// to what is gone; its retry points at the alerts list, as a kept one does.
-						const ruleStillThere =
-							row.eventType !== "resolve"
-								? null
-								: yield* dbExecute((db) =>
-										db.run(
-											PG.from(AlertRules)
-												.select("id")
-												.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.ruleId)])
-												.limit(1),
-										),
+					// Prepared before the write, so the failed mark and its retry commit together: a blip
+					// between them used to leave the row terminal with no retry, losing the page.
+					const retry = willRetry ? yield* Effect.exit(prepareRetry(row, failedAt)) : null
+					const held = yield* dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								const finalized = yield* db.run(
+									PG.update(AlertDeliveryEvents)
+										.set({
+											status: "failed",
+											attemptedAt: failedAt,
+											errorMessage: failure.message,
+											claimedAt: null,
+											claimExpiresAt: null,
+											claimedBy: null,
+											updatedAt: failedAt,
+										})
+										.where(($) => [
+											$.id.eq(row.id),
+											$.status.eq("processing"),
+											$.claimedBy.eq(workerId),
+										])
+										.returning("id"),
+								)
+								if (finalized.length === 0) return false
+								if (retry !== null && Exit.isSuccess(retry)) {
+									yield* insertDeliveryEventRecord(
+										db,
+										row.orgId,
+										row.incidentId,
+										row.ruleId,
+										row.destinationId,
+										retry.value.eventType,
+										retry.value.payload,
+										retry.value.scheduledAt,
+										row.deliveryKey,
+										row.attemptNumber + 1,
 									)
-						const outlivedRule = ruleStillThere !== null && ruleStillThere.length === 0
-						yield* insertDeliveryEvent(
-							row.orgId,
-							row.incidentId,
-							row.ruleId,
-							row.destinationId,
-							decodeAlertEventTypeSync(row.eventType),
-							outlivedRule
-								? Option.getOrElse(relinkedToAlertsList(retryPayload), () => retryPayload)
-								: retryPayload,
-							failedAt + (yield* computeRetryDelayMs(row.attemptNumber)),
-							row.deliveryKey,
-							row.attemptNumber + 1,
+								}
+								return true
+							}),
+						),
+					)
+					// Another worker reclaimed the row and owns its retry; queueing one here would send it again.
+					if (!held) {
+						yield* Effect.annotateCurrentSpan("maple.delivery.claim_lost", true)
+						return
+					}
+					if (retry !== null && Exit.isFailure(retry)) {
+						yield* Effect.logError("Alert delivery retry could not be prepared").pipe(
+							Effect.annotateLogs({
+								deliveryKey: row.deliveryKey,
+								attemptNumber: row.attemptNumber,
+								cause: summarizeCause(retry.cause),
+							}),
 						)
 					}
 
