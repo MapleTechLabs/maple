@@ -213,7 +213,11 @@ export const summaryOf = (views: ReadonlyArray<ResourceView>): Summary => {
 	return { total: views.length, healthy: counts.ok, needsLook: views.length - counts.ok, counts, byScope }
 }
 
-export type Filters = Readonly<{ q?: string; region?: string; scope?: string }>
+export type Filters = Readonly<{
+	q?: string | undefined
+	region?: string | undefined
+	scope?: string | undefined
+}>
 
 export const filterViews = (views: ReadonlyArray<ResourceView>, filters: Filters) => {
 	const q = filters.q === undefined ? "" : Str.toLowerCase(Str.trim(filters.q))
@@ -297,7 +301,11 @@ export const resourceSearch = (view: Pick<ResourceView, "kind" | "cluster" | "re
 export const keysOf = (
 	kind: AwsInfraKindId,
 	name: string,
-	search: Readonly<{ cluster?: string; region?: string; account?: string }>,
+	search: Readonly<{
+		cluster?: string | undefined
+		region?: string | undefined
+		account?: string | undefined
+	}>,
 ): ReadonlyArray<string> => [
 	name,
 	...(kind === "ecs" ? [search.cluster ?? ""] : []),

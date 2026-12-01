@@ -62,9 +62,9 @@ export type ChoiceTileOptions<M> = Readonly<{
 	title: string
 	description: string
 	/** "Recommended", "Broader". */
-	tag?: string
-	isSelected?: boolean
-	onSelect?: M
+	tag?: string | undefined
+	isSelected?: boolean | undefined
+	onSelect?: M | undefined
 }>
 
 /** Two or three side by side: which kind of token, which way to run a template. */

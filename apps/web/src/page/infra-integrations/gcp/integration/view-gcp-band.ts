@@ -52,8 +52,8 @@ const tile = <A>(
 		read: Loaded<A>
 		value: (read: A) => number | null
 		caption: (read: A) => string
-		spark?: (read: A) => ReadonlyArray<number>
-		className?: string
+		spark?: ((read: A) => ReadonlyArray<number>) | undefined
+		className?: string | undefined
 	}>,
 ): Html => {
 	if (options.read === null) return statRailItemSkeleton(h, options.className)

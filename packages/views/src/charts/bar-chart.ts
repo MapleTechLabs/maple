@@ -35,12 +35,12 @@ export interface BarChartInputs {
 	readonly timeZone?: string | undefined
 	/** The clock the in-flight tail is judged against. */
 	readonly nowMs: number
-	readonly stacked?: boolean
-	readonly className?: string
-	readonly showTooltip?: boolean
+	readonly stacked?: boolean | undefined
+	readonly className?: string | undefined
+	readonly showTooltip?: boolean | undefined
 	readonly axis?: TimeseriesAxisSpec | undefined
 	readonly legend?: "hidden" | "visible" | "right" | undefined
-	readonly seriesStats?: boolean
+	readonly seriesStats?: boolean | undefined
 	/** A mark beside each series' name in the compact legend, by the series' label. */
 	readonly seriesMarks?: Readonly<Record<string, SeriesMark>> | undefined
 	/** A named chart host that draws only this chart (`"bar"`); the full host when absent. */

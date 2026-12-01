@@ -1,6 +1,6 @@
 import type { RequestMode } from "@maple/views/data/keyed"
 import { Option, Result, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import { AsyncData, Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
 import { integrationStatusKey } from "../../../kit/integration-status-keys"
@@ -200,10 +200,12 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(picker) => Message.GotTimePickerMessage({ message: picker }),
 				(preset) => searchHref(withPreset(model.search, preset)),
 			)
-			return {
-				model: { ...model, timePicker: step.timePicker },
-				commands: step.commands,
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, timePicker: step.timePicker },
+					commands: step.commands,
+				},
+				step.outMessage,
+			)
 		},
 	})

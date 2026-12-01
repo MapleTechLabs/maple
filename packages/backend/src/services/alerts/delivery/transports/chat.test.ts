@@ -9,6 +9,7 @@ import type { DispatchContext } from "../context"
 import { dispatchDelivery } from "../dispatch"
 import type { ChatAlertPost, EffectTransportDeps, RenderInput, SecretConfigOf } from "../Transport"
 import { buildChatAlertBlocks, chatTransport } from "./chat"
+import { unusedLinear } from "../delivery-test-support"
 
 /**
  * The `chat` destination above the connector: what it asks a connector to post, and how a
@@ -95,8 +96,10 @@ const cardOf = (blocks: ReadonlyArray<ChatBlock>): ChatAlertBlock => {
 
 const TESTCHAT = chatConnectorId("testchat")
 
-const outboundError = (extra: { readonly status?: number; readonly reason?: ChatOutboundError["reason"] }) =>
-	new ChatOutboundError({ message: "refused", connectorId: TESTCHAT, operation: "post", ...extra })
+const outboundError = (extra: {
+	readonly status?: number
+	readonly reason?: Exclude<ChatOutboundError["reason"], undefined>
+}) => new ChatOutboundError({ message: "refused", connectorId: TESTCHAT, operation: "post", ...extra })
 
 describe("chat alert blocks", () => {
 	it("is the alert card: title, summary, severity and group, chart, links, footer", () => {
@@ -171,6 +174,7 @@ describe("chat transport", () => {
 		const posts: Array<ChatAlertPost> = []
 		const deps: EffectTransportDeps = {
 			sendEmail: () => Effect.die("the chat transport sent an email"),
+			linear: unusedLinear,
 			postChatAlert: (post) =>
 				Effect.sync(() => {
 					posts.push(post)
@@ -200,6 +204,7 @@ describe("chat through dispatchDelivery", () => {
 		return Effect.gen(function* () {
 			const result = yield* dispatchDelivery(context, "{}", 5_000, LINK, CHAT, {
 				sendEmail: () => Effect.die("the chat transport sent an email"),
+				linear: unusedLinear,
 				postChatAlert: (post) =>
 					Effect.sync(() => {
 						posts.push(post)

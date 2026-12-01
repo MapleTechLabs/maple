@@ -4,7 +4,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { migrations } from "@maple/domain/clickhouse"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { msToDate } from "../../platform/time"
 import {
 	applyRealMigrations,
@@ -12,9 +12,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_error_events_attrs_e2e")
-const ORG_ID = "org_error_events_attrs"
+const ORG_ID = OrgId.make("org_error_events_attrs")
 const SERVICE = "cf-worker"
 
 /**
@@ -252,7 +253,7 @@ const readErrorEvents = async (from: string): Promise<Map<string, ErrorEventRow>
 	)
 	const rows = Arr.map(
 		Arr.filter(Str.split("\n")(body), (line) => Str.trim(line).length > 0),
-		decodeErrorEvent,
+		(line) => decodeErrorEvent(line),
 	)
 	const bySpan = new Map(Arr.map(rows, (row) => [row.SpanId, row]))
 	assert.strictEqual(bySpan.size, rows.length, "unexpected duplicate occurrences")
@@ -341,17 +342,15 @@ describe.skipIf(!clickhouseE2eEnabled)("error_events attribute fallback (ClickHo
 					Arr.findFirst(migrations, (migration) => migration.version === version),
 					(migration) =>
 						Arr.findFirst(
-							migration.statements,
-							(statement) =>
-								typeof statement === "string" &&
-								Str.startsWith("CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_mv ")(
-									statement,
-								),
+							Arr.filter(migration.statements, Predicate.isString),
+							Str.startsWith("CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_mv "),
 						),
 				),
 			)
-			assert.isString(view)
-			return view.slice(view.indexOf(" AS\n") + 4)
+			assert.isDefined(view)
+			const selectAt = Str.indexOf(" AS\n")(view)
+			assert(Option.isSome(selectAt))
+			return Str.slice(selectAt.value + 4)(view)
 		}
 		const previousRows = await readErrorEvents(`(${frozenSelect(20)})`)
 		const fallbackRows = await readErrorEvents(`(${frozenSelect(30)})`)
@@ -370,10 +369,9 @@ describe.skipIf(!clickhouseE2eEnabled)("error_events attribute fallback (ClickHo
 	it("preserves stored occurrences when the migration is reapplied", async () => {
 		const migration = Option.getOrUndefined(Arr.findFirst(migrations, (entry) => entry.version === 39))
 		assert.isDefined(migration)
-		for (const statement of migration.statements) {
-			assert.isString(statement)
-			await clickhouseExec(statement, database)
-		}
+		const statements = Arr.filter(migration.statements, Predicate.isString)
+		assert.lengthOf(statements, migration.statements.length)
+		for (const statement of statements) await clickhouseExec(statement, database)
 		assert.deepStrictEqual(await readErrorEvents("error_events"), rows)
 		assert.deepStrictEqual(await readErrorEvents("error_events_by_time"), rows)
 	})

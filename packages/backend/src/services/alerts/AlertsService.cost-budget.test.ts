@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import type { CostBudgetCreateRequest } from "@maple/domain/http"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CostBudgetsService } from "@maple/backend/services/cost/CostBudgetsService"
@@ -161,7 +161,10 @@ describe("AlertsService cost budgets", () => {
 			yield* alerts.runSchedulerTick()
 			const closed = (yield* alerts.listIncidents(orgId)).incidents
 			assert.lengthOf(closed, 1)
-			assert.deepInclude(closed[0], { id: november[0]?.id, status: "resolved" })
+			assert.deepInclude(Option.getOrThrow(Arr.head(closed)), {
+				id: Option.getOrThrow(Arr.head(november)).id,
+				status: "resolved",
+			})
 
 			// The next hourly check judges December on its own.
 			yield* TestClock.setTime(at("2026-12-03T11:05:00Z"))

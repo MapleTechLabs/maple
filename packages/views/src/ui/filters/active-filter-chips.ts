@@ -16,9 +16,9 @@ export type ActiveFilterChip<M> = Readonly<{
 	isNegated?: boolean
 	onRemove: M
 	/** Stored value to display text: a trace id shows its short form. */
-	valueLabel?: (value: string) => string
+	valueLabel?: ((value: string) => string) | undefined
 	/** The connector in place of is / is not (`contains`, `>`, `is set`); empty shows none. */
-	operator?: string
+	operator?: string | undefined
 	/** A mark before the label: the value's provider, vendor or kind. */
 	mark?: Readonly<{ icon: IconName; className?: string | undefined }> | undefined
 }>

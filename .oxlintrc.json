@@ -307,8 +307,7 @@
 			"files": [
 				"packages/browser/**",
 				"packages/browser-session/**",
-				"packages/sdk-core/**",
-				"packages/clickhouse-cli/**"
+				"packages/sdk-core/**"
 			],
 			"rules": {
 				"maple/no-try-catch": "off"

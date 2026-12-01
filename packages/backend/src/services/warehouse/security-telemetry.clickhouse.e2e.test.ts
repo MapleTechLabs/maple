@@ -12,11 +12,12 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_security_telemetry_e2e")
-const ORG_ID = "org_security_telemetry_e2e"
-const OTHER_ORG_ID = "org_security_telemetry_other"
+const ORG_ID = OrgId.make("org_security_telemetry_e2e")
+const OTHER_ORG_ID = OrgId.make("org_security_telemetry_other")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const BASE_MS = Date.now() - 2 * 3_600_000
@@ -203,8 +204,9 @@ const window = {
 	startTime: chDateTime(BASE_MS - 60_000),
 	endTime: chDateTime(BASE_MS + 300_000),
 }
-const read = (query: Parameters<typeof CH.compileUnsafe>[0]) =>
-	runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(CH.compileUnsafe(query, window).sql))
+/** A compiled read, run and decoded through the query's own row schema. */
+const read = async <T>(compiled: CH.CompiledQuery<T>): Promise<ReadonlyArray<T>> =>
+	Effect.runSync(compiled.decodeRows(await runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(compiled.sql))))
 
 describe.skipIf(!clickhouseE2eEnabled)("security telemetry materialization", () => {
 	beforeAll(async () => {
@@ -291,7 +293,7 @@ describe.skipIf(!clickhouseE2eEnabled)("security telemetry materialization", () 
 	}, 180_000)
 
 	it("lists only the critical probes the service answered", async () => {
-		const rows = await read(CH.scannerExposedQuery())
+		const rows = await read(CH.compileUnsafe(CH.scannerExposedQuery(), window))
 		assert.deepStrictEqual(
 			Arr.map(rows, (row) => [row.path, row.signature, row.httpStatus, row.sampleTraceId]),
 			[
@@ -303,7 +305,7 @@ describe.skipIf(!clickhouseE2eEnabled)("security telemetry materialization", () 
 	})
 
 	it("counts requests and answers per signature, and sources by address", async () => {
-		const signatures = await read(CH.scannerSignaturesQuery())
+		const signatures = await read(CH.compileUnsafe(CH.scannerSignaturesQuery(), window))
 		const bySignature = Rec.fromEntries(
 			Arr.map(signatures, (row): readonly [string, ReadonlyArray<unknown>] => [
 				String(row.signature),
@@ -320,7 +322,7 @@ describe.skipIf(!clickhouseE2eEnabled)("security telemetry materialization", () 
 			"/etc/passwd": [1, 0, 0, 0],
 			"": [5, 0, 5, 3],
 		})
-		const sources = await read(CH.scannerSourcesQuery())
+		const sources = await read(CH.compileUnsafe(CH.scannerSourcesQuery(), window))
 		assert.deepStrictEqual(
 			Arr.map(sources, (row) => [
 				row.clientAddress,
@@ -362,7 +364,7 @@ describe.skipIf(!clickhouseE2eEnabled)("security telemetry materialization", () 
 	})
 
 	it("rolls runtimes up per service and reads them back", async () => {
-		const rows = await read(CH.runtimeVersionsQuery())
+		const rows = await read(CH.compileUnsafe(CH.runtimeVersionsQuery(), window))
 		assert.deepStrictEqual(
 			Arr.map(rows, (row) => [
 				row.service,

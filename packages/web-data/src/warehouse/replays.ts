@@ -216,7 +216,7 @@ export const getReplay = Effect.fn("SessionReplays.getReplay")(function* ({
 /** Warehouse `YYYY-MM-DD HH:mm:ss` → the ISO-8601 the v2 query params take. */
 const toIsoWindow = (value: string) => new Date(`${Str.replace(" ", "T")(value)}Z`).toISOString()
 
-const replayWindow = (input: { windowStart?: string; windowEnd?: string }) => {
+const replayWindow = (input: { windowStart?: string | undefined; windowEnd?: string | undefined }) => {
 	const query: Types.Mutable<V2SessionReplayWindowQuery> = {}
 	if (input.windowStart !== undefined) query.window_start = toIsoWindow(input.windowStart)
 	if (input.windowEnd !== undefined) query.window_end = toIsoWindow(input.windowEnd)

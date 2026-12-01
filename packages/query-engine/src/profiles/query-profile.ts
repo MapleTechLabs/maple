@@ -18,7 +18,7 @@ import { Array as Arr, String as Str, Record as Rec } from "effect"
  * executor, which keys on the config `source`, not its `_tag`).
  */
 export type WarehouseQuerySettings = {
-	maxExecutionTime?: number
+	maxExecutionTime?: number | undefined
 	maxMemoryUsage?: number
 	maxThreads?: number
 	/**
@@ -63,7 +63,7 @@ export type QueryProfileName =
  */
 export type WarehouseQueryOptions = {
 	profile?: QueryProfileName
-	settings?: WarehouseQuerySettings
+	settings?: WarehouseQuerySettings | undefined
 }
 
 /**

@@ -25,17 +25,17 @@ type Children = ReadonlyArray<Html | string>
 export type PageHeroOptions = Readonly<{
 	title: Html | string
 	/** A detail page's kind, above the title ("Pod", "Host"). List pages leave it out. */
-	kind?: string
+	kind?: string | undefined
 	/** Before the title, outside its truncation: a resource's icon tile, which may carry a corner dot. */
-	leading?: Html
-	description?: Html | string
+	leading?: Html | undefined
+	description?: Html | string | undefined
 	/** A title that is machine text: a host, a pod, a container. */
-	mono?: boolean
-	meta?: Children
-	actions?: Children
+	mono?: boolean | undefined
+	meta?: Children | undefined
+	actions?: Children | undefined
 	/** Beside the title: a status badge. */
-	trailing?: Html | ReadonlyArray<Html>
-	className?: string
+	trailing?: Html | ReadonlyArray<Html> | undefined
+	className?: string | undefined
 }>
 
 /**

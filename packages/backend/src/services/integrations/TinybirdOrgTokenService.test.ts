@@ -1,4 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
+import { nth } from "@maple/backend/testing/nth"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
 	Cause,
@@ -71,7 +72,7 @@ const tokenLayer = (
 	)
 
 const decodePayload = (jwt: string) =>
-	JSON.parse(Buffer.from(Str.split(".")(jwt)[1], "base64url").toString("utf8")) as {
+	JSON.parse(Buffer.from(nth(Str.split(".")(jwt), 1), "base64url").toString("utf8")) as {
 		workspace_id: string
 		exp: number
 		name: string
@@ -264,7 +265,9 @@ describe("TinybirdOrgTokenService", () => {
 		return Effect.gen(function* () {
 			const svc = yield* TinybirdOrgTokenService
 			const error = yield* Effect.flip(svc.getOrgReadToken(asOrgId("org_a")))
-			assert.strictEqual(error._tag, "@maple/http/errors/TinybirdOrgTokenConfigError")
+			if (error._tag !== "@maple/http/errors/TinybirdOrgTokenConfigError") {
+				return assert.fail(`expected a config error, got ${error._tag}`)
+			}
 			assert.strictEqual(error.setting, "SigningKey")
 			assert.notInclude(error.message, "api-token-is-not-the-signing-key")
 		}).pipe(Effect.provide(missingLayer))

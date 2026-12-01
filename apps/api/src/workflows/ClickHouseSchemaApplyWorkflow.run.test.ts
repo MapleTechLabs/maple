@@ -386,12 +386,10 @@ describe("snapshotDiffStatements", () => {
 })
 
 describe("runPlannedStep", () => {
-	const retentionStorageSteps = Effect.promise(() =>
-		expandMigrationToSteps(
-			Option.getOrThrow(Arr.findFirst(migrations, (candidate) => candidate.version === 77)),
-			"maple",
-			async () => "",
-		),
+	const retentionStorageSteps = expandMigrationToSteps(
+		Option.getOrThrow(Arr.findFirst(migrations, (candidate) => candidate.version === 77)),
+		"maple",
+		() => Effect.succeed(""),
 	)
 	/** A cluster that rejects `failing`, and answers the DEFAULT read-back with `defaultNow`. */
 	const cluster = (failing: string, defaultNow: string) => {

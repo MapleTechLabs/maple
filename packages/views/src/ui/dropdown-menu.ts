@@ -188,19 +188,19 @@ export const menuLabel = <Message>(
 
 export type MenuItemOptions<Message> = Readonly<{
 	id: string
-	className?: string
+	className?: string | undefined
 	/** `render={<Link to />}` or `<a href>`: the item is an anchor. */
-	href?: string
+	href?: string | undefined
 	/** Extra anchor attributes (`target`, `rel`, `aria-label`) for external links. */
-	attributes?: ReadonlyArray<Attribute<Message>>
-	onSelect?: Message
+	attributes?: ReadonlyArray<Attribute<Message>> | undefined
+	onSelect?: Message | undefined
 	/** Base UI moves focus to the hovered item; the parent turns this into a focus Command. */
 	onHighlight: Message
-	variant?: "default" | "destructive"
+	variant?: "default" | "destructive" | undefined
 	/** Base UI's `data-highlighted`, for a Model that tracks the highlight (`menu.ts`). */
-	isHighlighted?: boolean
+	isHighlighted?: boolean | undefined
 	/** Base UI's `disabled`: `aria-disabled` and `data-disabled`, no hover or select. */
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 }>
 
 /**

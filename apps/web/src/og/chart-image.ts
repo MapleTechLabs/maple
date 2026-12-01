@@ -15,13 +15,16 @@
  * else: the path they are requested at, the operation that resolves them, and
  * how long the answer may be cached. {@link CHART_KINDS} is those three facts.
  */
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { type HttpClient, HttpClientResponse } from "effect/http"
+import { ShareChartResponse } from "@maple/domain/http"
 import { chartCard, rankedCard, type ChartCard } from "./chart-card"
-import { renderNode, type AssetFetcher } from "./render"
-import type { ShareChartResponse } from "@maple/domain/http"
+import { postToApi } from "./api-call"
+import { OgRenderer, type AssetFetcher } from "./render"
 import type { ApiTarget } from "../worker-env"
 
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+/** A lone `%` is a `URIError`; a path that will not decode names nothing, and is not a 500. */
+const decodeSegment = Option.liftThrowable(decodeURIComponent)
 
 /** The API has to answer before an image request is worth abandoning. */
 const API_TIMEOUT_MS = 4000
@@ -75,15 +78,11 @@ export const chartRequestFromPath = (
 	const kind = matched.value
 
 	const encoded = Str.slice(kind.pathPrefix.length, pathname.length - CHART_SUFFIX.length)(pathname)
-	let chartId: string
-	try {
-		chartId = decodeURIComponent(encoded)
-	} catch {
-		// A lone `%` is a `URIError`, and this runs before the SPA shell — letting
-		// it out turns a malformed URL into a 500 on an unauthenticated route
-		// whose whole posture is that every bad request looks the same.
-		return undefined
-	}
+	// A malformed escape must not throw: this runs before the SPA shell, and a
+	// throw is a 500 on an unauthenticated route whose every bad request looks the same.
+	const decoded = decodeSegment(encoded)
+	if (Option.isNone(decoded)) return undefined
+	const chartId = decoded.value
 	return chartId.length === 0 || Str.includes("/")(chartId) ? undefined : { kind, chartId }
 }
 
@@ -110,44 +109,38 @@ const cardFor = (chart: ShareChartResponse): ChartCard | undefined => {
  * image is: the status must not tell whoever kept a copy of the URL which of
  * those it was.
  */
-export const renderChartImage = async (
+export const renderChartImage = (
 	api: ApiTarget,
 	request: { readonly kind: ChartKind; readonly chartId: string },
 	assets: AssetFetcher,
-): Promise<Response> => {
-	const notFound = new Response(null, { status: 404 })
+): Effect.Effect<Response, never, OgRenderer | HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const notFound = new Response(null, { status: 404 })
 
-	let chart: ShareChartResponse
-	try {
-		const response = await api.fetch(
-			new Request(new URL(request.kind.apiPath, api.baseUrl), {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: encodeJson({ chartId: request.chartId }),
-				signal: AbortSignal.timeout(API_TIMEOUT_MS),
-			}),
-		)
-		if (!response.ok) return notFound
-		chart = (await response.json()) as ShareChartResponse
-	} catch {
-		return notFound
-	}
+		const answer = yield* postToApi(
+			api,
+			request.kind.apiPath,
+			{ chartId: request.chartId },
+			API_TIMEOUT_MS,
+			(response) =>
+				response.status >= 200 && response.status < 300
+					? Effect.asSome(HttpClientResponse.schemaBodyJson(ShareChartResponse)(response))
+					: Effect.succeed(Option.none<ShareChartResponse>()),
+		).pipe(Effect.orElseSucceed(() => Option.none()))
+		if (Option.isNone(answer)) return notFound
 
-	let png: Uint8Array
-	try {
-		// Laying the card out is inside the try, not before it: `chart` is a cast
-		// over `response.json()`, so a body that is not either shape at all throws
-		// on the first property read — and a throw here must not become a 500 in a
-		// chat client's image slot, where it shows as a broken-image glyph next to
-		// a real message.
-		const card = cardFor(chart)
+		const card = cardFor(answer.value)
 		if (card === undefined) return notFound
-		png = await renderNode(card.node, assets, { width: card.width, height: card.height })
-	} catch {
-		return notFound
-	}
 
-	return new Response(png as BodyInit, {
-		headers: { "content-type": "image/png", "cache-control": request.kind.cacheControl },
+		// A render that fails must not become a 500 in a chat client's image slot,
+		// where it shows as a broken-image glyph next to a real message.
+		const renderer = yield* OgRenderer
+		const png = yield* renderer
+			.render(card.node, assets, { width: card.width, height: card.height })
+			.pipe(Effect.option)
+		if (Option.isNone(png)) return notFound
+
+		return new Response(png.value, {
+			headers: { "content-type": "image/png", "cache-control": request.kind.cacheControl },
+		})
 	})
-}

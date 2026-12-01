@@ -47,7 +47,7 @@ export const copyableValue = (
 const selectableValue = (
 	h: H,
 	model: Model,
-	options: Readonly<{ id: string; value: string; label: string; textClassName?: string }>,
+	options: Readonly<{ id: string; value: string; label: string; textClassName?: string | undefined }>,
 	children: ReadonlyArray<Html | string>,
 ): Html =>
 	h.span(
@@ -188,7 +188,7 @@ export type RowContext = Readonly<{
 	canFilter: boolean
 	idPrefix: string
 	/** Renders commit SHAs as commit links; apps/local-ui has none (default true). */
-	hasCommitShaValues?: boolean
+	hasCommitShaValues?: boolean | undefined
 }>
 
 /** The key (copyable) and its value (JSON, commit SHA or selectable text), plus filters. */

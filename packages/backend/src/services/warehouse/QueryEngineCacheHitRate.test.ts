@@ -3,9 +3,7 @@ import { describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { strict as assert } from "node:assert"
 import { OrgId, UserId } from "@maple/domain"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import type { CompiledQuery } from "@maple/query-engine/ch"
 import { QueryEngineService } from "./QueryEngineService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
 import { CurrentDataScope } from "./data-scope"
@@ -16,8 +14,12 @@ import {
 	makeMemoryBackend,
 	type EdgeCacheServiceApi,
 } from "@maple/cache"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import type { TenantContext } from "@maple/domain/http"
+import {
+	fakeCompiledQuery,
+	makeWarehouseServiceStub,
+	resolveFakeQuery,
+} from "../../testing/warehouse-test-support"
 
 /**
  * Which cache a dashboard request actually lands on, and what that costs.
@@ -117,37 +119,31 @@ const ROWS = [
 ]
 
 const makeStub = (counter: { n: number }): WarehouseQueryServiceApi =>
-	({
+	makeWarehouseServiceStub({
 		query: () => Effect.die(new Error("query not expected")),
-		sqlQuery: () => {
+		compiledQuery: fakeCompiledQuery((_tenant, compiled) => {
 			counter.n += 1
-			return Effect.succeed(ROWS as never)
+			return compiled.decodeRows(ROWS).pipe(Effect.orDie)
+		}),
+		compiledQueryWithCapabilities: (_tenant, compile) => {
+			counter.n += 1
+			return resolveFakeQuery(compile).pipe(
+				Effect.flatMap((compiled) => compiled.decodeRows(ROWS)),
+				Effect.orDie,
+			)
 		},
-		compiledQuery: <Output>(_tenant: unknown, compiled: CompiledQuery<Output>) => {
+		compiledQueryFirst: (_tenant, input) => {
 			counter.n += 1
-			return compiledQueryOf(compiled).decodeRows(ROWS).pipe(Effect.orDie)
-		},
-		compiledQueryWithCapabilities: <Output>(
-			_tenant: unknown,
-			compile: (
-				capabilities: ReturnType<typeof baselineWarehouseCapabilities>,
-			) => CompiledQuery<Output>,
-		) => {
-			counter.n += 1
-			return Effect.runSync(compile(baselineWarehouseCapabilities()))
-				.decodeRows(ROWS)
-				.pipe(Effect.orDie)
-		},
-		compiledQueryFirst: <Output>(_tenant: unknown, compiled: CompiledQuery<Output>) => {
-			counter.n += 1
-			return compiledQueryOf(compiled).decodeFirstRow(ROWS).pipe(Effect.orDie)
+			return resolveFakeQuery(input).pipe(
+				Effect.flatMap((compiled) => compiled.decodeFirstRow(ROWS)),
+				Effect.orDie,
+			)
 		},
 		// Deliberately does not touch `counter`: warming resolves route config, it
 		// does not issue a warehouse query, and these tests assert query counts.
 		warmRoute: () => Effect.void,
 		ingest: () => Effect.void,
-		sql: () => Promise.resolve({ data: [] }),
-	}) as WarehouseQueryServiceApi
+	})
 
 const makeLayer = (
 	counter: { n: number },

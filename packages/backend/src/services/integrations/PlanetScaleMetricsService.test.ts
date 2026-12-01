@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import {
 	ConfigProvider,
@@ -151,7 +152,7 @@ const fakePlanetScale = (
 		const metricsMatch = Str.match(/\/branches\/([^/]+)\/metrics$/)(url.pathname)
 		if (Option.isSome(metricsMatch)) {
 			const metrics = metricsMatch.value
-			const branch = decodeURIComponent(metrics[1])
+			const branch = decodeURIComponent(nth(metrics, 1))
 			metricRequests.push({
 				branch,
 				metrics: url.searchParams.get("metrics"),

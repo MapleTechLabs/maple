@@ -439,7 +439,7 @@ export const maybeEnqueueTriage: (
 				latest,
 				incidentKind: input.incidentKind,
 				nowMs,
-				force: input.force,
+				...(input.force === undefined ? undefined : { force: input.force }),
 			})
 			if (issueGate.kind === "skip") {
 				yield* recordSkip(input, issueGate.reason, {
@@ -480,7 +480,7 @@ export const maybeEnqueueTriage: (
 		const gate = evaluateIncidentGate({
 			verdict,
 			detectorSeverity: detected.severity,
-			force: input.force,
+			...(input.force === undefined ? undefined : { force: input.force }),
 		})
 		if (gate.kind === "skip") {
 			// The one write a skip makes: an untriaged issue the model called noise

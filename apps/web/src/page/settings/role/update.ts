@@ -1,7 +1,7 @@
 import { type CustomRoleResponse, RoleKey, RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { failureMessage } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
 import * as Select from "@maple/views/ui/select"
@@ -235,10 +235,14 @@ const replaceSaved = (list: RoleListResponse, saved: CustomRoleResponse): RoleLi
 const toast = (type: "success" | "error", title: string, description = "") =>
 	PageOutMessage.RequestedToast({ type, title, description })
 
-const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>): Return => ({
-	model: { ...model, create: step.model },
-	commands: Command.mapMessages(step.commands ?? [], (message) => Message.GotCreateMessage({ message })),
-	outMessage:
+const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, create: step.model },
+			commands: Command.mapMessages(step.commands ?? [], (message) =>
+				Message.GotCreateMessage({ message }),
+			),
+		},
 		step.outMessage === undefined
 			? undefined
 			: PageOutMessage.RequestedNavigation({
@@ -246,7 +250,7 @@ const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>):
 					isReplace: false,
 					toast: { type: "success", title: `${step.outMessage.name} created`, description: "" },
 				}),
-})
+	)
 
 const whenEditable = (model: Model, edit: () => Model): Return => ({
 	model: isEditable(model) ? edit() : model,

@@ -17,8 +17,7 @@ import { AlertRulesService } from "./AlertRulesService"
 
 // Compile-time guard: warehouse/query-engine, Env, delivery, scheduler, and
 // incident capabilities cannot enter this layer without failing the assignment.
-const ruleRequirements: Layer.Layer<AlertRulesService, never, Database | AlertRuntime> =
-	AlertRulesService.layer
+const ruleRequirements: Layer.Layer<AlertRulesService, never, Database> = AlertRulesService.layer
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -144,8 +143,10 @@ describe("AlertRulesService", () => {
 					new AlertRuleUpsertRequest({ ...request, destinationIds: [unknown] }),
 				),
 			)
-			assert.strictEqual(error._tag, "@maple/http/errors/AlertRuleDestinationNotFoundError")
-			assert.strictEqual(error.destinationId, unknown)
+			assert.deepInclude(error, {
+				_tag: "@maple/http/errors/AlertRuleDestinationNotFoundError",
+				destinationId: unknown,
+			})
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
