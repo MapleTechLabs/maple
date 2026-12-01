@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import {
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
@@ -11,10 +11,15 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
+import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+import { SecurityFindingTrackingStore } from "@maple/backend/services/security/SecurityFindingTrackingStore"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
@@ -31,6 +36,9 @@ class SecurityFindingsOnlyApi extends HttpApi.make("MapleInternalApi")
 	.add(SecurityFindingsApiGroup)
 	.middleware(ApiSchemaErrors)
 	.middleware(ApiUnexpectedErrors) {}
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
 
 const ORG_ID = Schema.decodeSync(OrgId)("org_findings_route")
 const USER_ID = Schema.decodeSync(UserId)("user_findings_route")
@@ -60,11 +68,27 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 						}),
 				}),
 				Layer.mock(DeviceSecurityService)({}),
+				Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
+					Layer.provide(createTestDb(trackedDbs).layer),
+				),
+				Layer.mock(OrgMembersService)({
+					resolveMembers: (_orgId, userIds) =>
+						Effect.succeed(
+							Arr.map(userIds, (userId) => ({
+								userId,
+								email: "a@acme.test",
+								name: null,
+								imageUrl: null,
+							})),
+						),
+				}),
 			),
 		),
 	)
+	const auditLog = makeMemoryAuditLog()
 	const services = Layer.mergeAll(
 		service,
+		Layer.succeed(AuditLogService, auditLog),
 		Layer.succeed(
 			CurrentTenant.SessionAuthorization,
 			CurrentTenant.SessionAuthorization.of({
@@ -89,18 +113,24 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 		Layer.provide(services),
 	)
 	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
-	const list = async (body: unknown) => {
+	const call = async (method: string, path: string, body?: unknown) => {
 		const response = await handler(
-			new Request("http://maple.test/internal/security-findings/list", {
-				method: "POST",
+			new Request(`http://maple.test/internal/security-findings${path}`, {
+				method,
 				headers: { authorization: "Bearer test-token", "content-type": "application/json" },
-				body: JSON.stringify(body),
+				...(body !== undefined && { body: JSON.stringify(body) }),
 			}),
 			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}
-	return { list, asked, dispose }
+	const list = (body: unknown) => call("POST", "/list", body)
+	const audited = async () =>
+		Arr.map(await Effect.runPromise(auditLog.list(ORG_ID, { limit: 50, offset: 0 })), (entry) => ({
+			action: entry.action,
+			metadata: entry.metadata,
+		}))
+	return { list, call, audited, asked, dispose }
 }
 
 describe("POST /internal/security-findings/list", () => {
@@ -150,6 +180,67 @@ describe("POST /internal/security-findings/list", () => {
 		expect((await harness.list({ severity: "urgent" })).status).toBe(400)
 		expect((await harness.list({ limit: 1000 })).status).toBe(400)
 		expect(harness.asked).toEqual([])
+		await harness.dispose()
+	})
+})
+
+describe("owners, due dates and the due-date policy", () => {
+	const ref = { source: "cloud", findingKey: "conn:us-east-1:guardduty:f-1" }
+
+	it("sets an owner and due date and records it in the audit trail", async () => {
+		const harness = makeHarness(true)
+		const response = await harness.call("POST", "/tracking", {
+			...ref,
+			owner: USER_ID,
+			dueAt: 1_800_000_000_000,
+		})
+		expect(response.status).toBe(200)
+		expect(response.body).toMatchObject({ ...ref, owner: { userId: USER_ID }, dueAt: 1_800_000_000_000 })
+		expect(await harness.audited()).toEqual([
+			{
+				action: "security_finding.triaged",
+				metadata: { ...ref, owner: USER_ID, dueAt: 1_800_000_000_000 },
+			},
+		])
+		await harness.dispose()
+	})
+
+	it("reads the default policy and saves an edited one", async () => {
+		const harness = makeHarness(true)
+		const read = await harness.call("GET", "/policy")
+		expect(read.body).toEqual({
+			dueDays: { critical: 7, high: 30, medium: 90, low: 180 },
+			overdueDestinationIds: [],
+		})
+		const next = { dueDays: { critical: 3, high: 14, medium: 60, low: 120 }, overdueDestinationIds: [] }
+		expect((await harness.call("PUT", "/policy", next)).body).toEqual(next)
+		expect((await harness.call("GET", "/policy")).body).toEqual(next)
+		expect(Arr.map(await harness.audited(), (entry) => entry.action)).toEqual([
+			"security_finding_policy.updated",
+		])
+		await harness.dispose()
+	})
+
+	it("refuses a due date or policy outside its bounds", async () => {
+		const harness = makeHarness(true)
+		expect((await harness.call("POST", "/tracking", { ...ref, dueAt: 5 })).status).toBe(400)
+		const zero = { dueDays: { critical: 0, high: 30, medium: 90, low: 180 }, overdueDestinationIds: [] }
+		expect((await harness.call("PUT", "/policy", zero)).status).toBe(400)
+		expect(await harness.audited()).toEqual([])
+		await harness.dispose()
+	})
+
+	it("refuses writes from members without security:manage", async () => {
+		const harness = makeHarness(true, "org:member")
+		const set = await harness.call("POST", "/tracking", { ...ref, owner: null })
+		expect(set.status).toBe(403)
+		expect(asFailure(set.body)._tag).toBe("@maple/http/errors/SecurityFindingsForbiddenError")
+		const policy = await harness.call("PUT", "/policy", {
+			dueDays: { critical: 7, high: 30, medium: 90, low: 180 },
+			overdueDestinationIds: [],
+		})
+		expect(policy.status).toBe(403)
+		expect(await harness.audited()).toEqual([])
 		await harness.dispose()
 	})
 })
