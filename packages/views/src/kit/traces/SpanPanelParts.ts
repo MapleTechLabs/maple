@@ -26,7 +26,7 @@ import { HStack } from "../Stack"
 import { styleText } from "../style-text"
 import { TextLinkButton } from "../TextLink"
 import { Typography } from "../Typography"
-import { DividedList } from "./DividedList"
+import { DividedList } from "../Rule"
 
 // The span panel's copyable values, attributes, events and error block (Effect UI), as
 // `../../traces/span-panel/{copy,attributes,events,error-section}`. They read the copy statuses

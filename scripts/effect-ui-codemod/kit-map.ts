@@ -191,7 +191,7 @@ export const KIT = {
 		emptyMedia: entry("EmptyMedia", `${VIEWS}Empty`, "optsChain"),
 		emptyMessage: entry("EmptyMessage", `${VIEWS}EmptyMessage`, "optsChain"),
 	},
-	"ui/rule": { dividedList: entry("DividedList", `${VIEWS}traces/DividedList`, "optsChain") },
+	"ui/rule": { dividedList: entry("DividedList", `${VIEWS}Rule`, "optsChain") },
 	"ui/error-state": { errorState: entry("ErrorState", `${VIEWS}ErrorState`, "same") },
 	"ui/eyebrow": { eyebrow: entry("Eyebrow", `${VIEWS}Eyebrow`, "optsKidsArg") },
 	"ui/icon": { icon: entry("Icon", `${VIEWS}Icon`, "same") },

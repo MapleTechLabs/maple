@@ -1,8 +1,8 @@
 import { spanRow } from "@maple/views/traces/waterfall/row"
 import { EmptyMessage } from "@maple/views/kit/EmptyMessage"
 import { TopFunctionsTable } from "@maple/views/kit/profiles/ProfileFlamegraph"
+import { DividedList } from "@maple/views/kit/Rule"
 import { DepthControls } from "@maple/views/kit/traces/DepthControls"
-import { DividedList } from "@maple/views/kit/traces/DividedList"
 
 const a = DepthControls(h, controls)
 const b = TopFunctionsTable(h, input, { unit: "nanoseconds", limit: 8 })
