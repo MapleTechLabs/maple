@@ -723,11 +723,15 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								outcome: "sent" as const,
 								detail: `${node.kind}: sent on an earlier attempt`,
 							}
-						// A status page node writes nothing when its page or component is gone.
-						if (action.kind === "status_page" && result.queued === 0)
+						if (result.statusPage === "missing")
 							return {
 								outcome: "failed" as const,
 								detail: "status_page: the page or component no longer exists",
+							}
+						if (result.statusPage === "unchanged")
+							return {
+								outcome: "passed" as const,
+								detail: "status_page: the component is already on the incident",
 							}
 						return { outcome: "sent" as const, detail: `${node.kind}: ${result.queued} queued` }
 					})
