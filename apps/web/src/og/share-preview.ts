@@ -19,13 +19,37 @@
  * generic Maple card is a worse preview; a rewrite that throws is a broken
  * dashboard, and the page is what people actually came for.
  */
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
+import { type HttpClient, HttpClientResponse } from "effect/http"
+import { ShareOgCardResponse, ShareOgMetaResponse } from "@maple/domain/http"
 import { ogCardNode } from "./card"
-import { renderOgCard, type AssetFetcher, type EmbeddedImage } from "./render"
+import { postToApi, withFetchClient } from "./api-call"
+import {
+	renderOgCard,
+	type AssetFetcher,
+	type EmbeddedImage,
+	type OgRenderError,
+	type OgRenderer,
+} from "./render"
 import { ogMetaAdditions, ogMetaReplacements, type ShareOgMeta } from "./share-links"
 import type { ApiTarget } from "../worker-env"
 
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+/** The Worker's Cache API refused a read, or held an entry this module did not write. */
+export class ShareOgCacheError extends Schema.TaggedError<ShareOgCacheError>()(
+	"@maple/web/ShareOgCacheError",
+	{
+		message: Schema.String,
+		cause: Schema.Defect(),
+	},
+) {}
+
+/** The org logo was not one the card may draw: not https, or past the size cap. */
+class OrgLogoRejectedError extends Schema.TaggedError<OrgLogoRejectedError>()(
+	"@maple/web/OrgLogoRejectedError",
+	{
+		message: Schema.String,
+	},
+) {}
 
 /**
  * The slice of Cloudflare's `HTMLRewriter` this module uses.
@@ -47,6 +71,8 @@ interface Rewriter {
 }
 declare const HTMLRewriter: new () => Rewriter
 
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
 /** Long enough that a page load rarely pays for the round trip, short enough that a rename lands. */
 const META_CACHE_SECONDS = 300
 
@@ -57,83 +83,110 @@ const META_CACHE_SECONDS = 300
  */
 const API_TIMEOUT_MS = 1500
 
-const postJson = (api: ApiTarget, path: string, body: unknown): Promise<Response> =>
-	api.fetch(
-		new Request(new URL(path, api.baseUrl), {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: encodeJson(body),
-			signal: AbortSignal.timeout(API_TIMEOUT_MS),
-		}),
-	)
-
-const digest = async (value: string): Promise<string> => {
-	const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
-	return Arr.join(
-		Arr.map([...new Uint8Array(bytes)], (byte) => Str.padStart(2, "0")(byte.toString(16))),
-		"",
-	)
-}
-
 /** Cache entry shape. `meta` absent is the cached "this link has no preview". */
-interface CachedMeta {
-	readonly meta?: ShareOgMeta
-}
+const CachedMeta = Schema.Struct({ meta: Schema.optionalKey(ShareOgMetaResponse) })
+const decodeCachedMeta = Schema.decodeUnknownEffect(Schema.fromJsonString(CachedMeta))
+
+const cacheCall = <A>(message: string, call: () => Promise<A>) =>
+	Effect.tryPromise({ try: call, catch: (cause) => new ShareOgCacheError({ message, cause }) })
+
+const digest = (value: string) =>
+	cacheCall("Could not digest the share token", () =>
+		crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+	).pipe(
+		Effect.map((bytes) =>
+			Arr.join(
+				Arr.map([...new Uint8Array(bytes)], (byte) => Str.padStart(2, "0")(byte.toString(16))),
+				"",
+			),
+		),
+	)
+
+/** A 4xx (no such public link) is a cacheable negative; a 408, 429 or 5xx is retried next load. */
+const isNegative = (status: number): boolean =>
+	status >= 400 && status < 500 && status !== 408 && status !== 429
 
 /**
- * A link's preview tags, or `undefined` for every link that has none — an
- * org-only link, a revoked one, an unknown one, or an API that did not answer.
+ * The API's answer for a link: `Some(Some(meta))` for a preview, `Some(None)` for a
+ * cacheable "no preview", and `None` for an answer not worth caching.
+ */
+const askApiForMeta = (api: ApiTarget, token: string) =>
+	postToApi(api, "/v2/share/og-meta", { token }, API_TIMEOUT_MS, (response) =>
+		response.status >= 200 && response.status < 300
+			? Effect.map(HttpClientResponse.schemaBodyJson(ShareOgMetaResponse)(response), (meta) =>
+					Option.some(Option.some(meta)),
+				)
+			: Effect.succeed(
+					isNegative(response.status) ? Option.some(Option.none<ShareOgMeta>()) : Option.none(),
+				),
+	).pipe(
+		// A timeout or a network failure is not cached: the next request should
+		// try again rather than serve the generic card for the next five minutes.
+		Effect.orElseSucceed(() => Option.none()),
+	)
+
+/**
+ * A link's preview tags, or `None` for every link that has none: an org-only
+ * link, a revoked one, an unknown one, or an API that did not answer.
  *
  * Cached in the Worker's own cache rather than through `fetch` semantics,
  * because this is a POST and POSTs are not cacheable. The key is a GET against
  * a synthetic host built from a digest of the token, so the token is never a
  * cache key and cannot be read back out of one.
  */
-export const fetchShareOgMeta = async (api: ApiTarget, token: string): Promise<ShareOgMeta | undefined> => {
-	const cache = await caches.open("share-og-meta")
-	const key = new Request(`https://share-og-meta.invalid/${await digest(token)}`)
-
-	const cached = await cache.match(key)
-	if (cached !== undefined) return ((await cached.json()) as CachedMeta).meta
-
-	let meta: ShareOgMeta | undefined
-	try {
-		const response = await postJson(api, "/v2/share/og-meta", { token })
-		// A 4xx (no such public link) is a cacheable negative; a 408, 429 or 5xx is retried next load.
-		const isNegative =
-			response.status >= 400 &&
-			response.status < 500 &&
-			response.status !== 408 &&
-			response.status !== 429
-		if (!response.ok && !isNegative) return undefined
-		meta = response.ok ? ((await response.json()) as ShareOgMeta) : undefined
-	} catch {
-		// A timeout or a network failure is not cached: the next request should
-		// try again rather than serve the generic card for the next five minutes.
-		return undefined
-	}
-
-	// The negative answer is cached too, and for the same reason as the positive
-	// one — an org-only board is the case a crawler retries hardest. It is stored
-	// as a body rather than as a 204, because the Cache API refuses to store a
-	// null-body status and the `put` rejects.
-	try {
-		await cache.put(
-			key,
-			new Response(encodeJson({ meta } satisfies CachedMeta), {
-				headers: {
-					"content-type": "application/json",
-					"cache-control": `max-age=${META_CACHE_SECONDS}`,
-				},
-			}),
+export const fetchShareOgMeta = (
+	api: ApiTarget,
+	token: string,
+): Effect.Effect<Option.Option<ShareOgMeta>, ShareOgCacheError, HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const cache = yield* cacheCall("Could not open the share meta cache", () =>
+			caches.open("share-og-meta"),
 		)
-	} catch {
-		// Caching is an optimisation. Failing to store the answer must not fail
-		// the document the answer was for.
-	}
+		const key = new Request(`https://share-og-meta.invalid/${yield* digest(token)}`)
 
-	return meta
-}
+		const cached = yield* cacheCall("Could not read the share meta cache", () => cache.match(key))
+		if (cached !== undefined) {
+			const text = yield* cacheCall("Could not read a cached share meta entry", () => cached.text())
+			const entry = yield* decodeCachedMeta(text).pipe(
+				Effect.mapError(
+					(cause) =>
+						new ShareOgCacheError({ message: "A cached share meta entry did not decode", cause }),
+				),
+			)
+			return Option.fromUndefinedOr(entry.meta)
+		}
+
+		const answer = yield* askApiForMeta(api, token)
+		if (Option.isNone(answer)) return Option.none()
+		const meta = answer.value
+
+		// The negative answer is cached too, and for the same reason as the positive
+		// one — an org-only board is the case a crawler retries hardest. It is stored
+		// as a body rather than as a 204, because the Cache API refuses to store a
+		// null-body status and the `put` rejects.
+		yield* cacheCall("Could not store a share meta entry", () =>
+			cache.put(
+				key,
+				new Response(
+					encodeJson(
+						Option.match(meta, { onNone: () => ({}), onSome: (value) => ({ meta: value }) }),
+					),
+					{
+						headers: {
+							"content-type": "application/json",
+							"cache-control": `max-age=${META_CACHE_SECONDS}`,
+						},
+					},
+				),
+			),
+		).pipe(
+			// Caching is an optimisation. Failing to store the answer must not fail
+			// the document the answer was for.
+			Effect.ignore,
+		)
+
+		return meta
+	})
 
 /** Rewrites the shell's placeholder tags in place. */
 export const shareOgMetaRewriter = (meta: ShareOgMeta, origin: string): Rewriter => {
@@ -162,32 +215,32 @@ export const shareOgMetaRewriter = (meta: ShareOgMeta, origin: string): Rewriter
 /** Big enough for a 30px avatar at 2×; anything larger is not a logo. */
 const MAX_LOGO_BYTES = 512 * 1024
 
-/** The whole stream, or `undefined` (and the stream cancelled) once it passes `limit` bytes. */
-const readCapped = async (
-	body: ReadableStream<Uint8Array>,
-	limit: number,
-): Promise<Uint8Array | undefined> => {
-	const reader = body.getReader()
-	const chunks: Array<Uint8Array> = []
-	const read = async (total: number): Promise<number | undefined> => {
-		const { done, value } = await reader.read()
-		if (done) return total
-		if (total + value.byteLength > limit) {
-			await reader.cancel()
-			return undefined
-		}
-		chunks.push(value)
-		return read(total + value.byteLength)
-	}
-	const total = await read(0)
-	if (total === undefined) return undefined
-	const data = new Uint8Array(total)
-	Arr.reduce(chunks, 0, (offset, chunk) => {
-		data.set(chunk, offset)
-		return offset + chunk.byteLength
-	})
-	return data
-}
+const tooLarge = () => new OrgLogoRejectedError({ message: `The org logo is over ${MAX_LOGO_BYTES} bytes` })
+
+/** The whole stream, failing (and so cancelling the body) once it passes `limit` bytes. */
+const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
+	Stream.runFoldEffect(
+		body,
+		() => ({ total: 0, chunks: Arr.empty<Uint8Array>() }),
+		(acc, chunk) =>
+			acc.total + chunk.byteLength > limit
+				? Effect.fail(tooLarge())
+				: Effect.succeed({
+						total: acc.total + chunk.byteLength,
+						chunks: Arr.append(acc.chunks, chunk),
+					}),
+	).pipe(
+		Effect.map(({ total, chunks }) => {
+			const data = new Uint8Array(total)
+			Arr.reduce(chunks, 0, (offset, chunk) => {
+				data.set(chunk, offset)
+				return offset + chunk.byteLength
+			})
+			return data
+		}),
+	)
+
+const isHttps = (url: string): boolean => URL.canParse(url) && new URL(url).protocol === "https:"
 
 /**
  * The org's logo, fetched so the renderer never has to.
@@ -197,23 +250,22 @@ const readCapped = async (
  * matters: https only, one timeout, one size cap, and a failure that costs the
  * card its avatar rather than its render.
  */
-const fetchOrgLogo = async (url: string): Promise<EmbeddedImage | undefined> => {
-	try {
-		if (new URL(url).protocol !== "https:") return undefined
-		// @effect-diagnostics-next-line globalFetch:off -- plain async OG renderer, outside any Effect runtime
-		const response = await fetch(url, { signal: AbortSignal.timeout(API_TIMEOUT_MS) })
-		if (!response.ok || response.body === null) return undefined
-		if (Number(response.headers.get("content-length") ?? 0) > MAX_LOGO_BYTES) {
-			await response.body.cancel()
-			return undefined
-		}
-
-		const data = await readCapped(response.body, MAX_LOGO_BYTES)
-		return data === undefined ? undefined : { src: url, data }
-	} catch {
-		return undefined
-	}
-}
+const fetchOrgLogo = (
+	url: string,
+): Effect.Effect<Option.Option<EmbeddedImage>, never, HttpClient.HttpClient> =>
+	(isHttps(url)
+		? withFetchClient(globalThis.fetch, API_TIMEOUT_MS, (client) =>
+				Effect.gen(function* () {
+					const response = yield* client.get(url)
+					if (response.status < 200 || response.status >= 300) return Option.none<EmbeddedImage>()
+					if (Number(response.headers["content-length"] ?? 0) > MAX_LOGO_BYTES)
+						return yield* tooLarge()
+					const data = yield* readCapped(response.stream, MAX_LOGO_BYTES)
+					return Option.some({ src: url, data })
+				}),
+			)
+		: Effect.succeed(Option.none<EmbeddedImage>())
+	).pipe(Effect.orElseSucceed(() => Option.none()))
 
 /**
  * The preview image itself.
@@ -223,36 +275,37 @@ const fetchOrgLogo = async (url: string): Promise<EmbeddedImage | undefined> => 
  * answer "did this link exist" for someone who kept a copy after it was
  * revoked.
  */
-export const renderShareOgImage = async (
+export const renderShareOgImage = (
 	api: ApiTarget,
 	ogId: string,
 	assets: AssetFetcher,
-): Promise<Response> => {
-	const notFound = new Response(null, { status: 404 })
+): Effect.Effect<Response, OgRenderError, OgRenderer | HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const answer = yield* postToApi(api, "/v2/share/og-card", { ogId }, API_TIMEOUT_MS, (response) =>
+			response.status >= 200 && response.status < 300
+				? Effect.asSome(HttpClientResponse.schemaBodyJson(ShareOgCardResponse)(response))
+				: Effect.succeed(Option.none<ShareOgCardResponse>()),
+		).pipe(Effect.orElseSucceed(() => Option.none()))
+		if (Option.isNone(answer)) return new Response(null, { status: 404 })
+		const card = answer.value
 
-	let card: Parameters<typeof ogCardNode>[0]
-	try {
-		const response = await postJson(api, "/v2/share/og-card", { ogId })
-		if (!response.ok) return notFound
-		card = (await response.json()) as typeof card
-	} catch {
-		return notFound
-	}
+		const logo =
+			card.org?.imageUrl === undefined
+				? Option.none<EmbeddedImage>()
+				: yield* fetchOrgLogo(card.org.imageUrl)
+		// A logo that would not load is dropped rather than left as a reference the
+		// renderer cannot resolve: the org then draws as its lettered tile.
+		const org =
+			card.org === undefined ? undefined : Option.isNone(logo) ? { name: card.org.name } : card.org
 
-	const logoUrl = card.org?.imageUrl
-	const logo = logoUrl === undefined ? undefined : await fetchOrgLogo(logoUrl)
-	// A logo that would not load is dropped rather than left as a reference the
-	// renderer cannot resolve: the org then draws as its lettered tile.
-	const org = card.org === undefined ? undefined : logo === undefined ? { name: card.org.name } : card.org
+		const png = yield* renderOgCard(ogCardNode({ ...card, org }), assets, Option.toArray(logo))
 
-	const png = await renderOgCard(ogCardNode({ ...card, org }), assets, logo === undefined ? [] : [logo])
-
-	return new Response(png as BodyInit, {
-		headers: {
-			"content-type": "image/png",
-			// Long enough at the edge that a link doing the rounds costs one render,
-			// short enough that a renamed board catches up within the day.
-			"cache-control": "public, max-age=300, s-maxage=86400",
-		},
+		return new Response(png, {
+			headers: {
+				"content-type": "image/png",
+				// Long enough at the edge that a link doing the rounds costs one render,
+				// short enough that a renamed board catches up within the day.
+				"cache-control": "public, max-age=300, s-maxage=86400",
+			},
+		})
 	})
-}
