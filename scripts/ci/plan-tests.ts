@@ -2,7 +2,7 @@
 // Vitest stays the authority on discovery and shard assignment; see docs/ci-performance.md.
 import { $ } from "bun"
 import path from "node:path"
-import { Schema } from "effect"
+import { arrayField, recordField, stringField, stringRecordField, strings } from "../lib/json-shape"
 
 const ROOT = path.resolve(import.meta.dir, "../..")
 
@@ -58,32 +58,43 @@ export interface Lane {
 	"browser-workspace": string
 }
 
-const StringRecord = Schema.Record(Schema.String, Schema.String)
-const decodePackageJson = Schema.decodeUnknownSync(
-	Schema.Struct({
-		name: Schema.String,
-		workspaces: Schema.optionalKey(Schema.Array(Schema.String)),
-		scripts: Schema.optionalKey(StringRecord),
-		dependencies: Schema.optionalKey(StringRecord),
-		devDependencies: Schema.optionalKey(StringRecord),
-		peerDependencies: Schema.optionalKey(StringRecord),
-		optionalDependencies: Schema.optionalKey(StringRecord),
-	}),
-)
-const decodeTurboJson = Schema.decodeUnknownSync(
-	Schema.Struct({
-		tasks: Schema.optionalKey(
-			Schema.Record(
-				Schema.String,
-				Schema.Struct({ inputs: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
-			),
-		),
-	}),
-)
-const decodeChangedFiles = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+interface PackageJson {
+	readonly name: string
+	readonly workspaces?: ReadonlyArray<string>
+	readonly scripts?: Readonly<Record<string, string>>
+	readonly dependencies?: Readonly<Record<string, string>>
+	readonly devDependencies?: Readonly<Record<string, string>>
+	readonly peerDependencies?: Readonly<Record<string, string>>
+	readonly optionalDependencies?: Readonly<Record<string, string>>
+}
 
-const readPackageJson = async (file: string) =>
-	decodePackageJson(await Bun.file(path.join(ROOT, file)).json())
+const DEPENDENCY_FIELDS = [
+	"scripts",
+	"dependencies",
+	"devDependencies",
+	"peerDependencies",
+	"optionalDependencies",
+] as const
+
+const readPackageJson = async (file: string): Promise<PackageJson> => {
+	const json: unknown = await Bun.file(path.join(ROOT, file)).json()
+	const name = stringField(json, "name") ?? ""
+	const fields = Object.fromEntries(
+		DEPENDENCY_FIELDS.flatMap((key) => {
+			const record = stringRecordField(json, key)
+			return record === undefined ? [] : [[key, record] as const]
+		}),
+	)
+	const workspaces = arrayField(json, "workspaces")
+	return workspaces === undefined
+		? { name, ...fields }
+		: { name, workspaces: strings(workspaces), ...fields }
+}
+
+const changedFiles = (raw: string): ReadonlyArray<unknown> => {
+	const parsed: unknown = JSON.parse(raw)
+	return Array.isArray(parsed) ? parsed : []
+}
 
 export const trackedFiles = async (): Promise<ReadonlyArray<string>> =>
 	(await $`git ls-files -z`.cwd(ROOT).text()).split("\0").filter(Boolean)
@@ -163,13 +174,11 @@ export const affectedWorkspaces = (
 
 /** `<pkg>#test` task inputs under the repo root, from turbo.json. */
 export const turboRootInputs = async (): Promise<Array<readonly [string, string]>> => {
-	const { tasks = {} } = decodeTurboJson(
-		Bun.JSONC.parse(await Bun.file(path.join(ROOT, "turbo.json")).text()),
-	)
-	return Object.entries(tasks).flatMap(([task, config]) => {
+	const turbo: unknown = Bun.JSONC.parse(await Bun.file(path.join(ROOT, "turbo.json")).text())
+	return Object.entries(recordField(turbo, "tasks") ?? {}).flatMap(([task, config]) => {
 		const [workspace, name] = task.split("#")
 		if (workspace === undefined || name !== "test") return []
-		return (config.inputs ?? [])
+		return (arrayField(config, "inputs") ?? [])
 			.map(String)
 			.filter((input) => input.startsWith("$TURBO_ROOT$/"))
 			.map((input) => [workspace, input.slice("$TURBO_ROOT$/".length)] as const)
@@ -245,7 +254,7 @@ if (import.meta.main) {
 	const workspaces = await discoverWorkspaces(files)
 	const raw = process.env.CHANGED_FILES
 	const affected = raw
-		? affectedWorkspaces(workspaces, decodeChangedFiles(raw), await turboRootInputs())
+		? affectedWorkspaces(workspaces, strings(changedFiles(raw)), await turboRootInputs())
 		: undefined
 	const suites = suitesOf(workspaces, files).filter((s) => affected === undefined || affected.has(s.name))
 	console.error(

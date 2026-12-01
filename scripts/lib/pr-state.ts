@@ -3,27 +3,7 @@
  *
  * Auth: GITHUB_REPOSITORY + GITHUB_TOKEN/GH_TOKEN.
  */
-import { Schema } from "effect"
-
-const decodeWorkflowRuns = Schema.decodeUnknownSync(
-	Schema.Struct({
-		workflow_runs: Schema.optionalKey(
-			Schema.Array(
-				Schema.Struct({
-					pull_requests: Schema.optionalKey(
-						Schema.Array(Schema.Struct({ number: Schema.optionalKey(Schema.Number) })),
-					),
-				}),
-			),
-		),
-	}),
-)
-const decodePull = Schema.decodeUnknownSync(
-	Schema.Struct({
-		state: Schema.optionalKey(Schema.String),
-		labels: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.optionalKey(Schema.String) }))),
-	}),
-)
+import { arrayField, numberField, stringField } from "./json-shape"
 
 /** `live`: open with a preview label. `retired`: closed, or open without one. */
 export type PreviewState = "live" | "retired" | "unknown"
@@ -72,8 +52,9 @@ export const hasActivePreviewRun = async (prNumber: string): Promise<boolean | "
 				console.log(`⚠ Could not list ${status} preview runs (HTTP ${response.status})`)
 				return "unknown"
 			}
-			const { workflow_runs: runs = [] } = decodeWorkflowRuns(await response.json())
-			if (runs.some((run) => run.pull_requests?.some((pull) => String(pull.number) === prNumber))) {
+			const runs = arrayField(await response.json(), "workflow_runs") ?? []
+			const forThisPull = (pull: unknown) => String(numberField(pull, "number")) === prNumber
+			if (runs.some((run) => arrayField(run, "pull_requests")?.some(forThisPull))) {
 				return true
 			}
 		}
@@ -106,7 +87,13 @@ export const fetchPreviewState = async (prNumber: string): Promise<PreviewState>
 			console.log(`⚠ Could not look up PR #${prNumber} state (HTTP ${response.status})`)
 			return "unknown"
 		}
-		return previewStateOf(decodePull(await response.json()))
+		const pull: unknown = await response.json()
+		const state = stringField(pull, "state")
+		const labels = (arrayField(pull, "labels") ?? []).map((label) => {
+			const name = stringField(label, "name")
+			return name === undefined ? {} : { name }
+		})
+		return previewStateOf(state === undefined ? { labels } : { state, labels })
 	} catch (error) {
 		console.log(
 			`⚠ Could not look up PR #${prNumber} state (${error instanceof Error ? error.message : String(error)})`,
