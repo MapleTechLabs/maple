@@ -147,4 +147,18 @@ describe("a stray Escape", () => {
 		escape()
 		await vi.waitFor(() => expect(byId("late-portal")).toBeNull())
 	})
+
+	test("passes over a dialog that is closing to the open one under it", async () => {
+		start()
+		await vi.waitFor(() => expect(byId("late-trigger")).not.toBeNull())
+		await open("late")
+		await open("early")
+		// `early` was opened last but is playing its exit, as a dialog does while it closes.
+		byId("early-portal")?.querySelector("[role=dialog]")?.setAttribute("data-ending-style", "")
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+		document.body.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+		)
+		await vi.waitFor(() => expect(byId("late-portal")).toBeNull())
+	})
 })

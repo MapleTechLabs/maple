@@ -153,7 +153,7 @@ const keyEntries = <M>(entries: ReadonlyArray<ContextMenuEntry<M>>): ReadonlyArr
 			case "Separator":
 				return { isEnabled: false }
 			case "Submenu":
-				return { isEnabled: true }
+				return { isEnabled: true, isSubmenu: true }
 			case "Item":
 				return { isEnabled: entry.isDisabled !== true, label: entry.label }
 		}

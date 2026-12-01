@@ -7,6 +7,7 @@ import { Array as Arr, String as Str } from "effect"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../lib/display-text"
 import type { CopyStatus } from "../ui/copy-button"
 import { COLLAPSED_LINES, LINE_HEIGHT, parsedErrorBody, TOKENIZE_MAX_CHARS } from "../ui/error-section"
+import { TRUNCATION_NOTE_CLASS, truncationNoteText } from "../ui/logs/log-message"
 import { Alert } from "./Alert"
 import { CopyButtonView } from "./CopyButton"
 import { Eyebrow } from "./Eyebrow"
@@ -38,15 +39,9 @@ export type ErrorSectionOptions<M> = Readonly<{
 		| undefined
 }>
 
-const CHARS = new Intl.NumberFormat("en-US")
-
-/** Says how much of a capped value the view left out, as `../ui/logs/log-message`'s `truncationNote`. */
+/** Says how much of a capped value the view left out: `../ui/logs/log-message`'s note, same words and look. */
 const TruncationNote = <M>(h: Html.H<M>, shown: number, total: number) =>
-	h.p
-		.class("my-2 text-3xs text-muted-foreground")
-		.children(
-			`Showing the first ${CHARS.format(shown)} of ${CHARS.format(total)} characters. Copy it to get all of it.`,
-		)
+	h.p.class(TRUNCATION_NOTE_CLASS).children(truncationNoteText(shown, total))
 
 export const ErrorSection = <M>(h: Html.H<M>, options: ErrorSectionOptions<M>) => {
 	const { message, prompt } = options

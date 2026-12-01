@@ -60,8 +60,8 @@ const setup = (options: MapleEffectUiOptions = {}) => {
 	const buffer = makeSpanBuffer()
 	const captured: Array<Captured> = []
 	const observed = observe({
-		...options,
 		slowPhases: false,
+		...options,
 		captureException: (error, capture) => {
 			captured.push({ error, name: capture?.name, attributes: capture?.attributes ?? {} })
 		},
@@ -105,6 +105,23 @@ describe("Effect UI telemetry", () => {
 				expect(attribute(command, "maple.effect_ui.command.mode")).toBeDefined()
 				// The runtime's raw attributes never leave: a message can hold what a user typed.
 				expect(Arr.intersection(keys(command), ["message", "path", "mode"])).toEqual([])
+			}),
+		)
+
+		it.effect("records each phase over its threshold as a span, other phases on their defaults", () =>
+			Effect.gen(function* () {
+				// Below zero, every view counts as slow; Update and Flush keep 16 and 50 ms.
+				const { buffer, mount } = setup({ slowPhases: { View: -1 } })
+				const root = yield* mount
+				yield* TestHost.settle
+				root.send(BoardMessage.ClickedFocus())
+				yield* TestHost.settle
+				const spans = buffer.drain()
+				const view = byName(spans, "effect_ui.view")
+				expect(attribute(view, "maple.effect_ui.phase")).toEqual({ stringValue: "View" })
+				expect(attribute(view, "maple.effect_ui.threshold_ms")).toEqual({ intValue: -1 })
+				expect(attribute(view, "maple.effect_ui.path")).toEqual({ stringValue: "/Board" })
+				expect(byName(spans, "effect_ui.flush")).toBeUndefined()
 			}),
 		)
 

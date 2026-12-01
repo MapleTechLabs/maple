@@ -106,7 +106,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/locked-control.ts` `lockedControl`, `lockedControlClass`: `LockedControl`: a control the viewer may not use, drawn disabled with the reason as its tooltip.
 - `packages/views/src/ui/logs/chip-card.ts` `place`, `chipCard`: The hover card a log's attribute chip opens: the full value and filter actions.
 - `packages/views/src/ui/logs/highlight.ts` `highlightedText`: Occurrences of `query` in `text` as alternating plain/match segments: one case-insensitive substring, like the backend's `Body ILIKE`.
-- `packages/views/src/ui/logs/log-message.ts` `logMessageOf`, `truncationNote`, `cappedCode`, `logMessageView`: The log detail hero's message, shared by the dashboard and Maple Local.
+- `packages/views/src/ui/logs/log-message.ts` `logMessageOf`, `truncationNoteText`, `truncationNote`, `cappedCode`, `logMessageView`: The log detail hero's message, shared by the dashboard and Maple Local.
 - `packages/views/src/ui/logs/log-row-expanded.ts` `buildLogJsonPayload`, `logRowExpanded`: An expanded log row: the full body on a severity-coloured edge, Details and JSON actions, then every attribute.
 - `packages/views/src/ui/logs/log-row-view.ts` `severityLabel`, `logTimeFormat`, `toLogRowView`: `LogRow` (`@maple/query-engine` route-rows): one log as the list renders it.
 - `packages/views/src/ui/logs/log-row.ts` `logRow`: One virtualized log row in the stream, placed at its offset.

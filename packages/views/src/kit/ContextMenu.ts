@@ -34,6 +34,8 @@ export { itemId, Point, subItemId, subPopupId } from "../ui/context-menu"
 export const ContextMenuKeyEntry = Schema.Struct({
 	isEnabled: Schema.Boolean,
 	label: Schema.optionalKey(Schema.String),
+	/** A submenu trigger: Enter, Space and ArrowRight open its submenu instead of picking it. */
+	isSubmenu: Schema.optionalKey(Schema.Boolean),
 })
 export type ContextMenuKeyEntry = typeof ContextMenuKeyEntry.Type
 
@@ -164,8 +166,13 @@ const pressMenuKey = (
 			},
 		)
 	}
-	if (key === "Enter" || key === " ")
-		return model.highlighted === null ? step(model) : pick(model, model.highlighted)
+	if (key === "Enter" || key === " " || key === "ArrowRight") {
+		const highlighted = model.highlighted
+		if (highlighted === null) return step(model)
+		if (entries[highlighted]?.isSubmenu === true)
+			return contextMenuStep(model, ContextMenuMessage.OpenedSubmenu({ index: highlighted }))
+		return key === "ArrowRight" ? step(model) : pick(model, highlighted)
+	}
 	const match = typeaheadMatch(
 		Arr.map(entries, (entry) => (entry.isEnabled ? entry.label : undefined)),
 		model.highlighted,
@@ -298,6 +305,7 @@ const MENU_KEYS: ReadonlySet<string> = new Set([
 	"Enter",
 	" ",
 	"Escape",
+	"ArrowRight",
 ])
 
 /**

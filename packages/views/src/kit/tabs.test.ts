@@ -61,6 +61,18 @@ describe("tabs parity", () => {
 			await parity({ labels, panel, hasPanel: () => true }, { labels, panel, hasPanel: () => true }),
 		).toBeNull()
 	})
+
+	it("builds no panel after the selected one when no hasPanel is given", async () => {
+		const built: Array<string> = []
+		const panel = (value: string) => {
+			built.push(value)
+			return value === "inbox" ? undefined : [`${value} panel`]
+		}
+		expect(await parity({ labels, panel }, { labels, panel })).toBeNull()
+		built.length = 0
+		await effectUiHtml((h) => TabsView(h, { ...props, labels, panel, onSelect: (value) => value }))
+		expect(Arr.contains(built, "routing")).toBe(false)
+	})
 })
 
 const RECT = { left: 64, right: 81, top: 4, bottom: 5, width: 62, height: 32 }

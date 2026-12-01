@@ -102,15 +102,26 @@ const isInsidePortal = (target: EventTarget | null): boolean =>
 /** Portals a stray Escape can close: every overlay but the toast regions. */
 const DISMISSABLE_PORTAL = '[data-base-ui-portal]:not([data-slot^="toast"])'
 
+/** A portal whose popup is playing its exit: still drawn, but no longer the one Escape is for. */
+const isClosing = (portal: Element): boolean =>
+	portal.matches("[data-ending-style]") || portal.querySelector("[data-ending-style]") !== null
+
 /**
- * The portal opened last: in open order, since a portal lifted in place keeps its spot in the
- * document. Without one tracked, the last portal in the document.
+ * The portal a stray Escape is for: the last one opened that is still open, in open order since a
+ * portal lifted in place keeps its spot in the document; else the last open one in the document.
  */
 const topmostPortal = (): Element | undefined =>
 	Option.getOrUndefined(
 		Option.orElse(
-			Array.findLast(openOrder(), (element) => element.matches(DISMISSABLE_PORTAL)),
-			() => Array.last(Array.fromIterable(document.querySelectorAll(DISMISSABLE_PORTAL))),
+			Array.findLast(
+				openOrder(),
+				(element) => element.matches(DISMISSABLE_PORTAL) && !isClosing(element),
+			),
+			() =>
+				Array.findLast(
+					Array.fromIterable(document.querySelectorAll(DISMISSABLE_PORTAL)),
+					(element) => !isClosing(element),
+				),
 		),
 	)
 
