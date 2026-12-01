@@ -22,7 +22,8 @@ const verdict = (input: {
 	runs: number
 	passes: number
 	passCount: number
-	severity?: IssueSeverity | null
+	/** `undefined` stands for a start that carried no severity at all. */
+	severity?: IssueSeverity | null | undefined
 	limits?: { maxRunsPerDay?: number | null; maxPassesPerDay?: number | null }
 }) =>
 	evaluateInvestigationQuota({
@@ -30,14 +31,14 @@ const verdict = (input: {
 		limits: input.limits,
 		passCount: input.passCount,
 		nowMs: NOW,
-		severity: input.severity,
+		...(input.severity === undefined ? {} : { severity: input.severity }),
 	})
 
 const reserved = (input: {
 	runs: number
 	passes: number
 	passCount: number
-	severity?: IssueSeverity | null
+	severity?: IssueSeverity | null | undefined
 }) => verdict({ ...input, limits: CEILINGS })
 
 describe("evaluateInvestigationQuota", () => {
