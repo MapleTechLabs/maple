@@ -11,7 +11,6 @@ import {
 	String as Str,
 } from "effect"
 import { TestClock } from "effect/testing"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { AlertDestinationId } from "@maple/primitives"
 import { WebhookAlertDestinationConfig } from "@maple/domain/http"
 import {
@@ -24,7 +23,8 @@ import {
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { MAX_SLOS_PER_ORG, SlosService } from "@maple/backend/services/slos/SlosService"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -35,6 +35,7 @@ import { type AlertServices,
 } from "./alerts-service-test-support"
 import { SloReadService } from "@maple/backend/services/slos/SloReadService"
 import { SLO_BUDGET_GROUP_KEY } from "@maple/domain/slo"
+import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -93,8 +94,8 @@ const probeMinutes = (sql: string, nowMs: number) => {
  */
 const sloWarehouse = (traffic: Traffic, reads: Array<string> = []) =>
 	makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) =>
-			Effect.gen(function* () {
+		compiledQuery: stubCompiledQuery((options) =>
+			Effect.sync(() => {
 				reads.push(options?.context ?? "")
 				const burnRow = (serviceName: string) => ({
 					serviceName,
@@ -123,14 +124,15 @@ const sloWarehouse = (traffic: Traffic, reads: Array<string> = []) =>
 									...window,
 								}))
 							: []
-				return yield* compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
+				return rows
 			}),
+		),
 		// The liveness probe: how much the service sent in a window now, and a day ago.
 		compiledQueryFirst: (_tenant, compiled, options) =>
 			Effect.gen(function* () {
 				reads.push(options?.context ?? "")
 				const nowMs = yield* Clock.currentTimeMillis
-				const query = compiledQueryOf(compiled)
+				const query = resolveStubCompiled(compiled)
 				const probe = probeMinutes(query.sql, nowMs)
 				// Yesterday the service was up, whatever it does now.
 				const spanCount = probe.isPast
