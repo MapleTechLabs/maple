@@ -239,7 +239,8 @@ export class SourcesService extends Context.Service<SourcesService>()(
 			const updateRow = Effect.fnUntraced(function* (
 				orgId: OrgId,
 				sourceId: SourceId,
-				set: Partial<Omit<SourceRow, "id" | "orgId">>,
+				// A patch: an undefined field leaves the column as it is.
+				set: { readonly [K in keyof Omit<SourceRow, "id" | "orgId">]?: SourceRow[K] | undefined },
 			) {
 				const rows = yield* dbExecute((db) =>
 					db.run(

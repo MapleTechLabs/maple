@@ -3,7 +3,7 @@
  * in the HTML page's order, so an answer engine reads the same disclosure,
  * table, entries, "when to stay" and sources.
  */
-import type { APIRoute, GetStaticPaths } from "astro"
+import type { APIContext, GetStaticPaths } from "astro"
 import { type AlternativesPage, alternativesPages } from "../../lib/alternatives"
 import { comparePath } from "../../lib/competitors"
 import { absolute, blocks, docHeader, markdown, table } from "../../lib/page-markdown"
@@ -28,8 +28,8 @@ const bullets = (items: readonly string[]) =>
 		"\n",
 	)
 
-export const GET: APIRoute = ({ props, site }) => {
-	const { page } = props as { page: AlternativesPage }
+export const GET = ({ props, site }: Pick<APIContext<{ page: AlternativesPage }>, "props" | "site">) => {
+	const { page } = props
 
 	const glance = table(
 		["Tool", "Pick it if", "Pricing", "License", page.keyColumn],

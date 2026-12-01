@@ -1,8 +1,9 @@
 {
-	"include": ["alchemy.run.ts", "src/**/*.ts"],
+	"include": ["alchemy.run.ts", "local.alchemy.ts", "src/**/*.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
 		"noImplicitOverride": true,
 		"lib": ["esnext"],
 		"target": "esnext",

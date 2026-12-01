@@ -26,7 +26,8 @@ export type RouteWidget = Readonly<{
 
 const FIXED: RouteStandIn = { kind: "fixed" }
 
-type Filters = Readonly<{ serviceName?: string; rootSpansOnly?: boolean; errorsOnly?: boolean }>
+/** Builder filters; an unset service (undefined) means every service. */
+type Filters = Readonly<{ serviceName?: string | undefined; rootSpansOnly?: boolean; errorsOnly?: boolean }>
 
 const builder = (
 	dataSource: "traces" | "logs",

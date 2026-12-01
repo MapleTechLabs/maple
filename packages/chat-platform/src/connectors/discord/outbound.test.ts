@@ -28,7 +28,10 @@ const stub = (attempts: ReadonlyArray<Attempt>) => {
 		return Effect.succeed(
 			HttpClientResponse.fromWeb(
 				request,
-				new Response(attempt.body, { status: attempt.status, headers: attempt.headers }),
+				new Response(attempt.body, {
+					status: attempt.status,
+					...(attempt.headers === undefined ? undefined : { headers: attempt.headers }),
+				}),
 			),
 		)
 	})

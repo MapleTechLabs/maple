@@ -134,7 +134,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 			transition.foldAnimation(model, animationMessage),
 	})
 
-const htmlOrNull = (element: Element | null): HTMLElement | null =>
+export const htmlOrNull = (element: Element | null): HTMLElement | null =>
 	element instanceof HTMLElement ? element : null
 
 const SCROLL_EDGE_TOLERANCE_PX = 1
@@ -148,7 +148,7 @@ const MountMessage = Schema.Union([
 type MountMessage = typeof MountMessage.Type
 
 /** `handleScrollArrowVisibility`: an arrow per direction the list can still scroll. */
-const scrollArrowsOf = (scroller: HTMLElement | null) => {
+export const scrollArrowsOf = (scroller: HTMLElement | null) => {
 	if (scroller === null) return Message.ChangedScrollArrows({ up: false, down: false })
 	const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
 	const top = Math.min(Math.max(scroller.scrollTop, 0), max)
@@ -159,7 +159,7 @@ const scrollArrowsOf = (scroller: HTMLElement | null) => {
 }
 
 /** The list's scroll events, as arrow visibility; resting on an arrow scrolls an item per 40 ms. */
-const listScrolls = (root: Element, id: string) =>
+export const listScrolls = (root: Element, id: string) =>
 	Stream.callback<typeof Message.ChangedScrollArrows.Type>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -207,7 +207,7 @@ const listScrolls = (root: Element, id: string) =>
 	)
 
 /** `InternalBackdrop`'s cutout: the backdrop catches outside presses everywhere but the trigger. */
-const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | null) => {
+export const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | null) => {
 	if (!(backdrop instanceof HTMLElement) || trigger === null) return
 	const { left, top, right, bottom } = trigger.getBoundingClientRect()
 	backdrop.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`

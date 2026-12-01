@@ -37,7 +37,7 @@ export interface MapleMcpManifestOptions {
 	 */
 	readonly apiBaseUrl: string
 	/** Origin of the marketing/docs site. Defaults to production. */
-	readonly siteUrl?: string
+	readonly siteUrl?: string | undefined
 }
 
 const trimTrailingSlash = (url: string) => {

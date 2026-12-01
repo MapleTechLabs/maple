@@ -294,6 +294,10 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun test scripts/oxlint-plugins/effect-rules.test.ts
 
+                  - name: Test dashboard kit lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts
+
                   # oxlint reads no CSS: raw colours in dashboard stylesheets belong in tokens.css.
                   - name: Validate dashboard CSS colours
                     if: ${{ matrix.shard == 'quality' }}
@@ -310,6 +314,11 @@ jobs:
                   - name: Typecheck Alchemy entrypoints
                     if: ${{ matrix.shard == 'quality' }}
                     run: bunx tsrs -p tsconfig.alchemy.json
+
+                  # Nor the root ops scripts; each package's own scripts are in its typecheck task.
+                  - name: Typecheck root ops scripts
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bunx tsrs -p scripts/tsconfig.json
 
                   - name: Find unused files and dependencies
                     if: ${{ matrix.shard == 'quality' }}

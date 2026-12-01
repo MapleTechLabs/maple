@@ -1,0 +1,7 @@
+const a = h.div.class("flex gap-2").children("text", h.span(label))
+const b = h.p.class(cn("text-sm", muted && "text-muted-foreground"))
+const c = h.ul(Arr.map(items, (item) => h.li(item.name)))
+const d = h.div(rows, footer)
+const e = h.br
+const f = h.li.key(row.id).class("row").children(row.label)
+const g = isOpen ? h.div.id("panel").children(body) : null

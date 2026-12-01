@@ -40,7 +40,15 @@ const s = (
 	ms: number,
 	children?: ReadonlyArray<DemoSpan>,
 	attrs?: Readonly<Record<string, string>>,
-): DemoSpan => ({ name, service, kind, at, ms, children, attrs })
+): DemoSpan => ({
+	name,
+	service,
+	kind,
+	at,
+	ms,
+	...(children !== undefined && { children }),
+	...(attrs !== undefined && { attrs }),
+})
 
 const DEMO_TRACES = {
 	go: s("GET /api/orders/{id}", "orders-api", "server", 0, 48, [

@@ -636,8 +636,8 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						const tenant = yield* CurrentTenant.Context
 						const stripeCustomerId = yield* stripeCustomerForWrite(tenant)
 						const result = yield* stripe.updateCustomer(stripeCustomerId, {
-							name: payload.name,
-							address: payload.address,
+							...(payload.name === undefined ? undefined : { name: payload.name }),
+							...(payload.address === undefined ? undefined : { address: payload.address }),
 						})
 						yield* failIfCustomerMissing(result)
 						// Caller input: Stripe's rejection (a bad country code, say) is about

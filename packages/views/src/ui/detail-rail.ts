@@ -37,7 +37,7 @@ export type DetailRailRowOptions = Readonly<{
 	icon?: IconName
 	label: string
 	hint?: string | undefined
-	title?: string
+	title?: string | undefined
 	labelWidth?: string
 	className?: string
 }>

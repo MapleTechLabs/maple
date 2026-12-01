@@ -16,7 +16,7 @@ import { validTimeZone } from "../../platform/time-zone"
 import * as Menu from "@maple/views/ui/menu"
 import { type PageReturn, PageOutMessage } from "../contract"
 import { presetLabel } from "@maple/ui/lib/time-preset"
-import { withActiveTab, withSectionCollapsed } from "../dashboards/kit/section-view-state"
+import { localSectionView, withActiveTab, withSectionCollapsed } from "../dashboards/kit/section-view-state"
 import {
 	DATA_UNAVAILABLE_MESSAGE,
 	FetchBatch,
@@ -311,10 +311,16 @@ export const update = (model: Model, message: Message, pageTimeZone: string): Re
 		CompletedReadFrame: ({ isFramed }) => ({ model: { ...model, isFramed } }),
 		AppliedShareAppearance: () => ({ model }),
 		ClickedSectionChevron: ({ sectionId, collapsed }) => ({
-			model: { ...model, sectionView: withSectionCollapsed(model.sectionView, sectionId, collapsed) },
+			model: {
+				...model,
+				sectionView: localSectionView(withSectionCollapsed(model.sectionView, sectionId, collapsed)),
+			},
 		}),
 		ClickedSectionTab: ({ sectionId, tabId }) => ({
-			model: { ...model, sectionView: withActiveTab(model.sectionView, sectionId, tabId) },
+			model: {
+				...model,
+				sectionView: localSectionView(withActiveTab(model.sectionView, sectionId, tabId)),
+			},
 		}),
 		ClickedSignIn: () => ({ model, commands: [GoToSignIn()] }),
 		StartedSignInRedirect: () => ({ model }),

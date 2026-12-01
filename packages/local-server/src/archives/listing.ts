@@ -527,22 +527,3 @@ export const rebuildCatalogWithMaintenanceLock = (
 		catch: (cause) =>
 			Schema.is(ArchiveError)(cause) ? cause : new ArchiveError({ message: describeError(cause) }),
 	})
-
-// Edge for archive modules not yet on Effect; removed as each one moves over.
-export const listActiveGenerationsOrThrow = (archiveDir: string): ArchiveListing =>
-	Effect.runSync(listActiveGenerations(archiveDir))
-export const authoritativeCatalogEntriesOrThrow = (
-	archiveDir: string,
-	signal: ArchiveSignalName,
-): ReadonlyArray<CatalogEntry> => Effect.runSync(authoritativeCatalogEntries(archiveDir, signal))
-export const assertCatalogExactOrThrow = (archiveDir: string, signal: ArchiveSignalName): void =>
-	Effect.runSync(assertCatalogExact(archiveDir, signal))
-export const rebuildCatalogPromise = (
-	archiveDir: string,
-	signal: ArchiveSignalName,
-): Promise<ReadonlyArray<CatalogEntry>> => Effect.runPromise(rebuildCatalog(archiveDir, signal))
-export const verifyActiveGenerationPromise = (
-	archiveDir: string,
-	signal: ArchiveSignalName,
-	rangeDate: string,
-): Promise<ArchiveVerification> => Effect.runPromise(verifyActiveGeneration(archiveDir, signal, rangeDate))

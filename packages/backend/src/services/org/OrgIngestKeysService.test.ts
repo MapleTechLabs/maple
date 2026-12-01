@@ -358,7 +358,7 @@ describe("OrgIngestKeysService", () => {
 	it.effect("getOrCreateMany resolves every org with one SELECT and creates only missing rows", () => {
 		const testDb = createTestDb(trackedDbs)
 		const user = asUserId("user_a")
-		const seededOrgs = Arr.map(["org_a", "org_b", "org_c"], asOrgId)
+		const seededOrgs = Arr.map(["org_a", "org_b", "org_c"], (org) => asOrgId(org))
 		const newOrg = asOrgId("org_d")
 		const orgs = [...seededOrgs, newOrg]
 		const coldBatch = makeStatementRecorder()

@@ -35,14 +35,18 @@ export type SparklineGroup = typeof SparklineGroup.Type
 
 /** The catalog over the hourly rollup (the service filter is client-side). */
 export const fetchMetricsList = (
-	filters: Readonly<{ type?: string; search?: string }>,
+	filters: Readonly<{ type: string | undefined; search: string | undefined }>,
 	bounds: TimeBounds,
 	apiBase: string,
 ) =>
 	Effect.map(
 		queryRows(
 			CH.compile(
-				CH.listMetricsQuery({ metricType: filters.type, search: filters.search, limit: 500 }),
+				CH.listMetricsQuery({
+					...(filters.type !== undefined && { metricType: filters.type }),
+					...(filters.search !== undefined && { search: filters.search }),
+					limit: 500,
+				}),
 				localParams(bounds),
 			),
 			apiBase,
@@ -53,7 +57,13 @@ export const fetchMetricsList = (
 /** Per-type metric and datapoint counts. */
 export const fetchMetricsSummary = (service: string | undefined, bounds: TimeBounds, apiBase: string) =>
 	Effect.map(
-		queryRows(CH.compile(CH.metricsSummaryQuery({ serviceName: service }), localParams(bounds)), apiBase),
+		queryRows(
+			CH.compile(
+				CH.metricsSummaryQuery(service === undefined ? {} : { serviceName: service }),
+				localParams(bounds),
+			),
+			apiBase,
+		),
 		(rows): ReadonlyArray<SummaryRow> =>
 			Arr.map(rows, (r) => ({
 				metricType: r.metricType,

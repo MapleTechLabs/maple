@@ -1,3 +1,4 @@
+import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
@@ -285,7 +286,10 @@ describe("ApiKeysService.roll", () => {
 				assert.strictEqual(succeeded.length, 1, "exactly one roll may win the source row")
 				const losers = Arr.filter(exits, Exit.isFailure)
 				assert.strictEqual(losers.length, 1)
-				assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(losers[0])), ApiKeyNotFoundError)
+				assert.instanceOf(
+					Option.getOrUndefined(Exit.findErrorOption(at(losers, 0))),
+					ApiKeyNotFoundError,
+				)
 
 				const counts = yield* countKeys(testDb, orgId)
 				assert.deepStrictEqual(

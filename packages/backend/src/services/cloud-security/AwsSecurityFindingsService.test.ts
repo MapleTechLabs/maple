@@ -242,7 +242,7 @@ describe("AwsSecurityFindingsService", () => {
 	it.effect("leaves out Security Hub's copies of the other services and closes passed controls", () => {
 		const world = makeWorld()
 		const at = Date.parse("2026-11-01T00:00:00Z")
-		const region = {
+		const region: Required<Pick<FakeRegion, "securityhub">> = {
 			securityhub: [
 				{
 					id: "sh-control",
@@ -651,7 +651,7 @@ describe("AwsSecurityFindingsService", () => {
 		}
 		// A newer finding moves the cursor past the control, so only the reconcile can see it again.
 		const newer = { ...control, id: "sh-2", generatorId: "S3.1", updatedAtMs: NOW - 60_000 }
-		const region = { securityhub: [control, newer] }
+		const region: Required<Pick<FakeRegion, "securityhub">> = { securityhub: [control, newer] }
 		world.aws.regions["us-east-1"] = region
 		return Effect.gen(function* () {
 			yield* connect(world)
@@ -1086,7 +1086,7 @@ describe("AwsSecurityFindingsService", () => {
 			updatedAtMs: NOW - 3600_000,
 		}
 		const newer = { ...control, id: "sh-2", generatorId: "S3.1", updatedAtMs: NOW - 60_000 }
-		const region = { securityhub: [control, newer] }
+		const region: Required<Pick<FakeRegion, "securityhub">> = { securityhub: [control, newer] }
 		world.aws.regions["us-east-1"] = region
 		return Effect.gen(function* () {
 			yield* connect(world)

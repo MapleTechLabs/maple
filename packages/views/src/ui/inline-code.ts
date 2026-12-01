@@ -7,8 +7,12 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 export const inlineCodeClassName = (variant: "chip" | "plain", className?: string): string =>
 	cn(inlineCodeStyles, variant === "chip" ? inlineCodeChipStyles : inlineCodePlainStyles, className)
 
-const SIZE = { inherit: "", "2xs": "text-2xs" } as const
-const TONE = { inherit: "", foreground: "text-foreground", muted: "text-muted-foreground" } as const
+export const INLINE_CODE_SIZE = { inherit: "", "2xs": "text-2xs" } as const
+export const INLINE_CODE_TONE = {
+	inherit: "",
+	foreground: "text-foreground",
+	muted: "text-muted-foreground",
+} as const
 
 /** `InlineCode`: inline monospace for identifiers and commands inside prose. */
 export const inlineCode = <Message>(
@@ -16,8 +20,8 @@ export const inlineCode = <Message>(
 	options: {
 		readonly variant?: "chip" | "plain" | undefined
 		/** `2xs` for ids in dense detail grids; otherwise it follows the surrounding text. */
-		readonly size?: keyof typeof SIZE | undefined
-		readonly tone?: keyof typeof TONE | undefined
+		readonly size?: keyof typeof INLINE_CODE_SIZE | undefined
+		readonly tone?: keyof typeof INLINE_CODE_TONE | undefined
 		readonly className?: string | undefined
 	},
 	children: ReadonlyArray<Html | string>,
@@ -27,7 +31,11 @@ export const inlineCode = <Message>(
 			h.Class(
 				inlineCodeClassName(
 					options.variant ?? "chip",
-					cn(SIZE[options.size ?? "inherit"], TONE[options.tone ?? "inherit"], options.className),
+					cn(
+						INLINE_CODE_SIZE[options.size ?? "inherit"],
+						INLINE_CODE_TONE[options.tone ?? "inherit"],
+						options.className,
+					),
 				),
 			),
 			h.DataAttribute("slot", "inline-code"),

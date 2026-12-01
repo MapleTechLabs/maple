@@ -28,5 +28,5 @@ export const defineStaticShellLab = (
 		view: (_model, h) => frame.page(h),
 		currentPath: frame.currentPath,
 		breadcrumbs: frame.breadcrumbs,
-		clerk: frame.clerk,
+		...(frame.clerk !== undefined && { clerk: frame.clerk }),
 	})

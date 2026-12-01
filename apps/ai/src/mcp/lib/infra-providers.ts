@@ -857,7 +857,10 @@ export const inspectProvider = (target: ProviderInspectTarget, window: InfraWind
 							valueLabels: ["Occurrences"],
 							rows: Arr.map(
 								Integrations.clusterVercelErrorLogs(
-									Arr.map(errors, (row) => ({ ...row, timestamp: DateTime.formatIso(row.timestamp) })),
+									Arr.map(errors, (row) => ({
+										...row,
+										timestamp: DateTime.formatIso(row.timestamp),
+									})),
 								),
 								(row) => ({
 									key: `${row.pattern} (${row.source || "-"}${row.traceId === null ? "" : `, trace ${row.traceId}`})`,

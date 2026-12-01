@@ -17,7 +17,7 @@ const toSections = (message: FilterSections.Message) => Message.GotFilterSection
 export const sidebar = (
 	h: HtmlBuilder<Message>,
 	model: Model,
-	filters: Readonly<{ service?: string; type?: string }>,
+	filters: Readonly<{ service: string | undefined; type: string | undefined }>,
 	activeFilterCount: number,
 ): Html => {
 	const summary = Option.getOrElse(AsyncData.getData(model.summary.data), () => [])

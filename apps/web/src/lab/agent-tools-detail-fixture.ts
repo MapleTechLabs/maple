@@ -513,7 +513,11 @@ const SAMPLE_SESSION_IDS = [
 export function buildToolErrorDetailFixture(
 	tool: string,
 	row: ToolErrorRow,
-	options: { readonly session?: string; readonly variant?: string; readonly pages: number },
+	options: {
+		readonly session?: string | undefined
+		readonly variant?: string | undefined
+		readonly pages: number
+	},
 ): {
 	readonly detail: ErrorDetail
 	readonly occurrences: ReadonlyArray<ToolErrorOccurrenceRow>

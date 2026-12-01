@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
@@ -89,6 +89,8 @@ const planetScaleStubs = Layer.mergeAll(
 		listOrganizations: die,
 		hasConnection: die,
 		connectedByUserId: die,
+		grantStatus: die,
+		markRevoked: die,
 		disconnect: die,
 	}),
 	Layer.succeed(SupabaseOAuthService, {
@@ -163,9 +165,12 @@ const makeHarness = () => {
 		Layer.provideMerge(servicesLive),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (
@@ -182,9 +187,9 @@ const makeHarness = () => {
 						: undefined),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
@@ -197,7 +202,10 @@ const makeHarness = () => {
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "config-test", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "config-test",
+					...(scopes === undefined ? undefined : { scopes }),
+				})
 			}),
 		)
 	/** A full-access key of another organization. */

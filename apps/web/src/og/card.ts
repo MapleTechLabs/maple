@@ -116,12 +116,12 @@ export interface OgCardInput {
  * individual panel does.
  */
 interface Group {
-	readonly section?: string
+	readonly section: string | undefined
 	readonly titles: ReadonlyArray<string>
 }
 
 const groupTiles = (tiles: ReadonlyArray<ShareOgCardTile>): ReadonlyArray<Group> => {
-	const groups: Array<{ section?: string; titles: Array<string> }> = []
+	const groups: Array<{ section: string | undefined; titles: Array<string> }> = []
 
 	for (const tile of tiles) {
 		if (tile.title === undefined) continue

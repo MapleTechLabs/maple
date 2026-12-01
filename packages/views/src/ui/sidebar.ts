@@ -338,7 +338,10 @@ export type SidebarMenuSubRow = Readonly<{
 }>
 
 /** The marker's offset: the rows and group gaps above the current row, then centred on it. */
-const subMarkerOffset = (rows: ReadonlyArray<SidebarMenuSubRow>, activeIndex: number): string => {
+export const sidebarMenuSubMarkerOffset = (
+	rows: ReadonlyArray<Readonly<{ startsGroup?: boolean | undefined }>>,
+	activeIndex: number,
+): string => {
 	const gaps = Arr.filter(rows.slice(1, activeIndex + 1), (row) => row.startsGroup === true).length
 	return `calc(var(--sub-row) * ${activeIndex} + var(--sub-group-gap) * ${gaps} + (var(--sub-row) - var(--sub-marker-h)) / 2)`
 }
@@ -358,7 +361,7 @@ export const sidebarMenuSub = <Message>(
 			h.DataAttribute("marker", String(Option.isSome(activeIndex))),
 			...Option.match(activeIndex, {
 				onNone: () => [],
-				onSome: (index) => [h.Style({ "--sub-marker-y": subMarkerOffset(rows, index) })],
+				onSome: (index) => [h.Style({ "--sub-marker-y": sidebarMenuSubMarkerOffset(rows, index) })],
 			}),
 		],
 		Arr.map(rows, (row, index) =>
@@ -412,7 +415,7 @@ export type SidebarMenuButtonOptions<Message> = Readonly<{
 	rail?: "lane" | "active"
 }>
 
-const RAIL_CLASS = {
+export const sidebarMenuButtonRailClass = {
 	lane: ROW_LANE,
 	active: `${ROW_LANE} data-[active=true]:rounded-l-none data-[active=true]:before:bg-sidebar-primary data-[active=true]:text-sidebar-primary`,
 } satisfies Record<"lane" | "active", string>
@@ -427,7 +430,7 @@ export const sidebarMenuButton = <Message>(
 	const linkActive = options.link !== undefined && isLinkActive(options.link.currentPath, options.link.href)
 	const className = cn(
 		sidebarMenuButtonVariants({ size, variant: "default" }),
-		options.rail === undefined ? undefined : RAIL_CLASS[options.rail],
+		options.rail === undefined ? undefined : sidebarMenuButtonRailClass[options.rail],
 		options.className,
 	)
 	const attributes: Array<Attribute<Message> | ChildAttribute> = [

@@ -4,6 +4,7 @@
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
 		"noImplicitOverride": true,
 		"target": "ES2022",
 		"module": "ESNext",

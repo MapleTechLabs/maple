@@ -4,7 +4,7 @@
  * Reads the same `getOffer()` the page does, so the two can't disagree. The
  * meter becomes a table and the FAQ becomes `###` sections.
  */
-import type { APIRoute } from "astro"
+import type { APIContext } from "astro"
 import { blocks, docHeader, markdown, table } from "../lib/page-markdown"
 import {
 	getOffer,
@@ -27,7 +27,7 @@ import { Array as Arr } from "effect"
 const unitLabel = (a: Allotment) =>
 	a.unit === "gb" ? "GB" : a.unit === "sessions" ? "session" : `${rateBlock(a)} events`
 
-export const GET: APIRoute = async ({ site }) => {
+export const GET = async ({ site }: Pick<APIContext, "site">) => {
 	const offer = await getOffer()
 
 	const meter = table(

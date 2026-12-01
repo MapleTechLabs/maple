@@ -873,8 +873,8 @@ export function computeFingerprintInputs(args: {
 	readonly exceptionStacktrace: string
 	readonly statusMessage: string
 	readonly messageFromEvent?: boolean
-	readonly customFingerprint?: string
-	readonly span?: { readonly kind: string; readonly name: string }
+	readonly customFingerprint?: string | undefined
+	readonly span?: { readonly kind: string; readonly name: string } | undefined
 }): FingerprintInputs {
 	const spanName = args.span?.name ?? ""
 	const spanKeyed =

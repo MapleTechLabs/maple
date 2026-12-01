@@ -884,7 +884,9 @@ const make: Effect.Effect<
 		)
 		return yield* transport.destinations(workspace.value.externalWorkspaceId).pipe(
 			Effect.mapError((error) => {
-				switch (error.reason) {
+				// A plain union, so `case undefined` closes the switch: an absent optional key is not narrowed by it.
+				const reason: typeof error.reason | undefined = error.reason
+				switch (reason) {
 					case "auth":
 						return new IntegrationsNotConnectedError({
 							message: `Maple can't read this workspace's channels. Reinstall ${name} from Integrations to grant channel access.`,

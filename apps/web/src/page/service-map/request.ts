@@ -185,7 +185,11 @@ export const requestAll = (model: Model, context: PageContext, mode: RequestMode
 		...databaseSteps(model, context, mode),
 	])
 
-export const navigate = (model: Model, search: Search, isReplace = false): Return => ({
+export const navigate = (
+	model: Model,
+	search: Search,
+	isReplace = false,
+): Return & { readonly outMessage: NonNullable<Return["outMessage"]> } => ({
 	model,
 	outMessage: PageOutMessage.RequestedNavigation({
 		url: hrefOf(AppRoute.ServiceMap({ search })),

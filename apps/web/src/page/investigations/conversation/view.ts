@@ -209,7 +209,7 @@ const transcriptHostOf = <M>(
 	minimapMount: Mount.mapMessage(MountTurnMinimap(), (message) =>
 		options.toMessage(Message.GotMinimapMessage({ message })),
 	),
-	fallback: options.fallback,
+	...(options.fallback !== undefined && { fallback: options.fallback }),
 	...jumpOf(model, options),
 	...cardsOf(h, model, options),
 })

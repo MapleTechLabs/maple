@@ -10,7 +10,8 @@ import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBo
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import type { AuditAction } from "@maple/backend/services/audit/audit-actions"
 import { CliDeviceAuthService } from "./CliDeviceAuthService"
 import { McpOAuthService } from "./McpOAuthService"
 import { MembershipRevocationService } from "./MembershipRevocationService"
@@ -40,8 +41,7 @@ const config = () =>
 const recordingEdgeCache = () => {
 	const invalidated: Array<{ bucket: string; key: string }> = []
 	const api: EdgeCacheServiceApi = {
-		getOrCompute: (_options, compute) =>
-			compute.pipe(Effect.map((value) => ({ value, status: "miss", readMs: 0, wrote: false }))),
+		getOrCompute: (_options, compute) => compute.pipe(Effect.map((value) => ({ value, hit: false }))),
 		invalidate: (options) =>
 			Effect.sync(() => void invalidated.push({ bucket: options.bucket, key: options.key })),
 		rawGetDetailed: () => Effect.succeed({ status: "miss", value: Option.none(), readMs: 0 }),
@@ -53,10 +53,27 @@ const recordingEdgeCache = () => {
 	return { invalidated, layer }
 }
 
+/** The parts of an audit entry these tests assert on. */
+interface RecordedAudit {
+	readonly action: AuditAction
+	readonly orgId: OrgId
+	readonly affectedUserId: UserId | undefined
+	readonly metadata: Record<string, unknown> | undefined
+}
+
 const recordingAudit = () => {
-	const recorded: Array<AuditLogRecordInput> = []
+	const recorded: Array<RecordedAudit> = []
 	const layer = Layer.succeed(AuditLogService, {
-		record: (input) => Effect.sync(() => void recorded.push(input)),
+		record: (input) =>
+			Effect.sync(
+				() =>
+					void recorded.push({
+						action: input.action,
+						orgId: input.orgId,
+						affectedUserId: input.affectedUserId,
+						metadata: input.metadata,
+					}),
+			),
 		list: () => Effect.succeed([]),
 	})
 	return { recorded, layer }
@@ -168,7 +185,7 @@ const seedChatIdentity = (db: TestDb, id: string, org: OrgId, user: UserId) =>
 
 /** An MCP authorization the user approved and the client has not exchanged yet. */
 const approveMcpAuthorization = Effect.fnUntraced(function* (
-	oauth: McpOAuthService,
+	oauth: McpOAuthService["Service"],
 	user: UserId,
 	org: OrgId,
 	roles: ReadonlyArray<RoleName> = [memberRole],
@@ -194,12 +211,13 @@ const approveMcpAuthorization = Effect.fnUntraced(function* (
 		orgId: org,
 		userId: user,
 		roles,
+		permissions: Policy.grantsOf(roles),
 		userEmail: null,
 	})
 	return { clientId: client.client_id, code: new URL(approved.redirectUri).searchParams.get("code")! }
 })
 
-const exchangeMcpCode = (oauth: McpOAuthService, approval: { clientId: string; code: string }) =>
+const exchangeMcpCode = (oauth: McpOAuthService["Service"], approval: { clientId: string; code: string }) =>
 	oauth.exchangeAuthorizationCode(
 		{
 			code: approval.code,
@@ -212,7 +230,7 @@ const exchangeMcpCode = (oauth: McpOAuthService, approval: { clientId: string; c
 	)
 
 const issueMcpGrant = Effect.fnUntraced(function* (
-	oauth: McpOAuthService,
+	oauth: McpOAuthService["Service"],
 	user: UserId,
 	org: OrgId,
 	roles: ReadonlyArray<RoleName> = [memberRole],
@@ -291,6 +309,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			const cliToken = yield* cli.poll(started.deviceCode)
@@ -468,6 +487,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId,
 				roles: [adminRole],
+				permissions: Policy.grantsOf([adminRole]),
 				userEmail: null,
 			})
 			const adminToken = yield* cli.poll(asAdmin.deviceCode)
@@ -477,6 +497,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId: stayerId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			const memberToken = yield* cli.poll(asMember.deviceCode)
@@ -485,6 +506,7 @@ describe("MembershipRevocationService", () => {
 				orgId: otherOrgId,
 				userId,
 				roles: [adminRole],
+				permissions: Policy.grantsOf([adminRole]),
 				userEmail: null,
 			})
 			const elsewhereToken = yield* cli.poll(elsewhere.deviceCode)
@@ -530,6 +552,7 @@ describe("MembershipRevocationService", () => {
 						orgId,
 						userId: user,
 						roles: [role],
+						permissions: Policy.grantsOf([role]),
 						userEmail: null,
 					})
 					return yield* cli.poll(started.deviceCode)
@@ -572,6 +595,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId: stayerId,
 				roles: [engineerRole],
+				permissions: Policy.grantsOf([engineerRole]),
 				userEmail: null,
 			})
 			// One approved at the role the member keeps survives.
@@ -580,6 +604,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId: stayerId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			yield* revocation.demoteMembership(orgId, stayerId, Policy.grantsOf([memberRole]))

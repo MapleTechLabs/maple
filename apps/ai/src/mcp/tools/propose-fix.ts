@@ -62,7 +62,7 @@ export function registerProposeFixTool(server: McpToolRegistrar) {
 			const errors = yield* ErrorsService
 			const request = {
 				patchSummary: params.patch_summary,
-				prUrl: params.pr_url,
+				...(params.pr_url === undefined ? undefined : { prUrl: params.pr_url }),
 				artifacts: params.artifacts_json ?? [],
 			}
 			const issue = yield* errors.proposeFix(tenant.orgId, actorId, params.issue_id, request).pipe(

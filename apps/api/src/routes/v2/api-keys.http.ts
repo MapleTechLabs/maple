@@ -186,11 +186,15 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 					const createdByEmail = yield* auth.getUserEmail(tenant.userId)
 					const created = yield* apiKeysService.create(tenant.orgId, tenant.userId, {
 						name: payload.name,
-						description: payload.description,
-						expiresInSeconds: payload.expires_in_seconds,
+						...(payload.description === undefined
+							? undefined
+							: { description: payload.description }),
+						...(payload.expires_in_seconds === undefined
+							? undefined
+							: { expiresInSeconds: payload.expires_in_seconds }),
 						...(ceiling !== null ? { expiresAtCeiling: ceiling } : undefined),
-						kind: payload.kind,
-						scopes: payload.scopes,
+						...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+						...(payload.scopes === undefined ? undefined : { scopes: payload.scopes }),
 						createdByEmail,
 						...(pinnedSource !== null
 							? { metadataJson: { source: pinnedSource, ...pinAuthority(tenant) } }

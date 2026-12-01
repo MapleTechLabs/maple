@@ -118,10 +118,10 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 			const result = yield* compareLogPatterns({
 				before: { startTime: windows.previous.st, endTime: windows.previous.et },
 				after: { startTime: windows.current.st, endTime: windows.current.et },
-				service: params.service,
-				severity: params.severity,
-				search: params.search,
-				environment,
+				...(params.service === undefined ? undefined : { service: params.service }),
+				...(params.severity === undefined ? undefined : { severity: params.severity }),
+				...(params.search === undefined ? undefined : { search: params.search }),
+				...(environment === undefined ? undefined : { environment }),
 				sampleSize: params.sample_size,
 				limit: params.limit,
 			}).pipe(provideWarehouseExecutorFromTenant(tenant), Effect.mapError(toMcpQueryError(TOOL)))

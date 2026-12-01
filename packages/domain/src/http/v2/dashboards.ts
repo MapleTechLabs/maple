@@ -14,6 +14,7 @@ export {
 	V2WidgetDataSource,
 	V2WidgetDisplay,
 	V2WidgetLayout,
+	v2WidgetsFromStored,
 } from "./dashboard-data"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"

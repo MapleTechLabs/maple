@@ -79,7 +79,7 @@ export const update = (model: Model, message: Message, context: PageContext): Up
 				entryUpdatedAtMs: isCurrent ? fetchedAtMs : model.entryUpdatedAtMs,
 			}
 			const dependents = loadDependents(next, context)
-			return { model: settleRefresh(dependents.model), commands: dependents.commands }
+			return { ...dependents, model: settleRefresh(dependents.model) }
 		},
 		FailedFetchEntry: ({ key, failure }) => ({
 			model: settleRefresh({ ...model, entry: accept(model.entry, key, Result.fail(failure)) }),
@@ -157,8 +157,8 @@ export const update = (model: Model, message: Message, context: PageContext): Up
 				)
 			const refetch = load({ ...model, nowMs }, context, true)
 			return {
+				...refetch,
 				model: settleRefresh(refetch.model),
-				commands: refetch.commands,
 				outMessage: PageOutMessage.RefetchedInPlace(),
 			}
 		},

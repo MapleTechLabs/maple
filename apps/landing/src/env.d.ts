@@ -11,3 +11,11 @@ interface ImportMetaEnv {
 interface ImportMeta {
 	readonly env: ImportMetaEnv
 }
+
+// Plain tsc cannot load `.astro` files (only Astro's language plugin can), so imports of one
+// resolve here, typed as the component factory the Astro compiler emits as its default export.
+declare module "*.astro" {
+	import type { AstroComponentFactory } from "astro/runtime/server/index.js"
+	const component: AstroComponentFactory
+	export default component
+}

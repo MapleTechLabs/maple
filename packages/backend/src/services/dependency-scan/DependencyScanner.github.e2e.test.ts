@@ -221,10 +221,10 @@ const scanAndCompare = (fullName: string) =>
 					? []
 					: [
 							`    ${key}: only osv-scanner ${Arr.join(
-								Arr.map(missing, (g) => [...g][0]),
+								Arr.map(missing, (g) => Option.getOrElse(Arr.head([...g]), () => "")),
 								",",
 							)}; only ours ${Arr.join(
-								Arr.map(extra, (n) => [...n][0]),
+								Arr.map(extra, (n) => Option.getOrElse(Arr.head([...n]), () => "")),
 								",",
 							)}`,
 						]

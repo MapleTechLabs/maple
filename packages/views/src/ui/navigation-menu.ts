@@ -42,9 +42,9 @@ export type Model = typeof Model.Type
 const HOVER_DELAY = Duration.millis(50)
 
 export const triggerIdOf = (id: string, value: string): string => `${id}-trigger-${value}`
-const viewportId = (id: string): string => `${id}-viewport`
+export const viewportId = (id: string): string => `${id}-viewport`
 export const rootId = (id: string): string => `${id}-root`
-const guardId = (id: string, place: "before" | "after" | "popup-start" | "popup-end"): string =>
+export const guardId = (id: string, place: "before" | "after" | "popup-start" | "popup-end"): string =>
 	`${id}-guard-${place}`
 
 /** `defaultValue`: the item open on mount. */
@@ -153,7 +153,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
  * popup is measured at its content's own size, untransformed: a shrink-to-fit positioner near the
  * viewport edge, or a popup still scaled by its enter transition, would lock in a smaller box.
  */
-const sizePositioner = (positioner: HTMLElement, popup: HTMLElement): void => {
+export const sizePositioner = (positioner: HTMLElement, popup: HTMLElement): void => {
 	positioner.style.removeProperty("--positioner-width")
 	positioner.style.removeProperty("--positioner-height")
 	positioner.style.setProperty("width", "max-content")
@@ -172,7 +172,7 @@ const isFollowing = (anchor: Node, node: Node): boolean =>
  * Base UI's focus guards around the portaled popup: Tab from the open trigger enters it, Shift+Tab
  * from the item after enters at its last link; leaving it goes back to the trigger or on past it.
  */
-const focusGuards = (id: string, value: string): Stream.Stream<void> =>
+export const focusGuards = (id: string, value: string): Stream.Stream<void> =>
 	Stream.callback<void>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {

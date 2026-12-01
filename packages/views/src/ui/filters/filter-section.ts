@@ -25,7 +25,7 @@ export type FilterOption = Readonly<{ name: string; count: number }>
 /** Matches rendered while searching; past this the answer is a longer search term. */
 const MAX_SEARCH_RESULTS = 50
 
-const visibleFilterOptions = (input: {
+export const visibleFilterOptions = (input: {
 	readonly options: ReadonlyArray<FilterOption>
 	readonly selected: ReadonlyArray<string>
 	readonly excluded: ReadonlyArray<string>

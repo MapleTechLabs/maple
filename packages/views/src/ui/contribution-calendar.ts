@@ -26,10 +26,11 @@ export type ContributionDay = Readonly<{
 }>
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-const WEEKDAYS = ["", "Mon", "", "Wed", "", "Fri", ""]
+/** The weekday labels beside the rows, Sunday first: every other day is named. */
+export const WEEKDAYS = ["", "Mon", "", "Wed", "", "Fri", ""]
 
 /** The amber heatmap ramp; an empty day is a faint wash of the foreground. */
-const LEVEL_COLOR = {
+export const LEVEL_COLOR = {
 	0: "color-mix(in oklch, var(--foreground) 8%, transparent)",
 	1: "var(--heatmap-amber-1)",
 	2: "var(--heatmap-amber-2)",
@@ -37,7 +38,7 @@ const LEVEL_COLOR = {
 	4: "var(--heatmap-amber-4)",
 } as const satisfies Readonly<Record<ContributionLevel, string>>
 
-const GAP_PX = 4
+export const GAP_PX = 4
 
 const partsOf = (day: string) => {
 	const [year, month = 1, date = 1] = Arr.map(Str.split("-")(day), Number)
@@ -47,6 +48,35 @@ const partsOf = (day: string) => {
 /** The level of a count against the busiest day: four even steps, any activity at least the first. */
 export const contributionLevel = (count: number, max: number): ContributionLevel =>
 	count <= 0 || max <= 0 ? 0 : (Math.min(4, Math.max(1, Math.ceil((count / max) * 4))) as ContributionLevel)
+
+/** Where the days fall: the blank days before the first, the week columns and the month labels. */
+export const contributionLayout = (days: ReadonlyArray<ContributionDay>) => {
+	const first = days[0]
+	const lead = first === undefined ? 0 : partsOf(first.day).weekday
+	const weeks = Math.ceil((lead + days.length) / 7)
+	// A month's label sits over the first week that starts in it.
+	const monthLabels = Arr.flatMap(days, (entry, index) => {
+		const parts = partsOf(entry.day)
+		const column = Math.floor((lead + index) / 7)
+		return parts.date === 1 || index === 0
+			? [{ column, label: MONTHS[parts.month - 1] ?? "", key: entry.day }]
+			: []
+	})
+	// A label too close to the next one is dropped, as GitHub does for a partial first month.
+	const months = Arr.filter(monthLabels, (label, index) => {
+		const next = monthLabels[index + 1]
+		// The last label needs two weeks of room, or it is cut off at the edge.
+		return next === undefined ? weeks - label.column >= 2 : next.column - label.column >= 3
+	})
+	return { lead, weeks, months }
+}
+
+/** A day cell's classes: a fixed `size` in px, or a square stretched to its column. */
+export const contributionCellClass = (size: number | undefined): string =>
+	cn(
+		"rounded-cell outline-offset-1 hover:outline hover:outline-2 hover:outline-foreground/50 active:outline active:outline-2 active:outline-foreground/50 data-[popup-open]:outline data-[popup-open]:outline-2 data-[popup-open]:outline-foreground/70 data-[selected]:outline data-[selected]:outline-1 data-[selected]:outline-foreground/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+		size === undefined && "aspect-square w-full",
+	)
 
 /**
  * A GitHub-style contribution calendar: one square per day in a column per week (Sunday first),
@@ -66,30 +96,11 @@ export const contributionCalendar = <M>(
 		className?: string
 	}>,
 ): Html => {
-	const first = options.days[0]
-	const lead = first === undefined ? 0 : partsOf(first.day).weekday
-	const weeks = Math.ceil((lead + options.days.length) / 7)
-	// A month's label sits over the first week that starts in it.
-	const monthLabels = Arr.flatMap(options.days, (entry, index) => {
-		const parts = partsOf(entry.day)
-		const column = Math.floor((lead + index) / 7)
-		return parts.date === 1 || index === 0
-			? [{ column, label: MONTHS[parts.month - 1] ?? "", key: entry.day }]
-			: []
-	})
-	// A label too close to the next one is dropped, as GitHub does for a partial first month.
-	const months = Arr.filter(monthLabels, (label, index) => {
-		const next = monthLabels[index + 1]
-		// The last label needs two weeks of room, or it is cut off at the edge.
-		return next === undefined ? weeks - label.column >= 2 : next.column - label.column >= 3
-	})
+	const { lead, weeks, months } = contributionLayout(options.days)
 	const size = options.cellSize
 	const at = (column: number, row: number) =>
 		h.Style({ "grid-column-start": String(column + 2), "grid-row-start": String(row + 2) })
-	const cellClass = cn(
-		"rounded-cell outline-offset-1 hover:outline hover:outline-2 hover:outline-foreground/50 active:outline active:outline-2 active:outline-foreground/50 data-[popup-open]:outline data-[popup-open]:outline-2 data-[popup-open]:outline-foreground/70 data-[selected]:outline data-[selected]:outline-1 data-[selected]:outline-foreground/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
-		size === undefined && "aspect-square w-full",
-	)
+	const cellClass = contributionCellClass(size)
 	return vstack(
 		h,
 		{ gap: "3", className: cn(size === undefined ? "w-full" : "w-fit max-w-full", options.className) },

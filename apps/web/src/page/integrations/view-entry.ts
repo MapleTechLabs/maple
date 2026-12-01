@@ -16,12 +16,13 @@ export const entryGlyph = <M>(
 
 export const entryBrand = <M>(h: HtmlBuilder<M>, entry: CatalogEntry): IntegrationBrand => {
 	const entryIcon = entry.icon
+	const iconClass = entry.iconClassName !== undefined && { iconClassName: entry.iconClassName }
 	return entryIcon._tag === "Named"
-		? { icon: entryIcon.name, accent: entry.accent, iconClassName: entry.iconClassName }
+		? { icon: entryIcon.name, accent: entry.accent, ...iconClass }
 		: {
 				icon: "GridIcon",
 				accent: entry.accent,
-				iconClassName: entry.iconClassName,
+				...iconClass,
 				glyph: (size) => manifestGlyph(h, entryIcon.icon, size),
 			}
 }

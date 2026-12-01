@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // Reconciliation-only worker for the archive generation lifecycle (Gate 3).
 //
 // Invokes reconcileArchiveGeneration WITHOUT starting a new export. This models
@@ -34,7 +35,9 @@ const dataDir = get("data-dir")
 const archiveDir = get("archive-dir")
 const scratchRoot = get("scratch-root")
 
-withMaintenanceLock(dataDir, randomUUID(), () => reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot))
+withMaintenanceLock(dataDir, randomUUID(), () =>
+	Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
+)
 	.then(() => {
 		console.log("reconcile: converged")
 		process.exit(0)

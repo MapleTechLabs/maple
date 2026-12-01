@@ -42,10 +42,11 @@ export const requestStatus = <K extends keyof Statuses>(
 export const chain = (model: Model, steps: ReadonlyArray<(model: Model) => Return>): Return =>
 	Arr.reduce<(typeof steps)[number], Return>(steps, { model }, (acc, next) => {
 		const result = next(acc.model)
+		const outMessage = result.outMessage ?? acc.outMessage
 		return {
 			model: result.model,
 			commands: [...(acc.commands ?? []), ...(result.commands ?? [])],
-			outMessage: result.outMessage ?? acc.outMessage,
+			...(outMessage !== undefined && { outMessage }),
 		}
 	})
 

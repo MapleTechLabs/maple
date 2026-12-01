@@ -767,7 +767,10 @@ const step = (model: Model, message: Message, context: PageContext): Return =>
 			const saved = savedSettings({ ...model, savesAccessNext: false }, result)
 			if (!model.savesAccessNext || Result.isFailure(result)) return saved
 			const access = saveAccess(saved.model)
-			return { ...access, outMessage: access.outMessage ?? saved.outMessage }
+			return {
+				...access,
+				...(saved.outMessage !== undefined && { outMessage: access.outMessage ?? saved.outMessage }),
+			}
 		},
 		ClickedPublish: () => publish(model),
 		CompletedPublish: ({ result }) => published(model, result, context),

@@ -12,11 +12,14 @@ export type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, PageOutMe
 
 const toMap = (message: ServiceMap.Message) => Message.GotMapMessage({ message })
 
-const merge = (first: UpdateReturn, next: UpdateReturn): UpdateReturn => ({
-	model: next.model,
-	commands: [...(first.commands ?? []), ...(next.commands ?? [])],
-	outMessage: next.outMessage ?? first.outMessage,
-})
+const merge = (first: UpdateReturn, next: UpdateReturn): UpdateReturn => {
+	const outMessage = next.outMessage ?? first.outMessage
+	return {
+		model: next.model,
+		commands: [...(first.commands ?? []), ...(next.commands ?? [])],
+		...(outMessage !== undefined && { outMessage }),
+	}
+}
 
 /**
  * Folds a map step into the page, writing localStorage

@@ -182,7 +182,9 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 					visualization: panel.visualization,
 					sql,
 					displayType,
-					granularitySeconds: granularity_seconds,
+					...(granularity_seconds === undefined
+						? undefined
+						: { granularitySeconds: granularity_seconds }),
 				})
 			} else if (funnelDefinition !== undefined && !data_source_json) {
 				if (panel.visualization !== "funnel") {

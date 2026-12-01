@@ -187,7 +187,7 @@ export const update = (model: Model, message: Message, context: Context): Update
 			return {
 				model: { ...model, dialog: next.model },
 				commands: Arr.map(next.commands ?? [], toDialog),
-				outMessage: next.outMessage?._tag === "Closed" ? OutMessage.Closed() : undefined,
+				...(next.outMessage?._tag === "Closed" && { outMessage: OutMessage.Closed() }),
 			}
 		},
 		GotListMessage: ({ message: child }) => listStep(model, child, context),

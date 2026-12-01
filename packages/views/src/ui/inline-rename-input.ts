@@ -10,12 +10,12 @@ export type InlineRenameInputOptions<M> = Readonly<{
 	attributes?: ReadonlyArray<Attribute<M>>
 }>
 
-const BASE =
+export const INLINE_RENAME_BASE =
 	"min-w-0 border-b border-border-strong bg-transparent outline-none placeholder:text-foreground-subtle focus-visible:border-ring"
 
 export const inlineRenameInput = <M>(h: HtmlBuilder<M>, options: InlineRenameInputOptions<M>): Html =>
 	h.input([
 		...(options.attributes ?? []),
-		h.Class(cn(options.isPageTitle === true && pageTitleStyles, BASE, options.className)),
+		h.Class(cn(options.isPageTitle === true && pageTitleStyles, INLINE_RENAME_BASE, options.className)),
 		h.DataAttribute("slot", "inline-rename-input"),
 	])

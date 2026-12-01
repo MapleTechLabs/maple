@@ -342,34 +342,36 @@ const GITHUB_STATE_NOTE = {
 const githubInstallationRow = (h: H, model: Model, installation: GithubCostInstallation): Html => {
 	const refusal =
 		model.githubRefusal?.installationId === installation.installationId ? model.githubRefusal : undefined
+	const stateNote = GITHUB_STATE_NOTE[installation.state]
 	const row = listRow(h, {
 		leading: providerMark(h, COST_PROVIDERS.github),
 		title: installation.accountLogin,
-		meta: GITHUB_STATE_NOTE[installation.state],
+		...(stateNote !== undefined && { meta: stateNote }),
 		wrapMeta: true,
-		trailing:
-			installation.state === "available"
-				? button(
-						h,
-						{
-							variant: "outline",
-							size: "sm",
-							isLoading: model.githubAdding === installation.installationId,
-							isDisabled: model.sourceWrite !== "Idle",
-							attributes: [
-								h.AriaLabel(`Add ${installation.accountLogin}`),
-								h.OnClick(
-									Message.ClickedAddGithubInstallation({
-										installationId: installation.installationId,
-									}),
-								),
-							],
-						},
-						["Add"],
-					)
-				: installation.state === "added"
-					? badge(h, { variant: "muted", size: "sm" }, ["Added"])
-					: undefined,
+		...(installation.state !== "inactive" &&
+			installation.state !== "user_account" && {
+				trailing:
+					installation.state === "available"
+						? button(
+								h,
+								{
+									variant: "outline",
+									size: "sm",
+									isLoading: model.githubAdding === installation.installationId,
+									isDisabled: model.sourceWrite !== "Idle",
+									attributes: [
+										h.AriaLabel(`Add ${installation.accountLogin}`),
+										h.OnClick(
+											Message.ClickedAddGithubInstallation({
+												installationId: installation.installationId,
+											}),
+										),
+									],
+								},
+								["Add"],
+							)
+						: badge(h, { variant: "muted", size: "sm" }, ["Added"]),
+			}),
 	})
 	return vstack(h, { as: "li", gap: "1", attributes: [h.Key(installation.installationId)] }, [
 		row,

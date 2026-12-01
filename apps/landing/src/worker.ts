@@ -46,7 +46,7 @@ const props = Effect.gen(function* () {
 		compatibility: { date: WORKER_COMPATIBILITY_DATE },
 		observability: assetWorkerObservability(destinations),
 		workersDev: true,
-		domain: domains.landing,
+		...(domains.landing !== undefined && { domain: domains.landing }),
 	}
 }).pipe(
 	// oxlint-disable-next-line maple/no-effect-or-die -- staticSite requires `never` errors; every config read here tolerates absence.
