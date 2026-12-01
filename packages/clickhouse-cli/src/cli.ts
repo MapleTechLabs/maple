@@ -1,4 +1,19 @@
 #!/usr/bin/env bun
+import { BunRuntime } from "@effect/platform-bun"
+import { clickHouseProjectRevision, clickHouseSchemaVersion } from "@maple/domain/clickhouse"
+import {
+	Array as Arr,
+	Cause,
+	Config,
+	Effect,
+	Exit,
+	Option,
+	Predicate,
+	Record,
+	Runtime,
+	String as Str,
+} from "effect"
+import { FetchHttpClient, type HttpClient } from "effect/http"
 import {
 	applyMigrations,
 	bundledMigrations,
@@ -6,9 +21,9 @@ import {
 	listApplied,
 	pendingMigrations,
 	pendingSchemaFeatures,
+	type ApplyFailure,
 } from "./apply"
-import { ClickHouseError, ping, type ClickHouseConfig } from "./client"
-import { clickHouseProjectRevision, clickHouseSchemaVersion } from "@maple/domain/clickhouse"
+import { ping, type ClickHouseConfig } from "./client"
 
 const HELP = `@maple/clickhouse-cli — apply Maple's ClickHouse schema
 
@@ -34,160 +49,146 @@ EXAMPLES
   bunx @maple/clickhouse-cli@latest dry-run | less
 `
 
-async function main(argv: ReadonlyArray<string>): Promise<number> {
-	const [command, ...rest] = argv
-	if (!command || command === "help" || command === "--help" || command === "-h") {
-		process.stdout.write(HELP)
-		return 0
-	}
+type Command = Effect.Effect<number, ApplyFailure, HttpClient.HttpClient>
 
-	if (command === "version") {
-		process.stdout.write(
-			`bundled migrations: ${bundledMigrations.length}\n` +
-				`schema version:     ${clickHouseSchemaVersion}\n` +
-				`project revision:   ${clickHouseProjectRevision}\n` +
-				`\nNote: this CLI applies the ClickHouse schema but does NOT mark the org\n` +
-				`ready in Maple (it never writes Maple's application database). After applying, open\n` +
-				`Settings → BYO Backend → ClickHouse (or call the schemaDiff endpoint) so\n` +
-				`Maple records schema version ${clickHouseSchemaVersion} and the ingest gateway routes here.\n`,
-		)
-		return 0
-	}
+const stdout = (text: string) => Effect.sync(() => process.stdout.write(text))
+const stderr = (text: string) => Effect.sync(() => process.stderr.write(text))
 
-	const flags = parseFlags(rest)
-	const config: ClickHouseConfig = {
-		url: flags.url ?? process.env.MAPLE_CH_URL ?? "",
-		user: flags.user ?? process.env.MAPLE_CH_USER ?? "default",
-		password: flags.password ?? process.env.MAPLE_CH_PASSWORD ?? "",
-		database: flags.database ?? process.env.MAPLE_CH_DATABASE ?? "default",
-	}
+/** A flag wins over its environment variable, which wins over the default. */
+const setting = (flag: string | undefined, env: string, fallback: string) =>
+	flag === undefined
+		? Config.option(Config.String(env)).pipe(Config.map(Option.getOrElse(() => fallback)))
+		: Config.succeed(flag)
 
-	if (!config.url) {
-		process.stderr.write("error: --url (or MAPLE_CH_URL) is required\n\n")
-		process.stderr.write(HELP)
-		return 2
-	}
+const main = (
+	argv: ReadonlyArray<string>,
+): Effect.Effect<number, ApplyFailure | Config.ConfigError, HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const [command, ...rest] = argv
+		if (!command || command === "help" || command === "--help" || command === "-h") {
+			yield* stdout(HELP)
+			return 0
+		}
 
-	switch (command) {
-		case "apply":
-			return runApply(config)
-		case "status":
-			return runStatus(config)
-		case "dry-run":
-			return runDryRun(config)
-		default:
-			process.stderr.write(`unknown command: ${command}\n\n`)
-			process.stderr.write(HELP)
+		if (command === "version") {
+			yield* stdout(
+				`bundled migrations: ${bundledMigrations.length}\n` +
+					`schema version:     ${clickHouseSchemaVersion}\n` +
+					`project revision:   ${clickHouseProjectRevision}\n` +
+					`\nNote: this CLI applies the ClickHouse schema but does NOT mark the org\n` +
+					`ready in Maple (it never writes Maple's application database). After applying, open\n` +
+					`Settings → BYO Backend → ClickHouse (or call the schemaDiff endpoint) so\n` +
+					`Maple records schema version ${clickHouseSchemaVersion} and the ingest gateway routes here.\n`,
+			)
+			return 0
+		}
+
+		const flags = parseFlags(rest)
+		const config: ClickHouseConfig = yield* Config.all({
+			url: setting(flags.url, "MAPLE_CH_URL", ""),
+			user: setting(flags.user, "MAPLE_CH_USER", "default"),
+			password: setting(flags.password, "MAPLE_CH_PASSWORD", ""),
+			database: setting(flags.database, "MAPLE_CH_DATABASE", "default"),
+		})
+
+		if (!config.url) {
+			yield* stderr("error: --url (or MAPLE_CH_URL) is required\n\n")
+			yield* stderr(HELP)
 			return 2
-	}
-}
+		}
 
-async function runApply(config: ClickHouseConfig): Promise<number> {
-	try {
+		const run: Option.Option<Command> =
+			command === "apply"
+				? Option.some(runApply(config))
+				: command === "status"
+					? Option.some(runStatus(config))
+					: command === "dry-run"
+						? Option.some(runDryRun(config))
+						: Option.none()
+		if (Option.isNone(run)) {
+			yield* stderr(`unknown command: ${command}\n\n`)
+			yield* stderr(HELP)
+			return 2
+		}
+		return yield* run.value.pipe(Effect.catch(reportError))
+	})
+
+const runApply = (config: ClickHouseConfig): Command =>
+	Effect.gen(function* () {
 		// Connectivity smoke-test up front so credential errors surface
 		// before any DDL hits the wire.
-		const version = await ping(config)
-		process.stdout.write(
+		const version = yield* ping(config)
+		yield* stdout(
 			`connected to ClickHouse ${version} as ${config.user}@${config.url}/${config.database}\n`,
 		)
 
-		const result = await applyMigrations(config)
-		for (const m of result.skipped) {
-			process.stdout.write(
-				`  skip   ${m.version}  ${m.description}${m.reason ? ` (${m.reason})` : ""}\n`,
-			)
-		}
-		for (const m of result.applied) {
-			process.stdout.write(`  apply  ${m.version}  ${m.description}\n`)
-		}
-		for (const feature of result.skippedFeatures) {
-			process.stdout.write(`  skip   feature:${feature.id}  ${feature.reason}\n`)
-		}
-		for (const feature of result.appliedFeatures) {
-			process.stdout.write(`  apply  feature:${feature.id}  ${feature.description}\n`)
-		}
-		process.stdout.write(
+		const result = yield* applyMigrations(config)
+		const lines = [
+			...Arr.map(
+				result.skipped,
+				(m) => `  skip   ${m.version}  ${m.description}${m.reason ? ` (${m.reason})` : ""}\n`,
+			),
+			...Arr.map(result.applied, (m) => `  apply  ${m.version}  ${m.description}\n`),
+			...Arr.map(result.skippedFeatures, (f) => `  skip   feature:${f.id}  ${f.reason}\n`),
+			...Arr.map(result.appliedFeatures, (f) => `  apply  feature:${f.id}  ${f.description}\n`),
 			`\n${result.applied.length} migrations and ${result.appliedFeatures.length} features applied.\n`,
-		)
+		]
+		yield* Effect.forEach(lines, stdout, { discard: true })
 		return 0
-	} catch (err) {
-		return reportError(err)
-	}
-}
+	})
 
-async function runStatus(config: ClickHouseConfig): Promise<number> {
-	try {
-		const applied = await listApplied(config)
-		const pending = await pendingMigrations(config)
-		const features = await pendingSchemaFeatures(config)
-		process.stdout.write("applied:\n")
-		if (applied.length === 0) process.stdout.write("  (none)\n")
-		for (const r of applied) {
-			process.stdout.write(`  ${r.version}  ${r.applied_at}  ${r.description}\n`)
-		}
-		process.stdout.write("\npending:\n")
-		if (pending.length === 0) process.stdout.write("  (none)\n")
-		for (const m of pending) {
-			process.stdout.write(`  ${m.version}  ${m.description}\n`)
-		}
-		process.stdout.write("\nfeatures:\n")
-		if (features.length === 0) process.stdout.write("  (all reconciled)\n")
-		for (const feature of features) {
-			process.stdout.write(
-				`  ${feature.state.padEnd(11)} feature:${feature.id}  ${feature.reason ?? feature.description}\n`,
-			)
-		}
+const runStatus = (config: ClickHouseConfig): Command =>
+	Effect.gen(function* () {
+		const applied = yield* listApplied(config)
+		const pending = yield* pendingMigrations(config)
+		const features = yield* pendingSchemaFeatures(config)
+		const lines = [
+			"applied:\n",
+			...(applied.length === 0 ? ["  (none)\n"] : []),
+			...Arr.map(applied, (r) => `  ${r.version}  ${r.applied_at}  ${r.description}\n`),
+			"\npending:\n",
+			...(pending.length === 0 ? ["  (none)\n"] : []),
+			...Arr.map(pending, (m) => `  ${m.version}  ${m.description}\n`),
+			"\nfeatures:\n",
+			...(features.length === 0 ? ["  (all reconciled)\n"] : []),
+			...Arr.map(
+				features,
+				(f) => `  ${Str.padEnd(11)(f.state)} feature:${f.id}  ${f.reason ?? f.description}\n`,
+			),
+		]
+		yield* Effect.forEach(lines, stdout, { discard: true })
 		return 0
-	} catch (err) {
-		return reportError(err)
-	}
-}
+	})
 
-async function runDryRun(config: ClickHouseConfig): Promise<number> {
-	try {
-		const plan = await dryRun(config)
-		const features = (await pendingSchemaFeatures(config)).filter(
-			(feature) => feature.state === "pending",
-		)
+const runDryRun = (config: ClickHouseConfig): Command =>
+	Effect.gen(function* () {
+		const plan = yield* dryRun(config)
+		const featurePlan = yield* pendingSchemaFeatures(config)
+		const features = Arr.filter(featurePlan, (f) => f.state === "pending")
 		if (plan.length === 0 && features.length === 0) {
-			process.stdout.write("nothing to apply — schema is up to date.\n")
+			yield* stdout("nothing to apply — schema is up to date.\n")
 			return 0
 		}
-		for (const m of plan) {
-			process.stdout.write(`-- migration ${m.version}\n`)
-			for (const stmt of m.statements) {
-				process.stdout.write(stmt)
-				process.stdout.write(";\n")
-			}
-		}
-		for (const feature of features) {
-			process.stdout.write(`-- feature ${feature.id}: ${feature.description}\n`)
-			if (feature.statements.length === 0) {
-				process.stdout.write(`-- ${feature.reason ?? "bookkeeping only"}\n`)
-			}
-			for (const statement of feature.statements) {
-				process.stdout.write(statement)
-				process.stdout.write(";\n")
-			}
-		}
+		const lines = [
+			...Arr.flatMap(plan, (m) => [
+				`-- migration ${m.version}\n`,
+				...Arr.flatMap(m.statements, (stmt) => [stmt, ";\n"]),
+			]),
+			...Arr.flatMap(features, (f) => [
+				`-- feature ${f.id}: ${f.description}\n`,
+				...(f.statements.length === 0 ? [`-- ${f.reason ?? "bookkeeping only"}\n`] : []),
+				...Arr.flatMap(f.statements, (statement) => [statement, ";\n"]),
+			]),
+		]
+		yield* Effect.forEach(lines, stdout, { discard: true })
 		return 0
-	} catch (err) {
-		return reportError(err)
-	}
-}
+	})
 
-function reportError(err: unknown): number {
-	if (err instanceof ClickHouseError) {
-		process.stderr.write(`ClickHouse rejected: ${err.message}\n`)
+const reportError = (error: ApplyFailure): Effect.Effect<number> => {
+	if (error._tag === "@maple/clickhouse-cli/ClickHouseError")
 		// 401/403 -> bad creds, 4xx -> bad statement, 5xx -> upstream
-		return err.status >= 500 ? 4 : 3
-	}
-	if (err instanceof Error) {
-		process.stderr.write(`error: ${err.message}\n`)
-		return 1
-	}
-	process.stderr.write(`error: ${String(err)}\n`)
-	return 1
+		return stderr(`ClickHouse rejected: ${error.message}\n`).pipe(Effect.as(error.status >= 500 ? 4 : 3))
+	return stderr(`error: ${error.message}\n`).pipe(Effect.as(1))
 }
 
 interface Flags {
@@ -197,35 +198,45 @@ interface Flags {
 	readonly database?: string
 }
 
-function parseFlags(args: ReadonlyArray<string>): Flags {
-	const flags: Record<string, string> = {}
-	for (let i = 0; i < args.length; i++) {
-		const a = args[i] ?? ""
-		if (!a.startsWith("--")) {
-			continue
-		}
-		const eq = a.indexOf("=")
-		if (eq >= 0) {
-			flags[a.slice(2, eq)] = a.slice(eq + 1)
-		} else {
-			const next = args[i + 1]
-			if (next !== undefined && !next.startsWith("--")) {
-				flags[a.slice(2)] = next
-				i++
-			} else {
-				flags[a.slice(2)] = "true"
-			}
-		}
-	}
-	return flags
+/** `--name=value`, `--name value`, or a bare `--name` (read as "true"); anything else is ignored. */
+const parseFlags = (args: ReadonlyArray<string>): Flags => {
+	const parsed = Arr.reduce(
+		args,
+		{ flags: Record.empty<string, string>(), consumed: false },
+		(state, arg, index) => {
+			if (state.consumed) return { ...state, consumed: false }
+			if (!Str.startsWith("--")(arg)) return state
+			const eq = Str.indexOf("=")(arg)
+			if (Option.isSome(eq))
+				return {
+					...state,
+					flags: Record.set(state.flags, Str.slice(2, eq.value)(arg), Str.slice(eq.value + 1)(arg)),
+				}
+			const next = args[index + 1]
+			const name = Str.slice(2)(arg)
+			return next !== undefined && !Str.startsWith("--")(next)
+				? { flags: Record.set(state.flags, name, next), consumed: true }
+				: { ...state, flags: Record.set(state.flags, name, "true") }
+		},
+	)
+	return parsed.flags
 }
 
-main(process.argv.slice(2)).then(
-	(code) => process.exit(code),
-	(err: unknown) => {
-		process.stderr.write(
-			`unexpected: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`,
-		)
-		process.exit(1)
-	},
+/** The command's own exit code; anything it did not handle prints as unexpected and exits 1. */
+const program = main(process.argv.slice(2)).pipe(
+	Effect.catchTag("ConfigError", (error) => stderr(`error: ${error.message}\n`).pipe(Effect.as(1))),
+	Effect.catchCause((cause) => {
+		const error = Cause.squash(cause)
+		return stderr(
+			`unexpected: ${Predicate.isError(error) ? (error.stack ?? error.message) : String(error)}\n`,
+		).pipe(Effect.as(1))
+	}),
+	// The CLI's entry point: the one place its layer is provided.
+	// oxlint-disable-next-line effecttsgo/strict-effect-provide
+	Effect.provide(FetchHttpClient.layer),
 )
+
+const teardown: Runtime.Teardown = (exit) =>
+	process.exit(Exit.isSuccess(exit) && Predicate.isNumber(exit.value) ? exit.value : 1)
+
+BunRuntime.runMain(program, { teardown, disableErrorReporting: true })
