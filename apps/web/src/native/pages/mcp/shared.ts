@@ -1,0 +1,165 @@
+/** What every MCP hub page shares, framework free: its links, its window words and the wider preset. */
+import { toEpochMs } from "@maple/ui/lib/time-format"
+import { presetLabel } from "@maple/ui/lib/time-preset"
+import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
+import { Array as Arr, Option, String as Str } from "effect"
+import type { TimeWindow } from "../../../data/time-range"
+import type { PresetValue } from "../../../page/kit/time-controls"
+import { AppRoute, hrefOf } from "../../../route"
+import type { McpServersSearch } from "../../../route/search"
+
+export type Search = typeof McpServersSearch.Type
+
+export const DEFAULT_MCP_PRESET: PresetValue = "24h"
+
+/** The hub's five pages: the server list, a server, a tool, a server's sessions and one session. */
+export type McpView =
+	| Readonly<{ _tag: "Servers" }>
+	| Readonly<{ _tag: "Server"; service: string }>
+	| Readonly<{ _tag: "Tool"; service: string; tool: string }>
+	| Readonly<{ _tag: "Sessions"; service: string }>
+	| Readonly<{ _tag: "Session"; service: string; sessionId: string }>
+
+const routeOfView = (view: McpView, search: Search): AppRoute => {
+	switch (view._tag) {
+		case "Servers":
+			return AppRoute.McpServers({ search })
+		case "Server":
+			return AppRoute.McpServer({ serviceName: view.service, search })
+		case "Tool":
+			return AppRoute.McpServerTool({ serviceName: view.service, toolName: view.tool, search })
+		case "Sessions":
+			return AppRoute.McpServerSessions({ serviceName: view.service, search })
+		case "Session":
+			return AppRoute.McpServerSession({ serviceName: view.service, sessionId: view.sessionId, search })
+	}
+}
+
+export const hrefOfView = (view: McpView, search: Search): string => hrefOf(routeOfView(view, search))
+
+/** Only the window: what a link into another server, session or page carries. */
+export const windowSearch = (search: Search): Search => ({
+	startTime: search.startTime,
+	endTime: search.endTime,
+	timePreset: search.timePreset,
+})
+
+/** One session's page on its server, carrying only the window. */
+export const sessionHref = (service: string, sessionId: string, search: Search): string =>
+	hrefOfView({ _tag: "Session", service, sessionId }, windowSearch(search))
+
+/** The page of the end user a session belongs to, over the same window. */
+export const userHref = (userId: string, search: Search): string =>
+	hrefOf(AppRoute.UserDetail({ userId, search: windowSearch(search) }))
+
+/** What travels between a server's tabs: the window, the client selection and failing-only, not the search box. */
+export const tabSearch = (search: Search): Search => ({
+	...windowSearch(search),
+	client: search.client,
+	kind: search.kind,
+	failing: search.failing,
+})
+
+export const bucketSecondsOf = (window: TimeWindow): number =>
+	chartBucketSecondsBetween(toEpochMs(window.startTime), toEpochMs(window.endTime))
+
+/** A blank box is no filter; the API takes at most 200 characters. */
+export const blankToUndefined = (value: string | undefined): string | undefined => {
+	const trimmed = value === undefined ? "" : Str.slice(0, 200)(Str.trim(value))
+	return trimmed === "" ? undefined : trimmed
+}
+
+const DAY_MS = 86_400_000
+const WIDER_PRESETS = [
+	["1w", 7 * DAY_MS],
+	["1mo", 30 * DAY_MS],
+	["3mo", 90 * DAY_MS],
+] as const
+
+/**
+ * The quiet window's way out, none past three months: the preset after the one shown, else the first
+ * longer than the window. A preset's window is snapped, so its length alone can fall short of it.
+ */
+export const widerPreset = (window: TimeWindow | null, preset: string | undefined): string | undefined => {
+	const shown = Arr.findFirstIndex(WIDER_PRESETS, ([name]) => name === preset)
+	if (Option.isSome(shown)) return WIDER_PRESETS[shown.value + 1]?.[0]
+	const length = window === null ? 0 : toEpochMs(window.endTime) - toEpochMs(window.startTime)
+	return Option.getOrUndefined(
+		Option.map(
+			Arr.findFirst(WIDER_PRESETS, ([, ms]) => ms > length * 1.01),
+			([name]) => name,
+		),
+	)
+}
+
+/** The preset the page shows, or none for a custom range. */
+export const shownPreset = (search: Search): string | undefined =>
+	search.startTime === undefined ? (search.timePreset ?? DEFAULT_MCP_PRESET) : undefined
+
+/** A bucket width as `1d`, `6h`, `1h 45m` or `15m`: chart buckets are whole minutes, not always whole hours. */
+export const bucketLabel = (seconds: number): string => {
+	const days = Math.floor(seconds / 86_400)
+	const hours = Math.floor((seconds % 86_400) / 3_600)
+	const minutes = Math.round((seconds % 3_600) / 60)
+	const parts = [days > 0 ? `${days}d` : "", hours > 0 ? `${hours}h` : "", minutes > 0 ? `${minutes}m` : ""]
+	return (
+		Arr.join(
+			Arr.filter(parts, (part) => part !== ""),
+			" ",
+		) || "1m"
+	)
+}
+
+/** The window the page reads: where it starts, its name and its bucket width. */
+export type McpWindowWords = Readonly<{ startMs: number; label: string; bucketLabel: string }>
+
+export const windowWordsOf = (search: Search, window: TimeWindow | null): McpWindowWords | undefined =>
+	window === null
+		? undefined
+		: {
+				startMs: toEpochMs(window.startTime),
+				label:
+					search.startTime === undefined
+						? presetLabel(search.timePreset ?? DEFAULT_MCP_PRESET)
+						: "Selected range",
+				bucketLabel: bucketLabel(bucketSecondsOf(window)),
+			}
+
+/** "last 24 hours": the window's name inside a sentence. */
+export const windowPhrase = (window: McpWindowWords): string => Str.replace(/^Last /, "last ")(window.label)
+
+/** The quiet states' way out, as its button reads; none at the widest window the page offers. */
+export const widenLabel = (window: TimeWindow | null, search: Search): string | undefined =>
+	Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(widerPreset(window, shownPreset(search))),
+			(preset) => `Show the ${Str.toLowerCase(presetLabel(preset))}`,
+		),
+	)
+
+/** The search a widened window navigates to. */
+export const widenedSearch = (window: TimeWindow | null, search: Search): Search | undefined =>
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(widerPreset(window, shownPreset(search))), (preset) => ({
+			...search,
+			startTime: undefined,
+			endTime: undefined,
+			timePreset: preset,
+		})),
+	)
+
+/** The request key's window: the range and the bucket width it is read at. */
+export const windowArgs = (window: TimeWindow) => ({
+	startTime: window.startTime,
+	endTime: window.endTime,
+	bucketSeconds: bucketSecondsOf(window),
+})
+
+/** Every hub page's first crumb, back to the server list. */
+export const SERVERS_CRUMB = { label: "MCP servers", href: "/mcp-servers" }
+
+/** A server's crumb, to its overview. */
+export const serverCrumb = (service: string) => ({
+	label: service,
+	href: `/mcp-servers/${encodeURIComponent(service)}`,
+})

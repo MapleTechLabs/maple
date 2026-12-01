@@ -21,7 +21,7 @@ import * as AgentSessionTool from "./agent-sessions/tool"
 import * as AgentSessionTools from "./agent-sessions/tools"
 import * as AgentSessionEvals from "./agent-sessions/evals"
 import * as AgentSessionEvaluator from "./agent-sessions/evaluator"
-import * as McpServers from "./mcp/hub"
+import * as McpNative from "../native/pages/mcp"
 import * as AlertEditor from "./alerts/editor"
 import * as AlertsHub from "./alerts/hub"
 import * as AnomalyDetail from "../native/pages/anomalies"
@@ -200,7 +200,11 @@ export const pages = [
 	AgentSessionTools.page,
 	AgentSessionEvals.page,
 	AgentSessionEvaluator.page,
-	McpServers.page,
+	McpNative.serversPage,
+	McpNative.serverPage,
+	McpNative.toolPage,
+	McpNative.sessionsPage,
+	McpNative.sessionPage,
 	AgentSessionTool.page,
 	AgentSession.page,
 	Integrations.page,
