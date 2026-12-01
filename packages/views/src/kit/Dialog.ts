@@ -5,8 +5,8 @@ import { Html } from "@effect/ui/html"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog"
 import { outsidePresses, strayEscapes } from "../ui/overlay/anchored"
-import { lockBodyScroll, manageFocus, markOutside, portalToBody, trapFocus } from "../ui/overlay/portal"
-import { isMounted, type Presence, type PresenceEvent, presenceEvents } from "./Overlay"
+import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "../ui/overlay/portal"
+import { isMounted, liftToTopLayer, type Presence, type PresenceEvent, presenceEvents } from "./Overlay"
 
 // Base UI `Dialog` / `AlertDialog` (Effect UI), as `../ui/dialog`. Headless: the parent owns `open`
 // and hears `RequestedOpen` / `RequestedClose` (trigger, Escape, outside press, Close buttons), and
@@ -51,7 +51,7 @@ const pressedOutside = (): DialogMountEvent => ({ _tag: "PressedOutside" })
 const pressedEscape = (): DialogMountEvent => ({ _tag: "PressedEscape" })
 
 /**
- * On the portal root: moves it to `<body>`, hides the rest of the page from assistive tech, locks
+ * On the portal root: lifts it to the top layer (`liftToTopLayer`), hides the rest of the page from assistive tech, locks
  * scroll, traps focus and moves it in; releasing (unmount) undoes each and returns focus. Each
  * change of `open` waits for the entry paint or the exit transition.
  */
@@ -69,7 +69,7 @@ export const MountDialog = Mount.makeStream(
 	(element: HTMLElement, { id, hasTrigger, isPopupFocused, isReturningFocus }, changes) =>
 		Stream.unwrap(
 			Effect.gen(function* () {
-				yield* portalToBody(element)
+				yield* liftToTopLayer(element)
 				yield* markOutside(element, { mark: true, ariaHidden: true })
 				yield* lockBodyScroll
 				const popup = element.querySelector(`#${CSS.escape(popupId(id))}`)
@@ -161,7 +161,7 @@ export const Dialog = DialogDef.make({
 			),
 			/** A button in the content that closes the dialog (Cancel, the close icon). */
 			close: p.part("button", (b) => b.on("click", DialogMessage.ClickedClose())),
-			/** The portal root, which its Mount moves to `<body>`. */
+			/** The portal root, which its Mount lifts to the top layer. */
 			portal: p.part("div", (b) =>
 				b
 					.attrs({ "data-base-ui-portal": "", id: `${id}-portal` })

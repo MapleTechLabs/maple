@@ -40,7 +40,7 @@ export type ConfirmDialogOptions<M> = Readonly<{
 	isConfirmDisabled?: boolean | undefined
 	className?: string | undefined
 	/** Replaces the warning glyph in the media tile. */
-	icon?: View.Content<M, never> | undefined
+	icon?: View.Content<M> | undefined
 	/** Opened from inside another dialog (Base UI nesting: no second backdrop). */
 	isNested?: boolean | undefined
 }>

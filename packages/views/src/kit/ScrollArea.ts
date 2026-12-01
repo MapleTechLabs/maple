@@ -35,17 +35,15 @@ export type ScrollAreaOptions = Readonly<{
 	hasMeasuredScrollbar?: boolean | undefined
 }>
 
-const OVERFLOWING: Readonly<Record<string, string | undefined>> = {
-	"data-has-overflow-y": "",
-	"data-overflow-y-end": "",
-}
-const NOT_OVERFLOWING: Readonly<Record<string, string | undefined>> = {}
+type StateAttrs = Readonly<Record<string, string | undefined>>
+const OVERFLOWING = { "data-has-overflow-y": "", "data-overflow-y-end": "" } satisfies StateAttrs
+const NOT_OVERFLOWING = {} satisfies StateAttrs
 
 const VerticalScrollbar = <M>(
 	h: Html.H<M>,
 	idPrefix: string,
 	overflowY: ScrollAreaOverflowY,
-	state: Readonly<Record<string, string | undefined>>,
+	state: StateAttrs,
 ) =>
 	h.div
 		.attrs({
@@ -80,7 +78,7 @@ const VerticalScrollbar = <M>(
 /** `<ScrollArea>`: Base UI's root and viewport, plus the vertical scrollbar when it overflows. */
 export const ScrollArea = <M>(h: Html.H<M>, options: ScrollAreaOptions) => {
 	const { overflowY } = options
-	const state = overflowY === undefined ? NOT_OVERFLOWING : OVERFLOWING
+	const state: StateAttrs = overflowY === undefined ? NOT_OVERFLOWING : OVERFLOWING
 	const scrollbar =
 		overflowY !== undefined
 			? VerticalScrollbar(h, options.idPrefix, overflowY, state)

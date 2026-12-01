@@ -43,7 +43,7 @@ export type FormDialogOptions<M> = Readonly<{
 	/** Opened from inside another dialog. */
 	isNested?: boolean | undefined
 	submitVariant?: "default" | "destructive" | undefined
-	footerStart?: View.Content<M, never> | undefined
+	footerStart?: View.Content<M> | undefined
 	className?: string | undefined
 	panelClassName?: string | undefined
 	fields: View.Children<M, never>

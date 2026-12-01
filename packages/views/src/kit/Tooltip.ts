@@ -1,0 +1,340 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Command, type Component, Mount, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { Duration, Effect, Option, Schema, Stream } from "effect"
+import { iconButtonTooltipStyles } from "../ui/icon-button.styles"
+import { anchoredPopup } from "../ui/overlay/anchored"
+import { fitPositionerToPopup } from "../ui/overlay/auto-resize"
+import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overlay/popup-state"
+import { Align, positionDefaults, Side } from "../ui/overlay/position"
+import { OPEN_DELAY } from "../ui/tooltip"
+import { tooltipPopupStyles, tooltipPositionerStyles, tooltipViewportStyles } from "../ui/tooltip.styles"
+import {
+	type AnchoredMountEvent,
+	isMounted,
+	liftToTopLayer,
+	placementEvents,
+	type Presence,
+	presenceEvents,
+	stateAttrs,
+} from "./Overlay"
+import { styleText } from "./style-text"
+
+// Base UI `Tooltip` (Effect UI), as `../ui/tooltip`: the explicit tooltip component. Opens after the
+// pointer rests on a trigger (600 ms), or at once on keyboard focus; closes when the pointer leaves,
+// on a press of the trigger and on Escape. Nobody outside decides it, so it owns `isOpen`. One
+// tooltip can serve many triggers (a collapsed rail): it is anchored to the last one entered.
+// The app's delegated tooltip (`data-tooltip`, `./TooltipTrigger`) stays the common path.
+
+export const TooltipProps = Schema.Struct({
+	id: Schema.String,
+	/** `<TooltipPopup>`'s defaults: above the trigger, centred, 4px away. */
+	side: Schema.optional(Side),
+	align: Schema.optional(Align),
+	sideOffset: Schema.optional(Schema.Finite),
+	/** The provider's `delay` (`TooltipProvider delay={250}`); Base UI's default is 600. */
+	openDelayMs: Schema.optional(Schema.Finite),
+	/** Open when mounted (a seed: later changes do not reach it). */
+	initialOpen: Schema.optional(Schema.Boolean),
+})
+export type TooltipProps = typeof TooltipProps.Type
+
+const Placement = Schema.Struct({ side: Side, align: Align })
+
+export const TooltipModel = Schema.Struct({
+	isOpen: Schema.Boolean,
+	isShowing: Schema.Boolean,
+	hoverGeneration: Schema.Finite,
+	/** The trigger it is anchored to. */
+	triggerId: Schema.String,
+	/** A press on a trigger is under way: the focus it brings is not keyboard focus. */
+	isPressingTrigger: Schema.Boolean,
+	placed: Schema.NullOr(Placement),
+})
+export type TooltipModel = typeof TooltipModel.Type
+
+export const TooltipMessage = UiSchema.TaggedEnum({
+	EnteredTrigger: { triggerId: Schema.String },
+	LeftTrigger: {},
+	PressedTrigger: {},
+	FocusedTrigger: { triggerId: Schema.String },
+	BlurredTrigger: {},
+	CheckedFocusVisible: { triggerId: Schema.String, isFocusVisible: Schema.Boolean },
+	ElapsedOpenDelay: { generation: Schema.Finite },
+	PressedEscape: {},
+	ChangedPlacement: { side: Side, align: Align },
+	PaintedEntry: {},
+	SettledExit: {},
+})
+export type TooltipMessage = typeof TooltipMessage.Type
+
+/** The open delay; a newer pointer move bumps the generation and drops this one. */
+export const WaitTooltipOpenDelay = Command.make(
+	"WaitTooltipOpenDelay",
+	{ args: { generation: Schema.Finite, millis: Schema.Finite } },
+	({ generation, millis }) =>
+		Effect.sleep(Duration.millis(millis)).pipe(
+			Effect.as(TooltipMessage.ElapsedOpenDelay({ generation })),
+		),
+)
+
+/** Base UI opens on focus only when it is `:focus-visible`: focus returned by a closing popup is not. */
+export const CheckTooltipFocusVisible = Command.make(
+	"CheckTooltipFocusVisible",
+	{ args: { triggerId: Schema.String } },
+	({ triggerId: focusedId }) =>
+		Effect.sync(() =>
+			TooltipMessage.CheckedFocusVisible({
+				triggerId: focusedId,
+				// The trigger or what it wraps (a menu item) holds keyboard focus.
+				isFocusVisible:
+					document.getElementById(focusedId)?.matches(":focus-visible, :has(:focus-visible)") ===
+					true,
+			}),
+		),
+)
+
+/** Portal and placement only: a tooltip neither marks the page nor moves focus. */
+export const MountTooltip = Mount.makeStream(
+	"MountTooltip",
+	{
+		args: {
+			id: Schema.String,
+			open: Schema.Boolean,
+			triggerId: Schema.String,
+			side: Side,
+			align: Align,
+			sideOffset: Schema.Finite,
+		},
+	},
+	(
+		element: HTMLElement,
+		{ id, triggerId: anchorId, side, align, sideOffset },
+		changes,
+	): Stream.Stream<AnchoredMountEvent> => {
+		const popup = element.querySelector(`#${CSS.escape(popupId(id))}`)
+		const placement = placementEvents(
+			anchoredPopup(element, {
+				positionerSelector: "[data-slot=tooltip-positioner]",
+				popupSelector: `#${CSS.escape(popupId(id))}`,
+				config: {
+					...positionDefaults,
+					anchor: { _tag: "Element", id: anchorId },
+					side,
+					align,
+					sideOffset,
+					adaptiveOrigin: true,
+				},
+				lift: liftToTopLayer,
+				insideSelectors: [],
+				markOutside: Option.none(),
+				lockScroll: false,
+				focus: Option.none(),
+				afterPlace: fitPositionerToPopup,
+			}),
+		).pipe(Stream.merge(containTriggerEscape(anchorId)))
+		return popup === null
+			? placement
+			: Stream.merge(
+					placement,
+					Stream.map(presenceEvents(popup, changes), (event): AnchoredMountEvent => event),
+				)
+	},
+)
+
+const toMessage = (event: AnchoredMountEvent): TooltipMessage => {
+	switch (event._tag) {
+		case "Entered":
+			return TooltipMessage.PaintedEntry()
+		case "Exited":
+			return TooltipMessage.SettledExit()
+		case "Placed":
+			return TooltipMessage.ChangedPlacement({ side: event.side, align: event.align })
+	}
+}
+
+const TooltipDef = Html.component({
+	name: "Tooltip",
+	props: TooltipProps,
+	model: TooltipModel,
+	message: TooltipMessage,
+})
+
+const cancelled = (model: TooltipModel): TooltipModel => ({
+	...model,
+	hoverGeneration: model.hoverGeneration + 1,
+})
+
+/** Closes and drops any pending open. */
+const closed = (model: TooltipModel): TooltipModel => ({ ...cancelled(model), isOpen: false })
+
+/**
+ * `Tooltip(h, { key, props: { id }, view: (tooltip) => [tooltip.trigger(h.button).children(label),
+ * TooltipPortal(h, tooltip)?.children(content)] })`; `tooltip.trigger(builder, triggerId)` for each of
+ * several triggers.
+ */
+export const Tooltip = TooltipDef.make({
+	init: ($) => {
+		const isOpen = $.props.initialOpen ?? false
+		return {
+			isOpen,
+			isShowing: isOpen,
+			hoverGeneration: 0,
+			triggerId: triggerId($.props.id),
+			isPressingTrigger: false,
+			placed: null,
+		}
+	},
+	update: {
+		EnteredTrigger: ($, { triggerId: nextTriggerId }) => {
+			// Moving between triggers of one open tooltip re-anchors it at once, like a Base UI handle.
+			if ($.model.isOpen) return { ...cancelled($.model), triggerId: nextTriggerId }
+			const generation = $.model.hoverGeneration + 1
+			return $.evolve({ hoverGeneration: generation, triggerId: nextTriggerId }).run(
+				WaitTooltipOpenDelay.make({
+					generation,
+					millis: $.props.openDelayMs ?? Duration.toMillis(OPEN_DELAY),
+				}),
+			)
+		},
+		LeftTrigger: ($) => closed({ ...$.model, isPressingTrigger: false }),
+		PressedTrigger: ($) => closed({ ...$.model, isPressingTrigger: true }),
+		// Base UI opens on keyboard focus (focus-visible) at once; a press's focus does not open it.
+		FocusedTrigger: ($, { triggerId: focusedId }) =>
+			$.model.isPressingTrigger
+				? $.evolve({ isPressingTrigger: false })
+				: $.run(CheckTooltipFocusVisible.make({ triggerId: focusedId })),
+		CheckedFocusVisible: ($, { triggerId: focusedId, isFocusVisible }) =>
+			isFocusVisible ? { ...cancelled($.model), isOpen: true, triggerId: focusedId } : $.model,
+		BlurredTrigger: ($) => ($.model.isOpen ? closed($.model) : $.model),
+		ElapsedOpenDelay: ($, { generation }) =>
+			generation === $.model.hoverGeneration ? $.evolve({ isOpen: true }) : $.model,
+		PressedEscape: ($) => closed($.model),
+		ChangedPlacement: ($, { side, align }) => $.evolve({ placed: { side, align } }),
+		PaintedEntry: ($) => ($.model.isOpen ? $.evolve({ isShowing: true }) : $.model),
+		SettledExit: ($) => ($.model.isOpen ? $.model : $.evolve({ isShowing: false, placed: null })),
+	},
+	parts: (p, model) => {
+		const { id } = p.props
+		const presence: Presence = { open: model.isOpen, isShowing: model.isShowing }
+		const requested = { side: p.props.side ?? "top", align: p.props.align ?? "center" }
+		const placed = model.placed ?? requested
+		return {
+			id,
+			isOpen: model.isOpen,
+			presence,
+			isMounted: isMounted(presence),
+			/** The trigger it is anchored to now. */
+			triggerId: model.triggerId,
+			side: placed.side,
+			align: placed.align,
+			/** `<TooltipTrigger>`: the default trigger, or the one with `triggerElementId`. */
+			trigger: p.part(["button", "a", "span", "div"], (b, triggerElementId: string = triggerId(id)) =>
+				b
+					.attrs({
+						"data-base-ui-tooltip-trigger": "",
+						// Owned here: an empty `data-tooltip` keeps the delegated host (`tooltip-host.ts`) off it.
+						"data-tooltip": "",
+						"data-popup-open":
+							model.isOpen && triggerElementId === model.triggerId ? "" : undefined,
+						id: triggerElementId,
+					})
+					.on("pointerenter", TooltipMessage.EnteredTrigger({ triggerId: triggerElementId }))
+					.on("pointerleave", TooltipMessage.LeftTrigger())
+					.on("pointerdown", TooltipMessage.PressedTrigger())
+					// Focus entering the trigger or anything in it (a `render={<div />}` trigger around a menu item).
+					.on("focusin", ({ within }) =>
+						within ? undefined : TooltipMessage.FocusedTrigger({ triggerId: triggerElementId }),
+					)
+					.on("focusout", ({ within }) => (within ? undefined : TooltipMessage.BlurredTrigger()))
+					// Escape from the focused trigger: the popup itself never takes focus (WCAG 1.4.13).
+					.on(
+						"keydown",
+						({ key }) =>
+							key === "Escape" && model.isOpen ? TooltipMessage.PressedEscape() : undefined,
+						{ preventDefault: true },
+					),
+			),
+			/** The portal root, which its Mount lifts to the top layer and places against the trigger. */
+			portal: p.part("div", (b) =>
+				b.attrs({ "data-base-ui-portal": "", id: portalId(id) }).onMount(
+					MountTooltip({
+						id,
+						open: model.isOpen,
+						triggerId: model.triggerId,
+						side: requested.side,
+						align: requested.align,
+						sideOffset: p.props.sideOffset ?? 4,
+					}).pipe(Mount.map(toMessage)),
+				),
+			),
+			popup: p.part("div", (b) =>
+				b.on(
+					"keydown",
+					({ key }) => (key === "Escape" ? TooltipMessage.PressedEscape() : undefined),
+					{
+						preventDefault: true,
+					},
+				),
+			),
+		}
+	},
+})
+
+export type TooltipParts = Component.Headless.Parts<typeof Tooltip>
+
+export type TooltipPortalOptions = Readonly<{
+	/** `"icon-button"`: an icon button's popup layout (its label beside a shortcut). */
+	layout?: "icon-button" | undefined
+	className?: string | undefined
+}>
+
+/**
+ * The content hole inside the portal, positioner, popup and viewport while open (or closing), else
+ * `null`: place it last, `TooltipPortal(h, tooltip)?.children(content)`.
+ */
+export const TooltipPortal = <M>(h: Html.H<M>, tooltip: TooltipParts, options: TooltipPortalOptions = {}) => {
+	if (!tooltip.isMounted) return null
+	const placement = {
+		"data-align": tooltip.align,
+		...stateAttrs(tooltip.presence),
+		"data-side": tooltip.side,
+	}
+	return h.div.attr("data-current", "true").forward((current) =>
+		// Keyed by the trigger, so moving to another trigger re-runs the Mount against it.
+		tooltip.portal(h.div.key(`${portalId(tooltip.id)}-${tooltip.triggerId}`)).children(
+			h.div
+				.attrs({
+					class: tooltipPositionerStyles,
+					...placement,
+					"data-slot": "tooltip-positioner",
+					role: "presentation",
+				})
+				.children(
+					tooltip
+						.popup(
+							h.div.attrs({
+								class: cn(
+									tooltipPopupStyles,
+									options.layout === "icon-button" && iconButtonTooltipStyles,
+									options.className,
+								),
+								...placement,
+								"data-base-ui-focusable": "",
+								"data-slot": "tooltip-popup",
+								id: popupId(tooltip.id),
+								style: styleText({ "--popup-width": "auto", "--popup-height": "auto" }),
+								tabindex: "-1",
+							}),
+						)
+						.children(
+							h.div
+								.attrs({ class: tooltipViewportStyles, "data-slot": "tooltip-viewport" })
+								.children(current),
+						),
+				),
+		),
+	)
+}

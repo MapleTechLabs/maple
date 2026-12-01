@@ -13,10 +13,4 @@ export type LayerOptions = Readonly<{
 	className?: string | undefined
 }>
 
-export const Layer = <M>(h: Html.H<M>, options: LayerOptions = {}) =>
-	h.div.class(
-		layerClass({
-			...(options.clip === undefined ? {} : { clip: options.clip }),
-			...(options.className === undefined ? {} : { className: options.className }),
-		}),
-	)
+export const Layer = <M>(h: Html.H<M>, options: LayerOptions = {}) => h.div.class(layerClass(options))

@@ -28,7 +28,8 @@ const scene = (props: DialogProps) =>
 			),
 	})
 
-const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+/** Runs a scene: its `expect`, `emitted` and `expectMount` steps are the assertions. */
+const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const dialog = HtmlLocator.role("dialog", { name: "Rename dashboard" })
 const alertDialog = HtmlLocator.role("alertdialog", { name: "Rename dashboard" })
@@ -50,7 +51,7 @@ const opened: DialogProps = { ...closed, open: true }
 
 describe("dialog scene", () => {
 	it("the trigger asks to open; the parent's open plays the entry, labelled by its title", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(closed)
 				s.expect(dialog)
@@ -78,7 +79,7 @@ describe("dialog scene", () => {
 		))
 
 	it("Escape asks to close; the parent's close plays the exit, then the portal leaves", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(opened)
 				s.expectMount(mount(true))
@@ -104,7 +105,7 @@ describe("dialog scene", () => {
 		))
 
 	it("a refused close keeps it open: the dialog only asks", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(opened)
 				s.expectMount(mount(true))
@@ -116,7 +117,7 @@ describe("dialog scene", () => {
 		))
 
 	it("a press outside the popup asks to close", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(opened)
 				s.expectMount(mount(true))
@@ -126,7 +127,7 @@ describe("dialog scene", () => {
 		))
 
 	it("a Close button in the content and the close icon both ask to close", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(opened)
 				s.expectMount(mount(true))
@@ -138,7 +139,7 @@ describe("dialog scene", () => {
 		))
 
 	it("the trigger of an open dialog asks to close it", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(opened)
 				s.expectMount(mount(true)).click(trigger).emitted(DialogEvents.RequestedClose())
@@ -146,7 +147,7 @@ describe("dialog scene", () => {
 		))
 
 	it("an alert dialog ignores outside presses and has no close icon", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene({ ...opened, kind: "alert-dialog" })
 				s.expectMount(mount(true))
@@ -159,7 +160,7 @@ describe("dialog scene", () => {
 		))
 
 	it("a newer open overtakes an exit: a late settle leaves it shown", () =>
-		run(
+		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* scene(opened)
 				s.expectMount(mount(true))

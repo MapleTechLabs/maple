@@ -66,22 +66,23 @@ describe("confirm dialog parity", () => {
 			for (const { hasCustomIcon, ...c } of confirmCases) {
 				expect(
 					await parityDifference(
-						(h) =>
-							confirmDialog(h, {
+						(h) => {
+							const options = {
 								...c,
 								slotId: ID,
 								model: FoldkitDialog.init(ID, "alert-dialog", { isOpen }),
-								toParentMessage: (message) => message,
-								...(hasCustomIcon === true ? { icon: icon(h, "BoltIcon") } : {}),
-							}),
-						(h) =>
-							ConfirmDialog(h, {
-								...c,
-								id: ID,
-								open: isOpen,
-								onClose: "Closed",
-								...(hasCustomIcon === true ? { icon: Icon(h, "BoltIcon") } : {}),
-							}),
+								toParentMessage: (message: unknown) => message,
+							}
+							return hasCustomIcon === true
+								? confirmDialog(h, { ...options, icon: icon(h, "BoltIcon") })
+								: confirmDialog(h, options)
+						},
+						(h) => {
+							const options = { ...c, id: ID, open: isOpen, onClose: "Closed" }
+							return hasCustomIcon === true
+								? ConfirmDialog(h, { ...options, icon: Icon(h, "BoltIcon") })
+								: ConfirmDialog(h, options)
+						},
 					),
 				).toBeNull()
 			}
