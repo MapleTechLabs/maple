@@ -40,10 +40,11 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_ai_tools_e2e")
-const ORG_ID = "org_ai_tools_e2e"
-const FOREIGN_ORG_ID = "org_ai_tools_e2e_other"
+const ORG_ID = OrgId.make("org_ai_tools_e2e")
+const FOREIGN_ORG_ID = OrgId.make("org_ai_tools_e2e_other")
 
 // Anchored to now: `traces` and `ai_trace_index` both enforce a 30-day TTL at
 // insert, so a hardcoded date would one day drop every seed and leave the suite
@@ -466,7 +467,7 @@ const compareWindow = {
 /** A tool's error groups, as the Errors table reads them. */
 const readErrorGroups = async (
 	opts: Integrations.AiToolErrorsOpts,
-	params: { readonly orgId: string; readonly startTime: string; readonly endTime: string },
+	params: { readonly orgId: OrgId; readonly startTime: string; readonly endTime: string },
 	bucketSeconds = 3_600,
 ) => {
 	const compiled = compileUnsafe(
@@ -543,7 +544,10 @@ describe.skipIf(!clickhouseE2eEnabled)("agent tools reads", () => {
 		)
 		// ISO-8601 with a literal Z, fixed width — so the strings sort as the
 		// instants do, which is what lets the client plot them without parsing.
-		assert.isTrue(rows[0].bucket < rows[2].bucket, `${rows[0].bucket} < ${rows[2].bucket}`)
+		const [earliest, , later] = rows
+		assert.isDefined(earliest)
+		assert.isDefined(later)
+		assert.isTrue(earliest.bucket < later.bucket, `${earliest.bucket} < ${later.bucket}`)
 
 		// A tool selected and no model: the same calls, now split by the model
 		// each was attributed to.
@@ -758,16 +762,20 @@ describe.skipIf(!clickhouseE2eEnabled)("agent tools reads", () => {
 			Arr.map(first, (row) => row.spanId),
 			["tools-groups-2"],
 		)
+		const [firstRow] = first
+		assert.isDefined(firstRow)
 		const second = await page({
 			limit: 1,
-			before: { timestamp: first[0].timestamp, spanId: first[0].spanId },
+			before: { timestamp: firstRow.timestamp, spanId: firstRow.spanId },
 		})
 		assert.deepStrictEqual(
 			Arr.map(second, (row) => row.spanId),
 			["tools-groups-1"],
 		)
+		const [secondRow] = second
+		assert.isDefined(secondRow)
 		assert.deepStrictEqual(
-			await page({ limit: 1, before: { timestamp: second[0].timestamp, spanId: second[0].spanId } }),
+			await page({ limit: 1, before: { timestamp: secondRow.timestamp, spanId: secondRow.spanId } }),
 			[],
 		)
 		// A variant narrows the samples to the calls that said exactly that.
