@@ -31,6 +31,8 @@ import {
 import {
 	PROBE_CATEGORIES,
 	type AttackStage,
+	type CatchAllService,
+	catchAllServices,
 	attackChainReasons,
 	attackStagesOf,
 	probeCategoryOf,
@@ -458,42 +460,7 @@ export const readExposure = (tenant: TenantContext, window: SecurityWindow) =>
 		),
 	)
 
-const isCriticalSignature = (signature: string): boolean => {
-	const category = probeCategoryOf(signature)
-	return Arr.some(PROBE_CATEGORIES, (info) => info.id === category && info.critical)
-}
-
-/** A service answering this share of distinct critical probes, and at least this many, serves every path. */
-const CATCH_ALL_SHARE = 0.8
-const CATCH_ALL_MIN_ANSWERED = 3
-
-export interface CatchAllService {
-	readonly service: string
-	readonly answered: number
-	readonly probed: number
-}
-
-/**
- * Services that answer most critical probe paths with a success: a single-page app or soft-404 route
- * serves its index page for `/.env` too, so their answers are a warning, not an exposure.
- */
-export const catchAllServices = (signatures: ReadonlyArray<SignatureRow>): ReadonlyArray<CatchAllService> => {
-	// Probes in the path only: a query-only probe cannot be answered, so it would only dilute the share.
-	const probes = Arr.filter(signatures, (row) => isCriticalSignature(row.signature) && row.inPath > 0)
-	return Arr.flatMap([...new Set(Arr.map(probes, (row) => row.service))], (service) => {
-		const own = Arr.filter(probes, (row) => row.service === service)
-		const probed = new Set(Arr.map(own, (row) => row.signature)).size
-		const answered = new Set(
-			Arr.map(
-				Arr.filter(own, (row) => row.answered > 0),
-				(row) => row.signature,
-			),
-		).size
-		return answered >= CATCH_ALL_MIN_ANSWERED && answered / probed >= CATCH_ALL_SHARE
-			? [{ service, answered, probed }]
-			: []
-	})
-}
+export { type CatchAllService, catchAllServices }
 
 export const categoryLabelOf = (signature: string): string => {
 	const id = probeCategoryOf(signature)

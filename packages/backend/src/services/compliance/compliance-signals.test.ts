@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest"
+import { Array as Arr, Option, String as Str } from "effect"
+import { evaluateFramework } from "@maple/domain/compliance"
+import {
+	cloudCoverage,
+	complianceCsv,
+	csvField,
+	deviceVulnerabilitySeverity,
+	exposureSignals,
+	runtimeSignals,
+} from "./compliance-signals"
+
+describe("runtimeSignals", () => {
+	it("keeps one signal per service and version past end of life", () => {
+		const eol = {
+			status: "end_of_life" as const,
+			product: "nodejs" as const,
+			version: "16.20.2",
+			cycle: "16",
+			eolFrom: "2023-09-11",
+			latest: "16.20.2",
+		}
+		const signals = runtimeSignals([
+			{ service: "checkout", runtimeName: "nodejs", posture: eol },
+			{ service: "checkout", runtimeName: "nodejs", posture: eol },
+			{ service: "api", runtimeName: "nodejs", posture: { ...eol, status: "supported" } },
+		])
+		expect(Arr.map(signals, (signal) => [signal.id, signal.severity, signal.link])).toEqual([
+			["checkout/nodejs@16.20.2", "high", { _tag: "runtimes", service: "checkout" }],
+		])
+	})
+})
+
+describe("exposureSignals", () => {
+	it("rates served secrets as critical and skips services that answer every path", () => {
+		const signals = exposureSignals(
+			[
+				{ service: "api", path: "/.env", signature: "/.env", httpStatus: 200 },
+				{ service: "spa", path: "/.git/config", signature: "/.git/", httpStatus: 200 },
+			],
+			new Set(["spa"]),
+		)
+		expect(Arr.map(signals, (signal) => [signal.id, signal.type, signal.severity])).toEqual([
+			["api:/.env", "secrets", "critical"],
+		])
+	})
+})
+
+describe("deviceVulnerabilitySeverity", () => {
+	it("bands by CVSS and raises a known exploited CVE to high", () => {
+		expect(deviceVulnerabilitySeverity(9.8, null)).toBe("critical")
+		expect(deviceVulnerabilitySeverity(5.0, false)).toBe("medium")
+		expect(deviceVulnerabilitySeverity(5.0, true)).toBe("high")
+		expect(deviceVulnerabilitySeverity(null, null)).toBe("medium")
+	})
+})
+
+describe("cloudCoverage", () => {
+	it("counts a feed enabled in any region, and nothing for CloudTrail or a denied feed", () => {
+		expect(
+			cloudCoverage([
+				{ source: "guardduty", state: "not_enabled" },
+				{ source: "guardduty", state: "enabled" },
+				{ source: "inspector", state: "denied" },
+				{ source: "cloudtrail", state: "enabled" },
+			]),
+		).toEqual(["guardduty_enabled"])
+	})
+})
+
+describe("complianceCsv", () => {
+	it("quotes fields with commas and neutralizes spreadsheet formulas", () => {
+		expect(csvField("a, b")).toBe('"a, b"')
+		expect(csvField('say "hi"')).toBe('"say ""hi"""')
+		expect(csvField("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)")
+	})
+
+	it("writes a header and one row per control", () => {
+		const csv = complianceCsv(
+			"iso27001",
+			evaluateFramework("iso27001", { findings: [], passedChecks: [], coverage: ["sso_configured"] }),
+		)
+		const lines = Str.split("\r\n")(Str.trimEnd(csv))
+		expect(lines.length).toBe(
+			1 + evaluateFramework("iso27001", { findings: [], passedChecks: [], coverage: [] }).length,
+		)
+		expect(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.5.16,")))).toBe(
+			"ISO 27001,A.5.16,Identity management,Passing,0,Enterprise SSO is configured,,",
+		)
+	})
+})

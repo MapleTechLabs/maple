@@ -1,0 +1,543 @@
+import {
+	COMPLIANCE_COVERAGE_KEYS,
+	COMPLIANCE_FRAMEWORKS,
+	COVERAGE_LABELS,
+	type ComplianceCoverageKey,
+	type ComplianceFrameworkId,
+	type ComplianceSignals,
+	type ControlEvaluation,
+	type FindingSignal,
+	type PassedCheckSignal,
+	evaluateFramework,
+	frameworkOf,
+	tallyOf,
+} from "@maple/domain/compliance"
+import {
+	ComplianceControlResult,
+	ComplianceControlsResponse,
+	ComplianceCoverage,
+	ComplianceDisabledError,
+	ComplianceFindingEvidence,
+	ComplianceFrameworkSummary,
+	CompliancePassedCheck,
+	CompliancePersistenceError,
+	ComplianceSummaryResponse,
+	type TenantContext,
+} from "@maple/domain/http"
+import {
+	AlertDestinations,
+	AlertRules,
+	DependencyFindings,
+	DependencyScans,
+	DevicePolicyFindings,
+	DeviceVulnerabilityFindings,
+	FleetConnections,
+	OrgSsoConnections,
+	SecurityAuditFindings,
+	SecurityAuditTargets,
+} from "@maple/db/tables"
+import { type RuntimeProduct, runtimePosture, runtimeProductOf } from "@maple/domain/runtime-posture"
+import { catchAllServices } from "@maple/domain/security-telemetry"
+import type { OrgId } from "@maple/primitives"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { CH, formatWarehouseDateTime } from "@maple/query-engine"
+import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
+import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import {
+	cloudCoverage,
+	cloudSignal,
+	codeSignal,
+	complianceCsv,
+	dependencySignal,
+	devicePolicySignal,
+	deviceVulnerabilitySignal,
+	exposureSignals,
+	runtimeSignals,
+} from "./compliance-signals"
+
+// The Compliance page: every security source's store read once per request, turned into signals,
+// and each framework's controls evaluated against them. Behind the `securityPosture` rollout.
+
+/** How far back telemetry (runtimes, scanner probes) is read. */
+export const COMPLIANCE_TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+/** Open findings listed per control; the count covers the rest. */
+export const FAILING_LISTED = 25
+/** Rows read per source at most; the most severe are kept. */
+const SOURCE_ROWS_LIMIT = 2000
+
+/** A source's contribution, or none when it could not be read. */
+interface SourceRead {
+	readonly findings: ReadonlyArray<FindingSignal>
+	readonly passedChecks: ReadonlyArray<PassedCheckSignal>
+	readonly coverage: ReadonlyArray<ComplianceCoverageKey>
+}
+
+const EMPTY: SourceRead = { findings: [], passedChecks: [], coverage: [] }
+
+export interface ComplianceServiceApi {
+	readonly summary: (
+		tenant: TenantContext,
+	) => Effect.Effect<ComplianceSummaryResponse, ComplianceDisabledError | CompliancePersistenceError>
+	readonly controls: (
+		tenant: TenantContext,
+		framework: ComplianceFrameworkId,
+	) => Effect.Effect<ComplianceControlsResponse, ComplianceDisabledError | CompliancePersistenceError>
+	readonly exportCsv: (
+		tenant: TenantContext,
+		framework: ComplianceFrameworkId,
+	) => Effect.Effect<string, ComplianceDisabledError | CompliancePersistenceError>
+}
+
+const coverageRows = (
+	present: ReadonlySet<ComplianceCoverageKey>,
+	keys: ReadonlyArray<ComplianceCoverageKey>,
+) =>
+	Arr.map(
+		keys,
+		(key) =>
+			new ComplianceCoverage({
+				key,
+				present: present.has(key),
+				label: present.has(key) ? COVERAGE_LABELS[key].present : COVERAGE_LABELS[key].missing,
+			}),
+	)
+
+const frameworkSummary = (
+	framework: ComplianceFrameworkId,
+	evaluations: ReadonlyArray<ControlEvaluation>,
+): ComplianceFrameworkSummary => {
+	const info = frameworkOf(framework)
+	return new ComplianceFrameworkSummary({
+		id: info.id,
+		name: info.name,
+		version: info.version,
+		description: info.description,
+		...tallyOf(evaluations),
+		total: evaluations.length,
+	})
+}
+
+const controlResult = (
+	evaluation: ControlEvaluation,
+	present: ReadonlySet<ComplianceCoverageKey>,
+): ComplianceControlResult =>
+	new ComplianceControlResult({
+		id: evaluation.control.id,
+		name: evaluation.control.name,
+		description: evaluation.control.description,
+		status: evaluation.status,
+		failingCount: evaluation.failing.length,
+		failing: Arr.map(
+			Arr.take(evaluation.failing, FAILING_LISTED),
+			(finding) =>
+				new ComplianceFindingEvidence({
+					source: finding.source,
+					id: finding.id,
+					type: finding.type,
+					title: finding.title,
+					severity: finding.severity,
+					link: finding.link,
+				}),
+		),
+		passed: Arr.map(
+			evaluation.passed,
+			(check) =>
+				new CompliancePassedCheck({
+					securityControlId: check.securityControlId,
+					checks: check.checks,
+				}),
+		),
+		coverage: coverageRows(present, Arr.appendAll(evaluation.coverage, evaluation.missing)),
+	})
+
+export class ComplianceService extends Context.Service<ComplianceService, ComplianceServiceApi>()(
+	"@maple/backend/services/ComplianceService",
+	{
+		make: Effect.gen(function* () {
+			const database = yield* Database
+			const cloud = yield* CloudSecurityStore
+			const featureFlags = yield* OrganizationFeatureFlagsService
+			const warehouse = yield* WarehouseQueryService
+			const releaseCatalog = yield* RuntimeReleaseCatalog
+
+			const requireRollout = Effect.fn("ComplianceService.requireRollout")(function* (orgId: OrgId) {
+				const flags = yield* featureFlags.flags(orgId)
+				if (!flags.securityPosture) {
+					return yield* new ComplianceDisabledError({
+						message: "Compliance is not enabled for this organization.",
+					})
+				}
+			})
+
+			/** A source's read, or none (logged) when it fails: the page shows what the others say. */
+			const readSource = <E>(name: string, read: Effect.Effect<SourceRead, E>) =>
+				read.pipe(
+					Effect.map((result) => ({ name, result: Option.some(result) })),
+					Effect.catch((error) =>
+						Effect.logWarning("Compliance source read failed", error).pipe(
+							Effect.annotateLogs({ source: name }),
+							Effect.andThen(
+								Effect.annotateCurrentSpan("maple.compliance.source_failed", true),
+							),
+							Effect.as({ name, result: Option.none<SourceRead>() }),
+						),
+					),
+					Effect.withSpan(`ComplianceService.read.${name}`),
+				)
+
+			const exists = <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>) =>
+				Effect.map(query, (rows) => rows.length > 0)
+
+			const readCloud = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const [rows, states] = yield* Effect.all(
+						[cloud.complianceRows(orgId), cloud.orgServiceStates(orgId)],
+						{ concurrency: 2 },
+					)
+					return {
+						findings: Arr.map(rows.findings, cloudSignal),
+						passedChecks: rows.passed,
+						coverage: cloudCoverage(states),
+					} satisfies SourceRead
+				})
+
+			const readDependencies = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const [rows, scanned] = yield* Effect.all(
+						[
+							database.execute((db) =>
+								db.run(
+									PG.from(DependencyFindings)
+										.select(($) => ({
+											id: $.id,
+											packageName: $.packageName,
+											advisoryId: $.advisoryId,
+											summary: $.summary,
+											severity: $.severity,
+										}))
+										.where(($) => [$.orgId.eq(orgId), $.status.eq("open")])
+										.orderBy(($) => [[$.updatedAt, "desc"]])
+										.limit(SOURCE_ROWS_LIMIT),
+								),
+							),
+							exists(
+								database.execute((db) =>
+									db.run(
+										PG.from(DependencyScans)
+											.select(($) => ({ id: $.id }))
+											.where(($) => [$.orgId.eq(orgId), $.status.eq("completed")])
+											.limit(1),
+									),
+								),
+							),
+						],
+						{ concurrency: 2 },
+					)
+					return {
+						...EMPTY,
+						findings: Arr.map(rows, dependencySignal),
+						coverage: scanned ? ["dependency_scanning"] : [],
+					} satisfies SourceRead
+				})
+
+			const readDevices = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const [policies, vulnerabilities, connected] = yield* Effect.all(
+						[
+							database.execute((db) =>
+								db.run(
+									PG.from(DevicePolicyFindings)
+										.select(($) => ({
+											connectionId: $.connectionId,
+											policyId: $.policyId,
+											name: $.name,
+											critical: $.critical,
+											failingDeviceCount: $.failingDeviceCount,
+										}))
+										.where(($) => [$.orgId.eq(orgId), $.failingDeviceCount.gt(0)])
+										.limit(SOURCE_ROWS_LIMIT),
+								),
+							),
+							database.execute((db) =>
+								db.run(
+									PG.from(DeviceVulnerabilityFindings)
+										.select(($) => ({
+											connectionId: $.connectionId,
+											cve: $.cve,
+											cvssScore: $.cvssScore,
+											knownExploited: $.knownExploited,
+											deviceCount: $.deviceCount,
+										}))
+										.where(($) => [$.orgId.eq(orgId), $.deviceCount.gt(0)])
+										.orderBy(($) => [[$.lastSeenAt, "desc"]])
+										.limit(SOURCE_ROWS_LIMIT),
+								),
+							),
+							exists(
+								database.execute((db) =>
+									db.run(
+										PG.from(FleetConnections)
+											.select(($) => ({ orgId: $.orgId }))
+											.where(($) => [$.orgId.eq(orgId)])
+											.limit(1),
+									),
+								),
+							),
+						],
+						{ concurrency: 3 },
+					)
+					return {
+						...EMPTY,
+						findings: Arr.appendAll(
+							Arr.map(policies, devicePolicySignal),
+							Arr.map(vulnerabilities, deviceVulnerabilitySignal),
+						),
+						coverage: connected ? ["device_management"] : [],
+					} satisfies SourceRead
+				})
+
+			const readCode = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const [rows, targeted] = yield* Effect.all(
+						[
+							database.execute((db) =>
+								db.run(
+									PG.from(SecurityAuditFindings)
+										.select(($) => ({
+											id: $.id,
+											targetId: $.targetId,
+											record: $.record,
+											overallSeverity: $.overallSeverity,
+											estimatedSeverity: $.estimatedSeverity,
+										}))
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.status.eq("open"),
+											$.verdict.eq("confirmed"),
+										])
+										.orderBy(($) => [[$.updatedAt, "desc"]])
+										.limit(SOURCE_ROWS_LIMIT),
+								),
+							),
+							exists(
+								database.execute((db) =>
+									db.run(
+										PG.from(SecurityAuditTargets)
+											.select(($) => ({ id: $.id }))
+											.where(($) => [$.orgId.eq(orgId)])
+											.limit(1),
+									),
+								),
+							),
+						],
+						{ concurrency: 2 },
+					)
+					return {
+						...EMPTY,
+						findings: Arr.map(rows, (row) =>
+							codeSignal({
+								id: row.id,
+								targetId: row.targetId,
+								title: row.record.title,
+								severity: row.overallSeverity ?? row.estimatedSeverity,
+							}),
+						),
+						coverage: targeted ? ["code_audit"] : [],
+					} satisfies SourceRead
+				})
+
+			const readSettings = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const [sso, detections, destinations] = yield* Effect.all(
+						[
+							exists(
+								database.execute((db) =>
+									db.run(
+										PG.from(OrgSsoConnections)
+											.select(($) => ({ orgId: $.orgId }))
+											.where(($) => [$.orgId.eq(orgId)])
+											.limit(1),
+									),
+								),
+							),
+							exists(
+								database.execute((db) =>
+									db.run(
+										PG.from(AlertRules)
+											.select(($) => ({ id: $.id }))
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.signalType.eq("audit"),
+												$.enabled.eq(true),
+											])
+											.limit(1),
+									),
+								),
+							),
+							exists(
+								database.execute((db) =>
+									db.run(
+										PG.from(AlertDestinations)
+											.select(($) => ({ id: $.id }))
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.enabled.eq(true),
+												$.disabledAt.isNull(),
+											])
+											.limit(1),
+									),
+								),
+							),
+						],
+						{ concurrency: 3 },
+					)
+					const coverage: ReadonlyArray<ComplianceCoverageKey> = [
+						...(sso ? ["sso_configured" as const] : []),
+						...(detections ? ["audit_detections" as const] : []),
+						...(destinations ? ["alert_destinations" as const] : []),
+					]
+					return { ...EMPTY, coverage } satisfies SourceRead
+				})
+
+			const readTelemetry = (tenant: TenantContext) =>
+				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis
+					const params = {
+						orgId: tenant.orgId,
+						startTime: formatWarehouseDateTime(now - COMPLIANCE_TELEMETRY_WINDOW_MS),
+						endTime: formatWarehouseDateTime(now),
+					}
+					const [runtimes, signatures, exposed] = yield* Effect.all(
+						[
+							warehouse.compiledQuery(tenant, CH.compile(CH.runtimeVersionsQuery(), params), {
+								profile: "aggregation",
+								context: "complianceRuntimeVersions",
+							}),
+							warehouse.compiledQuery(tenant, CH.compile(CH.scannerSignaturesQuery(), params), {
+								profile: "aggregation",
+								context: "complianceScannerSignatures",
+							}),
+							warehouse.compiledQuery(
+								tenant,
+								CH.compile(CH.scannerExposedQuery({ limit: 200 }), params),
+								{ profile: "aggregation", context: "complianceScannerExposed" },
+							),
+						],
+						{ concurrency: 3 },
+					)
+					const products = Arr.dedupe(
+						Arr.flatMap(runtimes, (row): ReadonlyArray<RuntimeProduct> => {
+							const product = runtimeProductOf(row.runtimeName, row.sdkLanguage)
+							return product === undefined ? [] : [product]
+						}),
+					)
+					const releases = yield* releaseCatalog.releases(products)
+					const catchAll = new Set(Arr.map(catchAllServices(signatures), (entry) => entry.service))
+					return {
+						...EMPTY,
+						findings: Arr.appendAll(
+							runtimeSignals(
+								Arr.map(runtimes, (row) => ({
+									service: row.service,
+									runtimeName: row.runtimeName,
+									posture: runtimePosture(row, (product) => releases[product]),
+								})),
+							),
+							exposureSignals(exposed, catchAll),
+						),
+						// Services sending traces: their runtimes and inbound requests are checked.
+						coverage: runtimes.length > 0 ? ["runtime_telemetry", "exposure_telemetry"] : [],
+					} satisfies SourceRead
+				})
+
+			const collect = Effect.fn("ComplianceService.collect")(function* (tenant: TenantContext) {
+				yield* requireRollout(tenant.orgId)
+				const reads = yield* Effect.all(
+					[
+						readSource("cloud", readCloud(tenant.orgId)),
+						readSource("dependencies", readDependencies(tenant.orgId)),
+						readSource("devices", readDevices(tenant.orgId)),
+						readSource("code", readCode(tenant.orgId)),
+						readSource("settings", readSettings(tenant.orgId)),
+						readSource("telemetry", readTelemetry(tenant)),
+					],
+					{ concurrency: "unbounded" },
+				)
+				const unavailable = Arr.flatMap(reads, (read) =>
+					Option.isNone(read.result) ? [read.name] : [],
+				)
+				if (unavailable.length === reads.length) {
+					return yield* new CompliancePersistenceError({
+						message: "No security source could be read.",
+					})
+				}
+				const read = Arr.getSomes(Arr.map(reads, (entry) => entry.result))
+				const signals: ComplianceSignals = {
+					findings: Arr.flatMap(read, (entry) => entry.findings),
+					passedChecks: Arr.flatMap(read, (entry) => entry.passedChecks),
+					coverage: Arr.dedupe(Arr.flatMap(read, (entry) => entry.coverage)),
+				}
+				yield* Effect.annotateCurrentSpan({
+					"maple.compliance.findings": signals.findings.length,
+					"maple.compliance.passed_checks": signals.passedChecks.length,
+					"maple.compliance.coverage": signals.coverage.length,
+					"maple.compliance.unavailable": unavailable.length,
+				})
+				return { signals, unavailable, evaluatedAt: yield* Clock.currentTimeMillis }
+			})
+
+			const summary = Effect.fn("ComplianceService.summary")(function* (tenant: TenantContext) {
+				const { signals, unavailable, evaluatedAt } = yield* collect(tenant)
+				const present = new Set(signals.coverage)
+				return new ComplianceSummaryResponse({
+					frameworks: Arr.map(COMPLIANCE_FRAMEWORKS, (framework) =>
+						frameworkSummary(framework.id, evaluateFramework(framework.id, signals)),
+					),
+					coverage: coverageRows(present, COMPLIANCE_COVERAGE_KEYS),
+					unavailable,
+					evaluatedAt,
+				})
+			})
+
+			const controls = Effect.fn("ComplianceService.controls")(function* (
+				tenant: TenantContext,
+				framework: ComplianceFrameworkId,
+			) {
+				yield* Effect.annotateCurrentSpan("maple.compliance.framework", framework)
+				const { signals, unavailable, evaluatedAt } = yield* collect(tenant)
+				const evaluations = evaluateFramework(framework, signals)
+				const present = new Set(signals.coverage)
+				return new ComplianceControlsResponse({
+					framework: frameworkSummary(framework, evaluations),
+					controls: Arr.map(evaluations, (evaluation) => controlResult(evaluation, present)),
+					unavailable,
+					evaluatedAt,
+				})
+			})
+
+			const exportCsv = Effect.fn("ComplianceService.exportCsv")(function* (
+				tenant: TenantContext,
+				framework: ComplianceFrameworkId,
+			) {
+				yield* Effect.annotateCurrentSpan("maple.compliance.framework", framework)
+				const { signals } = yield* collect(tenant)
+				return complianceCsv(framework, evaluateFramework(framework, signals))
+			})
+
+			return { summary, controls, exportCsv } satisfies ComplianceServiceApi
+		}),
+	},
+) {
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide([
+			CloudSecurityStore.layer,
+			OrganizationFeatureFlagsService.layer,
+			WarehouseQueryService.layer,
+			RuntimeReleaseCatalog.layer,
+		]),
+	)
+}

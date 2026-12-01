@@ -9,6 +9,7 @@ import { CodeReviewApiGroup } from "./code-review"
 import { DemoApiGroup } from "./demo"
 import { AuditTrailApiGroup } from "./audit-trail"
 import { CloudSecurityApiGroup } from "./cloud-security"
+import { ComplianceApiGroup } from "./compliance"
 import { DeviceSecurityApiGroup } from "./device-security"
 import { AnthropicCostApiGroup } from "./anthropic-cost"
 import { FeatureRequestApiGroup } from "./feature-requests"
@@ -74,6 +75,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(AuditTrailApiGroup)
 	.add(BillingApiGroup)
 	.add(CloudSecurityApiGroup)
+	.add(ComplianceApiGroup)
 	.add(CodeReviewApiGroup)
 	.add(DemoApiGroup)
 	.add(DependencyScanApiGroup)
