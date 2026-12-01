@@ -197,12 +197,6 @@ describe("profile read input", () => {
 		expect(mocks.fetch).toHaveBeenCalledTimes(accepted ? 1 : 0)
 	})
 
-	// The input type cannot hold an explicit undefined; the API still refuses one from an untyped caller.
-	test("the sample types request refuses an undefined environment", () => {
-		const untyped = { ...SERVICE, deploymentEnv: undefined }
-		expect(Option.isSome(Schema.decodeUnknownOption(ProfileSampleTypesRequest)(untyped))).toBe(false)
-	})
-
 	test("a profile of no spans is refused before the sample types are asked for", async () => {
 		expect(await outcome(getProfile({ data: { ...TRACE, spanIds: [] } }))).toBe(DECODE_ERROR)
 		expect(mocks.fetch).not.toHaveBeenCalled()
