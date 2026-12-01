@@ -6,7 +6,7 @@
  */
 import type { View } from "@effect/ui"
 import { Html, HtmlServer } from "@effect/ui/html"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, type Layer, Option, Schema, String as Str } from "effect"
 import { renderToString } from "foldkit/experimental/server"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 
@@ -39,12 +39,12 @@ const normalise = (html: string): string =>
 interface EmptyModel {}
 
 /** The Foldkit view's HTML. */
-export const foldkitHtml = (view: (h: HtmlBuilder<unknown>) => FoldkitHtml): Promise<string> =>
+export const foldkitHtml = <M = unknown>(view: (h: HtmlBuilder<M>) => FoldkitHtml): Promise<string> =>
 	Effect.runPromise(
 		renderToString(
 			{
 				init: () => ({ model: {} }),
-				view: (_model: EmptyModel, h: HtmlBuilder<unknown>) => ({ title: "", body: view(h) }),
+				view: (_model: EmptyModel, h: HtmlBuilder<M>) => ({ title: "", body: view(h) }),
 			},
 			{ isHydratable: false },
 		),
@@ -82,3 +82,20 @@ export const parityDifference = async (
 	const [want, got] = await Promise.all([foldkitHtml(foldkit), effectUiHtml(effectUi)])
 	return firstDifference(want, got)
 }
+
+/**
+ * A whole Effect UI component's HTML, rendered on the server with `layer` (fake queries and
+ * Commands): the server waits for the queries, so the page shows what the fakes answer.
+ */
+export const componentHtml = <Name extends string, Props, Model, Msg, Events, R>(
+	component: Parameters<
+		typeof HtmlServer.renderToHtml<Name, Props, Model, Msg, Events, R, Html.Elements>
+	>[0],
+	props: Props,
+	layer: Layer.Layer<R>,
+): Promise<string> =>
+	Effect.runPromise(
+		HtmlServer.renderToHtml(component, Effect.succeed(props), { static: true }).pipe(
+			Effect.provide(layer),
+		),
+	).then(({ html }) => normalise(html))

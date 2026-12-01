@@ -11,6 +11,7 @@ import { AttributeMappingsTag, RecommendationsTag } from "../../queries/recommen
 
 export const RecommendationMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
+	ClickedRetry: {},
 	ClickedApply: {},
 	ClickedDismiss: {},
 	ClickedReopen: {},

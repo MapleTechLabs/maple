@@ -6,6 +6,7 @@ import { parityDifference } from "../parity/render"
 import { copyButton, copyIndicator, init, view } from "../ui/copy-button"
 import {
 	CopyButton,
+	CopyButtonEvents,
 	CopyButtonMessage,
 	CopyButtonView,
 	CopyIndicator,
@@ -85,7 +86,7 @@ describe("copy button story", () => {
 				assert.deepStrictEqual(s.pending[0]?.command.args, { text: "abc", generation: 1 })
 				s.resolve(WriteClipboard, CopyButtonMessage.SucceededWriteClipboard({ generation: 1 }))
 				assert.strictEqual(s.model.status, "copied")
-				s.expectExact(WaitCopyStatus)
+				s.emitted(CopyButtonEvents.Copied()).expectExact(WaitCopyStatus)
 				s.resolve(WaitCopyStatus, CopyButtonMessage.CompletedWaitCopyStatus({ generation: 1 }))
 				assert.strictEqual(s.model.status, "idle")
 			}),
@@ -98,6 +99,7 @@ describe("copy button story", () => {
 				s.send(CopyButtonMessage.ClickedCopy())
 				s.resolve(WriteClipboard, CopyButtonMessage.FailedWriteClipboard({ generation: 1 }))
 				assert.strictEqual(s.model.status, "error")
+				s.emitted(CopyButtonEvents.FailedCopy())
 				s.resolve(WaitCopyStatus, CopyButtonMessage.CompletedWaitCopyStatus({ generation: 1 }))
 				assert.strictEqual(s.model.status, "idle")
 			}),
@@ -119,12 +121,14 @@ describe("copy button story", () => {
 				const s = yield* Story.make(CopyButton, { value: "abc", label: "id" })
 				s.send(CopyButtonMessage.ClickedCopy())
 				s.resolve(WriteClipboard, CopyButtonMessage.SucceededWriteClipboard({ generation: 1 }))
+				s.emitted(CopyButtonEvents.Copied())
 				// The first hold is still running when the second click lands.
 				s.keepPending(WaitCopyStatus).send(CopyButtonMessage.ClickedCopy())
 				s.resolve(WaitCopyStatus, CopyButtonMessage.CompletedWaitCopyStatus({ generation: 1 }))
 				assert.strictEqual(s.model.status, "copied")
 				s.resolve(WriteClipboard, CopyButtonMessage.FailedWriteClipboard({ generation: 2 }))
 				assert.strictEqual(s.model.status, "error")
+				s.emitted(CopyButtonEvents.FailedCopy())
 				s.resolve(WaitCopyStatus, CopyButtonMessage.CompletedWaitCopyStatus({ generation: 2 }))
 				assert.strictEqual(s.model.status, "idle")
 			}),

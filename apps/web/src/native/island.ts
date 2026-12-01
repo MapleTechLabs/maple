@@ -73,8 +73,8 @@ const PushProps = Command.define("PushNativeProps", {
 export type IslandServices = Resources | Outbox
 
 /** A routed Effect UI page as `BrowserHost.mountEffect` takes it, with `Props` and the island's services. */
-type NativePageComponent<Props> = Parameters<
-	typeof BrowserHost.mountEffect<string, Props, unknown, unknown, unknown, IslandServices, Html.Elements>
+type NativePageComponent<Name extends string, Props, Model, Msg, Events> = Parameters<
+	typeof BrowserHost.mountEffect<Name, Props, Model, Msg, Events, IslandServices, Html.Elements>
 >[0]
 
 export interface NativePageSpec<Tags extends RouteTag, Props> {
@@ -93,10 +93,18 @@ export interface NativePageSpec<Tags extends RouteTag, Props> {
  * Registers an Effect UI page with the Foldkit root under `id`. The page's breadcrumbs come from
  * its `Outbox`; its requests become the root's `PageOutMessage`s.
  */
-export const defineNativePage = <const Id extends string, Tags extends RouteTag, Props>(
+export const defineNativePage = <
+	const Id extends string,
+	Tags extends RouteTag,
+	Name extends string,
+	Props,
+	Model,
+	Msg,
+	Events,
+>(
 	id: Id,
 	// The component's own Model, messages and events are its business; only its props are ours.
-	component: NativePageComponent<Props>,
+	component: NativePageComponent<Name, Props, Model, Msg, Events>,
 	spec: NativePageSpec<Tags, Props>,
 ) => {
 	const IslandModel = islandModel(spec.propsSchema)

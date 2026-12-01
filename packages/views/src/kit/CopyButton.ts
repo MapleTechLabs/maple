@@ -24,6 +24,7 @@ import { ICON_TREES, type IconName } from "../ui/icons.generated"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
+import { tooltipTrigger } from "./TooltipTrigger"
 
 // The copy button (Effect UI), drawn as `../ui/copy-button` draws it. `CopyButtonView` is the
 // stateless face for a parent that owns the status; `CopyButton` owns it: a click writes the
@@ -173,7 +174,12 @@ export const CopyButtonView = <M>(h: Html.H<M>, options: CopyButtonViewOptions) 
 	).attrs({ "aria-label": `Copy ${options.label}`, "data-copy-status": status })
 }
 
-export const CopyButtonProps = Schema.Struct({ ...CopyButtonLook, value: Schema.String })
+export const CopyButtonProps = Schema.Struct({
+	...CopyButtonLook,
+	value: Schema.String,
+	/** A tooltip that follows the status: "Copy <label>", then "Copied" or "Couldn't copy". */
+	hasTooltip: Schema.optional(Schema.Boolean),
+})
 export type CopyButtonProps = typeof CopyButtonProps.Type
 
 export const CopyButtonModel = Schema.Struct({ status: CopyStatus, generation: Schema.Finite })
@@ -186,6 +192,9 @@ export const CopyButtonMessage = UiSchema.TaggedEnum({
 	CompletedWaitCopyStatus: { generation: Schema.Finite },
 })
 export type CopyButtonMessage = typeof CopyButtonMessage.Type
+
+/** What a finished copy tells the parent (a page toasts on it). */
+export const CopyButtonEvents = UiSchema.TaggedEnum({ Copied: {}, FailedCopy: {} })
 
 /** Writes the clipboard; a refused write is `FailedWriteClipboard`. */
 export const WriteClipboard = Command.make(
@@ -211,6 +220,7 @@ const CopyButtonDef = Html.component({
 	props: CopyButtonProps,
 	model: CopyButtonModel,
 	message: CopyButtonMessage,
+	events: CopyButtonEvents,
 })
 
 /** The copy button that owns its status: `CopyButton(h, { props: { value, label } })`. */
@@ -226,15 +236,35 @@ export const CopyButton = CopyButtonDef.make({
 		// A result shows only when it is the latest copy's; its hold starts with it.
 		SucceededWriteClipboard: ($, { generation }) =>
 			generation === $.model.generation
-				? $.evolve({ status: "copied" }).run(WaitCopyStatus.make({ generation }))
+				? $.evolve({ status: "copied" })
+						.run(WaitCopyStatus.make({ generation }))
+						.emit(CopyButtonEvents.Copied())
 				: $.model,
 		FailedWriteClipboard: ($, { generation }) =>
 			generation === $.model.generation
-				? $.evolve({ status: "error" }).run(WaitCopyStatus.make({ generation }))
+				? $.evolve({ status: "error" })
+						.run(WaitCopyStatus.make({ generation }))
+						.emit(CopyButtonEvents.FailedCopy())
 				: $.model,
 		CompletedWaitCopyStatus: ($, { generation }) =>
 			generation === $.model.generation ? $.evolve({ status: "idle" }) : $.model,
 	},
-	view: (h, model) =>
-		CopyButtonView(h, { ...h.props, status: model.status }).on("click", CopyButtonMessage.ClickedCopy()),
+	view: (h, model) => {
+		const button = CopyButtonView(h, { ...h.props, status: model.status }).on(
+			"click",
+			CopyButtonMessage.ClickedCopy(),
+		)
+		return h.props.hasTooltip === true
+			? button.attrs({
+					"data-base-ui-tooltip-trigger": "",
+					...tooltipTrigger(
+						model.status === "copied"
+							? "Copied"
+							: model.status === "error"
+								? "Couldn't copy"
+								: `Copy ${h.props.label}`,
+					),
+				})
+			: button
+	},
 })
