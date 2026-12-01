@@ -165,6 +165,23 @@ describe("AlertFlowBacktestService", () => {
 		}).pipe(Effect.provide(env.layer))
 	})
 
+	it.effect("a deploy read that hit its cap says the oldest deploys were not read", () => {
+		// A full page of newer releases: the read cannot tell the gate what came before them.
+		const env = layer(Arr.map(Arr.range(1, 500), (i) => deploy("cart", T0 + i * MIN)))
+		return Effect.gen(function* () {
+			const { ids, backtest } = yield* setup(env.holder, outageRows)
+			const result = yield* backtest.backtest(
+				orgId,
+				graphFor(ids.errors, ids.latency, ids.destination),
+				3,
+			)
+			assert.include(
+				result.notes,
+				"Read only the newest 500 deploys in the window, so deploy gates before them passed. Try fewer days.",
+			)
+		}).pipe(Effect.provide(env.layer))
+	})
+
 	it.effect("refuses a graph with problems, listing each with its node", () => {
 		const env = layer([])
 		return Effect.gen(function* () {

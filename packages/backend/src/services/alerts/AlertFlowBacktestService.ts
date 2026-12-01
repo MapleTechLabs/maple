@@ -104,14 +104,16 @@ export class AlertFlowBacktestService extends Context.Service<
 					{ profile: "aggregation", context: "alertFlowBacktestDeploys" },
 				)
 				.pipe(
-					Effect.map((rows) =>
-						Arr.flatMap(rows, (row): ReadonlyArray<BacktestDeploy> => {
+					Effect.map((rows) => ({
+						deploys: Arr.flatMap(rows, (row): ReadonlyArray<BacktestDeploy> => {
 							const atMs = DateTime.toEpochMillis(row.firstSeen)
 							return atMs - DateTime.toEpochMillis(since) < DEPLOY_EDGE_MS
 								? []
 								: [{ serviceName: row.serviceName, atMs }]
 						}),
-					),
+						// Newest first and capped: a full read lost the window's oldest releases.
+						truncated: rows.length >= CH.RELEASES_LIST_CAP,
+					})),
 					Effect.catch((error) =>
 						Effect.andThen(
 							Effect.annotateCurrentSpan(
@@ -193,10 +195,12 @@ export class AlertFlowBacktestService extends Context.Service<
 				}),
 			)
 
-			const deploys = yield* Option.match(deployServices(graph), {
-				onNone: () => Effect.succeed<ReadonlyArray<BacktestDeploy> | null>([]),
+			const deployRead = yield* Option.match(deployServices(graph), {
+				onNone: () => Effect.succeed({ deploys: [], truncated: false }),
 				onSome: (services) => readDeploys(orgId, services, since, until),
 			})
+			const deploys = deployRead === null ? null : deployRead.deploys
+			const deploysTruncated = deployRead !== null && deployRead.truncated
 
 			const capped = rows.length >= CH.FLOW_BACKTEST_CHECKS_CAP
 			// A capped read covers only up to its last check; steps due after it stay pending.
@@ -222,6 +226,11 @@ export class AlertFlowBacktestService extends Context.Service<
 				notes: [
 					...outcome.notes,
 					...recoveryNotes,
+					...(deploysTruncated
+						? [
+								`Read only the newest ${CH.RELEASES_LIST_CAP} deploys in the window, so deploy gates before them passed. Try fewer days.`,
+							]
+						: []),
 					...(capped
 						? [
 								`Read the first ${CH.FLOW_BACKTEST_CHECKS_CAP} checks; the end of the window was not replayed. Try fewer days.`,
