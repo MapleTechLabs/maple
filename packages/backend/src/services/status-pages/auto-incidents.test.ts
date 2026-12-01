@@ -50,10 +50,15 @@ describe("openForFlowComponent", () => {
 							}),
 						),
 					)
-				assert.strictEqual(yield* open(api), 1)
-				assert.strictEqual(yield* open(web), 1)
+				assert.strictEqual(yield* open(api), "created")
+				assert.strictEqual(yield* open(web), "attached")
 				// The same component again (a retried node) writes nothing.
-				assert.strictEqual(yield* open(web), 0)
+				assert.strictEqual(yield* open(web), "unchanged")
+				// A component that is not on the page (deleted since the flow was saved).
+				assert.strictEqual(
+					yield* open(StatusPageComponentId.make(SecureRandom.uuidV4Unsafe())),
+					"missing",
+				)
 				assert.deepStrictEqual(yield* pageIncidents(testDb, pageId), [
 					{ title: "API is down", components: 2, updates: 2 },
 				])

@@ -167,6 +167,9 @@ export interface OpenForFlowComponentInput {
  * An alert flow's status page node: one incident on the named component, published when the page
  * publishes automatic incidents and a draft otherwise. Idempotent per alert incident and page.
  */
+/** What a status_page node did: opened the incident, joined it, found it there already, or found no component. */
+export type FlowComponentOutcome = "created" | "attached" | "unchanged" | "missing"
+
 export const openForFlowComponent = (db: MapleDb, input: OpenForFlowComponentInput) =>
 	Effect.gen(function* () {
 		const rows = yield* db.run(
@@ -181,7 +184,7 @@ export const openForFlowComponent = (db: MapleDb, input: OpenForFlowComponentInp
 				.limit(1),
 		)
 		const component = rows[0]
-		if (component === undefined) return 0
+		if (component === undefined) return "missing" as const
 		yield* db.execute(
 			Orm.sql`select pg_advisory_xact_lock(hashtext(${input.alertIncidentId}), hashtext('status_page_auto_incident'))`,
 		)
@@ -237,7 +240,7 @@ export const openForFlowComponent = (db: MapleDb, input: OpenForFlowComponentInp
 			}),
 		)
 		yield* bumpPage(db, input.orgId, input.pageId)
-		return 1
+		return "created" as const
 	})
 
 /** A later status_page node on a page this alert already opened an incident on: its component joins it. */
@@ -254,7 +257,7 @@ const attachFlowComponent = (
 				.onConflictDoNothing()
 				.returning(($) => ({ componentId: $.componentId })),
 		)
-		if (added.length === 0) return 0
+		if (added.length === 0) return "unchanged" as const
 		const down = input.status === "down"
 		yield* db.run(
 			PG.insertInto(StatusPageIncidentUpdates).values({
@@ -270,7 +273,7 @@ const attachFlowComponent = (
 			}),
 		)
 		yield* bumpPage(db, input.orgId, input.pageId)
-		return 1
+		return "attached" as const
 	})
 
 /** Posts the auto resolve update on each just-resolved incident and republishes its page. */
