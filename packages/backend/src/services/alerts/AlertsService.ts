@@ -276,6 +276,9 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 
+/** How long a tick waits on an org's flags before leaving its flows as they are. */
+const FLAG_READ_WITHIN = Duration.seconds(2)
+
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 export { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
@@ -6347,18 +6350,23 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					ruleCacheKey(state.orgId, state.ruleId),
 				)
 
-				// The rollout flag gates the engine too: an org without it keeps its rules' own incidents.
+				// The rollout flag gates the engine too: an org whose flag reads off keeps its rules' own
+				// incidents. Flags that cannot be read leave its flows as they are.
 				const flowOrgs = Arr.dedupe(Arr.map(flowRows, (flow) => flow.orgId))
-				const flaggedOrgs = yield* Effect.forEach(
+				const withdrawnOrgs = yield* Effect.forEach(
 					flowOrgs,
 					(orgId) =>
 						featureFlags
-							.flags(orgId)
-							.pipe(Effect.map((flags) => (flags.alertFlows ? [orgId] : []))),
+							.known(orgId, FLAG_READ_WITHIN)
+							.pipe(
+								Effect.map((known) =>
+									Option.exists(known, (flags) => !flags.alertFlows) ? [orgId] : [],
+								),
+							),
 					{ concurrency: 8 },
 				).pipe(Effect.map((orgs) => new Set(Arr.flatten(orgs))))
 				const flowsByRule = routingFlowsByRule(
-					Arr.filter(flowRows, (flow) => flaggedOrgs.has(flow.orgId)),
+					Arr.filter(flowRows, (flow) => !withdrawnOrgs.has(flow.orgId)),
 				)
 				return {
 					flowsFor: (orgId, ruleId) => flowsByRule.get(ruleCacheKey(orgId, ruleId)) ?? [],

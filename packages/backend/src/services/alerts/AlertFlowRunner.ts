@@ -60,6 +60,7 @@ import {
 	Cause,
 	Context,
 	DateTime,
+	Duration,
 	Effect,
 	Layer,
 	Option,
@@ -86,6 +87,8 @@ export const FLOW_RUN_LEASE_MS = 90_000
  * so a one minute wait set by the last tick would otherwise slip to the tick after next.
  */
 export const FLOW_WAKE_SLACK_MS = 15_000
+/** How long a tick waits on an org's flags before leaving its runs going. */
+const FLAG_READ_WITHIN = Duration.seconds(2)
 /** Bounds one run's work per tick; a longer path continues next tick. */
 const MAX_NODES_PER_ADVANCE = 50
 /** While its incident is open a run looks again this often, for lifecycle events and resolves by hand. */
@@ -1220,9 +1223,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							if (Option.isNone(claimed))
 								return { claimed: false, acted: false, ended: false, failed: false }
 							const run = claimed.value
-							// The rollout flag withdrawn: the org's runs stop and close what they opened.
-							const flags = yield* featureFlags.flags(run.orgId)
-							if (!flags.alertFlows) {
+							// The rollout flag withdrawn: the org's runs stop and close what they opened. Flags
+							// that cannot be read (the provider away) leave the run going.
+							const known = yield* featureFlags.known(run.orgId, FLAG_READ_WITHIN)
+							if (Option.exists(known, (flags) => !flags.alertFlows)) {
 								if (run.incidentId !== null)
 									yield* alerts.flowResolve(
 										run.orgId,

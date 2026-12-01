@@ -214,8 +214,8 @@ export const defaultTestRuntime: AlertRuntimeApi = {
 export interface TestOverrides extends Partial<AlertRuntimeApi> {
 	/** Provided as `FetchHttpClient.Fetch`, so every outbound call goes through it. */
 	readonly fetch?: typeof fetch
-	/** The org's alertFlows rollout as the tick and runner read it, switchable mid-test. */
-	readonly alertFlowsFlag?: { value: boolean }
+	/** The org's alertFlows rollout as the tick and runner read it, switchable mid-test; null: unreadable. */
+	readonly alertFlowsFlag?: { value: boolean | null }
 	/** The investigation agent's port; absent means investigations cannot start. */
 	readonly chatSessions?: ChatSessionsApi
 	/** Records every incident push instead of sending it through the real push service. */
@@ -294,19 +294,18 @@ export const makeLayer = (
 		...runtimeOverrides
 	} = overrides
 	// The tick and the runner read the flag on every call, so a test can withdraw it.
+	const flowsFlag = () => (alertFlowsFlag === undefined ? true : alertFlowsFlag.value)
+	// An unreadable provider (null): `flags` reads every rollout off, `known` answers none.
 	const engineFlagsLive = Layer.succeed(OrganizationFeatureFlagsService, {
 		flags: () =>
-			Effect.sync(() => ({
-				...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-				alertFlows: alertFlowsFlag?.value ?? true,
-			})),
+			Effect.sync(() => ({ ...ENABLED_ORGANIZATION_FEATURE_FLAGS, alertFlows: flowsFlag() === true })),
 		known: () =>
-			Effect.sync(() =>
-				Option.some({
-					...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-					alertFlows: alertFlowsFlag?.value ?? true,
-				}),
-			),
+			Effect.sync(() => {
+				const value = flowsFlag()
+				return value === null
+					? Option.none()
+					: Option.some({ ...ENABLED_ORGANIZATION_FEATURE_FLAGS, alertFlows: value })
+			}),
 	})
 	const noPushes = { sent: 0, failed: 0, unregistered: 0, skipped: 0 }
 	const mobilePushLive =

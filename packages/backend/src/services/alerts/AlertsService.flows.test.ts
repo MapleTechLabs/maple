@@ -67,9 +67,14 @@ const graphFor = (ruleId: AlertRuleId, destinationId: AlertDestinationId) =>
 		edges: [{ from: "errors", to: "tell" }],
 	})
 
+/** The org's alertFlows rollout the engine reads; null: the provider cannot answer. */
+interface AlertFlowsFlag {
+	value: boolean | null
+}
+
 const setup = (
 	state: { tracesAggregateRows: ReadonlyArray<Record<string, unknown>> },
-	alertFlowsFlag?: { value: boolean },
+	alertFlowsFlag?: AlertFlowsFlag,
 ) => {
 	const testDb = createTestDb(trackedDbs)
 	return Layer.merge(
@@ -392,6 +397,69 @@ describe("alert flow runs", () => {
 					["cancelled"],
 				)
 			}).pipe(Effect.provide(setup(state, flag)))
+		},
+	)
+
+	it.effect("flags that cannot be read leave a live flow and its incident as they are", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		const flag: AlertFlowsFlag = { value: true }
+		return Effect.gen(function* () {
+			const flow = yield* createFlow("live")
+			yield* minutes(7)
+			flag.value = null
+			yield* minutes(3)
+			const database = yield* Database
+			const incidents = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidents)
+						.select("flowId", "status")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
+				[{ flowId: flow.id, status: "open" }],
+			)
+			assert.deepStrictEqual(
+				Arr.map((yield* snapshot).runs, (run) => run.status),
+				["incident_open"],
+			)
+		}).pipe(Effect.provide(setup(state, flag)))
+	})
+
+	it.effect(
+		"one healthy check the rule's hysteresis still holds is handed over to a flow switched live",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const flows = yield* AlertFlowsService
+				const flow = yield* createFlow("shadow")
+				yield* minutes(7)
+				// The first healthy check: the rule's incident stays open, waiting on a second.
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* flows.update(
+					orgId,
+					userId,
+					adminGrants,
+					flow.id,
+					new AlertFlowPatchRequest({ mode: "live" }),
+				)
+				yield* minutes(1)
+				const database = yield* Database
+				const incidents = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select("flowId", "status")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
+					[{ flowId: null, status: "resolved" }],
+				)
+				// The shadow run from the breach, and the live run the handover started.
+				assert.strictEqual((yield* snapshot).runs.length, 2)
+			}).pipe(Effect.provide(setup(state)))
 		},
 	)
 
