@@ -120,9 +120,12 @@ with compare-and-set on its position so each step is sent at most once
 
 - **Rules and flows**: rules keep their list; flows get a sibling list under Alerts. A rule shows
   which flows route it.
-- **Editor**: a node canvas (see Decisions). Palette of node kinds above the canvas, click a node
-  to edit it in a right-side inspector, drag from an output dot to connect. Overlays for the last
-  run and the 7-day backtest. Shadow/live switch in the inspector.
+- **Editor**: a node canvas (see Decisions). A "+" under each free output and on each edge opens
+  a searchable step picker in the right-side inspector, and the picked step is wired in there;
+  dragging from an output dot still connects two steps. Click a node to edit it in the inspector;
+  with nothing selected the inspector lists the steps in order. Overlays for the last run and the
+  7-day backtest. Shadow/live switch in the header. See
+  `docs/research/alert-flow-builder-inspiration.md` for where this came from.
 - **Run detail**: a waterfall of steps (reuses the trace waterfall), each with outcome and
   output, plus the context the branches read. Linked from the incident.
 - **Templates** (not demo data): "Correlated outage", "Confirm before paging",
