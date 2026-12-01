@@ -46,6 +46,9 @@ needed.
   - The topmost dialog for a stray Escape is judged by document order, not open order.
   - Codemod kit-map rows for the overlay, menu and select families; full radio and checkbox card
     parity now that both ports exist.
+  - Effect UI's SVG tags have no `<title>`: a labelled `MiniBars` loses its native hover tooltip
+    (3 call sites; still named by `aria-label`). Ask upstream for `title` in the SVG vocabulary, or
+    draw the label as a kit tooltip trigger.
   - F2 (session as root-shared state), F6 (lab shell in the app frame), remaining kit families.
 
 ## Data in native pages
