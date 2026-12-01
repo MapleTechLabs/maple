@@ -15,7 +15,6 @@
 		"apps/web/src/page/analytics/view-overview.ts": 2,
 		"apps/web/src/page/dashboards/list/view-list.ts": 2,
 		"apps/web/src/page/dashboards/view/picker.ts": 1,
-		"apps/web/src/page/dashboards/view/view-history.ts": 1,
 		"apps/web/src/page/dashboards/widget/view-query.ts": 2,
 		"apps/web/src/page/errors/issue/view-activity.ts": 2,
 		"apps/web/src/page/errors/kit/state-chip.ts": 2,

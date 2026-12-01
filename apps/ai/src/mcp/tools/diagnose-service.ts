@@ -65,7 +65,9 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 					diagnoseService({
 						serviceName: params.service,
 						timeRange: { startTime: st, endTime: et },
-						environment: params.environment,
+						...(params.environment === undefined
+							? undefined
+							: { environment: params.environment }),
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
 						Effect.mapError(toMcpQueryError("service_overview")),

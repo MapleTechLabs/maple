@@ -212,13 +212,17 @@ const seedPublishedOperation = async (
 			baseActiveGenerationId: null,
 		}),
 	)
-	await promoteGeneration(archiveDir, "traces", "2026-06-01", generationId, exactManifest, building)
+	await Effect.runPromise(
+		promoteGeneration(archiveDir, "traces", "2026-06-01", generationId, exactManifest, building),
+	)
 	const finalManifestPath = generationManifestPath(archiveDir, "traces", "2026-06-01", generationId)
 	const manifestSha256 = createHash("sha256").update(readFileSync(finalManifestPath)).digest("hex")
 	await Effect.runPromise(advancePhase(archiveDir, operationId, "manifest-written", manifestSha256))
 	await Effect.runPromise(advancePhase(archiveDir, operationId, "promoted"))
 	if (options.pointer) {
-		await selectActiveGeneration(archiveDir, "traces", "2026-06-01", generationId, null)
+		await Effect.runPromise(
+			selectActiveGeneration(archiveDir, "traces", "2026-06-01", generationId, null),
+		)
 	}
 	if (options.catalog) await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
 	if (phase !== "promoted") await Effect.runPromise(advancePhase(archiveDir, operationId, phase))
@@ -300,53 +304,63 @@ const COMPLETE_JOURNAL_CASES: ReadonlyArray<{
 
 describe("archive generation promotion", () => {
 	it("preflights archive and scratch independently on separate devices", () => {
-		assertArchiveScratchFreeSpace(
-			{ identity: "archive", path: "/archive", freeBytes: 150 },
-			{ identity: "scratch", path: "/scratch", freeBytes: 80 },
-			50,
-			100,
-			80,
+		Effect.runSync(
+			assertArchiveScratchFreeSpace(
+				{ identity: "archive", path: "/archive", freeBytes: 150 },
+				{ identity: "scratch", path: "/scratch", freeBytes: 80 },
+				50,
+				100,
+				80,
+			),
 		)
 		throws(
 			() =>
-				assertArchiveScratchFreeSpace(
-					{ identity: "archive", path: "/archive", freeBytes: 149 },
-					{ identity: "scratch", path: "/scratch", freeBytes: 80 },
-					50,
-					100,
-					80,
+				Effect.runSync(
+					assertArchiveScratchFreeSpace(
+						{ identity: "archive", path: "/archive", freeBytes: 149 },
+						{ identity: "scratch", path: "/scratch", freeBytes: 80 },
+						50,
+						100,
+						80,
+					),
 				),
 			/archive volume .* below the required 150 bytes/,
 		)
 		throws(
 			() =>
-				assertArchiveScratchFreeSpace(
-					{ identity: "archive", path: "/archive", freeBytes: 150 },
-					{ identity: "scratch", path: "/scratch", freeBytes: 79 },
-					50,
-					100,
-					80,
+				Effect.runSync(
+					assertArchiveScratchFreeSpace(
+						{ identity: "archive", path: "/archive", freeBytes: 150 },
+						{ identity: "scratch", path: "/scratch", freeBytes: 79 },
+						50,
+						100,
+						80,
+					),
 				),
 			/scratch volume .* below the required 80 bytes/,
 		)
 	})
 
 	it("combines archive and scratch requirements exactly once on one device", () => {
-		assertArchiveScratchFreeSpace(
-			{ identity: "shared", path: "/archive", freeBytes: 230 },
-			{ identity: "shared", path: "/scratch", freeBytes: 230 },
-			50,
-			100,
-			80,
+		Effect.runSync(
+			assertArchiveScratchFreeSpace(
+				{ identity: "shared", path: "/archive", freeBytes: 230 },
+				{ identity: "shared", path: "/scratch", freeBytes: 230 },
+				50,
+				100,
+				80,
+			),
 		)
 		throws(
 			() =>
-				assertArchiveScratchFreeSpace(
-					{ identity: "shared", path: "/archive", freeBytes: 229 },
-					{ identity: "shared", path: "/scratch", freeBytes: 229 },
-					50,
-					100,
-					80,
+				Effect.runSync(
+					assertArchiveScratchFreeSpace(
+						{ identity: "shared", path: "/archive", freeBytes: 229 },
+						{ identity: "shared", path: "/scratch", freeBytes: 229 },
+						50,
+						100,
+						80,
+					),
 				),
 			/archive\/scratch volume .* below the required 230 bytes/,
 		)
@@ -361,16 +375,18 @@ describe("archive generation promotion", () => {
 			mkdirSync(scratchRoot, { recursive: true })
 			seedCheckpoint(dataDir, newCheckpointId())
 			await rejects(
-				createArchiveGeneration(dataDir, archiveDir, "traces", "2026-06-01", {
-					writerThreads: 1,
-					rowGroupRows: 1,
-					maxShardRows: 1,
-					maxShardBytes: 1,
-					targetChunkBytes: 1,
-					minFreeSpaceReserve: Number.MAX_SAFE_INTEGER - 100,
-					archiveDir,
-					scratchRoot,
-				}),
+				Effect.runPromise(
+					createArchiveGeneration(dataDir, archiveDir, "traces", "2026-06-01", {
+						writerThreads: 1,
+						rowGroupRows: 1,
+						maxShardRows: 1,
+						maxShardBytes: 1,
+						targetChunkBytes: 1,
+						minFreeSpaceReserve: Number.MAX_SAFE_INTEGER - 100,
+						archiveDir,
+						scratchRoot,
+					}),
+				),
 				/below the required/,
 			)
 			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
@@ -388,28 +404,30 @@ describe("archive generation promotion", () => {
 			let resumeCreate!: () => void
 			const preLock = new Promise<void>((resolve) => (reachedPreLock = resolve))
 			const resume = new Promise<void>((resolve) => (resumeCreate = resolve))
-			const creating = createArchiveGeneration(
-				dataDir,
-				archiveDir,
-				"traces",
-				"2026-06-01",
-				{
-					writerThreads: 1,
-					rowGroupRows: 1,
-					maxShardRows: 1,
-					maxShardBytes: 1,
-					targetChunkBytes: 1,
-					minFreeSpaceReserve: 0,
+			const creating = Effect.runPromise(
+				createArchiveGeneration(
+					dataDir,
 					archiveDir,
-					scratchRoot,
-				},
-				"current",
-				{
-					beforeMaintenanceLock: async () => {
-						reachedPreLock()
-						await resume
+					"traces",
+					"2026-06-01",
+					{
+						writerThreads: 1,
+						rowGroupRows: 1,
+						maxShardRows: 1,
+						maxShardBytes: 1,
+						targetChunkBytes: 1,
+						minFreeSpaceReserve: 0,
+						archiveDir,
+						scratchRoot,
 					},
-				},
+					"current",
+					{
+						beforeMaintenanceLock: async () => {
+							reachedPreLock()
+							await resume
+						},
+					},
+				),
 			)
 			await preLock
 			await withMaintenanceLock(dataDir, randomUUID(), () =>
@@ -439,18 +457,20 @@ describe("archive generation promotion", () => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
 			await rejects(
-				promoteGeneration(
-					archiveDir,
-					"traces",
-					"2026-06-01",
-					generationId,
-					manifest(generationId),
-					building,
-					{
-						beforeGenerationPromoted: () => {
-							throw new Error("stop before rename")
+				Effect.runPromise(
+					promoteGeneration(
+						archiveDir,
+						"traces",
+						"2026-06-01",
+						generationId,
+						manifest(generationId),
+						building,
+						{
+							beforeGenerationPromoted: () => {
+								throw new Error("stop before rename")
+							},
 						},
-					},
+					),
 				),
 				/stop before rename/,
 			)
@@ -467,18 +487,20 @@ describe("archive generation promotion", () => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
 			await rejects(
-				promoteGeneration(
-					archiveDir,
-					"traces",
-					"2026-06-01",
-					generationId,
-					manifest(generationId),
-					building,
-					{
-						beforeManifestDurable: () => {
-							throw new Error("stop before manifest")
+				Effect.runPromise(
+					promoteGeneration(
+						archiveDir,
+						"traces",
+						"2026-06-01",
+						generationId,
+						manifest(generationId),
+						building,
+						{
+							beforeManifestDurable: () => {
+								throw new Error("stop before manifest")
+							},
 						},
-					},
+					),
 				),
 				/stop before manifest/,
 			)
@@ -493,22 +515,19 @@ describe("archive generation promotion", () => {
 			const building = seedBuilding(archiveDir, generationId)
 			// Promotion moves building → final + writes manifest (does not touch the
 			// pointer). A separate CAS pointer update selects the generation.
-			await promoteGeneration(
-				archiveDir,
-				"traces",
-				"2026-06-01",
-				generationId,
-				manifest(generationId),
-				building,
-				{},
+			await Effect.runPromise(
+				promoteGeneration(
+					archiveDir,
+					"traces",
+					"2026-06-01",
+					generationId,
+					manifest(generationId),
+					building,
+					{},
+				),
 			)
-			const superseded = await selectActiveGeneration(
-				archiveDir,
-				"traces",
-				"2026-06-01",
-				generationId,
-				null,
-				{},
+			const superseded = await Effect.runPromise(
+				selectActiveGeneration(archiveDir, "traces", "2026-06-01", generationId, null, {}),
 			)
 			strictEqual(superseded, null)
 			// The generation dir now exists with a manifest and shards.
@@ -530,23 +549,21 @@ describe("archive generation promotion", () => {
 		await withArchive(async (archiveDir) => {
 			const old = randomUUID()
 			const oldBuilding = seedBuilding(archiveDir, old)
-			await promoteGeneration(archiveDir, "traces", "2026-06-01", old, manifest(old), oldBuilding, {})
-			await selectActiveGeneration(archiveDir, "traces", "2026-06-01", old, null, {})
+			await Effect.runPromise(
+				promoteGeneration(archiveDir, "traces", "2026-06-01", old, manifest(old), oldBuilding, {}),
+			)
+			await Effect.runPromise(selectActiveGeneration(archiveDir, "traces", "2026-06-01", old, null, {}))
 
 			const next = randomUUID()
 			const nextBuilding = seedBuilding(archiveDir, next)
-			await promoteGeneration(
-				archiveDir,
-				"traces",
-				"2026-06-01",
-				next,
-				manifest(next),
-				nextBuilding,
-				{},
+			await Effect.runPromise(
+				promoteGeneration(archiveDir, "traces", "2026-06-01", next, manifest(next), nextBuilding, {}),
 			)
 			// CAS base is the previously-active generation (old). selectActiveGeneration
 			// returns the superseded id.
-			const superseded = await selectActiveGeneration(archiveDir, "traces", "2026-06-01", next, old, {})
+			const superseded = await Effect.runPromise(
+				selectActiveGeneration(archiveDir, "traces", "2026-06-01", next, old, {}),
+			)
 			strictEqual(superseded, old)
 			// The active pointer now selects the new generation...
 			const pointer = Effect.runSync(
@@ -568,11 +585,15 @@ describe("archive generation promotion", () => {
 		await withArchive(async (archiveDir) => {
 			const gen = randomUUID()
 			const building = seedBuilding(archiveDir, gen)
-			await promoteGeneration(archiveDir, "traces", "2026-06-01", gen, manifest(gen), building, {})
+			await Effect.runPromise(
+				promoteGeneration(archiveDir, "traces", "2026-06-01", gen, manifest(gen), building, {}),
+			)
 			// Record a base that does NOT match reality (no pointer exists; base
 			// claims a different generation).
 			await rejects(
-				selectActiveGeneration(archiveDir, "traces", "2026-06-01", gen, randomUUID(), {}),
+				Effect.runPromise(
+					selectActiveGeneration(archiveDir, "traces", "2026-06-01", gen, randomUUID(), {}),
+				),
 				/no longer matches base/,
 			)
 		})
@@ -582,10 +603,14 @@ describe("archive generation promotion", () => {
 		await withArchive(async (archiveDir) => {
 			const gen = randomUUID()
 			const building = seedBuilding(archiveDir, gen)
-			await promoteGeneration(archiveDir, "traces", "2026-06-01", gen, manifest(gen), building, {})
-			await selectActiveGeneration(archiveDir, "traces", "2026-06-01", gen, null, {})
+			await Effect.runPromise(
+				promoteGeneration(archiveDir, "traces", "2026-06-01", gen, manifest(gen), building, {}),
+			)
+			await Effect.runPromise(selectActiveGeneration(archiveDir, "traces", "2026-06-01", gen, null, {}))
 			// Re-selecting with a base equal to the generation is a no-op (no throw).
-			const superseded = await selectActiveGeneration(archiveDir, "traces", "2026-06-01", gen, gen, {})
+			const superseded = await Effect.runPromise(
+				selectActiveGeneration(archiveDir, "traces", "2026-06-01", gen, gen, {}),
+			)
 			strictEqual(superseded, gen)
 		})
 	})
@@ -594,27 +619,31 @@ describe("archive generation promotion", () => {
 		await withArchive(async (archiveDir) => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
-			await promoteGeneration(
-				archiveDir,
-				"traces",
-				"2026-06-01",
-				generationId,
-				manifest(generationId),
-				building,
-				{},
-			)
-			// A second promotion of the same id must fail closed; the existing
-			// generation directory is not overwritten.
-			const dupBuilding = seedBuilding(archiveDir, generationId)
-			await rejects(
+			await Effect.runPromise(
 				promoteGeneration(
 					archiveDir,
 					"traces",
 					"2026-06-01",
 					generationId,
 					manifest(generationId),
-					dupBuilding,
+					building,
 					{},
+				),
+			)
+			// A second promotion of the same id must fail closed; the existing
+			// generation directory is not overwritten.
+			const dupBuilding = seedBuilding(archiveDir, generationId)
+			await rejects(
+				Effect.runPromise(
+					promoteGeneration(
+						archiveDir,
+						"traces",
+						"2026-06-01",
+						generationId,
+						manifest(generationId),
+						dupBuilding,
+						{},
+					),
 				),
 				/already exists/,
 			)
@@ -660,7 +689,9 @@ describe("archive generation promotion", () => {
 					baseActiveGenerationId: null,
 				}),
 			)
-			await promoteGeneration(archiveDir, "traces", "2026-06-01", generationId, exactManifest, building)
+			await Effect.runPromise(
+				promoteGeneration(archiveDir, "traces", "2026-06-01", generationId, exactManifest, building),
+			)
 			const finalManifestPath = generationManifestPath(archiveDir, "traces", "2026-06-01", generationId)
 			const manifestSha256 = createHash("sha256").update(readFileSync(finalManifestPath)).digest("hex")
 			await Effect.runPromise(advancePhase(archiveDir, operationId, "manifest-written", manifestSha256))
@@ -683,7 +714,7 @@ describe("archive generation promotion", () => {
 			)
 			writeFileSync(finalShardPath, "attacker bytes")
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/shard 00\.parquet (byte size|SHA-256) mismatch/,
 			)
 			ok(!existsSync(activePointerPath(archiveDir, "traces", "2026-06-01")))
@@ -719,7 +750,7 @@ describe("archive generation promotion", () => {
 			const impossibleFinal = generationRoot(archiveDir, "traces", "2026-06-01", generationId)
 			mkdirSync(join(impossibleFinal, "shards"), { recursive: true })
 			await rejects(
-				reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)),
 				/published a generation without a manifest/,
 			)
 			ok(existsSync(impossibleFinal), "uncertain final state retained")
@@ -730,7 +761,9 @@ describe("archive generation promotion", () => {
 	it("repairs missing pointer and catalog despite journal completion labels", async () => {
 		await withArchive(async (archiveDir) => {
 			const seeded = await seedPublishedOperation(archiveDir, "catalog-complete")
-			await reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot)
+			await Effect.runPromise(
+				reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot),
+			)
 			const pointer = Effect.runSync(
 				parseArchiveActivePointer(
 					JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
@@ -758,7 +791,7 @@ describe("archive generation promotion", () => {
 				})}\n`,
 			)
 			await rejects(
-				reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot),
+				Effect.runPromise(reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot)),
 				/no longer matches the recorded base/,
 			)
 			ok(existsSync(operationDir(archiveDir, seeded.operationId)), "journal authority retained")
@@ -772,7 +805,9 @@ describe("archive generation promotion", () => {
 				catalog: true,
 			})
 			writeFileSync(catalogPath(archiveDir, "traces"), '{"attacker":true}\n')
-			await reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot)
+			await Effect.runPromise(
+				reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot),
+			)
 			Effect.runSync(assertCatalogExact(archiveDir, "traces"))
 			const lines = Str.split("\n")(Str.trim(readFileSync(catalogPath(archiveDir, "traces"), "utf8")))
 			strictEqual(lines.length, 1)
@@ -791,7 +826,9 @@ describe("archive generation promotion", () => {
 				})
 				scenario.mutate(seeded)
 				await rejects(
-					reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot),
+					Effect.runPromise(
+						reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot),
+					),
 					scenario.error,
 				)
 				ok(existsSync(operationDir(archiveDir, seeded.operationId)), "active journal retained")
@@ -815,19 +852,25 @@ describe("archive create refusals", () => {
 	it("refuses a UTC day at or past its TTL expiry and accepts one still inside it", () => {
 		const expiry = Date.parse("2026-07-01T00:00:00.000Z")
 		throws(
-			() => assertRangeWithinRetention("traces", "2026-06-01", 30, expiry),
+			() => Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", 30, expiry)),
 			/past its 30-day retention/,
 		)
-		assertRangeWithinRetention("traces", "2026-06-01", 30, expiry - 1)
-		assertRangeWithinRetention("traces", "2026-06-01", null, expiry + 1)
+		Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", 30, expiry - 1))
+		Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", null, expiry + 1))
 	})
 
 	it("refuses to let fewer rows supersede the active generation unless explicitly allowed", () => {
-		throws(() => assertNoArchiveShrink("logs", "2026-06-01", 100, 0, false), /--allow-shrink/)
-		throws(() => assertNoArchiveShrink("logs", "2026-06-01", 100, 99, false), /100 rows with 99/)
-		assertNoArchiveShrink("logs", "2026-06-01", 100, 0, true)
-		assertNoArchiveShrink("logs", "2026-06-01", 100, 100, false)
-		assertNoArchiveShrink("logs", "2026-06-01", 100, 101, false)
-		assertNoArchiveShrink("logs", "2026-06-01", null, 0, false)
+		throws(
+			() => Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 0, false)),
+			/--allow-shrink/,
+		)
+		throws(
+			() => Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 99, false)),
+			/100 rows with 99/,
+		)
+		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 0, true))
+		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 100, false))
+		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 101, false))
+		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", null, 0, false))
 	})
 })

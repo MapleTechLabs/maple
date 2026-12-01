@@ -123,7 +123,10 @@ export const isSourcePaused = (db: MapleDb, sourceId: SourceId | null, now: numb
 				)
 				.pipe(Effect.map(([source]) => source !== undefined && isPausedAt(source, now)))
 
-/** What one poll tick found, written onto the integration's source for its health. */
+/**
+ * What one poll tick found, written onto the integration's source for its health. `resources` is
+ * undefined when the tick did not count them, as most pollers forward a count they may lack.
+ */
 export type PollOutcome =
 	| { readonly _tag: "Ok"; readonly resources?: SourceResourceCount | undefined }
 	| {

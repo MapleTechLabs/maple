@@ -68,10 +68,11 @@ const loadExplorer = (model: Model, context: PageContext, mode: RequestMode): Re
 	liftExplorer(model, LogsExplorer.load(model.explorer, explorerInput(model, context), mode), context)
 
 export const init = (route: { readonly search: Search }, context: PageContext): Return => {
+	const searchText = route.search.search
 	const explorer = LogsExplorer.init({
 		id: "logs",
 		logPagePath: LOG_PAGE_PATH,
-		searchText: route.search.search,
+		...(searchText !== undefined && { searchText }),
 	})
 	const model: Model = {
 		search: route.search,

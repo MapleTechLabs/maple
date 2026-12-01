@@ -1,8 +1,9 @@
 {
-	"include": ["src/**/*.ts", "test/**/*.ts"],
+	"include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
 		"noImplicitOverride": true,
 		"target": "ES2022",
 		"module": "ESNext",

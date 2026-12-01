@@ -12,12 +12,12 @@ import { Array as Arr, String as Str } from "effect"
 // `ErrorSection`: the error banner, its highlighted body that copies itself, the "Copy as
 // prompt" control and the Show more toggle.
 
-const COLLAPSED_LINES = 3
-const LINE_HEIGHT = 1.625
+export const COLLAPSED_LINES = 3
+export const LINE_HEIGHT = 1.625
 /** Past this the body is one text node: tokenizing builds a VNode per token. */
-const TOKENIZE_MAX_CHARS = 50_000
+export const TOKENIZE_MAX_CHARS = 50_000
 
-const parsedErrorBody = memoizeByText(parseErrorBody)
+export const parsedErrorBody = memoizeByText(parseErrorBody)
 
 export type ErrorSectionOptions<M> = Readonly<{
 	message: string

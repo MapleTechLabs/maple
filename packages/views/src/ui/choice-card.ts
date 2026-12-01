@@ -5,13 +5,13 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 // (the onboarding and connect pickers). The card owns frame, hover, checked tint and focus ring;
 // `className` owns its layout (direction, gap, padding).
 
-const FRAME =
+export const FRAME =
 	"flex h-full rounded-md border peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-background peer-disabled:opacity-64"
 
-const UNCHECKED =
+export const UNCHECKED =
 	"border-border group-hover:border-border-strong group-active:border-border-strong group-hover:bg-surface-sunken group-active:bg-surface-sunken"
 
-const CHECKED = "border-primary-a4 bg-primary-a1"
+export const CHECKED = "border-primary-a4 bg-primary-a1"
 
 const CHECK_BOX = "flex size-4 shrink-0 items-center justify-center rounded-sm border"
 
@@ -34,9 +34,9 @@ export const choiceCheckClass = (isChecked: boolean, drawn = false, className?: 
 export type ChoiceCardOptions<M> = Readonly<{
 	type: "radio" | "checkbox"
 	/** The radio group's `name`. */
-	name?: string
+	name?: string | undefined
 	isChecked: boolean
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	/** The hidden input's `aria-label`. */
 	label: string
 	onChange: M

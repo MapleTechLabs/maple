@@ -2,6 +2,7 @@
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
 		"noImplicitOverride": true,
 		// apps/api's exact lib list: this program reaches its graph through
 		// alerting's ticks. workers-types alone lacks DOM-only members that code
@@ -65,5 +66,10 @@
 		}
 	},
 	// The status Worker's font module declaration; imports alone never pull a .d.ts in.
-	"include": ["alchemy.run.ts", "apps/*/alchemy.run.ts", "apps/status/src/og-fonts.d.ts", "test/alchemy/**/*.ts"]
+	"include": [
+		"alchemy.run.ts",
+		"apps/*/alchemy.run.ts",
+		"apps/status/src/og-fonts.d.ts",
+		"test/alchemy/**/*.ts"
+	]
 }

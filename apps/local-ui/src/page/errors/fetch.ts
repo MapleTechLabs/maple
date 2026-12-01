@@ -6,14 +6,14 @@ import { localParams, queryFirstRow, queryRows } from "../../data/local-query"
 // The Errors page's queries.
 
 export interface ErrorsFilters {
-	readonly service?: string
-	readonly env?: string
-	readonly rootOnly?: boolean
+	readonly service: string | undefined
+	readonly env: string | undefined
+	readonly rootOnly: boolean
 }
 
 const sharedFilters = (filters: ErrorsFilters) => ({
-	services: filters.service ? [filters.service] : undefined,
-	deploymentEnvs: filters.env ? [filters.env] : undefined,
+	...(filters.service && { services: [filters.service] }),
+	...(filters.env && { deploymentEnvs: [filters.env] }),
 })
 
 export const ErrorsSummary = Schema.Struct({

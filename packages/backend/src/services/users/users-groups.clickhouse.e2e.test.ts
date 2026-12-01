@@ -4,6 +4,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { Array as Arr, Schema, String as Str } from "effect"
+import { OrgId } from "@maple/domain/http"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import {
@@ -14,7 +15,7 @@ import {
 } from "../../testing/clickhouse-e2e-support"
 
 const database = uniqueDatabase("maple_users_groups_e2e")
-const ORG_ID = "org_users_groups"
+const ORG_ID = Schema.decodeSync(OrgId)("org_users_groups")
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
@@ -155,7 +156,9 @@ describe.skipIf(!clickhouseE2eEnabled)("users grouped by group", () => {
 	it("counts a user in every group one source saw them in", async () => {
 		const facets = await runJson(CH.compileUnionUnsafe(CH.usersFacetsQuery(scope), params).sql)
 		assert.deepStrictEqual(
-			Arr.sort(pick(facets, "name", "count"), (a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+			Arr.sort(pick(facets, "name", "count"), (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>) =>
+				String(a[0]) < String(b[0]) ? -1 : 1,
+			),
 			[
 				["grp_acme", 3],
 				["grp_alpha", 1],

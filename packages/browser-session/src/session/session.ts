@@ -688,7 +688,11 @@ function takeCounter(
 	const record = readRecord()
 	if (record?.id === sessionId) {
 		const { value, next } = take({ chunkSeq: record.chunkSeq, metaVersion: record.metaVersion })
-		writeRecord({ ...record, chunkSeq: next.chunkSeq, metaVersion: next.metaVersion })
+		writeRecord({
+			...record,
+			chunkSeq: next.chunkSeq,
+			...(next.metaVersion === undefined ? undefined : { metaVersion: next.metaVersion }),
+		})
 		return value
 	}
 	const remembered = recentCounters.get(sessionId)

@@ -63,7 +63,3 @@ export const toLogRecord = (log: LocalLog): LogRecord => ({
 	logAttributes: log.logAttributes,
 	resourceAttributes: log.resourceAttributes,
 })
-
-/** `logKey` of the log a `toLogRecord` came from. */
-export const logRecordKey = (record: LogRecord): string =>
-	`${record.exactTimestamp}|${record.serviceName}|${record.traceId ?? ""}|${record.spanId ?? ""}|${record.recordIdentity ?? ""}`

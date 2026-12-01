@@ -1,10 +1,10 @@
 import { Effect, Option, Schema, Stream, String as Str } from "effect"
-import { Subscription, type Update } from "foldkit"
+import { Subscription } from "foldkit"
 import { readSessionToken } from "../platform/auth-api"
 import type { Resources } from "../platform/resources"
 import * as Shell from "../shell"
 
-export { foldLabShell, labShellView } from "./shell-frame"
+export { foldLabShell, initLabShell, labShellView } from "./shell-frame"
 
 // Shell lab pages render inside the real shell: the same Shell Submodel the
 // app root keeps, booted for the session's org, with the frame around the page and its overlays.
@@ -46,17 +46,6 @@ export const labShellFlags: Effect.Effect<LabShellFlags> = Effect.all({
 		Option.match(maybeToken, { onNone: () => Effect.succeedNone, onSome: orgOfToken }),
 	),
 })
-
-/** The shell, booted for the token's org: the sidebar's requests go out with the page. */
-export const initLabShell = (
-	flags: LabShellFlags,
-): Update.ReturnWithOutMessage<Shell.Model, Shell.Message, Shell.OutMessage, Resources> => {
-	const shell = Shell.init(flags.shell)
-	return Option.match(flags.maybeOrgId, {
-		onNone: () => ({ model: shell }),
-		onSome: (orgId) => Shell.enter(orgId)(shell),
-	})
-}
 
 /** The root's shell Subscriptions: the viewport query, the sidebar shortcut and the Pinned group's shape. */
 export const labShellSubscriptions = <Model extends { readonly shell: Shell.Model }, Message>(

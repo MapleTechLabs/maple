@@ -20,7 +20,7 @@ export type IconButtonOptions<Message> = Readonly<{
 		| "link"
 	/** `pill` for a round button floating over media or a canvas. */
 	shape?: "default" | "pill"
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	className?: string
 	/** Base UI's `useId` on the tooltip trigger (`base-ui-_r_N_`). */
 	triggerId?: string

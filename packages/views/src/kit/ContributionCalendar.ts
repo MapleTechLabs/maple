@@ -1,0 +1,137 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { Array as Arr } from "effect"
+import {
+	type ContributionDay as FoldkitContributionDay,
+	contributionCellClass,
+	contributionLayout,
+	GAP_PX,
+	LEVEL_COLOR,
+	WEEKDAYS,
+} from "../ui/contribution-calendar"
+import { HStack, VStack } from "./Stack"
+import { styleText } from "./style-text"
+import { type TriggerAttributes, tooltipTrigger } from "./TooltipTrigger"
+import { Typography } from "./Typography"
+
+// `ContributionCalendar` (Effect UI): a year of daily activity as a heatmap grid, one cell per
+// day and a column per week, as `../ui/contribution-calendar` draws it.
+
+export { type ContributionLevel, contributionLevel } from "../ui/contribution-calendar"
+
+export type ContributionDay = Omit<FoldkitContributionDay, "attributes"> &
+	Readonly<{
+		/** The caller's own trigger on the cell (a hover card); the cell then has no native tooltip. */
+		attrs?: TriggerAttributes | undefined
+	}>
+
+export type ContributionCalendarOptions<M> = Readonly<{
+	/** Every day of the range, in order. */
+	days: ReadonlyArray<ContributionDay>
+	ariaLabel: string
+	/** Left of the legend: a summary line. */
+	summary?: View.Content<M> | string | undefined
+	/** A fixed square size in px for a short range; without it the weeks stretch to the full width. */
+	cellSize?: number | undefined
+	className?: string | undefined
+}>
+
+const at = (column: number, row: number) =>
+	styleText({ "grid-column-start": String(column + 2), "grid-row-start": String(row + 2) })
+
+/** The calendar: month labels above, weekday labels beside, a Less/More legend below. */
+export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalendarOptions<M>) => {
+	const { lead, weeks, months } = contributionLayout(options.days)
+	const size = options.cellSize
+	const cellClass = contributionCellClass(size)
+	const cell = (entry: ContributionDay, index: number) => {
+		const attributes = {
+			"aria-label": entry.label,
+			// A caller with its own trigger (a hover card) gets no native tooltip on top.
+			...(entry.tooltip !== undefined
+				? // Days sit 4px apart: the open tooltip moves from day to day instead of closing.
+					tooltipTrigger(entry.tooltip.content, { ...entry.tooltip, isGrouped: true })
+				: entry.attrs === undefined
+					? { title: entry.label }
+					: {}),
+			"data-level": String(entry.level),
+			"data-selected": entry.isSelected === true ? "" : undefined,
+			class: cn(cellClass, entry.href !== undefined && "block"),
+			style: styleText({
+				"grid-column-start": String(Math.floor((lead + index) / 7) + 2),
+				"grid-row-start": String(((lead + index) % 7) + 2),
+				"background-color": LEVEL_COLOR[entry.level],
+			}),
+			...entry.attrs,
+		}
+		return entry.href === undefined
+			? h.div.key(entry.day).attr("role", "gridcell").attrs(attributes)
+			: h.a
+					.key(entry.day)
+					.attr("role", "gridcell")
+					.attrs({ ...attributes, href: entry.href })
+	}
+	return VStack(h, {
+		gap: "3",
+		className: cn(size === undefined ? "w-full" : "w-fit max-w-full", options.className),
+	}).children(
+		// Padded by a day's outline reach (offset 1 + width 2), so the scroller does not clip it.
+		h.div.class("-m-1 overflow-x-auto p-1").children(
+			// One grid: weekday labels in the first column, a month strip in the first row.
+			h.div
+				.attrs({
+					class: size === undefined ? "grid min-w-[44rem]" : "inline-grid",
+					role: "grid",
+					"aria-label": options.ariaLabel,
+					style: styleText({
+						"grid-template-columns": `auto repeat(${weeks}, ${size === undefined ? "minmax(0, 1fr)" : `${size}px`})`,
+						...(size !== undefined && { "grid-template-rows": `auto repeat(7, ${size}px)` }),
+						gap: `${GAP_PX}px`,
+					}),
+				})
+				.children(
+					Arr.map(months, (month) =>
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							className: "whitespace-nowrap pb-1 leading-none",
+						})
+							.key(`month-${month.key}`)
+							.attrs({ "aria-hidden": "true", style: at(month.column, -1) })
+							.children(month.label),
+					),
+					Arr.map(WEEKDAYS, (label, row) =>
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							className: "self-center pr-2 leading-none",
+						})
+							.key(`weekday-${row}`)
+							.attrs({ "aria-hidden": "true", style: at(-1, row) })
+							.children(label),
+					),
+					Arr.map(options.days, cell),
+				),
+		),
+		HStack(h, { gap: "4", justify: "between", wrap: true }).children(
+			options.summary === undefined
+				? h.span
+				: Typography(h, { size: "xs", tone: "muted" }).children(options.summary),
+			HStack(h, { gap: "1" })
+				.attr("aria-hidden", "true")
+				.children(
+					Typography(h, { size: "xs", tone: "muted", className: "mr-1" }).children("Less"),
+					Arr.map([0, 1, 2, 3, 4] as const, (level) =>
+						h.div.key(`legend-${level}`).attrs({
+							class: "size-3 rounded-cell",
+							style: styleText({ "background-color": LEVEL_COLOR[level] }),
+						}),
+					),
+					Typography(h, { size: "xs", tone: "muted", className: "ml-1" }).children("More"),
+				),
+		),
+	)
+}

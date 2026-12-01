@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Order, Struct } from "effect"
 import { toCostRows, type UsageItem } from "./normalize"
 
 const WINDOW = { startDay: "2026-11-01", endDay: "2026-11-03" }
@@ -144,12 +144,9 @@ describe("toCostRows", () => {
 				unitType: "UserMonths",
 				repositoryName: null,
 			}),
-			item({
-				product: "copilot",
-				sku: "Copilot Business",
-				unitType: "UserMonths",
-				repositoryName: undefined,
-			}),
+			Struct.omit(item({ product: "copilot", sku: "Copilot Business", unitType: "UserMonths" }), [
+				"repositoryName",
+			]),
 		])
 		assert.deepStrictEqual(
 			Arr.map(rows, (row) => [row.cloudService, row.resourceId, row.resourceType, row.billedCost]),

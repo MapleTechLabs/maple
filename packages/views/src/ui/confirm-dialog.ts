@@ -22,7 +22,7 @@ export type ConfirmDialogOptions<M> = Readonly<{
 	/** Rich copy (a highlighted name) as children. */
 	description?: string | ReadonlyArray<Html | string>
 	/** Content between the header and the footer (`children`). */
-	children?: ReadonlyArray<Html | string>
+	children?: ReadonlyArray<Html | string> | undefined
 	confirmLabel: string
 	/** `false` drops the warning media block. */
 	hasIcon?: boolean

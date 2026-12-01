@@ -121,7 +121,9 @@ const randomWorld = (org: string, exporters: Exporters): ReadonlyArray<Exponenti
 			recordExtrema: exporters.recordExtrema,
 			maxScale: exporters.maxScale(i),
 			maxSize: exporters.maxSize,
-			restartsAtMs: exporters.restartsAtMs?.(i),
+			...(exporters.restartsAtMs === undefined
+				? undefined
+				: { restartsAtMs: exporters.restartsAtMs(i) }),
 			intervalMs: rng.pick([10, 15, 30, 60]) * SECOND_MS,
 			firstTickMs: 0,
 			lastTickMs: 30 * MINUTE_MS,

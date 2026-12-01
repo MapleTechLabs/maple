@@ -5,7 +5,7 @@ import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/htt
 import { IsoDateTimeString } from "@maple/domain/http"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
 import { formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
-import { Option, Result, Array as Arr, String as Str } from "effect"
+import { Option, Result, Struct, Array as Arr, String as Str } from "effect"
 import { AsyncData, Command } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
@@ -394,9 +394,8 @@ const withRows = (model: Model, context: PageContext, orgId: string, patch: Part
 
 /** The checks panel is keyed by window and status filter: either change starts it over. */
 const resetChecksPanel = (model: Model): Model => ({
-	...model,
+	...Struct.omit(model, ["nextCursorOverride"]),
 	extraChecks: [],
-	nextCursorOverride: undefined,
 	isLoadingMoreChecks: false,
 	checksGeneration: model.checksGeneration + 1,
 })

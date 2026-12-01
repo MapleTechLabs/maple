@@ -47,7 +47,7 @@ const job = makeJob()
 const makeBatch = (body: unknown) => {
 	let acknowledged = false
 	let retried = false
-	const message = {
+	const message: Message = {
 		id: "message_1",
 		timestamp: new Date(1_000),
 		body,
@@ -63,9 +63,10 @@ const makeBatch = (body: unknown) => {
 		batch: {
 			queue: "maple-planetscale-webhooks-local",
 			messages: [message],
+			metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
 			ackAll: () => undefined,
 			retryAll: () => undefined,
-		} as MessageBatch,
+		} satisfies MessageBatch,
 		acknowledged: () => acknowledged,
 		retried: () => retried,
 	}

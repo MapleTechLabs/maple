@@ -275,8 +275,10 @@ const applyToTraces = (request: TraceRequest, run: Run) => {
 				const { record } = output
 				kept.push(record)
 				span.attributes = fromMap(record.attributes, span.attributes)
-				if (span.status !== undefined && record.statusMessage !== span.status.message)
-					span.status.message = record.statusMessage
+				if (span.status !== undefined && record.statusMessage !== span.status.message) {
+					if (record.statusMessage === undefined) delete span.status.message
+					else span.status.message = record.statusMessage
+				}
 				Arr.forEach(record.events ?? [], (event, index) => {
 					const original = span.events?.[index]
 					if (original !== undefined)
@@ -312,7 +314,7 @@ const writeLog = (
 	// A rule that changed the record's own `event.name` redacts `eventName` too, so eventing never
 	// keeps the raw name; untouched, `eventName` stays as sent.
 	const isRuled = lifted || ruledName !== sentName
-	if (ruledName === undefined) log.eventName = undefined
+	if (ruledName === undefined) delete log.eventName
 	else if (isRuled && typeof ruledName === "string") log.eventName = ruledName
 	log.attributes = fromMap(lifted ? rest : attributes, log.attributes)
 }
@@ -341,8 +343,14 @@ const applyToLogs = (request: LogsRequest, run: Run) => {
 				writeLog(log, record.attributes, named !== null, attributes["event.name"])
 				if (record.body !== undefined && record.body !== body) log.body = fromValue(record.body)
 				// Parse rules can set severity and time.
-				if (record.severityNumber !== log.severityNumber) log.severityNumber = record.severityNumber
-				if (record.severityText !== log.severityText) log.severityText = record.severityText
+				if (record.severityNumber !== log.severityNumber) {
+					if (record.severityNumber === undefined) delete log.severityNumber
+					else log.severityNumber = record.severityNumber
+				}
+				if (record.severityText !== log.severityText) {
+					if (record.severityText === undefined) delete log.severityText
+					else log.severityText = record.severityText
+				}
 				if (record.timeUnixNano !== undefined) log.timeUnixNano = String(record.timeUnixNano)
 				return true
 			})

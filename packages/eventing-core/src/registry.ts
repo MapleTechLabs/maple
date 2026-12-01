@@ -257,8 +257,8 @@ export class CompiledProjectionRegistry {
 						projectorVersion: projection.projector.version,
 						outputType: projection.projector.outputType,
 						dataSchema: projection.projector.dataSchema,
-						subject: projected.subject,
-						time: projected.time,
+						...(projected.subject === undefined ? undefined : { subject: projected.subject }),
+						...(projected.time === undefined ? undefined : { time: projected.time }),
 						data: projection.projector.decodeOutput(projected.data),
 					})
 				}).pipe(Result.flatMap((result) => result))

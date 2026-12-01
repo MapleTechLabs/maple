@@ -130,7 +130,7 @@ export const investigateBar = <M>(
 		onSubmit: M
 		isBusy: boolean
 		isAccent?: boolean
-		placeholder?: string
+		placeholder?: string | undefined
 	}>,
 ): Html =>
 	h.form(

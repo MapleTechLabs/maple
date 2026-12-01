@@ -14,7 +14,8 @@ const tenant = { orgId: "org_test" } as TenantContext
 
 const makeStub = (
 	rows: ReadonlyArray<Record<string, unknown>>,
-	captured?: { sql?: string; profile?: string; context?: string },
+	// Records what the call passed, undefined included.
+	captured?: { sql?: string; profile?: string | undefined; context?: string | undefined },
 ): WarehouseQueryServiceApi =>
 	makeWarehouseServiceStub({
 		rawSqlQuery: (_t, sql, options) => {

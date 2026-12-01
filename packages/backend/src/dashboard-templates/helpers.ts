@@ -181,7 +181,7 @@ export function metricsTimeseries(opts: {
 			groupBy: opts.groupBy ?? [],
 			metricName: opts.metricName,
 			metricType: opts.metricType,
-			isMonotonic: opts.isMonotonic,
+			...(opts.isMonotonic === undefined ? undefined : { isMonotonic: opts.isMonotonic }),
 		}),
 	])
 }

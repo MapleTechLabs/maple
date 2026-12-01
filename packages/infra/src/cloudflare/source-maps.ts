@@ -15,7 +15,9 @@ export const SourceMapsBucket = Cloudflare.R2.Bucket(
 	"source-maps",
 	stageProps<Cloudflare.R2.BucketProps>("source-maps", (name, { region }) => ({
 		name,
-		jurisdiction: REGION_INFRA[region].storageJurisdiction,
+		...(REGION_INFRA[region].storageJurisdiction === undefined
+			? undefined
+			: { jurisdiction: REGION_INFRA[region].storageJurisdiction }),
 	})),
 	// Customer uploads: `retain` never physically deletes a replaced generation.
 ).pipe(RemovalPolicy.retain())

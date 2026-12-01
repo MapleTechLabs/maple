@@ -30,10 +30,11 @@ const monitorsKey = (context: PageContext) =>
 export const chain = (model: Model, ...steps: ReadonlyArray<(model: Model) => Return>): Return =>
 	Arr.reduce<(model: Model) => Return, Return>(steps, { model }, (previous, step) => {
 		const next = step(previous.model)
+		const outMessage = next.outMessage ?? previous.outMessage
 		return {
 			model: next.model,
 			commands: [...(previous.commands ?? []), ...(next.commands ?? [])],
-			outMessage: next.outMessage ?? previous.outMessage,
+			...(outMessage !== undefined && { outMessage }),
 		}
 	})
 

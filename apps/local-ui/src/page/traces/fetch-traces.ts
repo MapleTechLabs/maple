@@ -3,7 +3,8 @@ import type { TimeBounds } from "../../lib/time"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
 import { type DateTime, Effect, Array as Arr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
-import type { TraceFilters } from "./filters"
+import { facetOpts } from "./fetch-facets"
+import { durationBoundsOf, spanMatchOf, type TraceFilters } from "./filters"
 import type { TraceRow } from "./model"
 
 // The traces list: keyset-paged on (root timestamp, TraceId).
@@ -31,17 +32,15 @@ const rootScopedPage = (
 	const compiled = CH.compile(
 		CH.traceListQuery({
 			limit: PAGE_SIZE,
-			cursor,
-			serviceName: filters.service,
-			spanName: filters.span ?? filters.search,
-			matchModes: !filters.span && filters.search ? { spanName: "contains" } : undefined,
+			...(cursor !== undefined && { cursor }),
+			...(filters.service !== undefined && { serviceName: filters.service }),
+			...spanMatchOf(filters),
 			// `errorsOnly: false` means "only non-errored" in the engine; off means "no filter".
-			errorsOnly: filters.errorsOnly || undefined,
-			environments: filters.env ? [filters.env] : undefined,
-			namespaces: filters.ns ? [filters.ns] : undefined,
-			minDurationMs: filters.minDurationMs,
-			maxDurationMs: filters.maxDurationMs,
-			attributeFilters: attributeFilters.length > 0 ? attributeFilters : undefined,
+			...(filters.errorsOnly && { errorsOnly: true }),
+			...(filters.env && { environments: [filters.env] }),
+			...(filters.ns && { namespaces: [filters.ns] }),
+			...durationBoundsOf(filters),
+			...(attributeFilters.length > 0 && { attributeFilters }),
 		}),
 		localParams(bounds),
 	)
@@ -81,17 +80,8 @@ const spanScopedPage = (
 			CH.compile(
 				CH.traceSummariesQuery({
 					limit: PAGE_SIZE,
-					cursor,
-					serviceName: filters.service,
-					spanName: filters.span ?? filters.search,
-					matchModes: !filters.span && filters.search ? { spanName: "contains" } : undefined,
-					hasError: filters.errorsOnly || undefined,
-					httpMethod: filters.method,
-					httpStatusCode: filters.status,
-					deploymentEnv: filters.env,
-					namespace: filters.ns,
-					minDurationMs: filters.minDurationMs,
-					maxDurationMs: filters.maxDurationMs,
+					...(cursor !== undefined && { cursor }),
+					...facetOpts(filters),
 				}),
 				params,
 			),

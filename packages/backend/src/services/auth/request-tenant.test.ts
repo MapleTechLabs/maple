@@ -74,7 +74,7 @@ describe("provideRequestTenant", () => {
 				const detached = yield* Effect.forkDetach(readScope)
 				return [yield* Fiber.join(child), yield* Fiber.join(detached)]
 			}).pipe(provideRequestTenant(tenant([Policy.SCOPED_READ], ["checkout"])))
-			const checkout = { _tag: "Namespaces", namespaces: ["checkout"] }
+			const checkout = { _tag: "Namespaces" as const, namespaces: ["checkout"] }
 			assert.deepStrictEqual(forked, [checkout, checkout])
 		}),
 	)

@@ -5,7 +5,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { icon, type IconName } from "@maple/views/ui/icon"
 import { manifestGlyph } from "@maple/views/ui/manifest-glyph"
 import { PROVIDERS as REGISTRY } from "../../kit/providers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Struct } from "effect"
 import { hstack } from "@maple/views/ui/stack"
 
 const BRANDFETCH_CLIENT_ID = "1id0IQ-4i8Z46-n-DfQ"
@@ -189,11 +189,10 @@ const CHAT_PROVIDERS: ReadonlyMap<string, DestinationProvider> = new Map(
 					[
 						manifest.id,
 						{
-							...CHAT,
+							...Struct.omit(CHAT, ["fallbackIcon"]),
 							label: manifest.name,
 							accent: manifest.accent,
 							accentBg: `color-mix(in srgb, ${manifest.accent} 18%, transparent)`,
-							fallbackIcon: undefined,
 							fallbackGlyph: manifest.icon,
 						},
 					] as const,
@@ -236,8 +235,8 @@ export const destinationTypesFor = (isDiscordLinked: boolean): ReadonlyArray<Ale
 
 export type ProviderLogoOptions<M> = Readonly<{
 	type: AlertDestinationType
-	/** For a `chat` destination, the connector whose mark to draw. */
-	chatConnector?: string
+	/** For a `chat` destination, the connector whose mark to draw; forwarded from a maybe-chat row. */
+	chatConnector?: string | undefined
 	size?: number
 	className?: string
 	isBare?: boolean

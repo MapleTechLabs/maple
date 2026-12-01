@@ -7,7 +7,12 @@
 	"ignoreDependencies": ["@effect/language-service"],
 	"workspaces": {
 		".": {
-			"entry": ["alchemy.run.ts", "scripts/**/*.ts", "scripts/oxlint-plugins/*.mjs"],
+			"entry": [
+				"alchemy.run.ts",
+				"scripts/**/*.ts",
+				"scripts/oxlint-plugins/*.mjs",
+				"scripts/**/vitest.config.mts"
+			],
 			"ignoreBinaries": ["tb", "pscale", "infisical"],
 			// pg: alchemy's optional peer, dynamic-imported when the deploy applies migrations.
 			// everystate: scripts/tla-check.ts runs its bin by path.

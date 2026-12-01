@@ -152,7 +152,7 @@ const FAITHFULNESS_SCORES: ReadonlyArray<AiEvaluationScore> = [
 ]
 
 export const FAITHFULNESS_DETAIL: EvaluatorDetail = {
-	summary: EVALUATORS[1],
+	...(EVALUATORS[1] !== undefined && { summary: EVALUATORS[1] }),
 	series: FAITHFULNESS_SERIES,
 	breakdown: FAITHFULNESS_BREAKDOWN,
 	scores: FAITHFULNESS_SCORES,

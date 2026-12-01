@@ -79,9 +79,10 @@ type Tile = Readonly<{
 	dot?: Tone
 	value: string
 	unit?: string
-	valueClassName?: string
+	/** A tone class when the figure is out of bounds, else undefined. */
+	valueClassName?: string | undefined
 	aside: string
-	asideClassName?: string
+	asideClassName?: string | undefined
 	values: ReadonlyArray<number>
 	token: string
 }>

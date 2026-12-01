@@ -34,7 +34,8 @@ const ROWS: SpanHierarchyRow[] = [
 			spanId: `svc${i}`,
 			parentSpanId: "root",
 			spanName: `stage-${i} handler`,
-			serviceName: ["checkout-api", "payments", "inventory", "search", "mailer", "edge"][i],
+			serviceName:
+				["checkout-api", "payments", "inventory", "search", "mailer", "edge"][i] ?? "checkout-api",
 			spanKind: "Internal",
 			startTime: at(20 + i * 300),
 			durationMs: 260,

@@ -12,15 +12,15 @@ export interface Node3D {
 	namespace: string
 	platform: ServicePlatform
 	/** OTel `process.runtime.name`, shared with the 2D map. */
-	runtime?: string
+	runtime?: string | undefined
 	/** Requests per second handled by the node. */
 	throughput: number
 	errorRate: number
-	hasSampling?: boolean
-	dimmed?: boolean
-	p95LatencyMs?: number
+	hasSampling?: boolean | undefined
+	dimmed?: boolean | undefined
+	p95LatencyMs?: number | undefined
 	/** `db.system` / messaging system, for database and queue nodes. */
-	system?: string
+	system?: string | undefined
 }
 
 export interface Edge3D {
@@ -28,12 +28,12 @@ export interface Edge3D {
 	target: string
 	callsPerSecond: number
 	errorRate: number
-	hasSampling?: boolean
-	dimmed?: boolean
+	hasSampling?: boolean | undefined
+	dimmed?: boolean | undefined
 	avgLatencyMs: number
-	maxLatencyMs?: number
-	relation?: "hyperdrive-origin"
-	p95LatencyMs?: number
+	maxLatencyMs?: number | undefined
+	relation?: "hyperdrive-origin" | undefined
+	p95LatencyMs?: number | undefined
 }
 
 export interface Topology3D {

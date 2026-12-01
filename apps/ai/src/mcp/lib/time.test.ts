@@ -138,7 +138,7 @@ describe("resolveWindow", () => {
 			end === undefined ? undefined : bound(end),
 			{
 				defaultHours: 6,
-				maxHours,
+				...(maxHours === undefined ? undefined : { maxHours }),
 				tool: "search_logs",
 			},
 			NOW,

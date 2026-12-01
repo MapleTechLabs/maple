@@ -63,8 +63,8 @@ export type SignalEmptyStateOptions<M> = Readonly<{
 	setupDocs?: DocsPage
 	isFiltered?: boolean
 	/** The Message the "Clear filters" button sends. */
-	onClearFilters?: M
-	onWidenRange?: M
+	onClearFilters?: M | undefined
+	onWidenRange?: M | undefined
 	/** Page detail under the description (Traces' excluded-values hint); `null` renders nothing. */
 	detail?: Html | null
 	className?: string

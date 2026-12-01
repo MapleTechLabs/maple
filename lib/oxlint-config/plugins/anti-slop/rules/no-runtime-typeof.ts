@@ -62,11 +62,12 @@ function resolveVariable(
 	return null;
 }
 
-function containsUnknownOrAny(type: ESTree.TSType | null | undefined): boolean {
+function containsUnknownOrAny(type: ESTree.TSTupleElement | null | undefined): boolean {
 	if (type === null || type === undefined) return false;
 	if (type.type === "TSUnknownKeyword" || type.type === "TSAnyKeyword") return true;
 	switch (type.type) {
 		case "TSArrayType":
+			return containsUnknownOrAny(type.elementType);
 		case "TSOptionalType":
 		case "TSParenthesizedType":
 		case "TSRestType":

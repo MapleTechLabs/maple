@@ -28,7 +28,7 @@ const idsOf = (control: string, hasDescription = false): Field.FieldIds => ({
 	control,
 	label: `${control}-label`,
 	error: `${control}-error`,
-	description: hasDescription ? `${control}-description` : undefined,
+	...(hasDescription && { description: `${control}-description` }),
 })
 
 export const textField = (
@@ -40,11 +40,12 @@ export const textField = (
 		label: string
 		placeholder: string
 		type?: "password" | "number"
-		description?: string
-		error?: string
+		/** Each of these is computed by the caller, undefined when it has none. */
+		description?: string | undefined
+		error?: string | undefined
 		extra?: ReadonlyArray<ReturnType<H["Attribute"]>>
 		/** At the label's end: a "Where to find this" link. */
-		aside?: Html
+		aside?: Html | undefined
 	}>,
 ): Html => {
 	const fieldModel = model.prometheusCard.form[options.field]

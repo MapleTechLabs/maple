@@ -926,7 +926,7 @@ describeWithChdb("product event funnels over example products", () => {
 			steps: [ev("cart"), ev("address"), ev("pay")],
 			keyBy: "user",
 			windowSeconds: 3_600,
-			exclusions,
+			...(exclusions === undefined ? undefined : { exclusions }),
 		})
 		// `clean` goes straight through; `left` opens support between address and pay;
 		// `early` opens it between cart and address and then finishes.
@@ -962,7 +962,7 @@ describeWithChdb("product event funnels over example products", () => {
 			steps: [ev("cart"), ev("address"), ev("pay")],
 			keyBy: "user",
 			windowSeconds: 3_600,
-			exclusions,
+			...(exclusions === undefined ? undefined : { exclusions }),
 		})
 		expect(counts(BOUNDS, funnel(undefined))).toEqual([4, 4, 4])
 		// No return to the cart before paying. `back` returns before the address and its second
@@ -1003,7 +1003,12 @@ describeWithChdb("product event funnels over example products", () => {
 
 	test("rejects an exclusion that is not between two steps, and details with any", () => {
 		const built = (exclusions: Opts["exclusions"], steps = [ev("cart"), ev("pay")]) =>
-			CH.productEventsFunnelQuery({ steps, keyBy: "user", windowSeconds: 60, exclusions })
+			CH.productEventsFunnelQuery({
+				steps,
+				keyBy: "user",
+				windowSeconds: 60,
+				...(exclusions === undefined ? undefined : { exclusions }),
+			})
 		expect(Result.isFailure(built([excluding("x", 2, 2)]))).toBe(true)
 		expect(Result.isFailure(built([excluding("x", 1, 3)]))).toBe(true)
 		expect(Result.isFailure(built([excluding("x")], [ev("cart")]))).toBe(true)

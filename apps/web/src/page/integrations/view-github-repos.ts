@@ -131,9 +131,9 @@ const branchContent = (h: H, model: Model, repo: GithubRepoSummary): ReadonlyArr
 								className: branch.name === tracked ? "text-foreground" : "text-transparent",
 							}),
 							title: branch.name,
-							trailing: branch.isDefault
-								? badge(h, { variant: "outline", size: "sm" }, ["default"])
-								: undefined,
+							...(branch.isDefault && {
+								trailing: badge(h, { variant: "outline", size: "sm" }, ["default"]),
+							}),
 						}),
 					),
 		),

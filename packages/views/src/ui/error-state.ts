@@ -116,7 +116,7 @@ const lockTick = <M>(h: HtmlBuilder<M>, size: number): Html =>
 		),
 	])
 
-const INLINE_TINT = {
+export const FAILURE_KIND_TINT = {
 	outage: "bg-severity-error-a2 text-severity-error",
 	fixable: "bg-severity-warn-a2 text-severity-warn",
 	access: "bg-muted text-muted-foreground",
@@ -159,7 +159,7 @@ const kindChip = <M>(h: HtmlBuilder<M>, kind: FailureKind, isRow: boolean): Html
 				cn(
 					"flex shrink-0 items-center justify-center rounded-md",
 					isRow ? "size-7" : "size-5",
-					INLINE_TINT[kind],
+					FAILURE_KIND_TINT[kind],
 				),
 			),
 			h.AriaHidden(true),
@@ -182,66 +182,69 @@ const AutoRetryMessage = defineMessageUnion({ ElapsedAutoRetry: {} })
 /** One backoff per page and retry Message, shared by every mount that retries the same thing. */
 const budgets = new Map<string, RetryBudget>()
 
-/** Network auto-retry: jittered backoff probes, plus the `online` and visibility events. */
+/** Jittered backoff probes, plus the `online` and visibility events; `probe` is each one's value. */
+export const networkAutoRetryProbes = <A>(retryKey: string, probe: () => A): Stream.Stream<A> =>
+	Stream.callback<A>((queue) =>
+		Effect.acquireRelease(
+			Effect.flatMap(Effect.all([Clock.currentTimeMillis, Random.next]), ([now, jitter]) =>
+				Effect.sync(() => {
+					const key = `${location.pathname} ${retryKey}`
+					budgets.forEach((budget, other) => {
+						if (now - budget.touchedAt >= RESUME_WINDOW_MS) budgets.delete(other)
+					})
+					budgets.set(key, resume(budgets.get(key), now, jitter))
+					const state = { timeout: 0 }
+					const offer = () => Queue.offerUnsafe(queue, probe())
+					const schedule = () => {
+						const budget = budgets.get(key)
+						if (budget === undefined || isExhausted(budget)) return
+						state.timeout = window.setTimeout(
+							() => {
+								const due = budgets.get(key)
+								const at = Date.now()
+								if (due !== undefined && at >= due.nextAt) {
+									const isUp = !document.hidden && navigator.onLine !== false
+									budgets.set(
+										key,
+										isUp
+											? // @effect-diagnostics-next-line globalRandom:off -- retry jitter in a DOM timer loop
+												probed(due, at, Math.random())
+											: // @effect-diagnostics-next-line globalRandom:off -- retry jitter in a DOM timer loop
+												postponed(due, at, Math.random()),
+									)
+									if (isUp) offer()
+								}
+								schedule()
+							},
+							Math.max(0, budget.nextAt - Date.now()),
+						)
+					}
+					const onVisibilityChange = () => {
+						if (!document.hidden && navigator.onLine !== false) offer()
+					}
+					window.addEventListener("online", offer)
+					document.addEventListener("visibilitychange", onVisibilityChange)
+					schedule()
+					return () => {
+						window.removeEventListener("online", offer)
+						document.removeEventListener("visibilitychange", onVisibilityChange)
+						window.clearTimeout(state.timeout)
+					}
+				}),
+			),
+			(release) => Effect.sync(release),
+		),
+	)
+
+/** Network auto-retry: the probes as a Foldkit mount. */
 export const MountNetworkAutoRetry = Mount.defineStream("MountNetworkAutoRetry", {
 	args: { retryKey: Schema.String },
 	messages: [AutoRetryMessage.ElapsedAutoRetry],
-	execute: ({ retryKey }) =>
-		Stream.callback<typeof AutoRetryMessage.ElapsedAutoRetry.Type>((queue) =>
-			Effect.acquireRelease(
-				Effect.flatMap(Effect.all([Clock.currentTimeMillis, Random.next]), ([now, jitter]) =>
-					Effect.sync(() => {
-						const key = `${location.pathname} ${retryKey}`
-						budgets.forEach((budget, other) => {
-							if (now - budget.touchedAt >= RESUME_WINDOW_MS) budgets.delete(other)
-						})
-						budgets.set(key, resume(budgets.get(key), now, jitter))
-						const state = { timeout: 0 }
-						const probe = () => Queue.offerUnsafe(queue, AutoRetryMessage.ElapsedAutoRetry())
-						const schedule = () => {
-							const budget = budgets.get(key)
-							if (budget === undefined || isExhausted(budget)) return
-							state.timeout = window.setTimeout(
-								() => {
-									const due = budgets.get(key)
-									const at = Date.now()
-									if (due !== undefined && at >= due.nextAt) {
-										const isUp = !document.hidden && navigator.onLine !== false
-										budgets.set(
-											key,
-											isUp
-												? // @effect-diagnostics-next-line globalRandom:off -- retry jitter in a DOM timer loop
-													probed(due, at, Math.random())
-												: // @effect-diagnostics-next-line globalRandom:off -- retry jitter in a DOM timer loop
-													postponed(due, at, Math.random()),
-										)
-										if (isUp) probe()
-									}
-									schedule()
-								},
-								Math.max(0, budget.nextAt - Date.now()),
-							)
-						}
-						const onVisibilityChange = () => {
-							if (!document.hidden && navigator.onLine !== false) probe()
-						}
-						window.addEventListener("online", probe)
-						document.addEventListener("visibilitychange", onVisibilityChange)
-						schedule()
-						return () => {
-							window.removeEventListener("online", probe)
-							document.removeEventListener("visibilitychange", onVisibilityChange)
-							window.clearTimeout(state.timeout)
-						}
-					}),
-				),
-				(release) => Effect.sync(release),
-			),
-		),
+	execute: ({ retryKey }) => networkAutoRetryProbes(retryKey, () => AutoRetryMessage.ElapsedAutoRetry()),
 })
 
 /** A "retry soon" ending ("Retry in a few seconds.", "Try again or reload.") the retry affordance replaces. */
-const RETRY_SOON_ENDING =
+export const RETRY_SOON_ENDING =
 	/\s*(?:Retry|Try again)(?: in a few seconds| in a moment| shortly| when you're ready| or reload)?(?:, or reload if the problem continues)?\.$/
 
 export { FAILURE_SENTENCE }

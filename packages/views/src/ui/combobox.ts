@@ -253,7 +253,7 @@ export const MountCombobox = Mount.defineStream("MountCombobox", {
 type PressedOutside = Extract<Message, { _tag: "PressedOutside" }>
 
 /** Base UI keeps focus in the input while the list is pressed, so typing, Enter and Escape go on working. */
-const pressesKeepFocus = (root: Element): Stream.Stream<never> =>
+export const pressesKeepFocus = (root: Element): Stream.Stream<never> =>
 	Stream.callback<never>(() => keepFocusOnPress(root).pipe(Effect.andThen(Effect.never)))
 
 /** Focus moved (Tab) to something outside the field and its list: the list closes, as on a press outside. */
@@ -278,11 +278,11 @@ export const focusLeaves = (
 	)
 
 /** Escape typed in the popup's own input stops at the portal, short of an enclosing dialog or page. */
-const escapeContainedIn = (root: Element): Stream.Stream<never> =>
+export const escapeContainedIn = (root: Element): Stream.Stream<never> =>
 	Stream.callback<never>(() => containEscape(root).pipe(Effect.andThen(Effect.never)))
 
 /** While the list is open, Escape in the input closes it and stops short of an enclosing dialog. */
-const escapeContained = (anchorSelector: string): Stream.Stream<never> =>
+export const escapeContained = (anchorSelector: string): Stream.Stream<never> =>
 	Stream.callback<never>(() =>
 		Option.match(Option.fromNullishOr(document.querySelector(anchorSelector)), {
 			onNone: () => Effect.never,

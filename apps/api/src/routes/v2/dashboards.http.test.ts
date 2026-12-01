@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -12,7 +13,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	DashboardNotFoundError,
@@ -198,9 +199,12 @@ const makeHarness = (viewer?: Policy.Grants) => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const ORG = Schema.decodeSync(OrgId)("org_dashboard_e2e")
 	const USER = Schema.decodeSync(UserId)("user_dashboard_e2e")
@@ -217,7 +221,7 @@ const makeHarness = (viewer?: Policy.Grants) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "dashboard-test",
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: {
@@ -253,9 +257,9 @@ const makeHarness = (viewer?: Policy.Grants) => {
 					...(token === undefined ? undefined : { authorization: `Bearer ${token}` }),
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -1247,10 +1251,10 @@ describe("v2 dashboard shares", () => {
 		const [shownBoard, shownWidget, shownList] = await reads(reader.secret)
 		expect(shownBoard.body.token).toBe(board.body.token)
 		expect(typeof shownWidget.body.token).toBe("string")
-		expect(Arr.map(shownList.body, (share: { token?: string }) => typeof share.token)).toEqual([
-			"string",
-			"string",
-		])
+		const shownShares = Schema.decodeUnknownSync(
+			Schema.Array(Schema.Struct({ token: Schema.optionalKey(Schema.Unknown) })),
+		)(shownList.body)
+		expect(Arr.map(shownShares, (share) => typeof share.token)).toEqual(["string", "string"])
 
 		await harness.dispose()
 	})
@@ -1752,6 +1756,45 @@ describe("v2 raw SQL widgets", () => {
 			widgets: [rawSqlWidget(SQL)],
 		})
 		expect(added.status).toBe(403)
+		await harness.dispose()
+	})
+
+	it("saves an edit that removes a stored widget the v2 shape now rejects", async () => {
+		const harness = makeHarness()
+		const author = await harness.bootstrapKey(["dashboards:write", ...TELEMETRY])
+		const created = await harness.request(
+			"POST",
+			"/v2/dashboards",
+			author.secret,
+			board([rawSqlWidget(SQL)]),
+		)
+		expect(created.status).toBe(200)
+		// A board saved before the write boundary refused SETTINGS clauses.
+		await executeSql(
+			harness.testDb,
+			"update dashboards set payload_json = replace(payload_json::text, 'Timestamp)', 'Timestamp) SETTINGS max_threads = 1')::jsonb where org_id = $1",
+			["org_dashboard_e2e"],
+		)
+
+		// Everything the request logs: a dropped diff warns, it must not record a rendered 500.
+		const logged: Array<string> = []
+		const capture = (...args: ReadonlyArray<unknown>) => {
+			logged.push(Arr.join(Arr.map(args, String), " "))
+		}
+		const spies = [
+			vi.spyOn(console, "log").mockImplementation(capture),
+			vi.spyOn(console, "warn").mockImplementation(capture),
+			vi.spyOn(console, "error").mockImplementation(capture),
+		]
+		const repaired = await harness.request("PATCH", `/v2/dashboards/${created.body.id}`, author.secret, {
+			widgets: [],
+		})
+		for (const spy of spies) spy.mockRestore()
+		expect(repaired.status).toBe(200)
+		expect(Arr.some(logged, Str.includes("Dashboard audit diff skipped"))).toBe(true)
+		expect(Arr.some(logged, Str.includes("failed the v2 widget schema"))).toBe(false)
+		const read = await harness.request("GET", `/v2/dashboards/${created.body.id}`, author.secret)
+		expect(read.body.widgets).toEqual([])
 		await harness.dispose()
 	})
 

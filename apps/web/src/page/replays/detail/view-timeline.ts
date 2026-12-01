@@ -356,7 +356,9 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary): Html => {
 											httpSpanLabel(h, {
 												spanName: summary.rootSpanName || "trace",
 												spanAttributes: parseAttributes(summary.rootSpanAttributes),
-												spanKind: summary.rootSpanKind,
+												...(summary.rootSpanKind !== undefined && {
+													spanKind: summary.rootSpanKind,
+												}),
 												className: "min-w-0",
 												textClassName: "truncate",
 											}),

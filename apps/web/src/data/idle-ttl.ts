@@ -37,6 +37,8 @@ export const IdleTtl = {
 	commitDetail: 300_000,
 	/** `GET /v2/telemetry_signals`: shared by every page's empty state. */
 	signalPresence: 60_000,
+	/** `GET /v2/instrumentation_recommendations`: the recommendation page and its preload. */
+	recommendations: 30_000,
 	/** Retained queries, such as the open anomaly counts. */
 	retainedQuery: 60_000,
 } as const

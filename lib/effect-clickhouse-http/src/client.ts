@@ -223,11 +223,12 @@ export const make = (
 					const text = yield* errorText(body)
 					return yield* serverError(text, response.status, id, exceptionCode)
 				}
+				const exceptionTag = response.headers["x-clickhouse-exception-tag"]
 				return {
 					queryId: id,
 					rows: decodeRows(
 						body,
-						{ ...info, exceptionTag: response.headers["x-clickhouse-exception-tag"] },
+						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
 						options.limits ?? {},
 					),
 				}

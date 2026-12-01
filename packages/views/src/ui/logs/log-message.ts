@@ -43,14 +43,16 @@ export const logMessageOf: (rawBody: string) => LogMessage = memoizeByText((rawB
 
 const CHARS = new Intl.NumberFormat("en-US")
 
+/** The truncation note's classes, shared with the Effect UI port. */
+export const TRUNCATION_NOTE_CLASS = "my-2 text-3xs text-muted-foreground"
+
+/** The truncation note's sentence, shared with the Effect UI port. */
+export const truncationNoteText = (shown: number, total: number): string =>
+	`Showing the first ${CHARS.format(shown)} of ${CHARS.format(total)} characters. Copy it to get all of it.`
+
 /** Says how much of a capped value a view left out. */
 export const truncationNote = <Message>(h: HtmlBuilder<Message>, shown: number, total: number): Html =>
-	h.p(
-		[h.Class("my-2 text-3xs text-muted-foreground")],
-		[
-			`Showing the first ${CHARS.format(shown)} of ${CHARS.format(total)} characters. Copy it to get all of it.`,
-		],
-	)
+	h.p([h.Class(TRUNCATION_NOTE_CLASS)], [truncationNoteText(shown, total)])
 
 /** Highlighted code in a `pre`, capped at `DISPLAY_MAX_CHARS` with a note saying what was left out. */
 export const cappedCode = <Message>(

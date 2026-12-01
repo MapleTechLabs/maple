@@ -53,7 +53,7 @@ export const itemId = (id: string, index: number): string => `${id}-item-${index
 export const subItemId = (id: string, index: number): string => `${id}-sub-item-${index}`
 export const subPopupId = (id: string): string => `${id}-sub-popup`
 export const subPortalId = (id: string): string => `${id}-sub-portal`
-const itemTooltipId = (id: string): string => `${id}-item-tooltip`
+export const itemTooltipId = (id: string): string => `${id}-item-tooltip`
 export const itemTooltipTriggerId = (id: string, index: number): string => `${id}-item-${index}-tooltip`
 
 /** `<DropdownMenuContent>`'s defaults: below the trigger, start-aligned. */

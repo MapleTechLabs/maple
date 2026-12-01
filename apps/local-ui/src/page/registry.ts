@@ -77,7 +77,7 @@ const lift = <M>(
 ): PageReturn => ({
 	model: result.model,
 	commands: Command.mapMessages(result.commands ?? [], toMessage),
-	outMessage: result.outMessage,
+	...(result.outMessage !== undefined && { outMessage: result.outMessage }),
 })
 
 const toTraces = (message: Traces.Message) => PageMessage.GotTracesMessage({ message })

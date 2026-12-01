@@ -39,7 +39,9 @@ export const tabOf = (search: Search): Tab =>
 	)
 
 /** The session filters every read on the page takes, unset ones left out. */
-export const populationOf = (search: Search): FunnelPopulationFilters =>
+export const populationOf = (
+	search: Search,
+): { readonly [K in keyof FunnelPopulationFilters]?: Exclude<FunnelPopulationFilters[K], undefined> } =>
 	Rec.fromEntries(
 		Arr.flatMap(FUNNEL_POPULATION_FILTER_FIELDS, (field) =>
 			search[field] === undefined ? [] : [[field, search[field]] as const],

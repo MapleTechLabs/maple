@@ -38,7 +38,7 @@ export type BreakdownDimension = Readonly<{
 	viewsLabel?: string
 	countLabel?: string
 	/** A line under the table that leads on from these rows (the referrers' way to the Search tab). */
-	note?: (h: H) => Html
+	note?: ((h: H) => Html) | undefined
 }>
 
 export type BreakdownCard = Readonly<{

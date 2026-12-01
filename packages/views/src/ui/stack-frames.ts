@@ -16,7 +16,7 @@ export type StackFrameRow =
 type Run = Readonly<{ start: number; inApp: boolean; frames: ReadonlyArray<StackFrame> }>
 
 /** The frames as rows, top of stack first: consecutive library frames fold into one row. */
-const stackFrameRows = (frames: ReadonlyArray<StackFrame>): ReadonlyArray<StackFrameRow> => {
+export const stackFrameRows = (frames: ReadonlyArray<StackFrame>): ReadonlyArray<StackFrameRow> => {
 	const none: ReadonlyArray<Run> = []
 	const runs = Arr.reduce(frames, none, (acc, frame, index) =>
 		Option.match(Arr.last(acc), {
@@ -49,7 +49,7 @@ const defaultOpenFrameKey = (frames: ReadonlyArray<StackFrame>): string | null =
 	)
 
 /** Whether a row is open: its default, flipped when its key is in `toggled`. */
-const isStackRowOpen = (
+export const isStackRowOpen = (
 	frames: ReadonlyArray<StackFrame>,
 	toggled: ReadonlyArray<string>,
 	key: string,
@@ -66,9 +66,9 @@ export type StackFrameListOptions<M> = Readonly<{
 	className?: string
 }>
 
-const ROW_CLASS = "w-full min-w-0 px-4 py-1.5 text-left"
-const TOGGLE_CLASS = cn(
-	ROW_CLASS,
+export const STACK_ROW_CLASS = "w-full min-w-0 px-4 py-1.5 text-left"
+export const STACK_TOGGLE_CLASS = cn(
+	STACK_ROW_CLASS,
 	"cursor-pointer outline-none hover:bg-surface-sunken active:bg-surface-sunken focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
 )
 
@@ -77,7 +77,7 @@ const chevron = <M>(h: HtmlBuilder<M>, isOpen: boolean): Html =>
 
 const chevronSpacer = <M>(h: HtmlBuilder<M>): Html => h.span([h.Class("size-3 shrink-0")], [])
 
-const position = (frame: StackFrame): string =>
+export const framePosition = (frame: StackFrame): string =>
 	frame.line === null ? "" : frame.column === null ? `:${frame.line}` : `:${frame.line}:${frame.column}`
 
 /** The frame's function, then where it is: the original source path once a map resolved it. */
@@ -96,7 +96,7 @@ const frameLabel = <M>(h: HtmlBuilder<M>, frame: StackFrame): ReadonlyArray<Html
 	typography(
 		h,
 		{ size: "xs", mono: true, tone: frame.in_app ? "muted" : "subtle", className: "min-w-0 break-all" },
-		[frame.file ?? "unknown location", position(frame)],
+		[frame.file ?? "unknown location", framePosition(frame)],
 	),
 ]
 
@@ -187,7 +187,10 @@ const frameRow = <M>(
 	const id = `${options.idPrefix}-${key}`
 	const context = frame.context
 	if (context === null || !frame.in_app)
-		return h.li([h.Key(key), h.Class(ROW_CLASS)], [labelLine(h, chevronSpacer(h), frameLabel(h, frame))])
+		return h.li(
+			[h.Key(key), h.Class(STACK_ROW_CLASS)],
+			[labelLine(h, chevronSpacer(h), frameLabel(h, frame))],
+		)
 	const isOpen = isStackRowOpen(options.frames, options.toggled, key)
 	return h.li(
 		[h.Key(key)],
@@ -195,7 +198,7 @@ const frameRow = <M>(
 			h.button(
 				[
 					h.Type("button"),
-					h.Class(TOGGLE_CLASS),
+					h.Class(STACK_TOGGLE_CLASS),
 					h.AriaExpanded(isOpen),
 					...(isOpen ? [h.AriaControls(id)] : []),
 					h.OnClick(options.onToggle(key)),
@@ -221,7 +224,7 @@ const libraryRow = <M>(
 			h.button(
 				[
 					h.Type("button"),
-					h.Class(TOGGLE_CLASS),
+					h.Class(STACK_TOGGLE_CLASS),
 					h.AriaExpanded(isOpen),
 					...(isOpen ? [h.AriaControls(id)] : []),
 					h.OnClick(options.onToggle(key)),
@@ -238,7 +241,7 @@ const libraryRow = <M>(
 							[h.Id(id), h.Class("pl-5")],
 							Arr.map(frames, (frame, i) =>
 								h.li(
-									[h.Key(`${key}-${i}`), h.Class(ROW_CLASS)],
+									[h.Key(`${key}-${i}`), h.Class(STACK_ROW_CLASS)],
 									[labelLine(h, chevronSpacer(h), frameLabel(h, frame))],
 								),
 							),

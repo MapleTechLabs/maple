@@ -723,13 +723,14 @@ export const InvestigationsSearch = Schema.Struct({
 const attributeFilterParamFields = {
 	key: Schema.String,
 	value: Schema.String,
-	matchMode: Schema.optional(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
-	negated: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
+	// Inside a JSON param: an unset key is absent, never undefined.
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	negated: Schema.optionalKey(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 }
 
 const AttributeFilterParam = Schema.Struct({
 	...attributeFilterParamFields,
-	or: Schema.optional(Schema.Array(Schema.Struct(attributeFilterParamFields))),
+	or: Schema.optionalKey(Schema.Array(Schema.Struct(attributeFilterParamFields))),
 })
 
 export const LogsSearch = Schema.Struct({

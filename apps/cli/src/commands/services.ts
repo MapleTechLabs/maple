@@ -178,7 +178,7 @@ export const serviceMap = Command.make("service-map", {
 			const window = describeWindow(a, range)
 			const result = yield* Ops.serviceMap({
 				range,
-				service,
+				...(service === undefined ? undefined : { service }),
 				environment: Option.getOrUndefined(a.environment),
 			})
 			if (service !== undefined && isEmptyResult(result))

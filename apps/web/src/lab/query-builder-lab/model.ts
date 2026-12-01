@@ -19,10 +19,11 @@ export type Session = typeof Session.Type
 export const RequestMode = Schema.Literals(["Load", "Refresh"])
 
 /** `TimeRangeSearchFields`: the route's search, held locally (a lab has no router). */
+/** The lab's stand-in for the route's time search, whose keys may be undefined (`Schema.optional`). */
 export const TimeSearch = Schema.Struct({
-	startTime: Schema.optionalKey(Schema.String),
-	endTime: Schema.optionalKey(Schema.String),
-	timePreset: Schema.optionalKey(Schema.String),
+	startTime: Schema.optional(Schema.String),
+	endTime: Schema.optional(Schema.String),
+	timePreset: Schema.optional(Schema.String),
 })
 export type TimeSearch = typeof TimeSearch.Type
 

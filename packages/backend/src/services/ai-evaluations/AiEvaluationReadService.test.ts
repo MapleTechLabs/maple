@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import {
 	GetAiEvaluatorRequest,
@@ -19,6 +20,7 @@ const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_ai_evaluation_reads"),
 	userId: Schema.decodeSync(UserId)("user_ai_evaluation_reads"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 

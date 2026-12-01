@@ -344,7 +344,7 @@ const lift = <Inner, M>(
 	next: { readonly model: Inner; readonly commands?: ReadonlyArray<Command.Command<M, never, Resources>> },
 	write: (inner: Inner) => Partial<Model>,
 	wrap: (message: M) => Message,
-): Return => ({
+): Return & { readonly commands: NonNullable<Return["commands"]> } => ({
 	model: { ...model, ...write(next.model) },
 	commands: Command.mapMessages(next.commands ?? [], wrap),
 })

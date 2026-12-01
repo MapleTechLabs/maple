@@ -31,8 +31,8 @@ import { orgIdParam } from "@maple/query-engine/ch/tables"
  * to 20.
  */
 export interface DbStatementSamplesOpts {
-	contextFilter?: string
-	profileFilter?: string
+	contextFilter?: string | undefined
+	profileFilter?: string | undefined
 	limit?: number
 }
 

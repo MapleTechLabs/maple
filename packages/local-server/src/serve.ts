@@ -1859,7 +1859,11 @@ const makeFetch =
 		}
 		const corsHeaders = corsHeadersForAllowedOrigin(origin)
 		const respond = (response: Response): Response => withCors(response, corsHeaders)
-		if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders })
+		if (req.method === "OPTIONS")
+			return new Response(null, {
+				status: 204,
+				...(corsHeaders === undefined ? undefined : { headers: corsHeaders }),
+			})
 		const denied = accessDenied(
 			context.auth,
 			{ maintenanceToken, consumerToken },
@@ -2077,8 +2081,10 @@ export const startServer = (
 			{
 				dataDir: options.dataDir,
 				schemaSql: LOCAL_SCHEMA_SQL,
-				configFile: options.configFile,
-				rawTelemetryRetentionDays: retention.effective,
+				...(options.configFile === undefined ? undefined : { configFile: options.configFile }),
+				...(retention.effective === undefined
+					? undefined
+					: { rawTelemetryRetentionDays: retention.effective }),
 			},
 			() => gate.leavesStoreClean(),
 		)

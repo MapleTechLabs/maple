@@ -21,16 +21,18 @@ function hasSafetyComment(sourceCode: SourceCode, node: ESTree.Node): boolean {
     ) {
       return true;
     }
+    const parent = current.parent;
     if (commentOwnerKinds.has(current.type)) {
       return (
-        current.parent.type === "ExportNamedDeclaration" &&
+        parent !== null &&
+        parent.type === "ExportNamedDeclaration" &&
         sourceCode
-          .getCommentsBefore(current.parent)
+          .getCommentsBefore(parent)
           .some((comment) => comment.end <= node.start && /\bSAFETY\s*:/u.test(comment.value))
       );
     }
-    if (current.parent.type === "Program") return false;
-    current = current.parent;
+    if (parent === null || parent.type === "Program") return false;
+    current = parent;
   }
 }
 

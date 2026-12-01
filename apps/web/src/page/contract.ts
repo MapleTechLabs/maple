@@ -84,7 +84,7 @@ export const RootToastAction = Schema.Union([
 export type RootToastAction = typeof RootToastAction.Type
 
 /** A toast raised with a navigation or refresh; no timeout means the toast's default, no `rootAction` no button. */
-const NavigationToast = Schema.Struct({
+export const NavigationToast = Schema.Struct({
 	type: ToastType,
 	title: Schema.String,
 	description: Schema.String,

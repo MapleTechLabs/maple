@@ -305,7 +305,11 @@ export const renderShareOgImage = (
 		const org =
 			card.org === undefined ? undefined : Option.isNone(logo) ? { name: card.org.name } : card.org
 
-		const png = yield* renderOgCard(ogCardNode({ ...card, org }), assets, Option.toArray(logo))
+		const png = yield* renderOgCard(
+			ogCardNode(org === undefined ? card : { ...card, org }),
+			assets,
+			Option.toArray(logo),
+		)
 
 		return new Response(png, {
 			headers: {
