@@ -598,14 +598,16 @@ export interface LogsListOpts extends LogsQueryOpts {
 	offset?: number
 	/** `asc` reads oldest-first from `startTime` (a log's surrounding context). Cursors follow it. */
 	order?: "asc" | "desc" | undefined
-	cursorIdentity?: {
-		/** The boundary row's `exactTimestamp`. */
-		timestamp: string
-		serviceName: string
-		traceId: string
-		spanId: string
-		recordIdentity: string
-	}
+	cursorIdentity?:
+		| {
+				/** The boundary row's `exactTimestamp`. */
+				timestamp: string
+				serviceName: string
+				traceId: string
+				spanId: string
+				recordIdentity: string
+		  }
+		| undefined
 }
 
 export interface LogsListOutput {

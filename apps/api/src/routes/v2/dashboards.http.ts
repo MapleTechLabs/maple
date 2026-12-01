@@ -20,7 +20,9 @@ import {
 	V2InsufficientScope,
 	V2ParameterInvalid,
 	V2ParameterMissing,
+	V2ResponseSchemaFailure,
 	V2TimeRangeInvalid,
+	v2WidgetsFromStored,
 } from "@maple/domain/http/v2"
 import type {
 	V2Dashboard,
@@ -38,6 +40,7 @@ import type { DashboardShare, ShareWidgetDataOutcome } from "@maple/domain/http"
 import { DashboardId } from "@maple/primitives"
 import { Clock, DateTime, Effect, Option, Ref, Result, Schema, Array as Arr } from "effect"
 import { Base64Url } from "effect/encoding"
+import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { resolveTimeRangeWindow } from "@maple/query-engine"
 import { addsRawSql, holdsRawSql } from "@maple/widgets/dashboard"
 import * as Policy from "@maple/domain/policy"
@@ -115,26 +118,44 @@ const requireRawSqlToShare = (
 		: Effect.void
 }
 
-const toV2DashboardSnapshot = (dashboard: DashboardDocument): V2DashboardVersionDetail["snapshot"] => ({
-	id: dashboard.id,
-	object: "dashboard",
-	name: dashboard.name,
-	description: dashboard.description ?? null,
-	tags: dashboard.tags ?? [],
-	timeRange: dashboard.timeRange,
-	widgets: dashboard.widgets,
-	sections: dashboard.sections ?? [],
-	variables: dashboard.variables ?? [],
-	refreshIntervalSeconds: dashboard.refreshIntervalSeconds ?? null,
-	...(dashboard.importReport === undefined ? undefined : { importReport: dashboard.importReport }),
-	createdAt: dashboard.createdAt,
-	updatedAt: dashboard.updatedAt,
-})
+// A stored widget the wire cannot carry: the same 500 the response encode answered before.
+const toV2Widgets = (widgets: DashboardDocument["widgets"]) =>
+	v2WidgetsFromStored(widgets).pipe(
+		Effect.catchTag("SchemaError", (error) =>
+			recordRenderedFailure({
+				group: "dashboards",
+				operation: "toV2Widgets",
+				errorType: "@maple/api/routes/v2/V2ResponseSchemaError/StoredWidgets",
+				summary: "Stored dashboard widgets failed the v2 widget schema",
+				message: error.message,
+				status: 500,
+				cause: error,
+			}).pipe(Effect.andThen(Effect.fail(V2ResponseSchemaFailure.make()))),
+		),
+	)
 
-const toV2Dashboard = (stored: StoredDashboard): V2Dashboard => ({
-	...toV2DashboardSnapshot(stored.document),
-	version: stored.version,
-})
+const toV2DashboardSnapshot = (dashboard: DashboardDocument) =>
+	Effect.map(toV2Widgets(dashboard.widgets), (widgets): V2DashboardVersionDetail["snapshot"] => ({
+		id: dashboard.id,
+		object: "dashboard",
+		name: dashboard.name,
+		description: dashboard.description ?? null,
+		tags: dashboard.tags ?? [],
+		timeRange: dashboard.timeRange,
+		widgets,
+		sections: dashboard.sections ?? [],
+		variables: dashboard.variables ?? [],
+		refreshIntervalSeconds: dashboard.refreshIntervalSeconds ?? null,
+		...(dashboard.importReport === undefined ? undefined : { importReport: dashboard.importReport }),
+		createdAt: dashboard.createdAt,
+		updatedAt: dashboard.updatedAt,
+	}))
+
+const toV2Dashboard = (stored: StoredDashboard) =>
+	Effect.map(toV2DashboardSnapshot(stored.document), (snapshot): V2Dashboard => ({
+		...snapshot,
+		version: stored.version,
+	}))
 
 /** The token is a credential for the board's telemetry, so only a caller that could mint the link sees it. */
 const toV2DashboardShare =
@@ -164,10 +185,11 @@ const toV2WidgetDataOutcome = (outcome: ShareWidgetDataOutcome): V2DashboardWidg
 			}
 		: { widget_id: outcome.widgetId, ok: false, reason: outcome.reason, message: outcome.message }
 
-const toV2DashboardMutation = (stored: StoredDashboard): V2DashboardMutation => ({
-	...toV2Dashboard(stored),
-	...(stored.document.txid !== undefined ? { txid: stored.document.txid } : undefined),
-})
+const toV2DashboardMutation = (stored: StoredDashboard) =>
+	Effect.map(toV2Dashboard(stored), (dashboard): V2DashboardMutation => ({
+		...dashboard,
+		...(stored.document.txid !== undefined ? { txid: stored.document.txid } : undefined),
+	}))
 
 const toV2Version = (version: {
 	readonly id: V2DashboardVersion["id"]
@@ -187,10 +209,11 @@ const toV2VersionDetail = (
 	version: Parameters<typeof toV2Version>[0] & {
 		readonly snapshot: DashboardDocument
 	},
-): V2DashboardVersionDetail => ({
-	...toV2Version(version),
-	snapshot: toV2DashboardSnapshot(version.snapshot),
-})
+) =>
+	Effect.map(toV2DashboardSnapshot(version.snapshot), (snapshot): V2DashboardVersionDetail => ({
+		...toV2Version(version),
+		snapshot,
+	}))
 
 const toV2Template = (template: DashboardTemplateMetadata): V2DashboardTemplate => ({
 	...template,
@@ -346,7 +369,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 				resourceId: stored.document.id,
 				metadata: { name: stored.document.name, source },
 			})
-			return toV2DashboardMutation(stored)
+			return yield* toV2DashboardMutation(stored)
 		})
 
 		// Share management.
@@ -530,7 +553,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 
 						return {
 							object: "list" as const,
-							data: Arr.map(page.dashboards, toV2Dashboard),
+							data: yield* Effect.forEach(page.dashboards, toV2Dashboard),
 							has_more: page.next !== null,
 							next_cursor: page.next === null ? null : encodeDashboardCursor(page.next),
 						}
@@ -541,7 +564,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						const tenant = yield* CurrentTenant.Context
 						const stored = yield* persistence.get(tenant.orgId, params.id)
 
-						return toV2Dashboard(stored)
+						return yield* toV2Dashboard(stored)
 					}),
 				)
 				.handle("widgetData", ({ params, payload }) =>
@@ -606,7 +629,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							metadata: { name: dashboard.name },
 						})
 
-						return toV2DashboardMutation(stored)
+						return yield* toV2DashboardMutation(stored)
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
@@ -635,13 +658,16 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						)
 						const dashboard = stored.document
 						const previousDashboard = yield* Ref.get(previous)
-						const changes = Option.match(previousDashboard, {
-							onNone: () => undefined,
+						const changes = yield* Option.match(previousDashboard, {
+							onNone: () => Effect.undefined,
 							onSome: (before) =>
-								dashboardAuditDiff(
-									payload,
-									toV2DashboardSnapshot(before),
-									toV2DashboardSnapshot(dashboard),
+								Effect.map(
+									Effect.all([
+										toV2DashboardSnapshot(before),
+										toV2DashboardSnapshot(dashboard),
+									]),
+									([beforeSnapshot, afterSnapshot]) =>
+										dashboardAuditDiff(payload, beforeSnapshot, afterSnapshot),
 								),
 						})
 						yield* recordHttpAudit("dashboard.updated", {
@@ -650,7 +676,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							metadata: { name: dashboard.name },
 						})
 
-						return toV2DashboardMutation(stored)
+						return yield* toV2DashboardMutation(stored)
 					}),
 				)
 				.handle("delete", ({ params }) =>
@@ -729,7 +755,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							params.version_id,
 						)
 
-						return toV2VersionDetail(version)
+						return yield* toV2VersionDetail(version)
 					}),
 				)
 				.handle("restoreVersion", ({ params }) =>
@@ -765,7 +791,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							},
 						})
 
-						return toV2DashboardMutation(stored)
+						return yield* toV2DashboardMutation(stored)
 					}),
 				)
 				.handle("listTemplates", ({ query }) =>
@@ -805,7 +831,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							object: "dashboard_template_preview" as const,
 							name: built.name,
 							timeRange: built.timeRange,
-							widgets: built.widgets,
+							widgets: yield* toV2Widgets(built.widgets),
 							variables: built.variables ?? [],
 						}
 					}),
@@ -860,7 +886,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							},
 						})
 
-						return toV2DashboardMutation(stored)
+						return yield* toV2DashboardMutation(stored)
 					}),
 				)
 				// Share management. Every operation is `<verb>Share(id, widgetId)` —
