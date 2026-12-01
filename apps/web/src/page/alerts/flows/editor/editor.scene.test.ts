@@ -16,6 +16,7 @@ import {
 	within,
 	withViewInputs,
 } from "foldkit/scene"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { describe, expect, test } from "vitest"
 import { ORG } from "../../../kit/alert-test-rows"
 import type { PageContext } from "../../../contract"
@@ -31,7 +32,7 @@ import {
 	RUN,
 	STATUS_PAGES,
 } from "../shared/test-fixtures"
-import { FocusPicker, ValidateGraph } from "./command"
+import { FetchChains, FocusPicker, ValidateGraph } from "./command"
 import { outlineOf, pickerKinds, saveBlock } from "./derive"
 import { UNSET_RULE } from "../shared/graph"
 import { FLOW_TEMPLATES } from "../shared/templates"
@@ -291,6 +292,22 @@ describe("alert flow canvas editor", () => {
 		).model
 		expect(edgesOf(next)).toContain("route.provider->tell_payments")
 		expect(edgesOf(next)).not.toContain("route.upstream->tell_payments")
+	})
+
+	test("a chain list that failed to load says so and reads again on Try again", () => {
+		const failed = run(existing(), [
+			Message.ClickedNode({ nodeId: "page" }),
+			Message.CompletedFetchChains({ result: Result.fail(toLoadFailure(new Error("network"))) }),
+		])
+		scene(
+			{ update: pageUpdate, view },
+			given(failed),
+			paned(),
+			expectView(text("Couldn't load escalation chains")).toExist(),
+			click(role("button", { name: "Try again" })),
+			Command.resolve(FetchChains, Message.CompletedFetchChains({ result: Result.succeed(CHAINS) })),
+			expectView(text("Couldn't load escalation chains")).not.toExist(),
+		)
 	})
 
 	test("an inspector box keeps what was typed while it reads as nothing whole yet", () => {

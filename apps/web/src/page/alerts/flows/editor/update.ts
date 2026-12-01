@@ -113,6 +113,7 @@ const base = (route: FlowEditorRoute): Model => ({
 	destinations: null,
 	chains: null,
 	statusPages: null,
+	failedLists: [],
 	validationSeq: 0,
 	remote: null,
 	overlay: "edit",
@@ -336,6 +337,9 @@ const pickedKind = (model: Model, kind: AlertFlowNodeKind): Return => {
 const withoutNodeErrors = (errors: Model["fieldErrors"], nodeId: string) =>
 	Rec.filter(errors, (_message, key) => !Str.startsWith(`${nodeId}.`)(key))
 
+const withFailed = (lists: Model["failedLists"], list: Model["failedLists"][number]): Model["failedLists"] =>
+	Arr.contains(lists, list) ? lists : Arr.append(lists, list)
+
 /** Typed text belongs to the step it was typed into: another selection reads the graph again. */
 export const update = (model: Model, message: Message, context: PageContext): Return => {
 	const next = updateMessage(model, message, context)
@@ -388,11 +392,35 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 		},
 		UpdatedDestinations: ({ orgId, rows }) =>
 			orgId === context.orgId ? { model: { ...model, destinations: rows } } : { model },
-		CompletedFetchChains: ({ result }) => ({
-			model: { ...model, chains: Result.getOrElse(result, () => []) },
-		}),
-		CompletedFetchStatusPages: ({ result }) => ({
-			model: { ...model, statusPages: Result.getOrElse(result, () => []) },
+		CompletedFetchChains: ({ result }) =>
+			Result.match(result, {
+				onSuccess: (chains): Return => ({
+					model: {
+						...model,
+						chains,
+						failedLists: Arr.filter(model.failedLists, (l) => l !== "chains"),
+					},
+				}),
+				onFailure: (): Return => ({
+					model: { ...model, failedLists: withFailed(model.failedLists, "chains") },
+				}),
+			}),
+		CompletedFetchStatusPages: ({ result }) =>
+			Result.match(result, {
+				onSuccess: (statusPages): Return => ({
+					model: {
+						...model,
+						statusPages,
+						failedLists: Arr.filter(model.failedLists, (l) => l !== "statusPages"),
+					},
+				}),
+				onFailure: (): Return => ({
+					model: { ...model, failedLists: withFailed(model.failedLists, "statusPages") },
+				}),
+			}),
+		ClickedRetryList: ({ list }) => ({
+			model: { ...model, failedLists: Arr.filter(model.failedLists, (l) => l !== list) },
+			commands: [list === "chains" ? FetchChains() : FetchStatusPages()],
 		}),
 		CompletedLayout: ({ positions, fit }) => {
 			const next: Model = { ...model, layout: positions }

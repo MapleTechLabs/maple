@@ -798,6 +798,22 @@ const notifyFields = (h: H, model: Model, node: AlertFlowNodeOf<"notify">): Read
 	]
 }
 
+/** A list the picker could not load: say so and offer to read it again. */
+const retryList = (h: H, model: Model, list: Model["failedLists"][number]): ReadonlyArray<Html> =>
+	Arr.contains(model.failedLists, list)
+		? [
+				button(
+					h,
+					{
+						size: "sm",
+						variant: "outline",
+						attributes: [h.OnClick(Message.ClickedRetryList({ list }))],
+					},
+					["Try again"],
+				),
+			]
+		: []
+
 const pageFields = (h: H, model: Model, node: AlertFlowNodeOf<"page">): ReadonlyArray<Html> => [
 	labelled(
 		h,
@@ -814,11 +830,19 @@ const pageFields = (h: H, model: Model, node: AlertFlowNodeOf<"page">): Readonly
 					}),
 			},
 			[
-				nativeOption("", model.chains === null ? "Loading…" : "Pick a chain…"),
+				nativeOption(
+					"",
+					Arr.contains(model.failedLists, "chains")
+						? "Couldn't load escalation chains"
+						: model.chains === null
+							? "Loading…"
+							: "Pick a chain…",
+				),
 				...Arr.map(chainRefs(model), (chain) => nativeOption(chain.id, chain.name)),
 			],
 		),
 	),
+	...retryList(h, model, "chains"),
 	severityPicker(h, node),
 ]
 
@@ -828,6 +852,7 @@ const statusPageFields = (h: H, model: Model, node: AlertFlowNodeOf<"status_page
 		Arr.findFirst(pages, (page) => page.id === node.status_page_id),
 		{ onNone: () => [], onSome: (page) => page.components },
 	)
+	const retry = retryList(h, model, "statusPages")
 	return [
 		labelled(
 			h,
@@ -845,7 +870,14 @@ const statusPageFields = (h: H, model: Model, node: AlertFlowNodeOf<"status_page
 						}),
 				},
 				[
-					nativeOption("", model.statusPages === null ? "Loading…" : "Pick a status page…"),
+					nativeOption(
+						"",
+						Arr.contains(model.failedLists, "statusPages")
+							? "Couldn't load status pages"
+							: model.statusPages === null
+								? "Loading…"
+								: "Pick a status page…",
+					),
 					...Arr.map(pages, (page) => nativeOption(page.id, page.name)),
 				],
 			),
@@ -885,6 +917,7 @@ const statusPageFields = (h: H, model: Model, node: AlertFlowNodeOf<"status_page
 				onChange: (status) => edit({ ...node, status }),
 			}),
 		),
+		...retry,
 	]
 }
 
