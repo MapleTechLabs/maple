@@ -341,7 +341,17 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 								},
 							}),
 						}
-					return { model: next }
+					return {
+						model: next,
+						outMessage: PageOutMessage.RequestedToast({
+							type: "success",
+							title: `Saved ${flow.name}`,
+							description:
+								flow.version === model.saved?.version
+									? ""
+									: `Now on version ${flow.version}.`,
+						}),
+					}
 				},
 				onFailure: (failure): Return => ({
 					model: { ...model, isSaving: false, saveFailure: failure },

@@ -90,12 +90,13 @@ export const problemsOf = (
 export const problemsOfNode = (problems: ReadonlyArray<FlowProblem>, nodeId: string) =>
 	Arr.filter(problems, (problem) => problem.nodeId === nodeId)
 
-export type SaveBlock = "loading" | "saving" | "empty" | "unnamed" | "invalid" | null
+export type SaveBlock = "loading" | "saving" | "unchanged" | "empty" | "unnamed" | "invalid" | null
 
 /** Why Save is off, or `null` when it is on. */
 export const saveBlock = (model: Model): SaveBlock => {
 	if (model.load !== "Ready" || model.isSeedPending) return "loading"
 	if (model.isSaving) return "saving"
+	if (model.editingId !== null && !isDirty(model)) return "unchanged"
 	if (model.graph.nodes.length === 0) return "empty"
 	if (Str.trim(model.name) === "") return "unnamed"
 	return Arr.some(problemsOf(model), (problem) => problem.severity === "error") ? "invalid" : null

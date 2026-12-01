@@ -33,6 +33,7 @@ export const NAME_INPUT_ID = "alert-flow-name"
 const SAVE_HINT = {
 	loading: "Loading the flow…",
 	saving: "Saving…",
+	unchanged: "No changes to save",
 	empty: "Add a step first",
 	unnamed: "Name the flow first",
 	invalid: "Fix the problems first",

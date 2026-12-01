@@ -32,6 +32,7 @@ import {
 	STATUS_PAGES,
 } from "../shared/test-fixtures"
 import { ValidateGraph } from "./command"
+import { saveBlock } from "./derive"
 import { UNSET_RULE } from "../shared/graph"
 import { Message, type Model } from "./model"
 import { init, update } from "./update"
@@ -333,5 +334,22 @@ describe("alert flow canvas editor", () => {
 			toast: { title: "Alert flow created" },
 		})
 		expect(Arr.map(FLOW.graph.edges, (edge) => parseEdge(edge).to)).toContain("both")
+	})
+
+	test("a saved flow's Save stays off until something changes, and saving a change says so", () => {
+		const loaded = existing()
+		expect(saveBlock(loaded)).toBe("unchanged")
+		const renamed = run(loaded, [Message.ChangedName({ value: "Checkout outage, paged" })])
+		expect(saveBlock(renamed)).toBeNull()
+		const saved = pageUpdate(renamed, Message.ClickedSave())
+		const done = pageUpdate(
+			saved.model,
+			Message.CompletedSave({ result: Result.succeed({ ...FLOW, name: "Checkout outage, paged" }) }),
+		)
+		expect(done.outMessage).toMatchObject({
+			_tag: "RequestedToast",
+			title: "Saved Checkout outage, paged",
+		})
+		expect(saveBlock(done.model)).toBe("unchanged")
 	})
 })
