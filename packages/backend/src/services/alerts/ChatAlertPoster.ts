@@ -57,7 +57,8 @@ export const chatDeliveryFailure = (error: ChatOutboundError): AlertDeliveryFail
 		// Asked to slow down: retried even when the status reads like a refusal (a connector that reports a rate limit with a 400).
 		case "rate_limited":
 			return new AlertDeliveryError(fields)
-		case undefined:
+		// No reason given (or one this build does not know): the status decides.
+		default:
 			return error.status === undefined
 				? new AlertDeliveryError(fields)
 				: failureForStatus(error.status, { ...fields, providerStatus: error.status })
