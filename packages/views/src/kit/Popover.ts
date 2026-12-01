@@ -200,13 +200,14 @@ const bumped = ($: { readonly model: PopoverModel }) => ({ hoverGeneration: $.mo
 export const Popover = PopoverDef.make({
 	init: ($) => ({ isShowing: $.props.open, hoverGeneration: 0, isPressOpened: false, placed: null }),
 	update: {
+		// A click, close, Escape or outside press drops any hover open or close still pending.
 		ClickedTrigger: ($) =>
 			$.props.open
-				? $.emit(PopoverEvents.RequestedClose())
-				: $.evolve({ isPressOpened: true }).emit(PopoverEvents.RequestedOpen()),
-		ClickedClose: ($) => $.emit(PopoverEvents.RequestedClose()),
-		PressedEscape: ($) => $.emit(PopoverEvents.RequestedClose()),
-		PressedOutside: ($) => $.emit(PopoverEvents.RequestedClose()),
+				? $.evolve(bumped($)).emit(PopoverEvents.RequestedClose())
+				: $.evolve({ ...bumped($), isPressOpened: true }).emit(PopoverEvents.RequestedOpen()),
+		ClickedClose: ($) => $.evolve(bumped($)).emit(PopoverEvents.RequestedClose()),
+		PressedEscape: ($) => $.evolve(bumped($)).emit(PopoverEvents.RequestedClose()),
+		PressedOutside: ($) => $.evolve(bumped($)).emit(PopoverEvents.RequestedClose()),
 		ChangedPlacement: ($, { side, align }) => $.evolve({ placed: { side, align } }),
 		PaintedEntry: ($) => ($.props.open ? $.evolve({ isShowing: true }) : $.model),
 		// Each opening is placed afresh from the requested side, as Base UI's positioner does.

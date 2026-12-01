@@ -3,7 +3,7 @@ import type { View } from "@effect/ui"
 import { type Html as EffectHtml, Html, HtmlCommand } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Effect, Option, type Scope } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { parityDifference } from "../parity/render"
@@ -14,13 +14,14 @@ import {
 	ContextMenuEvents,
 	ContextMenuMessage,
 	type ContextMenuModel,
+	contextMenuStep,
 	type ContextMenuParts,
 	MountContextMenu,
 	MountContextSubmenu,
 	WaitContextTypeahead,
 } from "./ContextMenu"
 import { type ContextMenuEntry, ContextMenuIdleTrigger, ContextMenuView } from "./ContextMenuView"
-import { isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
+import { initPresence, isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
 
 const foldkitEntries = (h: HtmlBuilder<unknown>): ReadonlyArray<FoldkitContextMenuView.Entry> => [
 	{ _tag: "Item", label: "Filter by service", shortcut: "F" },
@@ -298,4 +299,41 @@ describe("context menu scene", () => {
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 			}),
 		))
+})
+
+describe("context menu keys on a submenu trigger", () => {
+	const entries = [
+		{ isEnabled: true, label: "Copy" },
+		{ isEnabled: true, isSubmenu: true },
+	]
+	const at = (highlighted: number): ContextMenuModel => ({
+		...initPresence(true),
+		side: "right",
+		align: "start",
+		point: { x: 0, y: 0 },
+		highlighted,
+		submenu: null,
+		subHighlighted: null,
+		typeahead: "",
+		typeaheadGeneration: 0,
+	})
+
+	it.each(["Enter", " ", "ArrowRight"])("%j opens the submenu and picks nothing", (key) => {
+		const model = at(1)
+		const next = contextMenuStep(model, ContextMenuMessage.PressedMenuKey({ key, entries }))
+		expect(next.model.submenu).toBe(1)
+		expect(next.event._tag).toBe("None")
+	})
+
+	it("ArrowRight on a plain item does nothing; Enter still picks it", () => {
+		const model = at(0)
+		const right = contextMenuStep(
+			model,
+			ContextMenuMessage.PressedMenuKey({ key: "ArrowRight", entries }),
+		)
+		expect(right.event._tag).toBe("None")
+		expect(right.model.submenu).toBeNull()
+		const enter = contextMenuStep(model, ContextMenuMessage.PressedMenuKey({ key: "Enter", entries }))
+		expect(enter.event).toEqual(Option.some(ContextMenuEvents.SelectedItem({ index: 0 })))
+	})
 })

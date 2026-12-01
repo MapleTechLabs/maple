@@ -188,7 +188,8 @@ export const HoverCard = HoverCardDef.make({
 			LeftCard: () => schedule($.model, false),
 			ElapsedHoverDelay: ({ generation, isOpening }) =>
 				generation !== $.model.hoverGeneration ? $.model : $.evolve({ isOpen: isOpening }),
-			PressedEscape: () => $.evolve({ isOpen: false }),
+			// Escape also drops a pending open or close, so a queued delay cannot undo it.
+			PressedEscape: () => $.set({ ...cancelled($.model), isOpen: false }),
 			ChangedPlacement: ({ side, align }) => $.evolve({ placed: { side, align } }),
 			PaintedEntry: () => ($.model.isOpen ? $.evolve({ isShowing: true }) : $.model),
 			SettledExit: () => ($.model.isOpen ? $.model : $.evolve({ isShowing: false, placed: null })),

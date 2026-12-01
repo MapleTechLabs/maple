@@ -208,6 +208,27 @@ describe("popover scene", () => {
 			}),
 		))
 
+	it("a hover open still pending when the popover is clicked open and escaped does not reopen it", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({ ...closed, hoverDelayMs: 300 })
+				s.fire(trigger, "pointerenter")
+					.expectExact(WaitPopoverHoverDelay.make({ generation: 1, millis: 300, isOpening: true }))
+					.keepPending(WaitPopoverHoverDelay)
+					.click(trigger)
+					.emitted(PopoverEvents.RequestedOpen())
+					.props({ ...opened, hoverDelayMs: 300 })
+					.expectMount(mount(true))
+					.keydown(portal, "Escape")
+					.emitted(PopoverEvents.RequestedClose())
+					.props({ ...closed, hoverDelayMs: 300 })
+					.resolve(
+						WaitPopoverHoverDelay,
+						PopoverMessage.ElapsedHoverDelay({ generation: 1, isOpening: true }),
+					)
+			}),
+		))
+
 	it("hovering opens after the delay; leaving trigger and popup closes after the grace", () =>
 		expectSteps(
 			Effect.gen(function* () {
