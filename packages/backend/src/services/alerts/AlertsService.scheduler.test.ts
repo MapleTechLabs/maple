@@ -59,10 +59,9 @@ import {
 	createErrorRateRule,
 	okFetch,
 	alertServices,
-	aroundWarehouseQueries,
-	stubCompiledQuery,
 	emptyWarehouseRows,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries, stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 

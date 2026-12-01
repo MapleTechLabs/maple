@@ -49,7 +49,6 @@ import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSou
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -63,15 +62,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
-import {
-	type CapabilityCompile,
-	type CompiledQueryError,
-	type CompiledQueryInput,
-	compiledQueryOf,
-	type ExecutionTenant,
-	type SqlQueryOptions,
-	type WarehouseCompiledQueryError,
-} from "@maple/query-engine/execution"
+import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -138,39 +129,6 @@ export const tracesRow = (overrides: Record<string, unknown> = {}): Record<strin
 		apdexScore: 1,
 		...overrides,
 	}
-}
-
-// Both compiled-query forms decode stubbed rows; the capability-aware form compiles
-// against baseline capabilities, as the real executor does without a probe.
-const resolveStubCompiled = <T>(compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-	typeof compiled === "function"
-		? Effect.runSync(Effect.orDie(compiled(baselineWarehouseCapabilities())))
-		: compiledQueryOf(compiled)
-
-/** A `compiledQuery` stand-in over both overloads that decodes the rows `rowsFor` answers. */
-export const stubCompiledQuery = (
-	rowsFor: (options: SqlQueryOptions | undefined) => Effect.Effect<ReadonlyArray<Record<string, unknown>>>,
-): WarehouseQueryServiceApi["compiledQuery"] => {
-	function compiledQuery<T, Routing extends string | undefined>(
-		tenant: ExecutionTenant,
-		compiled: CompiledQueryInput<T, Routing>,
-		options?: SqlQueryOptions,
-	): Effect.Effect<ReadonlyArray<T>, CompiledQueryError<Routing>>
-	function compiledQuery<T>(
-		tenant: ExecutionTenant,
-		compiled: CapabilityCompile<T>,
-		options?: SqlQueryOptions,
-	): Effect.Effect<ReadonlyArray<T>, WarehouseCompiledQueryError>
-	function compiledQuery<T>(
-		_tenant: ExecutionTenant,
-		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
-		options?: SqlQueryOptions,
-	): Effect.Effect<ReadonlyArray<T>> {
-		return rowsFor(options).pipe(
-			Effect.flatMap((rows) => resolveStubCompiled(compiled).decodeRows(rows).pipe(Effect.orDie)),
-		)
-	}
-	return compiledQuery
 }
 
 export function makeWarehouseStub(state: {
@@ -529,65 +487,6 @@ export const makeUuidSequence = (...values: string[]): Pick<AlertRuntimeApi, "ma
 	let index = 0
 	return {
 		makeUuid: () => values[index++] ?? `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(index))}`,
-	}
-}
-
-/** A query a wrapped warehouse is about to run: its tenant, and its SQL read on demand. */
-export interface WarehouseQueryCall {
-	readonly method: "rawSqlQuery" | "compiledQuery" | "compiledQueryWithCapabilities" | "compiledQueryFirst"
-	readonly tenant: ExecutionTenant
-	readonly sql: () => string
-}
-
-const compiledSqlOf = <T, Routing extends string | undefined>(
-	compiled: CompiledQueryInput<T, Routing> | CapabilityCompile<T>,
-): string =>
-	typeof compiled === "function"
-		? resolveStubCompiled(compiled).sql
-		: "sql" in compiled
-			? compiled.sql
-			: Effect.runSync(Effect.orDie(compiled)).sql
-
-/** `base` with every SQL-running method passed through `around`, typed as the real overloads. */
-export const aroundWarehouseQueries = (
-	base: WarehouseQueryServiceApi,
-	around: <A, E>(call: WarehouseQueryCall, effect: Effect.Effect<A, E>) => Effect.Effect<A, E>,
-): WarehouseQueryServiceApi => {
-	function compiledQuery<T, Routing extends string | undefined>(
-		tenant: ExecutionTenant,
-		compiled: CompiledQueryInput<T, Routing>,
-		options?: SqlQueryOptions,
-	): Effect.Effect<ReadonlyArray<T>, CompiledQueryError<Routing>>
-	function compiledQuery<T>(
-		tenant: ExecutionTenant,
-		compiled: CapabilityCompile<T>,
-		options?: SqlQueryOptions,
-	): Effect.Effect<ReadonlyArray<T>, WarehouseCompiledQueryError>
-	function compiledQuery<T, Routing extends string | undefined>(
-		tenant: ExecutionTenant,
-		compiled: CompiledQueryInput<T, Routing> | CapabilityCompile<T>,
-		options?: SqlQueryOptions,
-	): Effect.Effect<ReadonlyArray<T>, CompiledQueryError<Routing> | WarehouseCompiledQueryError> {
-		const call = { method: "compiledQuery" as const, tenant, sql: () => compiledSqlOf(compiled) }
-		return typeof compiled === "function"
-			? around(call, base.compiledQuery(tenant, compiled, options))
-			: around(call, base.compiledQuery(tenant, compiled, options))
-	}
-	return {
-		...base,
-		rawSqlQuery: (tenant, sql, options) =>
-			around({ method: "rawSqlQuery", tenant, sql: () => sql }, base.rawSqlQuery(tenant, sql, options)),
-		compiledQuery,
-		compiledQueryWithCapabilities: (tenant, compile, options) =>
-			around(
-				{ method: "compiledQueryWithCapabilities", tenant, sql: () => compiledSqlOf(compile) },
-				base.compiledQueryWithCapabilities(tenant, compile, options),
-			),
-		compiledQueryFirst: (tenant, compiled, options) =>
-			around(
-				{ method: "compiledQueryFirst", tenant, sql: () => compiledSqlOf(compiled) },
-				base.compiledQueryFirst(tenant, compiled, options),
-			),
 	}
 }
 
