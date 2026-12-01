@@ -17,7 +17,8 @@ import {
 	rowToAlertIncidentDocument,
 	rowToAlertRuleDocument,
 } from "@maple/web-data/collections/alerts"
-import { Option, Array as Arr } from "effect"
+import { Option, Array as Arr, Schema } from "effect"
+import { AlertFlowId, AlertFlowRunId } from "@maple/domain/http"
 import { lastBy } from "../../kit/last-by"
 import { previewPayload } from "../shared/preview"
 import type { Model } from "./model"
@@ -25,9 +26,16 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 
 const MINUTE_MS = 60_000
 
+/** The alert flow whose run opened the incident, and that run when known. */
+export interface IncidentFlow {
+	readonly id: AlertFlowId
+	readonly runId: AlertFlowRunId | null
+}
+
 export interface IncidentView {
 	readonly incident: AlertIncidentDocument
 	readonly rule: AlertRuleDocument | null
+	readonly flow: IncidentFlow | null
 	readonly ruleIncidents: ReadonlyArray<AlertIncidentDocument>
 	readonly range: Readonly<{ start: number; end: number }>
 	readonly payload: Option.Option<V2AlertRulePreviewParams>
@@ -72,6 +80,17 @@ const deriveIncidentView = (model: ViewKey): Option.Option<IncidentView> => {
 	)
 }
 
+const decodeFlowId = Schema.decodeUnknownOption(AlertFlowId)
+const decodeRunId = Schema.decodeUnknownOption(AlertFlowRunId)
+
+const incidentFlowOf = (row: AlertIncidentRow): IncidentFlow | null =>
+	Option.getOrNull(
+		Option.map(decodeFlowId(row.flow_id), (id) => ({
+			id,
+			runId: Option.getOrNull(decodeRunId(row.flow_run_id)),
+		})),
+	)
+
 const incidentView = (
 	model: ViewKey,
 	incidentRow: AlertIncidentRow,
@@ -98,6 +117,7 @@ const incidentView = (
 	return Option.some({
 		incident,
 		rule,
+		flow: incidentFlowOf(incidentRow),
 		ruleIncidents: rowsToAlertIncidentDocuments(
 			Arr.filter(model.incidents ?? [], (row) => row.rule_id === incidentRow.rule_id),
 		),

@@ -40,6 +40,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { budgetsHref } from "../../cost/kit/budget-format"
 import { button, linkButton } from "@maple/views/ui/button"
 import { eyebrow } from "@maple/views/ui/eyebrow"
+import { textLink } from "@maple/views/ui/text-link"
 import { icon } from "@maple/views/ui/icon"
 import { detailTitle, detailTitleSkeleton } from "../../kit/detail-header"
 import { skeleton } from "@maple/views/ui/skeleton"
@@ -56,7 +57,8 @@ import { previewIssue, previewStateOf } from "../shared/preview"
 import { providerOf } from "../shared/providers"
 import { RULE_CHART_TOKENS, ruleChart } from "../shared/rule-chart"
 import { msIso } from "../../kit/alert-time"
-import { groupPreviewOf, type IncidentView, incidentViewOf, ruleStatesOf } from "./derive"
+import { groupPreviewOf, type IncidentFlow, type IncidentView, incidentViewOf, ruleStatesOf } from "./derive"
+import { flowHref, runHref } from "../flows/shared/data"
 import { Message } from "./message"
 import { type Model, RESOLVE_DIALOG_ID } from "./model"
 import { type EscalationData, incidentRail } from "./view-rail"
@@ -137,7 +139,9 @@ export const headerTitle = <M>(
 	now: number,
 	timeZone: string,
 	badges: ReadonlyArray<Html> = [],
+	flow: IncidentFlow | null = null,
 ) => {
+	if (flow !== null) return flowHeaderTitle(h, incident, rule, now, timeZone, badges, flow)
 	const group = incidentGroup(incident)
 	const isUptime = incident.signalType === "uptime"
 	const isSlo = incident.signalType === "slo_burn_rate"
@@ -600,6 +604,33 @@ const notFound = (h: H): Html =>
 		}),
 	])
 
+/** A flow's incident: named after the flow, with the flow, its run and the rule that started it. */
+const flowHeaderTitle = <M>(
+	h: HtmlBuilder<M>,
+	incident: AlertIncidentDocument,
+	rule: AlertRuleDocument | null,
+	now: number,
+	timeZone: string,
+	badges: ReadonlyArray<Html>,
+	flow: IncidentFlow,
+) =>
+	detailTitle(h, {
+		kind: ["Incident"],
+		title: [incident.ruleName],
+		description: [
+			textLink(h, { href: flowHref(flow.id), size: "sm" }, ["Alert flow"]),
+			...(flow.runId === null
+				? []
+				: [" · ", textLink(h, { href: runHref(flow.runId), size: "sm" }, ["This run"])]),
+			...(rule === null ? [] : [` · started by ${rule.name}`]),
+		],
+		meta: [
+			severityBadge(h, incident.severity),
+			...badges,
+			typography(h, { size: "xs", tone: "muted" }, statusLine(h, incident, now, timeZone)),
+		],
+	})
+
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const timeZone = inputs.context.timeZone
 	const page = Option.match(incidentViewOf(model), {
@@ -616,6 +647,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						now,
 						timeZone,
 						silenceBadges(h, model, view, timeZone),
+						view.flow,
 					),
 					actions: hstack(h, { gap: "2", wrap: true }, [
 						...Arr.map(
@@ -697,9 +729,11 @@ export const breadcrumbsOf = (model: Model) =>
 			{ label: "Alerts", href: "/alerts" },
 			{ label: model.incidents === null || model.nowMs === null ? "Loading…" : "Not found" },
 		],
-		onSome: ({ incident, rule }) => [
+		onSome: ({ incident, rule, flow }) => [
 			{ label: "Alerts", href: "/alerts" },
-			{ label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) },
+			flow === null
+				? { label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) }
+				: { label: incident.ruleName, href: flowHref(flow.id) },
 			{ label: "Incident" },
 		],
 	})

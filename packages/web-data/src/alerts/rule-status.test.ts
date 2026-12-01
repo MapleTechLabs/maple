@@ -139,6 +139,14 @@ describe("deriveRuleStatus", () => {
 		expect(result.status).toBe("firing")
 	})
 
+	it("a rule an alert flow routes fires while a group's episode is open, with no incident of its own", () => {
+		const result = derive({
+			states: [makeState({ signal_since: iso(60_000) }), makeState({ group_key: "web" })],
+		})
+		expect(result.status).toBe("firing")
+		expect(result.reason).toBe("1 group breaching, handled by an alert flow")
+	})
+
 	it("surfaces evaluation errors from state rows with the message as reason", () => {
 		const result = derive({ states: [makeState({ last_error: "Unknown column Foo" })] })
 		expect(result.status).toBe("error")

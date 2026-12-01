@@ -134,6 +134,16 @@ export function deriveRuleStatus(input: {
 		}
 	}
 
+	// A rule an alert flow routes opens no incident of its own: its open episodes are what fire.
+	const breaching = Arr.filter(states, (s) => s.signal_since != null).length
+	if (breaching > 0) {
+		return {
+			status: "firing",
+			attention,
+			reason: `${countLabel(breaching, "group")} breaching, handled by an alert flow`,
+		}
+	}
+
 	const errorMessage = Option.match(
 		Arr.findFirst(states, (s) => s.last_error != null),
 		{
