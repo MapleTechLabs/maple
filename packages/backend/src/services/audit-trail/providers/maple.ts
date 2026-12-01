@@ -67,6 +67,7 @@ const CATEGORY_BY_RESOURCE = {
 	status_page_incident: "resource",
 	security_audit_finding: "resource",
 	security_audit_run: "resource",
+	repo_scan_finding: "resource",
 	security_audit_settings: "configuration",
 	session_replay: "data_access",
 	support_channel: "configuration",

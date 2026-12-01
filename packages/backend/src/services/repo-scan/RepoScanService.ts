@@ -1,6 +1,7 @@
 import type { RepoScanFindingRow, RepoScanRow } from "@maple/db/tables"
 import {
 	isInstallationProcessable,
+	RepoScanConflictError,
 	RepoScanFindingNotFoundError,
 	type RepoScanFindingsQuery,
 	type RepoScanFindingsResponse,
@@ -15,9 +16,16 @@ import {
 	type VcsRepo,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
-import type { RepoScanFindingId, RepoScanFindingKind, RepoScanFindingStatus } from "@maple/domain/repo-scan"
+import {
+	REPO_SCAN_ABANDONED_AFTER_MS,
+	REPO_SCAN_MANUAL_COOLDOWN_MS,
+	type RepoScanFindingId,
+	type RepoScanFindingKind,
+	type RepoScanFindingStatus,
+} from "@maple/domain/repo-scan"
 import type { OrgId, UserId } from "@maple/primitives"
-import { Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { SandboxFetcher } from "@maple/backend/platform/bindings"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
@@ -46,6 +54,7 @@ export const repoScanSummaryOf = (row: RepoScanRow): RepoScanSummary => ({
 	trigger: row.trigger,
 	status: row.status,
 	secretMode: row.secretMode,
+	secretStatus: row.secretStatus,
 	secretCount: row.secretCount,
 	misconfigurationCount: row.misconfigurationCount,
 	error: row.error,
@@ -91,6 +100,8 @@ export const repoScanFindingViewOf = (
 })
 
 export interface RepoScanReaderApi {
+	/** Whether this deployment has the repository sandbox the scans run in. */
+	readonly scanAvailable: boolean
 	/** The org's active repositories under a processable installation. */
 	readonly connectedRepositories: (
 		orgId: OrgId,
@@ -126,6 +137,9 @@ export class RepoScanReader extends Context.Service<RepoScanReader, RepoScanRead
 		make: Effect.gen(function* () {
 			const store = yield* RepoScanStore
 			const vcs = yield* VcsRepository
+			// Without the sandbox binding no scan is queued or run (`live.ts`).
+			const sandboxBinding = yield* SandboxFetcher
+			const scanAvailable = Option.isSome(sandboxBinding)
 
 			const connectedRepositories: RepoScanReaderApi["connectedRepositories"] = Effect.fn(
 				"RepoScanReader.connectedRepositories",
@@ -166,6 +180,7 @@ export class RepoScanReader extends Context.Service<RepoScanReader, RepoScanRead
 						{ onNone: () => 0, onSome: (count) => count.count },
 					)
 				return {
+					scanAvailable,
 					repositories: Arr.map(connected, ({ repository }) => {
 						const scan = latestByRepo.get(repository.id)
 						return {
@@ -219,6 +234,7 @@ export class RepoScanReader extends Context.Service<RepoScanReader, RepoScanRead
 			)
 
 			return {
+				scanAvailable,
 				connectedRepositories,
 				listRepositories,
 				listFindings,
@@ -239,7 +255,10 @@ export interface RepoScanServiceApi {
 	readonly requestScan: (
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
-	) => Effect.Effect<{ readonly queued: boolean }, Failure | RepoScanRepositoryNotFoundError>
+	) => Effect.Effect<
+		{ readonly queued: boolean },
+		Failure | RepoScanRepositoryNotFoundError | RepoScanConflictError
+	>
 	readonly listFindings: (
 		orgId: OrgId,
 		query: RepoScanFindingsQuery,
@@ -249,7 +268,10 @@ export interface RepoScanServiceApi {
 		actor: UserId,
 		findingId: RepoScanFindingId,
 		request: RepoScanFindingUpdateRequest,
-	) => Effect.Effect<RepoScanFindingView, Failure | RepoScanFindingNotFoundError>
+	) => Effect.Effect<
+		{ readonly finding: RepoScanFindingView; readonly previousStatus: RepoScanFindingStatus },
+		Failure | RepoScanFindingNotFoundError
+	>
 }
 
 /** The tabs' endpoints: the reader behind the `securityPosture` rollout, plus triage and scan now. */
@@ -280,6 +302,12 @@ export class RepoScanService extends Context.Service<RepoScanService, RepoScanSe
 			const requestScan: RepoScanServiceApi["requestScan"] = Effect.fn("RepoScanService.requestScan")(
 				function* (orgId, repositoryId) {
 					yield* enabled(orgId)
+					// Queued without a sandbox, the job would be dropped and the button would lie.
+					if (!reader.scanAvailable)
+						return yield* new RepoScanConflictError({
+							message: "Repository scans do not run on this deployment.",
+							reason: "no_sandbox",
+						})
 					const notFound = new RepoScanRepositoryNotFoundError({
 						message: "This repository is not connected to the organization",
 						repositoryId,
@@ -294,6 +322,36 @@ export class RepoScanService extends Context.Service<RepoScanService, RepoScanSe
 						.pipe(Effect.mapError(persistence("Could not read the installation")))
 					if (Option.isNone(installation) || !isInstallationProcessable(installation.value))
 						return yield* notFound
+					const latest = yield* store
+						.latestScan({ orgId, repositoryId, anyStatus: true })
+						.pipe(Effect.mapError(persistence("Could not read the last scan")))
+					const now = yield* Clock.currentTimeMillis
+					// One running past the abandoned cutoff died; the queued scan settles it.
+					if (
+						Option.exists(
+							latest,
+							(row) =>
+								row.status === "running" &&
+								now - row.startedAt < REPO_SCAN_ABANDONED_AFTER_MS,
+						)
+					)
+						return yield* new RepoScanConflictError({
+							message: "A scan of this repository is already running.",
+							reason: "running",
+						})
+					if (
+						Option.exists(
+							latest,
+							(row) =>
+								row.status !== "running" &&
+								now - row.startedAt < REPO_SCAN_MANUAL_COOLDOWN_MS,
+						)
+					)
+						return yield* new RepoScanConflictError({
+							message:
+								"This repository was scanned moments ago. Try again in a couple of minutes.",
+							reason: "cooldown",
+						})
 					yield* queue
 						.send({
 							kind: "repo-scan",
@@ -330,10 +388,13 @@ export class RepoScanService extends Context.Service<RepoScanService, RepoScanSe
 								Effect.fail(persistence("Could not update the finding")(error)),
 						}),
 					)
-				return repoScanFindingViewOf(row, {
-					fullName: existing.value.repositoryFullName,
-					htmlUrl: existing.value.repositoryHtmlUrl,
-				})
+				return {
+					finding: repoScanFindingViewOf(row, {
+						fullName: existing.value.repositoryFullName,
+						htmlUrl: existing.value.repositoryHtmlUrl,
+					}),
+					previousStatus: existing.value.status,
+				}
 			})
 
 			return { listRepositories, requestScan, listFindings, updateFinding } satisfies RepoScanServiceApi

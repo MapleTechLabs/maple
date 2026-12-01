@@ -243,6 +243,11 @@ export const AuditResources = {
 	},
 	/** A person's triage of a security audit finding; target, fingerprint, status and reason in `metadata`. */
 	security_audit_finding: { verbs: ["triaged"] },
+	/**
+	 * A person's triage of a repository scan finding (a secret or an infrastructure misconfiguration);
+	 * the finding, its repository, the status before and after and the reason in `metadata`.
+	 */
+	repo_scan_finding: { verbs: ["triaged"] },
 	/** An admin stopping an in-progress security audit run; target and run id in `metadata`. */
 	security_audit_run: { verbs: ["cancelled"] },
 	/** An admin changing the org's audit spend limit or default models; the new values in `metadata`. */
@@ -334,6 +339,7 @@ export const AuditResourceLabels = {
 	status_page_incident: "Status page incident",
 	security_audit_finding: "Security audit finding",
 	security_audit_run: "Security audit run",
+	repo_scan_finding: "Repository scan finding",
 	security_audit_settings: "Security audit settings",
 	source: "Source",
 	session_replay: "Session replay",
@@ -533,6 +539,7 @@ export const AuditActionLabels = {
 	"status_page_incident.update_posted": "Posted status page update",
 	"security_audit_finding.triaged": "Triaged security audit finding",
 	"security_audit_run.cancelled": "Cancelled security audit run",
+	"repo_scan_finding.triaged": "Triaged repository scan finding",
 	"security_audit_settings.updated": "Updated security audit spend limit and models",
 	"session_replay.read": "Viewed session replay",
 	"support_channel.created": "Created support channel",

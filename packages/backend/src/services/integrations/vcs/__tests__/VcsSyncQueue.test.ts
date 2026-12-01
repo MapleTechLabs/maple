@@ -4,6 +4,7 @@ import { VcsQueueError, type VcsSyncJob } from "@maple/domain/http"
 import {
 	type QueueProducer,
 	QueueSendError,
+	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend/platform/bindings"
@@ -12,6 +13,7 @@ import {
 	MESSAGING_SYSTEM,
 	QUEUE_BATCH_MAX_BYTES,
 	QUEUE_BATCH_MAX_MESSAGES,
+	REPO_SCAN_QUEUE,
 	VCS_BACKFILL_QUEUE,
 	VCS_SYNC_QUEUE,
 	type VcsQueueName,
@@ -44,6 +46,7 @@ const fakeQueueEnv = (opts?: { reject?: boolean }) => {
 	const layer = Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, producer(VCS_SYNC_QUEUE)),
 		Layer.succeed(VcsBackfillQueueProducer, producer(VCS_BACKFILL_QUEUE)),
+		Layer.succeed(RepoScanQueueProducer, producer(REPO_SCAN_QUEUE)),
 	)
 	return { layer, chunks, sentTo }
 }
@@ -176,8 +179,9 @@ describe("VcsSyncQueue routing", () => {
 				"installation-sync",
 				"dependency-scan",
 				"dependency-scan",
-				"repo-scan",
 			])
+			// A scan runs for minutes: its own queue, whose consumer takes one per invocation.
+			assert.deepStrictEqual(kindsOn(REPO_SCAN_QUEUE), ["repo-scan"])
 		}).pipe(provideQueue(layer))
 	})
 })

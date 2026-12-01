@@ -5,7 +5,9 @@ import {
 } from "@maple/domain/organization-feature-flags"
 import { GitCommitSha, VcsRepositoryId, type VcsSyncJob } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
-import { Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Duration, Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { TestClock } from "effect/testing"
+import { REPO_SCAN_MANUAL_COOLDOWN_MS } from "@maple/domain/repo-scan"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import {
@@ -13,6 +15,8 @@ import {
 	testRepoLayer,
 } from "@maple/backend/services/integrations/vcs/__tests__/harness"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SandboxFetcher } from "@maple/backend/platform/bindings"
+import { envPorts, SANDBOX_BINDING } from "@maple/backend/platform/env-ports"
 import { RepoScanService } from "./RepoScanService"
 import { RepoScanStore } from "./RepoScanStore"
 
@@ -24,7 +28,13 @@ const otherOrg = Schema.decodeSync(OrgId)("org_other")
 const admin = Schema.decodeSync(UserId)("user_admin")
 const sha = (digit: string) => Schema.decodeSync(GitCommitSha)(Str.repeat(40)(digit))
 
-const serviceFor = (sent: Array<VcsSyncJob>, enabled = true) => {
+// A deployment with the sandbox binding, or (`sandbox: false`) one without.
+const sandboxPort = (sandbox: boolean) =>
+	sandbox
+		? envPorts({ [SANDBOX_BINDING]: { fetch: () => Promise.resolve(new Response(null)) } })
+		: SandboxFetcher.none
+
+const serviceFor = (sent: Array<VcsSyncJob>, enabled = true, sandbox = true) => {
 	const db = createTestDb(trackedDbs)
 	return Layer.effect(RepoScanService, RepoScanService.make).pipe(
 		Layer.provideMerge(
@@ -32,6 +42,7 @@ const serviceFor = (sent: Array<VcsSyncJob>, enabled = true) => {
 				RepoScanStore.layer.pipe(Layer.provide(db.layer)),
 				testRepoLayer(db),
 				recordingQueueLayer(sent),
+				sandboxPort(sandbox),
 				OrganizationFeatureFlagsService.fixed(
 					enabled ? ENABLED_ORGANIZATION_FEATURE_FLAGS : DISABLED_ORGANIZATION_FEATURE_FLAGS,
 				),
@@ -194,6 +205,51 @@ describe("RepoScanService", () => {
 		}).pipe(Effect.provide(serviceFor(sent)))
 	})
 
+	it.effect("refuses Scan now while a scan runs and moments after one, then queues again", () => {
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const service = yield* RepoScanService
+			const store = yield* RepoScanStore
+			const repository = yield* seed
+			const running = yield* store.startScan({
+				orgId: org,
+				repositoryId: repository.id,
+				commitSha: sha("a"),
+				ref: "main",
+				trigger: "push",
+				secretBaseSha: null,
+			})
+			const conflict = Effect.map(Effect.flip(service.requestScan(org, repository.id)), (error) =>
+				error._tag === "@maple/http/repo-scan/RepoScanConflictError" ? error.reason : error._tag,
+			)
+			assert.strictEqual(yield* conflict, "running")
+			yield* store.failScan({ orgId: org, scanId: running.id, error: "boom" })
+			assert.strictEqual(yield* conflict, "cooldown")
+			yield* TestClock.adjust(Duration.millis(REPO_SCAN_MANUAL_COOLDOWN_MS))
+			assert.deepStrictEqual(yield* service.requestScan(org, repository.id), { queued: true })
+			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(serviceFor(sent)))
+	})
+
+	it.effect("refuses Scan now and says so on a deployment without the sandbox", () => {
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const service = yield* RepoScanService
+			const repository = yield* seed
+			const listed = yield* service.listRepositories(org)
+			assert.strictEqual(listed.scanAvailable, false)
+			const error = yield* Effect.flip(service.requestScan(org, repository.id))
+			assert.deepStrictEqual(
+				[
+					error._tag,
+					error._tag === "@maple/http/repo-scan/RepoScanConflictError" ? error.reason : null,
+				],
+				["@maple/http/repo-scan/RepoScanConflictError", "no_sandbox"],
+			)
+			assert.deepStrictEqual(sent, [])
+		}).pipe(Effect.provide(serviceFor(sent, true, false)))
+	})
+
 	it.effect("triages a finding with who and why, and refuses another org's", () => {
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
@@ -203,10 +259,11 @@ describe("RepoScanService", () => {
 			const [secret] = (yield* service.listFindings(org, { kind: "secret" })).findings
 			assert.isDefined(secret)
 			if (secret === undefined) return
-			const triaged = yield* service.updateFinding(org, admin, secret.id, {
+			const { finding: triaged, previousStatus } = yield* service.updateFinding(org, admin, secret.id, {
 				status: "dismissed",
 				reason: "rotated on 2026-11-30",
 			})
+			assert.strictEqual(previousStatus, "open")
 			assert.deepStrictEqual(
 				[triaged.status, triaged.statusReason, triaged.statusChangedBy, triaged.repositoryFullName],
 				["dismissed", "rotated on 2026-11-30", admin, "octo/api"],

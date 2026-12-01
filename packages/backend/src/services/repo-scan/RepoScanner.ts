@@ -41,6 +41,7 @@ import {
 	parseSecretReport,
 	TRIVY_SCRIPT,
 } from "@maple/domain/repo-scan-reports"
+import { REPO_SCAN_ABANDONED_AFTER_MS, REPO_SCAN_MANUAL_COOLDOWN_MS } from "@maple/domain/repo-scan"
 import { RepoScanStore, type CompleteRepoScanInput } from "./RepoScanStore"
 
 /** What the secret half of a scan settles on the scan row. */
@@ -62,10 +63,9 @@ export const TRIVY_TIMEOUT_SECONDS = 180
 /** After a secret scan ran out of time, pushes and schedules skip it this long; Scan now still runs it. */
 export const SECRET_TIMEOUT_BACKOFF_MS = 24 * 60 * 60 * 1000
 /** A manual scan of a head scanned this recently is not run again. */
-export const MANUAL_SCAN_COOLDOWN_MS = 2 * 60 * 1000
+export const MANUAL_SCAN_COOLDOWN_MS = REPO_SCAN_MANUAL_COOLDOWN_MS
 const CALL_SLACK_SECONDS = 30
-/** A scan `running` longer than this died with its worker; the next scan of the repo settles it. */
-export const ABANDONED_AFTER_MS = 30 * 60 * 1000
+export const ABANDONED_AFTER_MS = REPO_SCAN_ABANDONED_AFTER_MS
 /** A job whose checkout was still cloning waits this long before trying again, at most this often. */
 export const CHECKOUT_RETRY_DELAY_SECONDS = 120
 export const MAX_CHECKOUT_WAITS = 3
@@ -291,9 +291,10 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 							secretBaseSha: base,
 						})
 						.pipe(
-							Effect.map(Option.some),
-							Effect.catchTag("@maple/repo-scan/RepoScanAlreadyRunningError", () =>
-								Effect.succeed(Option.none()),
+							Effect.asSome,
+							Effect.catchTag(
+								"@maple/repo-scan/RepoScanAlreadyRunningError",
+								() => Effect.succeedNone,
 							),
 							Effect.mapError(scanError("Could not start the scan")),
 						)

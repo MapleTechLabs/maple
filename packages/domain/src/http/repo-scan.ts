@@ -8,6 +8,7 @@ import {
 	RepoScanFindingTriageStatus,
 	RepoScanId,
 	RepoScanSecretMode,
+	RepoScanSecretStatus,
 	RepoScanStatus,
 	RepoScanTrigger,
 } from "../repo-scan"
@@ -29,6 +30,8 @@ export const RepoScanSummary = Schema.Struct({
 	status: RepoScanStatus,
 	/** Null until the secret scan ran. */
 	secretMode: Schema.NullOr(RepoScanSecretMode),
+	/** Null until the scan completed; anything but `complete` means history is left to read. */
+	secretStatus: Schema.NullOr(RepoScanSecretStatus),
 	secretCount: Schema.Int,
 	misconfigurationCount: Schema.Int,
 	error: Schema.NullOr(Schema.String),
@@ -51,6 +54,8 @@ export type RepoScanRepository = typeof RepoScanRepository.Type
 
 export const RepoScanRepositoriesResponse = Schema.Struct({
 	repositories: Schema.Array(RepoScanRepository),
+	/** False on a deployment without a repository sandbox: nothing is scanned, Scan now is refused. */
+	scanAvailable: Schema.Boolean,
 })
 export type RepoScanRepositoriesResponse = typeof RepoScanRepositoriesResponse.Type
 
@@ -103,6 +108,19 @@ export class RepoScanFindingNotFoundError extends Schema.TaggedError<RepoScanFin
 	{ httpApiStatus: 404 },
 ) {}
 
+/**
+ * Scan now was refused: no repository sandbox on this deployment, a scan of the repository is
+ * running, or one started moments ago.
+ */
+export const RepoScanConflictReason = Schema.Literals(["no_sandbox", "running", "cooldown"])
+export type RepoScanConflictReason = typeof RepoScanConflictReason.Type
+
+export class RepoScanConflictError extends Schema.TaggedError<RepoScanConflictError>()(
+	"@maple/http/repo-scan/RepoScanConflictError",
+	{ message: Schema.String, reason: RepoScanConflictReason },
+	{ httpApiStatus: 409 },
+) {}
+
 export class RepoScanRepositoryNotFoundError extends Schema.TaggedError<RepoScanRepositoryNotFoundError>()(
 	"@maple/http/repo-scan/RepoScanRepositoryNotFoundError",
 	{ message: Schema.String, repositoryId: VcsRepositoryId },
@@ -120,7 +138,12 @@ export class RepoScanApiGroup extends HttpApiGroup.make("repoScan")
 		HttpApiEndpoint.post("scanRepository", "/repositories/:repositoryId/scan", {
 			params: { repositoryId: VcsRepositoryId },
 			success: RepoScanQueued,
-			error: [RepoScanPersistenceError, RepoScanForbiddenError, RepoScanRepositoryNotFoundError],
+			error: [
+				RepoScanPersistenceError,
+				RepoScanForbiddenError,
+				RepoScanRepositoryNotFoundError,
+				RepoScanConflictError,
+			],
 		}),
 	)
 	.add(

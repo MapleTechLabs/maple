@@ -203,6 +203,7 @@ export const ANTICIPATED_ERROR_IDENTIFIER_LIST: ReadonlyArray<string> = [
 	"@maple/http/planetscale-cost/PlanetScaleCostReconnectRequiredError",
 	"@maple/http/pr-review/PrReviewNotFoundError",
 	"@maple/http/pr-review/PrReviewReplyNotFoundError",
+	"@maple/http/repo-scan/RepoScanConflictError",
 	"@maple/http/repo-scan/RepoScanFindingNotFoundError",
 	"@maple/http/repo-scan/RepoScanForbiddenError",
 	"@maple/http/repo-scan/RepoScanRepositoryNotFoundError",

@@ -44,6 +44,11 @@ export type RepoScanSecretMode = typeof RepoScanSecretMode.Type
 export const RepoScanSecretStatus = Schema.Literals(["complete", "truncated", "timed_out", "skipped"])
 export type RepoScanSecretStatus = typeof RepoScanSecretStatus.Type
 
+/** Scan now on a repository scanned this recently is refused (and a queued duplicate not run). */
+export const REPO_SCAN_MANUAL_COOLDOWN_MS = 2 * 60 * 1000
+/** A scan `running` longer than this died with its worker; the next scan of the repo settles it. */
+export const REPO_SCAN_ABANDONED_AFTER_MS = 30 * 60 * 1000
+
 export const RepoScanSeverity = AdvisorySeverity
 export type RepoScanSeverity = AdvisorySeverity
 
