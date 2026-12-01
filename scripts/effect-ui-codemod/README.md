@@ -119,6 +119,4 @@ Change a rule, rerun the codemod over the inputs, review the diff, and update th
 
 It parses with `oxc-parser` (spans in UTF-16, an ESTree AST with TypeScript nodes). The repo's
 TypeScript is 7 (the native compiler), which has no in-process parser, and ts-morph is not
-installed. `oxc-parser` is not a root dependency either: `ast.ts` loads it through `knip`, which
-depends on it. Adding `oxc-parser` as a root devDependency (same version, already in the lockfile)
-would make that a plain import.
+installed. `oxc-parser` is a root devDependency, pinned to the version knip already uses.

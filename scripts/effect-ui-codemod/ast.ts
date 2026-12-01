@@ -1,34 +1,9 @@
-// The parser and the small AST helpers the codemod reads with. oxc-parser is not a root
-// dependency, so it loads through knip, which depends on it (see README).
-import { realpathSync } from "node:fs"
-import { createRequire } from "node:module"
-import { join } from "node:path"
+// The parser and the small AST helpers the codemod reads with.
+import { parseSync } from "oxc-parser"
 
 export type Node = Readonly<{ type: string; start: number; end: number; [key: string]: unknown }>
 
-type ParseResult = Readonly<{
-	program: unknown
-	errors: ReadonlyArray<Readonly<{ message: string }>>
-}>
-type ParseSync = (filename: string, source: string, options: Readonly<{ lang: "ts" }>) => ParseResult
-
-const repoRoot = join(import.meta.dirname, "..", "..")
-
-const isParseModule = (value: unknown): value is Readonly<{ parseSync: ParseSync }> =>
-	typeof value === "object" &&
-	value !== null &&
-	"parseSync" in value &&
-	typeof value.parseSync === "function"
-
-const loadParser = async (): Promise<ParseSync> => {
-	const knip = realpathSync(join(repoRoot, "node_modules", "knip", "package.json"))
-	const entry = createRequire(knip).resolve("oxc-parser")
-	const module: unknown = await import(entry)
-	if (!isParseModule(module)) return Promise.reject(new TypeError("oxc-parser has no parseSync"))
-	return module.parseSync
-}
-
-const parser = await loadParser()
+const parser = parseSync
 
 export const isNode = (value: unknown): value is Node =>
 	typeof value === "object" &&

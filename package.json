@@ -68,6 +68,7 @@
 		"pg": "^8.23.1"
 	},
 	"devDependencies": {
+		"oxc-parser": "0.160.0",
 		"@alchemy.run/aws": "catalog:alchemy",
 		"@alchemy.run/cloudflare": "catalog:alchemy",
 		"@alchemy.run/cloudflare-runtime": "catalog:alchemy",
