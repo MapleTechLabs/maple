@@ -1,3 +1,4 @@
+import { UserId } from "@maple/primitives"
 import { describe, expect, test } from "vitest"
 import { dayToMs, dueRelative, ownerLabel } from "./derive"
 
@@ -18,7 +19,7 @@ describe("dayToMs", () => {
 })
 
 describe("ownerLabel", () => {
-	const owners = [{ userId: "user_a", name: "Ada", email: "ada@example.com" }]
+	const owners = [{ userId: UserId.make("user_a"), name: "Ada", email: "ada@example.com" }]
 
 	test("does not call an owner a former member before the member list loads", () => {
 		expect(ownerLabel("user_a", null)).toBe("Assigned")
