@@ -22,6 +22,7 @@
 		"./format": "./src/format.ts",
 		"./aws": "./src/aws.ts",
 		"./cloud-security": "./src/cloud-security.ts",
+		"./compliance": "./src/compliance/index.ts",
 		"./gcp": "./src/gcp.ts",
 		"./gcp-infra": "./src/gcp-infra.ts",
 		"./runtime-advisories": "./src/runtime-advisories.ts",
