@@ -4,9 +4,10 @@ import { Duration, Effect, Fiber, Ref, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, test } from "vitest"
 import { makeExecuteBatcher } from "../../data/execute-batcher"
-import { FetchLogSeries, FetchOverviewSeries } from "./command"
+import { loadLogVolume, loadOverviewSeries } from "./overview"
 
 const range = {
+	orgId: "org_acme",
 	startTime: "2026-11-11 10:00:00",
 	endTime: "2026-11-12 10:00:00",
 	environments: ["production"],
@@ -39,16 +40,15 @@ describe("the overview's log volume read", () => {
 						),
 					)
 
-				const logs = yield* run("logs", FetchLogSeries({ key: "logs", input: range }).effect)
-				yield* run("series", FetchOverviewSeries({ key: "series", input: range }).effect)
+				const logs = yield* run("logs", loadLogVolume({ ...range, namespaces: undefined }))
+				yield* run("series", loadOverviewSeries(range))
 				yield* TestClock.adjust("400 millis")
 
 				expect(yield* Ref.get(batches)).toEqual([["logs"], ["traces"]])
 				expect(yield* Ref.get(done)).toEqual(["series"])
 
 				yield* TestClock.adjust("6 seconds")
-				const message = yield* Fiber.join(logs)
-				expect(message.result._tag).toBe("Success")
+				expect(yield* Fiber.join(logs)).toEqual([])
 				expect(yield* Ref.get(done)).toEqual(["series", "logs"])
 			}).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
 		))

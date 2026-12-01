@@ -406,6 +406,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/overview",
+		title: "Overview",
+		description:
+			"The engineers' Overview (Effect UI) inside the real shell, one state at a time (`?item=`): loaded, all clear, many rules firing, alerts unavailable, sampled, the setup card waiting and celebrating, failures, never received and loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/recommendation",
 		title: "Recommendation",
 		description:
@@ -847,7 +855,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/analyst-home",
 		title: "Analyst overview",
 		description:
-			"The Overview an analyst gets, in the analyst's shell: nothing wrong, incidents open and checks failing, nothing set up, loading and one read failing (`?state=clear|attention|empty|loading|failed`).",
+			"The Overview an analyst gets (Effect UI), in the analyst's shell: nothing wrong, incidents open and checks failing, an SLO without data, nothing set up, loading and one read failing (`?item=clear|attention|no-data|empty|loading|failed`).",
 		kind: "lab",
 		session: "none",
 	},

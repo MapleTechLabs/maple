@@ -8,10 +8,9 @@ import { componentHtml, effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { AsyncData } from "foldkit"
 import { beforeAll, describe, expect, it } from "vitest"
-import { foldkitHtml } from "@maple/views/parity/render"
-import { view as analystView } from "../../../page/overview/analyst/view"
-import type { Message as AnalystMessage } from "../../../page/overview/analyst/message"
-import { ANALYST_CONTEXT, analystHomeModel, STATES } from "../../../lab/analyst-home-fixture"
+import { STATES } from "./analyst-fixture-data"
+import { analystFixtureLayer, analystFixtureProps } from "./analyst-fixtures"
+import { AnalystOverviewNoDeps } from "./AnalystOverview"
 import { environmentFilter, type FacetsState } from "./derive"
 import { DEFAULT_HINT } from "./data"
 import { OVERVIEW_NOW, OVERVIEW_TIME_ZONE } from "./fixture-data"
@@ -77,7 +76,9 @@ describe("overview page parity", () => {
 						logSeries: slot(answers.logs),
 						refinement: slot(answers.refinement),
 						presence:
-							answers.presence === null || answers.presence === undefined
+							answers.presence === null ||
+							answers.presence === undefined ||
+							answers.presence === "failed"
 								? AsyncData.Loading()
 								: AsyncData.Success({ data: answers.presence }),
 					},
@@ -98,9 +99,7 @@ describe("overview page parity", () => {
 
 	it.each(STATES)("draws the analyst page %s", async (state) => {
 		await expect(
-			await foldkitHtml<AnalystMessage>((h) =>
-				analystView(analystHomeModel(state), { context: ANALYST_CONTEXT }, h),
-			),
+			await componentHtml(AnalystOverviewNoDeps, analystFixtureProps(), analystFixtureLayer(state)),
 		).toMatchFileSnapshot(`__parity__/analyst-${state}.html`)
 	})
 })

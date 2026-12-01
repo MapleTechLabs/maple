@@ -1,3 +1,5 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import type { AlertIncidentDocument, ErrorIssueDocument } from "@maple/domain/http"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
@@ -5,12 +7,47 @@ import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts
 import type { ErrorByType } from "@maple/web-data/warehouse/errors"
 import { Option, Order, Array as Arr, String as Str } from "effect"
 import { AsyncData } from "foldkit"
-import { budgetLeft, hasNoData, isBurning, isSpent } from "../../alerts/shared/slo-derive"
-import { sortIncidents } from "../../alerts/shared/sort"
-import { GENERIC_TYPES } from "../../errors/hub/view-signal"
-import { buildErrorSignals, type ErrorSignal } from "../../errors/kit/error-signal"
-import { displayStatus, type UptimeMonitor } from "../../kit/uptime/derive"
-import type { Model, SloRow, TopError } from "./model"
+import { ErrorIssueId, IssueSeverity } from "@maple/domain/http"
+import { V2Slo, V2SloStatus } from "@maple/domain/http/v2"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import type { SignalPresences } from "@maple/views/data/signal-presence"
+import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
+import { Schema } from "effect"
+import { budgetLeft, hasNoData, isBurning, isSpent } from "../../../page/alerts/shared/slo-derive"
+import { sortIncidents } from "../../../page/alerts/shared/sort"
+import { GENERIC_TYPES } from "../../../page/errors/hub/view-signal"
+import { buildErrorSignals, type ErrorSignal } from "../../../page/errors/kit/error-signal"
+import { displayStatus, type UptimeMonitor } from "../../../page/kit/uptime/derive"
+
+// The analyst's Overview: is the product working, and what is worth knowing.
+
+/** An SLO beside its status (`listSloRows`); `status` is `null` when that read failed. */
+export const SloRow = Schema.Struct({ slo: V2Slo, status: Schema.NullOr(V2SloStatus) })
+export type SloRow = typeof SloRow.Type
+
+/** One error issue with its events in the window. */
+export const TopError = Schema.Struct({
+	id: ErrorIssueId,
+	title: Schema.String,
+	serviceName: Schema.String,
+	severity: Schema.NullOr(IssueSeverity),
+	count: Schema.Number,
+	lastSeenAt: Schema.String,
+})
+export type TopError = typeof TopError.Type
+
+/** The page's reads, each slot as the Foldkit page held it. */
+export type AnalystData = Readonly<{
+	/** `Failure`: the live sync failed or stalled. */
+	incidents: AsyncData.AsyncData<ReadonlyArray<AlertIncidentRow>, "Unavailable">
+	/** How many alert rules the org has, to tell "nothing firing" from "nothing set up". */
+	ruleCount: AsyncData.AsyncData<number, "Unavailable">
+	monitors: AsyncData.AsyncData<ReadonlyArray<UptimeMonitor>, LoadFailure>
+	slos: AsyncData.AsyncData<ReadonlyArray<SloRow>, LoadFailure>
+	errors: AsyncData.AsyncData<ReadonlyArray<TopError>, LoadFailure>
+	/** Whether the org ever sent traces, so "no errors" is not said of an app that reports nothing. */
+	presence: AsyncData.AsyncData<SignalPresences, LoadFailure>
+}>
 
 /** Rows a section lists before its footer link takes over. */
 export const SECTION_ROWS = 5
@@ -41,7 +78,7 @@ export type IncidentsSummary = Readonly<{
 	isSetUp: boolean
 }>
 
-export const incidentsOf = (model: Model): Part<IncidentsSummary> =>
+export const incidentsOf = (model: AnalystData): Part<IncidentsSummary> =>
 	partOf(model.incidents, (rows) => {
 		const open = sortIncidents(
 			Arr.filter(rowsToAlertIncidentDocuments(rows), (incident) => incident.status === "open"),
@@ -72,8 +109,8 @@ export type UptimeSummary = Readonly<{
 /** Checks exist but none is running and reporting. */
 const isIdle = (uptime: UptimeSummary): boolean => uptime.isSetUp && uptime.total === 0
 
-export const uptimeOf = (model: Model): Part<UptimeSummary> =>
-	partOf(model.monitors.data, (monitors) => {
+export const uptimeOf = (model: AnalystData): Part<UptimeSummary> =>
+	partOf(model.monitors, (monitors) => {
 		const withStatus = (status: ReturnType<typeof displayStatus>) =>
 			Arr.filter(monitors, (monitor) => displayStatus(monitor) === status)
 		const down = withStatus("down")
@@ -103,8 +140,8 @@ export type SlosSummary = Readonly<{
 	isSetUp: boolean
 }>
 
-export const slosOf = (model: Model): Part<SlosSummary> =>
-	partOf(model.slos.data, (rows) => {
+export const slosOf = (model: AnalystData): Part<SlosSummary> =>
+	partOf(model.slos, (rows) => {
 		// Every status arrives in one read: none at all means that read failed, not that all is well.
 		if (rows.length > 0 && Arr.every(rows, (row) => row.status === null)) return FAILED
 		const incidents = Option.getOrElse(AsyncData.getData(model.incidents), () => [])
@@ -166,9 +203,10 @@ const slosLine = (part: Part<SlosSummary>): string => {
 }
 
 const listOf = (names: ReadonlyArray<string>): string =>
-	names.length <= 1
-		? Arr.join(names, "")
-		: `${Arr.join(names.slice(0, -1), ", ")} and ${names[names.length - 1] ?? ""}`
+	Arr.matchRight(names, {
+		onEmpty: () => "",
+		onNonEmpty: (init, last) => (init.length === 0 ? last : `${Arr.join(init, ", ")} and ${last}`),
+	})
 
 /** What is wrong, in the order a reader should hear it: incidents, failing checks, SLOs. */
 const problemsOf = (
@@ -191,7 +229,7 @@ const problemsOf = (
 }
 
 /** The page's one-sentence answer; no verdict until incidents, uptime and SLOs have all answered. */
-export const verdictOf = (model: Model): Verdict => {
+export const verdictOf = (model: AnalystData): Verdict => {
 	const incidents = incidentsOf(model)
 	const uptime = uptimeOf(model)
 	const slos = slosOf(model)
@@ -230,7 +268,8 @@ export const verdictOf = (model: Model): Verdict => {
 			}
 }
 
-const firstLine = (text: string): string => Str.trim(Str.split("\n")(text)[0] ?? "")
+const firstLine = (text: string): string =>
+	Str.trim(Option.getOrElse(Arr.head(Str.split("\n")(text)), () => ""))
 
 /** The Errors list's title rule: a generic type gives way to its message, any other leads it. */
 const titleOf = (signal: ErrorSignal): string => {

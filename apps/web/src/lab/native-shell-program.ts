@@ -16,7 +16,7 @@ import type {
 import type { Resources } from "../platform/resources"
 import { type AppRoute, hrefOf } from "../route"
 import { Message as ShellMessage } from "../shell/message"
-import { Model as ShellModel, type ShellFlags } from "../shell/model"
+import { Model as ShellModel, type ShellClerk, type ShellFlags, shellAudience } from "../shell/model"
 import type { PageSourceRef } from "../shell/source-link"
 import { resolveSourceLink } from "../shell/source-link"
 import type { BreadcrumbEntry } from "../shell/view-topbar"
@@ -113,7 +113,13 @@ export const shellLabProgram = <
 	Item extends string,
 >(
 	page: ShellLabPage<Slot, Wrapped>,
-	options: Readonly<{ route: AppRoute; orgId: string; state: ShellLabState<Item> }>,
+	options: Readonly<{
+		route: AppRoute
+		orgId: string
+		state: ShellLabState<Item>
+		/** The signed-in viewer the shell draws for (an analyst's sidebar); the lab's default without. */
+		clerk?: ShellClerk | undefined
+	}>,
 ) => {
 	const Model = Schema.Struct({
 		shell: ShellModel,
@@ -138,6 +144,7 @@ export const shellLabProgram = <
 		orgId: OrgId.make(options.orgId),
 		pinnedNamespace: null,
 		timeZone: "UTC",
+		audience: options.clerk === undefined ? "operator" : shellAudience(options.clerk),
 	}
 	const currentPath = Str.split("?")(hrefOf(options.route))[0] ?? "/"
 
@@ -212,16 +219,20 @@ export const shellLabProgram = <
 						toParentMessage: toPage,
 					})
 		const source = slot === null ? null : page.source(slot)
+		const frameOf = (current: typeof slot) => {
+			const frame = {
+				currentPath,
+				breadcrumbs: current === null ? [] : page.breadcrumbs(current),
+				page: hosted("lab-page", page.hostView),
+				topbarActions: hosted("lab-page-topbar", page.hostTopbarActions),
+				sourceLink: source === null ? null : resolveSourceLink(source, null),
+			}
+			return options.clerk === undefined ? frame : { ...frame, clerk: options.clerk }
+		}
 		return h.div(
 			[h.Id("app")],
 			[
-				...labShellView(h, model.shell, toShell, {
-					currentPath,
-					breadcrumbs: slot === null ? [] : page.breadcrumbs(slot),
-					page: hosted("lab-page", page.hostView),
-					topbarActions: hosted("lab-page-topbar", page.hostTopbarActions),
-					sourceLink: source === null ? null : resolveSourceLink(source, null),
-				}),
+				...labShellView(h, model.shell, toShell, frameOf(slot)),
 				stateBar(h, options.state),
 				...ToastView.regions(h, model.toasts, toToast),
 			],

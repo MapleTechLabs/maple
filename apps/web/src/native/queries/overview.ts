@@ -38,6 +38,7 @@ import { MapleApiV2Client } from "../../platform/api-clients"
 import { loadSignalPresences } from "../../page/kit/signal-presence"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import {
+	SetupServiceRow,
 	DEFAULT_HINT,
 	FacetsHint,
 	HealthSnapshot,
@@ -238,6 +239,14 @@ export class GetOverviewUsage extends Query.Service<GetOverviewUsage>()("maple/G
 }
 
 /** The request volume, error rate and latency buckets. */
+export const loadOverviewSeries = ({ startTime, endTime, environments }: ScopedArgs) =>
+	warehouseRead(
+		Effect.map(
+			getOverviewTimeSeries({ data: { startTime, endTime, environments } }),
+			(response) => response.data,
+		),
+	)
+
 export class GetOverviewSeries extends Query.Service<GetOverviewSeries>()("maple/GetOverviewSeries", {
 	args: ScopedArgs,
 	success: Schema.Array(OverviewPoint),
@@ -245,14 +254,7 @@ export class GetOverviewSeries extends Query.Service<GetOverviewSeries>()("maple
 	staleTime: "30 seconds",
 	tags: [OverviewTag, OverviewReadTags.Overview],
 }) {
-	static readonly layer = this.toLayer(({ startTime, endTime, environments }) =>
-		warehouseRead(
-			Effect.map(
-				getOverviewTimeSeries({ data: { startTime, endTime, environments } }),
-				(response) => response.data,
-			),
-		),
-	)
+	static readonly layer = this.toLayer(loadOverviewSeries)
 }
 
 export const LogArgs = Schema.Struct({ ...ScopedArgs.fields, namespaces: Names })
@@ -262,6 +264,31 @@ export type LogArgs = typeof LogArgs.Type
  * The log volume card: one `count` series over logs, summed per bucket. It scans raw logs at
  * sub-hour buckets (seconds on a large org), so it goes alone and never holds the other cards.
  */
+/** Reads the log volume outside the shared batch window. */
+export const loadLogVolume = ({ startTime, endTime, environments, namespaces }: LogArgs) =>
+	warehouseRead(
+		getCustomChartTimeSeries({
+			data: {
+				source: "logs",
+				metric: "count",
+				groupBy: "none",
+				startTime,
+				endTime,
+				filters: { serviceName: undefined, environments, namespaces },
+			},
+		}).pipe(
+			outsideSharedBatch,
+			Effect.map((response) =>
+				Arr.map(response.data, (point) => ({
+					bucket: point.bucket,
+					throughput: Arr.reduce(Rec.values(point.series), 0, (sum, value) =>
+						typeof value === "number" ? sum + value : sum,
+					),
+				})),
+			),
+		),
+	)
+
 export class GetLogVolume extends Query.Service<GetLogVolume>()("maple/GetOverviewLogVolume", {
 	args: LogArgs,
 	success: Schema.Array(FixedMetricRow),
@@ -269,30 +296,7 @@ export class GetLogVolume extends Query.Service<GetLogVolume>()("maple/GetOvervi
 	staleTime: "30 seconds",
 	tags: [OverviewTag, OverviewReadTags.LogVolume],
 }) {
-	static readonly layer = this.toLayer(({ startTime, endTime, environments, namespaces }) =>
-		warehouseRead(
-			getCustomChartTimeSeries({
-				data: {
-					source: "logs",
-					metric: "count",
-					groupBy: "none",
-					startTime,
-					endTime,
-					filters: { serviceName: undefined, environments, namespaces },
-				},
-			}).pipe(
-				outsideSharedBatch,
-				Effect.map((response) =>
-					Arr.map(response.data, (point) => ({
-						bucket: point.bucket,
-						throughput: Arr.reduce(Rec.values(point.series), 0, (sum, value) =>
-							typeof value === "number" ? sum + value : sum,
-						),
-					})),
-				),
-			),
-		),
-	)
+	static readonly layer = this.toLayer(loadLogVolume)
 }
 
 /** Exact pre-sampling volume, only while sampling is on over every environment. */
@@ -446,9 +450,6 @@ export class ReadSetupKeys extends Query.Service<ReadSetupKeys>()("maple/ReadSet
 		),
 	)
 }
-
-export const SetupServiceRow = Schema.Struct({ serviceName: Schema.String, spanCount: Schema.Number })
-export type SetupServiceRow = typeof SetupServiceRow.Type
 
 /** The setup card's last hour of services, the pin applied; a poll asks again with a later window. */
 export class GetSetupServices extends Query.Service<GetSetupServices>()("maple/GetSetupServices", {

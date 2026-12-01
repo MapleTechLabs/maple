@@ -86,7 +86,8 @@ export type OverviewAnswers = Readonly<{
 	/** `"failed"`: the live sync failed or stalled. */
 	incidents?: ReadonlyArray<HealthIncident> | "failed" | null
 	rules?: ReadonlyArray<string> | "failed" | null
-	presence?: SignalPresences | null
+	/** `"failed"`: the presence read failed. */
+	presence?: SignalPresences | "failed" | null
 	/** The setup card's reads; set, the page runs in Clerk mode. */
 	setup?: SetupAnswers | null
 }>
@@ -164,7 +165,9 @@ const fixtureData = (answers: OverviewAnswers) => {
 		ReadOverviewPresence.toLayer(() =>
 			answers.presence === null || answers.presence === undefined
 				? Effect.never
-				: Effect.succeed(answers.presence),
+				: answers.presence === "failed"
+					? Effect.fail(toLoadFailure("boom"))
+					: Effect.succeed(answers.presence),
 		),
 		ReadQuickStart.toLayer(() => (setup === null ? Effect.never : Effect.succeed(setup.state))),
 		ReadSetupKeys.toLayer(() => (setup === null ? Effect.never : SETUP_KEY_ANSWERS[setup.keys])),

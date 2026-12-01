@@ -16,17 +16,8 @@ import type { ClerkSnapshot } from "./platform/clerk"
 import { AppRoute } from "./route"
 import * as Shell from "./shell"
 import * as Toast from "@maple/views/ui/toast"
-import { pageContextOf, settle, shellClerkOf, update } from "./update"
-import { view } from "./view"
-import type { HtmlBuilder } from "foldkit/html"
-import { expect as expectView, given, Mount, scene, text } from "foldkit/scene"
-import { LinkedCursorMessage, MountLinkedZoom } from "@maple/views/charts/linked-cursor"
-import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
-import { MountAnalystHome } from "./page/overview/analyst/command"
-import { Message as AnalystMessage } from "./page/overview/analyst/message"
-import { MeasureSidebarOverflow } from "./shell/mounts"
-import { Message as ShellMessage } from "./shell/message"
-import type { Message } from "./message"
+import { pageContextOf, shellClerkOf } from "./update"
+import { toNativeContext } from "./native/context"
 import * as TooltipHost from "@maple/views/ui/tooltip-host"
 
 // The page and the shell read the viewer's audience from the same Clerk role, so they never disagree.
@@ -98,36 +89,12 @@ describe("page context audience", () => {
 })
 
 describe("the Overview the root draws", () => {
-	const body = (model: Model, h: HtmlBuilder<Message>) => view(model, h).body
-	// An org known to render the app is past the plan gate, so the page itself is drawn.
-	const entered = (role: string) =>
-		given(settle({ ...signedIn(role), knownToRenderApp: { [orgId]: true } }).model)
+	// The native Overview draws the analyst's page when its props say so (`OverviewPage`).
+	const islandAudienceOf = (role: string) =>
+		toNativeContext(Option.getOrThrow(pageContextOf(signedIn(role)))).audience
 
-	const shellMounted = [
-		Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
-		Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
-		Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-	]
-
-	test("an analyst gets their own page, not the engineers'", () => {
-		scene(
-			{ update, view: body },
-			entered("org:analyst"),
-			...shellMounted,
-			Mount.resolve(MountAnalystHome, AnalystMessage.Entered()),
-			expectView(text("Open incidents")).toExist(),
-			expectView(text("Top errors")).toExist(),
-		)
-	})
-
-	test("an admin keeps the engineers' page", () => {
-		scene(
-			{ update, view: body },
-			entered("org:admin"),
-			...shellMounted,
-			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			Mount.resolve(MountLinkedZoom, LinkedCursorMessage.CompletedMountLinkedCursor()),
-			expectView(text("Open incidents")).toBeAbsent(),
-		)
+	test("an analyst's Overview is told it is an analyst's, an admin's keeps the engineers'", () => {
+		expect(islandAudienceOf("org:analyst")).toBe("analyst")
+		expect(islandAudienceOf("org:admin")).toBe("operator")
 	})
 })

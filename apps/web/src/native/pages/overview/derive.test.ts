@@ -2,10 +2,10 @@ import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { type EnrichedService, enrichServices } from "./derive"
-import type { HealthSnapshot } from "./model"
-import type { HealthIncident } from "../kit/service-health"
+import type { HealthSnapshot } from "./data"
+import type { HealthIncident } from "../../../page/kit/service-health"
 
-const NOW = Date.parse("2026-10-01T12:00:00.000Z")
+const NOW = Date.UTC(2026, 9, 1, 12)
 const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
 
 const service = (serviceName: string, environment = "production"): HealthSnapshot => ({

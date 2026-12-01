@@ -29,7 +29,8 @@ import { QuickStartState } from "../../../page/onboarding/quick-start-state"
 import { ingestUrl } from "../../../platform/ingest-url"
 import { AppRoute, hrefOf } from "../../../route"
 import { ConnectInstructions, FrameworkPicker } from "../../kit/GuidedSetup"
-import type { SetupKeys, SetupServiceRow } from "../../queries/overview"
+import type { SetupKeys } from "../../queries/overview"
+import { SetupServiceRow } from "./data"
 import { OverviewMessage } from "./messages"
 
 export const SetupModel = Schema.Struct({
@@ -42,6 +43,8 @@ export const SetupModel = Schema.Struct({
 	packageTab: Schema.String,
 	/** The last hour as the latest poll resolved it; `null` reads the page's entry or Reload window. */
 	pollWindow: Schema.NullOr(TimeWindow),
+	/** The last services a read found: a later failed poll keeps them, so the card does not un-detect them. */
+	found: Schema.NullOr(Schema.Array(SetupServiceRow)),
 })
 export type SetupModel = typeof SetupModel.Type
 
@@ -52,6 +55,7 @@ export const initSetup = (storageKey: string): SetupModel => ({
 	setupTab: "install",
 	packageTab: "npm",
 	pollWindow: null,
+	found: null,
 })
 
 /** The card with its quick-start state: its own edits, else the stored one once read; `null` before. */

@@ -59,3 +59,7 @@ export type OverviewPoint = typeof OverviewPoint.Type
 
 export const RefinementPoint = Schema.Struct({ bucket: Schema.String, throughput: Schema.Number })
 export type RefinementPoint = typeof RefinementPoint.Type
+
+/** One service of the setup card's last hour. */
+export const SetupServiceRow = Schema.Struct({ serviceName: Schema.String, spanCount: Schema.Number })
+export type SetupServiceRow = typeof SetupServiceRow.Type

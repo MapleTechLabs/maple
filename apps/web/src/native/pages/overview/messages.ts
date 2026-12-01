@@ -16,7 +16,7 @@ import {
 	OverviewTag,
 	writeFacetsHint,
 } from "../../queries/overview"
-import { FacetsHint } from "./data"
+import { FacetsHint, SetupServiceRow } from "./data"
 
 export const OverviewMessage = UiSchema.TaggedEnum({
 	CompletedLoadChartRuntime: {},
@@ -51,6 +51,8 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	PickedPackageTab: { value: Schema.String },
 	/** A poll tick while the card waits for the first trace. */
 	TickedSetupPoll: {},
+	/** A setup read found these services; a later failed poll keeps them. */
+	FoundSetupServices: { services: Schema.Array(SetupServiceRow) },
 	/** A poll read the clock: the last hour up to now. */
 	ResolvedSetupPollWindow: { window: TimeWindow },
 })

@@ -56,7 +56,7 @@ import {
 	ReadSetupKeys,
 	ResolveOverviewClock,
 } from "../../queries/overview"
-import type { FacetsHint, OverviewFacets } from "./data"
+import type { FacetsHint, OverviewFacets, SetupServiceRow } from "./data"
 import {
 	ALL_ENVIRONMENTS,
 	asData,
@@ -294,6 +294,10 @@ const OverviewDef = Html.component({
 		},
 		setupServices: {
 			query: GetSetupServices,
+			onChange: (result: AsyncResult.AsyncResult<ReadonlyArray<SetupServiceRow>, LoadFailure>) =>
+				AsyncResult.isSuccess(result)
+					? OverviewMessage.FoundSetupServices({ services: result.value })
+					: undefined,
 			args: ({ props, model, queries }) => {
 				const setup = setupOf(model, queries.quickStart)
 				if (setup === null || !isMounted(setup)) return undefined
@@ -348,14 +352,25 @@ const rulesData = (queries: Queries): AsyncData.AsyncData<ReadonlyArray<string>,
 	})
 }
 
-const setupDataOf = (queries: Queries): SetupData => ({
+const setupDataOf = (queries: Queries, setup: SetupModel | null): SetupData => ({
 	keys: queries.setupKeys,
-	services: asData(queries.setupServices),
+	services: servicesData(queries.setupServices, setup?.found ?? null),
 	// A failed presence read says nothing, so the card falls back to waiting.
 	hasTraces: AsyncResult.isInitial(queries.presence)
 		? null
 		: presenceOf(asData(queries.presence), "traces").status === "present",
 })
+
+/** A failed poll over services found before keeps them, as a failed refresh keeps its data. */
+const servicesData = (
+	result: Queries["setupServices"],
+	found: ReadonlyArray<SetupServiceRow> | null,
+): AsyncData.AsyncData<ReadonlyArray<SetupServiceRow>, LoadFailure> => {
+	const data = asData(result)
+	return AsyncData.isFailure(data) && found !== null
+		? AsyncData.Stale({ error: data.error, data: found })
+		: data
+}
 
 const healthInputsOf = (queries: Queries): HealthInputs => ({
 	snapshot: asData(queries.snapshot),
@@ -373,7 +388,7 @@ type PageFailure = Readonly<{ failure: LoadFailure; title: string; onRetry: Over
 const pageFailures = (queries: Queries, model: Model): ReadonlyArray<PageFailure> => {
 	const facets = Option.getOrUndefined(AsyncData.getError(asData(queries.facets)))
 	const current = setupOf(model, queries.quickStart)
-	const setup = current === null ? undefined : setupFailure(current, setupDataOf(queries))
+	const setup = current === null ? undefined : setupFailure(current, setupDataOf(queries, current))
 	// The strip stands for every quiet card under it, so its Try again retries all failed reads.
 	const stripRetry = OverviewMessage.ClickedRetryPage()
 	if (facets !== undefined && setup !== undefined && isSameFailure(facets, setup))
@@ -522,7 +537,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			)
 			// One strip can stand for a setup failure too; its own poll is the setup card's retry.
 			const setup = setupOf($.model, $.queries.quickStart)
-			return setup !== null && setupFailure(setup, setupDataOf($.queries)) !== undefined
+			return setup !== null && setupFailure(setup, setupDataOf($.queries, setup)) !== undefined
 				? retried.run(ResolveSetupPollWindow.make({ timeZone: $.props.context.timeZone }))
 				: retried
 		},
@@ -600,7 +615,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				...state,
 				checklistDismissed: true,
 			}))
-			const explore = Navigate.make({ url: exploreHref(setupDataOf($.queries)), isReplace: false })
+			const explore = Navigate.make({
+				url: exploreHref(setupDataOf($.queries, $.model.setup)),
+				isReplace: false,
+			})
 			return next === null
 				? $.run(explore)
 				: $.evolve({ setup: next.setup }).run(next.save).run(explore)
@@ -627,12 +645,14 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			!isSetupMounted($.model, $.queries) || $.queries.setupServices.waiting
 				? $.model
 				: $.run(ResolveSetupPollWindow.make({ timeZone: $.props.context.timeZone })),
+		FoundSetupServices: ($, { services }) =>
+			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, found: services } }),
 		ResolvedSetupPollWindow: ($, { window }) =>
 			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, pollWindow: window } }),
 	},
 	subscriptions: ($) => {
 		const setup = setupOf($.model, $.queries.quickStart)
-		const polls = setup !== null && isPolling(setup, setupDataOf($.queries))
+		const polls = setup !== null && isPolling(setup, setupDataOf($.queries, setup))
 		return [
 			onIslandEvents<OverviewMessage>({ revived: () => OverviewMessage.Revived() }),
 			// Waits for the first real service: every 15 s for five minutes, then every minute.
@@ -704,7 +724,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						actions: HeaderActions(h, props, resolved, model.isReloading, facetsState),
 					},
 					[
-						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries)),
+						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
 							ErrorState(h, { failure, title, variant: "row", onRetry, className: "mb-4" }),
 						),
