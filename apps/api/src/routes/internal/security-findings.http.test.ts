@@ -12,14 +12,17 @@ import {
 } from "@maple/domain/http"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
+import {
+	type SecurityAuditOrgStore,
+	SecurityAuditStore,
+} from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
 import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
@@ -36,6 +39,14 @@ const ORG_ID = Schema.decodeSync(OrgId)("org_findings_route")
 const USER_ID = Schema.decodeSync(UserId)("user_findings_route")
 const asFailure = Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))
 
+/** An org store whose every member fails as unimplemented: these requests never read code findings. */
+class UnusedOrgStore extends Context.Service<UnusedOrgStore, SecurityAuditOrgStore>()(
+	"test/UnusedOrgStore",
+) {}
+const unusedOrgStore = Effect.runSync(
+	Effect.service(UnusedOrgStore).pipe(Effect.provide(Layer.mock(UnusedOrgStore)({}))),
+)
+
 /** The real service and its rollout gate; every source it could read answers empty. */
 const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 	const asked: Array<SecurityFindingsListRequest> = []
@@ -46,7 +57,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 					...ENABLED_ORGANIZATION_FEATURE_FLAGS,
 					securityPosture,
 				}),
-				Layer.mock(SecurityAuditStore)({}),
+				Layer.mock(SecurityAuditStore)({ forOrg: () => unusedOrgStore }),
 				Layer.mock(DependencyScanReader)({}),
 				Layer.mock(RuntimeReleaseCatalog)({}),
 				Layer.mock(RuntimeAdvisoryCatalog)({}),
@@ -88,7 +99,10 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const list = async (body: unknown) => {
 		const response = await handler(
 			new Request("http://maple.test/internal/security-findings/list", {
