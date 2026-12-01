@@ -141,3 +141,30 @@ export const highlightTokens = (
 								],
 					),
 			)
+
+/** One run of a highlighted line: its text and its colour (`var(--sh-<slot>)`), none for bare whitespace. */
+export type HighlightRun = Readonly<{ content: string; color: string | undefined }>
+
+const isBlank = (text: string): boolean => Str.trim(text) === ""
+
+/**
+ * `code` as the runs `highlightCode` draws, for a view that builds its own spans (an Effect UI view
+ * cannot set `innerHTML`): a coloured span per run, whitespace-only runs bare. Plain text past the
+ * display cap and until the highlighter loads.
+ */
+export const highlightRuns = (code: string, lang: Lang): ReadonlyArray<HighlightRun> => {
+	if (code.length > DISPLAY_MAX_CHARS) return [{ content: code, color: undefined }]
+	if (highlights === null) {
+		void load().catch(() => undefined)
+		return [{ content: code, color: undefined }]
+	}
+	const lines = highlights.codeToTokens(code, { lang: resolveLang(highlights, lang), theme }).tokens
+	return Arr.flatMap(lines, (line, index) => [
+		...(index === 0 ? [] : [{ content: "\n", color: undefined }]),
+		...Arr.flatMap(line, (token): ReadonlyArray<HighlightRun> =>
+			token.content === ""
+				? []
+				: [{ content: token.content, color: isBlank(token.content) ? undefined : token.color }],
+		),
+	])
+}

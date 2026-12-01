@@ -224,7 +224,69 @@ export const KIT = {
 		timestampTrigger: entry("timestampTrigger", `${VIEWS}TooltipTrigger`, "trigger"),
 	},
 	"ui/tooltip-host": { tooltipTrigger: entry("tooltipTrigger", `${VIEWS}TooltipTrigger`, "trigger") },
-	"ui/person-avatar": { personTrigger: entry("personTrigger", `${VIEWS}TooltipTrigger`, "trigger") },
+	"ui/person-avatar": {
+		personTrigger: entry("personTrigger", `${VIEWS}TooltipTrigger`, "trigger"),
+		personAvatar: entry("PersonAvatar", `${VIEWS}PersonAvatar`, "same"),
+		personLabel: entry("PersonLabel", `${VIEWS}PersonAvatar`, "same"),
+		personCard: entry("PersonCard", `${VIEWS}PersonAvatar`, "same"),
+		personAvatarStack: entry("PersonAvatarStack", `${VIEWS}PersonAvatar`, "same"),
+	},
+	"ui/identity-label": { identityLabel: entry("IdentityLabel", `${VIEWS}IdentityLabel`, "kidsRest") },
+	"ui/middle-truncate": { middleTruncate: entry("MiddleTruncate", `${VIEWS}MiddleTruncate`, "same") },
+	"ui/service-label": { serviceLabel: entry("ServiceLabel", `${VIEWS}ServiceLabel`, "same") },
+	"ui/http-method-badge": { httpMethodBadge: entry("HttpMethodBadge", `${VIEWS}HttpMethodBadge`, "same") },
+	"ui/http-span-label": { httpSpanLabel: entry("HttpSpanLabel", `${VIEWS}HttpSpanLabel`, "same") },
+	"ui/truncated-id": { truncatedId: entry("TruncatedId", `${VIEWS}TruncatedId`, "same") },
+	"ui/truncated-text": { truncatedText: entry("TruncatedText", `${VIEWS}TruncatedText`, "same") },
+	"ui/tone-glyph": { toneGlyph: entry("ToneGlyph", `${VIEWS}ToneGlyph`, "same") },
+	"ui/manifest-glyph": { manifestGlyph: entry("ManifestGlyph", `${VIEWS}ManifestGlyph`, "same") },
+	"ui/docs-link": { docsLink: entry("DocsLink", `${VIEWS}DocsLink`, "same") },
+	"ui/nav-rail-row": {
+		navRailRow: clicked("NavRailRow", `${VIEWS}NavRailRow`, "optsChain", { port: "NavRailButton" }),
+	},
+	"ui/trace": {
+		trace: entry("Trace", `${VIEWS}Trace`, "kidsRest"),
+		traceLine: entry("TraceLine", `${VIEWS}Trace`, "optsChain"),
+		traceIcon: entry("TraceIcon", `${VIEWS}Trace`, "kidsClass"),
+		traceTitle: entry("TraceTitle", `${VIEWS}Trace`, "kidsClass"),
+		traceDescription: entry("TraceDescription", `${VIEWS}Trace`, "kidsClass"),
+		traceCollapsible: entry("TraceCollapsible", `${VIEWS}Trace`, "same"),
+	},
+	"ui/trace-badges": {
+		traceStatusBadge: entry("TraceStatusBadge", `${VIEWS}TraceBadges`, "same"),
+		servicePills: entry("ServicePills", `${VIEWS}TraceBadges`, "same", false),
+		traceIdBadge: entry("TraceIdBadge", `${VIEWS}TraceBadges`, "same"),
+	},
+	"ui/answer-trail": { answerTrail: entry("AnswerTrail", `${VIEWS}AnswerTrail`, "same") },
+	"ui/message-scroller": {
+		messageScroller: entry("MessageScroller", `${VIEWS}MessageScroller`, "optsChain"),
+		messageScrollerViewport: entry("MessageScrollerViewport", `${VIEWS}MessageScroller`, "optsChain"),
+		messageScrollerContent: entry("MessageScrollerContent", `${VIEWS}MessageScroller`, "optsChain"),
+		messageScrollerButton: entry("MessageScrollerButton", `${VIEWS}MessageScroller`, "same"),
+	},
+	"ui/code-editor": { codeEditor: entry("CodeEditor", `${VIEWS}CodeEditor`, "same") },
+	"ui/sql-editor": { sqlEditor: entry("SqlEditor", `${VIEWS}SqlEditor`, "same") },
+	"ui/stack-frames": { stackFrameList: entry("StackFrameList", `${VIEWS}StackFrames`, "same") },
+	"ui/sidebar": {
+		sidebarHeader: entry("SidebarHeader", `${VIEWS}Sidebar`, "kidsClass"),
+		sidebarFooter: entry("SidebarFooter", `${VIEWS}Sidebar`, "kidsClass"),
+		sidebarGroup: entry("SidebarGroup", `${VIEWS}Sidebar`, "classKids"),
+		sidebarGroupLabel: entry("SidebarGroupLabel", `${VIEWS}Sidebar`, "classKids"),
+		sidebarGroupToggle: clicked("SidebarGroupToggle", `${VIEWS}Sidebar`, "optsAttrs", {
+			key: "onToggle",
+		}),
+		sidebarGroupAction: entry("SidebarGroupAction", `${VIEWS}Sidebar`, "optsChain"),
+		sidebarSeparator: entry("SidebarSeparator", `${VIEWS}Sidebar`, "same"),
+		sidebarMenu: entry("SidebarMenu", `${VIEWS}Sidebar`, "classKids"),
+		sidebarMenuItem: entry("SidebarMenuItem", `${VIEWS}Sidebar`, "classKids"),
+		sidebarMenuBadge: entry("SidebarMenuBadge", `${VIEWS}Sidebar`, "kidsClass"),
+		sidebarMenuSub: entry("SidebarMenuSub", `${VIEWS}Sidebar`, "same"),
+		sidebarMenuButton: entry("SidebarMenuButton", `${VIEWS}Sidebar`, "optsChain"),
+		sidebarMenuSubButton: entry("SidebarMenuSubButton", `${VIEWS}Sidebar`, "optsChain"),
+		sidebarInset: entry("SidebarInset", `${VIEWS}Sidebar`, "kidsClass"),
+		sidebarTrigger: entry("SidebarTrigger", `${VIEWS}Sidebar`, "same"),
+		sidebarMobile: entry("SidebarMobile", `${VIEWS}Sidebar`, "optsKidsArg"),
+	},
 	"ui/typography": { typography: entry("Typography", `${VIEWS}Typography`, "optsChain") },
 	"ui/copy-button": { copyIndicator: entry("CopyIndicator", `${VIEWS}CopyButton`, "same") },
 	"ui/alert": {
@@ -337,6 +399,20 @@ export const COMPONENT_PORTS = {
 		"calendar-view's view is the `Calendar` component now: `Calendar(h, { props: { today, selected, initialMonth }, onEmit: { Picked } })` from @maple/views/kit/Calendar; the page keeps the selected day, the month and focus leave its model",
 	"ui/resizable.view":
 		"Resizable.view is `Resizable(h, { model, onMessage, withHandle, className }, panels)` from @maple/views/kit/Resizable: the page keeps `Model` and folds each `Message` with `update`; panels are children, not `toPanels`",
+	sidebarWrapper:
+		"sidebarWrapper(h, kids, attributes, className) is `SidebarWrapper(h, className)` from @maple/views/kit/Sidebar: chain the attributes, then `.children(...kids)`",
+	sidebarDesktop:
+		"sidebarDesktop(h, state, kids, className, isInstant) is `SidebarDesktop(h, { state, className, isInstant }, kids)` from @maple/views/kit/Sidebar",
+	sidebarRail:
+		'sidebarRail(h, onToggle) is `SidebarRail(h).on("click", onToggle)` from @maple/views/kit/Sidebar',
+	sidebarGroupContent:
+		"sidebarGroupContent(h, kids, attributes) is `SidebarGroupContent(h)` from @maple/views/kit/Sidebar: chain the attributes, then `.children(...kids)`",
+	sidebarContent:
+		"sidebarContent(h, kids, viewportAttributes) is `SidebarContent(h, kids)` from @maple/views/kit/Sidebar: chain the viewport attributes (its measuring Mount) on what it returns",
+	messageScrollerItem:
+		"messageScrollerItem(h, key, options, kids) is `MessageScrollerItem(h, key, options).children(...kids)` from @maple/views/kit/MessageScroller",
+	splitPageRails:
+		"splitPageRails reads a Foldkit VNode tree; an Effect UI page hands its rails to the shell as their own views instead",
 } as const satisfies Readonly<Record<string, string>>
 
 /**

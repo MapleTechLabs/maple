@@ -51,7 +51,7 @@ const suggestionListId = (id: string): string => `${id}-suggestions`
 const suggestionId = (id: string, index: number): string => `${id}-suggestion-${index}`
 
 /** The tokens cut at the error's edges, so the marked span is its own runs. */
-const marked = (
+export const markedTokens = (
 	tokens: ReadonlyArray<CodeToken>,
 	error: Readonly<{ from: number; to: number }> | null,
 ): ReadonlyArray<CodeToken & { isError: boolean }> =>
@@ -95,7 +95,7 @@ const highlighted = <M>(h: HtmlBuilder<M>, options: CodeEditorOptions<M>): Html 
 			h.code(
 				[h.Class("font-mono")],
 				[
-					...Arr.map(marked(options.tokens, options.error ?? null), (token) => {
+					...Arr.map(markedTokens(options.tokens, options.error ?? null), (token) => {
 						const className = cn(token.className, token.isError && ERROR_MARK)
 						return h.span(className === "" ? [] : [h.Class(className)], [token.text])
 					}),
