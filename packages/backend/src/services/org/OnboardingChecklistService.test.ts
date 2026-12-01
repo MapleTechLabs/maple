@@ -1,3 +1,5 @@
+import * as Policy from "@maple/domain/policy"
+import { RoleName } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
@@ -27,12 +29,20 @@ import { SignalPresenceService } from "@maple/backend/services/org/SignalPresenc
 import { SupportChannelService } from "@maple/backend/services/support/SupportChannelService"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
 
+const asRole = Schema.decodeSync(RoleName)
+
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
 const ORG = Schema.decodeSync(OrgId)("org_checklist")
 const USER = Schema.decodeSync(UserId)("user_checklist")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: ["org:admin"], authMode: "self_hosted" }
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
+	authMode: "self_hosted",
+}
 
 const die = () => Effect.die(new Error("not exercised by this test"))
 

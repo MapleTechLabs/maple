@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -20,7 +21,13 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 
 const ORG = Schema.decodeSync(OrgId)("org_support")
 const USER = Schema.decodeSync(UserId)("user_support")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: [], authMode: "clerk" }
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [],
+	permissions: Policy.grantsOf([]),
+	authMode: "clerk",
+}
 
 const die = () => Effect.die(new Error("not exercised by this test"))
 

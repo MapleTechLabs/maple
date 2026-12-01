@@ -12,11 +12,13 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { VcsRepositories } from "@maple/db/tables"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { CI_MAX_SPAN_MS, CiAnalyticsService } from "./CiAnalyticsService"
 
 const trackedDbs: TestDb[] = []
@@ -62,12 +64,11 @@ const run = (n: number, result: string, startedAt: number, extra: Record<string,
 const harness = (rows: Record<string, ReadonlyArray<Record<string, unknown>>>) => {
 	const reads: Array<{ context: string; sql: string }> = []
 	const warehouse = makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) => {
-			const query = compiledQueryOf(compiled)
+		compiledQuery: compiledQueryAnswering((query, options) => {
 			const context = options?.context ?? ""
 			reads.push({ context, sql: query.sql })
-			return query.decodeRows(rows[context] ?? []).pipe(Effect.orDie)
-		},
+			return rows[context] ?? []
+		}),
 	})
 	return { reads, warehouse }
 }

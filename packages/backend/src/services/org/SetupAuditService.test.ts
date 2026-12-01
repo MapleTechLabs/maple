@@ -1,8 +1,9 @@
+import * as Policy from "@maple/domain/policy"
+import { RoleName } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import { SETUP_AUDIT_CHECKS } from "./setup-audit"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -20,7 +21,12 @@ import {
 	ProductEventsService,
 } from "@maple/backend/services/product-events/ProductEventsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
+
+const asRole = Schema.decodeSync(RoleName)
 
 const trackedDbs: TestDb[] = []
 /** Product events the audit emitted, in order. */
@@ -33,7 +39,13 @@ afterEach(() => {
 
 const ORG = Schema.decodeSync(OrgId)("org_setup_audit")
 const USER = Schema.decodeSync(UserId)("user_setup_audit")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: ["org:admin"], authMode: "self_hosted" }
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
+	authMode: "self_hosted",
+}
 
 type Probe = "present" | "absent" | "unavailable"
 
@@ -74,16 +86,15 @@ const allSql: Array<string> = []
 const warehouse = Layer.succeed(
 	WarehouseQueryService,
 	makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) => {
-			const query = compiledQueryOf(compiled)
+		compiledQuery: compiledQueryAnswering((query, options) => {
 			if (options?.context) sqlByContext.set(options.context, query.sql)
 			allSql.push(query.sql)
 			const rows = Option.match(
 				Arr.findFirst(rowsBySql, ([needle]) => Str.includes(needle)(query.sql)),
 				{ onNone: () => [], onSome: ([, served]) => served },
 			)
-			return query.decodeRows(rows).pipe(Effect.orDie)
-		},
+			return rows
+		}),
 	}),
 )
 
