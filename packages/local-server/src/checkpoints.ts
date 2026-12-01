@@ -6,6 +6,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node
 import { lstat, mkdir, readFile, readdir, rm, rmdir, stat } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import {
+	Cause,
 	Clock,
 	DateTime,
 	Duration,
@@ -1721,23 +1722,38 @@ const takeOverStaleLock = (lockPath: string): Effect.Effect<void, CheckpointFail
 		yield* fsCall(() => mkdir(lockPath, { mode: 0o700 }))
 	})
 
+/**
+ * acquire/use/release where a failed release leads the cause, as `finally` made it the error: a
+ * lock left behind is reported even when the work failed, whose failure follows as context.
+ */
+const releaseFirst = <L, A, E, R, E2, R2>(
+	acquire: Effect.Effect<L, E2, R2>,
+	use: (held: L) => Effect.Effect<A, E, R>,
+	release: (held: L) => Effect.Effect<void, E2, R2>,
+): Effect.Effect<A, E | E2, R | R2> =>
+	Effect.uninterruptibleMask((restore) =>
+		Effect.gen(function* () {
+			const held = yield* acquire
+			const outcome = yield* Effect.exit(restore(use(held)))
+			const released = yield* Effect.exit(release(held))
+			if (Exit.isFailure(released))
+				return yield* Effect.failCause(
+					Exit.isFailure(outcome) ? Cause.combine(released.cause, outcome.cause) : released.cause,
+				)
+			return yield* outcome
+		}),
+	)
+
 const withMaintenance = <A, E, R>(
 	dataDir: string,
 	operationId: CheckpointOperationId,
 	onLockError: (error: CheckpointFailure) => E,
 	use: () => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
-	// The outcome is held as an Exit so a failed release replaces it, as `finally` did: a lock
-	// left behind is reported even when the operation itself was refused.
-	Effect.acquireUseRelease(
-		Effect.mapError(acquireMaintenance(dataDir, operationId), onLockError),
-		() => Effect.exit(use()),
-		(lock) => Effect.mapError(lock.release, onLockError),
-	).pipe(
-		Effect.flatMap((exit) =>
-			Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause),
+	Effect.uninterruptible(
+		releaseFirst(Effect.mapError(acquireMaintenance(dataDir, operationId), onLockError), use, (lock) =>
+			Effect.mapError(lock.release, onLockError),
 		),
-		Effect.uninterruptible,
 	)
 
 /** Advance a published operation through its pointer and retention phases. */
@@ -2123,7 +2139,7 @@ export const withMaintenanceLockEffect = <A, E, R>(
 	effect: Effect.Effect<A, E, R>,
 	options: { readonly heartbeatMs?: number } = {},
 ): Effect.Effect<A, E | CheckpointFailure, R> =>
-	Effect.acquireUseRelease(
+	releaseFirst(
 		Effect.flatMap(
 			syncCall(() => validateOperationId(operationId)),
 			(id) => acquireMaintenance(dataDir, id, options.heartbeatMs),
