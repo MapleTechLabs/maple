@@ -1,6 +1,6 @@
 import { createEffectCollection } from "@maple/effect-db/electric"
 import { DashboardDocument, DashboardId, migrateToLatest } from "@maple/domain/http"
-import type { V2DashboardUpdateParams } from "@maple/domain/http/v2"
+import { type V2DashboardUpdateParams, v2WidgetsFromStored } from "@maple/domain/http/v2"
 import { DashboardRowSchema, type DashboardRow } from "@maple/web-data/collections/dashboards"
 import { Effect, type ManagedRuntime, Option, Schema } from "effect"
 import type { MapleApiV2Client } from "../../platform/api-clients"
@@ -20,17 +20,18 @@ export const rowToDocument = (row: DashboardRow): Option.Option<DashboardDocumen
 	).pipe(Option.flatMap(Option.liftThrowable(migrateToLatest)), Option.flatMap(decodeDocument))
 
 /** The full PATCH body from the row's optimistic payload. */
-const toUpdateRequest = (document: DashboardDocument): V2DashboardUpdateParams => ({
-	name: document.name,
-	description: document.description ?? null,
-	tags: document.tags ?? [],
-	timeRange: document.timeRange,
-	widgets: document.widgets,
-	sections: document.sections ?? [],
-	variables: document.variables ?? [],
-	refreshIntervalSeconds: document.refreshIntervalSeconds ?? null,
-	importReport: document.importReport ?? null,
-})
+const toUpdateRequest = (document: DashboardDocument) =>
+	Effect.map(v2WidgetsFromStored(document.widgets), (widgets): V2DashboardUpdateParams => ({
+		name: document.name,
+		description: document.description ?? null,
+		tags: document.tags ?? [],
+		timeRange: document.timeRange,
+		widgets,
+		sections: document.sections ?? [],
+		variables: document.variables ?? [],
+		refreshIntervalSeconds: document.refreshIntervalSeconds ?? null,
+		importReport: document.importReport ?? null,
+	}))
 
 /** The write landed but carried no txid to confirm it on the shape stream (`requireTxid`). */
 export class MissingWriteTxidError extends Schema.TaggedError<MissingWriteTxidError>()(
@@ -87,7 +88,7 @@ export const makeDashboardsCollection = (config: {
 				const result = yield* config.client.dashboards.update({
 					params: { id },
 					// The version this edit was based on: a newer save by someone else is a 409, not overwritten.
-					payload: { ...toUpdateRequest(document), expectedVersion: original.version },
+					payload: { ...(yield* toUpdateRequest(document)), expectedVersion: original.version },
 				})
 				return { txid: yield* requireTxid(result.txid) }
 			}),

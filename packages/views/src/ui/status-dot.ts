@@ -7,7 +7,7 @@ import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 
 export type StatusDotOptions<Message = never> = VariantProps<typeof statusDotVariants> &
 	Readonly<{
-		className?: string
+		className?: string | undefined
 		/** Props spread after the defaults (`aria-hidden={false}` with a label for a meaningful dot). */
 		attributes?: ReadonlyArray<Attribute<Message>>
 	}>

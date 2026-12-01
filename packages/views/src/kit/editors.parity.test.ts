@@ -2,7 +2,7 @@ import type { StackFrame } from "@maple/domain/errors/js-stack"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { awaitHighlighter } from "../lib/highlight"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import { answerTrail } from "../ui/answer-trail"
 import { codeEditor } from "../ui/code-editor"
 import {
@@ -41,7 +41,7 @@ describe("trace parity", () => {
 							trace(
 								h,
 								[
-									traceLine(h, { status, className }, [
+									traceLine(h, definedFields({ status, className }), [
 										traceIcon(h, ["•"], className),
 										traceTitle(h, ["Ran query"], className),
 										traceDescription(h, ["12 rows"], className),

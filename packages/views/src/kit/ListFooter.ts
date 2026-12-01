@@ -37,7 +37,7 @@ export type ListFooterOptions<M> = Readonly<{
 /** The footer under a paged list; `null` when it has nothing to say. */
 export const ListFooter = <M>(h: Html.H<M>, options: ListFooterOptions<M>) => {
 	const children = options.children ?? []
-	const text = countText(options)
+	const text = countText(definedOf(options))
 	const canLoad =
 		options.onLoadMore !== undefined && (options.hasMore === true || options.isFailed === true)
 	if (text === null && !canLoad && children.length === 0) return null
@@ -71,3 +71,13 @@ export const LoadingMoreRow = <M>(h: Html.H<M>, label = "Loading more…") =>
 		}),
 		label,
 	)
+
+/** The count's fields that are set: the Foldkit options type has no explicit `undefined`. */
+const definedOf = (options: ListFooterOptions<unknown>) => ({
+	...(options.shown === undefined ? undefined : { shown: options.shown }),
+	...(options.total === undefined ? undefined : { total: options.total }),
+	...(options.noun === undefined ? undefined : { noun: options.noun }),
+	...(options.singular === undefined ? undefined : { singular: options.singular }),
+	...(options.isCapped === undefined ? undefined : { isCapped: options.isCapped }),
+	...(options.hasMore === undefined ? undefined : { hasMore: options.hasMore }),
+})

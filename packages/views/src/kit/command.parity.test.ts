@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import * as Combobox from "../ui/combobox"
 import {
 	commandEmpty,
@@ -42,9 +42,16 @@ describe("command parity", () => {
 			expect(
 				await parityDifference(
 					(h) =>
-						commandItem(h, model, row.foldkit, row.index, (message) => message, {
-							itemClassName: row.className,
-						}),
+						commandItem(
+							h,
+							model,
+							row.foldkit,
+							row.index,
+							(message) => message,
+							definedFields({
+								itemClassName: row.className,
+							}),
+						),
 					(h) =>
 						CommandItem(h, {
 							listboxId: "palette",
@@ -231,7 +238,7 @@ describe("command palette parity", () => {
 							foldkitPalette(c.state),
 							groupsOf(h.span([h.Class("size-3")], [])),
 							(message) => message,
-							{ ...options, empty: h.div([], ["No results"]) },
+							definedFields({ ...options, empty: h.div([], ["No results"]) }),
 						),
 					(h) => {
 						const groups = groupsOf(h.span.class("size-3"))

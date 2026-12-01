@@ -148,7 +148,7 @@ export type ListOptions<M> = Readonly<{
 	/** Classes on the list. */
 	listClassName?: string
 	/** Shown in the list when no group has items. */
-	empty?: Html
+	empty?: Html | undefined
 	/** On the ScrollArea viewport, e.g. a Mount that measures its overflow. */
 	viewportAttributes?: ReadonlyArray<Attribute<M>>
 	/** The scrollbar, sized and shown by that Mount (`trackScrollbar`). */

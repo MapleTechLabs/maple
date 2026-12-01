@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import * as FoldkitCheckbox from "../ui/checkbox"
 import { checkboxCard, radioCard } from "../ui/control-card"
 import { icon } from "../ui/icon"
@@ -326,20 +326,32 @@ describe("segmented select parity", () => {
 			expect(
 				await parityDifference(
 					(h) =>
-						segmentedSelect(h, {
-							value: "tcp",
-							onChange: same,
-							size,
-							ariaLabel: "Monitor type",
-							className: "w-full",
-							options: [
-								{ value: "http", label: "HTTP", icon: icon(h, "BoltIcon") },
-								{ value: "tcp", label: "TCP" },
-								{ value: "dns", label: "DNS", isDisabled: true },
-								{ value: "grid", label: "", icon: icon(h, "BoltIcon"), ariaLabel: "Grid" },
-								{ value: "browser", label: "Browser", lockedReason: "Needs the Pro plan" },
-							],
-						}),
+						segmentedSelect(
+							h,
+							definedFields({
+								value: "tcp",
+								onChange: same,
+								size,
+								ariaLabel: "Monitor type",
+								className: "w-full",
+								options: [
+									{ value: "http", label: "HTTP", icon: icon(h, "BoltIcon") },
+									{ value: "tcp", label: "TCP" },
+									{ value: "dns", label: "DNS", isDisabled: true },
+									{
+										value: "grid",
+										label: "",
+										icon: icon(h, "BoltIcon"),
+										ariaLabel: "Grid",
+									},
+									{
+										value: "browser",
+										label: "Browser",
+										lockedReason: "Needs the Pro plan",
+									},
+								],
+							}),
+						),
 					(h) =>
 						SegmentedSelect(h, {
 							value: "tcp",
@@ -508,12 +520,12 @@ describe("control card parity", () => {
 					(h) => {
 						const fk = { model: FoldkitRadio.init(value), toParentMessage: same, items }
 						return FoldkitRadio.radioGroup(h, { label: "Role" }, [
-							...radioCard(h, { config: fk, value: "viewer", tone }, [
+							...radioCard(h, definedFields({ config: fk, value: "viewer", tone }), [
 								h.span([], ["Viewer"]),
 								"Reads everything",
 							]),
-							...radioCard(h, { config: fk, value: "admin", tone }, ["Admin"]),
-							...radioCard(h, { config: fk, value: "nope", tone }, ["Nope"]),
+							...radioCard(h, definedFields({ config: fk, value: "admin", tone }), ["Admin"]),
+							...radioCard(h, definedFields({ config: fk, value: "nope", tone }), ["Nope"]),
 						])
 					},
 					(h) =>
@@ -542,7 +554,7 @@ describe("control card parity", () => {
 					(h) =>
 						checkboxCard(
 							h,
-							{
+							definedFields({
 								config: {
 									model: FoldkitCheckbox.init(isChecked),
 									toParentMessage: same,
@@ -551,7 +563,7 @@ describe("control card parity", () => {
 									...inputs,
 								},
 								tone,
-							},
+							}),
 							[h.span([], ["Notify me"])],
 						),
 					(h) =>

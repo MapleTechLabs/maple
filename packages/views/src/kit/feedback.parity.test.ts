@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import { alert, alertAction, alertDescription, alertTitle } from "../ui/alert"
 import { chartFrameClass, chartNoData } from "../ui/chart-frame"
 import { chartSkeleton, type ChartSkeletonVariant } from "../ui/chart-skeleton"
@@ -226,7 +226,7 @@ describe("crossfade parity", () => {
 			expect(
 				await parityDifference(
 					(h) =>
-						crossfade(h, { variant, as, className: "size-4" }, [
+						crossfade(h, definedFields({ variant, as, className: "size-4" }), [
 							{ isShown: true, children: ["A"] },
 							{
 								isShown: false,
@@ -236,7 +236,7 @@ describe("crossfade parity", () => {
 							},
 						]),
 					(h) =>
-						Crossfade(h, { variant, as, className: "size-4" }, [
+						Crossfade(h, definedFields({ variant, as, className: "size-4" }), [
 							{ isShown: true, children: ["A"] },
 							{
 								isShown: false,

@@ -26,7 +26,7 @@ const rows = Arr.map(LOGS_STREAM_ROWS, (log) => toLogRowView(log, [], logTimeFor
 export const update = (model: LogsStream.Model, message: LogsStream.Message) => {
 	const next = LogsStream.update(model, message)
 	if (next.outMessage?._tag !== "OpenedLog" || message._tag === "ClickedDetails")
-		return { model: next.model, commands: next.commands }
+		return { model: next.model, ...(next.commands !== undefined && { commands: next.commands }) }
 	const expanded = LogsStream.update(
 		next.model,
 		LogsStream.Message.ClickedExpand({ index: next.outMessage.index }),

@@ -7,7 +7,7 @@ export const SIGNED_IN_EVENT = "maple:signed-in"
 
 declare global {
 	interface Window {
-		__mapleSignedIn?: boolean
+		__mapleSignedIn?: boolean | undefined
 	}
 }
 

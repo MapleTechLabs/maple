@@ -187,7 +187,7 @@ const foldkitMenu =
 			view: FoldkitMenuView.view,
 			viewInputs: {
 				entries: foldkitEntries(h),
-				className,
+				...(className === undefined ? undefined : { className }),
 				toView: ({ trigger, withTrigger }) =>
 					h.span(
 						[h.Class("contents")],

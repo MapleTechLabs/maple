@@ -398,14 +398,14 @@ export type ChipsViewInputs = Readonly<{
 	placeholder: string
 	/** The Empty line. Left out, a list with no item to show stays closed instead of opening on nothing. */
 	emptyText?: string
-	className?: string
+	className?: string | undefined
 	/** `<ComboboxChipsInput size>`: the field is as tall as a control of that size. */
 	size?: "sm" | "default"
 	/**
 	 * `MultiSelectCombobox disabled`: the field stays mounted, dimmed and inert, so cards holding
 	 * several conditionally disabled pickers never reflow.
 	 */
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	/** Places the chips field and, while open, the hidden input and the portal. */
 	toView: (parts: ReadonlyArray<Html>) => Html
 	/** A chip's leading media (a member's avatar), before its text. */

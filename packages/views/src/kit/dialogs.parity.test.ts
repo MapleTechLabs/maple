@@ -7,7 +7,7 @@ import { formDialog, formDialogForm } from "../ui/form-dialog"
 import { icon } from "../ui/icon"
 import { layer } from "../ui/layer"
 import { scrollArea } from "../ui/scroll-area"
-import { leftSheet, sidePanelSheet } from "../ui/sheet"
+import { leftSheet, sidePanelSheet, type SidePanelSheetOptions } from "../ui/sheet"
 import { sidePanelFrame } from "../ui/side-panel"
 import { ConfirmDialog } from "./ConfirmDialog"
 import { FormDialog, FormDialogForm } from "./FormDialog"
@@ -59,6 +59,9 @@ const confirmCases: ReadonlyArray<ConfirmCase> = [
 		hasCustomIcon: true,
 	},
 ]
+
+/** What a Foldkit side panel footer is handed: the close button's attributes. */
+type SheetFooterClose = Parameters<NonNullable<SidePanelSheetOptions<unknown>["footer"]>>[0]
 
 describe("confirm dialog parity", () => {
 	it("closed draws nothing; open draws each option", async () => {
@@ -210,16 +213,22 @@ describe("sheet parity", () => {
 							sidePanelSheet(h, {
 								sheet: FoldkitDialog.init(ID, "sheet", { isOpen }),
 								title: "Edit rule",
-								description: variant.description,
-								size: variant.size,
+								...(variant.description === undefined
+									? undefined
+									: { description: variant.description }),
+								...(variant.size === undefined ? undefined : { size: variant.size }),
 								body: [h.p([], ["Body"])],
-								footer: variant.hasFooter
-									? (close) => [
-											h.button([...close], ["Cancel"]),
-											h.button([h.Type("submit")], ["Save"]),
-										]
-									: undefined,
-								onSubmit: variant.onSubmit,
+								...(variant.hasFooter
+									? {
+											footer: (close: SheetFooterClose) => [
+												h.button([...close], ["Cancel"]),
+												h.button([h.Type("submit")], ["Save"]),
+											],
+										}
+									: undefined),
+								...(variant.onSubmit === undefined
+									? undefined
+									: { onSubmit: variant.onSubmit }),
 								toParentMessage: (message) => message,
 							}),
 						(h) =>

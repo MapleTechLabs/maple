@@ -5,7 +5,7 @@ import { Locator } from "@effect/ui/testing"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import * as FoldkitPopover from "../ui/popover"
 import {
 	MountPopover,
@@ -41,7 +41,7 @@ const foldkitPopover = (h: HtmlBuilder<unknown>, { init, options = {} }: Case): 
 		view: FoldkitPopover.view,
 		toParentMessage: (message) => message,
 		viewInputs: {
-			...options,
+			...definedFields(options),
 			toView: ({ trigger, withTrigger }) => h.div([], withTrigger(h.button([...trigger], ["Filters"]))),
 			toContent: (close) => [
 				FoldkitPopover.popoverTitle(h, ID, "Filters"),

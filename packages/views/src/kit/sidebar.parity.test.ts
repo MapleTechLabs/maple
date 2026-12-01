@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import {
 	sidebarContent,
 	sidebarDesktop,
@@ -114,7 +114,7 @@ describe("sidebar frame parity", () => {
 						sidebarGroup(h, className, [
 							sidebarHeader(h, ["head"], className),
 							sidebarGroupLabel(h, className, ["Explore"]),
-							sidebarGroupAction(h, { ariaLabel: "Add", className }, ["+"]),
+							sidebarGroupAction(h, definedFields({ ariaLabel: "Add", className }), ["+"]),
 							sidebarGroupContent(h, [
 								sidebarMenu(h, className, [
 									sidebarMenuItem(h, className, [sidebarMenuBadge(h, ["3"], className)]),

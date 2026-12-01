@@ -83,7 +83,7 @@ const toastsOf = (out: PageOutMessage): ReadonlyArray<Toast.AddOptions> => {
 		readonly description: string
 		readonly timeoutMs?: number | null | undefined
 	}): Toast.AddOptions => ({
-		type: toast.type,
+		...(toast.type === undefined ? undefined : { type: toast.type }),
 		title: toast.title,
 		description: toast.description,
 		...(toast.timeoutMs === null || toast.timeoutMs === undefined

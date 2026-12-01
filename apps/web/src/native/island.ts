@@ -467,7 +467,7 @@ export const defineNativePage = <
 		{ Model: IslandModel, Message: IslandMessage },
 		{
 			routes: spec.routes,
-			key: spec.key,
+			...(spec.key === undefined ? undefined : { key: spec.key }),
 			// A page without preloads warms nothing: no Command, so no key is held. A preload runs before
 			// any view, so it reads the page at desktop media flags.
 			preload: (route, context, nowMs) =>
