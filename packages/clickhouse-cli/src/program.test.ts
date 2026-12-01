@@ -73,3 +73,33 @@ describe("maple-ch exit codes", () => {
 		expect(result.stderr).not.toContain("unexpected")
 	})
 })
+
+describe("maple-ch flags", () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+		vi.unstubAllEnvs()
+	})
+
+	it("reads space-separated flag values, not just --name=value", async () => {
+		vi.stubEnv("MAPLE_CH_URL", "")
+		const seen: Array<{ url: string; key: string | undefined; user: string | undefined }> = []
+		const recording = Layer.succeed(HttpClient.HttpClient)(
+			HttpClient.make((request) => {
+				seen.push({
+					url: request.url,
+					key: request.headers["x-clickhouse-key"],
+					user: request.headers["x-clickhouse-user"],
+				})
+				return Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response("refused", { status: 401 })),
+				)
+			}),
+		)
+		const result = await exitOf(
+			["status", "--url", "http://ch:8123", "--password", "s3cret", "--user", "maple"],
+			recording,
+		)
+		expect(result.code).toBe(3)
+		expect(seen[0]).toEqual({ url: "http://ch:8123/?database=default", key: "s3cret", user: "maple" })
+	})
+})
