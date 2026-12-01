@@ -1,4 +1,6 @@
 import { CloudflareFeatureSettingsRequest, IntegrationsValidationError } from "@maple/domain/http"
+import { answeringCompiledQuery, type CompiledQueryCall } from "@maple/backend/testing/compiled-query-stub"
+import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
@@ -476,7 +478,7 @@ const mockCloudflareFetch = (options: FetchOptions = {}): typeof globalThis.fetc
 interface CapturedIngest {
 	datasource: string
 	orgId: string
-	rows: Array<MetricSumRow | MetricGaugeRow>
+	rowCount: number
 }
 
 interface CompiledQueryStub {
@@ -486,7 +488,7 @@ interface CompiledQueryStub {
 	calls: Array<{
 		sql: string
 		orgId: string
-		options: { route?: "ingest"; profile?: string; context?: string } | undefined
+		options: CompiledQueryCall["options"]
 	}>
 }
 
@@ -494,41 +496,18 @@ const makeWarehouseStub = (
 	captured: CapturedIngest[],
 	queryStub?: CompiledQueryStub,
 ): WarehouseQueryServiceApi =>
-	({
-		ingest: (
-			tenant: { orgId: string },
-			datasource: string,
-			rows: ReadonlyArray<MetricSumRow | MetricGaugeRow>,
-		) =>
+	makeWarehouseServiceStub({
+		ingest: (tenant, datasource, rows) =>
 			Effect.sync(() => {
-				captured.push({ datasource, orgId: tenant.orgId, rows: [...rows] })
+				captured.push({ datasource, orgId: tenant.orgId, rowCount: rows.length })
 			}),
-		compiledQuery: (
-			tenant: { orgId: string },
-			compiled: {
-				sql: string
-				decodeRows: (
-					rows: ReadonlyArray<Record<string, unknown>>,
-				) => Effect.Effect<ReadonlyArray<unknown>, unknown>
-			},
-			options?: CompiledQueryStub["calls"][number]["options"],
-		) =>
-			// Mirror the real executor: run the compiled query's `decodeRows` so a
-			// query's row schema (the `CHNumber` coercion it derives from the SELECT)
-			// is actually exercised instead of passing raw stub rows straight through.
-			Effect.sync(() => {
-				queryStub?.calls.push({ sql: compiledQueryOf(compiled).sql, orgId: tenant.orgId, options })
-			}).pipe(
-				Effect.flatMap(() =>
-					compiledQueryOf(compiled).decodeRows(
-						(options?.context === "cloudflareUsageStats"
-							? queryStub?.statsRows
-							: queryStub?.rows) ?? [],
-					),
-				),
-				Effect.orDie,
-			),
-	}) as WarehouseQueryServiceApi
+		// Mirror the real executor: decode with the compiled query's own `decodeRows`, so a query's
+		// row schema (the `CHNumber` coercion it derives from the SELECT) is exercised.
+		compiledQuery: answeringCompiledQuery(({ tenant, sql, options }) => {
+			queryStub?.calls.push({ sql, orgId: tenant.orgId, options })
+			return (options?.context === "cloudflareUsageStats" ? queryStub?.statsRows : queryStub?.rows) ?? []
+		}),
+	})
 
 const makeLayer = (
 	testDb: TestDb,
@@ -2629,7 +2608,7 @@ describe("CloudflareAnalyticsService", () => {
 			assert.isAbove(failed!.poll_resources?.total ?? 0, 1)
 			assert.strictEqual(failed!.poll_resources?.unhealthy, failed!.poll_resources?.total)
 
-			fetchOptions.graphqlErrors = undefined
+			delete fetchOptions.graphqlErrors
 			yield* TestClock.adjust("5 minutes")
 			yield* service.pollOrg(ORG)
 			const healthy = yield* readSource
@@ -3574,7 +3553,7 @@ describe("CloudflareAnalyticsService", () => {
 		)
 
 		/** A caught-up-enough connection whose discovery is fresh, so a poll spends calls only on documents. */
-		const seedBehindAnchor = (values: Partial<CloudflareAnalyticsStateInsert> = {}) =>
+		const seedBehindAnchor = (values: Omit<Partial<CloudflareAnalyticsStateInsert>, "dataset"> = {}) =>
 			seedStateRow({
 				dataset: "workers_invocations",
 				watermarkAt: T0 - 30 * MIN,
@@ -3674,7 +3653,7 @@ describe("CloudflareAnalyticsService", () => {
 				assert.strictEqual(second.leaseUntil, T0 + 11 * MIN)
 
 				// Once the hold runs out the next tick polls normally.
-				fetchOptions.graphqlErrors = undefined
+				delete fetchOptions.graphqlErrors
 				const recovered = yield* pollAt(T0 + 12 * MIN)
 				assert.isAbove(recovered.rowsIngested, 0)
 				const after = yield* anchorRow

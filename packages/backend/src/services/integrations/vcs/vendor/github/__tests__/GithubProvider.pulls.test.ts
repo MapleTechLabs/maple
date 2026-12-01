@@ -103,7 +103,7 @@ const providerLayer = (
 		requests.push(url)
 		bodies.push(body ?? "")
 		authorizations.push(headers["authorization"])
-		return responses[next++]
+		return nth(responses, next++)
 	})
 	return Layer.effect(GithubProvider, GithubProvider.make).pipe(
 		Layer.provide(
@@ -157,7 +157,7 @@ describe("GithubProvider pull requests", () => {
 			assert.strictEqual(prs[2]?.isDraft, true)
 			assert.strictEqual(prs[0]?.headRef, "fix/null-customer")
 
-			const listUrl = requests[1]
+			const listUrl = nth(requests, 1)
 			assert.match(listUrl, /\/repos\/octo\/shop\/pulls\?/)
 			assert.match(listUrl, /state=all/)
 			assert.match(listUrl, /sort=updated/)

@@ -120,7 +120,11 @@ describe("GithubAppClient responses that are normal states", () => {
 			const client = yield* GithubAppClient
 			const error = yield* Effect.flip(client.getCommit("42", "octo", "shop", "main"))
 			assert.deepStrictEqual(
-				[error._tag, error.status, error._tag === "@maple/backend/vcs/GithubAppError" && error.scope],
+				[
+					error._tag,
+					"status" in error ? error.status : undefined,
+					error._tag === "@maple/backend/vcs/GithubAppError" && error.scope,
+				],
 				["@maple/backend/vcs/GithubAppError", 409, "repository"],
 			)
 		}).pipe(Effect.provide(layer))
@@ -138,7 +142,12 @@ describe("GithubAppClient responses that are normal states", () => {
 			const legal = yield* Effect.flip(client.getCommit("42", "octo", "shop", "main"))
 			const tos = yield* Effect.flip(client.getCommit("42", "octo", "shop", "main"))
 			assert.deepStrictEqual(
-				[legal._tag, legal.status, tos._tag, tos.status],
+				[
+					legal._tag,
+					"status" in legal ? legal.status : undefined,
+					tos._tag,
+					"status" in tos ? tos.status : undefined,
+				],
 				[
 					"@maple/http/errors/VcsRepositoryBlockedError",
 					451,

@@ -1520,7 +1520,6 @@ describe("VcsRepository", () => {
 					authoredAt: null,
 					committedAt: 123,
 					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-					branch: "main",
 				},
 			])
 			assert.strictEqual(count, 1)
@@ -1649,8 +1648,8 @@ describe("VcsRepository", () => {
 				const orgId = asOrgId("org_purge")
 				const repoFixture = (externalRepoId: string, fullName: string) => ({
 					externalRepoId,
-					owner: Str.split("/")(fullName)[0],
-					name: Str.split("/")(fullName)[1],
+					owner: nth(Str.split("/")(fullName), 0),
+					name: nth(Str.split("/")(fullName), 1),
 					fullName,
 					defaultBranch: "main",
 					htmlUrl: `https://github.com/${fullName}`,
@@ -1796,7 +1795,7 @@ describe("VcsRepository", () => {
 		installedByUserId: asUserId("user_1"),
 	})
 
-	const repoFixture = (over?: Partial<Parameters<VcsRepo["upsertRepositories"]>[1][number]>) => ({
+	const repoFixture = (over: Partial<Parameters<VcsRepo["upsertRepositories"]>[1][number]> = {}) => ({
 		externalRepoId: "7",
 		owner: "octo",
 		name: "repo",
@@ -1901,7 +1900,6 @@ describe("VcsRepository", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/o/r/commit/${SHA_X}`,
-					branch: "main",
 				},
 			])
 			const r = yield* repoFor(repo, orgId, "7")
@@ -2082,7 +2080,6 @@ describe("VcsRepository", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/o/r/commit/${UPPER}`,
-					branch: "main",
 				},
 			])
 			// Stored lowercased → found by the lowercase form.
@@ -2162,8 +2159,6 @@ describe("VcsSyncService orchestrator", () => {
 		readonly refusedPushReads?: Array<{ repo: string; sinceMs: number }>
 		/** False when the stubbed installation has not granted access to rule insights. */
 		readonly ruleSuitesReadable?: boolean
-		/** The audit sink fails the write of this event id only. */
-		readonly auditWriteFailsOn?: string
 		/** The audit sink fails the write of this event id only. */
 		readonly auditWriteFailsOn?: string
 		/** CI job logs the sync service forwarded, read to the end. */
@@ -2294,7 +2289,7 @@ describe("VcsSyncService orchestrator", () => {
 			ids: ["github"],
 			resolve: () => Effect.succeed(fakeProvider),
 		} satisfies VcsProviderRegistryApi)
-		const queue = recordingQueueLayer(opts.sent, { sentDelays: opts.sentDelays })
+		const queue = recordingQueueLayer(opts.sent, opts.sentDelays === undefined ? {} : { sentDelays: opts.sentDelays })
 		const repoLive = testRepoLayer(testDb)
 		const forwarded = opts.forwardedPullRequests
 		const sink = Layer.succeed(PullRequestEventSink, {
@@ -2570,7 +2565,10 @@ describe("VcsSyncService orchestrator", () => {
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent: [], forwardedWorkflows })))
 	})
 
-	const auditJob = (externalInstallationId: string, action: string): VcsSyncJob => ({
+	const auditJob = (
+		externalInstallationId: string,
+		action: string,
+	): Extract<VcsSyncJob, { readonly kind: "audit-event" }> => ({
 		kind: "audit-event",
 		provider: "github",
 		externalInstallationId,
@@ -2734,7 +2732,7 @@ describe("VcsSyncService orchestrator", () => {
 			externalInstallationId: "42",
 		}
 		const repoNamed = (name: string, externalRepoId: string) => ({
-			...oneRepo[0],
+			...nth(oneRepo, 0),
 			externalRepoId,
 			name,
 			fullName: `octo/${name}`,
@@ -5237,7 +5235,6 @@ describe("git SHA validation (branded type)", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: "https://example.com",
-					branch: "main",
 				},
 			]).pipe(Effect.exit)
 			assert.ok(Exit.isFailure(exit))

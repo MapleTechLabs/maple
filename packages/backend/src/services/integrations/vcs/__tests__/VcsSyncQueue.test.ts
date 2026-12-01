@@ -74,7 +74,7 @@ const assertChunksValid = (chunks: ReadonlyArray<ReadonlyArray<CapturedMessage>>
 	}
 }
 
-const installSyncJob = (i: number): VcsSyncJob => ({
+const installSyncJob = (i: number): Extract<VcsSyncJob, { readonly kind: "installation-sync" }> => ({
 	kind: "installation-sync",
 	provider: "github",
 	externalInstallationId: String(i),

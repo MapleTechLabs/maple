@@ -73,7 +73,7 @@ describe("GithubAppClient source access", () => {
 		let nextResponse = 0
 		const http = fakeGithubHttp(({ url }) => {
 			requests.push({ url })
-			return responses[nextResponse++]
+			return nth(responses, nextResponse++)
 		})
 		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
 			Layer.provide(http),
@@ -96,7 +96,7 @@ describe("GithubAppClient source access", () => {
 		let nextResponse = 0
 		const http = fakeGithubHttp((request) => {
 			requests.push(request)
-			return responses[nextResponse++]
+			return nth(responses, nextResponse++)
 		})
 		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
 			Layer.provide(http),
@@ -148,7 +148,7 @@ describe("GithubAppClient source access", () => {
 		let nextResponse = 0
 		const http = fakeGithubHttp((request) => {
 			requests.push(request)
-			return responses[nextResponse++]
+			return nth(responses, nextResponse++)
 		})
 		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
 			Layer.provide(http),
@@ -185,7 +185,7 @@ describe("GithubAppClient source access", () => {
 			new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }),
 		]
 		let nextResponse = 0
-		const http = fakeGithubHttp(() => responses[nextResponse++])
+		const http = fakeGithubHttp(() => nth(responses, nextResponse++))
 		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
 			Layer.provide(http),
 			Layer.provide(env),
