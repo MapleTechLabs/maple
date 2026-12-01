@@ -33,6 +33,9 @@ const COPY = {
 	},
 } satisfies Record<HealthGap, Readonly<{ title: string; description: string }>>
 
+/** The notice's title and sentence for a gap. */
+export const healthGapCopy = (gap: HealthGap): Readonly<{ title: string; description: string }> => COPY[gap]
+
 /** What health leaves out, as one sentence: a caption that would otherwise claim the missing input. */
 export const healthGapText = (gap: HealthGap): string => COPY[gap].description
 

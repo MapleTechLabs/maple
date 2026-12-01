@@ -1,9 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The metrics explorer on fixture data, for its tests and lab entries: no API, no writes. */
+import type { SavedView } from "../../../page/kit/saved-views/model"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, Result, Stream } from "effect"
 import type { MetricsSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -21,6 +22,15 @@ import {
 	type SparklinesArgs,
 } from "../../queries/metrics"
 import { ReadSignalPresence } from "../../queries/users"
+import {
+	CreateSavedView,
+	DeleteSavedView,
+	FetchSavedViews,
+	RenameSavedView,
+	SavedViewsMessage,
+	SetSavedViewVisibility,
+	UpdateSavedViewState,
+} from "../../kit/SavedViews"
 import { RefreshMetrics } from "./browse-messages"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
@@ -31,7 +41,7 @@ export const METRICS_NOW = Date.UTC(2026, 9, 1, 12)
 export const METRICS_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
 
 /** The URL's own range when it names one, the fixture day otherwise. */
-const fixtureWindow = ResolveMetricsWindow.toLayer(({ startTime, endTime }) =>
+export const fixtureWindow = ResolveMetricsWindow.toLayer(({ startTime, endTime }) =>
 	Effect.succeed({
 		window: startTime !== undefined && endTime !== undefined ? { startTime, endTime } : METRICS_WINDOW,
 		nowMs: METRICS_NOW,
@@ -43,7 +53,26 @@ export type MetricsBrowseAnswers = Readonly<{
 	summary: Answer<{ readonly orgId: string }, ReadonlyArray<MetricsSummaryRow>>
 	sparklines: Answer<SparklinesArgs, SparklineSeries>
 	presence: Answer<{ readonly orgId: string }, SignalPresences>
+	/** The Views list; never answered when left out. */
+	savedViews?: ReadonlyArray<SavedView> | undefined
 }>
+
+/** The Views control's list as given (or still out), its writes never answered. */
+export const savedViewsFixtureLayer = (views: ReadonlyArray<SavedView> | undefined) =>
+	Layer.mergeAll(
+		FetchSavedViews.toLayer(({ revision }) =>
+			views === undefined
+				? Effect.never
+				: Effect.succeed(
+						SavedViewsMessage.CompletedFetchViews({ revision, result: Result.succeed(views) }),
+					),
+		),
+		CreateSavedView.toLayer(() => Effect.never),
+		RenameSavedView.toLayer(() => Effect.never),
+		UpdateSavedViewState.toLayer(() => Effect.never),
+		SetSavedViewVisibility.toLayer(() => Effect.never),
+		DeleteSavedView.toLayer(() => Effect.never),
+	)
 
 /** The explorer's reads, the chart environment and the refresh. */
 const browseData = (answers: MetricsBrowseAnswers) =>
@@ -56,10 +85,11 @@ const browseData = (answers: MetricsBrowseAnswers) =>
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshMetrics.toLayer(() => Effect.void),
+		savedViewsFixtureLayer(answers.savedViews),
 	)
 
 /** Every app request dropped: no root to answer them. */
-const silentRequests = Layer.mergeAll(
+export const silentRequests = Layer.mergeAll(
 	ShowToast.toLayer(() => Effect.void),
 	Navigate.toLayer(() => Effect.void),
 	PinNamespace.toLayer(() => Effect.void),

@@ -18,11 +18,6 @@ import { Model as InvestigationsModel } from "../page/investigations/list/model"
 import { subscriptions as investigationsSubscriptions } from "../page/investigations/list/subscription"
 import { update as investigationsUpdate } from "../page/investigations/list/update"
 import { view as investigationsView } from "../page/investigations/list/view"
-import { Message as MetricsMessage } from "../page/metrics/browse/message"
-import { Model as MetricsModel } from "../page/metrics/browse/model"
-import { subscriptions as metricsSubscriptions } from "../page/metrics/browse/subscription"
-import { update as metricsUpdate } from "../page/metrics/browse/update"
-import { view as metricsView } from "../page/metrics/browse/view"
 import { Message as ServicesMessage } from "../page/services/list/message"
 import { FetchCommitSummaries } from "../page/services/list/command"
 import { Model as ServicesModel } from "../page/services/list/model"
@@ -38,17 +33,16 @@ import {
 	alertsFixture,
 	dashboardsFixture,
 	investigationsFixture,
-	metricsFixture,
 	RELEASE_SUMMARIES,
 	servicesFixture,
 } from "./list-keys-fixture"
 
 // `/lab/list-keys`: the list pages that take the row keys (J / K / arrows, Enter, Escape), each
-// mounted over fixture rows with its own key subscription. `?page=` picks one: services, metrics,
-// investigations, dashboards, alerts. Reads, writes and URL changes are dropped, so Enter and the
-// filters go nowhere here.
+// mounted over fixture rows with its own key subscription. `?page=` picks one: services,
+// investigations, dashboards, alerts; the metrics table's keys are in `/lab/metrics?item=table`.
+// Reads, writes and URL changes are dropped, so Enter and the filters go nowhere here.
 
-export const LabPage = Schema.Literals(["services", "metrics", "investigations", "dashboards", "alerts"])
+export const LabPage = Schema.Literals(["services", "investigations", "dashboards", "alerts"])
 export type LabPage = typeof LabPage.Type
 
 export const Flags = Schema.Struct({ page: LabPage, timeZone: Schema.String })
@@ -66,7 +60,6 @@ export const Model = Schema.Struct({
 	page: LabPage,
 	timeZone: Schema.String,
 	services: ServicesModel,
-	metrics: MetricsModel,
 	investigations: InvestigationsModel,
 	dashboards: DashboardsModel,
 	alerts: HubModel,
@@ -78,7 +71,6 @@ const DashboardsMessageValue = Schema.declare(Schema.is(DashboardsMessage))
 
 export const Message = defineMessageUnion({
 	GotServicesMessage: { message: ServicesMessage },
-	GotMetricsMessage: { message: MetricsMessage },
 	GotInvestigationsMessage: { message: InvestigationsMessage },
 	GotDashboardsMessage: { message: DashboardsMessageValue },
 	GotAlertsMessage: { message: HubMessage },
@@ -104,7 +96,6 @@ const keepLocal = <M, Lifted>(
 	)
 
 const toServices = (message: ServicesMessage) => Message.GotServicesMessage({ message })
-const toMetrics = (message: MetricsMessage) => Message.GotMetricsMessage({ message })
 const toInvestigations = (message: InvestigationsMessage) => Message.GotInvestigationsMessage({ message })
 const toDashboards = (message: DashboardsMessage) => Message.GotDashboardsMessage({ message })
 const toAlerts = (message: HubMessage) => Message.GotAlertsMessage({ message })
@@ -116,7 +107,6 @@ export const init = (flags: Flags): Return => {
 			page: flags.page,
 			timeZone: flags.timeZone,
 			services: servicesFixture(context),
-			metrics: metricsFixture(context),
 			investigations: investigationsFixture(context),
 			dashboards: dashboardsFixture(context),
 			alerts: alertsFixture(context),
@@ -154,10 +144,6 @@ export const update = (model: Model, message: Message): Return => {
 				commands: keepLocal(next.commands, toServices),
 			}
 		},
-		GotMetricsMessage: ({ message: inner }) => {
-			const next = metricsUpdate(model.metrics, inner, context)
-			return { model: { ...model, metrics: next.model }, commands: keepLocal(next.commands, toMetrics) }
-		},
 		GotInvestigationsMessage: ({ message: inner }) => {
 			const next = investigationsUpdate(model.investigations, inner, context)
 			return {
@@ -181,7 +167,6 @@ export const update = (model: Model, message: Message): Return => {
 
 const LABEL = {
 	services: "Services",
-	metrics: "Metrics",
 	investigations: "Investigations",
 	dashboards: "Dashboards",
 	alerts: "Alerts",
@@ -202,14 +187,6 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html => {
 				view: servicesView,
 				viewInputs,
 				toParentMessage: toServices,
-			})
-		case "metrics":
-			return h.submodel({
-				slotId: "lab-list-keys-metrics",
-				model: model.metrics,
-				view: metricsView,
-				viewInputs,
-				toParentMessage: toMetrics,
 			})
 		case "investigations":
 			return h.submodel({
@@ -249,10 +226,6 @@ export const subscriptions = Subscription.aggregate<Model, Message, Resources>()
 	Subscription.lift({ servicesKeys: servicesSubscriptions.listKeys })<Model, Message>({
 		read: (model) => shown(model, "services", model.services),
 		toParentMessage: toServices,
-	}),
-	Subscription.lift({ metricsKeys: metricsSubscriptions.listKeys })<Model, Message>({
-		read: (model) => shown(model, "metrics", model.metrics),
-		toParentMessage: toMetrics,
 	}),
 	Subscription.lift({ investigationsKeys: investigationsSubscriptions.listKeys })<Model, Message>({
 		read: (model) => shown(model, "investigations", model.investigations),

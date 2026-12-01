@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The services, metrics table, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|metrics|investigations|dashboards|alerts`).",
+			"The services, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|investigations|dashboards|alerts`; the metrics table is `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -414,6 +414,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/overview",
+		title: "Overview",
+		description:
+			"The engineers' Overview (Effect UI) inside the real shell, one state at a time (`?item=`): loaded, all clear, many rules firing, alerts unavailable, sampled, the setup card waiting and celebrating, failures, never received and loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/recommendation",
 		title: "Recommendation",
 		description:
@@ -434,6 +442,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Log",
 		description:
 			"One log's page (Effect UI) inside the real shell: loaded, loading, failed, aged out and an unreadable link (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/logs-list",
+		title: "Logs",
+		description:
+			"The `/logs` page (Effect UI) inside the real shell: loaded, loading, empty, never received, failed, filtered, the sheet, the advanced filter and the paused live tail (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -679,7 +695,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/metric-exemplars",
 		title: "Metric exemplars",
 		description:
-			"The metric page for a latency histogram over one hour with a slow dependency at 0:38: exemplar dots on the p95 line, the Exemplars table, ?display=distribution for the bucket heatmap (click a cell to narrow the table); ?state=empty has no exemplars, ?state=failed fails both reads.",
+			"The metric page (Effect UI) for a latency histogram over one hour with a slow dependency at 0:38, with its PromQL names and example query: exemplar dots on the p95 line and the Exemplars table (`?item=line`), the bucket heatmap whose cells narrow the table (`?item=distribution`), no exemplars (`?item=empty`), both reads failing (`?item=failed`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -759,7 +775,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/product-analytics",
 		title: "Product analytics",
 		description:
-			"The Events, Funnels and Paths tabs over fixture events: populated, empty, loading, a new funnel's suggestions, a failed funnel, a breakdown by a user property, bars and drop-off views, and a paths anchor. Pick one with ?state=.",
+			"The Events, Funnels and Paths tabs (Effect UI) over fixture events: populated, empty, loading, a new funnel's suggestions, a failed funnel, a breakdown by a user property, bars and drop-off views, and a paths anchor. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -887,7 +903,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/analyst-home",
 		title: "Analyst overview",
 		description:
-			"The Overview an analyst gets, in the analyst's shell: nothing wrong, incidents open and checks failing, nothing set up, loading and one read failing (`?state=clear|attention|empty|loading|failed`).",
+			"The Overview an analyst gets (Effect UI), in the analyst's shell: nothing wrong, incidents open and checks failing, an SLO without data, nothing set up, loading and one read failing (`?item=clear|attention|no-data|empty|loading|failed`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -911,7 +927,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/promql-hints",
 		title: "PromQL hints",
 		description:
-			"PromQL warnings on dashboard tiles (an empty tile with the nearest-name hint, a header warning beside data) and a metric's PromQL names and example query (`?view=tiles|metric`).",
+			"PromQL warnings on dashboard tiles (an empty tile with the nearest-name hint, a header warning beside data); a metric's PromQL names and example query are on `/lab/metric-exemplars`.",
 		kind: "lab",
 		session: "none",
 	},

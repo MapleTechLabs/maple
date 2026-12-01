@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest"
 import { parityDifference } from "../parity/render"
 import { detailRailStats } from "../ui/detail-rail"
 import { emptyMessage } from "../ui/empty"
-import { dividedList } from "../ui/rule"
+import { dividedList, strip } from "../ui/rule"
 import { DetailRailStats } from "./DetailRail"
 import { EmptyMessage } from "./Empty"
-import { DividedList } from "./Rule"
+import { DividedList, Strip } from "./Rule"
 
 describe("empty message parity", () => {
 	it("each frame, fill, size and face", async () => {
@@ -50,6 +50,33 @@ describe("divided list parity", () => {
 								h.div.children("a"),
 								h.div.children("b"),
 							),
+					),
+				).toBeNull()
+			}
+		}
+	})
+})
+
+describe("strip parity", () => {
+	it("every kind, with and without a class", async () => {
+		const kinds = [
+			"head",
+			"header",
+			"bar",
+			"foot",
+			"block",
+			"row",
+			"hoverRow",
+			"skeletonRow",
+			"dashed",
+			"box",
+		] as const
+		for (const kind of kinds) {
+			for (const className of [undefined, "mt-2"]) {
+				expect(
+					await parityDifference(
+						(h) => strip(h, className === undefined ? { kind } : { kind, className }, ["a"]),
+						(h) => Strip(h, { kind, className }).children("a"),
 					),
 				).toBeNull()
 			}

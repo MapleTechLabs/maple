@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain"
 import { BillingCustomer } from "@maple/domain/http"
-import { Option, Record as Rec, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 import { UrlRequest } from "foldkit/navigation"
 import { fromString as urlFromString } from "foldkit/url"
 import { describe, expect, test, vi } from "vitest"
@@ -14,8 +14,8 @@ import { CustomerData, initCustomer } from "./page/onboarding/plan-gate"
 import * as Preload from "./page/preload"
 import { enterRoute, pageIdentity } from "./page/registry"
 import { Message as ServicesMessage } from "./page/services/list/message"
-import * as AddToDashboard from "./page/metrics/detail/add-to-dashboard"
-import { Message as MetricMessage } from "./page/metrics/detail/message"
+import { PageOutMessage } from "./page/contract"
+import { behindToastContent } from "./page/dashboards/kit/store"
 import * as SignIn from "./page/sign-in"
 import { AppRoute } from "./route"
 import * as Shell from "./shell"
@@ -87,33 +87,36 @@ describe("root navigation", () => {
 	test("a behind write's navigation toast keeps its timeout and Reconnect button", () => {
 		const route = AppRoute.Metric({ metricName: "cpu", search: {} })
 		const context = { orgId, pinnedNamespace: null, timeZone: "UTC" }
-		const entered = Option.getOrThrow(Option.fromNullishOr(enterRoute(null, route, context, 1).slot))
-		const adding = {
-			...AddToDashboard.init(),
-			busy: AddToDashboard.Busy.Adding({ dashboardId: "dash_1" }),
-		}
-		const slot =
-			entered._tag === "MetricDetail"
-				? { ...entered, model: { ...entered.model, addToDashboard: adding } }
-				: entered
+		const slot = Option.getOrThrow(Option.fromNullishOr(enterRoute(null, route, context, 1).slot))
 		const model: Model = { ...base(route), page: slot, pageInstances: 1 }
-		const landed = update(
-			model,
-			Message.GotPageMessage({
-				message: {
-					_tag: "MetricDetail",
-					key: slot.key,
-					orgId: slot.orgId,
-					instance: slot.instance,
-					message: MetricMessage.GotAddToDashboardMessage({
-						message: AddToDashboard.Message.CompletedAddWidget({
-							dashboardId: "dash_1",
-							result: Result.succeed("Behind"),
+		expect(slot._tag).toBe("MetricDetail")
+		// The metric page (an island) reports the navigation its landed widget asks for.
+		const report = {
+			_tag: "Reported" as const,
+			report: {
+				_tag: "Request" as const,
+				out: PageOutMessage.RequestedNavigation({
+					url: "/dashboards/dash_1",
+					isReplace: false,
+					toast: behindToastContent,
+				}),
+			},
+		}
+		const landed =
+			slot._tag === "MetricDetail"
+				? update(
+						model,
+						Message.GotPageMessage({
+							message: {
+								_tag: "MetricDetail",
+								key: slot.key,
+								orgId: slot.orgId,
+								instance: slot.instance,
+								message: report,
+							},
 						}),
-					}),
-				},
-			}),
-		)
+					)
+				: settle(model)
 		expect(Rec.values(landed.model.toastRootActions)).toEqual([{ _tag: "ReconnectOrgCollections" }])
 		expect(landed.model.toasts.toasts).toMatchObject([
 			{ title: "Saved, but this tab is behind", actionLabel: "Reconnect", timeoutMs: 10000 },
