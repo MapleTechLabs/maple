@@ -1,5 +1,6 @@
 {
 	"extends": "astro/tsconfigs/strict",
 	"include": [".astro/types.d.ts", "**/*"],
-	"exclude": ["dist"]
+	// Bun ops scripts and tools: typechecked by tsconfig.scripts.json with Bun's globals.
+	"exclude": ["dist", "scripts", "tools"]
 }
