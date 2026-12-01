@@ -88,6 +88,8 @@ const alertFlowRunsColumns = {
 	/** Lease: a tick owns the run until this plus the lease. `attempt` fences every write. */
 	claimedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "claimed_at" }),
 	attempt: PG.column(PG.int4, { default: 0 }),
+	/** Advances in a row that failed; reset by every successful write. Not the fence. */
+	failures: PG.column(PG.int4, { default: 0 }),
 	acted: PG.column(PG.bool, { default: false }),
 	startedAt: PG.column(PG.timestamptzMillis, { name: "started_at" }),
 	endedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "ended_at" }),
