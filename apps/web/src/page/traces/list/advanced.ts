@@ -4,6 +4,7 @@ import {
 	type WhereClauseAutocompleteResult,
 } from "../../kit/query-builder/where-clause-autocomplete"
 import { applyWhereClause, type TracesSearchLike } from "../advanced-filter-sync"
+import { toExactAttributeFilters } from "@maple/views/lib/where-clause-filters"
 import { Option, type Result, Array as Arr } from "effect"
 import { AsyncData, Command, type Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
@@ -165,8 +166,8 @@ const withClause = (search: Search, clause: string): Search => {
 		deploymentEnvs: next.deploymentEnvs,
 		namespaces: next.namespaces,
 		rootOnly: next.rootOnly,
-		attributeFilters: next.attributeFilters,
-		resourceAttributeFilters: next.resourceAttributeFilters,
+		attributeFilters: toExactAttributeFilters(next.attributeFilters),
+		resourceAttributeFilters: toExactAttributeFilters(next.resourceAttributeFilters),
 		serviceMatchMode: next.serviceMatchMode,
 		spanNameMatchMode: next.spanNameMatchMode,
 		deploymentEnvMatchMode: next.deploymentEnvMatchMode,

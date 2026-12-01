@@ -10,3 +10,9 @@ export const stringifyJson = (value: unknown): string | undefined =>
 /** {@link stringifyJson} indented by two spaces. */
 export const stringifyJsonPretty = (value: unknown): string | undefined =>
 	Option.getOrUndefined(encodeJsonPretty(value))
+
+const decodeJsonText = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
+
+/** A value as JSON, or absent when it has no JSON form. JSON text drops `undefined` keys first. */
+export const asJson = (value: unknown): Option.Option<Schema.Json> =>
+	decodeJsonText(stringifyJson(value) ?? "")

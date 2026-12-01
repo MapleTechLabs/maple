@@ -34,9 +34,9 @@ export const choiceCheckClass = (isChecked: boolean, drawn = false, className?: 
 export type ChoiceCardOptions<M> = Readonly<{
 	type: "radio" | "checkbox"
 	/** The radio group's `name`. */
-	name?: string
+	name?: string | undefined
 	isChecked: boolean
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	/** The hidden input's `aria-label`. */
 	label: string
 	onChange: M
