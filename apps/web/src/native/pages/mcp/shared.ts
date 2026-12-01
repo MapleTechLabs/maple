@@ -154,3 +154,12 @@ export const windowArgs = (window: TimeWindow) => ({
 	endTime: window.endTime,
 	bucketSeconds: bucketSecondsOf(window),
 })
+
+/** Every hub page's first crumb, back to the server list. */
+export const SERVERS_CRUMB = { label: "MCP servers", href: "/mcp-servers" }
+
+/** A server's crumb, to its overview. */
+export const serverCrumb = (service: string) => ({
+	label: service,
+	href: `/mcp-servers/${encodeURIComponent(service)}`,
+})

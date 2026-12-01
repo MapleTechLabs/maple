@@ -7,8 +7,9 @@ import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { McpServersSearch } from "../../../route/search"
-import { SERVERS } from "./fixture-data"
+import { OVERVIEW, QUIET_OVERVIEW, SERVERS } from "./fixture-data"
 import { type McpAnswers, mcpFixtureContext, mcpFixtureLayer } from "./fixtures"
+import { McpServerPageNoDeps } from "./McpServerPage"
 import { McpServersPageNoDeps } from "./McpServersPage"
 
 const failure = toLoadFailure(new Error("The warehouse is unreachable"))
@@ -49,5 +50,36 @@ const SERVERS_STATES: ReadonlyArray<readonly [string, Search, McpAnswers]> = [
 describe("MCP servers parity", () => {
 	it.each(SERVERS_STATES)("%s matches the Foldkit page", async (state, search, answers) => {
 		expect(firstDifference(baseline(state), await serversHtml(search, answers))).toBeNull()
+	})
+})
+
+const serverHtml = (search: Search, answers: McpAnswers) =>
+	componentHtml(
+		McpServerPageNoDeps,
+		{ service: "maple-ai", search, ...mcpFixtureContext("org_parity") },
+		mcpFixtureLayer(answers),
+	)
+
+const overview = (value: typeof OVERVIEW): McpAnswers => ({ overview: () => Effect.succeed(value) })
+
+const SERVER_STATES: ReadonlyArray<readonly [string, Search, McpAnswers]> = [
+	["server-loading", {}, {}],
+	["server-failed", {}, { overview: () => Effect.fail(failure) }],
+	["server-quiet", {}, overview(QUIET_OVERVIEW)],
+	["server-loaded", {}, overview(OVERVIEW)],
+	["server-error-rate", { metric: "error_rate" }, overview(OVERVIEW)],
+	["server-duration-p50", { metric: "duration", percentile: "p50" }, overview(OVERVIEW)],
+	["server-clients", { metric: "clients" }, overview(OVERVIEW)],
+	["server-client-info", { identity: "info" }, overview(OVERVIEW)],
+	[
+		"server-filtered",
+		{ client: "curl", kind: "script", failing: true, q: "sql" },
+		overview({ ...OVERVIEW, tools: [] }),
+	],
+]
+
+describe("MCP server parity", () => {
+	it.each(SERVER_STATES)("%s matches the Foldkit page", async (state, search, answers) => {
+		expect(firstDifference(baseline(state), await serverHtml(search, answers))).toBeNull()
 	})
 })

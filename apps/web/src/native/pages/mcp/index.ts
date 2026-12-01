@@ -2,9 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { mcpServersRead } from "../../queries/mcp"
+import { mcpOverviewRead, mcpServersRead } from "../../queries/mcp"
+import { McpServerPage, McpServerProps, overviewArgs } from "./McpServerPage"
 import { McpServersPage, McpServersProps } from "./McpServersPage"
-import { DEFAULT_MCP_PRESET, type Search, windowArgs } from "./shared"
+import { DEFAULT_MCP_PRESET, type Search, SERVERS_CRUMB, windowArgs } from "./shared"
 
 /** The window a link's search resolves to, as the page resolves it on entry. */
 const linkWindow = (search: Search, timeZone: string, nowMs: number) =>
@@ -35,3 +36,19 @@ export const mcpServersPageSpec: NativePageSpec<"McpServers", McpServersProps> =
 
 /** `/mcp-servers`: one instance per org; search changes arrive as props. */
 export const serversPage = defineNativePage("McpServers", McpServersPage, mcpServersPageSpec)
+
+export const mcpServerPageSpec: NativePageSpec<"McpServer", McpServerProps> = {
+	routes: ["McpServer"],
+	propsSchema: McpServerProps,
+	props: (route, envelope) => ({ service: route.serviceName, search: route.search, ...envelope }),
+	breadcrumbs: [SERVERS_CRUMB],
+	// A link warms the server's overview.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		return [mcpOverviewRead.preload(overviewArgs(orgId, route.serviceName, route.search, window))]
+	},
+}
+
+/** `/mcp-servers/$service`: one instance across servers; route changes arrive as props. */
+export const serverPage = defineNativePage("McpServer", McpServerPage, mcpServerPageSpec)

@@ -7,10 +7,14 @@ import { metricStripLoading, selectableTile } from "../../page/kit/tools/metric-
 import { toolSpark, volumeSparkCell } from "../../page/kit/tools/spark"
 import { toolPlotView } from "../../page/kit/tools/series-chart"
 import { errorTone, shareCell } from "../../page/kit/tools/table"
+import { facetSelect, initFacetSelect, toolFilterToolbar } from "../../page/kit/tools/toolbar"
+import type { HtmlBuilder } from "foldkit/html"
+import type { Html } from "@effect/ui/html"
 import { MetricStripLoading, SelectableTile } from "./MetricStrip"
 import { ToolSpark, VolumeSparkCell } from "./ToolSpark"
 import { ToolPlot } from "./ToolPlot"
 import { ShareCell } from "./ToolTable"
+import { FacetSelect, ToolToolbar } from "./ToolToolbar"
 
 const ignore = () => "ignored"
 
@@ -134,6 +138,91 @@ describe("tool plot parity", () => {
 						toParentMessage: ignore,
 					}),
 				(h) => ToolPlot(h, { ...inputs, model: Chart.init(), onMessage: ignore }),
+			),
+		).toBeNull()
+	})
+})
+
+describe("tool toolbar parity", () => {
+	const options = [
+		{ name: "curl", count: 279 },
+		{ name: "Claude Code", count: 95 },
+	]
+	const foldkitSelect = (h: HtmlBuilder<unknown>, value: string | undefined, withIcon: boolean) => {
+		const config = {
+			label: "client",
+			value,
+			options,
+			model: initFacetSelect("mcp-client-select", value),
+			toMessage: ignore,
+		}
+		return withIcon
+			? facetSelect(h, { ...config, optionIcon: (name: string) => h.span([], [name]) })
+			: facetSelect(h, config)
+	}
+	const nativeSelect = (h: Html.H<unknown>, value: string | undefined, withIcon: boolean) =>
+		FacetSelect(h, {
+			id: "mcp-client-select",
+			label: "client",
+			value,
+			options,
+			onPick: ignore,
+			optionIcon: withIcon ? (name) => h.span.children(name) : undefined,
+		})
+
+	it.each([
+		["no value, no icon", undefined, false],
+		["a value with its icon", "curl", true],
+	] as const)("a facet select with %s", async (_, value, withIcon) => {
+		expect(
+			await parityDifference(
+				(h) => foldkitSelect(h, value, withIcon),
+				(h) => nativeSelect(h, value, withIcon),
+			),
+		).toBeNull()
+	})
+
+	it("a disabled facet select with no options", async () => {
+		expect(
+			await parityDifference(
+				(h) =>
+					facetSelect(h, {
+						label: "kind",
+						value: undefined,
+						options: [],
+						model: initFacetSelect("mcp-kind-select", undefined),
+						toMessage: ignore,
+					}),
+				(h) =>
+					FacetSelect(h, {
+						id: "mcp-kind-select",
+						label: "kind",
+						value: undefined,
+						options: [],
+						onPick: ignore,
+					}),
+			),
+		).toBeNull()
+	})
+
+	it.each([
+		["the filters alone, waiting", false, true],
+		["a search and failing-only", true, false],
+	] as const)("%s", async (_, withSearch, isWaiting) => {
+		const search = { value: "sql", inputId: "mcp-tools-search", onInput: ignore, onClear: "clear" }
+		const base = { isFailingOnly: withSearch, onToggleFailingOnly: "toggle", isWaiting }
+		expect(
+			await parityDifference(
+				(h) => {
+					const config = { ...base, selects: [foldkitSelect(h, "curl", false)] }
+					return toolFilterToolbar(h, withSearch ? { ...config, nameSearch: search } : config)
+				},
+				(h) =>
+					ToolToolbar(h, {
+						...base,
+						selects: [nativeSelect(h, "curl", false)],
+						nameSearch: withSearch ? search : undefined,
+					}),
 			),
 		).toBeNull()
 	})

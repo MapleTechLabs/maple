@@ -10,7 +10,7 @@ export const page = definePage(
 	"McpServers",
 	{ Model, Message },
 	{
-		routes: ["McpServer", "McpServerTool", "McpServerSessions", "McpServerSession"],
+		routes: ["McpServerTool", "McpServerSessions", "McpServerSession"],
 		key: () => "mcp-servers",
 		init,
 		update,

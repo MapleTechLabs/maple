@@ -195,6 +195,7 @@ export const pages = [
 	AgentSessionEvals.page,
 	AgentSessionEvaluator.page,
 	McpNative.serversPage,
+	McpNative.serverPage,
 	McpServers.page,
 	AgentSessionTool.page,
 	AgentSession.page,
