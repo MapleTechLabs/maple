@@ -27,11 +27,7 @@ import {
 } from "@maple/infra/secret-slot-keys"
 import { INGEST_APPEND_TOKEN } from "@maple/domain/tinybird/ingest-token"
 import { createIngestCollector } from "./alchemy/collector.ts"
-import {
-	ingestSecrets,
-	ingestSlotKeyMasters,
-	ingestWarehouseAdminToken,
-} from "./alchemy/secrets.ts"
+import { ingestSecrets, ingestSlotKeyMasters, ingestWarehouseAdminToken } from "./alchemy/secrets.ts"
 import { blockedIngestKeysEnv, blockIngestKeysAtEdge } from "./alchemy/edge-block.ts"
 import { gatewayTuningEnv } from "./alchemy/gateway-env.ts"
 import { walKeyPolicy } from "./alchemy/wal-key.ts"
@@ -533,10 +529,19 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			// `port` is the CONTAINER port; the listener defaults to 443 with a
 			// certificate. Do not set `listenerPort`: Cloudflare cannot proxy to 3474.
 			port: INGEST_PORT,
-			healthCheckPath: "/health",
+			// `/ready`, not `/health`: a task that has never reached the key store (bad credentials,
+			// wrong role) cannot authenticate a request, so a deploy of it must not go healthy. The
+			// flag only ever turns on, so a later database blip never fails a live task's check.
+			healthCheckPath: "/ready",
 			certificateArn: issuedCertificateArn,
-			// Covers the startup Postgres probe, which exits the process on failure.
+			// Covers the startup key store probe.
 			healthCheckGracePeriod: "60 seconds",
+			// A deploy whose tasks never go ready rolls back instead of replacing every healthy task.
+			deploymentConfiguration: {
+				minimumHealthyPercent: 100,
+				maximumPercent: 200,
+				deploymentCircuitBreaker: { enable: true, rollback: true },
+			},
 			// Old tasks stay scale-in protected for up to 15 minutes while the WAL drains,
 			// which outlasts alchemy's 10-minute default.
 			deploymentStabilizationTimeout: "25 minutes",
