@@ -20,7 +20,7 @@ import { httpEndpointCondition } from "./service-operations"
 
 export interface ServiceEndpointDetailsScopeOpts {
 	readonly serviceName: string
-	readonly environments?: readonly string[]
+	readonly environments?: readonly string[] | undefined
 }
 
 type DetailColumns = ColumnAccessor<typeof Datasources.serviceEndpointDetailsHourly.columns>
@@ -37,7 +37,7 @@ const scopeConditions = ($: DetailColumns, opts: ServiceEndpointDetailsScopeOpts
 
 export interface ServiceEndpointStatusBreakdownOpts extends ServiceEndpointDetailsScopeOpts {
 	/** One endpoint; omitted means every HTTP endpoint of the service. */
-	readonly spanName?: string
+	readonly spanName?: string | undefined
 	readonly limit?: number
 }
 

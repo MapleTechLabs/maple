@@ -11,19 +11,21 @@ import { iconNode } from "./icon-node"
 
 export type ButtonOptions<Message> = VariantProps<typeof buttonVariants> &
 	Readonly<{
-		className?: string
-		type?: "button" | "submit"
-		isLoading?: boolean
-		isDisabled?: boolean
+		className?: string | undefined
+		type?: "button" | "submit" | undefined
+		isLoading?: boolean | undefined
+		isDisabled?: boolean | undefined
 		/** `data-slot`; wrappers (IconButton, TooltipTrigger) override Button's own. */
-		slot?: string
-		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute>
+		slot?: string | undefined
+		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute> | undefined
 	}>
 
 // Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
 const STATE_CLASSES = "disabled:opacity-64 data-loading:disabled:opacity-100"
 
-const buttonClasses = (options: VariantProps<typeof buttonVariants> & Readonly<{ className?: string }>) =>
+const buttonClasses = (
+	options: VariantProps<typeof buttonVariants> & Readonly<{ className?: string | undefined }>,
+) =>
 	cn(
 		buttonVariants({
 			size: options.size,

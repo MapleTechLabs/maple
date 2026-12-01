@@ -4,6 +4,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations } from "@maple/db/tables"
 import { AlertDestinationId, ChatWorkspaceId, OrgId } from "@maple/domain/http"
 import { Effect, Option, Schema } from "effect"
+import { ChatConnectorId } from "@maple/primitives"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
@@ -184,7 +185,7 @@ describe("hydrateDestinationRow", () => {
 			assert.deepStrictEqual(hydrated.publicConfig, {
 				summary: "Acme",
 				channelLabel: "#alerts",
-				chatConnector: "testchat",
+				chatConnector: Schema.decodeSync(ChatConnectorId)("testchat"),
 				chatWorkspaceId: workspaceId,
 			})
 			assert.deepStrictEqual(hydrated.secretConfig, secretConfig)

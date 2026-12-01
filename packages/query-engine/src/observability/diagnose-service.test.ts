@@ -19,7 +19,8 @@ const run = (rowsByPipe: Record<string, ReadonlyArray<Record<string, unknown>>>,
 			return Effect.succeed({ data: (rowsByPipe[pipe] ?? []) as ReadonlyArray<never> })
 		},
 	}
-	return diagnoseService({ serviceName: "checkout", timeRange, environment }).pipe(
+	const input = { serviceName: "checkout", timeRange }
+	return diagnoseService(environment === undefined ? input : { ...input, environment }).pipe(
 		Effect.provideService(WarehouseExecutor, executor),
 		Effect.map((result) => ({ result, calls })),
 	)

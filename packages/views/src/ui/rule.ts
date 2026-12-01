@@ -58,10 +58,10 @@ export const dividedList = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{
 		as: "ul" | "ol" | "dl" | "div"
-		bordered?: boolean
+		bordered?: boolean | undefined
 		/** Layout, or another rule colour; the rule defaults to `divide-border-subtle`. */
-		className?: string
-		attributes?: ReadonlyArray<Attribute<M>>
+		className?: string | undefined
+		attributes?: ReadonlyArray<Attribute<M>> | undefined
 	}>,
 	children: Children,
 ): Html => {

@@ -344,7 +344,7 @@ const GCP_WORKLOAD_PARAMS = [
 	"zone",
 	"backend",
 ] as const
-type GcpWorkloadSearch = Partial<Record<(typeof GCP_WORKLOAD_PARAMS)[number], string>>
+type GcpWorkloadSearch = { [K in (typeof GCP_WORKLOAD_PARAMS)[number]]?: string | undefined }
 
 const workloadParams = (service: GcpInfraServiceId) =>
 	Arr.flatMap(GCP_INFRA_SERVICES[service].identity.slice(1), ([label]) =>

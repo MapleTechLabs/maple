@@ -266,13 +266,13 @@ function keysWithProperty(keyBy: FunnelKeyBy, kind: PersonPropertyKind, filter: 
 export interface ProductEventsFunnelBreakdownOpts extends ProductEventsFunnelOpts {
 	readonly breakdownBy: FunnelBreakdownBy
 	/** Groups to keep, ranked by step-1 count. Default 10, max 20. */
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface ProductEventNamesOpts {
 	readonly filters?: ProductEventsFilters
 	/** Default 100. */
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export const productEventsFunnelRowSchema = Schema.Struct({

@@ -72,9 +72,9 @@ export const controlAttributes = <P>(
 export const field = <Message>(
 	h: HtmlBuilder<Message>,
 	options: Readonly<{
-		className?: string
+		className?: string | undefined
 		state: FieldState
-		attributes?: ReadonlyArray<Attribute<Message>>
+		attributes?: ReadonlyArray<Attribute<Message>> | undefined
 	}>,
 	children: ReadonlyArray<Html>,
 ): Html =>
@@ -144,9 +144,9 @@ export const input = <Message>(
 		state: FieldState
 		attributes: ReadonlyArray<Attribute<Message>>
 		/** Lands on the control wrapper. */
-		className?: string
+		className?: string | undefined
 		/** Base UI's `disabled`: shown, not editable (a form whose save is in flight). */
-		isDisabled?: boolean
+		isDisabled?: boolean | undefined
 	}>,
 ): Html => {
 	const described = describedBy(options.ids, options.state)

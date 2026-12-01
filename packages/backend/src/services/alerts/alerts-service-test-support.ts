@@ -49,7 +49,6 @@ import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSou
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -63,11 +62,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
-import {
-	type CapabilityCompile,
-	type CompiledQueryInput,
-	compiledQueryOf,
-} from "@maple/query-engine/execution"
+import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -165,23 +160,10 @@ export function makeWarehouseStub(state: {
 		return succeedRows(emptyWarehouseRows)
 	}
 
-	// Both compiled-query forms decode the stubbed rows; the capability-aware form
-	// compiles against baseline capabilities, as the real executor does without a probe.
-	const resolve = <T>(compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-		typeof compiled === "function"
-			? Effect.runSync(Effect.orDie(compiled(baselineWarehouseCapabilities())))
-			: compiledQueryOf(compiled)
-
-	// `compiledQuery` is overloaded, so it takes the executor's own shape: one generic
-	// implementation over both inputs, typed as the overload set.
-	const compiledQuery = (<T>(_tenant: unknown, compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-		sqlQueryStub().pipe(
-			Effect.flatMap((rows) => resolve(compiled).decodeRows(rows).pipe(Effect.orDie)),
-		)) as WarehouseQueryServiceApi["compiledQuery"]
-
+	const resolve = resolveStubCompiled
 	return makeWarehouseServiceStub({
 		rawSqlQuery: sqlQueryStub,
-		compiledQuery,
+		compiledQuery: stubCompiledQuery(sqlQueryStub),
 		compiledQueryWithCapabilities: (_tenant, compile) =>
 			sqlQueryStub().pipe(
 				Effect.flatMap((rows) => resolve(compile).decodeRows(rows).pipe(Effect.orDie)),

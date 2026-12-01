@@ -32,7 +32,7 @@ export const makeDeliveryError = (message: string, destinationType?: AlertDestin
 	new AlertDeliveryError({
 		message,
 		...(destinationType === undefined ? undefined : { destinationType }),
-		...(!(cause === undefined) ? { cause } : undefined),
+		...(cause === undefined ? undefined : { cause }),
 	})
 
 /** A failure body is read only this far: the message keeps 500 chars of it. */

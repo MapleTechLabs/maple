@@ -11,17 +11,14 @@ import {
 } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgGroupingRule } from "@maple/domain/tinybird/grouping-rules"
-import { GroupingRulesUpdateRequest } from "@maple/domain/http"
-import type { CompiledQuery } from "@maple/query-engine/ch"
+import { ErrorValidationError, GroupingRulesUpdateRequest } from "@maple/domain/http"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import type {
-	SqlQueryOptions,
-	WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
+import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { fakeCompiledQuery, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorGroupingService } from "./ErrorGroupingService"
@@ -38,28 +35,30 @@ interface WarehouseRows {
 	spans: ReadonlyArray<Record<string, unknown>>
 }
 
-const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi => ({
-	query: () => Effect.die(new Error("unexpected warehouse query")),
-	rawSqlQuery: () => Effect.succeed([]),
-	crossOrgQuery: () => Effect.die(new Error("unexpected warehouse query")),
-	compiledQuery: <T>(_tenant: unknown, compiled: CompiledQuery<T>, options?: SqlQueryOptions) =>
-		Effect.suspend(() =>
-			Effect.orDie(
-				compiledQueryOf(compiled).decodeRows(
-					options?.context === "errorGroupingExplainSamples"
-						? rows.samples
-						: options?.context === "errorGroupingExplainSpans"
-							? rows.spans
-							: [],
+const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
+	makeWarehouseServiceStub({
+		query: () => Effect.die(new Error("unexpected warehouse query")),
+		rawSqlQuery: () => Effect.succeed([]),
+		crossOrgQuery: () => Effect.die(new Error("unexpected warehouse query")),
+		compiledQuery: fakeCompiledQuery((_tenant, compiled, options) =>
+			Effect.suspend(() =>
+				Effect.orDie(
+					compiledQueryOf(compiled).decodeRows(
+						options?.context === "errorGroupingExplainSamples"
+							? rows.samples
+							: options?.context === "errorGroupingExplainSpans"
+								? rows.spans
+								: [],
+					),
 				),
 			),
 		),
-	compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
-	ingest: () => Effect.void,
-	asExecutor: () => {
-		throw new Error("asExecutor is not supported by this test stub")
-	},
-})
+		compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
+		ingest: () => Effect.void,
+		asExecutor: () => {
+			throw new Error("asExecutor is not supported by this test stub")
+		},
+	})
 
 const makeLayer = (
 	rows: WarehouseRows = { samples: [], spans: [] },
@@ -138,7 +137,7 @@ describe("ErrorGroupingService rules", () => {
 					}),
 				),
 			)
-			assert.strictEqual(bad._tag, "@maple/http/errors/ErrorValidationError")
+			assert.instanceOf(bad, ErrorValidationError)
 			assert.lengthOf(bad.details, 3)
 		}).pipe(Effect.provide(makeLayer())),
 	)

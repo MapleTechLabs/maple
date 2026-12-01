@@ -704,7 +704,13 @@ export const update = (model: Model, message: Message): Return =>
 						},
 						"tokenDialog",
 					)
-					return { ...merge(step, revealed), outMessage: step.outMessage }
+					// The issued token's own OutMessage wins; the dialog's is dropped.
+					const merged = merge(step, revealed)
+					const base: Return =
+						merged.commands === undefined
+							? { model: merged.model }
+							: { model: merged.model, commands: merged.commands }
+					return step.outMessage === undefined ? base : { ...base, outMessage: step.outMessage }
 				},
 				onFailure: (failure) => failed(model, action, failure),
 			}),

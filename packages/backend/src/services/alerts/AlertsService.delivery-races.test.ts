@@ -1,12 +1,13 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
 // Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_*.cfg.
 import {
+	type AlertDestinationId,
 	AlertIncidentId,
 	EmailAlertDestinationConfig,
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Fiber, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Fiber, Order, Schema } from "effect"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { TestClock } from "effect/testing"
@@ -53,7 +54,7 @@ const seedQueuedPage = (
 		alerts: Alerts,
 		orgId: ReturnType<typeof asOrgId>,
 		userId: ReturnType<typeof asUserId>,
-	) => Effect.Effect<{ readonly id: string }, unknown>,
+	) => Effect.Effect<{ readonly id: AlertDestinationId }, unknown>,
 ) =>
 	Effect.gen(function* () {
 		const alerts = yield* alertServices
@@ -118,7 +119,7 @@ const emailDestination = (
 			type: "email",
 			name: "On-call inbox",
 			enabled: true,
-			memberUserIds: ["user_ops", "user_oncall", "user_lead"],
+			memberUserIds: [asUserId("user_ops"), asUserId("user_oncall"), asUserId("user_lead")],
 		}),
 	)
 
@@ -148,10 +149,11 @@ describe("AlertsService delivery races", () => {
 			yield* Effect.forEach(Arr.range(1, 120), () => TestClock.adjust(Duration.seconds(1)))
 			yield* Fiber.join(first)
 			yield* Fiber.join(second)
-			assert.deepStrictEqual(
-				Arr.sort(sent, (a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-				["lead@acme.test", "oncall@acme.test", "ops@acme.test"],
-			)
+			assert.deepStrictEqual(Arr.sort(sent, Order.String), [
+				"lead@acme.test",
+				"oncall@acme.test",
+				"ops@acme.test",
+			])
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 	})
 

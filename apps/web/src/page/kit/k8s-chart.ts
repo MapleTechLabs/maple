@@ -43,12 +43,12 @@ export type K8sChartOptions<M> = Readonly<{
 	chartId: string
 	seriesLabel: string
 	/** An eyebrow title beside the legend, for charts not already titled by their section. */
-	title?: string
-	showThreshold?: boolean
-	stacked?: boolean
+	title?: string | undefined
+	showThreshold?: boolean | undefined
+	stacked?: boolean | undefined
 	/** Joins the page's linked cursor under this id. */
-	linkedChartId?: string
-	height?: number
+	linkedChartId?: string | undefined
+	height?: number | undefined
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string

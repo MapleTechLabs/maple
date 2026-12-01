@@ -9,13 +9,13 @@ import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 export type SelectableRowOptions<M> = Readonly<{
 	isSelected: boolean
 	/** The list page's keyboard-focused row. */
-	isFocused?: boolean
+	isFocused?: boolean | undefined
 	/** The row is a link to this URL. */
-	href?: string
+	href?: string | undefined
 	/** A click anywhere on the row, for a row whose stretched `pressable` sits under columns with their own controls. */
-	onClick?: M
-	className?: string
-	attributes?: ReadonlyArray<Attribute<M>>
+	onClick?: M | undefined
+	className?: string | undefined
+	attributes?: ReadonlyArray<Attribute<M>> | undefined
 }>
 
 export const selectableRow = <M>(

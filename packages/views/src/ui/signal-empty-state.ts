@@ -54,17 +54,17 @@ export const filteredEmpty = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{
 		noun: string
-		title?: string
+		title?: string | undefined
 		/** `""` drops the description line. */
-		description?: string
-		onClear?: M
-		clearLabel?: string
-		icon?: Html
+		description?: string | undefined
+		onClear?: M | undefined
+		clearLabel?: string | undefined
+		icon?: Html | undefined
 		/** Page detail above the clear button; `null` renders nothing. */
-		detail?: Html | null
+		detail?: Html | null | undefined
 		/** More ways out beside the clear button (a ghost "widen the range"). */
-		actions?: ReadonlyArray<Html>
-		className?: string
+		actions?: ReadonlyArray<Html> | undefined
+		className?: string | undefined
 	}>,
 ): Html => {
 	const clear =
@@ -142,22 +142,22 @@ export type SignalEmptyStateOptions<M> = Readonly<{
 	nowMs: number
 	/** The page's zone, for the last-seen time's card. */
 	timeZone: string
-	noun?: string
+	noun?: string | undefined
 	/** The page's own sentence in place of the signal's. */
-	purpose?: string
-	isFiltered?: boolean
+	purpose?: string | undefined
+	isFiltered?: boolean | undefined
 	/** `onClearFilters`: the Message the "Clear filters" button sends. */
-	onClearFilters?: M
+	onClearFilters?: M | undefined
 	/** The filtered state's sentence (naming the window) and actions beside "Clear filters". */
-	filteredDescription?: string
-	filteredActions?: ReadonlyArray<Html>
-	onWidenRange?: M
+	filteredDescription?: string | undefined
+	filteredActions?: ReadonlyArray<Html> | undefined
+	onWidenRange?: M | undefined
 	/** Page detail under the description (Traces' excluded-values hint); `null` renders nothing. */
-	detail?: Html | null
-	className?: string
+	detail?: Html | null | undefined
+	className?: string | undefined
 	onramp: SignalOnramp
 	/** The guide link under the quiet-window and unknown states. */
-	guide?: Html
+	guide?: Html | undefined
 }>
 
 const contentOf = <M>(h: HtmlBuilder<M>, detail: ReadonlyArray<Html>, actions: ReadonlyArray<Html>) =>

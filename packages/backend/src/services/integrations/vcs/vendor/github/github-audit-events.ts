@@ -553,7 +553,7 @@ export const githubAuditEvent = (input: {
 
 /**
  * A failed rule suite as GitHub's rule insights list it: a push a repository's rulesets refused.
- * Optional fields are copied from the API's decoded answer, so they may hold undefined.
+ * Its optional fields may be absent from GitHub's response.
  */
 export interface GithubRefusedRuleSuite {
 	readonly id: number

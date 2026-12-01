@@ -82,17 +82,17 @@ export const trackScrollbar = (viewport: HTMLElement): (() => void) => {
 }
 
 export type ScrollAreaOptions<Message = never> = Readonly<{
-	className?: string
-	scrollFade?: boolean
-	scrollbarGutter?: boolean
+	className?: string | undefined
+	scrollFade?: boolean | undefined
+	scrollbarGutter?: boolean | undefined
 	/** Base UI's `data-id` is `<root id>-viewport`. */
 	idPrefix: string
 	/** Renders the vertical scrollbar Base UI shows once content overflows. */
-	overflowY?: ScrollAreaOverflowY
+	overflowY?: ScrollAreaOverflowY | undefined
 	/** Renders the scrollbar for a Mount to size and show (`trackScrollbar`), with no static state. */
-	hasMeasuredScrollbar?: boolean
+	hasMeasuredScrollbar?: boolean | undefined
 	/** Extra viewport attributes, e.g. a Mount that measures the overflow. */
-	viewportAttributes?: ReadonlyArray<Attribute<Message>>
+	viewportAttributes?: ReadonlyArray<Attribute<Message>> | undefined
 }>
 
 const verticalScrollbar = <Message>(

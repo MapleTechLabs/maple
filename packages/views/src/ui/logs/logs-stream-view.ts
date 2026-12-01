@@ -36,7 +36,7 @@ export interface ViewInputs {
 	 */
 	readonly isBare?: boolean
 	/** The row the detail sheet shows. */
-	readonly selectedIndex?: number
+	readonly selectedIndex?: number | undefined
 }
 
 const PINNED_COL_WIDTH = "150px"

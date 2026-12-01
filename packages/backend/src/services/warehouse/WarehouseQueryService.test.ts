@@ -45,10 +45,7 @@ import {
 } from "@maple/query-engine/execution"
 import * as ClickHouseHttp from "@maple-dev/effect-clickhouse-http"
 import { __testables, WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
-import {
-	OrgClickHouseSettingsService,
-	type OrgClickHouseSettingsServiceApi,
-} from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import type { Database } from "@maple/backend/platform/DatabaseLive"
@@ -62,6 +59,9 @@ import {
 	makeSwitchableDatabase,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
+import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-test-support"
+import type { RetentionOverrides } from "@maple/domain/retention"
+import { defined } from "../../testing/defined"
 
 const trackedDbs: TestDb[] = []
 
@@ -367,23 +367,21 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		const configLive = makeConfig({}, false)
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
 		const tokenLive = tokenLayers(envLive)
-		// Partial stub: the cast hides absent members from the compiler, so a
-		// method the executor calls at runtime fails as "not a function" rather
-		// than as a type error. `invalidateRuntimeConfig` is stubbed because
-		// `WarehouseQueryService` wires it into the executor's auth self-heal —
-		// unreachable in this test, but only until someone makes the fake client
-		// throw an auth error.
-		const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-			resolveRuntimeConfig: () =>
-				Effect.succeedSome({
-					backend: "clickhouse" as const,
-					url: "https://byo.example",
-					user: "byo-user",
-					password: "byo-password",
-					database: "maple",
-				}),
-			invalidateRuntimeConfig: () => Effect.succeed(false),
-		} as OrgClickHouseSettingsServiceApi)
+		// Only runtime config resolution is reached; every other settings method dies.
+		const orgSettingsLive = Layer.succeed(
+			OrgClickHouseSettingsService,
+			makeOrgClickHouseSettingsStub({
+				resolveRuntimeConfig: () =>
+					Effect.succeedSome({
+						backend: "clickhouse" as const,
+						url: "https://byo.example",
+						user: "byo-user",
+						password: "byo-password",
+						database: "maple",
+					}),
+				invalidateRuntimeConfig: () => Effect.succeed(false),
+			}),
+		)
 		const layer = warehouseServiceLayer.pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
@@ -404,10 +402,13 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		const configLive = makeConfig({}, false)
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
 		const tokenLive = tokenLayers(envLive)
-		const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-			resolveRuntimeConfig: () => Effect.fail(source),
-			invalidateRuntimeConfig: () => Effect.succeed(false),
-		} as OrgClickHouseSettingsServiceApi)
+		const orgSettingsLive = Layer.succeed(
+			OrgClickHouseSettingsService,
+			makeOrgClickHouseSettingsStub({
+				resolveRuntimeConfig: () => Effect.fail(source),
+				invalidateRuntimeConfig: () => Effect.succeed(false),
+			}),
+		)
 		const layer = warehouseServiceLayer.pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
@@ -451,10 +452,13 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 				const configLive = makeConfig({}, false)
 				const envLive = Env.layer.pipe(Layer.provide(configLive))
 				const tokenLive = tokenLayers(envLive)
-				const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-					resolveRuntimeConfig: () => Effect.fail(source),
-					invalidateRuntimeConfig: () => Effect.succeed(false),
-				} as OrgClickHouseSettingsServiceApi)
+				const orgSettingsLive = Layer.succeed(
+					OrgClickHouseSettingsService,
+					makeOrgClickHouseSettingsStub({
+						resolveRuntimeConfig: () => Effect.fail(source),
+						invalidateRuntimeConfig: () => Effect.succeed(false),
+					}),
+				)
 				const layer = warehouseServiceLayer.pipe(
 					Layer.provide(FetchHttpClient.layer),
 					Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
@@ -587,7 +591,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 			yield* WarehouseQueryService.use((service) =>
 				service.compiledQuery(
 					makeTenant(),
-					rawCompiledQuery<Record<string, unknown>>({
+					rawCompiledQuery<Record<string, unknown>, "ingest">({
 						sql: "SELECT 1 FROM alert_checks WHERE OrgId = 'org_test'",
 						tenantScope: "single-tenant",
 						route: "ingest",
@@ -604,7 +608,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 	})
 
 	/** A period set elsewhere, before this isolate first reads the org's policy. */
-	const setRetention = (testDb: TestDb, overrides: { readonly traces?: number; readonly logs?: number }) =>
+	const setRetention = (testDb: TestDb, overrides: RetentionOverrides) =>
 		RetentionService.use((retention) =>
 			retention.setOrganization(asOrgId("org_test"), asUserId("user_test"), overrides),
 		).pipe(
@@ -651,7 +655,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 			yield* WarehouseQueryService.use((service) =>
 				service.compiledQuery(
 					makeTenant(),
-					rawCompiledQuery<Record<string, unknown>>({
+					rawCompiledQuery<Record<string, unknown>, "ingest">({
 						sql: "SELECT 1 FROM alert_checks WHERE OrgId = 'org_test'",
 						tenantScope: "single-tenant",
 						route: "ingest",
@@ -696,7 +700,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 	it.effect("keeps writes and cross-org reads on the shared token", () => {
 		const used = recordCredentials()
 		const crossOrg = (route?: "ingest") =>
-			rawCompiledQuery<Record<string, unknown>>({
+			rawCompiledQuery<Record<string, unknown>, "ingest" | undefined>({
 				sql: "SELECT OrgId FROM traces GROUP BY OrgId",
 				tenantScope: "cross-tenant",
 				...(route === undefined ? undefined : { route }),
@@ -733,7 +737,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 			yield* WarehouseQueryService.use((service) =>
 				service.compiledQuery(
 					tenant,
-					rawCompiledQuery<Record<string, unknown>>({
+					rawCompiledQuery<Record<string, unknown>, "ingest">({
 						sql: "SELECT 1 FROM alert_checks WHERE OrgId = 'org_test'",
 						tenantScope: "single-tenant",
 						route: "ingest",
@@ -1242,9 +1246,9 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 	it("POSTs raw ndjson rows to the Tinybird Events API (/v0/events?name=<datasource>)", async () => {
 		const captured: Array<{
 			url: string
-			method?: string
-			contentType?: string
-			auth?: string
+			method: string | undefined
+			contentType: string | undefined
+			auth: string | undefined
 			body: string
 		}> = []
 		const requestFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1264,6 +1268,7 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 
 		assert.strictEqual(captured.length, 1)
 		const req = captured[0]
+		assert.isDefined(req)
 		assert.strictEqual(req.method, "POST")
 		assert.isTrue(Str.startsWith("https://api.tinybird.co/v0/events?name=traces")(req.url))
 		assert.strictEqual(req.contentType, "application/x-ndjson")
@@ -1329,7 +1334,7 @@ describe("createTinybirdSqlClient.sql wire format", () => {
 		await Effect.runPromise(client.sql(statement, undefined))
 
 		assert.strictEqual(sent.length, 1)
-		return sent[0]
+		return defined(sent[0])
 	}
 
 	it("sends the statement as the executor rendered it", async () => {
@@ -1749,10 +1754,10 @@ describe("warehouse driver Effect boundaries", () => {
 				const second = yield* Effect.forkChild(query)
 				yield* Deferred.await(started)
 				yield* Fiber.interrupt(first)
-				assert.isTrue(signals[0].aborted)
-				assert.isFalse(signals[1].aborted)
+				assert.isTrue(defined(signals[0]).aborted)
+				assert.isFalse(defined(signals[1]).aborted)
 				yield* Fiber.interrupt(second)
-				assert.isTrue(signals[1].aborted)
+				assert.isTrue(defined(signals[1]).aborted)
 				assert.strictEqual(signals.length, 2)
 			}),
 		)

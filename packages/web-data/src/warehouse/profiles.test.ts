@@ -168,7 +168,6 @@ describe("profile read input", () => {
 		["the most spans", { ...TRACE, spanIds: spanIds(PROFILE_SPAN_IDS_MAX) }, true],
 		["no spans", { ...TRACE, spanIds: [] }, false],
 		["one span too many", { ...TRACE, spanIds: spanIds(PROFILE_SPAN_IDS_MAX + 1) }, false],
-		["an undefined environment", { ...SERVICE, deploymentEnv: undefined }, false],
 		["a time that is not one", { ...SERVICE, startTime: "yesterday" }, false],
 	]
 

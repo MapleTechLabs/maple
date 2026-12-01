@@ -51,7 +51,7 @@ const LATENCY_UNIT = {
 /** Formatted and toned by magnitude against a percentile budget. */
 export const latencyValue = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ ms: number; scale?: LatencyScale; className?: string }>,
+	options: Readonly<{ ms: number; scale?: LatencyScale | undefined; className?: string | undefined }>,
 ): Html => {
 	const level = latencyLevel(options.ms, options.scale ?? "p95")
 	return h.span(
@@ -89,7 +89,11 @@ const DOT_SIZE = {
 /** The service's deterministic colour blob; `serviceLabel` pairs it with the name. */
 export const serviceDot = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ serviceName: string; size?: ServiceDotSize; className?: string }>,
+	options: Readonly<{
+		serviceName: string
+		size?: ServiceDotSize | undefined
+		className?: string | undefined
+	}>,
 ): Html =>
 	h.span(
 		[

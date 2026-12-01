@@ -1,4 +1,5 @@
 import { FetchHttpClient } from "effect/http"
+import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, DateTime, Option } from "effect"
@@ -190,7 +191,7 @@ describe("ScrapeTargetsService", () => {
 				executeSql(
 					testDb,
 					"UPDATE scrape_targets SET managed_by = 'planetscale:conn_1' WHERE id = $1",
-					[full[1].id],
+					[nth(full, 1).id],
 				),
 			)
 			yield* create("org_full", "after-managed")
@@ -351,7 +352,7 @@ describe("ScrapeTargetsService", () => {
 						"SELECT s.last_poll_ok_at, s.last_poll_error, s.poll_resources FROM sources s JOIN scrape_targets t ON t.source_id = s.id WHERE t.id = $1",
 						[api.id],
 					),
-				).pipe(Effect.map((result) => result.rows[0]))
+				).pipe(Effect.map((result) => nth(result.rows, 0)))
 
 			yield* service.recordScrapeResults([{ targetId: api.id, scrapedAt: 1750000000000, error: null }])
 			const healthy = yield* readSource()
@@ -450,7 +451,7 @@ describe("ScrapeTargetsService", () => {
 			)
 			// Seeded with SQL, not create(), whose background probe would run its own
 			// recordScrapeResults alongside the one under test.
-			const [ok, failing, stale, ...rest] = yield* Effect.forEach(
+			const targets = yield* Effect.forEach(
 				["ok", "failing", "stale", "t4", "t5", "t6"],
 				(name, index) => {
 					const id = asScrapeTargetId(`00000000-0000-4000-8000-00000000000${index}`)
@@ -473,6 +474,10 @@ describe("ScrapeTargetsService", () => {
 					)
 				},
 			)
+			const ok = nth(targets, 0)
+			const failing = nth(targets, 1)
+			const stale = nth(targets, 2)
+			const rest = targets.slice(3)
 			const scrapedAt = 1750000000000
 			// A newer write already landed on `stale`; the late batch must not touch it.
 			yield* Effect.promise(() =>

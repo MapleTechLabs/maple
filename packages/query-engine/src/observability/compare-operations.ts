@@ -105,7 +105,7 @@ const side = (row: OperationWindowRow | undefined) => ({
 export const diffOperations = (
 	before: ReadonlyArray<OperationWindowRow>,
 	after: ReadonlyArray<OperationWindowRow>,
-	opts: { readonly limit?: number; readonly perWindowCap?: number } = {},
+	opts: { readonly limit?: number | undefined; readonly perWindowCap?: number } = {},
 ): { readonly operations: OperationChange[]; readonly changed: number; readonly unchanged: number } => {
 	const cap = opts.perWindowCap ?? OPERATIONS_PER_WINDOW
 	const absentUnknown = { before: before.length >= cap, after: after.length >= cap }

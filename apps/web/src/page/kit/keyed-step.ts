@@ -1,5 +1,5 @@
 import { Option, Array as Arr } from "effect"
-import { AsyncData, type Command } from "foldkit"
+import { AsyncData, type Command, Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Resources } from "../../platform/resources"
@@ -122,11 +122,10 @@ export const chain = <M, Msg>(
 	next: (model: M) => PageReturn<M, Msg>,
 ): PageReturn<M, Msg> => {
 	const second = next(first.model)
-	return {
-		...second,
-		commands: [...(first.commands ?? []), ...(second.commands ?? [])],
-		outMessage: second.outMessage ?? first.outMessage,
-	}
+	return Update.withOutMessage(
+		{ model: second.model, commands: [...(first.commands ?? []), ...(second.commands ?? [])] },
+		second.outMessage ?? first.outMessage,
+	)
 }
 
 export const chainAll = <M, Msg>(

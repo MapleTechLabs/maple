@@ -118,7 +118,12 @@ const strokePath = <M>(h: HtmlBuilder<M>, d: string, extra: ReadonlyArray<Attrib
 /** Idle glyph, a self-drawing check and an X, stacked in one grid cell. */
 export const copyIndicator = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ status: CopyStatus; iconSize?: number; className?: string; idleIcon?: IconName }>,
+	options: Readonly<{
+		status: CopyStatus
+		iconSize?: number | undefined
+		className?: string | undefined
+		idleIcon?: IconName | undefined
+	}>,
 ): Html => {
 	const iconSize = options.iconSize ?? 14
 	const size = String(iconSize)
@@ -173,23 +178,23 @@ export type CopyButtonOptions<M> = Readonly<{
 	status: CopyStatus
 	/** Human name for the thing copied: drives `aria-label`. */
 	label: string
-	onClick?: M
+	onClick?: M | undefined
 	/** Turns the animated text label on. */
-	idleLabel?: string
+	idleLabel?: string | undefined
 	/** The resting glyph (`CopyIcon` unless the call site passes one). */
-	idleIcon?: IconName
-	copiedLabel?: string
-	errorLabel?: string
-	iconSize?: number
-	variant?: "default" | "secondary" | "outline" | "ghost"
-	size?: "xs" | "sm" | "default" | "icon-2xs" | "icon-xs" | "icon-sm" | "icon"
+	idleIcon?: IconName | undefined
+	copiedLabel?: string | undefined
+	errorLabel?: string | undefined
+	iconSize?: number | undefined
+	variant?: "default" | "secondary" | "outline" | "ghost" | undefined
+	size?: "xs" | "sm" | "default" | "icon-2xs" | "icon-xs" | "icon-sm" | "icon" | undefined
 	/** Keep a filled (`default`) button's own ink; the copy button's muted ink is for ghost ones. */
-	keepsFillInk?: boolean
-	className?: string
+	keepsFillInk?: boolean | undefined
+	className?: string | undefined
 	/** `data-slot` when a wrapper renders through it (`tooltip-trigger`). */
-	slot?: string
+	slot?: string | undefined
 	/** Props spread onto the button after its own. */
-	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
+	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute> | undefined
 }>
 
 /** A copy button without a tooltip, for a parent that owns the copy status. */

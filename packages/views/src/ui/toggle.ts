@@ -28,12 +28,12 @@ export const togglePrimitive = <Message>(
 	h: HtmlBuilder<Message>,
 	options: Readonly<{
 		isPressed: boolean
-		isDisabled?: boolean
+		isDisabled?: boolean | undefined
 		onClick: Message
 		className: string
 		slot: string
-		tabIndex?: number
-		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute>
+		tabIndex?: number | undefined
+		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute> | undefined
 	}>,
 	children: ReadonlyArray<Html | string>,
 ): Html => {

@@ -15,7 +15,7 @@ export function makeDirectRouteCachePolicy(
 	options: {
 		readonly ttlSeconds?: number
 		readonly snapWindowSeconds?: number
-		readonly version?: number
+		readonly version?: number | undefined
 	} = {},
 ): DirectRouteCachePolicy {
 	// `Number.isFinite` narrows nothing on an optional field — bind the value and
@@ -100,7 +100,7 @@ export interface TimeRangeCachePayload {
  * a "last 24 hours" view — where a minute of staleness is invisible — snaps to
  * five minutes and actually accumulates hits.
  */
-export function makeTimeRangeCachePolicy(options: { readonly version?: number } = {}) {
+export function makeTimeRangeCachePolicy(options: { readonly version?: number | undefined } = {}) {
 	return (payload: TimeRangeCachePayload, nowMs: number): DirectRouteCachePolicy => {
 		const startMs = parseWarehouseTime(payload?.startTime)
 		const endMs = parseWarehouseTime(payload?.endTime)

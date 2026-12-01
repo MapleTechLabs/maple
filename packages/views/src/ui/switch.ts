@@ -26,15 +26,15 @@ export type SwitchControlOptions<Message> = Readonly<{
 	id: string
 	inputId: string
 	isChecked: boolean
-	isDisabled?: boolean
-	ariaLabel?: string
-	labelledBy?: string
-	describedBy?: string
+	isDisabled?: boolean | undefined
+	ariaLabel?: string | undefined
+	labelledBy?: string | undefined
+	describedBy?: string | undefined
 	/** The enclosing Base UI field's `data-filled`. */
-	isFilled?: boolean
-	className?: string
+	isFilled?: boolean | undefined
+	className?: string | undefined
 	/** Omitted for a switch that only shows a state. */
-	onToggle?: Message
+	onToggle?: Message | undefined
 }>
 
 /** `<Switch>`: the `role="switch"` span, its thumb, and the hidden native checkbox. */

@@ -19,10 +19,9 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { type AlertsServiceApi } from "./AlertsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AlertIncidentAckService } from "./AlertIncidentAckService"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -74,13 +73,13 @@ const setup = () => {
 	return { state, sent, layer }
 }
 
-const tick = (alerts: AlertsServiceApi) =>
+const tick = (alerts: AlertServices) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(1))
 		yield* alerts.runSchedulerTick()
 	})
 
-const ticks = (alerts: AlertsServiceApi, count: number) =>
+const ticks = (alerts: AlertServices, count: number) =>
 	Effect.forEach(Arr.range(1, count), () => tick(alerts), { discard: true })
 
 const silence = (matchers: AlertSilenceMatchers, minutes = 60) =>
@@ -99,7 +98,7 @@ const silence = (matchers: AlertSilenceMatchers, minutes = 60) =>
 		)
 	})
 
-const deliveries = (alerts: AlertsServiceApi) =>
+const deliveries = (alerts: AlertServices) =>
 	alerts
 		.listDeliveryEvents(orgId)
 		.pipe(
@@ -108,7 +107,7 @@ const deliveries = (alerts: AlertsServiceApi) =>
 			),
 		)
 
-const createRule = (alerts: AlertsServiceApi) =>
+const createRule = (alerts: AlertServices) =>
 	Effect.gen(function* () {
 		const destination = yield* createWebhookDestination(alerts, orgId, userId)
 		return yield* createErrorRateRule(alerts, orgId, userId, destination.id)

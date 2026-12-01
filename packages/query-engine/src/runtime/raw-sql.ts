@@ -43,7 +43,7 @@ export interface PrepareRawSqlInput {
 	readonly granularitySeconds: number
 	readonly workload: RawSqlWorkload
 	/** `$__timeGroup` keys every row at the range start: one bucket per group. Alert evaluation sets it. */
-	readonly wholeRange?: boolean
+	readonly wholeRange?: boolean | undefined
 	/** Return the first 1,000 rows of a longer result instead of failing on the cap. */
 	readonly truncateAtCap?: boolean
 	/** With `truncateAtCap`, stop at this many rows (1 to 1,000) instead. */

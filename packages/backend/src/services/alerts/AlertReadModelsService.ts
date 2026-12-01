@@ -432,7 +432,7 @@ export class AlertReadModelsService extends Context.Service<
 							...(hasGroupKey && options.groupKey != null
 								? { groupKey: options.groupKey }
 								: undefined),
-							...(options.status == null ? undefined : { status: options.status }),
+							...(options.status === undefined ? undefined : { status: options.status }),
 							since,
 							...(until == null ? undefined : { until }),
 							...(beforeTimestamp == null

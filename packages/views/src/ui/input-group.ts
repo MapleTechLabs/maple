@@ -7,7 +7,7 @@ import { input, type InputOptions } from "./input"
 /** One bordered control holding addons and an unstyled input. */
 export const inputGroup = <Message>(
 	h: HtmlBuilder<Message>,
-	options: Readonly<{ className?: string }>,
+	options: Readonly<{ className?: string | undefined }>,
 	children: ReadonlyArray<Html>,
 ): Html =>
 	h.div(

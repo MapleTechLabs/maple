@@ -6,8 +6,7 @@ import { Cause, Duration, Effect, Exit, Schema, Array as Arr, String as Str, Dat
 import { TestClock } from "effect/testing"
 import { projectAlertLifecycleEvent } from "@maple/alerting-core"
 import { AlertRuleUpsertRequest, OrgId, UserId } from "@maple/domain/http"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi, interleaveAlertRulesByOrg } from "./AlertsService"
+import { interleaveAlertRulesByOrg } from "./AlertsService"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -16,6 +15,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import {
+	type AlertServices,
 	getError,
 	emptyWarehouseRows,
 	tracesRow,
@@ -32,6 +32,7 @@ import {
 	makeUuidSequence,
 	alertServices,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries } from "./alerts-warehouse-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -150,7 +151,7 @@ describe("AlertsService", () => {
 			const incidentsAfterSecondTick = yield* alerts.listIncidents(orgId)
 			const retrievedIncident = yield* alerts.getIncident(
 				orgId,
-				incidentsAfterSecondTick.incidents[0].id,
+				Option.getOrThrow(Arr.head(incidentsAfterSecondTick.incidents)).id,
 			)
 			const events = yield* alerts.listDeliveryEvents(orgId)
 
@@ -260,14 +261,7 @@ describe("AlertsService", () => {
 				beforeQuery = Effect.void
 				return Effect.andThen(hook, effect)
 			})
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (...args) => hooked(base.sqlQuery(...args)),
-			rawSqlQuery: (...args) => hooked(base.rawSqlQuery(...args)),
-			compiledQuery: (...args) => hooked(base.compiledQuery(...args)),
-			compiledQueryWithCapabilities: (...args) => hooked(base.compiledQueryWithCapabilities(...args)),
-			compiledQueryFirst: (...args) => hooked(base.compiledQueryFirst(...args)),
-		}
+		const stub = aroundWarehouseQueries(base, (_call, effect) => hooked(effect))
 		const requests: Array<string> = []
 		const fetchImpl = (async (input: RequestInfo | URL) => {
 			requests.push(String(input instanceof Request ? input.url : input))
@@ -401,7 +395,7 @@ describe("AlertsService", () => {
 			// The webhook body is the snapshotted delivery payload — it carries the
 			// template so retries and downstream consumers render the same message.
 			assert.lengthOf(bodies, 1)
-			const payload = JSON.parse(bodies[0]) as {
+			const payload = JSON.parse(Option.getOrThrow(Arr.head(bodies))) as {
 				template?: { title?: string; body?: string }
 			}
 			assert.strictEqual(payload.template?.title, "{{ severity }} on {{ rule.name }}")
@@ -447,10 +441,12 @@ describe("AlertsService", () => {
 			const incidents = yield* alerts.listIncidents(orgId)
 			assert.lengthOf(incidents.incidents, 1)
 			assert.lengthOf(bodies, 1)
-			const payload = JSON.parse(bodies[0]) as { linkUrl?: string }
+			const payload = JSON.parse(Option.getOrThrow(Arr.head(bodies))) as { linkUrl?: string }
 			assert.isTrue(
 				payload.linkUrl !== undefined &&
-					Str.endsWith(`/alerts/incidents/${incidents.incidents[0].id}`)(payload.linkUrl),
+					Str.endsWith(`/alerts/incidents/${Option.getOrThrow(Arr.head(incidents.incidents)).id}`)(
+						payload.linkUrl,
+					),
 				payload.linkUrl,
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
@@ -871,7 +867,7 @@ describe("AlertsService", () => {
 			}),
 		]
 
-		const createTieredSetup = (alerts: AlertsServiceApi, orgId: OrgId, userId: UserId) =>
+		const createTieredSetup = (alerts: AlertServices, orgId: OrgId, userId: UserId) =>
 			Effect.gen(function* () {
 				const warnHook = yield* alerts.createDestination(
 					orgId,
@@ -945,7 +941,7 @@ describe("AlertsService", () => {
 				return new Response("ok", { status: 200 })
 			}) as typeof fetch
 
-			const tick = (alerts: AlertsServiceApi) =>
+			const tick = (alerts: AlertServices) =>
 				Effect.gen(function* () {
 					yield* TestClock.adjust(Duration.minutes(1))
 					yield* alerts.runSchedulerTick()
@@ -1020,7 +1016,7 @@ describe("AlertsService", () => {
 			const testDb = createTestDb(trackedDbs)
 			const state = { tracesAggregateRows: errorRateRows(30) as ReadonlyArray<Record<string, unknown>> }
 			const requests: Array<string> = []
-			const tick = (alerts: AlertsServiceApi, minutes = 1) =>
+			const tick = (alerts: AlertServices, minutes = 1) =>
 				Effect.gen(function* () {
 					yield* TestClock.adjust(Duration.minutes(minutes))
 					yield* alerts.runSchedulerTick()
@@ -1065,7 +1061,7 @@ describe("AlertsService", () => {
 					tracesAggregateRows: errorRateRows(30) as ReadonlyArray<Record<string, unknown>>,
 				}
 				const requests: Array<string> = []
-				const tick = (alerts: AlertsServiceApi) =>
+				const tick = (alerts: AlertServices) =>
 					Effect.gen(function* () {
 						yield* TestClock.adjust(Duration.minutes(1))
 						yield* alerts.runSchedulerTick()
@@ -1280,8 +1276,11 @@ describe("AlertsService", () => {
 						signalType: rule.signalType,
 						comparator: rule.comparator,
 						thresholds: [
-							rule.thresholds[0],
-							{ ...rule.thresholds[1], destinationIds: [warnHook.id] },
+							Option.getOrThrow(Arr.get(rule.thresholds, 0)),
+							{
+								...Option.getOrThrow(Arr.get(rule.thresholds, 1)),
+								destinationIds: [warnHook.id],
+							},
 						],
 						windowMinutes: rule.windowMinutes,
 						minimumSampleCount: rule.minimumSampleCount,

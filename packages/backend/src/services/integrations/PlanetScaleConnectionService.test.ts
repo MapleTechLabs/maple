@@ -605,7 +605,8 @@ describe("PlanetScaleConnectionService", () => {
 				// grant made before Maple asked for invoices.
 				yield* addHeldCostSource(testDb)
 				const before = yield* costSource(testDb)
-				assert.deepStrictEqual([before?.held, before?.synced], [true, true])
+				assert.isDefined(before)
+				assert.deepStrictEqual([before.held, before.synced], [true, true])
 
 				// Authorizing again ends where the first connect did: the same organization, bound again.
 				yield* storeGrant(orgId)
@@ -644,6 +645,7 @@ describe("PlanetScaleConnectionService", () => {
 				yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
 				yield* addHeldCostSource(testDb)
 				const before = yield* costSource(testDb)
+				assert.isDefined(before)
 
 				// With two organizations the callback binds none, and the picker is not asked: the
 				// connection is bound already. The new grant alone has to release the source.
