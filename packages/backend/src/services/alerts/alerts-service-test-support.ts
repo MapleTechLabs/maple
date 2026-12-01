@@ -1,4 +1,6 @@
+import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
+import { AlertFlowBacktestService } from "./AlertFlowBacktestService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
@@ -194,6 +196,29 @@ export function makeWarehouseStub(state: {
 			),
 		ingest: () => Effect.void,
 	})
+}
+
+/**
+ * A warehouse that answers each compiled query by its `context` option, for services that run
+ * several different reads (a backtest's checks and deploys). Unknown contexts return no rows.
+ */
+export function makeWarehouseStubByContext(
+	rowsByContext: Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>,
+): WarehouseQueryServiceApi {
+	const rowsFor = (options: { readonly context?: string } | undefined) =>
+		rowsByContext[options?.context ?? ""] ?? emptyWarehouseRows
+	const compiledQuery = (<T>(
+		_tenant: unknown,
+		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
+		options?: { readonly context?: string },
+	) =>
+		(typeof compiled === "function"
+			? Effect.runSync(Effect.orDie(compiled(baselineWarehouseCapabilities())))
+			: compiledQueryOf(compiled)
+		)
+			.decodeRows(rowsFor(options))
+			.pipe(Effect.orDie)) as WarehouseQueryServiceApi["compiledQuery"]
+	return makeWarehouseServiceStub({ compiledQuery })
 }
 
 export const defaultTestRuntime: AlertRuntimeApi = {
@@ -422,8 +447,17 @@ export const makeLayer = (
 	const alertMaintenanceWindowsLive = AlertMaintenanceWindowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
 	)
+	const alertFlowRunnerLive = Layer.effect(AlertFlowRunner, AlertFlowRunner.make).pipe(
+		Layer.provide(Layer.mergeAll(alertsLive, warehouseLive, databaseLive, runtimeLive)),
+		Layer.provide(InvestigationStarter.layer),
+		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
+		Layer.provide(databaseLive),
+	)
 	const alertFlowsLive = AlertFlowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, OrganizationFeatureFlagsService.allEnabled)),
+	)
+	const alertFlowBacktestLive = Layer.effect(AlertFlowBacktestService, AlertFlowBacktestService.make).pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, warehouseLive, alertFlowsLive)),
 	)
 	return Layer.mergeAll(
 		alertDestinationsLive,
@@ -432,6 +466,8 @@ export const makeLayer = (
 		alertSilencesLive,
 		alertMaintenanceWindowsLive,
 		alertFlowsLive,
+		alertFlowBacktestLive,
+		alertFlowRunnerLive,
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetchImpl)))
 }

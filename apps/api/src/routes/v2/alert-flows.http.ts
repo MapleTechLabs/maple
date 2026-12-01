@@ -3,14 +3,21 @@ import {
 	AlertFlowPatchRequest,
 	AlertFlowUpsertRequest,
 	CurrentTenant,
+	type AlertFlowBacktestResult,
 	type AlertFlowDocument,
 	type AlertFlowRunDocument,
 } from "@maple/domain/http"
-import type { V2AlertFlow, V2AlertFlowDeleteResponse, V2AlertFlowRun } from "@maple/domain/http/v2"
+import type {
+	V2AlertFlow,
+	V2AlertFlowBacktest,
+	V2AlertFlowDeleteResponse,
+	V2AlertFlowRun,
+} from "@maple/domain/http/v2"
 import { MapleApiV2, paginateArray, timestamp } from "@maple/domain/http/v2"
 import { Array as Arr, Effect } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { AlertFlowsService, MAX_RUNS_PER_PAGE } from "@maple/backend/services/alerts/AlertFlowsService"
+import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
 
 export const toV2AlertFlow = (doc: AlertFlowDocument): V2AlertFlow => ({
 	id: doc.id,
@@ -55,9 +62,26 @@ export const toV2AlertFlowRun = (doc: AlertFlowRunDocument): V2AlertFlowRun => (
 	ended_at: doc.endedAt === null ? null : timestamp(doc.endedAt),
 })
 
+export const toV2AlertFlowBacktest = (result: AlertFlowBacktestResult): V2AlertFlowBacktest => ({
+	object: "alert_flow_backtest",
+	days: result.days,
+	runs: result.runs,
+	incidents_opened: result.incidentsOpened,
+	rule_incidents: result.ruleIncidents,
+	nodes: Arr.map(result.nodes, (node) => ({ node_id: node.nodeId, reached: node.reached })),
+	edges: result.edges,
+	stopped: Arr.map(result.stopped, (stop) => ({
+		node_id: stop.nodeId,
+		port: stop.port,
+		count: stop.count,
+	})),
+	notes: result.notes,
+})
+
 export const HttpV2AlertFlowsLive = HttpApiBuilder.group(MapleApiV2, "alertFlows", (handlers) =>
 	Effect.gen(function* () {
 		const flows = yield* AlertFlowsService
+		const backtests = yield* AlertFlowBacktestService
 
 		return handlers
 			.handle("list", ({ query }) =>
@@ -87,6 +111,13 @@ export const HttpV2AlertFlowsLive = HttpApiBuilder.group(MapleApiV2, "alertFlows
 						warnings: result.warnings,
 						summary: result.summary,
 					}
+				}),
+			)
+			.handle("backtest", ({ payload }) =>
+				Effect.gen(function* () {
+					const tenant = yield* CurrentTenant.Context
+					const result = yield* backtests.backtest(tenant.orgId, payload.graph, payload.days)
+					return toV2AlertFlowBacktest(result)
 				}),
 			)
 			.handle("create", ({ payload }) =>

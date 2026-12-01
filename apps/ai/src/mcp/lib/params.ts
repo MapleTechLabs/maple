@@ -22,6 +22,8 @@ import {
 	AlertDestinationId,
 	AlertIncidentId,
 	AlertMaintenanceWindowId,
+	AlertFlowId,
+	AlertFlowRunId,
 	AlertRuleId,
 	AlertSilenceId,
 	DashboardId,
@@ -202,6 +204,8 @@ export const optionalList = (description: string) =>
 /** The resources a tool takes ids for, with their REST public-id prefix and internal id schema. */
 const RESOURCE_IDS = {
 	alertRule: { prefix: PublicIdPrefixes.alertRule, schema: AlertRuleId, noun: "alert rule" },
+	alertFlow: { prefix: PublicIdPrefixes.alertFlow, schema: AlertFlowId, noun: "alert flow" },
+	alertFlowRun: { prefix: PublicIdPrefixes.alertFlowRun, schema: AlertFlowRunId, noun: "alert flow run" },
 	alertIncident: {
 		prefix: PublicIdPrefixes.alertIncident,
 		schema: AlertIncidentId,
