@@ -13,14 +13,14 @@ export type ToneGlyphOptions = Readonly<{
 	className?: string
 }>
 
-const SIZE = {
+export const TONE_GLYPH_SIZE = {
 	sm: { box: "size-5", glyph: 12 },
 	default: { box: "size-6", glyph: 14 },
 } as const
 
 /** A glyph on a small tile tinted in one tone, naming a row's kind at a glance (a timeline's sessions, events, errors). */
 export const toneGlyph = <M>(h: HtmlBuilder<M>, options: ToneGlyphOptions): Html => {
-	const size = SIZE[options.size ?? "default"]
+	const size = TONE_GLYPH_SIZE[options.size ?? "default"]
 	return h.span(
 		[
 			h.AriaHidden(true),

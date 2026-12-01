@@ -11,6 +11,9 @@ import { Mount } from "foldkit"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import type { MountAction } from "foldkit/mount"
 import { defineMessageUnion } from "foldkit/message"
+import { nativeTelemetry } from "../platform/telemetry"
+// Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
+import "./hot"
 
 /** Never sent: a lab mount reports nothing, but a Foldkit Mount names at least one message. */
 const NativeLabMessage = defineMessageUnion({ MountedNativeLabPage: {} })
@@ -46,7 +49,8 @@ export const nativeLabPage = <Name extends string, Props, Model, Msg, Events>(
 						BrowserHost.mountEffect(component, Effect.succeed(props), element, {
 							head: false,
 							key: name,
-						}),
+							// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the lab page's mount is its entry point
+						}).pipe(Effect.provide(nativeTelemetry)),
 						Effect.never,
 					),
 				),

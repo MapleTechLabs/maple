@@ -15,8 +15,8 @@ import { defineMessageUnion } from "foldkit/message"
  * the boundary between its two panels; arrows move it by 5, Home and End to the ends.
  */
 
-const Orientation = Schema.Literals(["horizontal", "vertical"])
-type Orientation = typeof Orientation.Type
+export const Orientation = Schema.Literals(["horizontal", "vertical"])
+export type Orientation = typeof Orientation.Type
 
 export const Drag = Schema.Struct({ handleIndex: Schema.Number, startLayout: Schema.Array(Schema.Number) })
 
@@ -33,7 +33,7 @@ export type Model = typeof Model.Type
 const KEYBOARD_STEP = 5
 
 export const panelId = (id: string, index: number): string => `${id}-panel-${index}`
-const handleId = (id: string, index: number): string => `${id}-handle-${index}`
+export const handleId = (id: string, index: number): string => `${id}-handle-${index}`
 
 export const init = (id: string, orientation: Orientation, layout: ReadonlyArray<number>): Model => ({
 	id,
@@ -110,7 +110,7 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
 		BlurredHandle: () => ({ model: { ...model, focusedHandle: null } }),
 	})
 
-type DragMessage =
+export type DragMessage =
 	| ReturnType<typeof Message.StartedDrag>
 	| ReturnType<typeof Message.Dragged>
 	| ReturnType<typeof Message.EndedDrag>
@@ -123,53 +123,56 @@ const ownHandles = (group: Element): ReadonlyArray<Element> =>
  * Pointer drags on the group's handles: the press reports the handle, each move the percent
  * moved along the group's axis since the press, the release the end.
  */
+export const resizeDrags = (element: Element, orientation: Orientation): Stream.Stream<DragMessage> =>
+	Stream.callback<DragMessage>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const isHorizontal = orientation === "horizontal"
+				const drag = { start: 0, size: 1, isActive: false }
+				const onMove = (event: PointerEvent) => {
+					if (!drag.isActive) return
+					const position = isHorizontal ? event.clientX : event.clientY
+					Queue.offerUnsafe(
+						queue,
+						Message.Dragged({ deltaPercent: ((position - drag.start) / drag.size) * 100 }),
+					)
+				}
+				const onUp = () => {
+					if (!drag.isActive) return
+					drag.isActive = false
+					Queue.offerUnsafe(queue, Message.EndedDrag())
+				}
+				const onDown = (event: Event) => {
+					if (!(event instanceof PointerEvent)) return
+					const handle =
+						event.target instanceof Element ? event.target.closest("[data-separator]") : null
+					const handleIndex = handle === null ? -1 : ownHandles(element).indexOf(handle)
+					if (handleIndex === -1) return
+					const box = element.getBoundingClientRect()
+					drag.start = isHorizontal ? event.clientX : event.clientY
+					drag.size = Math.max(1, isHorizontal ? box.width : box.height)
+					drag.isActive = true
+					event.preventDefault()
+					Queue.offerUnsafe(queue, Message.StartedDrag({ handleIndex }))
+				}
+				element.addEventListener("pointerdown", onDown)
+				document.addEventListener("pointermove", onMove)
+				document.addEventListener("pointerup", onUp)
+				return () => {
+					element.removeEventListener("pointerdown", onDown)
+					document.removeEventListener("pointermove", onMove)
+					document.removeEventListener("pointerup", onUp)
+				}
+			}),
+			(stop) => Effect.sync(stop),
+		).pipe(Effect.andThen(Effect.never)),
+	)
+
+/** `resizeDrags` on the group element. */
 export const MountResizeGroup = Mount.defineStream("MountResizeGroup", {
 	args: { orientation: Orientation },
 	messages: [Message.StartedDrag, Message.Dragged, Message.EndedDrag],
-	execute: ({ element, orientation }) =>
-		Stream.callback<DragMessage>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() => {
-					const isHorizontal = orientation === "horizontal"
-					const drag = { start: 0, size: 1, isActive: false }
-					const onMove = (event: PointerEvent) => {
-						if (!drag.isActive) return
-						const position = isHorizontal ? event.clientX : event.clientY
-						Queue.offerUnsafe(
-							queue,
-							Message.Dragged({ deltaPercent: ((position - drag.start) / drag.size) * 100 }),
-						)
-					}
-					const onUp = () => {
-						if (!drag.isActive) return
-						drag.isActive = false
-						Queue.offerUnsafe(queue, Message.EndedDrag())
-					}
-					const onDown = (event: Event) => {
-						if (!(event instanceof PointerEvent)) return
-						const handle =
-							event.target instanceof Element ? event.target.closest("[data-separator]") : null
-						const handleIndex = handle === null ? -1 : ownHandles(element).indexOf(handle)
-						if (handleIndex === -1) return
-						const box = element.getBoundingClientRect()
-						drag.start = isHorizontal ? event.clientX : event.clientY
-						drag.size = Math.max(1, isHorizontal ? box.width : box.height)
-						drag.isActive = true
-						event.preventDefault()
-						Queue.offerUnsafe(queue, Message.StartedDrag({ handleIndex }))
-					}
-					element.addEventListener("pointerdown", onDown)
-					document.addEventListener("pointermove", onMove)
-					document.addEventListener("pointerup", onUp)
-					return () => {
-						element.removeEventListener("pointerdown", onDown)
-						document.removeEventListener("pointermove", onMove)
-						document.removeEventListener("pointerup", onUp)
-					}
-				}),
-				(stop) => Effect.sync(stop),
-			).pipe(Effect.andThen(Effect.never)),
-		),
+	execute: ({ element, orientation }) => resizeDrags(element, orientation),
 })
 
 export type ViewInputs = Readonly<{
@@ -180,7 +183,7 @@ export type ViewInputs = Readonly<{
 	className?: string
 }>
 
-const HANDLE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"])
+export const HANDLE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"])
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const panels = inputs.toPanels()

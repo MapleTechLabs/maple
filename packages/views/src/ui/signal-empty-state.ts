@@ -11,7 +11,7 @@ import type { PresenceState, TelemetrySignalKind } from "../data/signal-presence
 
 type Children = ReadonlyArray<Html | string>
 
-const SIGNAL_COPY = {
+export const SIGNAL_COPY = {
 	traces: {
 		noun: "traces",
 		icon: "NetworkNodesIcon",

@@ -8,7 +8,7 @@ import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 
 export type HeadingVariant = "display" | "title" | "card" | "section" | "subsection" | "label" | "code"
 
-const VARIANT = {
+export const HEADING_VARIANT = {
 	display: "font-display text-3xl font-semibold tracking-tight text-foreground",
 	title: "font-display text-xl font-semibold tracking-tight text-foreground",
 	card: "font-display text-title font-semibold tracking-tight text-foreground",
@@ -32,7 +32,7 @@ export const heading = <M>(
 	children: ReadonlyArray<Html | string>,
 ): Html => {
 	const attributes = [
-		h.Class(cn(VARIANT[options.variant], options.className)),
+		h.Class(cn(HEADING_VARIANT[options.variant], options.className)),
 		h.DataAttribute("slot", "heading"),
 		...(options.id === undefined ? [] : [h.Id(options.id)]),
 		...(options.attributes ?? []),

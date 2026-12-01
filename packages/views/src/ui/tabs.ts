@@ -7,7 +7,7 @@ import { defineMessageUnion } from "foldkit/message"
 // (Base UI's highlight), click/Enter/Space select it. The indicator rect is measured like Base
 // UI's `TabsIndicator` and written as CSS variables.
 
-const ActivationDirection = Schema.Literals(["none", "left", "right"])
+export const ActivationDirection = Schema.Literals(["none", "left", "right"])
 type ActivationDirection = typeof ActivationDirection.Type
 
 export const IndicatorRect = Schema.Struct({
@@ -69,13 +69,13 @@ type UpdateReturn = Update.Return<Model, Message>
 
 const wrap = (index: number, count: number): number => ((index % count) + count) % count
 
-const nextHighlight = (model: Model, key: TabKey): number => {
-	const count = model.values.length
+/** The tab a key moves the highlight to, wrapping at the ends. */
+export const nextTabIndex = (highlightedIndex: number, count: number, key: TabKey): number => {
 	switch (key) {
 		case "ArrowLeft":
-			return wrap(model.highlightedIndex - 1, count)
+			return wrap(highlightedIndex - 1, count)
 		case "ArrowRight":
-			return wrap(model.highlightedIndex + 1, count)
+			return wrap(highlightedIndex + 1, count)
 		case "Home":
 			return 0
 		case "End":
@@ -83,7 +83,10 @@ const nextHighlight = (model: Model, key: TabKey): number => {
 	}
 }
 
-const isSameRect = (a: IndicatorRect, b: IndicatorRect): boolean =>
+const nextHighlight = (model: Model, key: TabKey): number =>
+	nextTabIndex(model.highlightedIndex, model.values.length, key)
+
+export const isSameRect = (a: IndicatorRect, b: IndicatorRect): boolean =>
 	a.left === b.left &&
 	a.right === b.right &&
 	a.top === b.top &&
@@ -159,29 +162,34 @@ const measureIndicator = (list: HTMLElement): IndicatorRect | undefined => {
 
 type MeasuredIndicator = typeof Message.MeasuredIndicator.Type
 
+/** Calls `onRect` now, on resize and when the selection moves; returns the cleanup. */
+export const watchIndicator = (list: HTMLElement, onRect: (rect: IndicatorRect) => void): (() => void) => {
+	const emit = () => {
+		const rect = measureIndicator(list)
+		if (rect !== undefined) onRect(rect)
+	}
+	const resizes = new ResizeObserver(emit)
+	resizes.observe(list)
+	list.querySelectorAll(':scope > [role="tab"]').forEach((tab) => resizes.observe(tab))
+	const selection = new MutationObserver(emit)
+	selection.observe(list, {
+		subtree: true,
+		attributes: true,
+		attributeFilter: ["aria-selected", "style", "hidden"],
+	})
+	emit()
+	return () => {
+		resizes.disconnect()
+		selection.disconnect()
+	}
+}
+
 const observeIndicator = (list: HTMLElement): Stream.Stream<MeasuredIndicator> =>
 	Stream.callback<MeasuredIndicator>((queue) =>
 		Effect.acquireRelease(
-			Effect.sync(() => {
-				const emit = () => {
-					const rect = measureIndicator(list)
-					if (rect !== undefined) Queue.offerUnsafe(queue, Message.MeasuredIndicator({ rect }))
-				}
-				const resizes = new ResizeObserver(emit)
-				resizes.observe(list)
-				list.querySelectorAll(':scope > [role="tab"]').forEach((tab) => resizes.observe(tab))
-				const selection = new MutationObserver(emit)
-				selection.observe(list, {
-					subtree: true,
-					attributes: true,
-					attributeFilter: ["aria-selected", "style", "hidden"],
-				})
-				emit()
-				return () => {
-					resizes.disconnect()
-					selection.disconnect()
-				}
-			}),
+			Effect.sync(() =>
+				watchIndicator(list, (rect) => Queue.offerUnsafe(queue, Message.MeasuredIndicator({ rect }))),
+			),
 			(cleanup) => Effect.sync(cleanup),
 		).pipe(Effect.flatMap(() => Effect.never)),
 	)

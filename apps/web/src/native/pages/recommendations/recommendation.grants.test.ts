@@ -4,11 +4,11 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { FIXTURE_UUID, recommendationFixture } from "./fixtures"
+import { recommendationFixture, recommendationFixtureProps } from "./fixtures"
 import { RecommendationPageNoDeps } from "./RecommendationPage"
 
 // With a session (Clerk), the page's controls follow the session's grants.
-const props = { recommendationKey: FIXTURE_UUID, orgId: "org_grants", timeZone: "UTC", requiresSession: true }
+const props = recommendationFixtureProps("org_grants", true)
 const ANALYST = Policy.grantsOf(["org:analyst"])
 
 /** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */

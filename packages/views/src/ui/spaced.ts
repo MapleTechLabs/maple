@@ -20,7 +20,7 @@ export type SpacedOptions<M> = Readonly<{
 	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
 }>
 
-const spacedClass = (options: Omit<SpacedOptions<never>, "attributes">): string =>
+export const spacedClass = (options: Omit<SpacedOptions<never>, "attributes">): string =>
 	cn((options.fill ?? false) && "min-w-0 flex-1", SPACE[options.space], options.className)
 
 /** A spaced `div`. */
