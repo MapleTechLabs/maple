@@ -165,6 +165,10 @@ describe("alert rule editor, escalation chains", () => {
 		const routed = run(tiered, [pickChain("critical", chainUuid(2))])
 		expect(routed.form?.escalation?.escalationChainId).toBe(chainUuid(2))
 		expect(issuesOf(routed)).not.toContain("Critical destinations")
+		// An alert flow routing the rule hides the tier pickers: they cannot block its save.
+		const flowRouted = tiered.form === null ? [] : saveIssues(tiered.form, null, false, true)
+		expect(flowRouted).not.toContain("Critical destinations")
+		expect(flowRouted).not.toContain("Who gets notified")
 	})
 
 	test("a scoped anomaly rule routed only by a critical chain saves", () => {

@@ -14,6 +14,8 @@ export const Model = Schema.Struct({
 	run: Schema.NullOr(V2AlertFlowRun),
 	/** The flow, for its name and each step's kind; `null` until read, or if it was deleted. */
 	flow: Schema.NullOr(V2AlertFlow),
+	/** The flow could not be read (not deleted): steps show without their kinds until a retry. */
+	isFlowFailed: Schema.Boolean,
 })
 export type Model = typeof Model.Type
 
@@ -21,5 +23,6 @@ export const Message = defineMessageUnion({
 	CompletedFetchRun: { result: LoadOutcome(V2AlertFlowRun) },
 	CompletedFetchFlow: { result: LoadOutcome(V2AlertFlow) },
 	ClickedRetry: {},
+	ClickedRetryFlow: {},
 })
 export type Message = typeof Message.Type

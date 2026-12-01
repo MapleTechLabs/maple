@@ -1,4 +1,6 @@
 import type { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
+import { alert, alertAction, alertDescription } from "@maple/views/ui/alert"
+import { button } from "@maple/views/ui/button"
 import { badge } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
@@ -102,7 +104,11 @@ const stepRow = (
 			]),
 			tableCell(h, [
 				typography(h, { size: "xs", tone: "muted" }, [
-					step.port === null ? "waiting" : portLabel(step.port),
+					step.ended_at === null
+						? "waiting"
+						: step.port === null
+							? "no output"
+							: portLabel(step.port),
 				]),
 			]),
 			wrappingTableCell(h, [typography(h, { size: "xs", tone: "muted" }, [step.detail ?? ""])]),
@@ -214,6 +220,30 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			}),
 			gap: "md",
 		},
-		run === null ? [skeleton(h, "h-64 w-full")] : runBody(h, model, run, inputs.context.timeZone),
+		run === null
+			? [skeleton(h, "h-64 w-full")]
+			: [
+					...(model.isFlowFailed
+						? [
+								alert(h, { variant: "warn" }, [
+									alertDescription(h, [
+										"Couldn't load this run's flow, so its steps show without their names and kinds.",
+									]),
+									alertAction(h, [
+										button(
+											h,
+											{
+												size: "sm",
+												variant: "outline",
+												attributes: [h.OnClick(Message.ClickedRetryFlow())],
+											},
+											["Try again"],
+										),
+									]),
+								]),
+							]
+						: []),
+					...runBody(h, model, run, inputs.context.timeZone),
+				],
 	)
 })

@@ -464,6 +464,8 @@ const attachConnect = (
 				const target = below?.closest(".react-flow__node")?.getAttribute("data-id") ?? null
 				const dropped = droppedConnection(from, Option.getOrNull(snapped.value), target)
 				if (dropped !== null) emit(Message.ConnectedNodes(dropped))
+				// Every release clears the drawn line, whether it connected or not.
+				emit(Message.EndedConnection())
 			},
 		})
 	}

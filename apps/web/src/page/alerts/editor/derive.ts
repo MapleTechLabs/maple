@@ -152,6 +152,9 @@ const anomalyIssues = (form: RuleForm, isDefault: boolean): ReadonlyArray<string
 ]
 
 /** What blocks saving: the form's own issues and a query too slow for its interval. */
+/** Issues about who the rule notifies: a flow-routed rule hides those fields, the flow decides. */
+const NOTIFY_ROUTING_ISSUES: ReadonlyArray<string> = ["Who gets notified", "Critical destinations"]
+
 export const saveIssues = (
 	form: RuleForm,
 	timing: AlertQueryTiming | null,
@@ -161,7 +164,9 @@ export const saveIssues = (
 ): ReadonlyArray<string> => {
 	const timingIssue = queryTimingIssue(form, timing)
 	const formIssues = validationIssues(form, isDefault)
-	const issues = isFlowRouted ? Arr.filter(formIssues, (issue) => issue !== "Who gets notified") : formIssues
+	const issues = isFlowRouted
+		? Arr.filter(formIssues, (issue) => !Arr.contains(NOTIFY_ROUTING_ISSUES, issue))
+		: formIssues
 	return timingIssue === null ? issues : [...issues, timingIssue]
 }
 
@@ -254,5 +259,4 @@ export const destinationTarget = (
 export const isFlowRouted = (model: {
 	readonly routingFlows: Parameters<typeof routingFlowOf>[0]
 	readonly editingRuleId: string | null
-}): boolean =>
-	Option.isSome(routingFlowOf(model.routingFlows, model.editingRuleId))
+}): boolean => Option.isSome(routingFlowOf(model.routingFlows, model.editingRuleId))
