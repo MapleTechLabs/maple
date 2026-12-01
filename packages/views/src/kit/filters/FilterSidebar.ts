@@ -111,13 +111,11 @@ export const FilterSidebarLoading = <M>(h: Html.H<M>, sectionCount = 3) =>
 			h.div.class("space-y-1").children(
 				Arr.map(Arr.range(0, sectionCount - 1), (section) =>
 					h.div.class("pb-2").children(
-						h.div
-							.class("flex h-7 items-center")
-							.children(
-								Skeleton(h, {
-									className: cn("h-2", LABEL_WIDTHS[section % LABEL_WIDTHS.length]),
-								}),
-							),
+						h.div.class("flex h-7 items-center").children(
+							Skeleton(h, {
+								className: cn("h-2", LABEL_WIDTHS[section % LABEL_WIDTHS.length]),
+							}),
+						),
 						h.div.class("space-y-1.5").children(
 							Arr.map(Arr.range(0, (section === 0 ? 2 : 4) - 1), (row) =>
 								h.div.class("flex h-4 items-center gap-2").children(

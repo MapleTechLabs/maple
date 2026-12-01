@@ -263,7 +263,7 @@ describe("logs stream parity", () => {
 					isWaiting: inputs.isWaiting,
 					footerText: inputs.footerText,
 					canFilter: inputs.canFilter,
-					...(inputs.isBare === undefined ? {} : { isBare: inputs.isBare }),
+					isBare: inputs.isBare === true,
 				},
 				Layer.empty,
 			)
