@@ -258,6 +258,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 				const accounts = valuesOf(filters["AwsAccountId"], "EQUALS")
 				const regions = valuesOf(filters["Region"], "EQUALS")
 				const notCompliance = valuesOf(filters["ComplianceStatus"], "NOT_EQUALS")
+				const onlyCompliance = valuesOf(filters["ComplianceStatus"], "EQUALS")
 				const range = asRecord(Option.getOrUndefined(Arr.head(asArray(filters["UpdatedAt"]))))
 				const start = asString(range?.["Start"])
 				const end = asString(range?.["End"])
@@ -272,6 +273,7 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						(accounts.length === 0 || accounts.includes(finding.accountId ?? OWN_ACCOUNT)) &&
 						(regions.length === 0 || regions.includes(finding.region ?? region)) &&
 						!notCompliance.includes(finding.compliance ?? "") &&
+						(onlyCompliance.length === 0 || onlyCompliance.includes(finding.compliance ?? "")) &&
 						(start === undefined || finding.updatedAtMs >= (msOfIso(start) ?? 0)) &&
 						(end === undefined || finding.updatedAtMs <= (msOfIso(end) ?? 0)) &&
 						(!activeOnly || finding.recordState !== "ARCHIVED"),

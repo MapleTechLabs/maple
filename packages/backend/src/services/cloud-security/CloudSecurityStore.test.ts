@@ -7,7 +7,13 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { GcpConnectorService } from "../integrations/GcpConnectorService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
-import { type AwsFindingWrite, type CloudFindingWrite, CloudSecurityStore } from "./CloudSecurityStore"
+import {
+	type AwsFindingWrite,
+	COMPLIANCE_BACKFILL_BATCH,
+	COMPLIANCE_FINDINGS_LIMIT,
+	type CloudFindingWrite,
+	CloudSecurityStore,
+} from "./CloudSecurityStore"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -843,5 +849,221 @@ describe("CloudSecurityStore", () => {
 				}).pipe(Effect.provide(world.layer))
 			},
 		)
+	})
+
+	describe("compliance results", () => {
+		const check = (
+			connection: Parameters<typeof finding>[0],
+			id: string,
+			overrides: Partial<AwsFindingWrite> = {},
+		): AwsFindingWrite =>
+			finding(connection, orgId, {
+				source: "securityhub",
+				findingId: `arn:aws:securityhub:us-east-1:111111111111:security-control/${id}/finding/1`,
+				type: `security-control/${id}`,
+				title: `${id} check`,
+				severity: "low",
+				status: "active",
+				securityControlId: id,
+				relatedRequirements: [],
+				complianceStatus: "FAILED",
+				...overrides,
+			})
+
+		const failingControls = (rows: {
+			readonly failures: ReadonlyArray<{
+				readonly securityControlId: string | null
+				readonly count: number
+			}>
+		}) =>
+			Arr.sort(
+				Arr.flatMap(rows.failures, (row) =>
+					row.securityControlId === null ? [] : [`${row.securityControlId}:${row.count}`],
+				),
+				Order.String,
+			)
+
+		it.effect("counts a failing check past the listing cap", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				const severe = Arr.makeBy(COMPLIANCE_FINDINGS_LIMIT, (index) =>
+					finding(connection, orgId, { findingId: `gd-${index}`, severity: "critical" }),
+				)
+				yield* store.upsertFindings([...severe, check(connection, "IAM.4")], 10)
+				const rows = yield* store.complianceRows(orgId)
+				assert.strictEqual(rows.findings.length, COMPLIANCE_FINDINGS_LIMIT)
+				assert.isFalse(Arr.some(rows.findings, (row) => row.securityControlId === "IAM.4"))
+				assert.deepStrictEqual(failingControls(rows), ["IAM.4:1"])
+				const guardDuty = Arr.reduce(
+					Arr.filter(rows.failures, (row) => row.source === "guardduty"),
+					0,
+					(total, row) => total + row.count,
+				)
+				assert.strictEqual(guardDuty, COMPLIANCE_FINDINGS_LIMIT)
+			}).pipe(Effect.provide(world.layer))
+		})
+
+		it.effect("reads WARNING and NOT_AVAILABLE results as no evidence either way", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				yield* store.upsertFindings(
+					[
+						check(connection, "S3.1", { complianceStatus: "WARNING" }),
+						check(connection, "S3.2", { complianceStatus: "NOT_AVAILABLE" }),
+					],
+					10,
+				)
+				const rows = yield* store.complianceRows(orgId)
+				assert.deepStrictEqual(rows.failures, [])
+				assert.deepStrictEqual(rows.findings, [])
+				assert.deepStrictEqual(rows.passed, [])
+			}).pipe(Effect.provide(world.layer))
+		})
+
+		it.effect("fails a check resolved or suppressed by hand while its result is FAILED", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				yield* store.upsertFindings([check(connection, "IAM.4")], 10)
+				yield* store.upsertFindings(
+					[
+						// Open, then resolved in the console; and one first seen suppressed.
+						check(connection, "IAM.4", { status: "resolved", providerUpdatedAt: 2_000 }),
+						check(connection, "IAM.6", { status: "archived" }),
+					],
+					20,
+				)
+				const rows = yield* store.complianceRows(orgId)
+				assert.deepStrictEqual(failingControls(rows), ["IAM.4:1", "IAM.6:1"])
+				const archived = yield* store.listFindings(
+					orgId,
+					{ status: "archived" },
+					{ limit: 50, offset: 0 },
+				)
+				assert.deepStrictEqual(archived.rows, [])
+			}).pipe(Effect.provide(world.layer))
+		})
+
+		it.effect("keeps a passed check a read still refreshes, however long ago it closed", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				yield* store.upsertFindings([check(connection, "IAM.4")], 10)
+				// Passes at 20 and keeps passing: closed_at stays 20, synced_at moves on.
+				yield* store.upsertFindings(
+					[
+						check(connection, "IAM.4", {
+							status: "resolved",
+							complianceStatus: "PASSED",
+							providerUpdatedAt: 2_000,
+						}),
+					],
+					20,
+				)
+				yield* store.upsertFindings(
+					[
+						check(connection, "IAM.4", {
+							status: "resolved",
+							complianceStatus: "PASSED",
+							providerUpdatedAt: 3_000,
+						}),
+					],
+					100,
+				)
+				assert.strictEqual(yield* store.pruneClosed(orgId, 50), 0)
+				assert.strictEqual((yield* store.complianceRows(orgId)).passed.length, 1)
+				assert.strictEqual(yield* store.pruneClosed(orgId, 150), 1)
+			}).pipe(Effect.provide(world.layer))
+		})
+
+		it.effect("backfills the compliance columns of rows stored before them, once", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				const legacy = (id: string, overrides: Partial<AwsFindingWrite>) =>
+					check(connection, id, {
+						securityControlId: null,
+						relatedRequirements: [],
+						complianceStatus: null,
+						...overrides,
+					})
+				const compliance = (id: string, status: string) => ({
+					compliance: {
+						SecurityControlId: id,
+						RelatedRequirements: [`CIS AWS Foundations Benchmark v3.0.0/${id}`],
+						Status: status,
+					},
+				})
+				const failing = Arr.makeBy(COMPLIANCE_BACKFILL_BATCH + 1, (index) =>
+					legacy("IAM.4", {
+						findingId: `iam4-${index}`,
+						detail: compliance("IAM.4", "FAILED"),
+					}),
+				)
+				yield* store.upsertFindings(
+					[
+						...failing,
+						legacy("S3.1", { detail: compliance("S3.1", "FAILED") }),
+						legacy("EC2.2", { detail: null }),
+						finding(connection, orgId, { findingId: "gd-1" }),
+					],
+					10,
+				)
+				// Closed since, with no record state kept: its result is left for the re-read.
+				yield* store.upsertFindings(
+					[
+						legacy("S3.1", {
+							status: "resolved",
+							providerUpdatedAt: 2_000,
+							detail: compliance("S3.1", "FAILED"),
+						}),
+					],
+					20,
+				)
+				const filled = yield* store.backfillCompliance(orgId)
+				assert.strictEqual(filled, COMPLIANCE_BACKFILL_BATCH + 2)
+				assert.strictEqual(yield* store.backfillCompliance(orgId), 0)
+				const rows = yield* Effect.promise(() =>
+					queryRows<{
+						security_control_id: string | null
+						compliance_status: string | null
+						related_requirements: ReadonlyArray<string>
+						n: number
+					}>(
+						world.testDb,
+						`SELECT security_control_id, compliance_status, related_requirements, count(*)::int AS n
+						 FROM cloud_security_findings WHERE source = 'securityhub'
+						 GROUP BY 1, 2, 3 ORDER BY 1`,
+					),
+				)
+				assert.deepStrictEqual(rows, [
+					{
+						security_control_id: "IAM.4",
+						compliance_status: "FAILED",
+						related_requirements: ["CIS AWS Foundations Benchmark v3.0.0/IAM.4"],
+						n: COMPLIANCE_BACKFILL_BATCH + 1,
+					},
+					{
+						security_control_id: "S3.1",
+						compliance_status: null,
+						related_requirements: ["CIS AWS Foundations Benchmark v3.0.0/S3.1"],
+						n: 1,
+					},
+					{
+						security_control_id: null,
+						compliance_status: null,
+						related_requirements: [],
+						n: 1,
+					},
+				])
+			}).pipe(Effect.provide(world.layer))
+		})
 	})
 })

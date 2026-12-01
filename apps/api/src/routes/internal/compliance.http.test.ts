@@ -38,6 +38,7 @@ const framework = (id: ComplianceFrameworkId) =>
 		passing: 0,
 		failing: 0,
 		noEvidence: 0,
+		unknown: 0,
 		notCovered: 0,
 		total: 0,
 	})
@@ -64,6 +65,7 @@ const callAs = async (role: string, path: string, options: { readonly rolledOut?
 							frameworks: [],
 							coverage: [],
 							unavailable: [],
+							cisEvidence: "found",
 							evaluatedAt: 1,
 						}),
 					),
@@ -75,6 +77,7 @@ const callAs = async (role: string, path: string, options: { readonly rolledOut?
 							framework: framework(id),
 							controls: [],
 							unavailable: [],
+							cisEvidence: "found",
 							evaluatedAt: 1,
 						}),
 					),

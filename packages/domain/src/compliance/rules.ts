@@ -28,6 +28,8 @@ export interface ComplianceRule {
 	readonly match: ComplianceRuleMatch
 	/** In place, with nothing open the rule matches, it counts as passing evidence. */
 	readonly coverage: ComplianceCoverageKey | null
+	/** The coverage is listed as evidence but never makes the control pass on its own. */
+	readonly supporting?: true
 	readonly controls: ReadonlyArray<ControlKey>
 }
 
@@ -57,6 +59,8 @@ export const COMPLIANCE_RULES: ReadonlyArray<ComplianceRule> = [
 			"GuardDuty watches accounts for attacks and anomalies; an open finding is an unhandled event.",
 		match: { _tag: "finding", source: "guardduty" },
 		coverage: "guardduty_enabled",
+		// Enabled in some region is not monitoring of every system.
+		supporting: true,
 		controls: ["soc2:CC7.2", "soc2:CC7.3", "iso27001:A.8.16", "iso27001:A.5.25"],
 	},
 	{
@@ -172,14 +176,29 @@ export const COMPLIANCE_RULES: ReadonlyArray<ComplianceRule> = [
 		controls: ["soc2:CC6.1", "soc2:CC6.6", "iso27001:A.8.12"],
 	},
 	{
-		id: "securityhub.encryption",
-		rationale: "Security Hub encryption checks cover KMS, EBS, RDS, EFS, CloudTrail and TLS on S3.",
+		id: "securityhub.encryption_at_rest",
+		rationale:
+			"Security Hub at-rest checks cover EBS, RDS, EFS and CloudTrail encryption and KMS key upkeep.",
 		match: {
 			_tag: "securityhub_control",
-			controls: ["KMS.", "EC2.7", "RDS.3", "EFS.1", "CloudTrail.2", "S3.5"],
+			controls: ["EC2.7", "RDS.3", "EFS.1", "CloudTrail.2", "KMS.3", "KMS.4"],
 		},
 		coverage: null,
+		controls: ["soc2:CC6.1", "iso27001:A.8.24"],
+	},
+	{
+		id: "securityhub.encryption_in_transit",
+		rationale: "Security Hub transit checks cover TLS-only access to S3 buckets.",
+		match: { _tag: "securityhub_control", controls: ["S3.5"] },
+		coverage: null,
 		controls: ["soc2:CC6.7", "iso27001:A.8.24"],
+	},
+	{
+		id: "securityhub.kms_policies",
+		rationale: "KMS.1 and KMS.2 check that IAM policies do not allow decryption on every key.",
+		match: { _tag: "securityhub_control", controls: ["KMS.1", "KMS.2"] },
+		coverage: null,
+		controls: ["soc2:CC6.1", "soc2:CC6.3", "iso27001:A.5.15", "iso27001:A.8.2"],
 	},
 	{
 		id: "securityhub.patching",
@@ -205,6 +224,7 @@ export const COMPLIANCE_RULES: ReadonlyArray<ComplianceRule> = [
 		rationale: "Security Command Center threat findings are detected attacks.",
 		match: { _tag: "finding", source: "security_command_center", prefixes: ["THREAT/"] },
 		coverage: "scc_enabled",
+		supporting: true,
 		controls: ["soc2:CC7.2", "soc2:CC7.3", "iso27001:A.8.16", "iso27001:A.5.25"],
 	},
 	{
@@ -320,6 +340,7 @@ export const COMPLIANCE_RULES: ReadonlyArray<ComplianceRule> = [
 		rationale: "Inbound traffic is watched for scanner probes.",
 		match: { _tag: "coverage" },
 		coverage: "exposure_telemetry",
+		supporting: true,
 		controls: ["soc2:CC7.2", "iso27001:A.8.16"],
 	},
 	{
@@ -332,9 +353,11 @@ export const COMPLIANCE_RULES: ReadonlyArray<ComplianceRule> = [
 	// Settings
 	{
 		id: "config.sso",
-		rationale: "Enterprise SSO keeps identities and sign-in in the organization's identity provider.",
+		rationale:
+			"Enterprise SSO into Maple shows the organization runs an identity provider, not how its own systems are accessed.",
 		match: { _tag: "coverage" },
 		coverage: "sso_configured",
+		supporting: true,
 		controls: ["soc2:CC6.1", "soc2:CC6.2", "iso27001:A.5.16", "iso27001:A.5.17", "iso27001:A.8.5"],
 	},
 	{
@@ -379,9 +402,18 @@ export const findingTypeMatches = (
 }
 
 const CIS_AWS_REQUIREMENT = "CIS AWS Foundations Benchmark v3.0.0/"
+/**
+ * Earlier CIS AWS versions number their recommendations differently (v1.2.0 1.1 is v3.0.0 1.7):
+ * their results are no evidence for a v3.0.0 recommendation, and the page says so.
+ */
+const CIS_AWS_EARLIER = ["CIS AWS Foundations Benchmark v1.", "cis-aws-foundations-benchmark/v/1."]
 
 /** The CIS AWS v3.0.0 recommendation a Security Hub requirement names, if it names one. */
 export const cisRecommendationOf = (requirement: string): string | undefined =>
 	Str.startsWith(CIS_AWS_REQUIREMENT)(requirement)
 		? Str.slice(CIS_AWS_REQUIREMENT.length)(requirement)
 		: undefined
+
+/** Whether a requirement or a Security Hub generator names an earlier CIS AWS version. */
+export const namesEarlierCis = (text: string): boolean =>
+	Arr.some(CIS_AWS_EARLIER, (marker) => Str.includes(marker)(text))

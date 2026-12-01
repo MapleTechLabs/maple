@@ -4,11 +4,15 @@ import {
 	COVERAGE_LABELS,
 	type ComplianceCoverageKey,
 	type ComplianceFrameworkId,
+	type ComplianceReadSource,
 	type ComplianceSignals,
 	type ControlEvaluation,
+	type FailureCount,
 	type FindingSignal,
 	type PassedCheckSignal,
+	cisEvidenceOf,
 	evaluateFramework,
+	failureCountsOf,
 	frameworkOf,
 	tallyOf,
 } from "@maple/domain/compliance"
@@ -49,11 +53,15 @@ import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeR
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	cloudCoverage,
+	cloudFailure,
 	cloudSignal,
+	codeSeverity,
 	codeSignal,
 	complianceCsv,
+	dependencySeverity,
 	dependencySignal,
 	devicePolicySignal,
+	deviceVulnerabilitySeverity,
 	deviceVulnerabilitySignal,
 	exposureSignals,
 	runtimeSignals,
@@ -66,17 +74,32 @@ import {
 export const COMPLIANCE_TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 /** Open findings listed per control; the count covers the rest. */
 export const FAILING_LISTED = 25
-/** Rows read per source at most; the most severe are kept. */
+/** Rows listed per source as evidence at most, most severe first; counts cover every row. */
 const SOURCE_ROWS_LIMIT = 2000
 
 /** A source's contribution, or none when it could not be read. */
 interface SourceRead {
 	readonly findings: ReadonlyArray<FindingSignal>
+	readonly failures: ReadonlyArray<FailureCount>
 	readonly passedChecks: ReadonlyArray<PassedCheckSignal>
 	readonly coverage: ReadonlyArray<ComplianceCoverageKey>
 }
 
-const EMPTY: SourceRead = { findings: [], passedChecks: [], coverage: [] }
+const EMPTY: SourceRead = { findings: [], failures: [], passedChecks: [], coverage: [] }
+
+/** A count per severity, for a source whose rules match every type. */
+const countOf = (
+	source: FailureCount["source"],
+	severity: FailureCount["severity"],
+	count: number | bigint | string,
+): FailureCount => ({
+	source,
+	type: null,
+	severity,
+	securityControlId: null,
+	relatedRequirements: [],
+	count: Number(count),
+})
 
 export interface ComplianceServiceApi {
 	readonly summary: (
@@ -130,7 +153,7 @@ const controlResult = (
 		name: evaluation.control.name,
 		description: evaluation.control.description,
 		status: evaluation.status,
-		failingCount: evaluation.failing.length,
+		failingCount: evaluation.failingCount,
 		failing: Arr.map(
 			Arr.take(evaluation.failing, FAILING_LISTED),
 			(finding) =>
@@ -151,7 +174,15 @@ const controlResult = (
 					checks: check.checks,
 				}),
 		),
-		coverage: coverageRows(present, Arr.appendAll(evaluation.coverage, evaluation.missing)),
+		coverage: [
+			...coverageRows(present, evaluation.coverage),
+			...Arr.map(
+				coverageRows(present, evaluation.supporting),
+				(row) => new ComplianceCoverage({ ...row, supporting: true }),
+			),
+			...coverageRows(present, evaluation.missing),
+		],
+		unavailable: evaluation.unavailable,
 	})
 
 export class ComplianceService extends Context.Service<ComplianceService, ComplianceServiceApi>()(
@@ -174,7 +205,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 			})
 
 			/** A source's read, or none (logged) when it fails: the page shows what the others say. */
-			const readSource = <E>(name: string, read: Effect.Effect<SourceRead, E>) =>
+			const readSource = <E>(name: ComplianceReadSource, read: Effect.Effect<SourceRead, E>) =>
 				read.pipe(
 					Effect.map((result) => ({ name, result: Option.some(result) })),
 					Effect.catch((error) =>
@@ -200,6 +231,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					)
 					return {
 						findings: Arr.map(rows.findings, cloudSignal),
+						failures: Arr.map(rows.failures, cloudFailure),
 						passedChecks: rows.passed,
 						coverage: cloudCoverage(states),
 					} satisfies SourceRead
@@ -207,8 +239,16 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 
 			const readDependencies = (orgId: OrgId) =>
 				Effect.gen(function* () {
-					const [rows, scanned] = yield* Effect.all(
+					const [counts, rows, scanned] = yield* Effect.all(
 						[
+							database.execute((db) =>
+								db.run(
+									PG.from(DependencyFindings)
+										.select(($) => ({ severity: $.severity, count: PG.count() }))
+										.where(($) => [$.orgId.eq(orgId), $.status.eq("open")])
+										.groupBy("severity"),
+								),
+							),
 							database.execute((db) =>
 								db.run(
 									PG.from(DependencyFindings)
@@ -236,66 +276,103 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 								),
 							),
 						],
-						{ concurrency: 2 },
+						{ concurrency: 3 },
 					)
 					return {
 						...EMPTY,
 						findings: Arr.map(rows, dependencySignal),
+						failures: Arr.map(counts, (row) =>
+							countOf("dependency", dependencySeverity(row.severity), row.count),
+						),
 						coverage: scanned ? ["dependency_scanning"] : [],
 					} satisfies SourceRead
 				})
 
 			const readDevices = (orgId: OrgId) =>
 				Effect.gen(function* () {
-					const [policies, vulnerabilities, connected] = yield* Effect.all(
-						[
-							database.execute((db) =>
-								db.run(
-									PG.from(DevicePolicyFindings)
-										.select(($) => ({
-											connectionId: $.connectionId,
-											policyId: $.policyId,
-											name: $.name,
-											critical: $.critical,
-											failingDeviceCount: $.failingDeviceCount,
-										}))
-										.where(($) => [$.orgId.eq(orgId), $.failingDeviceCount.gt(0)])
-										.limit(SOURCE_ROWS_LIMIT),
-								),
-							),
-							database.execute((db) =>
-								db.run(
-									PG.from(DeviceVulnerabilityFindings)
-										.select(($) => ({
-											connectionId: $.connectionId,
-											cve: $.cve,
-											cvssScore: $.cvssScore,
-											knownExploited: $.knownExploited,
-											deviceCount: $.deviceCount,
-										}))
-										.where(($) => [$.orgId.eq(orgId), $.deviceCount.gt(0)])
-										.orderBy(($) => [[$.lastSeenAt, "desc"]])
-										.limit(SOURCE_ROWS_LIMIT),
-								),
-							),
-							exists(
+					const [policyCounts, vulnerabilityCounts, policies, vulnerabilities, connected] =
+						yield* Effect.all(
+							[
 								database.execute((db) =>
 									db.run(
-										PG.from(FleetConnections)
-											.select(($) => ({ orgId: $.orgId }))
-											.where(($) => [$.orgId.eq(orgId)])
-											.limit(1),
+										PG.from(DevicePolicyFindings)
+											.select(($) => ({ critical: $.critical, count: PG.count() }))
+											.where(($) => [$.orgId.eq(orgId), $.failingDeviceCount.gt(0)])
+											.groupBy("critical"),
 									),
 								),
-							),
-						],
-						{ concurrency: 3 },
-					)
+								// Few distinct scores: the severity band is worked out per group.
+								database.execute((db) =>
+									db.run(
+										PG.from(DeviceVulnerabilityFindings)
+											.select(($) => ({
+												cvssScore: $.cvssScore,
+												knownExploited: $.knownExploited,
+												count: PG.count(),
+											}))
+											.where(($) => [$.orgId.eq(orgId), $.deviceCount.gt(0)])
+											.groupBy("cvssScore", "knownExploited"),
+									),
+								),
+								database.execute((db) =>
+									db.run(
+										PG.from(DevicePolicyFindings)
+											.select(($) => ({
+												connectionId: $.connectionId,
+												policyId: $.policyId,
+												name: $.name,
+												critical: $.critical,
+												failingDeviceCount: $.failingDeviceCount,
+											}))
+											.where(($) => [$.orgId.eq(orgId), $.failingDeviceCount.gt(0)])
+											.limit(SOURCE_ROWS_LIMIT),
+									),
+								),
+								database.execute((db) =>
+									db.run(
+										PG.from(DeviceVulnerabilityFindings)
+											.select(($) => ({
+												connectionId: $.connectionId,
+												cve: $.cve,
+												cvssScore: $.cvssScore,
+												knownExploited: $.knownExploited,
+												deviceCount: $.deviceCount,
+											}))
+											.where(($) => [$.orgId.eq(orgId), $.deviceCount.gt(0)])
+											.orderBy(($) => [[$.lastSeenAt, "desc"]])
+											.limit(SOURCE_ROWS_LIMIT),
+									),
+								),
+								exists(
+									database.execute((db) =>
+										db.run(
+											PG.from(FleetConnections)
+												.select(($) => ({ orgId: $.orgId }))
+												.where(($) => [$.orgId.eq(orgId)])
+												.limit(1),
+										),
+									),
+								),
+							],
+							{ concurrency: 5 },
+						)
 					return {
 						...EMPTY,
 						findings: Arr.appendAll(
 							Arr.map(policies, devicePolicySignal),
 							Arr.map(vulnerabilities, deviceVulnerabilitySignal),
+						),
+						failures: Arr.appendAll(
+							Arr.map(policyCounts, (row) =>
+								countOf("device_policy", row.critical ? "high" : "medium", row.count),
+							),
+							Arr.map(vulnerabilityCounts, (row) =>
+								countOf(
+									"device_vulnerability",
+									deviceVulnerabilitySeverity(row.cvssScore, row.knownExploited),
+									row.count,
+								),
+							),
 						),
 						coverage: connected ? ["device_management"] : [],
 					} satisfies SourceRead
@@ -303,8 +380,24 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 
 			const readCode = (orgId: OrgId) =>
 				Effect.gen(function* () {
-					const [rows, targeted] = yield* Effect.all(
+					const [counts, rows, targeted] = yield* Effect.all(
 						[
+							database.execute((db) =>
+								db.run(
+									PG.from(SecurityAuditFindings)
+										.select(($) => ({
+											overallSeverity: $.overallSeverity,
+											estimatedSeverity: $.estimatedSeverity,
+											count: PG.count(),
+										}))
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.status.eq("open"),
+											$.verdict.eq("confirmed"),
+										])
+										.groupBy("overallSeverity", "estimatedSeverity"),
+								),
+							),
 							database.execute((db) =>
 								db.run(
 									PG.from(SecurityAuditFindings)
@@ -336,10 +429,17 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 								),
 							),
 						],
-						{ concurrency: 2 },
+						{ concurrency: 3 },
 					)
 					return {
 						...EMPTY,
+						failures: Arr.map(counts, (row) =>
+							countOf(
+								"code_audit",
+								codeSeverity(row.overallSeverity ?? row.estimatedSeverity),
+								row.count,
+							),
+						),
 						findings: Arr.map(rows, (row) =>
 							codeSignal({
 								id: row.id,
@@ -440,18 +540,20 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					)
 					const releases = yield* releaseCatalog.releases(products)
 					const catchAll = new Set(Arr.map(catchAllServices(signatures), (entry) => entry.service))
+					const findings = Arr.appendAll(
+						runtimeSignals(
+							Arr.map(runtimes, (row) => ({
+								service: row.service,
+								runtimeName: row.runtimeName,
+								posture: runtimePosture(row, (product) => releases[product]),
+							})),
+						),
+						exposureSignals(exposed, catchAll),
+					)
 					return {
 						...EMPTY,
-						findings: Arr.appendAll(
-							runtimeSignals(
-								Arr.map(runtimes, (row) => ({
-									service: row.service,
-									runtimeName: row.runtimeName,
-									posture: runtimePosture(row, (product) => releases[product]),
-								})),
-							),
-							exposureSignals(exposed, catchAll),
-						),
+						findings,
+						failures: failureCountsOf(findings),
 						// Services sending traces: their runtimes and inbound requests are checked.
 						coverage: runtimes.length > 0 ? ["runtime_telemetry", "exposure_telemetry"] : [],
 					} satisfies SourceRead
@@ -470,7 +572,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					],
 					{ concurrency: "unbounded" },
 				)
-				const unavailable = Arr.flatMap(reads, (read) =>
+				const unavailable: ReadonlyArray<ComplianceReadSource> = Arr.flatMap(reads, (read) =>
 					Option.isNone(read.result) ? [read.name] : [],
 				)
 				if (unavailable.length === reads.length) {
@@ -481,8 +583,10 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 				const read = Arr.getSomes(Arr.map(reads, (entry) => entry.result))
 				const signals: ComplianceSignals = {
 					findings: Arr.flatMap(read, (entry) => entry.findings),
+					failures: Arr.flatMap(read, (entry) => entry.failures),
 					passedChecks: Arr.flatMap(read, (entry) => entry.passedChecks),
 					coverage: Arr.dedupe(Arr.flatMap(read, (entry) => entry.coverage)),
+					unavailable,
 				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.compliance.findings": signals.findings.length,
@@ -502,6 +606,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					),
 					coverage: coverageRows(present, COMPLIANCE_COVERAGE_KEYS),
 					unavailable,
+					cisEvidence: cisEvidenceOf(signals),
 					evaluatedAt,
 				})
 			})
@@ -518,6 +623,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 					framework: frameworkSummary(framework, evaluations),
 					controls: Arr.map(evaluations, (evaluation) => controlResult(evaluation, present)),
 					unavailable,
+					cisEvidence: cisEvidenceOf(signals),
 					evaluatedAt,
 				})
 			})
@@ -527,8 +633,8 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 				framework: ComplianceFrameworkId,
 			) {
 				yield* Effect.annotateCurrentSpan("maple.compliance.framework", framework)
-				const { signals } = yield* collect(tenant)
-				return complianceCsv(framework, evaluateFramework(framework, signals))
+				const { signals, unavailable } = yield* collect(tenant)
+				return complianceCsv(framework, evaluateFramework(framework, signals), unavailable)
 			})
 
 			return { summary, controls, exportCsv } satisfies ComplianceServiceApi

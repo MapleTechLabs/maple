@@ -5,7 +5,9 @@ import {
 	type ComplianceCoverageKey,
 	type ComplianceSeverity,
 	type ComplianceSignalSource,
+	type ComplianceReadSource,
 	type ControlEvaluation,
+	type FailureCount,
 	type FindingSignal,
 	frameworkOf,
 	type ComplianceFrameworkId,
@@ -14,7 +16,10 @@ import type { CloudServiceState } from "@maple/domain/cloud-security"
 import type { RuntimePosture } from "@maple/domain/runtime-posture"
 import { probeCategoryOf } from "@maple/domain/security-telemetry"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
-import type { CloudComplianceFinding } from "@maple/backend/services/cloud-security/CloudSecurityStore"
+import type {
+	CloudComplianceFinding,
+	CloudFailureCount,
+} from "@maple/backend/services/cloud-security/CloudSecurityStore"
 
 // Each source's rows as compliance signals. Pure, so the mapping is tested without a database.
 
@@ -43,6 +48,15 @@ export const cloudSignal = (row: CloudComplianceFinding): FindingSignal => ({
 	},
 })
 
+export const cloudFailure = (row: CloudFailureCount): FailureCount => ({
+	source: CLOUD_SOURCE[row.source],
+	type: row.type,
+	severity: row.severity,
+	securityControlId: row.securityControlId,
+	relatedRequirements: row.relatedRequirements,
+	count: row.count,
+})
+
 /** Which coverage key a cloud feed's state stands for. CloudTrail stands for none. */
 const FEED_COVERAGE = {
 	guardduty: "guardduty_enabled",
@@ -64,6 +78,11 @@ export const cloudCoverage = (
 		}),
 	)
 
+/** An advisory without a rating is still an open vulnerability. */
+export const dependencySeverity = (
+	severity: "critical" | "high" | "medium" | "low" | "unknown",
+): ComplianceSeverity => (severity === "unknown" ? "medium" : severity)
+
 export const dependencySignal = (row: {
 	readonly id: string
 	readonly repositoryId: string
@@ -76,8 +95,7 @@ export const dependencySignal = (row: {
 	id: row.id,
 	type: row.advisoryId,
 	title: `${row.packageName}: ${row.summary ?? row.advisoryId}`,
-	// An advisory without a rating is still an open vulnerability.
-	severity: row.severity === "unknown" ? "medium" : row.severity,
+	severity: dependencySeverity(row.severity),
 	securityControlId: null,
 	relatedRequirements: [],
 	link: { _tag: "dependency", repositoryId: row.repositoryId },
@@ -144,6 +162,10 @@ const CODE_SEVERITY = {
 	critical: "critical",
 } as const satisfies Record<"informational" | "low" | "medium" | "high" | "critical", ComplianceSeverity>
 
+/** A finding with no rating yet reads medium. */
+export const codeSeverity = (severity: keyof typeof CODE_SEVERITY | null): ComplianceSeverity =>
+	severity === null ? "medium" : CODE_SEVERITY[severity]
+
 export const codeSignal = (row: {
 	readonly id: string
 	readonly targetId: SecurityAuditTargetId
@@ -155,7 +177,7 @@ export const codeSignal = (row: {
 	id: row.id,
 	type: "code_audit",
 	title: row.title,
-	severity: row.severity === null ? "medium" : CODE_SEVERITY[row.severity],
+	severity: codeSeverity(row.severity),
 	securityControlId: null,
 	relatedRequirements: [],
 	link: { _tag: "code", targetId: row.targetId, fingerprint: row.fingerprint },
@@ -220,6 +242,7 @@ const STATUS_LABEL = {
 	passing: "Passing",
 	failing: "Failing",
 	no_evidence: "No evidence yet",
+	unknown: "Unknown: a source could not be read",
 	not_covered: "Outside what Maple can see",
 } as const satisfies Record<ControlEvaluation["status"], string>
 
@@ -240,10 +263,11 @@ const CSV_HEADER = [
 	"Findings",
 ]
 
-/** The framework's controls as a CSV, one row each. */
+/** The framework's controls as a CSV, one row each, after a line naming sources not read. */
 export const complianceCsv = (
 	framework: ComplianceFrameworkId,
 	evaluations: ReadonlyArray<ControlEvaluation>,
+	unavailable: ReadonlyArray<ComplianceReadSource>,
 ): string => {
 	const name = frameworkOf(framework).name
 	const rows = Arr.map(evaluations, (entry) => [
@@ -251,10 +275,13 @@ export const complianceCsv = (
 		entry.control.id,
 		entry.control.name,
 		STATUS_LABEL[entry.status],
-		String(entry.failing.length),
+		String(entry.failingCount),
 		Arr.join(
 			Arr.appendAll(
-				Arr.map(entry.coverage, (key) => COVERAGE_LABELS[key].present),
+				Arr.appendAll(
+					Arr.map(entry.coverage, (key) => COVERAGE_LABELS[key].present),
+					Arr.map(entry.supporting, (key) => `${COVERAGE_LABELS[key].present} (supporting)`),
+				),
 				Arr.map(
 					entry.passed,
 					(check) =>
@@ -272,8 +299,12 @@ export const complianceCsv = (
 			"; ",
 		),
 	])
+	const notRead =
+		unavailable.length === 0
+			? []
+			: [[`Unavailable sources: ${Arr.join(unavailable, ", ")}; their controls read unknown`]]
 	return `${Arr.join(
-		Arr.map([CSV_HEADER, ...rows], (row) => Arr.join(Arr.map(row, csvField), ",")),
+		Arr.map([...notRead, CSV_HEADER, ...rows], (row) => Arr.join(Arr.map(row, csvField), ",")),
 		"\r\n",
 	)}\r\n`
 }

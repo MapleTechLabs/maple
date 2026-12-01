@@ -96,6 +96,10 @@ export const CloudSecurityFindings = PG.table("cloud_security_findings", {
 	indexes: [
 		PG.index("cloud_security_findings_org_status_idx", ["orgId", "status", "lastSeenAt"]),
 		PG.index("cloud_security_findings_org_resource_idx", ["orgId", "resourceId"]),
+		// The Compliance page's passed checks: a row per resource and control, read per control.
+		PG.index("cloud_security_findings_org_passed_control_idx", ["orgId", "securityControlId"], {
+			where: `"compliance_status" = 'PASSED'`,
+		}),
 	],
 	foreignKeys: [...ownerForeignKeys],
 	tenantColumn: "orgId",

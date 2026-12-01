@@ -282,15 +282,19 @@ describe("ComplianceService", () => {
 			assert.strictEqual(statusOf(soc2.controls, "CC7.1"), "failing")
 			// An alert destination is evidence on its own.
 			assert.strictEqual(statusOf(soc2.controls, "CC7.4"), "passing")
-			// SSO speaks for registration, but the root access key still fails it.
+			// SSO into Maple supports registration, and the root access key still fails it.
 			const registration = find(soc2.controls, "CC6.2")
 			assert.strictEqual(registration?.status, "failing")
 			assert.isTrue(
 				Arr.some(
 					registration?.coverage ?? [],
-					(entry) => entry.key === "sso_configured" && entry.present,
+					(entry) => entry.key === "sso_configured" && entry.present && entry.supporting === true,
 				),
 			)
+			// Scanner probes feed public data exposure; with the warehouse down, nothing decides it.
+			const exposure = find(soc2.controls, "CC6.6")
+			assert.strictEqual(exposure?.status, "unknown")
+			assert.deepStrictEqual(exposure?.unavailable, ["telemetry"])
 			assert.strictEqual(statusOf(soc2.controls, "CC1.1"), "not_covered")
 
 			const cis = yield* compliance.controls(tenant, "cis_aws")
@@ -304,9 +308,11 @@ describe("ComplianceService", () => {
 				[["EC2.7", 1]],
 			)
 			assert.strictEqual(statusOf(cis.controls, "3.1"), "no_evidence")
+			assert.strictEqual(cis.cisEvidence, "found")
 
 			const iso = yield* compliance.controls(tenant, "iso27001")
-			assert.strictEqual(statusOf(iso.controls, "A.5.16"), "passing")
+			// SSO into Maple alone passes no identity control of the organization's own systems.
+			assert.strictEqual(statusOf(iso.controls, "A.5.16"), "no_evidence")
 			assert.strictEqual(statusOf(iso.controls, "A.8.1"), "failing")
 		}).pipe(Effect.provide(world.layer))
 	})
@@ -337,6 +343,7 @@ describe("ComplianceService", () => {
 				(soc2?.passing ?? 0) +
 					(soc2?.failing ?? 0) +
 					(soc2?.noEvidence ?? 0) +
+					(soc2?.unknown ?? 0) +
 					(soc2?.notCovered ?? 0),
 				soc2?.total,
 			)
@@ -347,10 +354,18 @@ describe("ComplianceService", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
 			const soc2 = yield* (yield* ComplianceService).controls(tenant, "soc2")
+			// Unknown only where the unread telemetry feeds the control.
 			assert.deepStrictEqual(
 				Arr.sort(Arr.dedupe(Arr.map(soc2.controls, (control) => control.status)), Order.String),
-				["no_evidence", "not_covered"],
+				["no_evidence", "not_covered", "unknown"],
 			)
+			assert.isTrue(
+				Arr.every(
+					Arr.filter(soc2.controls, (control) => control.status === "unknown"),
+					(control) => control.unavailable.includes("telemetry"),
+				),
+			)
+			assert.strictEqual(soc2.cisEvidence, "no_control_results")
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -360,8 +375,9 @@ describe("ComplianceService", () => {
 			yield* seedCloud
 			const csv = yield* (yield* ComplianceService).exportCsv(tenant, "cis_aws")
 			const lines = Str.split("\r\n")(Str.trimEnd(csv))
+			assert.strictEqual(lines[0], "Unavailable sources: telemetry; their controls read unknown")
 			assert.strictEqual(
-				lines[0],
+				lines[1],
 				"Framework,Control,Name,Status,Open findings,Evidence,Missing evidence,Findings",
 			)
 			assert.include(
@@ -369,7 +385,7 @@ describe("ComplianceService", () => {
 					Arr.findFirst(lines, (line) => Str.includes(",1.4,")(line)),
 					() => "",
 				),
-				"Failing,1,,,[critical] IAM root user access key should not exist",
+				"Failing,1,Security Hub is enabled (supporting),,[critical] IAM root user access key should not exist",
 			)
 		}).pipe(Effect.provide(world.layer))
 	})
