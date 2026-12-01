@@ -1,0 +1,37 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { resolveWindow } from "../../../data/time-range"
+import { defineNativePage, type NativePageSpec } from "../../island"
+import { mcpServersRead } from "../../queries/mcp"
+import { McpServersPage, McpServersProps } from "./McpServersPage"
+import { DEFAULT_MCP_PRESET, type Search, windowArgs } from "./shared"
+
+/** The window a link's search resolves to, as the page resolves it on entry. */
+const linkWindow = (search: Search, timeZone: string, nowMs: number) =>
+	resolveWindow(
+		{
+			startTime: search.startTime,
+			endTime: search.endTime,
+			preset: search.timePreset ?? DEFAULT_MCP_PRESET,
+			snap: true,
+			timeZone,
+		},
+		nowMs,
+	)
+
+/** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
+export const mcpServersPageSpec: NativePageSpec<"McpServers", McpServersProps> = {
+	routes: ["McpServers"],
+	propsSchema: McpServersProps,
+	props: (route, envelope) => ({ search: route.search, ...envelope }),
+	breadcrumbs: [{ label: "MCP servers", isPageHeading: true }],
+	// A link warms the server list.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		return [mcpServersRead.preload({ orgId, ...windowArgs(window) })]
+	},
+}
+
+/** `/mcp-servers`: one instance per org; search changes arrive as props. */
+export const serversPage = defineNativePage("McpServers", McpServersPage, mcpServersPageSpec)

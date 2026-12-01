@@ -56,23 +56,30 @@ describe("metric strip parity", () => {
 		).toBeNull()
 	})
 
-	it.each([
-		["selected, with a subline and label", true, "p90 120ms", "P90 duration"],
-		["unselected, no subline", false, null, undefined],
-	] as const)("a selectable tile, %s", async (_, isSelected, subline, ariaLabel) => {
-		const options = {
-			eyebrow: "Duration",
-			value: "360ms",
-			spark: [1, 3, 2, 5],
-			isSelected,
-			onSelect: "pick",
-			ariaLabel,
-			className: "h-full",
-		}
+	const tile = {
+		eyebrow: "Duration",
+		value: "360ms",
+		spark: [1, 3, 2, 5],
+		onSelect: "pick",
+		className: "h-full",
+	}
+
+	it("a selected tile with a subline and a label", async () => {
+		const options = { ...tile, isSelected: true, ariaLabel: "P90 duration" }
 		expect(
 			await parityDifference(
-				(h) => selectableTile(h, { ...options, subline }),
-				(h) => SelectableTile(h, { ...options, subline }),
+				(h) => selectableTile(h, { ...options, subline: h.span([], ["p90 120ms"]) }),
+				(h) => SelectableTile(h, { ...options, subline: h.span.children("p90 120ms") }),
+			),
+		).toBeNull()
+	})
+
+	it("an unselected tile with no subline", async () => {
+		const options = { ...tile, isSelected: false, subline: null }
+		expect(
+			await parityDifference(
+				(h) => selectableTile(h, options),
+				(h) => SelectableTile(h, options),
 			),
 		).toBeNull()
 	})

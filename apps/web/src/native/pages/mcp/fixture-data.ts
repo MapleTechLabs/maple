@@ -2,14 +2,16 @@
 import type {
 	McpCallItem,
 	McpClientItem,
-	McpOverviewResponse,
 	McpSeriesPoint,
 	McpServerItem,
 	McpSessionItem,
-	McpSessionResponse,
-	McpSessionsResponse,
-	McpToolResponse,
 } from "@maple/domain/http"
+import type {
+	OverviewData as McpOverviewResponse,
+	SessionData as McpSessionResponse,
+	SessionsData as McpSessionsResponse,
+	ToolData as McpToolResponse,
+} from "../../queries/mcp"
 import { Array as Arr } from "effect"
 
 const MS = 1_000_000

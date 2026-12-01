@@ -45,6 +45,8 @@ export const IdleTtl = {
 	metricsSummary: 30_000,
 	/** `/metrics`: one grid page's sparklines for one metric type. */
 	metricSparklines: 30_000,
+	/** `/mcp-servers`: the server list, a server's overview, a tool, the sessions and one session. */
+	mcp: 30_000,
 	/** Retained queries, such as the open anomaly counts. */
 	retainedQuery: 60_000,
 } as const
