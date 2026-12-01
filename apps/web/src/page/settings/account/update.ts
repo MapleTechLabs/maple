@@ -1,6 +1,6 @@
 import { readClock } from "@maple/views/data/timing"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import { REVERIFICATION_CANCELLED } from "../../../platform/clerk"
 import { AppRoute, hrefOf } from "../../../route"
 import { type PageContext, PageOutMessage, type PageReturn } from "../../contract"
@@ -150,99 +150,118 @@ export const update = (model: Model, message: Message, _context: PageContext): R
 const updateTab = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
 		ReadClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
-		ClickedTab: ({ tab }) => ({
-			model,
-			outMessage: PageOutMessage.RequestedNavigation({
-				url: hrefOf(AppRoute.Account({ search: { tab } })),
-				isReplace: false,
-			}),
-		}),
+		ClickedTab: ({ tab }) =>
+			Update.withOutMessage(
+				{
+					model,
+				},
+				PageOutMessage.RequestedNavigation({
+					url: hrefOf(AppRoute.Account({ search: { tab } })),
+					isReplace: false,
+				}),
+			),
 		GotPasswordMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "Password") return { model }
 			const step = Password.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "Password", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotPasswordMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "Password", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotPasswordMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotEmailsMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "Emails") return { model }
 			const step = Emails.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "Emails", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotEmailsMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "Emails", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotEmailsMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotPasskeysMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "Passkeys") return { model }
 			const step = Passkeys.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "Passkeys", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotPasskeysMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "Passkeys", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotPasskeysMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotConnectionsMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "Connections") return { model }
 			const step = Connections.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "Connections", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotConnectionsMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "Connections", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotConnectionsMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotSessionsMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "Sessions") return { model }
 			const step = Sessions.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "Sessions", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotSessionsMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "Sessions", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotSessionsMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotTwoFactorMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "TwoFactor") return { model }
 			const step = TwoFactor.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "TwoFactor", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotTwoFactorMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "TwoFactor", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotTwoFactorMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotEmailPreferencesMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "EmailPreferences") return { model }
 			const step = EmailPreferences.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "EmailPreferences", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotEmailPreferencesMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "EmailPreferences", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotEmailPreferencesMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotProfileMessage: ({ message: inner }) => {
 			if (model.tab === null || model.tab._tag !== "Profile") return { model }
 			const step = Profile.update(model.tab.model, inner)
-			return {
-				model: { ...model, tab: { _tag: "Profile", model: step.model } },
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotProfileMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, tab: { _tag: "Profile", model: step.model } },
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotProfileMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 	})

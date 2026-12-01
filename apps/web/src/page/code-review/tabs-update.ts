@@ -1,4 +1,4 @@
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import type { AppRoute } from "../../route"
 import type { PageContext, PageReturn } from "../contract"
 import type * as AnalyticsMessage from "./analytics/message"
@@ -40,11 +40,14 @@ const lift = <M, Inner>(
 	result: PageReturn<M, Inner>,
 	toTab: (inner: M) => Tab,
 	wrap: (message: Inner) => Message,
-): Return => ({
-	model: { ...model, tab: toTab(result.model) },
-	commands: Command.mapMessages(result.commands ?? [], wrap),
-	outMessage: result.outMessage,
-})
+): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, tab: toTab(result.model) },
+			commands: Command.mapMessages(result.commands ?? [], wrap),
+		},
+		result.outMessage,
+	)
 
 const toAnalytics = (model: AnalyticsTab.Model): Tab => ({ _tag: "Analytics", model })
 const toPullRequests = (model: PullRequestsTab.Model): Tab => ({ _tag: "PullRequests", model })
