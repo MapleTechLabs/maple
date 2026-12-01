@@ -605,28 +605,97 @@ export const transform = (
 			return chain(head, steps) + (children.length === 0 ? "" : `.children(${children.join(", ")})`)
 		}
 		const port = (): string => usePort(entry)
+		/** A trailing `attributes` argument's steps: a literal list chains, anything else is a TODO. */
+		const attrsArg = (node: Node | undefined): Array<Step> => {
+			if (node === undefined) return []
+			if (node.type === "ArrayExpression") return attributeSteps(list(node, "elements"))
+			return [
+				{
+					kind: "todo",
+					reason: `attributes \`${slice(node)}\` are not a literal list; chain them by hand`,
+				},
+			]
+		}
+		/** The options for the port, its click (when the entry takes one) moved onto `.on("click", ...)`. */
+		const optionsFor = (
+			node: Node | undefined,
+		): Readonly<{ port: string; text: string | undefined; steps: ReadonlyArray<Step> }> => {
+			const click = entry.click
+			if (click === undefined) {
+				const split = splitOptions(node, [])
+				return { port: port(), text: split.text, steps: split.steps }
+			}
+			const key = click.key ?? "onClick"
+			const split = splitOptions(node, [key, "clickOptions"])
+			const handler = split.taken.get(key)
+			const clickOptions = split.taken.get("clickOptions")
+			const steps: Array<Step> = [...split.steps]
+			if (handler !== undefined)
+				steps.push({ kind: "call", name: "on", args: `"click", ${print(handler)}` })
+			if (clickOptions !== undefined)
+				steps.push({
+					kind: "todo",
+					reason: `${name} clickOptions \`${slice(clickOptions)}\` dropped: pass them to \`.on\` by hand`,
+				})
+			const set = handler === undefined ? undefined : click.set
+			return {
+				port:
+					handler !== undefined && click.port !== undefined
+						? usePort({ ...entry, port: click.port })
+						: port(),
+				text: set === undefined ? split.text : `{ ${[...split.kept, set].join(", ")} }`,
+				steps: order(steps),
+			}
+		}
+		const className = (node: Node | undefined): string =>
+			node === undefined || isUndefined(node) ? "" : `, ${print(node)}`
 		switch (entry.lowering) {
 			case "optsKidsArg": {
-				const split = splitOptions(rest[0], [])
+				const options = optionsFor(rest[0])
 				const kids = rest[1] === undefined ? "[]" : print(rest[1])
-				return chain(`${port()}(${h}, ${split.text ?? "{}"}, ${kids})`, split.steps)
+				return chain(`${options.port}(${h}, ${options.text ?? "{}"}, ${kids})`, options.steps)
 			}
 			case "optsChain": {
-				const split = splitOptions(rest[0], [])
-				const opts = split.text === undefined || split.text === "{}" ? "" : `, ${split.text}`
-				return withKids(`${port()}(${h}${opts})`, rest[1], split.steps)
+				const options = optionsFor(rest[0])
+				const opts = options.text === undefined || options.text === "{}" ? "" : `, ${options.text}`
+				return withKids(`${options.port}(${h}${opts})`, rest[1], options.steps)
+			}
+			case "optsAttrs": {
+				const options = optionsFor(rest[0])
+				const opts = options.text === undefined || options.text === "{}" ? "" : `, ${options.text}`
+				return chain(`${options.port}(${h}${opts})`, order([...options.steps, ...attrsArg(rest[1])]))
+			}
+			case "kidsOpts": {
+				const options = optionsFor(rest[1])
+				const opts = options.text === undefined || options.text === "{}" ? "" : `, ${options.text}`
+				return withKids(`${options.port}(${h}${opts})`, rest[0], options.steps)
 			}
 			case "kidsClass": {
-				const className = rest[1] === undefined ? "" : `, ${print(rest[1])}`
-				return withKids(`${port()}(${h}${className})`, rest[0], [])
+				// Without attributes an explicit `undefined` class stays, as before.
+				const cls =
+					rest[1] === undefined || (rest[2] !== undefined && isUndefined(rest[1]))
+						? ""
+						: `, ${print(rest[1])}`
+				return withKids(`${port()}(${h}${cls})`, rest[0], attrsArg(rest[2]))
+			}
+			case "kidsArgClass": {
+				const kids = rest[0] === undefined ? "[]" : print(rest[0])
+				return chain(`${port()}(${h}, ${kids}${className(rest[1])})`, attrsArg(rest[2]))
+			}
+			case "kidsRest": {
+				const args = rest.slice(1).map(print)
+				return withKids(`${port()}(${[h, ...args].join(", ")})`, rest[0], [])
 			}
 			case "classKids": {
 				const className = rest[0] === undefined || isUndefined(rest[0]) ? "" : `, ${print(rest[0])}`
 				return withKids(`${port()}(${h}${className})`, rest[1], [])
 			}
 			case "labelKidsClass": {
-				const className = rest[2] === undefined ? "" : `, ${print(rest[2])}`
-				return withKids(`${port()}(${h}, ${printArgs([rest[0]])}${className})`, rest[1], [])
+				const cls =
+					rest[2] === undefined || (rest[3] !== undefined && isUndefined(rest[2]))
+						? ""
+						: `, ${print(rest[2])}`
+				return withKids(`${port()}(${h}, ${printArgs([rest[0]])}${cls})`, rest[1], attrsArg(rest[3]))
 			}
 			case "skeleton": {
 				const keys = ["className", "style", "as"]

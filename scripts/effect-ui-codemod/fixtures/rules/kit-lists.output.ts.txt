@@ -1,0 +1,28 @@
+import { radioCard } from "@maple/views/ui/control-card"
+import { Card } from "@maple/views/kit/Card"
+import { CollapsibleTrigger } from "@maple/views/kit/Collapsible"
+import { Heading } from "@maple/views/kit/Heading"
+import { ItemDescription, MediaCard } from "@maple/views/kit/Item"
+import { ListRow } from "@maple/views/kit/ListRow"
+import { DivTableHead, LaneTableCell, SortButton, Table, TableBody, TableCell, TableGroupRow, TableHead, TableHeader, TableRow, ariaSort } from "@maple/views/kit/Table"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
+
+const a = Table(h, { variant: "card" }).children(TableHeader(h, { sticky: true }).children(TableRow(h).children(TableHead(h, ["Name"], "w-24").attrs(ariaSort(true, "asc")))), TableBody(h).children(rows))
+const b = TableRow(h, "group").key(row.id).children(TableCell(h).attr("title", "A").children("a"), LaneTableCell(h, isSelected, "pl-2").key("x").children("b"))
+const c = TableGroupRow(h, { colSpan: 3, key: "today" }, ["Today"])
+const d = SortButton(h, { isActive: true, direction: "asc" }, ["Latency"]).on("click", Message.Sorted())
+const e = ListRow(h, { title: "a", as: "button" }).key("r").on("click", Message.Opened())
+const f = ListRow(h, { title: "a", href: "/a" })
+const g = TextLink(h, { href: "/x", tone: "muted" }).children("Open")
+const i = TextLinkButton(h, { tone: "muted" }).on("click", Message.Cleared())
+// EUI-TODO: textLink clickOptions `{ stopPropagation: true }` dropped: pass them to `.on` by hand
+.children("Clear")
+const j = CollapsibleTrigger(h, { isOpen }).on("click", Message.Toggled()).children("Details")
+const k = ItemDescription(h, undefined, "Full").children("D")
+const l = MediaCard(h, logo).children(body)
+const m = Card(h, "p-4").id("c").children(body)
+const n = DivTableHead(h, { className: "w-24" }).attr("title", "Host").children("Host")
+const o = Heading(h, { level: 2, variant: "section" }).id("x").children("Title")
+const p = radioCard(h, { config, value: "a" }, ["A"])
+// EUI-TODO: radioCard is `ControlCard(h, { inputId, isChecked, tone })` from @maple/views/kit/ControlCard now, with the ported radio as its first child
+

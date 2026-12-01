@@ -8,11 +8,19 @@ export type Lowering =
 	| "optsKidsArg"
 	/** `x(h, opts, kids)` to `X(h, opts).children(...kids)`. */
 	| "optsChain"
-	/** `x(h, kids, className?)` to `X(h, className?).children(...kids)`. */
+	/** `x(h, kids, className?, attributes?)` to `X(h, className?)`, the attributes chained, `.children(...kids)`. */
 	| "kidsClass"
+	/** `x(h, kids, className?, attributes?)` to `X(h, kids, className?)`, the attributes chained. */
+	| "kidsArgClass"
+	/** `x(h, kids, ...args)` to `X(h, ...args).children(...kids)`. */
+	| "kidsRest"
+	/** `x(h, kids, opts?)` to `X(h, opts?).children(...kids)`. */
+	| "kidsOpts"
+	/** `x(h, opts, attributes?)` to `X(h, opts)`, the attributes chained. */
+	| "optsAttrs"
 	/** `x(h, className, kids)` to `X(h, className).children(...kids)`. */
 	| "classKids"
-	/** `x(h, label, kids, className?)` to `X(h, label, className?).children(...kids)`. */
+	/** `x(h, label, kids, className?, attributes?)` to `X(h, label, className?).children(...kids)`. */
 	| "labelKidsClass"
 	/** Same arguments. */
 	| "same"
@@ -29,6 +37,11 @@ export type KitEntry = Readonly<{
 	lowering: Lowering
 	/** The port returns the element's builder, so attributes can be chained on it. */
 	builder: boolean
+	/**
+	 * The option that is the click (`key`, `onClick` by default) moves to `.on("click", ...)`; with a
+	 * click, `port` replaces the port (a button form) and `set` adds an option (`as: "button"`).
+	 */
+	click?: Readonly<{ key?: string; port?: string; set?: string }> | undefined
 }>
 
 const VIEWS = "@maple/views/kit/"
@@ -41,8 +54,117 @@ const entry = (port: string, module: string, lowering: Lowering, builder = true)
 	builder,
 })
 
+/** A port whose Foldkit click option becomes `.on("click", ...)`. */
+const clicked = (
+	port: string,
+	module: string,
+	lowering: Lowering,
+	click: NonNullable<KitEntry["click"]> = {},
+): KitEntry => ({ port, module, lowering, builder: true, click })
+
 /** Keyed by the Foldkit module (`ui/<file>` or `page/kit/<file>`), then the helper's name. */
 export const KIT = {
+	"ui/accent-card": { accentCard: entry("AccentCard", `${VIEWS}AccentCard`, "optsChain") },
+	"ui/action-bar": { actionBar: entry("ActionBar", `${VIEWS}ActionBar`, "same") },
+	"ui/bordered-box": { borderedBox: entry("BorderedBox", `${VIEWS}BorderedBox`, "optsChain") },
+	"ui/breadcrumb": {
+		breadcrumb: entry("Breadcrumb", `${VIEWS}Breadcrumb`, "classKids"),
+		breadcrumbList: entry("BreadcrumbList", `${VIEWS}Breadcrumb`, "classKids"),
+		breadcrumbItem: entry("BreadcrumbItem", `${VIEWS}Breadcrumb`, "optsChain"),
+		breadcrumbLink: entry("BreadcrumbLink", `${VIEWS}Breadcrumb`, "optsChain"),
+		breadcrumbPage: entry("BreadcrumbPage", `${VIEWS}Breadcrumb`, "classKids"),
+		breadcrumbSeparator: entry("BreadcrumbSeparator", `${VIEWS}Breadcrumb`, "same"),
+		breadcrumbEllipsis: entry("BreadcrumbEllipsis", `${VIEWS}Breadcrumb`, "same"),
+	},
+	"ui/card": {
+		card: entry("Card", `${VIEWS}Card`, "kidsClass"),
+		cardHeader: entry("CardHeader", `${VIEWS}Card`, "kidsClass"),
+		cardTitle: entry("CardTitle", `${VIEWS}Card`, "kidsClass"),
+		cardDescription: entry("CardDescription", `${VIEWS}Card`, "kidsClass"),
+		cardPanel: entry("CardPanel", `${VIEWS}Card`, "kidsClass"),
+		cardFooter: entry("CardFooter", `${VIEWS}Card`, "kidsClass"),
+		cardAction: entry("CardAction", `${VIEWS}Card`, "kidsClass"),
+	},
+	"ui/card-button": {
+		cardButton: clicked("CardButton", `${VIEWS}CardButton`, "optsChain"),
+		cardLink: entry("CardLink", `${VIEWS}CardButton`, "optsChain"),
+	},
+	"ui/collapsible": {
+		collapsible: entry("CollapsibleView", `${VIEWS}Collapsible`, "optsKidsArg"),
+		collapsibleTrigger: clicked("CollapsibleTrigger", `${VIEWS}Collapsible`, "optsChain", {
+			key: "onToggle",
+		}),
+	},
+	"ui/column": { column: entry("Column", `${VIEWS}Column`, "optsChain") },
+	"ui/grid": { grid: entry("Grid", `${VIEWS}Grid`, "optsChain") },
+	"ui/heading": { heading: entry("Heading", `${VIEWS}Heading`, "optsChain") },
+	"ui/icon-button": { iconButton: entry("IconButton", `${VIEWS}IconButton`, "optsKidsArg") },
+	"ui/item": {
+		itemGroup: entry("ItemGroup", `${VIEWS}Item`, "kidsClass"),
+		item: entry("Item", `${VIEWS}Item`, "optsChain"),
+		itemMedia: entry("ItemMedia", `${VIEWS}Item`, "optsChain"),
+		itemContent: entry("ItemContent", `${VIEWS}Item`, "kidsClass"),
+		itemTitle: entry("ItemTitle", `${VIEWS}Item`, "kidsClass"),
+		itemActions: entry("ItemActions", `${VIEWS}Item`, "kidsClass"),
+		itemDescription: entry("ItemDescription", `${VIEWS}Item`, "kidsRest"),
+		mediaCard: entry("MediaCard", `${VIEWS}Item`, "labelKidsClass"),
+	},
+	"ui/key-value": {
+		keyValueList: entry("KeyValueList", `${VIEWS}KeyValue`, "optsChain"),
+		keyValue: entry("KeyValue", `${VIEWS}KeyValue`, "optsKidsArg"),
+	},
+	"ui/lane-link": { laneLink: entry("LaneLink", `${VIEWS}LaneLink`, "optsChain") },
+	"ui/list-footer": {
+		listFooter: entry("ListFooter", `${VIEWS}ListFooter`, "same", false),
+		loadingMoreRow: entry("LoadingMoreRow", `${VIEWS}ListFooter`, "same"),
+	},
+	"ui/list-row": {
+		listRow: clicked("ListRow", `${VIEWS}ListRow`, "optsAttrs", { set: 'as: "button"' }),
+	},
+	"ui/pressable": { pressable: clicked("Pressable", `${VIEWS}Pressable`, "optsChain") },
+	"ui/refresh-button": { refreshButton: entry("RefreshButton", `${VIEWS}RefreshButton`, "same") },
+	"ui/rolling-number": { rollingNumber: entry("RollingNumber", `${VIEWS}Values`, "same") },
+	"ui/row-focus": {
+		rowFocusAttributes: entry("rowFocusAttributes", `${VIEWS}RowFocus`, "trigger"),
+	},
+	"ui/scroll-region": {
+		scrollRegion: entry("ScrollRegion", `${VIEWS}ScrollRegion`, "optsChain"),
+		fillRegion: entry("FillRegion", `${VIEWS}ScrollRegion`, "optsChain"),
+	},
+	"ui/selectable-row": {
+		selectableRow: clicked("SelectableRow", `${VIEWS}SelectableRow`, "optsChain"),
+	},
+	"ui/setting-row": { settingRow: entry("SettingRow", `${VIEWS}SettingRow`, "optsChain") },
+	"ui/spaced": { spaced: entry("Spaced", `${VIEWS}Spaced`, "optsChain") },
+	"ui/table": {
+		table: entry("Table", `${VIEWS}Table`, "optsChain"),
+		tableHeader: entry("TableHeader", `${VIEWS}Table`, "kidsOpts"),
+		tableBody: entry("TableBody", `${VIEWS}Table`, "kidsClass"),
+		tableRow: entry("TableRow", `${VIEWS}Table`, "kidsClass"),
+		tableGroupRow: entry("TableGroupRow", `${VIEWS}Table`, "optsKidsArg"),
+		tableHead: entry("TableHead", `${VIEWS}Table`, "kidsArgClass"),
+		tableCell: entry("TableCell", `${VIEWS}Table`, "kidsClass"),
+		truncatedTableCell: entry("TruncatedTableCell", `${VIEWS}Table`, "kidsClass"),
+		wrappingTableCell: entry("WrappingTableCell", `${VIEWS}Table`, "kidsClass"),
+		numericTableCell: entry("NumericTableCell", `${VIEWS}Table`, "kidsClass"),
+		laneTableCell: entry("LaneTableCell", `${VIEWS}Table`, "labelKidsClass"),
+		divTableHead: entry("DivTableHead", `${VIEWS}Table`, "optsChain"),
+		rowLink: entry("RowLink", `${VIEWS}Table`, "optsChain"),
+		rowNameLink: entry("RowNameLink", `${VIEWS}Table`, "optsChain"),
+		ariaSort: entry("ariaSort", `${VIEWS}Table`, "trigger"),
+		sortButton: clicked("SortButton", `${VIEWS}Table`, "optsKidsArg"),
+	},
+	"ui/table-skeleton": { tableSkeleton: entry("TableSkeleton", `${VIEWS}TableSkeleton`, "same") },
+	"ui/text-link": {
+		textLink: clicked("TextLink", `${VIEWS}TextLink`, "optsChain", { port: "TextLinkButton" }),
+	},
+	"ui/values": {
+		emptyValue: entry("EmptyValue", `${VIEWS}Values`, "same"),
+		measure: entry("Measure", `${VIEWS}Values`, "same", false),
+		latencyValue: entry("LatencyValue", `${VIEWS}Values`, "same"),
+		errorRateValue: entry("ErrorRateValue", `${VIEWS}Values`, "same"),
+		serviceDot: entry("ServiceDot", `${VIEWS}Values`, "same"),
+	},
 	"ui/button": {
 		button: entry("Button", `${VIEWS}Button`, "optsKidsArg"),
 		linkButton: entry("LinkButton", `${VIEWS}Button`, "optsKidsArg"),
@@ -188,6 +310,12 @@ export const COMPONENT_PORTS = {
 		"CopyButton.view is the `CopyButton` component now: `CopyButton(h, { props: { value, label, ... }, onEmit: { Copied, FailedCopy } })` from @maple/views/kit/CopyButton; its model leaves the page",
 	copyButton:
 		"copyButton is the `CopyButton` component now: `CopyButton(h, { props, onEmit })` (@maple/views/kit/CopyButton)",
+	"ui/tabs-view.view":
+		"TabsView.view is `TabsView(h, { idBase, values, selected, labels, panel, onSelect })` from @maple/views/kit/Tabs now: the page's Model keeps `selected` and sets it on `onSelect`; the Tabs submodel leaves the page",
+	radioCard:
+		"radioCard is `ControlCard(h, { inputId, isChecked, tone })` from @maple/views/kit/ControlCard now, with the ported radio as its first child",
+	checkboxCard:
+		"checkboxCard is `ControlCard(h, { inputId, isChecked, tone })` from @maple/views/kit/ControlCard now, with the ported checkbox as its first child",
 } as const satisfies Readonly<Record<string, string>>
 
 /**

@@ -1,5 +1,5 @@
 import { typographyClass } from "@maple/views/ui/typography"
-import { heading } from "@maple/views/ui/heading"
+import { meter } from "@maple/views/ui/meter"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { DashboardPage } from "@/native/kit/DashboardPage"
 import { GatedControl } from "@/native/kit/GatedControl"
@@ -24,8 +24,8 @@ const i = Skeleton(h, { className: "h-4 w-20", style: { width: "40%" } })
 const j = EmptyMedia(h, { variant: "icon" }).children(Icon(h, "BoltIcon", { size: 16 }))
 const k = DashboardPage(h, { title: "Logs" }, [body])
 const l = GatedControl(h, model, "alerts:manage", (isDisabled) => Button(h, { isDisabled }, ["Edit"]))
-const m = heading(h, { level: 2, attributes: [h.Id("x")] }, ["Title"])
-// EUI-TODO: no Effect UI kit port of `heading` (ui/heading) yet: port it to the kit first
+const m = meter(h, { value: 2, attributes: [h.Id("x")] })
+// EUI-TODO: no Effect UI kit port of `meter` (ui/meter) yet: port it to the kit first
 
 const n = CopyButton.view(h, { model: model.copy, value: "x", toParentMessage: (message) => Message.GotCopy({ message }) })
 // EUI-TODO: CopyButton.view is the `CopyButton` component now: `CopyButton(h, { props: { value, label, ... }, onEmit: { Copied, FailedCopy } })` from @maple/views/kit/CopyButton; its model leaves the page

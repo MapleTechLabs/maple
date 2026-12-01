@@ -7,7 +7,7 @@ import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 // `aria-pressed`; `className` owns the look. Use `button`, `iconButton`, `textLink`, `cardButton`
 // or a clickable `listRow` first: this is for what none of them draws.
 
-const BASE =
+export const PRESSABLE_BASE =
 	"cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-64"
 
 export type PressableOptions<M> = Readonly<{
@@ -36,7 +36,7 @@ export const pressable = <M>(
 			h.Type(options.type ?? "button"),
 			h.Class(
 				cn(
-					BASE,
+					PRESSABLE_BASE,
 					options.selectedLane !== undefined && rowSelectedClass(options.selectedLane),
 					(options.stretched ?? false) &&
 						"absolute inset-0 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
