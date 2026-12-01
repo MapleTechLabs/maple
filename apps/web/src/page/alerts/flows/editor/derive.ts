@@ -1,17 +1,25 @@
-import { AlertFlowGraph, type AlertFlowNode, type AlertFlowPosition } from "@maple/domain/alert-flows"
+import {
+	ALERT_FLOW_NODE_KINDS,
+	AlertFlowGraph,
+	type AlertFlowNode,
+	type AlertFlowNodeKind,
+	type AlertFlowPosition,
+	alertFlowOutputPorts,
+} from "@maple/domain/alert-flows"
 import { isManagedSignalType } from "@maple/domain/http"
 import type { V2AlertFlowRun } from "@maple/domain/http/v2"
-import { summarizeFlow } from "@maple/alerting-core/flows"
+import { describeNode, parseEdge, summarizeFlow } from "@maple/alerting-core/flows"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import {
+	canPlaceAt,
 	type FlowProblem,
 	flowNames,
 	type NamedRef,
 	structuralProblems,
 	unsetProblems,
 } from "../shared/graph"
-import { isoMs } from "../shared/kinds"
-import type { Model } from "./model"
+import { isoMs, KIND_META, STEP_GROUPS } from "../shared/kinds"
+import type { Model, StepPicker } from "./model"
 
 /** A node with no stored position and no layout yet sits on a plain grid. */
 const gridPosition = (index: number): AlertFlowPosition => ({
@@ -122,6 +130,22 @@ export const chainRefs = (model: Pick<Model, "chains">): ReadonlyArray<NamedRef>
 export const namesOf = (model: Pick<Model, "rules" | "destinations" | "chains">) =>
 	flowNames({ rules: ruleRefs(model), destinations: destinationRefs(model), chains: chainRefs(model) })
 
+/**
+ * What a step does, read after its label: "Unless" then "Checkout deployed in the last 15m".
+ * The sentence's own leading label is dropped so the card does not say it twice.
+ */
+export const clauseOf = (
+	node: AlertFlowNode,
+	model: Pick<Model, "rules" | "destinations" | "chains">,
+): string => {
+	const text = describeNode(node, namesOf(model))
+	const label = KIND_META[node.kind].label
+	const rest = Str.startsWith(Str.toLowerCase(label))(Str.toLowerCase(text))
+		? Str.trim(Str.replace(/^[\s,:]+/, "")(Str.slice(label.length)(text)))
+		: text
+	return Str.capitalize(rest === "" ? text : rest)
+}
+
 /** The flow as sentences, names resolved: what agents and notifications read back. */
 export const summaryOf = (model: Pick<Model, "graph" | "rules" | "destinations" | "chains">): string =>
 	summarizeFlow(model.graph, namesOf(model))
@@ -173,3 +197,86 @@ export const OUTCOME_TONE = {
 
 export const selectedNode = (model: Pick<Model, "graph" | "selectedId">): Option.Option<AlertFlowNode> =>
 	Arr.findFirst(model.graph.nodes, (node) => node.id === model.selectedId)
+
+// ---- Step picker -------------------------------------------------------------------------------
+
+/** The kinds the picker lists, in its sections' order: those its anchor takes and its search matches. */
+export const pickerKinds = (picker: StepPicker): ReadonlyArray<AlertFlowNodeKind> => {
+	const query = Str.toLowerCase(Str.trim(picker.query))
+	return Arr.flatMap(STEP_GROUPS, (group) =>
+		Arr.filter(ALERT_FLOW_NODE_KINDS, (kind) => {
+			const meta = KIND_META[kind]
+			if (meta.group !== group.id || !canPlaceAt(kind, picker.anchor)) return false
+			return (
+				query === "" ||
+				Arr.some([meta.palette, meta.label, meta.hint], (text) =>
+					Str.includes(query)(Str.toLowerCase(text)),
+				)
+			)
+		}),
+	)
+}
+
+// ---- Outline -----------------------------------------------------------------------------------
+
+export interface OutlineRow {
+	readonly nodeId: string
+	/** How many decisions sit above this step. */
+	readonly depth: number
+	/** The output of the deciding step this one hangs from. */
+	readonly via: string | null
+}
+
+interface OutlineWalk {
+	readonly rows: ReadonlyArray<OutlineRow>
+	readonly arrived: ReadonlyMap<string, number>
+}
+
+/**
+ * The flow top to bottom, one row per step. A step several paths join shows once, after the
+ * last of them, and steps under a decision indent one level.
+ */
+export const outlineOf = (graph: AlertFlowGraph): ReadonlyArray<OutlineRow> => {
+	const edges = Arr.map(graph.edges, parseEdge)
+	const incoming = (id: string) => Arr.filter(edges, (edge) => edge.to === id).length
+	const visit = (
+		walk: OutlineWalk,
+		node: AlertFlowNode,
+		depth: number,
+		via: string | null,
+	): OutlineWalk => {
+		const arrivals = (walk.arrived.get(node.id) ?? 0) + 1
+		const arrived = new Map([...walk.arrived, [node.id, arrivals] as const])
+		if (arrivals < incoming(node.id)) return { rows: walk.rows, arrived }
+		const ports = alertFlowOutputPorts(node)
+		const isDecision = ports.length > 1
+		return Arr.reduce(
+			Arr.flatMap(ports, (port) =>
+				Arr.filter(edges, (edge) => edge.from === node.id && edge.port === port),
+			),
+			{ rows: Arr.append(walk.rows, { nodeId: node.id, depth, via }), arrived },
+			(next: OutlineWalk, edge) =>
+				Option.match(
+					Arr.findFirst(graph.nodes, (candidate) => candidate.id === edge.to),
+					{
+						onNone: () => next,
+						onSome: (child) =>
+							visit(next, child, isDecision ? depth + 1 : depth, isDecision ? edge.port : null),
+					},
+				),
+		)
+	}
+	const walked = Arr.reduce(
+		Arr.filter(graph.nodes, (node) => incoming(node.id) === 0),
+		{ rows: [], arrived: new Map() } satisfies OutlineWalk,
+		(walk: OutlineWalk, root) => visit(walk, root, 0, null),
+	)
+	const listed = new Set(Arr.map(walked.rows, (row) => row.nodeId))
+	// A step no path reaches from a start (a loop) still gets a row.
+	return [
+		...walked.rows,
+		...Arr.flatMap(graph.nodes, (node) =>
+			listed.has(node.id) ? [] : [{ nodeId: node.id, depth: 0, via: null }],
+		),
+	]
+}

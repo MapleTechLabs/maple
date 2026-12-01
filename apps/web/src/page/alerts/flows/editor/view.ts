@@ -1,7 +1,5 @@
-import { ALERT_FLOW_NODE_KINDS } from "@maple/domain/alert-flows"
-import { portNodeToneClass } from "@maple/views/service-map/xyflow/port-node"
 import { button } from "@maple/views/ui/button"
-import { badge } from "@maple/views/ui/display"
+import { badge, kbd } from "@maple/views/ui/display"
 import { errorState } from "@maple/views/ui/error-state"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
@@ -9,7 +7,6 @@ import { inlineRenameInput } from "@maple/views/ui/inline-rename-input"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
-import { statusDot } from "@maple/views/ui/status-dot"
 import { switchControl } from "@maple/views/ui/switch"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
@@ -20,7 +17,7 @@ import { dashboardPage } from "../../../kit/dashboard-page"
 import { detailTitle } from "../../../kit/detail-header"
 import { resourceNotFound } from "../../../kit/resource-not-found"
 import { flowsHref } from "../shared/data"
-import { KIND_META, portLabel, SHADOW_MODE } from "../shared/kinds"
+import { portLabel, SHADOW_MODE } from "../shared/kinds"
 import { isGraphChanged, lastRunMatchesGraph, problemsOf, type SaveBlock, saveBlock } from "./derive"
 import { Message, type Model } from "./model"
 import { flowCanvasView } from "./view-canvas"
@@ -122,25 +119,6 @@ const headerActions = (h: H, model: Model): Html => {
 	])
 }
 
-const palette = (h: H): ReadonlyArray<Html> =>
-	Arr.map(ALERT_FLOW_NODE_KINDS, (kind) =>
-		button(
-			h,
-			{
-				variant: "outline",
-				size: "xs",
-				attributes: [
-					h.OnClick(Message.ClickedAddNode({ kind })),
-					h.AriaLabel(`Add ${KIND_META[kind].palette}`),
-				],
-			},
-			[
-				statusDot(h, { tone: "custom", className: portNodeToneClass(KIND_META[kind].tone) }),
-				KIND_META[kind].palette,
-			],
-		),
-	)
-
 /** One line for the replay: what the flow would have done against what its rules did alone. */
 const backtestLine = (model: Model): string => {
 	if (model.backtestState === "loading") return "Replaying the last 7 days of checks…"
@@ -157,21 +135,39 @@ const toolbar = (h: H, model: Model): Html => {
 	const warnings = problems.length - errors
 	return vstack(h, { gap: "2", className: "border-b border-border-subtle px-4 py-2.5" }, [
 		hstack(h, { gap: "3", justify: "between", wrap: true }, [
-			segmentedSelect(h, {
-				ariaLabel: "Overlay",
-				size: "sm",
-				value: model.overlay,
-				options: [
-					{ value: "edit", label: "Edit" },
-					{
-						value: "last_run",
-						label: "Last run",
-						isDisabled: model.editingId === null,
-					},
-					{ value: "backtest", label: "Backtest 7d" },
-				],
-				onChange: (overlay) => Message.ChangedOverlay({ overlay }),
-			}),
+			hstack(h, { gap: "2", wrap: true }, [
+				segmentedSelect(h, {
+					ariaLabel: "Overlay",
+					size: "sm",
+					value: model.overlay,
+					options: [
+						{ value: "edit", label: "Edit" },
+						{
+							value: "last_run",
+							label: "Last run",
+							isDisabled: model.editingId === null,
+						},
+						{ value: "backtest", label: "Backtest 7d" },
+					],
+					onChange: (overlay) => Message.ChangedOverlay({ overlay }),
+				}),
+				...(model.overlay === "edit" && model.graph.nodes.length > 0
+					? [
+							button(
+								h,
+								{
+									variant: "outline",
+									size: "sm",
+									attributes: [
+										h.OnClick(Message.ClickedAddStep()),
+										h.AriaLabel("Add step"),
+									],
+								},
+								[icon(h, "PlusIcon"), "Add step", kbd(h, "max-lg:hidden", ["N"])],
+							),
+						]
+					: []),
+			]),
 			hstack(h, { gap: "2" }, [
 				...(errors === 0 ? [] : [badge(h, { variant: "crit", size: "sm" }, [`${errors} to fix`])]),
 				...(warnings === 0
@@ -183,13 +179,22 @@ const toolbar = (h: H, model: Model): Html => {
 						]),
 				button(
 					h,
-					{ variant: "ghost-muted", size: "xs", attributes: [h.OnClick(Message.ClickedFitView())] },
+					{
+						variant: "ghost-muted",
+						size: "xs",
+						// Below lg the canvas's own fit control does this job.
+						className: "max-lg:hidden",
+						attributes: [
+							h.OnClick(Message.ClickedFitView()),
+							h.Title("Fit the whole flow (1). Press 0 to go back to a readable zoom."),
+						],
+					},
 					[icon(h, "MaximizeIcon"), "Fit"],
 				),
 			]),
 		]),
 		...(model.overlay === "edit"
-			? [hstack(h, { gap: "1.5", wrap: true, attributes: [h.AriaLabel("Add a step")] }, palette(h))]
+			? []
 			: [
 					typography(h, { size: "xs", tone: "muted", as: "p" }, [
 						model.overlay === "backtest"
@@ -226,17 +231,26 @@ const editor = (h: H, model: Model): Html =>
 			actions: headerActions(h, model),
 			width: "full",
 			fill: true,
-			rightPanel: inspector(h, model),
+			rightPanel: inspector(h, model, "side"),
 			rightPanelWidth: "w-96",
 		},
 		[
 			vstack(h, { gap: "0", className: "h-full min-h-0" }, [
 				toolbar(h, model),
-				h.div([h.Class("min-h-0 grow")], [flowCanvasView(h, model)]),
+				h.div(
+					[
+						h.Class(
+							model.graph.nodes.length === 0
+								? "min-h-160 grow lg:min-h-0"
+								: "min-h-96 grow lg:min-h-0",
+						),
+					],
+					[flowCanvasView(h, model)],
+				),
 				// Below lg the right panel is not shown: the step settings sit under the canvas instead.
 				h.div(
 					[h.Class("max-h-96 shrink-0 overflow-y-auto border-t border-border-subtle lg:hidden")],
-					[inspector(h, model)],
+					[inspector(h, model, "below")],
 				),
 			]),
 		],

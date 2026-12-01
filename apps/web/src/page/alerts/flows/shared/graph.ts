@@ -94,6 +94,88 @@ export const addNode = (
 	return { graph: { ...graph, nodes: Arr.append(graph.nodes, { ...defaultNode(kind, id), position }) }, id }
 }
 
+/** Where a new step goes: after `nodeId`'s `port`, or with `before` on the edge into that node. */
+export interface StepAnchor {
+	readonly nodeId: string
+	readonly port: string
+	readonly before: string | null
+}
+
+/** Nothing connects into an entry kind, and a step put on an edge needs an output to carry on. */
+export const canPlaceAt = (kind: AlertFlowNodeKind, anchor: StepAnchor | null): boolean =>
+	anchor === null ||
+	(!isAlertFlowEntryKind(kind) &&
+		(anchor.before === null || alertFlowOutputPorts(defaultNode(kind, kind)).length > 0))
+
+/** `<node>.<port>` for every output an edge leaves through. */
+export const wiredPorts = (graph: AlertFlowGraph): ReadonlySet<string> =>
+	new Set(
+		Arr.map(graph.edges, (edge) => {
+			const parsed = parseEdge(edge)
+			return `${parsed.from}.${parsed.port}`
+		}),
+	)
+
+/**
+ * Adds a `kind` step wired from the anchor's output. On an edge it takes the edge's place: its
+ * first output carries on to the old target. `undefined` when the kind cannot sit there.
+ */
+export const addNodeAt = (
+	graph: AlertFlowGraph,
+	kind: AlertFlowNodeKind,
+	anchor: StepAnchor,
+	position?: AlertFlowPosition,
+): { readonly graph: AlertFlowGraph; readonly id: string } | undefined => {
+	const source = nodeOf(graph, anchor.nodeId)
+	if (source === undefined || !canPlaceAt(kind, anchor)) return undefined
+	if (!Arr.contains(alertFlowOutputPorts(source), anchor.port)) return undefined
+	const id = nextNodeId(graph, kind)
+	const bare = defaultNode(kind, id)
+	const node: AlertFlowNode = position === undefined ? bare : { ...bare, position }
+	const into = { from: edgeFrom(source, anchor.port), to: id }
+	const onward = Arr.head(alertFlowOutputPorts(node))
+	const isReplaced = (edge: AlertFlowGraph["edges"][number]) => {
+		const parsed = parseEdge(edge)
+		return parsed.from === anchor.nodeId && parsed.port === anchor.port && parsed.to === anchor.before
+	}
+	const edges =
+		anchor.before === null || Option.isNone(onward) || !Arr.some(graph.edges, isReplaced)
+			? Arr.append(graph.edges, into)
+			: Arr.flatMap(graph.edges, (edge) =>
+					isReplaced(edge) ? [into, { from: edgeFrom(node, onward.value), to: edge.to }] : [edge],
+				)
+	// The new step follows its source in the list, so the layout and the outline read in order.
+	const nodes = Arr.flatMap(graph.nodes, (existing) =>
+		existing.id === source.id ? [existing, node] : [existing],
+	)
+	return { graph: { nodes, edges }, id }
+}
+
+/** Moves `fromId` and every placed step downstream of it by `dy`, making room above it. */
+export const shiftDownstream = (graph: AlertFlowGraph, fromId: string, dy: number): AlertFlowGraph => {
+	const reach = (pending: ReadonlyArray<string>, seen: ReadonlySet<string>): ReadonlySet<string> => {
+		const next = Arr.filter(pending, (id) => !seen.has(id))
+		if (!Arr.isReadonlyArrayNonEmpty(next)) return seen
+		const grown = new Set([...seen, ...next])
+		return reach(
+			Arr.flatMap(graph.edges, (edge) => {
+				const parsed = parseEdge(edge)
+				return Arr.contains(next, parsed.from) ? [parsed.to] : []
+			}),
+			grown,
+		)
+	}
+	const moved = reach([fromId], new Set())
+	return {
+		...graph,
+		nodes: Arr.map(graph.nodes, (node) =>
+			moved.has(node.id) && node.position !== undefined
+				? { ...node, position: { x: node.position.x, y: node.position.y + dy } }
+				: node,
+		),
+	}
+}
+
 /** Removes the node and every edge into or out of it. */
 export const removeNode = (graph: AlertFlowGraph, id: string): AlertFlowGraph => ({
 	nodes: Arr.filter(graph.nodes, (node) => node.id !== id),

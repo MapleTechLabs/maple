@@ -67,4 +67,18 @@ describe("fitViewport with a readable floor", () => {
 		if (viewport === undefined) return
 		Arr.forEach(nodes, (node) => expect(isOnScreen(node, viewport)).toBe(true))
 	})
+
+	it("holds the readable zoom for a tall graph that would only fit a little smaller, opening at its focus", () => {
+		const column = Array.from({ length: 8 }, (_, i) => card(`s${i}`, 0, i * 150))
+		const fitted = fitViewport(column, pane, options)
+		const held = fitViewport(column, pane, { ...options, holdReadable: true, focusNodeId: "s0" })
+		expect(fitted).toBeDefined()
+		expect(held).toBeDefined()
+		if (fitted === undefined || held === undefined) return
+		expect(fitted.zoom).toBeLessThan(0.7)
+		expect(held.zoom).toBeGreaterThanOrEqual(0.65)
+		const top = (column[0]?.position.y ?? 0) * held.zoom + held.y
+		expect(top).toBeGreaterThanOrEqual(0)
+		expect(top).toBeLessThan(pane.height / 4)
+	})
 })

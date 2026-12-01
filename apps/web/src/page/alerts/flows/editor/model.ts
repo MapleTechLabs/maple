@@ -36,6 +36,17 @@ export const StatusPageTarget = Schema.Struct({
 })
 export type StatusPageTarget = typeof StatusPageTarget.Type
 
+/** Where a picked step goes: after `nodeId`'s `port`, or with `before` on the edge into that node. */
+export const StepAnchor = Schema.Struct({
+	nodeId: Schema.String,
+	port: Schema.String,
+	before: Schema.NullOr(Schema.String),
+})
+
+/** The open step picker: its anchor (`null` adds the step unwired) and the search text. */
+export const StepPicker = Schema.Struct({ anchor: Schema.NullOr(StepAnchor), query: Schema.String })
+export type StepPicker = typeof StepPicker.Type
+
 export const Load = Schema.Literals(["Loading", "Ready", "Failed", "Missing"])
 export type Load = typeof Load.Type
 
@@ -62,6 +73,7 @@ export const Model = Schema.Struct({
 	isSeedPending: Schema.Boolean,
 	canvas: Canvas.Model,
 	selectedId: Schema.NullOr(Schema.String),
+	picker: Schema.NullOr(StepPicker),
 	rules: LiveRows(AlertRuleRowSchema),
 	destinations: LiveRows(AlertDestinationRowSchema),
 	chains: Schema.NullOr(Schema.Array(V2EscalationChain)),
@@ -94,11 +106,23 @@ export const Message = defineMessageUnion({
 	UpdatedDestinations: rows(AlertDestinationRowSchema),
 	CompletedFetchChains: { result: LoadOutcome(Schema.Array(V2EscalationChain)) },
 	CompletedFetchStatusPages: { result: LoadOutcome(Schema.Array(StatusPageTarget)) },
-	CompletedLayout: { positions: Schema.Record(Schema.String, AlertFlowPosition) },
+	/** `fit` frames the flow afterwards: on load, not when a step is added to a flow in view. */
+	CompletedLayout: { positions: Schema.Record(Schema.String, AlertFlowPosition), fit: Schema.Boolean },
 	GotCanvasMessage: { message: Canvas.Message },
 	ClickedNode: { nodeId: Schema.String },
 	ClickedPane: {},
+	/** Opens the step picker with no anchor, or after the selected step's free output. */
+	ClickedAddStep: {},
+	/** The "+" under a free output, or on an edge (`before` is the edge's target). */
+	ClickedAddAt: { anchor: StepAnchor },
+	ChangedPickerQuery: { value: Schema.String },
+	/** Enter in the picker's search: takes the first step listed. */
+	SubmittedPicker: {},
+	ClosedPicker: {},
+	CompletedFocusPicker: {},
+	/** A step picked: it lands at the picker's anchor, wired, or unwired in view. */
 	ClickedAddNode: { kind: NodeKind },
+	ClickedTemplate: { templateId: Schema.String },
 	ClickedDeleteNode: { nodeId: Schema.String },
 	PressedCanvasKey: { key: Schema.String },
 	/** One edit to a node from the inspector. */
