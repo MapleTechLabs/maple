@@ -255,9 +255,9 @@ export const queryHistogram = (db: Chdb, args: QueryArgs): ReadonlyArray<Point> 
 		CH.metricsTimeseriesQuery({
 			metricType: args.metricType ?? "histogram",
 			metric: args.aggregation,
-			wholeRange: args.wholeRange,
-			lookbackSeconds: args.lookbackSeconds,
-			seriesLimit: args.seriesLimit,
+			...(args.wholeRange === undefined ? undefined : { wholeRange: args.wholeRange }),
+			...(args.lookbackSeconds === undefined ? undefined : { lookbackSeconds: args.lookbackSeconds }),
+			...(args.seriesLimit === undefined ? undefined : { seriesLimit: args.seriesLimit }),
 			...(args.groupByAttributeKey === undefined
 				? undefined
 				: { groupBy: ["attribute"], groupByAttributeKey: args.groupByAttributeKey }),

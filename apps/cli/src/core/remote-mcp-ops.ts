@@ -58,7 +58,12 @@ const summaryToSpan = (t: TraceSummary): SpanResult => ({
 
 export const findErrors = (
 	mcp: MapleMcpClient,
-	p: { range: Range; service?: string; environment?: string; limit?: number },
+	p: {
+		range: Range
+		service?: string | undefined
+		environment?: string | undefined
+		limit?: number | undefined
+	},
 ) =>
 	Effect.map(
 		mcp.call("find_errors", {
@@ -77,7 +82,7 @@ export const findErrors = (
 
 export const errorDetail = (
 	mcp: MapleMcpClient,
-	p: { fingerprintHash: string; range: Range; service?: string; limit?: number },
+	p: { fingerprintHash: string; range: Range; service?: string | undefined; limit?: number | undefined },
 ) =>
 	Effect.map(
 		mcp.call("error_detail", {
@@ -109,7 +114,7 @@ export const errorDetail = (
 
 export const diagnoseService = (
 	mcp: MapleMcpClient,
-	p: { serviceName: string; range: Range; environment?: string },
+	p: { serviceName: string; range: Range; environment?: string | undefined },
 ) =>
 	Effect.map(
 		mcp.call("diagnose_service", {
@@ -142,7 +147,12 @@ export const diagnoseService = (
 
 export const findSlowTraces = (
 	mcp: MapleMcpClient,
-	p: { range: Range; service?: string; environment?: string; limit?: number },
+	p: {
+		range: Range
+		service?: string | undefined
+		environment?: string | undefined
+		limit?: number | undefined
+	},
 ) =>
 	Effect.map(
 		mcp.call("find_slow_traces", {
@@ -163,16 +173,16 @@ export const searchTraces = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string
-		spanName?: string
-		hasError?: boolean
-		minDurationMs?: number
-		maxDurationMs?: number
-		httpMethod?: string
-		traceId?: string
-		rootOnly?: boolean
-		limit?: number
-		offset?: number
+		service?: string | undefined
+		spanName?: string | undefined
+		hasError?: boolean | undefined
+		minDurationMs?: number | undefined
+		maxDurationMs?: number | undefined
+		httpMethod?: string | undefined
+		traceId?: string | undefined
+		rootOnly?: boolean | undefined
+		limit?: number | undefined
+		offset?: number | undefined
 	},
 ) =>
 	Effect.map(
@@ -207,12 +217,12 @@ export const searchLogs = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string
-		severity?: string
-		search?: string
-		traceId?: string
-		limit?: number
-		offset?: number
+		service?: string | undefined
+		severity?: string | undefined
+		search?: string | undefined
+		traceId?: string | undefined
+		limit?: number | undefined
+		offset?: number | undefined
 	},
 ) =>
 	Effect.map(
@@ -239,7 +249,13 @@ export const searchLogs = (
 
 export const mineLogPatterns = (
 	mcp: MapleMcpClient,
-	p: { range: Range; service?: string; severity?: string; search?: string; limit?: number },
+	p: {
+		range: Range
+		service?: string | undefined
+		severity?: string | undefined
+		search?: string | undefined
+		limit?: number | undefined
+	},
 ) =>
 	Effect.map(
 		mcp.call("mine_log_patterns", {
@@ -262,11 +278,11 @@ export const compareLogPatterns = (
 	p: {
 		before: Range
 		after: Range
-		service?: string
-		severity?: string
-		search?: string
-		environment?: string
-		limit?: number
+		service?: string | undefined
+		severity?: string | undefined
+		search?: string | undefined
+		environment?: string | undefined
+		limit?: number | undefined
 	},
 ) =>
 	Effect.map(
@@ -303,7 +319,7 @@ export const compareLogPatterns = (
 
 export const topOperations = (
 	mcp: MapleMcpClient,
-	p: { serviceName: string; metric: TracesMetric; range: Range; limit?: number },
+	p: { serviceName: string; metric: TracesMetric; range: Range; limit?: number | undefined },
 ) =>
 	Effect.map(
 		mcp.call("get_service_top_operations", {
@@ -319,7 +335,13 @@ type AttrSource = "traces" | "metrics" | "services"
 
 export const attributeKeys = (
 	mcp: MapleMcpClient,
-	p: { source: AttrSource; scope?: "span" | "resource"; service?: string; range: Range; limit?: number },
+	p: {
+		source: AttrSource
+		scope?: "span" | "resource" | undefined
+		service?: string | undefined
+		range: Range
+		limit?: number | undefined
+	},
 ) =>
 	Effect.map(
 		mcp.call("explore_attributes", {
@@ -351,10 +373,10 @@ export const attributeValues = (
 	p: {
 		key: string
 		source: AttrSource
-		scope?: "span" | "resource"
-		service?: string
+		scope?: "span" | "resource" | undefined
+		service?: string | undefined
 		range: Range
-		limit?: number
+		limit?: number | undefined
 	},
 ) =>
 	Effect.map(
@@ -376,7 +398,7 @@ export const attributeValues = (
  */
 export const compareServiceOverview = (
 	mcp: MapleMcpClient,
-	p: { current: Range; previous: Range; environment?: string },
+	p: { current: Range; previous: Range; environment?: string | undefined },
 ) =>
 	Effect.map(
 		mcp.call("compare_periods", {
@@ -420,7 +442,7 @@ export const rawQuery = (mcp: MapleMcpClient, p: { sql: string; range: Range }) 
 /** The hosted `query_promql` tool; its output is already the shape local mode builds. */
 export const queryPromql = (
 	mcp: MapleMcpClient,
-	p: { query: string; range: Range; step?: string; instant: boolean },
+	p: { query: string; range: Range; step?: string | undefined; instant: boolean },
 ) =>
 	mcp.call("query_promql", {
 		query: p.query,
@@ -436,10 +458,10 @@ export const metricExemplars = (
 		name: string
 		range: Range
 		bucketSeconds: number
-		service?: string
-		environment?: string
-		perBucket?: number
-		limit?: number
+		service?: string | undefined
+		environment?: string | undefined
+		perBucket?: number | undefined
+		limit?: number | undefined
 	},
 ) =>
 	Effect.map(
@@ -470,12 +492,12 @@ export const listUsers = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		search?: string
+		search?: string | undefined
 		errorsOnly: boolean
 		groups: ReadonlyArray<string>
 		properties: ReadonlyArray<string>
 		limit: number
-		cursor?: string
+		cursor?: string | undefined
 	},
 ) =>
 	mcp.call("list_users", {
@@ -494,5 +516,5 @@ export const inspectUser = (mcp: MapleMcpClient, p: { userId: string; range: Ran
 
 export const listProductEvents = (
 	mcp: MapleMcpClient,
-	p: { range: Range; kind?: string; search?: string; limit: number },
+	p: { range: Range; kind?: string | undefined; search?: string | undefined; limit: number },
 ) => mcp.call("list_product_events", { ...window(p.range), kind: p.kind, search: p.search, limit: p.limit })
