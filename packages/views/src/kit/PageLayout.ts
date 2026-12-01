@@ -59,10 +59,10 @@ export type PageHeaderOptions<M> = Readonly<{
 }>
 
 /** `PageLayout.Header`; `null` when it has no content. `children` follow the text block (the actions). */
-export const PageHeader = <M>(
+export const PageHeader = <M, R = never>(
 	h: Html.H<M>,
 	options: PageHeaderOptions<M>,
-	children: ReadonlyArray<View.Content<M>> = [],
+	children: ReadonlyArray<View.Content<M, R>> = [],
 ) => {
 	const title = options.title ?? ""
 	const description = options.description ?? ""

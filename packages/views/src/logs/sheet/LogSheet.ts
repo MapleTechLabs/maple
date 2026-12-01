@@ -72,6 +72,8 @@ export const LogSheetProps = Schema.Struct({
 	/** The app's path for one log's page, before its key; null: no full-page link or permalink. */
 	logPagePath: Schema.NullOr(Schema.String),
 	traceHref: TraceHrefSchema,
+	/** The tab the first session opens on, read once at mount (a lab state). */
+	initialTab: Schema.optional(Schema.String),
 })
 export type LogSheetProps = typeof LogSheetProps.Type
 
@@ -491,7 +493,10 @@ export const initialSheetModel: LogSheetModel = {
 }
 
 export const LogSheet = LogSheetDef.make({
-	init: () => initialSheetModel,
+	init: ($) =>
+		$.props.initialTab === undefined
+			? initialSheetModel
+			: { ...initialSheetModel, tab: $.props.initialTab, tabSession: $.props.session },
 	update: {
 		RequestedCloseSheet: ($) => $.emit(LogSheetEvents.RequestedClose()),
 		SelectedTab: ($, { value }) => $.evolve({ tab: value, tabSession: $.props.session }),

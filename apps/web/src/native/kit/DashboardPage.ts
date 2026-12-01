@@ -29,8 +29,9 @@ import {
 
 export type { PageGap, PageWidth } from "../../page/kit/dashboard-page"
 
-export type DashboardPageOptions<M> = Readonly<{
-	filters?: View.Content<M> | undefined
+/** `RF`, `RA`, `RS`: what the rail, the actions and the sticky area need (their queries). */
+export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readonly<{
+	filters?: View.Content<M, RF> | undefined
 	filtersWidth?: string | undefined
 	/** What the filter rail holds when it is not filters (a settings nav): names its sheet below `lg`. */
 	filtersLabel?: string | undefined
@@ -40,7 +41,7 @@ export type DashboardPageOptions<M> = Readonly<{
 	/** One line under the `title`, in the header so it sits tight to the `<h1>`. */
 	description?: View.Content<M> | string | undefined
 	/** The header's right side: `headerActions` and the time controls, already composed. */
-	actions?: View.Content<M> | undefined
+	actions?: View.Content<M, RA> | undefined
 	/** Page tabs pinned under the header. */
 	tabs?: View.Content<M> | undefined
 	scrollClassName?: string | undefined
@@ -54,7 +55,7 @@ export type DashboardPageOptions<M> = Readonly<{
 	rightPanel?: View.Content<M> | undefined
 	rightPanelWidth?: string | undefined
 	/** Pinned under the header and tabs (a chart, a toolbar, a banner). */
-	sticky?: View.Content<M> | null | undefined
+	sticky?: View.Content<M, RS> | null | undefined
 	/** The body owns its scrolling, with no scroll area. */
 	fill?: boolean | undefined
 	/** A scroller below has left the top: the sticky area raises its shadow. */
@@ -64,10 +65,10 @@ export type DashboardPageOptions<M> = Readonly<{
 }>
 
 /** The header: the title block (an empty one still holds the actions to the right), then the actions. */
-const Header = <M>(
+const Header = <M, R>(
 	h: Html.H<M>,
 	titleContent: View.Content<M> | undefined,
-	actions: View.Content<M> | undefined,
+	actions: View.Content<M, R> | undefined,
 ) =>
 	PageHeader(
 		h,
@@ -75,9 +76,9 @@ const Header = <M>(
 		actions === undefined ? [] : [PageHeaderActions(h).children(actions)],
 	)
 
-const StickyArea = <M>(
+const StickyArea = <M, R>(
 	h: Html.H<M>,
-	children: ReadonlyArray<View.Content<M>>,
+	children: ReadonlyArray<View.Content<M, R>>,
 	isScrolled: boolean,
 	width: PageWidth,
 ) => {
@@ -114,9 +115,9 @@ const ScrollArea = <M>(h: Html.H<M>, className: string | undefined, width: PageW
 }
 
 /** The common page: optional filter rail, then the content column with header and scroll area. */
-export const DashboardPage = <M, const C extends View.Children<M>>(
+export const DashboardPage = <M, const C extends View.Children<M>, RF = never, RA = never, RS = never>(
 	h: Html.H<M>,
-	options: DashboardPageOptions<M>,
+	options: DashboardPageOptions<M, RF, RA, RS>,
 	children: C,
 ) => {
 	const heading =
@@ -136,7 +137,7 @@ export const DashboardPage = <M, const C extends View.Children<M>>(
 	const header = options.header ?? (hasHeader ? Header(h, titleContent, options.actions) : undefined)
 	// The column scrolls as a whole below `md`; the body grows to its content inside it.
 	const unpin = options.unpinHeaderOnMobile === true
-	const sticky: ReadonlyArray<View.Content<M>> = [
+	const sticky: ReadonlyArray<View.Content<M, RA | RS>> = [
 		...(header === undefined || header === null ? [] : [header]),
 		...(options.tabs === undefined
 			? []

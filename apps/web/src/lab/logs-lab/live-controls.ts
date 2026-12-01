@@ -2,11 +2,11 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { icon } from "@maple/views/ui/icon"
 import type * as Menu from "@maple/views/ui/menu"
-import { refreshControls } from "../kit/refresh-controls"
+import { refreshControls } from "../../page/kit/refresh-controls"
 import { typographyClass } from "@maple/views/ui/typography"
 import { hstack, hstackClass } from "@maple/views/ui/stack"
 
-// The live-tail controls, shared by /logs and /lab/logs.
+// The live-tail controls of /lab/logs (the Foldkit stream lab); /logs draws its own in Effect UI.
 
 export type LiveControlsInputs<M> = Readonly<{
 	/** Auto-refresh cadence in seconds, 0 for off. */

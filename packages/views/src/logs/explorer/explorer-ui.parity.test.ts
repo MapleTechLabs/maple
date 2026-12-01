@@ -2,7 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Effect UI explorer pieces against the Foldkit explorer's views (still Local's): the same
 // markup for the rail, the volume strip, the stream and the patterns, loading, loaded and failed.
-import { Array as Arr, Option, Result } from "effect"
+import { Html } from "@effect/ui/html"
+import { Array as Arr, Option, Result, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import type { HtmlBuilder } from "foldkit/html"
 import { beforeAll, describe, expect, it } from "vitest"
 import { awaitHighlighter } from "../../lib/highlight"
@@ -21,7 +23,13 @@ import type { ExplorerInput } from "./input"
 import { LogsFilterChips } from "./LogsFilterChips"
 import { LogsRail } from "./LogsRail"
 import { LogsStreamArea } from "./LogsStreamArea"
-import { LogsVolume } from "./LogsVolume"
+import {
+	initialVolumeModel,
+	LogsVolume,
+	LogsVolumeBody,
+	LogsVolumeMessage,
+	LogsVolumeProps,
+} from "./LogsVolume"
 import type { LogsQuery } from "./query"
 
 beforeAll(() => Effect.runPromise(awaitHighlighter))
@@ -232,5 +240,38 @@ describe("explorer parity", () => {
 			)
 			expect(firstDifference(want, got)).toBeNull()
 		}
+	})
+})
+
+/** The strip drawn at a given Model (its theme resolved), over the fixture buckets. */
+const PlottedVolume = Html.component({
+	name: "PlottedVolumeProbe",
+	props: LogsVolumeProps,
+	model: Schema.Struct({}),
+	message: LogsVolumeMessage,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) =>
+		LogsVolumeBody(h, { ...initialVolumeModel, themeColors: {} }, h.props, {
+			volume: AsyncResult.success(FIXTURE_VOLUME),
+		}),
+})
+
+describe("volume plot parity", () => {
+	it("draws the plotted strip, on the kit plot frame, like the Foldkit strip once the theme resolved", async () => {
+		const query: LogsQuery = {}
+		const plotted = LogsExplorer.update(
+			foldkitModel(query, {}),
+			LogsExplorer.Message.ResolvedThemeColors({ colors: {} }),
+			inputOf(query),
+		).model
+		const want = await volumeHtml(plotted, { timeZone: "UTC", canSelectRange: true })
+		const got = await componentHtml(
+			PlottedVolume,
+			{ ...explorerInput(query), canSelectRange: true },
+			logFixtureLayer(),
+		)
+		expect(firstDifference(want, got)).toBeNull()
 	})
 })

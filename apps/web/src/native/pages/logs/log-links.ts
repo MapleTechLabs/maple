@@ -1,5 +1,5 @@
 import type { SpanId, TraceId } from "@maple/domain"
-import { AppRoute, hrefOf } from "../../route"
+import { AppRoute, hrefOf } from "../../../route"
 
 export const logPageHref = (logKey: string): string => hrefOf(AppRoute.Log({ logId: logKey }))
 

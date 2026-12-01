@@ -62,19 +62,22 @@ const WhereClauseWarnings = <M>(h: Html.H<M>, warnings: ReadonlyArray<string>) =
 				),
 			)
 
-export type AdvancedFilterDialogOptions<M> = Readonly<{
+export type AdvancedFilterDialogOptions<M, R = never> = Readonly<{
 	id: string
 	open: boolean
 	onClose: M
 	description: View.Children<M, never>
 	onSubmit: M
 	onClear: M
-	editor: View.Content<M>
+	editor: View.Content<M, R>
 	warnings: ReadonlyArray<string>
 }>
 
 /** The Advanced filter dialog: the page's editor and warnings, Apply and Clear. */
-export const AdvancedFilterDialog = <M>(h: Html.H<M>, options: AdvancedFilterDialogOptions<M>) =>
+export const AdvancedFilterDialog = <M, R = never>(
+	h: Html.H<M>,
+	options: AdvancedFilterDialogOptions<M, R>,
+) =>
 	FormDialog(h, {
 		id: options.id,
 		open: options.open,

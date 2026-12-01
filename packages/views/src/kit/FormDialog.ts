@@ -24,7 +24,7 @@ import {
 // field submits. The parent owns `open` and the pending state; `onClose` is Escape, Cancel, the
 // close icon and a press outside.
 
-export type FormDialogOptions<M> = Readonly<{
+export type FormDialogOptions<M, R = never> = Readonly<{
 	id: string
 	open: boolean
 	onClose: M
@@ -43,10 +43,10 @@ export type FormDialogOptions<M> = Readonly<{
 	/** Opened from inside another dialog. */
 	isNested?: boolean | undefined
 	submitVariant?: "default" | "destructive" | undefined
-	footerStart?: View.Content<M> | undefined
+	footerStart?: View.Content<M, R> | undefined
 	className?: string | undefined
 	panelClassName?: string | undefined
-	fields: View.Children<M, never>
+	fields: View.Children<M, R>
 }>
 
 /** The `<form>` a `FormDialog` body sits in, for a dialog that draws its own header and footer. */
@@ -55,7 +55,7 @@ export const FormDialogForm = <M>(h: Html.H<M>, onSubmit: M | undefined) => {
 	return onSubmit === undefined ? form : form.on("submit", onSubmit)
 }
 
-export const FormDialog = <M>(h: Html.H<M>, options: FormDialogOptions<M>) => {
+export const FormDialog = <M, R = never>(h: Html.H<M>, options: FormDialogOptions<M, R>) => {
 	const isPending = options.isPending ?? false
 	const { id } = options
 	return Dialog(h, {
