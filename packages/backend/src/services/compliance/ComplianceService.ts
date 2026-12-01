@@ -214,6 +214,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 									PG.from(DependencyFindings)
 										.select(($) => ({
 											id: $.id,
+											repositoryId: $.repositoryId,
 											packageName: $.packageName,
 											advisoryId: $.advisoryId,
 											summary: $.summary,
@@ -310,6 +311,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 										.select(($) => ({
 											id: $.id,
 											targetId: $.targetId,
+											fingerprint: $.fingerprint,
 											record: $.record,
 											overallSeverity: $.overallSeverity,
 											estimatedSeverity: $.estimatedSeverity,
@@ -342,6 +344,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 							codeSignal({
 								id: row.id,
 								targetId: row.targetId,
+								fingerprint: row.fingerprint,
 								title: row.record.title,
 								severity: row.overallSeverity ?? row.estimatedSeverity,
 							}),
