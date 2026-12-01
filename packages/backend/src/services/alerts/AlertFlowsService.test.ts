@@ -252,6 +252,38 @@ describe("AlertFlowsService", () => {
 		}).pipe(Effect.provide(layer())),
 	)
 
+	it.effect("a flow whose rule was deleted can still be renamed and disabled, not re-enabled", () =>
+		Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			yield* alerts.deleteRule(orgId, adminGrants, rule.id)
+			const disabled = yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ name: "Checkout (old)", enabled: false }),
+			)
+			assert.isFalse(disabled.enabled)
+			const reenabled = yield* Effect.flip(
+				flows.update(
+					orgId,
+					userId,
+					adminGrants,
+					flow.id,
+					new AlertFlowPatchRequest({ enabled: true }),
+				),
+			)
+			assert.strictEqual(reenabled._tag, "@maple/http/errors/AlertFlowInvalidError")
+		}).pipe(Effect.provide(layer())),
+	)
+
 	it.effect("writes need alerts:manage", () =>
 		Effect.gen(function* () {
 			const { rule, destination, flows } = yield* setup

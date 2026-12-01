@@ -541,7 +541,13 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							yield* lockOrgAlertRules(db, orgId)
 							const current = yield* findRow(db, orgId, flowId)
 							const graph = request.graph ?? current.graphJson
-							const names = yield* requireValid(db, orgId, graph)
+							// References are checked when the graph changes or the flow is turned on: a flow whose rule
+							// or destination was deleted since must still be renamable and disableable.
+							const checksReferences =
+								request.graph !== undefined || (request.enabled === true && !current.enabled)
+							const names = checksReferences
+								? yield* requireValid(db, orgId, graph)
+								: yield* loadNames(db, orgId, graph)
 							const version =
 								request.graph === undefined ? current.version : current.version + 1
 							const [row] = yield* db.run(
