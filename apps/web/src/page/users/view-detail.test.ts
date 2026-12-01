@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { USER_DETAIL } from "../../lab/users-fixture"
+import { USER_DETAIL } from "../../native/pages/users/fixture-week"
 import { indexedTabState, tabCount } from "./view-detail"
 
 describe("indexedTabState", () => {

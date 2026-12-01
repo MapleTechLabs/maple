@@ -1,7 +1,7 @@
 import type { FilterOption } from "@maple/views/ui/filters/filter-section"
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
-import type { UserDetail, UserRow } from "../page/users/data"
-import type { UsersFacets, UsersFilters, UsersGroupRow, UsersSummary } from "../page/users/view-list"
+import type { UserDetail, UserRow } from "../../../page/users/data"
+import type { UsersFacets, UsersFilters, UsersGroupRow, UsersSummary } from "../../../page/users/view-list"
 
 // `/lab/users`' stand-in for the warehouse: the facet counts, the directory filter and a user's
 // namespace scope, applied to the fixture the way the queries will apply them.

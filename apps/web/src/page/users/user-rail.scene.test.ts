@@ -1,7 +1,13 @@
 import { expect as expectView, given, role, scene, text } from "foldkit/scene"
 import type { HtmlBuilder } from "foldkit/html"
 import { describe, test } from "vitest"
-import { SOLO_DETAIL, SOLO_GROUP, USER_DETAIL, USERS_NOW, USERS_TIME_ZONE } from "../../lab/users-fixture"
+import {
+	SOLO_DETAIL,
+	SOLO_GROUP,
+	USER_DETAIL,
+	USERS_NOW,
+	USERS_TIME_ZONE,
+} from "../../native/pages/users/fixture-week"
 import type { UserProfile } from "./data"
 import { type UserGroupStats, userRail } from "./view-detail"
 

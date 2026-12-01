@@ -22,7 +22,13 @@ import {
 	usersListBody,
 } from "../../page/users/view-list"
 import type { Resources } from "../../platform/resources"
-import { filterUsers, scopeDetail, usersFacets, usersGroups, usersSummary } from "../users-filter"
+import {
+	filterUsers,
+	scopeDetail,
+	usersFacets,
+	usersGroups,
+	usersSummary,
+} from "../../native/pages/users/fixture-filter"
 import { noUsersState, usersLoading } from "../../page/users/view-states"
 import {
 	SOLO_DETAIL,
@@ -33,7 +39,7 @@ import {
 	USERS_NOW,
 	USERS_SUMMARY,
 	USERS_TIME_ZONE,
-} from "../users-fixture"
+} from "../../native/pages/users/fixture-week"
 import { defineShellLab } from "../shell-lab"
 
 // `/lab/users`: the users directory and one user's page in the real shell, over a fixture week.

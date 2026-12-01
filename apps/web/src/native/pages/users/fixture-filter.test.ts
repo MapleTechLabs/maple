@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { filterUsers, scopeDetail, usersFacets, usersSummary } from "./users-filter"
-import { USER_DETAIL, USER_ROWS, USERS_NOW } from "./users-fixture"
+import { filterUsers, scopeDetail, usersFacets, usersSummary } from "./fixture-filter"
+import { USER_DETAIL, USER_ROWS, USERS_NOW } from "./fixture-week"
 
 const NO_FILTERS = { search: "", hasErrors: false, hasReplay: false, namespaces: [], groups: [] }
 
