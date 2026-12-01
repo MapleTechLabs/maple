@@ -11,7 +11,7 @@ import {
 } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MountNetworkAutoRetry } from "@maple/views/ui/error-state"
-import { Array as Arr, Result, Schema } from "effect"
+import { Array as Arr, Record as Rec, Result, Schema } from "effect"
 import {
 	all,
 	change,
@@ -375,7 +375,7 @@ describe("security all findings", () => {
 				result: Result.succeed({ source: "cloud", findingKey: CLOUD_KEY, owner: null, dueAt: null }),
 			}),
 		).model
-		expect(Object.keys(written.overrides)).toEqual([rowKey])
+		expect(Rec.keys(written.overrides)).toEqual([rowKey])
 		const retried = pageUpdate(written, Message.ClickedRetry()).model
 		const reread = pageUpdate(
 			retried,
