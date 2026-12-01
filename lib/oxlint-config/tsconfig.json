@@ -2,6 +2,7 @@
 	"include": ["plugins/**/*.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
+		"exactOptionalPropertyTypes": true,
 		"target": "ES2022",
 		"module": "ESNext",
 		"lib": ["ES2022"],
