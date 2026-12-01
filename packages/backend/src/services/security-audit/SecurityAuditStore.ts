@@ -214,8 +214,10 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 			readonly beforeId?: string | undefined
 		},
 	) => Effect.Effect<ReadonlyArray<SecurityAuditEventRecord>, AuditStoreError>
+	/** Oldest first; `limit` caps the read for callers that only need the first rows. */
 	readonly listFindings: (
 		targetId: SecurityAuditTargetId,
+		options?: { readonly limit?: number | undefined },
 	) => Effect.Effect<ReadonlyArray<SecurityAuditFindingRow>, AuditStoreError>
 	/** Findings a revalidation no longer finds: open ones become `fixed`; returns how many did (0 once the run finished). */
 	readonly markFixed: (
@@ -795,22 +797,25 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					)
 
 				/** The target's lifecycle rows, tolerant of records stored under an older schema. */
-				const readFindings = (targetId: SecurityAuditTargetId, fingerprint?: string) =>
-					dbExecute((db) =>
-						db.run(
-							PG.from(SecurityAuditFindings)
-								.select(($) => ({ ...$, record: PG.undecoded($.record) }))
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.targetId.eq(targetId),
-									fingerprint === undefined ? undefined : $.fingerprint.eq(fingerprint),
-								])
-								.orderBy(($) => [
-									[$.createdAt, "asc"],
-									[$.fingerprint, "asc"],
-								]),
-						),
-					).pipe(
+				const readFindings = (
+					targetId: SecurityAuditTargetId,
+					fingerprint?: string,
+					limit?: number,
+				) =>
+					dbExecute((db) => {
+						const query = PG.from(SecurityAuditFindings)
+							.select(($) => ({ ...$, record: PG.undecoded($.record) }))
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.targetId.eq(targetId),
+								fingerprint === undefined ? undefined : $.fingerprint.eq(fingerprint),
+							])
+							.orderBy(($) => [
+								[$.createdAt, "asc"],
+								[$.fingerprint, "asc"],
+							])
+						return db.run(limit === undefined ? query : query.limit(limit))
+					}).pipe(
 						Effect.flatMap((rows) =>
 							keepDecodable(
 								rows,
@@ -1756,8 +1761,8 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 
 				const listFindings: SecurityAuditOrgStore["listFindings"] = Effect.fn(
 					"SecurityAuditStore.listFindings",
-				)(function* (targetId) {
-					return yield* readFindings(targetId)
+				)(function* (targetId, options) {
+					return yield* readFindings(targetId, undefined, options?.limit)
 				})
 
 				const markFixed: SecurityAuditOrgStore["markFixed"] = Effect.fn(

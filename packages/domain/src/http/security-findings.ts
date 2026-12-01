@@ -72,6 +72,12 @@ export const SecurityFindingSourceSummary = Schema.Struct({
 	summary: Schema.String,
 	/** Findings of this source that matched the filters. */
 	matched: Schema.Finite,
+	/** True when the source hit a read cap, so findings past it (and matches among them) are missing. */
+	capped: Schema.Boolean,
+	/** Caps, failed or stale syncs and other reasons this source's read may be incomplete. */
+	notes: Schema.Array(Schema.String),
+	/** False when the source has no findings of the status asked for (telemetry and devices are only open). */
+	applicable: Schema.Boolean,
 })
 export type SecurityFindingSourceSummary = typeof SecurityFindingSourceSummary.Type
 
@@ -96,6 +102,8 @@ export const SecurityFindingsListRequest = Schema.Struct({
 	offset: Schema.optionalKey(
 		Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 10_000 })),
 	),
+	/** The first page's `asOf`, sent back on later pages so they read the same window. Epoch ms. */
+	asOf: Schema.optionalKey(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))),
 })
 export type SecurityFindingsListRequest = typeof SecurityFindingsListRequest.Type
 
@@ -108,6 +116,8 @@ export const SecurityFindingsListResponse = Schema.Struct({
 	sources: Schema.Array(SecurityFindingSourceSummary),
 	/** The telemetry window exposure and runtimes were read over, epoch ms. */
 	window: Schema.Struct({ startTime: Schema.Finite, endTime: Schema.Finite }),
+	/** When this read was taken, epoch ms: send it back with the next page's offset. */
+	asOf: Schema.Finite,
 })
 export type SecurityFindingsListResponse = typeof SecurityFindingsListResponse.Type
 

@@ -83,7 +83,14 @@ export interface CodeTarget {
 	readonly findings: ReadonlyArray<SecurityAuditFindingRow>
 }
 
-export type CodeRead = { readonly _tag: "read"; readonly targets: ReadonlyArray<CodeTarget> } | AreaGate
+export type CodeRead =
+	| {
+			readonly _tag: "read"
+			readonly targets: ReadonlyArray<CodeTarget>
+			/** The per-target cap the read used, when one target had more findings than it. */
+			readonly cappedAt: number | undefined
+	  }
+	| AreaGate
 
 /** A lead is ranked by its estimate; one stored before the engine estimated reads as unknown. */
 export const codeSeverityOf = (
@@ -593,6 +600,8 @@ export interface AreaResult {
 	readonly summary: string
 	readonly rows: ReadonlyArray<SourcedFindingRow>
 	readonly notes: ReadonlyArray<string>
+	/** A read cap cut this source's rows, so a filter can miss findings past it. */
+	readonly capped: boolean
 }
 
 export const plural = (n: number, noun: string) =>
@@ -604,6 +613,7 @@ export const gated = (area: SecurityArea, gate: AreaGate): AreaResult => ({
 	summary: gate.message,
 	rows: [],
 	notes: [],
+	capped: false,
 })
 
 /** Open telemetry rows and open triaged findings decide the state. */
@@ -640,7 +650,13 @@ export const codeArea = (read: CodeRead, repositoryServices: RepositoryServices)
 			" ",
 		),
 		rows,
-		notes: [],
+		capped: read.cappedAt !== undefined,
+		notes:
+			read.cappedAt === undefined
+				? []
+				: [
+						`Only the first ${read.cappedAt} code findings of a repository were read; its Code page lists the rest.`,
+					],
 	}
 }
 
@@ -693,6 +709,7 @@ export const dependencyArea = (read: DependencyRead): AreaResult => {
 			" ",
 		),
 		rows,
+		capped: read.capped,
 		notes: [...capNote, ...notes],
 	}
 }
@@ -720,6 +737,7 @@ export const exposureArea = (read: ExposureRead | AreaGate): AreaResult => {
 				"No scanner or probe traffic in the window. Exposure reads Server spans (url.path / http.route, client.address, user agent).",
 			rows: [],
 			notes: [],
+			capped: false,
 		}
 	}
 	const probes = Arr.filter(read.signatures, (row) => row.signature !== "")
@@ -731,6 +749,7 @@ export const exposureArea = (read: ExposureRead | AreaGate): AreaResult => {
 		state: rows.length === 0 ? "clear" : "findings",
 		summary: `${requests} probe requests against ${plural(new Set(Arr.map(probes, (row) => row.service)).size, "service")} from ${sources} sources; ${plural(rows.length, "probed path")} answered with a 2xx. Maple sees the status code, not the response body.`,
 		rows,
+		capped: read.exposed.length >= EXPOSED_LIMIT,
 		notes: [
 			...attackChainNote(read.sources),
 			...Arr.map(
@@ -774,6 +793,7 @@ export const runtimeArea = (read: RuntimesRead | AreaGate): AreaResult => {
 				"No service reported a runtime in the window (process.runtime.name / process.runtime.version).",
 			rows: [],
 			notes: [],
+			capped: false,
 		}
 	}
 	const rows = runtimeRows(read.entries)
@@ -793,6 +813,7 @@ export const runtimeArea = (read: RuntimesRead | AreaGate): AreaResult => {
 			" ",
 		),
 		rows,
+		capped: false,
 		notes:
 			read.skipped.length === 0
 				? []

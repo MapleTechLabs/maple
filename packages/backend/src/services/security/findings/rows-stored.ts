@@ -111,6 +111,7 @@ export const cloudArea = (read: CloudRead): AreaResult => {
 			? `${plural(open, "active cloud finding")}; ${reached} on a resource production telemetry touched in the last day.`
 			: `${plural(open, "active cloud finding")}; telemetry could not be matched, so none says which services it reaches.`,
 		rows,
+		capped: read.capped,
 		notes: read.capped
 			? [
 					`Only the ${CLOUD_READ_LIMIT} worst cloud findings per status were read; the Cloud page lists the rest.`,
@@ -208,6 +209,7 @@ export const devicesArea = (read: DevicesRead): AreaResult => {
 		state: rows.length === 0 ? "clear" : "findings",
 		summary: `${plural(devices.sources.length, "device source")} connected: ${plural(devices.policies.length, "failing policy")} and ${plural(devices.vulnerabilities.length + devices.moreVulnerabilities, "CVE")} on enrolled devices.`,
 		rows,
+		capped: devices.moreVulnerabilities > 0,
 		notes: [
 			...(devices.moreVulnerabilities > 0
 				? [
