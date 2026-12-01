@@ -478,7 +478,7 @@ export const gcpTemplate: TemplateDefinition = {
 					label: "Project",
 					attributeKey: "cloud.account.id",
 					groups: GCP_METRIC_GROUPS,
-					defaultValue: projectId,
+					...(projectId === undefined ? undefined : { defaultValue: projectId }),
 				}),
 				resourceVariable({
 					name: "region",

@@ -32,7 +32,10 @@ export function registerSetIssueSeverityTool(server: McpToolRegistrar) {
 			const source: "ai" | "manual" = isAgent ? "ai" : "manual"
 			const workflow = yield* ErrorIssueWorkflowService
 			const issue = yield* workflow
-				.setSeverity(tenant.orgId, actorId, params.issue_id, target, { note: params.note, source })
+				.setSeverity(tenant.orgId, actorId, params.issue_id, target, {
+					...(params.note === undefined ? undefined : { note: params.note }),
+					source,
+				})
 				.pipe(
 					Effect.catchTags({
 						"@maple/http/errors/ErrorIssueNotFoundError": issueNotFound,

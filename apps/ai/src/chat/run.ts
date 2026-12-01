@@ -118,9 +118,10 @@ export interface ChatRunInput {
 	readonly model: ResolvedModel
 	/**
 	 * The tool this run answers through, which the caller picks for the session's row and origin
-	 * (`diagnosisCompletion`, `reviewCompletion`, `replyCompletion`). Absent, the run answers in prose.
+	 * (`diagnosisCompletion`, `reviewCompletion`, `replyCompletion`). Absent or undefined (those return
+	 * undefined for an origin that files nothing), the run answers in prose.
 	 */
-	readonly completion?: MakeCompletion
+	readonly completion?: MakeCompletion | undefined
 	/** This run is an autonomous pass's close-out: a report it files is a partial. */
 	readonly closeOut?: boolean
 	/**

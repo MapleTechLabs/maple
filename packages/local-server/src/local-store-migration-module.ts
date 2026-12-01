@@ -107,11 +107,12 @@ export interface LocalStoreMigrationModule<State = unknown, Progress = unknown> 
 	prepareTarget(context: MigrationModuleContext, state: State): Promise<State>
 	apply(context: MigrationModuleContext, state: State, progress: Progress | undefined): Promise<Progress>
 	verify(context: MigrationModuleContext, state: State, progress: Progress): Promise<void>
+	/** An undefined field in the result leaves the journal's value as it was. */
 	recover(
 		context: MigrationModuleContext,
 		state: State | undefined,
 		progress: Progress | undefined,
-	): Promise<{ readonly state?: State; readonly progress?: Progress }>
+	): Promise<{ readonly state?: State | undefined; readonly progress?: Progress | undefined }>
 }
 
 /** The registry is heterogeneous at runtime; the coordinator erases the

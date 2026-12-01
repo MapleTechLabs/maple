@@ -109,32 +109,33 @@ const issueSeverityOrder = ($: IssueColumns) =>
 		PG.lit(severitySortRank(null)),
 	)
 
+/** Callers forward request fields, so an undefined filter is no filter. */
 export interface IssueListFilters {
-	readonly workflowState?: WorkflowState
-	readonly severity?: IssueSeverity | "unset"
-	readonly kind?: IssueKind
-	readonly service?: string
+	readonly workflowState?: WorkflowState | undefined
+	readonly severity?: IssueSeverity | "unset" | undefined
+	readonly kind?: IssueKind | undefined
+	readonly service?: string | undefined
 	/** Exact exception type or display label. */
-	readonly exceptionType?: string
+	readonly exceptionType?: string | undefined
 	/** Case-insensitive substring of the type, message, label or service. */
-	readonly search?: string
+	readonly search?: string | undefined
 	/** Restrict to these fingerprint hashes (volume-ranked lists ask for an
 	 *  explicit set). An empty array matches nothing, as it should. */
-	readonly fingerprintHashes?: ReadonlyArray<string>
+	readonly fingerprintHashes?: ReadonlyArray<string> | undefined
 	/** Only issues whose fingerprint the warehouse observed in this
 	 * deployment environment (within startTime/endTime, defaulting to the
 	 * trailing 30d). Costs one warehouse round-trip; excludes alert-kind
 	 * issues (synthetic fingerprints carry no environment). */
-	readonly deploymentEnv?: string
-	readonly assignedActorId?: ActorId
-	readonly includeArchived?: boolean
-	readonly startTime?: string
-	readonly endTime?: string
+	readonly deploymentEnv?: string | undefined
+	readonly assignedActorId?: ActorId | undefined
+	readonly includeArchived?: boolean | undefined
+	readonly startTime?: string | undefined
+	readonly endTime?: string | undefined
 	/** First seen or last regressed at or after this instant. */
-	readonly introducedAfter?: string
-	readonly actionable?: boolean
+	readonly introducedAfter?: string | undefined
+	readonly actionable?: boolean | undefined
 	/** `open` = the actionable states; `closed` = verifying and the closed exits. */
-	readonly stateGroup?: "open" | "closed"
+	readonly stateGroup?: "open" | "closed" | undefined
 }
 
 export interface ErrorIssueReadModelsPublicApi {
@@ -377,7 +378,7 @@ const make: Effect.Effect<
 				: scanEndMs - ENV_FINGERPRINT_DEFAULT_WINDOW_MS
 			const compiled = CH.compile(
 				CH.errorFingerprintsQuery({
-					services: opts.service ? [opts.service] : undefined,
+					...(opts.service ? { services: [opts.service] } : undefined),
 					deploymentEnvs: [deploymentEnv],
 					// One extra row tells a full set from a truncated one.
 					limit: ENV_FINGERPRINT_LIMIT + 1,

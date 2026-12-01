@@ -80,7 +80,7 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 					service: params.service,
 					before: { startTime: windows.previous.st, endTime: windows.previous.et },
 					after: { startTime: windows.current.st, endTime: windows.current.et },
-					environment,
+					...(environment === undefined ? undefined : { environment }),
 					limit: params.limit,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))

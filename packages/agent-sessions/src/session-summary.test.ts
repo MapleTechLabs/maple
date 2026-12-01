@@ -257,7 +257,7 @@ describe("buildSessionSummary — tokens and models", () => {
 				durationMs: SECOND,
 				genAi: {
 					requestModel: "openai/gpt-4o-mini",
-					responseModel,
+					...(responseModel === undefined ? undefined : { responseModel }),
 					mapleInputTokens: 10,
 					mapleOutputTokens: 1,
 				},

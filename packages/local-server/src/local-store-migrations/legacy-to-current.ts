@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 import { createHash } from "node:crypto"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
 import { decodeJsonEachRow, decodeJsonObjectRows } from "../chdb-rows"
 import { LEGACY_LOCAL_SCHEMA } from "../schema-identity"
 import { localSchemaIdentity, localSchemaSnapshot } from "../local-schema-history"
@@ -676,9 +676,8 @@ const copyTable = async (
 			duplicateGroupExhausted: pending.lastKeyExhausted,
 		}
 		current = {
-			...current,
+			...Struct.omit(current, ["pendingBatch"]),
 			copied: { ...current.copied, [table.name]: progress },
-			pendingBatch: undefined,
 		}
 		await context.saveStep({ progress: current })
 	}
@@ -698,7 +697,7 @@ const recoverPendingBatch = async (
 	const current = await inventory(context, "target", table, columns, context.cutoffAt)
 	const previous = copyProgressFor(progress, table.name)
 	const targetRows = Number(current.rowCount)
-	if (targetRows === previous.rows) return { ...progress, pendingBatch: undefined }
+	if (targetRows === previous.rows) return Struct.omit(progress, ["pendingBatch"])
 	if (targetRows === previous.rows + pending.rowCount) {
 		const columnList = Arr.join(
 			Arr.map(columns, (column) => identifier(column.name)),
@@ -744,7 +743,7 @@ const recoverPendingBatch = async (
 		if (batchSignature(table.name, payload) !== pending.signature)
 			throw new Error("pending migration batch signature does not match target rows; refusing to guess")
 		return {
-			...progress,
+			...Struct.omit(progress, ["pendingBatch"]),
 			copied: {
 				...progress.copied,
 				[table.name]: {
@@ -757,7 +756,6 @@ const recoverPendingBatch = async (
 					duplicateGroupExhausted: pending.lastKeyExhausted,
 				},
 			},
-			pendingBatch: undefined,
 		}
 	}
 	throw new Error("pending migration batch has ambiguous target state; refusing to guess or duplicate rows")
@@ -969,7 +967,7 @@ const legacyRecover = async (
 	context: MigrationModuleContext,
 	state: LegacyModuleState | undefined,
 	progressValue: RawReplayProgress | undefined,
-): Promise<{ readonly state?: LegacyModuleState; readonly progress?: RawReplayProgress }> => ({
+): Promise<{ readonly state: LegacyModuleState | undefined; readonly progress: RawReplayProgress }> => ({
 	state,
 	progress: await recoverPendingBatch(context, asProgress(progressValue)),
 })

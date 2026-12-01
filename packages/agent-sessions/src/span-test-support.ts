@@ -15,22 +15,23 @@ export const T0 = Date.UTC(2026, 7, 19, 10, 0, 0)
 
 const at = (offsetMs: number): string => formatWarehouseDateTimeMs(T0 + offsetMs)
 
+/** Builder input: a field left undefined takes the default below, as tests pass maybe-values through. */
 interface SpanInput {
 	readonly spanId: string
-	readonly parentSpanId?: string
-	readonly traceId?: string
+	readonly parentSpanId?: string | undefined
+	readonly traceId?: string | undefined
 	/** Milliseconds after `T0`. */
 	readonly startMs: number
 	readonly durationMs: number
-	readonly spanName?: string
-	readonly spanKind?: string
-	readonly serviceName?: string
-	readonly statusCode?: string
-	readonly statusMessage?: string
-	readonly isAiSpan?: boolean
-	readonly vendorId?: string
-	readonly sessionId?: string
-	readonly genAi?: AiSessionGenAiValues
+	readonly spanName?: string | undefined
+	readonly spanKind?: string | undefined
+	readonly serviceName?: string | undefined
+	readonly statusCode?: string | undefined
+	readonly statusMessage?: string | undefined
+	readonly isAiSpan?: boolean | undefined
+	readonly vendorId?: string | undefined
+	readonly sessionId?: string | undefined
+	readonly genAi?: AiSessionGenAiValues | undefined
 }
 
 export function makeSpan(input: SpanInput): AiSessionSpan {
@@ -48,8 +49,8 @@ export function makeSpan(input: SpanInput): AiSessionSpan {
 		// The server derives this rather than accepting it, so the default follows
 		// the same evidence: a vendor stamp or decoded gen_ai attributes.
 		isAiSpan: input.isAiSpan ?? (input.vendorId !== undefined || input.genAi !== undefined),
-		vendorId: input.vendorId,
-		sessionId: input.sessionId,
+		...(input.vendorId === undefined ? undefined : { vendorId: input.vendorId }),
+		...(input.sessionId === undefined ? undefined : { sessionId: input.sessionId }),
 		genAi: input.genAi ?? {},
 	}
 }
@@ -71,14 +72,14 @@ export function llmSpan({
 	ttftSeconds,
 	...input
 }: SpanInput & {
-	readonly model?: string
-	readonly ttftSeconds?: number
+	readonly model?: string | undefined
+	readonly ttftSeconds?: number | undefined
 }): AiSessionSpan {
 	return stamped(input, "chat", {
 		operationName: "chat",
 		mapleLlmCall: 1,
-		responseModel: model,
-		responseTimeToFirstChunk: ttftSeconds,
+		...(model === undefined ? undefined : { responseModel: model }),
+		...(ttftSeconds === undefined ? undefined : { responseTimeToFirstChunk: ttftSeconds }),
 		...input.genAi,
 	})
 }

@@ -866,7 +866,8 @@ interface ToolRecord {
 	readonly id: string
 	readonly name: string
 	readonly input: unknown
-	output?: string
+	/** Undefined when the tool's output could not be rendered. */
+	output?: string | undefined
 	isError?: boolean
 }
 
@@ -999,6 +1000,7 @@ export const reviewLocally = async (
 	const model =
 		injected.model ??
 		resolveReviewModel(settings, { surface: "chat", orgId, sessionId, turnId: messageId })
+	const rules = readRules(clone.dir, pr.base.sha)
 	const kickoff = buildReviewKickoff({
 		repository,
 		number: args.number,
@@ -1012,7 +1014,7 @@ export const reviewLocally = async (
 		fork:
 			pr.head.repo !== null && Str.toLowerCase(pr.head.repo.full_name) !== Str.toLowerCase(repository),
 		body: pr.body,
-		rules: readRules(clone.dir, pr.base.sha),
+		...(rules === undefined ? undefined : { rules }),
 		// A local run posts nothing, so it reads what a private repository's review reads.
 		isPrivate: true,
 		mapleTools: true,
@@ -1025,7 +1027,7 @@ export const reviewLocally = async (
 		dir: clone.dir,
 		headSha: pr.head.sha,
 		allowExec: args.allowExec,
-		historical: args.historical,
+		...(args.historical === undefined ? undefined : { historical: args.historical }),
 	})
 
 	const tools: Array<ToolRecord> = []

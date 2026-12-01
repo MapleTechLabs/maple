@@ -70,7 +70,7 @@ const sessionSpan = (
 		parentSpanId: spanId === "1111111111111111" ? "" : "1111111111111111",
 		timestamp,
 		durationMs: 900,
-		statusCode: opts.statusCode,
+		...(opts.statusCode === undefined ? undefined : { statusCode: opts.statusCode }),
 		attributes: {
 			"maple_ai.session.id": opts.sessionId ?? SESSION_ID,
 			"maple_ai.vendor.id": "eve",

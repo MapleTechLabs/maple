@@ -390,15 +390,16 @@ export const ensureStoreMarkerDurable = async (
 		return updated
 	}
 
+	const storeId = options.storeId ?? existing?.storeId
 	const created = makeStoreMarker(maple, now, identity.fingerprint, {
 		...identity,
 		schemaVersion: identity.version,
 		schemaDigest: identity.digest,
 		createdAt: existing?.createdAt !== undefined ? existing.createdAt : now,
-		createdByMaple: existing?.maple,
-		storeId: options.storeId ?? existing?.storeId,
-		activation: options.activation,
-		lastMigration: options.lastMigration,
+		...(existing?.maple === undefined ? undefined : { createdByMaple: existing.maple }),
+		...(storeId === undefined ? undefined : { storeId }),
+		...(options.activation === undefined ? undefined : { activation: options.activation }),
+		...(options.lastMigration === undefined ? undefined : { lastMigration: options.lastMigration }),
 	})
 	await durableWrite(storeMarkerPath(dataDir), `${encodeJsonPretty(created)}\n`)
 	return created

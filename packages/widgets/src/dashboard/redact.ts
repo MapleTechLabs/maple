@@ -16,7 +16,7 @@
  * denylist would leak every future field by default, which is exactly the wrong
  * direction for a payload served without a session.
  */
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
 
 import {
 	dataSourceEndpoint,
@@ -262,7 +262,7 @@ export function redactForShare(
 			// The tile is lifted out of whatever section held it: a one-widget page
 			// has no grid to place it in, and carrying the section tree would leak
 			// the names of tabs the viewer cannot see.
-			widgets: [redactWidget({ ...widget, sectionId: undefined, tabId: undefined })],
+			widgets: [redactWidget(Struct.omit(widget, ["sectionId", "tabId"]))],
 		}
 		if (document.description !== undefined) {
 			redacted = { ...redacted, description: document.description }

@@ -155,10 +155,10 @@ const calledHost = ($: TraceColumns) =>
 		$.SpanAttributes.get("http.host"),
 	)
 
-/** Narrows the functions series: to one route, and to the invocations that called one host. */
+/** Narrows the functions series: to one route, and to the invocations that called one host. Undefined is unnarrowed. */
 export interface VercelFunctionFilters {
-	readonly route?: string
-	readonly host?: string
+	readonly route?: string | undefined
+	readonly host?: string | undefined
 }
 
 /**

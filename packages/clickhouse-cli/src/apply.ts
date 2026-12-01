@@ -317,7 +317,9 @@ export async function pendingSchemaFeatures(
 			id: feature.id,
 			description: feature.description,
 			state: "pending",
-			reason: satisfied ? "sorting key already satisfies this feature; bookkeeping only" : undefined,
+			...(satisfied
+				? { reason: "sorting key already satisfies this feature; bookkeeping only" }
+				: undefined),
 			statements: satisfied ? [] : feature.statements,
 		})
 	}

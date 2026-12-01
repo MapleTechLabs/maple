@@ -129,7 +129,10 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 				const argv = [...commandArgv(command, options?.timeout)]
 				const [elapsed, output] = yield* Effect.timed(
 					attempt(`run ${argv[0]}`, async () => {
-						const process = await container.exec(argv, { env: EXEC_ENV, cwd: options?.cwd })
+						const process = await container.exec(argv, {
+							env: EXEC_ENV,
+							...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
+						})
 						return process.output()
 					}),
 				)

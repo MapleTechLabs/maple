@@ -47,7 +47,9 @@ export const chatDeliveryFailure = (error: ChatOutboundError): AlertDeliveryFail
 		cause: error,
 		...(error.status === undefined ? undefined : { providerStatus: error.status }),
 	}
-	switch (error.reason) {
+	// A plain union, so `case undefined` closes the switch: an absent optional key is not narrowed by it.
+	const reason: ChatOutboundError["reason"] | undefined = error.reason
+	switch (reason) {
 		case "auth":
 			return new AlertDeliveryAuthError(fields)
 		case "not_found":

@@ -34,7 +34,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 
 			const services = yield* listServices({
 				timeRange: { startTime: st, endTime: et },
-				environment: params.environment,
+				...(params.environment === undefined ? undefined : { environment: params.environment }),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.mapError(toMcpQueryError("service_overview")),

@@ -46,9 +46,7 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 			"list_data_sources with `data_source` and `entries` first for entry and field names. For Maple's own traces, logs and metrics use " +
 			"run_sql or query_data instead.",
 		parameters: Schema.Struct({
-			data_source: P.text(
-				"Data source name (from list_data_sources), e.g. shop-prod",
-			),
+			data_source: P.text("Data source name (from list_data_sources), e.g. shop-prod"),
 			sql: P.optionalText("One read-only SELECT, for database data sources"),
 			resource: P.optionalJson(
 				ResourceQueryInput,

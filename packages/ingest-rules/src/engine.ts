@@ -30,23 +30,26 @@ export interface RuleEvent {
 	readonly attributes: AttrMap
 }
 
-/** One span, log record or metric data point, with its resource. */
+/**
+ * One span, log record or metric data point, with its resource. Optional fields may be
+ * undefined: they are copied from telemetry where any of them can be absent, and read as absent.
+ */
 export interface RuleRecord {
 	readonly signal: IngestRuleSignal
 	readonly resource: AttrMap
 	readonly attributes: AttrMap
-	readonly name?: string
-	readonly body?: AttrValue
-	readonly severityNumber?: number
-	readonly severityText?: string
-	readonly traceId?: string
-	readonly spanKind?: string
-	readonly spanStatus?: string
+	readonly name?: string | undefined
+	readonly body?: AttrValue | undefined
+	readonly severityNumber?: number | undefined
+	readonly severityText?: string | undefined
+	readonly traceId?: string | undefined
+	readonly spanKind?: string | undefined
+	readonly spanStatus?: string | undefined
 	/** Span status message; scanned under the `attributes` scope. */
-	readonly statusMessage?: string
-	readonly events?: ReadonlyArray<RuleEvent>
+	readonly statusMessage?: string | undefined
+	readonly events?: ReadonlyArray<RuleEvent> | undefined
 	/** Log timestamp; parse rules can set it. */
-	readonly timeUnixNano?: bigint
+	readonly timeUnixNano?: bigint | undefined
 }
 
 interface CompiledCondition {

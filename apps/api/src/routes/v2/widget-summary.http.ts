@@ -103,7 +103,7 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 					// — their synthetic fingerprints carry no environment. Both are
 					// documented on `listIssues` and both are the right trade here: a
 					// widget filtered to staging must not count production's issues.
-					deploymentEnv,
+					...(deploymentEnv === undefined ? undefined : { deploymentEnv }),
 					startTime: DateTime.formatIso(DateTime.makeUnsafe(issuesStartMs)),
 					endTime: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 					limit: WIDGET_SUMMARY_ISSUE_LIMIT,
@@ -113,7 +113,12 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 				// Timestamp is a plain `DateTime` and rejects a fractional literal.
 				const catalog = telemetry.serviceCatalog(
 					tenant,
-					{ limit: WIDGET_SUMMARY_SERVICE_LIMIT, deploymentEnvironment: deploymentEnv },
+					{
+						limit: WIDGET_SUMMARY_SERVICE_LIMIT,
+						...(deploymentEnv === undefined
+							? undefined
+							: { deploymentEnvironment: deploymentEnv }),
+					},
 					{
 						startTime: formatWarehouseDateTime(throughputStartMs),
 						endTime: formatWarehouseDateTime(nowMs),
