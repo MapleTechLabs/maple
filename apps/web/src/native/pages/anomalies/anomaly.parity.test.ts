@@ -1,16 +1,14 @@
-// Baselines: the Foldkit anomaly page's HTML per state, written while it still renders.
-import { OrgId } from "@maple/domain"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each state's HTML is held to the baseline the Foldkit anomaly page drew before it was removed
+// (`__parity__/<state>.html`, written while both pages rendered the same markup).
 import { AnomalyIncidentNotFoundError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Result, Schema } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import type { PageContext } from "../../../page/contract"
-import { Message } from "../../../page/anomalies/detail/message"
-import type { Model } from "../../../page/anomalies/detail/model"
-import { init, update } from "../../../page/anomalies/detail/update"
-import { view } from "../../../page/anomalies/detail/view"
+import type { ENTRY_MODEL } from "./AnomalyPage"
 import {
 	ANOMALY_ID,
 	ANOMALY_NOW,
@@ -22,14 +20,7 @@ import {
 	LINKED_ISSUE,
 	RESOLVED,
 } from "./fixture-wire"
-
-const ORG = "org_parity"
-const contextOf = (aiCardGate?: "trial"): PageContext => ({
-	orgId: Schema.decodeSync(OrgId)(ORG),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-	...(aiCardGate === undefined ? {} : { aiCardGate }),
-})
+import { type AnomalyAnswers, anomalyFixtureLayer, anomalyFixtureProps, seededAnomalyPage } from "./fixtures"
 
 const COLORS = {
 	"--destructive": "#e5484d",
@@ -45,117 +36,100 @@ const notFound = toLoadFailure(
 	new AnomalyIncidentNotFoundError({ message: "Anomaly incident not found", incidentId: ANOMALY_ID }),
 )
 
-type Step = (model: Model) => Message | null
+type Seed = Partial<typeof ENTRY_MODEL>
 
-const steps = {
-	clock:
-		(nowMs = ANOMALY_NOW): Step =>
-		() =>
-			Message.ReadClock({ nowMs }),
-	grants:
-		(grants: ReadonlyArray<Policy.Permission>): Step =>
-		() =>
-			Message.CompletedFetchSession({ orgId: ORG, grants }),
-	incident:
-		(result: Result.Result<ReturnType<typeof anomalyIncident>, typeof failure>): Step =>
-		(model) =>
-			Message.CompletedFetchIncident({ key: model.incident.key ?? "", result }),
-	series:
-		(empty = false): Step =>
-		(model) =>
-			Message.CompletedFetchTimeseries({
-				key: model.timeseries.key ?? "",
-				result: Result.succeed(anomalyTimeseries(empty)),
-			}),
-	seriesFailed: (): Step => (model) =>
-		Message.CompletedFetchTimeseries({ key: model.timeseries.key ?? "", result: Result.fail(failure) }),
-	chartEnv: (): ReadonlyArray<Step> => [
-		() => Message.CompletedLoadChartRuntime(),
-		() => Message.ResolvedThemeColors({ colors: COLORS }),
-	],
-	linked:
-		(result: Result.Result<ReturnType<typeof errorIssue>, typeof failure>): Step =>
-		(model) =>
-			Message.CompletedFetchLinkedIssue({ key: model.linkedIssue.key ?? "", result }),
-	send:
-		(message: Message): Step =>
-		() =>
-			message,
-	linkIssues:
-		(issues: ReadonlyArray<ReturnType<typeof errorIssue>>): Step =>
-		(model) =>
-			Message.CompletedFetchLinkIssues({
-				key: model.linkIssues.key ?? "",
-				result: Result.succeed(issues),
-			}),
+/** The clock read, and the chart library and theme colours in, as they are once the page has mounted. */
+const MOUNTED: Seed = {
+	nowMs: ANOMALY_NOW,
+	chartRuntime: { _tag: "Ready" },
+	themeColors: COLORS,
 }
 
-const modelOf = (context: PageContext, list: ReadonlyArray<Step>): Model =>
-	Arr.reduce(list, init({ _tag: "Anomaly", incidentId: ANOMALY_ID }, context).model, (model, step) => {
-		const message = step(model)
-		return message === null ? model : update(model, message, context).model
-	})
+type State = Readonly<{
+	answers: AnomalyAnswers
+	seed?: Seed
+	analyst?: boolean
+	aiCardGate?: "trial"
+}>
 
-const ok = (overrides: Readonly<Record<string, unknown>> = {}) =>
-	steps.incident(Result.succeed(anomalyIncident(overrides)))
-
-/** An incident with its series and the chart's runtime and colours in. */
-const loaded = (overrides: Readonly<Record<string, unknown>> = {}): ReadonlyArray<Step> => [
-	steps.clock(),
-	ok(overrides),
-	steps.series(),
-	...steps.chartEnv(),
-]
+const loaded = (overrides: Readonly<Record<string, unknown>> = {}): AnomalyAnswers => ({
+	incident: Effect.succeed(anomalyIncident(overrides)),
+	timeseries: Effect.succeed(anomalyTimeseries()),
+})
 
 const LINKED = { error_issue_id: LINKED_ISSUE }
+const ANALYST = Policy.grantsOf(["org:analyst"])
+const linkDialog = (issues: AnomalyAnswers["linkIssues"], allServices = false): State => ({
+	answers: { ...loaded(), linkIssues: issues },
+	seed: { ...MOUNTED, linkOpen: true, linkOpening: 1, linkAllServices: allServices },
+})
 
-/** Each state: its name, the steps from entry, and the AI card gate. */
-export const ANOMALY_STATES: ReadonlyArray<readonly [string, ReadonlyArray<Step>, "trial"?]> = [
-	["loading", [steps.clock()]],
-	["failed", [steps.clock(), steps.incident(Result.fail(failure))]],
-	["not-found", [steps.clock(), steps.incident(Result.fail(notFound))]],
-	["open", loaded()],
-	["series-loading", [steps.clock(), ok()]],
-	["series-failed", [steps.clock(), ok(), steps.seriesFailed(), ...steps.chartEnv()]],
-	["series-empty", [steps.clock(), ok(), steps.series(true), ...steps.chartEnv()]],
-	["stale", [steps.clock(ANOMALY_NOW + 30 * 86_400_000), ...Arr.drop(loaded(), 1)]],
-	["resolved", loaded(RESOLVED)],
-	["analyst", [steps.grants(Policy.grantsOf(["org:analyst"])), ...loaded()]],
-	["analyst-linked", [steps.grants(Policy.grantsOf(["org:analyst"])), ...loaded(LINKED)]],
-	["ai-card-trial", loaded(), "trial"],
-	["linked-loading", loaded(LINKED)],
-	["linked-failed", [...loaded(LINKED), steps.linked(Result.fail(failure))]],
+const STATES: ReadonlyArray<readonly [string, State]> = [
+	["loading", { answers: { incident: null }, seed: { nowMs: ANOMALY_NOW } }],
+	["failed", { answers: { incident: Effect.fail(failure) }, seed: MOUNTED }],
+	["not-found", { answers: { incident: Effect.fail(notFound) }, seed: MOUNTED }],
+	["open", { answers: loaded(), seed: MOUNTED }],
+	// Before the series answers, the chart's theme and runtime are not in yet either.
+	[
+		"series-loading",
+		{ answers: { incident: Effect.succeed(anomalyIncident()) }, seed: { nowMs: ANOMALY_NOW } },
+	],
+	[
+		"series-failed",
+		{
+			answers: { incident: Effect.succeed(anomalyIncident()), timeseries: Effect.fail(failure) },
+			seed: MOUNTED,
+		},
+	],
+	[
+		"series-empty",
+		{
+			answers: {
+				incident: Effect.succeed(anomalyIncident()),
+				timeseries: Effect.succeed(anomalyTimeseries(true)),
+			},
+			seed: MOUNTED,
+		},
+	],
+	["stale", { answers: loaded(), seed: { ...MOUNTED, nowMs: ANOMALY_NOW + 30 * 86_400_000 } }],
+	["resolved", { answers: loaded(RESOLVED), seed: MOUNTED }],
+	["analyst", { answers: { ...loaded(), grants: ANALYST }, seed: MOUNTED, analyst: true }],
+	["analyst-linked", { answers: { ...loaded(LINKED), grants: ANALYST }, seed: MOUNTED, analyst: true }],
+	["ai-card-trial", { answers: loaded(), seed: MOUNTED, aiCardGate: "trial" }],
+	["linked-loading", { answers: loaded(LINKED), seed: MOUNTED }],
+	["linked-failed", { answers: { ...loaded(LINKED), linkedIssue: Effect.fail(failure) }, seed: MOUNTED }],
 	[
 		"linked-loaded",
-		[
-			...loaded(LINKED),
-			steps.linked(
-				Result.succeed(
+		{
+			answers: {
+				...loaded(LINKED),
+				linkedIssue: Effect.succeed(
 					errorIssue(LINKED_ISSUE, "CheckoutError", { message: "card declined", claimed: true }),
 				),
-			),
-		],
+			},
+			seed: MOUNTED,
+		},
 	],
-	["error-spike", loaded(ERROR_SPIKE)],
-	["resolve-dialog", [...loaded(), steps.send(Message.ClickedResolve())]],
-	["link-dialog-loading", [...loaded(), steps.send(Message.ClickedLinkIssue())]],
-	["link-dialog", [...loaded(), steps.send(Message.ClickedLinkIssue()), steps.linkIssues(LINK_ISSUES)]],
-	["link-dialog-empty", [...loaded(), steps.send(Message.ClickedLinkIssue()), steps.linkIssues([])]],
-	[
-		"link-dialog-all",
-		[
-			...loaded(),
-			steps.send(Message.ClickedLinkIssue()),
-			steps.send(Message.ToggledLinkScope()),
-			steps.linkIssues(LINK_ISSUES),
-		],
-	],
+	["error-spike", { answers: loaded(ERROR_SPIKE), seed: MOUNTED }],
+	// The dialog baselines dropped `data-starting-style`: the Foldkit page drew its dialog mid-entry,
+	// while a seeded Model mounts it open (`defaultOpen`, no entry transition). Same open dialog.
+	["resolve-dialog", { answers: loaded(), seed: { ...MOUNTED, resolveOpen: true } }],
+	["link-dialog-loading", linkDialog(null)],
+	["link-dialog", linkDialog(Effect.succeed(LINK_ISSUES))],
+	["link-dialog-empty", linkDialog(Effect.succeed([]))],
+	["link-dialog-all", linkDialog(Effect.succeed(LINK_ISSUES), true)],
 ]
 
-describe("anomaly page baselines", () => {
-	it.each(ANOMALY_STATES)("draws %s", async (name, list, gate) => {
-		const context = contextOf(gate)
-		const html = await foldkitHtml<Message>((h) => view(modelOf(context, list), { context }, h))
+describe("anomaly page parity", () => {
+	it.each(STATES)("draws %s", async (name, state) => {
+		const html = await componentHtml(
+			seededAnomalyPage(state.seed ?? {}),
+			anomalyFixtureProps("org_parity", {
+				requiresSession: state.analyst ?? false,
+				aiCardGate: state.aiCardGate,
+			}),
+			anomalyFixtureLayer(state.answers),
+		)
 		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })

@@ -43,7 +43,7 @@ const BASE = {
 
 /** The open p95 latency anomaly on payment-svc, with `overrides` on its wire fields. */
 export const anomalyIncident = (overrides: Readonly<Record<string, unknown>> = {}): V2AnomalyIncident =>
-	Schema.decodeSync(V2AnomalyIncident)({ ...BASE, ...overrides })
+	Schema.decodeUnknownSync(V2AnomalyIncident)({ ...BASE, ...overrides })
 
 /** The incident resolved by the detector an hour after it opened. */
 export const RESOLVED = {

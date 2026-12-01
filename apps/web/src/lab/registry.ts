@@ -406,6 +406,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/anomaly",
+		title: "Anomaly",
+		description:
+			"The anomaly page (Effect UI) inside the real shell, one state at a time (`?item=`): open, linked, an error spike, resolved, stale, both dialogs, loading, failed and not found, over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/recommendation",
 		title: "Recommendation",
 		description:
