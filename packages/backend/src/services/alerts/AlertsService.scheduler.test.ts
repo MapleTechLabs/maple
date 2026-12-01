@@ -61,7 +61,7 @@ import {
 	alertServices,
 	emptyWarehouseRows,
 } from "./alerts-service-test-support"
-import { aroundWarehouseQueries, stubCompiledQuery } from "./alerts-warehouse-test-support"
+import { aroundWarehouseQueries, decodeIngestedRow, stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 
@@ -1317,7 +1317,7 @@ describe("AlertsService post-evaluation writes", () => {
 			),
 			ingest: (_tenant, _datasource, rows) =>
 				Effect.sync(() => {
-					ingested.push(...(rows as Array<Record<string, unknown>>))
+					ingested.push(...Arr.map(rows, (row) => decodeIngestedRow(row)))
 				}),
 		}
 

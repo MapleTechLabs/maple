@@ -35,6 +35,8 @@ import {
 	okFetch,
 	alertServices,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries, decodeIngestedRow, stubWarehouseRows } from "./alerts-warehouse-test-support"
+import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 
@@ -57,36 +59,14 @@ describe("AlertsService evaluation error persistence", () => {
 							}),
 					)
 				: Effect.succeed(state.rows)
-		return {
-			query: () => Effect.die(new Error("Unexpected pipe query")),
-			sqlQuery: sqlQueryStub,
+		return makeWarehouseServiceStub({
 			rawSqlQuery: sqlQueryStub,
-			compiledQuery: (_tenant, compiled) =>
-				sqlQueryStub().pipe(
-					Effect.flatMap((rows) => compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)),
-				),
-			compiledQueryWithCapabilities: (_tenant, compile) =>
-				sqlQueryStub().pipe(
-					Effect.flatMap((rows) =>
-						Effect.runSync(compile(baselineWarehouseCapabilities()))
-							.decodeRows(rows)
-							.pipe(Effect.orDie),
-					),
-				),
-			compiledQueryFirst: (_tenant, compiled) =>
-				sqlQueryStub().pipe(
-					Effect.flatMap((rows) =>
-						compiledQueryOf(compiled).decodeFirstRow(rows).pipe(Effect.orDie),
-					),
-				),
+			...stubWarehouseRows(sqlQueryStub),
 			ingest: (_tenant, _datasource, rows) =>
 				Effect.sync(() => {
-					state.ingested.push(...(rows as Array<Record<string, unknown>>))
+					state.ingested.push(...Arr.map(rows, (row) => decodeIngestedRow(row)))
 				}),
-			asExecutor: () => {
-				throw new Error("asExecutor is not supported by this test stub")
-			},
-		}
+		})
 	}
 
 	it.effect("retries a failed long-window rule on the next tick, then settles onto its interval", () => {
@@ -324,14 +304,7 @@ describe("AlertsService evaluation error persistence", () => {
 				warehouseQueries += 1
 				return effect
 			})
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (...args) => counted(base.sqlQuery(...args)),
-			rawSqlQuery: (...args) => counted(base.rawSqlQuery(...args)),
-			compiledQuery: (...args) => counted(base.compiledQuery(...args)),
-			compiledQueryWithCapabilities: (...args) => counted(base.compiledQueryWithCapabilities(...args)),
-			compiledQueryFirst: (...args) => counted(base.compiledQueryFirst(...args)),
-		}
+		const stub = aroundWarehouseQueries(base, (_call, effect) => counted(effect))
 		const ruleCount = 8
 
 		return Effect.gen(function* () {

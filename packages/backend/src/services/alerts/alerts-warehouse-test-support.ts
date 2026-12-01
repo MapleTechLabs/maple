@@ -1,5 +1,5 @@
 // Typed stand-ins for the warehouse's overloaded query methods, shared by the alert suites.
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import {
@@ -28,14 +28,15 @@ const compiledSqlOf = <T, Routing extends string | undefined>(
 			? compiled.sql
 			: Effect.runSync(Effect.orDie(compiled)).sql
 
+/** Answers a stubbed query's rows from its options, tenant and (read on demand) SQL. */
+export type StubRows = (
+	options: SqlQueryOptions | undefined,
+	tenant: ExecutionTenant,
+	sql: () => string,
+) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, WarehouseCompiledQueryError>
+
 /** A `compiledQuery` stand-in over both overloads that decodes the rows `rowsFor` answers. */
-export const stubCompiledQuery = (
-	rowsFor: (
-		options: SqlQueryOptions | undefined,
-		tenant: ExecutionTenant,
-		sql: () => string,
-	) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, WarehouseCompiledQueryError>,
-): WarehouseQueryServiceApi["compiledQuery"] => {
+export const stubCompiledQuery = (rowsFor: StubRows): WarehouseQueryServiceApi["compiledQuery"] => {
 	function compiledQuery<T, Routing extends string | undefined>(
 		tenant: ExecutionTenant,
 		compiled: CompiledQueryInput<T, Routing>,
@@ -57,6 +58,24 @@ export const stubCompiledQuery = (
 	}
 	return compiledQuery
 }
+
+/** Every compiled-query method answering from `rowsFor`, each decoding as its real counterpart. */
+export const stubWarehouseRows = (
+	rowsFor: StubRows,
+): Pick<
+	WarehouseQueryServiceApi,
+	"compiledQuery" | "compiledQueryWithCapabilities" | "compiledQueryFirst"
+> => ({
+	compiledQuery: stubCompiledQuery(rowsFor),
+	compiledQueryWithCapabilities: (tenant, compile, options) =>
+		rowsFor(options, tenant, () => compiledSqlOf(compile)).pipe(
+			Effect.flatMap((rows) => resolveStubCompiled(compile).decodeRows(rows).pipe(Effect.orDie)),
+		),
+	compiledQueryFirst: (tenant, compiled, options) =>
+		rowsFor(options, tenant, () => compiledSqlOf(compiled)).pipe(
+			Effect.flatMap((rows) => resolveStubCompiled(compiled).decodeFirstRow(rows).pipe(Effect.orDie)),
+		),
+})
 
 /** A query a wrapped warehouse is about to run: its tenant, and its SQL read on demand. */
 export interface WarehouseQueryCall {
@@ -107,3 +126,6 @@ export const aroundWarehouseQueries = (
 			),
 	}
 }
+
+/** An ingested row as the plain record the warehouse stores. */
+export const decodeIngestedRow = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
