@@ -5,7 +5,7 @@ import { subscriptions } from "./subscription"
 import { init, routeChanged, update } from "./update"
 import { view } from "./view"
 
-/** `/security/cloud` and its finding detail, in the Security frame, for an org in the `cloudSecurity` rollout. */
+/** `/security/cloud` and its finding detail, in the Security frame. */
 export const page = definePage(
 	"SecurityCloud",
 	{ Model, Message },

@@ -14,27 +14,27 @@ import {
 	type CloudFindingsListRequest,
 	type CloudFindingsListResponse,
 	type CloudSecurityConnectionModule,
-	CloudSecurityDisabledError,
 	type CloudSecurityOverviewResponse,
 	CloudSecurityPersistenceError,
 	type IntegrationsPersistenceError,
 	type TenantContext,
 } from "@maple/domain/http"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
-import type { OrgId } from "@maple/primitives"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
 
 import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
 import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import {
+	WarehouseQueryService,
+	type WarehouseQueryServiceApi,
+} from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { CloudSecurityStore } from "./CloudSecurityStore"
 
 const isFindingSource = Schema.is(CloudFindingSource)
 
 // The Security hub's Cloud tab: the store's findings, each matched to the services whose telemetry
-// carried its resource, behind the `cloudSecurity` rollout.
+// carried its resource.
 
 const DEFAULT_PAGE_LIMIT = 50
 /** How far back the telemetry match looks. */
@@ -50,7 +50,7 @@ export interface ResourceServiceMatch {
 
 const NO_MATCHES: ReadonlyArray<ResourceServiceMatch> = []
 
-interface FindingResource {
+export interface FindingResource {
 	readonly resourceId: string
 	readonly resourceType: string
 	readonly accountId: string
@@ -77,6 +77,53 @@ export const affectedServicesOf = (
 		Order.mapInput(Order.flip(Order.Number), (entry: CloudFindingAffectedService) => entry.requests),
 	)
 }
+
+/** The services carrying each resource; none, flagged unmatched, when the warehouse fails. */
+export const matchCloudTelemetry = Effect.fn("CloudSecurityReadService.matchTelemetry")(function* (
+	warehouse: WarehouseQueryServiceApi,
+	tenant: TenantContext,
+	resources: ReadonlyArray<FindingResource>,
+) {
+	const all: ReadonlyArray<CloudResourceCandidate> = Arr.flatMap(resources, cloudResourceCandidates)
+	// The query groups by attribute, scope and value: dedupe on all three, as its match tag names them.
+	const ids = Arr.dedupeWith(all, (a, b) => cloudResourceMatchTag(a) === cloudResourceMatchTag(b))
+	if (!Arr.isReadonlyArrayNonEmpty(ids)) {
+		return { matches: NO_MATCHES, matched: true }
+	}
+	const now = yield* Clock.currentTimeMillis
+	const rows = yield* warehouse
+		.compiledQuery(
+			tenant,
+			CH.compile(
+				CH.cloudResourceServicesQuery({ candidates: ids }),
+				{
+					orgId: tenant.orgId,
+					startTime: formatWarehouseDateTime(now - TELEMETRY_MATCH_WINDOW_MS),
+					endTime: formatWarehouseDateTime(now),
+				},
+				{ rowSchema: CH.cloudResourceServicesRowSchema },
+			),
+			{ profile: "list", context: "cloudResourceServices" },
+		)
+		.pipe(
+			// The list still loads without it; the log says why it says "not checked".
+			Effect.tapError((error) =>
+				Effect.logWarning("Cloud findings telemetry match failed").pipe(
+					Effect.annotateLogs({ error: error.message, candidates: ids.length }),
+				),
+			),
+			Effect.option,
+		)
+	yield* Effect.annotateCurrentSpan("maple.cloud_security.telemetry_matched", Option.isSome(rows))
+	return Option.match(rows, {
+		onNone: () => ({ matches: NO_MATCHES, matched: false }),
+		// Past the cap some resource may have lost its services: show what came, flagged unmatched.
+		onSome: (matches): { matches: ReadonlyArray<ResourceServiceMatch>; matched: boolean } => ({
+			matches: Arr.take(matches, CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS),
+			matched: matches.length <= CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS,
+		}),
+	})
+})
 
 const toPersistenceError = (error: IntegrationsPersistenceError) =>
 	new CloudSecurityPersistenceError({
@@ -113,21 +160,15 @@ const toFinding = (
 export interface CloudSecurityReadServiceApi {
 	readonly overview: (
 		tenant: TenantContext,
-	) => Effect.Effect<
-		CloudSecurityOverviewResponse,
-		CloudSecurityDisabledError | CloudSecurityPersistenceError
-	>
+	) => Effect.Effect<CloudSecurityOverviewResponse, CloudSecurityPersistenceError>
 	readonly listFindings: (
 		tenant: TenantContext,
 		request: CloudFindingsListRequest,
-	) => Effect.Effect<CloudFindingsListResponse, CloudSecurityDisabledError | CloudSecurityPersistenceError>
+	) => Effect.Effect<CloudFindingsListResponse, CloudSecurityPersistenceError>
 	readonly finding: (
 		tenant: TenantContext,
 		query: CloudFindingDetailQuery,
-	) => Effect.Effect<
-		CloudFindingDetailResponse,
-		CloudSecurityDisabledError | CloudSecurityPersistenceError | CloudFindingNotFoundError
-	>
+	) => Effect.Effect<CloudFindingDetailResponse, CloudSecurityPersistenceError | CloudFindingNotFoundError>
 }
 
 export class CloudSecurityReadService extends Context.Service<
@@ -138,66 +179,12 @@ export class CloudSecurityReadService extends Context.Service<
 		const store = yield* CloudSecurityStore
 		const connections = yield* AwsConnectionService
 		const gcpConnectors = yield* GcpConnectorService
-		const featureFlags = yield* OrganizationFeatureFlagsService
 		const warehouse = yield* WarehouseQueryService
 
-		const requireRollout = Effect.fn("CloudSecurityReadService.requireRollout")(function* (orgId: OrgId) {
-			const flags = yield* featureFlags.flags(orgId)
-			if (!flags.cloudSecurity) {
-				return yield* new CloudSecurityDisabledError({
-					message: "Cloud security is not enabled for this organization.",
-				})
-			}
-		})
-
-		/** The services carrying each resource; none, flagged unmatched, when the warehouse fails. */
-		const matchTelemetry = Effect.fn("CloudSecurityReadService.matchTelemetry")(function* (
-			tenant: TenantContext,
-			resources: ReadonlyArray<FindingResource>,
-		) {
-			const all: ReadonlyArray<CloudResourceCandidate> = Arr.flatMap(resources, cloudResourceCandidates)
-			// The query groups by attribute, scope and value: dedupe on all three, as its match tag names them.
-			const ids = Arr.dedupeWith(all, (a, b) => cloudResourceMatchTag(a) === cloudResourceMatchTag(b))
-			if (!Arr.isReadonlyArrayNonEmpty(ids)) {
-				return { matches: NO_MATCHES, matched: true }
-			}
-			const now = yield* Clock.currentTimeMillis
-			const rows = yield* warehouse
-				.compiledQuery(
-					tenant,
-					CH.compile(
-						CH.cloudResourceServicesQuery({ candidates: ids }),
-						{
-							orgId: tenant.orgId,
-							startTime: formatWarehouseDateTime(now - TELEMETRY_MATCH_WINDOW_MS),
-							endTime: formatWarehouseDateTime(now),
-						},
-						{ rowSchema: CH.cloudResourceServicesRowSchema },
-					),
-					{ profile: "list", context: "cloudResourceServices" },
-				)
-				.pipe(
-					// The list still loads without it; the log says why it says "not checked".
-					Effect.tapError((error) =>
-						Effect.logWarning("Cloud findings telemetry match failed").pipe(
-							Effect.annotateLogs({ error: error.message, candidates: ids.length }),
-						),
-					),
-					Effect.option,
-				)
-			yield* Effect.annotateCurrentSpan("maple.cloud_security.telemetry_matched", Option.isSome(rows))
-			return Option.match(rows, {
-				onNone: () => ({ matches: NO_MATCHES, matched: false }),
-				// Past the cap some resource may have lost its services: show what came, flagged unmatched.
-				onSome: (matches): { matches: ReadonlyArray<ResourceServiceMatch>; matched: boolean } => ({
-					matches: Arr.take(matches, CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS),
-					matched: matches.length <= CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS,
-				}),
-			})
-		})
+		const matchTelemetry = (tenant: TenantContext, resources: ReadonlyArray<FindingResource>) =>
+			matchCloudTelemetry(warehouse, tenant, resources)
 
 		const overview = Effect.fn("CloudSecurityReadService.overview")(function* (tenant: TenantContext) {
-			yield* requireRollout(tenant.orgId)
 			const [status, gcpStatus, summary, states] = yield* Effect.all(
 				[
 					connections.status(tenant.orgId),
@@ -279,7 +266,6 @@ export class CloudSecurityReadService extends Context.Service<
 			tenant: TenantContext,
 			request: CloudFindingsListRequest,
 		) {
-			yield* requireRollout(tenant.orgId)
 			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
 			const offset = request.offset ?? 0
 			const page = yield* store
@@ -309,7 +295,6 @@ export class CloudSecurityReadService extends Context.Service<
 			tenant: TenantContext,
 			query: CloudFindingDetailQuery,
 		) {
-			yield* requireRollout(tenant.orgId)
 			const row = yield* store.getFinding(tenant.orgId, query).pipe(
 				Effect.mapError(toPersistenceError),
 				Effect.flatMap(
@@ -335,7 +320,6 @@ export class CloudSecurityReadService extends Context.Service<
 			CloudSecurityStore.layer,
 			AwsConnectionService.layer,
 			GcpConnectorService.layer,
-			OrganizationFeatureFlagsService.layer,
 			WarehouseQueryService.layer,
 		]),
 	)

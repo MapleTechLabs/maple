@@ -1,6 +1,10 @@
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
-import { DependencyScanService } from "@maple/backend/services/dependency-scan/DependencyScanService"
+import {
+	DependencyScanReader,
+	DependencyScanService,
+} from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { RepoScanService } from "@maple/backend/services/repo-scan/RepoScanService"
+import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { Layer } from "effect"
@@ -305,6 +309,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	RuntimeAdvisoryCatalog.layer,
 	DependencyScanService.layer,
 	RepoScanService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
+	SecurityFindingsService.layer.pipe(Layer.provide(DependencyScanReader.layer)),
 	TelemetryReadService.layer,
 	DashboardWidgetDataService.layer,
 	AlertDestinationsService.layer,

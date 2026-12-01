@@ -92,7 +92,7 @@ const GATE_COPY = {
 	},
 } satisfies Record<Gate, { icon: IconName; title: string; description: string }>
 
-/** A 403 as a quiet state: the org is not in the rollout, or the reader's role lacks `security:manage`. */
+/** A 403 as a quiet state: the org is not in the audit rollout, or the reader's role lacks `security:manage`. */
 export const gateState = <M>(h: HtmlBuilder<M>, gate: Gate, className?: string): Html => {
 	const copy = GATE_COPY[gate]
 	return empty(

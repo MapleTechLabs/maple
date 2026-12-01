@@ -10,6 +10,7 @@ import { DemoApiGroup } from "./demo"
 import { AuditTrailApiGroup } from "./audit-trail"
 import { CloudSecurityApiGroup } from "./cloud-security"
 import { DeviceSecurityApiGroup } from "./device-security"
+import { SecurityFindingsApiGroup } from "./security-findings"
 import { AnthropicCostApiGroup } from "./anthropic-cost"
 import { FeatureRequestApiGroup } from "./feature-requests"
 import { CloudflareCostApiGroup } from "./cloudflare-cost"
@@ -82,6 +83,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(DigestApiGroup)
 	.add(ErrorsApiGroup)
 	.add(DeviceSecurityApiGroup)
+	.add(SecurityFindingsApiGroup)
 	.add(IntegrationsApiGroup)
 	.add(McpInternalApiGroup)
 	.add(OpenRouterKeyApiGroup)
