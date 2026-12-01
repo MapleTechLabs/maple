@@ -16,7 +16,8 @@ import { Schema, Array as Arr, String as Str } from "effect"
 const decodeGraphqlBody = Schema.decodeUnknownSync(
 	Schema.Struct({
 		query: Schema.optionalKey(Schema.String),
-		variables: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+		// GraphQL over HTTP reads a null `variables` as absent.
+		variables: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
 	}),
 )
 
@@ -120,10 +121,10 @@ Bun.serve({
 			const query = body.query ?? ""
 			if (Str.includes("MapleCfDatasetSettings")(query)) return json({ data: settingsData() })
 			if (Str.includes("MapleCfHttpAnalytics")(query)) {
-				return json({ data: httpAnalyticsData(body.variables) })
+				return json({ data: httpAnalyticsData(body.variables ?? undefined) })
 			}
 			if (Str.includes("MapleCfWorkersAnalytics")(query)) {
-				return json({ data: workersAnalyticsData(body.variables) })
+				return json({ data: workersAnalyticsData(body.variables ?? undefined) })
 			}
 			return json({
 				data: null,
