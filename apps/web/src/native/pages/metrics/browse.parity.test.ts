@@ -4,13 +4,24 @@
 // (`__parity__/browse-<state>.html`, from `metrics.baseline.test.ts`).
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
-import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { Html } from "@effect/ui/html"
+import { Array as Arr, Effect, Layer, Result, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { MetricsSearch } from "../../../route/search"
 import { CATALOG, fixtureSparklines, MANY, metricRow, SUMMARY } from "./fixture-data"
 import { METRICS_NOW, METRICS_WINDOW, metricsBrowseFixtureLayer, metricsBrowseFixtureProps } from "./fixtures"
-import type { MetricRow } from "../../../page/metrics/shared"
+import type { MetricRow } from "./shared"
 import { MetricsBrowsePageNoDeps } from "./MetricsBrowsePage"
+import { savedView } from "../../../page/kit/saved-views/test-views"
+import {
+	explorerOf,
+	initSavedViews,
+	SavedViewsMessage,
+	SavedViewsModel,
+	savedViewsStep,
+	SavedViewsView,
+} from "../../kit/SavedViews"
+import { browseViewsExplorer } from "./saved-views"
 
 const failure: LoadFailure = toLoadFailure(new Error("The warehouse is unreachable"))
 
@@ -55,13 +66,6 @@ const nativeHtml = (search: typeof MetricsSearch.Type, answers: Answers) =>
 		}),
 	)
 
-/**
- * The header's Views control, cut from the baseline: its Effect UI port belongs to the saved-views
- * lane, and this page draws nothing in its place until it lands.
- */
-const VIEWS_CONTROL =
-	/<div class="contents"><div class="contents"><button aria-expanded="false" aria-haspopup="menu"[^>]*>(?:(?!<\/button>).)*<\/button><\/div><\/div>/
-
 /** The Foldkit page's HTML per state, as `metrics.baseline.test.ts` wrote it. */
 const BASELINES: Readonly<Record<string, string>> = import.meta.glob("./__parity__/browse-*.html", {
 	query: "?raw",
@@ -69,8 +73,7 @@ const BASELINES: Readonly<Record<string, string>> = import.meta.glob("./__parity
 	eager: true,
 })
 
-const baseline = (state: string) =>
-	Str.replace(VIEWS_CONTROL, "")(BASELINES[`./__parity__/browse-${state}.html`] ?? "")
+const baseline = (state: string) => BASELINES[`./__parity__/browse-${state}.html`] ?? ""
 
 const LOADED: Answers = { list: ok(CATALOG), summary: ok(SUMMARY), sparklines: [], presence: "present" }
 
@@ -98,9 +101,46 @@ const STATES: ReadonlyArray<readonly [string, typeof MetricsSearch.Type, Answers
 	["custom-range", { ...METRICS_WINDOW }, LOADED],
 ]
 
+/** The Views control alone at a given Model, with the props the page gives it on `search`. */
+const ViewsHost = Html.component({
+	name: "MetricsViewsHost",
+	props: Schema.Struct({ model: SavedViewsModel }),
+	model: Schema.Struct({}),
+	message: SavedViewsMessage,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) => SavedViewsView(h, viewsProps({ type: "sum" }), h.props.model),
+})
+
+const viewsProps = (search: typeof MetricsSearch.Type) => {
+	const explorer = browseViewsExplorer([search])
+	return { id: "metrics-views", ...explorer }
+}
+
+const COUNTERS = savedView("metrics", "0a", "Counters", { search: { type: "sum" } })
+
 describe("metrics browse parity", () => {
 	it.each(STATES)("%s matches the Foldkit page", async (state, search, answers) => {
 		const [want, got] = await Promise.all([Promise.resolve(baseline(state)), nativeHtml(search, answers)])
 		expect(firstDifference(want, got)).toBeNull()
+	})
+
+	// A static render runs no init Command, so the Views list (read by one) stays out: the page's
+	// control is swapped for the control drawn with its list answered. The scene test below checks
+	// the page hands the control this search.
+	it("saved-view matches the Foldkit page", async () => {
+		const listed = savedViewsStep(
+			initSavedViews(),
+			SavedViewsMessage.CompletedFetchViews({ revision: 0, result: Result.succeed([COUNTERS]) }),
+			explorerOf(viewsProps({ type: "sum" })),
+		).model
+		const [page, loading, answered] = await Promise.all([
+			nativeHtml({ type: "sum" }, LOADED),
+			componentHtml(ViewsHost, { model: initSavedViews() }, Layer.empty),
+			componentHtml(ViewsHost, { model: listed }, Layer.empty),
+		])
+		expect(Str.includes(loading)(page)).toBe(true)
+		expect(firstDifference(baseline("saved-view"), Str.replace(loading, answered)(page))).toBeNull()
 	})
 })

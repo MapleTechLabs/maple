@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The services, metrics table, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|metrics|investigations|dashboards|alerts`).",
+			"The services, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|investigations|dashboards|alerts`; the metrics table is `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},

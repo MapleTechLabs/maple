@@ -43,8 +43,8 @@ import {
 	type PreviewEntry,
 	sparklineValues,
 	toEntries,
-} from "../../../page/metrics/browse/derive"
-import type { MetricRow } from "../../../page/metrics/shared"
+} from "./browse-derive"
+import type { MetricRow } from "./shared"
 import { RelativeTime } from "../../kit/RelativeTime"
 import type { MetricsSummaryRow, SparklinePoint } from "../../queries/metrics"
 

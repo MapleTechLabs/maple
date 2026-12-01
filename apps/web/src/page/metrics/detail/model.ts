@@ -14,7 +14,7 @@ import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Select from "@maple/views/ui/select"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
-import { MetricRow } from "../shared"
+import { MetricRow } from "../../../native/pages/metrics/shared"
 
 export const AttributeKeyRow = Schema.Struct({ attributeKey: Schema.String, usageCount: Schema.Number })
 export type AttributeKeyRow = typeof AttributeKeyRow.Type

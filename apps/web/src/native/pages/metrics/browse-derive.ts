@@ -1,8 +1,8 @@
-import { requestKey } from "@maple/views/data/request-key"
-import type { TimeWindow } from "../../../data/time-range"
-import type { MetricRow, SparklineMetricType } from "../shared"
-import type { SparklinePoint } from "./model"
 import { Array as Arr } from "effect"
+import type { SparklinePoint } from "../../queries/metrics"
+import type { MetricRow } from "./shared"
+
+// The metrics explorer's paging and grid entries.
 
 export const PAGE_SIZE = 24
 /** Catalog rows fetched once; unique metrics are paginated client-side. */
@@ -71,17 +71,3 @@ export const sparklineValues = (
 	points: ReadonlyArray<SparklinePoint>,
 ): ReadonlyArray<number> =>
 	Arr.map(points, (point) => (metricType === "sum" ? point.dataPointCount : point.avgValue))
-
-/**
- * One page's `getMetricSparklines` query for a metric type. Slots are stored by this key, so a
- * remounted grid reuses an answer it already has.
- */
-export const sparklineRequest = (
-	orgId: string,
-	window: TimeWindow,
-	metricType: SparklineMetricType,
-	metricNames: ReadonlyArray<string>,
-) => {
-	const input = { metricType, metricNames, startTime: window.startTime, endTime: window.endTime }
-	return { key: requestKey(orgId, "getMetricSparklines", { data: input }), input }
-}

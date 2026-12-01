@@ -1,6 +1,6 @@
 /** The metrics pages' fixture rows: the catalog, a long catalog, the type counts and sparklines. */
 import { Array as Arr, String as Str } from "effect"
-import type { MetricRow } from "../../../page/metrics/shared"
+import type { MetricRow } from "./shared"
 import type { MetricsSummaryRow, SparklineSeries } from "../../queries/metrics"
 
 export const metricRow = (

@@ -11,7 +11,7 @@ import { TimeWindow } from "../../../data/time-range"
 import * as Combobox from "@maple/views/ui/combobox"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Select from "@maple/views/ui/select"
-import { MetricRow } from "../shared"
+import { MetricRow } from "../../../native/pages/metrics/shared"
 import * as SavedViews from "../../kit/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import {

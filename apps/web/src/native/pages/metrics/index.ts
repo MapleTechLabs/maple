@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
-import { CATALOG_LIMIT, TABLE_PAGE_SIZE } from "../../../page/metrics/browse/derive"
+import { CATALOG_LIMIT, TABLE_PAGE_SIZE } from "./browse-derive"
 import { defineNativePage, type NativePageSpec } from "../../island"
 import { metricsListRead, metricsSummaryRead } from "../../queries/metrics"
 import { DEFAULT_PRESET, listArgs, MetricsBrowsePage, MetricsBrowseProps } from "./MetricsBrowsePage"

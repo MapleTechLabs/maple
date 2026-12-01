@@ -86,7 +86,7 @@ import * as InvestigationDetail from "./investigations/detail"
 import * as InvestigationsList from "./investigations/list"
 import * as LogsList from "./logs/list"
 import * as LogPage from "../native/pages/logs/log"
-import * as MetricsBrowse from "./metrics/browse"
+import * as MetricsBrowse from "../native/pages/metrics"
 import * as Analytics from "./analytics"
 import * as ProductAnalytics from "./product-analytics"
 import * as Cost from "./cost"
@@ -122,7 +122,7 @@ import * as TracesList from "./traces/list"
 export const pages = [
 	ServicesList.page,
 	Overview.page,
-	MetricsBrowse.page,
+	MetricsBrowse.browsePage,
 	MetricDetail.page,
 	ErrorsHub.page,
 	ErrorIssue.page,

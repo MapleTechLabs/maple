@@ -1,6 +1,6 @@
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { Array as Arr, String as Str } from "effect"
-import type { MetricRow } from "../page/metrics/shared"
+import type { MetricRow } from "../native/pages/metrics/shared"
 
 // `/lab/metric-exemplars`: one hour of `http.server.request.duration` from `checkout-api`, written
 // by hand. Requests take about 60 ms until a slow dependency at 0:38 pushes a slice of them past a

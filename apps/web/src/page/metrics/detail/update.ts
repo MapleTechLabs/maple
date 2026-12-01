@@ -30,7 +30,7 @@ import * as Select from "@maple/views/ui/select"
 import { type PageContext, PageOutMessage, type PageReturn } from "../../contract"
 import { contextWindowStep, routeWindowStep, snapModeOf } from "../../kit/route-window"
 import * as SavedViews from "../../kit/saved-views"
-import { metricViewsExplorer } from "../saved-views"
+import { metricViewsExplorer } from "../../../native/pages/metrics/saved-views"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import type { PresetValue } from "../../kit/time-controls"
 import {

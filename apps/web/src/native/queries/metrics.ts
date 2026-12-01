@@ -12,7 +12,7 @@ import { getMetricSparklines, getMetricsSummary, listMetrics } from "@maple/web-
 import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { MetricRow } from "../../page/metrics/shared"
+import { MetricRow } from "../pages/metrics/shared"
 import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 

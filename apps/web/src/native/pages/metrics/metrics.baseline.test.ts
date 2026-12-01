@@ -3,16 +3,10 @@ import { OrgId } from "@maple/domain"
 import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Record as Rec, Result, Schema, String as Str } from "effect"
+import { Array as Arr, Result, Schema } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import type { PageContext } from "../../../page/contract"
-import type * as SavedViews from "../../../page/kit/saved-views"
-import { savedView, viewsDriver } from "../../../page/kit/saved-views/test-views"
-import { Message as BrowseMessage } from "../../../page/metrics/browse/message"
-import type { Model as BrowseModel } from "../../../page/metrics/browse/model"
-import { init as browseInit, update as browseUpdate } from "../../../page/metrics/browse/update"
-import { view as browseView } from "../../../page/metrics/browse/view"
 import * as AddToDashboard from "../../../page/metrics/detail/add-to-dashboard"
 import { Message as DetailMessage } from "../../../page/metrics/detail/message"
 import type { Model as DetailModel } from "../../../page/metrics/detail/model"
@@ -22,188 +16,14 @@ import {
 	type Search as DetailSearch,
 } from "../../../page/metrics/detail/update"
 import { view as detailView } from "../../../page/metrics/detail/view"
-import type { MetricRow } from "../../../page/metrics/shared"
-import type { MetricsSearch } from "../../../route/search"
-import { CATALOG, fixtureSparklines, MANY, metricRow, SUMMARY } from "./fixture-data"
+import type { MetricRow } from "./shared"
+import { metricRow } from "./fixture-data"
 
 const orgId = Schema.decodeSync(OrgId)("org_parity")
 const CONTEXT: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
 const WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
 const NOW = Date.UTC(2026, 9, 1, 12)
 const FAILURE = toLoadFailure(new Error("The warehouse is unreachable"))
-
-// Browse
-
-type BrowseSearch = typeof MetricsSearch.Type
-const browseStep = (model: BrowseModel, message: BrowseMessage) => browseUpdate(model, message, CONTEXT).model
-
-const browseHtml = (model: BrowseModel) =>
-	foldkitHtml((h: HtmlBuilder<unknown>) =>
-		h.submodel({
-			slotId: "page",
-			model,
-			view: browseView,
-			viewInputs: { context: CONTEXT },
-			toParentMessage: (m) => m,
-		}),
-	)
-
-const browseWindowed = (search: BrowseSearch = {}): BrowseModel =>
-	browseStep(
-		browseInit({ search }, CONTEXT).model,
-		BrowseMessage.CompletedResolveWindow({ window: WINDOW, nowMs: NOW, mode: "Load" }),
-	)
-
-const presence = (status: "present" | "absent") =>
-	BrowseMessage.CompletedLoadSignalPresence({
-		result: Result.succeed({
-			metrics:
-				status === "absent" ? { status, lastSeenMs: null } : { status, lastSeenMs: NOW - 60_000 },
-		}),
-	})
-
-/** Every sparkline slot answered: `failed` types fail, the rest plot their names. */
-const sparklinesAnswered = (model: BrowseModel, failed: ReadonlyArray<string> = []): BrowseModel =>
-	Arr.reduce(Rec.keys(model.sparklines), model, (current, key) => {
-		const isFailed = Arr.some(failed, (type) => Str.includes(`"metricType":"${type}"`)(key))
-		const names = Arr.filter(
-			Arr.dedupe(Arr.map([...CATALOG, ...MANY], (entry) => entry.metricName)),
-			(name) => Str.includes(`"${name}"`)(key),
-		)
-		return browseStep(
-			current,
-			BrowseMessage.CompletedFetchSparklines({
-				slot: key,
-				key,
-				result: isFailed ? Result.fail(FAILURE) : Result.succeed(fixtureSparklines(names)),
-			}),
-		)
-	})
-
-/** The grid with its catalog, the summary, presence, chart runtime and theme in. */
-const gridLoaded = (rows: ReadonlyArray<MetricRow>, search: BrowseSearch = {}): BrowseModel => {
-	const base = browseWindowed(search)
-	return Arr.reduce(
-		[
-			BrowseMessage.CompletedFetchCatalog({
-				key: base.catalog.key ?? "",
-				result: Result.succeed(rows),
-			}),
-			BrowseMessage.CompletedFetchSummary({
-				key: base.summary.key ?? "",
-				result: Result.succeed(SUMMARY),
-			}),
-			presence("present"),
-			BrowseMessage.CompletedLoadChartRuntime(),
-			BrowseMessage.ResolvedThemeColors({ colors: {} }),
-		],
-		base,
-		browseStep,
-	)
-}
-
-const tableLoaded = (rows: ReadonlyArray<MetricRow>, search: BrowseSearch = {}): BrowseModel => {
-	const base = browseWindowed({ ...search, view: "table" })
-	return Arr.reduce(
-		[
-			BrowseMessage.CompletedFetchTable({ key: base.table.key ?? "", result: Result.succeed(rows) }),
-			BrowseMessage.CompletedFetchSummary({
-				key: base.summary.key ?? "",
-				result: Result.succeed(SUMMARY),
-			}),
-			presence("present"),
-		],
-		base,
-		browseStep,
-	)
-}
-
-const views = viewsDriver((model: BrowseModel, message: SavedViews.Message) =>
-	browseUpdate(model, BrowseMessage.GotSavedViewsMessage({ message }), CONTEXT),
-)
-
-describe("metrics browse baselines", () => {
-	it("draws every state", async () => {
-		const loaded = sparklinesAnswered(gridLoaded(CATALOG))
-		const tableRows = tableLoaded(CATALOG)
-		const states: ReadonlyArray<readonly [string, BrowseModel]> = [
-			["loading", browseWindowed()],
-			["grid-loading-sparklines", gridLoaded(CATALOG)],
-			["grid-loaded", loaded],
-			["grid-sparklines-failed", sparklinesAnswered(gridLoaded(CATALOG), ["gauge"])],
-			["grid-load-more", sparklinesAnswered(gridLoaded(MANY))],
-			["grid-filtered", sparklinesAnswered(gridLoaded(CATALOG, { q: "http", type: "histogram" }))],
-			[
-				"grid-failed",
-				browseStep(
-					browseWindowed(),
-					BrowseMessage.CompletedFetchCatalog({
-						key: browseWindowed().catalog.key ?? "",
-						result: Result.fail(FAILURE),
-					}),
-				),
-			],
-			[
-				"empty-unknown-presence",
-				Arr.reduce(
-					[
-						BrowseMessage.CompletedFetchCatalog({
-							key: browseWindowed().catalog.key ?? "",
-							result: Result.succeed([]),
-						}),
-					],
-					browseWindowed(),
-					browseStep,
-				),
-			],
-			[
-				"never-received",
-				Arr.reduce(
-					[
-						BrowseMessage.CompletedFetchCatalog({
-							key: browseWindowed().catalog.key ?? "",
-							result: Result.succeed([]),
-						}),
-						presence("absent"),
-					],
-					browseWindowed(),
-					browseStep,
-				),
-			],
-			["empty-filtered", gridLoaded([], { q: "nomatch" })],
-			["table-loading", browseWindowed({ view: "table" })],
-			["table-loaded", tableRows],
-			["table-focused", browseStep(tableRows, BrowseMessage.PressedListKey({ key: "j" }))],
-			[
-				"table-load-more",
-				tableLoaded(Arr.map(Arr.range(1, 101), (index) => metricRow(`m.${index}`, "gauge"))),
-			],
-			[
-				"table-failed",
-				browseStep(
-					browseWindowed({ view: "table" }),
-					BrowseMessage.CompletedFetchTable({
-						key: browseWindowed({ view: "table" }).table.key ?? "",
-						result: Result.fail(FAILURE),
-					}),
-				),
-			],
-			["table-empty", tableLoaded([])],
-			["custom-range", sparklinesAnswered(gridLoaded(CATALOG, { ...WINDOW }))],
-			[
-				"saved-view",
-				views.listed(sparklinesAnswered(gridLoaded(CATALOG, { type: "sum" })), [
-					savedView("metrics", "0a", "Counters", { search: { type: "sum" } }),
-				]),
-			],
-		]
-		await Promise.all(
-			Arr.map(states, async ([name, model]) =>
-				expect(await browseHtml(model)).toMatchFileSnapshot(`__parity__/browse-${name}.html`),
-			),
-		)
-	})
-})
 
 // Detail
 

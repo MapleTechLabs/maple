@@ -11,7 +11,7 @@ import { Message as DetailMessage } from "../../page/metrics/detail/message"
 import type { Model as DetailModel } from "../../page/metrics/detail/model"
 import { init as detailInit, summaryOf, update as detailUpdate } from "../../page/metrics/detail/update"
 import { metadataPanel } from "../../page/metrics/detail/view-panels"
-import type { MetricRow } from "../../page/metrics/shared"
+import type { MetricRow } from "../../native/pages/metrics/shared"
 import { defineLabWithFlags } from "../define"
 
 // `/lab/promql-hints?view=tiles|metric`: PromQL warnings on dashboard tiles (an empty tile with the
