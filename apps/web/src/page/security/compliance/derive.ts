@@ -20,6 +20,14 @@ export const STATUS_LABEL = {
 	not_covered: "Outside what Maple can see",
 } satisfies Record<ControlStatus, string>
 
+/** The same statuses in the few characters a phone's Status column has. */
+export const STATUS_SHORT_LABEL = {
+	passing: "Passing",
+	failing: "Failing",
+	no_evidence: "No evidence",
+	not_covered: "Outside Maple",
+} satisfies Record<ControlStatus, string>
+
 export const FRAMEWORKS = COMPLIANCE_FRAMEWORKS
 
 export const frameworkHref = (framework: ComplianceFrameworkId): string =>

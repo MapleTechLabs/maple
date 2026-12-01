@@ -45,6 +45,7 @@ import {
 	resourcesLabel,
 	screenOf,
 	STATUS_LABEL,
+	STATUS_SHORT_LABEL,
 } from "./derive"
 import type { Controls, Summary } from "./model"
 import { Message, type Model } from "./model"
@@ -52,7 +53,7 @@ import { Message, type Model } from "./model"
 type H = HtmlBuilder<Message>
 
 const READINESS_NOTE =
-	"Readiness from what Maple can see, not an audit or a certification. An auditor reviews far more than these signals."
+	"Statuses come only from the signals Maple collects. An audit also covers policies, people and process that Maple cannot see."
 
 const STATUS_BADGE = {
 	passing: "ok",
@@ -188,7 +189,7 @@ const controlRow = (h: H, control: ComplianceControlResult): Html => {
 				h,
 				[
 					vstack(h, { shrink: true }, [
-						typography(h, { weight: "medium", as: "div" }, [control.name]),
+						typography(h, { weight: "medium", truncate: true, as: "div" }, [control.name]),
 						truncatedText(h, {
 							text: control.description,
 							tooltip: "overflow",
@@ -203,12 +204,17 @@ const controlRow = (h: H, control: ComplianceControlResult): Html => {
 								]),
 					]),
 				],
-				"max-w-44 align-top sm:max-w-80",
+				"max-w-40 align-top sm:max-w-80",
 			),
 			tableCell(
 				h,
-				[badge(h, { variant: STATUS_BADGE[control.status] }, [STATUS_LABEL[control.status]])],
-				"w-40 align-top",
+				[
+					badge(h, { variant: STATUS_BADGE[control.status] }, [
+						h.span([h.Class("sm:hidden")], [STATUS_SHORT_LABEL[control.status]]),
+						h.span([h.Class("hidden sm:inline")], [STATUS_LABEL[control.status]]),
+					]),
+				],
+				"align-top sm:w-40",
 			),
 			tableCell(
 				h,
@@ -227,7 +233,7 @@ const controlsTable = (h: H, controls: Controls): Html =>
 			tableRow(h, [
 				tableHead(h, ["Control"], "w-20"),
 				tableHead(h, ["Requirement"]),
-				tableHead(h, ["Status"], "w-40"),
+				tableHead(h, ["Status"], "sm:w-40"),
 				tableHead(h, ["Evidence"], WIDE_COLUMN),
 			]),
 		]),
