@@ -53,6 +53,7 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		{
 			cloudSecurity: flag("cloudSecurity") && canReadSecurity,
 			securityAudit: flag("securityAudit") && canReadSecurity,
+			securityPosture: flag("securityPosture") && canReadSecurity,
 		},
 		audience,
 	)

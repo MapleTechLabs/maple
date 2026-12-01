@@ -264,6 +264,7 @@ export const ClerkOrganization = Schema.Struct({
 		llmEvals: Schema.Boolean,
 		profiling: Schema.Boolean,
 		securityAudit: Schema.Boolean,
+		securityPosture: Schema.Boolean,
 	}),
 })
 export type ClerkOrganization = typeof ClerkOrganization.Type

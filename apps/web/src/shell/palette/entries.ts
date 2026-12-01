@@ -66,6 +66,7 @@ const href = (url: string): Target => ({ _tag: "Href", href: url })
 const EVERY_FLAG = {
 	cloudSecurity: true,
 	securityAudit: true,
+	securityPosture: true,
 }
 
 /** A page's palette row under each title the nav gives it: the section, its children, their views. */

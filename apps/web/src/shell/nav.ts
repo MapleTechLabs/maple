@@ -244,6 +244,8 @@ export type NavFlags = Readonly<{
 	/** Cloud security findings live in the Security hub, so they show its row too. */
 	cloudSecurity: boolean
 	securityAudit: boolean
+	/** The security posture surfaces live in the Security hub too. */
+	securityPosture: boolean
 }>
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
@@ -322,9 +324,10 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 				title: "Review & CI",
 				href: "/code-review",
 				icon: "PullRequestIcon",
-				alsoActive: flags.securityAudit || flags.cloudSecurity ? [] : ["/security"],
+				alsoActive:
+					flags.securityAudit || flags.cloudSecurity || flags.securityPosture ? [] : ["/security"],
 			},
-			...(flags.securityAudit || flags.cloudSecurity
+			...(flags.securityAudit || flags.cloudSecurity || flags.securityPosture
 				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
 				: []),
 			{

@@ -253,6 +253,7 @@ describe("re-render on change only", () => {
 				llmEvals: false,
 				profiling: false,
 				securityAudit: false,
+				securityPosture: false,
 			},
 		}),
 		memberships: [],
