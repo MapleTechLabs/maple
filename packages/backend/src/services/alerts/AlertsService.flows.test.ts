@@ -16,6 +16,7 @@ import {
 	AlertEscalationRuns,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
+	AlertIncidentEvents,
 	AlertIncidents,
 	AlertRuleStates,
 	EscalationChains,
@@ -400,6 +401,40 @@ describe("alert flow runs", () => {
 		},
 	)
 
+	it.effect("a shadow flow saved while its rule is already breaching watches that episode", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			// The rule breaches and opens its own incident before any flow reads it.
+			yield* minutes(4)
+			assert.deepStrictEqual(
+				Arr.map((yield* snapshot).incidents, (incident) => incident.flowId),
+				[null],
+			)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					name: "Checkout, watched",
+					mode: "shadow",
+					graph: confirmGraph(rule.id, destination.id),
+				}),
+			)
+			yield* minutes(5)
+			const after = yield* snapshot
+			assert.strictEqual(after.runs.length, 1)
+			// The rule still alerts on its own: one incident, the rule's.
+			assert.deepStrictEqual(
+				Arr.map(after.incidents, (incident) => incident.flowId),
+				[null],
+			)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
 	it.effect("flags that cannot be read leave a live flow and its incident as they are", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const flag: AlertFlowsFlag = { value: true }
@@ -514,6 +549,17 @@ describe("alert flow runs", () => {
 						.orderBy(["firstTriggeredAt", "asc"]),
 				),
 			)
+			// The handover is on the rule incident's timeline, with no person behind it.
+			const events = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidentEvents)
+						.select("type", "actorUserId", "detail")
+						.where(($) => [$.orgId.eq(orgId), $.type.eq("resolved")]),
+				),
+			)
+			assert.deepStrictEqual(events, [
+				{ type: "resolved", actorUserId: null, detail: "Handed to alert flow Checkout, confirmed" },
+			])
 			// The rule's own incident resolved at the handover; the flow's live run opened its own.
 			assert.deepStrictEqual(
 				Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
