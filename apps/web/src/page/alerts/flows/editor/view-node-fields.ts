@@ -155,7 +155,7 @@ const correlateFields = (h: H, model: Model, node: AlertFlowNodeOf<"correlate">)
 	labelled(
 		h,
 		{ id: fieldId(node.id, "groups"), text: "Match groups on" },
-		textInput(h, {
+		textInput(h, model, {
 			id: fieldId(node.id, "groups"),
 			value: Arr.join(node.match_groups_on, ", "),
 			placeholder: "http.route",
@@ -220,7 +220,7 @@ const gateConditionFields = (
 				labelled(
 					h,
 					{ id: fieldId(node.id, `c${index}-service`), text: "Service" },
-					textInput(h, {
+					textInput(h, model, {
 						id: fieldId(node.id, `c${index}-service`),
 						value: condition.service_name ?? "",
 						placeholder: "Any service",
@@ -289,7 +289,7 @@ const gateConditionFields = (
 				labelled(
 					h,
 					{ id: fieldId(node.id, `c${index}-tz`), text: "Time zone" },
-					textInput(h, {
+					textInput(h, model, {
 						id: fieldId(node.id, `c${index}-tz`),
 						value: condition.time_zone,
 						onInput: (raw) =>
@@ -568,7 +568,7 @@ const investigateFields = (h: H, model: Model, node: AlertFlowNodeOf<"investigat
 					labelled(
 						h,
 						{ id: fieldId(node.id, "question"), text: "Question" },
-						textInput(h, {
+						textInput(h, model, {
 							id: fieldId(node.id, "question"),
 							value: node.classify.question,
 							onInput: (raw) =>
@@ -584,7 +584,7 @@ const investigateFields = (h: H, model: Model, node: AlertFlowNodeOf<"investigat
 							text: "Choices",
 							error: model.fieldErrors[choicesKey],
 						},
-						textInput(h, {
+						textInput(h, model, {
 							id: fieldId(node.id, "choices"),
 							value: Arr.join(node.classify.choices, ", "),
 							placeholder: "upstream, ours",
@@ -632,7 +632,7 @@ const branchFields = (h: H, model: Model, node: AlertFlowNodeOf<"branch">): Read
 									text: `Path ${index + 1}`,
 									error: model.fieldErrors[idKey],
 								},
-								textInput(h, {
+								textInput(h, model, {
 									id: fieldId(node.id, `p${index}-id`),
 									value: path.id,
 									onInput: (raw) => {

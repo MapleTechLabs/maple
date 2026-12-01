@@ -54,6 +54,14 @@ export type Load = typeof Load.Type
 export const RemoteValidation = Schema.Struct({ seq: Schema.Number, result: V2AlertFlowValidation })
 export type RemoteValidation = typeof RemoteValidation.Type
 
+/** What a keystroke in an inspector input means: a node edit, a field error, or a path rename. */
+export const FieldOutcome = Schema.Union([
+	Schema.TaggedStruct("Edit", { node: AlertFlowNode }),
+	Schema.TaggedStruct("Invalid", { key: Schema.String, message: Schema.String }),
+	Schema.TaggedStruct("Rename", { from: Schema.String, to: Schema.String, node: AlertFlowNode }),
+])
+export type FieldOutcome = typeof FieldOutcome.Type
+
 export const Model = Schema.Struct({
 	/** The flow being edited; `null` creates. */
 	editingId: Schema.NullOr(AlertFlowId),
@@ -94,6 +102,8 @@ export const Model = Schema.Struct({
 	notice: Schema.NullOr(Schema.String),
 	/** Inputs whose text is not a valid value yet, by `<node>.<field>`. */
 	fieldErrors: Schema.Record(Schema.String, Schema.String),
+	/** What each inspector input shows while it is edited, by input id: `0.` or `a,` mid-typing. */
+	fieldText: Schema.Record(Schema.String, Schema.String),
 })
 export type Model = typeof Model.Type
 
@@ -131,6 +141,8 @@ export const Message = defineMessageUnion({
 	EnteredInvalidField: { key: Schema.String, message: Schema.String },
 	/** A branch path renamed: its edges follow the new port name. */
 	RenamedBranchPath: { from: Schema.String, to: Schema.String, node: AlertFlowNode },
+	/** Text typed into an inspector input, kept as typed, and what it does to the graph. */
+	TypedField: { id: Schema.String, text: Schema.String, outcome: FieldOutcome },
 	ClickedRename: {},
 	ChangedName: { value: Schema.String },
 	FinishedRename: {},

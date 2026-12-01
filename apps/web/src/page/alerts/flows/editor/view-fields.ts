@@ -13,7 +13,7 @@ import { input } from "@maple/views/ui/input"
 import { label } from "@maple/views/ui/label"
 import { type NativeSelectEntry, nativeOption, nativeSelect } from "@maple/views/ui/native-select"
 import { hstack, vstack } from "@maple/views/ui/stack"
-import { Message, type Model } from "./model"
+import { type FieldOutcome, Message, type Model } from "./model"
 
 // The inspector's field pieces: a labelled control, whole-number inputs that refuse bad text,
 // selects, and the condition row branches and gates share.
@@ -41,12 +41,36 @@ export const captioned = (h: H, options: Readonly<{ text: string }>, control: Ht
 		control,
 	])
 
+/** What an input's message does to the graph, kept with the text that sent it. */
+const outcomeOf = (message: Message): FieldOutcome | null => {
+	switch (message._tag) {
+		case "EditedNode":
+			return { _tag: "Edit", node: message.node }
+		case "EnteredInvalidField":
+			return { _tag: "Invalid", key: message.key, message: message.message }
+		case "RenamedBranchPath":
+			return { _tag: "Rename", from: message.from, to: message.to, node: message.node }
+		default:
+			return null
+	}
+}
+
+/** Sends what was typed as typed, so `0.` or `a,` survives until the value is whole. */
+const typed = (id: string, text: string, message: Message): Message =>
+	Option.match(Option.fromNullishOr(outcomeOf(message)), {
+		onNone: () => message,
+		onSome: (outcome) => Message.TypedField({ id, text, outcome }),
+	})
+
 export const textInput = (
 	h: H,
+	model: Pick<Model, "fieldText">,
 	options: Readonly<{
 		id: string
 		value: string
 		placeholder?: string
+		/** For a box with no label of its own (a condition's field and value). */
+		ariaLabel?: string
 		onInput: (value: string) => Message
 	}>,
 ): Html =>
@@ -54,9 +78,10 @@ export const textInput = (
 		id: options.id,
 		size: "sm",
 		attributes: [
-			h.Value(options.value),
-			h.OnInput(options.onInput),
+			h.Value(model.fieldText[options.id] ?? options.value),
+			h.OnInput((raw) => typed(options.id, raw, options.onInput(raw))),
 			...(options.placeholder === undefined ? [] : [h.Placeholder(options.placeholder)]),
+			...(options.ariaLabel === undefined ? [] : [h.AriaLabel(options.ariaLabel)]),
 		],
 	})
 
@@ -92,18 +117,22 @@ export const wholeInput = (
 			size: "sm",
 			type: "number",
 			attributes: [
-				h.Value(String(options.value)),
+				h.Value(model.fieldText[id] ?? String(options.value)),
 				h.Min(String(options.min)),
 				h.Max(String(options.max)),
 				h.OnInput((raw) =>
-					Option.match(parseWhole(raw, options.min, options.max), {
-						onNone: () =>
-							Message.EnteredInvalidField({
-								key,
-								message: `Enter a whole number from ${options.min} to ${options.max}`,
-							}),
-						onSome: (value) => Message.EditedNode({ node: options.apply(value) }),
-					}),
+					typed(
+						id,
+						raw,
+						Option.match(parseWhole(raw, options.min, options.max), {
+							onNone: () =>
+								Message.EnteredInvalidField({
+									key,
+									message: `Enter a whole number from ${options.min} to ${options.max}`,
+								}),
+							onSome: (value) => Message.EditedNode({ node: options.apply(value) }),
+						}),
+					),
 				),
 			],
 		}),
@@ -116,6 +145,7 @@ export const selectInput = (
 		id: string
 		value: string
 		isDisabled?: boolean
+		ariaLabel?: string
 		onChange: (value: string) => Message
 	}>,
 	entries: ReadonlyArray<NativeSelectEntry>,
@@ -126,7 +156,11 @@ export const selectInput = (
 			size: "sm",
 			value: options.value,
 			isDisabled: options.isDisabled ?? false,
-			attributes: [h.Id(options.id), h.OnChange(options.onChange)],
+			attributes: [
+				h.Id(options.id),
+				h.OnChange(options.onChange),
+				...(options.ariaLabel === undefined ? [] : [h.AriaLabel(options.ariaLabel)]),
+			],
 		},
 		entries,
 	)
@@ -188,9 +222,10 @@ export const conditionRow = (
 			h.div(
 				[h.Class("min-w-0 grow")],
 				[
-					textInput(h, {
+					textInput(h, model, {
 						id: fieldId(options.nodeId, `${options.key}-field`),
 						value: condition.field,
+						ariaLabel: "Field",
 						placeholder: "diagnosis.classification",
 						onInput: (raw) =>
 							isFieldRef(Str.trim(raw))
@@ -215,6 +250,7 @@ export const conditionRow = (
 				{
 					id: fieldId(options.nodeId, `${options.key}-op`),
 					value: condition.op,
+					ariaLabel: "Operator",
 					onChange: (raw) =>
 						Option.match(decodeOp(raw), {
 							onNone: () => Message.EditedNode({ node: options.onChange(condition) }),
@@ -233,9 +269,10 @@ export const conditionRow = (
 			h.div(
 				[h.Class("min-w-0 grow")],
 				[
-					textInput(h, {
+					textInput(h, model, {
 						id: fieldId(options.nodeId, `${options.key}-value`),
 						value: valueText(condition.value),
+						ariaLabel: "Value",
 						placeholder: condition.op === "in" ? "a, b" : "value",
 						onInput: (raw) =>
 							Message.EditedNode({

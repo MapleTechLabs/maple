@@ -125,6 +125,7 @@ const base = (route: FlowEditorRoute): Model => ({
 	saveFailure: null,
 	notice: null,
 	fieldErrors: {},
+	fieldText: {},
 })
 
 export const init = (route: FlowEditorRoute, _context: PageContext): Return => {
@@ -335,7 +336,15 @@ const pickedKind = (model: Model, kind: AlertFlowNodeKind): Return => {
 const withoutNodeErrors = (errors: Model["fieldErrors"], nodeId: string) =>
 	Rec.filter(errors, (_message, key) => !Str.startsWith(`${nodeId}.`)(key))
 
-export const update = (model: Model, message: Message, context: PageContext): Return =>
+/** Typed text belongs to the step it was typed into: another selection reads the graph again. */
+export const update = (model: Model, message: Message, context: PageContext): Return => {
+	const next = updateMessage(model, message, context)
+	return next.model.selectedId === model.selectedId || Rec.isEmptyRecord(next.model.fieldText)
+		? next
+		: { ...next, model: { ...next.model, fieldText: {} } }
+}
+
+const updateMessage = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
 		CompletedFetchFlow: ({ result }) =>
 			Result.match(result, {
@@ -481,6 +490,25 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			return {
 				...next,
 				model: { ...next.model, fieldErrors: withoutNodeErrors(model.fieldErrors, node.id) },
+			}
+		},
+		TypedField: ({ id, text, outcome }) => {
+			const typed = { ...model, fieldText: { ...model.fieldText, [id]: text } }
+			switch (outcome._tag) {
+				case "Edit":
+					return update(typed, Message.EditedNode({ node: outcome.node }), context)
+				case "Invalid":
+					return update(
+						typed,
+						Message.EnteredInvalidField({ key: outcome.key, message: outcome.message }),
+						context,
+					)
+				case "Rename":
+					return update(
+						typed,
+						Message.RenamedBranchPath({ from: outcome.from, to: outcome.to, node: outcome.node }),
+						context,
+					)
 			}
 		},
 		EnteredInvalidField: ({ key, message: text }) => ({

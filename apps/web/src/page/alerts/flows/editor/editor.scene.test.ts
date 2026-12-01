@@ -293,6 +293,67 @@ describe("alert flow canvas editor", () => {
 		expect(edgesOf(next)).not.toContain("route.upstream->tell_payments")
 	})
 
+	test("an inspector box keeps what was typed while it reads as nothing whole yet", () => {
+		const correlate = pageUpdate(existing(), Message.ClickedNode({ nodeId: "both" })).model
+		scene(
+			{ update: pageUpdate, view },
+			given(correlate),
+			paned(),
+			// A trailing comma and a second entry under way stay in the box.
+			type(role("textbox", { name: "Match groups on" }), "http.route,"),
+			Command.resolve(
+				ValidateGraph,
+				Message.CompletedValidate({
+					seq: correlate.validationSeq + 1,
+					result: Result.succeed(VALID),
+				}),
+			),
+			expectView(role("textbox", { name: "Match groups on" })).toHaveValue("http.route,"),
+			type(role("textbox", { name: "Match groups on" }), "http.route, service.name"),
+			Command.resolve(
+				ValidateGraph,
+				Message.CompletedValidate({
+					seq: correlate.validationSeq + 2,
+					result: Result.succeed(VALID),
+				}),
+			),
+			expectView(role("textbox", { name: "Match groups on" })).toHaveValue("http.route, service.name"),
+		)
+		const waiting = pageUpdate(existing(), Message.ClickedNode({ nodeId: "confirm" })).model
+		scene(
+			{ update: pageUpdate, view },
+			given(waiting),
+			paned(),
+			// A cleared number box stays clear while the next number is typed.
+			type(role("spinbutton", { name: "Wait minutes" }), ""),
+			expectView(role("spinbutton", { name: "Wait minutes" })).toHaveValue(""),
+		)
+		const typedGroups = pageUpdate(
+			correlate,
+			Message.TypedField({
+				id: "flow-node-both-groups",
+				text: "http.route, service.name",
+				outcome: {
+					_tag: "Edit",
+					node: {
+						id: "both",
+						kind: "correlate",
+						mode: "all",
+						within_minutes: 10,
+						match_groups_on: ["http.route", "service.name"],
+					},
+				},
+			}),
+		).model
+		const groups = Arr.findFirst(typedGroups.graph.nodes, (node) => node.id === "both")
+		expect(Option.map(groups, (node) => (node.kind === "correlate" ? node.match_groups_on : []))).toEqual(
+			Option.some(["http.route", "service.name"]),
+		)
+		// Another step selected: the box reads the graph again.
+		const moved = pageUpdate(typedGroups, Message.ClickedNode({ nodeId: "confirm" })).model
+		expect(moved.fieldText).toEqual({})
+	})
+
 	test("editing a node in the inspector changes the graph and asks the API to validate it again", () => {
 		const selected = pageUpdate(existing(), Message.ClickedNode({ nodeId: "confirm" })).model
 		scene(
