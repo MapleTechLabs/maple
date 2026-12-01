@@ -226,6 +226,20 @@ export class SecurityFindingPolicyInvalidError extends HttpTaggedError<SecurityF
 	},
 ) {}
 
+/** The owner picked for a finding is not a member of the org. */
+export class SecurityFindingOwnerInvalidError extends HttpTaggedError<SecurityFindingOwnerInvalidError>()(
+	"@maple/http/errors/SecurityFindingOwnerInvalidError",
+	{ message: Schema.String },
+	{
+		status: 400,
+		code: "security_finding_owner_invalid",
+		title: "Invalid finding owner",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
 /** The org is not in the `securityPosture` rollout. */
 export class SecurityPostureDisabledError extends HttpTaggedError<SecurityPostureDisabledError>()(
 	"@maple/http/errors/SecurityPostureDisabledError",
@@ -275,6 +289,7 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 				SecurityPostureDisabledError,
 				SecurityFindingsForbiddenError,
 				SecurityFindingTrackingPersistenceError,
+				SecurityFindingOwnerInvalidError,
 			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)

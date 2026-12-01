@@ -193,30 +193,26 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			function* (orgId: OrgId, ref: FindingRef, change: TrackingPatch, by: UserId | null) {
 				const now = yield* Clock.currentTimeMillis
 				const set = {
-					...(change.ownerActorId === undefined ? {} : { ownerActorId: change.ownerActorId }),
-					...(change.dueAt === undefined ? {} : { dueAt: change.dueAt }),
-					...(change.overdueNotifiedDueAt === undefined
-						? {}
-						: { overdueNotifiedDueAt: change.overdueNotifiedDueAt }),
-					...(change.ticket === undefined
-						? {}
-						: {
-								ticketProvider: change.ticket.provider,
-								ticketExternalId: change.ticket.externalId,
-								ticketIdentifier: change.ticket.identifier,
-								ticketUrl: change.ticket.url,
-								ticketState: change.ticket.state,
-								ticketStateCheckedAt: now,
-							}),
-					...(change.ticketState === undefined
-						? {}
-						: {
-								ticketState: change.ticketState.state,
-								ticketStateCheckedAt: change.ticketState.checkedAt,
-							}),
+					...(change.ownerActorId !== undefined && { ownerActorId: change.ownerActorId }),
+					...(change.dueAt !== undefined && { dueAt: change.dueAt }),
+					...(change.overdueNotifiedDueAt !== undefined && {
+						overdueNotifiedDueAt: change.overdueNotifiedDueAt,
+					}),
+					...(change.ticket !== undefined && {
+						ticketProvider: change.ticket.provider,
+						ticketExternalId: change.ticket.externalId,
+						ticketIdentifier: change.ticket.identifier,
+						ticketUrl: change.ticket.url,
+						ticketState: change.ticket.state,
+						ticketStateCheckedAt: now,
+					}),
+					...(change.ticketState !== undefined && {
+						ticketState: change.ticketState.state,
+						ticketStateCheckedAt: change.ticketState.checkedAt,
+					}),
 					updatedAt: now,
 					// A notice or a state refresh is Maple's, not a person's edit.
-					...(by === null ? {} : { updatedBy: by }),
+					...(by !== null && { updatedBy: by }),
 				}
 				const rows = yield* database.execute((db) =>
 					db.run(
@@ -343,20 +339,21 @@ export class SecurityFindingTrackingStore extends Context.Service<
 		const policiesWithOverdueDestinations = database
 			.execute((db) => db.run(PG.from(SecurityFindingPolicies).select()))
 			.pipe(
-				Effect.map((rows) =>
-					Arr.flatMap(rows, (row) =>
-						row.overdueDestinationIds.length === 0
-							? []
-							: [{ orgId: row.orgId, policy: policyOf(row) }],
-					),
-				),
-				Effect.mapError(persistence("Could not read due-date policies")),
+				Effect.mapBoth({
+					onSuccess: (rows) =>
+						Arr.flatMap(rows, (row) =>
+							row.overdueDestinationIds.length === 0
+								? []
+								: [{ orgId: row.orgId, policy: policyOf(row) }],
+						),
+					onFailure: persistence("Could not read due-date policies"),
+				}),
 				Effect.withSpan("SecurityFindingTrackingStore.policiesWithOverdueDestinations"),
 			)
 
 		const ownDestinations = Effect.fn("SecurityFindingTrackingStore.ownDestinations")(
 			function* (orgId: OrgId, ids: ReadonlyArray<AlertDestinationId>) {
-				if (!Arr.isArrayNonEmpty(ids)) return []
+				if (!Arr.isReadonlyArrayNonEmpty(ids)) return []
 				const rows = yield* database.execute((db) =>
 					db.run(
 						PG.from(AlertDestinations)

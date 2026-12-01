@@ -7,6 +7,7 @@
 import {
 	type SecurityFindingEntry,
 	type SecurityFindingPolicy,
+	SecurityFindingOwnerInvalidError,
 	SecurityFindingPolicyInvalidError,
 	type SecurityFindingSourceSummary,
 	type SecurityFindingsListRequest,
@@ -24,6 +25,7 @@ import { attackStagesOf } from "@maple/domain/security-telemetry"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, String as Str } from "effect"
 import type { CloudFindingStatus } from "@maple/domain/cloud-security"
+import type { UserId } from "@maple/primitives"
 import {
 	affectedServicesOf,
 	matchCloudTelemetry,
@@ -36,6 +38,7 @@ import {
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { RuntimeAdvisoryCatalog } from "./RuntimeAdvisoryCatalog"
@@ -140,7 +143,9 @@ export interface SecurityFindingsServiceApi {
 		request: SecurityFindingTrackingRequest,
 	) => Effect.Effect<
 		SecurityFindingTrackingResponse,
-		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
+		| SecurityPostureDisabledError
+		| SecurityFindingTrackingPersistenceError
+		| SecurityFindingOwnerInvalidError
 	>
 	readonly policy: (
 		tenant: TenantContext,
@@ -218,6 +223,7 @@ export class SecurityFindingsService extends Context.Service<
 		const deviceSecurity = yield* DeviceSecurityService
 		const tracking = yield* SecurityFindingTrackingStore
 		const actors = yield* ErrorActorsService
+		const orgMembers = yield* OrgMembersService
 
 		const requirePosture = Effect.fn("SecurityFindingsService.requirePosture")(function* (
 			tenant: TenantContext,
@@ -526,7 +532,8 @@ export class SecurityFindingsService extends Context.Service<
 							(status === "all" || row.triage === status) &&
 							(severity === undefined ||
 								SEVERITY_RANK[row.severity] <= SEVERITY_RANK[severity]) &&
-							matchesSearch(row, search),
+							matchesSearch(row, search) &&
+							matchesTriage(row),
 					),
 				),
 			)
@@ -558,6 +565,41 @@ export class SecurityFindingsService extends Context.Service<
 			} satisfies SecurityFindingsListResponse
 		})
 
+		/** A member's actor; the owner must be in the org unless there is no member directory. */
+		const ownerActorOf = Effect.fn("SecurityFindingsService.ownerActorOf")(function* (
+			tenant: TenantContext,
+			userId: UserId,
+		) {
+			yield* orgMembers.resolveMembers(tenant.orgId, [userId]).pipe(
+				Effect.catchTags({
+					"@maple/http/errors/AlertMemberDirectoryNotConfiguredError": () => Effect.void,
+					"@maple/http/errors/AlertRecipientSelectionError": () =>
+						Effect.fail(
+							new SecurityFindingOwnerInvalidError({
+								message: "The owner is not a member of this organization.",
+							}),
+						),
+					"@maple/http/errors/AlertMemberDirectoryUnavailableError": (cause) =>
+						Effect.fail(
+							new SecurityFindingTrackingPersistenceError({
+								message: "Could not check the owner",
+								cause,
+							}),
+						),
+				}),
+			)
+			const actor = yield* actors.ensureUserActor(tenant.orgId, userId).pipe(
+				Effect.mapError(
+					(cause) =>
+						new SecurityFindingTrackingPersistenceError({
+							message: "Could not save the owner",
+							cause,
+						}),
+				),
+			)
+			return actor.id
+		})
+
 		const setTracking = Effect.fn("SecurityFindingsService.setTracking")(function* (
 			tenant: TenantContext,
 			request: SecurityFindingTrackingRequest,
@@ -569,25 +611,13 @@ export class SecurityFindingsService extends Context.Service<
 			})
 			const owner = request.owner
 			const ownerActorId =
-				owner === undefined
-					? undefined
-					: owner === null
-						? null
-						: (yield* actors.ensureUserActor(tenant.orgId, owner).pipe(
-								Effect.mapError(
-									(cause) =>
-										new SecurityFindingTrackingPersistenceError({
-											message: "Could not save the owner",
-											cause,
-										}),
-								),
-							)).id
+				owner === undefined ? undefined : owner === null ? null : yield* ownerActorOf(tenant, owner)
 			const saved = yield* tracking.patch(
 				tenant.orgId,
 				{ source: request.source, findingKey: request.findingKey },
 				{
-					...(ownerActorId === undefined ? {} : { ownerActorId }),
-					...(request.dueAt === undefined ? {} : { dueAt: request.dueAt }),
+					...(ownerActorId !== undefined && { ownerActorId }),
+					...(request.dueAt !== undefined && { dueAt: request.dueAt }),
 				},
 				tenant.userId,
 			)
@@ -650,6 +680,7 @@ export class SecurityFindingsService extends Context.Service<
 			DeviceSecurityService.layer,
 			SecurityFindingTrackingStore.layer,
 			ErrorActorsService.layer,
+			OrgMembersService.layer,
 		]),
 	)
 }
