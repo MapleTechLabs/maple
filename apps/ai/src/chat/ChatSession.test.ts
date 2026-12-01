@@ -573,10 +573,12 @@ describe("ChatSession eviction recovery", () => {
 	/** A session whose turns are recorded rather than run: a run never settles, like a live one. */
 	const recording = (state = makeFakeDurableObjectState()) => {
 		const runs: Array<RunChatSessionTurnInput> = []
-		const session = new ChatSession(state, {}, undefined, (input) => {
-			runs.push(input)
-			return new Promise<void>(() => undefined)
-		})
+		const session = new ChatSession(state, {}, undefined, (input) =>
+			Effect.suspend(() => {
+				runs.push(input)
+				return Effect.never
+			}),
+		)
 		return { session, state, runs }
 	}
 
@@ -810,10 +812,12 @@ describe("ChatSession eviction recovery", () => {
 describe("ChatSession abort interrupts the running turn", () => {
 	const recording = (state = makeFakeDurableObjectState()) => {
 		const runs: Array<RunChatSessionTurnInput> = []
-		const session = new ChatSession(state, {}, undefined, (input) => {
-			runs.push(input)
-			return new Promise<void>(() => undefined)
-		})
+		const session = new ChatSession(state, {}, undefined, (input) =>
+			Effect.suspend(() => {
+				runs.push(input)
+				return Effect.never
+			}),
+		)
 		return { session, state, runs }
 	}
 
@@ -1144,10 +1148,12 @@ describe("ChatSession.erase", () => {
 	const running = () => {
 		const state = makeFakeDurableObjectState()
 		const runs: Array<RunChatSessionTurnInput> = []
-		const session = new ChatSession(state, {}, undefined, (input) => {
-			runs.push(input)
-			return new Promise<void>(() => undefined)
-		})
+		const session = new ChatSession(state, {}, undefined, (input) =>
+			Effect.suspend(() => {
+				runs.push(input)
+				return Effect.never
+			}),
+		)
 		session.beginTurn({
 			sessionId: "org_test:tab",
 			messageId: "u1",
@@ -1170,7 +1176,7 @@ describe("ChatSession.erase", () => {
 		assert.isAbove(session.history().length, 0)
 		assert.isAbove(state.alarms.length, 0)
 
-		await session.erase()
+		await Effect.runPromise(session.erase())
 
 		assert.strictEqual(runs[0]?.signal?.reason, "erased")
 		assert.deepStrictEqual(state.alarms, [])
@@ -1179,11 +1185,11 @@ describe("ChatSession.erase", () => {
 
 	it("lets a turn still draining write nothing, and erases again without failing", async () => {
 		const { session, state } = running()
-		await session.erase()
+		await Effect.runPromise(session.erase())
 
 		assert.strictEqual(session.append({ type: "text-delta", messageId: "a1", text: "late" }), 0)
 		session.alarm()
-		await session.erase()
+		await Effect.runPromise(session.erase())
 		assert.deepStrictEqual(tables(state), [])
 	})
 

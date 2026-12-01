@@ -7,7 +7,11 @@ import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/ex
 import type { TenantContext } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	compiledQueryReading,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
 import { PromqlQueryService } from "./PromqlQueryService"
 
@@ -191,8 +195,9 @@ describe("PromqlQueryService", () => {
 		Effect.gen(function* () {
 			// The catalog knows `up`; every bounded read reports the response ceiling.
 			const warehouse = makeWarehouseServiceStub({
-				compiledQuery: () =>
-					Effect.succeed([{ metricName: "up", metricType: "gauge", unit: "", isMonotonic: 0 }]),
+				compiledQuery: compiledQueryAnswering(() => [
+					{ metricName: "up", metricType: "gauge", unit: "", isMonotonic: 0 },
+				]),
 				compiledQueryBounded: () =>
 					Effect.fail(new WarehouseResponseLimitError({ kind: "bytes", message: "too big" })),
 			})
@@ -215,7 +220,7 @@ describe("PromqlQueryService", () => {
 			Layer.provide(
 				Layer.succeed(
 					WarehouseQueryService,
-					makeWarehouseServiceStub({ compiledQuery: () => Effect.succeed(rows) }),
+					makeWarehouseServiceStub({ compiledQuery: compiledQueryAnswering(() => rows) }),
 				),
 			),
 		)

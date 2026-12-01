@@ -12,7 +12,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	DashboardNotFoundError,
@@ -198,9 +198,12 @@ const makeHarness = (viewer?: Policy.Grants) => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const ORG = Schema.decodeSync(OrgId)("org_dashboard_e2e")
 	const USER = Schema.decodeSync(UserId)("user_dashboard_e2e")
@@ -217,7 +220,7 @@ const makeHarness = (viewer?: Policy.Grants) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "dashboard-test",
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: {
@@ -253,9 +256,9 @@ const makeHarness = (viewer?: Policy.Grants) => {
 					...(token === undefined ? undefined : { authorization: `Bearer ${token}` }),
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -1247,10 +1250,10 @@ describe("v2 dashboard shares", () => {
 		const [shownBoard, shownWidget, shownList] = await reads(reader.secret)
 		expect(shownBoard.body.token).toBe(board.body.token)
 		expect(typeof shownWidget.body.token).toBe("string")
-		expect(Arr.map(shownList.body, (share: { token?: string }) => typeof share.token)).toEqual([
-			"string",
-			"string",
-		])
+		const shownShares = Schema.decodeUnknownSync(
+			Schema.Array(Schema.Struct({ token: Schema.optionalKey(Schema.Unknown) })),
+		)(shownList.body)
+		expect(Arr.map(shownShares, (share) => typeof share.token)).toEqual(["string", "string"])
 
 		await harness.dispose()
 	})

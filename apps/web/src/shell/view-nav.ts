@@ -24,7 +24,6 @@ import {
 	isNavItemActive,
 	matchSubItem,
 	type NavGroup,
-	type NavFlags,
 	type NavItem,
 	type NavSubItem,
 	type NavSurface,
@@ -35,27 +34,14 @@ import {
 import { GROUP_LABEL, NO_TIP, navBadge, type RailTip, triggerFor } from "./view-sidebar"
 import { typography } from "@maple/views/ui/typography"
 
-/**
- * Self-hosted turns every rollout on; a Clerk org reads its public
- * metadata, and fails closed (no flagged rows) until Clerk has an org.
- * Security also needs a role with `security:manage`: members never see it.
- */
+/** Security needs a role with `security:manage`: members never see it. Self-hosted shows it. */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const audience = shellAudience(clerk)
-	const flag = (name: keyof NavFlags) =>
-		!isClerkAuthEnabled ||
-		(clerk !== null && Option.exists(clerk.maybeOrganization, (organization) => organization.flags[name]))
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "security:manage")))
-	return navGroups(
-		{
-			cloudSecurity: flag("cloudSecurity") && canReadSecurity,
-			securityAudit: flag("securityAudit") && canReadSecurity,
-		},
-		audience,
-	)
+	return navGroups({ security: canReadSecurity }, audience)
 }
 
 /** The last-hour probe's answer; `null` while it is first in flight or after it failed. */

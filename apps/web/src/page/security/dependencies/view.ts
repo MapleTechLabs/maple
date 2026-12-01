@@ -51,7 +51,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	return securityLayout(
 		h,
 		{
-			hasCloud: inputs.context.hasCloudSecurity === true,
 			source: "dependencies",
 			overlay: [findingSheet(h, model, clock)],
 		},

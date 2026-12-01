@@ -1316,13 +1316,15 @@ const handleRetirement = async (
 	const record = decoded.success
 	try {
 		const retired = await gate.exclusive(() =>
-			retireLiveDayInServer({
-				db,
-				authority,
-				archiveDir: record.archiveDir,
-				rangeDate: record.rangeDate,
-				sealingLagHours: record.sealingLagHours,
-			}),
+			Effect.runPromise(
+				retireLiveDayInServer({
+					db,
+					authority,
+					archiveDir: record.archiveDir,
+					rangeDate: record.rangeDate,
+					sealingLagHours: record.sealingLagHours,
+				}),
+			),
 		)
 		return json(retired)
 	} catch (error) {
@@ -2051,13 +2053,18 @@ export const startServer = (
 			digest: CURRENT_LOCAL_SCHEMA.digest,
 			fingerprint: SCHEMA_FINGERPRINT,
 		}
-		const recordStoreIdentity = Effect.tryPromise({
-			try: () => ensureStoreMarkerDurable(options.dataDir, schemaIdentity, MAPLE_VERSION),
-			catch: (error) =>
-				new ChdbError({
-					message: `could not durably record local-store identity: ${describeThrown(error)}`,
-				}),
-		})
+		const recordStoreIdentity = ensureStoreMarkerDurable(
+			options.dataDir,
+			schemaIdentity,
+			MAPLE_VERSION,
+		).pipe(
+			Effect.mapError(
+				(error) =>
+					new ChdbError({
+						message: `could not durably record local-store identity: ${error.message}`,
+					}),
+			),
+		)
 		// A fresh store is about to be bootstrapped with the current schema, so its
 		// identity is known now. Recording it before the engine creates any files
 		// means a startup failure below leaves a store the next start recognises,
@@ -2130,18 +2137,27 @@ export const startServer = (
 			})
 		}
 		const authority = yield* Effect.try({
-			try: () => {
-				const loaded = new RetiredDayAuthority(options.dataDir)
-				// Checkpoint restore may have resurrected retired rows. Replay before
-				// the listener is bound, so no restored representation is observable.
-				loaded.replay(db)
-				return loaded
-			},
+			try: () => new RetiredDayAuthority(options.dataDir),
 			catch: (error) =>
 				new ChdbError({
 					message: `failed to enforce retired-day authority: ${describeThrown(error)}`,
 				}),
-		})
+		}).pipe(
+			// Checkpoint restore may have resurrected retired rows. Replay before
+			// the listener is bound, so no restored representation is observable.
+			Effect.tap((loaded) =>
+				loaded
+					.replay(db)
+					.pipe(
+						Effect.mapError(
+							(error) =>
+								new ChdbError({
+									message: `failed to enforce retired-day authority: ${error.message}`,
+								}),
+						),
+					),
+			),
+		)
 		// A delete that failed or crashed midway is journaled; finish it before
 		// serving. A failure keeps the journal for the next `maple delete` to resume.
 		yield* resumePendingDelete(db, LOCAL_SCHEMA_MANIFEST, options.dataDir).pipe(

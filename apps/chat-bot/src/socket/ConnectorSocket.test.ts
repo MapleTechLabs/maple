@@ -78,6 +78,9 @@ class FakeWebSocket {
 		if (FakeWebSocket.refuseClose) throw new TypeError("close refused while connecting")
 	}
 	static refuseClose = false
+	receive(data: string): void {
+		for (const listener of this.listeners.get("message") ?? []) listener({ data })
+	}
 	open(): void {
 		this.readyState = FakeWebSocket.OPEN
 		for (const listener of this.listeners.get("open") ?? []) listener({})
@@ -139,8 +142,8 @@ describe("ConnectorSocket", () => {
 		const state = objectState(evicted())
 		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
 
-		await socket.ensureConnected(TEST_SOCKET_ID)
-		await socket.alarm()
+		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
+		await Effect.runPromise(socket.alarm())
 		await Promise.all(state.pending)
 
 		expect(FakeWebSocket.opened).toHaveLength(1)
@@ -154,11 +157,11 @@ describe("ConnectorSocket", () => {
 		const state = objectState(evicted())
 		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
 
-		await socket.ensureConnected(TEST_SOCKET_ID)
+		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
 		FakeWebSocket.opened[0]?.open()
 		await Promise.all(state.pending)
 		vi.setSystemTime(Number(state.stored.get("heartbeatAt")))
-		await socket.alarm()
+		await Effect.runPromise(socket.alarm())
 
 		expect(FakeWebSocket.opened[0]?.sent).toEqual(["ping"])
 		expect(FakeWebSocket.opened[0]?.closedWith).toBeUndefined()
@@ -168,7 +171,7 @@ describe("ConnectorSocket", () => {
 		const state = objectState(evicted())
 		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
 
-		await socket.ensureConnected(TEST_SOCKET_ID)
+		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
 		FakeWebSocket.opened[0]?.open()
 		await Promise.all(state.pending)
 
@@ -180,12 +183,12 @@ describe("ConnectorSocket", () => {
 		const state = objectState(evicted())
 		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
 
-		await socket.ensureConnected(TEST_SOCKET_ID)
-		await socket.alarm()
+		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
+		await Effect.runPromise(socket.alarm())
 		expect(FakeWebSocket.opened[0]?.closedWith).toBeUndefined()
 
 		vi.setSystemTime(NOW + OPEN_TIMEOUT_MS)
-		await socket.alarm()
+		await Effect.runPromise(socket.alarm())
 		await Promise.all(state.pending)
 
 		expect(FakeWebSocket.opened[0]?.closedWith).toBe(1_000)
@@ -198,14 +201,14 @@ describe("ConnectorSocket", () => {
 		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
 		FakeWebSocket.refuseClose = true
 
-		await socket.ensureConnected(TEST_SOCKET_ID)
+		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
 		vi.setSystemTime(NOW + OPEN_TIMEOUT_MS)
-		await socket.alarm()
+		await Effect.runPromise(socket.alarm())
 		await Promise.all(state.pending)
 		expect(state.stored.get("attempt")).toBe(1)
 
 		vi.setSystemTime(Number(state.stored.get("reconnectAt")))
-		await socket.alarm()
+		await Effect.runPromise(socket.alarm())
 		expect(FakeWebSocket.opened).toHaveLength(2)
 	})
 
@@ -216,19 +219,50 @@ describe("ConnectorSocket", () => {
 		const state = objectState(stored)
 		const first = new ConnectorSocket(state, ENV, relays, [fakeConnector])
 
-		await first.ensureConnected(TEST_SOCKET_ID)
+		await Effect.runPromise(first.ensureConnected(TEST_SOCKET_ID))
 		FakeWebSocket.opened[0]?.open()
 		await Promise.all(state.pending)
 		expect(state.stored.has("reconnectAt")).toBe(false)
 		vi.setSystemTime(NOW + 60_000)
-		await first.alarm()
+		await Effect.runPromise(first.alarm())
 
 		// Evicted with no directive; the next activation's socket fails at once.
 		const second = new ConnectorSocket(state, ENV, relays, [fakeConnector])
-		await second.alarm()
+		await Effect.runPromise(second.alarm())
 		FakeWebSocket.opened[1]?.drop(1_006)
 		await Promise.all(state.pending)
 
 		expect(state.stored.get("attempt")).toBe(1)
+	})
+
+	it("applies frames that arrive together one at a time, in the order they arrived", async () => {
+		const Frames = Schema.Struct({ seen: Schema.Array(Schema.String) })
+		const recording: IngressConnector = {
+			id: TEST_SOCKET_ID,
+			ingress: socketIngress({
+				requiredConfig: [{ name: TEST_TOKEN_KEY, secret: true }],
+				stateSchema: Schema.fromJsonString(Frames),
+				initialState: { seen: [] },
+				connectUrl: () => "wss://socket.test/gateway",
+				onOpen: (state: typeof Frames.Type) => ({ state }),
+				onFrame: (state: typeof Frames.Type, frame: string) => ({
+					state: { seen: [...state.seen, frame] },
+				}),
+				onClose: (state: typeof Frames.Type) => ({ state }),
+				heartbeat: (state: typeof Frames.Type) => ({ state }),
+			}),
+		}
+		const state = objectState(new Map<string, unknown>([["connectorId", TEST_SOCKET_ID]]))
+		const socket = new ConnectorSocket(state, ENV, relays, [recording])
+
+		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
+		const live = FakeWebSocket.opened[0]
+		live?.open()
+		live?.receive("a")
+		live?.receive("b")
+		live?.receive("c")
+		await Promise.all(state.pending)
+
+		expect(JSON.parse(String(state.stored.get("protocol")))).toEqual({ seen: ["a", "b", "c"] })
 	})
 })

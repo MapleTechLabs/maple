@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { ArchiveProbe, firstRow, readRows } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { Array as Arr } from "effect"
+import { Effect, Array as Arr } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -31,12 +31,14 @@ try {
 		`INSERT INTO traces SELECT 'org1', toDateTime64('2026-06-29 12:00:00', 9, 'UTC'), 't'||toString(number), 's'||toString(number), randomString(60000) FROM numbers(30)`,
 	)
 
-	const written = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: BYTE_BOUND,
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: BYTE_BOUND,
+		}),
+	)
 	if (written.length <= 1)
 		h.fail(`byte-aware planner produced only ${written.length} shard for a ~1.8 MiB hour at 512 KiB`)
 	for (const s of written) {

@@ -8,7 +8,7 @@
  * step's `sql` in order; the Workflow additionally wraps each in a durable
  * `step.do(step.name, …)` for resumability + progress.
  */
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 import {
 	compileBackfillChunk,
@@ -82,7 +82,7 @@ export const defaultRestored = (restore: RestoreDefault, response: string): bool
 	return row === null || row.default_expression === restore.expected
 }
 
-export type ExecFn = (sql: string) => Promise<string>
+export type ExecFn<E = never, R = never> = (sql: string) => Effect.Effect<string, E, R>
 
 /** Smallest backfill chunk window. One day comfortably fits the Worker cap. */
 const DAY_SECONDS = 24 * 60 * 60
@@ -137,16 +137,20 @@ const partitionIds = (text: string): ReadonlyArray<string> =>
  * `[min,max]` of `tsColumn`. Empty source → a single full (zero-row) step so the
  * statement still "runs" and the migration completes.
  */
-export const expandBackfill = async (
+export const expandBackfill = <E, R>(
 	spec: BackfillSpec,
 	database: string,
-	exec: ExecFn,
-): Promise<ReadonlyArray<ApplyStep>> => {
-	const bounds = parseFirstRow(
-		await exec(
-			`SELECT toUnixTimestamp(min(${spec.tsColumn})) AS lo, toUnixTimestamp(max(${spec.tsColumn})) AS hi FROM ${ident(database, spec.from)} FORMAT JSONEachRow`,
-		),
-	)
+	exec: ExecFn<E, R>,
+): Effect.Effect<ReadonlyArray<ApplyStep>, E, R> =>
+	exec(
+		`SELECT toUnixTimestamp(min(${spec.tsColumn})) AS lo, toUnixTimestamp(max(${spec.tsColumn})) AS hi FROM ${ident(database, spec.from)} FORMAT JSONEachRow`,
+	).pipe(Effect.map((response) => backfillChunks(spec, database, parseFirstRow(response))))
+
+const backfillChunks = (
+	spec: BackfillSpec,
+	database: string,
+	bounds: Record<string, unknown> | null,
+): ReadonlyArray<ApplyStep> => {
 	const lo = bounds ? Number(bounds.lo) : 0
 	const hi = bounds ? Number(bounds.hi) : 0
 	if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= 0) {
@@ -159,86 +163,80 @@ export const expandBackfill = async (
 		]
 	}
 
-	const steps: ApplyStep[] = []
 	const start = Math.floor(lo / DAY_SECONDS) * DAY_SECONDS
 	const windowSeconds = chunkWindowSeconds(hi - start)
-	for (let w = start; w <= hi; w += windowSeconds) {
+	const count = Math.floor((hi - start) / windowSeconds) + 1
+	if (count <= 0) return []
+	return Arr.makeBy(count, (i) => {
+		const w = start + i * windowSeconds
 		const from = toChDateTime(w)
 		const to = toChDateTime(w + windowSeconds)
-		steps.push({
+		return {
 			name: `backfill:${spec.target}:${Str.slice(0, 10)(from)}`,
 			sql: compileBackfillChunk(spec, database, from, to),
 			backfill: true,
-		})
-	}
-	return steps
+		}
+	})
 }
 
 /**
  * Expand a migration into ordered, individually-executable steps. Structural
  * statements map 1:1; backfills expand into N day-window chunk steps.
  */
-export const expandMigrationToSteps = async (
+export const expandMigrationToSteps = <E, R>(
 	migration: ClickHouseMigration,
 	database: string,
-	exec: ExecFn,
-): Promise<ReadonlyArray<ApplyStep>> => {
-	const steps: ApplyStep[] = []
-	let index = 0
-	for (const stmt of migration.statements) {
-		if (isBackfill(stmt)) {
-			steps.push(...(await expandBackfill(stmt, database, exec)))
-		} else if (isDropUnkeyedColumn(stmt)) {
-			const unkeyed = parseFirstRow(await exec(unkeyedColumnProbeSql(stmt, database)))
-			if (unkeyed !== null)
-				steps.push({
-					name: `m${migration.version}:stmt${index}`,
-					sql: dropUnkeyedColumnSql(stmt, database),
+	exec: ExecFn<E, R>,
+): Effect.Effect<ReadonlyArray<ApplyStep>, E, R> =>
+	Effect.forEach(migration.statements, (stmt, index): Effect.Effect<ReadonlyArray<ApplyStep>, E, R> => {
+		const name = `m${migration.version}:stmt${index}`
+		if (isBackfill(stmt)) return expandBackfill(stmt, database, exec)
+		if (isDropUnkeyedColumn(stmt))
+			return exec(unkeyedColumnProbeSql(stmt, database)).pipe(
+				Effect.map((response) =>
+					parseFirstRow(response) === null
+						? []
+						: [{ name, sql: dropUnkeyedColumnSql(stmt, database), backfill: false }],
+				),
+			)
+		// Always planned: the column and any 0s it holds only exist once earlier steps ran.
+		if (isRepairZeroKeyColumn(stmt))
+			return Effect.succeed([
+				{
+					name,
+					sql: renderRepairZeroKeyColumnFull(stmt),
 					backfill: false,
-				})
-		} else if (isRepairZeroKeyColumn(stmt)) {
-			// Always planned: the column and any 0s it holds only exist once earlier steps ran.
-			steps.push({
-				name: `m${migration.version}:stmt${index}`,
-				sql: renderRepairZeroKeyColumnFull(stmt),
-				backfill: false,
-				repair: { spec: stmt, database },
-			})
-		} else {
-			steps.push({
-				name: `m${migration.version}:stmt${index}`,
-				sql: renderStatementFull(stmt, database),
-				backfill: false,
-			})
-		}
-		index += 1
-	}
-	return restartMergesOnFailure(steps, database)
-}
+					repair: { spec: stmt, database },
+				},
+			])
+		return Effect.succeed([{ name, sql: renderStatementFull(stmt, database), backfill: false }])
+	}).pipe(Effect.map((groups) => restartMergesOnFailure(Arr.flatten(groups), database)))
 
 /**
  * Runs a 0-row repair from the cluster's state now, so a rerun after a crash at any point resumes it
  * (see `RepairZeroKeyColumnSpec`). Any failed statement fails the repair.
  */
-export const runZeroKeyRepair = async (repair: ZeroKeyRepair, exec: ExecFn): Promise<void> => {
-	const { spec, database } = repair
-	const found = async (sql: string) => parseFirstRow(await exec(sql)) !== null
-	const keyed = await found(keyColumnProbeSql(spec, database))
-	const ready = keyed && (await found(readyTableProbeSql(spec, database)))
-	const zeros = keyed && !ready && (await found(zeroKeyRowsProbeSql(spec, database)))
-	const planned = zeroKeyRepairStatements(spec, database, { keyed, ready, zeros })
-	await runInOrder(planned.statements, exec)
-	if (!planned.finish) return
-	const partitions = partitionIds(await exec(stagedPartitionsSql(spec, database)))
-	await runInOrder(finishZeroKeyRepairSql(spec, database, partitions), exec)
-}
+export const runZeroKeyRepair = <E, R>(
+	repair: ZeroKeyRepair,
+	exec: ExecFn<E, R>,
+): Effect.Effect<void, E, R> =>
+	Effect.gen(function* () {
+		const { spec, database } = repair
+		const found = (sql: string) =>
+			exec(sql).pipe(Effect.map((response) => parseFirstRow(response) !== null))
+		const keyed = yield* found(keyColumnProbeSql(spec, database))
+		const ready = keyed && (yield* found(readyTableProbeSql(spec, database)))
+		const zeros = keyed && !ready && (yield* found(zeroKeyRowsProbeSql(spec, database)))
+		const planned = zeroKeyRepairStatements(spec, database, { keyed, ready, zeros })
+		yield* runInOrder(planned.statements, exec)
+		if (!planned.finish) return
+		const staged = yield* exec(stagedPartitionsSql(spec, database))
+		const partitions = partitionIds(staged)
+		yield* runInOrder(finishZeroKeyRepairSql(spec, database, partitions), exec)
+	})
 
-const runInOrder = (statements: ReadonlyArray<string>, exec: ExecFn): Promise<void> =>
-	Arr.reduce(statements, Promise.resolve(), (previous, sql) =>
-		previous.then(async () => {
-			await exec(sql)
-		}),
-	)
+const runInOrder = <E, R>(statements: ReadonlyArray<string>, exec: ExecFn<E, R>): Effect.Effect<void, E, R> =>
+	Effect.forEach(statements, exec, { discard: true })
 
 const STOP_MERGES = /^SYSTEM STOP MERGES (\S+)$/
 const SET_DEFAULT = /^ALTER TABLE (?:\S+\.)?`?(\w+)`? MODIFY COLUMN `?(\w+)`? \S+ DEFAULT (.+)$/

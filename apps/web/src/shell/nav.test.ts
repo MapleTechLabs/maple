@@ -2,10 +2,7 @@ import { describe, expect, test } from "vitest"
 import { isNavItemActive, type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
 import { Array as Arr, Option } from "effect"
 
-const OFF: NavFlags = {
-	cloudSecurity: false,
-	securityAudit: false,
-}
+const OFF: NavFlags = { security: false }
 
 const infrastructure = Option.getOrUndefined(
 	Arr.findFirst(
@@ -52,10 +49,7 @@ describe("isNavItemActive", () => {
 	})
 
 	test("a flagged page with its own row highlights only that row", () => {
-		const on = {
-			cloudSecurity: false,
-			securityAudit: true,
-		}
+		const on = { security: true }
 		expect(activeTitles("/security", on)).toEqual(["Security"])
 		expect(activeTitles("/security/code/runs/run_1", on)).toEqual(["Security"])
 		expect(activeTitles("/status-pages/stp_abc", on)).toEqual(["Status pages"])
@@ -92,9 +86,9 @@ describe("navGroups for an analyst", () => {
 		])
 	})
 
-	test("leaves out Security, whatever the flag says", () => {
+	test("leaves out Security, whatever the role allows", () => {
 		// Security is an engineer's page.
-		expect(hrefs({ ...OFF, securityAudit: true })).not.toContain("/security")
+		expect(hrefs({ security: true })).not.toContain("/security")
 	})
 
 	test("marks only Incidents on an uptime page, with its Uptime row", () => {
@@ -117,7 +111,7 @@ describe("navGroups for a role limited to namespaces", () => {
 
 	test("links to the telemetry pages its reads are kept to its namespaces on, and nothing else", () => {
 		expect(hrefs(OFF)).toEqual(["/services", "/traces", "/logs"])
-		expect(hrefs({ cloudSecurity: true, securityAudit: true })).toEqual(hrefs(OFF))
+		expect(hrefs({ security: true })).toEqual(hrefs(OFF))
 	})
 })
 
@@ -125,10 +119,9 @@ describe("navGroups", () => {
 	const titles = (flags: NavFlags) =>
 		Arr.flatMap(navGroups(flags), (group) => Arr.map(group.items, (item) => item.title))
 
-	test("the Security row shows for an org in the cloudSecurity rollout, even without code audits", () => {
+	test("the Security row shows only to a reader who may open the Security hub", () => {
 		expect(titles(OFF)).not.toContain("Security")
-		expect(titles({ ...OFF, cloudSecurity: true })).toContain("Security")
-		expect(titles({ ...OFF, securityAudit: true })).toContain("Security")
+		expect(titles({ security: true })).toContain("Security")
 	})
 
 	test("Product analytics sits under Explore for every org", () => {
