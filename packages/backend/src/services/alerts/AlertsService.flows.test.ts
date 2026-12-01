@@ -1,5 +1,6 @@
 import {
 	AlertFlowGraph,
+	AlertFlowPatchRequest,
 	AlertFlowUpsertRequest,
 	AiTriageResult,
 	EscalationChainId,
@@ -11,6 +12,7 @@ import { Array as Arr, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	AlertDeliveryEvents,
 	AlertEscalationRuns,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
@@ -505,6 +507,7 @@ describe("alert flow act fencing (specs/tla/alerts/AlertFlowRun.tla)", () => {
 						flowId: flow.id,
 						flowName: flow.name,
 						runId: run.id,
+						nodeId: "tell",
 						attempt: run.attempt + 5,
 						triggerRuleId: run.triggerRuleId,
 						groupKey: "__total__",
@@ -523,6 +526,123 @@ describe("alert flow act fencing (specs/tla/alerts/AlertFlowRun.tla)", () => {
 			)
 			assert.strictEqual(stale._tag, "@maple/http/errors/AlertPersistenceError")
 			assert.deepStrictEqual((yield* snapshot).incidents, [])
+		}).pipe(Effect.provide(setup(state)))
+	})
+})
+
+describe("stopping and repeating flows (review findings)", () => {
+	it.effect("disabling a flow resolves the incident it opened, and the rule pages on its own again", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const flows = yield* AlertFlowsService
+			const flow = yield* createFlow("live")
+			yield* minutes(7)
+			assert.deepStrictEqual(
+				Arr.map((yield* snapshot).incidents, (incident) => incident.flowId),
+				[flow.id],
+			)
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ enabled: false }),
+			)
+			yield* minutes(3)
+			const database = yield* Database
+			const incidents = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidents)
+						.select("flowId", "status")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			// The flow's incident resolved; the rule, breaching still and routed no more, opened its own.
+			assert.deepStrictEqual(
+				Arr.map(incidents, (incident) => [
+					incident.flowId === null ? "rule" : "flow",
+					incident.status,
+				]).sort(),
+				[
+					["flow", "resolved"],
+					["rule", "open"],
+				],
+			)
+			assert.deepStrictEqual(
+				Arr.map((yield* snapshot).runs, (run) => run.status),
+				["cancelled"],
+			)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("a run polling its open incident is never counted as failing", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			yield* createFlow("live")
+			yield* minutes(40)
+			const database = yield* Database
+			const runs = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("status", "failures")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.map(runs, (run) => [run.status, run.failures]),
+				[["incident_open", 0]],
+			)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("two notify nodes to the same destination each send", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					name: "Heads-up, then confirmed",
+					graph: decodeGraph({
+						nodes: [
+							{ id: "errors", kind: "signal", rule_id: rule.id },
+							{
+								id: "heads_up",
+								kind: "notify",
+								destination_ids: [destination.id],
+								severity: "warning",
+							},
+							{ id: "confirm", kind: "wait", minutes: 3, recheck: true },
+							{
+								id: "confirmed",
+								kind: "notify",
+								destination_ids: [destination.id],
+								severity: "critical",
+							},
+						],
+						edges: [
+							{ from: "errors", to: "heads_up" },
+							{ from: "heads_up", to: "confirm" },
+							{ from: "confirm.holds", to: "confirmed" },
+						],
+					}),
+				}),
+			)
+			yield* minutes(8)
+			const database = yield* Database
+			const deliveries = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("eventType")
+						.where(($) => [$.orgId.eq(orgId), $.eventType.eq("trigger")]),
+				),
+			)
+			assert.strictEqual(deliveries.length, 2)
 		}).pipe(Effect.provide(setup(state)))
 	})
 })

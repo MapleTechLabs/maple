@@ -84,8 +84,8 @@ const MAX_NODES_PER_ADVANCE = 50
 const INCIDENT_POLL_MS = 5 * 60_000
 /** A waiting investigation is checked this often. */
 const INVESTIGATION_POLL_MS = 60_000
-/** A run that keeps failing stops being retried. */
-const MAX_ATTEMPTS = 30
+/** Advances in a row that may fail before the run is given up as failed. */
+const MAX_FAILURES = 10
 
 const MINUTE = 60_000
 const decodeInvestigationIdSync = Schema.decodeUnknownSync(InvestigationId)
@@ -147,6 +147,7 @@ interface RunFacts {
 		readonly acknowledgedAt: number | null
 		readonly firstTriggeredAt: number
 	} | null
+	readonly stopReason: string | null
 }
 
 /** The label a diagnosis chose: the first classify choice its headline or cause names. */
@@ -174,29 +175,38 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 			const warehouse = yield* WarehouseQueryService
 			const dbExecute = makeDbExecute(database, "AlertFlowRunner", makePersistenceError)
 
-			const claimDue = (nowMs: number) =>
+			const selectDue = (nowMs: number) =>
 				dbExecute((db) =>
-					Effect.gen(function* () {
-						const due = yield* db.run(
-							PG.from(AlertFlowRuns)
-								.select("id", "attempt")
-								.where(($) => [
-									$.status.in_("running", "incident_open"),
-									$.nextWakeAt.lte(nowMs),
-									$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
-								])
-								.limit(FLOW_RUNS_PER_TICK),
-						)
-						return yield* Effect.forEach(due, (row) =>
-							db.run(
-								PG.update(AlertFlowRuns)
-									.set({ claimedAt: nowMs, attempt: row.attempt + 1 })
-									.where(($) => [$.id.eq(row.id), $.attempt.eq(row.attempt)])
-									.returning(),
-							),
-						).pipe(Effect.map(Arr.flatten))
-					}),
+					db.run(
+						PG.from(AlertFlowRuns)
+							.select("id", "attempt")
+							.where(($) => [
+								$.status.in_("running", "incident_open"),
+								$.nextWakeAt.lte(nowMs),
+								$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
+							])
+							.limit(FLOW_RUNS_PER_TICK),
+					),
 				)
+
+			/** Claims one run right before it is advanced, so its lease starts when its work does. */
+			const claim = (due: { readonly id: AlertFlowRunRow["id"]; readonly attempt: number }) =>
+				Effect.gen(function* () {
+					const nowMs = yield* runtime.now
+					const rows = yield* dbExecute((db) =>
+						db.run(
+							PG.update(AlertFlowRuns)
+								.set({ claimedAt: nowMs, attempt: due.attempt + 1 })
+								.where(($) => [
+									$.id.eq(due.id),
+									$.attempt.eq(due.attempt),
+									$.status.in_("running", "incident_open"),
+								])
+								.returning(),
+						),
+					)
+					return { run: Arr.head(rows), nowMs }
+				})
 
 			const loadFacts = (run: AlertFlowRunRow) =>
 				dbExecute((db) =>
@@ -214,14 +224,15 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							),
 							db.run(
 								PG.from(AlertFlows)
-									.select("name")
+									.select("name", "enabled")
 									.where(($) => [$.orgId.eq(run.orgId), $.id.eq(run.flowId)])
 									.limit(1),
 							),
 						])
 						const graph = versions[0]?.graphJson
-						const flowName = flows[0]?.name
-						if (graph === undefined || flowName === undefined) return null
+						const flow = flows[0]
+						if (graph === undefined || flow === undefined) return null
+						const flowName = flow.name
 						const ruleIds = Arr.dedupe(
 							Arr.flatMap(graph.nodes, (node): ReadonlyArray<AlertRuleId> =>
 								node.kind === "signal" ? [node.rule_id] : [],
@@ -238,7 +249,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							Arr.isReadonlyArrayNonEmpty(ruleIds)
 								? db.run(
 										PG.from(AlertRules)
-											.select("id", "name")
+											.select("id", "name", "enabled")
 											.where(($) => [$.orgId.eq(run.orgId), $.id.in_(...ruleIds)]),
 									)
 								: Effect.succeed([]),
@@ -260,6 +271,12 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							),
 							ruleNames: new Map(Arr.map(rules, (r) => [r.id, r.name] as const)),
 							incident: incidents[0] ?? null,
+							// A flow turned off, or a trigger rule deleted or disabled, stops the run.
+							stopReason: !flow.enabled
+								? "the flow was disabled"
+								: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
+									? "its rule was disabled or deleted"
+									: null,
 						} satisfies RunFacts
 					}),
 				)
@@ -395,26 +412,37 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					nowMs,
 					severity: snapshot.severity,
 					annotations: { "maple.alert_flow.run_id": run.id },
+					// Only while this tick still holds the run: a lapsed claim must not spend the budget twice.
 					spend: (db) =>
-						db.run(
-							PG.insertInto(Investigations).values({
-								id: investigationId,
-								orgId: run.orgId,
-								status: "investigating",
-								seededBy: "system",
-								subjectJson: subject,
-								snapshotJson: snapshot,
-								incidentKind: null,
-								incidentId: null,
-								issueId: null,
-								startedAt: nowMs,
-								autonomousTurns: 1,
-								createdAt: nowMs,
-								updatedAt: nowMs,
-							}),
-						),
+						Effect.gen(function* () {
+							const held = yield* db.run(
+								PG.from(AlertFlowRuns)
+									.select("id")
+									.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)])
+									.forUpdate(),
+							)
+							if (held.length === 0) return false
+							yield* db.run(
+								PG.insertInto(Investigations).values({
+									id: investigationId,
+									orgId: run.orgId,
+									status: "investigating",
+									seededBy: "system",
+									subjectJson: subject,
+									snapshotJson: snapshot,
+									incidentKind: null,
+									incidentId: null,
+									issueId: null,
+									startedAt: nowMs,
+									autonomousTurns: 1,
+									createdAt: nowMs,
+									updatedAt: nowMs,
+								}),
+							)
+							return true
+						}),
 				})
-				if (!admission.admitted) return null
+				if (!admission.admitted || !admission.value) return null
 				yield* starter.startTurn({
 					orgId: run.orgId,
 					investigationId,
@@ -481,7 +509,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					"maple.alert_flow.mode": run.mode,
 				})
 				const loaded = yield* loadFacts(run)
-				if (loaded === null) {
+				if (loaded === null || loaded.stopReason !== null) {
+					// Nothing will advance it again: close what it opened and end it.
+					const note = `Resolved: ${loaded?.stopReason ?? "the flow was deleted"}`
+					if (run.incidentId !== null) yield* alerts.flowResolve(run.orgId, run.incidentId, note)
 					yield* finish(run, { status: "cancelled", nextWakeAt: null, endedAt: nowMs }, [])
 					return { acted: false, ended: true }
 				}
@@ -579,6 +610,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								flowId: run.flowId,
 								flowName: facts.flowName,
 								runId: run.id,
+								nodeId: node.id,
 								attempt: run.attempt,
 								triggerRuleId: run.triggerRuleId,
 								groupKey: run.groupKey,
@@ -738,6 +770,8 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								const deployed = new Map(
 									Arr.flatMap(deploys, (entry) => (entry === null ? [] : [entry])),
 								)
+								// Maintenance windows are written as silences ahead of time (the `maintenance_windows`
+								// lane), so one silence read answers both conditions.
 								const needsSilence = Arr.some(
 									node.conditions,
 									(c) => c.type === "silence" || c.type === "maintenance",
@@ -917,11 +951,15 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							? "completed"
 							: "suppressed"
 				const ended = status === "completed" || status === "suppressed"
+				// While its incident is open a run also wakes for an unacknowledged path and its poll.
+				const incidentWake = incidentOpen
+					? Math.min(pendingUnackAt ?? Number.POSITIVE_INFINITY, nowMs + INCIDENT_POLL_MS)
+					: Number.POSITIVE_INFINITY
 				const nextWake =
 					status === "running"
-						? wake
+						? Math.min(wake ?? Number.POSITIVE_INFINITY, incidentWake)
 						: status === "incident_open"
-							? Math.min(pendingUnackAt ?? Number.POSITIVE_INFINITY, nowMs + INCIDENT_POLL_MS)
+							? incidentWake
 							: null
 				yield* finish(
 					run,
@@ -969,8 +1007,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							Effect.gen(function* () {
 								const rows = yield* db.run(
 									PG.update(AlertFlowRuns)
-										.set({ ...update, claimedAt: null, updatedAt: nowMs })
-										.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)])
+										.set({ ...update, claimedAt: null, failures: 0, updatedAt: nowMs })
+										.where(($) => [
+											$.id.eq(run.id),
+											$.attempt.eq(run.attempt),
+											// A run cancelled meanwhile stays cancelled.
+											$.status.in_("running", "incident_open"),
+										])
 										.returning("id"),
 								)
 								if (rows.length === 0) return false
@@ -1014,35 +1057,55 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				})
 
 			const runTick = Effect.gen(function* () {
-				const nowMs = yield* runtime.now
-				const claimed = yield* claimDue(nowMs)
+				const tickStart = yield* runtime.now
+				const due = yield* selectDue(tickStart)
 				const results = yield* Effect.forEach(
-					claimed,
-					(run) =>
-						run.attempt > MAX_ATTEMPTS
-							? finish(run, { status: "failed", nextWakeAt: null, endedAt: nowMs }, []).pipe(
-									Effect.as({ acted: false, ended: true, failed: true }),
-								)
-							: advance(run, nowMs).pipe(
-									Effect.map((result) => ({ ...result, failed: false })),
-									Effect.catchCause((cause) =>
-										Effect.logError("Alert flow run failed to advance").pipe(
+					due,
+					(next) =>
+						Effect.gen(function* () {
+							const { run: claimed, nowMs } = yield* claim(next)
+							if (Option.isNone(claimed))
+								return { claimed: false, acted: false, ended: false, failed: false }
+							const run = claimed.value
+							if (run.failures >= MAX_FAILURES) {
+								yield* finish(run, { status: "failed", nextWakeAt: null, endedAt: nowMs }, [])
+								return { claimed: true, acted: false, ended: true, failed: true }
+							}
+							return yield* advance(run, nowMs).pipe(
+								Effect.map((result) => ({ ...result, claimed: true, failed: false })),
+								Effect.catchCause((cause) =>
+									Effect.gen(function* () {
+										yield* Effect.logError("Alert flow run failed to advance").pipe(
 											Effect.annotateLogs({
 												runId: run.id,
 												error: summarizeCause(cause),
 											}),
-											Effect.as({
-												acted: false,
-												ended: false,
-												failed: !Cause.hasInterruptsOnly(cause),
-											}),
-										),
-									),
+										)
+										// Counted and released, so the next tick retries it without waiting out the lease.
+										yield* dbExecute((db) =>
+											db.run(
+												PG.update(AlertFlowRuns)
+													.set({ failures: run.failures + 1, claimedAt: null })
+													.where(($) => [
+														$.id.eq(run.id),
+														$.attempt.eq(run.attempt),
+													]),
+											),
+										).pipe(Effect.ignore)
+										return {
+											claimed: true,
+											acted: false,
+											ended: false,
+											failed: !Cause.hasInterruptsOnly(cause),
+										}
+									}),
 								),
+							)
+						}),
 					{ concurrency: 4 },
 				)
 				const result: AlertFlowTickResult = {
-					claimed: claimed.length,
+					claimed: Arr.filter(results, (r) => r.claimed).length,
 					acted: Arr.filter(results, (r) => r.acted).length,
 					ended: Arr.filter(results, (r) => r.ended).length,
 					failed: Arr.filter(results, (r) => r.failed).length,

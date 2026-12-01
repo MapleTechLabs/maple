@@ -189,7 +189,7 @@ describe("AlertFlowsService", () => {
 		}).pipe(Effect.provide(layer())),
 	)
 
-	it.effect("disabling a flow cancels its active runs", () =>
+	it.effect("disabling a flow wakes its runs for the runner and fences out a tick holding one", () =>
 		Effect.gen(function* () {
 			const { rule, destination, flows } = yield* setup
 			const flow = yield* flows.create(
@@ -236,11 +236,19 @@ describe("AlertFlowsService", () => {
 				flow.id,
 				new AlertFlowPatchRequest({ enabled: false }),
 			)
-			const runs = yield* flows.listRuns(orgId, flow.id, 10)
-			assert.deepStrictEqual(
-				Arr.map(runs, (r) => r.status),
-				["cancelled"],
+			const runs = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("attempt", "nextWakeAt")
+						.where(($) => [$.flowId.eq(flow.id)]),
+				),
 			)
+			// Woken now (the test clock's epoch), and claimed under attempt 0 no more.
+			assert.deepStrictEqual(
+				Arr.map(runs, (r) => r.attempt),
+				[1],
+			)
+			assert.isTrue((runs[0]?.nextWakeAt ?? Number.POSITIVE_INFINITY) < 180_000)
 		}).pipe(Effect.provide(layer())),
 	)
 

@@ -1,6 +1,6 @@
--- metadata
-DROP INDEX IF EXISTS "alert_incidents_open_group_idx";
---> statement-breakpoint
+-- alert_incidents is hot. Its new indexes build under a SHARE lock (writers wait for the
+-- build, readers do not); CONCURRENTLY cannot run in the migration transaction. The old
+-- unique index is dropped last, so its ACCESS EXCLUSIVE lock is held only for the commit.
 -- metadata
 CREATE TABLE IF NOT EXISTS "alert_flow_run_steps" (
 	"org_id" text NOT NULL,
@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS "alert_flow_runs" (
 	"next_wake_at" timestamp with time zone,
 	"claimed_at" timestamp with time zone,
 	"attempt" integer NOT NULL DEFAULT 0,
+	"failures" integer NOT NULL DEFAULT 0,
 	"acted" boolean NOT NULL DEFAULT false,
 	"started_at" timestamp with time zone NOT NULL,
 	"ended_at" timestamp with time zone,
@@ -76,6 +77,12 @@ ALTER TABLE "alert_incidents" ADD COLUMN IF NOT EXISTS "flow_id" text;
 ALTER TABLE "alert_incidents" ADD COLUMN IF NOT EXISTS "flow_run_id" text;
 --> statement-breakpoint
 -- metadata
+ALTER TABLE "alert_rule_states" ADD COLUMN IF NOT EXISTS "signal_since" timestamp with time zone;
+--> statement-breakpoint
+-- metadata
+ALTER TABLE "alert_rule_states" ADD COLUMN IF NOT EXISTS "signal_severity" text;
+--> statement-breakpoint
+-- metadata
 CREATE INDEX IF NOT EXISTS "alert_flow_run_steps_org_idx" ON "alert_flow_run_steps" USING btree ("org_id");
 --> statement-breakpoint
 -- metadata
@@ -100,7 +107,10 @@ CREATE INDEX IF NOT EXISTS "alert_flows_org_idx" ON "alert_flows" USING btree ("
 CREATE UNIQUE INDEX IF NOT EXISTS "alert_incidents_flow_run_idx" ON "alert_incidents" USING btree ("flow_run_id") WHERE "flow_run_id" IS NOT NULL;
 --> statement-breakpoint
 -- metadata
-CREATE UNIQUE INDEX IF NOT EXISTS "alert_incidents_open_group_idx" ON "alert_incidents" USING btree ("org_id", "rule_id", "group_key") WHERE "status" = 'open' and "flow_id" is null;
+CREATE INDEX IF NOT EXISTS "alert_incidents_org_flow_idx" ON "alert_incidents" USING btree ("org_id", "flow_id") WHERE "flow_id" IS NOT NULL;
 --> statement-breakpoint
 -- metadata
-CREATE INDEX IF NOT EXISTS "alert_incidents_org_flow_idx" ON "alert_incidents" USING btree ("org_id", "flow_id") WHERE "flow_id" IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "alert_incidents_rule_open_group_idx" ON "alert_incidents" USING btree ("org_id", "rule_id", "group_key") WHERE "status" = 'open' and "flow_id" is null;
+--> statement-breakpoint
+-- metadata
+DROP INDEX IF EXISTS "alert_incidents_open_group_idx";

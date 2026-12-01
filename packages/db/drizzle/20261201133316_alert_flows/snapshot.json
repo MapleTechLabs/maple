@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "15e39ad68c1b27a18b1bc65e9318b9d4a75cb5132952ae61e1e4220959194ab7",
+	"id": "cd34728617e423e18d1fb835db10aa90adc48668b1bf3d7d3cc98ae3b70c3de9",
 	"prevIds": [
-		"f46f32269701fc8195db700450946d783a97b7ab67cebc1ffbece4bcd774b59c"
+		"1172a8aecaefd354801051987dc89c6050ceeb428e46aa29a6c32432d4c7c42b"
 	],
 	"entities": [
 		{
@@ -2928,8 +2928,18 @@
 		{
 			"kind": "column",
 			"table": "alert_flow_runs",
-			"name": "acted",
+			"name": "failures",
 			"position": 16,
+			"type": "integer",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "acted",
+			"position": 17,
 			"type": "boolean",
 			"notNull": true,
 			"default": "false",
@@ -2939,7 +2949,7 @@
 			"kind": "column",
 			"table": "alert_flow_runs",
 			"name": "started_at",
-			"position": 17,
+			"position": 18,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -2949,7 +2959,7 @@
 			"kind": "column",
 			"table": "alert_flow_runs",
 			"name": "ended_at",
-			"position": 18,
+			"position": 19,
 			"type": "timestamp with time zone",
 			"notNull": false,
 			"default": null,
@@ -2959,7 +2969,7 @@
 			"kind": "column",
 			"table": "alert_flow_runs",
 			"name": "updated_at",
-			"position": 19,
+			"position": 20,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -23374,19 +23384,6 @@
 		{
 			"kind": "index",
 			"table": "alert_incidents",
-			"name": "alert_incidents_open_group_idx",
-			"unique": true,
-			"method": "btree",
-			"columns": [
-				"\"org_id\"",
-				"\"rule_id\"",
-				"\"group_key\""
-			],
-			"where": "\"status\" = 'open' and \"flow_id\" is null"
-		},
-		{
-			"kind": "index",
-			"table": "alert_incidents",
 			"name": "alert_incidents_org_flow_idx",
 			"unique": false,
 			"method": "btree",
@@ -23454,6 +23451,19 @@
 				"\"rule_id\""
 			],
 			"where": "\"quiet_since\" IS NOT NULL"
+		},
+		{
+			"kind": "index",
+			"table": "alert_incidents",
+			"name": "alert_incidents_rule_open_group_idx",
+			"unique": true,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"rule_id\"",
+				"\"group_key\""
+			],
+			"where": "\"status\" = 'open' and \"flow_id\" is null"
 		},
 		{
 			"kind": "index",

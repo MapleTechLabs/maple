@@ -305,7 +305,7 @@ export const AlertIncidents = PG.table("alert_incidents", {
 		// writes a string key.
 		// Flow incidents are keyed by their run instead: several flows can read one rule.
 		PG.uniqueIndex<AlertIncidentsColumns>(
-			"alert_incidents_open_group_idx",
+			"alert_incidents_rule_open_group_idx",
 			["orgId", "ruleId", "groupKey"],
 			{
 				where: `"status" = 'open' and "flow_id" is null`,
