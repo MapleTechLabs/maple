@@ -1,4 +1,5 @@
 import { Effect, type Option } from "effect"
+import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import type {
 	CapabilityCompile,
 	CompiledQueryInput,
@@ -14,7 +15,7 @@ const dieSync = (): never => {
 
 /**
  * `compiledQuery` with one signature: the real one is overloaded, which leaves a stub
- * lambda's parameters untyped. Capability compiles die, as no stub reads them.
+ * lambda's parameters untyped. A capability compile reaches it compiled for the baseline.
  */
 export type CompiledQueryStub = <T>(
 	tenant: ExecutionTenant,
@@ -22,7 +23,7 @@ export type CompiledQueryStub = <T>(
 	options?: SqlQueryOptions,
 ) => Effect.Effect<ReadonlyArray<T>, WarehouseCompiledQueryError>
 
-/** `compiledQueryFirst` over a compiled query only; capability compiles die, as for `compiledQuery`. */
+/** `compiledQueryFirst` with one signature, for the same reason as `CompiledQueryStub`. */
 export type CompiledQueryFirstStub = <T>(
 	tenant: ExecutionTenant,
 	compiled: CompiledQueryInput<T>,
@@ -36,6 +37,10 @@ export type WarehouseServiceStubOverrides = Partial<
 	readonly compiledQueryFirst?: CompiledQueryFirstStub
 }
 
+/** The unrun compile a stub reads, for either kind of input. */
+const compiledInput = <T>(compiled: CompiledQueryInput<T> | CapabilityCompile<T>): CompiledQueryInput<T> =>
+	typeof compiled === "function" ? compiled(baselineWarehouseCapabilities()) : compiled
+
 const fromCompiledQueryStub =
 	(stub: CompiledQueryStub): WarehouseQueryServiceApi["compiledQuery"] =>
 	<T>(
@@ -43,12 +48,12 @@ const fromCompiledQueryStub =
 		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
 		options?: SqlQueryOptions,
 	): Effect.Effect<ReadonlyArray<T>, WarehouseCompiledQueryError> =>
-		typeof compiled === "function" ? die() : stub(tenant, compiled, options)
+		stub(tenant, compiledInput(compiled), options)
 
 const fromCompiledQueryFirstStub =
 	(stub: CompiledQueryFirstStub): WarehouseQueryServiceApi["compiledQueryFirst"] =>
 	(tenant, compiled, options) =>
-		typeof compiled === "function" ? die() : stub(tenant, compiled, options)
+		stub(tenant, compiledInput(compiled), options)
 
 /** Inert WarehouseQueryService for harnesses that never touch warehouse-backed groups. */
 export const makeWarehouseServiceStub = ({
