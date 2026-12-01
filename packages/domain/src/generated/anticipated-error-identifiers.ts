@@ -144,6 +144,8 @@ export const ANTICIPATED_ERROR_IDENTIFIER_LIST: ReadonlyArray<string> = [
 	"@maple/http/errors/ScrapeTargetLimitReachedError",
 	"@maple/http/errors/ScrapeTargetNotFoundError",
 	"@maple/http/errors/ScrapeTargetValidationError",
+	"@maple/http/errors/SecurityFindingLinearNotConnectedError",
+	"@maple/http/errors/SecurityFindingNotFoundError",
 	"@maple/http/errors/SecurityFindingOwnerInvalidError",
 	"@maple/http/errors/SecurityFindingPolicyInvalidError",
 	"@maple/http/errors/SecurityFindingsForbiddenError",

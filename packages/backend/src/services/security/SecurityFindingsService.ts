@@ -131,6 +131,8 @@ export interface SecurityFindingsServiceApi {
 	) => Effect.Effect<CloudRead>
 	readonly readDevices: (tenant: TenantContext) => Effect.Effect<DevicesRead>
 	/** The All findings page: every source ranked together, behind the `securityPosture` rollout. */
+	/** Fails unless the org is in the `securityPosture` rollout. */
+	readonly requirePosture: (tenant: TenantContext) => Effect.Effect<void, SecurityPostureDisabledError>
 	readonly list: (
 		tenant: TenantContext,
 		request: SecurityFindingsListRequest,
@@ -177,6 +179,20 @@ interface Triage {
 	readonly owner: SecurityFindingEntry["owner"]
 	readonly due: SecurityFindingEntry["due"]
 	readonly overdue: boolean
+	readonly ticket: SecurityFindingEntry["ticket"]
+}
+
+/** The finding's Linear issue, from its tracking row. */
+export const ticketOf = (tracked: TrackedFinding | undefined): SecurityFindingEntry["ticket"] => {
+	const row = tracked?.row
+	if (row === undefined || row.ticketProvider !== "linear") return null
+	if (row.ticketIdentifier === null || row.ticketUrl === null) return null
+	return {
+		provider: "linear",
+		identifier: row.ticketIdentifier,
+		url: row.ticketUrl,
+		state: row.ticketState,
+	}
 }
 
 const ownerOf = (tracked: TrackedFinding | undefined): SecurityFindingEntry["owner"] =>
@@ -214,6 +230,7 @@ const entryOf = (row: SourcedFindingRow, triage: Triage): SecurityFindingEntry =
 	owner: triage.owner,
 	due: triage.due,
 	overdue: triage.overdue,
+	ticket: triage.ticket,
 })
 
 export class SecurityFindingsService extends Context.Service<
@@ -502,7 +519,12 @@ export class SecurityFindingsService extends Context.Service<
 			const triageOf = (row: SourcedFindingRow): Triage => {
 				const entry = tracked.get(trackingKey({ source: row.area, findingKey: row.findingKey }))
 				const due = dueOf(row, entry?.row.dueAt ?? null, dueDays)
-				return { owner: ownerOf(entry), due, overdue: isOverdue(row.triage, due, now) }
+				return {
+					owner: ownerOf(entry),
+					due,
+					overdue: isOverdue(row.triage, due, now),
+					ticket: ticketOf(entry),
+				}
 			}
 			const ownerFilter = request.owner
 			const matchesOwner = (triage: Triage): boolean => {
@@ -693,6 +715,7 @@ export class SecurityFindingsService extends Context.Service<
 			readCloud,
 			readDevices,
 			list,
+			requirePosture,
 			setTracking,
 			owners,
 			policy,

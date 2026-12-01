@@ -62,6 +62,15 @@ export const SecurityFindingDue = Schema.Struct({
 })
 export type SecurityFindingDue = typeof SecurityFindingDue.Type
 
+/** The finding's issue in a tracker. `state` is the issue's workflow state, as last read. */
+export const SecurityFindingTicket = Schema.Struct({
+	provider: Schema.Literal("linear"),
+	identifier: Schema.String,
+	url: Schema.String,
+	state: Schema.NullOr(Schema.String),
+})
+export type SecurityFindingTicket = typeof SecurityFindingTicket.Type
+
 export const SecurityFindingEntry = Schema.Struct({
 	source: SecurityAreaLiteral,
 	/** Unique per org and source, and the same across syncs: what owners, due dates and tickets key on. */
@@ -84,6 +93,7 @@ export const SecurityFindingEntry = Schema.Struct({
 	due: Schema.NullOr(SecurityFindingDue),
 	/** Open and past its due date. */
 	overdue: Schema.Boolean,
+	ticket: Schema.NullOr(SecurityFindingTicket),
 })
 export type SecurityFindingEntry = typeof SecurityFindingEntry.Type
 
@@ -177,6 +187,21 @@ export const SecurityFindingOwnersResponse = Schema.Struct({
 })
 export type SecurityFindingOwnersResponse = typeof SecurityFindingOwnersResponse.Type
 
+/** Linear for Security findings: whether it is connected, its teams, and the team last used. */
+export const SecurityFindingLinearResponse = Schema.Struct({
+	connected: Schema.Boolean,
+	teams: Schema.Array(Schema.Struct({ id: Schema.String, key: Schema.String, name: Schema.String })),
+	defaultTeamId: Schema.NullOr(Schema.String),
+})
+export type SecurityFindingLinearResponse = typeof SecurityFindingLinearResponse.Type
+
+export const SecurityFindingLinearIssueRequest = Schema.Struct({
+	source: SecurityAreaLiteral,
+	findingKey: SecurityFindingKey,
+	teamId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+})
+export type SecurityFindingLinearIssueRequest = typeof SecurityFindingLinearIssueRequest.Type
+
 export const SECURITY_DUE_DAYS_MAX = 3650
 const DueDays = Schema.Number.check(
 	Schema.isInt(),
@@ -253,6 +278,48 @@ export class SecurityFindingOwnerInvalidError extends HttpTaggedError<SecurityFi
 	},
 ) {}
 
+/** Linear is not connected, or its grant was revoked; connect it on /integrations. */
+export class SecurityFindingLinearNotConnectedError extends HttpTaggedError<SecurityFindingLinearNotConnectedError>()(
+	"@maple/http/errors/SecurityFindingLinearNotConnectedError",
+	{ message: Schema.String },
+	{
+		status: 409,
+		code: "security_finding_linear_not_connected",
+		title: "Linear is not connected",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
+/** Linear refused or failed the issue. */
+export class SecurityFindingTicketError extends HttpTaggedError<SecurityFindingTicketError>()(
+	"@maple/http/errors/SecurityFindingTicketError",
+	{ message: Schema.String },
+	{
+		status: 502,
+		code: "security_finding_ticket_failed",
+		title: "Linear could not create the issue",
+		retry: "backoff",
+		recovery: "retry",
+		exposure: "public_message",
+	},
+) {}
+
+/** No finding with that source and key is in the list. */
+export class SecurityFindingNotFoundError extends HttpTaggedError<SecurityFindingNotFoundError>()(
+	"@maple/http/errors/SecurityFindingNotFoundError",
+	{ message: Schema.String },
+	{
+		status: 404,
+		code: "security_finding_not_found",
+		title: "Finding not found",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
 /** The org is not in the `securityPosture` rollout. */
 export class SecurityPostureDisabledError extends HttpTaggedError<SecurityPostureDisabledError>()(
 	"@maple/http/errors/SecurityPostureDisabledError",
@@ -313,6 +380,31 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 				SecurityPostureDisabledError,
 				SecurityFindingsForbiddenError,
 				SecurityFindingTrackingPersistenceError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("linear", "/linear", {
+			success: SecurityFindingLinearResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+				SecurityFindingTicketError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.post("createLinearIssue", "/tickets/linear", {
+			payload: SecurityFindingLinearIssueRequest,
+			success: SecurityFindingTicket,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+				SecurityFindingLinearNotConnectedError,
+				SecurityFindingTicketError,
+				SecurityFindingNotFoundError,
 			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)

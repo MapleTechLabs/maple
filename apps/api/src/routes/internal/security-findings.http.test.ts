@@ -19,6 +19,10 @@ import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/aud
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { SecurityFindingTrackingStore } from "@maple/backend/services/security/SecurityFindingTrackingStore"
+import { SecurityFindingTicketService } from "@maple/backend/services/security/SecurityFindingTicketService"
+import { LinearIssueService } from "@maple/backend/services/integrations/linear/LinearIssues"
+import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
+import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
@@ -47,7 +51,11 @@ const asFailure = Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }
 /** The real service and its rollout gate; every source it could read answers empty. */
 const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 	const asked: Array<SecurityFindingsListRequest> = []
-	const service = Layer.effect(SecurityFindingsService, SecurityFindingsService.make).pipe(
+	// One database for the findings and ticket services: the same layer object is built once.
+	const trackingLayer = Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
+		Layer.provide(createTestDb(trackedDbs).layer),
+	)
+	const findingsService = Layer.effect(SecurityFindingsService, SecurityFindingsService.make).pipe(
 		Layer.provide(
 			Layer.mergeAll(
 				OrganizationFeatureFlagsService.fixed({
@@ -68,9 +76,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 						}),
 				}),
 				Layer.mock(DeviceSecurityService)({}),
-				Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
-					Layer.provide(createTestDb(trackedDbs).layer),
-				),
+				trackingLayer,
 				Layer.mock(OrgMembersService)({
 					listMembers: () =>
 						Effect.succeed([
@@ -86,6 +92,21 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 							})),
 						),
 				}),
+			),
+		),
+	)
+	// Linear is not connected: every Linear call says so.
+	const service = Layer.mergeAll(
+		findingsService,
+		Layer.effect(SecurityFindingTicketService, SecurityFindingTicketService.make).pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					findingsService,
+					trackingLayer,
+					Layer.mock(LinearIssueService)({}),
+					Layer.mock(LinearOAuthService)({ getStatus: () => Effect.succeed({ connected: false }) }),
+					Layer.mock(Env)({ MAPLE_APP_BASE_URL: "https://app.maple.test" }),
+				),
 			),
 		),
 	)
@@ -255,6 +276,35 @@ describe("owners, due dates and the due-date policy", () => {
 		})
 		expect(policy.status).toBe(403)
 		expect(await harness.audited()).toEqual([])
+		await harness.dispose()
+	})
+})
+
+describe("Linear issues from findings", () => {
+	const ref = { source: "cloud", findingKey: "conn:us-east-1:guardduty:f-1" }
+
+	it("says Linear is not connected, so the page can lead to connecting it", async () => {
+		const harness = makeHarness(true)
+		const response = await harness.call("GET", "/linear")
+		expect(response.status).toBe(200)
+		expect(response.body).toEqual({ connected: false, teams: [], defaultTeamId: null })
+		await harness.dispose()
+	})
+
+	it("refuses an issue for a finding that is not in the list, and records nothing", async () => {
+		const harness = makeHarness(true)
+		const response = await harness.call("POST", "/tickets/linear", { ...ref, teamId: "team_1" })
+		expect(response.status).toBe(404)
+		expect(asFailure(response.body)._tag).toBe("@maple/http/errors/SecurityFindingNotFoundError")
+		expect(await harness.audited()).toEqual([])
+		await harness.dispose()
+	})
+
+	it("refuses members without security:manage", async () => {
+		const harness = makeHarness(true, "org:member")
+		const response = await harness.call("POST", "/tickets/linear", { ...ref, teamId: "team_1" })
+		expect(response.status).toBe(403)
+		expect((await harness.call("GET", "/linear")).status).toBe(403)
 		await harness.dispose()
 	})
 })

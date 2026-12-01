@@ -3,6 +3,7 @@ import { CurrentTenant, MapleInternalApi, SecurityFindingsForbiddenError } from 
 import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+import { SecurityFindingTicketService } from "@maple/backend/services/security/SecurityFindingTicketService"
 import { Effect } from "effect"
 
 /** The caller's tenant, once they hold `security:manage`, as every Security Center read requires. */
@@ -21,9 +22,30 @@ export const HttpSecurityFindingsLive = HttpApiBuilder.group(
 	(handlers) =>
 		Effect.gen(function* () {
 			const findings = yield* SecurityFindingsService
+			const tickets = yield* SecurityFindingTicketService
 			return handlers
 				.handle("list", ({ payload }) =>
-					Effect.flatMap(findingsTenant, (tenant) => findings.list(tenant, payload)),
+					Effect.gen(function* () {
+						const tenant = yield* findingsTenant
+						const read = yield* findings.list(tenant, payload)
+						return { ...read, findings: yield* tickets.refreshTickets(tenant, read.findings) }
+					}),
+				)
+				.handle("linear", () => Effect.flatMap(findingsTenant, (tenant) => tickets.linear(tenant)))
+				.handle("createLinearIssue", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* findingsTenant
+						const ticket = yield* tickets.createLinearIssue(tenant, payload)
+						yield* recordHttpAudit("security_finding.ticket_created", {
+							metadata: {
+								source: payload.source,
+								findingKey: payload.findingKey,
+								teamId: payload.teamId,
+								identifier: ticket.identifier,
+							},
+						})
+						return ticket
+					}).pipe(Effect.withSpan("HttpSecurityFindings.createLinearIssue")),
 				)
 				.handle("setTracking", ({ payload }) =>
 					Effect.gen(function* () {
