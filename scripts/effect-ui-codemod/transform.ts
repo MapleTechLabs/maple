@@ -644,7 +644,16 @@ export const transform = (
 			const stopPropagation = split.taken.get("stopPropagation")
 			const steps: Array<Step> = [...split.steps]
 			// Effect UI gives a click only to the innermost element with a handler: nothing to stop.
-			if (stopPropagation !== undefined && !isLiteralTrue(stopPropagation))
+			const bubbled =
+				stopPropagation === undefined
+					? click.bubbledByDefault === true && handler !== undefined
+					: !isLiteralTrue(stopPropagation)
+			if (bubbled && stopPropagation === undefined)
+				steps.push({
+					kind: "todo",
+					reason: `${name} let its click reach the element around it (no \`stopPropagation: true\`); Effect UI gives it to this control only, so move any outer action here by hand`,
+				})
+			if (stopPropagation !== undefined && bubbled)
 				steps.push({
 					kind: "todo",
 					reason: `${name} stopPropagation \`${slice(stopPropagation)}\` dropped: Effect UI never lets a click reach an outer handler, so check the outer element's behaviour`,
