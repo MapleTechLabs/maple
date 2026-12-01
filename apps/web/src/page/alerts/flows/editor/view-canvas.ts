@@ -1,18 +1,28 @@
 import { type AlertFlowNode, alertFlowOutputPorts } from "@maple/domain/alert-flows"
-import { describeNode, parseEdge } from "@maple/alerting-core/flows"
+import { parseEdge } from "@maple/alerting-core/flows"
 import type * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { type HandleBounds, handlePoint, type PlacedNode } from "@maple/views/service-map/xyflow/geometry"
 import { controls, dotBackground } from "@maple/views/service-map/xyflow/panels"
-import { type PortNodeCardOptions, portNodeCard } from "@maple/views/service-map/xyflow/port-node"
+import {
+	edgeAddButton,
+	type PortNodeCardOptions,
+	portNodeCard,
+} from "@maple/views/service-map/xyflow/port-node"
 import { edgesLayer, flowCanvas, flowEdge, flowNode, nodesLayer } from "@maple/views/service-map/xyflow/view"
 import { getBezierPath, Position } from "@xyflow/system"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
+import { cardButton } from "@maple/views/ui/card-button"
+import { button } from "@maple/views/ui/button"
+import { grid } from "@maple/views/ui/grid"
+import { icon } from "@maple/views/ui/icon"
+import { hstack, vstack } from "@maple/views/ui/stack"
 import { typography } from "@maple/views/ui/typography"
-import type { FlowProblem } from "../shared/graph"
+import { type FlowProblem, wiredPorts } from "../shared/graph"
+import { FLOW_TEMPLATES } from "../shared/templates"
 import { hasInput, KIND_META, portLabel } from "../shared/kinds"
 import {
-	namesOf,
+	clauseOf,
 	OUTCOME_LABEL,
 	OUTCOME_TONE,
 	placedNodes,
@@ -56,15 +66,9 @@ const tagOf = (node: AlertFlowNode, model: Model): string | undefined => {
 	}
 }
 
-/** A clause starting lower-case reads as the rest of the label's sentence; the card capitalises it. */
-const clauseOf = (node: AlertFlowNode, model: Model): string => {
-	const text = describeNode(node, namesOf(model))
-	return node.kind === "signal" || node.kind === "notify" || node.kind === "page" || node.kind === "end"
-		? Str.capitalize(text)
-		: text
-}
+type Card = PortNodeCardOptions<Message>
 
-const problemOf = (problems: ReadonlyArray<FlowProblem>): PortNodeCardOptions["problem"] => {
+const problemOf = (problems: ReadonlyArray<FlowProblem>): Card["problem"] => {
 	const first = Arr.findFirst(problems, (problem) => problem.severity === "error").pipe(
 		Option.orElse(() => Arr.head(problems)),
 	)
@@ -77,7 +81,7 @@ const problemOf = (problems: ReadonlyArray<FlowProblem>): PortNodeCardOptions["p
 	)
 }
 
-const runNote = (marks: RunMarks, nodeId: string): PortNodeCardOptions["note"] =>
+const runNote = (marks: RunMarks, nodeId: string): Card["note"] =>
 	Option.getOrUndefined(
 		Option.map(Option.fromNullishOr(marks.steps.get(nodeId)), (step) => ({
 			text: `${OUTCOME_LABEL[step.outcome]} · ${stepDuration(step.started_at, step.ended_at)}`,
@@ -106,7 +110,7 @@ const backtestOf = (model: Model): Option.Option<BacktestMarks> =>
 			})
 		: Option.none()
 
-const backtestNote = (counts: BacktestMarks, nodeId: string): PortNodeCardOptions["note"] => {
+const backtestNote = (counts: BacktestMarks, nodeId: string): Card["note"] => {
 	const reached = counts.reached.get(nodeId) ?? 0
 	return { text: `${reached} ${reached === 1 ? "run" : "runs"}`, tone: reached > 0 ? "ok" : "muted" }
 }
@@ -132,6 +136,8 @@ const nodeCards = (h: H, model: Model): Html => {
 	const marks = marksOf(model)
 	const counts = backtestOf(model)
 	const positions = placedNodes(model)
+	const wired = wiredPorts(model.graph)
+	const isEditing = model.overlay === "edit"
 	return nodesLayer(
 		h,
 		Arr.map(model.graph.nodes, (node, index) => {
@@ -157,6 +163,7 @@ const nodeCards = (h: H, model: Model): Html => {
 				children: portNodeCard(h, {
 					nodeId: node.id,
 					tone: meta.tone,
+					icon: meta.icon,
 					label: meta.label,
 					...Option.match(Option.fromNullishOr(tagOf(node, model)), {
 						onNone: () => ({}),
@@ -165,13 +172,24 @@ const nodeCards = (h: H, model: Model): Html => {
 					clause: clauseOf(node, model),
 					isPlaceholder,
 					hasInput: hasInput(node.kind),
-					outputs: Arr.map(ports, (port) => ({
-						id: port,
-						label: portLabel(port),
-						isTaken:
-							Option.exists(marks, (run) => run.taken.has(`${node.id}.${port}`)) ||
-							Option.exists(counts, (replay) => portCarried(model, replay, node.id, port)),
-					})),
+					outputs: Arr.map(ports, (port) => {
+						const output = {
+							id: port,
+							label: portLabel(port),
+							isTaken:
+								Option.exists(marks, (run) => run.taken.has(`${node.id}.${port}`)) ||
+								Option.exists(counts, (replay) => portCarried(model, replay, node.id, port)),
+						}
+						// A free output offers the next step from where it would connect.
+						return isEditing && !wired.has(`${node.id}.${port}`)
+							? {
+									...output,
+									onAdd: Message.ClickedAddAt({
+										anchor: { nodeId: node.id, port, before: null },
+									}),
+								}
+							: output
+					}),
 					isSelected: model.selectedId === node.id,
 					isConnectable: model.overlay === "edit",
 					...Option.match(visited, {
@@ -210,14 +228,15 @@ interface DrawnEdge {
 	readonly source: string
 	readonly target: string
 	readonly path: string
+	readonly port: string
+	/** The curve's middle, where the edit overlay's "+" sits. */
+	readonly middle: { readonly x: number; readonly y: number }
+	/** The replay's run count, near the output the edge leaves. */
 	readonly label: Option.Option<{ readonly text: string; readonly x: number; readonly y: number }>
 	readonly state: "default" | "taken" | "cold"
 }
 
-const isMultiPort = (node: Option.Option<AlertFlowNode>): boolean =>
-	Option.exists(node, (found) => alertFlowOutputPorts(found).length > 1)
-
-/** Each edge with its curve, the port label for a multi-output source, and its overlay state. */
+/** Each edge with its curve, its middle, the replay count and its overlay state. */
 const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 	const placed = new Map(
 		Arr.map(
@@ -229,7 +248,6 @@ const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 	const counts = backtestOf(model)
 	return Arr.flatMap(model.graph.edges, (edge): ReadonlyArray<DrawnEdge> => {
 		const parsed = parseEdge(edge)
-		const sourceNode = Arr.findFirst(model.graph.nodes, (node) => node.id === parsed.from)
 		const source = placed.get(parsed.from)
 		const target = placed.get(parsed.to)
 		const sourceHandle = handleOf(source, "source", parsed.port)
@@ -251,7 +269,6 @@ const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 			targetY: to.y,
 			targetPosition: Position.Top,
 		})
-		const isMulti = Option.exists(sourceNode, (node) => alertFlowOutputPorts(node).length > 1)
 		const carried = Option.map(counts, (replay) => replay.edges.get(`${edge.from}->${edge.to}`) ?? 0)
 		const state = Option.match(marks, {
 			onNone: () =>
@@ -264,26 +281,20 @@ const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 					? ("taken" as const)
 					: ("cold" as const),
 		})
-		const portText = isMultiPort(sourceNode) ? `${portLabel(parsed.port)} ` : ""
 		return [
 			{
 				id: `${edge.from}->${edge.to}`,
 				source: parsed.from,
 				target: parsed.to,
 				path,
-				label: Option.isSome(carried)
-					? Option.some({
-							text: `${portText}${Option.getOrElse(carried, () => 0)}`,
-							x: (from.x + labelX) / 2,
-							y: (from.y + labelY) / 2,
-						})
-					: isMulti
-						? Option.some({
-								text: portLabel(parsed.port),
-								x: (from.x + labelX) / 2,
-								y: (from.y + labelY) / 2,
-							})
-						: Option.none(),
+				port: parsed.port,
+				middle: { x: labelX, y: labelY },
+				// The card names each output over its handle, so the edge carries only the count.
+				label: Option.map(carried, (count) => ({
+					text: String(count),
+					x: (from.x + labelX) / 2,
+					y: (from.y + labelY) / 2,
+				})),
 				state,
 			},
 		]
@@ -345,10 +356,88 @@ const edgeLabels = (h: H, edges: ReadonlyArray<DrawnEdge>): ReadonlyArray<Html> 
 		),
 	)
 
-/** The flow's canvas: cards, curves with port labels, the run overlay's marks, pan and zoom. */
+/** One "+" per edge while editing: the step picked from it goes between the edge's ends. */
+const edgeInserts = (h: H, edges: ReadonlyArray<DrawnEdge>): ReadonlyArray<Html> =>
+	Arr.map(edges, (edge) =>
+		edgeAddButton(h, {
+			key: `add:${edge.id}`,
+			x: edge.middle.x,
+			y: edge.middle.y,
+			label: `Add a step between ${edge.source} and ${edge.target}`,
+			onClick: Message.ClickedAddAt({
+				anchor: { nodeId: edge.source, port: edge.port, before: edge.target },
+			}),
+		}),
+	)
+
+/** A new flow's first screen: start from a signal, or from a template whose rules are still to pick. */
+const firstRun = (h: H): Html =>
+	h.div(
+		[h.Class("absolute inset-0 grid place-items-start overflow-y-auto p-4 sm:place-items-center")],
+		[
+			vstack(
+				h,
+				{
+					gap: "5",
+					className: "w-full max-w-xl",
+					attributes: [h.DataAttribute("slot", "flow-first-run")],
+				},
+				[
+					vstack(h, { gap: "1.5" }, [
+						typography(h, { size: "base", weight: "medium", as: "p" }, [
+							"Start with what should set this flow off",
+						]),
+						typography(h, { size: "ui", tone: "muted", as: "p" }, [
+							"A signal follows one of your alert rules. Every step after it decides what happens when that rule breaches.",
+						]),
+					]),
+					hstack(h, {}, [
+						button(
+							h,
+							{
+								size: "sm",
+								attributes: [h.OnClick(Message.ClickedAddNode({ kind: "signal" }))],
+							},
+							[icon(h, "PlusIcon"), "Add a signal"],
+						),
+					]),
+					vstack(h, { gap: "2" }, [
+						typography(h, { size: "xs", tone: "subtle", weight: "medium", as: "p" }, [
+							"Or start from a template",
+						]),
+						grid(
+							h,
+							{ sm: 2, gap: "2" },
+							Arr.map(FLOW_TEMPLATES, (template) =>
+								cardButton(
+									h,
+									{
+										onClick: Message.ClickedTemplate({ templateId: template.id }),
+										className: "p-3 text-left",
+									},
+									[
+										vstack(h, { gap: "1", align: "start" }, [
+											typography(h, { size: "ui", weight: "medium" }, [template.name]),
+											typography(h, { size: "xs", tone: "muted" }, [
+												template.description,
+											]),
+										]),
+									],
+								),
+							),
+						),
+					]),
+				],
+			),
+		],
+	)
+
+/** The flow's canvas: cards, curves, add buttons, the run overlay's marks, pan and zoom. */
 export const flowCanvasView = (h: H, model: Model): Html => {
 	const toCanvas = (message: Canvas.Message) => Message.GotCanvasMessage({ message })
 	const edges = drawnEdges(model)
+	const isEditing = model.overlay === "edit"
+	const isEmpty = model.graph.nodes.length === 0
 	return h.div(
 		[
 			h.Class("relative h-full min-h-0 outline-none"),
@@ -363,10 +452,14 @@ export const flowCanvasView = (h: H, model: Model): Html => {
 				ariaLabel: "Alert flow",
 				edges: edgesView(h, edges),
 				nodes: nodeCards(h, model),
-				edgeLabels: edgeLabels(h, edges),
+				edgeLabels: [...edgeLabels(h, edges), ...(isEditing ? edgeInserts(h, edges) : [])],
 				onPaneClick: Message.ClickedPane(),
-				panels: [controls(h, model.canvas, toCanvas), dotBackground(h, model.canvas, 16, 1)],
+				panels: [
+					...(isEmpty ? [] : [controls(h, model.canvas, toCanvas)]),
+					dotBackground(h, model.canvas, 16, 1),
+				],
 			}),
+			...(isEmpty && isEditing ? [firstRun(h)] : []),
 		],
 	)
 }

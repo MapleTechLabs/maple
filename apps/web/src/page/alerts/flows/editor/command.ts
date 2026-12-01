@@ -2,7 +2,7 @@ import { AlertFlowGraph, AlertFlowMode } from "@maple/domain/alert-flows"
 import { AlertFlowId } from "@maple/domain/http"
 import { layoutTopDown } from "@maple/views/service-map/xyflow/layout"
 import { Array as Arr, Duration, Effect, Schema } from "effect"
-import { Command } from "foldkit"
+import { Command, Dom } from "foldkit"
 import { listEscalationChains } from "../../shared/escalation-chains"
 import {
 	listFlowRuns,
@@ -16,7 +16,24 @@ import { parseEdge } from "@maple/alerting-core/flows"
 import { Message } from "./model"
 
 /** The size ELK lays a card out at: a card is about this big before it is measured. */
-export const CARD_SIZE = { width: 224, height: 104 }
+export const CARD_SIZE = { width: 240, height: 104 }
+
+/** The inspector is drawn twice (the side panel, and under the canvas below lg); one shows. */
+export type InspectorSlot = "side" | "below"
+
+export const pickerSearchId = (slot: InspectorSlot): string => `alert-flow-step-search-${slot}`
+
+/** Puts the caret in the step picker's search as it opens, so typing filters at once. */
+export const FocusPicker = Command.define("FocusAlertFlowStepPicker", {
+	messages: [Message.CompletedFocusPicker],
+	// Focusing the hidden copy does nothing, so asking both leaves the caret in the shown one.
+	execute: Dom.focus(`#${pickerSearchId("below")}`).pipe(
+		Effect.ignore,
+		Effect.andThen(Dom.focus(`#${pickerSearchId("side")}`)),
+		Effect.ignore,
+		Effect.as(Message.CompletedFocusPicker()),
+	),
+})
 
 /** How long the editor waits after an edit before asking the API to validate. */
 export const VALIDATE_PAUSE = Duration.millis(400)
@@ -49,9 +66,9 @@ export const FetchStatusPages = Command.define("FetchAlertFlowEditorStatusPages"
 
 /** ELK over every node, top to bottom; a failed layout leaves the fallback grid. */
 export const RunLayout = Command.define("LayoutAlertFlowGraph", {
-	args: { graph: AlertFlowGraph },
+	args: { graph: AlertFlowGraph, fit: Schema.Boolean },
 	messages: [Message.CompletedLayout],
-	execute: ({ graph }) =>
+	execute: ({ graph, fit }) =>
 		layoutTopDown(
 			Arr.map(graph.nodes, (node) => ({ id: node.id, ...CARD_SIZE })),
 			Arr.map(graph.edges, (edge) => {
@@ -60,7 +77,7 @@ export const RunLayout = Command.define("LayoutAlertFlowGraph", {
 			}),
 		).pipe(
 			Effect.orElseSucceed(() => ({})),
-			Effect.map((positions) => Message.CompletedLayout({ positions })),
+			Effect.map((positions) => Message.CompletedLayout({ positions, fit })),
 		),
 })
 

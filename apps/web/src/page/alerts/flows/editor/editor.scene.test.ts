@@ -2,7 +2,7 @@ import { OrgId } from "@maple/domain"
 import { AlertFlowPublicId } from "@maple/domain/http/v2"
 import { AttachFlowCanvas } from "@maple/views/service-map/xyflow/attach"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
-import { Array as Arr, Result, Schema } from "effect"
+import { Array as Arr, Option, Order, Result, Schema } from "effect"
 import {
 	click,
 	Command,
@@ -31,8 +31,10 @@ import {
 	RUN,
 	STATUS_PAGES,
 } from "../shared/test-fixtures"
-import { ValidateGraph } from "./command"
+import { FocusPicker, ValidateGraph } from "./command"
+import { outlineOf, pickerKinds } from "./derive"
 import { UNSET_RULE } from "../shared/graph"
+import { FLOW_TEMPLATES } from "../shared/templates"
 import { Message, type Model } from "./model"
 import { init, update } from "./update"
 import { view as pageView } from "./view"
@@ -75,22 +77,131 @@ const VALID = { object: "alert_flow_validation" as const, valid: true, issues: [
 const edgesOf = (model: Model) => Arr.map(model.graph.edges, (edge) => `${edge.from}->${edge.to}`)
 
 describe("alert flow canvas editor", () => {
-	test("adding a step from the palette puts it on the canvas and opens it in the inspector", () => {
+	test("a new flow starts from a signal or a template, with the first step open in the inspector", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(newFlow()),
 			paned(),
-			expectView(text("Add a signal from the palette to start the flow.")).toExist(),
-			click(role("button", { name: "Add Wait" })),
-			Command.resolve(
-				ValidateGraph,
-				Message.CompletedValidate({ seq: 1, result: Result.succeed(VALID) }),
-			),
-			expectView(text("wait 3m and recheck")).toExist(),
-			expectView(role("region", { name: "Inspector" })).toExist(),
-			expectView(text("Wait minutes")).toExist(),
+			expectView(text("Start with what should set this flow off")).toExist(),
+			expectView(role("button", { name: "Add step" })).not.toExist(),
+			click(role("button", { name: "Add a signal" })),
+			expectView(text("Start with what should set this flow off")).not.toExist(),
+			expectView(within(role("region", { name: "Inspector" }), text("Signal"))).toExist(),
 			expectView(role("button", { name: "Delete step" })).toExist(),
 		)
+		const template = FLOW_TEMPLATES[0]
+		expect(template).toBeDefined()
+		if (template === undefined) return
+		const seeded = pageUpdate(newFlow(), Message.ClickedTemplate({ templateId: template.id }))
+		expect(seeded.model.name).toBe(template.name)
+		expect(seeded.model.graph.nodes.length).toBe(template.graph.nodes.length)
+		expect(names(seeded.commands)).toContain("LayoutAlertFlowGraph")
+		// A template never replaces steps the person already has.
+		const kept = pageUpdate(seeded.model, Message.ClickedTemplate({ templateId: template.id }))
+		expect(kept.model.graph).toEqual(seeded.model.graph)
+	})
+
+	test("the + under a free output opens the step picker, and the step picked is wired from that output", () => {
+		const started = pageUpdate(newFlow(), Message.ClickedAddNode({ kind: "signal" })).model
+		scene(
+			{ update: pageUpdate, view },
+			given(started),
+			paned(),
+			click(role("button", { name: "Add a step after When" })),
+			Command.resolve(FocusPicker, Message.CompletedFocusPicker()),
+			expectView(text("Runs after Signal.")).toExist(),
+			// Nothing connects into a signal, so the picker does not offer one here.
+			expectView(role("button", { name: /^Signal/ })).not.toExist(),
+			expectView(role("button", { name: /^Notify/ })).toExist(),
+			type(role("textbox", { name: "Search steps" }), "recheck"),
+			expectView(role("button", { name: /^Notify/ })).not.toExist(),
+			click(role("button", { name: /^Wait/ })),
+			expectView(text("3m and recheck")).toExist(),
+			expectView(text("Wait minutes")).toExist(),
+			expectView(text("Runs after Signal.")).not.toExist(),
+		)
+		const opened = pageUpdate(
+			started,
+			Message.ClickedAddAt({ anchor: { nodeId: "signal", port: "out", before: null } }),
+		).model
+		const wired = pageUpdate(opened, Message.ClickedAddNode({ kind: "wait" })).model
+		expect(edgesOf(wired)).toEqual(["signal->wait"])
+		expect(wired.selectedId).toBe("wait")
+		expect(wired.picker).toBeNull()
+		// Enter in the search takes the first step listed.
+		const searched = run(started, [
+			Message.ClickedAddAt({ anchor: { nodeId: "signal", port: "out", before: null } }),
+			Message.ChangedPickerQuery({ value: "status" }),
+			Message.SubmittedPicker(),
+		])
+		expect(edgesOf(searched)).toEqual(["signal->status_page"])
+	})
+
+	test("the + on an edge puts the step between the edge's two ends and lays the flow out again", () => {
+		const anchor = { nodeId: "confirm", port: "holds", before: "context" }
+		const opened = pageUpdate(existing(), Message.ClickedAddAt({ anchor })).model
+		// A step on an edge has to carry on, so End is not offered; a start never is.
+		expect(opened.picker === null ? [] : pickerKinds(opened.picker)).not.toContain("end")
+		expect(opened.picker === null ? [] : pickerKinds(opened.picker)).not.toContain("signal")
+		const inserted = pageUpdate(opened, Message.ClickedAddNode({ kind: "gate" }))
+		expect(edgesOf(inserted.model)).toContain("confirm.holds->gate")
+		expect(edgesOf(inserted.model)).toContain("gate.pass->context")
+		expect(edgesOf(inserted.model)).not.toContain("confirm.holds->context")
+		expect(names(inserted.commands)).toContain("LayoutAlertFlowGraph")
+		// The outline reads the new step where it now runs: after the wait, before the gather.
+		const order = Arr.map(outlineOf(inserted.model.graph), (row) => row.nodeId)
+		const at = (id: string) =>
+			Option.getOrElse(
+				Arr.findFirstIndex(order, (row) => row === id),
+				() => -1,
+			)
+		expect(at("gate")).toBeGreaterThan(at("confirm"))
+		expect(at("gate")).toBeLessThan(at("context"))
+		scene(
+			{ update: pageUpdate, view },
+			given(opened),
+			paned(),
+			expectView(text("Runs between Wait, on holds and Gather.")).toExist(),
+		)
+	})
+
+	test("the outline lists every step once, and picking one opens it", () => {
+		const model = existing()
+		const rows = outlineOf(model.graph)
+		expect(
+			Arr.sort(
+				Arr.map(rows, (row) => row.nodeId),
+				Order.String,
+			),
+		).toEqual(
+			Arr.sort(
+				Arr.map(model.graph.nodes, (node) => node.id),
+				Order.String,
+			),
+		)
+		scene(
+			{ update: pageUpdate, view },
+			given(model),
+			paned(),
+			click(within(role("region", { name: "Inspector" }), role("button", { name: /Wait/ }))),
+			expectView(text("Wait minutes")).toExist(),
+		)
+	})
+
+	test("N opens the picker from the selected step's free output, and Escape closes it", () => {
+		const selected = pageUpdate(existing(), Message.ClickedNode({ nodeId: "both" })).model
+		const opened = pageUpdate(selected, Message.PressedCanvasKey({ key: "n" }))
+		expect(opened.model.picker?.anchor).toEqual({ nodeId: "both", port: "not_met", before: null })
+		expect(names(opened.commands)).toEqual(["FocusAlertFlowStepPicker"])
+		const closed = pageUpdate(opened.model, Message.PressedCanvasKey({ key: "Escape" })).model
+		expect(closed.picker).toBeNull()
+		expect(closed.selectedId).toBe("both")
+		// The overlays only read the flow: no picker there.
+		const overlaid = pageUpdate(selected, Message.ChangedOverlay({ overlay: "last_run" })).model
+		expect(pageUpdate(overlaid, Message.PressedCanvasKey({ key: "n" })).model.picker).toBeNull()
+	})
+
+	test("a step added without an anchor lands unwired, and Delete removes the selected one", () => {
 		const added = pageUpdate(newFlow(), Message.ClickedAddNode({ kind: "wait" })).model
 		expect(Arr.map(added.graph.nodes, (node) => node.id)).toEqual(["wait"])
 		expect(added.selectedId).toBe("wait")
@@ -194,7 +305,7 @@ describe("alert flow canvas editor", () => {
 				ValidateGraph,
 				Message.CompletedValidate({ seq: selected.validationSeq + 1, result: Result.succeed(VALID) }),
 			),
-			expectView(text("wait 7m and recheck")).toExist(),
+			expectView(text("7m and recheck")).toExist(),
 		)
 		const edited = pageUpdate(
 			selected,
@@ -208,7 +319,7 @@ describe("alert flow canvas editor", () => {
 			paned(),
 			type(role("spinbutton", { name: "Wait minutes" }), "0"),
 			expectView(text("Enter a whole number from 1 to 1440")).toExist(),
-			expectView(text("wait 3m and recheck")).toExist(),
+			expectView(text("3m and recheck")).toExist(),
 		)
 	})
 
@@ -278,7 +389,8 @@ describe("alert flow canvas editor", () => {
 			expectView(text("would send · 4s")).not.toExist(),
 			expectView(text("sent · 4s")).toExist(),
 			expectView(text("passed · 3m")).toExist(),
-			expectView(role("button", { name: "Add Wait" })).not.toExist(),
+			expectView(role("button", { name: "Add step" })).not.toExist(),
+			expectView(role("button", { name: /^Add a step/ })).not.toExist(),
 		)
 	})
 
@@ -295,7 +407,8 @@ describe("alert flow canvas editor", () => {
 			paned(),
 			expectView(text(/3 incidents from this flow against 50 from its rules alone/)).toExist(),
 			expectView(text("41 runs")).toExist(),
-			expectView(role("button", { name: "Add Wait" })).not.toExist(),
+			expectView(role("button", { name: "Add step" })).not.toExist(),
+			expectView(role("button", { name: /^Add a step/ })).not.toExist(),
 		)
 		// A graph edited since the replay is not shown with its old counts.
 		const stale = pageUpdate(

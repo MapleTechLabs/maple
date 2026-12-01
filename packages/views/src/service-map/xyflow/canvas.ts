@@ -18,6 +18,8 @@ export const FitRequest = Schema.Struct({
 	readableZoom: Schema.optionalKey(Schema.Number),
 	/** The node that fit centres on when it pans; absent, the bulk of the nodes. */
 	focusNodeId: Schema.optionalKey(Schema.String),
+	/** Never fit below `readableZoom`, even when the whole graph would fit a little smaller. */
+	holdReadable: Schema.optionalKey(Schema.Boolean),
 	/** `fitView({ duration })`: animated by d3 in the Mount; 0 or absent snaps. */
 	duration: Schema.optionalKey(Schema.Number),
 })

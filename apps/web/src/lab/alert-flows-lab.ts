@@ -6,7 +6,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import type { PageContext } from "../page/contract"
 import { ORG } from "../page/kit/alert-test-rows"
-import { RunLayout } from "../page/alerts/flows/editor/command"
+import { FocusPicker, RunLayout } from "../page/alerts/flows/editor/command"
 import * as EditorModel from "../page/alerts/flows/editor/model"
 import { init as editorInit, update as editorUpdate } from "../page/alerts/flows/editor/update"
 import { flowTitle, view as editorView } from "../page/alerts/flows/editor/view"
@@ -31,13 +31,16 @@ import {
 import type { Resources } from "../platform/resources"
 
 // `/lab/alert-flows`: the alert flow pages over fixtures, no backend. `?state=` picks one:
-// the list empty or populated, the editor, a node selected, a broken graph, the last run, a run.
+// the list empty or populated, the editor, a new flow, a node selected, the step picker, a broken
+// graph, the last run, the backtest, a run.
 
 export const LabState = Schema.Literals([
 	"list",
 	"empty",
 	"editor",
+	"new",
 	"selected",
+	"picker",
 	"invalid",
 	"last-run",
 	"backtest",
@@ -79,41 +82,53 @@ const CONTEXT: PageContext = {
 	hasAlertFlows: true,
 }
 
-/** The editor's ELK layout runs here; every read and write goes nowhere. */
+/** The editor's ELK layout and its picker focus run here; every read and write goes nowhere. */
 const editorKept = (
 	commands: ReadonlyArray<Command.Command<EditorModel.Message, never, Resources>> | undefined,
-) => Arr.filter(commands ?? [], (command) => command.name === RunLayout.name)
+) =>
+	Arr.filter(
+		commands ?? [],
+		(command) => command.name === RunLayout.name || command.name === FocusPicker.name,
+	)
 
 const E = EditorModel.Message
 
 const editorFor = (state: LabState) => {
 	const entered = editorInit(
-		{ _tag: "AlertFlow", flowId: Schema.encodeSync(AlertFlowPublicId)(FLOW_ID) },
+		state === "new"
+			? { _tag: "AlertFlowNew", search: {} }
+			: { _tag: "AlertFlow", flowId: Schema.encodeSync(AlertFlowPublicId)(FLOW_ID) },
 		CONTEXT,
 	).model
 	const graph = state === "invalid" ? BROKEN_GRAPH : FLOW.graph
 	const extra: ReadonlyArray<EditorModel.Message> =
 		state === "selected"
 			? [E.ClickedNode({ nodeId: "investigate" })]
-			: state === "last-run"
-				? [E.ChangedOverlay({ overlay: "last_run" }), E.ClickedNode({ nodeId: "confirm" })]
-				: state === "backtest"
-					? [
-							E.ChangedOverlay({ overlay: "backtest" }),
-							E.CompletedBacktest({
-								seq: entered.validationSeq,
-								result: Result.succeed(BACKTEST),
-							}),
-						]
-					: []
+			: state === "picker"
+				? [E.ClickedAddAt({ anchor: { nodeId: "confirm", port: "holds", before: "context" } })]
+				: state === "last-run"
+					? [E.ChangedOverlay({ overlay: "last_run" }), E.ClickedNode({ nodeId: "confirm" })]
+					: state === "backtest"
+						? [
+								E.ChangedOverlay({ overlay: "backtest" }),
+								E.CompletedBacktest({
+									seq: entered.validationSeq,
+									result: Result.succeed(BACKTEST),
+								}),
+							]
+						: []
 	return Arr.reduce(
 		[
 			E.UpdatedRules({ orgId: ORG, rows: RULES }),
 			E.UpdatedDestinations({ orgId: ORG, rows: DESTINATIONS }),
 			E.CompletedFetchChains({ result: Result.succeed(CHAINS) }),
 			E.CompletedFetchStatusPages({ result: Result.succeed(STATUS_PAGES) }),
-			E.CompletedFetchFlow({ result: Result.succeed({ ...FLOW, graph }) }),
-			E.CompletedFetchLastRun({ result: Result.succeed([RUN]) }),
+			...(state === "new"
+				? []
+				: [
+						E.CompletedFetchFlow({ result: Result.succeed({ ...FLOW, graph }) }),
+						E.CompletedFetchLastRun({ result: Result.succeed([RUN]) }),
+					]),
 			...extra,
 		],
 		{ model: entered, commands: editorKept([]) },

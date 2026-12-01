@@ -1,10 +1,11 @@
 import type { AlertFlowNode } from "@maple/domain/alert-flows"
-import { portNodeToneClass } from "@maple/views/service-map/xyflow/port-node"
+import { portNodeMark } from "@maple/views/service-map/xyflow/port-node"
 import { button } from "@maple/views/ui/button"
 import { badge } from "@maple/views/ui/display"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
+import { listRow } from "@maple/views/ui/list-row"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { textLink } from "@maple/views/ui/text-link"
@@ -12,19 +13,23 @@ import { typography } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { runHref } from "../shared/data"
-import type { FlowProblem } from "../shared/graph"
+import { type FlowProblem, nodeOf } from "../shared/graph"
 import { KIND_META, portLabel } from "../shared/kinds"
 import {
+	clauseOf,
 	OUTCOME_LABEL,
+	type OutlineRow,
+	outlineOf,
 	problemsOf,
 	problemsOfNode,
 	runMarks,
 	selectedNode,
 	stepDuration,
-	summaryOf,
 } from "./derive"
 import { Message, type Model } from "./model"
+import type { InspectorSlot } from "./command"
 import { nodeFields } from "./view-node-fields"
+import { stepPicker } from "./view-picker"
 
 type H = HtmlBuilder<Message>
 
@@ -68,26 +73,72 @@ const problemsSection = (h: H, problems: ReadonlyArray<FlowProblem>): ReadonlyAr
 				]),
 			]
 
-/** With nothing selected: what the flow does, in the sentences agents read too, and what is wrong. */
-const flowOverview = (h: H, model: Model): ReadonlyArray<Html> => {
-	const summary = summaryOf(model)
+/** Indent per decision above a step, capped so a deep flow still fits the panel. */
+const OUTLINE_INDENT = 14
+const OUTLINE_MAX_DEPTH = 6
+
+/** One step of the outline: its mark, what it does, the output it hangs from; a click selects it. */
+const outlineRow = (
+	h: H,
+	model: Model,
+	row: OutlineRow,
+	problems: ReadonlyArray<FlowProblem>,
+): ReadonlyArray<Html> => {
+	const node = nodeOf(model.graph, row.nodeId)
+	if (node === undefined) return []
+	const meta = KIND_META[node.kind]
+	const mine = problemsOfNode(problems, node.id)
+	const hasError = Arr.some(mine, (problem) => problem.severity === "error")
+	const indent = Math.min(row.depth, OUTLINE_MAX_DEPTH) * OUTLINE_INDENT
+	const step = {
+		density: "compact",
+		leading: portNodeMark(h, meta.icon, meta.tone),
+		title:
+			row.via === null
+				? meta.label
+				: hstack(h, { gap: "1.5" }, [
+						badge(h, { variant: "muted", size: "sm" }, [portLabel(row.via)]),
+						meta.label,
+					]),
+		meta: clauseOf(node, model),
+		wrapMeta: true,
+		onClick: Message.ClickedNode({ nodeId: node.id }),
+	} as const
 	return [
-		...problemsSection(h, problemsOf(model)),
-		section(h, "Summary", [
-			summary === ""
+		listRow(
+			h,
+			Arr.isReadonlyArrayNonEmpty(mine)
+				? { ...step, trailing: statusDot(h, { tone: hasError ? "crit" : "warn" }) }
+				: step,
+			[
+				h.Style({
+					"margin-left": `${indent}px`,
+					width: `calc(100% - ${indent}px)`,
+				}),
+			],
+		),
+	]
+}
+
+/** With nothing selected: what is wrong, then the flow as a list of steps to jump to. */
+const flowOverview = (h: H, model: Model): ReadonlyArray<Html> => {
+	const problems = problemsOf(model)
+	const rows = outlineOf(model.graph)
+	return [
+		...problemsSection(h, problems),
+		section(h, rows.length === 0 ? "Steps" : `Steps (${rows.length})`, [
+			rows.length === 0
 				? typography(h, { size: "xs", tone: "muted", as: "p" }, [
-						"Add a signal from the palette to start the flow.",
+						"No steps yet. Add a signal to start the flow.",
 					])
-				: typography(
+				: vstack(
 						h,
 						{
-							size: "xs",
-							mono: true,
-							tone: "soft",
-							as: "p",
-							className: "whitespace-pre-wrap break-words",
+							gap: "0.5",
+							className: "-mx-2",
+							attributes: [h.DataAttribute("slot", "flow-outline")],
 						},
-						[summary],
+						Arr.flatMap(rows, (row) => outlineRow(h, model, row, problems)),
 					),
 		]),
 		section(h, "Mode", [
@@ -111,7 +162,7 @@ const kindHeader = (h: H, node: AlertFlowNode): Html => {
 	const meta = KIND_META[node.kind]
 	return vstack(h, { gap: "1" }, [
 		hstack(h, { gap: "2" }, [
-			statusDot(h, { tone: "custom", className: portNodeToneClass(meta.tone) }),
+			portNodeMark(h, meta.icon, meta.tone),
 			typography(h, { size: "sm", weight: "medium" }, [meta.palette]),
 			typography(h, { size: "xs", tone: "subtle", mono: true, className: "ml-auto" }, [node.id]),
 		]),
@@ -182,15 +233,17 @@ const nodeInspector = (h: H, model: Model, node: AlertFlowNode): ReadonlyArray<H
 	]
 }
 
-/** The right-hand inspector: the selected node's form, or the flow's summary and problems. */
-export const inspector = (h: H, model: Model): Html =>
+/** The right-hand inspector: the step picker while it is open, the selected node's form, or the flow's steps and problems. */
+export const inspector = (h: H, model: Model, slot: InspectorSlot): Html =>
 	vstack(
 		h,
 		{ gap: "0", className: "min-h-0", attributes: [h.Role("region"), h.AriaLabel("Inspector")] },
-		Option.match(selectedNode(model), {
-			onNone: () => flowOverview(h, model),
-			onSome: (node) => nodeInspector(h, model, node),
-		}),
+		model.picker !== null
+			? stepPicker(h, model, model.picker, slot)
+			: Option.match(selectedNode(model), {
+					onNone: () => flowOverview(h, model),
+					onSome: (node) => nodeInspector(h, model, node),
+				}),
 	)
 
 export const versionBadge = (h: H, model: Model): ReadonlyArray<Html> =>
