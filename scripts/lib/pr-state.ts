@@ -53,9 +53,9 @@ export const hasActivePreviewRun = async (prNumber: string): Promise<boolean | "
 				return "unknown"
 			}
 			const body: unknown = await response.json()
-			// An answer we cannot read must not clear the guard.
-			if (isMalformedArrayField(body, "workflow_runs")) return "unknown"
-			const runs = arrayField(body, "workflow_runs") ?? []
+			// GitHub always lists `workflow_runs`; an answer without a readable list must not clear the guard.
+			const runs = arrayField(body, "workflow_runs")
+			if (runs === undefined) return "unknown"
 			if (runs.some((run) => isMalformedArrayField(run, "pull_requests"))) return "unknown"
 			const forThisPull = (pull: unknown) => String(numberField(pull, "number")) === prNumber
 			if (runs.some((run) => arrayField(run, "pull_requests")?.some(forThisPull))) {

@@ -52,8 +52,14 @@ describe("GitHub answers the guards cannot read", () => {
 		fetchSpy.mockRestore()
 	})
 
-	test("no runs at all is a clear answer", async () => {
-		const fetchSpy = answer({})
+	test("an answer without a run list keeps the guard up", async () => {
+		const fetchSpy = answer({ total_count: 0 })
+		expect(await hasActivePreviewRun("12")).toBe("unknown")
+		fetchSpy.mockRestore()
+	})
+
+	test("an empty run list is a clear answer", async () => {
+		const fetchSpy = answer({ total_count: 0, workflow_runs: [] })
 		expect(await hasActivePreviewRun("12")).toBe(false)
 		fetchSpy.mockRestore()
 	})
