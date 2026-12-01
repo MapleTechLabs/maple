@@ -257,10 +257,10 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 	const window = windowOf(payload)
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const filter: CH.McpCallFilter = {
-		search: payload.search,
-		client: payload.client,
-		kind: payload.kind,
-		failingOnly: payload.failingOnly,
+		...(payload.search === undefined ? undefined : { search: payload.search }),
+		...(payload.client === undefined ? undefined : { client: payload.client }),
+		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+		...(payload.failingOnly === undefined ? undefined : { failingOnly: payload.failingOnly }),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const [
@@ -453,9 +453,9 @@ export const readMcpTool = Effect.fn("McpReads.tool")(function* (
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const filter: CH.McpCallFilter = {
 		tool: payload.tool,
-		client: payload.client,
-		kind: payload.kind,
-		failingOnly: payload.failingOnly,
+		...(payload.client === undefined ? undefined : { client: payload.client }),
+		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+		...(payload.failingOnly === undefined ? undefined : { failingOnly: payload.failingOnly }),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const list = (order: CH.McpCallOrder) =>
@@ -817,9 +817,9 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 	const window = windowOf(payload)
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const selection: CH.McpSessionFilter = {
-		client: payload.client,
-		kind: payload.kind,
-		search: payload.search,
+		...(payload.client === undefined ? undefined : { client: payload.client }),
+		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+		...(payload.search === undefined ? undefined : { search: payload.search }),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const [summary, allClients, totals, issued, activityRows, activity] = yield* Effect.all(
@@ -841,7 +841,12 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 				tenant,
 				CH.compile(
 					CH.mcpSessionListQuery(
-						{ ...selection, failingOnly: payload.failingOnly },
+						{
+							...selection,
+							...(payload.failingOnly === undefined
+								? undefined
+								: { failingOnly: payload.failingOnly }),
+						},
 						SESSION_LIST_LIMIT,
 					),
 					params,

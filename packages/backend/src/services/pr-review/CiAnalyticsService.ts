@@ -405,10 +405,12 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 					CH.compile(
 						CH.ciRunsQuery({
 							...scope,
-							branch: query.branch,
-							result: query.result,
-							pullRequest: query.pullRequest,
-							before,
+							...(query.branch === undefined ? undefined : { branch: query.branch }),
+							...(query.result === undefined ? undefined : { result: query.result }),
+							...(query.pullRequest === undefined
+								? undefined
+								: { pullRequest: query.pullRequest }),
+							...(before === undefined ? undefined : { before }),
 							limit: limit + 1,
 						}),
 						before === undefined

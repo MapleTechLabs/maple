@@ -99,24 +99,25 @@ import {
  * and `env` are the ambient scope the rest of the product filters by. All four
  * are exact matches, not prefixes — they come from the sessions page's own
  * facets, so a value that is not a facet value selects nothing by design.
+ * Callers forward request fields, so an undefined filter is no filter.
  */
 export interface AiToolsFilterOpts {
 	/** `gen_ai.tool.name`, as the index stores it. */
-	readonly tool?: string
+	readonly tool?: string | undefined
 	/** The RESOLVED model — the parent's, else the trace's. See the file header. */
-	readonly model?: string
-	readonly service?: string
+	readonly model?: string | undefined
+	readonly service?: string | undefined
 	/** `deployment.environment(.name)`, both spellings coalesced by the MV. */
-	readonly env?: string
+	readonly env?: string | undefined
 	/**
 	 * Tool-name substring, case-insensitive — the toolbar's text box, and the
 	 * one filter here that is NOT an exact facet value. It narrows the whole
 	 * population, so the tiles, the chart and both panels agree about which
 	 * calls they are describing.
 	 */
-	readonly search?: string
+	readonly search?: string | undefined
 	/** Keep only calls whose span failed (`IsError = 1`). */
-	readonly failingOnly?: boolean
+	readonly failingOnly?: boolean | undefined
 	/**
 	 * What the chart's series split by, where the caller has an opinion. Absent
 	 * means {@link aiToolsSeriesKind} derives it from the selection, which is what
@@ -124,7 +125,7 @@ export interface AiToolsFilterOpts {
 	 * already one tool's page, and a split it then re-merges client-side would
 	 * double-count sessions and average quantiles.
 	 */
-	readonly split?: AiToolsSeriesKind
+	readonly split?: AiToolsSeriesKind | undefined
 }
 
 /** A search needle is a literal, so its `%`/`_` must not act as LIKE wildcards. */
@@ -646,14 +647,14 @@ export const AI_TOOL_ERROR_BREAKDOWN_LIMIT = 100
 
 export interface AiToolErrorsOpts extends AiToolsFilterOpts {
 	/** The group a detail read is for: `ErrorFingerprint` as a decimal string. */
-	readonly fingerprint?: string
+	readonly fingerprint?: string | undefined
 	/** One session's samples — the modal's sessions list, as a filter on its samples. */
-	readonly session?: string
+	readonly session?: string | undefined
 	/** One raw message's samples. `''` is a real message — a failure that said nothing. */
-	readonly variant?: string
+	readonly variant?: string | undefined
 	/** Samples strictly older than this position, in the order the pages are read. */
-	readonly before?: { readonly timestamp: string; readonly spanId: string }
-	readonly limit?: number
+	readonly before?: { readonly timestamp: string; readonly spanId: string } | undefined
+	readonly limit?: number | undefined
 }
 
 /** A read narrowed to one group, where the opts name one. */

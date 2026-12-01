@@ -171,8 +171,10 @@ const make = Effect.gen(function* () {
 				CH.compile(
 					CH.sessionReplayEventsQuery({
 						...window,
-						fromChunkSeq: range.fromChunkSeq,
-						toChunkSeq: range.toChunkSeq,
+						...(range.fromChunkSeq === undefined
+							? undefined
+							: { fromChunkSeq: range.fromChunkSeq }),
+						...(range.toChunkSeq === undefined ? undefined : { toChunkSeq: range.toChunkSeq }),
 						limit: range.limit,
 						offset: range.offset,
 						unstampedPeriods,

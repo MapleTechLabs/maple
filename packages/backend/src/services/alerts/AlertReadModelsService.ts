@@ -429,13 +429,15 @@ export class AlertReadModelsService extends Context.Service<
 					CH.compile(
 						CH.listRuleChecksQuery({
 							limit,
-							groupKey: hasGroupKey ? options.groupKey : undefined,
-							status: options.status,
+							...(hasGroupKey && options.groupKey != null
+								? { groupKey: options.groupKey }
+								: undefined),
+							...(options.status == null ? undefined : { status: options.status }),
 							since,
-							until: until ?? undefined,
-							beforeTimestamp: beforeTimestamp ?? undefined,
-							beforeGroupKey:
-								beforeTimestamp != null ? (options.beforeGroupKey ?? "") : undefined,
+							...(until == null ? undefined : { until }),
+							...(beforeTimestamp == null
+								? undefined
+								: { beforeTimestamp, beforeGroupKey: options.beforeGroupKey ?? "" }),
 						}),
 						{
 							orgId,

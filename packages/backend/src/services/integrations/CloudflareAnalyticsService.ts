@@ -2823,9 +2823,9 @@ export class CloudflareAnalyticsService extends Context.Service<
 																accountId,
 																failure.message,
 																now,
-																{
-																	disable: failure.disable,
-																},
+																failure.disable === undefined
+																	? {}
+																	: { disable: failure.disable },
 															)
 															for (const row of rows)
 																if (failure.disable) row.enabled = false
@@ -2834,9 +2834,9 @@ export class CloudflareAnalyticsService extends Context.Service<
 																failure.rowIds,
 																failure.message,
 																now,
-																{
-																	disable: failure.disable,
-																},
+																failure.disable === undefined
+																	? {}
+																	: { disable: failure.disable },
 															)
 														}
 														yield* observeDatasetFailure(orgId, failure)

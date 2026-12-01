@@ -302,9 +302,10 @@ function collectDatasources() {
 export function listWarehouseTables(): ReadonlyArray<TableSummary> {
 	return Arr.map(collectDatasources(), (ds) => {
 		const timeColumn = timeColumnOf(Rec.keys(ds._schema))
+		const description = ds.options.description
 		return {
 			name: ds._name,
-			description: ds.options.description,
+			...(description === undefined ? undefined : { description }),
 			columnCount: Rec.keys(ds._schema).length,
 			...(timeColumn === undefined ? undefined : { timeColumn }),
 		}
@@ -390,14 +391,17 @@ export function describeWarehouseTable(name: string): TableInfo | null {
 		...(TABLE_NOTES[ds._name] ?? []),
 	]
 
+	const description = ds.options.description
+	const sortingKey = keys?.sortingKey
+	const partitionKey = keys?.partitionKey
 	return {
 		name: ds._name,
-		description: ds.options.description,
+		...(description === undefined ? undefined : { description }),
 		columnCount: columns.length,
 		...(timeColumn === undefined ? undefined : { timeColumn }),
 		columns,
-		notes: notes.length > 0 ? notes : undefined,
-		sortingKey: keys?.sortingKey,
-		partitionKey: keys?.partitionKey,
+		...(notes.length > 0 ? { notes } : undefined),
+		...(sortingKey === undefined ? undefined : { sortingKey }),
+		...(partitionKey === undefined ? undefined : { partitionKey }),
 	}
 }
