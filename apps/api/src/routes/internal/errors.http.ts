@@ -38,9 +38,13 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						params.issueId,
 						payload.toState,
 						{
-							note: payload.note,
-							snoozeUntil: payload.snoozeUntil,
-							expectedState: payload.expectedState,
+							...(payload.note === undefined ? undefined : { note: payload.note }),
+							...(payload.snoozeUntil === undefined
+								? undefined
+								: { snoozeUntil: payload.snoozeUntil }),
+							...(payload.expectedState === undefined
+								? undefined
+								: { expectedState: payload.expectedState }),
 						},
 					)
 				}).pipe(Effect.withSpan("HttpErrors.transitionIssue")),
@@ -76,8 +80,10 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 					const tenant = yield* CurrentTenant.Context
 					const actor = yield* actors.ensureUserActor(tenant.orgId, tenant.userId)
 					return yield* workflow.releaseIssue(tenant.orgId, actor.id, params.issueId, {
-						transitionTo: payload.transitionTo,
-						note: payload.note,
+						...(payload.transitionTo === undefined
+							? undefined
+							: { transitionTo: payload.transitionTo }),
+						...(payload.note === undefined ? undefined : { note: payload.note }),
 					})
 				}).pipe(Effect.withSpan("HttpErrors.releaseIssue")),
 			)
@@ -91,8 +97,10 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						params.issueId,
 						payload.body,
 						{
-							visibility: payload.visibility,
-							kind: payload.kind,
+							...(payload.visibility === undefined
+								? undefined
+								: { visibility: payload.visibility }),
+							...(payload.kind === undefined ? undefined : { kind: payload.kind }),
 						},
 					)
 				}).pipe(Effect.withSpan("HttpErrors.commentOnIssue")),
@@ -170,7 +178,7 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						params.issueId,
 						payload.severity,
 						{
-							note: payload.note,
+							...(payload.note === undefined ? undefined : { note: payload.note }),
 							source: "manual",
 						},
 					)
@@ -203,7 +211,7 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						"maple.issue.id": params.issueId,
 					})
 					const response = yield* workflow.listIssueEvents(tenant.orgId, params.issueId, {
-						limit: query.limit,
+						...(query.limit === undefined ? undefined : { limit: query.limit }),
 					})
 					yield* Effect.annotateCurrentSpan("result.eventCount", response.events.length)
 					return response
