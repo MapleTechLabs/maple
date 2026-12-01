@@ -1,3 +1,4 @@
+import { stringifyJsonPretty } from "../lib/json"
 import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
 import { AlertFlowsService, MAX_RUNS_PER_PAGE } from "@maple/backend/services/alerts/AlertFlowsService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
@@ -585,7 +586,7 @@ export function registerGetAlertFlowRunTool(server: McpToolRegistrar) {
 					["Node", "Port", "Outcome", "Detail", "Started", "Ended"],
 					Arr.map(output.run.steps, (step) => [
 						step.nodeId,
-						step.port ?? "(waiting)",
+						step.port ?? (step.endedAt === null ? "(waiting)" : "(none)"),
 						step.outcome,
 						step.detail ?? "",
 						step.startedAt,
@@ -598,6 +599,9 @@ export function registerGetAlertFlowRunTool(server: McpToolRegistrar) {
 							doc.list(Arr.map(output.run.waiting, (w) => `${w.nodeId} until ${w.wakeAt}`)),
 						]
 					: []),
+				// What the branches compared: trigger and signal values, gathered counts, the diagnosis.
+				doc.heading("Context"),
+				doc.code("json", stringifyJsonPretty(output.run.context) ?? "{}"),
 			],
 			next: [doc.next("get_alert_flow", { flow_id: output.run.flowId }, "the flow this run walked")],
 		}),
