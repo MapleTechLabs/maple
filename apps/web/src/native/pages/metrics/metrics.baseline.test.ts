@@ -24,6 +24,7 @@ import {
 import { view as detailView } from "../../../page/metrics/detail/view"
 import type { MetricRow } from "../../../page/metrics/shared"
 import type { MetricsSearch } from "../../../route/search"
+import { CATALOG, fixtureSparklines, MANY, metricRow, SUMMARY } from "./fixture-data"
 
 const orgId = Schema.decodeSync(OrgId)("org_parity")
 const CONTEXT: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
@@ -31,36 +32,7 @@ const WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00
 const NOW = Date.UTC(2026, 9, 1, 12)
 const FAILURE = toLoadFailure(new Error("The warehouse is unreachable"))
 
-const row = (metricName: string, metricType: string, overrides: Partial<MetricRow> = {}): MetricRow => ({
-	metricName,
-	metricType,
-	serviceName: "checkout-api",
-	metricDescription: "",
-	metricUnit: "",
-	dataPointCount: 1200,
-	firstSeen: "2026-09-30 12:05:00",
-	lastSeen: "2026-10-01 11:58:00",
-	isMonotonic: false,
-	...overrides,
-})
-
-const CATALOG: ReadonlyArray<MetricRow> = [
-	row("http.server.request.duration", "histogram", {
-		metricUnit: "s",
-		metricDescription: "Duration of HTTP server requests.",
-	}),
-	row("http.server.request.duration", "histogram", { serviceName: "payment-svc", metricUnit: "s" }),
-	row("process.cpu.time", "sum", { metricUnit: "s", isMonotonic: true }),
-	row("process.memory.usage", "gauge", { metricUnit: "By", serviceName: "" }),
-	row("queue.depth", "gauge"),
-	row("rpc.latency", "exponential_histogram", { metricUnit: "ms" }),
-]
-
 // Browse
-
-const MANY: ReadonlyArray<MetricRow> = Arr.map(Arr.range(1, 30), (index) =>
-	row(`app.metric.${Str.padStart(2, "0")(String(index))}`, index % 2 === 0 ? "sum" : "gauge"),
-)
 
 type BrowseSearch = typeof MetricsSearch.Type
 const browseStep = (model: BrowseModel, message: BrowseMessage) => browseUpdate(model, message, CONTEXT).model
@@ -90,20 +62,6 @@ const presence = (status: "present" | "absent") =>
 		}),
 	})
 
-const SUMMARY = [
-	{ metricType: "histogram", metricCount: 1, dataPointCount: 2400 },
-	{ metricType: "sum", metricCount: 1, dataPointCount: 1200 },
-	{ metricType: "gauge", metricCount: 2, dataPointCount: 2400 },
-]
-
-const sparkPoints = (base: number) =>
-	Arr.map(Arr.range(0, 5), (index) => ({
-		bucket: `2026-10-01 0${index}:00:00`,
-		avgValue: base + index,
-		sumValue: base * index,
-		dataPointCount: 10 + index,
-	}))
-
 /** Every sparkline slot answered: `failed` types fail, the rest plot their names. */
 const sparklinesAnswered = (model: BrowseModel, failed: ReadonlyArray<string> = []): BrowseModel =>
 	Arr.reduce(Rec.keys(model.sparklines), model, (current, key) => {
@@ -117,14 +75,7 @@ const sparklinesAnswered = (model: BrowseModel, failed: ReadonlyArray<string> = 
 			BrowseMessage.CompletedFetchSparklines({
 				slot: key,
 				key,
-				result: isFailed
-					? Result.fail(FAILURE)
-					: Result.succeed(
-							Arr.map(names, (metricName, index) => ({
-								metricName,
-								points: sparkPoints(index + 1),
-							})),
-						),
+				result: isFailed ? Result.fail(FAILURE) : Result.succeed(fixtureSparklines(names)),
 			}),
 		)
 	})
@@ -225,7 +176,7 @@ describe("metrics browse baselines", () => {
 			["table-focused", browseStep(tableRows, BrowseMessage.PressedListKey({ key: "j" }))],
 			[
 				"table-load-more",
-				tableLoaded(Arr.map(Arr.range(1, 101), (index) => row(`m.${index}`, "gauge"))),
+				tableLoaded(Arr.map(Arr.range(1, 101), (index) => metricRow(`m.${index}`, "gauge"))),
 			],
 			[
 				"table-failed",
@@ -277,7 +228,7 @@ const detailWindowed = (search: DetailSearch = {}, metricName = NAME): DetailMod
 	)
 
 const detailRow = (metricType: string, overrides: Partial<MetricRow> = {}) =>
-	row(NAME, metricType, {
+	metricRow(NAME, metricType, {
 		metricUnit: "s",
 		metricDescription: "Duration of HTTP server requests.",
 		dataPointCount: 2000,

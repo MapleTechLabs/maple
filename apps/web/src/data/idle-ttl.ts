@@ -39,6 +39,12 @@ export const IdleTtl = {
 	signalPresence: 60_000,
 	/** `GET /v2/instrumentation_recommendations`: the recommendation page and its preload. */
 	recommendations: 30_000,
+	/** `/metrics`: the grid's catalog and the table's list. */
+	listMetrics: 30_000,
+	/** `/metrics`: the type filter's counts. */
+	metricsSummary: 30_000,
+	/** `/metrics`: one grid page's sparklines for one metric type. */
+	metricSparklines: 30_000,
 	/** Retained queries, such as the open anomaly counts. */
 	retainedQuery: 60_000,
 } as const
