@@ -12,7 +12,7 @@
 import { assert, describe, it } from "vitest"
 import type { ChatConnectorOrigin } from "@maple/domain/chat-session"
 import { UserId } from "@maple/primitives"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { applyChatProposal } from "./apply-proposal"
 
 const ADA: ChatConnectorOrigin = {
@@ -23,8 +23,10 @@ const ADA: ChatConnectorOrigin = {
 	displayName: "Ada",
 }
 
+const run = (input: Parameters<typeof applyChatProposal>[0]) => Effect.runPromise(applyChatProposal(input))
+
 const apply = (overrides: { sessionId?: string; tool?: string; actingUserId?: string }) =>
-	applyChatProposal({
+	run({
 		env: {},
 		sessionId: "org_1:bot-testchat-c1",
 		approver: ADA,
@@ -45,7 +47,7 @@ describe("refusing an approved proposal before it runs", () => {
 	})
 
 	it("refuses it for an app approver too, whose own roles do not widen the allowlist", async () => {
-		const result = await applyChatProposal({
+		const result = await run({
 			env: {},
 			sessionId: "org_1:tab-1",
 			approver: { kind: "app" },
@@ -59,7 +61,7 @@ describe("refusing an approved proposal before it runs", () => {
 	})
 
 	it("refuses an app approver whose tenant is another org's", async () => {
-		const result = await applyChatProposal({
+		const result = await run({
 			env: {},
 			sessionId: "org_1:tab-1",
 			approver: { kind: "app" },
@@ -74,7 +76,7 @@ describe("refusing an approved proposal before it runs", () => {
 
 	it("refuses a connector approval that names no Maple user, and says where a change is made", async () => {
 		// `env` is empty: an answer at all means it came back before a runtime or a database was built.
-		const unnamed = await applyChatProposal({
+		const unnamed = await run({
 			env: {},
 			sessionId: "org_1:bot-testchat-c1",
 			approver: ADA,
