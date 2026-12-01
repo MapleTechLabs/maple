@@ -19,7 +19,10 @@ import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import {
+	ErrorIssueReadModelsService,
+	type ErrorIssueReadModelsServiceApi,
+} from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
@@ -27,7 +30,10 @@ import {
 	QueryEngineService,
 	type QueryEngineServiceApi,
 } from "@maple/backend/services/warehouse/QueryEngineService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import {
+	WarehouseQueryService,
+	type WarehouseQueryServiceApi,
+} from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
@@ -110,13 +116,14 @@ const serviceRow = {
 
 const warehouseStub = makeWarehouseServiceStub({
 	compiledQuery: (_tenant, compiled) =>
-		compiledQueryOf(compiled).decodeRows(
-			Str.includes("FROM service_overview_spans")(compiledQueryOf(compiled).sql) ? [serviceRow] : [],
-		),
-	compiledQueryFirst: (_tenant, compiled) =>
 		compiledQueryOf(compiled)
-			.decodeRows([])
-			.pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]))),
+			.decodeRows(
+				Str.includes("FROM service_overview_spans")(compiledQueryOf(compiled).sql)
+					? [serviceRow]
+					: [],
+			)
+			.pipe(Effect.orDie),
+	compiledQueryFirst: () => Effect.succeed(Option.none()),
 	ingest: () => Effect.void,
 })
 
@@ -150,9 +157,9 @@ const seriesEngine = queryEngineStub((_tenant, request) =>
 )
 
 const makeHarness = (options: {
-	readonly listIssues?: ErrorIssueReadModelsService["listIssues"]
+	readonly listIssues?: ErrorIssueReadModelsServiceApi["listIssues"]
 	readonly queryEngine?: QueryEngineServiceApi
-	readonly warehouse?: WarehouseQueryService
+	readonly warehouse?: WarehouseQueryServiceApi
 }) => {
 	const testDb = createTestDb(createdDbs)
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
@@ -169,18 +176,12 @@ const makeHarness = (options: {
 	const readsLive = Layer.mergeAll(
 		Layer.succeed(WarehouseQueryService, options.warehouse ?? warehouseStub),
 		Layer.succeed(QueryEngineService, options.queryEngine ?? seriesEngine),
-		Layer.succeed(ErrorIssueReadModelsService, {
+		// Only `listIssues` is read; every other method dies if reached.
+		Layer.mock(ErrorIssueReadModelsService)({
 			listIssues:
 				options.listIssues ??
 				(() => Effect.succeed(new ErrorIssuesListResponse({ issues: [issueDocument()] }))),
-			countOpenIssuesByService: () => Effect.die(new Error("not used")),
-			countIssues: () => Effect.die(new Error("not used")),
-			getIssue: () => Effect.die(new Error("not used")),
-			listIssueIncidents: () => Effect.die(new Error("not used")),
-			listOpenIncidents: () => Effect.die(new Error("not used")),
-			findIncident: () => Effect.die(new Error("not used")),
-			listIncidentsOfIssues: () => Effect.die(new Error("not used")),
-		} as ErrorIssueReadModelsService),
+		}),
 	)
 
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.widgetSummary)).pipe(
@@ -345,21 +346,28 @@ describe("GET /v2/widget_summary", () => {
 			warehouse: makeWarehouseServiceStub({
 				compiledQuery: (_tenant, compiled) => {
 					catalogSql = compiledQueryOf(compiled).sql
-					return compiledQueryOf(compiled).decodeRows(
-						Str.includes("FROM service_overview_spans")(compiledQueryOf(compiled).sql)
-							? [serviceRow]
-							: [],
-					)
+					return compiledQueryOf(compiled)
+						.decodeRows(
+							Str.includes("FROM service_overview_spans")(compiledQueryOf(compiled).sql)
+								? [serviceRow]
+								: [],
+						)
+						.pipe(Effect.orDie)
 				},
-				compiledQueryFirst: (_tenant, compiled) =>
-					compiledQueryOf(compiled)
-						.decodeRows([])
-						.pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]))),
+				compiledQueryFirst: () => Effect.succeed(Option.none()),
 				ingest: () => Effect.void,
-			}) as WarehouseQueryService,
+			}),
 			queryEngine: queryEngineStub((tenant, request) => {
-				seriesEnvironments.push(request.query.filters?.environments)
-				seriesRootOnly.push(request.query.filters?.rootSpansOnly)
+				seriesEnvironments.push(
+					request.query.kind === "timeseries" && request.query.source === "traces"
+						? request.query.filters?.environments
+						: undefined,
+				)
+				seriesRootOnly.push(
+					request.query.kind === "timeseries" && request.query.source === "traces"
+						? request.query.filters?.rootSpansOnly
+						: undefined,
+				)
 				return seriesEngine.execute(tenant, request)
 			}),
 		})

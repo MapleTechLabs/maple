@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
@@ -233,7 +234,7 @@ describe("MCP OAuth HTTP routes", () => {
 				Context.empty(),
 			)
 			expect(token.status).toBe(400)
-			expect((await token.json()).error_description).toBe("Request body is too large")
+			expect(await token.json()).toMatchObject({ error_description: "Request body is too large" })
 		} finally {
 			await harness.dispose()
 		}
@@ -288,6 +289,7 @@ describe("MCP OAuth HTTP routes", () => {
 						orgId: Schema.decodeSync(OrgId)("org_http"),
 						userId: Schema.decodeSync(UserId)("user_http"),
 						roles: [Schema.decodeSync(RoleName)("org:member")],
+						permissions: Policy.grantsOf([Schema.decodeSync(RoleName)("org:member")]),
 						userEmail: null,
 					})
 				}),
