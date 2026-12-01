@@ -106,10 +106,10 @@ const parseTimeInput = (input: string): Option.Option<{ hours: number; minutes: 
 	return hours < 24 && minutes < 60 ? Option.some({ hours, minutes }) : Option.none()
 }
 
-type Range = { maybeFrom: Option.Option<CalendarDate>; maybeTo: Option.Option<CalendarDate> }
+export type Range = { maybeFrom: Option.Option<CalendarDate>; maybeTo: Option.Option<CalendarDate> }
 
 /** Adds a day to the range (`addToRange` with `min = 0`, not required). */
-const addToRange = (range: Range, date: CalendarDate): Range => {
+export const addToRange = (range: Range, date: CalendarDate): Range => {
 	const span = (start: CalendarDate, end: CalendarDate): Range => ({
 		maybeFrom: Option.some(start),
 		maybeTo: Option.some(end),
@@ -157,7 +157,8 @@ export const appliedRange = (model: Model): Option.Option<{ startTime: string; e
 
 type Return = Update.ReturnWithOutMessage<Model, Message, OutMessage>
 
-const shownMonth = (model: Model, delta: number): Model => {
+/** The calendar moved `delta` months. */
+export const shownMonth = (model: Model, delta: number): Model => {
 	const month = Calendar.addMonths(Calendar.make(model.viewYear, model.viewMonth, 1), delta)
 	return { ...model, viewYear: month.year, viewMonth: month.month }
 }

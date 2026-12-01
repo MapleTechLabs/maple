@@ -1,7 +1,7 @@
 import type { WorkflowState } from "@maple/domain/http"
 import { TONE_COLOR } from "@maple/ui/lib/tone"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 
 // An error issue's workflow state: its label and the ring icon that fills as work progresses.
 
@@ -55,8 +55,49 @@ const CLOSED_MARK = new Map<WorkflowState, readonly [string, boolean]>([
 	["wontfix", ["M8 12 L16 12", false]],
 ])
 
-const circle = <M>(h: HtmlBuilder<M>, attributes: ReadonlyArray<readonly [string, string]>): Html =>
-	h.circle(Arr.map(attributes, ([name, value]) => h.Attribute(name, value)))
+/** One mark of the ring icon: its SVG tag and attributes, drawn the same by either framework. */
+export type WorkflowRingMark = Readonly<{
+	tag: "circle" | "path"
+	attributes: Readonly<Record<string, string>>
+}>
+
+const circle = (attributes: Readonly<Record<string, string>>): WorkflowRingMark => ({
+	tag: "circle",
+	attributes,
+})
+
+/** The ring's marks for `state`: a dashed ring, a ring with a wedge, or a filled disc with a mark. */
+export const workflowRingMarks = (state: WorkflowState): ReadonlyArray<WorkflowRingMark> => {
+	const color = WORKFLOW_COLOR[state]
+	const ring = circle({
+		cx: "12",
+		cy: "12",
+		r: "9",
+		stroke: color,
+		"stroke-width": "2",
+		...(state === "triage" && { "stroke-dasharray": "3 3" }),
+	})
+	const arcEnd = ARC_END.get(state)
+	if (state === "triage") return [ring, circle({ cx: "12", cy: "12", r: "3", fill: color })]
+	if (state === "todo") return [ring]
+	if (arcEnd !== undefined)
+		return [ring, { tag: "path", attributes: { d: describeArc(12, 12, 7, 0, arcEnd), fill: color } }]
+	// The filled disc with its white mark (`regressed` falls through to won't fix's dash).
+	const [d, isJoined] = CLOSED_MARK.get(state) ?? ["M8 12 L16 12", false]
+	return [
+		circle({ cx: "12", cy: "12", r: "10", fill: color }),
+		{
+			tag: "path",
+			attributes: {
+				d,
+				stroke: "white",
+				"stroke-width": "2",
+				"stroke-linecap": "round",
+				...(isJoined && { "stroke-linejoin": "round" }),
+			},
+		},
+	]
+}
 
 /** The state as a ring that fills as the work progresses. */
 export const workflowRingIcon = <M>(
@@ -64,40 +105,8 @@ export const workflowRingIcon = <M>(
 	state: WorkflowState,
 	size = 14,
 	className?: string,
-): Html => {
-	const color = WORKFLOW_COLOR[state]
-	const ring = circle(h, [
-		["cx", "12"],
-		["cy", "12"],
-		["r", "9"],
-		["stroke", color],
-		["stroke-width", "2"],
-		...(state === "triage" ? [["stroke-dasharray", "3 3"] as const] : []),
-	])
-	const arcEnd = ARC_END.get(state)
-	const children: ReadonlyArray<Html> =
-		state === "triage"
-			? [
-					ring,
-					circle(h, [
-						["cx", "12"],
-						["cy", "12"],
-						["r", "3"],
-						["fill", color],
-					]),
-				]
-			: state === "todo"
-				? [ring]
-				: arcEnd !== undefined
-					? [
-							ring,
-							h.path([
-								h.Attribute("d", describeArc(12, 12, 7, 0, arcEnd)),
-								h.Attribute("fill", color),
-							]),
-						]
-					: closedMark(h, state, color)
-	return h.svg(
+): Html =>
+	h.svg(
 		[
 			h.Attribute("xmlns", "http://www.w3.org/2000/svg"),
 			h.Attribute("viewBox", "0 0 24 24"),
@@ -108,26 +117,10 @@ export const workflowRingIcon = <M>(
 			h.Attribute("role", "img"),
 			h.Attribute("aria-label", WORKFLOW_LABEL[state]),
 		],
-		children,
+		Arr.map(workflowRingMarks(state), (mark) => {
+			const attributes = Arr.map(Rec.toEntries(mark.attributes), ([name, value]) =>
+				h.Attribute(name, value),
+			)
+			return mark.tag === "circle" ? h.circle(attributes) : h.path(attributes)
+		}),
 	)
-}
-
-/** The filled disc with its white mark (`regressed` falls through to won't fix's dash). */
-const closedMark = <M>(h: HtmlBuilder<M>, state: WorkflowState, color: string): ReadonlyArray<Html> => {
-	const [d, isJoined] = CLOSED_MARK.get(state) ?? ["M8 12 L16 12", false]
-	return [
-		circle(h, [
-			["cx", "12"],
-			["cy", "12"],
-			["r", "10"],
-			["fill", color],
-		]),
-		h.path([
-			h.Attribute("d", d),
-			h.Attribute("stroke", "white"),
-			h.Attribute("stroke-width", "2"),
-			h.Attribute("stroke-linecap", "round"),
-			...(isJoined ? [h.Attribute("stroke-linejoin", "round")] : []),
-		]),
-	]
-}
