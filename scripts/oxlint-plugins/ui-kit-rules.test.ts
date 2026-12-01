@@ -46,7 +46,9 @@ const lint = (source: string): ReadonlyArray<Report> => {
 	rmSync(dir, { recursive: true, force: true })
 	return run.stdout.split("\n").flatMap((line) => {
 		const match = /^[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
-		return match === null ? [] : [{ rule: match[2], message: match[1] }]
+		const message = match?.[1]
+		const rule = match?.[2]
+		return message === undefined || rule === undefined ? [] : [{ rule, message }]
 	})
 }
 
@@ -58,24 +60,24 @@ describe("no-raw-control", () => {
 	test("a Foldkit raw button names the Foldkit kit", () => {
 		const reports = foldkit(`h.button([h.OnClick(m)], ["Save"])`)
 		expect(rules(reports)).toEqual(["no-raw-control"])
-		expect(reports[0].message).toContain("`button` / `linkButton` (ui/button)")
+		expect(reports[0]?.message).toContain("`button` / `linkButton` (ui/button)")
 	})
 
 	test("an Effect UI button chain is one report naming `Button`", () => {
 		const reports = effect(`h.button.attrs({ type: "button" }).on("click", m).children("Save")`)
 		expect(rules(reports)).toEqual(["no-raw-control"])
-		expect(reports[0].message).toContain("`Button` / `LinkButton` (kit/Button)")
+		expect(reports[0]?.message).toContain("`Button` / `LinkButton` (kit/Button)")
 	})
 
 	test("a bare Effect UI `h.input` child is flagged", () => {
 		const reports = effect(`h.div.children(h.input)`)
 		expect(rules(reports)).toEqual(["no-raw-control"])
-		expect(reports[0].message).toContain("a port of `input` / `field`")
+		expect(reports[0]?.message).toContain("a port of `input` / `field`")
 	})
 
 	test("an Effect UI code chip names `InlineCode`", () => {
 		const reports = effect(`h.code.class("rounded-sm bg-muted px-1").children(key)`)
-		expect(reports[0].message).toContain("`InlineCode` (kit/InlineCode)")
+		expect(reports[0]?.message).toContain("`InlineCode` (kit/InlineCode)")
 	})
 
 	test("a plain Effect UI code and the kit's Button pass", () => {
@@ -85,12 +87,12 @@ describe("no-raw-control", () => {
 
 describe("no-raw-heading", () => {
 	test("Foldkit and Effect UI headings name their own kit", () => {
-		expect(foldkit(`h.h2([], ["Title"])`)[0].message).toContain(
+		expect(foldkit(`h.h2([], ["Title"])`)[0]?.message).toContain(
 			"`sectionHeading` (page/kit/section-heading)",
 		)
 		const reports = effect(`h.h2("Title")`)
 		expect(rules(reports)).toEqual(["no-raw-heading"])
-		expect(reports[0].message).toContain("`SectionHeading` (native/kit/SectionHeading)")
+		expect(reports[0]?.message).toContain("`SectionHeading` (native/kit/SectionHeading)")
 	})
 })
 
@@ -98,7 +100,7 @@ describe("no-raw-link", () => {
 	test("an underlined Effect UI link via attrs is flagged", () => {
 		const reports = effect(`h.a.attrs({ href, class: "underline" }).children("Docs")`)
 		expect(rules(reports)).toEqual(["no-raw-link"])
-		expect(reports[0].message).toContain("`LinkButton`")
+		expect(reports[0]?.message).toContain("`LinkButton`")
 	})
 
 	test('a link look set with attr("class") is flagged', () => {
@@ -116,13 +118,13 @@ describe("no-clickable-div", () => {
 	test("a Foldkit div with h.OnClick keeps its message", () => {
 		const reports = foldkit(`h.div([h.OnClick(m)], [])`)
 		expect(rules(reports)).toEqual(["no-clickable-div"])
-		expect(reports[0].message).toContain("`h.div` with `h.OnClick`")
+		expect(reports[0]?.message).toContain("`h.div` with `h.OnClick`")
 	})
 
 	test("an Effect UI span with on(click) is flagged", () => {
 		const reports = effect(`h.span.class("cursor-pointer").on("click", m).children("x")`)
 		expect(rules(reports)).toEqual(["no-clickable-div"])
-		expect(reports[0].message).toContain('`h.span` with `.on("click", …)`')
+		expect(reports[0]?.message).toContain('`h.span` with `.on("click", …)`')
 	})
 
 	test("an Effect UI li listening to another event passes", () => {
@@ -133,7 +135,7 @@ describe("no-clickable-div", () => {
 describe("prefer-typography", () => {
 	test("a Foldkit text run names `typography`", () => {
 		const reports = foldkit(`h.span([h.Class("text-xs text-muted-foreground")], [])`)
-		expect(reports[0].message).toContain(
+		expect(reports[0]?.message).toContain(
 			'`h.span([h.Class("text-xs text-muted-foreground")])` is a run of text. Use `typography(h,',
 		)
 	})
@@ -141,8 +143,8 @@ describe("prefer-typography", () => {
 	test("an Effect UI text run names `Typography`", () => {
 		const reports = effect(`h.p.class("text-xs leading-relaxed text-muted-foreground").children(note)`)
 		expect(rules(reports)).toEqual(["prefer-typography"])
-		expect(reports[0].message).toContain('`h.p.class("text-xs leading-relaxed text-muted-foreground")`')
-		expect(reports[0].message).toContain("`Typography(h, {")
+		expect(reports[0]?.message).toContain('`h.p.class("text-xs leading-relaxed text-muted-foreground")`')
+		expect(reports[0]?.message).toContain("`Typography(h, {")
 	})
 
 	test("a text run with spacing, or a computed class, passes", () => {
@@ -156,16 +158,16 @@ describe("prefer-stack", () => {
 	test("an Effect UI flex column names `VStack`", () => {
 		const reports = effect(`h.div.class("flex flex-col gap-2").children(a, b)`)
 		expect(rules(reports)).toEqual(["prefer-stack"])
-		expect(reports[0].message).toContain("`VStack(h, {")
+		expect(reports[0]?.message).toContain("`VStack(h, {")
 	})
 
 	test("class tokens across .class arguments count together", () => {
 		const reports = effect(`h.section.class("flex", "gap-2").children(a)`)
-		expect(reports[0].message).toContain("`HStack(h, {")
+		expect(reports[0]?.message).toContain("`HStack(h, {")
 	})
 
 	test("a Foldkit flex row still names `hstack`", () => {
-		expect(foldkit(`h.div([h.Class("flex gap-2")], [])`)[0].message).toContain("`hstack(h, {")
+		expect(foldkit(`h.div([h.Class("flex gap-2")], [])`)[0]?.message).toContain("`hstack(h, {")
 	})
 
 	test("a toggled display passes", () => {
@@ -187,7 +189,7 @@ describe("kit-class-layout-only", () => {
 			`import { Badge } from "@maple/views/kit/Display"\nBadge(h, { className: "text-xs" }).children("x")`,
 		)
 		expect(rules(reports)).toEqual(["kit-class-layout-only"])
-		expect(reports[0].message).toContain("the kit's `Badge`")
+		expect(reports[0]?.message).toContain("the kit's `Badge`")
 	})
 
 	test("a class chained onto a kit builder is flagged", () => {

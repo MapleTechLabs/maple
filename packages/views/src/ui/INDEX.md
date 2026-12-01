@@ -180,7 +180,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/stat-figure.ts` `statFigure`: A headline number with a muted unit.
 - `packages/views/src/ui/status-dot.ts` `statusDot`: `StatusDot`: a small static status dot in one of the kit's tones, decorative beside a label.
 - `packages/views/src/ui/status-label.ts` `statusLabel`: `StatusLabel`: a state as a tone dot and its word in the tone's ink, for a status in a row or header.
-- `packages/views/src/ui/swatch.ts` `swatchClass`, `swatch`: A small square colour key beside a legend, tooltip or table label; `dashed` draws an outline in `color` instead of a fill, `round` a dot for a series that is a share, not a line.
+- `packages/views/src/ui/swatch.ts` `swatch`, `swatchClass`: A small square colour key beside a legend, tooltip or table label; `dashed` draws an outline in `color` instead of a fill, `round` a dot for a series that is a share, not a line.
 - `packages/views/src/ui/switch.ts` `switchControl`, `labelId`, `view` (stateful: Model, init, update): Base UI `Switch`: on or off, with a thumb and a visually hidden checkbox.
 - `packages/views/src/ui/table-skeleton.ts` `tableSkeleton`: The loading placeholder for row tables.
 - `packages/views/src/ui/table.ts` `table`, `tableHeader`, `tableBody`, `tableRow`, `tableGroupRow`, `clickableRowClass`, `tableHead`, `tableCell`, `divTableHead`, `truncatedTableCell`, `wrappingTableCell`, `numericTableCell`, `laneTableCell`, `rowLink`, `rowNameLink`, `ariaSort`, `sortButton`: The row table: table, head, body, rows, sortable heads and the truncating, wrapping and numeric cells, plus `divTableHead` for flex-cell tables.
