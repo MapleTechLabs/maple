@@ -1,4 +1,5 @@
 import type { CloudFindingSource } from "@maple/domain/cloud-security"
+import type { SecurityAuditTargetId } from "@maple/domain/security-audit"
 import {
 	COVERAGE_LABELS,
 	type ComplianceCoverageKey,
@@ -145,7 +146,7 @@ const CODE_SEVERITY = {
 
 export const codeSignal = (row: {
 	readonly id: string
-	readonly targetId: string
+	readonly targetId: SecurityAuditTargetId
 	readonly fingerprint: string
 	readonly title: string
 	readonly severity: keyof typeof CODE_SEVERITY | null
