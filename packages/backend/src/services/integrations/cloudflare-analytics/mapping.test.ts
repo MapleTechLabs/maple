@@ -669,7 +669,7 @@ describe("query documents", () => {
 
 	it("top-traffic filter variables skip empty arrays and blank strings", () => {
 		assert.deepStrictEqual(
-			topTrafficFilterVariables({ contains: "", hosts: [], countries: undefined }),
+			topTrafficFilterVariables({ contains: "", hosts: [] }),
 			{},
 		)
 	})

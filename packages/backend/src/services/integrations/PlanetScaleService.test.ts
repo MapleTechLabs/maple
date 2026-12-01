@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import {
@@ -1750,8 +1751,8 @@ describe("PlanetScaleService forbidden grants", () => {
 		const testDb = createTestDb(trackedDbs)
 		const { stub: forbiddenStub, forbidden } = stubForbidden((url) => /\/databases(\?|$)/.test(url))
 		// Hold the first forbidden org listing until the reconnect below has landed.
-		const gate = Promise.withResolvers<void>()
-		const arrived = Promise.withResolvers<void>()
+		const gate = makeGate()
+		const arrived = makeGate()
 		const held = { value: true }
 		const stub = (async (input: string | URL | Request, init?: RequestInit) => {
 			const url =

@@ -1,4 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-fake"
+import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 import { randomUUID } from "node:crypto"
 import {
@@ -2218,9 +2220,7 @@ describe("VcsSyncService orchestrator", () => {
 	// persistence.
 	const orchestratorLayer = (testDb: TestDb, opts: StubOpts) => {
 		const fakeProvider: VcsProviderClient = {
-			id: "github",
-			reviewerMention: "@maple-review-bot",
-			webhookSignatureHeader: "x-hub-signature-256",
+			...unusedVcsProvider,
 			webhookToJobs: () => Effect.succeed([]),
 			fetchRepositories:
 				opts.fetchRepositories ??
@@ -4973,8 +4973,8 @@ describe("VcsSyncService orchestrator", () => {
 	it.effect("a delayed 'gone' verdict does not make a newer reactivation stale", () => {
 		const testDb = createTestDb(trackedDbs)
 		const sent: Array<VcsSyncJob> = []
-		const reached = Promise.withResolvers<void>()
-		const release = Promise.withResolvers<void>()
+		const reached = makeGate()
+		const release = makeGate()
 		return Effect.gen(function* () {
 			const svc = yield* VcsSyncService
 			const repo = yield* VcsRepository

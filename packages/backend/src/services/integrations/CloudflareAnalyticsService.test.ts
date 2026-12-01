@@ -1,4 +1,5 @@
 import { CloudflareFeatureSettingsRequest, IntegrationsValidationError } from "@maple/domain/http"
+import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import { randomUUID } from "node:crypto"
@@ -297,8 +298,8 @@ const spanFailed = (span: Tracer.NativeSpan) =>
 
 /** Holds the first GraphQL call until `release()`; `reached` resolves once a poll is parked there. */
 const gateFirstGraphql = () => {
-	const released = Promise.withResolvers<void>()
-	const reached = Promise.withResolvers<void>()
+	const released = makeGate()
+	const reached = makeGate()
 	return {
 		reached: reached.promise,
 		release: () => released.resolve(),

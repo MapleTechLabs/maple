@@ -141,7 +141,7 @@ interface StubOptions {
 	/** Answer for one impersonation; undefined grants a token. */
 	readonly impersonate?: (account: string) => Response | undefined
 	/** Answer for one `timeSeries.list` call; undefined answers "no series". */
-	readonly monitoring?: (call: MonitoringCall) => Response | Promise<Response> | undefined
+	readonly monitoring?: (call: MonitoringCall) => Response | Promise<Response | undefined> | undefined
 	/** Answer for one `searchAllResources` call; undefined answers "no resources". */
 	readonly assets?: (call: ScopedCall) => Response | undefined
 	/** Answer for one `assets.list` call; undefined answers "no instances". */

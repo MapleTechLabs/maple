@@ -87,7 +87,7 @@ const testConnector: ChatConnector = {
 		id: TEST_CONNECTOR,
 		name: "Test Chat",
 		description: "A connector that exists only in this test.",
-		icon: { viewBox: "0 0 24 24", paths: ["M0 0h24v24H0z"] },
+		icon: { viewBox: "0 0 24 24", paths: [{ d: "M0 0h24v24H0z" }] },
 		accent: "#000000",
 		settingsFields: [{ key: "approver", label: "Approver", help: "Who may approve.", kind: "text" }],
 	},

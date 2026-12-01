@@ -265,7 +265,9 @@ describe("TinybirdOrgTokenService", () => {
 		return Effect.gen(function* () {
 			const svc = yield* TinybirdOrgTokenService
 			const error = yield* Effect.flip(svc.getOrgReadToken(asOrgId("org_a")))
-			assert.strictEqual(error._tag, "@maple/http/errors/TinybirdOrgTokenConfigError")
+			if (error._tag !== "@maple/http/errors/TinybirdOrgTokenConfigError") {
+				return assert.fail(`expected a config error, got ${error._tag}`)
+			}
 			assert.strictEqual(error.setting, "SigningKey")
 			assert.notInclude(error.message, "api-token-is-not-the-signing-key")
 		}).pipe(Effect.provide(missingLayer))

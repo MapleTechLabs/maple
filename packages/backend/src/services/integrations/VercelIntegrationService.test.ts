@@ -38,7 +38,7 @@ const makeConfig = () =>
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
-const decodeJson = Schema.decodeUnknownSync(Schema.UnknownFromJsonString)
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
 const asObject = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 
 const orgId = asOrgId("org_vercel")
@@ -96,7 +96,7 @@ interface Fake {
 	respond: (
 		call: VercelCall,
 		signal: AbortSignal | null | undefined,
-	) => Response | Promise<Response> | undefined
+	) => VendorFake.VendorFakeReply | Promise<VendorFake.VendorFakeReply>
 }
 
 const makeFake = (deployments?: ReadonlyArray<Deployment>): Fake => ({

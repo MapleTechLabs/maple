@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { nth } from "@maple/backend/testing/nth"
 import type { GcpSqlInstanceData } from "./api"
 import { gcpSqlSettings } from "./cloud-sql"
 import { Array as Arr, String as Str, Option } from "effect"
@@ -10,7 +11,8 @@ const instance = (name: string, data: Partial<GcpSqlInstanceData> = {}) => ({
 
 describe("gcpSqlSettings", () => {
 	it("reads the size off the tier and PostgreSQL's default connection limit for it", () => {
-		const [[name, settings]] = gcpSqlSettings([
+		const [name, settings] = nth(
+			gcpSqlSettings([
 			instance("orders-db", {
 				settings: {
 					tier: "db-custom-4-16384",
@@ -20,7 +22,9 @@ describe("gcpSqlSettings", () => {
 					insightsConfig: { queryInsightsEnabled: true },
 				},
 			}),
-		])
+			]),
+			0,
+		)
 		expect(name).toBe("//cloudsql.googleapis.com/projects/acme-prod/instances/orders-db")
 		expect(settings).toEqual({
 			databaseVersion: "POSTGRES_15",
@@ -38,14 +42,17 @@ describe("gcpSqlSettings", () => {
 	})
 
 	it("takes the max_connections flag over the default", () => {
-		const [[, settings]] = gcpSqlSettings([
+		const [, settings] = nth(
+			gcpSqlSettings([
 			instance("orders-db", {
 				settings: {
 					tier: "db-custom-1-3840",
 					databaseFlags: [{ name: "max_connections", value: "250" }],
 				},
 			}),
-		])
+			]),
+			0,
+		)
 		expect(settings).toMatchObject({ maxConnections: 250, maxConnectionsSource: "flag" })
 	})
 
