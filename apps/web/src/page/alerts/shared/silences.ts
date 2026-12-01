@@ -77,7 +77,11 @@ export const formatSilenceTime = (
 	timeZone: string,
 	hourCycle?: "h12" | "h23",
 ): string => {
-	const time = formatTimeInTimezone(ms, { timeZone, withSeconds: false, hourCycle })
+	const time = formatTimeInTimezone(ms, {
+		timeZone,
+		withSeconds: false,
+		...(hourCycle !== undefined && { hourCycle }),
+	})
 	return formatDateInTimezone(ms, { timeZone }) === formatDateInTimezone(nowMs, { timeZone })
 		? time
 		: `${formatDateInTimezone(ms, { timeZone, withYear: false })}, ${time}`

@@ -29,9 +29,10 @@ export const sortColumnHead = (
 		sortKey: string
 		label: string
 		sort: SortState
-		align?: "left" | "right"
-		className?: string
-		title?: string
+		/** Forwarded from each table's column helper, which may leave them unset. */
+		align?: "left" | "right" | undefined
+		className?: string | undefined
+		title?: string | undefined
 	}>,
 ): Html => {
 	const isRight = (options.align ?? "right") === "right"

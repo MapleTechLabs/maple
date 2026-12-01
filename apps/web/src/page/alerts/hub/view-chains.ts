@@ -259,7 +259,7 @@ export const deleteChainDialog = (h: H, model: Model): Html => {
 		toParentMessage: (message) => Message.GotDeleteChainDialogMessage({ message }),
 		title: `Delete ${name}?`,
 		description: confirm.description,
-		children: children.length === 0 ? undefined : children,
+		...(children.length > 0 && { children }),
 		confirmLabel: "Delete chain",
 		isPending: model.deletingChainId !== null,
 		isConfirmDisabled: confirm.isInUse,

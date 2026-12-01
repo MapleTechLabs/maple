@@ -32,10 +32,11 @@ const traceKey = (traceId: string) => keyOf("trace", { traceId })
 /** Runs `then` on the first step's Model, keeping both steps' Commands and the later OutMessage. */
 export const chain = (first: UpdateReturn, then: (model: Model) => UpdateReturn): UpdateReturn => {
 	const second = then(first.model)
+	const outMessage = second.outMessage ?? first.outMessage
 	return {
 		model: second.model,
 		commands: [...(first.commands ?? []), ...(second.commands ?? [])],
-		outMessage: second.outMessage ?? first.outMessage,
+		...(outMessage !== undefined && { outMessage }),
 	}
 }
 

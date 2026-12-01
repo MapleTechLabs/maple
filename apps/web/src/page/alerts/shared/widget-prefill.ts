@@ -20,16 +20,17 @@ export type WidgetAlertPrefillResult = {
 	notices: WidgetAlertPrefillNotice[]
 }
 
+/** A decoded widget of any schema version: a missing field may decode as undefined. */
 type AlertableDashboardWidget = {
 	id: string
-	visualization?: string
+	visualization?: string | undefined
 	/**
 	 * Read only through the version-agnostic accessors below, which narrow
 	 * `unknown` themselves — so this stays opaque rather than restating one
 	 * schema version's field list and quietly excluding the others.
 	 */
 	dataSource?: unknown
-	display?: { title?: string }
+	display?: { title?: string | undefined } | undefined
 }
 
 type DashboardWithWidgets = {
@@ -250,8 +251,8 @@ export function resolveWidgetAlertPrefill({
 	base,
 }: {
 	dashboards: readonly DashboardWithWidgets[]
-	dashboardId?: string
-	widgetId?: string
+	dashboardId?: string | undefined
+	widgetId?: string | undefined
 	base: RuleFormState
 }): WidgetAlertPrefillResult {
 	if (!dashboardId) {

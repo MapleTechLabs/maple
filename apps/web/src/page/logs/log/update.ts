@@ -76,11 +76,16 @@ const pageOutMessage = (out: LogDetail.OutMessage | undefined) =>
 				Closed: () => undefined,
 			})
 
-const liftDetail = (model: Model, result: LogDetail.Return): Return => ({
-	model: { ...model, detail: result.model },
-	commands: Command.mapMessages(result.commands ?? [], (message) => Message.GotDetailMessage({ message })),
-	outMessage: pageOutMessage(result.outMessage),
-})
+const liftDetail = (model: Model, result: LogDetail.Return): Return => {
+	const outMessage = pageOutMessage(result.outMessage)
+	return {
+		model: { ...model, detail: result.model },
+		commands: Command.mapMessages(result.commands ?? [], (message) =>
+			Message.GotDetailMessage({ message }),
+		),
+		...(outMessage !== undefined && { outMessage }),
+	}
+}
 
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {

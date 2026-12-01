@@ -139,7 +139,7 @@ export const update = (model: Model, message: Message, context: PageContext): Up
 				detailUpdatedAtMs: isCurrent ? fetchedAtMs : model.detailUpdatedAtMs,
 			}
 			const traces = loadTraces(next, context.env.apiBase, false)
-			return { model: settleRefresh(traces.model), commands: traces.commands }
+			return { ...traces, model: settleRefresh(traces.model) }
 		},
 		FailedFetchDetail: ({ key, failure }) => ({
 			model: settleRefresh({ ...model, detail: accept(model.detail, key, Result.fail(failure)) }),

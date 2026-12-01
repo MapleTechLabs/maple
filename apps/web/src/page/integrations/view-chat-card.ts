@@ -152,7 +152,7 @@ export const chatCard = (h: H, model: Model, timeZone: string): Html => {
 			slotId: "integration-disconnect",
 			model: model.disconnect.dialog,
 			toParentMessage: (message) => Message.GotDisconnectDialogMessage({ message }),
-			subject: Option.getOrUndefined(confirmName),
+			...(Option.isSome(confirmName) && { subject: confirmName.value }),
 			description: `${Option.getOrElse(confirmName, () => "This workspace")} is unlinked from your organization immediately. Removing the bot from the workspace itself is done in ${manifest.name}.`,
 			onConfirm: Message.ConfirmedDisconnect(),
 			isPending: busy !== null && busy === model.chatCard.confirmId,

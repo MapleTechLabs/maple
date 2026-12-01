@@ -119,7 +119,10 @@ const isShownIn = <S, M, Msg>(model: Model, module: ProviderModule<S, M, Msg>): 
 }
 
 /** A step of the page's shared disconnect dialog. */
-export const withDisconnectDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Return => ({
+export const withDisconnectDialog = (
+	model: Model,
+	step: ReturnType<typeof Dialog.update>,
+): Return & { readonly commands: NonNullable<Return["commands"]> } => ({
 	model: { ...model, disconnect: { ...model.disconnect, dialog: step.model } },
 	commands: FoldkitCommand.mapMessages(step.commands ?? [], (message) =>
 		Message.GotDisconnectDialogMessage({ message }),

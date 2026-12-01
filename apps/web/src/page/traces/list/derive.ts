@@ -55,7 +55,7 @@ const attributeChips = (search: Search, param: AttributeParam): ReadonlyArray<Tr
 			id: `${param}:${entry.key}:${entry.value}:${entry.negated === true ? "not" : "is"}${mode}${group}`,
 			label: text.label,
 			values: text.value === "" ? [] : [text.value],
-			operator: text.operator,
+			...(text.operator !== undefined && { operator: text.operator }),
 			negated: entry.negated === true,
 			remove: (s: Search): Search => {
 				const rest = Arr.filter(s[param] ?? [], (other) => !sameEntry(other, entry))

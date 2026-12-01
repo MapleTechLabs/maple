@@ -1,5 +1,10 @@
 import { pickDashboardControlParams } from "../../../route/dashboard-controls"
-import { type SectionViewSearch, withActiveTab, withSectionCollapsed } from "../kit/section-view-state"
+import {
+	localSectionView,
+	type SectionViewSearch,
+	withActiveTab,
+	withSectionCollapsed,
+} from "../kit/section-view-state"
 import { Command } from "foldkit"
 import { AppRoute, hrefOf } from "../../../route"
 import * as Dialog from "@maple/views/ui/dialog"
@@ -48,7 +53,10 @@ const applySectionView = (model: Model, update: (search: SectionViewSearch) => S
 		return {
 			model: {
 				...model,
-				history: { ...model.history, sectionView: update(model.history.sectionView) },
+				history: {
+					...model.history,
+					sectionView: localSectionView(update(model.history.sectionView)),
+				},
 			},
 		}
 	const { collapsed, expanded, tab, widget, ...rest } = pickDashboardControlParams(model.search)

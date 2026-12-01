@@ -31,7 +31,7 @@ export const disconnectConfirm = (
 		model: options.model,
 		toParentMessage: options.toParentMessage,
 		title: disconnectTitle(options.subject ?? spec.subject),
-		description: description === "" ? undefined : description,
+		...(description !== "" && { description }),
 		children: options.children,
 		confirmLabel: "Disconnect",
 		isPending: options.isPending,

@@ -10,12 +10,21 @@ import type { SessionFacets, SessionRow } from "./model"
 export const PAGE_SIZE = 50
 
 export interface SessionFilters {
-	readonly service?: string
-	readonly browser?: string
-	readonly device?: string
-	readonly errorsOnly?: boolean
-	readonly search?: string
+	readonly service: string | undefined
+	readonly browser: string | undefined
+	readonly device: string | undefined
+	readonly errorsOnly: boolean
+	readonly search: string | undefined
 }
+
+/** The filters as session query options: an absent filter is a missing key. */
+const queryFiltersOf = (filters: SessionFilters) => ({
+	...(filters.service !== undefined && { serviceName: filters.service }),
+	...(filters.browser !== undefined && { browser: filters.browser }),
+	...(filters.device !== undefined && { deviceType: filters.device }),
+	hasErrors: filters.errorsOnly,
+	...(filters.search !== undefined && { search: filters.search }),
+})
 
 export const filtersOf = (query: URLSearchParams): SessionFilters => ({
 	service: query.get("service") || undefined,
@@ -61,12 +70,8 @@ export const fetchSessionPage = (
 			CH.compile(
 				CH.sessionReplaysListQuery({
 					limit: PAGE_SIZE,
-					cursor,
-					serviceName: filters.service,
-					browser: filters.browser,
-					deviceType: filters.device,
-					hasErrors: filters.errorsOnly,
-					search: filters.search,
+					...(cursor !== undefined && { cursor }),
+					...queryFiltersOf(filters),
 				}),
 				localParams(bounds),
 			),
@@ -83,16 +88,7 @@ export const nextCursor = (page: ReadonlyArray<SessionRow>): SessionCursor | und
 export const fetchSessionFacets = (filters: SessionFilters, bounds: TimeBounds, apiBase: string) =>
 	Effect.map(
 		queryRows(
-			CH.compileUnion(
-				CH.sessionReplaysFacetsQuery({
-					serviceName: filters.service,
-					browser: filters.browser,
-					deviceType: filters.device,
-					hasErrors: filters.errorsOnly,
-					search: filters.search,
-				}),
-				localParams(bounds),
-			),
+			CH.compileUnion(CH.sessionReplaysFacetsQuery(queryFiltersOf(filters)), localParams(bounds)),
 			apiBase,
 		),
 		(rows): SessionFacets => {
