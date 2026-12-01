@@ -1,4 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
+import { makeGate } from "@maple/backend/testing/gate"
+import { nth } from "@maple/backend/testing/nth"
 import { randomUUID } from "node:crypto"
 import {
 	AuditTrailPersistenceError,
@@ -189,19 +192,19 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: pushBody,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "push")
 			if (job.kind !== "push") return
 			assert.strictEqual(job.externalInstallationId, "42")
 			assert.strictEqual(job.externalRepoId, "7")
 			assert.strictEqual(job.branch, "main")
 			assert.strictEqual(job.commits.length, 1)
-			assert.strictEqual(job.commits[0].sha, SHA)
-			assert.strictEqual(job.commits[0].authorLogin, "octocat")
+			assert.strictEqual(nth(job.commits, 0).sha, SHA)
+			assert.strictEqual(nth(job.commits, 0).authorLogin, "octocat")
 			// Push payloads carry no avatar URL — the provider derives one from the
 			// committer login against the commit's own host (here github.com), so the
 			// dashboard never has to patch a null avatar.
-			assert.strictEqual(job.commits[0].authorAvatarUrl, "https://github.com/octocat.png?size=64")
+			assert.strictEqual(nth(job.commits, 0).authorAvatarUrl, "https://github.com/octocat.png?size=64")
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
@@ -239,7 +242,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: body,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "pull-request-event")
 			if (job.kind !== "pull-request-event") return
 			assert.strictEqual(job.repoFullName, "octo/repo")
@@ -296,7 +299,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				},
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "pull-request-comment")
 			if (job.kind !== "pull-request-comment") return
 			assert.strictEqual(job.surface, "review_thread")
@@ -377,7 +380,7 @@ describe("GithubProvider.webhookToJobs", () => {
 
 			const jobs = yield* map(edit({}))
 			assert.lengthOf(jobs, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "pull-request-checklist")
 			if (job.kind !== "pull-request-checklist") return
 			assert.strictEqual(job.editorLogin, "christo")
@@ -402,7 +405,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(body) },
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "pull-request-event")
 			if (job.kind !== "pull-request-event") return
 			// `closed` covers both outcomes on GitHub; only `merged` separates them,
@@ -437,7 +440,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(body) },
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "pull-request-event") return assert.fail("expected a pull-request job")
 			assert.strictEqual(job.body, "Fixes maple-issue:abc")
 			assert.strictEqual(job.title, "Fix the checkout crash")
@@ -455,7 +458,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(body) },
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "pull-request-event") return assert.fail("expected a pull-request job")
 			assert.strictEqual(job.prState, "closed")
 		}).pipe(Effect.provide(providerLayer())),
@@ -478,7 +481,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(body) },
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "pull-request-event") return assert.fail("expected a pull-request job")
 			assert.strictEqual(job.action, "ready_for_review")
 			// Normalized to lowercase by the brand; a malformed base is dropped, not fatal.
@@ -542,9 +545,12 @@ describe("GithubProvider.webhookToJobs", () => {
 				headers: { "x-github-event": "push", "x-hub-signature-256": sign(body) },
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "push") return assert.fail("expected a push job")
-			assert.strictEqual(job.commits[0].authorAvatarUrl, "https://github.acme.com/octocat.png?size=64")
+			assert.strictEqual(
+				nth(job.commits, 0).authorAvatarUrl,
+				"https://github.acme.com/octocat.png?size=64",
+			)
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
@@ -569,10 +575,10 @@ describe("GithubProvider.webhookToJobs", () => {
 				headers: { "x-github-event": "push", "x-hub-signature-256": sign(body) },
 				rawBody: body,
 			})
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "push") return assert.fail("expected a push job")
-			assert.strictEqual(job.commits[0].authorLogin, null)
-			assert.strictEqual(job.commits[0].authorAvatarUrl, null)
+			assert.strictEqual(nth(job.commits, 0).authorLogin, null)
+			assert.strictEqual(nth(job.commits, 0).authorAvatarUrl, null)
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
@@ -657,7 +663,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: body,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "push")
 			if (job.kind !== "push") return
 			assert.strictEqual(job.forced, true)
@@ -675,7 +681,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: body,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "installation-sync")
 			if (job.kind !== "installation-sync") return
 			assert.strictEqual(job.reason, "created")
@@ -770,7 +776,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: body,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "branch-event")
 			if (job.kind !== "branch-event") return
 			assert.strictEqual(job.action, "created")
@@ -794,7 +800,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: body,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "branch-event")
 			if (job.kind !== "branch-event") return
 			assert.strictEqual(job.action, "deleted")
@@ -835,7 +841,7 @@ describe("GithubProvider.webhookToJobs", () => {
 					rawBody: body,
 				})
 				assert.strictEqual(jobs.length, 1, `${action} → one job`)
-				const job = jobs[0]
+				const job = nth(jobs, 0)
 				assert.strictEqual(job.kind, "installation-sync")
 				if (job.kind !== "installation-sync") return
 				assert.strictEqual(job.reason, reason)
@@ -871,7 +877,7 @@ describe("GithubProvider.webhookToJobs", () => {
 					rawBody: body,
 				})
 				assert.strictEqual(jobs.length, 1, `${action} → one job`)
-				const job = jobs[0]
+				const job = nth(jobs, 0)
 				assert.strictEqual(job.kind, "installation-sync")
 				if (job.kind !== "installation-sync") return
 				assert.strictEqual(job.reason, reason)
@@ -1023,7 +1029,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: body,
 			})
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "push") return
 			assert.strictEqual(job.branch, "feature/a/b")
 		}).pipe(Effect.provide(providerLayer())),
@@ -1109,7 +1115,7 @@ describe("GithubProvider.webhookToJobs", () => {
 		Effect.gen(function* () {
 			const jobs = yield* mapWorkflow("workflow_run", workflowRunBody())
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "workflow-run")
 			if (job.kind !== "workflow-run") return
 			assert.strictEqual(job.runId, "9001")
@@ -1126,7 +1132,7 @@ describe("GithubProvider.webhookToJobs", () => {
 		Effect.gen(function* () {
 			const jobs = yield* mapWorkflow("workflow_job", workflowJobBody())
 			assert.strictEqual(jobs.length, 1)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			assert.strictEqual(job.kind, "workflow-job")
 			if (job.kind !== "workflow-job") return
 			assert.strictEqual(job.runId, "9001")
@@ -1146,7 +1152,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				"workflow_job",
 				workflowJobBody("completed", { conclusion: "skipped", started_at: null, steps: [] }),
 			)
-			const job = jobs[0]
+			const job = nth(jobs, 0)
 			if (job.kind !== "workflow-job") return assert.fail(`unexpected ${job.kind}`)
 			assert.strictEqual(job.startedAtMs, job.completedAtMs)
 		}).pipe(Effect.provide(providerLayer())),
@@ -1181,7 +1187,7 @@ describe("GithubProvider.webhookToJobs", () => {
 		Effect.gen(function* () {
 			const started = yield* mapWorkflow("workflow_run", approvedForkRun("in_progress"))
 			assert.strictEqual(started.length, 1)
-			const job = started[0]
+			const job = nth(started, 0)
 			if (job.kind !== "pull-request-ci-approved") return assert.fail(`unexpected ${job.kind}`)
 			assert.strictEqual(job.approverLogin, "maintainer")
 			assert.strictEqual(job.authorLogin, "octocat")
@@ -1234,7 +1240,7 @@ describe("GithubProvider.webhookToJobs", () => {
 				completed_at: "2026-01-01T00:00:41Z",
 			}))
 			const jobs = yield* mapWorkflow("workflow_job", workflowJobBody("completed", { steps }))
-			const wireBytes = Buffer.byteLength(JSON.stringify(Schema.encodeSync(VcsSyncJob)(jobs[0])))
+			const wireBytes = Buffer.byteLength(JSON.stringify(Schema.encodeSync(VcsSyncJob)(nth(jobs, 0))))
 			assert.isBelow(wireBytes, 128 * 1024)
 		}).pipe(Effect.provide(providerLayer())),
 	)
@@ -1517,7 +1523,6 @@ describe("VcsRepository", () => {
 					authoredAt: null,
 					committedAt: 123,
 					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-					branch: "main",
 				},
 			])
 			assert.strictEqual(count, 1)
@@ -1646,8 +1651,8 @@ describe("VcsRepository", () => {
 				const orgId = asOrgId("org_purge")
 				const repoFixture = (externalRepoId: string, fullName: string) => ({
 					externalRepoId,
-					owner: Str.split("/")(fullName)[0],
-					name: Str.split("/")(fullName)[1],
+					owner: nth(Str.split("/")(fullName), 0),
+					name: nth(Str.split("/")(fullName), 1),
 					fullName,
 					defaultBranch: "main",
 					htmlUrl: `https://github.com/${fullName}`,
@@ -1793,7 +1798,7 @@ describe("VcsRepository", () => {
 		installedByUserId: asUserId("user_1"),
 	})
 
-	const repoFixture = (over?: Partial<Parameters<VcsRepo["upsertRepositories"]>[1][number]>) => ({
+	const repoFixture = (over: Partial<Parameters<VcsRepo["upsertRepositories"]>[1][number]> = {}) => ({
 		externalRepoId: "7",
 		owner: "octo",
 		name: "repo",
@@ -1898,7 +1903,6 @@ describe("VcsRepository", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/o/r/commit/${SHA_X}`,
-					branch: "main",
 				},
 			])
 			const r = yield* repoFor(repo, orgId, "7")
@@ -2079,7 +2083,6 @@ describe("VcsRepository", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/o/r/commit/${UPPER}`,
-					branch: "main",
 				},
 			])
 			// Stored lowercased → found by the lowercase form.
@@ -2161,8 +2164,6 @@ describe("VcsSyncService orchestrator", () => {
 		readonly ruleSuitesReadable?: boolean
 		/** The audit sink fails the write of this event id only. */
 		readonly auditWriteFailsOn?: string
-		/** The audit sink fails the write of this event id only. */
-		readonly auditWriteFailsOn?: string
 		/** CI job logs the sync service forwarded, read to the end. */
 		readonly forwardedLogs?: Array<{ orgId: string; jobId: string; lines: ReadonlyArray<string> }>
 		/** The lines the stubbed provider serves as any job's log. */
@@ -2217,9 +2218,7 @@ describe("VcsSyncService orchestrator", () => {
 	// persistence.
 	const orchestratorLayer = (testDb: TestDb, opts: StubOpts) => {
 		const fakeProvider: VcsProviderClient = {
-			id: "github",
-			reviewerMention: "@maple-review-bot",
-			webhookSignatureHeader: "x-hub-signature-256",
+			...unusedVcsProvider,
 			webhookToJobs: () => Effect.succeed([]),
 			fetchRepositories:
 				opts.fetchRepositories ??
@@ -2293,7 +2292,10 @@ describe("VcsSyncService orchestrator", () => {
 			ids: ["github"],
 			resolve: () => Effect.succeed(fakeProvider),
 		} satisfies VcsProviderRegistryApi)
-		const queue = recordingQueueLayer(opts.sent, { sentDelays: opts.sentDelays })
+		const queue = recordingQueueLayer(
+			opts.sent,
+			opts.sentDelays === undefined ? {} : { sentDelays: opts.sentDelays },
+		)
 		const repoLive = testRepoLayer(testDb)
 		const forwarded = opts.forwardedPullRequests
 		const sink = Layer.succeed(PullRequestEventSink, {
@@ -2569,7 +2571,10 @@ describe("VcsSyncService orchestrator", () => {
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent: [], forwardedWorkflows })))
 	})
 
-	const auditJob = (externalInstallationId: string, action: string): VcsSyncJob => ({
+	const auditJob = (
+		externalInstallationId: string,
+		action: string,
+	): Extract<VcsSyncJob, { readonly kind: "audit-event" }> => ({
 		kind: "audit-event",
 		provider: "github",
 		externalInstallationId,
@@ -2733,7 +2738,7 @@ describe("VcsSyncService orchestrator", () => {
 			externalInstallationId: "42",
 		}
 		const repoNamed = (name: string, externalRepoId: string) => ({
-			...oneRepo[0],
+			...nth(oneRepo, 0),
 			externalRepoId,
 			name,
 			fullName: `octo/${name}`,
@@ -3424,7 +3429,10 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 			const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 			assert.strictEqual(backfills.length, 1)
-			assert.strictEqual(backfills[0].kind === "sync-commits" ? backfills[0].branch : "", "main")
+			assert.strictEqual(
+				nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+				"main",
+			)
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
 	})
 
@@ -3463,7 +3471,10 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 			const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 			assert.strictEqual(backfills.length, 1)
-			assert.strictEqual(backfills[0].kind === "sync-commits" ? backfills[0].branch : "", "main")
+			assert.strictEqual(
+				nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+				"main",
+			)
 		}).pipe(
 			Effect.provide(
 				orchestratorLayer(testDb, {
@@ -3497,7 +3508,10 @@ describe("VcsSyncService orchestrator", () => {
 			)
 			const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 			assert.strictEqual(backfills.length, 1)
-			assert.strictEqual(backfills[0].kind === "sync-commits" ? backfills[0].branch : undefined, "main")
+			assert.strictEqual(
+				nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : undefined,
+				"main",
+			)
 			// Forced ⇒ the payload is discarded (we re-walk instead), so SHA_A is not stored.
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
@@ -3696,7 +3710,7 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A)))) // push landed…
 			// …yet the sync status stays exactly as the backfill left it (untouched here).
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "pending")
+			assert.strictEqual(nth(stored, 0).syncStatus, "pending")
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent })))
 	})
 
@@ -3729,7 +3743,7 @@ describe("VcsSyncService orchestrator", () => {
 			yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(job))
 			const stored = yield* reposOfInstallation(repo, "42", "all")
 			assert.strictEqual(stored.length, 1)
-			assert.strictEqual(stored[0].externalRepoId, "7")
+			assert.strictEqual(nth(stored, 0).externalRepoId, "7")
 			// Per repo: only a branch-list sync. The commit backfills (default + tracked)
 			// are enqueued later, when that sync-branches job is itself processed.
 			assert.strictEqual(sent.length, 1)
@@ -3967,10 +3981,10 @@ describe("VcsSyncService orchestrator", () => {
 				(i) => i.provider === "github",
 			)
 			assert.strictEqual(remaining.length, 1)
-			assert.strictEqual(remaining[0].externalInstallationId, "42")
+			assert.strictEqual(nth(remaining, 0).externalInstallationId, "42")
 			const newRepos = yield* reposOfInstallation(repo, "42", "all")
 			assert.strictEqual(newRepos.length, 1)
-			assert.strictEqual(newRepos[0].externalRepoId, "7")
+			assert.strictEqual(nth(newRepos, 0).externalRepoId, "7")
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos })))
 	})
 
@@ -4010,7 +4024,7 @@ describe("VcsSyncService orchestrator", () => {
 			const b = yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_B))
 			assert.ok(Option.isSome(a) && Option.isSome(b))
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "ready")
+			assert.strictEqual(nth(stored, 0).syncStatus, "ready")
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, commits })))
 	})
 
@@ -4054,7 +4068,7 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isSome(inst))
 			assert.strictEqual(inst.value.status, "active") // never disconnected
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "error")
+			assert.strictEqual(nth(stored, 0).syncStatus, "error")
 		}).pipe(
 			Effect.provide(
 				orchestratorLayer(testDb, {
@@ -4197,10 +4211,10 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 			// …the repo is marked backfilling (in progress, not ready)…
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "backfilling")
+			assert.strictEqual(nth(stored, 0).syncStatus, "backfilling")
 			// …and a continuation was requeued from the watermark, delayed until reset.
 			assert.strictEqual(sent.length, 1)
-			const continuation = sent[0]
+			const continuation = nth(sent, 0)
 			assert.strictEqual(continuation.kind, "sync-commits")
 			if (continuation.kind !== "sync-commits") return
 			assert.strictEqual(continuation.untilMs, 5000)
@@ -4233,10 +4247,10 @@ describe("VcsSyncService orchestrator", () => {
 			// The fetched page was persisted and the repo marked backfilling…
 			assert.ok(Option.isSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "backfilling")
+			assert.strictEqual(nth(stored, 0).syncStatus, "backfilling")
 			// …and a continuation was requeued from the watermark with NO delay…
 			assert.strictEqual(sent.length, 1)
-			const continuation = sent[0]
+			const continuation = nth(sent, 0)
 			assert.strictEqual(continuation.kind, "sync-commits")
 			if (continuation.kind !== "sync-commits") return
 			assert.strictEqual(continuation.untilMs, 5000)
@@ -4277,7 +4291,7 @@ describe("VcsSyncService orchestrator", () => {
 			// It requeued exactly the cap's worth of continuations, then gave up.
 			assert.strictEqual(sent.length, STALL_CAP)
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "error")
+			assert.strictEqual(nth(stored, 0).syncStatus, "error")
 		}).pipe(
 			Effect.provide(
 				orchestratorLayer(testDb, {
@@ -4351,7 +4365,7 @@ describe("VcsSyncService orchestrator", () => {
 			assert.strictEqual(active.length, 0)
 			const all = yield* reposOfInstallation(repo, "42", "all")
 			assert.strictEqual(all.length, 1)
-			assert.strictEqual(all[0].status, "removed")
+			assert.strictEqual(nth(all, 0).status, "removed")
 			// Its commits are retained (soft delete, not a purge).
 			assert.ok(Option.isSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: [] })))
@@ -4392,7 +4406,7 @@ describe("VcsSyncService orchestrator", () => {
 
 			const all = yield* reposOfInstallation(repo, "42", "all")
 			assert.strictEqual(all.length, 1)
-			assert.strictEqual(all[0].status, "active") // reactivated
+			assert.strictEqual(nth(all, 0).status, "active") // reactivated
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos })))
 	})
 
@@ -4473,7 +4487,7 @@ describe("VcsSyncService orchestrator", () => {
 			yield* seedRepo(repo)
 			yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(backfillJob))
 			assert.strictEqual(sent.length, 1)
-			const continuation = sent[0]
+			const continuation = nth(sent, 0)
 			assert.strictEqual(continuation.kind, "sync-commits")
 			if (continuation.kind !== "sync-commits") return
 			assert.strictEqual(continuation.sinceMs, backfillJob.sinceMs) // carried through (0)
@@ -4504,7 +4518,7 @@ describe("VcsSyncService orchestrator", () => {
 			yield* seedRepo(repo)
 			yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)({ ...backfillJob, staleAttempts: 3 }))
 			assert.strictEqual(sent.length, 1)
-			const continuation = sent[0]
+			const continuation = nth(sent, 0)
 			assert.strictEqual(continuation.kind, "sync-commits")
 			if (continuation.kind !== "sync-commits") return
 			assert.strictEqual(continuation.staleAttempts, 4) // 3 + 1, zero commits fetched
@@ -4536,7 +4550,7 @@ describe("VcsSyncService orchestrator", () => {
 				Schema.encodeSync(VcsSyncJob)({ ...backfillJob, untilMs: 10000, staleAttempts: 5 }),
 			)
 			assert.strictEqual(sent.length, 1)
-			const continuation = sent[0]
+			const continuation = nth(sent, 0)
 			assert.strictEqual(continuation.kind, "sync-commits")
 			if (continuation.kind !== "sync-commits") return
 			assert.strictEqual(continuation.staleAttempts, 0)
@@ -4569,7 +4583,7 @@ describe("VcsSyncService orchestrator", () => {
 			yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)({ ...backfillJob, untilMs: 5000 }))
 			assert.strictEqual(sent.length, 0) // never requeues
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "error")
+			assert.strictEqual(nth(stored, 0).syncStatus, "error")
 		}).pipe(
 			Effect.provide(
 				orchestratorLayer(testDb, {
@@ -4641,8 +4655,8 @@ describe("VcsSyncService orchestrator", () => {
 			)
 			assert.strictEqual(sent.length, 0)
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "error")
-			assert.ok(Str.includes("Repository access blocked")(stored[0].lastSyncError ?? ""))
+			assert.strictEqual(nth(stored, 0).syncStatus, "error")
+			assert.ok(Str.includes("Repository access blocked")(nth(stored, 0).lastSyncError ?? ""))
 		}).pipe(
 			Effect.provide(
 				orchestratorLayer(testDb, {
@@ -4779,7 +4793,7 @@ describe("VcsSyncService orchestrator", () => {
 				}),
 			) // must not fail
 			const stored = yield* reposOfInstallation(repo, "42", "all")
-			assert.strictEqual(stored[0].syncStatus, "pending") // a push never moves sync state
+			assert.strictEqual(nth(stored, 0).syncStatus, "pending") // a push never moves sync state
 			assert.strictEqual(sent.length, 0)
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent })))
 	})
@@ -4972,8 +4986,8 @@ describe("VcsSyncService orchestrator", () => {
 	it.effect("a delayed 'gone' verdict does not make a newer reactivation stale", () => {
 		const testDb = createTestDb(trackedDbs)
 		const sent: Array<VcsSyncJob> = []
-		const reached = Promise.withResolvers<void>()
-		const release = Promise.withResolvers<void>()
+		const reached = makeGate()
+		const release = makeGate()
 		return Effect.gen(function* () {
 			const svc = yield* VcsSyncService
 			const repo = yield* VcsRepository
@@ -5236,7 +5250,6 @@ describe("git SHA validation (branded type)", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: "https://example.com",
-					branch: "main",
 				},
 			]).pipe(Effect.exit)
 			assert.ok(Exit.isFailure(exit))

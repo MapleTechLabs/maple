@@ -63,7 +63,7 @@ const figure = (
 		label: string
 		value: string
 		note: ReadonlyArray<Html | string>
-		valueClassName?: string
+		valueClassName?: string | undefined
 	}>,
 ): Html =>
 	vstack(h, { gap: "2", shrink: true, className: "p-4" }, [

@@ -76,7 +76,9 @@ const loadIssue = (id: ErrorIssueId) =>
 					.where(($) => [$.id.eq(id)]),
 			),
 		)
-		return rows[0]
+		const row = rows[0]
+		assert.isDefined(row)
+		return row
 	})
 
 const aliasesOf = (issueId: ErrorIssueId) =>
@@ -122,11 +124,13 @@ describe("ErrorIssueMergeService", () => {
 			assert.deepStrictEqual(merged.fingerprintHashes, ["100", "200", "300"])
 			assert.strictEqual(merged.occurrenceCount, 15)
 			const kept = yield* loadIssue(target)
+			assert.isDefined(kept)
 			assert.strictEqual(kept.firstSeenAt, now - 9_000)
 			assert.strictEqual(kept.lastSeenAt, now + 1_000)
 			assert.sameMembers([...kept.seenVersionsJson], ["1.0.0", "1.1.0"])
 			for (const id of [first, second]) {
 				const source = yield* loadIssue(id)
+				assert.isDefined(source)
 				assert.strictEqual(source.mergedIntoIssueId, target)
 				assert.isNotNull(source.archivedAt)
 			}
@@ -202,6 +206,7 @@ describe("ErrorIssueMergeService", () => {
 			assert.isNull(restored.archivedAt)
 			assert.deepStrictEqual(restored.fingerprintHashes, ["200"])
 			const kept = yield* loadIssue(target)
+			assert.isDefined(kept)
 			assert.strictEqual(kept.occurrenceCount, 11)
 			assert.deepStrictEqual(yield* aliasesOf(target), [
 				{ fingerprintHash: "300", originIssueId: other },

@@ -92,7 +92,7 @@ export const metaStrip = (
 							label: formatTimestampInTimezone(log.timestamp, {
 								timeZone,
 								withMilliseconds: true,
-								hourCycle,
+								...(hourCycle === undefined ? undefined : { hourCycle }),
 							}),
 						}),
 					]),

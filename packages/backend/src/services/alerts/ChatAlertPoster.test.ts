@@ -437,7 +437,9 @@ describe("ChatAlertPoster", () => {
 					Effect.provide(makeLayer(testDb, [], { rejects: () => true })),
 					Effect.flip,
 				)
-				assert.strictEqual(failure._tag, "@maple/http/errors/AlertDeliveryRejectedError")
+				if (failure._tag !== "@maple/http/errors/AlertDeliveryRejectedError") {
+					return assert.fail(`expected a rejected delivery, got ${failure._tag}`)
+				}
 				assert.isFalse(failure.error.retryable)
 			}),
 		)

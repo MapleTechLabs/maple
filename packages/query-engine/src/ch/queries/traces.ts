@@ -400,11 +400,11 @@ interface TracesQueryOpts extends TracesBaseWhereOpts {}
 export interface TracesTimeseriesOpts extends TracesQueryOpts {
 	metric: TracesMetric
 	needsSampling: boolean
-	groupBy?: readonly string[]
-	groupByAttributeKeys?: readonly string[]
-	groupByResourceAttributeKey?: string
-	bucketSeconds?: number
-	apdexThresholdMs?: number
+	groupBy?: readonly string[] | undefined
+	groupByAttributeKeys?: readonly string[] | undefined
+	groupByResourceAttributeKey?: string | undefined
+	bucketSeconds?: number | undefined
+	apdexThresholdMs?: number | undefined
 	/** When true, emit all metric columns regardless of the selected metric. Used by custom charts. */
 	allMetrics?: boolean
 	/**
@@ -412,7 +412,7 @@ export interface TracesTimeseriesOpts extends TracesQueryOpts {
 	 * with the largest peak count (across all buckets) are fetched — the long
 	 * tail is dropped server-side to avoid OOMing the browser tab.
 	 */
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/**
 	 * Restricts which service-overview rollup tiers may answer. `"hour"` excludes
 	 * the minutely tier, which makes sub-hour buckets fall through to another
@@ -422,11 +422,11 @@ export interface TracesTimeseriesOpts extends TracesQueryOpts {
 	 * 0015 — not a rollout switch. See `makeRollupFallback` in
 	 * `apps/api/src/routes/internal/query-engine.http.ts`.
 	 */
-	overviewTiers?: "hour" | "minute"
+	overviewTiers?: "hour" | "minute" | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 	/** Fills `value`. Forces the raw `traces` route: no rollup carries SpanAttributes. */
-	numericAggregation?: TracesNumericAggregation
+	numericAggregation?: TracesNumericAggregation | undefined
 }
 
 export interface TracesTimeseriesOutput {
@@ -937,14 +937,14 @@ export function tracesTimeseriesQuery(
 export interface TracesBreakdownOpts extends TracesQueryOpts {
 	metric: TracesMetric
 	groupBy: string
-	groupByAttributeKey?: string
-	groupByResourceAttributeKey?: string
-	limit?: number
-	apdexThresholdMs?: number
+	groupByAttributeKey?: string | undefined
+	groupByResourceAttributeKey?: string | undefined
+	limit?: number | undefined
+	apdexThresholdMs?: number | undefined
 	/** When true, emit all metric columns regardless of the selected metric. Used by custom charts. */
 	allMetrics?: boolean
 	/** Fills `value` and ranks by it. Forces the raw `traces` route. */
-	numericAggregation?: TracesNumericAggregation
+	numericAggregation?: TracesNumericAggregation | undefined
 }
 
 export interface TracesBreakdownOutput {
@@ -1027,19 +1027,19 @@ export function tracesBreakdownQuery(opts: TracesBreakdownOpts) {
 
 export interface TracesListOpts extends TracesQueryOpts {
 	limit?: number
-	offset?: number
+	offset?: number | undefined
 	/**
 	 * Keyset pagination cursor. When set, only spans with `Timestamp < cursor`
 	 * are returned. Mutually exclusive with `offset` in practice — the DSL applies
 	 * both, but callers should pick one. Cursor is strictly preferred for deep
 	 * pages: offset still scans all skipped rows.
 	 */
-	cursor?: DateTime.Utc
-	columns?: readonly string[]
+	cursor?: DateTime.Utc | undefined
+	columns?: readonly string[] | undefined
 	/** Defaults to `"timestamp"`. */
-	sortBy?: TracesListSortKey
+	sortBy?: TracesListSortKey | undefined
 	/** Defaults to `"desc"`. */
-	sortDir?: TracesListSortDir
+	sortDir?: TracesListSortDir | undefined
 }
 
 export type TracesListSortKey = "timestamp" | "durationMs"
@@ -1191,8 +1191,8 @@ export function tracesListQuery(opts: TracesListOpts) {
 // recent. OrgId-scoped per the Warehouse Query Pattern.
 
 export interface SlowTracesOpts {
-	service?: string
-	environment?: string
+	service?: string | undefined
+	environment?: string | undefined
 	limit?: number
 }
 
@@ -1236,7 +1236,7 @@ export function slowTracesQuery(opts: SlowTracesOpts) {
 // OrgId-scoped via `tracesBaseWhereConditions`.
 
 export interface SpanSearchOpts extends TracesQueryOpts {
-	traceId?: string
+	traceId?: string | undefined
 	limit?: number
 	offset?: number
 }
@@ -1380,13 +1380,13 @@ export interface TracesRootListOpts extends TracesQueryOpts {
 	limit?: number
 	offset?: number
 	/** Only this trace's entry spans, seeked through `trace_index` within the query window. */
-	traceId?: string
+	traceId?: string | undefined
 	/**
 	 * Keyset pagination cursor. When set, only root spans with `Timestamp < cursor`
 	 * are returned. Strictly preferred over `offset` for deep pagination. Pass
 	 * `exactDateTime64(...)` to keep the nanoseconds a `DateTime.Utc` drops.
 	 */
-	cursor?: DateTime.Utc | CH.Expr<DateTime.Utc>
+	cursor?: DateTime.Utc | CH.Expr<DateTime.Utc> | undefined
 }
 
 export interface TracesRootListOutput {
@@ -1652,7 +1652,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 
 export interface TraceListOpts extends TracesQueryOpts {
 	limit?: number
-	offset?: number
+	offset?: number | undefined
 	/**
 	 * Keyset pagination cursor — the previous page's last row (`startTime`,
 	 * `traceId`). Composite because root timestamps are not unique: a bare
@@ -1660,15 +1660,15 @@ export interface TraceListOpts extends TracesQueryOpts {
 	 * timestamp. Strictly preferred over `offset` for deep pagination.
 	 * Only valid with the default `timestamp` sort.
 	 */
-	cursor?: { timestamp: DateTime.Utc; traceId: string }
+	cursor?: { timestamp: DateTime.Utc; traceId: string } | undefined
 	/**
 	 * `durationMs` sorts by the ROOT span's own duration, not the trace's
 	 * wall-clock extent — the wall clock only exists after stage 2 aggregates,
 	 * while pagination must be decided in stage 1 over `traces`. For a root the
 	 * two agree except when a child outlives its parent.
 	 */
-	sortBy?: TracesListSortKey
-	sortDir?: TracesListSortDir
+	sortBy?: TracesListSortKey | undefined
+	sortDir?: TracesListSortDir | undefined
 }
 
 export interface TraceListOutput {

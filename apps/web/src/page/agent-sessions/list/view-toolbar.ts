@@ -47,10 +47,10 @@ export const toolbar = (
 	model: Model,
 	options: Readonly<{
 		sessionCount: number | undefined
-		totalCount?: number
+		totalCount?: number | undefined
 		isWaiting: boolean
 		/** The failure card's Try again is the one retry while the list is failed. */
-		isFailed?: boolean
+		isFailed?: boolean | undefined
 	}>,
 ): Html =>
 	// The sticky area pads the page edge, so the toolbar adds no gap under itself.

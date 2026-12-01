@@ -32,16 +32,16 @@ export type IconNode = readonly [IconTag, ReadonlyArray<readonly [string, string
 
 export type IconOptions<Message> = Readonly<{
 	/** Width and height. Defaults to the icon's own (24 for most). */
-	size?: number | string
-	className?: string
+	size?: number | string | undefined
+	className?: string | undefined
 	/** Inline style (`{ color }`). */
-	style?: Readonly<Record<string, string>>
+	style?: Readonly<Record<string, string>> | undefined
 	/** Attributes set on the `<svg>` after its defaults (`aria-label`, `role`, `data-*`). */
-	attributes?: ReadonlyArray<Attribute<Message>>
+	attributes?: ReadonlyArray<Attribute<Message>> | undefined
 	/** Root attributes the call site sets to `undefined` (`aria-hidden={undefined}`). */
-	removedAttributes?: ReadonlyArray<string>
+	removedAttributes?: ReadonlyArray<string> | undefined
 	/** The icon's own `useId` (a gradient id), unique on the page; defaults to the icon's name. */
-	id?: string
+	id?: string | undefined
 }>
 
 const renderNode = <Message>(

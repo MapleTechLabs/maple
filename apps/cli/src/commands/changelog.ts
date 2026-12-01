@@ -48,7 +48,7 @@ export const changelog = Command.make("changelog", {
 						: Arr.filter(RELEASES, (r) => r.version === stripV(MAPLE_VERSION))
 			// Text unless JSON was asked for, by --format or MAPLE_FORMAT.
 			if ((yield* chosenFormat) === "json") return yield* printJson(releases)
-			yield* Effect.sync(() => {
+			return yield* Effect.sync(() => {
 				if (releases.length > 0) process.stdout.write(renderText(releases))
 				else
 					process.stderr.write(

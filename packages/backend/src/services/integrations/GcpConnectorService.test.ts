@@ -660,14 +660,15 @@ describe("GcpConnectorService", () => {
 			const gcp = yield* GcpConnectorService
 			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
 
-			for (const foreign of [
-				gcp.update(otherOrgId, connector.id, { logsEnabled: true }),
-				gcp.scripts(otherOrgId, connector.id, scriptOptions),
-				gcp.delete(otherOrgId, connector.id),
-			]) {
-				const error = yield* Effect.flip(foreign)
-				assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotFoundError")
-			}
+			const errors = yield* Effect.all([
+				Effect.flip(gcp.update(otherOrgId, connector.id, { logsEnabled: true })),
+				Effect.flip(gcp.scripts(otherOrgId, connector.id, scriptOptions)),
+				Effect.flip(gcp.delete(otherOrgId, connector.id)),
+			])
+			assert.deepStrictEqual(
+				Arr.map(errors, (error) => error._tag),
+				Arr.replicate("@maple/http/errors/IntegrationsNotFoundError", 3),
+			)
 
 			const deleted = yield* gcp.delete(orgId, connector.id)
 			assert.deepStrictEqual(deleted.connector, connector)

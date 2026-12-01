@@ -7,6 +7,7 @@ import { FetchHttpClient } from "effect/http"
 import { dispatchDelivery } from "./dispatch"
 import type { EffectTransportDeps } from "./Transport"
 import type { DispatchContext } from "./context"
+import { unusedLinear } from "./delivery-test-support"
 
 // Real time: the provider below trickles its body on the event loop.
 const TIMEOUT_MS = 1_000
@@ -69,6 +70,7 @@ const deps: EffectTransportDeps = {
 	postChatAlert: () =>
 		Effect.fail(new AlertDeliveryError({ message: "unexpected", destinationType: "chat" })),
 	sendEmail: () => Effect.fail(new AlertDeliveryError({ message: "unexpected", destinationType: "email" })),
+	linear: unusedLinear,
 }
 
 const webhook = { type: "webhook", url: "https://hooks.example.test/maple", signingSecret: null } as const

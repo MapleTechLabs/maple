@@ -13,9 +13,9 @@ import {
  * renaming them would be a behaviour change dressed as a refactor.
  */
 export interface WireFallbackStrategy {
-	readonly enableEmptyRangeFallback?: boolean
-	readonly fallbackWindowSeconds?: ReadonlyArray<number>
-	readonly maxFallbackRangeSeconds?: number
+	readonly enableEmptyRangeFallback?: boolean | undefined
+	readonly fallbackWindowSeconds?: ReadonlyArray<number> | undefined
+	readonly maxFallbackRangeSeconds?: number | undefined
 }
 
 /**

@@ -16,7 +16,7 @@ export interface SpanDetailInput {
 	 * `(OrgId, TraceId, SpanId)` sort key even without it, but passing it lets
 	 * ClickHouse prune partitions to a window around the span.
 	 */
-	readonly timestampHint?: Date
+	readonly timestampHint?: Date | undefined
 	/** Half-width of the time window when `timestampHint` is set. Defaults to 1h. */
 	readonly rangeHours?: number
 	/**

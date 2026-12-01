@@ -9,7 +9,9 @@ import {
 } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { stubCompiledQuery } from "./alerts-warehouse-test-support"
+
+const emptyRows: ReadonlyArray<Record<string, unknown>> = []
 
 // Compile-time guard: scheduler, delivery, Env, cache, and query-engine
 // capabilities cannot enter this layer without making the assignment fail.
@@ -35,10 +37,9 @@ afterEach(() => cleanupTestDbs(createdDbs))
 
 const makeWarehouseStub = (contexts: Array<string>): WarehouseQueryServiceApi =>
 	makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) =>
-			Effect.sync(() => contexts.push(options?.context ?? "")).pipe(
-				Effect.andThen(compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie)),
-			),
+		compiledQuery: stubCompiledQuery((options) =>
+			Effect.sync(() => contexts.push(options?.context ?? "")).pipe(Effect.as(emptyRows)),
+		),
 	})
 
 const makeLayer = (testDb: TestDb, contexts: Array<string>) =>
@@ -139,12 +140,9 @@ describe("AlertReadModelsService", () => {
 		const testDb = createTestDb(createdDbs)
 		const sqls: Array<string> = []
 		const stub = makeWarehouseServiceStub({
-			compiledQuery: (_tenant, compiled) => {
-				const query = compiledQueryOf(compiled)
-				return Effect.sync(() => sqls.push(query.sql)).pipe(
-					Effect.andThen(query.decodeRows([]).pipe(Effect.orDie)),
-				)
-			},
+			compiledQuery: stubCompiledQuery((_options, _tenant, sql) =>
+				Effect.sync(() => sqls.push(sql())).pipe(Effect.as(emptyRows)),
+			),
 		})
 		return Effect.gen(function* () {
 			yield* Effect.promise(() => seedReadModels(testDb))
@@ -198,12 +196,9 @@ describe("AlertReadModelsService", () => {
 			level: "",
 		})
 		const stub = makeWarehouseServiceStub({
-			compiledQuery: (_tenant, compiled) => {
-				const query = compiledQueryOf(compiled)
-				return Effect.sync(() => sqls.push(query.sql)).pipe(
-					Effect.andThen(query.decodeRows([check(1), check(2)]).pipe(Effect.orDie)),
-				)
-			},
+			compiledQuery: stubCompiledQuery((_options, _tenant, sql) =>
+				Effect.sync(() => sqls.push(sql())).pipe(Effect.as([check(1), check(2)])),
+			),
 		})
 		return Effect.gen(function* () {
 			yield* Effect.promise(() => seedReadModels(testDb))

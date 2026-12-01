@@ -38,13 +38,13 @@ const COMMIT_TUPLE = T.array(
 )
 
 export interface ServiceWindowFilters {
-	readonly serviceName?: string
-	readonly environments?: readonly string[]
-	readonly namespaces?: readonly string[]
-	readonly commitShas?: readonly string[]
-	readonly excludedEnvironments?: readonly string[]
-	readonly excludedNamespaces?: readonly string[]
-	readonly excludedCommitShas?: readonly string[]
+	readonly serviceName?: string | undefined
+	readonly environments?: readonly string[] | undefined
+	readonly namespaces?: readonly string[] | undefined
+	readonly commitShas?: readonly string[] | undefined
+	readonly excludedEnvironments?: readonly string[] | undefined
+	readonly excludedNamespaces?: readonly string[] | undefined
+	readonly excludedCommitShas?: readonly string[] | undefined
 }
 
 /**
@@ -233,12 +233,12 @@ export function serviceOverviewWindows(filters: ServiceWindowFilters, tiers: Ser
 }
 
 export interface ServiceOverviewOpts {
-	environments?: readonly string[]
-	namespaces?: readonly string[]
-	commitShas?: readonly string[]
-	excludedEnvironments?: readonly string[]
-	excludedNamespaces?: readonly string[]
-	excludedCommitShas?: readonly string[]
+	environments?: readonly string[] | undefined
+	namespaces?: readonly string[] | undefined
+	commitShas?: readonly string[] | undefined
+	excludedEnvironments?: readonly string[] | undefined
+	excludedNamespaces?: readonly string[] | undefined
+	excludedCommitShas?: readonly string[] | undefined
 	serviceName?: string
 	limit?: number
 }
@@ -460,7 +460,7 @@ export const servicePresenceRowSchema = Schema.Struct({
 export type ServicePresenceOutput = typeof servicePresenceRowSchema.Type
 
 export interface ServiceHealthSnapshotOpts {
-	environments?: readonly string[]
+	environments?: readonly string[] | undefined
 	limit?: number
 }
 
@@ -514,8 +514,8 @@ export function serviceHealthSnapshotQuery(opts: ServiceHealthSnapshotOpts) {
 }
 
 export interface ServiceHealthBaselineOpts {
-	environments?: readonly string[]
-	namespaces?: readonly string[]
+	environments?: readonly string[] | undefined
+	namespaces?: readonly string[] | undefined
 	excludedEnvironments?: readonly string[]
 	excludedNamespaces?: readonly string[]
 }
@@ -659,8 +659,8 @@ export function serviceEnvironmentsQuery(opts: ServiceEnvironmentsOpts = {}) {
 
 export interface ServiceApdexTimeseriesOpts {
 	serviceName: string
-	environments?: readonly string[]
-	apdexThresholdMs?: number
+	environments?: readonly string[] | undefined
+	apdexThresholdMs?: number | undefined
 	/**
 	 * The bucket width the result is grouped into. Needed at build time, not just
 	 * as a compile parameter: it selects which rollup tiers can answer, because a
@@ -739,7 +739,7 @@ export function serviceApdexTimeseriesQuery(
 }
 
 export interface ServiceUsageOpts {
-	serviceName?: string
+	serviceName?: string | undefined
 	/**
 	 * Multi-value spelling, matching `TracesBaseWhereOpts.serviceNames`. Wins
 	 * over the scalar field when non-empty. `service_usage` carries no
@@ -747,7 +747,7 @@ export interface ServiceUsageOpts {
 	 * approximates the slice by resolving its service membership and passing the
 	 * names here.
 	 */
-	serviceNames?: readonly string[]
+	serviceNames?: readonly string[] | undefined
 }
 
 export const serviceUsageRowSchema = Schema.Struct({

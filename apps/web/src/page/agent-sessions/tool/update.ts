@@ -4,7 +4,7 @@ import type { RequestMode } from "@maple/views/data/keyed"
 import { errorTrendBucket } from "../../kit/tools/tool-error-display"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Option, Record, Array as Arr } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import * as Keyed from "@maple/views/data/keyed"
@@ -256,12 +256,10 @@ const followModal =
 				modalContextOf(result.model, context, detailMode),
 			),
 		)
-		return {
-			...result,
-			model: followed.model,
-			commands: [...(result.commands ?? []), ...(followed.commands ?? [])],
-			outMessage: result.outMessage ?? followed.outMessage,
-		}
+		return Update.withOutMessage(
+			{ model: followed.model, commands: [...(result.commands ?? []), ...(followed.commands ?? [])] },
+			result.outMessage ?? followed.outMessage,
+		)
 	}
 
 // Reload re-reads the open group's facts too, even under the same key.

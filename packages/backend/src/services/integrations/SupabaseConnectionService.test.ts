@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, SupabaseProjectUpdateRequest } from "@maple/domain/http"
@@ -513,9 +514,9 @@ describe("SupabaseConnectionService log drains", () => {
 					}),
 				)
 
-				const [create] = drainCalls(fake, "POST")
-				assert.strictEqual(create?.path, `/v2/projects/${REF_A}/analytics/log-drains`)
-				const body = Schema.decodeSync(DrainBody)(create?.body)
+				const create = nth(drainCalls(fake, "POST"), 0)
+				assert.strictEqual(create.path, `/v2/projects/${REF_A}/analytics/log-drains`)
+				const body = Schema.decodeSync(DrainBody)(create.body)
 				const authorization = body.data.attributes.config.headers.Authorization ?? ""
 				assert.deepStrictEqual(
 					{ ...body.data.attributes, config: { ...body.data.attributes.config, headers: {} } },
@@ -565,18 +566,18 @@ describe("SupabaseConnectionService log drains", () => {
 					{ key: "supabase.project.name", value: "app", mode: "set" },
 					{ key: "service.name", value: "supabase", mode: "default" },
 				])
-				const project = status.projects[0]
+				const project = nth(status.projects, 0)
 				assert.deepStrictEqual(
 					[
-						project?.logDrainEnabled,
-						project?.logDrainError,
-						project?.logDrainSourceId,
-						project?.logsEnabled,
+						project.logDrainEnabled,
+						project.logDrainError,
+						project.logDrainSourceId,
+						project.logsEnabled,
 					],
 					[true, null, row?.log_drain_source_id, false],
 				)
 				assert.deepStrictEqual(
-					Arr.map(project?.logDrains, (drain) => [drain.name, drain.toMaple, drain.managedByMaple]),
+					Arr.map(project.logDrains, (drain) => [drain.name, drain.toMaple, drain.managedByMaple]),
 					[["Maple", true, true]],
 				)
 			}).pipe(Effect.provide(makeLayer(testDb, fake)))
@@ -699,7 +700,7 @@ describe("SupabaseConnectionService log drains", () => {
 			const service = yield* SupabaseConnectionService
 			const connected = yield* connect(fake)
 			assert.deepStrictEqual(
-				Arr.map(connected.projects[0]?.logDrains, (drain) => [drain.id, drain.managedByMaple]),
+				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [drain.id, drain.managedByMaple]),
 				[["drain-orphan", true]],
 			)
 			const status = yield* service.updateProject(
@@ -712,7 +713,7 @@ describe("SupabaseConnectionService log drains", () => {
 			assert.strictEqual(stored.length, 1)
 			assert.notStrictEqual(stored[0]?.id, "drain-orphan")
 			assert.deepStrictEqual(
-				Arr.map(status.projects[0]?.logDrains, (drain) => drain.id),
+				Arr.map(nth(status.projects, 0)?.logDrains, (drain) => drain.id),
 				[stored[0]?.id],
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
@@ -735,7 +736,10 @@ describe("SupabaseConnectionService log drains", () => {
 			const service = yield* SupabaseConnectionService
 			const connected = yield* connect(fake)
 			assert.deepStrictEqual(
-				Arr.map(connected.projects[0]?.logDrains, (drain) => [drain.managedByMaple, drain.toMaple]),
+				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [
+					drain.managedByMaple,
+					drain.toMaple,
+				]),
 				[[false, false]],
 			)
 			yield* service.updateProject(
@@ -874,9 +878,9 @@ describe("SupabaseConnectionService log drains", () => {
 				.pipe(Effect.flip)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
 			// The live listing also refreshed the snapshot the card reads.
-			const project = (yield* service.getStatus(ORG)).projects[0]
+			const project = nth((yield* service.getStatus(ORG)).projects, 0)
 			assert.deepStrictEqual(
-				Arr.map(project?.logDrains, (drain) => drain.id),
+				Arr.map(project.logDrains, (drain) => drain.id),
 				[MANUAL_MAPLE_DRAIN.id],
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
@@ -962,12 +966,12 @@ describe("SupabaseConnectionService log drains", () => {
 			yield* TestClock.adjust("1 hour")
 			const summary = yield* service.discoverOrg(ORG)
 			assert.isNull(summary.error)
-			const project = (yield* service.getStatus(ORG)).projects[0]
+			const project = nth((yield* service.getStatus(ORG)).projects, 0)
 			assert.deepStrictEqual(
-				Arr.map(project?.logDrains, (drain) => drain.id),
+				Arr.map(project.logDrains, (drain) => drain.id),
 				["drain-datadog"],
 			)
-			assert.strictEqual(project?.logDrainsCheckedAt, 0)
+			assert.strictEqual(project.logDrainsCheckedAt, 0)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
@@ -1001,7 +1005,7 @@ describe("SupabaseConnectionService log drains", () => {
 			assert.strictEqual(yield* tokenSourceCount(testDb), 0)
 			assert.isFalse(status.projects[0]?.logDrainEnabled ?? true)
 			assert.deepStrictEqual(
-				Arr.map(status.projects[0]?.logDrains, (drain) => drain.id),
+				Arr.map(nth(status.projects, 0)?.logDrains, (drain) => drain.id),
 				["drain-datadog"],
 			)
 			assert.isNull((yield* drainRow(testDb, REF_A))?.log_drain_id ?? null)

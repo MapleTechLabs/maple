@@ -636,7 +636,11 @@ const NO_ROWS: GcpListRows = {
  */
 export function gcpListScope(
 	allRows: GcpListRows | null,
-	state: { readonly view?: GcpView; readonly project?: string; readonly region?: string },
+	state: {
+		readonly view?: GcpView | undefined
+		readonly project?: string | undefined
+		readonly region?: string | undefined
+	},
 	collecting: boolean,
 ) {
 	const projects = gcpProjects(allRows ?? NO_ROWS)

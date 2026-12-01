@@ -4,18 +4,18 @@ import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { Array as Arr, Option, String as Str } from "effect"
 
 export interface AuditLogSearch {
-	readonly range?: string
-	readonly since?: string
-	readonly until?: string
-	readonly actor?: string
-	readonly actor_type?: string
-	readonly outcome?: string
-	readonly kind?: string
-	readonly resource_type?: string
-	readonly action?: string
-	readonly resource?: string
-	readonly affected?: string
-	readonly request?: string
+	readonly range?: string | undefined
+	readonly since?: string | undefined
+	readonly until?: string | undefined
+	readonly actor?: string | undefined
+	readonly actor_type?: string | undefined
+	readonly outcome?: string | undefined
+	readonly kind?: string | undefined
+	readonly resource_type?: string | undefined
+	readonly action?: string | undefined
+	readonly resource?: string | undefined
+	readonly affected?: string | undefined
+	readonly request?: string | undefined
 }
 
 /** Every key present, unset ones `undefined`, so spreading it over the search clears them. */

@@ -39,46 +39,46 @@ export type ProductEventsGroupByKey = ProductEventsGroupBy | "none"
 
 /** The filter surface shared by every shape here — the `ProductEventsFilters` domain struct, flat. */
 export interface ProductEventsQueryOpts {
-	eventNames?: readonly string[]
-	kinds?: readonly string[]
-	sources?: readonly string[]
-	hosts?: readonly string[]
-	pagePaths?: readonly string[]
-	serviceNames?: readonly string[]
-	userIds?: readonly string[]
-	groupIds?: readonly string[]
-	excludedEventNames?: readonly string[]
-	excludedKinds?: readonly string[]
-	excludedSources?: readonly string[]
-	excludedHosts?: readonly string[]
-	excludedPagePaths?: readonly string[]
-	excludedServiceNames?: readonly string[]
-	attributeFilters?: readonly AttributeFilter[]
-	groupByAttributeKey?: string
-	userPropertyFilters?: readonly AttributeFilter[]
-	groupPropertyFilters?: readonly AttributeFilter[]
-	groupByUserPropertyKey?: string
-	groupByGroupPropertyKey?: string
-	valueAttributeKey?: string
-	referrerHost?: string
-	country?: string
-	deviceType?: string
-	browserName?: string
-	osName?: string
-	language?: string
-	utmSource?: string
-	utmMedium?: string
-	utmCampaign?: string
-	visitorType?: "new" | "returning"
+	eventNames?: readonly string[] | undefined
+	kinds?: readonly string[] | undefined
+	sources?: readonly string[] | undefined
+	hosts?: readonly string[] | undefined
+	pagePaths?: readonly string[] | undefined
+	serviceNames?: readonly string[] | undefined
+	userIds?: readonly string[] | undefined
+	groupIds?: readonly string[] | undefined
+	excludedEventNames?: readonly string[] | undefined
+	excludedKinds?: readonly string[] | undefined
+	excludedSources?: readonly string[] | undefined
+	excludedHosts?: readonly string[] | undefined
+	excludedPagePaths?: readonly string[] | undefined
+	excludedServiceNames?: readonly string[] | undefined
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	groupByAttributeKey?: string | undefined
+	userPropertyFilters?: readonly AttributeFilter[] | undefined
+	groupPropertyFilters?: readonly AttributeFilter[] | undefined
+	groupByUserPropertyKey?: string | undefined
+	groupByGroupPropertyKey?: string | undefined
+	valueAttributeKey?: string | undefined
+	referrerHost?: string | undefined
+	country?: string | undefined
+	deviceType?: string | undefined
+	browserName?: string | undefined
+	osName?: string | undefined
+	language?: string | undefined
+	utmSource?: string | undefined
+	utmMedium?: string | undefined
+	utmCampaign?: string | undefined
+	visitorType?: "new" | "returning" | undefined
 }
 
 export interface ProductEventsTimeseriesOpts extends ProductEventsQueryOpts {
 	metric: ProductEventsMetric
-	groupBy?: readonly ProductEventsGroupByKey[]
+	groupBy?: readonly ProductEventsGroupByKey[] | undefined
 	bucketSeconds?: number
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 	/** With `wholeRange`: count the instant `endTime` too, as the bucketed read of the window does. */
 	closedEnd?: boolean
 }
@@ -94,7 +94,7 @@ export interface ProductEventsTimeseriesOutput {
 export interface ProductEventsBreakdownOpts extends ProductEventsQueryOpts {
 	metric: ProductEventsMetric
 	groupBy: ProductEventsGroupBy
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventsBreakdownOutput {
@@ -103,7 +103,7 @@ export interface ProductEventsBreakdownOutput {
 }
 
 export interface ProductEventsListOpts extends ProductEventsQueryOpts {
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventsListOutput {
@@ -479,7 +479,7 @@ export function productEventsListQuery(
 }
 
 export interface ProductEventAttributeKeysOpts extends ProductEventsQueryOpts {
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventAttributeKeysOutput {
@@ -511,7 +511,7 @@ export function productEventAttributeKeysQuery(
 
 export interface ProductEventAttributeValuesOpts extends ProductEventsQueryOpts {
 	attributeKey: string
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventAttributeValuesOutput {

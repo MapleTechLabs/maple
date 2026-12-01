@@ -3,7 +3,6 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { ErrorIncidentId, ErrorIssueId, OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIncidents, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { Clock, Effect, Layer, Schema, Array as Arr, DateTime, Order, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -19,7 +18,7 @@ import {
 	type SymbolicateRequest,
 	StackSymbolicator,
 } from "@maple/backend/services/sourcemaps/StackSymbolicator"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { fakeCompiledQuery } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseSchemaDriftError } from "@maple/domain/http"
 
 // Compile-time guard: cache, Env, notifications, WorkerEnvironment, and the
@@ -115,10 +114,8 @@ const makeWarehouseStub = (
 	query: () => Effect.die(new Error("unexpected pipe query")),
 	rawSqlQuery: () => Effect.die(new Error("unexpected raw SQL query")),
 	crossOrgQuery: () => Effect.die(new Error("unexpected cross-org query")),
-	compiledQuery: (_tenant, compile, options) => {
-		const compiled =
-			typeof compile === "function" ? Effect.runSync(compile(baselineWarehouseCapabilities())) : compile
-		const sql = compiledQueryOf(compiled).sql
+	compiledQuery: fakeCompiledQuery<WarehouseSchemaDriftError>((_tenant, compiled, options) => {
+		const sql = compiled.sql
 		return Effect.sync(() => {
 			contexts.push(options?.context ?? "")
 			sqls.push(sql)
@@ -129,7 +126,7 @@ const makeWarehouseStub = (
 					: Effect.void,
 			),
 			Effect.andThen(
-				compiledQueryOf(compiled)
+				compiled
 					.decodeRows(
 						stubOptions.rows?.get(options?.context ?? "") ??
 							WAREHOUSE_ROWS.get(options?.context ?? "") ??
@@ -138,7 +135,7 @@ const makeWarehouseStub = (
 					.pipe(Effect.orDie),
 			),
 		)
-	},
+	}),
 	compiledQueryBounded: () => Effect.die(new Error("unexpected bounded query")),
 	compiledQueryWithCapabilities: () => Effect.die(new Error("unexpected capability-aware query")),
 	compiledQueryFirst: () => Effect.die(new Error("unexpected first-row query")),

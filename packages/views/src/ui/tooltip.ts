@@ -209,10 +209,10 @@ export type ViewInputs = Readonly<{
 	/** The popup's content for the trigger it is anchored to. */
 	toContent: (triggerId: string) => ReadonlyArray<Html | string>
 	/** Every trigger id `trigger(id)` is asked for; the default trigger alone without it. */
-	triggerIds?: ReadonlyArray<string>
+	triggerIds?: ReadonlyArray<string> | undefined
 	/** `"icon-button"`: an icon button's popup layout (its label beside a shortcut). */
-	layout?: "icon-button"
-	className?: string
+	layout?: "icon-button" | undefined
+	className?: string | undefined
 }>
 
 type H = HtmlBuilder<Message>
