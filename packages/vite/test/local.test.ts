@@ -274,7 +274,8 @@ describe("mapleLocal", () => {
 		const running = createHttpServer((req, res) => {
 			if (req.headers.authorization !== "Bearer a-token-of-sixteen-chars") {
 				res.statusCode = 401
-				return res.end()
+				res.end()
+				return
 			}
 			res.end(JSON.stringify({ service: "maple-local", pid: 4243, dataDir }))
 		})
@@ -347,8 +348,14 @@ describe("mapleLocal", () => {
 		const running = createHttpServer((_, res) => {
 			answered += 1
 			const body = JSON.stringify({ service: "maple-local", pid: 4245, dataDir })
-			if (answered === 1) return res.end(body)
-			if (answered === 2) return setTimeout(() => res.end(body), 500)
+			if (answered === 1) {
+				res.end(body)
+				return
+			}
+			if (answered === 2) {
+				setTimeout(() => res.end(body), 500)
+				return
+			}
 			res.statusCode = 404
 			res.end()
 		})
