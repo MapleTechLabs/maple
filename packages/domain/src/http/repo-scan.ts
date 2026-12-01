@@ -15,6 +15,7 @@ import {
 import { SessionAuthorization } from "./current-tenant"
 import { GitCommitSha, VcsRepositoryId } from "./vcs"
 import { EndpointAccess, handlerChecks } from "./endpoint-access"
+import { HttpTaggedError } from "./error-policy"
 
 // The Security Center's Secrets and Infrastructure as code tabs: gitleaks and Trivy results for
 // connected repositories. Dashboard only, served by the api Worker, behind `securityPosture`.
@@ -115,10 +116,17 @@ export class RepoScanFindingNotFoundError extends Schema.TaggedError<RepoScanFin
 export const RepoScanConflictReason = Schema.Literals(["no_sandbox", "running", "cooldown"])
 export type RepoScanConflictReason = typeof RepoScanConflictReason.Type
 
-export class RepoScanConflictError extends Schema.TaggedError<RepoScanConflictError>()(
+export class RepoScanConflictError extends HttpTaggedError<RepoScanConflictError>()(
 	"@maple/http/repo-scan/RepoScanConflictError",
 	{ message: Schema.String, reason: RepoScanConflictReason },
-	{ httpApiStatus: 409 },
+	{
+		status: 409,
+		code: "repo_scan_conflict",
+		title: "Scan not started",
+		retry: "never",
+		recovery: "none",
+		exposure: "public_message",
+	},
 ) {}
 
 export class RepoScanRepositoryNotFoundError extends Schema.TaggedError<RepoScanRepositoryNotFoundError>()(

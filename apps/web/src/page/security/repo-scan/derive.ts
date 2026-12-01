@@ -2,6 +2,7 @@ import {
 	REPO_SCAN_FINDING_REASON_MAX_LENGTH,
 	type RepoScanFindingView,
 	type RepoScanRepository,
+	type RepoScanSummary,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
 import type { RepoScanFindingKind, RepoScanSeverity } from "@maple/domain/repo-scan"
@@ -37,6 +38,42 @@ export const ALL_REPOSITORIES = "all"
 
 export const repositoriesOf = (model: Model): ReadonlyArray<RepoScanRepository> =>
 	Option.getOrNull(AsyncData.getData(model.repositories.data))?.repositories ?? []
+
+/** False on a deployment without the repository sandbox: nothing is scanned and Scan now is hidden. */
+export const scanAvailableOf = (model: Model): boolean =>
+	Option.getOrNull(AsyncData.getData(model.repositories.data))?.scanAvailable ?? true
+
+/**
+ * How much history a secret scan read, for the scan line. Null for a misconfiguration page or a
+ * scan that has not run gitleaks yet. `isPartial` marks the ones that left history unread.
+ */
+export const secretCoverageOf = (
+	scan: RepoScanSummary,
+): Readonly<{ label: string; isPartial: boolean }> | null => {
+	switch (scan.secretStatus) {
+		case null:
+			return scan.secretMode === null
+				? null
+				: { label: scan.secretMode === "full" ? "full history" : "new commits", isPartial: false }
+		case "complete":
+			return {
+				label: scan.secretMode === "incremental" ? "new commits" : "full history",
+				isPartial: false,
+			}
+		case "truncated":
+			return { label: "more secrets than a scan keeps", isPartial: true }
+		case "timed_out":
+			return {
+				label:
+					scan.secretMode === "full"
+						? "history too large to scan fully"
+						: "new commits partly read",
+				isPartial: true,
+			}
+		case "skipped":
+			return { label: "secret scan paused", isPartial: true }
+	}
+}
 
 export const allFindingsOf = (model: Model): ReadonlyArray<RepoScanFindingView> =>
 	Option.getOrNull(AsyncData.getData(model.findings.data))?.findings ?? []

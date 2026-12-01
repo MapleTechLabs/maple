@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
-import { RepoScanForbiddenError, RepoScanPersistenceError } from "@maple/domain/http"
+import { RepoScanConflictError, RepoScanForbiddenError, RepoScanPersistenceError } from "@maple/domain/http"
 import type { RepoScanFindingsResponse, RepoScanRepositoriesResponse } from "@maple/domain/http"
 import { RepoScanId, type RepoScanFindingKind } from "@maple/domain/repo-scan"
 import { Result, Schema, Array as Arr } from "effect"
@@ -26,6 +26,8 @@ import {
 	misconfigurationsOf,
 	noFindings,
 	noRepositories,
+	noSandboxOf,
+	partialScansOf,
 	REPOSITORY_IDS,
 	repositoriesOf,
 	secretsOf,
@@ -257,6 +259,7 @@ describe("security repository scan pages", () => {
 		const ticked = pageUpdate(queued.model, Message.TickedScanPoll({ nowMs: NOW + 5_000 }))
 		expect(names(ticked.commands)).toEqual(["SecurityApiRepoScanRepositories"])
 		const rescanned: RepoScanRepositoriesResponse = {
+			scanAvailable: true,
 			repositories: Arr.map(repositoriesOf(NOW).repositories, (repository) =>
 				repository.id === PAYMENTS && repository.latestScan !== null
 					? {
@@ -292,6 +295,64 @@ describe("security repository scan pages", () => {
 		const late = pageUpdate(queued, Message.TickedScanPoll({ nowMs: NOW + 301_000 }))
 		expect(late.model.pendingScans).toEqual([])
 		expect(names(late.commands)).toEqual([])
+	})
+
+	test("a refused Scan now says why and leaves nothing pending", () => {
+		const refused = apply(loaded(), [() => Message.ClickedScanNow({ repositoryId: PAYMENTS })])
+		const answered = pageUpdate(
+			refused,
+			Message.CompletedScanRequest({
+				repositoryId: PAYMENTS,
+				result: Result.fail(
+					toLoadFailure(
+						new RepoScanConflictError({
+							message:
+								"This repository was scanned moments ago. Try again in a couple of minutes.",
+							reason: "cooldown",
+						}),
+					),
+				),
+			}),
+		)
+		expect(answered.outMessage).toMatchObject({
+			type: "error",
+			title: "Scan not started",
+			description: "This repository was scanned moments ago. Try again in a couple of minutes.",
+		})
+		expect([answered.model.pendingScans, answered.model.requestingScans]).toEqual([[], []])
+	})
+
+	test("without a repository sandbox there is no Scan now, and the page says results are not updated", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded("secret", noSandboxOf(NOW))),
+			expectView(role("button", { name: "Scan now" })).toBeAbsent(),
+			expectView(
+				text("Repository scans do not run on this deployment, so these results are not updated."),
+			).toExist(),
+		)
+	})
+
+	test("secret scans that left history unread say so", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded("secret", partialScansOf(NOW))),
+			expectView(
+				within(role("table", { name: "Repositories" }), text("history too large to scan fully")),
+			).toExist(),
+			expectView(
+				within(role("table", { name: "Repositories" }), text("more secrets than a scan keeps")),
+			).toExist(),
+			expectView(within(role("table", { name: "Repositories" }), text("secret scan paused"))).toExist(),
+		)
+	})
+
+	test("the footnote says only the tracked branch is scanned", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded("misconfiguration")),
+			expectView(text(/other branches and pull requests are not scanned/)).toExist(),
+		)
 	})
 
 	test("a member sees Scan now locked", () => {

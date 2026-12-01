@@ -4,7 +4,8 @@ import { errorState } from "@maple/views/ui/error-state"
 import { vstack } from "@maple/views/ui/stack"
 import type { PageViewInputs } from "../../contract"
 import { securityLayout, securityRailFlags } from "../kit/layout"
-import { pageStateOf } from "./derive"
+import { typography } from "@maple/views/ui/typography"
+import { pageStateOf, scanAvailableOf } from "./derive"
 import { Message, type Model } from "./model"
 import { findingsSection } from "./view-findings"
 import { repositoriesPanel } from "./view-repositories"
@@ -42,6 +43,13 @@ const body = (h: H, model: Model, clock: Clock): ReadonlyArray<Html> => {
 		case "Ready":
 			return [
 				vstack(h, { gap: "4" }, [
+					...(scanAvailableOf(model)
+						? []
+						: [
+								typography(h, { size: "sm", tone: "warning", as: "p" }, [
+									"Repository scans do not run on this deployment, so these results are not updated.",
+								]),
+							]),
 					repositoriesPanel(h, model, state.repositories, clock),
 					findingsSection(h, model, state, clock),
 					footnote(h, model.kind),

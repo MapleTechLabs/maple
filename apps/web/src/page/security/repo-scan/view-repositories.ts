@@ -14,7 +14,7 @@ import { gatedControl } from "../../kit/session-grants"
 import { relativeTime } from "../../kit/relative-time"
 import { WIDE_COLUMN } from "../kit/layout"
 import { repositoryName } from "../kit/parts"
-import { isScanPending, KIND_NOUN, openCountOf, shortSha } from "./derive"
+import { isScanPending, KIND_NOUN, openCountOf, scanAvailableOf, secretCoverageOf, shortSha } from "./derive"
 import { Message, type Model } from "./model"
 import { Array as Arr } from "effect"
 
@@ -46,15 +46,29 @@ const scanSummary = (h: H, model: Model, scan: RepoScanSummary, clock: Clock): H
 		typography(h, { tone: "muted", mono: true, attributes: [h.Title(scan.commitSha)] }, [
 			shortSha(scan.commitSha),
 		]),
-		...(model.kind === "secret" && scan.secretMode !== null
-			? [
-					typography(h, { tone: "faint", attributes: [h.AriaHidden(true)] }, ["·"]),
-					typography(h, { tone: "muted" }, [
-						scan.secretMode === "full" ? "full history" : "new commits",
-					]),
-				]
-			: []),
+		...secretCoverage(h, model, scan),
 	])
+
+/** For secrets, how much history the scan read; one that left history unread shows as a warning. */
+const secretCoverage = (h: H, model: Model, scan: RepoScanSummary): ReadonlyArray<Html> => {
+	const coverage = model.kind === "secret" ? secretCoverageOf(scan) : null
+	return coverage === null
+		? []
+		: [
+				typography(h, { tone: "faint", attributes: [h.AriaHidden(true)] }, ["·"]),
+				typography(h, { tone: coverage.isPartial ? "warning" : "muted" }, [coverage.label]),
+			]
+}
+
+/** A failed scan's error, or a completed scan's note on what it left out. */
+const scanNote = (h: H, scan: RepoScanSummary): ReadonlyArray<Html> =>
+	scan.error === null
+		? []
+		: [
+				typography(h, { size: "xs", tone: scan.status === "failed" ? "error" : "warning", as: "p" }, [
+					scan.error,
+				]),
+			]
 
 export const scanButton = (h: H, model: Model, repository: RepoScanRepository): Html => {
 	const isRequesting = model.requestingScans.includes(repository.id)
@@ -108,20 +122,30 @@ const repositoryRow = (h: H, model: Model, repository: RepoScanRepository, clock
 								},
 								[repositoryName(h, repository.fullName)],
 							),
-							typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" }, [
-								repository.trackedBranch,
-							]),
+							typography(
+								h,
+								{
+									size: "xs",
+									tone: "muted",
+									mono: true,
+									className: "shrink-0",
+									attributes: [h.Title("Tracked branch: the only branch scanned")],
+								},
+								[repository.trackedBranch],
+							),
 						]),
 						scan === null
 							? muted(h, "Scanned on the next push, or now.")
 							: scanSummary(h, model, scan, clock),
-						...(scan?.error === null || scan?.error === undefined
-							? []
-							: [typography(h, { size: "xs", tone: "error", as: "p" }, [scan.error])]),
+						...(scan === null ? [] : scanNote(h, scan)),
 						// Phones drop the scan column, so its button rides here.
-						hstack(h, { gap: "2", align: "center", className: "pt-1 sm:hidden" }, [
-							scanButton(h, model, repository),
-						]),
+						...(scanAvailableOf(model)
+							? [
+									hstack(h, { gap: "2", align: "center", className: "pt-1 sm:hidden" }, [
+										scanButton(h, model, repository),
+									]),
+								]
+							: []),
 					]),
 				],
 				"whitespace-normal align-top sm:w-full",
@@ -129,7 +153,10 @@ const repositoryRow = (h: H, model: Model, repository: RepoScanRepository, clock
 			tableCell(h, [openCell(h, model, repository)], "align-top whitespace-nowrap"),
 			tableCell(
 				h,
-				[hstack(h, { justify: "end" }, [scanButton(h, model, repository)])],
+				// No sandbox on this deployment: a queued scan would never run, so there is no button.
+				scanAvailableOf(model)
+					? [hstack(h, { justify: "end" }, [scanButton(h, model, repository)])]
+					: [],
 				cn("align-top text-right", WIDE_COLUMN),
 			),
 		],

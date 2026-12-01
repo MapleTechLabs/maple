@@ -13,6 +13,8 @@ import {
 	misconfigurationsOf,
 	noFindings,
 	noRepositories,
+	noSandboxOf,
+	partialScansOf,
 	repositoriesOf,
 	secretsOf,
 	unscannedOf,
@@ -25,6 +27,8 @@ import { defineShellLab } from "../shell-lab"
 const STATES = [
 	"populated",
 	"clean",
+	"partial",
+	"no-sandbox",
 	"unscanned",
 	"not-connected",
 	"disabled",
@@ -53,6 +57,10 @@ const answersOf = (state: State, kind: RepoScanFindingKind, nowMs: number) => {
 				repositories: Result.succeed(cleanRepositoriesOf(nowMs)),
 				findings: Result.succeed(noFindings),
 			}
+		case "partial":
+			return { repositories: Result.succeed(partialScansOf(nowMs)), findings: Result.succeed(findings) }
+		case "no-sandbox":
+			return { repositories: Result.succeed(noSandboxOf(nowMs)), findings: Result.succeed(findings) }
 		case "unscanned":
 			return { repositories: Result.succeed(unscannedOf(nowMs)), findings: Result.succeed(noFindings) }
 		case "not-connected":

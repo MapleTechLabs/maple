@@ -65,6 +65,7 @@ const scan = (
 	trigger: "push",
 	status: "completed",
 	secretMode: "incremental",
+	secretStatus: "complete",
 	secretCount: counts.secrets,
 	misconfigurationCount: counts.misconfigurations,
 	error: null,
@@ -74,6 +75,7 @@ const scan = (
 })
 
 export const repositoriesOf = (now: number): RepoScanRepositoriesResponse => ({
+	scanAvailable: true,
 	repositories: [
 		{
 			id: REPOSITORY_IDS.payments,
@@ -314,11 +316,12 @@ export const misconfigurationsOf = (now: number): RepoScanFindingsResponse => ({
 	],
 })
 
-export const noRepositories: RepoScanRepositoriesResponse = { repositories: [] }
+export const noRepositories: RepoScanRepositoriesResponse = { scanAvailable: true, repositories: [] }
 export const noFindings: RepoScanFindingsResponse = { findings: [] }
 
 /** Every repository scanned clean: the calm state. */
 export const cleanRepositoriesOf = (now: number): RepoScanRepositoriesResponse => ({
+	scanAvailable: true,
 	repositories: Arr.map(repositoriesOf(now).repositories, (repository): RepoScanRepository => ({
 		...repository,
 		openSecrets: 0,
@@ -333,9 +336,15 @@ export const unscannedOf = (now: number): RepoScanRepositoriesResponse => {
 		SHAS.infra,
 		now - 5 * HOUR,
 		{ secrets: 0, misconfigurations: 0 },
-		{ status: "failed", secretMode: null, error: "The sandbox could not clone the repository." },
+		{
+			status: "failed",
+			secretMode: null,
+			secretStatus: null,
+			error: "The sandbox could not clone the repository.",
+		},
 	)
 	return {
+		scanAvailable: true,
 		repositories: Arr.flatMap(
 			repositoriesOf(now).repositories,
 			(repository): ReadonlyArray<RepoScanRepository> =>
@@ -354,3 +363,40 @@ export const unscannedOf = (now: number): RepoScanRepositoriesResponse => {
 		),
 	}
 }
+
+/** Scans that left history unread: too large to read in time, and more secrets than a scan keeps. */
+export const partialScansOf = (now: number): RepoScanRepositoriesResponse => {
+	const [payments, infra, web] = repositoriesOf(now).repositories
+	const withScan = (
+		repository: RepoScanRepository | undefined,
+		overrides: Partial<RepoScanSummary>,
+	): ReadonlyArray<RepoScanRepository> =>
+		repository === undefined || repository.latestScan === null
+			? []
+			: [{ ...repository, latestScan: { ...repository.latestScan, ...overrides } }]
+	return {
+		scanAvailable: true,
+		repositories: [
+			...withScan(payments, {
+				secretMode: "full",
+				secretStatus: "timed_out",
+				error: "The history is too large to scan fully: the secret scan stopped after 420s",
+			}),
+			...withScan(infra, {
+				secretStatus: "truncated",
+				error: "312 secrets past the 2000 a scan keeps were left out; the next scan reads these commits again",
+			}),
+			...withScan(web, {
+				secretMode: null,
+				secretStatus: "skipped",
+				error: "The secret scan was skipped: the last one ran out of time. Scan now tries again.",
+			}),
+		],
+	}
+}
+
+/** A deployment without the repository sandbox: results are shown, Scan now is not. */
+export const noSandboxOf = (now: number): RepoScanRepositoriesResponse => ({
+	...repositoriesOf(now),
+	scanAvailable: false,
+})

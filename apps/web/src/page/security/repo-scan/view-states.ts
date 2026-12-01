@@ -85,9 +85,9 @@ export const notConnected = (h: H, kind: RepoScanFindingKind): Html =>
 	])
 
 const FOOTNOTE = {
-	secret: "Scanned with gitleaks. The first scan reads the whole history, later ones only new commits. A secret stays open until you triage it: removing it from the code does not revoke it.",
+	secret: "Scanned with gitleaks. Only each repository's tracked branch is scanned: the first scan reads its whole history, later ones only new commits. A secret stays open until you triage it: removing it from the code does not revoke it.",
 	misconfiguration:
-		"Checked with Trivy. Findings are kept per check, file and resource, and marked fixed when a scan no longer finds them.",
+		"Checked with Trivy at the head of each repository's tracked branch; other branches and pull requests are not scanned. Findings are kept per check, file and resource, and marked fixed when a scan no longer finds them.",
 } as const
 
 export const footnote = (h: H, kind: RepoScanFindingKind): Html =>
