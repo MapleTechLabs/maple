@@ -177,6 +177,12 @@ export interface LinearIssueDraft {
 
 const MAPLE_ICON_URL = "https://maple.dev/logo512.png"
 
+/** An issue read back: there, deleted (or trashed), or hidden from Maple's grant. */
+export type LinearIssueRead =
+	| { readonly _tag: "found"; readonly issue: LinearIssue }
+	| { readonly _tag: "gone" }
+	| { readonly _tag: "hidden" }
+
 export interface LinearIssueServiceApi {
 	readonly request: LinearRequest
 	/** The issue, or null when it was deleted or Maple cannot see it. */
@@ -184,6 +190,11 @@ export interface LinearIssueServiceApi {
 		orgId: OrgId,
 		issueId: string,
 	) => Effect.Effect<LinearIssue | null, LinearAccessError | LinearRequestRefusal>
+	/** Like `fetchIssue`, but tells a deleted issue from one Maple can no longer see. */
+	readonly readIssue: (
+		orgId: OrgId,
+		issueId: string,
+	) => Effect.Effect<LinearIssueRead, LinearAccessError | LinearRequestRefusal>
 	/** Files the draft once: an issue already at its id is returned as it is. */
 	readonly createIssue: (
 		orgId: OrgId,
@@ -199,30 +210,53 @@ export class LinearIssueService extends Context.Service<LinearIssueService, Line
 			const httpClient = yield* HttpClient.HttpClient
 			const request = makeLinearRequest(linearOAuth, httpClient)
 
+			const issueState = (orgId: OrgId, issueId: string, hiddenIsNull: boolean) =>
+				Effect.map(
+					request(
+						orgId,
+						{
+							name: "MapleIssueState",
+							document:
+								"query MapleIssueState($id: String!) { issue(id: $id) { id identifier url trashed state { name type } } }",
+							variables: { id: issueId },
+						},
+						IssueSchema,
+						{ missingIsNull: true, hiddenIsNull },
+					),
+					(result): LinearIssue | null =>
+						result === null || result.issue.trashed === true
+							? null
+							: {
+									id: result.issue.id,
+									identifier: result.issue.identifier,
+									url: result.issue.url,
+									stateName: result.issue.state.name,
+									stateType: result.issue.state.type,
+								},
+				)
+
 			const fetchIssue = Effect.fn("LinearIssueService.fetchIssue")(function* (
 				orgId: OrgId,
 				issueId: string,
 			) {
-				const result = yield* request(
-					orgId,
-					{
-						name: "MapleIssueState",
-						document:
-							"query MapleIssueState($id: String!) { issue(id: $id) { id identifier url trashed state { name type } } }",
-						variables: { id: issueId },
-					},
-					IssueSchema,
-					{ missingIsNull: true, hiddenIsNull: true },
+				return yield* issueState(orgId, issueId, true)
+			})
+
+			const readIssue = Effect.fn("LinearIssueService.readIssue")(function* (
+				orgId: OrgId,
+				issueId: string,
+			) {
+				return yield* issueState(orgId, issueId, false).pipe(
+					Effect.map((issue): LinearIssueRead =>
+						issue === null ? { _tag: "gone" } : { _tag: "found", issue },
+					),
+					Effect.catchIf(
+						(error) =>
+							error._tag === "@maple/backend/integrations/LinearRequestRefusal" &&
+							error.reason === "forbidden",
+						() => Effect.succeed<LinearIssueRead>({ _tag: "hidden" }),
+					),
 				)
-				if (result === null || result.issue.trashed === true) return null
-				const { issue } = result
-				return {
-					id: issue.id,
-					identifier: issue.identifier,
-					url: issue.url,
-					stateName: issue.state.name,
-					stateType: issue.state.type,
-				} satisfies LinearIssue
 			})
 
 			const createIssue = Effect.fn("LinearIssueService.createIssue")(function* (
@@ -297,7 +331,7 @@ export class LinearIssueService extends Context.Service<LinearIssueService, Line
 				return created
 			})
 
-			return { request, fetchIssue, createIssue } satisfies LinearIssueServiceApi
+			return { request, fetchIssue, readIssue, createIssue } satisfies LinearIssueServiceApi
 		}),
 	},
 ) {

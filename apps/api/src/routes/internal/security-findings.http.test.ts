@@ -14,7 +14,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Order, Schema } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
@@ -81,7 +81,7 @@ const CLOUD_ROW: CloudSecurityFindingRow = {
 }
 
 /** The real service and its rollout gate; every source it could read answers empty. */
-const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
+const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFiles = false) => {
 	const asked: Array<SecurityFindingsListRequest> = []
 	// One database for the findings and ticket services: the same layer object is built once.
 	const trackingLayer = Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
@@ -133,7 +133,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 			),
 		),
 	)
-	// Linear is not connected: every Linear call says so.
+	// Linear is not connected unless `linearFiles`: then it files every issue asked for.
 	const service = Layer.mergeAll(
 		findingsService,
 		Layer.effect(SecurityFindingTicketService, SecurityFindingTicketService.make).pipe(
@@ -141,7 +141,20 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 				Layer.mergeAll(
 					findingsService,
 					trackingLayer,
-					Layer.mock(LinearIssueService)({}),
+					Layer.mock(LinearIssueService)(
+						linearFiles
+							? {
+									createIssue: (_orgId, draft) =>
+										Effect.succeed({
+											id: draft.id,
+											identifier: "SEC-7",
+											url: "https://linear.app/acme/issue/SEC-7",
+											stateName: "Todo",
+											stateType: "unstarted",
+										}),
+								}
+							: {},
+					),
 					Layer.mock(LinearOAuthService)({ getStatus: () => Effect.succeed({ connected: false }) }),
 					Layer.mock(Env)({ MAPLE_APP_BASE_URL: "https://app.maple.test" }),
 				),
@@ -356,6 +369,31 @@ describe("Linear issues from findings", () => {
 		const response = await harness.call("POST", "/tickets/linear", { ...ref, teamId: "team_1" })
 		expect(response.status).toBe(403)
 		expect((await harness.call("GET", "/linear")).status).toBe(403)
+		await harness.dispose()
+	})
+
+	it("records a filed issue once, and an unlink once", async () => {
+		const harness = makeHarness(true, "org:engineer", true)
+		const found = { source: "cloud", findingKey: `${CONNECTION_ID}:us-east-1:guardduty:f-1` }
+		const first = await harness.call("POST", "/tickets/linear", { ...found, teamId: "team_1" })
+		expect(first.status).toBe(200)
+		expect((await harness.call("POST", "/tickets/linear", { ...found, teamId: "team_1" })).status).toBe(
+			200,
+		)
+		expect((await harness.call("POST", "/tickets/unlink", found)).body).toEqual({ unlinked: true })
+		expect((await harness.call("POST", "/tickets/unlink", found)).body).toEqual({ unlinked: false })
+		expect(
+			Arr.sort(
+				Arr.map(await harness.audited(), (entry) => entry.action),
+				Order.String,
+			),
+		).toEqual(["security_finding.ticket_created", "security_finding.ticket_unlinked"])
+		await harness.dispose()
+	})
+
+	it("refuses an unlink from members without security:manage", async () => {
+		const harness = makeHarness(true, "org:member")
+		expect((await harness.call("POST", "/tickets/unlink", ref)).status).toBe(403)
 		await harness.dispose()
 	})
 })

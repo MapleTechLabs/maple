@@ -30,7 +30,14 @@ interface Sent {
 }
 
 /** A Linear workspace with one store of issues; `createIsTaken` answers a create as taken. */
-const workspace = (options: { readonly createIsTaken?: boolean; readonly missingTeam?: boolean } = {}) => {
+const workspace = (
+	options: {
+		readonly createIsTaken?: boolean
+		readonly missingTeam?: boolean
+		/** An issue id the grant cannot see: reads answer FORBIDDEN. */
+		readonly hiddenId?: string
+	} = {},
+) => {
 	const sent: Array<Sent> = []
 	const issues = new Map<string, { id: string; identifier: string; url: string }>()
 	const fake = VendorFake.make({
@@ -43,6 +50,11 @@ const workspace = (options: { readonly createIsTaken?: boolean; readonly missing
 					const input = decodeInput(request.body).variables.input ?? {}
 					switch (operation.operationName) {
 						case "MapleIssueState": {
+							if (operation.variables.id === options.hiddenId)
+								return VendorFake.json({
+									data: null,
+									errors: [{ message: "Forbidden", extensions: { code: "FORBIDDEN" } }],
+								})
 							const issue = issues.get(String(operation.variables.id))
 							return issue === undefined
 								? VendorFake.json({
@@ -180,6 +192,22 @@ describe("LinearIssueService.createIssue", () => {
 				error._tag === "@maple/backend/integrations/LinearRequestRefusal" ? error.reason : error._tag,
 				"not_found",
 			)
+		}).pipe(Effect.provide(linear.layer))
+	})
+})
+
+describe("LinearIssueService.readIssue", () => {
+	it.effect("tells an issue Maple cannot see from a deleted one", () => {
+		const linear = workspace({ hiddenId: "hidden-id" })
+		return Effect.gen(function* () {
+			const service = yield* LinearIssueService
+			yield* service.createIssue(orgId, draft)
+			const found = yield* service.readIssue(orgId, draft.id)
+			assert.strictEqual(found._tag === "found" ? found.issue.identifier : found._tag, "SEC-1")
+			assert.deepStrictEqual(yield* service.readIssue(orgId, "gone-id"), { _tag: "gone" })
+			assert.deepStrictEqual(yield* service.readIssue(orgId, "hidden-id"), { _tag: "hidden" })
+			// The lenient read alerts and creates rely on still answers null for both.
+			assert.isNull(yield* service.fetchIssue(orgId, "hidden-id"))
 		}).pipe(Effect.provide(linear.layer))
 	})
 })

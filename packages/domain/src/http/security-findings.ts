@@ -202,6 +202,17 @@ export const SecurityFindingLinearIssueRequest = Schema.Struct({
 })
 export type SecurityFindingLinearIssueRequest = typeof SecurityFindingLinearIssueRequest.Type
 
+/** Detaches the finding's issue, so a new one can be filed; the issue itself is left alone. */
+export const SecurityFindingTicketUnlinkRequest = Schema.Struct({
+	source: SecurityAreaLiteral,
+	findingKey: SecurityFindingKey,
+})
+export type SecurityFindingTicketUnlinkRequest = typeof SecurityFindingTicketUnlinkRequest.Type
+
+/** `unlinked` is false when the finding had no issue. */
+export const SecurityFindingTicketUnlinkResponse = Schema.Struct({ unlinked: Schema.Boolean })
+export type SecurityFindingTicketUnlinkResponse = typeof SecurityFindingTicketUnlinkResponse.Type
+
 export const SECURITY_DUE_DAYS_MAX = 3650
 const DueDays = Schema.Number.check(
 	Schema.isInt(),
@@ -406,6 +417,17 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 				SecurityFindingLinearNotConnectedError,
 				SecurityFindingTicketError,
 				SecurityFindingNotFoundError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.post("unlinkTicket", "/tickets/unlink", {
+			payload: SecurityFindingTicketUnlinkRequest,
+			success: SecurityFindingTicketUnlinkResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
 			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)

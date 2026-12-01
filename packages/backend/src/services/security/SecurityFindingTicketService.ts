@@ -1,22 +1,36 @@
 /**
- * Linear issues for Security findings: one per finding, at an id Maple derives from the finding,
- * so a retry or a second click returns the first issue. The issue's state is read back on list
- * reads at most every few minutes and kept on the finding's tracking row.
+ * Linear issues for Security findings: one per finding, at an id Maple derives from the finding
+ * and its ticket generation, so a retry or a second click returns the first issue and an unlink
+ * lets a new one be filed. List reads refresh stale states within a short budget.
  */
 import {
 	type SecurityFindingEntry,
 	type SecurityFindingLinearIssueRequest,
 	SecurityFindingLinearNotConnectedError,
 	type SecurityFindingLinearResponse,
-	SecurityFindingNotFoundError,
+	type SecurityFindingNotFoundError,
 	type SecurityFindingTicket,
+	type SecurityFindingTicketUnlinkRequest,
 	SecurityFindingTicketError,
 	type SecurityFindingTrackingPersistenceError,
 	type SecurityPostureDisabledError,
 	type TenantContext,
 } from "@maple/domain/http"
 import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
-import { Array as Arr, Clock, Context, DateTime, Duration, Effect, Layer, String as Str } from "effect"
+import type { OrgId } from "@maple/primitives"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Fiber,
+	Layer,
+	Ref,
+	String as Str,
+} from "effect"
+import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
 import { Env } from "@maple/backend/platform/Env"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
@@ -27,12 +41,19 @@ import {
 	type LinearRequestRefusal,
 } from "@maple/backend/services/integrations/linear/LinearIssues"
 import { SecurityFindingsService, ticketOf } from "./SecurityFindingsService"
-import { SecurityFindingTrackingStore, trackingKey } from "./SecurityFindingTrackingStore"
+import {
+	type FindingRef,
+	SecurityFindingTrackingStore,
+	type TrackedFinding,
+	trackingKey,
+} from "./SecurityFindingTrackingStore"
 
 /** How long a read issue state is trusted before a list read asks Linear again. */
 export const TICKET_STATE_TTL = Duration.minutes(10)
-/** Issues refreshed per list read, so a page of stale tickets cannot stall it. */
+/** Issues refreshed per list read. */
 const MAX_REFRESH = 25
+/** How long a list read waits for refreshed states; the rest keep their cached state. */
+export const TICKET_REFRESH_BUDGET = Duration.millis(800)
 const MAX_TITLE_CHARS = 250
 
 const SEVERITY_LABEL = {
@@ -59,6 +80,21 @@ export const linearPriorityOf = (severity: SecuritySeverity): number => {
 		case "unknown":
 			return 0
 	}
+}
+
+/**
+ * The issue id for a finding's ticket generation. Generation 0 keeps the first id scheme, so
+ * issues filed before unlink existed still match.
+ */
+export const findingIssueId = (orgId: OrgId, ref: FindingRef, generation: number): string =>
+	generation === 0
+		? linearEntityId("security-finding", orgId, ref.source, ref.findingKey)
+		: linearEntityId("security-finding", orgId, ref.source, ref.findingKey, String(generation))
+
+/** `created` is false when the finding already had the issue, so the caller audits once. */
+export interface CreatedTicket {
+	readonly ticket: SecurityFindingTicket
+	readonly created: boolean
 }
 
 export type TicketFailure =
@@ -100,11 +136,20 @@ export interface SecurityFindingTicketServiceApi {
 	readonly createLinearIssue: (
 		tenant: TenantContext,
 		request: SecurityFindingLinearIssueRequest,
-	) => Effect.Effect<SecurityFindingTicket, TicketFailure>
-	/** The rows with their tickets' states read again where the last read is older than the TTL. */
+	) => Effect.Effect<CreatedTicket, TicketFailure>
+	/** Detaches the finding's issue; true when there was one. */
+	readonly unlinkTicket: (
+		tenant: TenantContext,
+		request: SecurityFindingTicketUnlinkRequest,
+	) => Effect.Effect<boolean, SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError>
+	/**
+	 * The rows with their tickets' states read again where the last read is older than the TTL.
+	 * Waits at most `TICKET_REFRESH_BUDGET`; a state read later is saved for the next list.
+	 */
 	readonly refreshTickets: (
 		tenant: TenantContext,
 		findings: ReadonlyArray<SecurityFindingEntry>,
+		tracked: ReadonlyMap<string, TrackedFinding>,
 	) => Effect.Effect<ReadonlyArray<SecurityFindingEntry>>
 }
 
@@ -181,31 +226,6 @@ export class SecurityFindingTicketService extends Context.Service<
 			} satisfies SecurityFindingLinearResponse
 		})
 
-		/** The finding as the list reads it, any status. */
-		const findingOf = (tenant: TenantContext, request: SecurityFindingLinearIssueRequest) =>
-			findings
-				.list(tenant, {
-					sources: [request.source],
-					status: "all",
-					search: request.findingKey,
-					limit: 200,
-				})
-				.pipe(
-					Effect.flatMap((read) => {
-						const entry = Arr.findFirst(
-							read.findings,
-							(row) => row.findingKey === request.findingKey,
-						)
-						return entry._tag === "Some"
-							? Effect.succeed(entry.value)
-							: Effect.fail(
-									new SecurityFindingNotFoundError({
-										message: "This finding is no longer in Security. Refresh the list.",
-									}),
-								)
-					}),
-				)
-
 		const createLinearIssue = Effect.fn("SecurityFindingTicketService.createLinearIssue")(function* (
 			tenant: TenantContext,
 			request: SecurityFindingLinearIssueRequest,
@@ -219,11 +239,11 @@ export class SecurityFindingTicketService extends Context.Service<
 			// One issue per finding: a ticket already on file is the answer.
 			const tracked = yield* tracking.getTracked(tenant.orgId, ref)
 			const existing = ticketOf(tracked)
-			if (existing !== null) return existing
-			const entry = yield* findingOf(tenant, request)
+			if (existing !== null) return { ticket: existing, created: false } satisfies CreatedTicket
+			const entry = yield* findings.findingOf(tenant, ref)
 			const issue = yield* issues
 				.createIssue(tenant.orgId, {
-					id: linearEntityId("security-finding", tenant.orgId, request.source, request.findingKey),
+					id: findingIssueId(tenant.orgId, ref, tracked?.row.ticketGeneration ?? 0),
 					teamId: request.teamId,
 					title: Str.slice(
 						0,
@@ -255,77 +275,125 @@ export class SecurityFindingTicketService extends Context.Service<
 				},
 				tenant.userId,
 			)
-			yield* tracking.rememberLinearTeam(tenant.orgId, request.teamId, tenant.userId)
+			// The issue is filed and stored; a lost default team must not fail the request.
+			yield* tracking
+				.rememberLinearTeam(tenant.orgId, request.teamId, tenant.userId)
+				.pipe(
+					Effect.catch((error) =>
+						Effect.logWarning("Could not remember the Linear team for findings", error),
+					),
+				)
 			return {
-				provider: "linear",
-				identifier: issue.identifier,
-				url: issue.url,
-				state: issue.stateName,
-			} satisfies SecurityFindingTicket
+				ticket: {
+					provider: "linear",
+					identifier: issue.identifier,
+					url: issue.url,
+					state: issue.stateName,
+				},
+				created: true,
+			} satisfies CreatedTicket
 		})
 
-		const refreshTickets = Effect.fn("SecurityFindingTicketService.refreshTickets")(
-			function* (tenant: TenantContext, rows: ReadonlyArray<SecurityFindingEntry>) {
-				if (!Arr.some(rows, (row) => row.ticket !== null)) return rows
-				const now = yield* Clock.currentTimeMillis
-				const tracked = yield* tracking.listTracked(tenant.orgId)
-				const stale = Arr.take(
-					Arr.filter(rows, (row) => {
-						const found = tracked.get(
-							trackingKey({ source: row.source, findingKey: row.findingKey }),
+		const unlinkTicket = Effect.fn("SecurityFindingTicketService.unlinkTicket")(function* (
+			tenant: TenantContext,
+			request: SecurityFindingTicketUnlinkRequest,
+		) {
+			yield* findings.requirePosture(tenant)
+			yield* Effect.annotateCurrentSpan({
+				orgId: tenant.orgId,
+				"maple.security.source": request.source,
+			})
+			const unlinked = yield* tracking.unlinkTicket(
+				tenant.orgId,
+				{ source: request.source, findingKey: request.findingKey },
+				tenant.userId,
+			)
+			return unlinked !== undefined
+		})
+
+		/** Reads one issue and saves its state; a failure leaves the cached state and is logged. */
+		const refreshOne = (
+			orgId: OrgId,
+			ref: FindingRef,
+			externalId: string,
+			lastState: string | null,
+			now: number,
+			states: Ref.Ref<ReadonlyMap<string, string | null>>,
+		) =>
+			issues.readIssue(orgId, externalId).pipe(
+				Effect.flatMap((read) => {
+					// Hidden from the grant (FORBIDDEN) is not deleted: keep the last state.
+					const state =
+						read._tag === "found"
+							? read.issue.stateName
+							: read._tag === "gone"
+								? "Deleted"
+								: lastState
+					return tracking
+						.patch(orgId, ref, { ticketState: { state, checkedAt: now } }, null)
+						.pipe(
+							Effect.andThen(
+								Ref.update(states, (all) => new Map([...all, [trackingKey(ref), state]])),
+							),
 						)
-						const checkedAt = found?.row.ticketStateCheckedAt ?? null
-						return (
-							found?.row.ticketExternalId !== null &&
-							found?.row.ticketExternalId !== undefined &&
-							(checkedAt === null || now - checkedAt >= Duration.toMillis(TICKET_STATE_TTL))
-						)
-					}),
-					MAX_REFRESH,
-				)
-				yield* Effect.annotateCurrentSpan("maple.security.tickets_refreshed", stale.length)
-				const refreshed = yield* Effect.forEach(
-					stale,
-					(row) => {
-						const ref = { source: row.source, findingKey: row.findingKey }
-						const externalId = tracked.get(trackingKey(ref))?.row.ticketExternalId ?? ""
-						return issues.fetchIssue(tenant.orgId, externalId).pipe(
-							Effect.flatMap((issue) => {
-								// A deleted issue stays on the finding: one issue per finding, never a second.
-								const state = issue === null ? "Deleted" : issue.stateName
-								return tracking
-									.patch(
-										tenant.orgId,
-										ref,
-										{ ticketState: { state, checkedAt: now } },
-										null,
-									)
-									.pipe(Effect.as([trackingKey(ref), state] as const))
-							}),
-						)
-					},
-					{ concurrency: 4 },
-				)
-				const states = new Map(refreshed)
-				return Arr.map(rows, (row) => {
-					const state = states.get(trackingKey({ source: row.source, findingKey: row.findingKey }))
-					return state === undefined || row.ticket === null
-						? row
-						: { ...row, ticket: { ...row.ticket, state } }
-				})
-			},
-			(effect, _tenant, rows) =>
-				// A Linear outage leaves the states as last read; the list still answers.
-				effect.pipe(
-					Effect.catch((error) =>
-						Effect.logWarning("Security ticket states could not be refreshed", error).pipe(
-							Effect.as(rows),
-						),
+				}),
+				Effect.catch((error) =>
+					Effect.logWarning("A security ticket state could not be refreshed", error).pipe(
+						Effect.annotateLogs({ orgId, findingKey: ref.findingKey }),
 					),
 				),
-		)
+			)
 
-		return { linear, createLinearIssue, refreshTickets } satisfies SecurityFindingTicketServiceApi
+		const refreshTickets = Effect.fn("SecurityFindingTicketService.refreshTickets")(function* (
+			tenant: TenantContext,
+			rows: ReadonlyArray<SecurityFindingEntry>,
+			tracked: ReadonlyMap<string, TrackedFinding>,
+		) {
+			if (!Arr.some(rows, (row) => row.ticket !== null)) return rows
+			const now = yield* Clock.currentTimeMillis
+			const stale = Arr.take(
+				Arr.flatMap(rows, (row) => {
+					const ref = { source: row.source, findingKey: row.findingKey }
+					const found = tracked.get(trackingKey(ref))?.row
+					const externalId = found?.ticketExternalId ?? null
+					const checkedAt = found?.ticketStateCheckedAt ?? null
+					return found === undefined ||
+						externalId === null ||
+						(checkedAt !== null && now - checkedAt < Duration.toMillis(TICKET_STATE_TTL))
+						? []
+						: [{ ref, externalId, lastState: found.ticketState }]
+				}),
+				MAX_REFRESH,
+			)
+			yield* Effect.annotateCurrentSpan("maple.security.tickets_stale", stale.length)
+			if (stale.length === 0) return rows
+			const states = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+			// Request-scoped: a read still running at the response is cut there and retried later.
+			const fiber = yield* forkRequestScoped(
+				Effect.forEach(
+					stale,
+					(item) =>
+						refreshOne(tenant.orgId, item.ref, item.externalId, item.lastState, now, states),
+					{ concurrency: 4, discard: true },
+				),
+			)
+			yield* Fiber.await(fiber).pipe(Effect.timeoutOption(TICKET_REFRESH_BUDGET))
+			const refreshed = yield* Ref.get(states)
+			yield* Effect.annotateCurrentSpan("maple.security.tickets_refreshed", refreshed.size)
+			return Arr.map(rows, (row) => {
+				const key = trackingKey({ source: row.source, findingKey: row.findingKey })
+				return row.ticket === null || !refreshed.has(key)
+					? row
+					: { ...row, ticket: { ...row.ticket, state: refreshed.get(key) ?? null } }
+			})
+		})
+
+		return {
+			linear,
+			createLinearIssue,
+			unlinkTicket,
+			refreshTickets,
+		} satisfies SecurityFindingTicketServiceApi
 	}),
 }) {
 	/** `Env`, `Database` and the warehouse come from the app root. */

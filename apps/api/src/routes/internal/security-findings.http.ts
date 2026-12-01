@@ -27,25 +27,43 @@ export const HttpSecurityFindingsLive = HttpApiBuilder.group(
 				.handle("list", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* findingsTenant
-						const read = yield* findings.list(tenant, payload)
-						return { ...read, findings: yield* tickets.refreshTickets(tenant, read.findings) }
+						const { read, tracked } = yield* findings.listWithTracking(tenant, payload)
+						return {
+							...read,
+							findings: yield* tickets.refreshTickets(tenant, read.findings, tracked),
+						}
 					}),
 				)
 				.handle("linear", () => Effect.flatMap(findingsTenant, (tenant) => tickets.linear(tenant)))
 				.handle("createLinearIssue", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* findingsTenant
-						const ticket = yield* tickets.createLinearIssue(tenant, payload)
-						yield* recordHttpAudit("security_finding.ticket_created", {
-							metadata: {
-								source: payload.source,
-								findingKey: payload.findingKey,
-								teamId: payload.teamId,
-								identifier: ticket.identifier,
-							},
-						})
+						const { ticket, created } = yield* tickets.createLinearIssue(tenant, payload)
+						// Once per issue: a retry or second click that finds it on file records nothing.
+						if (created) {
+							yield* recordHttpAudit("security_finding.ticket_created", {
+								metadata: {
+									source: payload.source,
+									findingKey: payload.findingKey,
+									teamId: payload.teamId,
+									identifier: ticket.identifier,
+								},
+							})
+						}
 						return ticket
 					}).pipe(Effect.withSpan("HttpSecurityFindings.createLinearIssue")),
+				)
+				.handle("unlinkTicket", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* findingsTenant
+						const unlinked = yield* tickets.unlinkTicket(tenant, payload)
+						if (unlinked) {
+							yield* recordHttpAudit("security_finding.ticket_unlinked", {
+								metadata: { source: payload.source, findingKey: payload.findingKey },
+							})
+						}
+						return { unlinked }
+					}).pipe(Effect.withSpan("HttpSecurityFindings.unlinkTicket")),
 				)
 				.handle("setTracking", ({ payload }) =>
 					Effect.gen(function* () {

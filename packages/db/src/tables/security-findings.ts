@@ -30,6 +30,8 @@ export const SecurityFindingTracking = PG.table("security_finding_tracking", {
 		ticketStateCheckedAt: PG.column(PG.nullable(PG.timestamptzMillis), {
 			name: "ticket_state_checked_at",
 		}),
+		/** Bumped on unlink, so the finding's next issue gets a new derived id. */
+		ticketGeneration: PG.column(PG.int4, { name: "ticket_generation", default: 0 }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 		updatedBy: PG.column(PG.nullable(PG.brand(PG.text, UserId)), { name: "updated_by" }),

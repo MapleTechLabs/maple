@@ -4,22 +4,24 @@ import {
 	IntegrationsNotConnectedError,
 	IntegrationsUpstreamError,
 	RoleName,
+	SecurityFindingTrackingPersistenceError,
 	type SecurityFindingEntry,
 	type TenantContext,
 } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, Effect, Layer, Ref, Schema } from "effect"
+import { Array as Arr, Effect, Fiber, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Env } from "@maple/backend/platform/Env"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import {
 	type LinearIssue,
 	type LinearIssueDraft,
+	type LinearIssueRead,
 	LinearIssueService,
 } from "@maple/backend/services/integrations/linear/LinearIssues"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SecurityFindingsService } from "./SecurityFindingsService"
-import { SecurityFindingTicketService } from "./SecurityFindingTicketService"
+import { SecurityFindingTicketService, TICKET_REFRESH_BUDGET } from "./SecurityFindingTicketService"
 import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
 
 const trackedDbs: TestDb[] = []
@@ -59,15 +61,18 @@ interface Linear {
 	readonly reads: Ref.Ref<number>
 	readonly state: Ref.Ref<string>
 	readonly down: Ref.Ref<boolean>
+	/** What a read answers besides the issue: hidden from the grant, or never answering. */
+	readonly answer: Ref.Ref<"issue" | "hidden" | "hang">
 }
 
-const makeHarness = (options: { readonly notConnected?: boolean } = {}) =>
+const makeHarness = (options: { readonly notConnected?: boolean; readonly teamWriteFails?: boolean } = {}) =>
 	Effect.gen(function* () {
 		const linear: Linear = {
 			drafts: yield* Ref.make<ReadonlyArray<LinearIssueDraft>>([]),
 			reads: yield* Ref.make(0),
 			state: yield* Ref.make("Todo"),
 			down: yield* Ref.make(false),
+			answer: yield* Ref.make<"issue" | "hidden" | "hang">("issue"),
 		}
 		const issueOf = (id: string, stateName: string): LinearIssue => ({
 			id,
@@ -76,21 +81,23 @@ const makeHarness = (options: { readonly notConnected?: boolean } = {}) =>
 			stateName,
 			stateType: "unstarted",
 		})
-		const tracking = SecurityFindingTrackingStore.layer.pipe(
-			Layer.provide(createTestDb(trackedDbs).layer),
-		)
+		const tracking = Layer.effect(
+			SecurityFindingTrackingStore,
+			Effect.map(SecurityFindingTrackingStore.make, (store) =>
+				options.teamWriteFails === true
+					? {
+							...store,
+							rememberLinearTeam: () =>
+								Effect.fail(new SecurityFindingTrackingPersistenceError({ message: "down" })),
+						}
+					: store,
+			),
+		).pipe(Layer.provide(createTestDb(trackedDbs).layer))
 		const deps = Layer.mergeAll(
 			tracking,
 			Layer.mock(SecurityFindingsService)({
 				requirePosture: () => Effect.void,
-				list: () =>
-					Effect.succeed({
-						findings: [finding],
-						total: 1,
-						nextOffset: null,
-						sources: [],
-						window: { startTime: 0, endTime: 0 },
-					}),
+				findingOf: () => Effect.succeed(finding),
 			}),
 			Layer.mock(LinearIssueService)({
 				createIssue: (_orgId, draft) =>
@@ -100,12 +107,18 @@ const makeHarness = (options: { readonly notConnected?: boolean } = {}) =>
 								Ref.update(linear.drafts, (all) => [...all, draft]),
 								issueOf(draft.id, "Todo"),
 							),
-				fetchIssue: (_orgId, id) =>
+				readIssue: (_orgId, id) =>
 					Effect.gen(function* () {
 						if (yield* Ref.get(linear.down))
 							return yield* new IntegrationsUpstreamError({ message: "Linear is down" })
+						const answer = yield* Ref.get(linear.answer)
+						if (answer === "hang") return yield* Effect.never
 						yield* Ref.update(linear.reads, (n) => n + 1)
-						return issueOf(id, yield* Ref.get(linear.state))
+						if (answer === "hidden") return { _tag: "hidden" } satisfies LinearIssueRead
+						return {
+							_tag: "found",
+							issue: issueOf(id, yield* Ref.get(linear.state)),
+						} satisfies LinearIssueRead
 					}),
 			}),
 			Layer.mock(LinearOAuthService)({
@@ -135,13 +148,25 @@ const makeHarness = (options: { readonly notConnected?: boolean } = {}) =>
 	})
 const harness = makeHarness()
 
+/** One list read: the rows with their tickets, refreshed against the stored tracking. */
+const refresh = (rows: ReadonlyArray<SecurityFindingEntry>) =>
+	Effect.gen(function* () {
+		const tickets = yield* SecurityFindingTicketService
+		const store = yield* SecurityFindingTrackingStore
+		return yield* tickets.refreshTickets(tenant, rows, yield* store.listTracked(orgId))
+	})
+
 describe("SecurityFindingTicketService", () => {
 	it.effect("files one issue from the finding, stores it, and remembers the team", () =>
 		Effect.gen(function* () {
 			const { linear, layer } = yield* harness
 			yield* Effect.gen(function* () {
 				const tickets = yield* SecurityFindingTicketService
-				const ticket = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_2" })
+				const { ticket, created } = yield* tickets.createLinearIssue(tenant, {
+					...ref,
+					teamId: "team_2",
+				})
+				assert.isTrue(created)
 				assert.deepStrictEqual(ticket, {
 					provider: "linear",
 					identifier: "SEC-7",
@@ -159,7 +184,8 @@ describe("SecurityFindingTicketService", () => {
 				)
 				// A second click, or a retry, returns the issue on file and files nothing.
 				const again = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
-				assert.strictEqual(again.identifier, "SEC-7")
+				assert.strictEqual(again.ticket.identifier, "SEC-7")
+				assert.isFalse(again.created)
 				assert.strictEqual((yield* Ref.get(linear.drafts)).length, 1)
 
 				const status = yield* tickets.linear(tenant)
@@ -193,22 +219,22 @@ describe("SecurityFindingTicketService", () => {
 				const { linear, layer } = yield* harness
 				yield* Effect.gen(function* () {
 					const tickets = yield* SecurityFindingTicketService
-					const ticket = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+					const { ticket } = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
 					const row = { ...finding, ticket }
 
 					yield* Ref.set(linear.state, "In Progress")
-					const fresh = yield* tickets.refreshTickets(tenant, [row])
+					const fresh = yield* refresh([row])
 					assert.strictEqual(fresh[0]?.ticket?.state, "Todo")
 					assert.strictEqual(yield* Ref.get(linear.reads), 0)
 
 					yield* TestClock.adjust("11 minutes")
-					const stale = yield* tickets.refreshTickets(tenant, [row])
+					const stale = yield* refresh([row])
 					assert.strictEqual(stale[0]?.ticket?.state, "In Progress")
 					assert.strictEqual(yield* Ref.get(linear.reads), 1)
 
 					yield* TestClock.adjust("11 minutes")
 					yield* Ref.set(linear.down, true)
-					const outage = yield* tickets.refreshTickets(tenant, [row])
+					const outage = yield* refresh([row])
 					assert.strictEqual(outage[0]?.ticket?.state, "Todo")
 				}).pipe(Effect.provide(layer))
 			}),
@@ -225,6 +251,72 @@ describe("SecurityFindingTicketService", () => {
 				assert.strictEqual(error._tag, "@maple/http/errors/SecurityFindingLinearNotConnectedError")
 				const store = yield* SecurityFindingTrackingStore
 				assert.isUndefined(yield* store.getTracked(orgId, ref))
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("keeps the last state when Linear hides the issue, instead of calling it deleted", () =>
+		Effect.gen(function* () {
+			const { linear, layer } = yield* harness
+			yield* Effect.gen(function* () {
+				const tickets = yield* SecurityFindingTicketService
+				const { ticket } = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				yield* Ref.set(linear.answer, "hidden")
+				yield* TestClock.adjust("11 minutes")
+				const read = yield* refresh([{ ...finding, ticket }])
+				assert.strictEqual(read[0]?.ticket?.state, "Todo")
+				const store = yield* SecurityFindingTrackingStore
+				assert.strictEqual((yield* store.getTracked(orgId, ref))?.row.ticketState, "Todo")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("an unlinked finding files a new issue at a new id", () =>
+		Effect.gen(function* () {
+			const { linear, layer } = yield* harness
+			yield* Effect.gen(function* () {
+				const tickets = yield* SecurityFindingTicketService
+				assert.isFalse(yield* tickets.unlinkTicket(tenant, ref))
+				yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				assert.isTrue(yield* tickets.unlinkTicket(tenant, ref))
+				const store = yield* SecurityFindingTrackingStore
+				assert.isNull((yield* store.getTracked(orgId, ref))?.row.ticketExternalId)
+
+				const refiled = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				assert.isTrue(refiled.created)
+				const ids = Arr.map(yield* Ref.get(linear.drafts), (draft) => draft.id)
+				assert.strictEqual(ids.length, 2)
+				assert.notStrictEqual(ids[0], ids[1])
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("a failed team write still answers the stored issue as created, once", () =>
+		Effect.gen(function* () {
+			const { layer } = yield* makeHarness({ teamWriteFails: true })
+			yield* Effect.gen(function* () {
+				const tickets = yield* SecurityFindingTicketService
+				const first = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				assert.isTrue(first.created)
+				const retry = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				assert.isFalse(retry.created)
+				assert.strictEqual(retry.ticket.identifier, first.ticket.identifier)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("a list read waits only the refresh budget and serves the cached state", () =>
+		Effect.gen(function* () {
+			const { linear, layer } = yield* harness
+			yield* Effect.gen(function* () {
+				const tickets = yield* SecurityFindingTicketService
+				const { ticket } = yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				yield* Ref.set(linear.answer, "hang")
+				yield* TestClock.adjust("11 minutes")
+				const pending = yield* Effect.forkChild(refresh([{ ...finding, ticket }]))
+				yield* TestClock.adjust(TICKET_REFRESH_BUDGET)
+				const read = yield* Fiber.join(pending)
+				assert.strictEqual(read[0]?.ticket?.state, "Todo")
 			}).pipe(Effect.provide(layer))
 		}),
 	)

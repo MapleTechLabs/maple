@@ -142,6 +142,17 @@ export interface SecurityFindingsServiceApi {
 		SecurityFindingsListResponse,
 		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
 	>
+	/** `list`, with the tracking rows it read, so a caller needs no second read. */
+	readonly listWithTracking: (
+		tenant: TenantContext,
+		request: SecurityFindingsListRequest,
+	) => Effect.Effect<
+		{
+			readonly read: SecurityFindingsListResponse
+			readonly tracked: ReadonlyMap<string, TrackedFinding>
+		},
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
+	>
 	/** One finding by its exact (source, key), any status. */
 	readonly findingOf: (
 		tenant: TenantContext,
@@ -614,19 +625,19 @@ export class SecurityFindingsService extends Context.Service<
 				"maple.security.sources": results.length,
 				"result.rowCount": ranked.length,
 			})
-			return { ranked, triageOf, results, matched, startMs, now }
+			return { ranked, triageOf, results, matched, startMs, now, tracked }
 		})
 
-		const list = Effect.fn("SecurityFindingsService.list")(function* (
+		const listWithTracking = Effect.fn("SecurityFindingsService.listWithTracking")(function* (
 			tenant: TenantContext,
 			request: SecurityFindingsListRequest,
 		) {
 			yield* requirePosture(tenant)
-			const { ranked, triageOf, results, matched, startMs, now } = yield* rank(tenant, request)
+			const { ranked, triageOf, results, matched, startMs, now, tracked } = yield* rank(tenant, request)
 			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
 			const offset = request.offset ?? 0
 			const page = ranked.slice(offset, offset + limit)
-			return {
+			const read = {
 				findings: Arr.map(page, (row) => entryOf(row, triageOf(row))),
 				total: ranked.length,
 				nextOffset: offset + page.length < ranked.length ? offset + page.length : null,
@@ -643,7 +654,11 @@ export class SecurityFindingsService extends Context.Service<
 				})),
 				window: { startTime: startMs, endTime: now },
 			} satisfies SecurityFindingsListResponse
+			return { read, tracked }
 		})
+
+		const list = (tenant: TenantContext, request: SecurityFindingsListRequest) =>
+			Effect.map(listWithTracking(tenant, request), ({ read }) => read)
 
 		const findingOf = Effect.fn("SecurityFindingsService.findingOf")(function* (
 			tenant: TenantContext,
@@ -812,6 +827,7 @@ export class SecurityFindingsService extends Context.Service<
 			readCloud,
 			readDevices,
 			list,
+			listWithTracking,
 			requirePosture,
 			findingOf,
 			overdueToNotify,

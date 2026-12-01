@@ -248,7 +248,7 @@ export const AuditResources = {
 	/** An admin changing the org's audit spend limit or default models; the new values in `metadata`. */
 	security_audit_settings: { verbs: ["updated"] },
 	/** A finding's owner or due date set by hand, or its issue filed; details in `metadata`. */
-	security_finding: { verbs: ["triaged", "ticket_created"] },
+	security_finding: { verbs: ["triaged", "ticket_created", "ticket_unlinked"] },
 	/** The org's finding due-date policy and overdue notice destinations; new values in `metadata`. */
 	security_finding_policy: { verbs: ["updated"] },
 	/**
@@ -542,6 +542,7 @@ export const AuditActionLabels = {
 	"security_audit_settings.updated": "Updated security audit spend limit and models",
 	"security_finding.triaged": "Set a security finding's owner or due date",
 	"security_finding.ticket_created": "Filed a Linear issue for a security finding",
+	"security_finding.ticket_unlinked": "Unlinked a security finding's Linear issue",
 	"security_finding_policy.updated": "Updated security finding due dates",
 	"session_replay.read": "Viewed session replay",
 	"support_channel.created": "Created support channel",

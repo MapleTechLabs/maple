@@ -96,6 +96,15 @@ export interface SecurityFindingTrackingStoreApi {
 		ref: FindingRef,
 		dueAt: number,
 	) => Effect.Effect<boolean, SecurityFindingTrackingPersistenceError>
+	/**
+	 * Detaches the finding's ticket and bumps its generation, so the next issue gets a new id.
+	 * Undefined when there was no ticket.
+	 */
+	readonly unlinkTicket: (
+		orgId: OrgId,
+		ref: FindingRef,
+		by: UserId,
+	) => Effect.Effect<TrackedFinding | undefined, SecurityFindingTrackingPersistenceError>
 	/** Gives back a claim whose notice reached no destination, if it is still that due date's. */
 	readonly releaseOverdueNotice: (
 		orgId: OrgId,
@@ -309,6 +318,46 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			Effect.mapError(persistence("Could not record the overdue notice")),
 		)
 
+		const unlinkTicket = Effect.fn("SecurityFindingTrackingStore.unlinkTicket")(
+			function* (orgId: OrgId, ref: FindingRef, by: UserId) {
+				const current = yield* getTracked(orgId, ref)
+				const externalId = current?.row.ticketExternalId ?? null
+				if (current === undefined || externalId === null) return undefined
+				const now = yield* Clock.currentTimeMillis
+				// Only the ticket that was read: a concurrent unlink bumps the generation once.
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.update(SecurityFindingTracking)
+							.set({
+								ticketProvider: null,
+								ticketExternalId: null,
+								ticketIdentifier: null,
+								ticketUrl: null,
+								ticketState: null,
+								ticketStateCheckedAt: null,
+								ticketGeneration: current.row.ticketGeneration + 1,
+								updatedAt: now,
+								updatedBy: by,
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.source.eq(ref.source),
+								$.findingKey.eq(ref.findingKey),
+								$.ticketExternalId.eq(externalId),
+							])
+							.returning(),
+					),
+				)
+				const tracked = yield* withOwners(orgId, rows)
+				return tracked[0]
+			},
+			Effect.mapError((error) =>
+				error._tag === "@maple/http/errors/SecurityFindingTrackingPersistenceError"
+					? error
+					: persistence("Could not unlink the ticket")(error),
+			),
+		)
+
 		const releaseOverdueNotice = Effect.fn("SecurityFindingTrackingStore.releaseOverdueNotice")(
 			function* (orgId: OrgId, ref: FindingRef, dueAt: number) {
 				yield* database.execute((db) =>
@@ -442,6 +491,7 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			patch,
 			claimOverdueNotice,
 			releaseOverdueNotice,
+			unlinkTicket,
 			userActor,
 			policy,
 			putPolicy,
