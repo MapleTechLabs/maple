@@ -485,17 +485,15 @@ describe("AlertsService anomaly rules", () => {
 			yield* alerts.updateRule(orgId, userId, adminGrants, scoped.id, scopedRequest(false))
 			yield* nextTick
 			assert.deepStrictEqual(yield* openOn, [defaultRuleId])
-			const sent = Arr.map(
-				bodies,
-				Schema.decodeUnknownSync(
-					Schema.fromJsonString(
-						Schema.Struct({
-							eventType: Schema.String,
-							rule: Schema.Struct({ groupLabel: Schema.optionalKey(Schema.String) }),
-						}),
-					),
+			const decodeSent = Schema.decodeUnknownSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						eventType: Schema.String,
+						rule: Schema.Struct({ groupLabel: Schema.optionalKey(Schema.String) }),
+					}),
 				),
 			)
+			const sent = Arr.map(bodies, (body) => decodeSent(body))
 			assert.deepStrictEqual(
 				Arr.filter(sent, (body) => body.eventType === "resolve"),
 				[{ eventType: "resolve", rule: { groupLabel: "checkout (production)" } }],
