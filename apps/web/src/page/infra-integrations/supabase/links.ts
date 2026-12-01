@@ -1,7 +1,11 @@
 import { encodeLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 import { AppRoute, hrefOf } from "../../../route"
 
-type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
+type TimeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 /** The logs page on the polled Supabase logs (one project's with a ref), over the same time range. */
 export const supabaseLogsHref = (search: TimeSearch, projectRef?: string): string =>

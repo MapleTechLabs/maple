@@ -31,7 +31,11 @@ import { Array as Arr } from "effect"
 import { hstack, vstack } from "@maple/views/ui/stack"
 
 type H = HtmlBuilder<Message>
-type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
+type TimeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 const SHOWN = 5
 const STATEMENT = columnClass({ min: "64" })

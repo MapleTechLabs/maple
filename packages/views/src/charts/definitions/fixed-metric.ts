@@ -61,7 +61,7 @@ const colorOf = (spec: FixedMetricSpec, key: string): string => spec.colors[key]
 /** `{ margin }` with the spec's left and right locks, or nothing when it sets neither. */
 const marginOf = (spec: FixedMetricSpec) =>
 	spec.marginLeft === undefined && spec.marginRight === undefined
-		? {}
+		? undefined
 		: {
 				margin: {
 					...(spec.marginLeft === undefined ? undefined : { left: spec.marginLeft }),
@@ -147,7 +147,7 @@ const throughputChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, Chart
 			y: valueOf(THROUGHPUT_KEY),
 			stroke: throughputColor,
 			strokeWidth: STROKE_WIDTH,
-			...(partial ? { strokeDasharray: partialDash } : {}),
+			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
 	const errorLine = (slice: ReadonlyArray<TimeseriesRow>, partial: boolean) =>
 		lineY(slice, {
@@ -158,7 +158,7 @@ const throughputChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, Chart
 			stroke: errorColor,
 			strokeWidth: 1.5,
 			strokeDasharray: errorDash,
-			...(partial ? { strokeOpacity: 0.5 } : {}),
+			...(partial ? { strokeOpacity: 0.5 } : undefined),
 		})
 	const tracedLine = lineY(rows, {
 		curve,
@@ -284,7 +284,7 @@ const errorRateChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartV
 			y: value,
 			stroke: color,
 			strokeWidth: STROKE_WIDTH,
-			...(partial ? { strokeDasharray: partialDash } : {}),
+			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
 	const hasDashed = dashed.length > 0
 	const definition = defineChart({
@@ -362,7 +362,7 @@ const latencyChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartVal
 			y: gapValueOf(entry.key),
 			stroke: entry.color,
 			strokeWidth: STROKE_WIDTH,
-			...(dash ? { strokeDasharray: partialDash } : {}),
+			...(dash ? { strokeDasharray: partialDash } : undefined),
 		})
 	const runs = Arr.map(series, (entry) => ({ entry, ...seriesRuns(plotRows, gapValueOf(entry.key), at) }))
 	// The in-flight boundary comes from the whole window: a run's own readings can sit buckets apart,
@@ -461,7 +461,7 @@ const apdexChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue
 			y: value,
 			stroke: color,
 			strokeWidth: STROKE_WIDTH,
-			...(partial ? { strokeDasharray: partialDash } : {}),
+			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
 	const hasDashed = dashed.length > 0
 	const definition = defineChart({

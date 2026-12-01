@@ -110,7 +110,12 @@ export const hstack = <M>(
 	options: StackOptions<M>,
 	children: ReadonlyArray<Html | string>,
 ): Html =>
-	element(h, options.as ?? "div", [h.Class(stackClass("row", options)), ...(options.attributes ?? [])], children)
+	element(
+		h,
+		options.as ?? "div",
+		[h.Class(stackClass("row", options)), ...(options.attributes ?? [])],
+		children,
+	)
 
 /** A flex column. */
 export const vstack = <M>(
@@ -118,4 +123,9 @@ export const vstack = <M>(
 	options: StackOptions<M>,
 	children: ReadonlyArray<Html | string>,
 ): Html =>
-	element(h, options.as ?? "div", [h.Class(stackClass("col", options)), ...(options.attributes ?? [])], children)
+	element(
+		h,
+		options.as ?? "div",
+		[h.Class(stackClass("col", options)), ...(options.attributes ?? [])],
+		children,
+	)

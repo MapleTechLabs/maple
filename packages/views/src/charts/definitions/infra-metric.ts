@@ -104,7 +104,7 @@ const tickFormatter = (unit: InfraMetricSpec["unit"], domain: readonly [number, 
 const tickValues = (unit: InfraMetricSpec["unit"], domain: readonly [number, number]) =>
 	unit === "milliseconds" || unit === "percent"
 		? { values: axisTickValues(domain, Y_TICK_COUNT, { max: Y_TICK_COUNT }) }
-		: {}
+		: undefined
 
 /** Cores and load axes read "0.5, 1, 2"; the zero tick reads "0" on every unit. */
 const valueTickFormatter =

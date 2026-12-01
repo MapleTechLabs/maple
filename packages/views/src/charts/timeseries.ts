@@ -142,7 +142,7 @@ export const axisContextOf = (
 	rangeMs: inferRangeMs(rows),
 	bucketSeconds: inferBucketSeconds(rows),
 	domainMs: rowsDomainMs(rows),
-	...(timeZone === undefined ? {} : { timeZone }),
+	...(timeZone === undefined ? undefined : { timeZone }),
 })
 
 export const bucketSecondsOf = (rows: ReadonlyArray<TimeseriesRow>) => inferBucketSeconds(rows)
@@ -214,7 +214,7 @@ export const timeseriesYAxis = (options: YAxisOptions) => {
 				ticks: {
 					size: 0,
 					padding: 6,
-					...(tickValues === undefined ? {} : { values: tickValues }),
+					...(tickValues === undefined ? undefined : { values: tickValues }),
 					format: zeroTick(
 						options.format ?? axisTickFormatter(options.unit, domain, NICE_TICK_COUNT),
 						options.zeroLabel,

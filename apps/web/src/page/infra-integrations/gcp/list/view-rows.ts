@@ -22,7 +22,11 @@ import { Array as Arr, String as Str } from "effect"
 
 export type H = HtmlBuilder<Message>
 
-export type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
+export type TimeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 export type RowsContext = Readonly<{
 	timeSearch: TimeSearch

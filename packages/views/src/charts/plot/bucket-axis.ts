@@ -50,7 +50,7 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
 		rangeMs: domainMs ? domainMs[1] - domainMs[0] : 0,
 		bucketSeconds: stepMs === undefined ? undefined : stepMs / 1000,
 		domainMs,
-		...(timeZone === undefined ? {} : { timeZone }),
+		...(timeZone === undefined ? undefined : { timeZone }),
 	})
 	const axis = timeseriesXAxis(context)
 

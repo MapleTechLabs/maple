@@ -51,7 +51,7 @@ export const buildHeatmap = (spec: HeatmapSpec): BuiltChart<Slot, string, string
 	return {
 		definition: defineChart({
 			marks: [holes, cells],
-			...(spec.margin === null ? {} : { margin: spec.margin }),
+			...(spec.margin === null ? undefined : { margin: spec.margin }),
 			scales: {
 				x: {
 					scale: scaleBand<string>([...spec.xDomain], [0, 1]).paddingInner(spec.paddingInnerX),

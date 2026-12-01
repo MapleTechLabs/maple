@@ -208,7 +208,11 @@ export const metricView = Submodel.defineView<Model, Message, MetricChartInputs>
 		unit: asChartUnit(inputs.unit),
 		gradientPrefix: `infra-${inputs.chartId}`,
 	})
-	return chartBody(h, model, { ...rest, spec, ...(header === undefined ? {} : { header: header(h, info) }) })
+	return chartBody(h, model, {
+		...rest,
+		spec,
+		...(header === undefined ? undefined : { header: header(h, info) }),
+	})
 })
 
 type SeriesHeader = (h: HtmlBuilder<Message>, info: InfraSeriesInfo) => Html

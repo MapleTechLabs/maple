@@ -44,7 +44,11 @@ import { Array as Arr, String as Str } from "effect"
 import { typography } from "@maple/views/ui/typography"
 
 type H = HtmlBuilder<Message>
-type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
+type TimeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 // Product display names, cased as the breadcrumb, rail and list tables write them.
 const SERVICE_KIND = {
