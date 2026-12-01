@@ -74,9 +74,9 @@ const SPANMETRICS_CALLS_CANDIDATES = ["span.metrics.calls", "calls"] as const
  * on a chart's first-paint critical path.
  */
 function querySpanMetricsCalls(params: {
-	service?: string
-	start_time?: string
-	end_time?: string
+	service?: string | undefined
+	start_time?: string | undefined
+	end_time?: string | undefined
 	bucket_seconds: number
 }) {
 	return Effect.gen(function* () {
@@ -615,18 +615,18 @@ const GetCustomChartServiceDetailInputSchema = Schema.Struct({
 type GetCustomChartServiceDetailInput = (typeof GetCustomChartServiceDetailInputSchema)["Encoded"]
 
 export function makeAllMetricsTimeseriesRequest(opts: {
-	startTime?: string
-	endTime?: string
+	startTime?: string | undefined
+	endTime?: string | undefined
 	bucketSeconds: number
-	serviceName?: ServiceName
-	rootSpansOnly?: boolean
-	environments?: ReadonlyArray<DeploymentEnvironment>
-	namespaces?: ReadonlyArray<ServiceNamespace>
-	commitShas?: ReadonlyArray<CommitSha>
-	excludedEnvironments?: ReadonlyArray<DeploymentEnvironment>
-	excludedNamespaces?: ReadonlyArray<ServiceNamespace>
-	excludedCommitShas?: ReadonlyArray<CommitSha>
-	groupBy?: Extract<QuerySpec, { kind: "timeseries"; source: "traces" }>["groupBy"]
+	serviceName?: ServiceName | undefined
+	rootSpansOnly?: boolean | undefined
+	environments?: ReadonlyArray<DeploymentEnvironment> | undefined
+	namespaces?: ReadonlyArray<ServiceNamespace> | undefined
+	commitShas?: ReadonlyArray<CommitSha> | undefined
+	excludedEnvironments?: ReadonlyArray<DeploymentEnvironment> | undefined
+	excludedNamespaces?: ReadonlyArray<ServiceNamespace> | undefined
+	excludedCommitShas?: ReadonlyArray<CommitSha> | undefined
+	groupBy?: Extract<QuerySpec, { kind: "timeseries"; source: "traces" }>["groupBy"] | undefined
 }) {
 	return new QueryEngineExecuteRequest({
 		startTime: opts.startTime ?? "2020-01-01 00:00:00",

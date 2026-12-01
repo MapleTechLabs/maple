@@ -52,9 +52,9 @@ type StripRow = { readonly bucket: string; readonly attributeValue: string; read
 /** The figure beside a strip: a window total, a percentile, or the latest reading. */
 export interface GcpStripSummary {
 	readonly value: string
-	readonly caption?: string
+	readonly caption?: string | undefined
 	/** Failures counted: drawn in the error colour. */
-	readonly alert?: boolean
+	readonly alert?: boolean | undefined
 }
 
 export interface GcpStrip {
@@ -64,8 +64,8 @@ export interface GcpStrip {
 	readonly unit: ChartUnit
 	readonly rows: ReadonlyArray<StripRow>
 	/** Draws the 80% rule: for a share of a limit or of capacity. */
-	readonly threshold?: boolean
-	readonly colors?: Readonly<Record<string, string>>
+	readonly threshold?: boolean | undefined
+	readonly colors?: Readonly<Record<string, string>> | undefined
 	readonly summary: GcpStripSummary
 }
 
@@ -530,7 +530,7 @@ export interface GcpRailFact {
 	readonly label: string
 	readonly value: string
 	/** How a share reads: good, nearing a limit, at it. Absent for a value that is no share. */
-	readonly tone?: UtilizationLevel
+	readonly tone?: UtilizationLevel | undefined
 }
 
 /** A share of a limit: fine below 60%, a warning from 60%, critical from 90%. */
@@ -547,7 +547,9 @@ function latest(points: ReadonlyArray<GcpBucketPoint>, bucketSeconds: number, me
 }
 
 const facts = (
-	entries: ReadonlyArray<readonly [label: string, value: string | undefined, tone?: UtilizationLevel]>,
+	entries: ReadonlyArray<
+		readonly [label: string, value: string | undefined, tone?: UtilizationLevel | undefined]
+	>,
 ) =>
 	Arr.flatMap(entries, ([label, value, tone]): ReadonlyArray<GcpRailFact> =>
 		value === undefined ? [] : [{ label, value, tone }],

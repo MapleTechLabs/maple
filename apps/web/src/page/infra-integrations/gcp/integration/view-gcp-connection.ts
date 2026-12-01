@@ -55,8 +55,8 @@ interface Issue {
 	readonly key: string
 	readonly tone: "crit" | "warn" | "info"
 	readonly title: string
-	readonly body?: Children
-	readonly action?: Html
+	readonly body?: Children | undefined
+	readonly action?: Html | undefined
 }
 
 const runScript = (h: H, connector: V2GcpConnector, label: string): Html =>

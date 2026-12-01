@@ -1,7 +1,7 @@
 import { RoleRef } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Option, Result, Schema, String as Str } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { failureMessage, settleTo } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as Menu from "@maple/views/ui/menu"
@@ -82,10 +82,14 @@ const liftDelete = (model: Model, step: ReturnType<typeof Dialog.update>): Retur
 	),
 })
 
-const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>): Return => ({
-	model: { ...model, create: step.model },
-	commands: Command.mapMessages(step.commands ?? [], (message) => Message.GotCreateMessage({ message })),
-	outMessage:
+const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, create: step.model },
+			commands: Command.mapMessages(step.commands ?? [], (message) =>
+				Message.GotCreateMessage({ message }),
+			),
+		},
 		step.outMessage === undefined
 			? undefined
 			: PageOutMessage.RequestedNavigation({
@@ -93,7 +97,7 @@ const liftCreate = (model: Model, step: ReturnType<typeof CreateDialog.update>):
 					isReplace: false,
 					toast: { type: "success", title: `${step.outMessage.name} created`, description: "" },
 				}),
-})
+	)
 
 const openDelete = (model: Model, role: RoleEntry): Return => {
 	if (role.ref._tag !== "Custom") return { model }

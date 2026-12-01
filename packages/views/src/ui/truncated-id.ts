@@ -22,7 +22,12 @@ export const truncatedId = <M>(h: HtmlBuilder<M>, options: TruncatedIdOptions<M>
 	const copy = options.copy
 	const text = h.span(
 		[h.Class(cn(truncatedIdStyles, copy === undefined && options.className)), h.Title(options.value)],
-		[shortId(options.value, kind, { length: options.length, ellipsis: options.ellipsis })],
+		[
+			shortId(options.value, kind, {
+				...(options.length === undefined ? undefined : { length: options.length }),
+				...(options.ellipsis === undefined ? undefined : { ellipsis: options.ellipsis }),
+			}),
+		],
 	)
 	if (copy === undefined) return text
 	return h.span(

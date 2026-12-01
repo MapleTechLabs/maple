@@ -42,11 +42,11 @@ export const toolTableHead = <M>(
 export type ThOptions<M> = Readonly<{
 	label: string
 	width: string
-	align?: "left" | "right"
-	sortKey?: string
-	sort?: SortState
-	onSort?: (key: string) => M
-	hidden?: string
+	align?: "left" | "right" | undefined
+	sortKey?: string | undefined
+	sort?: SortState | undefined
+	onSort?: ((key: string) => M) | undefined
+	hidden?: string | undefined
 }>
 
 /** A column head, sortable when it has a key. */

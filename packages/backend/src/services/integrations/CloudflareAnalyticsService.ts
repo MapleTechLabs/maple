@@ -2824,7 +2824,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 																failure.message,
 																now,
 																{
-																	disable: failure.disable,
+																	disable: failure.disable === true,
 																},
 															)
 															for (const row of rows)
@@ -2835,7 +2835,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 																failure.message,
 																now,
 																{
-																	disable: failure.disable,
+																	disable: failure.disable === true,
 																},
 															)
 														}

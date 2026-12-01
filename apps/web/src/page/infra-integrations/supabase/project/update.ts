@@ -1,6 +1,6 @@
 import { chartEnvHandlers } from "@maple/views/charts/chart-env"
 import type { RequestMode } from "@maple/views/data/keyed"
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
@@ -259,11 +259,13 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(picker) => Message.GotTimePickerMessage({ message: picker }),
 				(preset) => searchHref(model, withPreset(model.search, preset)),
 			)
-			return {
-				model: { ...model, timePicker: step.timePicker },
-				commands: step.commands,
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, timePicker: step.timePicker },
+					commands: step.commands,
+				},
+				step.outMessage,
+			)
 		},
 		GotChartMessage: ({ chartId, message: inner }) => {
 			const next = Chart.update(model.charts[chartId] ?? Chart.init(), inner)

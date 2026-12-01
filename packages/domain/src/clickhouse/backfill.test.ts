@@ -1,3 +1,4 @@
+import { Struct } from "effect"
 import { describe, expect, it } from "vitest"
 import { type BackfillSpec, compileBackfillChunk, isBackfill, renderBackfillFull } from "./backfill"
 
@@ -31,7 +32,7 @@ describe("renderBackfillFull", () => {
 	})
 
 	it("omits WHERE when the spec has no filter", () => {
-		const sql = renderBackfillFull({ ...spec, where: undefined }, "maple")
+		const sql = renderBackfillFull(Struct.omit(spec, ["where"]), "maple")
 		expect(sql).not.toContain("WHERE")
 	})
 })
@@ -47,7 +48,7 @@ describe("compileBackfillChunk", () => {
 	})
 
 	it("emits only the time predicate when there is no base filter", () => {
-		const sql = compileBackfillChunk({ ...spec, where: undefined }, "maple", "a", "b")
+		const sql = compileBackfillChunk(Struct.omit(spec, ["where"]), "maple", "a", "b")
 		expect(sql).toContain("WHERE Timestamp >= toDateTime('a') AND Timestamp < toDateTime('b')")
 		expect(sql).not.toContain("()")
 	})

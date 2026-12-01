@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { VcsQueueError, type VcsSyncJob } from "@maple/domain/http"
 import {
 	type QueueProducer,
@@ -73,7 +74,7 @@ const assertChunksValid = (chunks: ReadonlyArray<ReadonlyArray<CapturedMessage>>
 	}
 }
 
-const installSyncJob = (i: number): VcsSyncJob => ({
+const installSyncJob = (i: number): Extract<VcsSyncJob, { readonly kind: "installation-sync" }> => ({
 	kind: "installation-sync",
 	provider: "github",
 	externalInstallationId: String(i),
@@ -208,7 +209,7 @@ describe("VcsSyncQueue.sendBatch chunking", () => {
 			const queue = yield* VcsSyncQueue
 			yield* queue.sendBatch(jobs)
 			// Sanity: a single job is under the byte cap (so the split is genuine).
-			assert.ok(bodyBytes(chunks.flat()[0]) < QUEUE_BATCH_MAX_BYTES)
+			assert.ok(bodyBytes(nth(chunks.flat(), 0)) < QUEUE_BATCH_MAX_BYTES)
 			assertChunksValid(chunks)
 			assert.deepStrictEqual(chunkSizes(chunks), [2, 2, 1])
 		}).pipe(provideQueue(layer))
@@ -225,7 +226,7 @@ describe("VcsSyncQueue.sendBatch chunking", () => {
 			yield* queue.sendBatch(jobs)
 			assertChunksValid(chunks)
 			assert.ok(
-				Arr.some(chunks, (c) => c.length === 1 && bodyBytes(c[0]) > QUEUE_BATCH_MAX_BYTES),
+				Arr.some(chunks, (c) => c.length === 1 && bodyBytes(nth(c, 0)) > QUEUE_BATCH_MAX_BYTES),
 				"oversized message is sent in a chunk of its own",
 			)
 			// All three jobs survive across the chunks (nothing silently dropped).

@@ -35,9 +35,11 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { defined } from "../../testing/defined"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_ai_trace_index_e2e")
-const ORG_ID = "org_ai_trace_index_e2e"
+const ORG_ID = OrgId.make("org_ai_trace_index_e2e")
 
 // Anchored to now, not a calendar date: `traces` and `ai_trace_index` both
 // carry a 30-day TTL enforced at insert, and a hardcoded date would one day
@@ -64,7 +66,7 @@ const chTimestamp = (epochMs: number): string => `${chDateTime(epochMs)}000000`
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`
 
-const FOREIGN_ORG_ID = "org_ai_trace_index_e2e_other"
+const FOREIGN_ORG_ID = OrgId.make("org_ai_trace_index_e2e_other")
 
 const SESSION_ID = `${ORG_ID}:inv-e2e-1`
 const AGENT_TRACE = "aitraceindexe2e000000000000000001"
@@ -378,7 +380,7 @@ const FOREIGN_SPAN: SeedSpan = {
 // it: an `Ok` span naming `error.type`, no status message, and the error only in
 // the call's result, as JSON. They differ by nothing but an array index, which
 // is one mistake — one fingerprint.
-const TOOL_FAILURE_ORG_ID = "org_ai_trace_index_e2e_tool_failures"
+const TOOL_FAILURE_ORG_ID = OrgId.make("org_ai_trace_index_e2e_tool_failures")
 const TOOL_FAILURE_TRACE = "aitraceindexe2e000000000000000008"
 
 const missingKeyResult = (index: number): string =>
@@ -464,7 +466,7 @@ const TOOL_FAILURE_ORG_SPANS: ReadonlyArray<SeedSpan> = [
 //
 // And a gateway request that failed at every provider: the generation and its
 // provider attempt are both model spans with no usage, one call.
-const NETTING_ORG_ID = "org_ai_trace_index_e2e_netting"
+const NETTING_ORG_ID = OrgId.make("org_ai_trace_index_e2e_netting")
 const NETTING_SESSION_ID = `${NETTING_ORG_ID}:strands-reused`
 const FAILED_GATEWAY_TRACE = "aitraceindexe2e000000000000000010"
 
@@ -572,7 +574,7 @@ const NETTING_ORG_SPANS: ReadonlyArray<SeedSpan> = [
 // and claims up in tables as long as the trace, and a lookup that copied the
 // table per reporter put a trace this size past the list read's memory
 // ceiling in production.
-const WIDE_ORG_ID = "org_ai_trace_index_e2e_wide"
+const WIDE_ORG_ID = OrgId.make("org_ai_trace_index_e2e_wide")
 const WIDE_TRACE = "aitraceindexe2e000000000000000030"
 const WIDE_TRACE_CALLS = 1_500
 const WIDE_ORG_SPANS: ReadonlyArray<SeedSpan> = [
@@ -611,7 +613,7 @@ const WIDE_ORG_SPANS: ReadonlyArray<SeedSpan> = [
 // stamps them: a sessionless plumbing span (a Spring AI advisor) that is no
 // session, a LangSmith OTel `chain` over LangGraph's `tools` node beside the
 // real tool calls, and a tool server's lone tool call.
-const SESSION_RULE_ORG_ID = "org_ai_trace_index_e2e_session_rule"
+const SESSION_RULE_ORG_ID = OrgId.make("org_ai_trace_index_e2e_session_rule")
 const PLUMBING_TRACE = "aitraceindexe2e000000000000000030"
 const LANGGRAPH_TRACE = "aitraceindexe2e000000000000000031"
 /** A tool server's own trace: one tool call, no session id, model or agent. */
@@ -1029,8 +1031,8 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 			await Promise.all(Arr.map(slices, (slice) => readDetails(slice))),
 		)
 		const whole = await readDetails({
-			spansStart: slices[0].spansStart,
-			spansEnd: slices[slices.length - 1].spansEnd,
+			spansStart: defined(slices[0]).spansStart,
+			spansEnd: defined(slices.at(-1)).spansEnd,
 		})
 		const sorted = (list: ReadonlyArray<Integrations.AiSessionDetailsOutput>) =>
 			Arr.map(
@@ -1080,6 +1082,8 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 
 	it("measures each session off the index the way the detail page does", async () => {
 		const [sessionless, session] = await rankPage()
+		assert.isDefined(sessionless)
+		assert.isDefined(session)
 
 		// The gateway's model call: a legacy-scope `doGenerate` with no
 		// operation name.
@@ -1225,10 +1229,12 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 					}),
 					{
 						orgId,
-						fanOutStart: Arr.map(ranked, (row) => row.agentStart).sort()[0],
-						fanOutEnd: Arr.map(ranked, (row) => row.agentEnd)
-							.sort()
-							.at(-1)!,
+						fanOutStart: defined(Arr.map(ranked, (row) => row.agentStart).sort()[0]),
+						fanOutEnd: defined(
+							Arr.map(ranked, (row) => row.agentEnd)
+								.sort()
+								.at(-1),
+						),
 						endTime: window.endTime,
 					},
 				)
@@ -1298,9 +1304,10 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 			const row = Arr.findFirst(rows, (candidate) => candidate.measure === measure)
 			return Option.isNone(row)
 				? undefined
-				: Arr.map(Rec.toEntries(row.value.buckets), ([floor, count]) => [Number(floor), count]).sort(
-						([a], [b]) => a - b,
-					)
+				: Arr.map(
+						Rec.toEntries(row.value.buckets),
+						([floor, count]) => [Number(floor), count] as const,
+					).sort(([a], [b]) => a - b)
 		}
 
 		// The page's figures (see "measures each session off the index"), bucketed:

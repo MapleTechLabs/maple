@@ -1,5 +1,5 @@
 import { encodeJson, requestKey } from "@maple/views/data/request-key"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { Option, Schema, Array as Arr } from "effect"
 import * as Keyed from "@maple/views/data/keyed"
@@ -80,11 +80,14 @@ const liftDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Retur
 	commands: Command.mapMessages(step.commands ?? [], (message) => Message.GotDialogMessage({ message })),
 })
 
-const merge = (first: Return, second: Return): Return => ({
-	model: second.model,
-	commands: [...(first.commands ?? []), ...(second.commands ?? [])],
-	outMessage: second.outMessage ?? first.outMessage,
-})
+const merge = (first: Return, second: Return): Return =>
+	Update.withOutMessage(
+		{
+			model: second.model,
+			commands: [...(first.commands ?? []), ...(second.commands ?? [])],
+		},
+		second.outMessage ?? first.outMessage,
+	)
 
 /**
  * Opens on the row the URL names once the Errors table holds it (a stale `?error=` issues no read),

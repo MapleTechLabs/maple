@@ -29,7 +29,6 @@ import {
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, OrgId } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
 import {
 	baselineWarehouseCapabilities,
 	formatWarehouseDateTime,
@@ -44,11 +43,11 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
 import {
+	type AlertServices,
 	tracesRow,
 	makeWarehouseStub,
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -60,14 +59,16 @@ import {
 	createErrorRateRule,
 	okFetch,
 	alertServices,
+	emptyWarehouseRows,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries, decodeIngestedRow, stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 
 afterEach(() => cleanupTestDbs(trackedDbs))
 
 describe("AlertsService evaluation cadence", () => {
-	const createCadenceRule = (alerts: AlertsServiceApi, orgId: OrgId, windowMinutes: number) =>
+	const createCadenceRule = (alerts: AlertServices, orgId: OrgId, windowMinutes: number) =>
 		createWebhookDestination(alerts, orgId, asUserId("user_cadence")).pipe(
 			Effect.flatMap((destination) =>
 				alerts.createRule(
@@ -89,7 +90,7 @@ describe("AlertsService evaluation cadence", () => {
 		)
 
 	// Runs `count` ticks a minute apart and returns each tick's evaluated count.
-	const tickEveryMinute = (alerts: AlertsServiceApi, count: number) =>
+	const tickEveryMinute = (alerts: AlertServices, count: number) =>
 		Effect.forEach(Arr.range(1, count), () =>
 			alerts.runSchedulerTick().pipe(
 				Effect.map((tick) => tick.evaluatedCount),
@@ -115,8 +116,10 @@ describe("AlertsService evaluation cadence", () => {
 			assert.strictEqual(longTicks[0], 0)
 			const settled = longTicks.slice(1)
 			assert.isAtLeast(settled.length, 3)
-			Arr.forEach(settled.slice(1), (tick, i) => assert.strictEqual(tick - settled[i], 3))
-			assert.isAtMost(settled[0], 3)
+			Arr.forEach(Arr.zip(settled, settled.slice(1)), ([previous, tick]) =>
+				assert.strictEqual(tick - previous, 3),
+			)
+			assert.isAtMost(Option.getOrThrow(Arr.head(settled)), 3)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}), { fetch: okFetch })))
 	})
 
@@ -184,7 +187,7 @@ describe("AlertsService check intervals", () => {
 	}
 
 	const createIntervalRule = (
-		alerts: AlertsServiceApi,
+		alerts: AlertServices,
 		orgId: OrgId,
 		rule: {
 			readonly signalType: "raw_query" | "error_rate"
@@ -272,9 +275,11 @@ describe("AlertsService check intervals", () => {
 			// Right away (never claimed), then on its phase minute every ten.
 			assert.strictEqual(ran[0], 0)
 			const settled = ran.slice(1)
-			assert.isAtMost(settled[0], 10)
+			assert.isAtMost(Option.getOrThrow(Arr.head(settled)), 10)
 			assert.isAtLeast(settled.length, 2)
-			Arr.forEach(settled.slice(1), (tick, i) => assert.strictEqual(tick - settled[i], 10))
+			Arr.forEach(Arr.zip(settled, settled.slice(1)), ([previous, tick]) =>
+				assert.strictEqual(tick - previous, 10),
+			)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}), { fetch: okFetch })))
 	})
 
@@ -288,7 +293,7 @@ describe("AlertsService check intervals", () => {
 				Effect.andThen(Effect.sleep(Duration.seconds(26)), stub.rawSqlQuery(...args)),
 		} satisfies WarehouseQueryServiceApi
 		// A tick under the test clock, which moves a second at a time while the tick sleeps.
-		const tickWithClock = (alerts: AlertsServiceApi) =>
+		const tickWithClock = (alerts: AlertServices) =>
 			Effect.gen(function* () {
 				const tick = yield* Effect.forkChild(alerts.runSchedulerTick("long_query"))
 				yield* Effect.forEach(Arr.range(1, 90), () => TestClock.adjust(Duration.seconds(1)), {
@@ -341,11 +346,15 @@ describe("AlertsService check intervals", () => {
 	})
 
 	// A raw SQL warehouse whose queries run 6s and time out while `failing` holds.
-	const timingOutWarehouse = (state: {
+	interface TimingOutState {
 		failing: boolean
 		readonly limits: Array<number | undefined>
-		readonly checkDurations: Array<unknown>
-	}) => {
+		readonly checkDurations: Array<number>
+	}
+	const decodeCheckDuration = Schema.decodeUnknownSync(
+		Schema.Struct({ EvaluationDurationMs: Schema.Number }),
+	)
+	const timingOutWarehouse = (state: TimingOutState) => {
 		const stub = makeWarehouseStub({ rawQueryRows: [{ value: 1, samples: 1 }] })
 		return {
 			...stub,
@@ -363,14 +372,16 @@ describe("AlertsService check intervals", () => {
 			ingest: (_tenant, datasource, rows) =>
 				Effect.sync(() => {
 					if (datasource === "alert_checks") {
-						state.checkDurations.push(...Arr.map(rows, (row) => row.EvaluationDurationMs))
+						state.checkDurations.push(
+							...Arr.map(rows, (row) => decodeCheckDuration(row).EvaluationDurationMs),
+						)
 					}
 				}),
 		} satisfies WarehouseQueryServiceApi
 	}
 
 	// Both lanes, once a minute.
-	const tickBothLanes = (alerts: AlertsServiceApi, minutes: number) =>
+	const tickBothLanes = (alerts: AlertServices, minutes: number) =>
 		Effect.forEach(
 			Arr.range(1, minutes),
 			() =>
@@ -385,11 +396,7 @@ describe("AlertsService check intervals", () => {
 
 	it.effect("slows a rule whose query keeps timing out, a step at a time, up to its window", () => {
 		const testDb = createTestDb(trackedDbs)
-		const state = {
-			failing: true,
-			limits: [] as Array<number | undefined>,
-			checkDurations: [] as Array<unknown>,
-		}
+		const state: TimingOutState = { failing: true, limits: [], checkDurations: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
@@ -420,11 +427,7 @@ describe("AlertsService check intervals", () => {
 
 	it.effect("does not slow a rule whose timeouts a clean check interrupts", () => {
 		const testDb = createTestDb(trackedDbs)
-		const state = {
-			failing: true,
-			limits: [] as Array<number | undefined>,
-			checkDurations: [] as Array<unknown>,
-		}
+		const state: TimingOutState = { failing: true, limits: [], checkDurations: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
@@ -449,11 +452,7 @@ describe("AlertsService check intervals", () => {
 
 	it.effect("gives a slowed rule its own interval back when it is edited", () => {
 		const testDb = createTestDb(trackedDbs)
-		const state = {
-			failing: true,
-			limits: [] as Array<number | undefined>,
-			checkDurations: [] as Array<unknown>,
-		}
+		const state: TimingOutState = { failing: true, limits: [], checkDurations: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
@@ -510,16 +509,7 @@ describe("AlertsService scheduler pool", () => {
 				Effect.flatMap((delay) => (delay === "stuck" ? Effect.never : Effect.sleep(delay))),
 				Effect.andThen(effect),
 			)
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (tenant, ...rest) => delayed(tenant.orgId, base.sqlQuery(tenant, ...rest)),
-			rawSqlQuery: (tenant, ...rest) => delayed(tenant.orgId, base.rawSqlQuery(tenant, ...rest)),
-			compiledQuery: (tenant, ...rest) => delayed(tenant.orgId, base.compiledQuery(tenant, ...rest)),
-			compiledQueryWithCapabilities: (tenant, ...rest) =>
-				delayed(tenant.orgId, base.compiledQueryWithCapabilities(tenant, ...rest)),
-			compiledQueryFirst: (tenant, ...rest) =>
-				delayed(tenant.orgId, base.compiledQueryFirst(tenant, ...rest)),
-		}
+		const stub = aroundWarehouseQueries(base, ({ tenant }, effect) => delayed(tenant.orgId, effect))
 		return { stub, queried: Ref.get(queried) }
 	}
 
@@ -527,7 +517,7 @@ describe("AlertsService scheduler pool", () => {
 
 	// Created in index order with distinct updatedAt, which is the scheduler's order
 	// for rules it has never claimed.
-	const createPoolRules = (alerts: AlertsServiceApi) =>
+	const createPoolRules = (alerts: AlertServices) =>
 		Effect.forEach(
 			Arr.range(0, RULE_COUNT - 1),
 			(index) =>
@@ -554,7 +544,7 @@ describe("AlertsService scheduler pool", () => {
 			{ discard: true },
 		)
 
-	const timedTick = (alerts: AlertsServiceApi) =>
+	const timedTick = (alerts: AlertServices) =>
 		Effect.gen(function* () {
 			const startedAt = yield* Clock.currentTimeMillis
 			yield* alerts.runSchedulerTick()
@@ -736,7 +726,7 @@ describe("AlertsService scheduler pool", () => {
 				assert.isAtLeast(offset, index * slotMs)
 				assert.isBelow(offset - (firstStart - startedAt), index * slotMs + 500)
 			})
-			const stuckRule = (yield* alerts.listRules(orgAt(0))).rules[0]
+			const stuckRule = Option.getOrThrow(Arr.head((yield* alerts.listRules(orgAt(0))).rules))
 			assert.include(stuckRule.lastEvaluationError ?? "", "exceeded")
 		}).pipe(
 			Effect.provide(
@@ -765,15 +755,7 @@ describe("AlertsService scheduler pool", () => {
 				() => effect,
 				() => Ref.update(inFlight, (n) => n - 1),
 			)
-		const stub: WarehouseQueryServiceApi = {
-			...base.stub,
-			sqlQuery: (...args) => tracked(base.stub.sqlQuery(...args)),
-			rawSqlQuery: (...args) => tracked(base.stub.rawSqlQuery(...args)),
-			compiledQuery: (...args) => tracked(base.stub.compiledQuery(...args)),
-			compiledQueryWithCapabilities: (...args) =>
-				tracked(base.stub.compiledQueryWithCapabilities(...args)),
-			compiledQueryFirst: (...args) => tracked(base.stub.compiledQueryFirst(...args)),
-		}
+		const stub = aroundWarehouseQueries(base.stub, (_call, effect) => tracked(effect))
 		const runTick = (spread: number) =>
 			Effect.gen(function* () {
 				yield* Ref.set(peak, 0)
@@ -835,8 +817,13 @@ describe("AlertsService scheduler pool", () => {
 				Schema.Struct({ WindowStart: Schema.String, WindowEnd: Schema.String }),
 			)
 			const checkWindows = Ref.makeUnsafe<ReadonlyArray<string>>([])
+			const recorded = aroundWarehouseQueries(base.stub, (call, effect) =>
+				call.method === "compiledQuery" || call.method === "compiledQueryWithCapabilities"
+					? recordWindowEnd(call.tenant.orgId, call.sql()).pipe(Effect.andThen(effect))
+					: effect,
+			)
 			const stub: WarehouseQueryServiceApi = {
-				...base.stub,
+				...recorded,
 				ingest: (_tenant, datasource, rows) =>
 					datasource === "alert_checks"
 						? Ref.update(checkWindows, (windows) => [
@@ -847,15 +834,6 @@ describe("AlertsService scheduler pool", () => {
 								}),
 							])
 						: Effect.void,
-				compiledQuery: (tenant, compiled, ...rest) =>
-					recordWindowEnd(tenant.orgId, compiledQueryOf(compiled).sql).pipe(
-						Effect.andThen(base.stub.compiledQuery(tenant, compiled, ...rest)),
-					),
-				compiledQueryWithCapabilities: (tenant, compile, ...rest) =>
-					recordWindowEnd(
-						tenant.orgId,
-						Effect.runSync(compile(baselineWarehouseCapabilities())).sql,
-					).pipe(Effect.andThen(base.stub.compiledQueryWithCapabilities(tenant, compile, ...rest))),
 			}
 			return Effect.gen(function* () {
 				const alerts = yield* alertServices
@@ -925,7 +903,7 @@ describe("AlertsService scheduler pool", () => {
 			assert.isBelow(wallMs, tickBudgetMs + 2_500)
 			assert.isBelow(HashSet.size(yield* queried), RULE_COUNT)
 			assert.strictEqual(firstTick.evaluatedCount, HashSet.size(yield* queried))
-			const stuckRule = (yield* alerts.listRules(orgAt(0))).rules[0]
+			const stuckRule = Option.getOrThrow(Arr.head((yield* alerts.listRules(orgAt(0))).rules))
 			assert.include(stuckRule.lastEvaluationError ?? "", "deadline")
 
 			// Each tick a minute later, past every claim's TTL. Five more ticks leave
@@ -971,16 +949,11 @@ describe("AlertsService claim fence", () => {
 			const evaluationRows = () => runHook(onEvaluation).pipe(Effect.andThen(Ref.get(rows)))
 			const stub: WarehouseQueryServiceApi = {
 				...base,
-				compiledQuery: (_tenant, compiled, options) =>
+				compiledQuery: stubCompiledQuery((options) =>
 					options?.context === "alertChartSeries"
-						? runHook(onChartSeries).pipe(
-								Effect.andThen(compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie)),
-							)
-						: evaluationRows().pipe(
-								Effect.flatMap((r) =>
-									compiledQueryOf(compiled).decodeRows(r).pipe(Effect.orDie),
-								),
-							),
+						? runHook(onChartSeries).pipe(Effect.as(emptyWarehouseRows))
+						: evaluationRows(),
+				),
 				compiledQueryWithCapabilities: (_tenant, compile) =>
 					evaluationRows().pipe(
 						Effect.flatMap((r) =>
@@ -1337,14 +1310,14 @@ describe("AlertsService post-evaluation writes", () => {
 			),
 		)
 		const stub: WarehouseQueryServiceApi = {
-			...base,
-			compiledQuery: (tenant, compiled) =>
-				disableRule.pipe(Effect.andThen(base.compiledQuery(tenant, compiled))),
-			compiledQueryWithCapabilities: (tenant, compile) =>
-				disableRule.pipe(Effect.andThen(base.compiledQueryWithCapabilities(tenant, compile))),
+			...aroundWarehouseQueries(base, (call, effect) =>
+				call.method === "compiledQuery" || call.method === "compiledQueryWithCapabilities"
+					? disableRule.pipe(Effect.andThen(effect))
+					: effect,
+			),
 			ingest: (_tenant, _datasource, rows) =>
 				Effect.sync(() => {
-					ingested.push(...(rows as Array<Record<string, unknown>>))
+					ingested.push(...Arr.map(rows, (row) => decodeIngestedRow(row)))
 				}),
 		}
 
@@ -1542,13 +1515,10 @@ describe("AlertsService investigation starts", () => {
 			Effect.tap(effect, () => Ref.update(shiftMs, (shift) => shift + 60_000))
 		const { turns, createRule, layer } = setupTriageStorm(testDb, 3, {
 			now: Effect.zipWith(Clock.currentTimeMillis, Ref.get(shiftMs), (ms, shift) => ms + shift),
-			stub: (base) => ({
-				...base,
-				compiledQuery: (...args) => advance(base.compiledQuery(...args)),
-				compiledQueryWithCapabilities: (...args) =>
-					advance(base.compiledQueryWithCapabilities(...args)),
-				compiledQueryFirst: (...args) => advance(base.compiledQueryFirst(...args)),
-			}),
+			stub: (base) =>
+				aroundWarehouseQueries(base, (call, effect) =>
+					call.method === "rawSqlQuery" ? effect : advance(effect),
+				),
 		})
 		const { spans, tracer } = makeRecordingTracer()
 

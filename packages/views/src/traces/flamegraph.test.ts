@@ -103,7 +103,9 @@ describe("flamegraph update", () => {
 describe("flamegraph view", () => {
 	const sceneUpdate = (model: Model, message: Message) => {
 		const next = step(model, message)
-		return { model: next.model, commands: next.commands }
+		return next.commands === undefined
+			? { model: next.model }
+			: { model: next.model, commands: next.commands }
 	}
 	const sceneView = (model: Model, h: HtmlBuilder<Message>) =>
 		view(h, model, { input, selectedSpanId: Option.none() }, (message) => message)

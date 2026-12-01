@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { GCP_METRIC_GROUPS, type GcpMetric, type GcpMetricGroup } from "@maple/domain/gcp-metrics"
 import type { GcpTimeSeries } from "./api"
 import {
@@ -77,7 +78,7 @@ describe("mapGcpTimeSeries", () => {
 			["2026-10-08 12:01:00.000", "2026-10-08 12:01:00.000", 0],
 			["2026-10-08 12:02:00.000", "2026-10-08 12:02:00.000", 2.5],
 		])
-		expect(gaugeRows[0].metric_attributes).toEqual({ "gcp.metric.labels.state": "idle" })
+		expect(nth(gaugeRows, 0).metric_attributes).toEqual({ "gcp.metric.labels.state": "idle" })
 	})
 
 	it("keeps the points that end inside (start, end]", () => {
@@ -137,10 +138,11 @@ describe("mapGcpTimeSeries", () => {
 			},
 			points: [{ interval: { endTime: at(2) }, value: { int64Value: "2048" } }],
 		}
-		const [received] = map("compute.googleapis.com/instance/network/received_bytes_count", [
-			series,
-		]).sumRows
-		const [sent] = map("compute.googleapis.com/instance/network/sent_bytes_count", [series]).sumRows
+		const received = nth(
+			map("compute.googleapis.com/instance/network/received_bytes_count", [series]).sumRows,
+			0,
+		)
+		const sent = nth(map("compute.googleapis.com/instance/network/sent_bytes_count", [series]).sumRows, 0)
 		expect(Arr.map([received, sent], (row) => [row.metric_name, row.metric_attributes])).toEqual([
 			["gcp.gce.network.io", { "network.io.direction": "receive" }],
 			["gcp.gce.network.io", { "network.io.direction": "transmit" }],
@@ -184,7 +186,7 @@ describe("mapGcpTimeSeries", () => {
 			const metric = Option.getOrThrow(Arr.findFirst(group.metrics, (one) => one.name === name))
 			return mapGcpTimeSeries({ group, metric, startMs, endMs }, [series])
 		}
-		const [queries] = latencies("gcp.cloud_sql.queries").sumRows
+		const queries = nth(latencies("gcp.cloud_sql.queries").sumRows, 0)
 		expect(queries).toMatchObject({ metric_name: "gcp.cloud_sql.queries", value: 40 })
 		const durations = latencies("gcp.cloud_sql.query.duration").gaugeRows
 		expect(Arr.map(durations, (row) => [row.metric_attributes.quantile, row.value])).toEqual([

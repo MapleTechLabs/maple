@@ -275,10 +275,8 @@ const selectStep = (
 		commands: Command.mapMessages(step.commands ?? [], wrap),
 	}
 	if (step.outMessage === undefined) return lifted
-	return {
-		...lifted,
-		outMessage: navigateFilters(lifted.model, search, onChange(step.outMessage.value)).outMessage,
-	}
+	const outMessage = navigateFilters(lifted.model, search, onChange(step.outMessage.value)).outMessage
+	return outMessage === undefined ? lifted : { ...lifted, outMessage }
 }
 
 const orAny = (value: string) => (value === ANY ? undefined : value)

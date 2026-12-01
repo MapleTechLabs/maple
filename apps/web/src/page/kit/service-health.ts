@@ -174,12 +174,15 @@ export const serviceHealthCauses = (
 	const anomalyCauses = groupCauses(
 		Arr.filter(anomalies, (row) => affectsHealth(row, nowMs)),
 		(row) => serviceKey(row.service_name, row.deployment_env || "unknown"),
-		(row) => ({
-			severity: row.severity,
-			label: ANOMALY_LABEL.get(row.signal_type) ?? "",
-			metric: ANOMALY_METRIC.get(row.signal_type),
-			direction: anomalyDirection(row.signal_type),
-		}),
+		(row) => {
+			const metric = ANOMALY_METRIC.get(row.signal_type)
+			return {
+				severity: row.severity,
+				label: ANOMALY_LABEL.get(row.signal_type) ?? "",
+				...(metric === undefined ? undefined : { metric }),
+				direction: anomalyDirection(row.signal_type),
+			}
+		},
 	)
 	return (serviceName, environment) => [
 		...(alertCauses.get(serviceName) ?? []),

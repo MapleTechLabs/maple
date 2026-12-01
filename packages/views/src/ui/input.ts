@@ -46,15 +46,15 @@ export const inputControlClassName = (size: InputSize, type?: string, controlCla
 export type InputOptions<Message> = Readonly<{
 	/** Base UI's `useId` (`base-ui-_r_N_`), or the field control id. */
 	id: string
-	size?: InputSize
-	type?: string
-	className?: string
-	controlClassName?: string
-	isUnstyled?: boolean
-	isDisabled?: boolean
+	size?: InputSize | undefined
+	type?: string | undefined
+	className?: string | undefined
+	controlClassName?: string | undefined
+	isUnstyled?: boolean | undefined
+	isDisabled?: boolean | undefined
 	/** Set by a surrounding Field; mirrored as data attributes on the input. */
-	fieldState?: FieldState
-	attributes?: ReadonlyArray<Attribute<Message>>
+	fieldState?: FieldState | undefined
+	attributes?: ReadonlyArray<Attribute<Message>> | undefined
 }>
 
 /** The `input-control` span around Base UI's input. */

@@ -25,7 +25,7 @@ export interface TopOperationsOpts {
 	readonly metric: TopOperationsMetric
 	readonly limit?: number
 	/** Only spans of this `deployment.environment`. */
-	readonly environment?: string
+	readonly environment?: string | undefined
 }
 
 export interface TopOperationsOutput {

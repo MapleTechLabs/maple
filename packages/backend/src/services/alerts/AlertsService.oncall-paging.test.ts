@@ -31,13 +31,12 @@ import {
 } from "@maple/primitives"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { OrgMembersService, type OrgMember } from "@maple/backend/services/org/OrgMembersService"
-import { type AlertsServiceApi } from "./AlertsService"
 import { AlertIncidentPagesService } from "./AlertIncidentPagesService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { EscalationChainsService } from "./EscalationChainsService"
 import { OnCallSchedulesService } from "./OnCallSchedulesService"
 import { memberNotificationDedupeKey } from "./alert-escalation-runs"
-import {
+import { type AlertServices,
 	adminGrants,
 	asOrgId,
 	asUserId,
@@ -268,13 +267,13 @@ const makeChat = Effect.map(
 	}),
 )
 
-const tick = (alerts: AlertsServiceApi, minutes = 1) =>
+const tick = (alerts: AlertServices, minutes = 1) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(minutes))
 		yield* alerts.runSchedulerTick()
 	})
 
-const ticks = (alerts: AlertsServiceApi, minutes: number) =>
+const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
 
 interface PageRow {

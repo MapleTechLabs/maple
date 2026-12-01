@@ -14,6 +14,7 @@ import {
 	DateTime,
 	Clock,
 	Option,
+	Predicate,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { migrations } from "@maple/domain/clickhouse"
@@ -116,6 +117,13 @@ const insertSpans = async (database: string, spans: ReadonlyArray<Span>): Promis
 	)
 }
 
+/** The first hash a view holds, failing the test when it holds none. */
+const firstHash = (hashes: ReadonlyArray<string>): string => {
+	const [hash] = hashes
+	assert.isDefined(hash)
+	return hash
+}
+
 const materializedHashes = async (database: string): Promise<ReadonlyArray<string>> =>
 	Arr.filter(
 		Str.split("\n")(
@@ -213,7 +221,7 @@ const makeTickLayer = (database: string) => {
 		Layer.provide(edgeCacheLive),
 		Layer.provide(
 			Layer.succeed(NotificationDispatcher, {
-				dispatch: () => Effect.succeed({ delivered: 0, failed: 0 }),
+				dispatch: () => Effect.succeed({ delivered: 0, failed: 0, destinations: [] }),
 			}),
 		),
 		Layer.provide(errorActorsLive),
@@ -333,10 +341,11 @@ describe.skipIf(!clickhouseE2eEnabled)("errors tick over the v3 fingerprint (Cli
 					Arr.findFirst(migrations, (migration) => migration.version === 30),
 				)
 				assert.isDefined(v2)
-				for (const statement of v2.statements) {
-					assert.isString(statement)
-					yield* Effect.promise(() => clickhouseExec(statement, database))
-				}
+				const v2Statements = Arr.filter(v2.statements, Predicate.isString)
+				assert.lengthOf(v2Statements, v2.statements.length)
+				yield* Effect.forEach(v2Statements, (statement) =>
+					Effect.promise(() => clickhouseExec(statement, database)),
+				)
 				yield* Effect.promise(() =>
 					insertSpans(database, [
 						{
@@ -346,8 +355,7 @@ describe.skipIf(!clickhouseE2eEnabled)("errors tick over the v3 fingerprint (Cli
 						},
 					]),
 				)
-				const [v2Hash] = yield* Effect.promise(() => materializedHashes(database))
-				assert.isString(v2Hash)
+				const v2Hash = firstHash(yield* Effect.promise(() => materializedHashes(database)))
 
 				return yield* Effect.gen(function* () {
 					// Archived by the version sweep while its old hash was still live.
@@ -410,10 +418,8 @@ describe.skipIf(!clickhouseE2eEnabled)("errors tick over the v3 fingerprint (Cli
 						},
 					]),
 				)
-				const [v4Hash] = yield* Effect.promise(() => materializedHashes(database))
-				const [v3Hash] = yield* Effect.promise(() => lineageHashes(database))
-				assert.isString(v4Hash)
-				assert.isString(v3Hash)
+				const v4Hash = firstHash(yield* Effect.promise(() => materializedHashes(database)))
+				const v3Hash = firstHash(yield* Effect.promise(() => lineageHashes(database)))
 				assert.notStrictEqual(v3Hash, v4Hash)
 
 				return yield* Effect.gen(function* () {

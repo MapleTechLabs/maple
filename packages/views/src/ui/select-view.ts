@@ -49,27 +49,27 @@ export type ViewInputs = Readonly<{
 	toView: (parts: ReadonlyArray<Html>) => Html
 	entries: ReadonlyArray<SelectEntry>
 	/** Omit when the trigger is named by its value alone, as a bare `<SelectTrigger>` is. */
-	ariaLabel?: string
+	ariaLabel?: string | undefined
 	/** Inside a Base UI field: the field label (and description) that name the trigger. */
-	labelledBy?: string
-	describedBy?: string
+	labelledBy?: string | undefined
+	describedBy?: string | undefined
 	/** The field shows an error: the trigger reads `aria-invalid`. */
-	isInvalid?: boolean
+	isInvalid?: boolean | undefined
 	/** The trigger's size. */
-	size?: "sm" | "default" | "lg"
-	className?: string
+	size?: "sm" | "default" | "lg" | undefined
+	className?: string | undefined
 	/** `<SelectValue>`'s render function: the trigger's content for the value, listed or not. */
-	renderValue?: (value: string) => ReadonlyArray<Html | string>
+	renderValue?: ((value: string) => ReadonlyArray<Html | string>) | undefined
 	/** A `<SelectItem>`'s children when they are more than its label. */
-	renderItem?: (option: SelectOption) => ReadonlyArray<Html | string>
+	renderItem?: ((option: SelectOption) => ReadonlyArray<Html | string>) | undefined
 	/** `<SelectTrigger>` children placed before `<SelectValue>` (an icon). */
-	leading?: ReadonlyArray<Html>
+	leading?: ReadonlyArray<Html> | undefined
 	/** `<Select disabled>`: the trigger and hidden input are disabled and out of the tab order. */
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	/** `<SelectPositioner alignItemWithTrigger={false}>`: the popup opens below the trigger. */
-	alignItemWithTrigger?: boolean
+	alignItemWithTrigger?: boolean | undefined
 	/** `<SelectValue placeholder>`: shown while no listed option matches the value. */
-	placeholder?: string
+	placeholder?: string | undefined
 }>
 
 /** The popup sits over the trigger (`data-side="none"`), unless the caller anchors it below. */

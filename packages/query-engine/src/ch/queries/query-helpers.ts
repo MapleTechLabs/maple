@@ -129,34 +129,34 @@ export function buildProjectedMapExpr(
 }
 
 interface TracesMatchModes {
-	serviceName?: "contains"
-	spanName?: "contains"
-	deploymentEnv?: "contains"
-	serviceNamespace?: "contains"
+	serviceName?: "contains" | undefined
+	spanName?: "contains" | undefined
+	deploymentEnv?: "contains" | undefined
+	serviceNamespace?: "contains" | undefined
 }
 
 export interface TracesBaseWhereOpts {
-	serviceName?: string
-	spanName?: string
+	serviceName?: string | undefined
+	spanName?: string | undefined
 	/** Multi-value spelling; wins over the scalar field when non-empty. */
-	serviceNames?: readonly string[]
-	spanNames?: readonly string[]
-	statusCode?: "Ok" | "Error" | "Unset"
-	rootOnly?: boolean
-	errorsOnly?: boolean
-	environments?: readonly string[]
-	namespaces?: readonly string[]
-	commitShas?: readonly string[]
-	attributeFilters?: readonly AttributeFilter[]
-	resourceAttributeFilters?: readonly AttributeFilter[]
-	matchModes?: TracesMatchModes
-	minDurationMs?: number
-	maxDurationMs?: number
-	excludedServiceNames?: readonly string[]
-	excludedSpanNames?: readonly string[]
-	excludedEnvironments?: readonly string[]
-	excludedNamespaces?: readonly string[]
-	excludedCommitShas?: readonly string[]
+	serviceNames?: readonly string[] | undefined
+	spanNames?: readonly string[] | undefined
+	statusCode?: "Ok" | "Error" | "Unset" | undefined
+	rootOnly?: boolean | undefined
+	errorsOnly?: boolean | undefined
+	environments?: readonly string[] | undefined
+	namespaces?: readonly string[] | undefined
+	commitShas?: readonly string[] | undefined
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	resourceAttributeFilters?: readonly AttributeFilter[] | undefined
+	matchModes?: TracesMatchModes | undefined
+	minDurationMs?: number | undefined
+	maxDurationMs?: number | undefined
+	excludedServiceNames?: readonly string[] | undefined
+	excludedSpanNames?: readonly string[] | undefined
+	excludedEnvironments?: readonly string[] | undefined
+	excludedNamespaces?: readonly string[] | undefined
+	excludedCommitShas?: readonly string[] | undefined
 	attributeIndexMode?: AttributeIndexMode
 }
 

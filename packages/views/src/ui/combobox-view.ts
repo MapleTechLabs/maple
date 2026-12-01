@@ -54,14 +54,14 @@ export const inputAttributes = <M>(
 	model: Model,
 	options: Readonly<{
 		slot: string
-		ariaLabel?: string
-		placeholder?: string
+		ariaLabel?: string | undefined
+		placeholder?: string | undefined
 		items: ReadonlyArray<string>
 		/** An inline list (the command palette) has no popup side. */
-		isInline?: boolean
-		isUnfiltered?: boolean
+		isInline?: boolean | undefined
+		isUnfiltered?: boolean | undefined
 		/** Opening highlights the selected item, as a single Base UI combobox with a value does. */
-		highlightsSelected?: boolean
+		highlightsSelected?: boolean | undefined
 	}>,
 	toMessage: (message: Message) => M,
 ): ReadonlyArray<Attribute<M>> => {
@@ -240,27 +240,27 @@ export type PopupOptions = Readonly<{
 	items: ReadonlyArray<string>
 	emptyText: string
 	anchorSelector: string
-	positionSelector?: string
-	className?: string
+	positionSelector?: string | undefined
+	className?: string | undefined
 	/** A `<ComboboxItem>`'s children when they are more than its value. */
-	renderItem?: (value: string) => ReadonlyArray<Html | string>
-	isUnfiltered?: boolean
+	renderItem?: ((value: string) => ReadonlyArray<Html | string>) | undefined
+	isUnfiltered?: boolean | undefined
 	/** `<ComboboxContent>` under a `<ComboboxTrigger>`: a dialog popup with its search input on top. */
 	trigger?: Readonly<{
 		returnFocusId: string
 		header: Html
-		footer?: ReadonlyArray<Html>
-		sideOffset?: number
+		footer?: ReadonlyArray<Html> | undefined
+		sideOffset?: number | undefined
 	}>
 	/** Classes per list item. */
 	itemClassName?: (value: string) => string | undefined
-	listClassName?: string
+	listClassName?: string | undefined
 	/** A custom `filter` already applied: `items` are the matches, empty means "no match". */
-	isPrefiltered?: boolean
+	isPrefiltered?: boolean | undefined
 	/** `<ComboboxContent positionerClassName>`. */
-	positionerClassName?: string
+	positionerClassName?: string | undefined
 	/** The id of the popover this list opens from: a press in the list is not outside it. */
-	nestedIn?: string
+	nestedIn?: string | undefined
 }>
 
 /** `ComboboxPopup` / `AutocompletePopup` with `Empty` and `List` (in a ScrollArea) inside. */

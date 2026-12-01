@@ -4,7 +4,7 @@ import { hasBringYourOwnCloudAddOn } from "../kit/billing/plan-gating"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { rowsToV2ApiKeys } from "@maple/web-data/collections/api-keys"
 import { Array, Option } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { AppRoute, hrefOf } from "../../route"
 import type { SettingsSearch as SettingsSearchSchema } from "../../route/search"
 
@@ -595,35 +595,41 @@ const liftIngestion = (
 	context: PageContext,
 ): Return => {
 	const step = Ingestion.update(current, message, ingestionOptionsOf(model, context))
-	return {
-		model: putTab(model, { _tag: "Ingestion", model: step.model }),
-		commands: Command.mapMessages(step.commands ?? [], (inner) =>
-			Message.GotIngestionMessage({ message: inner }),
-		),
-		outMessage: step.outMessage,
-	}
+	return Update.withOutMessage(
+		{
+			model: putTab(model, { _tag: "Ingestion", model: step.model }),
+			commands: Command.mapMessages(step.commands ?? [], (inner) =>
+				Message.GotIngestionMessage({ message: inner }),
+			),
+		},
+		step.outMessage,
+	)
 }
 
 const liftMcp = (model: Model, current: McpModel.Model, message: McpMessage.Message): Return => {
 	const step = Mcp.update(current, message)
-	return {
-		model: putTab(model, { _tag: "Mcp", model: step.model }),
-		commands: Command.mapMessages(step.commands ?? [], (inner) =>
-			Message.GotMcpMessage({ message: inner }),
-		),
-		outMessage: step.outMessage,
-	}
+	return Update.withOutMessage(
+		{
+			model: putTab(model, { _tag: "Mcp", model: step.model }),
+			commands: Command.mapMessages(step.commands ?? [], (inner) =>
+				Message.GotMcpMessage({ message: inner }),
+			),
+		},
+		step.outMessage,
+	)
 }
 
 const liftKeys = (model: Model, current: KeysModel.Model, message: KeysMessage.Message): Return => {
 	const step = Keys.update(current, message)
-	return {
-		model: putTab(model, { _tag: "Keys", model: step.model }),
-		commands: Command.mapMessages(step.commands ?? [], (inner) =>
-			Message.GotKeysMessage({ message: inner }),
-		),
-		outMessage: step.outMessage,
-	}
+	return Update.withOutMessage(
+		{
+			model: putTab(model, { _tag: "Keys", model: step.model }),
+			commands: Command.mapMessages(step.commands ?? [], (inner) =>
+				Message.GotKeysMessage({ message: inner }),
+			),
+		},
+		step.outMessage,
+	)
 }
 
 /**
@@ -640,8 +646,9 @@ const clearCheckoutMarker = (model: Model, isConfirmed: boolean) =>
 /** Lifts a Billing step: its commands, a stale customer read, and the cleared checkout marker. */
 const liftBilling = (model: Model, { step, isCustomerStale, checkout }: Billing.Step): Return => {
 	const next = putTab(model, { _tag: "Billing", model: step.model })
-	// A cap save, the portal, a plan change or Retry read the customer again.
-	return {
+	// A cap save, the portal, a plan change or Retry read the customer again. A checkout poll
+	// re-reads only this page's copy; the app's waits for the confirmed plan.
+	const base: Return = {
 		model: isCustomerStale
 			? {
 					...next,
@@ -656,14 +663,14 @@ const liftBilling = (model: Model, { step, isCustomerStale, checkout }: Billing.
 			),
 			...(isCustomerStale ? [FetchSettingsCustomer({ orgId: null, refresh: true })] : []),
 		],
-		// A checkout poll re-reads only this page's copy; the app's waits for the confirmed plan.
-		outMessage:
-			checkout === "Confirmed" || checkout === "TimedOut"
-				? (step.outMessage ?? clearCheckoutMarker(model, checkout === "Confirmed"))
-				: isCustomerStale && checkout === undefined
-					? withCustomerRefresh(step.outMessage)
-					: step.outMessage,
 	}
+	const outMessage =
+		checkout === "Confirmed" || checkout === "TimedOut"
+			? (step.outMessage ?? clearCheckoutMarker(model, checkout === "Confirmed"))
+			: isCustomerStale && checkout === undefined
+				? withCustomerRefresh(step.outMessage)
+				: step.outMessage
+	return outMessage === undefined ? base : { ...base, outMessage }
 }
 
 /** A stale customer is the app's too: the root re-reads it and shows the step's toast, if any. */
@@ -675,18 +682,18 @@ const withCustomerRefresh = (out: PageOutMessage | undefined): PageOutMessage =>
 	)
 
 /** The Billing tab waiting on a checkout return reads every customer answer for the plan. */
-const settleCheckout = ({ model, commands, outMessage }: Return): Return => {
+const settleCheckout = (ret: Return): Return => {
+	const { model, commands, outMessage } = ret
 	// A kept Billing tab still polls a checkout return, so it settles here too.
 	const billing = tabNamed(model, "Billing")
-	if (billing === undefined || !AsyncData.isSuccess(model.customer)) return { model, commands, outMessage }
+	if (billing === undefined || !AsyncData.isSuccess(model.customer)) return ret
 	const settled = Billing.customerChanged(billing.model, model.customer.data)
-	if (settled === null) return { model, commands, outMessage }
+	if (settled === null) return ret
 	const lifted = liftBilling(model, settled)
-	return {
-		...lifted,
-		commands: [...(commands ?? []), ...(lifted.commands ?? [])],
-		outMessage: outMessage ?? lifted.outMessage,
-	}
+	return Update.withOutMessage(
+		{ model: lifted.model, commands: [...(commands ?? []), ...(lifted.commands ?? [])] },
+		outMessage ?? lifted.outMessage,
+	)
 }
 
 /** A Billing tab on screen reads the rule stats once the customer and clock give it a cycle. */
@@ -727,133 +734,155 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 			const tab = tabNamed(model, "Ai")
 			if (tab === undefined) return { model }
 			const step = Ai.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Ai", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotAiMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Ai", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotAiMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotRetentionMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Retention")
 			if (tab === undefined) return { model }
 			const step = Retention.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Retention", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotRetentionMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Retention", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotRetentionMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotAutomationMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Automation")
 			if (tab === undefined) return { model }
 			const step = Automation.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Automation", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotAutomationMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Automation", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotAutomationMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotAuditLogMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "AuditLog")
 			if (tab === undefined) return { model }
 			const step = AuditLog.update(tab.model, inner, model.search)
-			return {
-				model: putTab(model, { _tag: "AuditLog", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotAuditLogMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "AuditLog", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotAuditLogMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotDataPlatformMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "DataPlatform")
 			if (tab === undefined) return { model }
 			const step = DataPlatform.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "DataPlatform", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotDataPlatformMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "DataPlatform", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotDataPlatformMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotDataSourcesMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "DataSources")
 			if (tab === undefined) return { model }
 			const step = DataSources.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "DataSources", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotDataSourcesMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "DataSources", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotDataSourcesMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotGeneralMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "General")
 			if (tab === undefined) return { model }
 			const step = General.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "General", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotGeneralMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "General", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotGeneralMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotMembersMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Members")
 			if (tab === undefined) return { model }
 			const step = Members.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Members", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotMembersMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Members", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotMembersMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotRolesMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Roles")
 			if (tab === undefined) return { model }
 			const step = Roles.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Roles", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotRolesMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Roles", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotRolesMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotDomainsMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Domains")
 			if (tab === undefined) return { model }
 			const step = Domains.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Domains", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotDomainsMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Domains", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotDomainsMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotSsoMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Sso")
 			if (tab === undefined) return { model }
 			const step = Sso.update(tab.model, inner)
-			return {
-				model: putTab(model, { _tag: "Sso", model: step.model }),
-				commands: Command.mapMessages(step.commands ?? [], (child) =>
-					Message.GotSsoMessage({ message: child }),
-				),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: putTab(model, { _tag: "Sso", model: step.model }),
+					commands: Command.mapMessages(step.commands ?? [], (child) =>
+						Message.GotSsoMessage({ message: child }),
+					),
+				},
+				step.outMessage,
+			)
 		},
 		GotBillingMessage: ({ message: inner }) => {
 			const tab = tabNamed(model, "Billing")

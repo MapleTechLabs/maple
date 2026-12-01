@@ -12,7 +12,7 @@ import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { currentRegion } from "../../../platform/region"
 import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Resources } from "../../../platform/resources"
@@ -215,11 +215,10 @@ const serverValueOf = (
 
 const combine = (first: Return, second: (model: Model) => Return): Return => {
 	const next = second(first.model)
-	return {
-		...next,
-		commands: [...(first.commands ?? []), ...(next.commands ?? [])],
-		outMessage: next.outMessage ?? first.outMessage,
-	}
+	return Update.withOutMessage(
+		{ model: next.model, commands: [...(first.commands ?? []), ...(next.commands ?? [])] },
+		next.outMessage ?? first.outMessage,
+	)
 }
 
 export const init = (_route: unknown, context: PageContext, carried: Carried = noCarry): Return => {
