@@ -113,10 +113,15 @@ export class AlertFlowBacktestService extends Context.Service<
 						}),
 					),
 					Effect.catch((error) =>
-						Effect.logWarning("Alert flow backtest could not read deploys").pipe(
-							Effect.annotateLogs({ orgId, error: error._tag }),
-							Effect.as(null),
-						),
+						Effect.andThen(
+							Effect.annotateCurrentSpan(
+								"maple.alert_flow.backtest.deploys_failed",
+								error._tag,
+							),
+							Effect.logWarning("Alert flow backtest could not read deploys").pipe(
+								Effect.annotateLogs({ orgId, error: error._tag, message: error.message }),
+							),
+						).pipe(Effect.as(null)),
 					),
 				)
 		}
