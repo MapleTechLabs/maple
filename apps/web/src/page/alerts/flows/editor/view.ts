@@ -20,7 +20,7 @@ import { dashboardPage } from "../../../kit/dashboard-page"
 import { detailTitle } from "../../../kit/detail-header"
 import { resourceNotFound } from "../../../kit/resource-not-found"
 import { flowsHref } from "../shared/data"
-import { KIND_META, SHADOW_MODE } from "../shared/kinds"
+import { KIND_META, portLabel, SHADOW_MODE } from "../shared/kinds"
 import { isGraphChanged, problemsOf, type SaveBlock, saveBlock } from "./derive"
 import { Message, type Model } from "./model"
 import { flowCanvasView } from "./view-canvas"
@@ -184,7 +184,7 @@ const toolbar = (h: H, model: Model): Html => {
 							? model.isLastRunLoaded
 								? "This flow has not run yet"
 								: "Loading the last run…"
-							: `The last run, ${model.lastRun.status}: visited steps and the outputs they took are marked.`,
+							: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
 					]),
 				]),
 		...(model.notice === null

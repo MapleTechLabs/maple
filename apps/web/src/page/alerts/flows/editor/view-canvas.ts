@@ -160,6 +160,8 @@ const handleOf = (placed: PlacedNode | undefined, type: HandleBounds["type"], id
 
 interface DrawnEdge {
 	readonly id: string
+	readonly source: string
+	readonly target: string
 	readonly path: string
 	readonly label: Option.Option<{ readonly text: string; readonly x: number; readonly y: number }>
 	readonly state: "default" | "taken" | "cold"
@@ -209,6 +211,8 @@ const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 		return [
 			{
 				id: `${edge.from}->${edge.to}`,
+				source: parsed.from,
+				target: parsed.to,
 				path,
 				label: isMulti
 					? Option.some({
@@ -236,8 +240,8 @@ const edgesView = (h: H, edges: ReadonlyArray<DrawnEdge>): Html =>
 			flowEdge(h, {
 				id: edge.id,
 				type: "flowStep",
-				source: edge.id,
-				target: edge.id,
+				source: edge.source,
+				target: edge.target,
 				focusable: false,
 				children: [
 					h.path([

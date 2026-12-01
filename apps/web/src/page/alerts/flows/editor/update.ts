@@ -35,7 +35,7 @@ type Return = PageReturn<Model, Message>
 export type FlowEditorRoute = Extract<AppRoute, { readonly _tag: "AlertFlowNew" | "AlertFlow" }>
 
 /** How the canvas frames the flow: legible cards, panning past a large flow. */
-export const FLOW_FIT: Canvas.FitRequest = { padding: 0.15, minZoom: 0.3, maxZoom: 1.1, readableZoom: 0.7 }
+export const FLOW_FIT: Canvas.FitRequest = { padding: 0.08, minZoom: 0.35, maxZoom: 1 }
 
 const NEW_NAME = "Untitled flow"
 

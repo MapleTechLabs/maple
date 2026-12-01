@@ -190,6 +190,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/alert-flows",
+		title: "Alert flows",
+		description:
+			"The alert flow list empty and populated, the canvas editor with the mockup's flow, a node selected, a broken graph with its problems, the last run overlay and a run's steps (`?state=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/escalation-editor",
 		title: "Escalation chain editor",
 		description:

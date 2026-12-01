@@ -100,7 +100,7 @@ const flowOverview = (h: H, model: Model): ReadonlyArray<Html> => {
 				? []
 				: [
 						textLink(h, { href: runHref(model.lastRun.id), size: "xs" }, [
-							`Last run ${model.lastRun.status}, open its steps`,
+							`Last run ${portLabel(model.lastRun.status)}: open its steps`,
 						]),
 					]),
 		]),
@@ -180,7 +180,7 @@ const nodeInspector = (h: H, model: Model, node: AlertFlowNode): ReadonlyArray<H
 export const inspector = (h: H, model: Model): Html =>
 	vstack(
 		h,
-		{ gap: "0", className: "min-h-0", attributes: [h.AriaLabel("Inspector")] },
+		{ gap: "0", className: "min-h-0", attributes: [h.Role("region"), h.AriaLabel("Inspector")] },
 		Option.match(selectedNode(model), {
 			onNone: () => flowOverview(h, model),
 			onSome: (node) => nodeInspector(h, model, node),
