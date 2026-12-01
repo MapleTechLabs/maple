@@ -21,22 +21,22 @@ export const pageLayoutRoot = <M>(h: HtmlBuilder<M>, children: Children, classNa
 export const pageTitle = <M>(
 	h: HtmlBuilder<M>,
 	options: {
-		readonly title?: string
-		readonly className?: string
+		readonly title?: string | undefined
+		readonly className?: string | undefined
 		/** Behaviour on the heading itself (an inline-editable title's click to rename). */
-		readonly attributes?: ReadonlyArray<Attribute<M>>
+		readonly attributes?: ReadonlyArray<Attribute<M>> | undefined
 		/** `2` when the page title sits under another page's `h1` (a flow in a drawer). */
-		readonly level?: 1 | 2
+		readonly level?: 1 | 2 | undefined
 		/** A title that is a sentence (a status line): wraps onto a second line, never truncates. */
-		readonly wrap?: boolean
+		readonly wrap?: boolean | undefined
 		/** `row` sets a 32px line, so the title centres on a row of header actions. */
-		readonly leading?: "default" | "row"
+		readonly leading?: "default" | "row" | undefined
 		/** A title that is machine text: a tool name, an id. */
-		readonly mono?: boolean
+		readonly mono?: boolean | undefined
 		/** An unnamed item's stand-in name ("Untitled dashboard"), in muted ink. */
-		readonly placeholder?: boolean
+		readonly placeholder?: boolean | undefined
 		/** A title that renames on click: it lightens on hover and press. */
-		readonly renamable?: boolean
+		readonly renamable?: boolean | undefined
 	},
 	children: Children,
 ): Html => {

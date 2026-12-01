@@ -38,20 +38,20 @@ export interface SettingRowOptions {
 	readonly ids: SettingRowIds
 	/** Text, or a node (`label={<span>Google<Badge /></span>}`). */
 	readonly label: string | Html
-	readonly description?: string | Html | ReadonlyArray<Html | string>
+	readonly description?: string | Html | ReadonlyArray<Html | string> | undefined
 	/** A status beside the label (a badge), outside it so the control's name stays the label. */
-	readonly status?: Html
-	readonly icon?: Html
+	readonly status?: Html | undefined
+	readonly icon?: Html | undefined
 	/** The control, with its hidden form input when it has one (a Base UI Switch renders two nodes). */
 	readonly control: ReadonlyArray<Html>
-	readonly framed?: boolean
-	readonly active?: boolean
-	readonly disabled?: boolean
+	readonly framed?: boolean | undefined
+	readonly active?: boolean | undefined
+	readonly disabled?: boolean | undefined
 	/** Base UI's `data-filled`: the control holds a value (a checked switch). */
-	readonly filled?: boolean
+	readonly filled?: boolean | undefined
 	/** `sm` for a row nested under another row: its label one step smaller. */
-	readonly size?: "default" | "sm"
-	readonly className?: string
+	readonly size?: "default" | "sm" | undefined
+	readonly className?: string | undefined
 }
 
 export const settingRow = <M>(

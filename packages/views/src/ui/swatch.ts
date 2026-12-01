@@ -21,11 +21,11 @@ const swatchClass = (
 export const swatch = <M>(
 	h: HtmlBuilder<M>,
 	options: {
-		readonly color?: string
+		readonly color?: string | undefined
 		readonly dashed?: boolean | undefined
-		readonly round?: boolean
-		readonly ariaHidden?: boolean
-		readonly className?: string
+		readonly round?: boolean | undefined
+		readonly ariaHidden?: boolean | undefined
+		readonly className?: string | undefined
 	} = {},
 ): Html =>
 	h.span([

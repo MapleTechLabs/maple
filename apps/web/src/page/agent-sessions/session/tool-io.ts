@@ -130,7 +130,7 @@ export const payloadBody = (
 		payload: TranscriptPayload
 		textKey: string
 		clampLines: ClampLines
-		toneClass?: string
+		toneClass?: string | undefined
 	}>,
 ): ReadonlyArray<Html> => {
 	if (options.payload.text === "") return []
@@ -250,7 +250,7 @@ export const toolIo = (
 		args: TranscriptPayload | undefined
 		result: TranscriptPayload | undefined
 		isFailed: boolean
-		resultMeta?: string
+		resultMeta?: string | undefined
 		missingResultNote: string
 		keyPrefix: string
 	}>,

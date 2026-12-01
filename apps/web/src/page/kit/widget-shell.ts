@@ -75,12 +75,12 @@ const headerLegend = <M>(h: HtmlBuilder<M>, items: ReadonlyArray<FixedMetricSeri
 export type WidgetShellOptions = Readonly<{
 	title: string
 	legend: ReadonlyArray<FixedMetricSeries>
-	headerValue?: Html
-	footer?: ReadonlyArray<Html | string>
+	headerValue?: Html | undefined
+	footer?: ReadonlyArray<Html | string> | undefined
 	/** The info icon after the title, a docs link when it has an `href`. */
-	titleHint?: Readonly<{ text: string; href?: string }>
+	titleHint?: Readonly<{ text: string; href?: string }> | undefined
 	/** Replaces the panel's `flex-1 min-h-0 p-2` (an overlay opts out of the clip). */
-	contentClassName?: string
+	contentClassName?: string | undefined
 }>
 
 // No overview card sets `titleHint`, so its hover tooltip has nothing to show here; a page that

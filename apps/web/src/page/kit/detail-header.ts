@@ -37,27 +37,27 @@ export const detailEyebrow = <M>(
 
 export type DetailTitleOptions<M = never> = Readonly<{
 	/** The small label above the title naming the kind of thing ("Pod", "Alert rule"). */
-	kind?: ReadonlyArray<Html | string | null>
+	kind?: ReadonlyArray<Html | string | null> | undefined
 	title: Children
 	/** The truncating title's tooltip (`titleText`, or the title when it is a string). */
-	titleText?: string
+	titleText?: string | undefined
 	/** Before the title, outside its truncation: a status dot, an avatar, a provider mark. */
-	leading?: Html
+	leading?: Html | undefined
 	/** Beside the title: a status badge or two. */
-	adornment?: Html | ReadonlyArray<Html>
+	adornment?: Html | ReadonlyArray<Html> | undefined
 	/** Beside the heading, outside it: a count or a connection chip that is not the item's state. */
-	trailing?: Html | ReadonlyArray<Html>
+	trailing?: Html | ReadonlyArray<Html> | undefined
 	/** One line of prose under the title. */
-	description?: Children
+	description?: Children | undefined
 	/** Badges and chips under the title. */
-	meta?: Children
+	meta?: Children | undefined
 	/** A title that is machine text: a host, a pod, a trace id. */
-	mono?: boolean
+	mono?: boolean | undefined
 	/** An unnamed item's stand-in name, in muted ink. */
-	placeholder?: boolean
+	placeholder?: boolean | undefined
 	/** A title that renames on click; `titleAttributes` carries the click. */
-	renamable?: boolean
-	titleAttributes?: ReadonlyArray<Attribute<M>>
+	renamable?: boolean | undefined
+	titleAttributes?: ReadonlyArray<Attribute<M>> | undefined
 }>
 
 const isHtmlList = (value: Html | ReadonlyArray<Html>): value is ReadonlyArray<Html> => Arr.isArray(value)

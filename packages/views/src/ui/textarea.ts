@@ -13,14 +13,14 @@ import type { Html, HtmlBuilder, TextareaAttribute } from "foldkit/html"
 export type TextareaOptions<Message> = Readonly<{
 	/** Base UI's `useId` on the field control. */
 	id: string
-	size?: "sm" | "default" | "lg"
-	className?: string
-	controlClassName?: string
-	isUnstyled?: boolean
-	isDisabled?: boolean
+	size?: "sm" | "default" | "lg" | undefined
+	className?: string | undefined
+	controlClassName?: string | undefined
+	isUnstyled?: boolean | undefined
+	isDisabled?: boolean | undefined
 	/** The initial text (`defaultValue`); the textarea stays uncontrolled. */
-	defaultValue?: string
-	attributes?: ReadonlyArray<TextareaAttribute<Message>>
+	defaultValue?: string | undefined
+	attributes?: ReadonlyArray<TextareaAttribute<Message>> | undefined
 }>
 
 /** The `textarea-control` span around Base UI's field control. */

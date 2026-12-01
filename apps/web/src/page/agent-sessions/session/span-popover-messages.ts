@@ -79,7 +79,7 @@ const panelBody = (
 export const payloadCard = (
 	h: H,
 	model: Model,
-	options: Readonly<{ label: string; name?: string; meta?: string; body?: string; key: string }>,
+	options: Readonly<{ label: string; name?: string | undefined; meta?: string | undefined; body?: string | undefined; key: string }>,
 ): Html =>
 	h.div(
 		[h.Class("min-w-0 overflow-hidden rounded-md border border-border-subtle")],

@@ -35,7 +35,7 @@ export const personAvatar = <M>(
 /** Avatar, name and an optional muted line under it ("until Mon 09:00"), truncating in a row. */
 export const personLabel = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ name: string; imageUrl?: string; detail?: string; size?: keyof typeof SIZE }>,
+	options: Readonly<{ name: string; imageUrl?: string | undefined; detail?: string | undefined; size?: keyof typeof SIZE | undefined }>,
 ): Html =>
 	hstack(h, { gap: "2", shrink: true }, [
 		personAvatar(h, { name: options.name, imageUrl: options.imageUrl, size: options.size }),

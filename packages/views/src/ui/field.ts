@@ -72,9 +72,9 @@ export const controlAttributes = <P>(
 export const field = <Message>(
 	h: HtmlBuilder<Message>,
 	options: Readonly<{
-		className?: string
+		className?: string | undefined
 		state: FieldState
-		attributes?: ReadonlyArray<Attribute<Message>>
+		attributes?: ReadonlyArray<Attribute<Message>> | undefined
 	}>,
 	children: ReadonlyArray<Html>,
 ): Html =>

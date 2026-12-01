@@ -42,18 +42,18 @@ const canvasSafeThresholdColor = (theme: ThemeColors, color: string): string => 
 export type InfraMetricOptions = Readonly<{
 	rows: ReadonlyArray<LongRow>
 	unit: ChartUnit
-	seriesLabel?: string
-	stacked?: boolean
-	showThreshold?: boolean
-	xDomain?: ReadonlyArray<string>
-	gaps?: boolean
+	seriesLabel?: string | undefined
+	stacked?: boolean | undefined
+	showThreshold?: boolean | undefined
+	xDomain?: ReadonlyArray<string> | undefined
+	gaps?: boolean | undefined
 	/** Fixed colours (tokens or literals) for series the name hash cannot see. */
-	seriesColors?: Readonly<Record<string, string>>
+	seriesColors?: Readonly<Record<string, string>> | undefined
 	theme: ThemeColors
 	timeZone: string
 	gradientPrefix: string
 	/** Deploys, drawn on every strip at the same instant. */
-	markers?: ReadonlyArray<ChartEventMarker>
+	markers?: ReadonlyArray<ChartEventMarker> | undefined
 }>
 
 export type InfraSeriesInfo = Readonly<{
