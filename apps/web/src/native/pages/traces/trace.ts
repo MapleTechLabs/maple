@@ -19,7 +19,11 @@ export const tracePageSpec: NativePageSpec<"Trace", TracePageProps> = {
 		Option.match(decodeTraceId(route.traceId), {
 			onNone: () => [],
 			onSome: (traceId) => [
-				spanHierarchyRead.preload({ orgId: envelope.context.orgId, traceId, timestamp: route.search.t }),
+				spanHierarchyRead.preload({
+					orgId: envelope.context.orgId,
+					traceId,
+					timestamp: route.search.t,
+				}),
 			],
 		}),
 }

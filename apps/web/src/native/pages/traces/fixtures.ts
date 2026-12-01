@@ -44,7 +44,8 @@ import {
 	type ProductEvent,
 } from "../../queries/traces"
 
-export const FIXTURE_NOW = Date.parse("2026-10-01T12:00:00Z")
+/** 2026-10-01 12:00:00 UTC. */
+export const FIXTURE_NOW = 1_790_856_000_000
 export const FIXTURE_FAILURE = toLoadFailure(new Error("The warehouse is unreachable"))
 
 export const FIXTURE_TRACE = "6843a8853182b32339b2dd5120d423f2"
@@ -154,7 +155,8 @@ export const traceFixtureLayer = (fixture: TraceFixture = {}) =>
 	Layer.mergeAll(traceFixtureData(fixture), silentAppRequests)
 
 /** The data with the real app requests, for the shell lab's island. */
-export const traceIslandLayers = (fixture: TraceFixture = {}) => [traceFixtureData(fixture), ...appRequestsLayer] as const
+export const traceIslandLayers = (fixture: TraceFixture = {}) =>
+	[traceFixtureData(fixture), ...appRequestsLayer] as const
 
 export const traceFixtureProps = (
 	search: typeof TraceSearch.Type = {},
@@ -240,7 +242,13 @@ const presenceOf = (presence: TracesListFixture["presence"]) =>
 						: { status: "present" as const, lastSeenMs: FIXTURE_NOW - 3_600_000 },
 			})
 
-const SAVED_VIEW_WRITES = [CreateSavedView, RenameSavedView, UpdateSavedViewState, SetSavedViewVisibility, DeleteSavedView]
+const SAVED_VIEW_WRITES = [
+	CreateSavedView,
+	RenameSavedView,
+	UpdateSavedViewState,
+	SetSavedViewVisibility,
+	DeleteSavedView,
+]
 
 const tracesListData = (fixture: TracesListFixture) =>
 	Layer.mergeAll(
@@ -253,7 +261,10 @@ const tracesListData = (fixture: TracesListFixture) =>
 		ReadWhereKeyValues.toLayer(() => Effect.succeed([])),
 		FetchSavedViews.toLayer(({ revision }) =>
 			Effect.succeed(
-				SavedViewsMessage.CompletedFetchViews({ revision, result: Result.succeed(fixture.views ?? []) }),
+				SavedViewsMessage.CompletedFetchViews({
+					revision,
+					result: Result.succeed(fixture.views ?? []),
+				}),
 			),
 		),
 		...Arr.map(SAVED_VIEW_WRITES, (write) => write.toLayer(() => Effect.never)),

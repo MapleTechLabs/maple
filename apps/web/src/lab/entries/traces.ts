@@ -24,7 +24,16 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/traces?item=<state>&data=worst`: the `/traces` page (Effect UI) inside the real shell, over fixtures.
 
-const ITEMS = ["loaded", "loading", "empty", "never-received", "failed", "filtered", "peek", "advanced"] as const
+const ITEMS = [
+	"loaded",
+	"loading",
+	"empty",
+	"never-received",
+	"failed",
+	"filtered",
+	"peek",
+	"advanced",
+] as const
 type Item = (typeof ITEMS)[number]
 
 const ROWS = Arr.map(Arr.range(1, 60), (i) => fixtureRow(i))
@@ -55,7 +64,10 @@ const stateOf = (item: Item, data: LabData): State => {
 		case "never-received":
 			return { search: {}, fixture: { list: "never", presence: "absent" } }
 		case "failed":
-			return { search: {}, fixture: { list: { fail: FIXTURE_FAILURE }, facets: { fail: FIXTURE_FAILURE } } }
+			return {
+				search: {},
+				fixture: { list: { fail: FIXTURE_FAILURE }, facets: { fail: FIXTURE_FAILURE } },
+			}
 		case "filtered":
 			return {
 				search: {

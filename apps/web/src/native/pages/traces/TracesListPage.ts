@@ -44,7 +44,13 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
-import { editFacet, excludedValue, type FacetLists, onlyValue, toggledValue } from "@maple/views/ui/filters/facet-lists"
+import {
+	editFacet,
+	excludedValue,
+	type FacetLists,
+	onlyValue,
+	toggledValue,
+} from "@maple/views/ui/filters/facet-lists"
 import { formatValue, parseRange } from "@maple/views/ui/filters/range-format"
 import type { RangePreset } from "@maple/views/ui/filters/range-filter-section"
 import { ToastType } from "@maple/views/ui/toast"
@@ -162,7 +168,17 @@ export const TracesListModel = Schema.Struct({
 })
 export type TracesListModel = typeof TracesListModel.Type
 
-const FacetMessage = { facet: Schema.Literals(["deploymentEnvs", "namespaces", "services", "spanNames", "httpMethods", "httpStatusCodes"]), name: Schema.String }
+const FacetMessage = {
+	facet: Schema.Literals([
+		"deploymentEnvs",
+		"namespaces",
+		"services",
+		"spanNames",
+		"httpMethods",
+		"httpStatusCodes",
+	]),
+	name: Schema.String,
+}
 
 export const TracesListMessage = UiSchema.TaggedEnum({
 	CompletedReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
@@ -223,7 +239,8 @@ export const CompleteReloadSpin = Command.make(
 export const WaitDurationDebounce = Command.make(
 	"traces/WaitDurationDebounce",
 	{ args: { version: Schema.Number } },
-	({ version }) => Effect.as(Effect.sleep("400 millis"), TracesListMessage.CompletedDurationDebounce({ version })),
+	({ version }) =>
+		Effect.as(Effect.sleep("400 millis"), TracesListMessage.CompletedDurationDebounce({ version })),
 )
 
 /** The span name search's 300 ms pause before the typed text reaches the URL. */
@@ -234,7 +251,9 @@ export const WaitSpanSearchDebounce = Command.make(
 		Effect.as(Effect.sleep("300 millis"), TracesListMessage.CompletedSpanSearchDebounce({ version })),
 )
 
-const viewHref = memoHref((state) => hrefOf(AppRoute.Traces({ search: readSearch(TracesSearch, state.search, {}) })))
+const viewHref = memoHref((state) =>
+	hrefOf(AppRoute.Traces({ search: readSearch(TracesSearch, state.search, {}) })),
+)
 
 const windowArgs = (props: TracesListProps, refreshVersion: number) => ({
 	startTime: props.search.startTime,
@@ -253,7 +272,10 @@ const TracesListDef = Html.component({
 	model: TracesListModel,
 	message: TracesListMessage,
 	queries: {
-		window: { query: ResolveTracesWindow, args: ({ props, model }) => windowArgs(props, model.refreshVersion) },
+		window: {
+			query: ResolveTracesWindow,
+			args: ({ props, model }) => windowArgs(props, model.refreshVersion),
+		},
 		facets: {
 			query: ReadTracesFacets,
 			args: ({ props, queries }) =>
@@ -295,15 +317,21 @@ type H = Html.H<TracesListMessage>
 type ListResult = AsyncResult.AsyncResult<
 	Readonly<{
 		items: ReadonlyArray<TraceRow>
-		pages: ReadonlyArray<Readonly<{ rows: ReadonlyArray<TraceRow>; scannedCount: number; hiddenCount: number }>>
-		more: Readonly<{ _tag: "End" | "Available" | "Loading" }> | Readonly<{ _tag: "Failed"; error: LoadFailure }>
+		pages: ReadonlyArray<
+			Readonly<{ rows: ReadonlyArray<TraceRow>; scannedCount: number; hiddenCount: number }>
+		>
+		more:
+			| Readonly<{ _tag: "End" | "Available" | "Loading" }>
+			| Readonly<{ _tag: "Failed"; error: LoadFailure }>
 	}>,
 	LoadFailure
 >
 
 /** What the list reads, by query name. */
 export type TracesListQueries = Readonly<{
-	window: AsyncResult.AsyncResult<Readonly<{ window: Readonly<{ startTime: string; endTime: string }>; nowMs: number }>>
+	window: AsyncResult.AsyncResult<
+		Readonly<{ window: Readonly<{ startTime: string; endTime: string }>; nowMs: number }>
+	>
 	facets: AsyncResult.AsyncResult<TracesFacets, LoadFailure>
 	list: ListResult
 	presence: AsyncResult.AsyncResult<SignalPresences, LoadFailure>
@@ -322,7 +350,10 @@ const hiddenCountOf = (list: ListResult): number =>
 /** The last warehouse page came back full before the noise filter, so more rows may follow. */
 const isLastPageFull = (list: ListResult): boolean =>
 	AsyncResult.isSuccess(list) &&
-	Option.match(Arr.last(list.value.pages), { onNone: () => false, onSome: (page) => page.scannedCount === PAGE_SIZE })
+	Option.match(Arr.last(list.value.pages), {
+		onNone: () => false,
+		onSome: (page) => page.scannedCount === PAGE_SIZE,
+	})
 
 /** The list hit a limit rather than its end: the rows it keeps, or the deepest offset the API reads. */
 const isCappedOf = (list: ListResult): boolean =>
@@ -389,7 +420,8 @@ const FacetFilter = (
 		title,
 		options,
 		// A typed `contains` search is text, not one of the listed names: the box shows it.
-		selected: facet === "spanNames" && search.spanNameMatchMode === "contains" ? [] : (search[facet] ?? []),
+		selected:
+			facet === "spanNames" && search.spanNameMatchMode === "contains" ? [] : (search[facet] ?? []),
 		excluded: search[excludedOf(facet)] ?? [],
 		isSearchable: extra.isSearchable ?? false,
 		colorOf: extra.colorOf,
@@ -405,8 +437,12 @@ const durationPresets = (stats: TracesFacets["durationStats"]): ReadonlyArray<Ra
 	const p50 = Math.round(stats.p50DurationMs)
 	const p95 = Math.round(stats.p95DurationMs)
 	return [
-		...(stats.p50DurationMs > 0 ? [{ key: "p50", label: "> p50", value: formatValue(p50, "ms"), min: p50 }] : []),
-		...(stats.p95DurationMs > 0 ? [{ key: "p95", label: "> p95", value: formatValue(p95, "ms"), min: p95 }] : []),
+		...(stats.p50DurationMs > 0
+			? [{ key: "p50", label: "> p50", value: formatValue(p50, "ms"), min: p50 }]
+			: []),
+		...(stats.p95DurationMs > 0
+			? [{ key: "p95", label: "> p95", value: formatValue(p95, "ms"), min: p95 }]
+			: []),
 		{ key: "1s", label: "> 1s", min: 1000 },
 	]
 }
@@ -452,7 +488,9 @@ const LoadedRail = (
 			FacetFilter(h, model, search, "Environment", "deploymentEnvs", facets.deploymentEnvs),
 			pinnedNamespace !== null
 				? PinnedNamespaceNotice(h, pinnedNamespace, TracesListMessage.ClickedClearNamespacePin())
-				: FacetFilter(h, model, search, "Namespace", "namespaces", facets.namespaces, { isSearchable: true }),
+				: FacetFilter(h, model, search, "Namespace", "namespaces", facets.namespaces, {
+						isSearchable: true,
+					}),
 			FacetFilter(h, model, search, "Service", "services", facets.services, {
 				isSearchable: true,
 				colorOf: getServiceColor,
@@ -465,7 +503,11 @@ const LoadedRail = (
 				maxValue: search.maxDurationMs,
 				draft: durationDraftShown(model, search),
 				presets: durationPresets(facets.durationStats),
-				ids: { panel: "traces-duration-panel", min: "traces-duration-min", max: "traces-duration-max" },
+				ids: {
+					panel: "traces-duration-panel",
+					min: "traces-duration-min",
+					max: "traces-duration-max",
+				},
 				sections: model.sections,
 				toSectionsMessage: toSections,
 				onDraftChange: (min, max) => TracesListMessage.ChangedDurationDraft({ min, max }),
@@ -493,7 +535,8 @@ const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Que
 const spanSearchShown = (model: TracesListModel, search: Search) =>
 	model.spanSearchFor === spanFilterKey(search) ? model.spanSearch : spanSearchTextOf(search)
 
-const spanFilterKey = (search: Search) => `${Arr.join(search.spanNames ?? [], "\u0000")}|${search.spanNameMatchMode ?? ""}`
+const spanFilterKey = (search: Search) =>
+	`${Arr.join(search.spanNames ?? [], "\u0000")}|${search.spanNameMatchMode ?? ""}`
 
 /** Root span names containing the text, as Maple Local's traces search; `/` focuses it. */
 const SpanSearchInput = (h: H, text: string) =>
@@ -529,7 +572,10 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 					RequestedToast: (toast) => TracesListMessage.RequestedViewsToast(toast),
 				}),
 		}),
-		AdvancedFilterButton(h, { isActive: whereClause !== "", onClick: TracesListMessage.ClickedAdvancedFilter() }),
+		AdvancedFilterButton(h, {
+			isActive: whereClause !== "",
+			onClick: TracesListMessage.ClickedAdvancedFilter(),
+		}),
 		TimeControls(h, {
 			search,
 			defaultPreset: DEFAULT_PRESET,
@@ -563,7 +609,9 @@ const ChipBar = (h: H, search: Search, pinnedNamespace: string | null) =>
 		chips: Arr.map(
 			Arr.filter(
 				traceFilterChips(search),
-				(chip) => pinnedNamespace === null || (chip.id !== "namespaces" && chip.id !== "excludedNamespaces"),
+				(chip) =>
+					pinnedNamespace === null ||
+					(chip.id !== "namespaces" && chip.id !== "excludedNamespaces"),
 			),
 			(chip) => ({
 				id: chip.id,
@@ -594,7 +642,9 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 				timeZone: props.context.timeZone,
 				isFiltered: isFiltered(search),
 				onClearFilters: TracesListMessage.ClickedClearFilters(),
-				onWidenRange: canWidenTimeRange(search, DEFAULT_PRESET) ? TracesListMessage.ClickedWidenRange() : undefined,
+				onWidenRange: canWidenTimeRange(search, DEFAULT_PRESET)
+					? TracesListMessage.ClickedWidenRange()
+					: undefined,
 				detail: ExclusionsHint(h, excluded, TracesListMessage.ClickedClearExclusions()),
 			}),
 		),
@@ -605,12 +655,17 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 	AsyncResult.matchWithError(queries.list, {
 		// A workspace that never sent traces gets its setup state without waiting on the list.
 		onInitial: () =>
-			presenceOf(presenceData(queries.presence), "traces").status === "absent" && !isFiltered(props.search)
+			presenceOf(presenceData(queries.presence), "traces").status === "absent" &&
+			!isFiltered(props.search)
 				? EmptyTable(h, props, queries)
 				: LoadingTable(h),
 		onDefect: () => LoadingTable(h),
 		onError: (failure) =>
-			ErrorState(h, { failure, title: "Couldn't load traces", onRetry: TracesListMessage.ClickedReload() }),
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load traces",
+				onRetry: TracesListMessage.ClickedReload(),
+			}),
 		onSuccess: ({ waiting }) => {
 			const rows = rowsOf(queries.list)
 			if (rows.length === 0) return EmptyTable(h, props, queries)
@@ -651,7 +706,13 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 
 // --- the peek sheet ------------------------------------------------------------------------------
 
-const StepButton = (h: H, label: string, icon: "ArrowUpIcon" | "ArrowDownIcon", isEnabled: boolean, step: 1 | -1) =>
+const StepButton = (
+	h: H,
+	label: string,
+	icon: "ArrowUpIcon" | "ArrowDownIcon",
+	isEnabled: boolean,
+	step: 1 | -1,
+) =>
 	IconButton(h, { variant: "outline", label, isDisabled: !isEnabled }, [Icon(h, icon)]).on(
 		"click",
 		TracesListMessage.ClickedPeekStep({ step }),
@@ -663,7 +724,13 @@ const PeekFooter = (h: H, search: Search, rows: ReadonlyArray<TraceRow>) => {
 	return DialogFooter(h, "sheet", "flex-row items-center justify-between gap-3 border-t").children(
 		HStack(h, { gap: "1.5" }).children(
 			StepButton(h, "Previous trace", "ArrowUpIcon", position !== null && position.index > 0, -1),
-			StepButton(h, "Next trace", "ArrowDownIcon", position !== null && position.index < position.count - 1, 1),
+			StepButton(
+				h,
+				"Next trace",
+				"ArrowDownIcon",
+				position !== null && position.index < position.count - 1,
+				1,
+			),
 			position !== null &&
 				Typography(h, { size: "2xs", tone: "muted", numeric: true, className: "ml-1" }).children(
 					String(position.index + 1),
@@ -671,10 +738,14 @@ const PeekFooter = (h: H, search: Search, rows: ReadonlyArray<TraceRow>) => {
 					String(position.count),
 				),
 		),
-		LinkButton(h, { size: "sm", href: traceHrefFrom(search, peek, peekTimeOf(search, rows), search.peekSpan) }, [
-			"Open trace",
-			Kbd(h, "ml-1 hidden bg-primary-foreground/15 text-current sm:inline-flex").children("↵"),
-		]),
+		LinkButton(
+			h,
+			{ size: "sm", href: traceHrefFrom(search, peek, peekTimeOf(search, rows), search.peekSpan) },
+			[
+				"Open trace",
+				Kbd(h, "ml-1 hidden bg-primary-foreground/15 text-current sm:inline-flex").children("↵"),
+			],
+		),
 	)
 }
 
@@ -684,8 +755,17 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 	const t = peekTimeOf(search, rows)
 	return Dialog(h, {
 		key: `${PEEK_DIALOG_ID}-sheet`,
-		props: { id: PEEK_DIALOG_ID, kind: "sheet", open: peek !== undefined, hasTrigger: false, isPopupFocused: true },
-		onEmit: { RequestedClose: () => TracesListMessage.RequestedClosePeek(), RequestedOpen: () => undefined },
+		props: {
+			id: PEEK_DIALOG_ID,
+			kind: "sheet",
+			open: peek !== undefined,
+			hasTrigger: false,
+			isPopupFocused: true,
+		},
+		onEmit: {
+			RequestedClose: () => TracesListMessage.RequestedClosePeek(),
+			RequestedOpen: () => undefined,
+		},
 		view: (dialog) =>
 			DialogPortal(h, dialog, { className: "p-0", size: "full", side: "right" })?.children(
 				peek === undefined
@@ -708,8 +788,10 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 								},
 								onEmit: (event) =>
 									TraceViewEvents.match(event, {
-										SelectedSpan: ({ spanId }) => TracesListMessage.PeekSelectedSpan({ spanId }),
-										ChangedView: ({ view }) => TracesListMessage.PeekChangedView({ view }),
+										SelectedSpan: ({ spanId }) =>
+											TracesListMessage.PeekSelectedSpan({ spanId }),
+										ChangedView: ({ view }) =>
+											TracesListMessage.PeekChangedView({ view }),
 									}),
 							}),
 							PeekFooter(h, search, rows),
@@ -720,8 +802,9 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 
 // --- the advanced filter -------------------------------------------------------------------------
 
-const keysOf = (result: Queries["attributeKeys"]) =>
-	[...lookupField(AsyncResult.isSuccess(result) ? result.value : undefined, "keys")]
+const keysOf = (result: Queries["attributeKeys"]) => [
+	...lookupField(AsyncResult.isSuccess(result) ? result.value : undefined, "keys"),
+]
 
 const AdvancedDialog = (h: H, model: TracesListModel, queries: Queries) => {
 	const facets = AsyncResult.isSuccess(queries.facets) ? queries.facets.value : undefined
@@ -770,7 +853,8 @@ const AdvancedDialog = (h: H, model: TracesListModel, queries: Queries) => {
 			},
 			onEmit: (event) =>
 				WhereFieldEvents.match(event, {
-					RequestedExpression: ({ expression }) => TracesListMessage.ChangedAdvancedDraft({ value: expression }),
+					RequestedExpression: ({ expression }) =>
+						TracesListMessage.ChangedAdvancedDraft({ value: expression }),
 					PressedEnterWithoutList: () => TracesListMessage.SubmittedAdvanced(),
 				}),
 		}),
@@ -786,23 +870,23 @@ export const TracesListView = (h: H, model: TracesListModel, props: TracesListPr
 	const whereClause = Str.trim(search.whereClause ?? "")
 	const pinnedNamespace = props.context.pinnedNamespace
 	return DashboardPage(
-			h,
-			{
-				title: "Traces",
-				width: "full",
-				filters: Rail(h, model, props, queries),
-				actions: HeaderActions(h, model, props, queries),
-			},
-			[
-				whereClause !== "" &&
-					AppliedWhereClause(h, { whereClause, onClear: TracesListMessage.ClickedClearWhereClause() }),
-				ChipBar(h, search, pinnedNamespace),
-				TableArea(h, model, props, queries),
-				// A phone opens the trace page, so `?peek=` shows no sheet.
-				props.media.isMobile ? null : PeekSheet(h, model, props, rowsOf(queries.list)),
-				AdvancedDialog(h, model, queries),
-			],
-		)
+		h,
+		{
+			title: "Traces",
+			width: "full",
+			filters: Rail(h, model, props, queries),
+			actions: HeaderActions(h, model, props, queries),
+		},
+		[
+			whereClause !== "" &&
+				AppliedWhereClause(h, { whereClause, onClear: TracesListMessage.ClickedClearWhereClause() }),
+			ChipBar(h, search, pinnedNamespace),
+			TableArea(h, model, props, queries),
+			// A phone opens the trace page, so `?peek=` shows no sheet.
+			props.media.isMobile ? null : PeekSheet(h, model, props, rowsOf(queries.list)),
+			AdvancedDialog(h, model, queries),
+		],
+	)
 }
 
 export const initialTracesListModel = (search: Search): TracesListModel => ({
@@ -828,7 +912,11 @@ const navigate = (search: Search, isReplace = false) => Navigate.make({ url: tra
 /** Picking root span names in the rail replaces a typed `contains` search: the names match exactly. */
 const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => FacetLists): Search =>
 	facet === "spanNames" && search.spanNameMatchMode === "contains"
-		? editFacet({ ...search, spanNames: undefined, spanNameMatchMode: undefined }, { include: facet, exclude: excludedOf(facet) }, edit)
+		? editFacet(
+				{ ...search, spanNames: undefined, spanNameMatchMode: undefined },
+				{ include: facet, exclude: excludedOf(facet) },
+				edit,
+			)
 		: editFacet(search, { include: facet, exclude: excludedOf(facet) }, edit)
 
 /** Within `FETCH_THRESHOLD` of the end, the next page; a failed one waits for its retry. */
@@ -851,7 +939,9 @@ export const TracesListPageNoDeps = TracesListDef.make({
 	init: ($) =>
 		$.set(initialTracesListModel($.props.search)).run(
 			ReadRememberedFilterSections.make({}).pipe(
-				Command.map((remembered) => TracesListMessage.CompletedReadRememberedSections({ remembered })),
+				Command.map((remembered) =>
+					TracesListMessage.CompletedReadRememberedSections({ remembered }),
+				),
 			),
 		),
 	update: {
@@ -870,17 +960,45 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ClickedResetTimeRange: ($) =>
-			$.run(navigate({ ...$.props.search, startTime: undefined, endTime: undefined, timePreset: DEFAULT_PRESET })),
+			$.run(
+				navigate({
+					...$.props.search,
+					startTime: undefined,
+					endTime: undefined,
+					timePreset: DEFAULT_PRESET,
+				}),
+			),
 		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
+			$.run(
+				ShowToast.make({
+					type: "error",
+					title: rejectedRangeTitle(maxRangeSeconds),
+					description: "",
+				}),
+			),
 		ClickedClearNamespacePin: ($) => $.run(PinNamespace.make({ maybeNamespace: Option.none() })),
 		ToggledHasError: ($) =>
-			$.run(navigate({ ...$.props.search, hasError: $.props.search.hasError === true ? undefined : true })),
+			$.run(
+				navigate({
+					...$.props.search,
+					hasError: $.props.search.hasError === true ? undefined : true,
+				}),
+			),
 		ToggledRootOnly: ($) =>
-			$.run(navigate({ ...$.props.search, rootOnly: ($.props.search.rootOnly ?? true) ? false : undefined })),
+			$.run(
+				navigate({
+					...$.props.search,
+					rootOnly: ($.props.search.rootOnly ?? true) ? false : undefined,
+				}),
+			),
 		ToggledHideNoise: ($) =>
-			$.run(navigate({ ...$.props.search, hideNoise: ($.props.search.hideNoise ?? true) ? false : undefined })),
+			$.run(
+				navigate({
+					...$.props.search,
+					hideNoise: ($.props.search.hideNoise ?? true) ? false : undefined,
+				}),
+			),
 		ToggledFacetOption: ($, { facet, name }) =>
 			$.run(navigate(facetEdit($.props.search, facet, (lists) => toggledValue(lists, name)))),
 		ClickedOnlyFacetOption: ($, { facet, name }) =>
@@ -916,7 +1034,11 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		},
 		CommittedDurationDraft: ($) => {
 			const shown = durationDraftShown($.model, $.props.search)
-			const next = withDuration($.props.search, parseRange(shown.min, "ms"), parseRange(shown.max, "ms"))
+			const next = withDuration(
+				$.props.search,
+				parseRange(shown.min, "ms"),
+				parseRange(shown.max, "ms"),
+			)
 			return $.evolve({
 				durationDraft: shown,
 				durationFor: durationKey(next),
@@ -933,12 +1055,17 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		},
 		ChangedSpanSearch: ($, { text }) => {
 			const spanSearchVersion = $.model.spanSearchVersion + 1
-			return $.evolve({ spanSearch: text, spanSearchFor: spanFilterKey($.props.search), spanSearchVersion }).run(
-				WaitSpanSearchDebounce.make({ version: spanSearchVersion }),
-			)
+			return $.evolve({
+				spanSearch: text,
+				spanSearchFor: spanFilterKey($.props.search),
+				spanSearchVersion,
+			}).run(WaitSpanSearchDebounce.make({ version: spanSearchVersion }))
 		},
 		CompletedSpanSearchDebounce: ($, { version }) => {
-			if (version !== $.model.spanSearchVersion || $.model.spanSearchFor !== spanFilterKey($.props.search))
+			if (
+				version !== $.model.spanSearchVersion ||
+				$.model.spanSearchFor !== spanFilterKey($.props.search)
+			)
 				return $.model
 			const next = withSpanSearch($.props.search, $.model.spanSearch)
 			// The box's own URL keeps any text typed since.
@@ -993,7 +1120,12 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			),
 		ClickedWidenRange: ($) =>
 			$.run(
-				navigate({ ...$.props.search, startTime: undefined, endTime: undefined, timePreset: WIDEN_TIME_PRESET }),
+				navigate({
+					...$.props.search,
+					startTime: undefined,
+					endTime: undefined,
+					timePreset: WIDEN_TIME_PRESET,
+				}),
 			),
 		ChangedVirtualWindow: ($, { rows, totalSize }) => {
 			const next = $.evolve({ virtualRows: rows, totalSize })
@@ -1013,7 +1145,12 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				? $.model
 				: $.run(
 						Navigate.make({
-							url: traceHrefFrom($.props.search, row.traceId, row.startTime, row.isRootSpan ? undefined : row.spanId),
+							url: traceHrefFrom(
+								$.props.search,
+								row.traceId,
+								row.startTime,
+								row.isRootSpan ? undefined : row.spanId,
+							),
 							isReplace: false,
 						}),
 					)
@@ -1030,7 +1167,8 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			$.props.search.peek === undefined ? $.model : $.run(navigate(withoutPeek($.props.search), true)),
 		PeekSelectedSpan: ($, { spanId }) =>
 			$.run(navigate({ ...$.props.search, peekSpan: spanId ?? undefined }, true)),
-		PeekChangedView: ($, { view }) => $.evolve({ peekView: { traceId: $.props.search.peek ?? "", view } }),
+		PeekChangedView: ($, { view }) =>
+			$.evolve({ peekView: { traceId: $.props.search.peek ?? "", view } }),
 		PressedListKey: ($, { key }) => {
 			const isMobile = $.props.media.isMobile
 			const step = listStepOf(key)
@@ -1039,7 +1177,9 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				if (step !== null) {
 					const position = peekPositionOf($.props.search, rows)
 					const next = position === null ? undefined : rows[position.index + step]
-					return next === undefined ? $.model : $.run(navigate(peekSearchFor($.props.search, next), true))
+					return next === undefined
+						? $.model
+						: $.run(navigate(peekSearchFor($.props.search, next), true))
 				}
 				return key === "Enter"
 					? $.props.search.peek === undefined
@@ -1065,7 +1205,12 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				return isMobile
 					? $.run(
 							Navigate.make({
-								url: traceHrefFrom($.props.search, row.traceId, row.startTime, row.isRootSpan ? undefined : row.spanId),
+								url: traceHrefFrom(
+									$.props.search,
+									row.traceId,
+									row.startTime,
+									row.isRootSpan ? undefined : row.spanId,
+								),
 								isReplace: false,
 							}),
 						)
@@ -1080,7 +1225,11 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		// The app's toast has no default or loading tone: those read as information.
 		RequestedViewsToast: ($, { type, title, description }) =>
 			$.run(
-				ShowToast.make({ type: type === "default" || type === "loading" ? "info" : type, title, description }),
+				ShowToast.make({
+					type: type === "default" || type === "loading" ? "info" : type,
+					title,
+					description,
+				}),
 			),
 		ClickedAdvancedFilter: ($) =>
 			$.model.isAdvancedOpen
@@ -1089,9 +1238,13 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		RequestedCloseAdvanced: ($) => $.evolve({ isAdvancedOpen: false }),
 		ChangedAdvancedDraft: ($, { value }) => $.evolve({ advancedDraft: value }),
 		SubmittedAdvanced: ($) =>
-			$.evolve({ isAdvancedOpen: false }).run(navigate(withClause($.props.search, $.model.advancedDraft))),
+			$.evolve({ isAdvancedOpen: false }).run(
+				navigate(withClause($.props.search, $.model.advancedDraft)),
+			),
 		ClickedClearAdvanced: ($) =>
-			$.evolve({ isAdvancedOpen: false, advancedDraft: "" }).run(navigate(withClause($.props.search, ""))),
+			$.evolve({ isAdvancedOpen: false, advancedDraft: "" }).run(
+				navigate(withClause($.props.search, "")),
+			),
 	},
 	subscriptions: ($) => {
 		const isPeeking = $.props.search.peek !== undefined

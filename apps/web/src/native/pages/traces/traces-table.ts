@@ -46,6 +46,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Virtualizer } from "@tanstack/virtual-core"
 import { Array as Arr, Effect, Queue, Schema, Stream, String as Str } from "effect"
 import { ListRelativeTime } from "../../kit/RelativeTime"
+import { RowIdLink } from "../../kit/RowIdLink"
 import type { TraceRow } from "../../queries/traces"
 import { type Search, type SortKey, traceHrefFrom } from "./list-derive"
 
@@ -89,7 +90,8 @@ export const COLUMNS = [
 
 type Column = (typeof COLUMNS)[number]
 
-const responsiveOf = (column: Column): string | undefined => ("responsive" in column ? column.responsive : undefined)
+const responsiveOf = (column: Column): string | undefined =>
+	"responsive" in column ? column.responsive : undefined
 const widthOf = (column: Column): number | undefined => ("width" in column ? column.width : undefined)
 
 export const LoadingTable = <M>(h: Html.H<M>) =>
@@ -130,10 +132,9 @@ const Header = <M>(h: Html.H<M>, search: Search, messages: TableMessages<M>) => 
 					h,
 					[
 						column.id === "durationMs"
-							? SortButton(h, { isActive: sortBy === "durationMs", direction: sortDir }, [column.header]).on(
-									"click",
-									messages.onSort("durationMs"),
-								)
+							? SortButton(h, { isActive: sortBy === "durationMs", direction: sortDir }, [
+									column.header,
+								]).on("click", messages.onSort("durationMs"))
 							: column.header,
 					],
 					cn("px-2", responsiveOf(column)),
@@ -166,7 +167,14 @@ const displayName = (row: TraceRow): string => {
 
 const CELL = "p-2 whitespace-normal leading-normal"
 
-const RootSpanCell = <M>(h: Html.H<M>, row: TraceRow, index: number, timeZone: string, nowMs: number, search: Search) => {
+const RootSpanCell = <M>(
+	h: Html.H<M>,
+	row: TraceRow,
+	index: number,
+	timeZone: string,
+	nowMs: number,
+	search: Search,
+) => {
 	const epochMs = parseWarehouseDateTime(row.startTime)
 	const stamp = formatTimestampInTimezone(epochMs, { timeZone })
 	const duration = formatDuration(row.durationMs)
@@ -183,17 +191,21 @@ const RootSpanCell = <M>(h: Html.H<M>, row: TraceRow, index: number, timeZone: s
 				spanKind: row.rootKind,
 				textClassName: "text-xs",
 			}),
-			TruncatedText(h, { text: stamp, tooltip: "none", className: typographyClass({ size: "3xs", tone: "muted" }) }, [
-				h.span
-					.class("hidden @min-[480px]/page:inline")
-					.children(Timestamp(h, { value: epochMs, timeZone, nowMs }), " "),
-				Typography(h, { tone: "subtle" }).children(
-					"(",
-					ListRelativeTime(h, { value: epochMs, nowMs, timeZone }),
-					")",
-				),
-				h.span.class("@min-[480px]/page:hidden").children(" · ", duration),
-			]),
+			TruncatedText(
+				h,
+				{ text: stamp, tooltip: "none", className: typographyClass({ size: "3xs", tone: "muted" }) },
+				[
+					h.span
+						.class("hidden @min-[480px]/page:inline")
+						.children(Timestamp(h, { value: epochMs, timeZone, nowMs }), " "),
+					Typography(h, { tone: "subtle" }).children(
+						"(",
+						ListRelativeTime(h, { value: epochMs, nowMs, timeZone }),
+						")",
+					),
+					h.span.class("@min-[480px]/page:hidden").children(" · ", duration),
+				],
+			),
 		),
 	)
 }
@@ -231,19 +243,16 @@ export const TraceRowView = <M>(
 		)
 		.children(
 			LaneTableCell(h, state.isActive, CELL).children(
-				h.a
-					.attrs({
-						class: "relative z-10 font-mono text-xs text-primary underline decoration-primary-a3 underline-offset-2 hover:decoration-primary active:decoration-primary",
-						href: traceHref(state.search, row),
-					})
-					.children(shortId(row.traceId, "trace")),
+				RowIdLink(h, traceHref(state.search, row)).children(shortId(row.traceId, "trace")),
 			),
 			RootSpanCell(h, row, index, timeZone, nowMs, state.search),
 			TableCell(h, cn(CELL, "hidden @min-[680px]/page:table-cell")).children(
 				ServicePills(h, row.services) ?? "",
 			),
 			TableCell(h, cn(CELL, "hidden @min-[560px]/page:table-cell")).children(
-				Typography(h, { size: "xs", tone: "muted", mono: true }).children(formatNumber(row.spanCount)),
+				Typography(h, { size: "xs", tone: "muted", mono: true }).children(
+					formatNumber(row.spanCount),
+				),
 			),
 			TableCell(h, cn(CELL, "hidden @min-[480px]/page:table-cell")).children(
 				LatencyValue(h, { ms: row.durationMs, className: "text-xs" }),
@@ -266,7 +275,8 @@ const NoiseNote = <M>(h: Html.H<M>, hidden: number, onShow: M) =>
 			{
 				variant: "link",
 				size: "xs",
-				className: "h-auto p-0 underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
+				className:
+					"h-auto p-0 underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
 			},
 			["show"],
 		).on("click", onShow),
@@ -280,7 +290,8 @@ const OVERSCAN = 10
 const rowsOf = (scroller: HTMLElement): ReadonlyArray<HTMLElement> =>
 	Arr.fromIterable(scroller.querySelectorAll<HTMLElement>("tbody > tr[data-index]"))
 
-const countOf = (scroller: HTMLElement): number => Number(scroller.getAttribute(`data-${COUNT_ATTRIBUTE}`) ?? "0")
+const countOf = (scroller: HTMLElement): number =>
+	Number(scroller.getAttribute(`data-${COUNT_ATTRIBUTE}`) ?? "0")
 
 export type TracesWindow = Readonly<{ rows: ReadonlyArray<VirtualRow>; totalSize: number }>
 
@@ -297,7 +308,12 @@ type VirtualizerState = {
  */
 const virtualize = (scroller: HTMLElement): Stream.Stream<TracesWindow> =>
 	virtualizerStream<TracesWindow>((offer) => {
-		const state: VirtualizerState = { count: countOf(scroller), rows: [], totalSize: -1, isMeasuring: false }
+		const state: VirtualizerState = {
+			count: countOf(scroller),
+			rows: [],
+			totalSize: -1,
+			isMeasuring: false,
+		}
 		const emitWindow = (instance: Instance) => {
 			const rows = Arr.map(instance.getVirtualItems(), (item) => ({
 				index: item.index,
@@ -348,7 +364,9 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<TracesWindow> =>
 	})
 
 /** On the table's scroller: each new virtual window. */
-export const VirtualizeTraces = Mount.makeStream("VirtualizeTraces", {}, (scroller: HTMLElement) => virtualize(scroller))
+export const VirtualizeTraces = Mount.makeStream("VirtualizeTraces", {}, (scroller: HTMLElement) =>
+	virtualize(scroller),
+)
 
 /** Below `md`, as the shell's `MOBILE_QUERY` reads it. */
 export const MOBILE_QUERY = "(max-width: 767px)"
@@ -363,10 +381,16 @@ export const TrackPeekClicks = Mount.makeStream("TrackTracesPeekClicks", {}, (el
 			Effect.sync(() => {
 				const onClick = (event: MouseEvent) => {
 					const isPlain =
-						event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-					const link = event.target instanceof Element ? event.target.closest("a[data-peek-index]") : null
+						event.button === 0 &&
+						!event.metaKey &&
+						!event.ctrlKey &&
+						!event.shiftKey &&
+						!event.altKey
+					const link =
+						event.target instanceof Element ? event.target.closest("a[data-peek-index]") : null
 					const index = Number(link?.getAttribute("data-peek-index") ?? Number.NaN)
-					if (!isPlain || window.matchMedia(MOBILE_QUERY).matches || !Number.isInteger(index)) return
+					if (!isPlain || window.matchMedia(MOBILE_QUERY).matches || !Number.isInteger(index))
+						return
 					event.preventDefault()
 					Queue.offerUnsafe(queue, index)
 				}
@@ -423,7 +447,10 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 		.onMount(TrackPeekClicks().pipe(Mount.map(messages.onPeekClick)))
 		.children(
 			h.div
-				.attrs({ class: "flex-1 min-h-0 overflow-auto rounded-md border", [`data-${COUNT_ATTRIBUTE}`]: String(count) })
+				.attrs({
+					class: "flex-1 min-h-0 overflow-auto rounded-md border",
+					[`data-${COUNT_ATTRIBUTE}`]: String(count),
+				})
 				.onMount(VirtualizeTraces().pipe(Mount.map(messages.onWindow)))
 				.children(
 					Table(h, { scroll: false, className: "table-fixed", ariaLabel: "Traces" }).children(
@@ -463,7 +490,11 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 						),
 					),
 				),
-			HStack(h, { align: "center", wrap: true, className: "shrink-0 gap-x-1 text-xs text-muted-foreground" }).children(
+			HStack(h, {
+				align: "center",
+				wrap: true,
+				className: "shrink-0 gap-x-1 text-xs text-muted-foreground",
+			}).children(
 				// A later page that failed is said here, with its retry.
 				input.isNextFailed
 					? ListFooter(h, {

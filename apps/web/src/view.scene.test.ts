@@ -80,10 +80,19 @@ describe("root view", () => {
 			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
 			expectView(role("button", { name: "Custom range…" })).not.toExist(),
 			click(role("button", { name: /^Last / })),
-			Command.resolve(Animation.WaitForPaint, Animation.Message.CompletedWaitForPaint({ generation: 1 })),
-			Command.resolve(Animation.WaitForAnimationSettled, Animation.Message.EndedAnimation({ generation: 1 })),
+			Command.resolve(
+				Animation.WaitForPaint,
+				Animation.Message.CompletedWaitForPaint({ generation: 1 }),
+			),
+			Command.resolve(
+				Animation.WaitForAnimationSettled,
+				Animation.Message.EndedAnimation({ generation: 1 }),
+			),
 			Mount.resolve(Popover.MountPopover, Popover.Message.CompletedMountPopover()),
-			Mount.resolve(MountUtcOffset, TimePickerMessage.ResolvedUtcOffset({ timeZone: "UTC", label: "UTC" })),
+			Mount.resolve(
+				MountUtcOffset,
+				TimePickerMessage.ResolvedUtcOffset({ timeZone: "UTC", label: "UTC" }),
+			),
 			expectView(role("button", { name: "Custom range…" })).toExist(),
 		)
 	})

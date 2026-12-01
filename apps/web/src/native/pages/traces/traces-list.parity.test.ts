@@ -77,18 +77,30 @@ const STATES: ReadonlyArray<State> = [
 	{
 		name: "empty",
 		search: {},
-		fixture: { list: { ok: EMPTY_PAGE }, facets: { ok: { ...FIXTURE_FACETS, services: [], spanNames: [], errorCount: 0 } } },
+		fixture: {
+			list: { ok: EMPTY_PAGE },
+			facets: { ok: { ...FIXTURE_FACETS, services: [], spanNames: [], errorCount: 0 } },
+		},
 	},
 	{
 		name: "empty-filtered",
 		search: { services: ["nowhere"], excludedServices: ["storefront"] },
 		fixture: { list: { ok: EMPTY_PAGE } },
 	},
-	{ name: "failed", search: {}, fixture: { list: { fail: FIXTURE_FAILURE }, facets: { fail: FIXTURE_FAILURE } } },
+	{
+		name: "failed",
+		search: {},
+		fixture: { list: { fail: FIXTURE_FAILURE }, facets: { fail: FIXTURE_FAILURE } },
+	},
 	{ name: "facets-failed", search: {}, fixture: { facets: { fail: FIXTURE_FAILURE } }, shown: rowsShown },
 	{ name: "pinned", search: {}, fixture: LOADED, pinned: "shop", shown: rowsShown },
 	{ name: "custom-range", search: { ...FIXTURE_WINDOW }, fixture: LOADED, shown: rowsShown },
-	{ name: "sorted-duration", search: { sortBy: "durationMs", sortDir: "desc" }, fixture: LOADED, shown: rowsShown },
+	{
+		name: "sorted-duration",
+		search: { sortBy: "durationMs", sortDir: "desc" },
+		fixture: LOADED,
+		shown: rowsShown,
+	},
 	{
 		name: "hidden-noise",
 		search: { hideNoise: true },
@@ -106,7 +118,11 @@ const STATES: ReadonlyArray<State> = [
 		name: "saved-view",
 		search: { hasError: true, timePreset: "1h" },
 		fixture: {
-			views: [savedView("traces", "0b", "Failing requests", { search: { hasError: true, timePreset: "1h" } })],
+			views: [
+				savedView("traces", "0b", "Failing requests", {
+					search: { hasError: true, timePreset: "1h" },
+				}),
+			],
 		},
 		shown: rowsShown,
 	},

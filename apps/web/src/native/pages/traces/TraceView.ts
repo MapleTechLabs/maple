@@ -251,7 +251,8 @@ const TraceViewDef = Html.component({
 		},
 		productEvents: {
 			query: ReadTraceProductEvents,
-			args: ({ props, queries }) => (props.isPeek ? undefined : correlationArgs(props, queries.hierarchy)),
+			args: ({ props, queries }) =>
+				props.isPeek ? undefined : correlationArgs(props, queries.hierarchy),
 		},
 		replay: {
 			query: ReadTraceReplay,
@@ -344,7 +345,8 @@ const TabPanel = (
 					traceStartTime: trace.traceStartTime,
 					selectedSpanId,
 				},
-				onEmit: (event) => WaterfallEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
+				onEmit: (event) =>
+					WaterfallEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
 			}),
 		]
 	return [
@@ -361,7 +363,13 @@ const TabPanel = (
 	]
 }
 
-const TraceViewTabs = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries, trace: LoadedTrace) =>
+const TraceViewTabs = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	queries: Queries,
+	trace: LoadedTrace,
+) =>
 	TabsView(h, {
 		key: "trace-view-tabs",
 		idBase: 23,
@@ -453,7 +461,9 @@ const MobileSplit = (
 	trace: LoadedTrace,
 	selected: SpanNodeData | undefined,
 ) => [
-	h.div.class("flex-1 min-h-0 rounded-md border overflow-hidden").children(TraceViewTabs(h, model, props, queries, trace)),
+	h.div
+		.class("flex-1 min-h-0 rounded-md border overflow-hidden")
+		.children(TraceViewTabs(h, model, props, queries, trace)),
 	Dialog(h, {
 		key: "trace-span-sheet",
 		props: { id: "trace-span-sheet", kind: "sheet", open: selected !== undefined, hasTrigger: false },
@@ -467,7 +477,9 @@ const MobileSplit = (
 			})?.children(
 				DialogHeader(h, "sheet", "sr-only").children(
 					DialogTitle(h, "sheet", "trace-span-sheet").children("Span details"),
-					DialogDescription(h, "sheet", "trace-span-sheet").children("Details for the selected span."),
+					DialogDescription(h, "sheet", "trace-span-sheet").children(
+						"Details for the selected span.",
+					),
 				),
 				selected === undefined ? null : SpanPanelOf(h, props, trace, selected),
 			) ?? View.text(""),
@@ -490,7 +502,15 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 			ProductEvents(h, valueOf(queries.productEvents) ?? [], picked),
 			props.isMobile
 				? MobileSplit(h, model, props, queries, trace, selected)
-				: SplitView(h, model, props, queries, trace, selected, "flex-1 min-h-0 rounded-md border overflow-hidden"),
+				: SplitView(
+						h,
+						model,
+						props,
+						queries,
+						trace,
+						selected,
+						"flex-1 min-h-0 rounded-md border overflow-hidden",
+					),
 		)
 }
 
@@ -515,7 +535,8 @@ const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 				onNone: () =>
 					TraceNotFound(h, props.traceId, backHref, {
 						title: "Trace not found",
-						description: "This trace could not be found. It may have expired or not been ingested yet.",
+						description:
+							"This trace could not be found. It may have expired or not been ingested yet.",
 						hasRetentionLink: true,
 					}),
 				onSome: (trace) =>
@@ -587,14 +608,20 @@ const PeekLoading = (h: H, props: TraceViewProps) => [
 	}),
 	h.div.class("flex-1 space-y-3 overflow-hidden p-4").children(
 		SkeletonMeter(h),
-		SkeletonList(h, { rows: 6, className: "gap-0 rounded-md border", renderRow: () => PeekLoadingRow(h) }),
+		SkeletonList(h, {
+			rows: 6,
+			className: "gap-0 rounded-md border",
+			renderRow: () => PeekLoadingRow(h),
+		}),
 	),
 ]
 
 /** No root span (or no spans at all): a plain header and the id. */
 const PeekMissing = (h: H, props: TraceViewProps, spanCount: number) => [
 	DialogHeader(h, "sheet", "pr-14").children(
-		DialogTitle(h, "sheet", props.dialogId, "font-mono text-title").children(shortId(props.traceId, "trace")),
+		DialogTitle(h, "sheet", props.dialogId, "font-mono text-title").children(
+			shortId(props.traceId, "trace"),
+		),
 		DialogDescription(h, "sheet", props.dialogId).children(
 			spanCount === 0
 				? "This trace could not be found. It may have expired or not been ingested yet."
@@ -658,7 +685,15 @@ const PeekLoaded = (
 						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 					}),
 					ErrorCallout(h, traceErrors(trace.data.rootSpans), selected?.spanId, picked),
-					SplitView(h, model, props, queries, trace, selected, "min-h-0 flex-1 overflow-hidden rounded-md border"),
+					SplitView(
+						h,
+						model,
+						props,
+						queries,
+						trace,
+						selected,
+						"min-h-0 flex-1 overflow-hidden rounded-md border",
+					),
 				),
 			),
 	]
@@ -677,15 +712,13 @@ const PeekView = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 					title: [shortId(props.traceId, "trace")],
 					description: "Couldn't load trace",
 				}),
-				h.div
-					.class("flex-1 overflow-auto p-4")
-					.children(
-						ErrorState(h, {
-							failure,
-							title: "Couldn't load trace details",
-							onRetry: TraceViewMessage.ClickedRetry(),
-						}),
-					),
+				h.div.class("flex-1 overflow-auto p-4").children(
+					ErrorState(h, {
+						failure,
+						title: "Couldn't load trace details",
+						onRetry: TraceViewMessage.ClickedRetry(),
+					}),
+				),
 			],
 			onSuccess: ({ value, waiting }) =>
 				Option.match(selectTrace(value), {
@@ -706,7 +739,9 @@ const DEFAULT_COLOR_BY = "service"
 
 export const initialTraceViewModel = (isPeek: boolean): TraceViewModel => ({
 	colorBy: DEFAULT_COLOR_BY,
-	split: isPeek ? initSplit("trace-peek-split", "vertical", [100]) : initSplit("trace-split", "horizontal", [100]),
+	split: isPeek
+		? initSplit("trace-peek-split", "vertical", [100])
+		: initSplit("trace-split", "horizontal", [100]),
 	splitWidth: null,
 })
 
@@ -719,7 +754,9 @@ export const TraceViewComponent = TraceViewDef.make({
 		ClickedCopyTraceId: ($) => $.run(CopyTraceId.make({ traceId: $.props.traceId })),
 		CompletedCopyTraceId: ($, { isOk }) => $.run(ShowToast.make(copiedToast("trace ID", isOk))),
 		SelectedTab: ($, { value }) =>
-			isTraceView(value) && value !== $.props.view ? $.emit(TraceViewEvents.ChangedView({ view: value })) : $.model,
+			isTraceView(value) && value !== $.props.view
+				? $.emit(TraceViewEvents.ChangedView({ view: value }))
+				: $.model,
 		ChangedSplit: ($, { message }) => {
 			const panels = $.props.spanId === undefined ? 1 : 2
 			const next = updateSplit(splitOf($.model, panels), message)
@@ -729,7 +766,9 @@ export const TraceViewComponent = TraceViewDef.make({
 		MeasuredSplitWidth: ($, { width }) => $.evolve({ splitWidth: width }),
 		// Re-picking the selected span changes nothing.
 		PickedSpan: ($, { spanId }) =>
-			(spanId ?? undefined) === $.props.spanId ? $.model : $.emit(TraceViewEvents.SelectedSpan({ spanId })),
+			(spanId ?? undefined) === $.props.spanId
+				? $.model
+				: $.emit(TraceViewEvents.SelectedSpan({ spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
 		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
 			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),

@@ -46,7 +46,10 @@ const entered = (search: Search, pin: string | null = null, media = DESKTOP_MEDI
 
 /** The window answered: the facets and the list start under it. */
 const windowed = (s: Steps) =>
-	s.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW }).keepPending("facets").keepPending("list")
+	s
+		.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
+		.keepPending("facets")
+		.keepPending("list")
 
 /** The window, the facets and one page answered. */
 const listed = (s: Steps, pages: ReadonlyArray<TracesPage> = [FIXTURE_PAGE]) =>
@@ -56,14 +59,18 @@ const QueryArgs = Schema.UndefinedOr(Schema.Record(Schema.String, Schema.Unknown
 
 /** A query's current args by name; `undefined` while it reads nothing. */
 const argsOf = (s: Steps, name: string) =>
-	Schema.decodeUnknownSync(QueryArgs)(Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args)
+	Schema.decodeUnknownSync(QueryArgs)(
+		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
+	)
 
 /** The pending navigation's URL path, search and whether it replaces; the Navigate is resolved. */
 const navigated = (s: Steps) => {
-	const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))?.command.args
+	const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))
+		?.command.args
 	s.resolve(Navigate, Component.noop)
 	const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
-	const isReplace = typeof args === "object" && args !== null && "isReplace" in args && args.isReplace === true
+	const isReplace =
+		typeof args === "object" && args !== null && "isReplace" in args && args.isReplace === true
 	const parsed = new URL(url, "https://app.test")
 	return { path: parsed.pathname, params: parsed.searchParams, isReplace }
 }
@@ -93,7 +100,11 @@ describe("traces list", () => {
 				assert.isUndefined(argsOf(s, "list"))
 				windowed(s)
 				assert.deepStrictEqual(argsOf(s, "facets"), { orgId: "org_parity", window: FIXTURE_WINDOW })
-				assert.deepInclude(argsOf(s, "list"), { orgId: "org_parity", window: FIXTURE_WINDOW, pinnedNamespace: null })
+				assert.deepInclude(argsOf(s, "list"), {
+					orgId: "org_parity",
+					window: FIXTURE_WINDOW,
+					pinnedNamespace: null,
+				})
 			}),
 		))
 
@@ -112,7 +123,10 @@ describe("traces list", () => {
 				const s = yield* entered({ hasError: true })
 				windowed(s)
 				const before = searchOf(s)
-				s.props((props) => ({ ...props, search: { ...props.search, peek: "abc", peekT: "2026-10-01 11:51:00" } }))
+				s.props((props) => ({
+					...props,
+					search: { ...props.search, peek: "abc", peekT: "2026-10-01 11:51:00" },
+				}))
 				assert.deepStrictEqual(searchOf(s), before)
 			}),
 		))
@@ -134,12 +148,23 @@ describe("traces list", () => {
 		story(
 			Effect.gen(function* () {
 				const s = yield* entered({})
-				const full = { rows: Arr.map(Arr.range(1, 100), (i) => fixtureRow(i)), scannedCount: 100, hiddenCount: 0 }
+				const full = {
+					rows: Arr.map(Arr.range(1, 100), (i) => fixtureRow(i)),
+					scannedCount: 100,
+					hiddenCount: 0,
+				}
 				listed(s, [full])
-				const near = Arr.map(Arr.range(80, 99), (index) => ({ index, start: index * 44, end: (index + 1) * 44 }))
+				const near = Arr.map(Arr.range(80, 99), (index) => ({
+					index,
+					start: index * 44,
+					end: (index + 1) * 44,
+				}))
 				s.send(TracesListMessage.ChangedVirtualWindow({ rows: near, totalSize: 4400 }))
+				assert.deepStrictEqual(s.loadingMore, ["list"])
 				s.loadedMore("list", { rows: [fixtureRow(101)], scannedCount: 1, hiddenCount: 0 })
+				// The second page came back short: the list ends there.
 				s.send(TracesListMessage.ChangedVirtualWindow({ rows: near, totalSize: 4400 }))
+				assert.deepStrictEqual(s.loadingMore, [])
 			}),
 		))
 
@@ -148,8 +173,13 @@ describe("traces list", () => {
 			Effect.gen(function* () {
 				const s = yield* entered({})
 				listed(s)
-				const all = Arr.map(Arr.range(0, 7), (index) => ({ index, start: index * 44, end: (index + 1) * 44 }))
+				const all = Arr.map(Arr.range(0, 7), (index) => ({
+					index,
+					start: index * 44,
+					end: (index + 1) * 44,
+				}))
 				s.send(TracesListMessage.ChangedVirtualWindow({ rows: all, totalSize: 352 })).expectNone()
+				assert.deepStrictEqual(s.loadingMore, [])
 			}),
 		))
 
@@ -170,7 +200,12 @@ describe("traces list", () => {
 	it("Clear filters drops every filter and the where clause, keeping the window", () =>
 		story(
 			Effect.gen(function* () {
-				const s = yield* entered({ services: ["checkout"], hasError: true, whereClause: "x", timePreset: "1h" })
+				const s = yield* entered({
+					services: ["checkout"],
+					hasError: true,
+					whereClause: "x",
+					timePreset: "1h",
+				})
 				s.send(TracesListMessage.ClickedClearFilters()).expectExact(Navigate)
 				const { params } = navigated(s)
 				assert.isNull(params.get("services"))
@@ -187,7 +222,10 @@ describe("traces list: the span name search", () => {
 			Effect.gen(function* () {
 				const s = yield* entered({ whereClause: 'service.name = "a"' })
 				s.send(TracesListMessage.ChangedSpanSearch({ text: "checkout" }))
-				s.resolve(WaitSpanSearchDebounce, TracesListMessage.CompletedSpanSearchDebounce({ version: 1 })).expectHas(Navigate)
+				s.resolve(
+					WaitSpanSearchDebounce,
+					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
+				).expectHas(Navigate)
 				const { params, isReplace } = navigated(s)
 				assert.deepStrictEqual(listParam(params, "spanNames"), ["checkout"])
 				assert.strictEqual(params.get("spanNameMatchMode"), "contains")
@@ -201,11 +239,19 @@ describe("traces list: the span name search", () => {
 		story(
 			Effect.gen(function* () {
 				const s = yield* entered({})
-				s.send(TracesListMessage.ChangedSpanSearch({ text: "che" })).keepPending(WaitSpanSearchDebounce)
+				s.send(TracesListMessage.ChangedSpanSearch({ text: "che" })).keepPending(
+					WaitSpanSearchDebounce,
+				)
 				s.send(TracesListMessage.ChangedSpanSearch({ text: "check" }))
-				s.resolve(WaitSpanSearchDebounce, TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }))
+				s.resolve(
+					WaitSpanSearchDebounce,
+					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
+				)
 				assert.isFalse(Arr.some(s.pending, (run) => run.command.name === Navigate.key))
-				s.resolve(WaitSpanSearchDebounce, TracesListMessage.CompletedSpanSearchDebounce({ version: 2 }))
+				s.resolve(
+					WaitSpanSearchDebounce,
+					TracesListMessage.CompletedSpanSearchDebounce({ version: 2 }),
+				)
 				assert.deepStrictEqual(listParam(navigated(s).params, "spanNames"), ["check"])
 			}),
 		))
@@ -216,7 +262,10 @@ describe("traces list: the span name search", () => {
 				const s = yield* entered({})
 				s.send(TracesListMessage.ChangedSpanSearch({ text: "check" }))
 				s.props((props) => ({ ...props, search: { spanNames: ["GET /cart"] } }))
-				s.resolve(WaitSpanSearchDebounce, TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }))
+				s.resolve(
+					WaitSpanSearchDebounce,
+					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
+				)
 				assert.isFalse(Arr.some(s.pending, (run) => run.command.name === Navigate.key))
 			}),
 		))
@@ -227,7 +276,10 @@ describe("traces list: the span name search", () => {
 				const s = yield* entered({})
 				s.send(TracesListMessage.ChangedSpanSearch({ text: "check" }))
 				s.props((props) => ({ ...props, search: { hasError: true } }))
-				s.resolve(WaitSpanSearchDebounce, TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }))
+				s.resolve(
+					WaitSpanSearchDebounce,
+					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
+				)
 				const { params } = navigated(s)
 				assert.strictEqual(params.get("hasError"), "true")
 				assert.deepStrictEqual(listParam(params, "spanNames"), ["check"])
@@ -328,7 +380,6 @@ describe("traces list: the peek sheet", () => {
 				assert.isNull(params.get("peek"))
 			}),
 		))
-
 })
 
 describe("traces list: the advanced filter", () => {
@@ -337,13 +388,22 @@ describe("traces list: the advanced filter", () => {
 			Effect.gen(function* () {
 				const s = yield* entered({ whereClause: 'service.name = "a"' })
 				listed(s)
-				s.send(TracesListMessage.PressedListKey({ key: "f" })).keepPending("attributeKeys").keepPending("resourceKeys")
+				s.send(TracesListMessage.PressedListKey({ key: "f" }))
+					.keepPending("attributeKeys")
+					.keepPending("resourceKeys")
 				assert.isTrue(s.current.model.isAdvancedOpen)
 				assert.strictEqual(s.current.model.advancedDraft, 'service.name = "a"')
-				s.send(TracesListMessage.ChangedAdvancedDraft({ value: 'service.name = "checkout" AND has_error = true' }))
+				s.send(
+					TracesListMessage.ChangedAdvancedDraft({
+						value: 'service.name = "checkout" AND has_error = true',
+					}),
+				)
 				s.send(TracesListMessage.SubmittedAdvanced())
 				const { params } = navigated(s)
-				assert.strictEqual(params.get("whereClause"), 'service.name = "checkout" AND has_error = true')
+				assert.strictEqual(
+					params.get("whereClause"),
+					'service.name = "checkout" AND has_error = true',
+				)
 				assert.deepStrictEqual(listParam(params, "services"), ["checkout"])
 				assert.strictEqual(params.get("hasError"), "true")
 				assert.isFalse(s.current.model.isAdvancedOpen)
@@ -353,7 +413,11 @@ describe("traces list: the advanced filter", () => {
 	it("Clear drops the clause and every param it set", () =>
 		story(
 			Effect.gen(function* () {
-				const s = yield* entered({ whereClause: 'service.name = "a"', services: ["a"], timePreset: "1h" })
+				const s = yield* entered({
+					whereClause: 'service.name = "a"',
+					services: ["a"],
+					timePreset: "1h",
+				})
 				s.send(TracesListMessage.ClickedClearAdvanced())
 				const { params } = navigated(s)
 				assert.isNull(params.get("whereClause"))
@@ -368,7 +432,11 @@ describe("traces list: below md", () => {
 		const search = { peek: FIXTURE_PAGE.rows[0]?.traceId }
 		const [desktop, phone] = await Promise.all([
 			componentHtml(TracesListPageNoDeps, tracesListFixtureProps(search), tracesListFixtureLayer()),
-			componentHtml(TracesListPageNoDeps, tracesListFixtureProps(search, null, MOBILE), tracesListFixtureLayer()),
+			componentHtml(
+				TracesListPageNoDeps,
+				tracesListFixtureProps(search, null, MOBILE),
+				tracesListFixtureLayer(),
+			),
 		])
 		assert.include(desktop, 'data-slot="sheet-popup"')
 		assert.notInclude(phone, 'data-slot="sheet-popup"')

@@ -7,7 +7,7 @@ import { Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { shortId } from "@maple/ui/lib/ids"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { Navigate } from "../../app-requests"
@@ -21,12 +21,7 @@ import {
 } from "./fixtures"
 import { snappedCorrelationWindow } from "./trace-route"
 import { ReadListQuery, TracePageMessage, TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
-import {
-	TraceViewComponent,
-	TraceViewEvents,
-	TraceViewMessage,
-	type TraceViewProps,
-} from "./TraceView"
+import { TraceViewComponent, TraceViewEvents, TraceViewMessage, type TraceViewProps } from "./TraceView"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -47,7 +42,9 @@ const PROPS: TraceViewProps = {
 const QueryArgs = Schema.UndefinedOr(Schema.Record(Schema.String, Schema.Unknown))
 
 const argsOf = (s: Steps, name: string) =>
-	Schema.decodeUnknownSync(QueryArgs)(Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args)
+	Schema.decodeUnknownSync(QueryArgs)(
+		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
+	)
 
 /** The trace entered; its clock and replay stay out. */
 const entered = (props: Partial<TraceViewProps> = {}) =>
@@ -99,9 +96,13 @@ describe("trace", () => {
 				loaded(s)
 				assert.deepInclude(argsOf(s, "spanEvents"), { traceId: FIXTURE_TRACE, totalDurationMs: 120 })
 				const window = Option.getOrThrow(snappedCorrelationWindow("2026-10-01 11:43:32.411", 120))
-				assert.deepStrictEqual(argsOf(s, "logsCount"), { orgId: "org_parity", traceId: FIXTURE_TRACE, ...window })
+				assert.deepStrictEqual(argsOf(s, "logsCount"), {
+					orgId: "org_parity",
+					traceId: FIXTURE_TRACE,
+					...window,
+				})
 				// Five minutes either side of the trace, snapped.
-				assert.strictEqual(window.startTime.slice(0, 16), "2026-10-01 11:38")
+				assert.strictEqual(Str.slice(0, 16)(window.startTime), "2026-10-01 11:38")
 				assert.deepStrictEqual(argsOf(s, "productEvents"), argsOf(s, "logsCount"))
 			}),
 		))
@@ -136,9 +137,10 @@ describe("trace", () => {
 				const s = yield* entered({ spanId: FIXTURE_DB.spanId })
 				loaded(s)
 				assert.include(s.subscriptions, "trace-escape-closes-span:true")
-				s.subscription("trace-escape-closes-span:true", TraceViewMessage.PickedSpan({ spanId: null })).emitted(
-					TraceViewEvents.SelectedSpan({ spanId: null }),
-				)
+				s.subscription(
+					"trace-escape-closes-span:true",
+					TraceViewMessage.PickedSpan({ spanId: null }),
+				).emitted(TraceViewEvents.SelectedSpan({ spanId: null }))
 				s.props((props) => ({ ...props, spanId: undefined }))
 				assert.notInclude(s.subscriptions, "trace-escape-closes-span:true")
 			}),
@@ -170,8 +172,9 @@ describe("trace", () => {
 						isExclude: true,
 					}),
 				)
-				const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))
-					?.command.args
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
 				s.resolve(Navigate, Component.noop)
 				const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
 				const params = new URL(url, "https://app.test").searchParams
@@ -194,11 +197,13 @@ describe("trace page", () => {
 					TracePageMessage.CompletedReadListQuery({ listQuery: "services=%5B%22checkout%22%5D" }),
 				)
 				s.send(TracePageMessage.SelectedSpan({ spanId: FIXTURE_DB.spanId }))
-				const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))
-					?.command.args
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
 				s.resolve(Navigate, Component.noop)
 				const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
-				const isReplace = typeof args === "object" && args !== null && "isReplace" in args && args.isReplace
+				const isReplace =
+					typeof args === "object" && args !== null && "isReplace" in args && args.isReplace
 				const parsed = new URL(url, "https://app.test")
 				assert.strictEqual(parsed.pathname, `/traces/${FIXTURE_TRACE}`)
 				assert.strictEqual(parsed.searchParams.get("spanId"), FIXTURE_DB.spanId)
@@ -210,11 +215,17 @@ describe("trace page", () => {
 
 	it("the Traces crumb keeps the list filters; the trace crumb follows the read", () => {
 		const loading = traceBreadcrumbs(FIXTURE_TRACE, "hasError=true", AsyncResult.initial())
-		assert.deepStrictEqual(loading, [{ label: "Traces", href: "/traces?hasError=true" }, { label: "Loading…" }])
+		assert.deepStrictEqual(loading, [
+			{ label: "Traces", href: "/traces?hasError=true" },
+			{ label: "Loading…" },
+		])
 		assert.deepStrictEqual(traceBreadcrumbs("  ", "", AsyncResult.initial())[1], { label: "Not found" })
-		assert.deepStrictEqual(traceBreadcrumbs(FIXTURE_TRACE, "", AsyncResult.success(FIXTURE_TRACE_DATA))[1], {
-			label: shortId(FIXTURE_TRACE, "trace"),
-		})
+		assert.deepStrictEqual(
+			traceBreadcrumbs(FIXTURE_TRACE, "", AsyncResult.success(FIXTURE_TRACE_DATA))[1],
+			{
+				label: shortId(FIXTURE_TRACE, "trace"),
+			},
+		)
 	})
 
 	it("below md the selected span opens in a bottom sheet instead of the split", async () => {
@@ -222,7 +233,11 @@ describe("trace page", () => {
 		const phone = { ...DESKTOP_MEDIA, isMobile: true, isBelowSm: true, isBelowLg: true }
 		const [desktop, mobile] = await Promise.all([
 			componentHtml(TracePageNoDeps, traceFixtureProps(search), traceFixtureLayer()),
-			componentHtml(TracePageNoDeps, traceFixtureProps(search, FIXTURE_TRACE, phone), traceFixtureLayer()),
+			componentHtml(
+				TracePageNoDeps,
+				traceFixtureProps(search, FIXTURE_TRACE, phone),
+				traceFixtureLayer(),
+			),
 		])
 		assert.include(desktop, 'data-slot="resizable-handle"')
 		assert.notInclude(mobile, 'data-slot="resizable-handle"')

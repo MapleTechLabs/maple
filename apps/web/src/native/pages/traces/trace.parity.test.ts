@@ -27,10 +27,17 @@ const STATES: ReadonlyArray<State> = [
 	{ name: "loading", fixture: { hierarchy: "never" } },
 	{ name: "not-a-trace-id", id: "  ", fixture: {} },
 	{ name: "failed", fixture: { hierarchy: { fail: FIXTURE_FAILURE } } },
-	{ name: "not-found", fixture: { hierarchy: { ok: { ...FIXTURE_TRACE_DATA, spans: [], rootSpans: [] } } } },
+	{
+		name: "not-found",
+		fixture: { hierarchy: { ok: { ...FIXTURE_TRACE_DATA, spans: [], rootSpans: [] } } },
+	},
 	{ name: "timeline", fixture: {} },
 	{ name: "waterfall", search: { view: "waterfall" }, fixture: {} },
-	{ name: "waterfall-span-selected", search: { view: "waterfall", spanId: FIXTURE_DB.spanId }, fixture: {} },
+	{
+		name: "waterfall-span-selected",
+		search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
+		fixture: {},
+	},
 	{ name: "timeline-span-selected", search: { view: "timeline", spanId: FIXTURE_DB.spanId }, fixture: {} },
 	{ name: "flow", search: { view: "flow" }, fixture: {} },
 ]

@@ -40,7 +40,9 @@ export type TracePageMessage = typeof TracePageMessage.Type
 
 /** The list filters on the page's URL, which its search schema does not decode. */
 export const ReadListQuery = Command.make("ReadTraceListQuery", {}, () =>
-	Effect.sync(() => TracePageMessage.CompletedReadListQuery({ listQuery: listQueryOf(window.location.search) })),
+	Effect.sync(() =>
+		TracePageMessage.CompletedReadListQuery({ listQuery: listQueryOf(window.location.search) }),
+	),
 )
 
 type Hierarchy = AsyncResult.AsyncResult<typeof ReadSpanHierarchy.success.Type, unknown>
@@ -97,7 +99,9 @@ export const TracePageNoDeps = TracePageDef.make({
 			$.run(navigate($.props, $.model, { ...$.props.search, spanId: spanId ?? undefined })),
 		ChangedView: ($, { view }) => $.run(navigate($.props, $.model, { ...$.props.search, view })),
 	},
-	subscriptions: ($) => [reportBreadcrumbs(traceBreadcrumbs($.props.traceId, $.model.listQuery, $.queries.hierarchy))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(traceBreadcrumbs($.props.traceId, $.model.listQuery, $.queries.hierarchy)),
+	],
 	view: (h, model) =>
 		TraceViewComponent(h, {
 			key: `trace-${h.props.traceId}`,

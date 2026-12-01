@@ -8,7 +8,8 @@ import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 
 /** A pasted id may carry whitespace; anything still undecodable is not found. */
-export const decodeTraceId = (raw: string): Option.Option<TraceId> => Schema.decodeOption(TraceId)(Str.trim(raw))
+export const decodeTraceId = (raw: string): Option.Option<TraceId> =>
+	Schema.decodeOption(TraceId)(Str.trim(raw))
 
 /** Logs and product events correlate within the trace's span window plus 5 minutes either side. */
 const WINDOW_MARGIN_MS = 5 * 60 * 1000
@@ -68,7 +69,8 @@ export const attributeFilterUrl = (
 	const entry = isExclude ? { key, value, negated: true } : { key, value }
 	return hrefOf(
 		AppRoute.Traces({
-			search: scope === "resource" ? { resourceAttributeFilters: [entry] } : { attributeFilters: [entry] },
+			search:
+				scope === "resource" ? { resourceAttributeFilters: [entry] } : { attributeFilters: [entry] },
 		}),
 	)
 }

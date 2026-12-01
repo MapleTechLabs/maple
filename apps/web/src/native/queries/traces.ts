@@ -44,7 +44,10 @@ export class ResolveTracesWindow extends Query.Service<ResolveTracesWindow>()("m
 }) {
 	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
-			window: resolveWindow({ startTime, endTime, preset, timeZone, snap: refreshVersion === 0 }, nowMs),
+			window: resolveWindow(
+				{ startTime, endTime, preset, timeZone, snap: refreshVersion === 0 },
+				nowMs,
+			),
 			nowMs,
 		})),
 	)
@@ -220,7 +223,12 @@ export class ListTraces extends Query.InfiniteService<ListTraces>()("maple/ListT
 		warehouseRead(
 			Effect.map(
 				listTraces({
-					data: listInput(search, window, pinnedNamespace, Option.getOrElse(cursor, () => 0)),
+					data: listInput(
+						search,
+						window,
+						pinnedNamespace,
+						Option.getOrElse(cursor, () => 0),
+					),
 				}),
 				(response): TracesPage => ({
 					rows: Arr.map(response.data, toRow),
@@ -312,7 +320,9 @@ export const spanEventsRead = cachedRead({
 	orgId: (args: SpanEventsArgs) => args.orgId,
 	input: (args: SpanEventsArgs) => ({ data: dataOf(args) }),
 	load: (args: SpanEventsArgs) =>
-		warehouseRead(Effect.map(getTraceSpanEvents({ data: dataOf(args) }), (events) => Rec.fromEntries(events))),
+		warehouseRead(
+			Effect.map(getTraceSpanEvents({ data: dataOf(args) }), (events) => Rec.fromEntries(events)),
+		),
 })
 
 export class ReadTraceSpanEvents extends Query.Service<ReadTraceSpanEvents>()("maple/ReadTraceSpanEvents", {
@@ -363,18 +373,15 @@ export const productEventsRead = cachedRead({
 	load: (args: CorrelationArgs) =>
 		warehouseRead(
 			Effect.map(getProductEventsForTrace({ data: dataOf(args) }), (response) =>
-				Arr.map(
-					response.data,
-					(event): ProductEvent => ({
-						eventName: event.eventName,
-						spanId: event.spanId,
-						serviceName: event.serviceName,
-						userId: event.userId,
-						groupId: event.groupId,
-						visitorId: event.visitorId,
-						attributes: event.attributes,
-					}),
-				),
+				Arr.map(response.data, (event): ProductEvent => ({
+					eventName: event.eventName,
+					spanId: event.spanId,
+					serviceName: event.serviceName,
+					userId: event.userId,
+					groupId: event.groupId,
+					visitorId: event.visitorId,
+					attributes: event.attributes,
+				})),
 			),
 		),
 })
@@ -402,7 +409,10 @@ export const replayRead = cachedRead({
 	input: ({ traceId }: ReplayArgs) => ({ data: { traceId } }),
 	load: ({ traceId }: ReplayArgs) =>
 		warehouseRead(
-			Effect.map(getReplaysForTrace({ data: { traceId } }), (response) => response.data[0]?.sessionId ?? null),
+			Effect.map(
+				getReplaysForTrace({ data: { traceId } }),
+				(response) => response.data[0]?.sessionId ?? null,
+			),
 		),
 })
 

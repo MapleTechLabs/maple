@@ -44,7 +44,11 @@ const stateOf = (item: Item, _data: LabData): State => {
 		case "flow":
 			return { search: { view: "flow" }, id: FIXTURE_TRACE, fixture: LINKED }
 		case "span-selected":
-			return { search: { view: "waterfall", spanId: FIXTURE_DB.spanId }, id: FIXTURE_TRACE, fixture: LINKED }
+			return {
+				search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
+				id: FIXTURE_TRACE,
+				fixture: LINKED,
+			}
 		case "loading":
 			return { search: {}, id: FIXTURE_TRACE, fixture: { hierarchy: "never" } }
 		case "failed":
