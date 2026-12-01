@@ -11,6 +11,10 @@ const b = FilterSection(h, config)
 const c = SingleCheckboxFilter(h, { title: "Errors", isChecked, onToggle: Message.Toggled() })
 const d = FilterSidebarFrame(h, { isWaiting }).children(FilterSidebarHeader(h, { onClear: Message.Cleared() }))
 const e = AttributeFilterAction(h, { label: "Filter", text: "Filter" }).on("click", Message.Filtered())
+const e2 = AttributeFilterAction(h, { label: "Exclude", text: "Exclude" }).on("click", Message.Excluded())
+const e3 = AttributeFilterAction(h, { label: "Keep", text: "Keep" })
+// EUI-TODO: attributeFilterAction stopPropagation `isNested` dropped: Effect UI never lets a click reach an outer handler, so check the outer element's behaviour
+.on("click", Message.Kept())
 const f = SeverityBadge(h, { severity: "ERROR" })
 const g = attributeRow(h, context, key, value)
 // EUI-TODO: attributeRow is `AttributeRow(h, context, key, value, displayKey)` from @maple/views/kit/attributes/AttributeRow, inside the `AttributesPanel` component; mount that component instead

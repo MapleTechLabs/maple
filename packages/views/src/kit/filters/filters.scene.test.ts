@@ -253,6 +253,24 @@ describe("range filter", () => {
 			}),
 		))
 
+	it("the clear button answers Enter like a button", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
+				const trigger = role("button", { name: /^Duration/ })
+				const clear = Locator.attr("aria-label", "Clear duration filter")
+				s.click(role("button", { name: /> p50/ }))
+					.click(trigger)
+					.expectExact(SaveRememberedFilterSection.make({ key: "Duration", isOpen: false }))
+					.resolve(SaveRememberedFilterSection, Component.noop)
+					.keydown(clear, "Enter")
+					.expect(clear)
+					.toBeAbsent()
+					.expect(trigger)
+					.toHaveAttribute("aria-expanded", "false")
+			}),
+		))
+
 	it("the histogram's pointer reports name the hovered bucket and a drag selects a range", () =>
 		expectSteps(
 			Effect.gen(function* () {

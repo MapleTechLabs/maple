@@ -85,15 +85,22 @@ export const TrackRangeHistogram = Mount.makeStream(
 						)
 					}
 					const onLeave = () => Queue.offerUnsafe(queue, RangeHistogramEvent.LeftHistogram())
+					// A cancelled gesture (scroll took over, capture lost) ends the drag without selecting.
+					const onCancel = () => {
+						state.dragStart = -1
+						onLeave()
+					}
 					element.addEventListener("pointerdown", onDown)
 					element.addEventListener("pointermove", onMove)
 					element.addEventListener("pointerup", onUp)
 					element.addEventListener("pointerleave", onLeave)
+					element.addEventListener("pointercancel", onCancel)
 					return () => {
 						element.removeEventListener("pointerdown", onDown)
 						element.removeEventListener("pointermove", onMove)
 						element.removeEventListener("pointerup", onUp)
 						element.removeEventListener("pointerleave", onLeave)
+						element.removeEventListener("pointercancel", onCancel)
 					}
 				}),
 				(release) => Effect.sync(release),
