@@ -414,6 +414,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/sign-in",
+		title: "Sign-in",
+		description:
+			"The self-hosted sign-in form (Effect UI) over a fake login that never answers, accepts, rejects or cannot reach the server (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/empty-states",
 		title: "Empty states",
 		description:

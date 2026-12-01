@@ -321,6 +321,25 @@ matching app page (kit galleries, chart prototypes, benches) go in the kit lanes
 | Z2   | Landing islands on Effect UI SSR + hydrate (`HtmlServer`, `HtmlHydrate`); email templates on Effect UI's server render                                                   |
 | Z3   | Remove `foldkit`, `@foldkit/*`, the patch, the Vite plugin, the Foldkit lint rules, devtools MCP relay. Update CLAUDE.md, `apps/web/CLAUDE.md`, `docs/foldkit-decisions` |
 
+### Sign-in: ported, mounted at the root swap
+
+`/sign-in` is not a registry page: the root draws it outside the shell (`view.ts` `routeView`), keeps
+its Model (`model.signIn`, reset on entering the route in `changedUrlStep`) and folds its one
+OutMessage, `SucceededSignIn`, into `session = Resolving` + `SaveSessionToken` + `NavigateInternal` to
+the `redirect_url`. It stays a Foldkit submodel until Z1, because an island does not fit it:
+
+- An island's props carry `NativePageContext`, whose `orgId` is required; a signed-out visitor has
+  no org, and `LiveIslands` keys each island by org.
+- No `IslandReport` hands the root a session token. `Navigate` alone would leave without saving it,
+  and adding a report would change the island contract only to delete it at Z1.
+- Clerk mode draws no form here: `/sign-in` is an onboarding screen (`page/onboarding`), its own lane.
+
+The form is ported (`native/pages/sign-in`: `SignInPage`, its `SignInWithRootPassword` Command over
+`MapleAuthApi`, `AccountLayout` in `native/kit`), held to the Foldkit view's HTML for every state and
+shown at `/lab/sign-in`. At Z1 the root, in self-hosted mode, mounts `SignInPage` on `/sign-in`
+(remounting it on entry, which replaces the `init` reset), provides `MapleAuthApi`, and handles the
+`SignedIn({ token })` event exactly as `foldSignInOutMessage` does; then `page/sign-in` goes.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
