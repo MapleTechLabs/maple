@@ -26,7 +26,39 @@ needed.
   then deletes the Foldkit page; the native page stays held to the baselines.
 - **Kit:** 25 Effect UI kit modules (`packages/views/src/kit`, `apps/web/src/native/kit`), each
   with parity tests against its Foldkit original.
-- **Open:** G2 (devtools and hot state), lanes C1 (codemod), L1 (lint rules), F1 to F6.
+- **F3 (data layer) built:** `apps/web/src/native/queries/` holds the helpers native pages read
+  through; see "Data in native pages" below.
+- **Open:** G2 (devtools and hot state), lanes C1 (codemod), L1 (lint rules), F1, F2, F4 to F6.
+
+## Data in native pages
+
+Every helper lives in `apps/web/src/native/queries/`; each pattern has a real query beside it.
+
+- **Reads shared with Foldkit pages** (`define.ts`, `cachedRead`): a read spec (operation, input,
+  idle TTL, schema, org, load) whose `fetcher` goes into `Query.Service.toLayer`. The fetch goes
+  through `ReadCache` under the same `requestKey` a Foldkit page builds, so a Foldkit page, a native
+  page and a hovered link share one request across navigations. Inside one island, a key's first
+  fetch joins or reuses the cached answer; every later fetch of that key (stale, invalidated by a
+  Command's tags, Try again) passes `refresh`, so a write's invalidation never reads a stale cached
+  answer and the refreshed answer reaches other pages too. Examples: `ListRecommendations`
+  (`recommendations.ts`), `ServiceOverview` (`services.ts`, the services list's own key).
+- **Preload on hover** works for native routes: `defineNativePage` takes `preload`, a list of
+  `cachedRead(...).preload(args)`. The island turns each into a Foldkit Command carrying
+  `args.key`, so the root runs it on link intent and holds the key exactly as for a Foldkit page;
+  the page's first fetch then joins that read. The recommendation route preloads its list.
+- **Live collections** (`live.ts`): a `Query.StreamService` whose `toLayer` is
+  `orgLiveQuery((set) => liveRows((q) => q.from(...)))`. One open live query per entry, shared by
+  every watcher; each change replaces the rows and re-renders the instances that read them, and it
+  follows `OrgCollections.recreate` (Reconnect) like `orgLive`. Filter and sort per view from one
+  entry. Example: `LiveAlertRules` (`alerts.ts`). There is no load watchdog yet: a page that needs
+  the HTTP fallback still pairs it with `collectionLoadFailed` as a Subscription.
+- **Warehouse queries** (`warehouse.ts`): a `@maple/web-data/warehouse/*` query function already
+  compiles its request and joins the app's one execute-batch window (`WarehouseExecutor` in
+  `Resources`). Wrap it in `warehouseRead` (failure becomes `LoadFailure`) and use it as a
+  `cachedRead` load; rows are typed by the spec's schema. Never call `fetch`.
+- **Tests and lab fixtures** replace a query with `X.toLayer(() => Effect.succeed(rows))`, or drive
+  it with `Story`'s `loaded(name, value)`; the helpers' own tests use the real `ReadCache`, a local
+  TanStack collection and the real batcher over a fake endpoint.
 
 ## What we have
 

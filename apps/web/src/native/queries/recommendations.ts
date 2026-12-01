@@ -5,30 +5,34 @@ import { V2Recommendation } from "@maple/domain/http/v2"
 import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { MapleApiV2Client } from "../../platform/api-clients"
+import { IdleTtl } from "../../data/idle-ttl"
 import { listRecommendations } from "../../page/kit/recommendations"
+import { cachedRead } from "./define"
 
 /** Every query of recommendations; a triage write invalidates it. */
 export const RecommendationsTag = Query.Tag("recommendations")
 /** Every query of attribute mappings; applying a recommendation invalidates it. */
 export const AttributeMappingsTag = Query.Tag("attributeMappings")
 
+const RecommendationList = Schema.Array(V2Recommendation)
+
+/** The list as a `ReadCache` read: a hovered link's preload and the page's first fetch share it. */
+export const recommendationsRead = cachedRead({
+	operation: "listRecommendations",
+	idleTtlMs: IdleTtl.recommendations,
+	schema: RecommendationList,
+	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
+	input: () => ({}),
+	load: () => Effect.mapError(listRecommendations, toLoadFailure),
+})
+
 /** Every page of the org's recommendations. */
 export class ListRecommendations extends Query.Service<ListRecommendations>()("maple/ListRecommendations", {
 	args: { orgId: Schema.String },
-	success: Schema.Array(V2Recommendation),
+	success: RecommendationList,
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [RecommendationsTag],
 }) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const client = yield* MapleApiV2Client
-			return () =>
-				listRecommendations.pipe(
-					Effect.provideService(MapleApiV2Client, client),
-					Effect.mapError(toLoadFailure),
-				)
-		}),
-	)
+	static readonly layer = this.toLayer(recommendationsRead.fetcher)
 }
