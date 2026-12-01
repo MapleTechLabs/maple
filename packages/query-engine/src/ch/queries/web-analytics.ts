@@ -61,19 +61,19 @@ function ifNotFinite(value: CH.Expr<number | null>, fallback: number): CH.Expr<n
  * semi-join in the other direction.
  */
 export interface WebAnalyticsFilters {
-	readonly host?: string
-	readonly pagePath?: string
-	readonly referrerHost?: string
-	readonly country?: string
-	readonly deviceType?: string
-	readonly browserName?: string
-	readonly osName?: string
-	readonly language?: string
-	readonly utmSource?: string
-	readonly utmMedium?: string
-	readonly utmCampaign?: string
+	readonly host?: string | undefined
+	readonly pagePath?: string | undefined
+	readonly referrerHost?: string | undefined
+	readonly country?: string | undefined
+	readonly deviceType?: string | undefined
+	readonly browserName?: string | undefined
+	readonly osName?: string | undefined
+	readonly language?: string | undefined
+	readonly utmSource?: string | undefined
+	readonly utmMedium?: string | undefined
+	readonly utmCampaign?: string | undefined
 	/** `new` keeps first-ever sessions for a visitor, `returning` the rest. */
-	readonly visitorType?: "new" | "returning"
+	readonly visitorType?: "new" | "returning" | undefined
 	/**
 	 * Which agents count. `humans` and `bots` partition the window on
 	 * {@link isBotCond}; `all` (and an absent value) applies no predicate.
@@ -84,13 +84,13 @@ export interface WebAnalyticsFilters {
 	 * an order of magnitude. The page ships the split visible and the choice
 	 * explicit; see the bot-share tile.
 	 */
-	readonly traffic?: "all" | "humans" | "bots"
+	readonly traffic?: "all" | "humans" | "bots" | undefined
 	/**
 	 * Sessions in which a `track(eventName)` call fired — a semi-join on
 	 * `SessionId` against the custom rows of the page-view source, independent of
 	 * `host` / `pagePath` (see {@link eventSessionsSubquery}).
 	 */
-	readonly eventName?: string
+	readonly eventName?: string | undefined
 	/**
 	 * Read page views from the `product_events` rollup instead of `session_events`.
 	 *
@@ -583,7 +583,7 @@ export function webAnalyticsLiveQuery(
 }
 
 export interface WebAnalyticsTimeseriesOpts extends WebAnalyticsFilters {
-	readonly bucketSeconds?: number
+	readonly bucketSeconds?: number | undefined
 }
 
 export interface WebAnalyticsTimeseriesOutput {
@@ -651,7 +651,7 @@ export function webAnalyticsTimeseriesQuery(
 }
 
 export interface WebAnalyticsPageviewsTimeseriesOpts extends WebAnalyticsFilters {
-	readonly bucketSeconds?: number
+	readonly bucketSeconds?: number | undefined
 }
 
 export interface WebAnalyticsPageviewsTimeseriesOutput {
@@ -696,7 +696,7 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 }
 
 export interface WebAnalyticsPagesOpts extends WebAnalyticsFilters {
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface WebAnalyticsPagesOutput {
@@ -801,7 +801,7 @@ export function webAnalyticsEntryPagesQuery(
 }
 
 export interface WebAnalyticsEventsOpts extends WebAnalyticsFilters {
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface WebAnalyticsEventsOutput {
@@ -863,7 +863,7 @@ export function webAnalyticsEventsQuery(
 
 export type WebAnalyticsBreakdownsOpts = WebAnalyticsFilters & {
 	/** Rows per dimension. Defaults to 50 — enough for a sidebar, small enough to stay cheap. */
-	readonly limitPerDimension?: number
+	readonly limitPerDimension?: number | undefined
 }
 
 export type WebAnalyticsBreakdownsOutput = FacetOutput

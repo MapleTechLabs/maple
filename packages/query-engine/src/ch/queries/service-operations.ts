@@ -34,8 +34,8 @@ import * as T from "@maple-dev/effect-orm/clickhouse"
 
 export interface ServiceOperationsSummaryOpts {
 	serviceName: string
-	environments?: readonly string[]
-	limit?: number
+	environments?: readonly string[] | undefined
+	limit?: number | undefined
 	/**
 	 * Restrict to HTTP server endpoints — rows whose normalized name is
 	 * `METHOD /route`. Backs the service detail page's API tab; the Operations
@@ -291,7 +291,7 @@ export function serviceOperationsSummaryQuery(opts: ServiceOperationsSummaryOpts
 export interface ServiceOperationsTimeseriesOpts {
 	serviceName: string
 	spanNames: readonly string[]
-	environments?: readonly string[]
+	environments?: readonly string[] | undefined
 	bucketSeconds?: number
 }
 

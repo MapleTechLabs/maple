@@ -61,7 +61,7 @@ function isAiReferral(referrerHost: CH.Expr<string>, utmSource: CH.Expr<string>)
 }
 
 export interface WebAnalyticsAiReferralsOpts extends WebAnalyticsFilters {
-	readonly bucketSeconds?: number
+	readonly bucketSeconds?: number | undefined
 }
 
 export interface WebAnalyticsAiReferralsOutput {
@@ -182,7 +182,7 @@ export function webAnalyticsAiCrawlerFormatsQuery(
 }
 
 export interface WebAnalyticsAiCrawledPagesOpts extends WebAnalyticsAiCrawlerFilters {
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface WebAnalyticsAiCrawledPagesOutput {
