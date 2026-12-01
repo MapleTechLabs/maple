@@ -67,9 +67,15 @@ const graphFor = (ruleId: AlertRuleId, destinationId: AlertDestinationId) =>
 		edges: [{ from: "errors", to: "tell" }],
 	})
 
-const setup = (state: { tracesAggregateRows: ReadonlyArray<Record<string, unknown>> }) => {
+const setup = (
+	state: { tracesAggregateRows: ReadonlyArray<Record<string, unknown>> },
+	alertFlowsFlag?: { value: boolean },
+) => {
 	const testDb = createTestDb(trackedDbs)
-	return Layer.merge(makeLayer(testDb, makeWarehouseStub(state)), testDb.layer)
+	return Layer.merge(
+		makeLayer(testDb, makeWarehouseStub(state), alertFlowsFlag === undefined ? {} : { alertFlowsFlag }),
+		testDb.layer,
+	)
 }
 
 const snapshot = Effect.gen(function* () {
@@ -354,6 +360,40 @@ describe("alert flow runs", () => {
 			assert.strictEqual(after.runs.length, 1)
 		}).pipe(Effect.provide(setup(state)))
 	})
+
+	it.effect(
+		"withdrawing the alertFlows rollout stops the org's runs and gives the rule its incidents back",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const flag = { value: true }
+			return Effect.gen(function* () {
+				const flow = yield* createFlow("live")
+				yield* minutes(7)
+				flag.value = false
+				yield* minutes(4)
+				const database = yield* Database
+				const incidents = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select("flowId", "status")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				// The flow's incident closed with its run; the rule, still breaching, opened its own.
+				assert.sameDeepMembers(
+					Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
+					[
+						{ flowId: flow.id, status: "resolved" },
+						{ flowId: null, status: "open" },
+					],
+				)
+				assert.deepStrictEqual(
+					Arr.map((yield* snapshot).runs, (run) => run.status),
+					["cancelled"],
+				)
+			}).pipe(Effect.provide(setup(state, flag)))
+		},
+	)
 
 	it.effect("a run given up on after repeated failures resolves the incident it opened", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }

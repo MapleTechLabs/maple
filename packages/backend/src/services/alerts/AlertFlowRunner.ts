@@ -4,6 +4,7 @@
  * `@maple/alerting-core/flows`, and writes the run back fenced by its claim's `attempt`. Actions go
  * through `AlertsService.flowAct`, which is idempotent per run, so a lost lease never pages twice.
  */
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import {
 	type FlowRunContext,
 	type FlowTokenState,
@@ -190,6 +191,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 			const alerts = yield* AlertsService
 			const starter = yield* InvestigationStarter
 			const warehouse = yield* WarehouseQueryService
+			const featureFlags = yield* OrganizationFeatureFlagsService
 			const dbExecute = makeDbExecute(database, "AlertFlowRunner", makePersistenceError)
 
 			const selectDue = (nowMs: number) =>
@@ -1218,6 +1220,22 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							if (Option.isNone(claimed))
 								return { claimed: false, acted: false, ended: false, failed: false }
 							const run = claimed.value
+							// The rollout flag withdrawn: the org's runs stop and close what they opened.
+							const flags = yield* featureFlags.flags(run.orgId)
+							if (!flags.alertFlows) {
+								if (run.incidentId !== null)
+									yield* alerts.flowResolve(
+										run.orgId,
+										run.incidentId,
+										"Resolved: alert flows were turned off for this organization",
+									)
+								yield* finish(
+									run,
+									{ status: "cancelled", nextWakeAt: null, endedAt: nowMs },
+									[],
+								)
+								return { claimed: true, acted: false, ended: true, failed: false }
+							}
 							if (run.failures >= MAX_FAILURES) {
 								// A run given up on still closes what it opened, as a stopped run does.
 								if (run.incidentId !== null)
@@ -1287,7 +1305,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 ) {
 	/** Needs `AlertsService` from the caller, so it shares the tick's instance. */
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, WarehouseQueryService.layer)),
+		Layer.provide(
+			Layer.mergeAll(
+				InvestigationStarter.layer,
+				WarehouseQueryService.layer,
+				OrganizationFeatureFlagsService.layer,
+			),
+		),
 	)
 }
 
