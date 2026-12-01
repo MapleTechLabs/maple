@@ -79,12 +79,13 @@ export const ownerFilterOf = (search: Search): SecurityFindingsListRequest["owne
 /** The list request the URL's filters ask for; a value that names nothing is dropped. */
 export const listRequestOf = (search: Search): SecurityFindingsListRequest => {
 	const q = Str.slice(0, SEARCH_MAX_LENGTH)(Str.trim(search.q ?? ""))
+	const owner = ownerFilterOf(search)
 	return {
 		status: statusOf(search),
 		...(isSource(search.source) ? { sources: [search.source] } : undefined),
 		...(isSeverity(search.severity) ? { severity: search.severity } : undefined),
 		...(q !== "" ? { search: q } : undefined),
-		...(ownerFilterOf(search) === undefined ? undefined : { owner: ownerFilterOf(search) }),
+		...(owner === undefined ? undefined : { owner }),
 		...(search.overdue === "1" ? { overdue: true } : undefined),
 	}
 }

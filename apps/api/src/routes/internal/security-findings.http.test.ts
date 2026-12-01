@@ -14,7 +14,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { Array as Arr, Context, Effect, Layer, Order, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, Order, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
@@ -89,6 +89,9 @@ const CLOUD_ROW: CloudSecurityFindingRow = {
 	closedAt: null,
 	detail: null,
 	syncedAt: 2_000,
+	securityControlId: null,
+	relatedRequirements: [],
+	complianceStatus: null,
 }
 
 /** The real service and its rollout gate; every source it could read answers empty. */
@@ -167,7 +170,22 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 							: {},
 					),
 					Layer.mock(LinearOAuthService)({ getStatus: () => Effect.succeed({ connected: false }) }),
-					Layer.mock(Env)({ MAPLE_APP_BASE_URL: "https://app.maple.test" }),
+					Env.layer.pipe(
+						Layer.provide(
+							ConfigProvider.layer(
+								ConfigProvider.fromUnknown({
+									TINYBIRD_HOST: "https://api.tinybird.co",
+									TINYBIRD_TOKEN: "test-token",
+									MAPLE_AUTH_MODE: "self_hosted",
+									MAPLE_ROOT_PASSWORD: "test-root-password",
+									MAPLE_DEFAULT_ORG_ID: "default",
+									MAPLE_APP_BASE_URL: "https://app.maple.test",
+									MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 4).toString("base64"),
+									MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+								}),
+							),
+						),
+					),
 				),
 			),
 		),
@@ -210,7 +228,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 				headers: { authorization: "Bearer test-token", "content-type": "application/json" },
 				...(body !== undefined && { body: JSON.stringify(body) }),
 			}),
-			Context.empty(),
+			Context.make(AuditLogService, auditLog),
 		)
 		return { status: response.status, body: await response.json() }
 	}

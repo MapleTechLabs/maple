@@ -2,7 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { CurrentTenant, OrgId, RepoScanFindingView, RoleName, UserId } from "@maple/domain/http"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
-import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { RepoScanService } from "@maple/backend/services/repo-scan/RepoScanService"
 import { repoScanTenant, triageRepoScanFinding } from "./repo-scan.http"
 
@@ -74,7 +74,11 @@ describe("triaging a repository scan finding", () => {
 	})
 
 	it.effect("records one audit entry with the finding and the change", () => {
-		const recorded: Array<AuditLogRecordInput> = []
+		const recorded: Array<{
+			readonly action: string
+			readonly orgId: string
+			readonly metadata: unknown
+		}> = []
 		return Effect.gen(function* () {
 			const result = yield* triageRepoScanFinding(finding.id, {
 				status: "dismissed",
@@ -105,7 +109,8 @@ describe("triaging a repository scan finding", () => {
 					updateFinding: () => Effect.succeed({ finding, previousStatus: "open" }),
 				}),
 				Layer.mock(AuditLogService)({
-					record: (input) => Effect.sync(() => void recorded.push(input)),
+					record: ({ action, orgId, metadata }) =>
+						Effect.sync(() => void recorded.push({ action, orgId, metadata })),
 				}),
 			]),
 		)
