@@ -1,7 +1,9 @@
 import {
 	COMPLIANCE_FRAMEWORKS,
 	type ComplianceEvidenceLink,
+	type CisEvidence,
 	type ComplianceFrameworkId,
+	type ComplianceReadSource,
 	type ControlStatus,
 } from "@maple/domain/compliance"
 import type { ComplianceCoverage, ComplianceFrameworkSummary } from "@maple/domain/http"
@@ -17,6 +19,7 @@ export const STATUS_LABEL = {
 	passing: "Passing",
 	failing: "Failing",
 	no_evidence: "No evidence yet",
+	unknown: "Unknown",
 	not_covered: "Outside what Maple can see",
 } satisfies Record<ControlStatus, string>
 
@@ -25,10 +28,38 @@ export const STATUS_SHORT_LABEL = {
 	passing: "Passing",
 	failing: "Failing",
 	no_evidence: "No evidence",
+	unknown: "Unknown",
 	not_covered: "Outside Maple",
 } satisfies Record<ControlStatus, string>
 
 export const FRAMEWORKS = COMPLIANCE_FRAMEWORKS
+
+/** A read the evaluation makes, as the page names it. */
+export const READ_SOURCE_LABEL = {
+	cloud: "Cloud accounts",
+	dependencies: "Dependencies",
+	devices: "Devices",
+	code: "Code audit",
+	settings: "Settings",
+	telemetry: "Telemetry",
+} satisfies Record<ComplianceReadSource, string>
+
+export const readSourcesLabel = (sources: ReadonlyArray<ComplianceReadSource>): string =>
+	Arr.join(
+		Arr.map(sources, (source) => READ_SOURCE_LABEL[source]),
+		", ",
+	)
+
+/** Why CIS AWS shows no evidence while Security Hub is on; none once v3.0.0 results arrive. */
+export const CIS_EVIDENCE_NOTE = {
+	found: undefined,
+	earlier_versions_only:
+		"Security Hub reports only CIS AWS v1.2.0 or v1.4.0 results. Those versions number their recommendations differently, so they are not read as v3.0.0 evidence. Enable the CIS AWS Foundations Benchmark v3.0.0 standard in Security Hub.",
+	no_control_results:
+		"Security Hub sends no consolidated control results, so no result names a CIS recommendation. Turn on consolidated control findings in Security Hub's settings.",
+	not_enabled:
+		"Security Hub control results arrive, but none name a CIS AWS v3.0.0 recommendation. Enable the CIS AWS Foundations Benchmark v3.0.0 standard in Security Hub.",
+} satisfies Record<CisEvidence, string | undefined>
 
 export const frameworkHref = (framework: ComplianceFrameworkId): string =>
 	hrefOf(AppRoute.SecurityCompliance({ search: framework === "soc2" ? {} : { framework } }))

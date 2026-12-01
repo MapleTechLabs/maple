@@ -6,6 +6,12 @@ import { Array as Arr, Schema } from "effect"
 
 type SummaryEncoded = typeof ComplianceSummaryResponse.Encoded
 type ControlsEncoded = typeof ComplianceControlsResponse.Encoded
+type ControlEncoded = ControlsEncoded["controls"][number]
+/** A control as the fixture writes it: `unavailable` only where a source could not be read. */
+type ControlFixture = Omit<ControlEncoded, "unavailable"> & {
+	readonly unavailable?: ControlEncoded["unavailable"]
+}
+type ReadSource = ControlEncoded["unavailable"][number]
 
 const TARGET_ID = "5ec0a0d1-0000-4000-8000-000000000001"
 const REPOSITORY_ID = "5ec0a0d1-0000-4000-8000-0000000000aa"
@@ -49,7 +55,7 @@ const NOTHING: SummaryEncoded["coverage"] = [
 	{ key: "sso_configured", present: false, label: "Configure enterprise SSO" },
 ]
 
-const populatedControls: ControlsEncoded["controls"] = [
+const populatedControls: ReadonlyArray<ControlFixture> = [
 	{
 		id: "CC6.1",
 		name: "Logical access security",
@@ -105,15 +111,12 @@ const populatedControls: ControlsEncoded["controls"] = [
 	},
 	{
 		id: "CC6.7",
-		name: "Data in transit and at rest",
-		description: "Data is protected while it moves and where it is stored.",
+		name: "Data in transmission",
+		description: "Data is restricted to authorized parties and protected while it moves or is removed.",
 		status: "passing",
 		failingCount: 0,
 		failing: [],
-		passed: [
-			{ securityControlId: "S3.5", checks: 12 },
-			{ securityControlId: "RDS.3", checks: 3 },
-		],
+		passed: [{ securityControlId: "S3.5", checks: 12 }],
 		coverage: [],
 	},
 	{
@@ -148,12 +151,14 @@ const populatedControls: ControlsEncoded["controls"] = [
 		status: "passing",
 		failingCount: 0,
 		failing: [],
-		passed: [],
-		coverage: [{ key: "guardduty_enabled", present: true, label: "GuardDuty is enabled" }],
+		passed: [{ securityControlId: "CloudTrail.1", checks: 2 }],
+		coverage: [
+			{ key: "guardduty_enabled", present: true, label: "GuardDuty is enabled", supporting: true },
+		],
 	},
 ]
 
-const nothingControls: ControlsEncoded["controls"] = [
+const nothingControls: ReadonlyArray<ControlFixture> = [
 	{
 		id: "CC6.1",
 		name: "Logical access security",
@@ -194,21 +199,22 @@ const nothingControls: ControlsEncoded["controls"] = [
 	},
 ]
 
-const tally = (controls: ControlsEncoded["controls"]) => ({
+const tally = (controls: ReadonlyArray<ControlFixture>) => ({
 	passing: Arr.filter(controls, (control) => control.status === "passing").length,
 	failing: Arr.filter(controls, (control) => control.status === "failing").length,
 	noEvidence: Arr.filter(controls, (control) => control.status === "no_evidence").length,
+	unknown: Arr.filter(controls, (control) => control.status === "unknown").length,
 	notCovered: Arr.filter(controls, (control) => control.status === "not_covered").length,
 	total: controls.length,
 })
 
-const EMPTY_TALLY = { passing: 0, failing: 0, noEvidence: 0, notCovered: 0, total: 0 }
+const EMPTY_TALLY = { passing: 0, failing: 0, noEvidence: 0, unknown: 0, notCovered: 0, total: 0 }
 
 const summaryOf = (
-	controls: ControlsEncoded["controls"],
+	controls: ReadonlyArray<ControlFixture>,
 	coverage: SummaryEncoded["coverage"],
 	nowMs: number,
-	unavailable: ReadonlyArray<string> = [],
+	unavailable: ReadonlyArray<ReadSource> = [],
 ) =>
 	Schema.decodeSync(ComplianceSummaryResponse)({
 		frameworks: [
@@ -218,18 +224,22 @@ const summaryOf = (
 		],
 		coverage,
 		unavailable,
+		cisEvidence: "found",
 		evaluatedAt: nowMs,
 	})
 
 const controlsOf = (
-	controls: ControlsEncoded["controls"],
+	controls: ReadonlyArray<ControlFixture>,
 	nowMs: number,
-	unavailable: ReadonlyArray<string> = [],
+	unavailable: ReadonlyArray<ReadSource> = [],
+	cisEvidence: ControlsEncoded["cisEvidence"] = "found",
+	framework: keyof typeof FRAMEWORKS = "soc2",
 ) =>
 	Schema.decodeSync(ComplianceControlsResponse)({
-		framework: { ...FRAMEWORKS.soc2, ...tally(controls) },
-		controls,
+		framework: { ...FRAMEWORKS[framework], ...tally(controls) },
+		controls: Arr.map(controls, (control) => ({ ...control, unavailable: control.unavailable ?? [] })),
 		unavailable,
+		cisEvidence,
 		evaluatedAt: nowMs,
 	})
 
@@ -239,5 +249,42 @@ export const populatedControlsPage = (nowMs: number) => controlsOf(populatedCont
 export const nothingConnectedSummary = (nowMs: number) => summaryOf(nothingControls, NOTHING, nowMs)
 export const nothingConnectedControls = (nowMs: number) => controlsOf(nothingControls, nowMs)
 
-/** Cloud could not be read this time: its controls may show less evidence than there is. */
-export const partialControlsPage = (nowMs: number) => controlsOf(populatedControls, nowMs, ["Cloud"])
+/** Cloud could not be read this time: what it feeds reads unknown, a failure stays failing. */
+export const partialControlsPage = (nowMs: number) =>
+	controlsOf(
+		Arr.map(populatedControls, (control) =>
+			control.id === "CC6.7" || control.id === "CC7.2"
+				? { ...control, status: "unknown" as const, passed: [], unavailable: ["cloud" as const] }
+				: control,
+		),
+		nowMs,
+		["cloud"],
+	)
+
+/** CIS AWS with Security Hub on but only earlier CIS versions reporting. */
+export const cisEarlierVersionsPage = (nowMs: number) =>
+	controlsOf(
+		[
+			{
+				id: "1.4",
+				name: "No root user access key",
+				description: "The root user has no access keys.",
+				status: "no_evidence",
+				failingCount: 0,
+				failing: [],
+				passed: [],
+				coverage: [
+					{
+						key: "securityhub_enabled",
+						present: true,
+						label: "Security Hub is enabled",
+						supporting: true,
+					},
+				],
+			},
+		],
+		nowMs,
+		[],
+		"earlier_versions_only",
+		"cis_aws",
+	)

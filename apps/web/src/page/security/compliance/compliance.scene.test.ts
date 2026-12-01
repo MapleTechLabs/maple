@@ -22,6 +22,7 @@ import {
 } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import {
+	cisEarlierVersionsPage,
 	nothingConnectedControls,
 	nothingConnectedSummary,
 	partialControlsPage,
@@ -179,6 +180,44 @@ describe("security compliance", () => {
 			{ update: pageUpdate, view },
 			given(loaded(populatedSummary(NOW), partialControlsPage(NOW))),
 			expectView(text("Some sources couldn't be read")).toExist(),
+			expectView(text(/Cloud accounts could not be read this time/)).toExist(),
+		)
+	})
+
+	test("a control a failed read feeds shows Unknown and names the read, a failing one stays failing", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded(populatedSummary(NOW), partialControlsPage(NOW))),
+			expectView(role("row", { name: /CC7\.2/ })).toContainText("Unknown"),
+			expectView(role("row", { name: /CC7\.2/ })).toContainText("Not read this time: Cloud accounts"),
+			expectView(role("row", { name: /CC6\.1/ })).toContainText("Failing"),
+		)
+	})
+
+	test("coverage that only supports a control says so", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded(populatedSummary(NOW), populatedControlsPage(NOW))),
+			expectView(role("row", { name: /CC7\.2/ })).toContainText(
+				"GuardDuty is enabled (supporting, not enough alone)",
+			),
+		)
+	})
+
+	test("CIS AWS says why it has no evidence when only earlier CIS versions report", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded(populatedSummary(NOW), cisEarlierVersionsPage(NOW))),
+			expectView(text("Why CIS AWS shows no evidence yet")).toExist(),
+			expectView(text(/only CIS AWS v1\.2\.0 or v1\.4\.0/)).toExist(),
+		)
+	})
+
+	test("other frameworks carry no CIS note", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded(populatedSummary(NOW), populatedControlsPage(NOW))),
+			expectView(text("Why CIS AWS shows no evidence yet")).not.toExist(),
 		)
 	})
 

@@ -40,8 +40,10 @@ import {
 	frameworkHref,
 	frameworkSummaryOf,
 	isNothingConnected,
+	CIS_EVIDENCE_NOTE,
 	missingCoverageOf,
 	readinessOf,
+	readSourcesLabel,
 	resourcesLabel,
 	screenOf,
 	STATUS_LABEL,
@@ -59,6 +61,7 @@ const STATUS_BADGE = {
 	passing: "ok",
 	failing: "crit",
 	no_evidence: "warn",
+	unknown: "muted",
 	not_covered: "muted",
 } as const satisfies Record<ControlStatus, "ok" | "crit" | "warn" | "muted">
 
@@ -110,7 +113,7 @@ const frameworkTabs = (h: H, model: Model, summary: Summary): Html =>
 	)
 
 const readiness = (h: H, framework: ComplianceFrameworkSummary): Html =>
-	statRail(h, { columns: 4 }, [
+	statRail(h, { columns: framework.unknown > 0 ? 5 : 4 }, [
 		statRailItem(h, {
 			eyebrow: "Passing",
 			value: String(framework.passing),
@@ -129,6 +132,15 @@ const readiness = (h: H, framework: ComplianceFrameworkSummary): Html =>
 			tone: framework.noEvidence > 0 ? "warn" : "neutral",
 			subline: "A source could speak to them",
 		}),
+		...(framework.unknown > 0
+			? [
+					statRailItem(h, {
+						eyebrow: "Unknown",
+						value: String(framework.unknown),
+						subline: "A source they need was not read",
+					}),
+				]
+			: []),
 		statRailItem(h, {
 			eyebrow: "Outside what Maple can see",
 			value: String(framework.notCovered),
@@ -157,13 +169,23 @@ const evidence = (h: H, control: ComplianceControlResult): ReadonlyArray<Html> =
 	if (control.status === "not_covered") return [muted(h, "Needs evidence from outside Maple")]
 	const more = control.failingCount - control.failing.length
 	return [
+		...(control.status === "unknown"
+			? [muted(h, `Not read this time: ${readSourcesLabel(control.unavailable)}`)]
+			: []),
 		...Arr.map(control.failing, (finding) => findingLine(h, finding)),
 		...(more > 0 ? [muted(h, `and ${more} more open ${more === 1 ? "finding" : "findings"}`)] : []),
 		...Arr.map(control.passed, (check) =>
 			muted(h, `${check.securityControlId} passed on ${resourcesLabel(check.checks)}`),
 		),
 		...Arr.map(control.coverage, (entry) =>
-			muted(h, entry.present ? entry.label : `To do: ${entry.label}`),
+			muted(
+				h,
+				!entry.present
+					? `To do: ${entry.label}`
+					: entry.supporting === true
+						? `${entry.label} (supporting, not enough alone)`
+						: entry.label,
+			),
 		),
 	]
 }
@@ -264,15 +286,33 @@ const toolbar = (h: H, model: Model, controls: Controls): Html =>
 		),
 	])
 
-/** A source that could not be read: its controls may show less evidence than there is. */
-const unreadNotice = (h: H, unavailable: ReadonlyArray<string>): Html =>
+/** A source that could not be read: controls it feeds read unknown unless something fails them. */
+const unreadNotice = (h: H, unavailable: Controls["unavailable"]): Html =>
 	alert(h, { variant: "warn", size: "sm" }, [
 		icon(h, "CircleWarningIcon"),
 		alertTitle(h, ["Some sources couldn't be read"]),
 		alertDescription(h, [
-			`${Arr.join(unavailable, ", ")}: their controls may show less evidence than there is.`,
+			`${readSourcesLabel(unavailable)} could not be read this time. Controls they feed show Unknown, unless an open finding from another source already fails them.`,
 		]),
 	])
+
+/** CIS AWS with Security Hub on and no v3.0.0 result: why, and what to turn on. */
+const cisNotice = (h: H, summary: Summary, controls: Controls): ReadonlyArray<Html> => {
+	const note = CIS_EVIDENCE_NOTE[controls.cisEvidence]
+	const securityHubOn = Arr.some(
+		summary.coverage,
+		(entry) => entry.key === "securityhub_enabled" && entry.present,
+	)
+	return controls.framework.id !== "cis_aws" || note === undefined || !securityHubOn
+		? []
+		: [
+				alert(h, { variant: "info", size: "sm" }, [
+					icon(h, "CircleInfoIcon"),
+					alertTitle(h, ["Why CIS AWS shows no evidence yet"]),
+					alertDescription(h, [note]),
+				]),
+			]
+}
 
 const nothingConnected = (h: H): Html =>
 	alert(h, { variant: "info", size: "sm" }, [
@@ -304,6 +344,7 @@ const loadedBody = (h: H, model: Model, summary: Summary, controls: Controls): R
 		typography(h, { size: "xs", tone: "muted", as: "p" }, [READINESS_NOTE]),
 		...(isNothingConnected(summary) ? [nothingConnected(h)] : []),
 		...(controls.unavailable.length === 0 ? [] : [unreadNotice(h, controls.unavailable)]),
+		...cisNotice(h, summary, controls),
 		readiness(h, controls.framework),
 		panel(h, { className: "overflow-hidden" }, [
 			toolbar(h, model, controls),

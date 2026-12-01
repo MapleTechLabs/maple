@@ -13,6 +13,7 @@ import { view } from "../../page/security/compliance/view"
 import { AppRoute } from "../../route"
 import { context, isLocalCommand } from "../security-lab/scenarios"
 import {
+	cisEarlierVersionsPage,
 	nothingConnectedControls,
 	nothingConnectedSummary,
 	partialControlsPage,
@@ -27,6 +28,7 @@ import { defineShellLab } from "../shell-lab"
 const STATES = [
 	"populated",
 	"partial",
+	"cis-earlier-versions",
 	"nothing-connected",
 	"disabled",
 	"forbidden",
@@ -59,6 +61,11 @@ const resultsOf = (state: State, nowMs: number) => {
 			return {
 				summary: Result.succeed(populatedSummary(nowMs)),
 				controls: Result.succeed(partialControlsPage(nowMs)),
+			}
+		case "cis-earlier-versions":
+			return {
+				summary: Result.succeed(populatedSummary(nowMs)),
+				controls: Result.succeed(cisEarlierVersionsPage(nowMs)),
 			}
 		case "nothing-connected":
 			return {
