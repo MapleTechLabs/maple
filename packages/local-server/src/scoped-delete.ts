@@ -6,7 +6,7 @@ import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as S
 import { existsSync } from "node:fs"
 import type { Chdb } from "./chdb"
 import { decodeJsonEachRow, decodeRowCounts } from "./chdb-rows"
-import { durableJson, durableRemove } from "./durable-files"
+import { type DurableFileError, durableJson, durableRemove } from "./durable-files"
 import { readRealFile } from "./local-token"
 import {
 	type LocalSchemaManifest,
@@ -840,11 +840,16 @@ const readPending = (dataDir: string) =>
 		return Option.some(pending)
 	})
 
-const writeFile = (label: string, f: () => Promise<void>) =>
-	Effect.tryPromise({
-		try: f,
-		catch: (cause) => new ScopedDeleteError({ message: `${label}: ${String(cause)}`, cause }),
-	})
+const writeFile = (label: string, write: Effect.Effect<void, DurableFileError>) =>
+	write.pipe(
+		Effect.mapError(
+			(error) =>
+				new ScopedDeleteError({
+					message: `${label}: ${error.cause instanceof Error ? error.cause.toString() : error.message}`,
+					cause: error.cause ?? error,
+				}),
+		),
+	)
 
 const assertPlanSound = (manifest: LocalSchemaManifest) => {
 	const problems = validateDeletePlan(manifest)
@@ -915,7 +920,7 @@ const applyPending = (db: Db, manifest: LocalSchemaManifest, dataDir: string, pe
 			pending.request,
 			pending.rebuildHours,
 		)
-		yield* writeFile("remove pending delete journal", () => durableRemove(pendingDeletePath(dataDir)))
+		yield* writeFile("remove pending delete journal", durableRemove(pendingDeletePath(dataDir)))
 	})
 
 /** Finish a delete an earlier failure or crash left journaled. Run before serving. */
@@ -1009,9 +1014,7 @@ export const runScopedDelete = (
 		if (options.dryRun) return report
 
 		const pending: PendingDelete = { formatVersion: 1, request, rebuildHours: hours.kept }
-		yield* writeFile("write pending delete journal", () =>
-			durableJson(pendingDeletePath(dataDir), pending),
-		)
+		yield* writeFile("write pending delete journal", durableJson(pendingDeletePath(dataDir), pending))
 		yield* applyPending(db, manifest, dataDir, pending)
 		return report
 	})

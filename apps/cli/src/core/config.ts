@@ -15,14 +15,13 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import * as os from "node:os"
 import * as path from "node:path"
 import { configuredLocalUrl } from "@maple/local-server/local-address"
-import { durableWrite } from "@maple/local-server/durable-files"
+import { durableJson } from "@maple/local-server/durable-files"
 import {
 	credentialAccount,
 	deleteNativeCredential,
 	readNativeCredential,
 	writeNativeCredential,
 } from "./credential-store"
-import { encodeJsonPretty } from "@maple/local-server/json"
 
 /**
  * On-disk CLI config, stored at `~/.maple/config.json` (mode 0600). The same
@@ -125,14 +124,15 @@ export const writeConfigFile = (
 	Effect.gen(function* () {
 		const current = yield* readConfig(fs, configPath)
 		const merged = { ...current.unknownFields, ...mutate(current.config) }
-		yield* Effect.tryPromise({
-			try: () => durableWrite(configPath, `${encodeJsonPretty(merged)}\n`),
-			catch: (cause) =>
-				new ConfigFileError({
-					path: configPath,
-					message: `cannot write ${configPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
-				}),
-		})
+		yield* durableJson(configPath, merged).pipe(
+			Effect.mapError(
+				(error) =>
+					new ConfigFileError({
+						path: configPath,
+						message: `cannot write ${configPath}: ${error.message}`,
+					}),
+			),
+		)
 	})
 
 const writeMerged = (fs: FileSystem, mutate: (cur: StoredConfig) => StoredConfig) =>

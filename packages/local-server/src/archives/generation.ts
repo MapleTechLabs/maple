@@ -20,15 +20,21 @@ import {
 	withRestoredCheckpoint,
 	type CheckpointManifest,
 } from "../checkpoints"
-import { durableJson, durableRename, durableWrite, syncDirectory, syncTree } from "../durable-files"
+import {
+	durableJsonPromise as durableJson,
+	durableRenamePromise as durableRename,
+	durableWritePromise as durableWrite,
+	syncDirectoryPromise as syncDirectory,
+	syncTreePromise as syncTree,
+} from "../durable-files"
 import { type ArchiveTuning, tuningRecord } from "./config"
 import { retireLegacyCalibration } from "./legacy-calibration"
 import {
 	type ArchiveShardRecord,
 	type ArchiveGenerationManifest,
-	parseArchiveActivePointer,
-	readArchiveGenerationManifest,
-	verifyGenerationShards,
+	parseArchiveActivePointerOrThrow as parseArchiveActivePointer,
+	readArchiveGenerationManifestOrThrow as readArchiveGenerationManifest,
+	verifyGenerationShardsOrThrow as verifyGenerationShards,
 } from "./manifest"
 import { sha256FileSync } from "../checkpoint-digest"
 import { ArchiveCreateRefusedError } from "./errors"
@@ -36,42 +42,49 @@ import { NonNegativeSafeInt } from "./schemas"
 import {
 	activePointerPath,
 	archiveRoot,
-	assertArchiveRootSeparate,
-	assertNoSymlink,
-	assertNoSymlinkSync,
-	assertRealDirectory,
-	assertRealFile,
-	assertRealFileSync,
+	assertArchiveRootSeparateOrThrow as assertArchiveRootSeparate,
+	assertNoSymlinkPromise as assertNoSymlink,
+	assertNoSymlinkSyncOrThrow as assertNoSymlinkSync,
+	assertRealDirectoryPromise as assertRealDirectory,
+	assertRealFilePromise as assertRealFile,
+	assertRealFileSyncOrThrow as assertRealFileSync,
 	buildingGenerationRoot,
 	buildingRoot,
-	classifyArchivePathSync,
-	ensurePrivateDirectory,
+	classifyArchivePathSyncOrThrow as classifyArchivePathSync,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
 	generationManifestPath,
 	generationRoot,
 	newArchiveGenerationId,
 	nextMidnightUtc,
 	rangeRoot,
-	validateSealedRangeDate,
+	validateSealedRangeDateOrThrow as validateSealedRangeDate,
 } from "./paths"
 import { type ArchiveSignal, archiveSignal } from "./signals"
-import { COMPLEX_DIGEST_ALGORITHM, exportSignalShards, type WrittenShard } from "./export"
 import {
-	advancePhase,
-	archiveCompletedOperation,
-	assertPointerConsistent,
-	inspectActiveOperation,
-	migrateActiveIntentIfLegacy,
-	migrateV2CreateIntent,
+	COMPLEX_DIGEST_ALGORITHM,
+	exportSignalShardsOrThrow as exportSignalShards,
+	type WrittenShard,
+} from "./export"
+import {
+	advancePhasePromise as advancePhase,
+	archiveCompletedOperationPromise as archiveCompletedOperation,
+	assertPointerConsistentOrThrow as assertPointerConsistent,
+	inspectActiveOperationOrThrow as inspectActiveOperation,
+	migrateActiveIntentIfLegacyPromise as migrateActiveIntentIfLegacy,
+	migrateV2CreateIntentOrThrow as migrateV2CreateIntent,
 	ownedPathsFor,
-	parseArchiveOperationIntent,
+	parseArchiveOperationIntentOrThrow as parseArchiveOperationIntent,
 	phaseAtLeast,
-	resolveBaseActiveGenerationId,
-	writeInitialIntent,
+	resolveBaseActiveGenerationIdOrThrow as resolveBaseActiveGenerationId,
+	writeInitialIntentPromise as writeInitialIntent,
 	type ArchiveOperationIntent,
 	type ArchiveOperationPhase,
 	type CreateOperationIntent,
 } from "./journal"
-import { assertCatalogExact, rebuildCatalog } from "./listing"
+import {
+	assertCatalogExactOrThrow as assertCatalogExact,
+	rebuildCatalogPromise as rebuildCatalog,
+} from "./listing"
 import {
 	decideReconciliation,
 	digestOfIntent,
@@ -408,7 +421,7 @@ export const createArchiveGeneration = async (
 	// This invariant belongs at the mutation boundary, not only in the CLI:
 	// callers must never supersede durable retirement evidence with a new
 	// empty/partial archive generation.
-	const { readRetiredDayLedger } = await import("./retention")
+	const { readRetiredDayLedgerOrThrow: readRetiredDayLedger } = await import("./retention")
 	if (Arr.some(readRetiredDayLedger(dataDir).retiredDays, (day) => day.rangeDate === rangeDate)) {
 		throw new Error(`refusing archive create: UTC day ${rangeDate} is permanently retired`)
 	}
@@ -973,12 +986,13 @@ export const reconcileArchiveGeneration = async (
 			return
 		}
 		case "GcVerifyComplete": {
-			const { verifyCompleteAndArchiveGc } = await import("./gc")
+			const { verifyCompleteAndArchiveGcPromise: verifyCompleteAndArchiveGc } = await import("./gc")
 			await verifyCompleteAndArchiveGc(archiveDir, decision.intent)
 			return
 		}
 		case "GcResume": {
-			const { resumeFrozenTargetsAndCompleteGc } = await import("./gc")
+			const { resumeFrozenTargetsAndCompleteGcPromise: resumeFrozenTargetsAndCompleteGc } =
+				await import("./gc")
 			await resumeFrozenTargetsAndCompleteGc(archiveDir, decision.intent)
 			return
 		}
@@ -1406,7 +1420,7 @@ export const inspectReconciliationState = async (
 		}
 		if (gc.phase === "complete") {
 			// Terminal GC: verify all invariants (no repair).
-			const { verifyCompletedGcInvariants } = await import("./gc")
+			const { verifyCompletedGcInvariantsPromise: verifyCompletedGcInvariants } = await import("./gc")
 			await verifyCompletedGcInvariants(archiveDir, gc)
 		} else {
 			// GC resume: preflight EVERY remaining target before the decision
@@ -1414,7 +1428,7 @@ export const inspectReconciliationState = async (
 			// CAS, and both-present detection — all checked read-only here, so
 			// dry-run returns FailClosed for the same state apply would reject
 			// AFTER partially deleting earlier targets.
-			const { preflightGcTargets } = await import("./gc")
+			const { preflightGcTargetsPromise: preflightGcTargets } = await import("./gc")
 			await preflightGcTargets(archiveDir, gc)
 		}
 	} catch (error) {

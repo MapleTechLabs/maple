@@ -26,7 +26,7 @@ import { withMaintenanceLock } from "@maple/local-server/checkpoints"
 import { type ArchiveGenerationManifest } from "@maple/local-server/archives/manifest"
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 const withArchive = async (run: (archiveDir: string) => Promise<void> | void): Promise<void> => {
 	const parent = mkdtempSync(join(tmpdir(), "maple-archive-listing-test-"))
@@ -143,7 +143,7 @@ describe("archive listing", () => {
 			const active = randomUUID()
 			seedSupersededGeneration(archiveDir, "traces", "2026-06-01", old, 5)
 			seedActiveGeneration(archiveDir, "traces", "2026-06-01", active, 10)
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			strictEqual(listing.active.length, 1)
 			const summary = listing.active[0]
 			ok(summary !== undefined)
@@ -159,7 +159,7 @@ describe("archive listing", () => {
 
 	it("returns empty when no archive exists", async () => {
 		await withArchive(async (archiveDir) => {
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			strictEqual(listing.active.length, 0)
 		})
 	})
@@ -173,7 +173,7 @@ describe("archive listing", () => {
 				"00-0000.parquet",
 			)
 			writeFileSync(shardPath, "XXXX")
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			strictEqual(listing.integrity, "metadata-only")
 			strictEqual(listing.active.length, 1)
 		})
@@ -210,12 +210,12 @@ describe("archive listing", () => {
 					selectedAt: "2026-06-02T00:00:00.000Z",
 				})}\n`,
 			)
-			const verified = await verifyActiveGenerations(archiveDir, "logs")
+			const verified = await Effect.runPromise(verifyActiveGenerations(archiveDir, "logs"))
 			strictEqual(verified.shardCount, 1)
 			strictEqual(verified.verifiedBytes, content.length)
 			content[0] = 0x62
 			writeFileSync(shardPath, content)
-			await rejects(verifyActiveGenerations(archiveDir, "logs"), /SHA-256 mismatch/)
+			await rejects(Effect.runPromise(verifyActiveGenerations(archiveDir, "logs")), /SHA-256 mismatch/)
 		})
 	})
 
@@ -223,7 +223,7 @@ describe("archive listing", () => {
 		await withArchive(async (archiveDir) => {
 			seedActiveGeneration(archiveDir, "logs", "2026-06-02", randomUUID(), 3)
 			seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 7)
-			const paths = activeParquetPaths(archiveDir, "logs")
+			const paths = Effect.runSync(activeParquetPaths(archiveDir, "logs"))
 			strictEqual(paths.length, 2)
 			// Ascending range order: June 1 before June 2.
 			ok(Str.includes("2026-06-01")(Arr.getUnsafe(paths, 0)))
@@ -237,7 +237,7 @@ describe("archive listing", () => {
 			// Corrupt the pointer for a second range.
 			mkdirSync(join(archiveDir, "traces", "2026-06-02"), { recursive: true })
 			writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			strictEqual(listing.active.length, 1)
 			strictEqual(Arr.getUnsafe(listing.active, 0).rangeStart, "2026-06-01")
 		})
@@ -249,7 +249,7 @@ describe("archive listing", () => {
 			// Corrupt the pointer for a second range of the SAME signal.
 			mkdirSync(join(archiveDir, "traces", "2026-06-02"), { recursive: true })
 			writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
-			throws(() => activeParquetPaths(archiveDir, "traces"), /malformed range/)
+			throws(() => Effect.runSync(activeParquetPaths(archiveDir, "traces")), /malformed range/)
 		})
 	})
 
@@ -259,7 +259,7 @@ describe("archive listing", () => {
 			// Corrupt a LOGS range; traces must still be queryable.
 			mkdirSync(join(archiveDir, "logs", "2026-06-02"), { recursive: true })
 			writeFileSync(activePointerPath(archiveDir, "logs", "2026-06-02"), "{bad json")
-			const paths = activeParquetPaths(archiveDir, "traces")
+			const paths = Effect.runSync(activeParquetPaths(archiveDir, "traces"))
 			strictEqual(paths.length, 1)
 		})
 	})
@@ -272,7 +272,9 @@ describe("archive catalog rebuild", () => {
 			mkdirSync(dataDir, { recursive: true })
 			await withMaintenanceLock(dataDir, randomUUID(), async () => {
 				await rejects(
-					rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, "traces", randomUUID()),
+					Effect.runPromise(
+						rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, "traces", randomUUID()),
+					),
 					/maintenance.*(?:active|busy|held)|live owner/i,
 				)
 			})
@@ -286,7 +288,7 @@ describe("archive catalog rebuild", () => {
 			seedSupersededGeneration(archiveDir, "traces", "2026-06-01", old, 5)
 			seedActiveGeneration(archiveDir, "traces", "2026-06-01", active, 10)
 			// Truncate the catalog if it exists, then rebuild.
-			const entries = await rebuildCatalog(archiveDir, "traces")
+			const entries = await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
 			// Both the superseded and the active generation appear, because the
 			// catalog indexes all retained generations.
 			strictEqual(entries.length, 2)
@@ -300,7 +302,7 @@ describe("archive catalog rebuild", () => {
 		await withArchive(async (archiveDir) => {
 			// Seed a valid active generation first and build its catalog.
 			seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 8)
-			await rebuildCatalog(archiveDir, "traces")
+			await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
 			const catalogFile = catalogPath(archiveDir, "traces")
 			const originalCatalog = readFileSync(catalogFile, "utf8")
 			// Add a stray generation dir with no manifest.
@@ -308,7 +310,7 @@ describe("archive catalog rebuild", () => {
 			mkdirSync(generationsRoot(archiveDir, "traces", "2026-06-01"), { recursive: true })
 			mkdirSync(join(generationsRoot(archiveDir, "traces", "2026-06-01"), stray), { recursive: true })
 			// Rebuild must THROW (preflight fails) and preserve the existing catalog.
-			await rejects(rebuildCatalog(archiveDir, "traces"), /missing its manifest/)
+			await rejects(Effect.runPromise(rebuildCatalog(archiveDir, "traces")), /missing its manifest/)
 			strictEqual(
 				readFileSync(catalogFile, "utf8"),
 				originalCatalog,
@@ -320,7 +322,7 @@ describe("archive catalog rebuild", () => {
 	it("produces a catalog with one valid JSON line per generation", async () => {
 		await withArchive(async (archiveDir) => {
 			seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 12)
-			await rebuildCatalog(archiveDir, "logs")
+			await Effect.runPromise(rebuildCatalog(archiveDir, "logs"))
 			const lines = Str.split("\n")(Str.trim(readFileSync(catalogPath(archiveDir, "logs"), "utf8")))
 			strictEqual(lines.length, 1)
 			const entry = JSON.parse(lines[0]) as { signal: string; archivedRowCount: number }

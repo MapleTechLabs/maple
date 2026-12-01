@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // Crash-injection child worker for archive garbage collection (Gate 3b).
 //
 // Committed TEST SEAM, not production. The parent SIGKILL harness spawns this
@@ -96,14 +97,16 @@ const main = async (): Promise<void> => {
 				throw new Error(`unknown gc crash boundary: ${args.boundary}`)
 		}
 	})()
-	await runArchiveGc({
-		dataDir: args.dataDir,
-		archiveDir: args.archiveDir,
-		scratchRoot: args.scratchRoot,
-		keep: args.keep,
-		dryRun: false,
-		faults: boundaryFaults,
-	})
+	await Effect.runPromise(
+		runArchiveGc({
+			dataDir: args.dataDir,
+			archiveDir: args.archiveDir,
+			scratchRoot: args.scratchRoot,
+			keep: args.keep,
+			dryRun: false,
+			faults: boundaryFaults,
+		}),
+	)
 	// If we reach here, the worker completed without being SIGKILLed at the seam.
 	console.error(`gc-worker: completed boundary ${args.boundary} without SIGKILL (block expired?)`)
 	process.exit(4)

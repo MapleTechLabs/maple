@@ -69,7 +69,7 @@ import { stepStatements } from "@maple/local-server/local-store-migrations/step-
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const LOCAL_SCHEMA_V1 = localSchemaIdentity(1)
 
@@ -778,17 +778,11 @@ describe("marker v2 durability", () => {
 		const dataDir = join(root, "data")
 		await mkdir(dataDir, { recursive: true })
 		try {
-			const first = await ensureStoreMarkerDurable(
-				dataDir,
-				CURRENT_LOCAL_SCHEMA,
-				"first",
-				"2026-01-01T00:00:00.000Z",
+			const first = await Effect.runPromise(
+				ensureStoreMarkerDurable(dataDir, CURRENT_LOCAL_SCHEMA, "first", "2026-01-01T00:00:00.000Z"),
 			)
-			const second = await ensureStoreMarkerDurable(
-				dataDir,
-				CURRENT_LOCAL_SCHEMA,
-				"second",
-				"2027-01-01T00:00:00.000Z",
+			const second = await Effect.runPromise(
+				ensureStoreMarkerDurable(dataDir, CURRENT_LOCAL_SCHEMA, "second", "2027-01-01T00:00:00.000Z"),
 			)
 			expect(second.formatVersion).toBe(2)
 			expect(second.storeId).toBe(first.storeId)
@@ -860,20 +854,26 @@ describe("durable migration recovery", () => {
 				...verifiedWithoutStateAndProgress
 			} = Arr.getUnsafe(base.chain, 0)
 			const { progress: _missingProgress, ...verifiedWithoutProgress } = Arr.getUnsafe(base.chain, 0)
-			await durableJson(migrationJournalPath(dataDir), {
-				...base,
-				chain: [{ ...verifiedWithoutStateAndProgress, status: "verified" }],
-			})
+			await Effect.runPromise(
+				durableJson(migrationJournalPath(dataDir), {
+					...base,
+					chain: [{ ...verifiedWithoutStateAndProgress, status: "verified" }],
+				}),
+			)
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted state/)
-			await durableJson(migrationJournalPath(dataDir), {
-				...base,
-				chain: [{ ...verifiedWithoutProgress, status: "verified" }],
-			})
+			await Effect.runPromise(
+				durableJson(migrationJournalPath(dataDir), {
+					...base,
+					chain: [{ ...verifiedWithoutProgress, status: "verified" }],
+				}),
+			)
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted progress/)
-			await durableJson(migrationJournalPath(dataDir), {
-				...base,
-				chain: [{ ...base.chain[0], progress: { sourceInventory: [], copied: {} } }],
-			})
+			await Effect.runPromise(
+				durableJson(migrationJournalPath(dataDir), {
+					...base,
+					chain: [{ ...base.chain[0], progress: { sourceInventory: [], copied: {} } }],
+				}),
+			)
 			// The message is the schema's, so this asserts the failing field rather
 			// than the phrasing: an array where the inventory map belongs.
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/sourceInventory/)
@@ -927,17 +927,21 @@ describe("durable migration recovery", () => {
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
 			await mkdir(sourceDataDir, { recursive: true })
-			await durableJson(storeMarkerPath(sourceDataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
-			await ensureStoreMarkerDurable(dataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-				activation: "staging",
-				storeId: targetStoreId,
-			})
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(sourceDataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
+			await Effect.runPromise(
+				ensureStoreMarkerDurable(dataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+					activation: "staging",
+					storeId: targetStoreId,
+				}),
+			)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 
 			const abandoned = await abandonLocalStoreMigration(dataDir)
 			expect(abandoned).not.toBeNull()
@@ -946,7 +950,7 @@ describe("durable migration recovery", () => {
 			// Restore the canonical journal to model an operator choosing resume
 			// instead of reset. The target data has already been promoted; only the
 			// final active marker write was interrupted.
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			const preview = await runLocalStoreMigration({ dataDir, dryRun: true })
 			expect("chain" in preview && Arr.map(preview.chain, (step) => step.id)).toEqual([
 				"local-0000-to-0001-raw-replay",
@@ -1003,16 +1007,18 @@ describe("durable migration recovery", () => {
 		}
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			// A file where promotion expects the target root makes it throw before `promotion-started`.
 			await mkdir(migrationRoot, { recursive: true })
 			await Bun.write(join(migrationRoot, "target"), "not a directory")
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 
 			const failure = await runLocalStoreMigration({ dataDir }).then(
 				() => undefined,
@@ -1138,20 +1144,24 @@ describe("durable migration recovery", () => {
 				createdAt: "2026-01-01T00:00:00.000Z",
 			}
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			if (resumeSecondStep) {
 				await mkdir(targetDataDir, { recursive: true })
-				await ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-					activation: "staging",
-					storeId: journal.targetStoreId,
-				})
+				await Effect.runPromise(
+					ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+						activation: "staging",
+						storeId: journal.targetStoreId,
+					}),
+				)
 			}
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			const completed = await executeMigrationChain(dataDir, journal, [first, second])
 			if (resumeSecondStep) {
 				expect(events).toEqual([])
@@ -1227,18 +1237,22 @@ describe("durable migration recovery", () => {
 		}
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			await mkdir(targetDataDir, { recursive: true })
-			await ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-				activation: "staging",
-				storeId: journal.targetStoreId,
-			})
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(
+				ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+					activation: "staging",
+					storeId: journal.targetStoreId,
+				}),
+			)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			const quarantine = await abandonLocalStoreMigrationPreservingSource(dataDir)
 			expect(quarantine).not.toBeNull()
 			expect(await Bun.file(migrationJournalPath(dataDir)).exists()).toBe(false)
@@ -1255,7 +1269,7 @@ describe("durable migration recovery", () => {
 				currentStepIndex: 1,
 				chain: Arr.map(journal.chain, (step) => ({ ...step, status: "completed" as const })),
 			}
-			await durableJson(migrationJournalPath(dataDir), promotionJournal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), promotionJournal))
 			await expect(abandonLocalStoreMigrationPreservingSource(dataDir)).rejects.toThrow(
 				/promotion started/,
 			)
@@ -1302,18 +1316,22 @@ describe("durable migration recovery", () => {
 		}
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			await mkdir(targetDataDir, { recursive: true })
-			await ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-				activation: "staging",
-				storeId: journal.targetStoreId,
-			})
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(
+				ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+					activation: "staging",
+					storeId: journal.targetStoreId,
+				}),
+			)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/not available/)
 			expect(await readMigrationJournalStructure(dataDir)).toMatchObject({ migrationId })
 
@@ -1365,15 +1383,17 @@ describe("durable migration recovery", () => {
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
 			await Bun.write(join(dataDir, "store", "part.bin"), "live")
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			// The sentinel a killed migration leaves on the source it had open.
 			await Bun.write(storeOpenMarkerPath(dataDir), "999\n")
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			expect(isStoreDirty(dataDir)).toBe(true)
 
 			const quarantine = await abandonLocalStoreMigrationPreservingSource(dataDir)
