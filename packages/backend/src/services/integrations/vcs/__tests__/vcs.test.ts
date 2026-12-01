@@ -55,6 +55,7 @@ import {
 } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import {
 	DependencyScanSink,
+	RepoScanSink,
 	PullRequestEventSink,
 } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { WorkflowEventSink } from "@maple/backend/services/integrations/vcs/WorkflowEventSink"
@@ -2205,6 +2206,8 @@ describe("VcsSyncService orchestrator", () => {
 		readonly branchesTruncated?: boolean
 		/** Scan requests the dependency scanner hook received; absent leaves the hook out. */
 		readonly scanRequests?: Array<{ repository: string; trigger: string; commitSha: string | undefined }>
+		/** Repo-scan requests the secret/misconfiguration scanner hook received; absent leaves it out. */
+		readonly repoScanRequests?: Array<{ repository: string; trigger: string }>
 		readonly fetchBranchesError?:
 			| VcsProviderError
 			| VcsInstallationGoneError
@@ -2363,9 +2366,31 @@ describe("VcsSyncService orchestrator", () => {
 								})
 							}),
 					})
+		const repoScanRequests = opts.repoScanRequests
+		const repoScanSink =
+			repoScanRequests === undefined
+				? Layer.empty
+				: Layer.succeed(RepoScanSink, {
+						onScanRequested: (_installation, repository, job) =>
+							Effect.sync(() => {
+								repoScanRequests.push({
+									repository: repository.fullName,
+									trigger: job.trigger,
+								})
+							}),
+					})
 		return Layer.effect(VcsSyncService, VcsSyncService.make).pipe(
 			Layer.provideMerge(
-				Layer.mergeAll(repoLive, registry, queue, sink, workflowSink, scanSink, auditSink),
+				Layer.mergeAll(
+					repoLive,
+					registry,
+					queue,
+					sink,
+					workflowSink,
+					scanSink,
+					repoScanSink,
+					auditSink,
+				),
 			),
 		)
 	}
@@ -3553,6 +3578,63 @@ describe("VcsSyncService orchestrator", () => {
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo, scanRequests: [] })))
 	})
 
+	it.effect("a push to the tracked branch queues a repository scan beside the dependency scan", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* upsertReposFor(repo, "42", oneRepo)
+			yield* svc.processMessage(
+				Schema.encodeSync(VcsSyncJob)({
+					kind: "push",
+					provider: "github",
+					externalInstallationId: "42",
+					externalRepoId: "7",
+					branch: "main",
+					commits: [commit(SHA_A, 1)],
+				}),
+			)
+			assert.deepStrictEqual(
+				Arr.map(
+					Arr.filter(sent, (job) => job.kind === "dependency-scan" || job.kind === "repo-scan"),
+					(job) => job.kind,
+				),
+				["dependency-scan", "repo-scan"],
+			)
+		}).pipe(
+			Effect.provide(
+				orchestratorLayer(testDb, { sent, repos: oneRepo, scanRequests: [], repoScanRequests: [] }),
+			),
+		)
+	})
+
+	it.effect("hands a repo-scan job to the repository scanner, and queues none without one", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		const repoScanRequests: Array<{ repository: string; trigger: string }> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			yield* upsertReposFor(repo, "42", oneRepo)
+			const job = (externalRepoId: string) =>
+				svc.processMessage(
+					Schema.encodeSync(VcsSyncJob)({
+						kind: "repo-scan",
+						provider: "github",
+						externalInstallationId: "42",
+						externalRepoId,
+						trigger: "manual",
+					}),
+				)
+			yield* job("7")
+			yield* job("404")
+			assert.deepStrictEqual(repoScanRequests, [{ repository: "octo/repo", trigger: "manual" }])
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo, repoScanRequests })))
+	})
+
 	it.effect("without the scanner bound, a push enqueues no scan", () => {
 		const testDb = createTestDb(trackedDbs)
 		const sent: Array<VcsSyncJob> = []
@@ -3571,7 +3653,9 @@ describe("VcsSyncService orchestrator", () => {
 					commits: [commit(SHA_A, 1)],
 				}),
 			)
-			assert.isFalse(Arr.some(sent, (job) => job.kind === "dependency-scan"))
+			assert.isFalse(
+				Arr.some(sent, (job) => job.kind === "dependency-scan" || job.kind === "repo-scan"),
+			)
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
 	})
 

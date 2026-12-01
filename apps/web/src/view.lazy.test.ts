@@ -97,6 +97,8 @@ const SAMPLE_PATHS = [
 	"/security/exposure",
 	"/security/runtimes",
 	"/security/dependencies",
+	"/security/secrets",
+	"/security/iac",
 	"/security/audit-log",
 	"/security/cloud",
 	"/security/devices",

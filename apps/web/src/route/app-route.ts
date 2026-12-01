@@ -61,6 +61,8 @@ export const AppRoute = defineRouteUnion({
 	SecurityCodeRuns: { search: Search.SecurityRunsSearch },
 	SecurityExposure: {},
 	SecurityRuntimes: {},
+	SecuritySecrets: {},
+	SecurityIac: {},
 	SecurityDependencies: { search: Search.SecurityDependenciesSearch },
 	SecurityAuditLog: { search: Search.SecurityAuditLogSearch },
 	SecurityCloud: { search: Search.SecurityCloudSearch },

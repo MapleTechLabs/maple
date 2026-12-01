@@ -17,6 +17,8 @@ export type SecuritySource =
 	| "compliance"
 	| "code"
 	| "dependencies"
+	| "secrets"
+	| "iac"
 	| "runtimes"
 	| "exposure"
 	| "cloud"
@@ -30,6 +32,8 @@ const SOURCE_LABEL = {
 	compliance: "Compliance",
 	code: "Code security audit",
 	dependencies: "Dependencies",
+	secrets: "Secrets",
+	iac: "Infrastructure as code",
 	runtimes: "Runtimes",
 	exposure: "Exposure",
 	cloud: "Cloud",
@@ -46,6 +50,24 @@ const CLOUD_ITEM: NavShellSection<never>["items"][number] = {
 	icon: "CloudNodesIcon",
 	href: hrefOf(AppRoute.SecurityCloud({ search: {} })),
 }
+
+/** Repository scans for secrets and misconfigurations, for an org in the `securityPosture` rollout. */
+const POSTURE_ITEMS: ReadonlyArray<NavShellSection<never>["items"][number]> = [
+	{
+		kind: "link",
+		id: "secrets",
+		label: SOURCE_LABEL.secrets,
+		icon: "KeyIcon",
+		href: hrefOf(AppRoute.SecuritySecrets()),
+	},
+	{
+		kind: "link",
+		id: "iac",
+		label: SOURCE_LABEL.iac,
+		icon: "FileCodeIcon",
+		href: hrefOf(AppRoute.SecurityIac()),
+	},
+]
 
 /** Every source's findings on one list, for an org in the `securityPosture` rollout. */
 const FINDINGS_ITEM: NavShellSection<never>["items"][number] = {
@@ -67,7 +89,7 @@ const COMPLIANCE_ITEM: NavShellSection<never>["items"][number] = {
 
 /** Which flagged rows the rail lists. */
 export type SecurityRailFlags = Readonly<{
-	/** The org is in the `securityPosture` rollout: the rail opens with All findings and Compliance. */
+	/** The org is in the `securityPosture` rollout: the rail lists All findings, Compliance, Secrets and Infrastructure as code. */
 	hasFindings?: boolean
 }>
 
@@ -98,6 +120,7 @@ const sectionsOf = (flags: Required<SecurityRailFlags>): ReadonlyArray<NavShellS
 				icon: "CubeIcon",
 				href: hrefOf(AppRoute.SecurityDependencies({ search: {} })),
 			},
+			...(flags.hasFindings ? POSTURE_ITEMS : []),
 			{
 				kind: "link",
 				id: "runtimes",
@@ -235,6 +258,9 @@ const DESCRIPTION = {
 		"The language runtime each service reports, checked for known vulnerabilities and end-of-life dates.",
 	dependencies:
 		"Known vulnerable packages in your connected repositories' lockfiles, rescanned on every push.",
+	secrets:
+		"Credentials committed to your connected repositories, anywhere in their history. Rescanned on every push.",
+	iac: "Misconfigurations in Terraform, CloudFormation, Kubernetes, Helm and Dockerfiles in your connected repositories.",
 	auditLog:
 		"Who changed what, and what was refused, in Maple and your connected platforms. Visible to roles that read the audit log.",
 	detections:
@@ -269,7 +295,9 @@ export const securityLayout = <M>(
 				hasFindings:
 					options.hasFindings === true ||
 					options.source === "findings" ||
-					options.source === "compliance",
+					options.source === "compliance" ||
+					options.source === "secrets" ||
+					options.source === "iac",
 			}),
 			title: SOURCE_LABEL[options.source],
 			description: DESCRIPTION[options.source],

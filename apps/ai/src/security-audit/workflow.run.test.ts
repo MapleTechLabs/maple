@@ -143,6 +143,7 @@ const sandbox = (
 		Effect.succeed({ exitCode: 0, stdout, stderr: "", wallTimeMs: 1, truncated: false })
 	return {
 		prepare: () => Effect.void,
+		report: () => ok(""),
 		exec: (_org, _target, options) =>
 			Effect.suspend(() => {
 				if (

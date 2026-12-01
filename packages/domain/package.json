@@ -94,6 +94,8 @@
 		"./sandbox": "./src/sandbox.ts",
 		"./executor": "./src/executor.ts",
 		"./dependency-scan": "./src/dependency-scan.ts",
+		"./repo-scan": "./src/repo-scan.ts",
+		"./repo-scan-reports": "./src/repo-scan-reports.ts",
 		"./security-audit": "./src/security-audit.ts",
 		"./security-finding-due": "./src/security-finding-due.ts",
 		"./onboarding-agent-run": "./src/onboarding-agent-run.ts",

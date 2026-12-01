@@ -11,6 +11,7 @@ const source = (exitCode: number) =>
 	sandboxSource(
 		{
 			prepare: () => Effect.void,
+			report: () => result(exitCode, ""),
 			exec: () => result(exitCode, "", "fatal: bad revision"),
 			grep: () => result(exitCode, "", "fatal: command line, '(': Unmatched ( or \\("),
 			listFiles: () => result(exitCode, "a.ts\n"),

@@ -18,6 +18,7 @@ import { CloudflareCostApiGroup } from "./cloudflare-cost"
 import { OpenAiCostApiGroup } from "./openai-cost"
 import { MorphCostApiGroup } from "./morph-cost"
 import { DependencyScanApiGroup } from "./dependency-scan"
+import { RepoScanApiGroup } from "./repo-scan"
 import { DigestApiGroup } from "./digest"
 import { ErrorsApiGroup } from "./errors"
 import { GithubCostApiGroup } from "./github-cost"
@@ -80,6 +81,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(CodeReviewApiGroup)
 	.add(DemoApiGroup)
 	.add(DependencyScanApiGroup)
+	.add(RepoScanApiGroup)
 	.add(DigestApiGroup)
 	.add(ErrorsApiGroup)
 	.add(DeviceSecurityApiGroup)
