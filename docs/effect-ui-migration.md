@@ -40,16 +40,16 @@ needed.
   it drew): each overlay lifts its portal into the browser top layer in place (`kit/Overlay.ts`,
   `liftToTopLayer`). Server markup is unchanged.
 - **Open:**
-  - Toasts sit under an open native dialog (top layer); with Foldkit they sat above. Decide before
-    the first page with a dialog ports: lift the toast region into the top layer after each overlay
-    opens, or accept it.
-  - The topmost dialog for a stray Escape is judged by document order, not open order.
-  - Codemod kit-map rows for the overlay, menu and select families; full radio and checkbox card
-    parity now that both ports exist.
-  - Effect UI's SVG tags have no `<title>`: a labelled `MiniBars` loses its native hover tooltip
-    (3 call sites; still named by `aria-label`). Ask upstream for `title` in the SVG vocabulary, or
-    draw the label as a kit tooltip trigger.
-  - F2 (session as root-shared state), F6 (lab shell in the app frame), remaining kit families.
+    - Toasts sit under an open native dialog (top layer); with Foldkit they sat above. Decide before
+      the first page with a dialog ports: lift the toast region into the top layer after each overlay
+      opens, or accept it.
+    - The topmost dialog for a stray Escape is judged by document order, not open order.
+    - Codemod kit-map rows for the overlay, menu and select families; full radio and checkbox card
+      parity now that both ports exist.
+    - Effect UI's SVG tags have no `<title>`: a labelled `MiniBars` loses its native hover tooltip
+      (3 call sites; still named by `aria-label`). Ask upstream for `title` in the SVG vocabulary, or
+      draw the label as a kit tooltip trigger.
+    - F2 (session as root-shared state), F6 (lab shell in the app frame), remaining kit families.
 
 ## Data in native pages
 
@@ -61,8 +61,8 @@ Every helper lives in `apps/web/src/native/queries/`; each pattern has a real qu
   page and a hovered link share one request across navigations. Inside one island, a key's first
   fetch joins or reuses the cached answer; every later fetch of that key (stale, invalidated by a
   Command's tags, Try again) passes `refresh`, so a write's invalidation never reads a stale cached
-  answer and the refreshed answer reaches other pages too. Examples: `ListRecommendations`
-  (`recommendations.ts`), `ServiceOverview` (`services.ts`, the services list's own key).
+  answer and the refreshed answer reaches other pages too. Example: `ListRecommendations`
+  (`recommendations.ts`).
 - **Preload on hover** works for native routes: `defineNativePage` takes `preload`, a list of
   `cachedRead(...).preload(args)`. The island turns each into a Foldkit Command carrying
   `args.key`, so the root runs it on link intent and holds the key exactly as for a Foldkit page;
@@ -71,7 +71,7 @@ Every helper lives in `apps/web/src/native/queries/`; each pattern has a real qu
   `orgLiveQuery((set) => liveRows((q) => q.from(...)))`. One open live query per entry, shared by
   every watcher; each change replaces the rows and re-renders the instances that read them, and it
   follows `OrgCollections.recreate` (Reconnect) like `orgLive`. Filter and sort per view from one
-  entry. Example: `LiveAlertRules` (`alerts.ts`). There is no load watchdog yet: a page that needs
+  entry. There is no load watchdog yet: a page that needs
   the HTTP fallback still pairs it with `collectionLoadFailed` as a Subscription.
 - **Warehouse queries** (`warehouse.ts`): a `@maple/web-data/warehouse/*` query function already
   compiles its request and joins the app's one execute-batch window (`WarehouseExecutor` in

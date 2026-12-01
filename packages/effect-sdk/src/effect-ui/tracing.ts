@@ -302,5 +302,3 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 
 	return { messageLog, wrap, recordSlow }
 }
-
-export type EffectUiTracing = ReturnType<typeof makeEffectUiTracing>

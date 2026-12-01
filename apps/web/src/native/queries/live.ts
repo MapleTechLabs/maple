@@ -18,6 +18,8 @@ export const liveRows = <TContext extends Context>(
 /**
  * The stream function for `Query.StreamService.toLayer` over the org's collections. It follows
  * every `recreate` (Reconnect), like the Foldkit pages' `orgLive` Subscriptions.
+ *
+ * @public Used by page ports that read a live collection; none is ported yet.
  */
 export const orgLiveQuery = <A>(build: (set: OrgCollectionSet) => Stream.Stream<A>) =>
 	Effect.map(
