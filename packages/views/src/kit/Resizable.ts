@@ -44,15 +44,15 @@ export type ResizableConfig<M> = Readonly<{
 }>
 
 /** The group: each panel's content in order (`model.layout` holds the sizes), a handle between each two. */
-export const Resizable = <M>(
+export const Resizable = <M, R = never>(
 	h: Html.H<M>,
 	config: ResizableConfig<M>,
-	panels: ReadonlyArray<ReadonlyArray<View.Content<M> | string>>,
+	panels: ReadonlyArray<ReadonlyArray<View.Content<M, R> | string>>,
 ) => {
 	const { model } = config
 	const isHorizontal = model.orientation === "horizontal"
 	const touchAction = isHorizontal ? "pan-y" : "pan-x"
-	const panel = (content: ReadonlyArray<View.Content<M> | string>, index: number) =>
+	const panel = (content: ReadonlyArray<View.Content<M, R> | string>, index: number) =>
 		h.div
 			.attrs({
 				"data-panel": "true",
