@@ -1,8 +1,9 @@
 /**
- * Dependency-free ClickHouse HTTP client mirroring `execClickHouse` in
- * `apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts`. No Effect here: it would balloon
- * the install footprint of `bunx @maple/clickhouse-cli`.
+ * ClickHouse HTTP client mirroring `execClickHouse` in
+ * `apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts`.
  */
+import { Effect, Predicate, Schema, String as Str } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
 
 export interface ClickHouseConfig {
 	readonly url: string
@@ -11,48 +12,69 @@ export interface ClickHouseConfig {
 	readonly database: string
 }
 
+/** ClickHouse answered with a non-2xx status. */
+export class ClickHouseError extends Schema.TaggedError<ClickHouseError>()(
+	"@maple/clickhouse-cli/ClickHouseError",
+	{ status: Schema.Number, body: Schema.String, message: Schema.String },
+) {}
+
+/** The request never got a response (DNS, refused connection, TLS). */
+export class ClickHouseRequestError extends Schema.TaggedError<ClickHouseRequestError>()(
+	"@maple/clickhouse-cli/ClickHouseRequestError",
+	{ message: Schema.String, cause: Schema.Defect() },
+) {}
+
+export type ClickHouseFailure = ClickHouseError | ClickHouseRequestError
+
+/** Trims ClickHouse's stack-trace verbosity to one line for the headline. */
+const clickHouseError = (status: number, body: string): ClickHouseError =>
+	new ClickHouseError({
+		status,
+		body,
+		message: `ClickHouse ${status}: ${Str.slice(0, 500)(Str.split("\n")(body)[0] ?? "")}`,
+	})
+
 /**
  * `database` goes in both the header and `?database=`: CH Cloud's 24.x analyzer sometimes fails
  * to resolve unqualified table names in MV bodies with only the header (`Code: 60. UNKNOWN_TABLE`).
  */
-export async function exec(config: ClickHouseConfig, sql: string): Promise<string> {
-	const url = `${config.url.replace(/\/$/, "")}/?database=${encodeURIComponent(config.database)}`
-	const headers = new Headers({
-		"Content-Type": "text/plain",
-		"X-ClickHouse-User": config.user,
-		"X-ClickHouse-Database": config.database,
-	})
-	if (config.password.length > 0) {
-		headers.set("X-ClickHouse-Key", config.password)
-	}
-	const response = await fetch(url, {
-		method: "POST",
-		headers,
-		body: sql,
-	})
-	const body = await response.text()
-	if (!response.ok) {
-		throw new ClickHouseError(response.status, body)
-	}
-	return body
-}
+export const exec = (
+	config: ClickHouseConfig,
+	sql: string,
+): Effect.Effect<string, ClickHouseFailure, HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const client = yield* HttpClient.HttpClient
+		const url = `${Str.replace(/\/$/, "")(config.url)}/?database=${encodeURIComponent(config.database)}`
+		const base = HttpClientRequest.post(url, {
+			headers: {
+				"Content-Type": "text/plain",
+				"X-ClickHouse-User": config.user,
+				"X-ClickHouse-Database": config.database,
+			},
+		}).pipe(HttpClientRequest.bodyText(sql))
+		const request =
+			config.password.length > 0
+				? HttpClientRequest.setHeader(base, "X-ClickHouse-Key", config.password)
+				: base
+		const response = yield* client.execute(request)
+		const body = yield* response.text
+		if (response.status < 200 || response.status >= 300) {
+			return yield* clickHouseError(response.status, body)
+		}
+		return body
+	}).pipe(
+		Effect.catchTag("HttpClientError", (error) =>
+			Effect.fail(
+				new ClickHouseRequestError({
+					// The transport's own message (what `fetch` rejected with) reads better than the wrapper's.
+					message: Predicate.isError(error.cause) ? error.cause.message : error.message,
+					cause: error,
+				}),
+			),
+		),
+	)
 
-// This dependency-free Promise client throws across its CLI boundary; it never enters an Effect error channel.
-// oxlint-disable-next-line effecttsgo/extends-native-error
-export class ClickHouseError extends Error {
-	readonly status: number
-	readonly body: string
-	constructor(status: number, body: string) {
-		// Trim ClickHouse's stack-trace verbosity to one line for the headline.
-		const headline = body.split("\n")[0]?.slice(0, 500) ?? ""
-		super(`ClickHouse ${status}: ${headline}`)
-		this.name = "ClickHouseError"
-		this.status = status
-		this.body = body
-	}
-}
-
-export async function ping(config: ClickHouseConfig): Promise<string> {
-	const text = await exec(config, "SELECT version() FORMAT TabSeparated")
-	return text.trim()
-}
+export const ping = (
+	config: ClickHouseConfig,
+): Effect.Effect<string, ClickHouseFailure, HttpClient.HttpClient> =>
+	exec(config, "SELECT version() FORMAT TabSeparated").pipe(Effect.map(Str.trim))

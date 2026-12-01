@@ -361,10 +361,7 @@ export const schemaGc = Command.make("gc", {
 		Effect.fnUntraced(function* (args) {
 			const dataDir = resolvedDataDir(args.dataDir)
 			const json = jsonFormatRequested()
-			const inventory = yield* Effect.tryPromise({
-				try: () => listRetainedLeftovers(dataDir),
-				catch: commandError,
-			})
+			const inventory = yield* listRetainedLeftovers(dataDir).pipe(Effect.mapError(commandError))
 			if (!args.apply) {
 				if (json) return yield* writeJson({ applied: false, ...inventory })
 				yield* Effect.sync(() =>
@@ -385,9 +382,10 @@ export const schemaGc = Command.make("gc", {
 			const released = args.releasePreserved
 				? yield* releasePreservedCheckpoints(dataDir).pipe(Effect.mapError(commandError))
 				: { released: [], retired: [] }
+			const context = yield* Effect.context()
 			const removed = yield* maintenanceOperation({
 				operation: "schema.gc_apply",
-				try: () => pruneRetainedLeftovers(dataDir, randomUUID()),
+				try: () => Effect.runPromiseWith(context)(pruneRetainedLeftovers(dataDir, randomUUID())),
 				catch: commandError,
 			})
 			if (json) return yield* writeJson({ applied: true, removed, ...released })

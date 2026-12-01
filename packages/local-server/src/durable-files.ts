@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { closeSync, constants, fsyncSync, openSync, renameSync, writeSync } from "node:fs"
-import { access, chmod, lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises"
+import { access, chmod, lstat, mkdir, open, readdir, rename, rm, type FileHandle } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Effect, Schema } from "effect"
 import { encodeJsonPretty } from "./json"
-import { errnoCode } from "./store-errors"
+import { describeError, errnoCode } from "./store-errors"
 
 export interface DurabilityFaults {
 	readonly beforeFileSync?: (path: string) => void | Promise<void>
@@ -20,42 +20,90 @@ export interface DurabilityFaults {
 	readonly afterCompletedOperationPreserved?: (path: string) => void | Promise<void>
 }
 
+/**
+ * A durable write, rename, or directory sync failed. `cause` holds the raw
+ * syscall (or injected fault) error, so its errno code stays readable; a
+ * refusal raised by these helpers themselves has no cause.
+ */
+export class DurableFileError extends Schema.TaggedError<DurableFileError>()("@maple/cli/DurableFileError", {
+	path: Schema.String,
+	message: Schema.String,
+	cause: Schema.Defect(),
+}) {}
+
+export const durableFileError =
+	(path: string, action: string) =>
+	(cause: unknown): DurableFileError =>
+		new DurableFileError({
+			path,
+			message: `could not ${action} ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+			cause,
+		})
+
+/** Keeps the raw error's message verbatim: these failures surfaced unwrapped before. */
+const rawFailure =
+	(path: string) =>
+	(cause: unknown): DurableFileError =>
+		new DurableFileError({ path, message: describeError(cause), cause })
+
+const attempt = <A>(path: string, run: () => Promise<A>): Effect.Effect<A, DurableFileError> =>
+	Effect.tryPromise({ try: run, catch: rawFailure(path) })
+
+const refuse = (path: string, message: string): Effect.Effect<never, DurableFileError> =>
+	Effect.fail(new DurableFileError({ path, message, cause: undefined }))
+
+const runFault = (path: string, hook: (() => void | Promise<void>) | undefined) =>
+	hook === undefined ? Effect.void : attempt(path, async () => hook())
+
 // APFS and the target Linux filesystems support directory fsync. Keep the
 // fallback deliberately narrow for filesystems that explicitly report that
 // the operation is unsupported; descriptor/type errors are programming bugs.
 const unsupportedDirectorySyncCodes = new Set(["EINVAL", "ENOTSUP", "EOPNOTSUPP"])
 
-export const isUnsupportedDirectorySyncError = (error: unknown): boolean =>
-	typeof error === "object" &&
-	error !== null &&
-	"code" in error &&
-	unsupportedDirectorySyncCodes.has(String((error as NodeJS.ErrnoException).code))
-
-export const ensurePrivateDirectory = async (
-	path: string,
-	setMode: (path: string, mode: number) => Promise<void> = chmod,
-): Promise<void> => {
-	await ensureRealDirectory(path)
-	await setMode(path, 0o700).catch(async (error: unknown) => {
-		// A bind mount or a dir pre-created by another uid: its mode is not ours
-		// to set, but one already private to its owner and writable by us is fine.
-		if (errnoCode(error) !== "EPERM" || !(await isWritableDirectory(path))) throw error
-		const mode = (await lstat(path)).mode & 0o777
-		if ((mode & 0o077) !== 0) {
-			throw new DurableFileError({
-				path,
-				message: `cannot chmod ${path} to 0700 and its mode ${mode.toString(8)} lets group/other access it; restrict it to its owner`,
-				cause: error,
-			})
-		}
-		warnUnhardenedDirectory(path)
-	})
+export const isUnsupportedDirectorySyncError = (error: unknown): boolean => {
+	const code = errnoCode(error)
+	return code !== undefined && unsupportedDirectorySyncCodes.has(code)
 }
 
-const isWritableDirectory = (path: string): Promise<boolean> =>
-	access(path, constants.W_OK | constants.X_OK).then(
-		() => true,
-		() => false,
+export const ensurePrivateDirectory = (
+	path: string,
+	setMode: (path: string, mode: number) => Promise<void> = chmod,
+): Effect.Effect<void, DurableFileError> =>
+	ensureRealDirectory(path).pipe(
+		Effect.andThen(
+			attempt(path, () => setMode(path, 0o700)).pipe(
+				// A bind mount or a dir pre-created by another uid: its mode is not ours
+				// to set, but one already private to its owner and writable by us is fine.
+				Effect.catchIf(
+					(error) => errnoCode(error.cause) === "EPERM",
+					(error) =>
+						isWritableDirectory(path).pipe(
+							Effect.flatMap((writable) => (writable ? Effect.void : Effect.fail(error))),
+							Effect.andThen(attempt(path, () => lstat(path))),
+							Effect.flatMap((info) => {
+								const mode = info.mode & 0o777
+								return (mode & 0o077) !== 0
+									? Effect.fail(
+											new DurableFileError({
+												path,
+												message: `cannot chmod ${path} to 0700 and its mode ${mode.toString(8)} lets group/other access it; restrict it to its owner`,
+												cause: error.cause,
+											}),
+										)
+									: Effect.sync(() => warnUnhardenedDirectory(path))
+							}),
+						),
+				),
+			),
+		),
+	)
+
+const isWritableDirectory = (path: string): Effect.Effect<boolean> =>
+	Effect.promise(() =>
+		access(path, constants.W_OK | constants.X_OK).then(
+			() => true,
+			() => false,
+		),
 	)
 
 const warnedDirectories = new Set<string>()
@@ -72,107 +120,112 @@ const warnUnhardenedDirectory = (path: string): void => {
  * journals next to an arbitrary `--data-dir`), so hardening the parent would
  * chmod e.g. `/var/lib` to 0700 and break every other service under it. Only
  * a directory this call creates gets 0700. */
-export const ensureParentDirectory = async (path: string): Promise<void> => {
-	const existed = await ensureRealDirectory(path)
-	if (!existed) await chmod(path, 0o700)
-}
+export const ensureParentDirectory = (path: string): Effect.Effect<void, DurableFileError> =>
+	ensureRealDirectory(path).pipe(
+		Effect.flatMap((existed) => (existed ? Effect.void : attempt(path, () => chmod(path, 0o700)))),
+	)
 
-/** Returns whether the directory already existed. */
-const ensureRealDirectory = async (path: string): Promise<boolean> => {
-	const before = await lstat(path).catch((error: unknown) => {
-		if (errnoCode(error) === "ENOENT") return null
-		throw error
+/** Succeeds with whether the directory already existed. */
+const ensureRealDirectory = (path: string): Effect.Effect<boolean, DurableFileError> =>
+	Effect.gen(function* () {
+		const before = yield* attempt(path, () =>
+			lstat(path).catch((error: unknown) => {
+				if (errnoCode(error) === "ENOENT") return null
+				return Promise.reject(error)
+			}),
+		)
+		if (before?.isSymbolicLink()) return yield* refuse(path, `refusing symlink directory: ${path}`)
+		if (before && !before.isDirectory())
+			return yield* refuse(path, `refusing non-directory path: ${path}`)
+		yield* attempt(path, () => mkdir(path, { recursive: true, mode: 0o700 }))
+		const after = yield* attempt(path, () => lstat(path))
+		if (after.isSymbolicLink() || !after.isDirectory()) {
+			return yield* refuse(path, `private directory is not a real directory: ${path}`)
+		}
+		return before !== null
 	})
-	if (before?.isSymbolicLink()) throw new Error(`refusing symlink directory: ${path}`)
-	if (before && !before.isDirectory()) throw new Error(`refusing non-directory path: ${path}`)
-	await mkdir(path, { recursive: true, mode: 0o700 })
-	const after = await lstat(path)
-	if (after.isSymbolicLink() || !after.isDirectory()) {
-		throw new Error(`private directory is not a real directory: ${path}`)
-	}
-	return before !== null
-}
 
-export const syncDirectory = async (path: string, faults: DurabilityFaults = {}): Promise<void> => {
-	await faults.beforeDirectorySync?.(path)
-	let handle
-	try {
-		handle = await open(path, constants.O_RDONLY)
-		await handle.sync()
-	} catch (error) {
-		if (!isUnsupportedDirectorySyncError(error)) throw error
-	} finally {
-		await handle?.close()
-	}
-}
+const closeQuietly = (handle: FileHandle): Effect.Effect<void> =>
+	Effect.promise(() => handle.close().catch(() => undefined))
 
-export const durableWrite = async (
+const removeQuietly = (path: string): Effect.Effect<void> =>
+	Effect.promise(() => rm(path, { force: true }).catch(() => undefined))
+
+export const syncDirectory = (
+	path: string,
+	faults: DurabilityFaults = {},
+): Effect.Effect<void, DurableFileError> =>
+	runFault(path, faults.beforeDirectorySync && (() => faults.beforeDirectorySync?.(path))).pipe(
+		Effect.andThen(
+			Effect.acquireUseRelease(
+				attempt(path, () => open(path, constants.O_RDONLY)),
+				(handle) => attempt(path, () => handle.sync()),
+				(handle) => Effect.promise(() => handle.close()),
+			).pipe(
+				Effect.catchIf(
+					(error) => isUnsupportedDirectorySyncError(error.cause),
+					() => Effect.void,
+				),
+			),
+		),
+	)
+
+export const durableWrite = (
 	path: string,
 	bytes: string | Uint8Array,
 	faults: DurabilityFaults = {},
-): Promise<void> => {
-	const parent = dirname(path)
-	await ensureParentDirectory(parent)
-	const temporary = join(parent, `.${randomUUID()}.tmp`)
-	const handle = await open(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600)
-	try {
-		await handle.writeFile(bytes)
-		await faults.beforeFileSync?.(path)
-		await handle.sync()
-	} catch (error) {
-		await handle.close().catch(() => undefined)
-		await rm(temporary, { force: true }).catch(() => undefined)
-		throw error
-	}
-	await handle.close()
-	try {
-		await faults.beforeRename?.(temporary, path)
-		await rename(temporary, path)
-		await syncDirectory(parent, faults)
-	} catch (error) {
-		await rm(temporary, { force: true }).catch(() => undefined)
-		throw error
-	}
-}
+): Effect.Effect<void, DurableFileError> =>
+	Effect.gen(function* () {
+		const parent = dirname(path)
+		yield* ensureParentDirectory(parent)
+		const temporary = join(parent, `.${randomUUID()}.tmp`)
+		const handle = yield* attempt(temporary, () =>
+			open(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600),
+		)
+		yield* attempt(temporary, () => handle.writeFile(bytes)).pipe(
+			Effect.andThen(runFault(path, faults.beforeFileSync && (() => faults.beforeFileSync?.(path)))),
+			Effect.andThen(attempt(temporary, () => handle.sync())),
+			Effect.tapError(() => closeQuietly(handle).pipe(Effect.andThen(removeQuietly(temporary)))),
+		)
+		yield* attempt(temporary, () => handle.close())
+		yield* runFault(
+			temporary,
+			faults.beforeRename && (() => faults.beforeRename?.(temporary, path)),
+		).pipe(
+			Effect.andThen(attempt(path, () => rename(temporary, path))),
+			Effect.andThen(syncDirectory(parent, faults)),
+			Effect.tapError(() => removeQuietly(temporary)),
+		)
+	})
 
-export const durableJson = async (
+export const durableJson = (
 	path: string,
 	value: unknown,
 	faults: DurabilityFaults = {},
-): Promise<void> => durableWrite(path, `${encodeJsonPretty(value)}\n`, faults)
+): Effect.Effect<void, DurableFileError> =>
+	Effect.try({ try: () => `${encodeJsonPretty(value)}\n`, catch: rawFailure(path) }).pipe(
+		Effect.flatMap((text) => durableWrite(path, text, faults)),
+	)
 
-export const durableRemove = async (path: string, faults: DurabilityFaults = {}): Promise<void> => {
-	await faults.beforeRemove?.(path)
-	await rm(path, { force: true })
-	await syncDirectory(dirname(path), faults)
-}
+export const durableRemove = (
+	path: string,
+	faults: DurabilityFaults = {},
+): Effect.Effect<void, DurableFileError> =>
+	runFault(path, faults.beforeRemove && (() => faults.beforeRemove?.(path))).pipe(
+		Effect.andThen(attempt(path, () => rm(path, { force: true }))),
+		Effect.andThen(syncDirectory(dirname(path), faults)),
+	)
 
-export const durableRename = async (
+export const durableRename = (
 	from: string,
 	to: string,
 	faults: DurabilityFaults = {},
-): Promise<void> => {
-	await faults.beforeRename?.(from, to)
-	await rename(from, to)
-	await syncDirectory(dirname(from), faults)
-	if (dirname(to) !== dirname(from)) await syncDirectory(dirname(to), faults)
-}
-
-/** A synchronous durable write or rename failed; thrown by the sync helpers below. */
-export class DurableFileError extends Schema.TaggedError<DurableFileError>()("@maple/cli/DurableFileError", {
-	path: Schema.String,
-	message: Schema.String,
-	cause: Schema.Defect(),
-}) {}
-
-export const durableFileError =
-	(path: string, action: string) =>
-	(cause: unknown): DurableFileError =>
-		new DurableFileError({
-			path,
-			message: `could not ${action} ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
-			cause,
-		})
+): Effect.Effect<void, DurableFileError> =>
+	runFault(from, faults.beforeRename && (() => faults.beforeRename?.(from, to))).pipe(
+		Effect.andThen(attempt(from, () => rename(from, to))),
+		Effect.andThen(syncDirectory(dirname(from), faults)),
+		Effect.andThen(dirname(to) !== dirname(from) ? syncDirectory(dirname(to), faults) : Effect.void),
+	)
 
 const syncDirectoryNow = (path: string): Effect.Effect<void, DurableFileError> =>
 	Effect.acquireUseRelease(
@@ -216,29 +269,64 @@ export const durableRenameSync = (from: string, to: string): void =>
 		),
 	)
 
-export const syncTree = async (
+const syncFile = (path: string): Effect.Effect<void, DurableFileError> =>
+	Effect.acquireUseRelease(
+		attempt(path, () => open(path, constants.O_RDONLY)),
+		(handle) => attempt(path, () => handle.sync()),
+		(handle) => Effect.promise(() => handle.close()),
+	)
+
+export const syncTree = (
 	path: string,
 	options: { readonly allowSymlinks?: boolean } = {},
-): Promise<void> => {
-	const entries = await readdir(path, { withFileTypes: true })
-	for (const entry of entries) {
-		const child = join(path, entry.name)
-		if (entry.isDirectory()) {
-			await syncTree(child, options)
-		} else if (entry.isFile()) {
-			const handle = await open(child, constants.O_RDONLY)
-			try {
-				await handle.sync()
-			} finally {
-				await handle.close()
-			}
-		} else if (entry.isSymbolicLink() && options.allowSymlinks) {
-			// A closed chDB store contains engine-managed symlinks. Do not
-			// follow them; syncing this directory below durably records the link.
-			continue
-		} else {
-			throw new Error(`refusing to sync non-file checkpoint entry at ${child}`)
-		}
-	}
-	await syncDirectory(path)
-}
+): Effect.Effect<void, DurableFileError> =>
+	attempt(path, () => readdir(path, { withFileTypes: true })).pipe(
+		Effect.flatMap((entries) =>
+			Effect.forEach(
+				entries,
+				(entry): Effect.Effect<void, DurableFileError> => {
+					const child = join(path, entry.name)
+					if (entry.isDirectory()) return syncTree(child, options)
+					if (entry.isFile()) return syncFile(child)
+					// A closed chDB store contains engine-managed symlinks. Do not
+					// follow them; syncing this directory below durably records the link.
+					if (entry.isSymbolicLink() && options.allowSymlinks) return Effect.void
+					return refuse(child, `refusing to sync non-file checkpoint entry at ${child}`)
+				},
+				{ discard: true },
+			),
+		),
+		Effect.andThen(syncDirectory(path)),
+	)
+
+// Promise edge for modules not yet on Effect (checkpoints, local store
+// migrations, the eventing control store). They reject with the raw syscall
+// error, exactly as these helpers did before they moved to Effect.
+export const runDurablePromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+	Effect.runPromise(
+		effect.pipe(
+			Effect.mapError((error) =>
+				Schema.is(DurableFileError)(error) && error.cause !== undefined ? error.cause : error,
+			),
+		),
+	)
+
+export const ensurePrivateDirectoryPromise = (path: string): Promise<void> =>
+	runDurablePromise(ensurePrivateDirectory(path))
+export const durableWritePromise = (
+	path: string,
+	bytes: string | Uint8Array,
+	faults?: DurabilityFaults,
+): Promise<void> => runDurablePromise(durableWrite(path, bytes, faults))
+export const durableJsonPromise = (path: string, value: unknown, faults?: DurabilityFaults): Promise<void> =>
+	runDurablePromise(durableJson(path, value, faults))
+export const durableRenamePromise = (from: string, to: string, faults?: DurabilityFaults): Promise<void> =>
+	runDurablePromise(durableRename(from, to, faults))
+export const syncTreePromise = (
+	path: string,
+	options?: { readonly allowSymlinks?: boolean },
+): Promise<void> => runDurablePromise(syncTree(path, options))
+export const durableRemovePromise = (path: string, faults?: DurabilityFaults): Promise<void> =>
+	runDurablePromise(durableRemove(path, faults))
+export const syncDirectoryPromise = (path: string, faults?: DurabilityFaults): Promise<void> =>
+	runDurablePromise(syncDirectory(path, faults))

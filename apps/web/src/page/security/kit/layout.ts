@@ -34,16 +34,7 @@ const SOURCE_LABEL = {
 	detections: "Detections",
 } satisfies Record<SecuritySource, string>
 
-/** Cloud findings, for an org in the `cloudSecurity` rollout. */
-const CLOUD_ITEM: NavShellSection<never>["items"][number] = {
-	kind: "link",
-	id: "cloud",
-	label: SOURCE_LABEL.cloud,
-	icon: "CloudNodesIcon",
-	href: hrefOf(AppRoute.SecurityCloud({ search: {} })),
-}
-
-const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> => [
+const SECTIONS: ReadonlyArray<NavShellSection<never>> = [
 	{
 		id: "sources",
 		title: "Sources",
@@ -76,7 +67,13 @@ const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> =>
 				icon: "GlobeIcon",
 				href: hrefOf(AppRoute.SecurityExposure()),
 			},
-			...(hasCloud ? [CLOUD_ITEM] : []),
+			{
+				kind: "link",
+				id: "cloud",
+				label: SOURCE_LABEL.cloud,
+				icon: "CloudNodesIcon",
+				href: hrefOf(AppRoute.SecurityCloud({ search: {} })),
+			},
 			{
 				kind: "link",
 				id: "devices",
@@ -109,16 +106,15 @@ const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> =>
 ]
 
 /** The rail's rows are all links, so no row sends a message. */
-const securityRail = <M>(h: HtmlBuilder<M>, active: SecuritySource, hasCloud: boolean): Html =>
-	navShell<M, never>(h, sectionsOf(hasCloud), active, (tab) => tab, "Security sources")
+const securityRail = <M>(h: HtmlBuilder<M>, active: SecuritySource): Html =>
+	navShell<M, never>(h, SECTIONS, active, (tab) => tab, "Security sources")
 
 /** The rail in `dashboardPage`'s side slot, which folds into a sheet below `lg`. */
 const securityRailOptions = <M>(
 	h: HtmlBuilder<M>,
 	active: SecuritySource,
-	hasCloud: boolean,
 ): Pick<DashboardPageOptions, "filters" | "filtersLabel" | "filtersWidth"> => ({
-	filters: securityRail(h, active, hasCloud),
+	filters: securityRail(h, active),
 	filtersLabel: "Security",
 	filtersWidth: "w-56",
 })
@@ -204,8 +200,6 @@ export const stack = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html>): Html
 
 type SecurityLayoutOptions = Readonly<{
 	source: SecuritySource
-	/** The org is in the `cloudSecurity` rollout: the rail lists Cloud. */
-	hasCloud?: boolean
 	/** The code audit's tab; its tab strip shows only on `code`. */
 	codeTab?: CodeTab
 	actions?: Html
@@ -223,11 +217,7 @@ export const securityLayout = <M>(
 	dashboardPage(
 		h,
 		{
-			...securityRailOptions(
-				h,
-				options.source,
-				options.hasCloud === true || options.source === "cloud",
-			),
+			...securityRailOptions(h, options.source),
 			title: SOURCE_LABEL[options.source],
 			description: DESCRIPTION[options.source],
 			actions: options.actions,

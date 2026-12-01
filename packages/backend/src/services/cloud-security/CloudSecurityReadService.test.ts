@@ -1,18 +1,12 @@
 import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Exit, Layer, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
-import {
-	DISABLED_ORGANIZATION_FEATURE_FLAGS,
-	ENABLED_ORGANIZATION_FEATURE_FLAGS,
-	type OrganizationFeatureFlags,
-} from "@maple/domain/organization-feature-flags"
 import { RoleName, type TenantContext, WarehouseUpstreamError } from "@maple/domain/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { CH } from "@maple/query-engine"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -52,7 +46,7 @@ const tenant: TenantContext = {
 
 type Warehouse = "answers" | "fails" | "capped"
 
-const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answers") => {
+const makeWorld = (warehouse: Warehouse = "answers") => {
 	const testDb = createTestDb(trackedDbs)
 	const reads: Array<string> = []
 	const warehouseStub = makeWarehouseServiceStub({
@@ -106,7 +100,6 @@ const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answ
 			),
 		),
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseStub)),
-		Layer.provide(OrganizationFeatureFlagsService.fixed(flags)),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
@@ -212,19 +205,8 @@ describe("affectedServicesOf", () => {
 })
 
 describe("CloudSecurityReadService", () => {
-	it.effect("refuses an org outside the cloudSecurity rollout", () => {
-		const world = makeWorld(DISABLED_ORGANIZATION_FEATURE_FLAGS)
-		return Effect.gen(function* () {
-			const reads = yield* CloudSecurityReadService
-			const exit = yield* Effect.exit(reads.overview(tenant))
-			assert.isTrue(Exit.isFailure(exit))
-			const listed = yield* Effect.flip(reads.listFindings(tenant, {}))
-			assert.strictEqual(listed._tag, "@maple/http/errors/CloudSecurityDisabledError")
-		}).pipe(Effect.provide(world.layer))
-	})
-
 	it.effect("lists findings with the services that carried their resource", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService
@@ -259,7 +241,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("asks for a function name once per account and region it is named in", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService
@@ -284,7 +266,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("still lists findings, flagged unmatched, when the warehouse fails", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS, "fails")
+		const world = makeWorld("fails")
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService
@@ -299,7 +281,7 @@ describe("CloudSecurityReadService", () => {
 	it.effect(
 		"flags a capped telemetry answer unmatched, since a resource may have lost its services",
 		() => {
-			const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS, "capped")
+			const world = makeWorld("capped")
 			return Effect.gen(function* () {
 				const store = yield* CloudSecurityStore
 				const reads = yield* CloudSecurityReadService
@@ -312,7 +294,7 @@ describe("CloudSecurityReadService", () => {
 	)
 
 	it.effect("reads no telemetry for an empty page", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const reads = yield* CloudSecurityReadService
 			const page = yield* reads.listFindings(tenant, {})
@@ -324,7 +306,7 @@ describe("CloudSecurityReadService", () => {
 	it.effect(
 		"says whether each connection asks for the security module and whether the role grants it",
 		() => {
-			const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+			const world = makeWorld()
 			return Effect.gen(function* () {
 				const reads = yield* CloudSecurityReadService
 				const store = yield* CloudSecurityStore
@@ -365,7 +347,7 @@ describe("CloudSecurityReadService", () => {
 	)
 
 	it.effect("lists GCP connectors: requested until a findings read gets through, then granted", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const reads = yield* CloudSecurityReadService
 			const store = yield* CloudSecurityStore
@@ -407,7 +389,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("answers not found for a finding outside the org's store", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const reads = yield* CloudSecurityReadService
 			const connection = yield* connect(["security"])
@@ -424,7 +406,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("returns one finding with its detail and affected services", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService

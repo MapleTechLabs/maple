@@ -239,11 +239,10 @@ const analystIncidentsItem: NavItem = {
 export const NavAudience = Schema.Literals(["operator", "analyst", "scoped"])
 export type NavAudience = typeof NavAudience.Type
 
-/** The org rollout flags that gate a nav row each. */
+/** What gates a nav row each. */
 export type NavFlags = Readonly<{
-	/** Cloud security findings live in the Security hub, so they show its row too. */
-	cloudSecurity: boolean
-	securityAudit: boolean
+	/** The reader may open the Security hub (`security:manage`). */
+	security: boolean
 }>
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
@@ -322,9 +321,9 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 				title: "Review & CI",
 				href: "/code-review",
 				icon: "PullRequestIcon",
-				alsoActive: flags.securityAudit || flags.cloudSecurity ? [] : ["/security"],
+				alsoActive: flags.security ? [] : ["/security"],
 			},
-			...(flags.securityAudit || flags.cloudSecurity
+			...(flags.security
 				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
 				: []),
 			{
@@ -339,9 +338,8 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 ]
 
 /**
- * `navGroups(flags, audience)`; `releases` and `securityAudit` (or
- * `cloudSecurity`) gate a row each, an analyst gets {@link analystNavGroups} and a role limited to
- * namespaces {@link scopedNavGroups}.
+ * `navGroups(flags, audience)`; `security` gates the Security row, an analyst gets
+ * {@link analystNavGroups} and a role limited to namespaces {@link scopedNavGroups}.
  */
 export const navGroups = (flags: NavFlags, audience: NavAudience = "operator"): ReadonlyArray<NavGroup> =>
 	audience === "operator"

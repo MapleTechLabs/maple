@@ -535,19 +535,13 @@ const isRefused = (model: Model): boolean =>
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const clock = { nowMs: model.nowMs, timeZone: inputs.context.timeZone }
 	if (accessOf(model) === "unknown")
-		return securityLayout(h, { hasCloud: inputs.context.hasCloudSecurity === true, source: "auditLog" }, [
-			placeholderRows(h, 6),
-		])
-	if (isRefused(model))
-		return securityLayout(h, { hasCloud: inputs.context.hasCloudSecurity === true, source: "auditLog" }, [
-			adminsOnly(h),
-		])
+		return securityLayout(h, { source: "auditLog" }, [placeholderRows(h, 6)])
+	if (isRefused(model)) return securityLayout(h, { source: "auditLog" }, [adminsOnly(h)])
 	const actions = alertControl(h, model)
 	return securityLayout(
 		h,
 		// In the header, beside the title: the toolbar is full at laptop width and would wrap it.
 		{
-			hasCloud: inputs.context.hasCloudSecurity === true,
 			source: "auditLog",
 			...(actions !== undefined && { actions }),
 		},
