@@ -147,9 +147,12 @@ export const routeChanged = (model: Model, route: SecurityFindingsRoute, context
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match(message, {
 		ReadClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
-		CompletedFetchFirstPage: ({ key, result }) => ({
-			model: { ...model, firstPage: Keyed.accept(model.firstPage, key, result) },
-		}),
+		CompletedFetchFirstPage: ({ key, result }) => {
+			const firstPage = Keyed.accept(model.firstPage, key, result)
+			// A fresh read carries this page's writes, so they stop shadowing it.
+			const isFresh = firstPage !== model.firstPage && Result.isSuccess(result)
+			return { model: { ...model, firstPage, overrides: isFresh ? {} : model.overrides } }
+		},
 		CompletedFetchNextPage: ({ key, generation, offset, result }) =>
 			key !== model.laterPages.key ||
 			generation !== model.laterPages.generation ||

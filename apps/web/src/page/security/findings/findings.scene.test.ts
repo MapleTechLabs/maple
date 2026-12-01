@@ -366,6 +366,27 @@ describe("security all findings", () => {
 		expect(cleared.commands?.[0]?.args).toMatchObject({ request: { dueAt: null } })
 	})
 
+	test("a saved write shows until a fresh read of the list replaces it", () => {
+		const rowKey = `cloud:${CLOUD_KEY}`
+		const written = pageUpdate(
+			triaged(),
+			Message.CompletedSetTracking({
+				rowKey,
+				result: Result.succeed({ source: "cloud", findingKey: CLOUD_KEY, owner: null, dueAt: null }),
+			}),
+		).model
+		expect(Object.keys(written.overrides)).toEqual([rowKey])
+		const retried = pageUpdate(written, Message.ClickedRetry()).model
+		const reread = pageUpdate(
+			retried,
+			Message.CompletedFetchFirstPage({
+				key: retried.firstPage.key ?? "",
+				result: Result.succeed(populatedFindings(NOW)),
+			}),
+		).model
+		expect(reread.overrides).toEqual({})
+	})
+
 	test("a write that fails says so and frees the row", () => {
 		const rowKey = `cloud:${CLOUD_KEY}`
 		const saving = pageUpdate(
