@@ -1271,7 +1271,7 @@ const withMigrationMaintenanceLock = <A>(
 						)
 					: effect,
 			),
-		)
+		).pipe(Effect.mapError(asMigrationError))
 	})
 
 const sourceStoreId = (marker: StoreMarker): string =>

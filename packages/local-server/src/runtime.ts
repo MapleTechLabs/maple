@@ -136,7 +136,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 							message: `the local store at ${dataDir} is incompatible with this build's chDB (store: ${blocker.found}; build: ${blocker.current}). Reset it with maple.`,
 						})
 					case "dirty": {
-						const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+						const availability = yield* checkpointAvailability(dataDir)
 						return yield* new LocalStoreDirtyError({
 							dataDir,
 							policy: "fail",
