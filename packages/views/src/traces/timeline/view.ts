@@ -1,4 +1,3 @@
-import { SIDEBAR_WIDTH_NARROW_MIN } from "../trace-timeline-types"
 import { Option, Array as Arr, String as Str } from "effect"
 import { Submodel } from "foldkit"
 import { createKeyedLazy, type Html, type HtmlBuilder } from "foldkit/html"
@@ -7,8 +6,9 @@ import { MountAltToggle, MeasureTimelineBody } from "./command"
 import { type Bar, computeSearchMatches, computeTimeAxisTicks, ROW_PITCH, virtualRange } from "./layout"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { barsOf, TIMELINE_KEYS } from "./update"
-import { minimap, searchBar, tickLeft, timeAxis, toolbar, type ToolbarIds } from "./view-chrome"
+import { barsOf, effectiveSidebarWidth, TIMELINE_KEYS } from "./derive"
+import { tickLeft } from "./derive"
+import { minimap, searchBar, timeAxis, toolbar, type ToolbarIds } from "./view-chrome"
 import { footer, shortcutsOverlay } from "./view-footer"
 import { type RowState, timelineRow } from "./view-row"
 import { hstack, vstack } from "@maple/views/ui/stack"
@@ -24,14 +24,7 @@ export type ViewInputs = Readonly<{
 
 type H = HtmlBuilder<Message>
 
-/** Never more than half a narrow pane. */
-export const effectiveSidebarWidth = (model: Model): number =>
-	model.scrollerWidth > 0
-		? Math.max(
-				SIDEBAR_WIDTH_NARROW_MIN,
-				Math.min(model.sidebarWidth, Math.round(model.scrollerWidth * 0.5)),
-			)
-		: model.sidebarWidth
+export { effectiveSidebarWidth } from "./derive"
 
 const toolbarIds = (prefix: string): ToolbarIds => ({
 	depth: [

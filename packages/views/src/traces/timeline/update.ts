@@ -7,7 +7,7 @@ import {
 	computeExpandOneLevel,
 } from "../auto-collapse"
 import { clampViewport, viewportBounds } from "../clamp-viewport"
-import { colorByFieldId, colorByFromId, DEFAULT_COLOR_BY, type ColorByField } from "../color-by"
+import { colorByFieldId, colorByFromId, DEFAULT_COLOR_BY } from "../color-by"
 import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "../trace-timeline-types"
 import { summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import { Command } from "foldkit"
@@ -18,13 +18,12 @@ import {
 	toSpanNode,
 } from "@maple/views/traces/trace-data"
 import { FocusSearch, ReadSidebarWidth, ScrollToRow } from "./command"
+import { barsOf } from "./derive"
 import {
 	collectParentIdsByLevel,
 	computeSearchMatches,
 	countSpans,
 	defaultViewport,
-	layoutSpans,
-	type Bar,
 	traceBounds,
 } from "./layout"
 import { Message, OutMessage } from "./message"
@@ -37,41 +36,7 @@ export type UpdateReturn = Readonly<{
 	outMessage?: OutMessage
 }>
 
-export const colorByOf = (id: string): ColorByField => colorByFromId(id) ?? DEFAULT_COLOR_BY
-
-type BarsEntry = Readonly<{
-	expandedSpanIds: Model["expandedSpanIds"]
-	colorBy: string
-	traceStartMs: number
-	bars: ReadonlyArray<Bar>
-}>
-
-const barsCache = new WeakMap<Model["rootSpans"], BarsEntry>()
-
-/** The visible rows of the current tree, expansion and color scheme, laid out once per change. */
-export const barsOf = (model: Model): ReadonlyArray<Bar> => {
-	const cached = barsCache.get(model.rootSpans)
-	if (
-		cached !== undefined &&
-		cached.expandedSpanIds === model.expandedSpanIds &&
-		cached.colorBy === model.colorBy &&
-		cached.traceStartMs === model.traceStartMs
-	)
-		return cached.bars
-	const bars = layoutSpans(
-		model.rootSpans,
-		new Set(model.expandedSpanIds),
-		colorByOf(model.colorBy),
-		model.traceStartMs,
-	)
-	barsCache.set(model.rootSpans, {
-		expandedSpanIds: model.expandedSpanIds,
-		colorBy: model.colorBy,
-		traceStartMs: model.traceStartMs,
-		bars,
-	})
-	return bars
-}
+export { barsOf, colorByOf, TIMELINE_KEYS } from "./derive"
 
 const legacyTree = (rootSpans: ReadonlyArray<SpanNodeData>) => Arr.map(rootSpans, toSpanNode)
 
@@ -377,26 +342,3 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 				? { model }
 				: { model, outMessage: OutMessage.ChangedColorBy({ colorBy }) },
 	})
-
-/** The keys `pressedKey` consumes (and `preventDefault`s). */
-export const TIMELINE_KEYS = new Set([
-	"arrowdown",
-	"arrowup",
-	"arrowright",
-	"arrowleft",
-	"enter",
-	" ",
-	"w",
-	"+",
-	"=",
-	"s",
-	"-",
-	"_",
-	"a",
-	"d",
-	"e",
-	"f",
-	"/",
-	"?",
-	"escape",
-])
