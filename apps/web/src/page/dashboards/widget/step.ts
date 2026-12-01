@@ -187,6 +187,6 @@ export const acceptFetch = (
 		: { ...model, requests: { ...model.requests, [key]: Keyed.accept(slot, key, result.result) } }
 }
 
-export const generate = (purpose: GeneratedIdPurpose, source: string): Return["commands"] => [
+export const generate = (purpose: GeneratedIdPurpose, source: string): NonNullable<Return["commands"]> => [
 	GenerateId({ purpose, source }),
 ]

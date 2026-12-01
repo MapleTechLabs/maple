@@ -638,7 +638,11 @@ type Search = Model["search"]
 export const searchHref = (serviceName: string, search: Search) =>
 	hrefOf(AppRoute.Service({ serviceName, search }))
 
-const navigate = (model: Model, search: Search, isReplace: boolean): Return => ({
+const navigate = (
+	model: Model,
+	search: Search,
+	isReplace: boolean,
+): Return & { readonly outMessage: NonNullable<Return["outMessage"]> } => ({
 	model,
 	outMessage: PageOutMessage.RequestedNavigation({ url: searchHref(model.serviceName, search), isReplace }),
 })

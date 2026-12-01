@@ -204,7 +204,7 @@ const followData =
 				...(result.commands ?? []),
 				...Option.match(commits, { onNone: () => [], onSome: ({ command }) => [command] }),
 			],
-			outMessage: result.outMessage,
+			...(result.outMessage !== undefined && { outMessage: result.outMessage }),
 		}
 	}
 

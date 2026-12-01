@@ -282,7 +282,10 @@ const metricHref = (model: Model, search: Search) =>
 	hrefOf(AppRoute.Metric({ metricName: model.metricName, search }))
 
 /** Query changes replace the history entry. */
-const patchSearch = (model: Model, search: Search): Return => ({
+const patchSearch = (
+	model: Model,
+	search: Search,
+): Return & { readonly outMessage: NonNullable<Return["outMessage"]> } => ({
 	model,
 	outMessage: PageOutMessage.RequestedNavigation({ url: metricHref(model, search), isReplace: true }),
 })

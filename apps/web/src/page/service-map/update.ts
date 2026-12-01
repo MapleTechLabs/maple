@@ -104,11 +104,14 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	}
 }
 
-const merge = (result: Return, next: Return): Return => ({
-	model: next.model,
-	commands: [...(result.commands ?? []), ...(next.commands ?? [])],
-	outMessage: next.outMessage ?? result.outMessage,
-})
+const merge = (result: Return, next: Return): Return => {
+	const outMessage = next.outMessage ?? result.outMessage
+	return {
+		model: next.model,
+		commands: [...(result.commands ?? []), ...(next.commands ?? [])],
+		...(outMessage !== undefined && { outMessage }),
+	}
+}
 
 const panelKind = (selectedId: Option.Option<string>) =>
 	Option.map(selectedId, (id) => (Str.startsWith(DB_NODE_PREFIX)(id) ? "database" : "service"))
