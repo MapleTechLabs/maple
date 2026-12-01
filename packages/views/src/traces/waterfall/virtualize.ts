@@ -30,6 +30,9 @@ const rowsOf = (scroller: HTMLElement): ReadonlyArray<HTMLElement> =>
 
 type WindowMessage = typeof Message.ChangedVirtualWindow.Type
 
+/** What the virtualizer reports, built by each framework's binding. */
+export type WindowReport<A> = (window: { rows: ReadonlyArray<VirtualRow>; totalSize: number }) => A
+
 /**
  * The waterfall's scroll-to-selected: retry across frames, latch only once
  * a later frame sees the row in view. It stops on estimated row heights when the rows were not
@@ -126,8 +129,8 @@ type VirtualizerState = {
 }
 
 /** The row virtualizer keyed by span id, measuring every mounted row, plus the scroll effect. */
-const virtualize = (scroller: HTMLElement): Stream.Stream<WindowMessage> =>
-	virtualizerStream<WindowMessage>((offer) => {
+export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): Stream.Stream<A> =>
+	virtualizerStream<A>((offer) => {
 		const state: VirtualizerState = {
 			keys: keysOf(scroller),
 			rows: [],
@@ -145,7 +148,7 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<WindowMessage> =>
 			if (totalSize === state.totalSize && sameRows(rows, state.rows)) return
 			state.rows = rows
 			state.totalSize = totalSize
-			offer(Message.ChangedVirtualWindow({ rows, totalSize }))
+			offer(report({ rows, totalSize }))
 		}
 		const onChange = batchedOnChange(state, emitWindow)
 		const options = () => ({
@@ -183,5 +186,8 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<WindowMessage> =>
 
 export const VirtualizeWaterfall = Mount.defineStream("VirtualizeWaterfall", {
 	messages: [Message.ChangedVirtualWindow],
-	execute: ({ element, viewStateChanges }) => whileLive(element, viewStateChanges, virtualize),
+	execute: ({ element, viewStateChanges }) =>
+		whileLive(element, viewStateChanges, (scroller) =>
+			virtualize<WindowMessage>(scroller, Message.ChangedVirtualWindow),
+		),
 })
