@@ -10,6 +10,7 @@ import {
 	StatusPageId,
 } from "@maple/primitives"
 import { Array as Arr, Schema } from "effect"
+import { MaintenanceTimeZone } from "./alert-maintenance-windows"
 import { AlertSeverity } from "./alerts"
 
 export const MAX_FLOW_NODES = 40
@@ -115,8 +116,9 @@ export const AlertFlowGateCondition = Schema.Union([
 	/** Inside (or outside) a weekly window in a time zone. */
 	Schema.Struct({
 		type: Schema.Literal("schedule"),
-		time_zone: ShortText,
-		/** 0 is Sunday. */
+		/** An IANA zone; an unknown one fails to decode rather than reading as UTC. */
+		time_zone: MaintenanceTimeZone,
+		/** 0 is Sunday. An `end_hour` at or before `start_hour` runs past midnight (22 to 6). */
 		days: Schema.Array(IntBetween(0, 6)).check(Schema.isMinLength(1), Schema.isMaxLength(7)),
 		start_hour: IntBetween(0, 23),
 		end_hour: IntBetween(1, 24),
@@ -176,6 +178,10 @@ export const makeAlertFlowSchemas = <R extends AlertFlowRefCodecs>(refs: R) => {
 			kind: Schema.Literal("correlate"),
 			mode: Schema.Literals(["all", "any", "sequence"]),
 			within_minutes: Minutes,
+			/**
+			 * Non-empty: an input counts only when it breaches on the run's own group key (the rules
+			 * group by these labels). Empty: a breach on any of the input's groups counts.
+			 */
 			match_groups_on: Schema.Array(ShortText).check(Schema.isMaxLength(5)),
 		}),
 		/** Takes `suppressed` when any condition holds. */
