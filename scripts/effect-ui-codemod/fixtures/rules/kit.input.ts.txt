@@ -7,7 +7,7 @@ import { panelBody } from "@maple/views/ui/panel"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { typography, typographyClass } from "@maple/views/ui/typography"
-import { meter } from "@maple/views/ui/meter"
+import { unportedExample } from "@maple/views/ui/unported-example"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { dashboardPage } from "../kit/dashboard-page"
 import { gatedControl } from "../kit/session-grants"
@@ -23,6 +23,6 @@ const i = skeleton(h, "h-4 w-20", { width: "40%" })
 const j = emptyMedia(h, { variant: "icon" }, [icon(h, "BoltIcon", { size: 16 })])
 const k = dashboardPage(h, { title: "Logs" }, [body])
 const l = gatedControl(h, model, "alerts:manage", (isDisabled) => button(h, { isDisabled }, ["Edit"]))
-const m = meter(h, { value: 2, attributes: [h.Id("x")] })
+const m = unportedExample(h, { value: 2, attributes: [h.Id("x")] })
 const n = CopyButton.view(h, { model: model.copy, value: "x", toParentMessage: (message) => Message.GotCopy({ message }) })
 const o = typographyClass({ tone: "muted" })

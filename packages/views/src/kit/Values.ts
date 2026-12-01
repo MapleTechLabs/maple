@@ -14,7 +14,7 @@ import {
 } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
-import { ROLLING_CELL, ROLLING_DIGITS } from "../ui/rolling-number"
+import { RollingNumber } from "./RollingNumber"
 import {
 	LATENCY_UNIT,
 	NIL_VALUE,
@@ -63,56 +63,8 @@ export const LatencyValue = <M>(
 		.children(Measure(h, formatLatency(options.ms), LATENCY_UNIT[level]))
 }
 
-const rollingStyle = styleText({ height: ROLLING_CELL, lineHeight: ROLLING_CELL })
-
-/** A digit as a 0-9 strip in a one-row window, moved to its value; keyed from the right. */
-const DigitCell = <M>(h: Html.H<M>, digit: number, key: string) =>
-	h.span
-		.key(key)
-		.attrs({
-			"aria-hidden": "true",
-			class: "relative inline-block overflow-hidden select-none",
-			style: styleText({ height: ROLLING_CELL }),
-		})
-		.children(
-			h.span
-				.attrs({
-					class: "flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
-					style: styleText({ transform: `translateY(-${digit * 1.15}em)` }),
-				})
-				.children(
-					Arr.map(ROLLING_DIGITS, (value) =>
-						h.span
-							.attrs({ class: "block text-center", style: rollingStyle })
-							.children(String(value)),
-					),
-				),
-		)
-
-/** `RollingNumber`: a formatted number whose digits roll to their new value when it changes. */
-export const RollingNumber = <M>(
-	h: Html.H<M>,
-	options: Readonly<{ text: string; className?: string | undefined }>,
-) => {
-	const chars = Arr.fromIterable(options.text)
-	return h.span.class(cn("inline-flex items-start tabular-nums", options.className)).children(
-		h.span.key("label").class("sr-only").children(options.text),
-		Arr.map(chars, (char, index) => {
-			const fromRight = chars.length - index
-			const digit = Number.parseInt(char, 10)
-			return Number.isNaN(digit)
-				? h.span
-						.key(`c${fromRight}${char}`)
-						.attrs({
-							"aria-hidden": "true",
-							class: "whitespace-pre select-none",
-							style: rollingStyle,
-						})
-						.children(char)
-				: DigitCell(h, digit, `d${fromRight}`)
-		}),
-	)
-}
+/** Re-exported for callers of the values family; the port lives with the rest of the feedback kit. */
+export { RollingNumber }
 
 /** An error rate in its severity tone; `isRolling` rolls the digits when the rate changes. */
 export const ErrorRateValue = <M>(

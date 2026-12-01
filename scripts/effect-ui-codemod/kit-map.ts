@@ -123,7 +123,6 @@ export const KIT = {
 	},
 	"ui/pressable": { pressable: clicked("Pressable", `${VIEWS}Pressable`, "optsChain") },
 	"ui/refresh-button": { refreshButton: entry("RefreshButton", `${VIEWS}RefreshButton`, "same") },
-	"ui/rolling-number": { rollingNumber: entry("RollingNumber", `${VIEWS}Values`, "same") },
 	"ui/row-focus": {
 		rowFocusAttributes: entry("rowFocusAttributes", `${VIEWS}RowFocus`, "trigger"),
 	},
