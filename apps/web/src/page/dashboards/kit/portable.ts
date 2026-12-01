@@ -1,5 +1,5 @@
 import { type DashboardDocument, PortableDashboardDocument } from "@maple/domain/http"
-import type { V2DashboardCreateParams } from "@maple/domain/http/v2"
+import { type V2DashboardCreateParams, v2WidgetsFromStored } from "@maple/domain/http/v2"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 
 // Stored widgets always carry a valid layout, so normalisation is a copy.
@@ -32,14 +32,15 @@ export const toPortable = (document: DashboardDocument): PortableDashboard => ({
 })
 
 /** The import's create body: name, description, tags, range, widgets, variables. */
-export const createPayload = (portable: PortableDashboard): V2DashboardCreateParams => ({
-	name: portable.name,
-	...(portable.description === undefined ? undefined : { description: portable.description }),
-	...(portable.tags === undefined ? undefined : { tags: portable.tags }),
-	timeRange: portable.timeRange,
-	widgets: portable.widgets,
-	...(portable.variables === undefined ? undefined : { variables: portable.variables }),
-})
+export const createPayload = (portable: PortableDashboard) =>
+	Effect.map(v2WidgetsFromStored(portable.widgets), (widgets): V2DashboardCreateParams => ({
+		name: portable.name,
+		...(portable.description === undefined ? undefined : { description: portable.description }),
+		...(portable.tags === undefined ? undefined : { tags: portable.tags }),
+		timeRange: portable.timeRange,
+		widgets,
+		...(portable.variables === undefined ? undefined : { variables: portable.variables }),
+	}))
 
 /** The import file is not a portable dashboard. */
 export class PortableDashboardParseError extends Schema.TaggedError<PortableDashboardParseError>()(

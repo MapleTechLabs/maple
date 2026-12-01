@@ -42,6 +42,7 @@ import {
 } from "./chart-statistics"
 import { resolveDashboardTimeRange } from "./resolve-dashboard-time-range"
 import { resolveTimeRange } from "./time"
+import { asJson } from "./json"
 import { runRawSql } from "./run-raw-sql"
 import type { DashboardDocument, DashboardWidgetSchema } from "@maple/domain/http"
 import type {
@@ -777,7 +778,10 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 						queryId: draft.id,
 						queryName: draft.name,
 						status: "ok",
-						spec: buildResult.query,
+						...Option.match(asJson(buildResult.query), {
+							onNone: () => undefined,
+							onSome: (spec) => ({ spec }),
+						}),
 						stats: statsToData(stats),
 						...(reducedValue !== undefined ? { reducedValue } : undefined),
 						flags,

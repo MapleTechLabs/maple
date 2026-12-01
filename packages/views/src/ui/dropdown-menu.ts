@@ -88,7 +88,7 @@ export type MenuPopupOptions<Message> = Readonly<{
 	triggerId: string
 	side: Side
 	align: Align
-	className?: string
+	className?: string | undefined
 	maybePosition: Option.Option<PopupPosition>
 	/** The positioning Mount: measures the trigger and this positioner, reports `PopupPosition`. */
 	mount: Attribute<Message>
