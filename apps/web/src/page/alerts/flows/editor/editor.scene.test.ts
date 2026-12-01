@@ -304,6 +304,37 @@ describe("alert flow canvas editor", () => {
 		expect(Option.map(added, (node) => node.kind)).toEqual(Option.some("end"))
 	})
 
+	test("a step added after a pinned step moves off a card already sitting below it", () => {
+		const signal = {
+			id: "signal",
+			kind: "signal" as const,
+			rule_id: FLOW.rule_ids[0] ?? UNSET_RULE,
+			position: { x: 0, y: 0 },
+		}
+		const anchor = { nodeId: "signal", port: "out", before: null }
+		const addAfter = (graph: Parameters<typeof existing>[0]) => {
+			const opened = pageUpdate(existing(graph), Message.ClickedAddAt({ anchor })).model
+			const added = pageUpdate(opened, Message.ClickedAddNode({ kind: "notify" })).model
+			return Option.getOrNull(
+				Option.flatMap(
+					Arr.findFirst(added.graph.nodes, (node) => node.id === added.selectedId),
+					(node) => Option.fromNullishOr(node.position),
+				),
+			)
+		}
+		// Where it lands with room below the signal; then a card pinned there.
+		const free = addAfter({ nodes: [signal], edges: [] })
+		expect(free).not.toBeNull()
+		if (free === null) return
+		const blocker = { id: "blocker", kind: "wait" as const, minutes: 3, recheck: true, position: free }
+		const moved = addAfter({ nodes: [signal, blocker], edges: [] })
+		expect(moved).not.toBeNull()
+		if (moved === null) return
+		const overlaps =
+			Math.abs(moved.x - free.x) < CARD_SIZE.width && Math.abs(moved.y - free.y) < CARD_SIZE.height
+		expect(overlaps).toBe(false)
+	})
+
 	test("a step added with no anchor lands where no card already sits", () => {
 		const before = existing()
 		const step = pageUpdate(before, Message.ClickedAddNode({ kind: "gate" }))
