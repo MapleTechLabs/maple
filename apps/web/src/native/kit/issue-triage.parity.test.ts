@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+// The pickers' triggers, readouts and quick-pick are held to the HTML their Foldkit originals
+// (`page/errors/kit/pickers`, `quick-pick`) drew before they were removed (`__parity__/triage-*.html`);
+// the severity dot and investigation chip to their live Foldkit originals.
 import type { IssueSeverity, WorkflowState } from "@maple/domain/http"
-import { componentHtml, foldkitHtml, parityDifference } from "@maple/views/parity/render"
-import { Array as Arr, Layer } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
+import { componentHtml, effectUiHtml, parityDifference } from "@maple/views/parity/render"
+import { Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Pickers from "../../page/errors/kit/pickers"
-import * as FoldkitQuickPick from "../../page/errors/kit/quick-pick"
 import { investigationChip } from "../../page/errors/kit/state-chip"
 import { severityDot } from "../../page/kit/issue-severity"
 import {
@@ -23,31 +23,19 @@ import { severityPickItems, statePickItems } from "./issue-pick-items"
 const SEVERITIES: ReadonlyArray<IssueSeverity | null> = ["critical", "high", "medium", "low", null]
 const STATES: ReadonlyArray<WorkflowState> = ["triage", "in_progress", "done", "regressed"]
 
-const differenceOf = (
-	foldkit: Parameters<typeof parityDifference>[0],
-	effectUi: Parameters<typeof parityDifference>[1],
-) => parityDifference(foldkit, effectUi)
-
 describe("issue triage kit parity", () => {
 	it.each(SEVERITIES)("severity %s: picker trigger, readout and dot", async (severity) => {
-		expect(
-			await differenceOf(
-				(h) => Pickers.severityPickerTrigger(h, severity, "extra", { isOpen: false, onClick: null }),
-				(h) =>
-					SeverityPickerTrigger(h, severity, { isOpen: false, className: "extra" }).on(
-						"click",
-						null,
-					),
+		const name = severity ?? "unset"
+		await expect(
+			await effectUiHtml((h) =>
+				SeverityPickerTrigger(h, severity, { isOpen: false, className: "extra" }).on("click", null),
 			),
-		).toBeNull()
+		).toMatchFileSnapshot(`__parity__/triage-severity-trigger-${name}.html`)
+		await expect(await effectUiHtml((h) => SeverityReadout(h, severity))).toMatchFileSnapshot(
+			`__parity__/triage-severity-readout-${name}.html`,
+		)
 		expect(
-			await differenceOf(
-				(h) => Pickers.severityReadout(h, severity),
-				(h) => SeverityReadout(h, severity),
-			),
-		).toBeNull()
-		expect(
-			await differenceOf(
+			await parityDifference(
 				(h) => severityDot(h, severity, "ml-1"),
 				(h) => SeverityDot(h, severity, "ml-1"),
 			),
@@ -55,18 +43,12 @@ describe("issue triage kit parity", () => {
 	})
 
 	it.each(STATES)("state %s: picker trigger and readout", async (state) => {
-		expect(
-			await differenceOf(
-				(h) => Pickers.statePickerTrigger(h, state, undefined, { isOpen: false, onClick: null }),
-				(h) => StatePickerTrigger(h, state, { isOpen: false }).on("click", null),
-			),
-		).toBeNull()
-		expect(
-			await differenceOf(
-				(h) => Pickers.stateReadout(h, state),
-				(h) => StateReadout(h, state),
-			),
-		).toBeNull()
+		await expect(
+			await effectUiHtml((h) => StatePickerTrigger(h, state, { isOpen: false }).on("click", null)),
+		).toMatchFileSnapshot(`__parity__/triage-state-trigger-${state}.html`)
+		await expect(await effectUiHtml((h) => StateReadout(h, state))).toMatchFileSnapshot(
+			`__parity__/triage-state-readout-${state}.html`,
+		)
 	})
 
 	it.each([
@@ -77,32 +59,13 @@ describe("issue triage kit parity", () => {
 	] as const)("investigation chip %s (%s, compact %s)", async (status, confidence, compact) => {
 		const investigation = { id: "inv_1", status, confidence }
 		expect(
-			await differenceOf(
+			await parityDifference(
 				(h) => investigationChip(h, investigation, { compact, onOpen: null }),
 				(h) => InvestigationChip(h, investigation, { compact, onOpen: null }),
 			),
 		).toBeNull()
 	})
 })
-
-const foldkitQuickPick = (kind: "severity" | "state", query: string, highlighted: number | null) =>
-	foldkitHtml((h: HtmlBuilder<unknown>) =>
-		FoldkitQuickPick.view(h, {
-			model: { ...FoldkitQuickPick.init(`errors-picker-${kind}-x`), query, highlighted },
-			items: kind === "severity" ? Pickers.severityItems(h) : Pickers.stateItems(h, "in_progress"),
-			current: kind === "severity" ? "high" : "in_progress",
-			placeholder: kind === "severity" ? "Change severity…" : "Change status…",
-			hotkey: kind === "severity" ? "P" : "S",
-			label: kind === "severity" ? "Severity" : "Status",
-			toMessage: (m) => m,
-			fallbackAnchorSelector: `a[data-issue-id="x"]`,
-			trigger: (attributes) =>
-				kind === "severity"
-					? Pickers.severityPickerTrigger(h, "high", undefined, { isOpen: true, attributes })
-					: Pickers.statePickerTrigger(h, "in_progress", undefined, { isOpen: true, attributes }),
-			toView: (parts) => h.span([h.Class("contents")], parts),
-		}),
-	)
 
 const nativeQuickPick = (kind: "severity" | "state") =>
 	componentHtml(
@@ -125,13 +88,8 @@ const nativeQuickPick = (kind: "severity" | "state") =>
 
 describe("quick pick parity", () => {
 	it.each(["severity", "state"] as const)("draws the %s picker open", async (kind) => {
-		const [want, got] = await Promise.all([foldkitQuickPick(kind, "", 0), nativeQuickPick(kind)])
-		expect(got).toBe(want)
-	})
-
-	it("filters as Foldkit's does", () => {
-		expect(Arr.map(FoldkitQuickPick.visibleOf(severityPickItems, "hi"), (item) => item.value)).toEqual([
-			"high",
-		])
+		await expect(await nativeQuickPick(kind)).toMatchFileSnapshot(
+			`__parity__/triage-quick-pick-${kind}.html`,
+		)
 	})
 })

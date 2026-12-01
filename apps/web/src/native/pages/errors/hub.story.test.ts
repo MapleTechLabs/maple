@@ -4,8 +4,7 @@ import { ErrorIssueTransitionError } from "@maple/domain/http"
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Story } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { failureSentence } from "@maple/views/kit/ErrorState"
 import { componentHtml } from "@maple/views/parity/render"
@@ -49,7 +48,6 @@ import { ErrorsHubPageNoDeps } from "./HubPage"
 type Search = typeof ErrorsSearch.Type
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const { role } = HtmlLocator
 
 const RANKING_FAILURE = { ...toLoadFailure(new Error("boom")), message: "The ranking store timed out." }
 const MEMBER = Policy.grantsOf(["org:member"])

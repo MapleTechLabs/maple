@@ -37,12 +37,20 @@ const TRIGGER =
 	"rounded-md hover:bg-surface-sunken active:bg-surface-sunken data-popup-open:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none"
 
 /** Base UI's popover trigger attributes while closed; an open popover supplies its own. */
+const CLOSED_TRIGGER = {
+	"aria-expanded": "false",
+	"aria-haspopup": "dialog",
+	"data-base-ui-click-trigger": "",
+	"data-slot": "popover-trigger",
+	tabindex: "0",
+} as const
+
 const closedTrigger = (isOpen: boolean) => ({
-	"aria-expanded": isOpen ? undefined : "false",
-	"aria-haspopup": isOpen ? undefined : "dialog",
-	"data-base-ui-click-trigger": isOpen ? undefined : "",
-	"data-slot": isOpen ? undefined : "popover-trigger",
-	tabindex: isOpen ? undefined : "0",
+	"aria-expanded": isOpen ? undefined : CLOSED_TRIGGER["aria-expanded"],
+	"aria-haspopup": isOpen ? undefined : CLOSED_TRIGGER["aria-haspopup"],
+	"data-base-ui-click-trigger": isOpen ? undefined : CLOSED_TRIGGER["data-base-ui-click-trigger"],
+	"data-slot": isOpen ? undefined : CLOSED_TRIGGER["data-slot"],
+	tabindex: isOpen ? undefined : CLOSED_TRIGGER.tabindex,
 })
 
 /** The severity lane's button; closed, chain `.on("click", message)`. */

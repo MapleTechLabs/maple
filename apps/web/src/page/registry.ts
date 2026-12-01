@@ -52,7 +52,7 @@ import * as SecurityTabs from "./security/tabs"
 import * as SecurityTelemetry from "./security/telemetry"
 import * as SecurityCloud from "./security/cloud"
 import * as SecurityDevices from "./security/devices"
-import * as ErrorsHub from "./errors/hub"
+import * as ErrorsHub from "../native/pages/errors"
 import * as ErrorIssue from "./errors/issue"
 import * as InfraContainer from "./infra/containers/detail"
 import * as InfraContainers from "./infra/containers/list"
@@ -123,7 +123,7 @@ export const pages = [
 	Overview.page,
 	Metrics.browsePage,
 	Metrics.metricPage,
-	ErrorsHub.page,
+	ErrorsHub.hubPage,
 	ErrorIssue.page,
 	TracesList.page,
 	TraceDetail.page,

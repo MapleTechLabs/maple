@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain"
-import { Clock, Effect, Result, Schema } from "effect"
-import { AsyncData, Submodel } from "foldkit"
+import { Clock, Effect, Schema } from "effect"
+import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import * as AgentSession from "../../page/agent-sessions/session/model"
@@ -10,12 +10,6 @@ import { init as initSession } from "../../page/agent-sessions/session/update"
 import { loadIndicator } from "../../page/agent-sessions/session/view-load"
 import { notFoundContent } from "../../page/chrome"
 import type { PageContext } from "../../page/contract"
-import * as ErrorsMessage from "../../page/errors/hub/message"
-import * as Errors from "../../page/errors/hub/model"
-import { init as initErrors } from "../../page/errors/hub/update"
-import { hubEmpty } from "../../page/errors/hub/view-empty"
-import { pagingFooter } from "../../page/errors/hub/view-list"
-import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import { nativeLabPage } from "../../native/lab"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../native/context"
 import { recommendationFixturePage } from "../../native/pages/recommendations/fixtures"
@@ -24,15 +18,7 @@ import { defineLabWithFlags } from "../define"
 // `/lab/empty-states?item=<item>`: one empty, load-more or inline-failure state per item, from
 // static fixtures, so before and after can be captured from the same page.
 
-export const ITEMS = [
-	"errors-filtered",
-	"errors-quiet",
-	"errors-load-more",
-	"errors-load-more-failed",
-	"session-rest-failed",
-	"recommendations-loading",
-	"not-found",
-] as const
+export const ITEMS = ["session-rest-failed", "recommendations-loading", "not-found"] as const
 
 const Item = Schema.Literals(ITEMS)
 type Item = typeof Item.Type
@@ -49,7 +35,7 @@ const flags = Effect.all({
 	nowMs: Clock.currentTimeMillis,
 	item: Effect.sync(() => {
 		const item = new URLSearchParams(window.location.search).get("item")
-		return isItem(item) ? item : "errors-filtered"
+		return isItem(item) ? item : "session-rest-failed"
 	}),
 })
 
@@ -60,25 +46,6 @@ const context: PageContext = {
 }
 
 const ignore = () => Message.Ignored()
-
-type Presence = "present" | "absent"
-const presenceOf = (status: Presence): SignalPresenceData =>
-	AsyncData.settle(SignalPresenceData.Loading(), Result.succeed({ traces: { status, lastSeenMs: null } }))
-
-const errorsModel = (nowMs: number, presence: Presence): Errors.Model => ({
-	...initErrors({ search: {} }, context).model,
-	nowMs,
-	presence: presenceOf(presence),
-})
-
-const errorsEmptyView = Submodel.defineView<Errors.Model, ErrorsMessage.Message, { isNarrowed: boolean }>(
-	(model, inputs, h) => hubEmpty(h, model, inputs.isNarrowed, context.timeZone),
-)
-const errorsFooterView = Submodel.defineView<
-	Errors.Model,
-	ErrorsMessage.Message,
-	{ paging: "more" | "failed" }
->((_model, inputs, h) => h.div([], pagingFooter(h, inputs.paging)))
 
 const FAILED_PROGRESS = {
 	phase: "failed",
@@ -111,26 +78,7 @@ const recommendationsLoading = nativeLabPage("recommendations-loading", recommen
 })
 
 const itemView = (model: Model, h: HtmlBuilder<Message>): Html => {
-	const { nowMs } = model
 	switch (model.item) {
-		case "errors-filtered":
-		case "errors-quiet":
-			return h.submodel({
-				slotId: "lab-errors-empty",
-				model: errorsModel(nowMs, "present"),
-				view: errorsEmptyView,
-				toParentMessage: ignore,
-				viewInputs: { isNarrowed: model.item === "errors-filtered" },
-			})
-		case "errors-load-more":
-		case "errors-load-more-failed":
-			return h.submodel({
-				slotId: "lab-errors-footer",
-				model: errorsModel(nowMs, "present"),
-				view: errorsFooterView,
-				toParentMessage: ignore,
-				viewInputs: { paging: model.item === "errors-load-more" ? "more" : "failed" },
-			})
 		case "session-rest-failed":
 			return h.submodel({
 				slotId: "lab-session",
