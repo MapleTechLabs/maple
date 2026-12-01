@@ -1,0 +1,32 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { Html } from "@effect/ui/html"
+import { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "../ui/text-link"
+
+// `TextLink` (Effect UI): an inline action that reads as a link, as `../ui/text-link`. With
+// `href` it is an anchor; `TextLinkButton` is the button form, chain `.on("click", message)`.
+
+export { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "../ui/text-link"
+
+export type TextLinkLook = Readonly<{
+	tone?: TextLinkTone | undefined
+	size?: TextLinkSize | undefined
+	/** Defaults to `medium` on `primary`, otherwise the surrounding weight. */
+	weight?: TextLinkWeight | undefined
+	isMono?: boolean | undefined
+	className?: string | undefined
+}>
+
+const classOf = (options: TextLinkLook) =>
+	textLinkClass(options.tone, options.isMono, options.className, {
+		size: options.size,
+		weight: options.weight,
+	})
+
+export const TextLink = <M>(h: Html.H<M>, options: TextLinkLook & Readonly<{ href: string }>) =>
+	h.a.attrs({ class: classOf(options), href: options.href })
+
+export const TextLinkButton = <M>(
+	h: Html.H<M>,
+	options: TextLinkLook & Readonly<{ isDisabled?: boolean | undefined }> = {},
+) => h.button.attrs({ type: "button", class: classOf(options) }).disabled(options.isDisabled ?? false)

@@ -12,8 +12,8 @@ export type RollingNumberOptions<Message> = Readonly<{
 }>
 
 /** One digit cell and each row of its strip: a touch taller than the glyph so nothing clips. */
-const CELL = "1.15em"
-const DIGITS = Arr.range(0, 9)
+export const ROLLING_CELL = "1.15em"
+export const ROLLING_DIGITS = Arr.range(0, 9)
 
 /**
  * A digit as a 0-9 strip in a one-row window, moved to its value. Keyed from the right, so "44" to
@@ -25,7 +25,7 @@ const digitCell = <Message>(h: HtmlBuilder<Message>, digit: number, key: string)
 			h.Key(key),
 			h.AriaHidden(true),
 			h.Class("relative inline-block overflow-hidden select-none"),
-			h.Style({ height: CELL }),
+			h.Style({ height: ROLLING_CELL }),
 		],
 		[
 			h.span(
@@ -35,9 +35,12 @@ const digitCell = <Message>(h: HtmlBuilder<Message>, digit: number, key: string)
 					),
 					h.Style({ transform: `translateY(-${digit * 1.15}em)` }),
 				],
-				Arr.map(DIGITS, (value) =>
+				Arr.map(ROLLING_DIGITS, (value) =>
 					h.span(
-						[h.Class("block text-center"), h.Style({ height: CELL, lineHeight: CELL })],
+						[
+							h.Class("block text-center"),
+							h.Style({ height: ROLLING_CELL, lineHeight: ROLLING_CELL }),
+						],
 						[String(value)],
 					),
 				),
@@ -67,7 +70,7 @@ export const rollingNumber = <Message>(
 								h.Key(`c${fromRight}${char}`),
 								h.AriaHidden(true),
 								h.Class("whitespace-pre select-none"),
-								h.Style({ height: CELL, lineHeight: CELL }),
+								h.Style({ height: ROLLING_CELL, lineHeight: ROLLING_CELL }),
 							],
 							[char],
 						)
