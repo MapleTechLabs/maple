@@ -38,7 +38,7 @@ import { connectors } from "@maple/chat-platform/connectors"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Clock, Effect, Layer, Option, Schema, Semaphore, Array as Arr } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { resolveConnectorConfig, type IngressConnector } from "../config.ts"
 import { InboundHandler } from "../inbound.ts"
@@ -125,7 +125,7 @@ class ConnectorSocketCloseRefused extends Schema.TaggedError<ConnectorSocketClos
 	{ message: Schema.String, cause: Schema.Defect() },
 ) {}
 
-const socketCall = (operation: string, call: () => Promise<void>) =>
+const socketCall = <A>(operation: string, call: () => Promise<A>) =>
 	Effect.tryPromise({
 		try: call,
 		catch: (cause) =>
@@ -200,17 +200,13 @@ export class ConnectorSocket {
 	 * Steps run one at a time, in arrival order.
 	 *
 	 * A step reads the connector's state, transitions it and writes it back, with
-	 * `await`s in between — so two frames arriving together would both read the
-	 * same state and the second would overwrite the first's. On this protocol that
-	 * silently loses a sequence number or a session id. Chaining also keeps events
-	 * reaching the handler in the order the socket delivered them, which is the
-	 * order a conversation happened in.
-	 *
-	 * A promise chain rather than a shared `Deferred`: a Deferred resolved from
-	 * one request's I/O context and awaited from another is how this codebase has
-	 * broken workerd before.
+	 * I/O in between — so two frames arriving together would both read the same
+	 * state and the second would overwrite the first's. On this protocol that
+	 * silently loses a sequence number or a session id. One permit, taken in
+	 * registration order and before a step's first I/O, also keeps events reaching
+	 * the handler in the order the socket delivered them.
 	 */
-	private steps: Promise<void> = Promise.resolve()
+	private readonly steps = Semaphore.makeUnsafe(1)
 
 	/** The Worker env's `ConfigProvider`, which connector configuration resolves through. */
 	private readonly configLayer: ReturnType<typeof workerEnvLayer>
@@ -225,59 +221,69 @@ export class ConnectorSocket {
 		this.configLayer = workerEnvLayer(env)
 	}
 
+	private readonly storage = {
+		get: <T>(key: string) => socketCall(`storage.get(${key})`, () => this.ctx.storage.get<T>(key)),
+		put: <T>(key: string, value: T) =>
+			socketCall(`storage.put(${key})`, () => this.ctx.storage.put(key, value)),
+		delete: (key: string) => socketCall(`storage.delete(${key})`, () => this.ctx.storage.delete(key)),
+		setAlarm: (at: number) => socketCall("storage.setAlarm", () => this.ctx.storage.setAlarm(at)),
+	}
+
 	/**
 	 * Bring the connection up if it is not up, and make sure a timer is armed.
 	 *
 	 * Idempotent and cheap: this is called on every cron tick, for every
 	 * socket-ingress connector that has its configuration.
 	 */
-	async ensureConnected(connectorId: string): Promise<void> {
-		await this.ctx.storage.put(KEY.connectorId, connectorId)
-		await this.tick()
+	ensureConnected(connectorId: string): Effect.Effect<void, ConnectorSocketCallFailed> {
+		return Effect.andThen(this.storage.put(KEY.connectorId, connectorId), this.tick)
 	}
 
 	/** The timer. Serves the heartbeat, the reconnect backoff and the watchdog. */
-	async alarm(): Promise<void> {
-		await this.tick()
+	alarm(): Effect.Effect<void, ConnectorSocketCallFailed> {
+		return this.tick
 	}
 
 	/** The one place that decides what should be happening right now. */
-	private async tick(): Promise<void> {
-		const now = Date.now()
-		const stoppedUntil = await this.ctx.storage.get<number>(KEY.stoppedUntil)
-		if (stoppedUntil !== undefined && stoppedUntil > now) {
-			await this.ctx.storage.setAlarm(stoppedUntil)
-			return
-		}
-		if (stoppedUntil !== undefined) await this.ctx.storage.delete(KEY.stoppedUntil)
+	private readonly tick: Effect.Effect<void, ConnectorSocketCallFailed> = Effect.suspend(() => {
+		return Effect.gen({ self: this }, function* () {
+			const now = yield* Clock.currentTimeMillis
+			const stoppedUntil = yield* this.storage.get<number>(KEY.stoppedUntil)
+			if (stoppedUntil !== undefined && stoppedUntil > now) {
+				yield* this.storage.setAlarm(stoppedUntil)
+				return
+			}
+			if (stoppedUntil !== undefined) yield* this.storage.delete(KEY.stoppedUntil)
 
-		if (this.socket === undefined) {
-			const reconnectAt = await this.ctx.storage.get<number>(KEY.reconnectAt)
-			if (reconnectAt === undefined || reconnectAt <= now) await this.connect()
-		} else if (this.connectedAt === undefined) {
-			// Dialled and not open: no heartbeat is this connection's yet, only the open deadline.
-			if (this.openBy !== undefined && this.openBy <= now) {
-				await this.enqueue(this.generation, (_ingress, state) => ({
-					state,
-					directive: { _tag: "reconnect", closeCode: NORMAL_CLOSE },
-				}))
+			if (this.socket === undefined) {
+				const reconnectAt = yield* this.storage.get<number>(KEY.reconnectAt)
+				if (reconnectAt === undefined || reconnectAt <= now) yield* this.connect
+			} else if (this.connectedAt === undefined) {
+				// Dialled and not open: no heartbeat is this connection's yet, only the open deadline.
+				if (this.openBy !== undefined && this.openBy <= now) {
+					yield* this.enqueue(this.generation, (_ingress, state) => ({
+						state,
+						directive: { _tag: "reconnect", closeCode: NORMAL_CLOSE },
+					}))
+				}
+			} else {
+				// Cleared here, not only on a directive: a connection lost to eviction or a deploy
+				// sends none, and the next quick failure would back off from a stale count.
+				if (!this.backoffCleared && now - this.connectedAt >= ESTABLISHED_MS) {
+					this.backoffCleared = true
+					yield* this.storage.delete(KEY.attempt)
+				}
+				const heartbeatAt = yield* this.storage.get<number>(KEY.heartbeatAt)
+				if (heartbeatAt !== undefined && heartbeatAt <= now) {
+					// Through the queue like any frame, so a heartbeat cannot interleave
+					// with the state a frame arriving at the same moment is rewriting.
+					yield* this.enqueue(this.generation, (ingress, state, at) => ingress.heartbeat(state, at))
+				}
 			}
-		} else {
-			// Cleared here, not only on a directive: a connection lost to eviction or a deploy
-			// sends none, and the next quick failure would back off from a stale count.
-			if (!this.backoffCleared && now - this.connectedAt >= ESTABLISHED_MS) {
-				this.backoffCleared = true
-				await this.ctx.storage.delete(KEY.attempt)
-			}
-			const heartbeatAt = await this.ctx.storage.get<number>(KEY.heartbeatAt)
-			if (heartbeatAt !== undefined && heartbeatAt <= now) {
-				// Through the queue like any frame, so a heartbeat cannot interleave
-				// with the state a frame arriving at the same moment is rewriting.
-				await this.enqueue(this.generation, (ingress, state, at) => ingress.heartbeat(state, at))
-			}
-		}
-		await this.armAlarm(Date.now())
-	}
+			const armedAt = yield* Clock.currentTimeMillis
+			yield* this.armAlarm(armedAt)
+		})
+	})
 
 	/**
 	 * Dial.
@@ -285,127 +291,140 @@ export class ConnectorSocket {
 	 * Under `blockConcurrencyWhile` so a cron tick and an alarm arriving together
 	 * cannot open two connections, and so the socket is created while the object
 	 * holds its own context rather than in the middle of whichever call got here
-	 * first.
+	 * first. The runtime's callback takes a promise, so the dial runs to one there.
 	 */
-	private async connect(): Promise<void> {
-		const resolved = await this.resolve()
-		if (resolved === undefined) return
-		await this.ctx.blockConcurrencyWhile(async () => {
+	private readonly connect: Effect.Effect<void, ConnectorSocketCallFailed> = Effect.suspend(() => {
+		return Effect.gen({ self: this }, function* () {
+			const resolved = yield* this.resolve
+			if (Option.isNone(resolved)) return
+			const context = yield* Effect.context()
+			yield* socketCall("blockConcurrencyWhile", () =>
+				this.ctx.blockConcurrencyWhile(() =>
+					Effect.runPromiseWith(context)(this.dial(resolved.value)),
+				),
+			)
+		})
+	})
+
+	private dial(resolved: ResolvedConnector): Effect.Effect<void, ConnectorSocketCallFailed> {
+		return Effect.gen({ self: this }, function* () {
 			if (this.socket !== undefined) return
-			const state = await this.protocolState(resolved.ingress)
+			const state = yield* this.protocolState(resolved.ingress)
 			const url = socketUrl(resolved.ingress.connectUrl(state, resolved.config))
 			if (url === undefined) {
-				await Effect.runPromise(
-					Effect.logError("Chat socket connect URL is not a WebSocket URL").pipe(
-						Effect.annotateLogs({ "maple.chat.connector": resolved.connector.id }),
-					),
+				yield* Effect.logError("Chat socket connect URL is not a WebSocket URL").pipe(
+					Effect.annotateLogs({ "maple.chat.connector": resolved.connector.id }),
 				)
-				await this.applyDirective({ _tag: "reconnect", closeCode: NORMAL_CLOSE }, Date.now())
+				const at = yield* Clock.currentTimeMillis
+				yield* this.applyDirective({ _tag: "reconnect", closeCode: NORMAL_CLOSE }, at)
 				return
 			}
 			// A heartbeat stored by an evicted activation belongs to the dead connection: due
 			// before this one's `onOpen` resets the protocol, it would judge the new socket stale.
-			await this.ctx.storage.delete(KEY.heartbeatAt)
-			const generation = ++this.generation
-			const socket = new WebSocket(url)
-			this.socket = socket
-			this.connectedAt = undefined
-			this.backoffCleared = false
-			this.openBy = Date.now() + OPEN_TIMEOUT_MS
-			socket.addEventListener("open", () => {
-				if (generation !== this.generation) return
-				this.connectedAt = Date.now()
-				this.openBy = undefined
-				this.ctx.waitUntil(this.ctx.storage.delete(KEY.reconnectAt))
-				this.dispatch(generation, (ingress, current, now) => ingress.onOpen(current, now))
-			})
-			socket.addEventListener("message", (event) => {
-				const frame = textFrame(event.data)
-				if (frame === undefined) return
-				this.dispatch(generation, (ingress, current, now, config) =>
-					ingress.onFrame(current, frame, now, config),
-				)
-			})
-			socket.addEventListener("close", (event) => {
-				this.dispatch(generation, (ingress, current) =>
-					ingress.onClose(current, event.code, event.reason),
-				)
-			})
-			// An error event carries no code. `1006` is what an abnormally closed
-			// connection reports, which is what this is.
-			socket.addEventListener("error", () => {
-				this.dispatch(generation, (ingress, current) =>
-					ingress.onClose(current, 1006, "socket error"),
-				)
-			})
+			yield* this.storage.delete(KEY.heartbeatAt)
+			this.open(url)
+		})
+	}
+
+	/** Create the socket and wire its events into the step queue. */
+	private open(url: string): void {
+		const generation = ++this.generation
+		const socket = new WebSocket(url)
+		this.socket = socket
+		this.connectedAt = undefined
+		this.backoffCleared = false
+		this.openBy = Date.now() + OPEN_TIMEOUT_MS
+		socket.addEventListener("open", () => {
+			if (generation !== this.generation) return
+			this.connectedAt = Date.now()
+			this.openBy = undefined
+			this.ctx.waitUntil(this.ctx.storage.delete(KEY.reconnectAt))
+			this.dispatch(generation, (ingress, current, now) => ingress.onOpen(current, now))
+		})
+		socket.addEventListener("message", (event) => {
+			const frame = textFrame(event.data)
+			if (frame === undefined) return
+			this.dispatch(generation, (ingress, current, now, config) =>
+				ingress.onFrame(current, frame, now, config),
+			)
+		})
+		socket.addEventListener("close", (event) => {
+			this.dispatch(generation, (ingress, current) =>
+				ingress.onClose(current, event.code, event.reason),
+			)
+		})
+		// An error event carries no code. `1006` is what an abnormally closed
+		// connection reports, which is what this is.
+		socket.addEventListener("error", () => {
+			this.dispatch(generation, (ingress, current) => ingress.onClose(current, 1006, "socket error"))
 		})
 	}
 
 	/**
 	 * Queue a step on the object's own context, dropping it if the connection has
 	 * already moved on — checked again inside `step`, because the generation can
-	 * change while this one waits its turn.
+	 * change while this one waits its turn. A socket event is the runtime's
+	 * callback, so the step runs to a promise the object keeps alive.
 	 */
 	private dispatch(generation: number, run: RunStep): void {
 		if (generation !== this.generation) return
-		this.ctx.waitUntil(this.enqueue(generation, run))
+		this.ctx.waitUntil(Effect.runPromise(this.enqueue(generation, run)))
 	}
 
 	/**
-	 * Put a step at the end of the queue and hand back when it has run.
+	 * Run a step once every step queued before it has run.
 	 *
-	 * The `catch` is what keeps the queue alive: a rejected link would leave every
-	 * later step unrun, which is a connection that goes quiet rather than one that
-	 * reconnects.
+	 * A failed step is logged and never fails the queue: a step that took the
+	 * queue down would leave every later one unrun, which is a connection that
+	 * goes quiet rather than one that reconnects.
 	 */
-	private enqueue(generation: number, run: RunStep): Promise<void> {
-		this.steps = this.steps
-			.then(() => this.step(generation, run))
-			.catch((cause: unknown) => Effect.runPromise(Effect.logError("Chat socket step failed", cause)))
-		return this.steps
+	private enqueue(generation: number, run: RunStep): Effect.Effect<void> {
+		return this.step(generation, run).pipe(
+			(effect) => this.steps.withPermit(effect),
+			Effect.catchCause((cause) => Effect.logError("Chat socket step failed", cause)),
+		)
 	}
 
-	private async step(generation: number, run: RunStep): Promise<void> {
-		const resolved = await this.resolve()
-		if (resolved === undefined || generation !== this.generation) return
-		const now = Date.now()
-		const state = await this.protocolState(resolved.ingress)
-		const step = run(resolved.ingress, state, now, resolved.config)
-		const program = applyStep(
-			{
-				connectorId: resolved.connector.id,
-				// Guarded on the socket being open: workerd THROWS on a send to a
-				// closed one, and a throw here would abort the step before the
-				// state write below — losing the session to a race the protocol
-				// notices anyway, at its next unacknowledged heartbeat.
-				sink: {
-					send: (frame) => {
-						if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(frame)
+	private step(generation: number, run: RunStep): Effect.Effect<void, ConnectorSocketCallFailed> {
+		return Effect.gen({ self: this }, function* () {
+			const found = yield* this.resolve
+			if (Option.isNone(found) || generation !== this.generation) return
+			const resolved = found.value
+			const now = yield* Clock.currentTimeMillis
+			const state = yield* this.protocolState(resolved.ingress)
+			const step = run(resolved.ingress, state, now, resolved.config)
+			yield* applyStep(
+				{
+					connectorId: resolved.connector.id,
+					// Guarded on the socket being open: workerd THROWS on a send to a
+					// closed one, and a throw here would abort the step before the
+					// state write below — losing the session to a race the protocol
+					// notices anyway, at its next unacknowledged heartbeat.
+					sink: {
+						send: (frame) => {
+							if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(frame)
+						},
+					},
+					store: {
+						write: (next) =>
+							Effect.tryPromise({
+								try: () => this.ctx.storage.put(KEY.protocol, next),
+								catch: (cause) =>
+									new SocketStateNotWritten({
+										connector: resolved.connector.id,
+										message: "The connector's socket state could not be stored",
+										cause,
+									}),
+							}),
 					},
 				},
-				store: {
-					write: (next) =>
-						Effect.tryPromise({
-							try: () => this.ctx.storage.put(KEY.protocol, next),
-							catch: (cause) =>
-								new SocketStateNotWritten({
-									connector: resolved.connector.id,
-									message: "The connector's socket state could not be stored",
-									cause,
-								}),
-						}),
-				},
-			},
-			step,
-		)
-		// This object is the entry point for everything a socket frame causes:
-		// nothing above it is running an Effect, so the layer is composed and
-		// provided here or nowhere.
-		// A failed step is logged and the object carries on, exactly as it always did.
-		await Effect.runPromise(
-			program.pipe(
+				step,
+			).pipe(
+				// This object is the entry point for everything a socket frame causes:
+				// nothing above it provides these services, so they are provided here.
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the Durable Object step is the entry point (see above)
 				Effect.provide(stepLayer(this.relays)),
+				// A failed step is logged and the object carries on, exactly as it always did.
 				Effect.catchCause((cause) =>
 					Effect.logError("Chat socket step failed").pipe(
 						Effect.annotateLogs({
@@ -414,26 +433,30 @@ export class ConnectorSocket {
 						}),
 					),
 				),
-			),
-		)
-		if (step.heartbeatAt !== undefined) {
-			await this.ctx.storage.put(KEY.heartbeatAt, step.heartbeatAt)
-		}
-		if (step.directive !== undefined) await this.applyDirective(step.directive, now)
-		await this.armAlarm(Date.now())
+			)
+			if (step.heartbeatAt !== undefined) {
+				yield* this.storage.put(KEY.heartbeatAt, step.heartbeatAt)
+			}
+			if (step.directive !== undefined) yield* this.applyDirective(step.directive, now)
+			const armedAt = yield* Clock.currentTimeMillis
+			yield* this.armAlarm(armedAt)
+		})
 	}
 
-	private async applyDirective(directive: SocketDirective, now: number): Promise<void> {
-		const established = this.connectedAt !== undefined && now - this.connectedAt >= ESTABLISHED_MS
-		// Bump first: the close below delivers an event this object no longer wants.
-		this.generation += 1
-		const closing = this.socket
-		this.socket = undefined
-		this.connectedAt = undefined
-		this.openBy = undefined
-		// Forgotten before the close: a socket that refuses it (one still connecting) is dropped anyway.
-		Effect.runSync(
-			Effect.try({
+	private applyDirective(
+		directive: SocketDirective,
+		now: number,
+	): Effect.Effect<void, ConnectorSocketCallFailed> {
+		return Effect.gen({ self: this }, function* () {
+			const established = this.connectedAt !== undefined && now - this.connectedAt >= ESTABLISHED_MS
+			// Bump first: the close below delivers an event this object no longer wants.
+			this.generation += 1
+			const closing = this.socket
+			this.socket = undefined
+			this.connectedAt = undefined
+			this.openBy = undefined
+			// Forgotten before the close: a socket that refuses it (one still connecting) is dropped anyway.
+			yield* Effect.try({
 				try: () =>
 					closing?.close(directive._tag === "reconnect" ? directive.closeCode : NORMAL_CLOSE),
 				catch: (cause) =>
@@ -447,46 +470,44 @@ export class ConnectorSocket {
 						}),
 					),
 				),
-			),
-		)
-		await this.ctx.storage.delete(KEY.heartbeatAt)
-
-		if (directive._tag === "stop") {
-			await this.ctx.storage.put(KEY.stoppedUntil, now + STOP_RETRY_MS)
-			const connectorId = await this.ctx.storage.get<string>(KEY.connectorId)
-			await Effect.runPromise(
-				Effect.logError(`Chat socket stopped: ${directive.reason}`).pipe(
-					Effect.annotateLogs({ "maple.chat.connector": connectorId ?? "connector" }),
-				),
 			)
-			return
-		}
-		// Consecutive failures. A connection that stayed up past `ESTABLISHED_MS`
-		// clears the count, so a long-lived socket dropping once retries promptly
-		// rather than at whatever delay it reached months ago.
-		const failures = established ? 0 : ((await this.ctx.storage.get<number>(KEY.attempt)) ?? 0) + 1
-		await this.ctx.storage.put(KEY.attempt, failures)
-		// `failures - 1`, so the FIRST failure waits `RECONNECT_BASE_MS` — the
-		// delay is indexed from zero, the count from one.
-		await this.ctx.storage.put(KEY.reconnectAt, now + reconnectDelayMs(failures - 1))
+			yield* this.storage.delete(KEY.heartbeatAt)
+
+			if (directive._tag === "stop") {
+				yield* this.storage.put(KEY.stoppedUntil, now + STOP_RETRY_MS)
+				const connectorId = yield* this.storage.get<string>(KEY.connectorId)
+				yield* Effect.logError(`Chat socket stopped: ${directive.reason}`).pipe(
+					Effect.annotateLogs({ "maple.chat.connector": connectorId ?? "connector" }),
+				)
+				return
+			}
+			// Consecutive failures. A connection that stayed up past `ESTABLISHED_MS`
+			// clears the count, so a long-lived socket dropping once retries promptly
+			// rather than at whatever delay it reached months ago.
+			const failures = established ? 0 : ((yield* this.storage.get<number>(KEY.attempt)) ?? 0) + 1
+			yield* this.storage.put(KEY.attempt, failures)
+			// `failures - 1`, so the FIRST failure waits `RECONNECT_BASE_MS` — the
+			// delay is indexed from zero, the count from one.
+			yield* this.storage.put(KEY.reconnectAt, now + reconnectDelayMs(failures - 1))
+		})
 	}
 
 	/** The earliest thing the object is waiting for, never sooner than `MIN_ALARM_MS`. */
-	private async armAlarm(now: number): Promise<void> {
-		const pending = Arr.filter(
-			[
-				now + WATCHDOG_MS,
-				await this.ctx.storage.get<number>(KEY.heartbeatAt),
-				this.socket === undefined ? await this.ctx.storage.get<number>(KEY.reconnectAt) : undefined,
-				this.openBy,
-			],
-			(at): at is number => at !== undefined,
-		)
-		await this.ctx.storage.setAlarm(Math.max(Math.min(...pending), now + MIN_ALARM_MS))
+	private armAlarm(now: number): Effect.Effect<void, ConnectorSocketCallFailed> {
+		return Effect.gen({ self: this }, function* () {
+			const heartbeatAt = yield* this.storage.get<number>(KEY.heartbeatAt)
+			const reconnectAt =
+				this.socket === undefined ? yield* this.storage.get<number>(KEY.reconnectAt) : undefined
+			const pending = Arr.filter(
+				[now + WATCHDOG_MS, heartbeatAt, reconnectAt, this.openBy],
+				(at): at is number => at !== undefined,
+			)
+			yield* this.storage.setAlarm(Math.max(Math.min(...pending), now + MIN_ALARM_MS))
+		})
 	}
 
-	private async protocolState(ingress: SocketIngress): Promise<string> {
-		return (await this.ctx.storage.get<string>(KEY.protocol)) ?? ingress.initialState
+	private protocolState(ingress: SocketIngress): Effect.Effect<string, ConnectorSocketCallFailed> {
+		return Effect.map(this.storage.get<string>(KEY.protocol), (stored) => stored ?? ingress.initialState)
 	}
 
 	/**
@@ -496,19 +517,23 @@ export class ConnectorSocket {
 	 * connector it has no credentials for, with one log line, so reaching this
 	 * without them means the credentials were removed under a live connection.
 	 */
-	private async resolve(): Promise<ResolvedConnector | undefined> {
-		const connectorId = await this.ctx.storage.get<string>(KEY.connectorId)
-		if (connectorId === undefined) return undefined
-		const found = Arr.findFirst(this.registry, (candidate) => candidate.id === connectorId)
-		if (Option.isNone(found)) return undefined
-		const connector = found.value
-		if (connector.ingress.kind !== "socket") return undefined
-		const config = await Effect.runPromise(
-			resolveConnectorConfig(connector).pipe(Effect.provide(this.configLayer)),
-		)
-		if (config._tag === "missing") return undefined
-		return { connector, ingress: connector.ingress, config: config.config }
-	}
+	private readonly resolve: Effect.Effect<Option.Option<ResolvedConnector>, ConnectorSocketCallFailed> =
+		Effect.suspend(() => {
+			return Effect.gen({ self: this }, function* () {
+				const connectorId = yield* this.storage.get<string>(KEY.connectorId)
+				if (connectorId === undefined) return Option.none()
+				const found = Arr.findFirst(this.registry, (candidate) => candidate.id === connectorId)
+				if (Option.isNone(found)) return Option.none()
+				const connector = found.value
+				if (connector.ingress.kind !== "socket") return Option.none()
+				const config = yield* resolveConnectorConfig(connector).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the env's ConfigProvider is this object's own
+					Effect.provide(this.configLayer),
+				)
+				if (config._tag === "missing") return Option.none()
+				return Option.some({ connector, ingress: connector.ingress, config: config.config })
+			})
+		})
 }
 
 export interface ConnectorSocketApi {
@@ -530,9 +555,8 @@ export const activateConnectorSocket = Effect.map(
 		Effect.sync(() => {
 			const socket = new ConnectorSocket(state.raw, env, relays)
 			return {
-				ensureConnected: (connectorId) =>
-					socketCall("ensureConnected", () => socket.ensureConnected(connectorId)),
-				alarm: () => socketCall("alarm", () => socket.alarm()),
+				ensureConnected: (connectorId) => socket.ensureConnected(connectorId),
+				alarm: () => socket.alarm(),
 			} satisfies ConnectorSocketApi
 		}),
 )
