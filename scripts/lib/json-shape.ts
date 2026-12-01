@@ -44,3 +44,6 @@ export const isMalformedArrayField = (value: unknown, key: string): boolean => {
 	const found = isRecord(value) ? value[key] : undefined
 	return found !== undefined && found !== null && !Array.isArray(found)
 }
+
+/** Whether every entry of a list is an object; a `null` or scalar entry makes the list unreadable. */
+export const allRecords = (items: ReadonlyArray<unknown>): boolean => items.every(isRecord)

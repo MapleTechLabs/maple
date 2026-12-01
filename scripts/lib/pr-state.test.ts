@@ -64,6 +64,21 @@ describe("GitHub answers the guards cannot read", () => {
 		fetchSpy.mockRestore()
 	})
 
+	test("a null run or pull request entry keeps the guard up", async () => {
+		const runSpy = answer({ workflow_runs: [null] })
+		expect(await hasActivePreviewRun("12")).toBe("unknown")
+		runSpy.mockRestore()
+		const pullSpy = answer({ workflow_runs: [{ pull_requests: [null] }] })
+		expect(await hasActivePreviewRun("12")).toBe("unknown")
+		pullSpy.mockRestore()
+	})
+
+	test("an open PR with a null label entry is unknown, not retired", async () => {
+		const fetchSpy = answer({ state: "open", labels: [null] })
+		expect(await fetchPreviewState("12")).toBe("unknown")
+		fetchSpy.mockRestore()
+	})
+
 	test("an open PR with unreadable labels is unknown, not retired", async () => {
 		const fetchSpy = answer({ state: "open", labels: "preview" })
 		expect(await fetchPreviewState("12")).toBe("unknown")
