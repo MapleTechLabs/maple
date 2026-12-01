@@ -12,6 +12,7 @@ import {
 	decideCorrelate,
 	decideInvestigate,
 	decideWait,
+	describeNode,
 	dueTokens,
 	evaluateCondition,
 	firstHoldingGate,
@@ -489,5 +490,39 @@ describe("validation (review)", () => {
 	test("a group label lookup reads only the labels the trigger stored", () => {
 		expect(evaluateCondition(context(), { field: "group.constructor", op: "eq", value: "x" })).toBe(false)
 		expect(evaluateCondition(context(), { field: "group.constructor", op: "neq", value: "x" })).toBe(true)
+	})
+})
+
+describe("schedule summaries (review)", () => {
+	test("name the days, so a Monday-only window reads differently from a weekday one", () => {
+		const gate = (days: ReadonlyArray<number>) =>
+			decode({
+				nodes: [
+					{ id: "s", kind: "signal", rule_id: RULE_A },
+					{
+						id: "g",
+						kind: "gate",
+						conditions: [
+							{
+								type: "schedule",
+								time_zone: "Europe/Berlin",
+								days,
+								start_hour: 9,
+								end_hour: 17,
+								suppress_inside: false,
+							},
+						],
+					},
+				],
+				edges: [{ from: "s", to: "g" }],
+			}).nodes[1]
+		const text = (days: ReadonlyArray<number>) => {
+			const node = gate(days)
+			return node === undefined ? "" : describeNode(node)
+		}
+		expect(text([1])).toBe("unless outside 9:00-17:00 Europe/Berlin on Mon")
+		expect(text([1, 2, 3, 4, 5])).toBe(
+			"unless outside 9:00-17:00 Europe/Berlin on Mon, Tue, Wed, Thu, Fri",
+		)
 	})
 })
