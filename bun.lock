@@ -794,6 +794,7 @@
         "maple-ch": "./src/cli.ts",
       },
       "dependencies": {
+        "@effect/platform-bun": "catalog:effect",
         "@maple/domain": "workspace:*",
         "effect": "catalog:effect",
       },

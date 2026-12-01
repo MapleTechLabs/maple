@@ -28,6 +28,7 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
+		"@effect/platform-bun": "catalog:effect",
 		"@maple/domain": "workspace:*",
 		"effect": "catalog:effect"
 	},
