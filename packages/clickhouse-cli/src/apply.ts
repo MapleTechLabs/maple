@@ -1,4 +1,3 @@
-// SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 /**
  * Apply Maple's ClickHouse migrations to a target server.
  *
@@ -27,22 +26,45 @@ import {
 	type ApplyStep,
 	type RestoreDefault,
 } from "@maple/domain/clickhouse"
-import { exec, type ClickHouseConfig } from "./client"
+import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from "effect"
+import type { HttpClient } from "effect/http"
+import { exec, ping, type ClickHouseConfig, type ClickHouseFailure } from "./client"
 
-interface AppliedRow {
-	readonly version: number
-	readonly applied_at: string
-	readonly description: string
-}
+type SchemaFeature = (typeof clickHouseSchemaFeatures)[number]
+type Execute<E, R> = (sql: string) => Effect.Effect<string, E, R>
+
+/** A step inside a STOP/START MERGES pair failed and its key column DEFAULT could not be restored. */
+export class MergesLeftStoppedError extends Schema.TaggedError<MergesLeftStoppedError>()(
+	"@maple/clickhouse-cli/MergesLeftStoppedError",
+	{ message: Schema.String, cause: Schema.Defect() },
+) {}
+
+export type ApplyFailure = ClickHouseFailure | MergesLeftStoppedError
+
+const AppliedRow = Schema.Struct({
+	version: Schema.Number,
+	applied_at: Schema.String,
+	description: Schema.String,
+})
+type AppliedRow = typeof AppliedRow.Type
 
 /** All bundled migrations, in version order. */
 export const bundledMigrations = clickHouseMigrations
 
+interface MigrationSummary {
+	readonly version: number
+	readonly description: string
+}
+interface FeatureSummary {
+	readonly id: string
+	readonly description: string
+}
+
 export interface ApplyResult {
-	readonly applied: ReadonlyArray<{ version: number; description: string }>
-	readonly skipped: ReadonlyArray<{ version: number; description: string; reason?: string }>
-	readonly appliedFeatures: ReadonlyArray<{ id: string; description: string }>
-	readonly skippedFeatures: ReadonlyArray<{ id: string; description: string; reason: string }>
+	readonly applied: ReadonlyArray<MigrationSummary>
+	readonly skipped: ReadonlyArray<MigrationSummary & { readonly reason?: string }>
+	readonly appliedFeatures: ReadonlyArray<FeatureSummary>
+	readonly skippedFeatures: ReadonlyArray<FeatureSummary & { readonly reason: string }>
 }
 
 export interface SchemaFeaturePlan {
@@ -53,19 +75,48 @@ export interface SchemaFeaturePlan {
 	readonly statements: ReadonlyArray<string>
 }
 
-interface ApplySchemaFeaturesOptions {
+interface ApplySchemaFeaturesOptions<E, R> {
 	readonly serverVersion: string
 	readonly appliedFeatureRevisions: ReadonlyMap<string, number>
-	readonly execute: (sql: string) => Promise<string>
-	readonly record: (feature: (typeof clickHouseSchemaFeatures)[number]) => Promise<void>
+	readonly execute: Execute<E, R>
+	readonly record: (feature: SchemaFeature) => Effect.Effect<void, E, R>
 }
 
-interface ReconcileSchemaFeaturesOptions {
-	readonly ensureBookkeeping: () => Promise<void>
-	readonly readServerVersion: () => Promise<string>
-	readonly readAppliedFeatureRevisions: () => Promise<ReadonlyMap<string, number>>
-	readonly execute: ApplySchemaFeaturesOptions["execute"]
-	readonly record: ApplySchemaFeaturesOptions["record"]
+interface ReconcileSchemaFeaturesOptions<E, R> {
+	readonly ensureBookkeeping: Effect.Effect<void, E, R>
+	readonly readServerVersion: Effect.Effect<string, E, R>
+	readonly readAppliedFeatureRevisions: Effect.Effect<ReadonlyMap<string, number>, E, R>
+	readonly execute: Execute<E, R>
+	readonly record: ApplySchemaFeaturesOptions<E, R>["record"]
+}
+
+type FeatureResult = Pick<ApplyResult, "appliedFeatures" | "skippedFeatures">
+type FeatureOutcome =
+	| { readonly _tag: "applied"; readonly feature: FeatureSummary }
+	| { readonly _tag: "skipped"; readonly feature: FeatureSummary & { readonly reason: string } }
+
+const errorMessage = (error: unknown): string => (Predicate.isError(error) ? error.message : String(error))
+
+const writeStderr = (text: string) => Effect.sync(() => process.stderr.write(text))
+
+/** Whether the feature's sorting key already holds what its statements would set. */
+const sortingKeySatisfied = <E, R>(feature: SchemaFeature, execute: Execute<E, R>) => {
+	const expected = feature.satisfiedBySortingKey
+	if (expected === undefined) return Effect.succeed(false)
+	const table = Str.replace(/'/g, "''")(expected.table)
+	return execute(
+		`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = '${table}' FORMAT JSONEachRow`,
+	).pipe(
+		Effect.map(
+			(result) =>
+				normalizeExpression(
+					Arr.head(parseSortingKeyRows(result)).pipe(
+						Option.flatMapNullishOr((row) => row.sorting_key),
+						Option.getOrElse(() => ""),
+					),
+				) === normalizeExpression(expected.expected),
+		),
+	)
 }
 
 /**
@@ -73,340 +124,339 @@ interface ReconcileSchemaFeaturesOptions {
  * recorded only after every statement succeeds; failures remain retryable and
  * never invalidate already-applied correctness migrations.
  */
-export async function applySchemaFeatures(
-	options: ApplySchemaFeaturesOptions,
-): Promise<Pick<ApplyResult, "appliedFeatures" | "skippedFeatures">> {
-	const appliedFeatures: Array<{ id: string; description: string }> = []
-	const skippedFeatures: Array<{ id: string; description: string; reason: string }> = []
-
-	for (const feature of clickHouseSchemaFeatures) {
-		if (!featureSupportedByVersion(feature, options.serverVersion)) {
-			skippedFeatures.push({
-				id: feature.id,
-				description: feature.description,
-				reason: `requires ClickHouse ${feature.minClickHouseVersion}+`,
-			})
-			continue
-		}
-		if ((options.appliedFeatureRevisions.get(feature.id) ?? 0) >= feature.revision) {
-			skippedFeatures.push({
-				id: feature.id,
-				description: feature.description,
-				reason: "already present",
-			})
-			continue
-		}
-
-		try {
-			let satisfied = false
-			if (feature.satisfiedBySortingKey) {
-				const table = feature.satisfiedBySortingKey.table.replace(/'/g, "''")
-				const result = await options.execute(
-					`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = '${table}' FORMAT JSONEachRow`,
-				)
-				const row = parseJsonEachRow<{ sorting_key?: string }>(result)[0]
-				satisfied =
-					normalizeExpression(row?.sorting_key ?? "") ===
-					normalizeExpression(feature.satisfiedBySortingKey.expected)
-			}
-			if (!satisfied) {
-				for (const statement of feature.statements) await options.execute(statement)
-			}
-			await options.record(feature)
-			appliedFeatures.push({ id: feature.id, description: feature.description })
-		} catch (error) {
-			skippedFeatures.push({
-				id: feature.id,
-				description: feature.description,
-				reason: error instanceof Error ? error.message : String(error),
-			})
-		}
-	}
-
-	return { appliedFeatures, skippedFeatures }
-}
+export const applySchemaFeatures = <E, R>(
+	options: ApplySchemaFeaturesOptions<E, R>,
+): Effect.Effect<FeatureResult, never, R> =>
+	Effect.forEach(clickHouseSchemaFeatures, (feature): Effect.Effect<FeatureOutcome, never, R> => {
+		const summary = { id: feature.id, description: feature.description }
+		const skip = (reason: string) =>
+			Effect.succeed<FeatureOutcome>({ _tag: "skipped", feature: { ...summary, reason } })
+		if (!featureSupportedByVersion(feature, options.serverVersion))
+			return skip(`requires ClickHouse ${feature.minClickHouseVersion}+`)
+		if ((options.appliedFeatureRevisions.get(feature.id) ?? 0) >= feature.revision)
+			return skip("already present")
+		return sortingKeySatisfied(feature, options.execute).pipe(
+			Effect.flatMap((satisfied) =>
+				satisfied
+					? Effect.void
+					: Effect.forEach(feature.statements, options.execute, { discard: true }),
+			),
+			Effect.andThen(options.record(feature)),
+			Effect.as<FeatureOutcome>({ _tag: "applied", feature: summary }),
+			Effect.catch((error) => skip(errorMessage(error))),
+		)
+	}).pipe(
+		Effect.map((outcomes) => ({
+			appliedFeatures: Arr.flatMap(outcomes, (o) => (o._tag === "applied" ? [o.feature] : [])),
+			skippedFeatures: Arr.flatMap(outcomes, (o) => (o._tag === "skipped" ? [o.feature] : [])),
+		})),
+	)
 
 /**
  * Best-effort boundary around all optional feature bookkeeping and DDL.
  * Correctness migrations have already completed before this runs.
  */
-export async function reconcileSchemaFeatures(
-	options: ReconcileSchemaFeaturesOptions,
-): Promise<Pick<ApplyResult, "appliedFeatures" | "skippedFeatures">> {
-	try {
-		await options.ensureBookkeeping()
-		const serverVersion = await options.readServerVersion()
-		const appliedFeatureRevisions = await options.readAppliedFeatureRevisions()
-		return await applySchemaFeatures({
+export const reconcileSchemaFeatures = <E, R>(
+	options: ReconcileSchemaFeaturesOptions<E, R>,
+): Effect.Effect<FeatureResult, never, R> =>
+	Effect.gen(function* () {
+		yield* options.ensureBookkeeping
+		const serverVersion = yield* options.readServerVersion
+		const appliedFeatureRevisions = yield* options.readAppliedFeatureRevisions
+		return yield* applySchemaFeatures({
 			serverVersion,
 			appliedFeatureRevisions,
 			execute: options.execute,
 			record: options.record,
 		})
-	} catch (error) {
-		return {
-			appliedFeatures: [],
-			skippedFeatures: [
-				{
-					id: "feature_reconciliation",
-					description: "Reconcile optional schema features",
-					reason: error instanceof Error ? error.message : String(error),
-				},
-			],
-		}
-	}
-}
+	}).pipe(
+		Effect.catch((error) =>
+			Effect.succeed<FeatureResult>({
+				appliedFeatures: [],
+				skippedFeatures: [
+					{
+						id: "feature_reconciliation",
+						description: "Reconcile optional schema features",
+						reason: errorMessage(error),
+					},
+				],
+			}),
+		),
+	)
 
 /**
  * Run a migration's planned steps in order. A step that fails inside a STOP/START MERGES pair
- * restarts merges first (`onFailure`); the step's own error is the one thrown. When the pair sets a
- * key column's DEFAULT, that DEFAULT is restored and checked first: if it cannot be confirmed,
+ * restarts merges first (`onFailure`); the step's own error is the one it fails with. When the pair
+ * sets a key column's DEFAULT, that DEFAULT is restored and checked first: if it cannot be confirmed,
  * merges stay stopped (a merge would store 0) and the error names the statements to run by hand.
  * A 0-row repair step runs the statements it decides on from the server's state.
  */
-export async function applyMigrationSteps(
+export const applyMigrationSteps = <E, R>(
 	steps: ReadonlyArray<ApplyStep>,
-	execute: (sql: string) => Promise<string>,
-): Promise<void> {
-	for (const step of steps) {
-		try {
-			await (step.repair === undefined ? execute(step.sql) : runZeroKeyRepair(step.repair, execute))
-		} catch (error) {
-			if (step.onFailure === undefined) throw error
-			const restore = step.restoreBeforeRestart
-			if (restore !== undefined && !(await restoreDefault(restore, execute))) {
-				const message = error instanceof Error ? error.message : String(error)
-				throw new Error(`${message}\n${restore.recovery}`, { cause: error })
-			}
-			// The step's error is what the apply reports; a failed restart is printed so it is not lost.
-			await execute(step.onFailure).catch((restartError: unknown) => {
-				const detail = restartError instanceof Error ? restartError.message : String(restartError)
-				process.stderr.write(`warning: restarting merges failed (${step.onFailure}): ${detail}\n`)
-				return ""
-			})
-			throw error
+	execute: Execute<E, R>,
+): Effect.Effect<void, E | MergesLeftStoppedError, R> =>
+	Effect.forEach(
+		steps,
+		(step) =>
+			(step.repair === undefined ? execute(step.sql) : runZeroKeyRepair(step.repair, execute)).pipe(
+				Effect.catch((error) => recoverFailedStep(step, error, execute)),
+			),
+		{ discard: true },
+	)
+
+const recoverFailedStep = <E, R>(
+	step: ApplyStep,
+	error: E,
+	execute: Execute<E, R>,
+): Effect.Effect<never, E | MergesLeftStoppedError, R> =>
+	Effect.gen(function* () {
+		const restart = step.onFailure
+		if (restart === undefined) return yield* Effect.fail(error)
+		const restore = step.restoreBeforeRestart
+		if (restore !== undefined) {
+			const restored = yield* restoreDefault(restore, execute)
+			if (!restored)
+				return yield* new MergesLeftStoppedError({
+					message: `${errorMessage(error)}\n${restore.recovery}`,
+					cause: error,
+				})
 		}
-	}
-}
+		// The step's error is what the apply reports; a failed restart is printed so it is not lost.
+		yield* execute(restart).pipe(
+			Effect.catch((restartError) =>
+				writeStderr(
+					`warning: restarting merges failed (${restart}): ${errorMessage(restartError)}\n`,
+				),
+			),
+		)
+		return yield* Effect.fail(error)
+	})
 
 /** Sets the DEFAULT again, then reads it back; any failure leaves it unconfirmed. */
-async function restoreDefault(
+const restoreDefault = <E, R>(
 	restore: RestoreDefault,
-	execute: (sql: string) => Promise<string>,
-): Promise<boolean> {
-	const warn = (what: string, sql: string) => (error: unknown) => {
-		const detail = error instanceof Error ? error.message : String(error)
-		process.stderr.write(`warning: ${what} failed (${sql}): ${detail}\n`)
-		return undefined
-	}
-	await execute(restore.sql).catch(warn("restoring the key column DEFAULT", restore.sql))
-	const response = await execute(restore.verifySql).catch(
-		warn("reading back the key column DEFAULT", restore.verifySql),
+	execute: Execute<E, R>,
+): Effect.Effect<boolean, never, R> => {
+	const warn = (what: string, sql: string) => (error: E) =>
+		writeStderr(`warning: ${what} failed (${sql}): ${errorMessage(error)}\n`).pipe(
+			Effect.as(Option.none<string>()),
+		)
+	return execute(restore.sql).pipe(
+		Effect.asVoid,
+		Effect.catch(warn("restoring the key column DEFAULT", restore.sql)),
+		Effect.andThen(
+			execute(restore.verifySql).pipe(
+				Effect.asSome,
+				Effect.catch(warn("reading back the key column DEFAULT", restore.verifySql)),
+			),
+		),
+		Effect.map((response) => Option.isSome(response) && defaultRestored(restore, response.value)),
 	)
-	return response !== undefined && defaultRestored(restore, response)
 }
+
+type MigrationOutcome =
+	| { readonly _tag: "applied"; readonly migration: MigrationSummary }
+	| { readonly _tag: "skipped"; readonly migration: MigrationSummary & { readonly reason?: string } }
 
 /**
  * Apply any unapplied migrations to the target server. Already-applied
  * migrations are skipped. Returns a summary so the caller can render a
  * sensible CLI report.
  */
-export async function applyMigrations(config: ClickHouseConfig): Promise<ApplyResult> {
-	await ensureMigrationsTable(config)
-	const appliedVersions = await readAppliedVersions(config)
+export const applyMigrations = (
+	config: ClickHouseConfig,
+): Effect.Effect<ApplyResult, ApplyFailure, HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const execute = (sql: string) => exec(config, sql)
+		yield* ensureMigrationsTable(config)
+		const appliedVersions = yield* readAppliedVersions(config)
 
-	const applied: Array<{ version: number; description: string }> = []
-	const skipped: Array<{ version: number; description: string; reason?: string }> = []
+		const outcomes = yield* Effect.forEach(
+			bundledMigrations,
+			(migration): Effect.Effect<MigrationOutcome, ApplyFailure, HttpClient.HttpClient> => {
+				const summary = { version: migration.version, description: migration.description }
+				if (appliedVersions.has(migration.version))
+					return Effect.succeed({ _tag: "skipped", migration: summary })
+				// Expand backfills into day-window chunks so a single huge INSERT…SELECT
+				// never holds one connection for minutes (which also trips port-forward /
+				// proxy idle timeouts). Structural DDL stays 1:1.
+				return expandMigrationToSteps(migration, config.database, execute).pipe(
+					Effect.flatMap((steps) => applyMigrationSteps(steps, execute)),
+					Effect.andThen(
+						exec(config, recordMigrationSql(migration.version, migration.description)),
+					),
+					Effect.as<MigrationOutcome>({ _tag: "applied", migration: summary }),
+					Effect.catch((error) =>
+						migrationFailureIsSkippable(migration)
+							? Effect.succeed<MigrationOutcome>({
+									_tag: "skipped",
+									migration: { ...summary, reason: errorMessage(error) },
+								})
+							: Effect.fail(error),
+					),
+				)
+			},
+		)
 
-	for (const migration of bundledMigrations) {
-		if (appliedVersions.has(migration.version)) {
-			skipped.push({ version: migration.version, description: migration.description })
-			continue
+		const { appliedFeatures, skippedFeatures } = yield* reconcileSchemaFeatures({
+			ensureBookkeeping: exec(config, createSchemaFeaturesTableSql).pipe(Effect.asVoid),
+			readServerVersion: ping(config),
+			readAppliedFeatureRevisions: readAppliedFeatureRevisions(config),
+			execute,
+			record: (feature) =>
+				exec(config, recordFeatureSql(feature.id, feature.revision, feature.description)).pipe(
+					Effect.asVoid,
+				),
+		})
+
+		return {
+			applied: Arr.flatMap(outcomes, (o) => (o._tag === "applied" ? [o.migration] : [])),
+			skipped: Arr.flatMap(outcomes, (o) => (o._tag === "skipped" ? [o.migration] : [])),
+			appliedFeatures,
+			skippedFeatures,
 		}
-		try {
-			// Expand backfills into day-window chunks so a single huge INSERT…SELECT
-			// never holds one connection for minutes (which also trips port-forward /
-			// proxy idle timeouts). Structural DDL stays 1:1.
-			const steps = await expandMigrationToSteps(migration, config.database, (sql) => exec(config, sql))
-			await applyMigrationSteps(steps, (sql) => exec(config, sql))
-			await recordMigration(config, migration.version, migration.description)
-			applied.push({ version: migration.version, description: migration.description })
-		} catch (error) {
-			if (!migrationFailureIsSkippable(migration)) throw error
-			skipped.push({
-				version: migration.version,
-				description: migration.description,
-				reason: error instanceof Error ? error.message : String(error),
-			})
-		}
-	}
-
-	const { appliedFeatures, skippedFeatures } = await reconcileSchemaFeatures({
-		ensureBookkeeping: () => ensureFeaturesTable(config),
-		readServerVersion: () =>
-			exec(config, "SELECT version() FORMAT TabSeparated").then((value) => value.trim()),
-		readAppliedFeatureRevisions: () => readAppliedFeatureRevisions(config),
-		execute: (sql) => exec(config, sql),
-		record: (feature) => recordFeature(config, feature.id, feature.revision, feature.description),
 	})
 
-	return { applied, skipped, appliedFeatures, skippedFeatures }
-}
+/** The bookkeeping table does not exist yet: nothing has been applied. */
+const isMissingTable = (error: ClickHouseFailure): boolean =>
+	/UNKNOWN_TABLE|doesn't exist/i.test(error.message)
 
 /**
  * Diff bundled vs already-applied versions without writing anything.
  */
-export async function pendingMigrations(
+export const pendingMigrations = (
 	config: ClickHouseConfig,
-): Promise<ReadonlyArray<{ version: number; description: string }>> {
-	const applied = await readAppliedVersions(config).catch((err: unknown) => {
-		// If the bookkeeping table doesn't exist, NO migrations have been
-		// applied yet: every bundled one is pending.
-		if (err instanceof Error && /UNKNOWN_TABLE|doesn't exist/i.test(err.message)) {
-			return new Set<number>()
-		}
-		throw err
-	})
-	return bundledMigrations
-		.filter((m) => !applied.has(m.version))
-		.map((m) => ({ version: m.version, description: m.description }))
-}
+): Effect.Effect<ReadonlyArray<MigrationSummary>, ClickHouseFailure, HttpClient.HttpClient> =>
+	readAppliedVersions(config).pipe(
+		Effect.catchIf(isMissingTable, () => Effect.succeed(new Set<number>())),
+		Effect.map((applied) =>
+			Arr.flatMap(bundledMigrations, (m) =>
+				applied.has(m.version) ? [] : [{ version: m.version, description: m.description }],
+			),
+		),
+	)
 
 /**
  * Read-only reconciliation plan for performance features. An absent feature
  * bookkeeping table means every supported feature is pending.
  */
-export async function pendingSchemaFeatures(
+export const pendingSchemaFeatures = (
 	config: ClickHouseConfig,
-): Promise<ReadonlyArray<SchemaFeaturePlan>> {
-	const serverVersion = (await exec(config, "SELECT version() FORMAT TabSeparated")).trim()
-	const applied = await readAppliedFeatureRevisions(config).catch((err: unknown) => {
-		if (err instanceof Error && /UNKNOWN_TABLE|doesn't exist/i.test(err.message)) {
-			return new Map<string, number>()
-		}
-		throw err
+): Effect.Effect<ReadonlyArray<SchemaFeaturePlan>, ClickHouseFailure, HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const serverVersion = yield* ping(config)
+		const applied = yield* readAppliedFeatureRevisions(config).pipe(
+			Effect.catchIf(isMissingTable, () => Effect.succeed(new Map<string, number>())),
+		)
+		const plans = yield* Effect.forEach(
+			clickHouseSchemaFeatures,
+			(
+				feature,
+			): Effect.Effect<ReadonlyArray<SchemaFeaturePlan>, ClickHouseFailure, HttpClient.HttpClient> => {
+				if (!featureSupportedByVersion(feature, serverVersion))
+					return Effect.succeed([
+						{
+							id: feature.id,
+							description: feature.description,
+							state: "unsupported",
+							reason: `requires ClickHouse ${feature.minClickHouseVersion}+`,
+							statements: [],
+						},
+					])
+				if ((applied.get(feature.id) ?? 0) >= feature.revision) return Effect.succeed([])
+				return sortingKeySatisfied(feature, (sql) => exec(config, sql)).pipe(
+					Effect.map((satisfied) => [
+						{
+							id: feature.id,
+							description: feature.description,
+							state: "pending",
+							...(satisfied && {
+								reason: "sorting key already satisfies this feature; bookkeeping only",
+							}),
+							statements: satisfied ? [] : feature.statements,
+						},
+					]),
+				)
+			},
+		)
+		return Arr.flatten(plans)
 	})
-	const plan: SchemaFeaturePlan[] = []
-
-	for (const feature of clickHouseSchemaFeatures) {
-		if (!featureSupportedByVersion(feature, serverVersion)) {
-			plan.push({
-				id: feature.id,
-				description: feature.description,
-				state: "unsupported",
-				reason: `requires ClickHouse ${feature.minClickHouseVersion}+`,
-				statements: [],
-			})
-			continue
-		}
-		if ((applied.get(feature.id) ?? 0) >= feature.revision) continue
-
-		let satisfied = false
-		if (feature.satisfiedBySortingKey) {
-			const table = feature.satisfiedBySortingKey.table.replace(/'/g, "''")
-			const result = await exec(
-				config,
-				`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = '${table}' FORMAT JSONEachRow`,
-			)
-			const row = parseJsonEachRow<{ sorting_key?: string }>(result)[0]
-			satisfied =
-				normalizeExpression(row?.sorting_key ?? "") ===
-				normalizeExpression(feature.satisfiedBySortingKey.expected)
-		}
-		plan.push({
-			id: feature.id,
-			description: feature.description,
-			state: "pending",
-			...(satisfied
-				? { reason: "sorting key already satisfies this feature; bookkeeping only" }
-				: undefined),
-			statements: satisfied ? [] : feature.statements,
-		})
-	}
-
-	return plan
-}
 
 /**
  * Print every DDL statement that `applyMigrations` *would* run, without
  * executing anything. Useful for `--dry-run`. The bookkeeping INSERT is
  * elided (it's the same shape for every migration).
  */
-export async function dryRun(
+export const dryRun = (
 	config: ClickHouseConfig,
-): Promise<ReadonlyArray<{ version: number; statements: ReadonlyArray<string> }>> {
-	const pending = new Set((await pendingMigrations(config)).map((m) => m.version))
-	const out: Array<{ version: number; statements: ReadonlyArray<string> }> = []
-	for (const migration of bundledMigrations) {
-		if (!pending.has(migration.version)) continue
-		out.push({
-			version: migration.version,
-			statements: migration.statements.map((s) => renderStatementFull(s, config.database)),
-		})
-	}
-	return out
-}
-
-export async function listApplied(config: ClickHouseConfig): Promise<ReadonlyArray<AppliedRow>> {
-	await ensureMigrationsTable(config)
-	const text = await exec(config, selectAppliedMigrationsSql)
-	return parseJsonEachRow<AppliedRow>(text)
-}
-
-async function ensureMigrationsTable(config: ClickHouseConfig): Promise<void> {
-	await exec(config, createSchemaMigrationsTableSql)
-}
-
-async function ensureFeaturesTable(config: ClickHouseConfig): Promise<void> {
-	await exec(config, createSchemaFeaturesTableSql)
-}
-
-async function readAppliedVersions(config: ClickHouseConfig): Promise<Set<number>> {
-	const text = await exec(config, selectAppliedVersionsSql)
-	const rows = parseJsonEachRow<{ version: number }>(text)
-	return new Set(rows.map((r) => r.version))
-}
-
-async function recordMigration(
-	config: ClickHouseConfig,
-	version: number,
-	description: string,
-): Promise<void> {
-	await exec(config, recordMigrationSql(version, description))
-}
-
-async function readAppliedFeatureRevisions(config: ClickHouseConfig): Promise<Map<string, number>> {
-	const text = await exec(config, selectFeatureRevisionsSql)
-	return new Map(
-		parseJsonEachRow<{ id: string; revision: number | string }>(text).map((row) => [
-			row.id,
-			Number(row.revision),
-		]),
+): Effect.Effect<
+	ReadonlyArray<{ version: number; statements: ReadonlyArray<string> }>,
+	ClickHouseFailure,
+	HttpClient.HttpClient
+> =>
+	pendingMigrations(config).pipe(
+		Effect.map((pending) => {
+			const versions = new Set(Arr.map(pending, (m) => m.version))
+			return Arr.flatMap(bundledMigrations, (migration) =>
+				versions.has(migration.version)
+					? [
+							{
+								version: migration.version,
+								statements: Arr.map(migration.statements, (s) =>
+									renderStatementFull(s, config.database),
+								),
+							},
+						]
+					: [],
+			)
+		}),
 	)
-}
 
-async function recordFeature(
+export const listApplied = (
 	config: ClickHouseConfig,
-	id: string,
-	revision: number,
-	description: string,
-): Promise<void> {
-	await exec(config, recordFeatureSql(id, revision, description))
-}
+): Effect.Effect<ReadonlyArray<AppliedRow>, ClickHouseFailure, HttpClient.HttpClient> =>
+	ensureMigrationsTable(config).pipe(
+		Effect.andThen(exec(config, selectAppliedMigrationsSql)),
+		Effect.map(parseAppliedRows),
+	)
+
+const ensureMigrationsTable = (config: ClickHouseConfig) =>
+	exec(config, createSchemaMigrationsTableSql).pipe(Effect.asVoid)
+
+const readAppliedVersions = (config: ClickHouseConfig) =>
+	exec(config, selectAppliedVersionsSql).pipe(
+		Effect.map((text) => new Set(Arr.map(parseVersionRows(text), (r) => r.version))),
+	)
+
+const readAppliedFeatureRevisions = (
+	config: ClickHouseConfig,
+): Effect.Effect<ReadonlyMap<string, number>, ClickHouseFailure, HttpClient.HttpClient> =>
+	exec(config, selectFeatureRevisionsSql).pipe(
+		Effect.map(
+			(text) => new Map(Arr.map(parseFeatureRevisionRows(text), (row) => [row.id, row.revision])),
+		),
+	)
 
 const normalizeExpression = (value: string): string =>
-	value.replace(/`/g, "").replace(/\s+/g, "").toLowerCase()
+	Str.toLowerCase(Str.replace(/\s+/g, "")(Str.replace(/`/g, "")(value)))
 
-function parseJsonEachRow<T>(text: string): ReadonlyArray<T> {
-	const out: T[] = []
-	for (const line of text.split("\n")) {
-		const trimmed = line.trim()
-		if (trimmed.length === 0) continue
-		try {
-			out.push(JSON.parse(trimmed) as T)
-		} catch {
-			// best-effort; the response is from us-controlled queries
-		}
+/** The queries are ours and ask for JSONEachRow; a line that does not decode is skipped. */
+const parseJsonEachRow =
+	<S extends Schema.ConstraintDecoder<unknown>>(rowSchema: S) =>
+	(text: string): ReadonlyArray<S["Type"]> => {
+		const decodeRow = Schema.decodeUnknownOption(Schema.fromJsonString(rowSchema))
+		return Arr.flatMap(Str.split("\n")(text), (line) => {
+			const trimmed = Str.trim(line)
+			return trimmed.length === 0 ? [] : Option.toArray(decodeRow(trimmed))
+		})
 	}
-	return out
-}
+
+/** ClickHouse quotes UInt64 on the JSON wire; small counters arrive either way. */
+const WireNumber = Schema.Union([Schema.Number, Schema.NumberFromString])
+
+const parseAppliedRows = parseJsonEachRow(AppliedRow)
+const parseVersionRows = parseJsonEachRow(Schema.Struct({ version: Schema.Number }))
+const parseFeatureRevisionRows = parseJsonEachRow(Schema.Struct({ id: Schema.String, revision: WireNumber }))
+const parseSortingKeyRows = parseJsonEachRow(
+	Schema.Struct({ sorting_key: Schema.optionalKey(Schema.String) }),
+)

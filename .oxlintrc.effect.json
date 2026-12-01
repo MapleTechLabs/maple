@@ -188,7 +188,6 @@
 				"apps/landing/**",
 				"packages/browser/**",
 				"packages/browser-session/**",
-				"packages/clickhouse-cli/**",
 				"packages/otel-collector-maple-exporter/**",
 				"packages/sdk-core/**",
 				"lib/ai-model-catalog/**",
