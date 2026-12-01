@@ -5,7 +5,7 @@ import { linkTabStrip } from "../../kit/underline-tabs"
 
 export type AgentSessionsTab = "sessions" | "tools" | "evals"
 
-export type TimeRangeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+export type TimeRangeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
 
 /** Only the window travels between the tabs. */
 const pickWindow = (search: TimeRangeSearch | undefined): TimeRangeSearch =>

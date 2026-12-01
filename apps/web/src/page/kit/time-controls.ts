@@ -18,7 +18,7 @@ export type PresetValue = (typeof LONG_RANGE_PRESET_VALUES)[number] | (typeof DA
 export const isPresetValue = (value: string): value is PresetValue =>
 	Arr.some(LONG_RANGE_PRESET_VALUES, (preset) => preset === value)
 
-export type TimeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+export type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
 
 /** The URL's own preset, else the default unless it pins an absolute range. */
 export const searchPreset = (search: TimeSearch, defaultPreset: PresetValue): string | undefined =>

@@ -81,25 +81,25 @@ export const METRIC_TILE = {
 export type StatRailItemOptions<M> = Readonly<{
 	eyebrow: string
 	/** What the eyebrow means: a question mark beside it that explains it on hover (`infoHint`). */
-	eyebrowTooltip?: string
+	eyebrowTooltip?: string | undefined
 	value: Html | string
-	tone?: Tone
-	delta?: Html | string
-	action?: Html
-	subline?: Html | string
-	compact?: boolean
+	tone?: Tone | undefined
+	delta?: Html | string | undefined
+	action?: Html | undefined
+	subline?: Html | string | undefined
+	compact?: boolean | undefined
 	/** The trailing mini bars (last 28 values), toned like the value unless `sparkColor` says. */
-	spark?: ReadonlyArray<number>
-	sparkColor?: string
+	spark?: ReadonlyArray<number> | undefined
+	sparkColor?: string | undefined
 	/** Makes the tile a button, which then honours `isSelected` and `isDisabled`. */
-	onSelect?: M
-	isSelected?: boolean
-	isDisabled?: boolean
-	className?: string
-	valueClassName?: string
-	ariaLabel?: string
-	size?: "md" | "sm"
-	hint?: Html | string
+	onSelect?: M | undefined
+	isSelected?: boolean | undefined
+	isDisabled?: boolean | undefined
+	className?: string | undefined
+	valueClassName?: string | undefined
+	ariaLabel?: string | undefined
+	size?: "md" | "sm" | undefined
+	hint?: Html | string | undefined
 }>
 
 export const statRailItem = <M>(h: HtmlBuilder<M>, options: StatRailItemOptions<M>): Html => {

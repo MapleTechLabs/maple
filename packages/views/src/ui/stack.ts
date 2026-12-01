@@ -40,20 +40,20 @@ const JUSTIFY = {
 } as const satisfies Record<StackJustify, string>
 
 export type StackOptions<M> = Readonly<{
-	gap?: StackGap
-	align?: StackAlign
-	justify?: StackJustify
+	gap?: StackGap | undefined
+	align?: StackAlign | undefined
+	justify?: StackJustify | undefined
 	/** `flex-wrap` (rows only). */
-	wrap?: boolean
+	wrap?: boolean | undefined
 	/** `min-w-0`, so a truncating child can shrink. */
-	shrink?: boolean
+	shrink?: boolean | undefined
 	/** `flex-1`, to fill the parent's free space. */
-	grow?: boolean
+	grow?: boolean | undefined
 	/** `inline-flex` instead of `flex`. */
-	inline?: boolean
-	as?: StackElement
-	className?: string
-	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
+	inline?: boolean | undefined
+	as?: StackElement | undefined
+	className?: string | undefined
+	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute> | undefined
 }>
 
 const stackClass = (direction: "row" | "col", options: Omit<StackOptions<never>, "as" | "attributes">) =>

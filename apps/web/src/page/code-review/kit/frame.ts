@@ -49,7 +49,7 @@ export const FrameMessage = defineMessageUnion({
 export type FrameMessage = typeof FrameMessage.Type
 
 /** The URL's window params, as the filters read and write them. */
-export type WindowSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+export type WindowSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
 
 /** What a frame Message asks of the page. */
 export type FrameOut =

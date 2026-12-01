@@ -15,7 +15,7 @@ import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 type H = HtmlBuilder<Message>
-type TimeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
 
 const RAIL_TITLE = {
 	cloudRun: "Cloud Run service",

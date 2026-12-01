@@ -7,15 +7,15 @@ import { eyebrow } from "@maple/views/ui/eyebrow"
 export type SectionHeadingOptions = Readonly<{
 	title: string
 	/** The eyebrow label above a form group or rail section, `mb-3` below. */
-	variant?: "title" | "eyebrow"
-	hint?: string
-	count?: Html | string
-	badge?: Html
-	actions?: Html
-	as?: "h2" | "h3"
+	variant?: "title" | "eyebrow" | undefined
+	hint?: string | undefined
+	count?: Html | string | undefined
+	badge?: Html | undefined
+	actions?: Html | undefined
+	as?: "h2" | "h3" | undefined
 	/** The heading element's id, for a section `aria-labelledby` it. */
-	id?: string
-	className?: string
+	id?: string | undefined
+	className?: string | undefined
 }>
 
 export const sectionHeading = <M>(h: HtmlBuilder<M>, options: SectionHeadingOptions): Html => {

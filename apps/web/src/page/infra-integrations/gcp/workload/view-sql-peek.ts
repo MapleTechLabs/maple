@@ -38,7 +38,7 @@ const PEEK_ROW =
 // One Query Insights statement, its callers and its slowest traced calls.
 
 type H = HtmlBuilder<Message>
-type TimeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
 
 export type QueryPeekInputs = Readonly<{
 	peek: QueryPeek | null

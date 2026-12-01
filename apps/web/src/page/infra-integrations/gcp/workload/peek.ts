@@ -50,7 +50,7 @@ export const statementSpansInput = (peek: QueryPeek, window: TimeWindow): Statem
 	}
 }
 
-type TimeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+type TimeSearch = Readonly<{ startTime?: string | undefined; endTime?: string | undefined; timePreset?: string | undefined }>
 
 /**
  * The Traces list narrowed to the statement: its callers' spans whose text contains its start. A
