@@ -220,26 +220,28 @@ export const triageOf = (
 	return { owner: override.owner, due, overdue: isOverdue(entry.status, due, model.nowMs) }
 }
 
-/** A member's name, else their email; a former member reads as such. */
+/** A member's name, else their email; "Former member" only once the member list has loaded. */
 export const ownerLabel = (
 	userId: string | null,
 	owners: ReadonlyArray<SecurityFindingOwnerOption> | null,
 ): string =>
-	Option.match(
-		Arr.findFirst(owners ?? [], (owner) => owner.userId === userId),
-		{
-			onNone: () => "Former member",
-			onSome: (owner) => owner.name ?? owner.email,
-		},
-	)
+	owners === null
+		? "Assigned"
+		: Option.match(
+				Arr.findFirst(owners, (owner) => owner.userId === userId),
+				{
+					onNone: () => "Former member",
+					onSome: (owner) => owner.name ?? owner.email,
+				},
+			)
 
 /** `YYYY-MM-DD` in UTC, the value a date input holds. */
 export const isoDayOf = (ms: number): string => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(ms))
 
-/** A date input's day as epoch ms at its UTC midnight; null for an empty or unreadable value. */
+/** A date input's day as epoch ms at its last UTC millisecond, so a finding is due all that day. */
 export const dayToMs = (value: string): number | null =>
 	/^\d{4}-\d{2}-\d{2}$/.test(value)
-		? Option.match(DateTime.make(`${value}T00:00:00Z`), {
+		? Option.match(DateTime.make(`${value}T23:59:59.999Z`), {
 				onNone: () => null,
 				onSome: DateTime.toEpochMillis,
 			})
