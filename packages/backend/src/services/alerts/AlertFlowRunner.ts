@@ -461,7 +461,14 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					: dbExecute((db) =>
 							db.run(
 								PG.from(Investigations)
-									.select("status", "reportJson", "confidence", "severity")
+									.select(
+										"status",
+										"reportJson",
+										"confidence",
+										"severity",
+										"diagnosedAt",
+										"updatedAt",
+									)
 									.where(($) => [
 										$.orgId.eq(run.orgId),
 										$.id.eq(run.investigationId ?? investigationNone),
@@ -479,7 +486,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								const report = row.reportJson
 								const headline = report?.headline ?? report?.summary ?? null
 								const suspectedCause = report?.suspectedCause ?? null
-								return {
+								const diagnosis = {
 									status: row.status,
 									confidence: row.confidence,
 									severity: row.severity,
@@ -494,6 +501,8 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									headline,
 									suspectedCause,
 								} satisfies FlowRunContext["diagnosis"]
+								// When it landed: a diagnosis past the node's limit takes `timeout`.
+								return { diagnosis, landedAtMs: row.diagnosedAt ?? row.updatedAt }
 							}),
 						)
 
@@ -874,13 +883,17 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										detail: "investigating",
 									}
 								}
-								const diagnosis = yield* readDiagnosis({ ...run, investigationId }, node)
+								const landed = yield* readDiagnosis({ ...run, investigationId }, node)
 								const decision = decideInvestigate(
 									node,
 									enteredAtMs,
 									nowMs,
-									diagnosis !== null,
+									landed?.landedAtMs ?? null,
 								)
+								const diagnosis =
+									decision.kind === "take" && decision.port === "diagnosis"
+										? (landed?.diagnosis ?? null)
+										: null
 								if (decision.kind === "wait")
 									return {
 										kind: "wait",
