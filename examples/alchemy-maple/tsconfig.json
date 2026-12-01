@@ -1,5 +1,5 @@
 {
-	"include": ["alchemy.run.ts", "src/**/*.ts"],
+	"include": ["alchemy.run.ts", "local.alchemy.ts", "src/**/*.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"lib": ["esnext"],
