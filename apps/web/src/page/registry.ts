@@ -86,6 +86,8 @@ import * as InvestigationDetail from "./investigations/detail"
 import * as InvestigationsList from "./investigations/list"
 import * as LogsList from "../native/pages/logs/list"
 import * as LogPage from "../native/pages/logs/log"
+import * as TraceDetail from "../native/pages/traces/trace"
+import * as TracesList from "../native/pages/traces/list"
 import * as MetricsBrowse from "./metrics/browse"
 import * as Analytics from "./analytics"
 import * as ProductAnalytics from "./product-analytics"
@@ -112,8 +114,6 @@ import * as StatusPageBuilder from "./status-pages/builder"
 import * as StatusPageEditor from "./status-pages/editor"
 import * as StatusPagesList from "./status-pages/list"
 import * as StatusPageViewer from "./status-pages/viewer"
-import * as TraceDetail from "./traces/detail"
-import * as TracesList from "./traces/list"
 
 /**
  * Every page, registered once. Adding a page: import its module and append `X.page` below;

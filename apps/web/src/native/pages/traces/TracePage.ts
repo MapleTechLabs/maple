@@ -39,7 +39,7 @@ export const TracePageMessage = UiSchema.TaggedEnum({
 export type TracePageMessage = typeof TracePageMessage.Type
 
 /** The list filters on the page's URL, which its search schema does not decode. */
-const ReadListQuery = Command.make("ReadTraceListQuery", {}, () =>
+export const ReadListQuery = Command.make("ReadTraceListQuery", {}, () =>
 	Effect.sync(() => TracePageMessage.CompletedReadListQuery({ listQuery: listQueryOf(window.location.search) })),
 )
 

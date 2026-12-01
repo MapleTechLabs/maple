@@ -213,21 +213,21 @@ export const TracesListMessage = UiSchema.TaggedEnum({
 })
 export type TracesListMessage = typeof TracesListMessage.Type
 
-const CompleteReloadSpin = Command.make(
+export const CompleteReloadSpin = Command.make(
 	"traces/CompleteReloadSpin",
 	{ args: { version: Schema.Number } },
 	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), TracesListMessage.CompletedReloadSpin({ version })),
 )
 
 /** The duration filter's 400 ms pause before typed values commit. */
-const WaitDurationDebounce = Command.make(
+export const WaitDurationDebounce = Command.make(
 	"traces/WaitDurationDebounce",
 	{ args: { version: Schema.Number } },
 	({ version }) => Effect.as(Effect.sleep("400 millis"), TracesListMessage.CompletedDurationDebounce({ version })),
 )
 
 /** The span name search's 300 ms pause before the typed text reaches the URL. */
-const WaitSpanSearchDebounce = Command.make(
+export const WaitSpanSearchDebounce = Command.make(
 	"traces/WaitSpanSearchDebounce",
 	{ args: { version: Schema.Number } },
 	({ version }) =>

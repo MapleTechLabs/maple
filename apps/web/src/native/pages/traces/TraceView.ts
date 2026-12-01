@@ -734,13 +734,11 @@ export const TraceViewComponent = TraceViewDef.make({
 		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
 			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),
 	},
-	subscriptions: ($) => [
-		Subscription.make(
-			"trace-escape-closes-span",
-			!$.props.isPeek && $.props.spanId !== undefined,
-			(isOn) => (isOn ? escapes : Stream.empty),
-		),
-	],
+	// Escape closes the span panel on the page; the peek sheet keeps its own Escape.
+	subscriptions: ($) =>
+		!$.props.isPeek && $.props.spanId !== undefined
+			? [Subscription.make("trace-escape-closes-span", true, () => escapes)]
+			: [],
 	view: (h, model) => TraceViewBody(h, model, h.props, h.queries),
 })
 
