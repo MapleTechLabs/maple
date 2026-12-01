@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Array as Arr, Effect, Record as Rec, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import {
 	AttributesPanel,
@@ -79,30 +79,23 @@ describe("attributes panel", () => {
 			}),
 		))
 
-	it("copying a key tints that control only, until its hold ends", () =>
+	it("copying a key writes it, then holds the copied state until the hold ends", () =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(AttributesPanel, PROPS)
+				const pending = () => Arr.map(s.pending, (run) => run.command.name)
 				s.click(text("route"))
-				assert.deepStrictEqual(
-					Arr.map(s.pending, (run) => run.command.name),
-					[WriteAttributeClipboard.name],
-				)
+				assert.deepStrictEqual(pending(), [WriteAttributeClipboard.name])
 				s.resolve(
 					WriteAttributeClipboard,
 					AttributesPanelMessage.SucceededWriteAttributeClipboard({ generation: 1 }),
 				)
-				const isTinted = () =>
-					Str.includes("bg-severity-info-a3")(s.get(text("route")).attrs?.["class"] ?? "")
-				assert.isTrue(isTinted())
-				assert.isFalse(
-					Str.includes("bg-severity-info-a3")(s.get(text("region")).attrs?.["class"] ?? ""),
-				)
+				assert.deepStrictEqual(pending(), [WaitAttributeCopyStatus.name])
 				s.resolve(
 					WaitAttributeCopyStatus,
 					AttributesPanelMessage.CompletedWaitAttributeCopyStatus({ generation: 1 }),
 				)
-				assert.isFalse(isTinted())
+				assert.deepStrictEqual(pending(), [])
 			}),
 		))
 

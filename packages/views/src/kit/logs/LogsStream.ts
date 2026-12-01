@@ -607,11 +607,21 @@ export const LogsStream = LogsStreamDef.make({
 				? $.evolve({ jsonCopy: { ...$.model.jsonCopy, status: "idle" } })
 				: $.model,
 		ChoseRowAttributeFilter: ($, filter) => $.emit(LogsStreamEvents.ChoseAttributeFilter(filter)),
-		// Expansion was made on the old rows, so it goes.
+		// Expansion, an open chip card and a copy were made on the old rows by index, so they go.
 		ChangedRows: ($, { rowsKey }) =>
 			rowsKey === $.model.rowsKey
 				? $.model
-				: inspected($, { ...$.model, rowsKey, expandedRows: [], found: Option.none() }),
+				: inspected($, {
+						...$.model,
+						rowsKey,
+						expandedRows: [],
+						found: Option.none(),
+						visibleChip: Option.none(),
+						pendingOpen: Option.none(),
+						pendingClose: Option.none(),
+						chipGeneration: $.model.chipGeneration + 1,
+						jsonCopy: { id: "", status: "idle", generation: $.model.jsonCopy.generation + 1 },
+					}),
 		RequestedLatest: ($, { latestKey }) =>
 			latestKey === $.model.latestKey
 				? $.model

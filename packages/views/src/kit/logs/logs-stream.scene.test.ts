@@ -289,6 +289,25 @@ describe("logs stream: attribute card", () => {
 			}),
 		))
 
+	it("an open card closes when new rows arrive, since its row index now names another log", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* streamAt(0, 24)
+				s.fire(chip0, "pointerenter")
+					.resolve(WaitChipDelay, LogsStreamMessage.CompletedWaitChipDelay({ generation: 1 }))
+					.expectMount(PlaceChipCard({ index: 0, key: "attribute.0" }))
+					.expect(attributeHeading)
+					.toExist()
+					.props({ ...PROPS, rowsKey: "reload-2" })
+					.subscription(
+						'LogsStreamRows:"reload-2"',
+						LogsStreamMessage.ChangedRows({ rowsKey: "reload-2" }),
+					)
+					.expect(attributeHeading)
+					.toBeAbsent()
+			}),
+		))
+
 	it("an open card closes when its row scrolls out of the window", () =>
 		expectSteps(
 			Effect.gen(function* () {

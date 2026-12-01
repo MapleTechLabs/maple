@@ -232,6 +232,27 @@ describe("range filter", () => {
 			}),
 		))
 
+	it("the clear button on a closed section's header clears the range and leaves it closed", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
+				const trigger = role("button", { name: /^Duration/ })
+				// A control inside the trigger button is not in the accessibility tree: found by its label.
+				const clear = Locator.attr("aria-label", "Clear duration filter")
+				s.click(role("button", { name: /> p50/ }))
+					.click(trigger)
+					.expectExact(SaveRememberedFilterSection.make({ key: "Duration", isOpen: false }))
+					.resolve(SaveRememberedFilterSection, Component.noop)
+					.expect(trigger)
+					.toHaveAttribute("aria-expanded", "false")
+					.click(clear)
+					.expect(clear)
+					.toBeAbsent()
+					.expect(trigger)
+					.toHaveAttribute("aria-expanded", "false")
+			}),
+		))
+
 	it("the histogram's pointer reports name the hovered bucket and a drag selects a range", () =>
 		expectSteps(
 			Effect.gen(function* () {
