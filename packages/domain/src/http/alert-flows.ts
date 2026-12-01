@@ -166,3 +166,24 @@ export class AlertFlowsDisabledError extends HttpTaggedError<AlertFlowsDisabledE
 		exposure: "public_message",
 	},
 ) {}
+
+/** What a flow would have done over past checks; see `AlertFlowBacktestService`. */
+export class AlertFlowBacktestResult extends Schema.Class<AlertFlowBacktestResult>("AlertFlowBacktestResult")(
+	{
+		days: Schema.Number,
+		/** Runs started: trigger breach episodes, one per group at a time. */
+		runs: Schema.Number,
+		/** Runs that reached a notify, page or status page node. */
+		incidentsOpened: Schema.Number,
+		/** Incidents the signal rules would open on their own, one per breach episode per group. */
+		ruleIncidents: Schema.Number,
+		nodes: Schema.Array(Schema.Struct({ nodeId: Schema.String, reached: Schema.Number })),
+		edges: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, count: Schema.Number })),
+		/** Where runs that never acted stopped: a port leading nowhere, or an end node with its outcome. */
+		stopped: Schema.Array(
+			Schema.Struct({ nodeId: Schema.String, port: Schema.String, count: Schema.Number }),
+		),
+		/** What could not be simulated. */
+		notes: Schema.Array(Schema.String),
+	},
+) {}

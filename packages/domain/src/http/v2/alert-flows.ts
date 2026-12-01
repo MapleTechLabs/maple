@@ -18,6 +18,7 @@ import {
 import { AuthorizationV2 } from "./auth"
 import { ListOf, ListQuery, Timestamp, wireExample } from "./envelopes"
 import { V2ParameterInvalid } from "./errors"
+import { V2ManagedWarehouseErrors } from "./query-errors"
 import { PublicId, PublicIdPrefixes } from "./public-id"
 import { publicErrors } from "./public-error"
 import {
@@ -185,6 +186,70 @@ export const V2AlertFlowValidation = Schema.Struct({
 })
 export type V2AlertFlowValidation = typeof V2AlertFlowValidation.Type
 
+export const V2AlertFlowBacktestParams = Schema.Struct({
+	graph: V2AlertFlowGraph,
+	days: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 14 })).annotate({
+			description: "Days of past checks to replay, 1 to 14. Defaults to 7.",
+		}),
+	),
+}).annotate({
+	identifier: "AlertFlowBacktestParams",
+	title: "Backtest alert flow graph",
+	description: "Takes a graph rather than a saved flow, so a draft can be backtested before it is saved.",
+	examples: [wireExample({ graph: exampleGraph, days: 7 })],
+})
+export type V2AlertFlowBacktestParams = typeof V2AlertFlowBacktestParams.Type
+
+export const V2AlertFlowBacktest = Schema.Struct({
+	object: Schema.Literal("alert_flow_backtest"),
+	days: Schema.Number,
+	runs: Schema.Number.annotate({
+		description: "Runs the flow would have started: signal breach episodes, one per group at a time.",
+	}),
+	incidents_opened: Schema.Number.annotate({
+		description: "Runs that reached a notify, page or status page node.",
+	}),
+	rule_incidents: Schema.Number.annotate({
+		description:
+			"Incidents the signal rules would have opened on their own, one per breach episode per group.",
+	}),
+	nodes: Schema.Array(Schema.Struct({ node_id: Schema.String, reached: Schema.Number })).annotate({
+		description: "Runs that reached each node.",
+	}),
+	edges: Schema.Array(
+		Schema.Struct({ from: Schema.String, to: Schema.String, count: Schema.Number }),
+	).annotate({ description: "Runs that took each edge, in graph order." }),
+	stopped: Schema.Array(
+		Schema.Struct({ node_id: Schema.String, port: Schema.String, count: Schema.Number }),
+	).annotate({
+		description:
+			"Where runs that never acted stopped: an output leading nowhere, or an end node (`port` is its outcome).",
+	}),
+	notes: Schema.Array(Schema.String).annotate({
+		description: "What the replay could not simulate (investigations, acknowledgements, silences).",
+	}),
+}).annotate({
+	identifier: "AlertFlowBacktest",
+	title: "Alert flow backtest",
+	description:
+		"What a graph would have done over past checks of its signal rules. No side effects: investigations and gathers are not run.",
+	examples: [
+		wireExample({
+			object: "alert_flow_backtest",
+			days: 7,
+			runs: 4,
+			incidents_opened: 1,
+			rule_incidents: 9,
+			nodes: [{ node_id: "errors", reached: 4 }],
+			edges: [{ from: "errors", to: "both", count: 4 }],
+			stopped: [{ node_id: "confirm", port: "recovered", count: 3 }],
+			notes: [],
+		}),
+	],
+})
+export type V2AlertFlowBacktest = typeof V2AlertFlowBacktest.Type
+
 export const V2AlertFlowDeleteResponse = Schema.Struct({
 	id: AlertFlowPublicId,
 	object: Schema.Literal("alert_flow"),
@@ -317,6 +382,22 @@ export class V2AlertFlowsApiGroup extends HttpApiGroup.make("alertFlows")
 					summary: "Validate an alert flow graph",
 					description:
 						"Checks a graph without saving it: structure, and that every rule, destination, chain and status page exists in your organization. Requires the `alerts:read` scope.",
+				}),
+			)
+			.annotate(EndpointAccess, requires("telemetry:read")),
+	)
+	.add(
+		HttpApiEndpoint.post("backtest", "/backtest", {
+			payload: V2AlertFlowBacktestParams,
+			success: V2AlertFlowBacktest,
+			error: [invalid, persistence, disabled, ...V2ManagedWarehouseErrors],
+		})
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "backtestAlertFlow",
+					summary: "Backtest an alert flow graph",
+					description:
+						"Replays the graph over the last `days` of its signal rules' checks and reports runs, incidents, per-node and per-edge counts, and where runs stopped, against the incidents the rules would open on their own. Requires the `alerts:read` scope.",
 				}),
 			)
 			.annotate(EndpointAccess, requires("telemetry:read")),

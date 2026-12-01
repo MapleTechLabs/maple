@@ -283,6 +283,7 @@ describe("MapleApiV2 OpenAPI", () => {
 			"POST /v2/alerts/escalation_chains",
 			"POST /v2/alerts/flow_runs/{id}/cancel",
 			"POST /v2/alerts/flows",
+			"POST /v2/alerts/flows/backtest",
 			"POST /v2/alerts/flows/validate",
 			"POST /v2/alerts/incidents/{id}/acknowledge",
 			"POST /v2/alerts/incidents/{id}/resolve",
