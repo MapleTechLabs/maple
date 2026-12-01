@@ -9,7 +9,7 @@ import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { assertCheckpointPinIdentity, checkpointPinsRoot, releaseCheckpointPin } from "../checkpoints"
 import { debugLog } from "../debug-log"
 import { ArchiveError } from "./errors"
-import { classifyArchivePathSync } from "./paths"
+import { classifyArchivePathSyncOrThrow as classifyArchivePathSync } from "./paths"
 
 /** The pin purpose every calibration run used (`archive-calibrate:<operation-id>`). */
 const PIN_PURPOSE_PREFIX = "archive-calibrate:"

@@ -17,7 +17,7 @@ import {
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
 import { randomUUID } from "node:crypto"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 import * as Arr from "effect/Array"
 
 const withArchive = async (run: (archiveDir: string) => Promise<void> | void): Promise<void> => {
@@ -74,7 +74,9 @@ describe("archive generation manifest parser", () => {
 	it("parses a valid manifest and binds it to its location", () => {
 		const generationId = randomUUID()
 		const manifest = validGenerationManifest({ generationId })
-		const parsed = parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId)
+		const parsed = Effect.runSync(
+			parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+		)
 		strictEqual(parsed.generationId, generationId)
 		strictEqual(parsed.signal, "traces")
 		strictEqual(parsed.shards.length, 1)
@@ -83,7 +85,10 @@ describe("archive generation manifest parser", () => {
 
 	it("rejects an unknown (future) format version", () => {
 		throws(
-			() => parseArchiveGenerationManifest({ ...validGenerationManifest(), formatVersion: 99 }),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest({ ...validGenerationManifest(), formatVersion: 99 }),
+				),
 			/unsupported archive manifest formatVersion 99/,
 		)
 	})
@@ -93,21 +98,30 @@ describe("archive generation manifest parser", () => {
 		// manifest (bare tuningConfigName) is incompatible; silently treating the
 		// missing field as null would lose the config identity. Re-export required.
 		throws(
-			() => parseArchiveGenerationManifest({ ...validGenerationManifest(), formatVersion: 2 }),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest({ ...validGenerationManifest(), formatVersion: 2 }),
+				),
 			/unsupported archive manifest formatVersion 2.*v3 introduced the structured tuningConfig identity/,
 		)
 	})
 
 	it("rejects a signal mismatch with its directory", () => {
 		throws(
-			() => parseArchiveGenerationManifest(validGenerationManifest(), "logs", "2026-06-01"),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest(validGenerationManifest(), "logs", "2026-06-01"),
+				),
 			/signal mismatch/,
 		)
 	})
 
 	it("rejects a range mismatch with its directory", () => {
 		throws(
-			() => parseArchiveGenerationManifest(validGenerationManifest(), "traces", "2026-06-02"),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest(validGenerationManifest(), "traces", "2026-06-02"),
+				),
 			/range mismatch/,
 		)
 	})
@@ -115,11 +129,13 @@ describe("archive generation manifest parser", () => {
 	it("rejects a generation id mismatch with its directory", () => {
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest(),
-					"traces",
-					"2026-06-01",
-					randomUUID(),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest(),
+						"traces",
+						"2026-06-01",
+						randomUUID(),
+					),
 				),
 			/generation mismatch/,
 		)
@@ -127,14 +143,18 @@ describe("archive generation manifest parser", () => {
 
 	it("rejects an unknown signal name", () => {
 		throws(
-			() => parseArchiveGenerationManifest(validGenerationManifest({ signal: "bogus" })),
+			() =>
+				Effect.runSync(parseArchiveGenerationManifest(validGenerationManifest({ signal: "bogus" }))),
 			/unknown archive signal/,
 		)
 	})
 
 	it("rejects a negative source row count", () => {
 		throws(
-			() => parseArchiveGenerationManifest(validGenerationManifest({ sourceRowCount: -1 })),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest(validGenerationManifest({ sourceRowCount: -1 })),
+				),
 			/sourceRowCount/,
 		)
 	})
@@ -146,7 +166,10 @@ describe("archive generation manifest parser", () => {
 			["rangeEndExclusive", "2026-06-02 00:00:00Z"],
 		] as const) {
 			throws(
-				() => parseArchiveGenerationManifest(validGenerationManifest({ [field]: value })),
+				() =>
+					Effect.runSync(
+						parseArchiveGenerationManifest(validGenerationManifest({ [field]: value })),
+					),
 				/invalid archive manifest field|canonical UTC ISO-8601/i,
 			)
 		}
@@ -156,18 +179,18 @@ describe("archive generation manifest parser", () => {
 		const bad = validGenerationManifest({
 			shards: [{ ...validGenerationManifest().shards[0], name: "../escape.parquet" }],
 		})
-		throws(() => parseArchiveGenerationManifest(bad), /shard name/)
+		throws(() => Effect.runSync(parseArchiveGenerationManifest(bad)), /shard name/)
 	})
 
 	it("rejects a missing tuning block", () => {
 		const bad = validGenerationManifest()
 		delete (bad as Record<string, unknown>).tuning
-		throws(() => parseArchiveGenerationManifest(bad), /tuning/)
+		throws(() => Effect.runSync(parseArchiveGenerationManifest(bad)), /tuning/)
 	})
 
 	it("rejects an unknown top-level key", () => {
 		throws(
-			() => parseArchiveGenerationManifest(validGenerationManifest({ rogue: true })),
+			() => Effect.runSync(parseArchiveGenerationManifest(validGenerationManifest({ rogue: true }))),
 			/unknown archive manifest field: rogue/,
 		)
 	})
@@ -179,7 +202,9 @@ describe("archive generation manifest parser", () => {
 			const manifestPath = generationManifestPath(archiveDir, "traces", "2026-06-01", generationId)
 			mkdirSync(dirname(manifestPath), { recursive: true })
 			writeFileSync(manifestPath, `${JSON.stringify(validGenerationManifest({ generationId }))}\n`)
-			const read = readArchiveGenerationManifest(archiveDir, "traces", "2026-06-01", generationId)
+			const read = Effect.runSync(
+				readArchiveGenerationManifest(archiveDir, "traces", "2026-06-01", generationId),
+			)
 			strictEqual(read.generationId, generationId)
 		})
 	})
@@ -187,26 +212,30 @@ describe("archive generation manifest parser", () => {
 
 describe("archive active pointer parser", () => {
 	it("parses a valid pointer", () => {
-		const parsed = parseArchiveActivePointer({
-			formatVersion: 1,
-			generationId: randomUUID(),
-			signal: "logs",
-			rangeStart: "2026-06-01",
-			selectedAt: "2026-06-02T00:00:00.000Z",
-		})
+		const parsed = Effect.runSync(
+			parseArchiveActivePointer({
+				formatVersion: 1,
+				generationId: randomUUID(),
+				signal: "logs",
+				rangeStart: "2026-06-01",
+				selectedAt: "2026-06-02T00:00:00.000Z",
+			}),
+		)
 		strictEqual(parsed.signal, "logs")
 	})
 
 	it("rejects an unknown format version", () => {
 		throws(
 			() =>
-				parseArchiveActivePointer({
-					formatVersion: 3,
-					generationId: randomUUID(),
-					signal: "logs",
-					rangeStart: "2026-06-01",
-					selectedAt: "2026-06-02T00:00:00.000Z",
-				}),
+				Effect.runSync(
+					parseArchiveActivePointer({
+						formatVersion: 3,
+						generationId: randomUUID(),
+						signal: "logs",
+						rangeStart: "2026-06-01",
+						selectedAt: "2026-06-02T00:00:00.000Z",
+					}),
+				),
 			/unsupported/,
 		)
 	})
@@ -245,7 +274,9 @@ describe("archive manifest tuningConfig identity", () => {
 			generationId,
 			tuningConfig: { formatVersion: 1, configName: "calib-2026.json", sha256: Str.repeat(64)("b") },
 		})
-		const parsed = parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId)
+		const parsed = Effect.runSync(
+			parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+		)
 		ok(parsed.tuningConfig !== null)
 		strictEqual(parsed.tuningConfig.configName, "calib-2026.json")
 		strictEqual(parsed.tuningConfig.sha256, Str.repeat(64)("b"))
@@ -255,14 +286,19 @@ describe("archive manifest tuningConfig identity", () => {
 	it("accepts null tuningConfig (no config loaded)", () => {
 		const generationId = randomUUID()
 		const manifest = validGenerationManifest({ generationId, tuningConfig: null })
-		const parsed = parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId)
+		const parsed = Effect.runSync(
+			parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+		)
 		strictEqual(parsed.tuningConfig, null)
 	})
 
 	it("rejects a v3 manifest missing the tuningConfig key", () => {
 		const manifest = validGenerationManifest()
 		delete (manifest as Record<string, unknown>).tuningConfig
-		throws(() => parseArchiveGenerationManifest(manifest), /tuningConfig \(required in formatVersion 3\)/)
+		throws(
+			() => Effect.runSync(parseArchiveGenerationManifest(manifest)),
+			/tuningConfig \(required in formatVersion 3\)/,
+		)
 	})
 
 	it("rejects a tuningConfig with a malformed sha256", () => {
@@ -272,7 +308,10 @@ describe("archive manifest tuningConfig identity", () => {
 			tuningConfig: { formatVersion: 1, configName: "c.json", sha256: "tooshort" },
 		})
 		throws(
-			() => parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+				),
 			/must be 64 hex chars/,
 		)
 	})
@@ -284,7 +323,10 @@ describe("archive manifest tuningConfig identity", () => {
 			tuningConfig: { formatVersion: 1, configName: "c.json", sha256: Str.repeat(64)("b"), rogue: "x" },
 		})
 		throws(
-			() => parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+				),
 			/unknown archive manifest tuningConfig field: rogue/,
 		)
 	})
@@ -296,7 +338,10 @@ describe("archive manifest tuningConfig identity", () => {
 			tuningConfig: { formatVersion: 1, configName: "../evil", sha256: Str.repeat(64)("b") },
 		})
 		throws(
-			() => parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+			() =>
+				Effect.runSync(
+					parseArchiveGenerationManifest(manifest, "traces", "2026-06-01", generationId),
+				),
 			/unsafe name/,
 		)
 	})
@@ -306,17 +351,19 @@ describe("archive manifest tuning", () => {
 	it("rejects all-zero tuning", () => {
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest({
-						tuning: {
-							writerThreads: 0,
-							rowGroupRows: 0,
-							maxShardRows: 0,
-							maxShardBytes: 0,
-							targetChunkBytes: 0,
-							minFreeSpaceReserve: 0,
-						},
-					}),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest({
+							tuning: {
+								writerThreads: 0,
+								rowGroupRows: 0,
+								maxShardRows: 0,
+								maxShardBytes: 0,
+								targetChunkBytes: 0,
+								minFreeSpaceReserve: 0,
+							},
+						}),
+					),
 				),
 			/tuning field: writerThreads \(must be a positive integer\)/,
 		)
@@ -326,8 +373,10 @@ describe("archive manifest tuning", () => {
 		const tuning = validGenerationManifest().tuning
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest({ tuning: { ...tuning, writerThreads: 33 } }),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest({ tuning: { ...tuning, writerThreads: 33 } }),
+					),
 				),
 			/writerThreads must not exceed 32/,
 		)
@@ -337,10 +386,12 @@ describe("archive manifest tuning", () => {
 		const tuning = validGenerationManifest().tuning
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest({
-						tuning: { ...tuning, rowGroupRows: tuning.maxShardRows + 1 },
-					}),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest({
+							tuning: { ...tuning, rowGroupRows: tuning.maxShardRows + 1 },
+						}),
+					),
 				),
 			/rowGroupRows must not exceed maxShardRows/,
 		)
@@ -350,13 +401,15 @@ describe("archive manifest tuning", () => {
 		const tuning = validGenerationManifest().tuning
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest({
-						tuning: {
-							...tuning,
-							maxShardBytes: tuning.rowGroupRows * 1024 - 1,
-						},
-					}),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest({
+							tuning: {
+								...tuning,
+								maxShardBytes: tuning.rowGroupRows * 1024 - 1,
+							},
+						}),
+					),
 				),
 			/maxShardBytes .* is too small for rowGroupRows/,
 		)
@@ -366,13 +419,15 @@ describe("archive manifest tuning", () => {
 		const tuning = validGenerationManifest().tuning
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest({
-						tuning: {
-							...tuning,
-							minFreeSpaceReserve: tuning.targetChunkBytes,
-						},
-					}),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest({
+							tuning: {
+								...tuning,
+								minFreeSpaceReserve: tuning.targetChunkBytes,
+							},
+						}),
+					),
 				),
 			/minFreeSpaceReserve must be smaller than targetChunkBytes/,
 		)
@@ -382,8 +437,10 @@ describe("archive manifest tuning", () => {
 		const tuning = validGenerationManifest().tuning
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					validGenerationManifest({ tuning: { ...tuning, rogue: true } }),
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						validGenerationManifest({ tuning: { ...tuning, rogue: true } }),
+					),
 				),
 			/unknown archive manifest tuning field: rogue/,
 		)

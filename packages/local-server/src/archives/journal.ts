@@ -8,17 +8,17 @@ import {
 import {
 	activePointerPath,
 	archiveRoot,
-	assertNoSymlink,
-	assertNoSymlinkSync,
-	assertRealFileSync,
-	ensurePrivateDirectory,
+	assertNoSymlinkPromise as assertNoSymlink,
+	assertNoSymlinkSyncOrThrow as assertNoSymlinkSync,
+	assertRealFileSyncOrThrow as assertRealFileSync,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
 	rangeRoot,
-	validateArchiveId,
-	validateRangeDate,
+	validateArchiveIdOrThrow as validateArchiveId,
+	validateRangeDateOrThrow as validateRangeDate,
 } from "./paths"
 import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { NonEmptyString, NonNegativeSafeInt, Sha256Lower } from "./schemas"
-import { parseArchiveActivePointer } from "./manifest"
+import { parseArchiveActivePointerOrThrow as parseArchiveActivePointer } from "./manifest"
 import { archiveSignal } from "./signals"
 import { decodeJsonSync } from "../json"
 

@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // RED→GREEN probe (round-5 repair): NULL must NOT collide with a real string
 // value. The round-5-repair digest used a sentinel string for NULL; a real
 // Nullable(String) value equal to that sentinel produced the same digest as an
@@ -34,12 +35,14 @@ const exportOnce = (db: ReturnType<typeof h.openDb>, suffix: string, noteExpr: s
 		`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, Note) ` +
 			`VALUES ('org1', toDateTime64('2026-06-29 12:00:00', 9, 'UTC'), 't1', 's1', ${noteExpr})`,
 	)
-	const written = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", dir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", dir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
 	rmSync(dir, { recursive: true, force: true })
 	if (written.length !== 1) h.fail(`expected 1 shard for ${suffix}, got ${written.length}`)
 	return Arr.getUnsafe(written, 0).complexDigest

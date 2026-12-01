@@ -32,9 +32,9 @@ import { retireLegacyCalibration } from "./legacy-calibration"
 import {
 	type ArchiveShardRecord,
 	type ArchiveGenerationManifest,
-	parseArchiveActivePointer,
-	readArchiveGenerationManifest,
-	verifyGenerationShards,
+	parseArchiveActivePointerOrThrow as parseArchiveActivePointer,
+	readArchiveGenerationManifestOrThrow as readArchiveGenerationManifest,
+	verifyGenerationShardsOrThrow as verifyGenerationShards,
 } from "./manifest"
 import { sha256FileSync } from "../checkpoint-digest"
 import { ArchiveCreateRefusedError } from "./errors"
@@ -42,25 +42,29 @@ import { NonNegativeSafeInt } from "./schemas"
 import {
 	activePointerPath,
 	archiveRoot,
-	assertArchiveRootSeparate,
-	assertNoSymlink,
-	assertNoSymlinkSync,
-	assertRealDirectory,
-	assertRealFile,
-	assertRealFileSync,
+	assertArchiveRootSeparateOrThrow as assertArchiveRootSeparate,
+	assertNoSymlinkPromise as assertNoSymlink,
+	assertNoSymlinkSyncOrThrow as assertNoSymlinkSync,
+	assertRealDirectoryPromise as assertRealDirectory,
+	assertRealFilePromise as assertRealFile,
+	assertRealFileSyncOrThrow as assertRealFileSync,
 	buildingGenerationRoot,
 	buildingRoot,
-	classifyArchivePathSync,
-	ensurePrivateDirectory,
+	classifyArchivePathSyncOrThrow as classifyArchivePathSync,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
 	generationManifestPath,
 	generationRoot,
 	newArchiveGenerationId,
 	nextMidnightUtc,
 	rangeRoot,
-	validateSealedRangeDate,
+	validateSealedRangeDateOrThrow as validateSealedRangeDate,
 } from "./paths"
 import { type ArchiveSignal, archiveSignal } from "./signals"
-import { COMPLEX_DIGEST_ALGORITHM, exportSignalShards, type WrittenShard } from "./export"
+import {
+	COMPLEX_DIGEST_ALGORITHM,
+	exportSignalShardsOrThrow as exportSignalShards,
+	type WrittenShard,
+} from "./export"
 import {
 	advancePhase,
 	archiveCompletedOperation,
@@ -77,7 +81,10 @@ import {
 	type ArchiveOperationPhase,
 	type CreateOperationIntent,
 } from "./journal"
-import { assertCatalogExact, rebuildCatalog } from "./listing"
+import {
+	assertCatalogExactOrThrow as assertCatalogExact,
+	rebuildCatalogPromise as rebuildCatalog,
+} from "./listing"
 import {
 	decideReconciliation,
 	digestOfIntent,

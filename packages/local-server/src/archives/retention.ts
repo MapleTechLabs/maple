@@ -14,19 +14,27 @@ import {
 } from "../durable-files"
 import { withMaintenanceLock } from "../checkpoints"
 import { sha256FileSync } from "../checkpoint-digest"
-import { computeMultisetDigest, captureSourceSchema } from "./export"
-import { assertCatalogExact, listActiveGenerations, rebuildCatalog, verifyActiveGeneration } from "./listing"
-import { readArchiveGenerationManifest } from "./manifest"
+import {
+	computeMultisetDigestOrThrow as computeMultisetDigest,
+	captureSourceSchemaOrThrow as captureSourceSchema,
+} from "./export"
+import {
+	assertCatalogExactOrThrow as assertCatalogExact,
+	listActiveGenerationsOrThrow as listActiveGenerations,
+	rebuildCatalogPromise as rebuildCatalog,
+	verifyActiveGenerationPromise as verifyActiveGeneration,
+} from "./listing"
+import { readArchiveGenerationManifestOrThrow as readArchiveGenerationManifest } from "./manifest"
 import { ARCHIVE_SIGNALS, type ArchiveSignalName } from "./signals"
 import {
 	archiveRoot,
-	assertNoSymlink,
+	assertNoSymlinkPromise as assertNoSymlink,
 	generationManifestPath,
 	rangeRoot,
 	shardsRoot,
-	validateArchiveId,
-	validateRangeDate,
-	validateSealedRangeDate,
+	validateArchiveIdOrThrow as validateArchiveId,
+	validateRangeDateOrThrow as validateRangeDate,
+	validateSealedRangeDateOrThrow as validateSealedRangeDate,
 } from "./paths"
 import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { decodeJsonSync, encodeJson } from "../json"

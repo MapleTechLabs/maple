@@ -26,7 +26,7 @@ import type { ArchiveGenerationManifest } from "@maple/local-server/archives/man
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { RequestQuiescenceGate } from "@maple/local-server/serve"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex")
 
@@ -111,7 +111,7 @@ const seedCompleteDay = async (
 	const generations = Rec.fromEntries(
 		Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, seed(archiveDir, signal.name, date)]),
 	) as Record<ArchiveSignalName, string>
-	for (const signal of ARCHIVE_SIGNALS) await rebuildCatalog(archiveDir, signal.name)
+	for (const signal of ARCHIVE_SIGNALS) await Effect.runPromise(rebuildCatalog(archiveDir, signal.name))
 	return generations
 }
 

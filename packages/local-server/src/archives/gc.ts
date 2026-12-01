@@ -10,22 +10,22 @@ import {
 import {
 	activePointerPath,
 	archiveRoot,
-	assertNoSymlink,
-	assertNoSymlinkSync,
-	assertRealFileSync,
-	classifyArchivePathSync,
-	ensurePrivateDirectory,
+	assertNoSymlinkPromise as assertNoSymlink,
+	assertNoSymlinkSyncOrThrow as assertNoSymlinkSync,
+	assertRealFileSyncOrThrow as assertRealFileSync,
+	classifyArchivePathSyncOrThrow as classifyArchivePathSync,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
 	generationManifestPath,
 	generationRoot,
 	generationsRoot,
 	signalRoot,
 } from "./paths"
 import {
-	parseArchiveActivePointer,
-	readArchiveGenerationManifest,
+	parseArchiveActivePointerOrThrow as parseArchiveActivePointer,
+	readArchiveGenerationManifestOrThrow as readArchiveGenerationManifest,
 	type ArchiveGenerationManifest,
 	type ShardEvidence,
-	verifyGenerationShards,
+	verifyGenerationShardsOrThrow as verifyGenerationShards,
 } from "./manifest"
 import { sha256FileSync } from "../checkpoint-digest"
 import { archiveSignal, ARCHIVE_SIGNALS } from "./signals"
@@ -38,7 +38,10 @@ import {
 	type GcOperationIntent,
 	type GcTarget,
 } from "./journal"
-import { assertCatalogExact, rebuildCatalog } from "./listing"
+import {
+	assertCatalogExactOrThrow as assertCatalogExact,
+	rebuildCatalogPromise as rebuildCatalog,
+} from "./listing"
 import { withMaintenanceLock } from "../checkpoints"
 import { decodeJsonSync } from "../json"
 import { Array as Arr } from "effect"
