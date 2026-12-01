@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId, WarehouseQueryError, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { AuthorizationV2, MapleApiV2 } from "@maple/domain/http/v2"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -46,19 +46,21 @@ const catalogWarehouse = makeWarehouseServiceStub({
 	compiledQuery: (_tenant, compiled) => {
 		const query = compiledQueryOf(compiled)
 		const catalog = Str.includes("FROM metric_catalog")(query.sql)
-		return query.decodeRows(
-			catalog
-				? [
-						{
-							metricName: "http.requests",
-							metricType: "sum",
-							unit: "",
-							isMonotonic: 1,
-							description: "Requests",
-						},
-					]
-				: [],
-		)
+		return query
+			.decodeRows(
+				catalog
+					? [
+							{
+								metricName: "http.requests",
+								metricType: "sum",
+								unit: "",
+								isMonotonic: 1,
+								description: "Requests",
+							},
+						]
+					: [],
+			)
+			.pipe(Effect.orDie)
 	},
 	compiledQueryBounded: (_tenant, compiled) => {
 		const query = compiledQueryOf(compiled)
@@ -132,7 +134,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const org = Schema.decodeSync(OrgId)("org_prometheus_e2e")
 	const user = Schema.decodeSync(UserId)("user_prometheus_e2e")
@@ -142,7 +147,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "prometheus-test",
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
@@ -160,9 +165,9 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 						? undefined
 						: { "content-type": "application/x-www-form-urlencoded" }),
 				},
-				body: form?.toString(),
+				...(form === undefined ? undefined : { body: form.toString() }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}
@@ -509,7 +514,16 @@ describe("v2 Prometheus API with Grafana's settings", () => {
 			`/query_range?query=vector(1)&start=${T - 120 * 86_400}&end=${T}&step=1d`,
 		)
 		expect(range.status).toBe(200)
-		const values: ReadonlyArray<readonly [number, string]> = range.body.data.result[0].values
+		// `vector(1)` is one series: a matrix of exactly one result.
+		const [{ values }] = Schema.decodeUnknownSync(
+			Schema.Struct({
+				data: Schema.Struct({
+					result: Schema.Tuple([
+						Schema.Struct({ values: Schema.Array(Schema.Tuple([Schema.Number, Schema.String])) }),
+					]),
+				}),
+			}),
+		)(range.body).data.result
 		expect(values[0]).toEqual([T - 120 * 86_400, "1"])
 		expect(values.length).toBe(121)
 		await harness.dispose()
