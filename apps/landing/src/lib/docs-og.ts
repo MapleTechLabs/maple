@@ -109,8 +109,8 @@ interface DocsOgInput {
 	readonly title: string
 	readonly description: string
 	readonly group: string
-	readonly sdk?: LanguageId
-	readonly icon?: BrandMarkId
+	readonly sdk?: LanguageId | undefined
+	readonly icon?: BrandMarkId | undefined
 }
 
 /** Headline size by length: short titles carry the thumbnail, the longest (~80 chars) must still fit three lines. */

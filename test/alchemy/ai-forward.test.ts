@@ -51,7 +51,7 @@ const Stack = Alchemy.Stack(
 	{
 		providers: Cloudflare.providers(),
 		state: Alchemy.localState(),
-		secrets: existsSync(envFile) ? [Secrets.DotEnv({ path: envFile })] : undefined,
+		...(existsSync(envFile) && { secrets: [Secrets.DotEnv({ path: envFile })] }),
 	},
 	Effect.gen(function* () {
 		// Same order and secret guard as alchemy.run.ts: the DB URL is read outside any Worker init.

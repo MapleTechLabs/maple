@@ -228,9 +228,9 @@ export const resolveOffer = (plans: Option.Option<PlansListResponse>): Offer => 
 	return {
 		name: product.name,
 		price: product.price?.amount ?? 0,
-		interval: interval == null || interval === "" ? undefined : `/${interval}`,
+		...(interval == null || interval === "" ? undefined : { interval: `/${interval}` }),
 		hasTrial: freeTrial !== undefined,
-		trialDuration: freeTrial?.duration_length,
+		...(freeTrial === undefined ? undefined : { trialDuration: freeTrial.duration_length }),
 		allotments: Arr.map(
 			Arr.filter(product.items, (item) => isAdvertisedPricingFeature(item.feature_id)),
 			(item): Allotment => {
@@ -246,7 +246,7 @@ export const resolveOffer = (plans: Option.Option<PlansListResponse>): Offer => 
 					unit,
 					included: Number(item.included ?? 0),
 					unlimited: item.unlimited === true,
-					rate: amount == null ? undefined : (amount / billingUnits) * rateUnits,
+					...(amount == null ? undefined : { rate: (amount / billingUnits) * rateUnits }),
 					rateUnits,
 					retention,
 				}
