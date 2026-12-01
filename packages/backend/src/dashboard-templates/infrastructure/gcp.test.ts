@@ -1,3 +1,4 @@
+import { paramKey } from "../helpers"
 import { describe, expect, it } from "@effect/vitest"
 import { GCP_METRIC_GROUPS } from "@maple/domain/gcp-metrics"
 import { mapGcpTimeSeries } from "@maple/backend/services/integrations/gcp/mapping"
@@ -37,13 +38,13 @@ for (const group of GCP_METRIC_GROUPS) {
 
 describe("Google Cloud dashboard template", () => {
 	it("charts only metrics, attributes and quantiles the poller stores", () => {
-		const { widgets } = gcpTemplate.build({ project_id: "acme-prod" })
+		const { widgets } = gcpTemplate.build({ [paramKey("project_id")]: "acme-prod" })
 		let checked = 0
 		for (const widget of widgets) {
 			if (widget.dataSource.kind !== "query") continue
 			for (const query of widget.dataSource.queries) {
 				if (query.dataSource !== "metrics") continue
-				const stored = STORED.get(query.metricName)
+				const stored = STORED.get(query.metricName ?? "")
 				expect(stored, `${widget.id}: ${query.metricName} is not a curated metric`).toBeDefined()
 				if (stored === undefined) continue
 				expect(query.metricType, widget.id).toBe(stored.metricType)
@@ -51,23 +52,26 @@ describe("Google Cloud dashboard template", () => {
 				expect(query.aggregation === "sum", widget.id).toBe(stored.metricType === "sum")
 				// An attribute group-by keeps one service's value per group, so it only adds up
 				// where every series shares the `gcp/<resource type>` service name.
-				if (!query.groupBy.includes("service.name")) {
+				if (!(query.groupBy ?? []).includes("service.name")) {
 					expect(stored.rows[0]?.service_name, widget.id).toMatch(/^gcp\//)
 				}
 
 				const attributeKeys = Arr.flatMap(stored.rows, (row) => Rec.keys(row.metric_attributes))
 				const resourceKeys = Rec.keys(stored.rows[0]?.resource_attributes ?? {})
-				for (const token of [...query.groupBy, ...Str.split(/\s+/)(query.whereClause)]) {
-					if (token.startsWith("attr.")) {
-						expect(attributeKeys, `${widget.id}: ${token}`).toContain(token.slice(5))
+				for (const token of [
+					...(query.groupBy ?? []),
+					...Str.split(/\s+/)(query.whereClause ?? ""),
+				]) {
+					if (Str.startsWith("attr.")(token)) {
+						expect(attributeKeys, `${widget.id}: ${token}`).toContain(Str.slice(5)(token))
 					}
-					if (token.startsWith("resource.")) {
-						expect(resourceKeys, `${widget.id}: ${token}`).toContain(token.slice(9))
+					if (Str.startsWith("resource.")(token)) {
+						expect(resourceKeys, `${widget.id}: ${token}`).toContain(Str.slice(9)(token))
 					}
 				}
 
 				// A distribution is charted one quantile at a time: p50, p95 and p99 do not average.
-				const quantile = /attr\.quantile = "([^"]+)"/.exec(query.whereClause)?.[1]
+				const quantile = /attr\.quantile = "([^"]+)"/.exec(query.whereClause ?? "")?.[1]
 				if (attributeKeys.includes("quantile")) {
 					expect(
 						Arr.map(stored.rows, (row) => row.metric_attributes.quantile),
@@ -104,14 +108,14 @@ describe("Google Cloud dashboard template", () => {
 		for (const widget of widgets) {
 			if (widget.dataSource.kind !== "query") continue
 			for (const query of widget.dataSource.queries) {
-				for (const [, name] of Str.matchAll(/\$([A-Za-z]\w*)/g)(query.whereClause)) {
+				for (const [, name] of Str.matchAll(/\$([A-Za-z]\w*)/g)(query.whereClause ?? "")) {
 					expect(declared, `${widget.id}: $${name}`).toContain(name)
 					const variable = Option.getOrUndefined(
 						Arr.findFirst(variables, (candidate) => candidate.name === name),
 					)
 					if (variable?.type !== "query" || variable.source.kind !== "metric") continue
 					if (query.dataSource !== "metrics") continue
-					const stored = STORED.get(query.metricName)
+					const stored = STORED.get(query.metricName ?? "")
 					expect(
 						Rec.keys(stored?.rows[0]?.resource_attributes ?? {}),
 						`${widget.id}: $${name}`,

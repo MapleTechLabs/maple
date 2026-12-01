@@ -13,7 +13,6 @@ import {
 	DailyVolume,
 	OrgId,
 } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	ConfigProvider,
 	DateTime,
@@ -58,7 +57,7 @@ import {
 	SupportSlackRefusedError,
 } from "@maple/backend/services/support/SupportSlackClient"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CancellationReader } from "./CancellationReader"
 import { CancellationAppEvidenceReader } from "./evidence-app"
 import { CancellationBillingEvidenceReader } from "./evidence-billing"
@@ -88,6 +87,50 @@ const job: CancellationToReview = {
 	receivedAt: CANCELED_AT + 1_000,
 }
 
+/** A ClickHouse DateTime64 wire value. */
+const chTime = (ms: number) =>
+	Str.replace("T", " ")(Str.replace("Z", "")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
+
+/** A `sessionReplaysList` wire row; each test names the fields it reads. */
+const sessionRow = (fields: Readonly<Record<string, unknown>>): Record<string, unknown> => ({
+	status: "ended",
+	lastActivityAt: chTime(CANCELED_AT - DAY_MS),
+	userId: "",
+	userName: "",
+	groupId: "",
+	groupName: "",
+	visitorId: "",
+	utmSource: "",
+	entryPath: "",
+	urlInitial: "",
+	browserName: "",
+	osName: "",
+	deviceType: "",
+	country: "",
+	serviceName: "",
+	errorCount: "0",
+	traceCount: "0",
+	recorded: "1",
+	visitorIsNew: "0",
+	...fields,
+})
+
+/** The `sessionTranscript` columns a stubbed event does not set. */
+const transcriptDefaults = {
+	timestamp: "2026-10-06 15:31:00.000",
+	seq: "0",
+	traceId: "",
+	level: "",
+	targetSelector: "",
+	targetText: "",
+	netMethod: "GET",
+	netUrl: "",
+	netStatus: 0,
+	netDurationMs: "0",
+	errorStack: "",
+	attributes: "",
+}
+
 interface World {
 	channel: string | null
 	/** The Hazel channel the deployment names; Maple's org (`OWN_ORG`) is set beside it. */
@@ -107,7 +150,7 @@ interface World {
 	slack: "ok" | "refused" | "unreachable"
 	warehouseDown: boolean
 	/** The org's own page views, and whether anyone at all has page views under Maple's org. */
-	visitRows: Array<{ bucket: DateTime.Utc; groupName: string; value: number; eventCount: number }>
+	visitRows: Array<{ bucket: string; groupName: string; value: number; eventCount: number }>
 	anyPageViews: boolean
 	/** The org's browser sessions under Maple's org, and the events of each. */
 	sessionRows: Array<Record<string, unknown>>
@@ -136,9 +179,7 @@ const freshWorld = (): World => ({
 	subscriptions: [{ planId: "startup", status: "active" }],
 	slack: "ok",
 	warehouseDown: false,
-	visitRows: [
-		{ bucket: DateTime.makeUnsafe("2026-09-17T00:00:00Z"), groupName: "", value: 3, eventCount: 40 },
-	],
+	visitRows: [{ bucket: "2026-09-17 00:00:00", groupName: "", value: 3, eventCount: 40 }],
 	anyPageViews: true,
 	sessionRows: [],
 	sessionEvents: [],
@@ -211,42 +252,41 @@ const stubs = (world: World) =>
 		Layer.succeed(
 			WarehouseQueryService,
 			makeWarehouseServiceStub({
-				compiledQuery: (tenant, compiled) =>
-					Effect.suspend(() => {
-						if (world.warehouseDown) return Effect.die(new Error("warehouse down"))
-						const sql = compiledQueryOf(compiled).sql
-						world.queries.push({ orgId: tenant.orgId, sql })
-						if (Str.includes("session_events")(sql)) {
-							const pagesOnly = Str.includes("'navigation'")(sql)
-							const events = Arr.reverse(
-								Arr.map(
-									Arr.filter(
-										world.sessionEvents,
-										(event) => (event.type === "navigation") === pagesOnly,
-									),
-									(event) => ({ netMethod: "GET", netUrl: "", netStatus: 0, ...event }),
+				compiledQuery: compiledQueryReading((compiled, _options, tenant) => {
+					if (world.warehouseDown) return Effect.die("warehouse down")
+					const sql = compiled.sql
+					world.queries.push({ orgId: tenant.orgId, sql })
+					if (Str.includes("session_events")(sql)) {
+						const pagesOnly = Str.includes("'navigation'")(sql)
+						const events = Arr.reverse(
+							Arr.map(
+								Arr.filter(
+									world.sessionEvents,
+									(event) => (event.type === "navigation") === pagesOnly,
 								),
-							)
-							return Effect.succeed(events as ReadonlyArray<never>)
-						}
-						if (Str.includes("session_replays")(sql)) {
-							return Effect.succeed(world.sessionRows as ReadonlyArray<never>)
-						}
-						// The second, unfiltered query is the "is this the right org at all" probe.
-						const rows = Str.includes(ORG)(sql)
-							? world.visitRows
-							: world.anyPageViews
-								? [
-										{
-											bucket: DateTime.makeUnsafe("2026-08-08T00:00:00Z"),
-											groupName: "",
-											value: 9,
-											eventCount: 900,
-										},
-									]
-								: []
-						return Effect.succeed(rows as ReadonlyArray<never>)
-					}),
+								(event) => ({ ...transcriptDefaults, ...event }),
+							),
+						)
+						return Effect.succeed(events)
+					}
+					if (Str.includes("session_replays")(sql)) {
+						return Effect.succeed(world.sessionRows)
+					}
+					// The second, unfiltered query is the "is this the right org at all" probe.
+					const rows = Str.includes(ORG)(sql)
+						? world.visitRows
+						: world.anyPageViews
+							? [
+									{
+										bucket: "2026-08-08 00:00:00",
+										groupName: "",
+										value: 9,
+										eventCount: 900,
+									},
+								]
+							: []
+					return Effect.succeed(rows)
+				}),
 			}),
 		),
 		Layer.mock(OrgIngestKeysService)({
@@ -327,26 +367,22 @@ const stubs = (world: World) =>
 			configured: true,
 			teamUserIds: [],
 			call: (method, body) =>
-				Effect.suspend(() => {
+				Effect.gen(function* () {
 					if (world.slack === "refused") {
-						return Effect.fail(
-							new SupportSlackRefusedError({
-								message: "refused",
-								method,
-								error: "not_in_channel",
-							}),
-						)
+						return yield* new SupportSlackRefusedError({
+							message: "refused",
+							method,
+							error: "not_in_channel",
+						})
 					}
 					if (world.slack === "unreachable") {
-						return Effect.fail(
-							new SupportChannelUnavailableError({
-								message: "Slack did not answer",
-								operation: method,
-							}),
-						)
+						return yield* new SupportChannelUnavailableError({
+							message: "Slack did not answer",
+							operation: method,
+						})
 					}
 					world.posts.push(body)
-					return Effect.succeed({ ok: true })
+					return { ok: true as const }
 				}),
 		}),
 	)
@@ -568,7 +604,11 @@ const review = (
 const failedStep = (world: World, testDb: TestDb, input: CancellationToReview = job) =>
 	review(world, testDb, input).pipe(
 		Effect.flip,
-		Effect.map((error) => error.step),
+		Effect.flatMap((error) =>
+			error._tag === "@maple/backend/cancellation-review/CancellationReviewError"
+				? Effect.succeed(error.step)
+				: Effect.die(error),
+		),
 	)
 
 const seed = (testDb: TestDb) =>
@@ -679,26 +719,26 @@ describe("CancellationReviewService", () => {
 				},
 			]
 			world.sessionRows = [
-				{
+				sessionRow({
 					sessionId: "s_1",
-					startTime: DateTime.makeUnsafe(CANCELED_AT - DAY_MS),
-					endTime: DateTime.makeUnsafe(CANCELED_AT - DAY_MS + 60_000),
+					startTime: chTime(CANCELED_AT - DAY_MS),
+					endTime: chTime(CANCELED_AT - DAY_MS + 60_000),
 					durationMs: 60_000,
 					userEmail: "a@acme.test",
 					quality: "engaged",
 					pageViews: 3,
 					clickCount: 9,
-				},
-				{
+				}),
+				sessionRow({
 					sessionId: "s_bot",
-					startTime: DateTime.makeUnsafe(CANCELED_AT - 2 * DAY_MS),
+					startTime: chTime(CANCELED_AT - 2 * DAY_MS),
 					endTime: null,
 					durationMs: null,
 					userEmail: "",
 					quality: "bot",
 					pageViews: 1,
 					clickCount: 0,
-				},
+				}),
 			]
 			world.sessionEvents = [
 				{ type: "navigation", url: "https://app.maple.dev/settings/members", message: "" },

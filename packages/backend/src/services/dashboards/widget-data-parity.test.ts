@@ -41,6 +41,7 @@ import {
 import { makeServerQuerySetExecutor } from "./server-query-set-executor"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { at } from "../../testing/indexed"
 
 const asIsoDateTimeString = Schema.decodeUnknownSync(IsoDateTimeString)
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -301,7 +302,7 @@ describe("shared widget data parity with the signed-in board", () => {
 
 		const plan = browserWould(TIMESERIES_SOURCE, { widgetTimeRange: { type: "relative", value: "1h" } })
 		expect(shared.captured.execute).toHaveLength(1)
-		const executed = shared.captured.execute[0]
+		const executed = at(shared.captured.execute, 0)
 		// Both resolve "1h" against their own `Date.now()`, a few ms apart; the
 		// cache-grid snap (15s rung for 1h) makes them land on the same endpoint.
 		expect(executed.endTime).toBe(plan.window.endTime)
@@ -353,7 +354,7 @@ describe("shared widget data parity with the signed-in board", () => {
 
 		expect(shared.captured.rawSql).toEqual(expected.captured.rawSql)
 		expect(shared.captured.rawSql).toHaveLength(1)
-		const issued = shared.captured.rawSql[0].sql
+		const issued = at(shared.captured.rawSql, 0).sql
 		expect(issued).toContain("'checkout'")
 		expect(issued).not.toContain("$service")
 		// 12h under the rawSql policy is a 30-minute `$__interval_s`, not the old
@@ -389,8 +390,12 @@ describe("shared widget data parity with the signed-in board", () => {
 		// share serving the raw rows made a "Traffic" stat read 24.4M where the
 		// board read 5.6K.
 		expect(outcome.data).toEqual({ data: coerceServiceOverviewRows([SERVICE_OVERVIEW_ROW], 43_200) })
-		const [row] = (outcome.data as { data: ReadonlyArray<{ throughput: number; hasSampling: boolean }> })
-			.data
+		const overviewRows = Schema.decodeUnknownSync(
+			Schema.Struct({
+				data: Schema.Array(Schema.Struct({ throughput: Schema.Number, hasSampling: Schema.Boolean })),
+			}),
+		)(outcome.data)
+		const row = at(overviewRows.data, 0)
 		expect(row.throughput).toBe(10_000) // 432M estimated spans / 43 200 s
 		expect(row.hasSampling).toBe(true)
 
@@ -415,7 +420,7 @@ describe("shared widget data parity with the signed-in board", () => {
 		)
 
 		expect(outcome.narrowedToSeconds).toBe(MAX_LIST_RANGE_SECONDS)
-		const executed = shared.captured.execute[0]
+		const executed = at(shared.captured.execute, 0)
 		expect(executed.endTime).toBe(wide.endTime)
 		expect((Date.parse(`${executed.endTime}Z`) - Date.parse(`${executed.startTime}Z`)) / 1000).toBe(
 			MAX_LIST_RANGE_SECONDS,

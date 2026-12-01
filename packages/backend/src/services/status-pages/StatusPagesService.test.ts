@@ -1094,7 +1094,8 @@ describe("StatusPagesService", () => {
 			const testDb = createTestDb(trackedDbs)
 			return Effect.gen(function* () {
 				const { page, api, web, docs, config } = yield* seeded(testDb)
-				assert.match(config.version ?? "", /^[0-9a-z]+$/u)
+				assert.isDefined(config.version)
+				assert.match(config.version, /^[0-9a-z]+$/u)
 				assert.deepStrictEqual(config, {
 					version: config.version,
 					name: page.name,

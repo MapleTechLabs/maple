@@ -1,3 +1,4 @@
+import { at, entry } from "../../testing/indexed"
 import { DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -62,12 +63,12 @@ describe("servicesOf", () => {
 	})
 
 	it("cuts a runaway service name", () => {
-		const [service] = servicesOf(
+		const { top } = servicesOf(
 			[serviceRow({ serviceName: Str.repeat(300)("x") })],
 			{ distinctRecent: 1, distinctPrior: 1 },
 			AT_MS,
-		).top
-		expect(service.name).toHaveLength(80)
+		)
+		expect(at(top, 0).name).toHaveLength(80)
 	})
 })
 
@@ -90,7 +91,7 @@ describe("resourceAttributesOf", () => {
 				{ value: "staging", share: 0.15 },
 			],
 		})
-		expect(byKey["telemetry.sdk.language"].notSetShare).toBe(0)
+		expect(entry(byKey, "telemetry.sdk.language").notSetShare).toBe(0)
 		// Never set anywhere: all of it is "not set", not a guessed default.
 		expect(byKey["telemetry.sdk.version"]).toEqual({
 			key: "telemetry.sdk.version",

@@ -84,7 +84,8 @@ describe("transitionRow", () => {
 			yield* move("investigating", "failed")
 			const conflict = yield* Effect.flip(move("investigating", "diagnosed"))
 
-			assert.strictEqual(conflict._tag, "@maple/backend/TransitionConflictError")
+			if (conflict._tag !== "@maple/backend/TransitionConflictError")
+				return assert.fail(`expected a transition conflict, got ${conflict._tag}`)
 			assert.deepStrictEqual(conflict.expected, ["investigating"])
 			assert.strictEqual(conflict.target, "diagnosed")
 			assert.strictEqual(yield* statusNow, "failed")
