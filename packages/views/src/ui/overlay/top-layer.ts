@@ -29,6 +29,12 @@ export const openOrder = (): ReadonlyArray<Element> => Arr.filter(opened, (eleme
 
 const isShown = (element: HTMLElement): boolean => element.matches(":popover-open")
 
+/** An element the popover API can show (not on the server, where nothing is drawn). */
+const canPopover = (element: Element): element is HTMLElement =>
+	typeof HTMLElement !== "undefined" &&
+	element instanceof HTMLElement &&
+	typeof element.showPopover === "function"
+
 /** Hide and show again: a popover shown last is drawn last, above the rest of the top layer. */
 const reshow = (region: HTMLElement): void => {
 	if (!region.isConnected) return
@@ -66,7 +72,7 @@ const LIFTED_STYLE: ReadonlyArray<readonly [string, string]> = [
 const showInTopLayer = (root: Element, afterShow: () => void): Effect.Effect<void, never, Scope.Scope> =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
-			if (!(root instanceof HTMLElement) || typeof root.showPopover !== "function") return undefined
+			if (!canPopover(root)) return undefined
 			const style = root.getAttribute("style")
 			root.setAttribute("popover", "manual")
 			Arr.forEach(LIFTED_STYLE, ([name, value]) => root.style.setProperty(name, value))
@@ -108,7 +114,7 @@ export const liftToTopLayer = (root: Element): Effect.Effect<void, never, Scope.
  * overlays were portals at the end of `<body>`.
  */
 export const pinAboveOverlays = (region: Element): Effect.Effect<void, never, Scope.Scope> =>
-	region instanceof HTMLElement
+	canPopover(region)
 		? Effect.andThen(
 				Effect.acquireRelease(
 					Effect.sync(() => {
