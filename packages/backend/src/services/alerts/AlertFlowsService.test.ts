@@ -5,11 +5,12 @@ import {
 	AlertFlowPatchRequest,
 	AlertFlowUpsertRequest,
 	AlertFlowRunId,
+	type AlertFlowId,
 	type AlertDestinationId,
 	type AlertRuleId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertFlowRuns, AlertFlowVersions } from "@maple/db/tables"
+import { AlertFlowRuns, AlertFlowVersions, AlertRuleStates } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertFlowsService } from "./AlertFlowsService"
@@ -61,6 +62,80 @@ const setup = Effect.gen(function* () {
 	const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
 	return { rule, destination, flows: yield* AlertFlowsService }
 })
+
+const insertRun = (flowId: AlertFlowId, ruleId: AlertRuleId, id: string) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(AlertFlowRuns).values({
+					id: Schema.decodeSync(AlertFlowRunId)(id),
+					orgId,
+					flowId,
+					version: 1,
+					mode: "live",
+					groupKey: "__total__",
+					triggerRuleId: ruleId,
+					triggerNodeId: "errors",
+					status: "running",
+					tokensJson: {
+						tokens: [{ nodeId: "confirm", enteredAtMs: 0, wakeAtMs: 180_000 }],
+						visited: ["errors"],
+					},
+					contextJson: {},
+					incidentId: null,
+					investigationId: null,
+					nextWakeAt: 180_000,
+					claimedAt: null,
+					attempt: 0,
+					acted: false,
+					startedAt: 0,
+					endedAt: null,
+					updatedAt: 0,
+				}),
+			),
+		)
+		return Schema.decodeSync(AlertFlowRunId)(id)
+	})
+
+const signalSinceOf = (ruleId: AlertRuleId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const rows = yield* database.execute((db) =>
+			db.run(
+				PG.from(AlertRuleStates)
+					.select("signalSince")
+					.where(($) => [$.ruleId.eq(ruleId)]),
+			),
+		)
+		return Arr.map(rows, (row) => row.signalSince)
+	})
+
+const openEpisode = (ruleId: AlertRuleId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(AlertRuleStates).values({
+					orgId,
+					ruleId,
+					groupKey: "__total__",
+					consecutiveBreaches: 3,
+					consecutiveHealthy: 0,
+					historyJson: null,
+					lastStatus: "breached",
+					lastValue: 10,
+					lastSampleCount: 200,
+					lastEvaluatedAt: 0,
+					lastError: null,
+					lastErrorKind: null,
+					signalSince: 60_000,
+					signalSeverity: "critical",
+					updatedAt: 0,
+				}),
+			),
+		)
+	})
 
 describe("AlertFlowsService", () => {
 	it.effect("creates a flow with its rules, a sentence summary and version 1", () =>
@@ -281,6 +356,91 @@ describe("AlertFlowsService", () => {
 				),
 			)
 			assert.strictEqual(reenabled._tag, "@maple/http/errors/AlertFlowInvalidError")
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("cancelling a run stops it where it is and fences out a tick holding it", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			const runId = yield* insertRun(flow.id, rule.id, "0199b000-0000-7000-8000-000000000002")
+			const cancelled = yield* flows.cancelRun(orgId, adminGrants, runId)
+			assert.strictEqual(cancelled.status, "cancelled")
+			const database = yield* Database
+			const [row] = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("attempt", "nextWakeAt")
+						.where(($) => [$.id.eq(runId)]),
+				),
+			)
+			assert.deepStrictEqual(row, { attempt: 1, nextWakeAt: null })
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("deleting a flow wakes its runs, removes its versions, and releases its rules", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			const runId = yield* insertRun(flow.id, rule.id, "0199b000-0000-7000-8000-000000000003")
+			yield* openEpisode(rule.id)
+			yield* flows.delete(orgId, adminGrants, flow.id)
+			const database = yield* Database
+			const [run] = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("attempt", "status")
+						.where(($) => [$.id.eq(runId)]),
+				),
+			)
+			// The runner stops it: it resolves what the run opened, then cancels it.
+			assert.deepStrictEqual(run, { attempt: 1, status: "running" })
+			const versions = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowVersions)
+						.select("version")
+						.where(($) => [$.flowId.eq(flow.id)]),
+				),
+			)
+			assert.deepStrictEqual(versions, [])
+			assert.deepStrictEqual(yield* signalSinceOf(rule.id), [null])
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("a rule another enabled flow still reads keeps its episode when one flow lets go", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const first = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "First", graph: graphFor(rule.id, destination.id) }),
+			)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Second", graph: graphFor(rule.id, destination.id) }),
+			)
+			yield* openEpisode(rule.id)
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				first.id,
+				new AlertFlowPatchRequest({ enabled: false }),
+			)
+			assert.deepStrictEqual(yield* signalSinceOf(rule.id), [60_000])
 		}).pipe(Effect.provide(layer())),
 	)
 
