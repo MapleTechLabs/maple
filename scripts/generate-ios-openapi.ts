@@ -544,9 +544,9 @@ function flattenedConstraintAllOf(schema: JsonObject): JsonObject | undefined {
  * generator turns into a one-case enum wrapper around a one-case enum.
  */
 function singleBranchUnion(schema: JsonObject): JsonObject | undefined {
-	const branches = asObjectArray(schema.anyOf)
-	if (branches === undefined || branches.length !== 1) return undefined
-	return mergeAnnotations(schema, branches[0])
+	const [only, ...others] = asObjectArray(schema.anyOf) ?? []
+	if (only === undefined || others.length > 0) return undefined
+	return mergeAnnotations(schema, only)
 }
 
 /** Fold a wrapper's sibling annotations (title, description) onto its inner schema. */

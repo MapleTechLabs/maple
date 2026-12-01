@@ -1,5 +1,5 @@
 {
-	"include": ["src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts", "bench/**/*.ts"],
+	"include": ["src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,

@@ -172,7 +172,7 @@ export const SourceMapsProvider = () =>
 						sendable,
 						(map) =>
 							api.upload(
-								`/v2/source_maps?${new URLSearchParams(uploadParams(news, map)).toString()}`,
+								`/v2/source_maps?${new URLSearchParams([...uploadParams(news, map)]).toString()}`,
 								uploadBody(news, map),
 								"application/json",
 							),

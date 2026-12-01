@@ -1,12 +1,10 @@
 import * as Retry from "@distilled.cloud/aws/Retry"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { AwsAccountId, type AwsModule, AwsRegion, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
@@ -48,11 +46,6 @@ const makeWorld = () => {
 	const testDb = createTestDb(trackedDbs)
 	const sts = makeFakeAws()
 	const aws = makeFakeAwsSecurity(sts.client)
-	const rolledOut = new Set<OrgId>([orgId])
-	const flagsOf = (org: OrgId) => ({
-		...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-		cloudSecurity: rolledOut.has(org),
-	})
 	const audit: Array<{ readonly orgId: OrgId; readonly event: AuditTrailEvent }> = []
 	const layer = Layer.mergeAll(
 		Layer.effect(AwsSecurityFindingsService, AwsSecurityFindingsService.make),
@@ -70,18 +63,12 @@ const makeWorld = () => {
 				providerStats: () => Effect.die("unused"),
 			}),
 		),
-		Layer.provide(
-			Layer.succeed(OrganizationFeatureFlagsService, {
-				flags: (org) => Effect.sync(() => flagsOf(org)),
-				known: (org) => Effect.sync(() => Option.some(flagsOf(org))),
-			}),
-		),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, aws.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 	)
-	return { testDb, sts, aws, rolledOut, audit, layer }
+	return { testDb, sts, aws, audit, layer }
 }
 
 type World = ReturnType<typeof makeWorld>
@@ -419,7 +406,7 @@ describe("AwsSecurityFindingsService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
-	it.effect("reads no findings outside the rollout or without the security grant", () => {
+	it.effect("reads no findings without the security grant", () => {
 		const world = makeWorld()
 		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
 		return Effect.gen(function* () {
@@ -437,19 +424,17 @@ describe("AwsSecurityFindingsService", () => {
 					"UPDATE aws_connections SET granted_modules = '[\"security\"]'::jsonb",
 				),
 			)
-			world.rolledOut.clear()
-			// Outside the rollout only the audit log is read, which the security policy also allows.
+			// The security policy also allows CloudTrail, so the audit log is read alongside the findings.
 			assert.strictEqual((yield* poll).connections, 1)
-			assert.isFalse(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
+			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
 			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "cloudtrail"))
 		}).pipe(Effect.provide(world.layer))
 	})
-	it.effect("reads only CloudTrail for the audit module, outside the findings rollout too", () => {
+	it.effect("reads only CloudTrail for the audit module", () => {
 		const world = makeWorld()
 		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
 		return Effect.gen(function* () {
 			yield* connect(world, ["audit"], ["audit"])
-			world.rolledOut.clear()
 			assert.strictEqual((yield* poll).connections, 1)
 			assert.deepStrictEqual(Arr.dedupe(Arr.map(world.aws.requests, (request) => request.service)), [
 				"account",
@@ -772,7 +757,6 @@ describe("AwsSecurityFindingsService", () => {
 	it.effect("writes each org's findings only under that org and its own account", () => {
 		const world = makeWorld()
 		const otherOrg = Schema.decodeSync(OrgId)("org_other")
-		world.rolledOut.add(otherOrg)
 		world.aws.regions["us-east-1"] = {
 			guardduty: [
 				sshBruteForce({ id: "gd-a" }),

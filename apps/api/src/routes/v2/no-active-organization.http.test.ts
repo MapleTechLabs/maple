@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { createSign, generateKeyPairSync } from "node:crypto"
 import { ConfigProvider, Context, Layer } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -90,13 +90,16 @@ const makeHarness = () => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const get = async (token: string) => {
 		const response = await handler(
 			new Request("http://maple.test/v2/agent_feedback", {
 				headers: { authorization: `Bearer ${token}` },
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}
@@ -114,11 +117,13 @@ describe("v2 session without an active organization", () => {
 			try {
 				const response = await harness.get(sessionWithoutOrganization({ pending }))
 				expect(response.status).toBe(403)
-				expect(response.body.error).toMatchObject({
-					_tag: "@maple/http/v2/NoActiveOrganizationError",
-					type: "permission_error",
-					code: "no_active_organization",
-					recovery: "none",
+				expect(response.body).toMatchObject({
+					error: {
+						_tag: "@maple/http/v2/NoActiveOrganizationError",
+						type: "permission_error",
+						code: "no_active_organization",
+						recovery: "none",
+					},
 				})
 			} finally {
 				await harness.dispose()
@@ -133,11 +138,13 @@ describe("v2 session without an active organization", () => {
 				sessionWithoutOrganization({ privateKey: strangerKeys.privateKey }),
 			)
 			expect(response.status).toBe(401)
-			expect(response.body.error).toMatchObject({
-				_tag: "@maple/http/errors/UnauthorizedError",
-				code: "invalid_credentials",
-				message: "Invalid or missing credentials.",
-				recovery: "reauthenticate",
+			expect(response.body).toMatchObject({
+				error: {
+					_tag: "@maple/http/errors/UnauthorizedError",
+					code: "invalid_credentials",
+					message: "Invalid or missing credentials.",
+					recovery: "reauthenticate",
+				},
 			})
 		} finally {
 			await harness.dispose()

@@ -93,7 +93,7 @@ const rng = (): number => {
 }
 const randInt = (min: number, max: number): number => min + Math.floor(rng() * (max - min + 1))
 const randIn = (r: Range): number => randInt(r.min, r.max)
-const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)]
+const pick = <T>(xs: Arr.NonEmptyReadonlyArray<T>): T => xs[Math.floor(rng() * xs.length)] ?? xs[0]
 const chance = (p: number): boolean => rng() < p
 
 const parseRange = (raw: string, label: string): Range => {
@@ -129,7 +129,7 @@ const attr = (key: string, value: string | number): Record<string, unknown> =>
 		? { key, value: { intValue: String(value) } }
 		: { key, value: { stringValue: value } }
 
-const ROUTES: ReadonlyArray<{ method: string; route: string }> = [
+const ROUTES: Arr.NonEmptyReadonlyArray<{ method: string; route: string }> = [
 	{ method: "GET", route: "/api/checkout" },
 	{ method: "POST", route: "/api/orders" },
 	{ method: "GET", route: "/api/products" },
@@ -137,10 +137,19 @@ const ROUTES: ReadonlyArray<{ method: string; route: string }> = [
 	{ method: "GET", route: "/api/cart" },
 	{ method: "GET", route: "/api/users/{id}" },
 ]
-const DB_CALLS = ["SELECT orders", "INSERT payments", "UPDATE inventory", "SELECT users"]
-const CLIENT_CALLS = ["GET payments-gateway", "POST email-service", "GET pricing-service"]
-const CACHE_CALLS = ["redis GET session", "redis SET cart"]
-const EXCEPTIONS: ReadonlyArray<{ type: string; message: string }> = [
+const DB_CALLS: Arr.NonEmptyReadonlyArray<string> = [
+	"SELECT orders",
+	"INSERT payments",
+	"UPDATE inventory",
+	"SELECT users",
+]
+const CLIENT_CALLS: Arr.NonEmptyReadonlyArray<string> = [
+	"GET payments-gateway",
+	"POST email-service",
+	"GET pricing-service",
+]
+const CACHE_CALLS: Arr.NonEmptyReadonlyArray<string> = ["redis GET session", "redis SET cart"]
+const EXCEPTIONS: Arr.NonEmptyReadonlyArray<{ type: string; message: string }> = [
 	{ type: "TimeoutError", message: "upstream timed out after 5000ms" },
 	{ type: "ConnectionResetError", message: "connection reset by peer" },
 	{ type: "ValidationError", message: "missing required field: amount" },

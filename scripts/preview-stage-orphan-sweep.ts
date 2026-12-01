@@ -189,10 +189,10 @@ const listNeonBranches = async (
 	// PR number → branch id, for the delete after destroy.
 	const branchIdByPr = new Map<string, string>()
 	for (const branch of branches ?? []) {
-		const match = NEON_BRANCH_PATTERN.exec(branch.name ?? "")
-		if (!match || !branch.id) continue
-		branchIdByPr.set(match[1], branch.id)
-		addCandidate(candidates, match[1], `neon:${branch.name}`)
+		const prNumber = NEON_BRANCH_PATTERN.exec(branch.name ?? "")?.[1]
+		if (prNumber === undefined || !branch.id) continue
+		branchIdByPr.set(prNumber, branch.id)
+		addCandidate(candidates, prNumber, `neon:${branch.name}`)
 	}
 	console.log(`Found ${branches?.length ?? 0} Neon branch(es), ${branchIdByPr.size} pr-*`)
 	return branchIdByPr

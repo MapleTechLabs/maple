@@ -9,14 +9,6 @@ import { runtimesBody } from "./view-runtimes"
 
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	model.tab === "exposure"
-		? securityLayout(
-				h,
-				{ hasCloud: inputs.context.hasCloudSecurity === true, source: "exposure" },
-				exposureBody(h, model, inputs.context.timeZone),
-			)
-		: securityLayout(
-				h,
-				{ hasCloud: inputs.context.hasCloudSecurity === true, source: "runtimes" },
-				runtimesBody(h, model, inputs.context.timeZone),
-			),
+		? securityLayout(h, { source: "exposure" }, exposureBody(h, model, inputs.context.timeZone))
+		: securityLayout(h, { source: "runtimes" }, runtimesBody(h, model, inputs.context.timeZone)),
 )

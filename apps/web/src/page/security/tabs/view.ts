@@ -17,12 +17,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const gate = pageGateOf(model)
 	const aiGate =
 		inputs.context.aiCardGate === undefined ? undefined : { aiCardGate: inputs.context.aiCardGate }
-	if (gate !== null)
-		return securityLayout(
-			h,
-			{ hasCloud: inputs.context.hasCloudSecurity === true, source: "code", codeTab: model.tab },
-			[gateState(h, gate)],
-		)
+	if (gate !== null) return securityLayout(h, { source: "code", codeTab: model.tab }, [gateState(h, gate)])
 	const overlay: ReadonlyArray<Html> = [
 		h.submodel({
 			slotId: "security-add-target-form",
@@ -44,7 +39,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			return securityLayout(
 				h,
 				{
-					hasCloud: inputs.context.hasCloudSecurity === true,
 					source: "code",
 					...aiGate,
 					codeTab: "overview",
@@ -57,7 +51,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			return securityLayout(
 				h,
 				{
-					hasCloud: inputs.context.hasCloudSecurity === true,
 					source: "code",
 					...aiGate,
 					codeTab: "findings",
@@ -70,7 +63,6 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			return securityLayout(
 				h,
 				{
-					hasCloud: inputs.context.hasCloudSecurity === true,
 					source: "code",
 					...aiGate,
 					codeTab: "runs",

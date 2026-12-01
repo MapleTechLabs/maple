@@ -112,12 +112,14 @@ const seedPublishedGeneration = async (
 			},
 		],
 	}
-	await promoteGeneration(archiveDir, signal, rangeDate, generationId, manifest, building)
+	await Effect.runPromise(
+		promoteGeneration(archiveDir, signal, rangeDate, generationId, manifest, building),
+	)
 	const manifestSha256 = createHash("sha256")
 		.update(JSON.stringify({ ...manifest, createdAt: opts.createdAt }))
 		.digest("hex")
 	if (opts.selectActive) {
-		await selectActiveGeneration(archiveDir, signal, rangeDate, generationId, null)
+		await Effect.runPromise(selectActiveGeneration(archiveDir, signal, rangeDate, generationId, null))
 	}
 	return { generationId, manifestSha256 }
 }
