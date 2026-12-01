@@ -54,9 +54,9 @@ export interface PrivacyOptions {
 	/**
 	 * Explicit cookie `Domain=` (without the leading dot), e.g. `"example.com"`.
 	 * Defaults to the broadest domain the browser accepts, discovered by probing.
-	 * `""` forces a host-only cookie.
+	 * `""` forces a host-only cookie. Undefined, as a resolved config passes it, takes the default.
 	 */
-	readonly cookieDomain?: string
+	readonly cookieDomain?: string | undefined
 	/** Send `identify()`'s email through to the warehouse. Default true. */
 	readonly captureUserEmail?: boolean
 	/** Treat `navigator.doNotTrack` like GPC. Default false. */
@@ -65,9 +65,9 @@ export interface PrivacyOptions {
 	 * Rewrite every URL before it leaves the page (session entry/exit URLs,
 	 * event rows, network events, replay meta events, span attributes). Runs
 	 * after the built-in redaction of credential-shaped query and fragment
-	 * parameters (`token`, `code`, `access_token`, …).
+	 * parameters (`token`, `code`, `access_token`, …). Undefined rewrites nothing.
 	 */
-	readonly sanitizeUrl?: (url: string) => string
+	readonly sanitizeUrl?: ((url: string) => string) | undefined
 }
 
 type ConsentListener = (allowed: boolean) => void

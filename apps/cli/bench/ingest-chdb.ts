@@ -256,7 +256,11 @@ const main = () => {
 	let db: Chdb | undefined
 	try {
 		const openStarted = performance.now()
-		db = Chdb.open({ dataDir, schemaSql: LOCAL_SCHEMA_SQL, configFile })
+		db = Chdb.open({
+			dataDir,
+			schemaSql: LOCAL_SCHEMA_SQL,
+			...(configFile === undefined ? undefined : { configFile }),
+		})
 		writeChdbReport(env, db, dataDir, Math.round(performance.now() - openStarted))
 	} finally {
 		db?.close()
