@@ -214,6 +214,9 @@ describe("command palette", () => {
 		expect(titles(["/security"])).not.toContain("Status pages")
 		expect(titles(["/status-pages"])).not.toContain("Security")
 		expect(titles([])).toContain("Cloud cost")
+		// Alert flows sit behind their rollout flag too.
+		expect(titles([])).not.toContain("Alert flows")
+		expect(titles(["/alerts/flows"])).toContain("Alert flows")
 	})
 
 	// "Status pages" is the one title with a word starting "pages". Hidden, it must not be what

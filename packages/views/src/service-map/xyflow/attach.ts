@@ -2,7 +2,7 @@ import * as XYSystem from "@xyflow/system"
 import { Effect, Option, Queue, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { Mount } from "foldkit"
 import { Message } from "./canvas"
-import { type DroppedConnection, droppedConnection, FLOW_ID, nodeLookupOf, toFlowPoint } from "./connect"
+import { type DroppedConnection, droppedConnection, FLOW_ID, nodeLookupOf } from "./connect"
 import type { HandleBounds, MeasuredNode, Viewport, XY } from "./geometry"
 
 /** The renderer carries the Model's camera here so d3-zoom can be synced before a gesture. */
@@ -446,7 +446,8 @@ const attachConnect = (
 						connection: {
 							...from,
 							from: { x: state.from.x, y: state.from.y },
-							to: toFlowPoint(state.to, viewportNow()),
+							// XYHandle hands both ends in flow space already.
+							to: { x: state.to.x, y: state.to.y },
 						},
 					}),
 				)

@@ -131,7 +131,13 @@ const runStep = (h: H, model: Model, node: AlertFlowNode): ReadonlyArray<Html> =
 	return [
 		keyValueList(h, {}, [
 			keyValue(h, { label: "Outcome" }, [OUTCOME_LABEL[step.outcome]]),
-			keyValue(h, { label: "Took" }, [step.port === null ? "still waiting" : portLabel(step.port)]),
+			keyValue(h, { label: "Took" }, [
+				step.port !== null
+					? portLabel(step.port)
+					: step.ended_at === null
+						? "still waiting"
+						: "no output",
+			]),
 			keyValue(h, { label: "Time" }, [stepDuration(step.started_at, step.ended_at)]),
 			...(step.detail === null ? [] : [keyValue(h, { label: "Detail" }, [step.detail])]),
 		]),

@@ -42,6 +42,12 @@ import {
 
 type H = HtmlBuilder<Message>
 
+/** The first `path_N` no path uses: a removed path's id is never handed out twice. */
+const nextPathId = (paths: ReadonlyArray<{ readonly id: string }>): string => {
+	const taken = new Set(Arr.map(paths, (path) => path.id))
+	const free = Arr.findFirst(Arr.range(1, paths.length + 1), (n) => !taken.has(`path_${n}`))
+	return `path_${Option.getOrElse(free, () => paths.length + 1)}`
+}
 const nonEmpty = <A>(xs: ReadonlyArray<A>): Option.Option<Arr.NonEmptyReadonlyArray<A>> =>
 	Arr.isReadonlyArrayNonEmpty(xs) ? Option.some(xs) : Option.none()
 const setAt = <A>(xs: Arr.NonEmptyReadonlyArray<A>, index: number, value: A): Arr.NonEmptyReadonlyArray<A> =>
@@ -714,7 +720,7 @@ const branchFields = (h: H, model: Model, node: AlertFlowNodeOf<"branch">): Read
 									edit({
 										...node,
 										paths: Arr.append(node.paths, {
-											id: `path_${node.paths.length + 1}`,
+											id: nextPathId(node.paths),
 											when: [NEW_CONDITION],
 										}),
 									}),
