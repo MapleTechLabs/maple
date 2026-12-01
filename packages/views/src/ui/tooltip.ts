@@ -16,6 +16,7 @@ import { anchoredPopup } from "./overlay/anchored"
 import { fitPositionerToPopup } from "./overlay/auto-resize"
 import {
 	containTriggerEscape,
+	documentEscapes,
 	initPopup,
 	makeTransition,
 	PopupState,
@@ -168,7 +169,7 @@ export const MountTooltip = Mount.defineStream("MountTooltip", {
 		align: Align,
 		sideOffset: Schema.Number,
 	},
-	messages: [Message.CompletedMountTooltip, Message.ChangedPlacement],
+	messages: [Message.CompletedMountTooltip, Message.ChangedPlacement, Message.PressedEscape],
 	execute: ({ element, id, triggerId: anchorId, side, align, sideOffset }) =>
 		anchoredPopup(element, {
 			positionerSelector: "[data-slot=tooltip-positioner]",
@@ -194,6 +195,7 @@ export const MountTooltip = Mount.defineStream("MountTooltip", {
 					: Message.CompletedMountTooltip(),
 			),
 			Stream.merge(containTriggerEscape(anchorId)),
+			Stream.merge(Stream.map(documentEscapes(element.ownerDocument), () => Message.PressedEscape())),
 		),
 })
 

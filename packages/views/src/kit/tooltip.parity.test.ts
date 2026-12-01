@@ -215,6 +215,21 @@ describe("tooltip scene", () => {
 			}),
 		))
 
+	it("Escape anywhere closes a tooltip the pointer opened, as Base UI dismisses from the document", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({ id: ID })
+				s.fire(trigger, "pointerenter")
+					.resolve(WaitTooltipOpenDelay, TooltipMessage.ElapsedOpenDelay({ generation: 1 }))
+					.expectMount(mount(true))
+					.mounted(MountTooltip, { _tag: "Entered" })
+					.mounted(MountTooltip, { _tag: "PressedEscape" })
+					.expectMount(mount(false))
+					.expect(positioner)
+					.toHaveAttribute("data-closed", "")
+			}),
+		))
+
 	it("keyboard focus opens it at once; a press's focus does not", () =>
 		expectSteps(
 			Effect.gen(function* () {

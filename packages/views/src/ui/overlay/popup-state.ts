@@ -1,5 +1,5 @@
 import * as Animation from "@foldkit/ui/animation"
-import { Effect, Option, Schema, Stream } from "effect"
+import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { Command, Dom, Update } from "foldkit"
 import { Align, Side } from "./position"
 
@@ -38,6 +38,24 @@ export const containTriggerEscape = (triggerElementId: string): Stream.Stream<ne
 				return { trigger, onKeyDown }
 			}),
 			({ trigger, onKeyDown }) => Effect.sync(() => trigger?.removeEventListener("keydown", onKeyDown)),
+		).pipe(Effect.andThen(Effect.never)),
+	)
+
+/**
+ * Escape anywhere in `document`, for a hover popup's life: Base UI dismisses a tooltip from the
+ * document, so one the pointer opened closes too, not only one whose trigger holds focus.
+ */
+export const documentEscapes = (document: Document): Stream.Stream<void> =>
+	Stream.callback<void>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const onKeyDown = (event: KeyboardEvent) => {
+					if (event.key === "Escape") Queue.offerUnsafe(queue, undefined)
+				}
+				document.addEventListener("keydown", onKeyDown)
+				return onKeyDown
+			}),
+			(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown)),
 		).pipe(Effect.andThen(Effect.never)),
 	)
 
