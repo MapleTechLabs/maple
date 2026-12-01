@@ -777,6 +777,10 @@ describe("scopes", () => {
 			family: "alerts",
 			access: "read",
 		})
+		expect(requiredScopeForRoute("POST", "/v2/alerts/flows/backtest")).toEqual({
+			family: "alerts",
+			access: "read",
+		})
 		expect(requiredScopeForRoute("POST", "/v2/alerts/flows")).toEqual({
 			family: "alerts",
 			access: "write",

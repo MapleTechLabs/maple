@@ -111,6 +111,7 @@ const READ_ONLY_POST_PATHS = new Set([
 	"/v2/alerts/rules/preview",
 	// Checks a graph without saving it.
 	"/v2/alerts/flows/validate",
+	"/v2/alerts/flows/backtest",
 	"/v2/status_pages/preview",
 	"/v2/ingest_rules/preview",
 	"/v2/services/health",
