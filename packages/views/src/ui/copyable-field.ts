@@ -19,7 +19,7 @@ export const maskKey = (key: string): string =>
 		: `${Str.slice(0, 14)(key)}${Str.repeat(key.length - 18)("•")}${Str.slice(-4)(key)}`
 
 /** `render={<InputGroupButton />}`: the xs input-group size classes join CopyButton's own. */
-const INPUT_GROUP_COPY_CLASS = "px-[calc(--spacing(2)-1px)] [&_svg:not([class*='size-'])]:size-3"
+export const INPUT_GROUP_COPY_CLASS = "px-[calc(--spacing(2)-1px)] [&_svg:not([class*='size-'])]:size-3"
 
 export type CopyableFieldOptions<M> = Readonly<{
 	/** The input's id (Base UI's `useId`). */

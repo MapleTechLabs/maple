@@ -97,7 +97,7 @@ export type ToggleGroupViewConfig<ParentMessage> = Readonly<{
 	className?: string
 }>
 
-const arrowTarget = (key: string, index: number, count: number): Option.Option<number> => {
+export const arrowTarget = (key: string, index: number, count: number): Option.Option<number> => {
 	if (key === "ArrowRight" || key === "ArrowDown") return Option.some((index + 1) % count)
 	if (key === "ArrowLeft" || key === "ArrowUp") return Option.some((index - 1 + count) % count)
 	if (key === "Home") return Option.some(0)
