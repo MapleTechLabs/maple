@@ -235,11 +235,17 @@ export type TabsParts = Parameters<NonNullable<Parameters<typeof Tabs>[1]["view"
 export const TabsMarkup = <M>(h: Html.H<M>, tabs: TabsParts, props: TabsProps, look: TabsLook<M>) => {
 	const variant = look.variant ?? "default"
 	const content = look.panel(props.selected)
-	const hasPanel =
-		look.hasPanel ??
-		((value: string) =>
-			value === props.selected ? content !== undefined : look.panel(value) !== undefined)
-	const panelValues = Arr.filter(props.values, hasPanel)
+	const hasPanel = (value: string) =>
+		look.hasPanel?.(value) ??
+		(value === props.selected ? content !== undefined : look.panel(value) !== undefined)
+	const selectedHasPanel = Arr.contains(props.values, props.selected) && hasPanel(props.selected)
+	/** The panel's `data-index` counts only the panels before it, so no later panel is built. */
+	const panelIndex = selectedHasPanel
+		? Arr.filter(
+				Arr.takeWhile(props.values, (value) => value !== props.selected),
+				hasPanel,
+			).length
+		: -1
 	const list = tabs
 		.list(h.div)
 		.attrs({
@@ -257,7 +263,7 @@ export const TabsMarkup = <M>(h: Html.H<M>, tabs: TabsParts, props: TabsProps, l
 				const label = look.labels[index] ?? value
 				const reason = value === props.selected ? undefined : look.lockedReason?.(value)
 				const tab = tabs
-					.tab(h.button, index, Arr.contains(panelValues, value), reason !== undefined)
+					.tab(h.button, index, value === props.selected && selectedHasPanel, reason !== undefined)
 					.attrs({ class: cn(tabsTabStyles, look.tabClassName), "data-slot": "tabs-tab" })
 					.children(look.tabContent === undefined ? [label] : look.tabContent(value, label))
 				return reason === undefined ? tab : tab.attrs(tooltipTrigger(reason))
@@ -276,7 +282,7 @@ export const TabsMarkup = <M>(h: Html.H<M>, tabs: TabsParts, props: TabsProps, l
 			look.wrapList === undefined ? list : look.wrapList(list),
 			content !== undefined &&
 				tabs
-					.panel(h.div, indexOf(panelValues, props.selected))
+					.panel(h.div, panelIndex)
 					.attrs({
 						class: cn(
 							tabsPanelStyles,
