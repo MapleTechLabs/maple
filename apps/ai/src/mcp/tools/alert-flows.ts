@@ -8,7 +8,7 @@ import {
 	AlertFlowUpsertRequest,
 	type AlertRuleDocument,
 } from "@maple/domain/http"
-import { V2AlertFlowGraph } from "@maple/domain/http/v2"
+import { encodePublicId, PublicIdPrefixes, V2AlertFlowGraph } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Option, Result, Schema } from "effect"
 import {
 	ALERT_FLOW_EXAMPLE,
@@ -526,12 +526,23 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 					? []
 					: [
 							doc.table(
-								["Run", "Status", "Mode", "Group", "Trigger", "Steps", "Incident", "Started"],
+								[
+									"Run",
+									"Status",
+									"Mode",
+									"Group",
+									"Rule",
+									"Trigger",
+									"Steps",
+									"Incident",
+									"Started",
+								],
 								Arr.map(output.runs, (run) => [
 									run.publicId,
 									run.status,
 									run.mode,
 									run.groupKey,
+									encodePublicId(PublicIdPrefixes.alertRule, run.triggerRuleId),
 									run.triggerNodeId,
 									Arr.join(
 										Arr.map(
