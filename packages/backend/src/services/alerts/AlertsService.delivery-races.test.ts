@@ -271,6 +271,99 @@ describe("AlertsService delivery races", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })))
 	})
 
+	it.effect("a page whose destination credentials cannot be read for a while is still delivered", () => {
+		const testDb = createTestDb(trackedDbs)
+		let sends = 0
+		const fetchImpl = (async () => {
+			sends += 1
+			return new Response("ok", { status: 200 })
+		}) as typeof fetch
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* seedQueuedPage(testDb, "decrypt", createWebhookDestination)
+			// A deploy that cannot read the stored secret, rolled back before the next attempt.
+			const stored = yield* Effect.promise(() =>
+				queryFirstRow<{ id: string; secret_ciphertext: string }>(
+					testDb,
+					"select id, secret_ciphertext from alert_destinations limit 1",
+					[],
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"update alert_destinations set secret_ciphertext = 'garbage' where id = $1",
+					[stored?.id],
+				),
+			)
+			yield* alerts.runSchedulerTick()
+			assert.strictEqual(sends, 0)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "update alert_destinations set secret_ciphertext = $1 where id = $2", [
+					stored?.secret_ciphertext,
+					stored?.id,
+				]),
+			)
+			yield* TestClock.adjust(Duration.minutes(5))
+			yield* alerts.runSchedulerTick()
+			assert.strictEqual(sends, 1)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })))
+	})
+
+	it.effect("a page whose retry cannot be queued once is still delivered", () => {
+		const testDb = createTestDb(trackedDbs)
+		let sends = 0
+		// The provider is down for the first send only.
+		const fetchImpl = (async () => {
+			sends += 1
+			return new Response("unavailable", { status: sends === 1 ? 503 : 200 })
+		}) as typeof fetch
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* seedQueuedPage(testDb, "retry_insert", createWebhookDestination)
+			// A blip between marking the attempt failed and queueing its retry: the first insert of
+			// attempt 2 is refused.
+			yield* Effect.promise(() => executeSql(testDb, "CREATE SEQUENCE retry_refusals", []))
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION refuse_retry_once() RETURNS trigger AS $$
+					 BEGIN
+					   IF NEW.delivery_key = '${DELIVERY_KEY}' AND NEW.attempt_number = 2
+					      AND nextval('retry_refusals') = 1 THEN
+					     RAISE EXCEPTION 'retry insert refused';
+					   END IF;
+					   RETURN NEW;
+					 END $$ LANGUAGE plpgsql`,
+					[],
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE TRIGGER refuse_retry_once BEFORE INSERT ON alert_delivery_events
+					 FOR EACH ROW EXECUTE FUNCTION refuse_retry_once()`,
+					[],
+				),
+			)
+			yield* alerts.runSchedulerTick()
+			yield* TestClock.adjust(Duration.minutes(20))
+			yield* alerts.runSchedulerTick()
+			yield* TestClock.adjust(Duration.minutes(20))
+			yield* alerts.runSchedulerTick()
+			const delivered = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					"select count(*)::int as count from alert_delivery_events where delivery_key = $1 and status = 'success'",
+					[DELIVERY_KEY],
+				),
+			)
+			assert.strictEqual(delivered?.count, 1)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), { fetch: fetchImpl })))
+	})
+
 	it.effect(
 		"a page sent while a flap-suppressed incident resolves gets its all-clear, and only there",
 		() => {

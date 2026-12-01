@@ -1969,6 +1969,10 @@ struct WalLane {
     /// Makes written bytes durable. `File::sync_data` outside the WAL benchmark,
     /// which injects a device with a fixed fsync latency.
     sync: WalSync,
+    /// Non-zero: the next frame write stops after this many bytes and fails, as
+    /// a full or failing disk would.
+    #[cfg(test)]
+    torn_write_after: AtomicU64,
 }
 
 /// How a lane makes its written bytes durable.
@@ -2380,7 +2384,28 @@ impl WalLane {
             }),
             shipper: OnceLock::new(),
             sync,
+            #[cfg(test)]
+            torn_write_after: AtomicU64::new(0),
         })
+    }
+
+    /// Write one frame at the end of the active segment.
+    fn write_frame(&self, file: &File, head: &[u8], payload: &[u8]) -> std::io::Result<()> {
+        #[cfg(test)]
+        {
+            let after = self.torn_write_after.swap(0, Ordering::SeqCst);
+            if after > 0 {
+                let frame = [head, payload].concat();
+                let cut = frame
+                    .len()
+                    .min(usize::try_from(after).unwrap_or(usize::MAX));
+                (&*file).write_all(&frame[..cut])?;
+                return Err(std::io::Error::other("injected torn write"));
+            }
+        }
+        (&*file)
+            .write_all(head)
+            .and_then(|()| (&*file).write_all(payload))
     }
 
     /// Append one encoded frame and return once a sync covers it. `enforce_cap`
@@ -2418,10 +2443,22 @@ impl WalLane {
             metrics::wal_shard_full(self.shard, self.destination.as_str());
             return Err("Telemetry WAL lane is full".to_owned());
         }
-        (&*state.file)
-            .write_all(head)
-            .and_then(|()| (&*state.file).write_all(payload))
-            .map_err(|error| format!("write WAL: {error}"))?;
+        if let Err(error) = self.write_frame(&state.file, head, payload) {
+            // A partial write leaves bytes no frame accounts for. Every later frame would
+            // be addressed short of where it sits and replay would stop at the stray
+            // bytes, losing acknowledged frames, so they are cut off. If that fails too,
+            // the segment is retired: nothing more is written after them.
+            if let Err(truncate) = state.file.set_len(state.len) {
+                error!(
+                    shard = self.shard,
+                    destination = self.destination.as_str(),
+                    %truncate,
+                    "Failed to discard a partial WAL write; sealing the segment"
+                );
+                state.len = state.len.max(self.segment_max_bytes);
+            }
+            return Err(format!("write WAL: {error}"));
+        }
         let seq = state.seq;
         let start = state.len;
         let end = start + added;
@@ -10402,6 +10439,36 @@ mod tests {
         lane.append_blocking(&encoded_test_frame(64), &[], true, counting())
             .expect("the next sync succeeds");
         assert_eq!(ran.load(Ordering::SeqCst), 1);
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn a_torn_write_does_not_cost_the_frames_acknowledged_after_it() {
+        let (lane, _probe, queue_dir) = slow_sync_lane("wal-torn-write", Duration::ZERO);
+        let noop = || -> Delivery { Box::new(|_, _, _| {}) };
+        lane.append_blocking(&encoded_test_frame(64), &[], true, noop())
+            .expect("first frame");
+        // The disk fills part way through the second frame.
+        lane.torn_write_after.store(10, Ordering::SeqCst);
+        lane.append_blocking(&encoded_test_frame(64), &[], true, noop())
+            .err()
+            .expect("a torn frame is not acknowledged");
+        lane.append_blocking(&encoded_test_frame(64), &[], true, noop())
+            .expect("the disk has room again");
+        drop(lane);
+
+        // The next boot replays everything that was acknowledged.
+        let reopened = WalLane::open(
+            0,
+            ExportDestination::Tinybird,
+            &queue_dir,
+            u64::MAX,
+            u64::MAX,
+            sync_data_wal(),
+        )
+        .expect("reopen lane");
+        let replayed = replay_lane(0, &reopened).expect("replay");
+        assert_eq!(replayed.len(), 2, "both acknowledged frames come back");
         drop(std::fs::remove_dir_all(queue_dir));
     }
 
