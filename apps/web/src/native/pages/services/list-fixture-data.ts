@@ -1,11 +1,11 @@
 /** The services list's fixture data: rows, series, facets, health inputs and commits, for its tests and lab. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { HealthIncident } from "../../../page/kit/service-health"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 
 /** The fixture clock (2026-10-01 12:00 UTC) and the window a URL without its own range resolves to. */
-export const SERVICES_NOW = Date.parse("2026-10-01T12:00:00Z")
+export const SERVICES_NOW = Date.UTC(2026, 9, 1, 12)
 export const SERVICES_WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
 
 export const SHA_EXPRESS = Str.repeat(40)("b")
@@ -92,7 +92,7 @@ const BUCKETS = Arr.map(
 
 /** One series per service, zero error rate except where the row has errors. */
 export const sparklinesFor = (rows: ReadonlyArray<ServiceRow>): Sparklines =>
-	Object.fromEntries(
+	Rec.fromEntries(
 		Arr.map(rows, (row, index) => [
 			row.serviceName,
 			{
@@ -129,18 +129,18 @@ export const RICH_FACETS: ServicesFacets = {
 	],
 }
 
-export const COMMIT_SUMMARIES: Readonly<Record<string, CommitSummary>> = {
+export const COMMIT_SUMMARIES = {
 	[SHA_RETRY]: {
 		provider: "github",
 		subject: "fix: retry checkout",
-		committedAt: Date.parse("2026-09-30T19:00:00Z"),
+		committedAt: Date.UTC(2026, 8, 30, 19),
 	},
 	[SHA_EXPRESS]: {
 		provider: "github",
 		subject: "feat: express pay",
-		committedAt: Date.parse("2026-10-01T07:00:00Z"),
+		committedAt: Date.UTC(2026, 9, 1, 7),
 	},
-}
+} satisfies Readonly<Record<string, CommitSummary>>
 
 /** An open critical alert on checkout-api: it reads unhealthy. */
 export const INCIDENTS: ReadonlyArray<HealthIncident> = [

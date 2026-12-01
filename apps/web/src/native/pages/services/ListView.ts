@@ -867,50 +867,46 @@ const MobileList = (
 					Eyebrow(h, { as: "div" }, ["Errors"]),
 				),
 			)
-	return h.div
-		.class("overflow-hidden rounded-md border md:hidden")
-		.children(
-			...(services.length === 0
-				? [EmptyStateView(h, ctx)]
-				: Arr.map(groupServices(services, mode), ([namespace, envGroups]) =>
-						h.div
-							.key(`m-${namespace}`)
-							.children(
-								mode === "namespace"
-									? HStack(h, {
-											gap: "2",
-											align: "center",
-											className: stripClass("bar"),
-										}).children(
-											NamespaceLabel(h, namespace),
-											Typography(h, { size: "xs", tone: "muted" }).children(
-												serviceTally(envGroups),
+	return h.div.class("overflow-hidden rounded-md border md:hidden").children(
+		...(services.length === 0
+			? [EmptyStateView(h, ctx)]
+			: Arr.map(groupServices(services, mode), ([namespace, envGroups]) =>
+					h.div.key(`m-${namespace}`).children(
+						mode === "namespace"
+							? HStack(h, {
+									gap: "2",
+									align: "center",
+									className: stripClass("bar"),
+								}).children(
+									NamespaceLabel(h, namespace),
+									Typography(h, { size: "xs", tone: "muted" }).children(
+										serviceTally(envGroups),
+									),
+								)
+							: null,
+						...Arr.map(envGroups, ([environment, rows]) =>
+							h.div
+								.key(`m-${namespace}-${environment}`)
+								.children(
+									h.div
+										.class(
+											cn(
+												"flex items-center gap-2 border-b bg-surface-sunken px-3 py-2",
+												mode === "namespace" && "pl-6",
 											),
 										)
-									: null,
-								...Arr.map(envGroups, ([environment, rows]) =>
-									h.div
-										.key(`m-${namespace}-${environment}`)
 										.children(
-											h.div
-												.class(
-													cn(
-														"flex items-center gap-2 border-b bg-surface-sunken px-3 py-2",
-														mode === "namespace" && "pl-6",
-													),
-												)
-												.children(
-													EnvironmentBadge(h, environment),
-													Typography(h, { size: "xs", tone: "muted" }).children(
-														countLabel(rows.length, "service"),
-													),
-												),
-											...Arr.map(rows, row),
+											EnvironmentBadge(h, environment),
+											Typography(h, { size: "xs", tone: "muted" }).children(
+												countLabel(rows.length, "service"),
+											),
 										),
+									...Arr.map(rows, row),
 								),
-							),
-					)),
-		)
+						),
+					),
+				)),
+	)
 }
 
 const SKELETON_COLUMNS = [

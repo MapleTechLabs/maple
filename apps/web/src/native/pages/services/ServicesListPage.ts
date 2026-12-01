@@ -102,7 +102,7 @@ const DESCRIPTION = "Request rate, error rate and latency for every service send
 /** The colour tokens the sparklines read off the theme. */
 const THEME_TOKENS = [TONE_COLOR.crit, THROUGHPUT_COLOR]
 
-const ServicesListModel = Schema.Struct({
+export const ServicesListModel = Schema.Struct({
 	/** The URL's search as last read: a new one starts the keyboard focus over. */
 	routeHref: Schema.String,
 	/** Returns to the parked page so far: each re-resolves the window as entry does. */
@@ -116,7 +116,8 @@ const ServicesListModel = Schema.Struct({
 	hoveredSparkline: Schema.NullOr(Schema.Struct({ slotId: Schema.String, index: Schema.Number })),
 	filterSections: FilterSectionsModel,
 })
-type Model = typeof ServicesListModel.Type
+export type ServicesListModel = typeof ServicesListModel.Type
+type Model = ServicesListModel
 
 const searchHref = (search: Search) => hrefOf(AppRoute.Services({ search }))
 

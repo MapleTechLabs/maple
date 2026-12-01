@@ -1,5 +1,5 @@
 import { OrgId } from "@maple/domain"
-import { Array as Arr, Effect, Option, Result, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
@@ -18,31 +18,18 @@ import { Model as InvestigationsModel } from "../page/investigations/list/model"
 import { subscriptions as investigationsSubscriptions } from "../page/investigations/list/subscription"
 import { update as investigationsUpdate } from "../page/investigations/list/update"
 import { view as investigationsView } from "../page/investigations/list/view"
-import { Message as ServicesMessage } from "../page/services/list/message"
-import { FetchCommitSummaries } from "../page/services/list/command"
-import { Model as ServicesModel } from "../page/services/list/model"
-import { subscriptions as servicesSubscriptions } from "../page/services/list/subscription"
-import { update as servicesUpdate } from "../page/services/list/update"
-import { view as servicesView } from "../page/services/list/view"
-import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { PageContext } from "../page/contract"
 import { ORG } from "../page/kit/alert-test-rows"
 import type { Resources } from "../platform/resources"
 import { readEffectiveTimeZone } from "../platform/time-zone"
-import {
-	alertsFixture,
-	dashboardsFixture,
-	investigationsFixture,
-	RELEASE_SUMMARIES,
-	servicesFixture,
-} from "./list-keys-fixture"
+import { alertsFixture, dashboardsFixture, investigationsFixture } from "./list-keys-fixture"
 
 // `/lab/list-keys`: the list pages that take the row keys (J / K / arrows, Enter, Escape), each
-// mounted over fixture rows with its own key subscription. `?page=` picks one: services,
-// investigations, dashboards, alerts; the metrics table's keys are in `/lab/metrics?item=table`.
+// mounted over fixture rows with its own key subscription. `?page=` picks one: investigations,
+// dashboards, alerts; the services and metrics tables' keys are in `/lab/services` and `/lab/metrics?item=table`.
 // Reads, writes and URL changes are dropped, so Enter and the filters go nowhere here.
 
-export const LabPage = Schema.Literals(["services", "investigations", "dashboards", "alerts"])
+export const LabPage = Schema.Literals(["investigations", "dashboards", "alerts"])
 export type LabPage = typeof LabPage.Type
 
 export const Flags = Schema.Struct({ page: LabPage, timeZone: Schema.String })
@@ -51,7 +38,7 @@ export type Flags = typeof Flags.Type
 export const flags: Effect.Effect<Flags> = Effect.map(readEffectiveTimeZone, (timeZone) => ({
 	page: Option.getOrElse(
 		Schema.decodeUnknownOption(LabPage)(new URLSearchParams(window.location.search).get("page")),
-		(): LabPage => "services",
+		(): LabPage => "investigations",
 	),
 	timeZone,
 }))
@@ -59,7 +46,6 @@ export const flags: Effect.Effect<Flags> = Effect.map(readEffectiveTimeZone, (ti
 export const Model = Schema.Struct({
 	page: LabPage,
 	timeZone: Schema.String,
-	services: ServicesModel,
 	investigations: InvestigationsModel,
 	dashboards: DashboardsModel,
 	alerts: HubModel,
@@ -70,7 +56,6 @@ export type Model = typeof Model.Type
 const DashboardsMessageValue = Schema.declare(Schema.is(DashboardsMessage))
 
 export const Message = defineMessageUnion({
-	GotServicesMessage: { message: ServicesMessage },
 	GotInvestigationsMessage: { message: InvestigationsMessage },
 	GotDashboardsMessage: { message: DashboardsMessageValue },
 	GotAlertsMessage: { message: HubMessage },
@@ -95,7 +80,6 @@ const keepLocal = <M, Lifted>(
 		lift,
 	)
 
-const toServices = (message: ServicesMessage) => Message.GotServicesMessage({ message })
 const toInvestigations = (message: InvestigationsMessage) => Message.GotInvestigationsMessage({ message })
 const toDashboards = (message: DashboardsMessage) => Message.GotDashboardsMessage({ message })
 const toAlerts = (message: HubMessage) => Message.GotAlertsMessage({ message })
@@ -106,44 +90,16 @@ export const init = (flags: Flags): Return => {
 		model: {
 			page: flags.page,
 			timeZone: flags.timeZone,
-			services: servicesFixture(context),
 			investigations: investigationsFixture(context),
 			dashboards: dashboardsFixture(context),
 			alerts: alertsFixture(context),
 		},
-		// The services table paints once the chart runtime is in.
-		commands: Command.mapMessages([LoadChartRuntime()], toServices),
 	}
 }
 
 export const update = (model: Model, message: Message): Return => {
 	const context = contextOf(model.timeZone)
 	return Message.match<Return>(message, {
-		GotServicesMessage: ({ message: inner }) => {
-			const stepped = servicesUpdate(model.services, inner, context)
-			// The commit lookup answers from the fixture, so the deploy cells and release facet resolve.
-			const asksCommits = Arr.some(
-				stepped.commands ?? [],
-				(command) => command.name === FetchCommitSummaries.name,
-			)
-			const next = asksCommits
-				? {
-						...stepped,
-						model: servicesUpdate(
-							stepped.model,
-							ServicesMessage.CompletedFetchCommitSummaries({
-								key: stepped.model.commitSummaries.key ?? "",
-								result: Result.succeed(RELEASE_SUMMARIES),
-							}),
-							context,
-						).model,
-					}
-				: stepped
-			return {
-				model: { ...model, services: next.model },
-				commands: keepLocal(next.commands, toServices),
-			}
-		},
 		GotInvestigationsMessage: ({ message: inner }) => {
 			const next = investigationsUpdate(model.investigations, inner, context)
 			return {
@@ -166,7 +122,6 @@ export const update = (model: Model, message: Message): Return => {
 }
 
 const LABEL = {
-	services: "Services",
 	investigations: "Investigations",
 	dashboards: "Dashboards",
 	alerts: "Alerts",
@@ -180,14 +135,6 @@ export const currentPath = (model: Model): string => `/${model.page}`
 export const view = (model: Model, h: HtmlBuilder<Message>): Html => {
 	const viewInputs = { context: contextOf(model.timeZone) }
 	switch (model.page) {
-		case "services":
-			return h.submodel({
-				slotId: "lab-list-keys-services",
-				model: model.services,
-				view: servicesView,
-				viewInputs,
-				toParentMessage: toServices,
-			})
 		case "investigations":
 			return h.submodel({
 				slotId: "lab-list-keys-investigations",
@@ -223,10 +170,6 @@ const shown = <PageModel>(model: Model, page: LabPage, pageModel: PageModel) =>
 
 /** Only each page's key stream: its live collections have nothing to sync here. */
 export const subscriptions = Subscription.aggregate<Model, Message, Resources>()(
-	Subscription.lift({ servicesKeys: servicesSubscriptions.listKeys })<Model, Message>({
-		read: (model) => shown(model, "services", model.services),
-		toParentMessage: toServices,
-	}),
 	Subscription.lift({ investigationsKeys: investigationsSubscriptions.listKeys })<Model, Message>({
 		read: (model) => shown(model, "investigations", model.investigations),
 		toParentMessage: toInvestigations,
