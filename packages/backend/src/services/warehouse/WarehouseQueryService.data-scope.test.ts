@@ -18,10 +18,7 @@ import { FetchHttpClient } from "effect/http"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
-import {
-	OrgClickHouseSettingsService,
-	type OrgClickHouseSettingsServiceApi,
-} from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { Env } from "@maple/backend/platform/Env"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
@@ -33,6 +30,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { CurrentDataScope } from "./data-scope"
+import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-stub"
 
 // A caller limited to namespaces reads through an org token whose row filters keep every
 // datasource to them, or not at all. These drive the service with a recording driver and read the
@@ -111,17 +109,20 @@ const buildLayer = (extra: Record<string, string> = GATEWAY, signing = true) => 
 /** An org that reads from its own ClickHouse. */
 const byoLayer = () => {
 	const envLive = envLayer({}, true)
-	const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-		resolveRuntimeConfig: () =>
-			Effect.succeedSome({
-				backend: "clickhouse" as const,
-				url: "https://byo.example",
-				user: "byo-user",
-				password: "byo-password",
-				database: "maple",
-			}),
-		invalidateRuntimeConfig: () => Effect.succeed(false),
-	} as OrgClickHouseSettingsServiceApi)
+	const orgSettingsLive = Layer.succeed(
+		OrgClickHouseSettingsService,
+		makeOrgClickHouseSettingsStub({
+			resolveRuntimeConfig: () =>
+				Effect.succeedSome({
+					backend: "clickhouse" as const,
+					url: "https://byo.example",
+					user: "byo-user",
+					password: "byo-password",
+					database: "maple",
+				}),
+			invalidateRuntimeConfig: () => Effect.succeed(false),
+		}),
+	)
 	return warehouseServiceLayer.pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(
@@ -158,7 +159,7 @@ const systemTenant: TenantContext = {
 }
 
 const scopedSql = (sql: string, route?: "ingest") =>
-	rawCompiledQuery<Record<string, unknown>>({
+	rawCompiledQuery<Record<string, unknown>, "ingest" | undefined>({
 		sql,
 		tenantScope: "single-tenant",
 		...(route === undefined ? undefined : { route }),

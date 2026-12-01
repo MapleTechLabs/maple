@@ -33,6 +33,14 @@ export const makeWarehouseServiceStub = (
 	...overrides,
 })
 
+/** Any query a double receives, compiled: an unrun compile, or a capability compile against baseline capabilities. */
+export const resolveFakeQuery = <T>(
+	input: CompiledQueryInput<T> | CapabilityCompile<T>,
+): Effect.Effect<CompiledQuery<T>> =>
+	typeof input === "function"
+		? Effect.orDie(input(baselineWarehouseCapabilities()))
+		: resolveCompiledQuery(input)
+
 /** What a test double answers for one query, already resolved to a `CompiledQuery`. */
 export type FakeCompiledQueryHandler<E extends WarehouseCompiledQueryError = never> = <T>(
 	tenant: ExecutionTenant,
@@ -62,11 +70,7 @@ export const fakeCompiledQuery = <E extends WarehouseCompiledQueryError = never>
 		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
 		options?: SqlQueryOptions,
 	): Effect.Effect<ReadonlyArray<T>, E> {
-		const resolved =
-			typeof compiled === "function"
-				? Effect.orDie(compiled(baselineWarehouseCapabilities()))
-				: resolveCompiledQuery(compiled)
-		return Effect.flatMap(resolved, (query) => handler(tenant, query, options))
+		return Effect.flatMap(resolveFakeQuery(compiled), (query) => handler(tenant, query, options))
 	}
 	return compiledQuery
 }
