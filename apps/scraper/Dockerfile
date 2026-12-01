@@ -3,7 +3,7 @@
 
 # Pulls out just what `bun install` reads. This stage reruns on any change, but its output
 # is identical unless a manifest changed, so the install below stays cached.
-FROM oven/bun:1.4.4 AS manifests
+FROM oven/bun:1.4.5 AS manifests
 WORKDIR /src
 COPY . .
 RUN mkdir /out \
@@ -11,7 +11,7 @@ RUN mkdir /out \
 		apps/*/package.json packages/*/package.json lib/*/package.json examples/*/package.json /out/ \
 	&& cp -r patches /out/patches
 
-FROM oven/bun:1.4.4 AS runner
+FROM oven/bun:1.4.5 AS runner
 WORKDIR /app
 
 COPY --from=manifests /out/ ./
