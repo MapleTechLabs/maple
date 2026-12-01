@@ -24,16 +24,31 @@ import {
 } from "@maple/web-data/warehouse/traces"
 import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
-import { TimeWindow } from "../../data/time-range"
+import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { TracesSearch } from "../../route/search"
 import { autocompleteLookup, LookupNames } from "../../page/kit/autocomplete-lookups"
 import { cachedRead } from "./define"
+import { LogsWindowArgs, ResolvedLogsWindow } from "./logs-list"
 import { warehouseRead } from "./warehouse"
 
 /** Every traces read; Reload and Try again invalidate it. */
 export const TracesTag = Query.Tag("traces")
 
 // --- the list ------------------------------------------------------------------------------------
+
+/** The URL's range against the clock: snapped on entry, read up to now on each Reload. */
+export class ResolveTracesWindow extends Query.Service<ResolveTracesWindow>()("maple/ResolveTracesWindow", {
+	args: LogsWindowArgs,
+	success: ResolvedLogsWindow,
+	staleTime: "Infinity",
+}) {
+	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
+			window: resolveWindow({ startTime, endTime, preset, timeZone, snap: refreshVersion === 0 }, nowMs),
+			nowMs,
+		})),
+	)
+}
 
 const FacetItem = Schema.Struct({ name: Schema.String, count: Schema.Number })
 
