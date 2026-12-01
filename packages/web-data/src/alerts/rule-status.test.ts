@@ -140,11 +140,29 @@ describe("deriveRuleStatus", () => {
 	})
 
 	it("a rule an alert flow routes fires while a group's episode is open, with no incident of its own", () => {
-		const result = derive({
-			states: [makeState({ signal_since: iso(60_000) }), makeState({ group_key: "web" })],
+		const states = [makeState({ signal_since: iso(60_000) }), makeState({ group_key: "web" })]
+		const routed = deriveRuleStatus({
+			rule: makeRule(),
+			states,
+			openIncidents: [],
+			deliveryEvents: [],
+			now: NOW,
+			isFlowRouted: true,
 		})
-		expect(result.status).toBe("firing")
-		expect(result.reason).toBe("1 group breaching, handled by an alert flow")
+		expect(routed.status).toBe("firing")
+		expect(routed.reason).toBe("1 group breaching, handled by an alert flow")
+		// The same episode on a rule no live flow routes says nothing of a flow.
+		expect(derive({ states }).status).toBe("healthy")
+		// A failing check keeps its error ahead of the episode.
+		const failing = deriveRuleStatus({
+			rule: makeRule(),
+			states: [makeState({ signal_since: iso(60_000), last_error: "query failed" })],
+			openIncidents: [],
+			deliveryEvents: [],
+			now: NOW,
+			isFlowRouted: true,
+		})
+		expect(failing.status).toBe("error")
 	})
 
 	it("surfaces evaluation errors from state rows with the message as reason", () => {

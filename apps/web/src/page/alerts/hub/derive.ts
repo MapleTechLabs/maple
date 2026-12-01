@@ -1,4 +1,4 @@
-import { flowRoutedRuleIds } from "../flows/shared/routed-by"
+import { flowRoutedRuleIds, isRoutingUnknown } from "../flows/shared/routed-by"
 import {
 	type AlertDestinationDocument,
 	type AlertIncidentDocument,
@@ -49,6 +49,7 @@ const overviewFor = lastBy(
 				deliveryEvents: Option.getOrElse(AsyncData.getData(deliveries), () => []),
 				now: nowMs,
 				flowRoutedRuleIds: flowRoutedRuleIds(routingFlows),
+				isFlowRoutingUnknown: isRoutingUnknown(routingFlows),
 			}),
 		)
 	},

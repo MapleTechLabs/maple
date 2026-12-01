@@ -52,6 +52,7 @@ const rows = <S extends Schema.Top>(row: S) => ({ orgId: Schema.String, rows: Sc
 
 export const Message = defineMessageUnion({
 	CompletedFetchHubRoutingFlows: { flows: RoutingFlows },
+	ClickedRetryHubRoutingFlows: {},
 	ReadClock: { nowMs: Schema.Number },
 	UpdatedRules: rows(AlertRuleRowSchema),
 	UpdatedRuleStates: rows(AlertRuleStateRowSchema),

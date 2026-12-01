@@ -49,6 +49,8 @@ export interface OverviewInputs {
 	readonly now: number
 	/** Rules an enabled live alert flow routes. */
 	readonly flowRoutedRuleIds?: ReadonlySet<string>
+	/** The org's flows could not be read: any rule may be routed, so none is flagged as notifying nobody. */
+	readonly isFlowRoutingUnknown?: boolean
 }
 
 const groupByRuleId = <T extends { readonly ruleId: string }>(items: ReadonlyArray<T>): Map<string, T[]> => {
@@ -101,7 +103,8 @@ export const deriveOverview = (inputs: OverviewInputs): AlertsOverviewReady => {
 			openIncidents: openIncidentsByRule.get(rule.id) ?? [],
 			deliveryEvents: deliveriesByRule.get(rule.id) ?? [],
 			now,
-			isFlowRouted: inputs.flowRoutedRuleIds?.has(rule.id) ?? false,
+			isFlowRouted:
+				inputs.isFlowRoutingUnknown === true || (inputs.flowRoutedRuleIds?.has(rule.id) ?? false),
 		})
 		derivedByRuleId.set(rule.id, derived)
 		if (derived.status === "firing") healthCounts.firing++

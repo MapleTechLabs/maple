@@ -1,3 +1,4 @@
+import { isRoutingUnknown, routingUnknownLine } from "../flows/shared/routed-by"
 import type { AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
@@ -37,7 +38,7 @@ import { searchInput } from "@maple/views/ui/search-input"
 import { gridListRow } from "../../kit/grid-list-row"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { stripClass, dividedList } from "@maple/views/ui/rule"
-import { hstack } from "@maple/views/ui/stack"
+import { hstack, vstack } from "@maple/views/ui/stack"
 import { borderedBox } from "@maple/views/ui/bordered-box"
 import { Array as Arr, String as Str } from "effect"
 import { gatedEntries } from "../../kit/gated-controls"
@@ -339,7 +340,10 @@ export const rulesTab = (h: H, model: Model, inputs: RulesTabInputs): Html => {
 	Arr.forEach(Arr.fromIterable(lastRowInputs.keys()), (key) => {
 		if (!rendered.has(key)) lastRowInputs.delete(key)
 	})
-	return tree
+	// Unread flows leave "notifies nobody" unsaid for every rule, so say why.
+	return isRoutingUnknown(model.routingFlows)
+		? vstack(h, { gap: "3" }, [routingUnknownLine(h, Message.ClickedRetryHubRoutingFlows()), tree])
+		: tree
 }
 const lazyRuleRow = createKeyedLazy()
 
