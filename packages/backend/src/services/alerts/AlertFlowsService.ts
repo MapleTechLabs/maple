@@ -26,7 +26,9 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { msToSqlTimestamp } from "@maple/backend/platform/time"
 import {
 	AlertDestinations,
 	AlertFlowRuns,
@@ -357,32 +359,14 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			 * incidents and cancels them. The attempt bump fences out an act a tick has in flight.
 			 */
 			const stopActiveRuns = (db: MapleDb, orgId: OrgId, flowId: AlertFlowId, nowMs: number) =>
-				Effect.gen(function* () {
-					const active = yield* db.run(
-						PG.from(AlertFlowRuns)
-							.select("id", "attempt")
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.flowId.eq(flowId),
-								$.status.in_("running", "incident_open"),
-							]),
-					)
-					yield* Effect.forEach(
-						active,
-						(run) =>
-							db.run(
-								PG.update(AlertFlowRuns)
-									.set({
-										attempt: run.attempt + 1,
-										claimedAt: null,
-										nextWakeAt: nowMs,
-										updatedAt: nowMs,
-									})
-									.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
-							),
-						{ discard: true },
-					)
-				})
+				// One statement: the attempt bump fences a tick holding any of them, like a claim does.
+				db.execute(
+					Orm.sql`update alert_flow_runs
+						set attempt = attempt + 1, claimed_at = null,
+							next_wake_at = ${msToSqlTimestamp(nowMs)}::timestamptz,
+							updated_at = ${msToSqlTimestamp(nowMs)}::timestamptz
+						where org_id = ${orgId} and flow_id = ${flowId} and status in ('running', 'incident_open')`,
+				)
 
 			/**
 			 * Rules this flow stops reading go back to opening their own incidents. Their breach
@@ -422,11 +406,12 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								.orderBy(["name", "asc"])
 								.limit(MAX_FLOWS_PER_ORG),
 						)
-						return yield* Effect.forEach(rows, (row) =>
-							loadNames(db, orgId, row.graphJson).pipe(
-								Effect.map((names) => toDocument(row, names)),
-							),
-						)
+						// One lookup for every flow's references, not one per flow.
+						const names = yield* loadNames(db, orgId, {
+							nodes: Arr.flatMap(rows, (row) => row.graphJson.nodes),
+							edges: [],
+						})
+						return Arr.map(rows, (row) => toDocument(row, names))
 					}),
 				)
 			})
