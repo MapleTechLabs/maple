@@ -15,7 +15,6 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "eff
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import {
 	fetchMapleAccessToken,
 	type GcpApiError,
@@ -100,7 +99,6 @@ export class GcpSecurityFindingsService extends Context.Service<
 		const database = yield* Database
 		const dbExecute = makeDbExecute(database, "GcpSecurityFindingsService", toPersistenceError)
 		const store = yield* CloudSecurityStore
-		const featureFlags = yield* OrganizationFeatureFlagsService
 		const httpClient = yield* HttpClient.HttpClient
 		const serviceAccountKey = yield* GcpServiceAccountKey
 
@@ -224,8 +222,6 @@ export class GcpSecurityFindingsService extends Context.Service<
 				rows,
 				(row) =>
 					Effect.gen(function* () {
-						const flags = yield* featureFlags.flags(row.orgId)
-						if (!flags.cloudSecurity) return false
 						const states = yield* store.serviceStates(row.orgId, row.id)
 						const state = Arr.findFirst(states, (s) => s.source === SOURCE && s.region === GLOBAL)
 						return sccFeedDue(Option.getOrUndefined(state), now, POLL_EVERY_MS)
@@ -275,10 +271,6 @@ export class GcpSecurityFindingsService extends Context.Service<
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide([
-			CloudSecurityStore.layer,
-			OrganizationFeatureFlagsService.layer,
-			FetchHttpClient.layer,
-		]),
+		Layer.provide([CloudSecurityStore.layer, FetchHttpClient.layer]),
 	)
 }

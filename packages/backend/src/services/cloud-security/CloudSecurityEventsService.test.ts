@@ -5,7 +5,6 @@ import { HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { type AwsConnectionId, AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
@@ -47,16 +46,13 @@ const decodeTemplate = Schema.decodeUnknownSync(
 	),
 )
 
-const makeWorld = (
-	flags: Layer.Layer<OrganizationFeatureFlagsService> = OrganizationFeatureFlagsService.allEnabled,
-) => {
+const makeWorld = () => {
 	const testDb = createTestDb(trackedDbs)
 	const layer = Layer.mergeAll(
 		Layer.effect(CloudSecurityEventsService, CloudSecurityEventsService.make),
 		Layer.effect(AwsConnectionService, AwsConnectionService.make),
 	).pipe(
 		Layer.provideMerge(CloudSecurityStore.layer),
-		Layer.provide(flags),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
