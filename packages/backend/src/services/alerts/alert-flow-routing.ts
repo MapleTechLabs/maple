@@ -1,0 +1,185 @@
+/**
+ * The rule tick's half of alert flows: a rule an enabled flow reads opens no incident of its own.
+ * Its breach episodes (planned by the rule's own hysteresis) start flow runs instead, and the
+ * runner (`AlertFlowRunner`) takes it from there. Writes only rows, so the tick stays independent of it.
+ */
+import { signalNodesForRule, startTokens, type FlowRunContext } from "@maple/alerting-core/flows"
+import type { AlertFlowGraph, AlertFlowMode } from "@maple/domain/alert-flows"
+import type { AlertFlowId, AlertFlowRunId, AlertRuleId, AlertSeverity, OrgId } from "@maple/domain/http"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertFlowRuns, AlertFlows, AlertRuleStates } from "@maple/db/tables"
+import type { MapleDb } from "@maple/db/client"
+import { Array as Arr, Effect, Option } from "effect"
+
+/** An enabled flow as the rule tick needs it: which rules it routes and what a run starts on. */
+export interface RoutingFlow {
+	readonly id: AlertFlowId
+	readonly orgId: OrgId
+	readonly version: number
+	readonly mode: AlertFlowMode
+	readonly graph: AlertFlowGraph
+	readonly ruleIds: ReadonlyArray<AlertRuleId>
+}
+
+export const selectRoutingFlows = (db: MapleDb, orgIds: Arr.NonEmptyReadonlyArray<OrgId>) =>
+	db
+		.run(
+			PG.from(AlertFlows)
+				.select("id", "orgId", "version", "mode", "graphJson", "ruleIdsJson")
+				.where(($) => [$.orgId.in_(...orgIds), $.enabled.eq(true)]),
+		)
+		.pipe(
+			Effect.map((rows) =>
+				Arr.map(rows, (row): RoutingFlow => ({
+					id: row.id,
+					orgId: row.orgId,
+					version: row.version,
+					mode: row.mode,
+					graph: row.graphJson,
+					ruleIds: row.ruleIdsJson,
+				})),
+			),
+		)
+
+/** Flows by `${orgId}\u0000${ruleId}`, for the tick prefetch. */
+export const routingFlowsByRule = (
+	flows: ReadonlyArray<RoutingFlow>,
+): ReadonlyMap<string, ReadonlyArray<RoutingFlow>> => {
+	const byRule = new Map<string, Array<RoutingFlow>>()
+	Arr.forEach(flows, (flow) =>
+		Arr.forEach(flow.ruleIds, (ruleId) => {
+			const key = `${flow.orgId}\u0000${ruleId}`
+			byRule.set(key, Arr.append(byRule.get(key) ?? [], flow))
+		}),
+	)
+	return byRule
+}
+
+/** The hysteresis's view of a routed group: its episode as a virtual open incident. */
+export const virtualSignalIncident = (
+	state: { readonly signalSince: number | null; readonly signalSeverity: string | null } | null,
+	decodeSeverity: (raw: string) => AlertSeverity,
+	fallback: AlertSeverity,
+) =>
+	state === null || state.signalSince === null
+		? null
+		: {
+				severity: state.signalSeverity === null ? fallback : decodeSeverity(state.signalSeverity),
+				firstTriggeredAtMs: state.signalSince,
+				lastNotifiedAtMs: state.signalSince,
+				acknowledged: false,
+				lastDeliveredEventType: "trigger" as const,
+			}
+
+export interface SignalEpisode {
+	readonly orgId: OrgId
+	readonly ruleId: AlertRuleId
+	readonly groupKey: string
+	readonly severity: AlertSeverity
+	readonly value: number | null
+	readonly labels: Readonly<Record<string, string>>
+	readonly nowMs: number
+}
+
+/** Episode began: record it, and start a run on every flow reading the rule (one active run per group). */
+export const openSignalEpisode = (
+	db: MapleDb,
+	episode: SignalEpisode,
+	flows: ReadonlyArray<RoutingFlow>,
+	makeRunId: () => AlertFlowRunId,
+) =>
+	Effect.gen(function* () {
+		yield* db.run(
+			PG.update(AlertRuleStates)
+				.set({ signalSince: episode.nowMs, signalSeverity: episode.severity })
+				.where(($) => [
+					$.orgId.eq(episode.orgId),
+					$.ruleId.eq(episode.ruleId),
+					$.groupKey.eq(episode.groupKey),
+				]),
+		)
+		yield* Effect.forEach(
+			flows,
+			(flow) =>
+				Option.match(Arr.head(signalNodesForRule(flow.graph, episode.ruleId)), {
+					onNone: () => Effect.void,
+					onSome: (node) => {
+						const context: FlowRunContext = {
+							trigger: {
+								signalNodeId: node.id,
+								value: episode.value,
+								severity: episode.severity,
+								groupKey: episode.groupKey,
+								labels: episode.labels,
+							},
+							signals: { [node.id]: { value: episode.value } },
+							gather: {},
+							diagnosis: null,
+						}
+						return db.run(
+							PG.insertInto(AlertFlowRuns)
+								.values({
+									id: makeRunId(),
+									orgId: episode.orgId,
+									flowId: flow.id,
+									version: flow.version,
+									mode: flow.mode,
+									groupKey: episode.groupKey,
+									triggerRuleId: episode.ruleId,
+									triggerNodeId: node.id,
+									status: "running",
+									tokensJson: startTokens(node.id, episode.nowMs),
+									contextJson: { ...context },
+									incidentId: null,
+									investigationId: null,
+									nextWakeAt: episode.nowMs,
+									claimedAt: null,
+									attempt: 0,
+									acted: false,
+									startedAt: episode.nowMs,
+									endedAt: null,
+									updatedAt: episode.nowMs,
+								})
+								// A run already under way for this group (the other signal of a correlation) keeps going.
+								.onConflictDoNothing(),
+						)
+					},
+				}),
+			{ discard: true },
+		)
+	})
+
+export const setSignalSeverity = (db: MapleDb, episode: SignalEpisode) =>
+	db.run(
+		PG.update(AlertRuleStates)
+			.set({ signalSeverity: episode.severity })
+			.where(($) => [
+				$.orgId.eq(episode.orgId),
+				$.ruleId.eq(episode.ruleId),
+				$.groupKey.eq(episode.groupKey),
+			]),
+	)
+
+/** Episode ended: clear it and wake the runs it started, which resolve their incidents. */
+export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode) =>
+	Effect.andThen(
+		db.run(
+			PG.update(AlertRuleStates)
+				.set({ signalSince: null, signalSeverity: null })
+				.where(($) => [
+					$.orgId.eq(episode.orgId),
+					$.ruleId.eq(episode.ruleId),
+					$.groupKey.eq(episode.groupKey),
+				]),
+		),
+		db.run(
+			PG.update(AlertFlowRuns)
+				.set({ nextWakeAt: episode.nowMs })
+				.where(($) => [
+					$.orgId.eq(episode.orgId),
+					$.triggerRuleId.eq(episode.ruleId),
+					$.groupKey.eq(episode.groupKey),
+					$.status.in_("running", "incident_open"),
+				]),
+		),
+	)
