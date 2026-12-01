@@ -348,7 +348,7 @@ describe("security all findings", () => {
 		)
 	})
 
-	test("a due date set by hand is sent at UTC midnight; clearing it goes back to the policy", () => {
+	test("a due date set by hand is sent as the end of its UTC day; clearing it goes back to the policy", () => {
 		const model = triaged()
 		const set = pageUpdate(
 			model,
@@ -356,7 +356,11 @@ describe("security all findings", () => {
 		)
 		expect(set.commands?.[0]?.args).toEqual({
 			rowKey: `cloud:${CLOUD_KEY}`,
-			request: { source: "cloud", findingKey: CLOUD_KEY, dueAt: Date.UTC(2026, 11, 24) },
+			request: {
+				source: "cloud",
+				findingKey: CLOUD_KEY,
+				dueAt: Date.UTC(2026, 11, 24, 23, 59, 59, 999),
+			},
 		})
 		// One write per row at a time: a second edit waits for the first.
 		const again = pageUpdate(
