@@ -59,16 +59,17 @@ import {
 	OrgClickHouseSettings,
 	OrgIngestKeys,
 } from "@maple/db/tables"
-import type { CompiledQuery } from "@maple/query-engine/ch"
-import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
+import {
+	EdgeCacheService,
+	makeEdgeCacheService,
+	makeMemoryBackend,
+	type EdgeCacheBackend,
+} from "@maple/cache"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import type {
-	SqlQueryOptions,
-	WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
+import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
@@ -88,7 +89,12 @@ import { GROUPING_KEY_VERSION, groupingKey } from "@maple/domain/tinybird/groupi
 import { NotificationDispatcher } from "@maple/backend/services/alerts/NotificationDispatcher"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { compiledQueryOf, resolveCompiledQuery } from "@maple/query-engine/execution"
+import {
+	fakeCompiledQuery,
+	makeWarehouseServiceStub,
+	type FakeCompiledQueryHandler,
+} from "../../testing/warehouse-test-support"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { ErrorIssuePullRequestInvalidError } from "@maple/domain/http"
 /** Fix-verification as far as the errors tick reaches it: nothing is linked, nothing is verifying. */
@@ -185,55 +191,57 @@ const makeWarehouseStub = (
 	onScan?: () => void,
 	fingerprintRows?: () => ReadonlyArray<Record<string, unknown>>,
 	lineageRows?: () => ReadonlyArray<Record<string, unknown>>,
-): WarehouseQueryServiceApi => ({
-	query: () => Effect.die(new Error("unexpected warehouse query")),
-	rawSqlQuery: () => Effect.succeed([]),
-	// Active-org discovery is a declared cross-org read, so it arrives here
-	// rather than on compiledQuery. Same modelling as before: surface the org
-	// iff it currently has error rows.
-	crossOrgQuery: <T>(tenant: unknown, compiled: CompiledQuery<T>) =>
-		Effect.suspend(() => {
-			const orgId = (tenant as { orgId?: string }).orgId ?? ""
-			return Effect.orDie(
-				compiledQueryOf(compiled).decodeRows(scanRows().length > 0 ? [{ orgId }] : []),
-			)
-		}),
-	compiledQuery: <T>(tenant: unknown, compiled: CompiledQuery<T>, options?: SqlQueryOptions) =>
-		Effect.suspend(() => {
-			if (options?.context === "errorIssuesScan") {
-				onScan?.()
-				return Effect.orDie(compiledQueryOf(compiled).decodeRows(scanRows()))
-			}
-			// listIssues' deployment-environment filter (shaped like ErrorFingerprintsOutput).
-			if (options?.context === "errorIssueEnvFingerprints") {
-				return Effect.orDie(compiledQueryOf(compiled).decodeRows(fingerprintRows?.() ?? []))
-			}
-			if (options?.context === "errorGroupingSamples") {
-				return Effect.orDie(compiledQueryOf(compiled).decodeRows(grouping.samples))
-			}
-			if (options?.context === "errorGroupingSpans") {
-				return Effect.orDie(compiledQueryOf(compiled).decodeRows(grouping.spans))
-			}
-			// The previous-version hash of each scanned fingerprint a bump re-keyed.
-			if (options?.context === "errorFingerprintLineage") {
-				return Effect.orDie(compiledQueryOf(compiled).decodeRows(lineageRows?.() ?? []))
-			}
-			// Active-org discovery reads the same data the scan does, so model that
-			// consistency: surface the org iff it currently has error rows.
-			if (options?.context === "errorActiveOrgsDiscovery") {
-				const orgId = (tenant as { orgId?: string }).orgId ?? ""
+): WarehouseQueryServiceApi =>
+	makeWarehouseServiceStub({
+		query: () => Effect.die(new Error("unexpected warehouse query")),
+		rawSqlQuery: () => Effect.succeed([]),
+		// Active-org discovery is a declared cross-org read, so it arrives here
+		// rather than on compiledQuery. Same modelling as before: surface the org
+		// iff it currently has error rows.
+		crossOrgQuery: (tenant, compiled) =>
+			Effect.suspend(() => {
+				const orgId = tenant.orgId
 				return Effect.orDie(
 					compiledQueryOf(compiled).decodeRows(scanRows().length > 0 ? [{ orgId }] : []),
 				)
-			}
-			return Effect.orDie(compiledQueryOf(compiled).decodeRows([]))
-		}),
-	compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
-	ingest: () => Effect.void,
-	asExecutor: () => {
-		throw new Error("asExecutor is not supported by this test stub")
-	},
-})
+			}),
+		compiledQuery: fakeCompiledQuery((tenant, compiled, options) =>
+			Effect.suspend(() => {
+				if (options?.context === "errorIssuesScan") {
+					onScan?.()
+					return Effect.orDie(compiledQueryOf(compiled).decodeRows(scanRows()))
+				}
+				// listIssues' deployment-environment filter (shaped like ErrorFingerprintsOutput).
+				if (options?.context === "errorIssueEnvFingerprints") {
+					return Effect.orDie(compiledQueryOf(compiled).decodeRows(fingerprintRows?.() ?? []))
+				}
+				if (options?.context === "errorGroupingSamples") {
+					return Effect.orDie(compiledQueryOf(compiled).decodeRows(grouping.samples))
+				}
+				if (options?.context === "errorGroupingSpans") {
+					return Effect.orDie(compiledQueryOf(compiled).decodeRows(grouping.spans))
+				}
+				// The previous-version hash of each scanned fingerprint a bump re-keyed.
+				if (options?.context === "errorFingerprintLineage") {
+					return Effect.orDie(compiledQueryOf(compiled).decodeRows(lineageRows?.() ?? []))
+				}
+				// Active-org discovery reads the same data the scan does, so model that
+				// consistency: surface the org iff it currently has error rows.
+				if (options?.context === "errorActiveOrgsDiscovery") {
+					const orgId = tenant.orgId
+					return Effect.orDie(
+						compiledQueryOf(compiled).decodeRows(scanRows().length > 0 ? [{ orgId }] : []),
+					)
+				}
+				return Effect.orDie(compiledQueryOf(compiled).decodeRows([]))
+			}),
+		),
+		compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
+		ingest: () => Effect.void,
+		asExecutor: () => {
+			throw new Error("asExecutor is not supported by this test stub")
+		},
+	})
 
 const makeErrorsLayer = (
 	scanRows?: () => ReadonlyArray<Record<string, unknown>>,
@@ -276,7 +284,7 @@ const makeErrorsLayer = (
 	const dispatcherStub = Layer.succeed(
 		NotificationDispatcher,
 		dispatcher ?? {
-			dispatch: () => Effect.succeed({ delivered: 0, failed: 0 }),
+			dispatch: () => Effect.succeed({ delivered: 0, failed: 0, destinations: [] }),
 		},
 	)
 	const fixVerificationLive =
@@ -329,7 +337,7 @@ const makeTickLayerOver = (
 		| WarehouseQueryServiceApi
 		| Layer.Layer<WarehouseQueryService, never, OrgClickHouseSettingsService>,
 	extras: {
-		readonly edgeBackend?: ReturnType<typeof makeMemoryBackend>
+		readonly edgeBackend?: EdgeCacheBackend
 		readonly dispatcher?: (typeof NotificationDispatcher)["Service"]
 		readonly earlyPromotionsPerDay?: number
 	} = {},
@@ -354,7 +362,9 @@ const makeTickLayerOver = (
 	)
 	const dispatcherStub = Layer.succeed(
 		NotificationDispatcher,
-		extras.dispatcher ?? { dispatch: () => Effect.succeed({ delivered: 0, failed: 0 }) },
+		extras.dispatcher ?? {
+			dispatch: () => Effect.succeed({ delivered: 0, failed: 0, destinations: [] }),
+		},
 	)
 	return Layer.effect(ErrorsService, ErrorsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
@@ -398,33 +408,29 @@ const makeGatingLayer = (opts: {
 	firstErrorSql?: Array<string>
 }) => {
 	const scanRows = opts.scanRows ?? (() => [])
-	const warehouseStub: WarehouseQueryServiceApi = {
+	const warehouseStub: WarehouseQueryServiceApi = makeWarehouseServiceStub({
 		query: () => Effect.die(new Error("unexpected warehouse query")),
 		rawSqlQuery: () => Effect.succeed([]),
-		crossOrgQuery: <T>(
-			tenant: unknown,
-			compiled: CompiledQuery<T>,
-			options: SqlQueryOptions & { readonly justification: string },
-		) =>
+		crossOrgQuery: (tenant, compiled, options) =>
 			Effect.suspend(() => {
-				if (options?.context) opts.profiles?.set(options.context, options.profile)
+				if (options.context) opts.profiles?.set(options.context, options.profile)
 				if (opts.failDiscovery) return Effect.die(new Error("discovery down"))
-				const orgId = (tenant as { orgId?: string }).orgId ?? ""
+				const orgId = tenant.orgId
 				return Effect.orDie(
 					compiledQueryOf(compiled).decodeRows(scanRows().length > 0 ? [{ orgId }] : []),
 				)
 			}),
-		compiledQuery: <T>(tenant: unknown, compiled: CompiledQuery<T>, options?: SqlQueryOptions) => {
+		compiledQuery: fakeCompiledQuery((tenant, compiled, options) => {
 			if (options?.context) opts.profiles?.set(options.context, options.profile)
 			if (options?.context === "errorActiveOrgsDiscovery") {
 				if (opts.failDiscovery) return Effect.die(new Error("discovery down"))
-				const orgId = (tenant as { orgId?: string }).orgId ?? ""
+				const orgId = tenant.orgId
 				return Effect.orDie(
 					compiledQueryOf(compiled).decodeRows(scanRows().length > 0 ? [{ orgId }] : []),
 				)
 			}
 			if (options?.context === "errorIssuesScan") {
-				const orgId = (tenant as { orgId?: string }).orgId ?? ""
+				const orgId = tenant.orgId
 				return Effect.suspend(() => {
 					opts.scanned?.add(orgId)
 					return Effect.orDie(compiledQueryOf(compiled).decodeRows(scanRows()))
@@ -438,13 +444,13 @@ const makeGatingLayer = (opts: {
 				return Effect.orDie(query.decodeRows(minute === null ? [] : [{ minute }]))
 			}
 			return Effect.orDie(compiledQueryOf(compiled).decodeRows([]))
-		},
+		}),
 		compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
 		ingest: () => Effect.void,
 		asExecutor: () => {
 			throw new Error("asExecutor is not supported by this test stub")
 		},
-	}
+	})
 	return makeTickLayerOver(createTestDb(createdDbs), warehouseStub)
 }
 
@@ -1008,7 +1014,9 @@ const loadIssueById = (issueId: ErrorIssueId) =>
 			),
 		)
 		assert.lengthOf(rows, 1)
-		return rows[0]
+		const row = rows[0]
+		assert.isDefined(row)
+		return row
 	})
 
 const loadIssuesByFingerprint = (fingerprintHash: string) =>
@@ -1391,6 +1399,7 @@ describe("ErrorsService.runTick", () => {
 				const issues = yield* loadIssuesByFingerprint(SCAN_FINGERPRINT)
 				assert.lengthOf(issues, 1)
 				const issue = issues[0]
+				assert.isDefined(issue)
 				assert.strictEqual(issue.orgId, ORG)
 				assert.strictEqual(issue.kind, "error")
 				assert.strictEqual(issue.workflowState, "triage")
@@ -1453,8 +1462,10 @@ describe("ErrorsService.runTick", () => {
 
 			const issues = yield* loadIssuesByFingerprint(SCAN_FINGERPRINT)
 			assert.lengthOf(issues, 1)
-			assert.strictEqual(issues[0].exceptionMessage, "failed at position 1 (): garbage")
-			assert.strictEqual(issues[0].topFrame, "cli/store.ts:1")
+			const [issue] = issues
+			assert.isDefined(issue)
+			assert.strictEqual(issue.exceptionMessage, "failed at position 1 (): garbage")
+			assert.strictEqual(issue.topFrame, "cli/store.ts:1")
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
 	})
 
@@ -1476,9 +1487,11 @@ describe("ErrorsService.runTick", () => {
 
 			const issues = yield* loadIssuesByFingerprint(SCAN_FINGERPRINT)
 			assert.lengthOf(issues, 1)
-			assert.strictEqual(issues[0]?.occurrenceCount, 3)
+			const [issue] = issues
+			assert.isDefined(issue)
+			assert.strictEqual(issue.occurrenceCount, 3)
 
-			const incidents = yield* loadIncidentsForIssue(issues[0].id)
+			const incidents = yield* loadIncidentsForIssue(issue.id)
 			assert.lengthOf(incidents, 1)
 			assert.strictEqual(incidents[0]?.status, "open")
 			assert.strictEqual(incidents[0]?.occurrenceCount, 3)
@@ -1494,7 +1507,7 @@ describe("ErrorsService.runTick", () => {
 			assert.strictEqual(cursors[0]?.processedThrough, TICK_MS - 60_000)
 			assert.isTrue(cursors[0]?.bootstrapCompleted)
 
-			const events = yield* loadEventsForIssue(issues[0].id)
+			const events = yield* loadEventsForIssue(issue.id)
 			assert.lengthOf(
 				Arr.filter(events, (e) => e.type === "created"),
 				1,
@@ -1585,7 +1598,9 @@ describe("ErrorsService.runTick", () => {
 			let inspect: (deliveryKey: string) => Effect.Effect<void> = () => Effect.void
 			const dispatcher: (typeof NotificationDispatcher)["Service"] = {
 				dispatch: (_orgId, _destinationIds, context) =>
-					inspect(context.deliveryKey).pipe(Effect.as({ delivered: 1, failed: 0 })),
+					inspect(context.deliveryKey).pipe(
+						Effect.as({ delivered: 1, failed: 0, destinations: [] }),
+					),
 			}
 			return Effect.gen(function* () {
 				const errors = yield* ErrorsService
@@ -1666,7 +1681,7 @@ describe("ErrorsService.runTick", () => {
 	it.effect("a delivery that outlived its lease does not finish the claim that replaced it", () => {
 		let reclaim: Effect.Effect<void> = Effect.void
 		const dispatcher: (typeof NotificationDispatcher)["Service"] = {
-			dispatch: () => reclaim.pipe(Effect.as({ delivered: 0, failed: 1 })),
+			dispatch: () => reclaim.pipe(Effect.as({ delivered: 0, failed: 1, destinations: [] })),
 		}
 		return Effect.gen(function* () {
 			const errors = yield* ErrorsService
@@ -1738,7 +1753,7 @@ describe("ErrorsService.runTick", () => {
 			dispatch: (_orgId, _destinationIds, context) =>
 				Effect.sync(() => {
 					dispatched.push(context.deliveryKey)
-					return { delivered: 1, failed: 0 }
+					return { delivered: 1, failed: 0, destinations: [] }
 				}),
 		}
 		return Effect.gen(function* () {
@@ -1808,6 +1823,7 @@ describe("ErrorsService.runTick", () => {
 			)
 
 			const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(issue)
 			const incidents = yield* loadIncidentsForIssue(issue.id)
 			assert.lengthOf(incidents, 2)
 			const states = yield* database.execute((db) =>
@@ -1837,6 +1853,7 @@ describe("ErrorsService.runTick", () => {
 				yield* seedIssue(asIssueId(randomUUID()))
 				yield* errors.runTick
 				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(issue)
 
 				// Walk the long way round on purpose: the direct triage -> done path is
 				// covered separately, and this keeps the multi-step route exercised.
@@ -1846,6 +1863,7 @@ describe("ErrorsService.runTick", () => {
 				yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")
 
 				const resolved = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(resolved)
 				assert.strictEqual(resolved.workflowState, "done")
 				assert.isNotNull(resolved.resolvedAt)
 				yield* backdateResolution(issue.id, TICK_MS - 3 * 60 * 60 * 1000)
@@ -1859,6 +1877,7 @@ describe("ErrorsService.runTick", () => {
 				// and came back is not the same as one nobody has looked at, and
 				// flattening the two is what let the same bug be fixed twice.
 				const reopened = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(reopened)
 				assert.strictEqual(reopened.workflowState, "regressed")
 				assert.isNull(reopened.resolvedAt)
 				assert.strictEqual(reopened.regressionCount, 1)
@@ -1892,6 +1911,7 @@ describe("ErrorsService.runTick", () => {
 				yield* seedIssue(asIssueId(randomUUID()))
 				yield* errors.runTick
 				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(issue)
 				assert.strictEqual(issue.workflowState, "triage")
 
 				// The path auto-resolve uses. It was previously illegal, which is why
@@ -1901,6 +1921,7 @@ describe("ErrorsService.runTick", () => {
 				yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")
 
 				const resolved = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(resolved)
 				assert.strictEqual(resolved.workflowState, "done")
 				assert.isNotNull(resolved.resolvedAt)
 				assert.strictEqual(resolved.resolvedByActorId, actor.id)
@@ -1926,6 +1947,7 @@ describe("ErrorsService.runTick", () => {
 			yield* seedIssue(asIssueId(randomUUID()))
 			yield* errors.runTick
 			const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(issue)
 
 			yield* database.execute((db) =>
 				db.run(
@@ -1942,6 +1964,7 @@ describe("ErrorsService.runTick", () => {
 			assert.strictEqual(second.issuesReopened, 0)
 
 			const after = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(after)
 			assert.strictEqual(after.workflowState, "wontfix")
 			// Skipped means skipped: not even the occurrence count moves.
 			assert.strictEqual(after.occurrenceCount, 3)
@@ -2037,6 +2060,7 @@ describe("ErrorsService.runTick", () => {
 			yield* seedIssue(asIssueId(randomUUID()))
 			yield* errors.runTick
 			const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(issue)
 
 			// The fingerprint goes quiet.
 			rows.length = 0
@@ -2052,8 +2076,11 @@ describe("ErrorsService.runTick", () => {
 			// Staleness is measured in event time against the window being applied,
 			// so the flip lands in the first window that closes more than 30 minutes
 			// after the last occurrence — within one window width of that boundary.
-			const lastTriggeredMs = incidents[0].lastTriggeredAt
-			const resolvedAtMs = incidents[0].resolvedAt!
+			const [incident] = incidents
+			assert.isDefined(incident)
+			const lastTriggeredMs = incident.lastTriggeredAt
+			const resolvedAtMs = incident.resolvedAt
+			assert.isNotNull(resolvedAtMs)
 			assert.isAbove(resolvedAtMs, lastTriggeredMs + 30 * 60_000)
 			assert.isAtMost(resolvedAtMs, lastTriggeredMs + 35 * 60_000)
 
@@ -2069,6 +2096,7 @@ describe("ErrorsService.runTick", () => {
 			// Auto-resolve closes the incident only; the issue's workflow state is
 			// not advanced.
 			const after = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(after)
 			assert.strictEqual(after.workflowState, "triage")
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
 	})
@@ -2206,6 +2234,7 @@ describe("ErrorsService.runTick", () => {
 								count: 5,
 								firstSeenMs: TICK_MS - 120_000,
 								lastSeenMs: TICK_MS - 61_000,
+								serviceVersions: [],
 							},
 						],
 						policy: {
@@ -2263,6 +2292,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(issue)
 			assert.strictEqual(issue?.occurrenceCount, 1)
 			const incidents = yield* loadIncidentsForIssue(issue.id)
 			assert.deepStrictEqual(
@@ -2379,6 +2409,7 @@ describe("ErrorsService.runTick", () => {
 				yield* errors.runTick
 				assert.lengthOf(yield* loadIssuesByFingerprint(SCAN_FINGERPRINT), 0)
 				const pending = (yield* candidates())[0]
+				assert.isDefined(pending)
 				assert.strictEqual(pending.occurrenceCount, 2)
 				assert.sameMembers([...pending.serviceVersionsJson], ["1.0.0", "1.1.0"])
 
@@ -2388,6 +2419,7 @@ describe("ErrorsService.runTick", () => {
 				yield* errors.runTick
 
 				const promoted = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(promoted)
 				// The issue opens with the occurrences it earned across all three ticks,
 				// not just the one in the promoting window.
 				assert.strictEqual(promoted.occurrenceCount, 3)
@@ -2428,6 +2460,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const updated = yield* loadIssueById(owner)
+			assert.isDefined(updated)
 			// Both hashes in one window are one upsert row, and the owner keeps its title.
 			assert.strictEqual(updated.occurrenceCount, 5)
 			assert.strictEqual(updated.serviceName, "checkout-api")
@@ -2463,6 +2496,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = yield* loadIssueById(issueId)
+			assert.isDefined(issue)
 			assert.strictEqual(issue.occurrenceCount, 14)
 			assert.strictEqual(issue.workflowState, "in_progress")
 			// Restamped, so the version sweep leaves it alone.
@@ -2518,9 +2552,11 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const kept = yield* loadIssueById(worked)
+			assert.isDefined(kept)
 			assert.strictEqual(kept.occurrenceCount, 16)
 			assert.isNull(kept.archivedAt)
 			const folded = yield* loadIssueById(busier)
+			assert.isDefined(folded)
 			assert.strictEqual(folded.mergedIntoIssueId, worked)
 			// Folded in this tick's window, not left for the version sweep.
 			assert.isAbove(folded.archivedAt ?? 0, TICK_MS - 10 * 60_000)
@@ -2640,12 +2676,14 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const kept = yield* loadIssueById(worked)
+			assert.isDefined(kept)
 			// Its own 5, the folded issue's 11 and this tick's 2.
 			assert.strictEqual(kept.occurrenceCount, 18)
 			assert.strictEqual(kept.workflowState, "in_progress")
 			assert.isNull(kept.archivedAt)
 			assert.isNull(kept.mergedIntoIssueId)
 			const folded = yield* loadIssueById(first)
+			assert.isDefined(folded)
 			assert.strictEqual(folded.mergedIntoIssueId, worked)
 			assert.strictEqual(folded.occurrenceCount, 11)
 			assert.isNotNull(folded.archivedAt)
@@ -2681,10 +2719,13 @@ describe("ErrorsService.runTick", () => {
 				Arr.map(survivorIncidents, (incident) => incident.status),
 				["open"],
 			)
-			assert.sameDeepMembers(states, [
-				{ issueId: first, openIncidentId: null },
-				{ issueId: worked, openIncidentId: survivorIncidents[0]?.id ?? null },
-			])
+			assert.sameDeepMembers(
+				[...states],
+				[
+					{ issueId: first, openIncidentId: null },
+					{ issueId: worked, openIncidentId: survivorIncidents[0]?.id ?? null },
+				],
+			)
 		}).pipe(
 			Effect.provide(
 				makeErrorsLayer(
@@ -2732,11 +2773,13 @@ describe("ErrorsService.runTick", () => {
 				yield* errors.runTick
 
 				const kept = yield* loadIssueById(worked)
+				assert.isDefined(kept)
 				// Its own 10, the stray issue's 4 and this tick's 4.
 				assert.strictEqual(kept.occurrenceCount, 18)
 				assert.strictEqual(kept.workflowState, "in_progress")
 				assert.isNull(kept.archivedAt)
 				const stray = yield* loadIssueById(strayId)
+				assert.isDefined(stray)
 				assert.strictEqual(stray.mergedIntoIssueId, worked)
 				assert.strictEqual(stray.occurrenceCount, 4)
 				assert.isNotNull(stray.archivedAt)
@@ -2795,6 +2838,7 @@ describe("ErrorsService.runTick", () => {
 
 			// A triage issue outranks an ignored one in a bump's fold, but not when it is the stray.
 			const kept = yield* loadIssueById(ignored)
+			assert.isDefined(kept)
 			assert.strictEqual(kept.workflowState, "wontfix")
 			assert.isNull(kept.mergedIntoIssueId)
 			assert.strictEqual((yield* loadIssueById(strayId)).mergedIntoIssueId, ignored)
@@ -2871,6 +2915,7 @@ describe("ErrorsService.runTick", () => {
 
 			assert.deepStrictEqual(yield* snapshot, settled)
 			const kept = yield* loadIssueById(worked)
+			assert.isDefined(kept)
 			assert.strictEqual(kept.occurrenceCount, 20)
 			assert.isNull(kept.archivedAt)
 			assert.lengthOf(yield* loadIssuesByFingerprint(BUMPED), 0)
@@ -2906,6 +2951,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = yield* loadIssueById(issueId)
+			assert.isDefined(issue)
 			assert.isNull(issue.archivedAt)
 			assert.strictEqual(issue.workflowState, "todo")
 			assert.strictEqual(issue.occurrenceCount, 4)
@@ -3003,6 +3049,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const updated = yield* loadIssueById(owner)
+			assert.isDefined(updated)
 			assert.strictEqual(updated.occurrenceCount, 5)
 			assert.strictEqual(updated.exceptionMessage, "upstream timed out after 30s")
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
@@ -3019,6 +3066,7 @@ describe("ErrorsService.runTick", () => {
 				yield* seedIssue(asIssueId(randomUUID()))
 				yield* errors.runTick
 				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(issue)
 
 				const actor = yield* actorService.ensureUserActor(ORG, USER)
 				yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")
@@ -3037,6 +3085,7 @@ describe("ErrorsService.runTick", () => {
 				// issue stays fixed, and — the part that matters — no fresh incident,
 				// notification, or investigation is raised off the back of it.
 				const after = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(after)
 				assert.strictEqual(after.workflowState, "done")
 				assert.strictEqual(after.regressionCount, 0)
 				assert.strictEqual(second.incidentsOpened, 0)
@@ -3070,7 +3119,9 @@ describe("ErrorsService.runTick", () => {
 			// ONGOING gets a real issue + open incident from a first tick.
 			yield* errors.runTick
 			const ongoing = (yield* loadIssuesByFingerprint(ONGOING))[0]
+			assert.isDefined(ongoing)
 			const openIncident = (yield* loadIncidentsForIssue(ongoing.id))[0]
+			assert.isDefined(openIncident)
 			assert.strictEqual(openIncident.status, "open")
 
 			const regressedId = asIssueId(randomUUID())
@@ -3114,6 +3165,7 @@ describe("ErrorsService.runTick", () => {
 
 			// Ongoing: counters accumulate, bounds widen, no second incident.
 			const ongoingAfter = (yield* loadIssuesByFingerprint(ONGOING))[0]
+			assert.isDefined(ongoingAfter)
 			assert.strictEqual(ongoingAfter.occurrenceCount, 3 + 4)
 			assert.strictEqual(ongoingAfter.firstSeenAt, ongoing.firstSeenAt)
 			assert.isAbove(ongoingAfter.lastSeenAt, ongoing.lastSeenAt)
@@ -3124,6 +3176,7 @@ describe("ErrorsService.runTick", () => {
 
 			// Regressed: reopened, resolution cleared, both audit events written.
 			const regressedAfter = (yield* loadIssuesByFingerprint(REGRESSED))[0]
+			assert.isDefined(regressedAfter)
 			assert.strictEqual(regressedAfter.workflowState, "regressed")
 			assert.isNull(regressedAfter.resolvedAt)
 			assert.strictEqual(regressedAfter.occurrenceCount, 12)
@@ -3147,6 +3200,7 @@ describe("ErrorsService.runTick", () => {
 
 			// Fresh: created with a first_seen incident.
 			const freshAfter = (yield* loadIssuesByFingerprint(FRESH))[0]
+			assert.isDefined(freshAfter)
 			assert.strictEqual(freshAfter.occurrenceCount, 6)
 			assert.strictEqual(freshAfter.workflowState, "triage")
 			const freshEvents = yield* loadEventsForIssue(freshAfter.id)
@@ -3669,6 +3723,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = yield* loadIssueById(issueId)
+			assert.isDefined(issue)
 			assert.strictEqual(issue.workflowState, "regressed")
 			assert.sameMembers([...issue.seenVersionsJson], ["2.0.0", "1.4.0"])
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
@@ -3720,6 +3775,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = yield* loadIssueById(issueId)
+			assert.isDefined(issue)
 			assert.isNull(issue.archivedAt)
 			assert.strictEqual(issue.workflowState, "in_progress")
 			assert.strictEqual(issue.priority, 1)
@@ -3767,6 +3823,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = yield* loadIssueById(issueId)
+			assert.isDefined(issue)
 			assert.strictEqual(issue.workflowState, "regressed")
 			assert.isNull(issue.archivedAt)
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
@@ -3790,6 +3847,7 @@ describe("ErrorsService.runTick", () => {
 			yield* errors.runTick
 
 			const issue = yield* loadIssueById(issueId)
+			assert.isDefined(issue)
 			assert.strictEqual(issue.workflowState, "done")
 			assert.strictEqual(issue.archivedAt, TICK_MS - 6 * DAY_MS)
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
@@ -3920,12 +3978,16 @@ const makeIdleTickHarness = (
 		)
 	}
 
-	const answer = <T>(tenant: unknown, compiled: CompiledQuery<T>, options?: SqlQueryOptions) =>
+	const answer: FakeCompiledQueryHandler<WarehouseQueryError | WarehouseAuthError> = (
+		tenant,
+		compiled,
+		options,
+	) =>
 		Effect.suspend(() => {
 			const query = compiledQueryOf(compiled)
 			const call: WarehouseCall = {
 				context: options?.context ?? "",
-				orgId: (tenant as { orgId?: string }).orgId ?? "",
+				orgId: tenant.orgId,
 				profile: options?.profile,
 				startMs: timeBound(query.sql, ">=", Number.NEGATIVE_INFINITY),
 				endMs: timeBound(query.sql, "<", Number.POSITIVE_INFINITY),
@@ -3938,24 +4000,25 @@ const makeIdleTickHarness = (
 			)
 		})
 
-	const warehouse: WarehouseQueryServiceApi = {
+	const warehouse: WarehouseQueryServiceApi = makeWarehouseServiceStub({
 		query: () => Effect.die(new Error("unexpected warehouse query")),
 		rawSqlQuery: () => Effect.succeed([]),
-		crossOrgQuery: answer,
-		compiledQuery: answer,
+		crossOrgQuery: (tenant, compiled, options) =>
+			Effect.flatMap(resolveCompiledQuery(compiled), (query) => answer(tenant, query, options)),
+		compiledQuery: fakeCompiledQuery(answer),
 		compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
 		ingest: () => Effect.void,
 		asExecutor: () => {
 			throw new Error("asExecutor is not supported by this test stub")
 		},
-	}
+	})
 
 	return {
 		// No early promotion here: these tests are about the cursor, and an issue
 		// would make the org active and scanned every tick.
 		layer: makeTickLayerOver(db, warehouse, {
 			edgeBackend,
-			dispatcher: opts.dispatcher,
+			...(opts.dispatcher === undefined ? undefined : { dispatcher: opts.dispatcher }),
 			earlyPromotionsPerDay: 0,
 		}),
 		db,
@@ -4936,7 +4999,7 @@ describe("ErrorsService.runTick idle cursors", () => {
 						dispatch: (_orgId, _destinationIds, context) =>
 							Effect.sync(() => {
 								dispatched.push(context.deliveryKey)
-								return { delivered: 1, failed: 0 }
+								return { delivered: 1, failed: 0, destinations: [] }
 							}),
 					},
 				})
@@ -5308,7 +5371,8 @@ describe("ErrorsService.transitionIssue lease renewal", () => {
 						.where(($) => [$.id.eq(issueId)]),
 				),
 			)
-			assert.isNotNull(row?.leaseExpiresAt)
+			assert.isDefined(row)
+			assert.isNotNull(row.leaseExpiresAt)
 			expect(row.leaseExpiresAt).toBeGreaterThan(now + 60_000)
 		}).pipe(Effect.provide(makeErrorsLayer())),
 	)
@@ -5344,28 +5408,28 @@ describe("ErrorsService.runTick org config priming", () => {
 			// More orgs than the tick's per-org concurrency (4).
 			const orgs = Array.from({ length: 6 }, (_, i) => asOrgId(`org_errors_prime_${runId}_${i}`))
 			const probe = yield* makeOrgConfigProbe
-			const warehouse = configResolvingWarehouse((resolveConfig) => ({
-				query: () => Effect.die(new Error("unexpected warehouse query")),
-				rawSqlQuery: () => Effect.succeed([]),
-				// Discovery reports every org active, so the tick scans all of them.
-				crossOrgQuery: <T>(tenant: { readonly orgId: OrgId }, compiled: CompiledQuery<T>) =>
-					Effect.andThen(
-						resolveConfig(tenant.orgId),
-						Effect.orDie(
-							compiledQueryOf(compiled).decodeRows(Arr.map(orgs, (orgId) => ({ orgId }))),
+			const warehouse = configResolvingWarehouse((resolveConfig) =>
+				makeWarehouseServiceStub({
+					query: () => Effect.die(new Error("unexpected warehouse query")),
+					rawSqlQuery: () => Effect.succeed([]),
+					// Discovery reports every org active, so the tick scans all of them.
+					crossOrgQuery: (tenant, compiled) =>
+						Effect.andThen(
+							resolveConfig(tenant.orgId),
+							Effect.orDie(
+								compiledQueryOf(compiled).decodeRows(Arr.map(orgs, (orgId) => ({ orgId }))),
+							),
 						),
+					compiledQuery: fakeCompiledQuery((tenant, compiled) =>
+						Effect.andThen(resolveConfig(tenant.orgId), Effect.orDie(compiled.decodeRows([]))),
 					),
-				compiledQuery: <T>(tenant: { readonly orgId: OrgId }, compiled: CompiledQuery<T>) =>
-					Effect.andThen(
-						resolveConfig(tenant.orgId),
-						Effect.orDie(compiledQueryOf(compiled).decodeRows([])),
-					),
-				compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
-				ingest: () => Effect.void,
-				asExecutor: () => {
-					throw new Error("asExecutor is not supported by this test stub")
-				},
-			}))
+					compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
+					ingest: () => Effect.void,
+					asExecutor: () => {
+						throw new Error("asExecutor is not supported by this test stub")
+					},
+				}),
+			)
 			const result = yield* Effect.gen(function* () {
 				yield* seedIngestKeys(orgs)
 				const errors = yield* ErrorsService
@@ -5507,10 +5571,12 @@ describe("ErrorsService.runTick grouping keys", () => {
 
 			const issues = yield* loadIssuesByFingerprint(H1)
 			assert.lengthOf(issues, 1)
-			assert.strictEqual(issues[0]?.occurrenceCount, 5)
+			const [issue] = issues
+			assert.isDefined(issue)
+			assert.strictEqual(issue.occurrenceCount, 5)
 			assert.lengthOf(yield* loadIssuesByFingerprint(H2), 0)
 			assert.deepStrictEqual(yield* aliasesOf, [
-				{ fingerprintHash: H2, issueId: issues[0]?.id, source: "group" },
+				{ fingerprintHash: H2, issueId: issue.id, source: "group" },
 			])
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
 	})
@@ -5923,10 +5989,11 @@ describe("ErrorsService.runTick grouping keys", () => {
 			yield* errors.runTick
 
 			const [issue] = yield* loadIssuesByFingerprint(H1)
-			assert.strictEqual(issue?.occurrenceCount, 2)
+			assert.isDefined(issue)
+			assert.strictEqual(issue.occurrenceCount, 2)
 			assert.lengthOf(yield* loadIssuesByFingerprint(H2), 0)
 			assert.deepStrictEqual(yield* aliasesOf, [
-				{ fingerprintHash: H2, issueId: issue?.id, source: "group" },
+				{ fingerprintHash: H2, issueId: issue.id, source: "group" },
 			])
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
 	})
@@ -5979,10 +6046,11 @@ describe("ErrorsService.runTick grouping keys", () => {
 			yield* errors.runTick
 
 			const [issue] = yield* loadIssuesByFingerprint(H1)
-			assert.strictEqual(issue?.occurrenceCount, 2)
+			assert.isDefined(issue)
+			assert.strictEqual(issue.occurrenceCount, 2)
 			assert.lengthOf(yield* loadIssuesByFingerprint(H2), 0)
 			assert.deepStrictEqual(yield* aliasesOf, [
-				{ fingerprintHash: H2, issueId: issue?.id, source: "group" },
+				{ fingerprintHash: H2, issueId: issue.id, source: "group" },
 			])
 			const left = yield* database.execute((db) =>
 				db.run(

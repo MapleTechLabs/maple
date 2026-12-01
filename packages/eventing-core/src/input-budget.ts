@@ -9,7 +9,7 @@ import { Array as Arr } from "effect"
 const record = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Arr.isArray(value)
 const literalIssue = (value: unknown): string | undefined => {
-	if (!record(value) || typeof value.value !== "string") return
+	if (!record(value) || typeof value.value !== "string") return undefined
 	if (value.type === "string" && Array.from(value.value).length > MAX_STRING_LITERAL_CHARACTERS)
 		return `selector string exceeds ${MAX_STRING_LITERAL_CHARACTERS} Unicode code points`
 	if (
@@ -17,6 +17,7 @@ const literalIssue = (value: unknown): string | undefined => {
 		value.value.length > MAX_DECIMAL_INT64_LENGTH
 	)
 		return `${value.type} literal exceeds ${MAX_DECIMAL_INT64_LENGTH} characters`
+	return undefined
 }
 /** Count occurrences as serialized JSON would. Depth/node bounds also terminate cycles. */
 export const predicateInputBudgetIssue = (candidate: unknown): string | undefined => {
@@ -47,4 +48,5 @@ export const predicateInputBudgetIssue = (candidate: unknown): string | undefine
 			if (issue) return issue
 		}
 	}
+	return undefined
 }

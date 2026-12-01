@@ -15,17 +15,17 @@ export type SettingsSectionOptions = Readonly<{
 	/** The heading id: stable per section so `aria-labelledby` resolves. */
 	id: string
 	title: string
-	description?: Children
-	actions?: Html
+	description?: Children | undefined
+	actions?: Html | undefined
 	/** A tag set right after the title (`Coming soon`), not pushed to the far edge like `actions`. */
-	badge?: Html
-	framed?: boolean
-	padded?: boolean
-	className?: string
-	footer?: Html
-	anchorId?: string
+	badge?: Html | undefined
+	framed?: boolean | undefined
+	padded?: boolean | undefined
+	className?: string | undefined
+	footer?: Html | undefined
+	anchorId?: string | undefined
 	/** The tab's opening section, titled and described by the page header: its heading is for screen readers only. */
-	isLead?: boolean
+	isLead?: boolean | undefined
 }>
 
 const descriptionOf = <M>(h: HtmlBuilder<M>, description: Children | undefined): ReadonlyArray<Html> =>

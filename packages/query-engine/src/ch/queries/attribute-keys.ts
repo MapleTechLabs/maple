@@ -8,7 +8,7 @@ import { resolveMetricTable, utcHourFloor } from "./query-helpers"
 
 export interface AttributeKeysQueryOpts {
 	scope: string
-	limit?: number
+	limit?: number | undefined
 	/** Restrict to these exact keys, to check presence without relying on the top-N list. */
 	keys?: readonly string[]
 }
@@ -39,7 +39,7 @@ export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
 
 export interface AttributeValuesOpts {
 	attributeKey: string
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface AttributeValuesOutput {
@@ -113,8 +113,8 @@ export interface MetricScopedAttributeKeysOpts {
 	metricType: MetricType
 	/** `resource` lists `ResourceAttributes` keys; absent or `metric` lists data-point `Attributes` keys. */
 	scope?: "metric" | "resource"
-	serviceName?: string
-	limit?: number
+	serviceName?: string | undefined
+	limit?: number | undefined
 }
 
 export function metricScopedAttributeKeysQuery(opts: MetricScopedAttributeKeysOpts) {
@@ -145,9 +145,9 @@ export interface MetricScopedAttributeValuesOpts {
 	/** `resource` reads `ResourceAttributes`; absent or `metric` reads the data-point `Attributes`. */
 	scope?: "metric" | "resource"
 	/** Several metrics of `metricType` in place of the `metricName` param. */
-	metricNames?: ReadonlyArray<string>
-	serviceName?: string
-	limit?: number
+	metricNames?: ReadonlyArray<string> | undefined
+	serviceName?: string | undefined
+	limit?: number | undefined
 }
 
 export function metricScopedAttributeValuesQuery(opts: MetricScopedAttributeValuesOpts) {

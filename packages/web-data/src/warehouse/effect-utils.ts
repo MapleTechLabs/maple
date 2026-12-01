@@ -26,7 +26,10 @@ export const InfraWindowInput = Schema.Struct({
 	endTime: Schema.optional(WarehouseDateTimeString),
 })
 
-export const resolveInfraWindow = (input: { startTime?: string; endTime?: string }, nowMillis: number) => ({
+export const resolveInfraWindow = (
+	input: { startTime?: string | undefined; endTime?: string | undefined },
+	nowMillis: number,
+) => ({
 	startTime: input.startTime ?? formatWarehouseDateTime(nowMillis - 6 * 60 * 60 * 1000),
 	endTime: input.endTime ?? formatWarehouseDateTime(nowMillis),
 })

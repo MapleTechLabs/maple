@@ -29,7 +29,7 @@ const SEGMENT_CLASS = "font-mono text-3xs uppercase tracking-caption sm:text-3xs
 /** The rendered and raw segments; clicking the pressed one keeps the view. */
 export const viewSwitch = (
 	h: H,
-	options: Readonly<{ rendered: string; isRaw: boolean; rawKey: string; className?: string }>,
+	options: Readonly<{ rendered: string; isRaw: boolean; rawKey: string; className?: string | undefined }>,
 ): Html =>
 	ToggleGroup.view(h, {
 		model: ToggleGroup.init({ label: "Body view", values: [options.isRaw ? "raw" : "rendered"] }),

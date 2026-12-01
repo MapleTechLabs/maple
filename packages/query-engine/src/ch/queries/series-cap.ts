@@ -24,9 +24,9 @@ function hasRealGroupBy(groupBy: readonly string[] | undefined): boolean {
 
 export interface FinalizeTimeseriesParams {
 	/** Top-N series cap. When unset / < 1, no cap is applied. */
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/** The query's group-by dimensions; the cap only applies to real group-bys. */
-	groupBy?: readonly string[]
+	groupBy?: readonly string[] | undefined
 }
 
 /**

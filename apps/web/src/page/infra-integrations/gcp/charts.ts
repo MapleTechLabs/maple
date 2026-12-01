@@ -40,7 +40,7 @@ export type GcpChart =
 			readonly unit: ChartUnit
 			readonly series: ReadonlyArray<GcpSeries>
 			/** Draws the 80% rule: for a share of a limit or of capacity. */
-			readonly threshold?: boolean
+			readonly threshold?: boolean | undefined
 	  })
 	/** A counter per second, one line per value of its label. */
 	| (GcpChartBase & { readonly kind: "classes"; readonly metric: string })
@@ -94,7 +94,7 @@ const classes = (title: string, metric: string, note?: string): GcpChart => ({
 	kind: "classes",
 	title,
 	metric,
-	note,
+	...(note === undefined ? undefined : { note }),
 })
 
 const OF_LIMIT = { threshold: true } as const

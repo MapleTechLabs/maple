@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { RAILWAY_CPU_USAGE, RAILWAY_MEMORY_USAGE, RAILWAY_NETWORK_IO } from "@maple/query-engine-integrations"
 import { mapRailwayMetrics } from "./mapping"
 import { Array as Arr, Option } from "effect"
@@ -27,7 +28,7 @@ describe("mapRailwayMetrics", () => {
 			{ startMs: t0, endMs: t0 + 60_000 },
 		)
 		assert.strictEqual(rows.length, 1)
-		const row = rows[0]
+		const row = nth(rows, 0)
 		assert.strictEqual(row.metric_name, RAILWAY_CPU_USAGE)
 		assert.strictEqual(row.value, 0.25)
 		assert.strictEqual(row.service_name, "api")
@@ -117,7 +118,7 @@ describe("mapRailwayMetrics", () => {
 			{ startMs: t0, endMs: t0 + 60_000 },
 		)
 		assert.strictEqual(rows.length, 1)
-		assert.strictEqual(rows[0].service_name, "svc_new")
-		assert.strictEqual(rows[0].resource_attributes["railway.replica.id"], undefined)
+		assert.strictEqual(nth(rows, 0).service_name, "svc_new")
+		assert.strictEqual(nth(rows, 0).resource_attributes["railway.replica.id"], undefined)
 	})
 })

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import {
 	holdCeilingMs,
@@ -15,6 +14,7 @@ import {
 	type LivenessWarehouse,
 	type ServiceWindowPair,
 } from "./telemetry-liveness"
+import { resolveStubCompiled } from "./alerts-warehouse-test-support"
 
 /** Even sampling: raw and corrected move together. */
 const totals = (spanCount: number, estimatedSpanCount = spanCount) => ({
@@ -201,7 +201,7 @@ describe("probeLiveness prior-day baseline", () => {
 			compiledQuery: () => Effect.die("org pulse must not run for a service-scoped probe"),
 			compiledQueryFirst: (_tenant, compiled) =>
 				Effect.gen(function* () {
-					const query = compiledQueryOf(compiled)
+					const query = resolveStubCompiled(compiled)
 					// Peak at onset, a quiet night now, and the same quiet night yesterday.
 					const spanCount = Str.includes(formatWarehouseDateTime(baselineStartMs))(query.sql)
 						? 172
@@ -259,7 +259,7 @@ describe("probeLiveness environment scoping", () => {
 			compiledQuery: () => Effect.die("org pulse must not run for a service-scoped probe"),
 			compiledQueryFirst: (_tenant, compiled) =>
 				Effect.gen(function* () {
-					const query = compiledQueryOf(compiled)
+					const query = resolveStubCompiled(compiled)
 					observedSql.push(query.sql)
 					const isBaseline = Str.includes(formatWarehouseDateTime(baselineStartMs))(query.sql)
 					const productionScoped = Str.includes("DeploymentEnv = 'production'")(query.sql)

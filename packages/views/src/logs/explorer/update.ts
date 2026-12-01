@@ -1,6 +1,6 @@
 import { computeBucketSeconds } from "@maple/web-data/warehouse/timeseries-utils"
 import { Array as Arr, Option, type Result } from "effect"
-import { AsyncData, Command, type Update } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import * as Chart from "../../charts/chart"
 import { chartEnvHandlers } from "../../charts/chart-env"
 import { LoadChartRuntime } from "../../charts/chart-runtime"
@@ -84,7 +84,7 @@ export type InitOptions = Readonly<{
 	/** The app's path for one log's page, before its key; without it, no full-page link or permalink. */
 	logPagePath?: string
 	/** The URL's search, so the box shows it on entry. */
-	searchText?: string
+	searchText?: string | undefined
 }>
 
 const NO_BRUSH = { left: null, right: null, isSelecting: false }
@@ -428,11 +428,13 @@ const foldStream = (model: Model, message: LogsStream.Message, input: Input): Re
 		result.outMessage === undefined
 			? { model: streamed }
 			: foldStreamOut(streamed, result.outMessage, input)
-	const withOut: Return = {
-		model: out.model,
-		commands: [...Command.mapMessages(result.commands ?? [], toStream), ...(out.commands ?? [])],
-		outMessage: out.outMessage,
-	}
+	const withOut: Return = Update.withOutMessage(
+		{
+			model: out.model,
+			commands: [...Command.mapMessages(result.commands ?? [], toStream), ...(out.commands ?? [])],
+		},
+		out.outMessage,
+	)
 	return message._tag === "ChangedVirtualWindow" ? fetchIfNearEnd(input)(withOut) : withOut
 }
 
@@ -446,7 +448,7 @@ const foldDetail = (model: Model, message: LogDetail.Message, input: Input): Ret
 		Copied: ({ label, isOk }) => ({ ...lifted, outMessage: OutMessage.Copied({ label, isOk }) }),
 		ChoseAttributeFilter: (filter) => ({
 			...changed(lifted.model, withAttribute(input.query, filter)),
-			commands: lifted.commands,
+			commands: lifted.commands ?? [],
 		}),
 		SelectedLog: ({ log }) => {
 			const shown = LogDetail.viewLog(lifted.model.detail, log, input.hasInfraTab?.(log) ?? false)
@@ -605,7 +607,7 @@ export const update = (model: Model, message: Message, input: Input): Return => 
 					...query,
 					mode: inner.value === "patterns" ? "patterns" : undefined,
 				}),
-				commands: lifted.commands,
+				commands: lifted.commands ?? [],
 			}
 		},
 		GotVolumeChartMessage: ({ message: inner }) => {

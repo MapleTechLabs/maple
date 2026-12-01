@@ -16,7 +16,7 @@ import {
 	EXECUTOR_INACTIVITY_TIMEOUT_MS,
 } from "@maple/domain/executor"
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers"
-import { Effect, Schema, Semaphore, String as Str } from "effect"
+import { Duration, Effect, Schema, Semaphore, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { type GatewayProps, gatewayFetch } from "./executor-gateway"
 import { EXECUTOR_PROBE_VERSION, GATEWAY_HOST, GATEWAY_TLS_HOST } from "./executor-probe"
@@ -60,22 +60,23 @@ export interface ExecutorEnv {
 	readonly Executor: DurableObjectNamespace<Executor>
 }
 
+/** Runs `script` under bash to completion, aborted after `timeoutMs`. */
+const execOutput = (container: Container, script: string, timeoutMs: number) =>
+	attempt(() =>
+		container.exec(["bash", "-c", script], { env: EXEC_ENV, signal: AbortSignal.timeout(timeoutMs) }),
+	).pipe(Effect.flatMap((process) => attempt(() => process.output())))
+
 /** The probe's container port over `ctx.container`. */
 const probePort = (container: Container, gateway: Fetcher): ExecutorContainer => ({
 	isRunning: () => container.running,
-	start: attempt(async () => {
+	start: attempt(() => {
 		container.start({ enableInternet: false })
-		await container.setInactivityTimeout(5 * 60 * 1000)
+		return container.setInactivityTimeout(5 * 60 * 1000)
 	}),
 	exec: (command, timeoutMs) =>
-		attempt(async () => {
-			const process = await container.exec(["bash", "-c", command], {
-				env: EXEC_ENV,
-				signal: AbortSignal.timeout(timeoutMs),
-			})
-			const output = await process.output()
-			return { exitCode: output.exitCode, stdout: decoder.decode(output.stdout) }
-		}),
+		execOutput(container, command, timeoutMs).pipe(
+			Effect.map((output) => ({ exitCode: output.exitCode, stdout: decoder.decode(output.stdout) })),
+		),
 	interceptHttp: attempt(() => container.interceptOutboundHttp(GATEWAY_HOST, gateway)),
 	interceptHttps: attempt(() => container.interceptOutboundHttps(GATEWAY_TLS_HOST, gateway)),
 	snapshot: attempt(() =>
@@ -151,56 +152,71 @@ export class Executor extends DurableObject<ExecutorEnv> {
 	}
 
 	/** The bound container, or why there is none. */
-	private withContainer<A>(use: (container: Container) => Promise<A>): Effect.Effect<A, string> {
-		const container = this.ctx.container
-		return container === undefined
-			? Effect.fail("no container is bound to this Durable Object")
-			: attempt(() => use(container))
+	private withContainer<A>(
+		use: (container: Container) => Effect.Effect<A, string>,
+	): Effect.Effect<A, string> {
+		return Effect.suspend(() => {
+			const container = this.ctx.container
+			return container === undefined
+				? Effect.fail("no container is bound to this Durable Object")
+				: use(container)
+		})
 	}
 
 	private readonly host: ExecutorHost = {
 		isRunning: () => this.ctx.container?.running === true,
 		ensureStarted: (gateway) =>
-			this.withContainer(async (container) => {
-				if (!container.running) {
-					container.start({ enableInternet: false })
-					this.interceptedFor = undefined
-				}
-				await container.setInactivityTimeout(EXECUTOR_INACTIVITY_TIMEOUT_MS)
-				// Registered again when the credential changes: the gateway's props carry it.
-				const token = gateway.git?.token ?? ""
-				if (this.interceptedFor !== token) {
-					await container.interceptOutboundHttp(
-						GATEWAY_HOST,
-						this.ctx.exports.RegistryGateway({ props: gateway }),
-					)
-					this.interceptedFor = token
-				}
-			}),
+			this.withContainer((container) =>
+				Effect.gen({ self: this }, function* () {
+					if (!container.running) {
+						yield* Effect.try({
+							try: () => container.start({ enableInternet: false }),
+							catch: message,
+						})
+						this.interceptedFor = undefined
+					}
+					yield* attempt(() => container.setInactivityTimeout(EXECUTOR_INACTIVITY_TIMEOUT_MS))
+					// Registered again when the credential changes: the gateway's props carry it.
+					const token = gateway.git?.token ?? ""
+					if (this.interceptedFor !== token) {
+						yield* attempt(() =>
+							container.interceptOutboundHttp(
+								GATEWAY_HOST,
+								this.ctx.exports.RegistryGateway({ props: gateway }),
+							),
+						)
+						this.interceptedFor = token
+					}
+				}),
+			),
 		exec: (script, timeoutMs) =>
-			this.withContainer(async (container) => {
-				const started = Date.now()
-				const process = await container.exec(["bash", "-c", script], {
-					env: EXEC_ENV,
-					signal: AbortSignal.timeout(timeoutMs),
-				})
-				const output = await process.output()
-				return {
-					exitCode: output.exitCode,
-					stdout: decoder.decode(output.stdout),
-					stderr: decoder.decode(output.stderr),
-					durationMs: Date.now() - started,
-				}
-			}),
+			this.withContainer((container) =>
+				Effect.timed(execOutput(container, script, timeoutMs)).pipe(
+					Effect.map(([elapsed, output]) => ({
+						exitCode: output.exitCode,
+						stdout: decoder.decode(output.stdout),
+						stderr: decoder.decode(output.stderr),
+						durationMs: Duration.toMillis(elapsed),
+					})),
+				),
+			),
 		// Ignored output is what lets the process outlive this request.
 		spawn: (script) =>
 			this.withContainer((container) =>
-				container.exec(["bash", "-c", script], { env: EXEC_ENV, stdout: "ignore", stderr: "ignore" }),
+				attempt(() =>
+					container.exec(["bash", "-c", script], {
+						env: EXEC_ENV,
+						stdout: "ignore",
+						stderr: "ignore",
+					}),
+				),
 			).pipe(Effect.asVoid),
-		destroy: this.withContainer(async (container) => {
-			this.interceptedFor = undefined
-			if (container.running) await container.destroy()
-		}),
+		destroy: this.withContainer((container) =>
+			Effect.suspend(() => {
+				this.interceptedFor = undefined
+				return container.running ? attempt(() => container.destroy()) : Effect.void
+			}),
+		),
 	}
 }
 

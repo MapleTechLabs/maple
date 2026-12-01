@@ -50,7 +50,7 @@ const stateOf = (s: V2PlanetScaleIntegration, id: LiveCheckId) =>
 
 /** A connection on the metrics API poller, the default since service tokens were retired. */
 const viaApi = (
-	apiMetrics: V2PlanetScaleIntegration["api_metrics"],
+	apiMetrics: Exclude<V2PlanetScaleIntegration["api_metrics"], undefined>,
 	over: Partial<V2PlanetScaleIntegration> = {},
 ): V2PlanetScaleIntegration =>
 	status({

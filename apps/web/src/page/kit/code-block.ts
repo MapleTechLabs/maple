@@ -22,32 +22,32 @@ export type CodeFold<M> = Readonly<{
 
 export type CodeBlockOptions<M> = Readonly<{
 	code: string
-	language?: string
+	language?: string | undefined
 	/** The file the code is saved as, in the header as typed (`maple.ts`) in place of the eyebrow. */
-	fileName?: string
+	fileName?: string | undefined
 	/** The language to highlight as, when the eyebrow is a label (`Helm`, `docker run`). */
-	lang?: Lang
-	className?: string
+	lang?: Lang | undefined
+	className?: string | undefined
 	/** The scrolling body's classes: a height cap for a long file keeps the copy button in view. */
-	bodyClassName?: string
+	bodyClassName?: string | undefined
 	/** The header's copy button; without both, the block is read-only and a sibling control copies it. */
-	copy?: CopyButton.Model
-	toCopyMessage?: (message: CopyButton.Message) => M
+	copy?: CopyButton.Model | undefined
+	toCopyMessage?: ((message: CopyButton.Message) => M) | undefined
 	/** What Copy writes, when it differs from the code shown (a key masked on screen). */
-	copyValue?: string
+	copyValue?: string | undefined
 	/** Controls in the header, before the copy button (a reveal toggle). */
-	actions?: ReadonlyArray<Html>
+	actions?: ReadonlyArray<Html> | undefined
 	/** Prose, not code (a prompt for a coding agent): shown as typed, without highlighting. */
-	isPlain?: boolean
+	isPlain?: boolean | undefined
 	/** A muted last line that is not part of `code`: a value shown masked until it is copied. */
-	maskedLine?: string
+	maskedLine?: string | undefined
 	/** Wraps long lines. On by default for a one-line command with no file name, so it shows whole. */
-	wrap?: boolean
+	wrap?: boolean | undefined
 	/** Holds a secret: session replay records the block as a placeholder. */
-	secret?: boolean
+	secret?: boolean | undefined
 	/** Makes the scrolling body a focusable region with this name, so the keyboard can scroll a long file. */
-	scrollLabel?: string
-	fold?: CodeFold<M>
+	scrollLabel?: string | undefined
+	fold?: CodeFold<M> | undefined
 }>
 
 // Folding a file to save three lines or fewer only adds a click.

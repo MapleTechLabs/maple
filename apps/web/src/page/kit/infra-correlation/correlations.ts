@@ -40,12 +40,12 @@ export type InfraCorrelation =
 	| (InfraCorrelationBase & {
 			kind: "container"
 			/** Narrows the deep-link — container names collide across hosts. */
-			hostName?: string
+			hostName?: string | undefined
 			charts: ReadonlyArray<{ label: string; metric: ContainerInfraMetric }>
 	  })
 	| (InfraCorrelationBase & {
 			kind: "pod"
-			namespace?: string
+			namespace?: string | undefined
 			charts: ReadonlyArray<{ label: string; metric: PodInfraMetric }>
 	  })
 	| (InfraCorrelationBase & {

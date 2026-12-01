@@ -133,23 +133,23 @@ function tagFilter(
 }
 
 export interface SessionReplaysListOpts {
-	serviceName?: string
+	serviceName?: string | undefined
 	/** Any of these services: a namespace scope resolved to the services that emitted under it. */
 	serviceNames?: ReadonlyArray<string>
-	browser?: string
-	country?: string
-	deviceType?: string
+	browser?: string | undefined
+	country?: string | undefined
+	deviceType?: string | undefined
 	/** Exact match on the session's end-user id. */
-	userId?: string
+	userId?: string | undefined
 	/**
 	 * Substring match (case-insensitive) on the identified user's name or email.
 	 * Complements `userId`: the id is opaque and matched exactly, while the name
 	 * and email are what a human types. Sessions recorded before `identify()`
 	 * carry `''` in both columns and so never match — expected, not a bug.
 	 */
-	userSearch?: string
+	userSearch?: string | undefined
 	/** Exact match on the identified group (company / team / tenant) name. */
-	groupName?: string
+	groupName?: string | undefined
 	/** Exact match on the identified group's id; unlike the name, unique. */
 	groupId?: string
 	/**
@@ -158,15 +158,15 @@ export interface SessionReplaysListOpts {
 	 * same browser — the two have different SessionIds and often different
 	 * ServiceNames, and only VisitorId links them.
 	 */
-	visitorId?: string
+	visitorId?: string | undefined
 	/** When true, only sessions with at least one recorded error. */
-	hasErrors?: boolean
+	hasErrors?: boolean | undefined
 	/** Substring match on the initial page URL. */
 	search?: string
 	/** Exact page path (no query/hash) the session navigated to at any point. */
 	pagePath?: string
 	/** Only sessions carrying every one of these tags (see session-tags.ts). */
-	tags?: ReadonlyArray<SessionTag>
+	tags?: ReadonlyArray<SessionTag> | undefined
 	/**
 	 * Keyset cursor: the (StartTime, SessionId) of the last row of the previous
 	 * page, matching this query's `ORDER BY startTime DESC, sessionId DESC`.
@@ -182,13 +182,13 @@ export interface SessionReplaysListOpts {
 	/** Min/max wall-clock duration (ms). Filters on the stored DurationMs; only
 	 *  completed (Version=2) sessions carry it, so in-progress sessions are
 	 *  excluded when either bound is set. */
-	durationMinMs?: number
-	durationMaxMs?: number
+	durationMinMs?: number | undefined
+	durationMaxMs?: number | undefined
 	/** Min/max active time (ms), computed from session_events gaps. Setting either
 	 *  bound LEFT JOINs the per-session activity aggregate (the only path that
 	 *  scans session_events — the default list never does). */
-	activeTimeMinMs?: number
-	activeTimeMaxMs?: number
+	activeTimeMinMs?: number | undefined
+	activeTimeMaxMs?: number | undefined
 	// Event refinement: narrow the list to sessions whose distilled `session_events`
 	// match these predicates (INNER JOIN semi-join via `sessionEventMatchQuery`).
 	// Setting any of these is what powers the `search_sessions` MCP tool's "by what
@@ -196,19 +196,19 @@ export interface SessionReplaysListOpts {
 	// session_events (the web `listReplays` path is unchanged). `matchCount` on the
 	// output is populated only when an event predicate is present.
 	/** Event type: navigation / click / input / console / network / error. */
-	eventType?: string
+	eventType?: string | undefined
 	/** Console/error level (e.g. "error", "warn"). */
-	eventLevel?: string
+	eventLevel?: string | undefined
 	/** Match network events with status >= this (e.g. 500). */
-	eventMinStatus?: number
+	eventMinStatus?: number | undefined
 	/** Substring match on the event URL (page or request). */
-	eventUrlSearch?: string
+	eventUrlSearch?: string | undefined
 	/** Substring match on console/error message text. */
-	eventMessageSearch?: string
+	eventMessageSearch?: string | undefined
 	/** Only sessions that observed this trace id in an event. */
-	eventTraceId?: string
-	limit?: number
-	offset?: number
+	eventTraceId?: string | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface SessionReplaysListOutput {

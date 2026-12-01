@@ -22,12 +22,12 @@ import { Array as Arr } from "effect"
 // The loading placeholder for row tables.
 
 export interface TableSkeletonColumn {
-	readonly header?: Html | string
-	readonly headClassName?: string
-	readonly cellClassName?: string
+	readonly header?: Html | string | undefined
+	readonly headClassName?: string | undefined
+	readonly cellClassName?: string | undefined
 	/** Bar classes (`h-3.5` unless overridden); `null` leaves the cell empty. */
-	readonly skeleton?: string | null
-	readonly width?: string | number
+	readonly skeleton?: string | null | undefined
+	readonly width?: string | number | undefined
 }
 
 export interface TableSkeletonOptions {

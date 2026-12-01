@@ -31,16 +31,16 @@ const widthPercent = (fraction: number, minVisible: number): number =>
 
 export interface MeterOptions {
 	readonly value: number
-	readonly max?: number
-	readonly minVisible?: number
-	readonly tone?: Tone
+	readonly max?: number | undefined
+	readonly minVisible?: number | undefined
+	readonly tone?: Tone | undefined
 	/** The track: the `surface-strong` wash, the solid `muted` grey, or the tone's own wash. */
-	readonly track?: "default" | "muted" | "tone"
-	readonly corners?: keyof typeof meterCornerStyles
-	readonly fillClassName?: string
-	readonly className?: string
+	readonly track?: "default" | "muted" | "tone" | undefined
+	readonly corners?: keyof typeof meterCornerStyles | undefined
+	readonly fillClassName?: string | undefined
+	readonly className?: string | undefined
 	/** Accessible name; the bar is decorative without one. */
-	readonly label?: string
+	readonly label?: string | undefined
 }
 
 export const meter = <M>(h: HtmlBuilder<M>, options: MeterOptions): Html => {
@@ -87,9 +87,9 @@ export const meter = <M>(h: HtmlBuilder<M>, options: MeterOptions): Html => {
 export interface BarSegment {
 	readonly key: string
 	readonly value: number
-	readonly className?: string
-	readonly color?: string
-	readonly title?: string
+	readonly className?: string | undefined
+	readonly color?: string | undefined
+	readonly title?: string | undefined
 }
 
 const segmentStyle = (segment: BarSegment, sum: number, minVisible: number): Record<string, string> => {

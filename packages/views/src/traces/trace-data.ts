@@ -29,24 +29,24 @@ export type SpanData = typeof SpanData.Type
 export interface SpanNodeData extends SpanData {
 	readonly children: ReadonlyArray<SpanNodeData>
 	readonly depth: number
-	readonly isMissing?: boolean | undefined
-	readonly clockSkewMs?: number | undefined
+	readonly isMissing?: boolean
+	readonly clockSkewMs?: number
 }
 
 /** The encoded side: ids are plain strings on the wire. */
 interface SpanNodeEncoded extends Omit<typeof SpanData.Encoded, "children"> {
 	readonly children: ReadonlyArray<SpanNodeEncoded>
 	readonly depth: number
-	readonly isMissing?: boolean | undefined
-	readonly clockSkewMs?: number | undefined
+	readonly isMissing?: boolean
+	readonly clockSkewMs?: number
 }
 
 export const SpanNodeData: Schema.Codec<SpanNodeData, SpanNodeEncoded> = Schema.Struct({
 	...spanFields,
 	children: Schema.Array(Schema.suspend((): Schema.Codec<SpanNodeData, SpanNodeEncoded> => SpanNodeData)),
 	depth: Schema.Number,
-	isMissing: Schema.optional(Schema.Boolean),
-	clockSkewMs: Schema.optional(Schema.Number),
+	isMissing: Schema.optionalKey(Schema.Boolean),
+	clockSkewMs: Schema.optionalKey(Schema.Number),
 })
 
 export const TraceData = Schema.Struct({

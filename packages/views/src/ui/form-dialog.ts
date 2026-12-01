@@ -18,22 +18,22 @@ export type FormDialogOptions<M> = Readonly<{
 	toParentMessage: (message: Dialog.Message) => M
 	/** Rich copy (a provider logo before the text) as children. */
 	title: string | ReadonlyArray<Html | string>
-	titleClassName?: string
+	titleClassName?: string | undefined
 	/** Rich copy (a keyboard key inside) as children. */
-	description?: string | ReadonlyArray<Html | string>
+	description?: string | ReadonlyArray<Html | string> | undefined
 	onSubmit: M
 	submitLabel: string
-	cancelLabel?: string
-	isPending?: boolean
-	isSubmitDisabled?: boolean
+	cancelLabel?: string | undefined
+	isPending?: boolean | undefined
+	isSubmitDisabled?: boolean | undefined
 	/** See `DialogView`'s `isReturningFocus`. */
-	isReturningFocus?: boolean
+	isReturningFocus?: boolean | undefined
 	/** See `DialogView`'s `isNested`: opened from inside another dialog. */
-	isNested?: boolean
-	submitVariant?: "default" | "destructive"
-	footerStart?: Html
-	className?: string
-	panelClassName?: string
+	isNested?: boolean | undefined
+	submitVariant?: "default" | "destructive" | undefined
+	footerStart?: Html | undefined
+	className?: string | undefined
+	panelClassName?: string | undefined
 	fields: ReadonlyArray<Html>
 }>
 

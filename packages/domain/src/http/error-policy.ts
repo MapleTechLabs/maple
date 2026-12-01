@@ -293,12 +293,12 @@ export const HttpTaggedError =
 				publicHttpErrorBody(this)
 		} as unknown as typeof ErrorClass
 
-		const detailFields =
+		const definition =
 			policy.publicDetails === undefined
-				? undefined
-				: Record.map(policy.publicDetails, (field) => fields[field])
+				? { tag, policy }
+				: { tag, policy, detailFields: Record.map(policy.publicDetails, (field) => fields[field]) }
 		return Object.assign(SelfDescribingErrorClass, {
-			[PublicHttpErrorPolicyTypeId]: { tag, policy, detailFields },
+			[PublicHttpErrorPolicyTypeId]: definition,
 		} as const)
 	}
 

@@ -125,8 +125,12 @@ export const isSourcePaused = (db: MapleDb, sourceId: SourceId | null, now: numb
 
 /** What one poll tick found, written onto the integration's source for its health. */
 export type PollOutcome =
-	| { readonly _tag: "Ok"; readonly resources?: SourceResourceCount }
-	| { readonly _tag: "Failed"; readonly error: string; readonly resources?: SourceResourceCount }
+	| { readonly _tag: "Ok"; readonly resources?: SourceResourceCount | undefined }
+	| {
+			readonly _tag: "Failed"
+			readonly error: string
+			readonly resources?: SourceResourceCount | undefined
+	  }
 	/** The grant is revoked, suspended or rejected: nothing can be read until it is reconnected. */
 	| { readonly _tag: "Disconnected"; readonly reason: string }
 

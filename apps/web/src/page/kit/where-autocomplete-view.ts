@@ -18,7 +18,7 @@ export const suggestionListbox = <M>(
 		/** The Mount that keeps the textarea focused while a row is pressed. */
 		keepFocus: Attribute<M>
 		/** Moved to `<body>` (inside a dialog): marked as a nested popup so a press keeps the dialog open. */
-		isPortaled?: boolean
+		isPortaled?: boolean | undefined
 	}>,
 ): Html =>
 	h.div(

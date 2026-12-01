@@ -375,6 +375,7 @@ describe.skipIf(!clickhouseE2eEnabled)("alert evaluation at a tick that is not w
 				source: {
 					kind: "raw_sql",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 					sql: "SELECT $__timeGroup(Timestamp) AS bucket, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = 'logs5' GROUP BY bucket ORDER BY bucket",
 				},
 			})
@@ -391,6 +392,7 @@ describe.skipIf(!clickhouseE2eEnabled)("alert evaluation at a tick that is not w
 				source: {
 					kind: "raw_sql",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 					sql: "SELECT $__timeGroup(Timestamp) AS bucket, count() AS value FROM logs WHERE $__orgFilter AND ServiceName = 'logs5' AND $__timeGroup(Timestamp) = $__startTime AND TraceId IN (SELECT TraceId FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) GROUP BY bucket ORDER BY bucket",
 				},
 			})

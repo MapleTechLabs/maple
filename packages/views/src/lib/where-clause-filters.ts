@@ -17,16 +17,17 @@ import { Array as Arr, String as Str } from "effect"
  */
 export type AttributeMatchMode = "contains" | "exists" | "gt" | "gte" | "lt" | "lte"
 
+// URL search carries these, so a key may be present and undefined.
 export interface AttributeFilterEntryLeaf {
 	key: string
 	value: string
-	matchMode?: AttributeMatchMode
-	negated?: boolean
+	matchMode?: AttributeMatchMode | undefined
+	negated?: boolean | undefined
 }
 
 export interface AttributeFilterEntry extends AttributeFilterEntryLeaf {
 	/** The other members of an `(a OR b)` group; the entry matches when any member does. */
-	or?: readonly AttributeFilterEntryLeaf[]
+	or?: readonly AttributeFilterEntryLeaf[] | undefined
 }
 
 interface AttributeOperator {
