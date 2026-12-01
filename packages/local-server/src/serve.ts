@@ -2051,13 +2051,18 @@ export const startServer = (
 			digest: CURRENT_LOCAL_SCHEMA.digest,
 			fingerprint: SCHEMA_FINGERPRINT,
 		}
-		const recordStoreIdentity = Effect.tryPromise({
-			try: () => ensureStoreMarkerDurable(options.dataDir, schemaIdentity, MAPLE_VERSION),
-			catch: (error) =>
-				new ChdbError({
-					message: `could not durably record local-store identity: ${describeThrown(error)}`,
-				}),
-		})
+		const recordStoreIdentity = ensureStoreMarkerDurable(
+			options.dataDir,
+			schemaIdentity,
+			MAPLE_VERSION,
+		).pipe(
+			Effect.mapError(
+				(error) =>
+					new ChdbError({
+						message: `could not durably record local-store identity: ${error.message}`,
+					}),
+			),
+		)
 		// A fresh store is about to be bootstrapped with the current schema, so its
 		// identity is known now. Recording it before the engine creates any files
 		// means a startup failure below leaves a store the next start recognises,

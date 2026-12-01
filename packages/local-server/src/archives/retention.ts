@@ -6,7 +6,12 @@ import { existsSync } from "node:fs"
 import { mkdir, rm } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import type { Chdb } from "../chdb"
-import { durableJson, durableRemove, durableRename, syncDirectory } from "../durable-files"
+import {
+	durableJsonPromise as durableJson,
+	durableRemovePromise as durableRemove,
+	durableRenamePromise as durableRename,
+	syncDirectoryPromise as syncDirectory,
+} from "../durable-files"
 import { withMaintenanceLock } from "../checkpoints"
 import { sha256FileSync } from "../checkpoint-digest"
 import { computeMultisetDigest, captureSourceSchema } from "./export"

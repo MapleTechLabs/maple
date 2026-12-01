@@ -21,7 +21,7 @@ import {
 	storeMarkerPath,
 	storeOpenMarkerPath,
 } from "@maple/local-server/store-version"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 
 // Each test gets a throwaway parent dir; the data dir is a child of it so the
 // markers (written beside the data dir) land in the temp tree, not on $HOME.
@@ -77,9 +77,9 @@ describe("clean-shutdown sentinel", () => {
 		mkdirSync(dataDir, { recursive: true })
 		try {
 			seedData(dataDir)
-			await markStoreOpenDurable(dataDir)
+			await Effect.runPromise(markStoreOpenDurable(dataDir))
 			strictEqual(isStoreDirty(dataDir), true)
-			await markStoreClosedDurable(dataDir)
+			await Effect.runPromise(markStoreClosedDurable(dataDir))
 			strictEqual(isStoreDirty(dataDir), false)
 		} finally {
 			rmSync(parent, { recursive: true, force: true })
@@ -98,7 +98,7 @@ describe("clean-shutdown sentinel", () => {
 				process.execPath,
 				[
 					"-e",
-					`(async () => { const { markStoreOpenDurable } = await import(process.env.MAPLE_MIGRATION_TEST_MODULE_URL); await markStoreOpenDurable(process.env.MAPLE_MIGRATION_TEST_DATA_DIR); process.stdout.write("ready\\n"); await new Promise(() => {}); })()`,
+					`(async () => { const { markStoreOpenDurablePromise } = await import(process.env.MAPLE_MIGRATION_TEST_MODULE_URL); await markStoreOpenDurablePromise(process.env.MAPLE_MIGRATION_TEST_DATA_DIR); process.stdout.write("ready\\n"); await new Promise(() => {}); })()`,
 				],
 				{
 					env: {

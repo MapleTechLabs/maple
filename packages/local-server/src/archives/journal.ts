@@ -1,6 +1,10 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { durableJson, durableRename, syncDirectory } from "../durable-files"
+import {
+	durableJsonPromise as durableJson,
+	durableRenamePromise as durableRename,
+	syncDirectoryPromise as syncDirectory,
+} from "../durable-files"
 import {
 	activePointerPath,
 	archiveRoot,
@@ -523,7 +527,6 @@ export const migrateActiveIntentIfLegacy = async (
 	// Re-derive the lifted record (the inspector validated it already; recompute
 	// rather than stash, to keep the inspector read-only).
 	const lifted = migrateV2CreateIntent(archiveDir, inspection.raw, expectedDataDir, expectedScratchRoot)
-	const { durableJson } = await import("../durable-files")
 	await durableJson(path, lifted)
 	await syncDirectory(operationDir(archiveDir, inspection.operationId))
 	return true

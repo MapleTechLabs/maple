@@ -17,6 +17,7 @@ import {
 } from "./paths"
 import { ARCHIVE_SIGNALS, type ArchiveSignalName } from "./signals"
 import { withMaintenanceLock } from "../checkpoints"
+import { durableWritePromise } from "../durable-files"
 import { decodeJsonSync, encodeJson } from "../json"
 import { Array as Arr, String as Str } from "effect"
 
@@ -431,8 +432,7 @@ export const rebuildCatalog = async (
 	// short write, or interruption cannot destroy the prior catalog.
 	const path = catalogPath(archiveDir, signal)
 	assertNoSymlinkSync(archiveDir, path, "archive catalog")
-	const { durableWrite } = await import("../durable-files")
-	await durableWrite(path, serializeCatalogEntries(entries))
+	await durableWritePromise(path, serializeCatalogEntries(entries))
 	return entries
 }
 

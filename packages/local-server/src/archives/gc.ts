@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto"
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
 import { lstat, rm } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { durableRename, syncDirectory } from "../durable-files"
+import {
+	durableRenamePromise as durableRename,
+	syncDirectoryPromise as syncDirectory,
+} from "../durable-files"
 import {
 	activePointerPath,
 	archiveRoot,
