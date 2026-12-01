@@ -78,12 +78,13 @@ const warehouseStub = (
 		query: () => Effect.die(new Error("unexpected warehouse pipe query")),
 		rawSqlQuery: () => Effect.succeed([]),
 		compiledQuery: (_tenant, compiled) => {
-			const table = Arr.findFirst(Rec.keys(rowsByTable), (name) =>
+			const rows = Arr.findFirst(Rec.keys(rowsByTable), (name) =>
 				Str.includes(`FROM ${name}`)(compiledQueryOf(compiled).sql),
+			).pipe(
+				Option.flatMap((name) => Rec.get(rowsByTable, name)),
+				Option.getOrElse(() => []),
 			)
-			return compiledQueryOf(compiled)
-				.decodeRows(Option.isNone(table) ? [] : rowsByTable[table.value])
-				.pipe(Effect.orDie)
+			return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
 		},
 		compiledQueryFirst: () => Effect.die(new Error("unexpected compiled query")),
 		// `fetchWarehouseInputs` / `fetchTraceCompleteness` warm the route before
@@ -113,7 +114,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 					IntegrationInventoryService.layer,
 					OnboardingService.layer.pipe(Layer.provide(ProductEventsService.noop)),
 					// An undatable org: the audit may stamp an existing row but never creates one.
-					Layer.succeed(OrganizationService, {
+					Layer.mock(OrganizationService)({
 						retrieve: () => Effect.die("org lookup not exercised"),
 					}),
 					Layer.effect(SignalPresenceService, SignalPresenceService.make).pipe(

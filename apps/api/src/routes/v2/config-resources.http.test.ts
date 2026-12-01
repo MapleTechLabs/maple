@@ -89,6 +89,8 @@ const planetScaleStubs = Layer.mergeAll(
 		listOrganizations: die,
 		hasConnection: die,
 		connectedByUserId: die,
+		grantStatus: die,
+		markRevoked: die,
 		disconnect: die,
 	}),
 	Layer.succeed(SupabaseOAuthService, {

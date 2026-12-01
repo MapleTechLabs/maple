@@ -58,7 +58,7 @@ const testConfig = (awsAvailable: boolean) =>
 	)
 
 /** What the warehouse holds for `/ingest`: each row as ClickHouse sends it, and the SQL it was asked. */
-const makeWarehouse = (rows: ReadonlyArray<unknown>) => {
+const makeWarehouse = (rows: ReadonlyArray<Record<string, unknown>>) => {
 	const asked: Array<string> = []
 	const service = makeWarehouseServiceStub({
 		compiledQuery: (_tenant, compiled) => {
@@ -72,7 +72,7 @@ const makeWarehouse = (rows: ReadonlyArray<unknown>) => {
 const makeHarness = (
 	options: {
 		readonly awsAvailable: boolean
-		readonly warehouseRows?: ReadonlyArray<unknown>
+		readonly warehouseRows?: ReadonlyArray<Record<string, unknown>>
 		/** Every rollout on, so `security` can be asked for. Off by default. */
 		readonly rolledOut?: boolean
 	} = {

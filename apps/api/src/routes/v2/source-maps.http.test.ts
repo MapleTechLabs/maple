@@ -70,7 +70,7 @@ const makeHarness = () => {
 				const keys = yield* ApiKeysService
 				return yield* keys.create(ORG, USER, {
 					name: "source-maps-test",
-					scopes: options.scopes,
+					...(options.scopes === undefined ? {} : { scopes: options.scopes }),
 					...(options.roles === undefined
 						? undefined
 						: {
@@ -104,7 +104,7 @@ const makeHarness = () => {
 						? undefined
 						: { "content-length": String(body.contentLength) }),
 				},
-				body: body?.bytes,
+				...(body === undefined ? {} : { body: body.bytes }),
 			}),
 			Context.empty(),
 		)

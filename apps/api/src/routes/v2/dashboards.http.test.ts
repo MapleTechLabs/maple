@@ -1250,10 +1250,10 @@ describe("v2 dashboard shares", () => {
 		const [shownBoard, shownWidget, shownList] = await reads(reader.secret)
 		expect(shownBoard.body.token).toBe(board.body.token)
 		expect(typeof shownWidget.body.token).toBe("string")
-		expect(Arr.map(shownList.body, (share: { token?: string }) => typeof share.token)).toEqual([
-			"string",
-			"string",
-		])
+		const shownShares = Schema.decodeUnknownSync(
+			Schema.Array(Schema.Struct({ token: Schema.optionalKey(Schema.Unknown) })),
+		)(shownList.body)
+		expect(Arr.map(shownShares, (share) => typeof share.token)).toEqual(["string", "string"])
 
 		await harness.dispose()
 	})

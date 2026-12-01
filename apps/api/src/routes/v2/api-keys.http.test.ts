@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { OrgId, UserId } from "@maple/domain/http"
+import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { API_CORS_OPTIONS } from "@maple/backend/http/api-cors"
 import { Env } from "@maple/backend/platform/Env"
@@ -163,7 +163,7 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 					name: "Home Screen widgets",
 					scopes: ["widget_summary:read"],
 					expiresInSeconds: 14 * 86_400,
-					roles: ["org:member"],
+					pinned: { roles: [Schema.decodeSync(RoleName)("org:member")] },
 				})
 			}),
 		)

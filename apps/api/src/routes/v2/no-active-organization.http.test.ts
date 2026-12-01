@@ -117,11 +117,13 @@ describe("v2 session without an active organization", () => {
 			try {
 				const response = await harness.get(sessionWithoutOrganization({ pending }))
 				expect(response.status).toBe(403)
-				expect(response.body.error).toMatchObject({
-					_tag: "@maple/http/v2/NoActiveOrganizationError",
-					type: "permission_error",
-					code: "no_active_organization",
-					recovery: "none",
+				expect(response.body).toMatchObject({
+					error: {
+						_tag: "@maple/http/v2/NoActiveOrganizationError",
+						type: "permission_error",
+						code: "no_active_organization",
+						recovery: "none",
+					},
 				})
 			} finally {
 				await harness.dispose()
@@ -136,11 +138,13 @@ describe("v2 session without an active organization", () => {
 				sessionWithoutOrganization({ privateKey: strangerKeys.privateKey }),
 			)
 			expect(response.status).toBe(401)
-			expect(response.body.error).toMatchObject({
-				_tag: "@maple/http/errors/UnauthorizedError",
-				code: "invalid_credentials",
-				message: "Invalid or missing credentials.",
-				recovery: "reauthenticate",
+			expect(response.body).toMatchObject({
+				error: {
+					_tag: "@maple/http/errors/UnauthorizedError",
+					code: "invalid_credentials",
+					message: "Invalid or missing credentials.",
+					recovery: "reauthenticate",
+				},
 			})
 		} finally {
 			await harness.dispose()

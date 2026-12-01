@@ -69,6 +69,7 @@ const makeSource = (): FakeSource => ({
 const fakeClickHouse = (source: FakeSource): Driver => ({
 	kind: "clickhouse",
 	queryLanguage: "sql:clickhouse",
+	marksPersonalData: false,
 	validateConnection: (input, previous) =>
 		input._tag !== "clickhouse"
 			? Effect.fail(new DataSourceValidationError({ message: "Not a ClickHouse connection" }))

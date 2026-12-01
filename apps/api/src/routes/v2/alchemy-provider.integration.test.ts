@@ -139,7 +139,7 @@ const makeHarness = () => {
 		isConfigured: false,
 		send: () => Effect.void,
 	})
-	const orgMembersLive = Layer.succeed(OrgMembersService, {
+	const orgMembersLive = Layer.mock(OrgMembersService)({
 		resolveMembers: () => Effect.succeed([]),
 	})
 	// Held by AlertsService only to hand an autonomous investigation turn its `submit_diagnosis`
@@ -546,7 +546,6 @@ describe("@maple-dev/alchemy providers against the real v2 handlers", () => {
 					id: "hook",
 					fqn: "hook",
 					instanceId: "i-1",
-					news: undefined,
 					olds: { type: "webhook", name: "Ops hook", url: "https://example.com/hooks/maple" },
 					output: dest,
 					session,

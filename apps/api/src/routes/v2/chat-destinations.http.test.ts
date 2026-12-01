@@ -84,6 +84,7 @@ const chatLayer = (
 			unlink: die,
 			updateWorkspace,
 			uninstall: die,
+			uninstallAll: die,
 			listDestinations,
 			resolve: die,
 		}),

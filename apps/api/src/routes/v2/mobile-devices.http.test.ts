@@ -363,7 +363,7 @@ describe("v2 mobile devices", () => {
 			await harness.runtime.runPromise(
 				Effect.gen(function* () {
 					const devices = yield* MobileDevicesService
-					const [device] = yield* devices.listForOrg(ORG)
+					const device = yield* Effect.fromOption(Arr.head(yield* devices.listForOrg(ORG)))
 					// Writes are org-scoped: another org naming this device id touches nothing.
 					yield* devices.disable(OTHER_ORG, device.id, "Unregistered")
 					yield* devices.markPushed(OTHER_ORG, [device.id])
