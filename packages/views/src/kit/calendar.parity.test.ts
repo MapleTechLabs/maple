@@ -2,7 +2,7 @@
 import { Layer } from "effect"
 import * as Dates from "foldkit/calendar"
 import { describe, expect, it } from "vitest"
-import { componentHtml, firstDifference, foldkitHtml } from "../parity/render"
+import { componentHtml, firstDifference, foldkitHtml, definedFields } from "../parity/render"
 import { init, type Message } from "../ui/calendar"
 import { view } from "../ui/calendar-view"
 import { Calendar } from "./Calendar"
@@ -18,7 +18,7 @@ describe("calendar parity", () => {
 			{ today, selected: Dates.make(2026, 8, 31), month: Dates.make(2026, 9, 1) },
 		]) {
 			const want = await foldkitHtml<Message>((h) =>
-				view(init(config), { className: config.className }, h),
+				view(init(config), definedFields({ className: config.className }), h),
 			)
 			const got = await componentHtml(
 				Calendar,

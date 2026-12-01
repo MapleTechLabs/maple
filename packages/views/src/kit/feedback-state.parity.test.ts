@@ -1,7 +1,7 @@
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { PresenceState } from "../data/signal-presence"
-import { effectUiHtml, parityDifference } from "../parity/render"
+import { effectUiHtml, parityDifference, definedFields } from "../parity/render"
 import { errorSectionView } from "../ui/error-section"
 import { emptyActions, filteredEmpty, presenceLoading, signalEmptyState } from "../ui/signal-empty-state"
 import { add, init, type Model, update, Message as ToastMessage } from "../ui/toast"
@@ -31,11 +31,11 @@ describe("signal empty state parity", () => {
 								nowMs: 10 * 60_000,
 								timeZone: "UTC",
 								onClearFilters: "Clear",
-								onramp: {
+								onramp: definedFields({
 									source: ["Point an SDK here."],
 									content: [h.span([], ["the on-ramp"])],
 									contentClassName: extras ? "max-w-md" : undefined,
-								},
+								}),
 								onWidenRange: extras ? "Widen" : undefined,
 								guide: extras ? h.a([h.Href("/docs")], ["Read the docs"]) : undefined,
 								detail: extras ? h.p([], ["detail"]) : undefined,

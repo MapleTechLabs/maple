@@ -6,7 +6,7 @@
  */
 import type { View } from "@effect/ui"
 import { Html, HtmlServer } from "@effect/ui/html"
-import { Array as Arr, Effect, type Layer, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, type Layer, Option, Record as Rec, Schema, String as Str } from "effect"
 import { renderToString } from "foldkit/experimental/server"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 
@@ -99,3 +99,13 @@ export const componentHtml = <Name extends string, Props, Model, Msg, Events, R>
 			Effect.provide(layer),
 		),
 	).then(({ html }) => normalise(html))
+
+/** `T` with each field that may be `undefined` made optional instead, as exact optional property types want. */
+export type Defined<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
+	[K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>
+}
+
+/** The object without its `undefined` fields: test cases list options a call site leaves out as `undefined`. */
+export const definedFields = <T extends object>(value: T): Defined<T> =>
+	// SAFETY: the same fields minus the undefined ones, which is what `Defined<T>` describes.
+	Rec.filter(value as Record<string, unknown>, (field) => field !== undefined) as Defined<T>

@@ -1,7 +1,7 @@
 import { String as Str } from "effect"
 import { childAttributes } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
+import { parityDifference, definedFields } from "../parity/render"
 import { contributionCalendar } from "../ui/contribution-calendar"
 import { dragGrip } from "../ui/drag-grip"
 import { shiftTimeline, type TimelineRow } from "../ui/shift-timeline"
@@ -184,7 +184,7 @@ describe("drag grip parity", () => {
 			}
 			expect(
 				await parityDifference(
-					(h) => dragGrip(h, options),
+					(h) => dragGrip(h, definedFields(options)),
 					(h) => DragGrip(h, options),
 				),
 			).toBeNull()
