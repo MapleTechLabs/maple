@@ -16,6 +16,7 @@ import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../shell"
 import { definePage, type PageContext, PageOutMessage, type PageViewInputs } from "../page/contract"
 import { Outbox } from "./outbox"
+import type { NativePreload } from "./queries/define"
 
 type RouteOf<Tags extends RouteTag> = Extract<AppRoute, { readonly _tag: Tags }>
 
@@ -41,6 +42,7 @@ const IslandMessage = defineMessageUnion({
 	ReportedRequest: { out: PageOutMessage },
 	CapturedResources: {},
 	PushedProps: {},
+	PreloadedRead: {},
 })
 type IslandMessage = typeof IslandMessage.Type
 
@@ -69,6 +71,17 @@ const PushProps = Command.define("PushNativeProps", {
 		}),
 })
 
+/**
+ * A preload as the root runs it: a Command whose `args.key` is the read's request key, so the root
+ * holds the key (`page/preload.ts`) and the page's first fetch joins or reuses that read.
+ */
+const preloadCommand = (preload: NativePreload<Resources>) =>
+	Command.define("PreloadNativeRead", {
+		args: { key: Schema.String },
+		messages: [IslandMessage.PreloadedRead],
+		execute: () => Effect.as(preload.run, IslandMessage.PreloadedRead()),
+	})({ key: preload.key })
+
 /** What the native page component needs from the island: the app's resources and its outbox. */
 export type IslandServices = Resources | Outbox
 
@@ -87,6 +100,12 @@ export interface NativePageSpec<Tags extends RouteTag, Props> {
 	readonly propsSchema: Schema.Codec<Props>
 	/** The trail before the page reports its own. */
 	readonly breadcrumbs: ReadonlyArray<BreadcrumbEntry>
+	/** Reads warmed on link intent, built with `cachedRead(...).preload` under the page's own args. */
+	readonly preload?: (
+		route: RouteOf<Tags>,
+		context: PageContext,
+		nowMs: number,
+	) => ReadonlyArray<NativePreload<Resources>>
 }
 
 /**
@@ -160,6 +179,9 @@ export const defineNativePage = <
 		{
 			routes: spec.routes,
 			key: spec.key,
+			// A page without preloads warms nothing: no Command, so no key is held.
+			preload: (route, context, nowMs) =>
+				Arr.map(spec.preload?.(route, context, nowMs) ?? [], preloadCommand),
 			init: (route, context) => ({
 				model: {
 					islandKey: islandKeyOf(route, context),
@@ -175,6 +197,7 @@ export const defineNativePage = <
 					ReportedRequest: ({ out }) => ({ model, outMessage: out }),
 					CapturedResources: () => ({ model }),
 					PushedProps: () => ({ model }),
+					PreloadedRead: () => ({ model }),
 				}),
 			routeChanged: (model, route, context) => withProps(model, route, context),
 			contextChanged: (model, context) =>
