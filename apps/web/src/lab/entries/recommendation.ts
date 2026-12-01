@@ -1,55 +1,22 @@
-import { Effect, Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Effect } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { nativeLabPage } from "../../native/lab"
+import { defineNativePage } from "../../native/island"
+import { recommendationPageSpec } from "../../native/pages/recommendations"
 import {
+	FIXTURE_UUID,
 	recommendationFixture,
-	recommendationFixturePage,
-	recommendationFixtureProps,
+	recommendationIslandFixturePage,
 } from "../../native/pages/recommendations/fixtures"
-import { defineLabWithFlags } from "../define"
+import { AppRoute } from "../../route"
+import type { LabData } from "../native-shell-program"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/recommendation?item=<state>`: the recommendation page (Effect UI) in one state, over fixtures.
+// `/lab/recommendation?item=<state>&data=worst`: the recommendation page (Effect UI) inside the
+// real shell, one state at a time, over fixtures.
 
-const props = recommendationFixtureProps("org_lab_recommendation")
-
-/** Each state's page, defined once: a lab mount is named by its state. */
-const PAGES = {
-	"rename-open": nativeLabPage(
-		"recommendation-rename-open",
-		recommendationFixturePage(Effect.succeed([recommendationFixture("rename", "open")])),
-		props,
-	),
-	"double-emission-open": nativeLabPage(
-		"recommendation-double-emission-open",
-		recommendationFixturePage(Effect.succeed([recommendationFixture("double-emission", "open")])),
-		props,
-	),
-	"naming-dismissed": nativeLabPage(
-		"recommendation-naming-dismissed",
-		recommendationFixturePage(Effect.succeed([recommendationFixture("naming", "dismissed")])),
-		props,
-	),
-	"rename-applied": nativeLabPage(
-		"recommendation-rename-applied",
-		recommendationFixturePage(Effect.succeed([recommendationFixture("rename", "applied")])),
-		props,
-	),
-	loading: nativeLabPage("recommendation-loading", recommendationFixturePage(null), props),
-	failed: nativeLabPage(
-		"recommendation-failed",
-		recommendationFixturePage(Effect.fail(toLoadFailure(new Error("The API is down")))),
-		props,
-	),
-	"not-found": nativeLabPage(
-		"recommendation-not-found",
-		recommendationFixturePage(Effect.succeed([])),
-		props,
-	),
-} as const
-
-const Item = Schema.Literals([
+const ITEMS = [
 	"rename-open",
 	"double-emission-open",
 	"naming-dismissed",
@@ -57,28 +24,46 @@ const Item = Schema.Literals([
 	"loading",
 	"failed",
 	"not-found",
-])
-const isItem = Schema.is(Item)
+] as const
+type Item = (typeof ITEMS)[number]
 
-const Model = Schema.Struct({ item: Item })
-type Model = typeof Model.Type
+/** What each state's list query answers; `null` never answers (the page still loading). */
+const listOf = (item: Item, data: LabData) => {
+	switch (item) {
+		case "rename-open":
+			return Effect.succeed([recommendationFixture("rename", "open", data)])
+		case "double-emission-open":
+			return Effect.succeed([recommendationFixture("double-emission", "open", data)])
+		case "naming-dismissed":
+			return Effect.succeed([recommendationFixture("naming", "dismissed", data)])
+		case "rename-applied":
+			return Effect.succeed([recommendationFixture("rename", "applied", data)])
+		case "loading":
+			return null
+		case "failed":
+			return Effect.fail(
+				toLoadFailure(
+					new Error(
+						data === "worst"
+							? "upstream connect error or disconnect/reset before headers. reset reason: connection termination, transport failure reason: delayed connect error: 111 (ECONNREFUSED) while reading /v2/recommendations?limit=500&include=usage"
+							: "The API is down",
+					),
+				),
+			)
+		case "not-found":
+			return Effect.succeed([])
+	}
+}
 
-const Message = defineMessageUnion({ Ignored: {} })
-type Message = typeof Message.Type
-
-const flags = Effect.sync(() => {
-	const item = new URLSearchParams(window.location.search).get("item")
-	return { item: isItem(item) ? item : "rename-open" }
-})
-
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div([h.Class("h-dvh w-full overflow-hidden bg-background p-6")], [PAGES[model.item](h)])
-
-export const lab = defineLabWithFlags("Recommendation", {
-	Model,
-	Flags: Model,
-	flags,
-	init: (input: Model) => ({ model: input }),
-	update: (model: Model, _message: Message) => ({ model }),
-	view,
+export const lab = nativeShellLab("Recommendation", {
+	path: "/lab/recommendation",
+	items: ITEMS,
+	route: AppRoute.Recommendation({ recommendationKey: FIXTURE_UUID }),
+	orgId: "org_lab_recommendation",
+	page: (item, data) =>
+		defineNativePage(
+			"Recommendation",
+			recommendationIslandFixturePage(listOf(item, data)),
+			recommendationPageSpec,
+		),
 })
