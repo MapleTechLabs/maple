@@ -14,6 +14,7 @@ import { METRIC_TYPE_COLORS, metricTypeBadge } from "@maple/views/ui/metric-type
 import { SPARKLINE_METRIC_TYPES } from "../shared"
 import {
 	entryKey,
+	FOOTER_CLASS,
 	gridPages,
 	namesOfType,
 	PAGE_SIZE,
@@ -219,7 +220,7 @@ export const previewGrid = (
 				hasMore: entries.length > shown,
 				onLoadMore: Message.ClickedLoadMorePages(),
 				align: "start",
-				className: "justify-start p-0 text-sm",
+				className: FOOTER_CLASS,
 			}) ?? h.empty,
 		],
 	)

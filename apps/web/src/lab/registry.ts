@@ -660,6 +660,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/metrics",
+		title: "Metrics",
+		description:
+			"The `/metrics` explorer (Effect UI) over a fixture catalog: every metric type, a metric on two services, one with no service; `&data=worst` is forty long names on long service names; one state at a time (`?item=grid|grid-paged|table|filtered|empty|never-received|loading|failed`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/metric-exemplars",
 		title: "Metric exemplars",
 		description:

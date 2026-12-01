@@ -37,6 +37,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 import {
 	entryKey,
+	FOOTER_CLASS,
 	gridPages,
 	PAGE_SIZE,
 	type PreviewEntry,
@@ -202,7 +203,7 @@ export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 			hasMore: entries.length > shown,
 			onLoadMore: options.onLoadMore,
 			align: "start",
-			className: "justify-start p-0 text-sm",
+			className: FOOTER_CLASS,
 		}),
 	)
 }
@@ -332,7 +333,7 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 				isLoading: options.isWaiting,
 				onLoadMore: options.onLoadMore,
 				align: "start",
-				className: "justify-start p-0 text-sm",
+				className: FOOTER_CLASS,
 			}),
 		)
 }
