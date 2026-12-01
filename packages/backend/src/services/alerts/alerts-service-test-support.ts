@@ -1,3 +1,4 @@
+import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
@@ -422,6 +423,12 @@ export const makeLayer = (
 	const alertMaintenanceWindowsLive = AlertMaintenanceWindowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
 	)
+	const alertFlowRunnerLive = Layer.effect(AlertFlowRunner, AlertFlowRunner.make).pipe(
+		Layer.provide(Layer.mergeAll(alertsLive, warehouseLive, databaseLive, runtimeLive)),
+		Layer.provide(InvestigationStarter.layer),
+		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
+		Layer.provide(databaseLive),
+	)
 	const alertFlowsLive = AlertFlowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, OrganizationFeatureFlagsService.allEnabled)),
 	)
@@ -432,6 +439,7 @@ export const makeLayer = (
 		alertSilencesLive,
 		alertMaintenanceWindowsLive,
 		alertFlowsLive,
+		alertFlowRunnerLive,
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetchImpl)))
 }
