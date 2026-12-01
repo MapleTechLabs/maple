@@ -406,7 +406,7 @@ describe("v2 aws integration over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("offers and accepts the cost and audit modules for every org", async () => {
+	it("offers security, cost and audit to every org and accepts cost and audit", async () => {
 		const harness = makeHarness()
 		const admin = await harness.adminKey()
 		const availability = (body: { modules: ReadonlyArray<{ module: string; available: boolean }> }) =>
@@ -415,7 +415,9 @@ describe("v2 aws integration over HTTP", () => {
 				(module) => module.module,
 			)
 
+		// Cloud security findings are on for every org since the rollout flag went (#3216).
 		expect(availability((await harness.request("GET", BASE, admin.secret)).body)).toEqual([
+			"security",
 			"cost",
 			"audit",
 		])
