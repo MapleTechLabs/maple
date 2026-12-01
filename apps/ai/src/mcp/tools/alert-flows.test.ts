@@ -389,6 +389,9 @@ describe("alert flow MCP tools, driven like an agent", () => {
 			const read = yield* call("get_alert_flow_run", { run_id: runId })
 			assert.include(read.text, "notify: 1 queued")
 			assert.include(read.text, '"value": 12.5')
+			const listedRuns = yield* call("list_alert_flow_runs", { flow_id: upgraded.flow.publicId })
+			assert.include(listedRuns.text, encodePublicId(PublicIdPrefixes.alertRule, rule.id))
+			assert.include(listedRuns.text, "notify.out")
 		}).pipe(Effect.provide(layerFor(testDb, { rows: [] })))
 	})
 

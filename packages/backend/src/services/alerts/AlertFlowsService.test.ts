@@ -383,6 +383,36 @@ describe("AlertFlowsService", () => {
 		}).pipe(Effect.provide(layer())),
 	)
 
+	it.effect("lists a flow's runs newest first, a page at a time", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			// One active run per group: each ends before the next starts.
+			const ids = yield* Effect.forEach(["1", "2", "3"], (n) =>
+				insertRun(flow.id, rule.id, `0199b000-0000-7000-8000-00000000001${n}`).pipe(
+					Effect.tap((id) => flows.cancelRun(orgId, adminGrants, id)),
+				),
+			)
+			const first = yield* flows.listRuns(orgId, flow.id, { limit: 2, offset: 0 })
+			const second = yield* flows.listRuns(orgId, flow.id, { limit: 2, offset: 2 })
+			assert.deepStrictEqual(
+				Arr.map(first, (run) => run.id),
+				[ids[2], ids[1]],
+			)
+			assert.deepStrictEqual(
+				Arr.map(second, (run) => run.id),
+				[ids[0]],
+			)
+			const missing = yield* Effect.flip(flows.listRuns(otherOrgId, flow.id, { limit: 2, offset: 0 }))
+			assert.strictEqual(missing._tag, "@maple/http/errors/AlertFlowNotFoundError")
+		}).pipe(Effect.provide(layer())),
+	)
+
 	it.effect("deleting a flow wakes its runs, removes its versions, and releases its rules", () =>
 		Effect.gen(function* () {
 			const { rule, destination, flows } = yield* setup
