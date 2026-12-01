@@ -18,4 +18,3 @@ export type MetricRow = typeof MetricRow.Type
 
 /** The sparkline query's metric types, in read order. */
 export const SPARKLINE_METRIC_TYPES = ["sum", "gauge", "histogram", "exponential_histogram"] as const
-export type SparklineMetricType = (typeof SPARKLINE_METRIC_TYPES)[number]

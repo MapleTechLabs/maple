@@ -10,9 +10,6 @@ import type { ListDashboard } from "../page/dashboards/list/model"
 import * as Investigations from "../page/investigations/list/update"
 import { Message as InvestigationsMessage } from "../page/investigations/list/message"
 import { hubAt, incidentRow, NOW, ORG, ruleId, ruleRow, stateRow } from "../page/kit/alert-test-rows"
-import * as Metrics from "../page/metrics/browse/update"
-import { Message as MetricsMessage } from "../page/metrics/browse/message"
-import type { MetricRow } from "../page/metrics/shared"
 import * as Services from "../page/services/list/update"
 import { Message as ServicesMessage } from "../page/services/list/message"
 import type { CommitSummary, ServiceRow } from "../page/services/list/model"
@@ -157,43 +154,6 @@ export const servicesFixture = (context: PageContext) => {
 		ServicesMessage.UpdatedIncidents({ orgId: context.orgId, incidents: [] }),
 		ServicesMessage.CompletedLoadSignalPresence({
 			result: Result.succeed({ traces: { status: "present", lastSeenMs: null } }),
-		}),
-	])
-}
-
-const metric = (metricName: string, metricType: string, serviceName: string): MetricRow => ({
-	metricName,
-	metricType,
-	serviceName,
-	metricDescription: "",
-	metricUnit: "",
-	dataPointCount: 18_400,
-	firstSeen: "2026-09-30 12:05:00",
-	lastSeen: "2026-10-01 11:58:00",
-	isMonotonic: false,
-})
-
-const METRICS = [
-	metric("http.server.request.duration", "histogram", "checkout"),
-	metric("http.client.request.duration", "histogram", "payments"),
-	metric("process.cpu.time", "sum", "search"),
-	metric("process.memory.usage", "gauge", "orders"),
-	metric("db.client.connection.count", "gauge", "checkout"),
-	metric("queue.messages.published", "sum", "orders"),
-]
-
-export const metricsFixture = (context: PageContext) => {
-	const step = (model: Parameters<typeof Metrics.update>[0], message: MetricsMessage) =>
-		Metrics.update(model, message, context)
-	const windowed = step(
-		Metrics.init({ search: { view: "table" } }, context).model,
-		MetricsMessage.CompletedResolveWindow({ window: WINDOW, nowMs: NOW, mode: "Load" }),
-	).model
-	return fold(windowed, step, (model) => [
-		MetricsMessage.CompletedFetchTable({ key: model.table.key ?? "", result: Result.succeed(METRICS) }),
-		MetricsMessage.CompletedFetchSummary({ key: model.summary.key ?? "", result: Result.succeed([]) }),
-		MetricsMessage.CompletedLoadSignalPresence({
-			result: Result.succeed({ metrics: { status: "present", lastSeenMs: null } }),
 		}),
 	])
 }

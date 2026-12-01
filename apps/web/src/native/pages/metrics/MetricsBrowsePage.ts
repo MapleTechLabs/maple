@@ -17,7 +17,8 @@ import { METRIC_TYPE_COLORS } from "@maple/views/ui/metric-type"
 import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AsyncData } from "foldkit"
-import { SPARKLINE_METRIC_TYPES, type MetricRow } from "../../../page/metrics/shared"
+import { browseViewsExplorer } from "./saved-views"
+import { SPARKLINE_METRIC_TYPES, type MetricRow } from "./shared"
 import {
 	CATALOG_LIMIT,
 	entryKey,
@@ -27,11 +28,11 @@ import {
 	TABLE_PAGE_SIZE,
 	gridPages,
 	toEntries,
-} from "../../../page/metrics/browse/derive"
+} from "./browse-derive"
 import { listKeyAction, listKeys } from "../../../page/kit/list-keys"
 import { AppRoute, hrefOf } from "../../../route"
 import { MetricsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate } from "../../app-requests"
+import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { nativePageProps } from "../../context"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { ListToolbar } from "../../kit/ListToolbar"
@@ -40,6 +41,7 @@ import { TimeControls } from "../../kit/TimeControls"
 import { PRESET_VALUES } from "../../../page/kit/time-range-picker"
 import type { PresetValue } from "../../../page/kit/time-controls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
+import { savedViewsLayers, SavedViewsEvents, SavedViewsNoDeps } from "../../kit/SavedViews"
 import {
 	GetMetricSparklines,
 	GetMetricsSummary,
@@ -422,6 +424,29 @@ const VIEW_OPTIONS = (h: H) =>
 		{ value: "table", label: "", icon: Icon(h, "MenuIcon", { size: 14 }), ariaLabel: "Table view" },
 	] as const
 
+/** The header's Views control over the URL's search. */
+const ViewsControl = (h: H, search: Search) => {
+	const explorer = browseViewsExplorer([search])
+	return SavedViewsNoDeps(h, {
+		props: {
+			id: "metrics-views",
+			surface: explorer.surface,
+			current: explorer.current,
+			hrefOf: explorer.hrefOf,
+		},
+		onEmit: (event) =>
+			SavedViewsEvents.match(event, {
+				OpenedView: ({ url, search: viewSearch }) =>
+					MetricsBrowseMessage.OpenedSavedView({
+						url,
+						q: typeof viewSearch["q"] === "string" ? viewSearch["q"] : "",
+					}),
+				RequestedToast: ({ type, title, description }) =>
+					MetricsBrowseMessage.RequestedToast({ type, title, description }),
+			}),
+	})
+}
+
 /** Navigates within `/metrics`; filter and view changes replace the history entry. */
 const navigateTo = (search: Search, isReplace = true) => Navigate.make({ url: searchHref(search), isReplace })
 
@@ -532,6 +557,16 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 		// A picked range is a push: Back returns to the range before it.
 		PickedTimeRange: ($, { patch }) => $.run(navigateTo({ ...$.props.search, ...patch }, false)),
 		HoveredSparkline: ($) => $.model,
+		// A picked view replaces the search box's draft, and a debounce still pending from the old
+		// draft must not put it back over the view's query.
+		OpenedSavedView: ($, { url, q }) =>
+			$.evolve({
+				searchInput: q,
+				lastSentQuery: q,
+				searchGeneration: $.model.searchGeneration + 1,
+			}).run(Navigate.make({ url, isReplace: false })),
+		RequestedToast: ($, { type, title, description }) =>
+			$.run(ShowToast.make({ type, title, description })),
 		// The Foldkit page dropped a range wider than allowed without a toast.
 		RejectedTimeRange: ($) => $.model,
 	},
@@ -573,8 +608,8 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 				{
 					title: "Metrics",
 					description: DESCRIPTION,
-					// TODO(saved-views): the header's Views control goes first here once its Effect UI port lands.
 					actions: HStack(h, { gap: "2", wrap: true }).children(
+						ViewsControl(h, search),
 						SegmentedSelect<BrowseView, MetricsBrowseMessage>(h, {
 							size: "sm",
 							ariaLabel: "View",
@@ -629,6 +664,7 @@ export const MetricsBrowsePage = MetricsBrowsePageNoDeps.pipe(
 		GetMetricSparklines.layer,
 		ReadSignalPresence.layer,
 		RefreshMetrics.layer,
+		...savedViewsLayers,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		...appRequestsLayer,

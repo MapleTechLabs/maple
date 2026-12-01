@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The services, metrics table, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|metrics|investigations|dashboards|alerts`).",
+			"The services, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|investigations|dashboards|alerts`; the metrics table is `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -695,7 +695,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/metric-exemplars",
 		title: "Metric exemplars",
 		description:
-			"The metric page for a latency histogram over one hour with a slow dependency at 0:38: exemplar dots on the p95 line, the Exemplars table, ?display=distribution for the bucket heatmap (click a cell to narrow the table); ?state=empty has no exemplars, ?state=failed fails both reads.",
+			"The metric page (Effect UI) for a latency histogram over one hour with a slow dependency at 0:38, with its PromQL names and example query: exemplar dots on the p95 line and the Exemplars table (`?item=line`), the bucket heatmap whose cells narrow the table (`?item=distribution`), no exemplars (`?item=empty`), both reads failing (`?item=failed`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -903,7 +903,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/promql-hints",
 		title: "PromQL hints",
 		description:
-			"PromQL warnings on dashboard tiles (an empty tile with the nearest-name hint, a header warning beside data) and a metric's PromQL names and example query (`?view=tiles|metric`).",
+			"PromQL warnings on dashboard tiles (an empty tile with the nearest-name hint, a header warning beside data); a metric's PromQL names and example query are on `/lab/metric-exemplars`.",
 		kind: "lab",
 		session: "none",
 	},

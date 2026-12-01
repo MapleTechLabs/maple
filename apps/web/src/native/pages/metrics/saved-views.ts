@@ -1,7 +1,7 @@
-import { AppRoute, hrefOf } from "../../route"
-import { MetricSearch, MetricsSearch } from "../../route/search"
-import { lastBy } from "../kit/last-by"
-import * as SavedViews from "../kit/saved-views"
+import { AppRoute, hrefOf } from "../../../route"
+import { MetricSearch, MetricsSearch } from "../../../route/search"
+import { lastBy } from "../../../page/kit/last-by"
+import * as SavedViews from "../../../page/kit/saved-views"
 
 // The metrics explorer as its Views control reads it. `/metrics` and a metric's own page share one
 // list: a view saved on a metric's page carries the metric and opens that page.
