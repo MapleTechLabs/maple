@@ -16,8 +16,6 @@ import { ListToolbar } from "./ListToolbar"
 
 // The tool filter toolbar and its facet selects (Effect UI), as `page/kit/tools/toolbar`.
 
-export { ALL, type FacetOption, facetValue } from "../../page/kit/tools/toolbar"
-
 export type FacetSelectOptions<M> = Readonly<{
 	/** The select's element ids' stem. */
 	id: string

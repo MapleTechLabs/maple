@@ -159,7 +159,6 @@ export class GetMcpTool extends Query.Service<GetMcpTool>()("maple/GetMcpTool", 
 	static readonly layer = this.toLayer(mcpToolRead.fetcher)
 }
 
-export const SessionsArgs = OverviewArgs
 export type SessionsArgs = OverviewArgs
 export const SessionsData = Schema.Struct(McpSessionsResponse.fields)
 export type SessionsData = typeof SessionsData.Type
@@ -170,7 +169,7 @@ export const mcpSessionsRead = read<SessionsArgs>()("getMcpSessions", SessionsDa
 
 /** A server's sessions. */
 export class GetMcpSessions extends Query.Service<GetMcpSessions>()("maple/GetMcpSessions", {
-	args: SessionsArgs,
+	args: OverviewArgs,
 	success: SessionsData,
 	error: LoadFailure,
 	staleTime: "30 seconds",
