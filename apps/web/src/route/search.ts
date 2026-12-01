@@ -1182,6 +1182,21 @@ export const SecurityRunsSearch = Schema.Struct({
 	target: StringParam,
 })
 /** One repository's breakdown on the Dependencies tab; absent shows them all. */
+/**
+ * `/security/findings`, the All findings page. Plain strings, so an old code audit link to this path
+ * still parses and `flaggedRouteRedirect` can carry what fits over to `/security/code/findings`.
+ */
+export const SecurityAllFindingsSearch = Schema.Struct({
+	/** One source (`code`, `dependencies`, `cloud`, ...); absent shows every source. */
+	source: StringParam,
+	/** A severity floor: this severity or worse. */
+	severity: StringParam,
+	/** A triage state, or `all`; absent shows open findings. */
+	status: StringParam,
+	q: StringParam,
+})
+export type SecurityAllFindingsSearch = typeof SecurityAllFindingsSearch.Type
+
 export const SecurityDependenciesSearch = Schema.Struct({
 	repo: StringParam,
 	/** The repositories or advisories table; absent shows the matrix, or a repository's upgrade plan. */

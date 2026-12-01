@@ -13,6 +13,7 @@ import { vstack } from "@maple/views/ui/stack"
 // The code security audit is the one source with tabs of its own (Overview, Findings, Runs).
 
 export type SecuritySource =
+	| "findings"
 	| "code"
 	| "dependencies"
 	| "runtimes"
@@ -24,6 +25,7 @@ export type SecuritySource =
 export type CodeTab = "overview" | "findings" | "runs"
 
 const SOURCE_LABEL = {
+	findings: "All findings",
 	code: "Code security audit",
 	dependencies: "Dependencies",
 	runtimes: "Runtimes",
@@ -34,7 +36,7 @@ const SOURCE_LABEL = {
 	detections: "Detections",
 } satisfies Record<SecuritySource, string>
 
-/** Cloud findings, for an org in the `cloudSecurity` rollout. */
+/** Cloud findings. */
 const CLOUD_ITEM: NavShellSection<never>["items"][number] = {
 	kind: "link",
 	id: "cloud",
@@ -43,11 +45,34 @@ const CLOUD_ITEM: NavShellSection<never>["items"][number] = {
 	href: hrefOf(AppRoute.SecurityCloud({ search: {} })),
 }
 
-const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> => [
+/** Every source's findings on one list, for an org in the `securityPosture` rollout. */
+const FINDINGS_ITEM: NavShellSection<never>["items"][number] = {
+	kind: "link",
+	id: "findings",
+	label: SOURCE_LABEL.findings,
+	icon: "ShieldIcon",
+	href: hrefOf(AppRoute.SecurityFindings({ search: {} })),
+}
+
+/** Which flagged rows the rail lists. */
+export type SecurityRailFlags = Readonly<{
+	/** The org is in the `securityPosture` rollout: the rail opens with All findings. */
+	hasFindings?: boolean
+}>
+
+/** The rail's flagged rows from the page context. */
+export const securityRailFlags = (
+	context: Readonly<{ hasSecurityPosture?: boolean }>,
+): Required<SecurityRailFlags> => ({
+	hasFindings: context.hasSecurityPosture === true,
+})
+
+const sectionsOf = (flags: Required<SecurityRailFlags>): ReadonlyArray<NavShellSection<never>> => [
 	{
 		id: "sources",
 		title: "Sources",
 		items: [
+			...(flags.hasFindings ? [FINDINGS_ITEM] : []),
 			{
 				kind: "link",
 				id: "code",
@@ -76,7 +101,7 @@ const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> =>
 				icon: "GlobeIcon",
 				href: hrefOf(AppRoute.SecurityExposure()),
 			},
-			...(hasCloud ? [CLOUD_ITEM] : []),
+			CLOUD_ITEM,
 			{
 				kind: "link",
 				id: "devices",
@@ -109,16 +134,19 @@ const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> =>
 ]
 
 /** The rail's rows are all links, so no row sends a message. */
-const securityRail = <M>(h: HtmlBuilder<M>, active: SecuritySource, hasCloud: boolean): Html =>
-	navShell<M, never>(h, sectionsOf(hasCloud), active, (tab) => tab, "Security sources")
+const securityRail = <M>(
+	h: HtmlBuilder<M>,
+	active: SecuritySource,
+	flags: Required<SecurityRailFlags>,
+): Html => navShell<M, never>(h, sectionsOf(flags), active, (tab) => tab, "Security sources")
 
 /** The rail in `dashboardPage`'s side slot, which folds into a sheet below `lg`. */
 const securityRailOptions = <M>(
 	h: HtmlBuilder<M>,
 	active: SecuritySource,
-	hasCloud: boolean,
+	flags: Required<SecurityRailFlags>,
 ): Pick<DashboardPageOptions, "filters" | "filtersLabel" | "filtersWidth"> => ({
-	filters: securityRail(h, active, hasCloud),
+	filters: securityRail(h, active, flags),
 	filtersLabel: "Security",
 	filtersWidth: "w-56",
 })
@@ -139,7 +167,7 @@ const CODE_TABS: ReadonlyArray<{ tab: CodeTab; label: string; icon: IconName; hr
 	},
 ]
 
-/** `/security`, which opens the code audit until the hub has an overview of its own. */
+/** `/security`, which opens All findings, or the code audit outside the `securityPosture` rollout. */
 const SECURITY_CRUMB: BreadcrumbEntry = { label: "Security", href: hrefOf(AppRoute.Security()) }
 
 /** `Security › <source>`, then the code audit's tab when it is not its overview. */
@@ -184,6 +212,8 @@ const codeTabs = <M>(h: HtmlBuilder<M>, active: CodeTab): Html =>
 	)
 
 const DESCRIPTION = {
+	findings:
+		"Every source's findings on one list, worst first: code, dependencies, exposure, runtimes, cloud and devices.",
 	code: "Deep code audits of your connected repositories. Findings are visible to roles that open the Security Center.",
 	exposure: "Scanners probing your HTTP services over the last 7 days, read from server spans.",
 	cloud: "Findings from AWS security services and Google Cloud Security Command Center, matched to the services they affect.",
@@ -202,18 +232,17 @@ const DESCRIPTION = {
 export const stack = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html>): Html =>
 	vstack(h, { gap: "6", className: "shrink-0" }, children)
 
-type SecurityLayoutOptions = Readonly<{
-	source: SecuritySource
-	/** The org is in the `cloudSecurity` rollout: the rail lists Cloud. */
-	hasCloud?: boolean
-	/** The code audit's tab; its tab strip shows only on `code`. */
-	codeTab?: CodeTab
-	actions?: Html
-	/** Dialogs the page owns, rendered after the content. */
-	overlay?: ReadonlyArray<Html>
-	/** Audits run on Maple AI: on `code`, a notice above the content asks for a card first. */
-	aiCardGate?: AiCardGate
-}>
+type SecurityLayoutOptions = SecurityRailFlags &
+	Readonly<{
+		source: SecuritySource
+		/** The code audit's tab; its tab strip shows only on `code`. */
+		codeTab?: CodeTab
+		actions?: Html
+		/** Dialogs the page owns, rendered after the content. */
+		overlay?: ReadonlyArray<Html>
+		/** Audits run on Maple AI: on `code`, a notice above the content asks for a card first. */
+		aiCardGate?: AiCardGate
+	}>
 
 export const securityLayout = <M>(
 	h: HtmlBuilder<M>,
@@ -223,11 +252,9 @@ export const securityLayout = <M>(
 	dashboardPage(
 		h,
 		{
-			...securityRailOptions(
-				h,
-				options.source,
-				options.hasCloud === true || options.source === "cloud",
-			),
+			...securityRailOptions(h, options.source, {
+				hasFindings: options.hasFindings === true || options.source === "findings",
+			}),
 			title: SOURCE_LABEL[options.source],
 			description: DESCRIPTION[options.source],
 			actions: options.actions,

@@ -1,6 +1,6 @@
 import { DateTime } from "effect"
 import { describe, expect, it } from "vitest"
-import { type ExposureRead, catchAllServices, exposureArea } from "./security"
+import { type ExposureRead, catchAllServices, exposureArea } from "./rows"
 
 const lastSeen = DateTime.makeUnsafe("2026-11-10T12:00:00Z")
 

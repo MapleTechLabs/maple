@@ -46,6 +46,7 @@ import { HttpCloudSecurityLive } from "@/routes/internal/cloud-security.http"
 import { HttpSecurityAuditReadsLive } from "@maple/backend/http/security-audit-reads"
 import { HttpDeviceSecurityLive } from "@/routes/internal/device-security.http"
 import { HttpComplianceLive } from "@/routes/internal/compliance.http"
+import { HttpSecurityFindingsLive } from "@/routes/internal/security-findings.http"
 import { HttpDependencyScanLive } from "@/routes/internal/dependency-scan.http"
 import { HttpErrorsLive } from "@/routes/internal/errors.http"
 import { HttpIntegrationsLive } from "@/routes/internal/integrations.http"
@@ -203,6 +204,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpSecurityAuditReadsLive,
 			HttpDeviceSecurityLive,
 			HttpComplianceLive,
+			HttpSecurityFindingsLive,
 			HttpDependencyScanLive,
 			HttpDigestLive,
 			HttpSavedViewsLive,

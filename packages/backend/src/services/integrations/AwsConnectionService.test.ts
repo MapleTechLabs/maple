@@ -4,9 +4,7 @@ import { TestClock } from "effect/testing"
 import { HttpClient } from "effect/http"
 import { hashIngestKey } from "../../platform/credential-tokens"
 import { AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
-import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -37,17 +35,8 @@ const baseConfig = {
 
 const mapleAws = { MAPLE_AWS_OIDC_SIGNING_KEY: MAPLE_TEST_OIDC_KEY.privateKey }
 
-/** Every rollout flag is off unless `flags` says otherwise: a module behind one is refused. */
-const makeLayer = (
-	testDb: TestDb,
-	aws: FakeAws,
-	config: Record<string, string> = mapleAws,
-	flags: Layer.Layer<OrganizationFeatureFlagsService> = OrganizationFeatureFlagsService.fixed(
-		DISABLED_ORGANIZATION_FEATURE_FLAGS,
-	),
-) =>
+const makeLayer = (testDb: TestDb, aws: FakeAws, config: Record<string, string> = mapleAws) =>
 	Layer.effect(AwsConnectionService, AwsConnectionService.make).pipe(
-		Layer.provide(flags),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, aws.client)),
@@ -241,11 +230,6 @@ describe("AwsConnectionService", () => {
 			)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
 			assert.include(error.message, "does not read inventory")
-			// Security is built: an org outside its rollout is told so, not to wait for it.
-			const gated = yield* Effect.flip(
-				service.create(orgId, userId, { accountId: account, modules: ["security"] }),
-			)
-			assert.include(gated.message, "not enabled for this organization")
 			assert.strictEqual(yield* countSources(testDb), 0)
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
@@ -258,7 +242,7 @@ describe("AwsConnectionService", () => {
 			const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
 			const unchanged = yield* service.update(orgId, created.id, {})
 			assert.deepStrictEqual(unchanged.modules, [])
-			const refused = yield* Effect.flip(service.update(orgId, created.id, { modules: ["security"] }))
+			const refused = yield* Effect.flip(service.update(orgId, created.id, { modules: ["inventory"] }))
 			assert.strictEqual(refused._tag, "@maple/http/errors/IntegrationsValidationError")
 			const foreign = yield* Effect.flip(service.update(otherOrgId, created.id, { modules: [] }))
 			assert.strictEqual(foreign._tag, "@maple/http/errors/IntegrationsNotFoundError")
@@ -267,23 +251,24 @@ describe("AwsConnectionService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
-	it.effect("offers and accepts the cost and audit modules for every org", () => {
+	it.effect("offers and accepts the security, cost and audit modules for every org", () => {
 		const testDb = createTestDb(trackedDbs)
 		const aws = makeFakeAws()
 		return Effect.gen(function* () {
 			const service = yield* AwsConnectionService
-			assert.deepStrictEqual(offeredModules(yield* service.status(orgId)), ["cost", "audit"])
+			assert.deepStrictEqual(offeredModules(yield* service.status(orgId)), [
+				"security",
+				"cost",
+				"audit",
+			])
 			const created = yield* service.create(orgId, userId, { accountId: account, modules: ["cost"] })
 			assert.deepStrictEqual(created.modules, ["cost"])
 			const cleared = yield* service.update(orgId, created.id, { modules: [] })
 			assert.deepStrictEqual(cleared.modules, [])
 			const restored = yield* service.update(orgId, created.id, { modules: ["cost"] })
 			assert.deepStrictEqual(restored.modules, ["cost"])
-			// A module behind a rollout stays refused.
-			const refused = yield* Effect.flip(
-				service.update(orgId, created.id, { modules: ["cost", "security"] }),
-			)
-			assert.strictEqual(refused._tag, "@maple/http/errors/IntegrationsValidationError")
+			const secured = yield* service.update(orgId, created.id, { modules: ["cost", "security"] })
+			assert.deepStrictEqual(secured.modules, ["security", "cost"])
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
@@ -478,7 +463,7 @@ describe("AwsConnectionService", () => {
 			assert.isFalse(both.setupOutdated)
 			// Turning Security scan off leaves its policy attached until the stack is updated.
 			assert.isTrue((yield* service.update(orgId, created.id, { modules: ["audit"] })).setupOutdated)
-		}).pipe(Effect.provide(makeLayer(testDb, aws, mapleAws, OrganizationFeatureFlagsService.allEnabled)))
+		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
 	it.effect("hands each security connection its own events key, the same on every setup", () => {
@@ -504,7 +489,7 @@ describe("AwsConnectionService", () => {
 			const costOnly = yield* service.setup(orgId, mine.id)
 			assert.isFalse(costOnly.containsEventsKey)
 			assert.isUndefined(eventsKeyOf(costOnly.setupScript))
-		}).pipe(Effect.provide(makeLayer(testDb, aws, mapleAws, OrganizationFeatureFlagsService.allEnabled)))
+		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
 	it.effect("rotates a connection's events key only within its own org", () => {
@@ -526,7 +511,7 @@ describe("AwsConnectionService", () => {
 			const after = eventsKeyOf((yield* service.setup(orgId, created.id)).setupScript)
 			assert.isDefined(after)
 			assert.notStrictEqual(after, before)
-		}).pipe(Effect.provide(makeLayer(testDb, aws, mapleAws, OrganizationFeatureFlagsService.allEnabled)))
+		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
 	it.effect("is unavailable without a usable OIDC signing key", () => {

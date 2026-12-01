@@ -37,7 +37,7 @@ import {
 	SecurityAuditTargets,
 } from "@maple/db/tables"
 import { type RuntimeProduct, runtimePosture, runtimeProductOf } from "@maple/domain/runtime-posture"
-import { catchAllServices } from "@maple/domain/security-telemetry"
+import { catchAllServices } from "@maple/backend/services/security/findings/rows"
 import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"

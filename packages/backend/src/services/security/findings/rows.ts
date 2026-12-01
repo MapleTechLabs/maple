@@ -1,57 +1,58 @@
 /**
- * The Security Center's four sources, read for the MCP tools and flattened onto one finding row so an
- * agent can rank code audit findings, vulnerable dependencies, served scanner probes and runtimes on
- * vulnerable or end-of-life versions against each other.
+ * The Security Center's sources flattened onto one finding row, so code audit findings, vulnerable
+ * dependencies, served scanner probes, runtimes, cloud and device findings rank against each other.
+ * Pure: `SecurityFindingsService` reads the sources and hands their reads here.
  */
-import { DateTime, Effect, Option, Order, Array as Arr, String as Str } from "effect"
+import { DateTime, Option, Order, Array as Arr, String as Str } from "effect"
 import type { SecurityAuditFindingRow, SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
-import type { DependencyFindingView, DependencyScanRepository, TenantContext } from "@maple/domain/http"
+import type {
+	DependencyFindingView,
+	DependencyScanRepository,
+	SecurityFindingLink,
+	SecurityFindingStatus,
+} from "@maple/domain/http"
 import type { DependencyFindingId } from "@maple/domain/dependency-scan"
 import type {
 	SecurityArea,
-	SecurityAuditRunSummary,
 	SecurityFindingRow,
 	SecurityRepositoryCoverage,
 	SecuritySeverity,
 } from "@maple/domain/mcp-outputs"
-import { aiCreditsUsd } from "@maple/domain/billing"
-import {
-	advisoryKey,
-	advisoryTargetOf,
-	type RuntimeAdvisory,
-	summarizeAdvisories,
-} from "@maple/domain/runtime-advisories"
-import {
-	RUNTIME_PRODUCTS,
-	type RuntimePosture,
-	type RuntimeProduct,
-	runtimePosture,
-	runtimeProductOf,
-} from "@maple/domain/runtime-posture"
+import { type RuntimeAdvisory, summarizeAdvisories } from "@maple/domain/runtime-advisories"
+import { RUNTIME_PRODUCTS, type RuntimePosture, runtimeProductOf } from "@maple/domain/runtime-posture"
 import {
 	PROBE_CATEGORIES,
 	type AttackStage,
-	type CatchAllService,
-	catchAllServices,
 	attackChainReasons,
-	attackStagesOf,
 	probeCategoryOf,
 } from "@maple/domain/security-telemetry"
-import { CH } from "@maple/query-engine"
-import { truncate } from "./format"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import {
-	type SecurityAuditOrgStore,
-	type SecurityAuditRunFindingCounts,
-	SecurityAuditStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
-import {
-	DependencyScanReader,
-	FINDINGS_LIMIT,
-} from "@maple/backend/services/dependency-scan/DependencyScanService"
-import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
-import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
+import type { CH } from "@maple/query-engine"
+import { FINDINGS_LIMIT } from "@maple/backend/services/dependency-scan/DependencyScanService"
+
+export const truncate = (text: string, max = 80): string =>
+	text.length <= max ? text : `${Str.slice(0, max - 3)(text)}...`
+
+/**
+ * A row with what the dashboard and later triage need beside the MCP row: a key unique per org and
+ * source that survives re-syncs, the unified status, first and last sighting (epoch ms) and its page.
+ */
+export interface SourcedFindingRow extends SecurityFindingRow {
+	readonly findingKey: string
+	readonly triage: SecurityFindingStatus
+	readonly firstSeenAt: number | null
+	readonly lastSeenAt: number | null
+	readonly link: SecurityFindingLink
+}
+
+/** The row the MCP tools publish: the sourced fields stay internal. */
+export const mcpRowOf = ({
+	findingKey: _key,
+	triage: _triage,
+	firstSeenAt: _first,
+	lastSeenAt: _last,
+	link: _link,
+	...row
+}: SourcedFindingRow): SecurityFindingRow => row
 
 export interface SecurityWindow {
 	readonly startTime: string
@@ -93,102 +94,6 @@ export const codeSeverityOf = (
 		: row.verdict === "needs_validation"
 			? (row.estimatedSeverity ?? "unknown")
 			: "informational"
-
-/** Every target with its findings and latest run. Its tools ask for `security:manage`, as the dashboard does. */
-export const readCode = (tenant: TenantContext) =>
-	Effect.gen(function* () {
-		const flags = yield* (yield* OrganizationFeatureFlagsService).flags(tenant.orgId)
-		if (!flags.securityAudit) {
-			return {
-				_tag: "not_enabled",
-				message: "The code security audit is not enabled for this organization.",
-			} satisfies CodeRead
-		}
-		const store = (yield* SecurityAuditStore).forOrg(tenant.orgId)
-		const targets = yield* store.listTargets
-		if (targets.length === 0) {
-			return {
-				_tag: "not_connected",
-				message: "No repository is set up for the code audit (Security → Add target).",
-			} satisfies CodeRead
-		}
-		const read = yield* Effect.forEach(
-			targets,
-			(target) =>
-				Effect.all({
-					findings: store.listFindings(target.id),
-					runs: store.listRuns({ targetId: target.id, limit: 1 }),
-				}).pipe(
-					Effect.map(({ findings, runs }): CodeTarget => ({
-						target,
-						latestRun: runs[0],
-						findings,
-					})),
-				),
-			{ concurrency: 4 },
-		)
-		return { _tag: "read", targets: read } satisfies CodeRead
-	}).pipe(
-		Effect.catch((error) =>
-			Effect.logWarning("Security Center read failed", error).pipe(
-				Effect.as<CodeRead>({
-					_tag: "unavailable",
-					message: `Could not read the code audit: ${error.message}`,
-				}),
-			),
-		),
-	)
-
-/** The org's audit store once the audit is enabled. Its tools ask for `security:manage`. */
-export type AuditAccess =
-	| { readonly _tag: "read"; readonly store: SecurityAuditOrgStore }
-	| Extract<AreaGate, { readonly _tag: "not_enabled" }>
-
-export const auditAccess = (tenant: TenantContext) =>
-	Effect.gen(function* () {
-		const flags = yield* (yield* OrganizationFeatureFlagsService).flags(tenant.orgId)
-		if (!flags.securityAudit) {
-			return {
-				_tag: "not_enabled",
-				message: "The code security audit is not enabled for this organization.",
-			} satisfies AuditAccess
-		}
-		return { _tag: "read", store: (yield* SecurityAuditStore).forOrg(tenant.orgId) } satisfies AuditAccess
-	})
-
-/** A run as the tools show it; `counts` is absent for a caller who may not read findings. */
-export const runSummaryOf = (
-	run: SecurityAuditRunRow,
-	target: Pick<SecurityAuditTargetRow, "repository" | "branch"> | undefined,
-	counts: SecurityAuditRunFindingCounts | undefined,
-): SecurityAuditRunSummary => ({
-	runId: run.id,
-	repository: target?.repository ?? "(deleted target)",
-	branch: target?.branch ?? "",
-	kind: run.kind,
-	status: run.status,
-	sourceRef: run.sourceRef,
-	startedAt: isoOf(run.startedAt),
-	finishedAt: run.finishedAt === null ? null : isoOf(run.finishedAt),
-	durationMinutes: run.finishedAt === null ? null : Math.round((run.finishedAt - run.startedAt) / 60_000),
-	stopReason: run.incompleteReason ?? run.error,
-	agentInvocations: run.invocationsSpent,
-	budget: run.budget,
-	costUsd:
-		run.costUsd === null ? null : Math.round((aiCreditsUsd(run.costUsd) + run.sandboxUsd) * 100) / 100,
-	findings:
-		counts === undefined
-			? null
-			: {
-					critical: counts.critical,
-					high: counts.high,
-					medium: counts.medium,
-					low: counts.low,
-					informational: counts.informational,
-					leads: counts.unverified + counts.needsValidation,
-					rejected: counts.rejected,
-				},
-})
 
 const firstLocation = (row: SecurityAuditFindingRow): string => {
 	const sink = Option.getOrElse(
@@ -242,11 +147,17 @@ export const repositoryServicesOf = (read: DependencyRead | undefined): Reposito
 export const codeRows = (
 	targets: ReadonlyArray<CodeTarget>,
 	repositoryServices: RepositoryServices,
-): ReadonlyArray<SecurityFindingRow> =>
+): ReadonlyArray<SourcedFindingRow> =>
 	Arr.flatMap(targets, ({ target, findings, latestRun }) =>
-		Arr.map(findings, (row): SecurityFindingRow => ({
+		Arr.map(findings, (row): SourcedFindingRow => ({
 			area: "code",
 			id: row.fingerprint,
+			// The store keys a finding on its target and fingerprint; both outlive every run.
+			findingKey: `${target.id}:${row.fingerprint}`,
+			triage: row.status,
+			firstSeenAt: row.createdAt,
+			lastSeenAt: row.updatedAt,
+			link: { _tag: "code", targetId: target.id, fingerprint: row.fingerprint },
 			severity: codeSeverityOf(row),
 			title: row.record.title,
 			location: Arr.join(
@@ -293,58 +204,6 @@ export interface DependencyReadOptions {
 	readonly findingId?: DependencyFindingId | undefined
 }
 
-export const readDependencies = (tenant: TenantContext, options: DependencyReadOptions = {}) =>
-	Effect.gen(function* () {
-		const reader = yield* DependencyScanReader
-		const { repositories } = yield* reader.listRepositories(tenant)
-		if (repositories.repositories.length === 0) {
-			return {
-				_tag: "not_connected",
-				message:
-					"No GitHub repository is connected, so no lockfile has been scanned (connect GitHub in Sources).",
-			} satisfies DependencyRead
-		}
-		const findingId = options.findingId
-		if (findingId !== undefined) {
-			const found = yield* reader.getFinding(tenant, findingId)
-			return {
-				_tag: "read",
-				repositories: repositories.repositories,
-				findings: Option.toArray(Option.map(found, (hit) => hit.finding)),
-				productionKnown: Option.match(found, {
-					onNone: () => true,
-					onSome: (hit) => hit.productionKnown,
-				}),
-				capped: false,
-			} satisfies DependencyRead
-		}
-		const wanted = options.repository === undefined ? undefined : Str.toLowerCase(options.repository)
-		const repository = Option.getOrUndefined(
-			Arr.findFirst(repositories.repositories, (repo) => Str.toLowerCase(repo.fullName) === wanted),
-		)
-		// An unknown repository has no findings; reading the org's would spend the cap on others.
-		const findings =
-			wanted !== undefined && repository === undefined
-				? { findings: [], production: { available: true } }
-				: yield* reader.listFindings(tenant, { repositoryId: repository?.id })
-		return {
-			_tag: "read",
-			repositories: repositories.repositories,
-			findings: findings.findings,
-			productionKnown: findings.production.available,
-			capped: findings.findings.length >= FINDINGS_LIMIT,
-		} satisfies DependencyRead
-	}).pipe(
-		Effect.catch((error) =>
-			Effect.logWarning("Security Center read failed", error).pipe(
-				Effect.as<DependencyRead>({
-					_tag: "unavailable",
-					message: `Could not read dependency findings: ${error.message}`,
-				}),
-			),
-		),
-	)
-
 const servicesOf = (
 	services: ReadonlyArray<{ readonly serviceName: string; readonly environment: string }>,
 ): SecurityFindingRow["services"] =>
@@ -352,10 +211,25 @@ const servicesOf = (
 
 export const dependencyRows = (
 	findings: ReadonlyArray<DependencyFindingView>,
-): ReadonlyArray<SecurityFindingRow> =>
+): ReadonlyArray<SourcedFindingRow> =>
 	Arr.map(findings, (finding) => ({
 		area: "dependencies",
 		id: finding.id,
+		// The scanner's own unique key: a later scan updates the same row.
+		findingKey: Arr.join(
+			[
+				finding.repositoryId,
+				finding.lockfilePath,
+				finding.ecosystem,
+				finding.packageName,
+				finding.advisoryId,
+			],
+			":",
+		),
+		triage: finding.status,
+		firstSeenAt: finding.createdAt,
+		lastSeenAt: finding.updatedAt,
+		link: { _tag: "dependencies", repositoryId: finding.repositoryId },
 		severity: finding.severity,
 		title: `${finding.packageName} ${Arr.join(finding.versions, ", ")}: ${finding.summary ?? displayAdvisory(finding)}`,
 		location: `${finding.repositoryFullName} ${finding.lockfilePath}`,
@@ -420,47 +294,42 @@ export interface ExposureRead {
 export const EXPOSED_LIMIT = 50
 export const SOURCES_LIMIT = 20
 
-export const readExposure = (tenant: TenantContext, window: SecurityWindow) =>
-	Effect.gen(function* () {
-		const warehouse = yield* WarehouseQueryService
-		const params = { orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime }
-		const [signatures, exposed, sources] = yield* Effect.all(
-			[
-				warehouse.compiledQuery(tenant, CH.compile(CH.scannerSignaturesQuery(), params), {
-					profile: "aggregation",
-					context: "mcpScannerSignatures",
-				}),
-				warehouse.compiledQuery(
-					tenant,
-					CH.compile(CH.scannerExposedQuery({ limit: EXPOSED_LIMIT }), params),
-					{ profile: "aggregation", context: "mcpScannerExposed" },
-				),
-				warehouse.compiledQuery(
-					tenant,
-					CH.compile(CH.scannerSourcesQuery({ limit: SOURCES_LIMIT }), params),
-					{ profile: "aggregation", context: "mcpScannerSources" },
-				),
-			],
-			{ concurrency: 3 },
-		)
-		return {
-			_tag: "read",
-			signatures,
-			exposed,
-			sources: Arr.map(sources, (row) => ({ ...row, stages: attackStagesOf(row) })),
-		} satisfies ExposureRead
-	}).pipe(
-		Effect.catch((error) =>
-			Effect.logWarning("Security Center read failed", error).pipe(
-				Effect.as<AreaGate>({
-					_tag: "unavailable",
-					message: `Could not read scanner traffic: ${error.message}`,
-				}),
-			),
-		),
-	)
+const isCriticalSignature = (signature: string): boolean => {
+	const category = probeCategoryOf(signature)
+	return Arr.some(PROBE_CATEGORIES, (info) => info.id === category && info.critical)
+}
 
-export { type CatchAllService, catchAllServices }
+/** A service answering this share of distinct critical probes, and at least this many, serves every path. */
+const CATCH_ALL_SHARE = 0.8
+const CATCH_ALL_MIN_ANSWERED = 3
+
+export interface CatchAllService {
+	readonly service: string
+	readonly answered: number
+	readonly probed: number
+}
+
+/**
+ * Services that answer most critical probe paths with a success: a single-page app or soft-404 route
+ * serves its index page for `/.env` too, so their answers are a warning, not an exposure.
+ */
+export const catchAllServices = (signatures: ReadonlyArray<SignatureRow>): ReadonlyArray<CatchAllService> => {
+	// Probes in the path only: a query-only probe cannot be answered, so it would only dilute the share.
+	const probes = Arr.filter(signatures, (row) => isCriticalSignature(row.signature) && row.inPath > 0)
+	return Arr.flatMap([...new Set(Arr.map(probes, (row) => row.service))], (service) => {
+		const own = Arr.filter(probes, (row) => row.service === service)
+		const probed = new Set(Arr.map(own, (row) => row.signature)).size
+		const answered = new Set(
+			Arr.map(
+				Arr.filter(own, (row) => row.answered > 0),
+				(row) => row.signature,
+			),
+		).size
+		return answered >= CATCH_ALL_MIN_ANSWERED && answered / probed >= CATCH_ALL_SHARE
+			? [{ service, answered, probed }]
+			: []
+	})
+}
 
 export const categoryLabelOf = (signature: string): string => {
 	const id = probeCategoryOf(signature)
@@ -480,13 +349,18 @@ export const exposedSeverity = (signature: string): SecuritySeverity => {
 	return category === "secrets" || category === "source_control" ? "critical" : "high"
 }
 
-export const exposureRows = (read: ExposureRead): ReadonlyArray<SecurityFindingRow> => {
+export const exposureRows = (read: ExposureRead): ReadonlyArray<SourcedFindingRow> => {
 	const catchAll = new Set(Arr.map(catchAllServices(read.signatures), (entry) => entry.service))
 	return Arr.map(
 		Arr.filter(read.exposed, (row) => !catchAll.has(row.service)),
-		(row) => ({
+		(row): SourcedFindingRow => ({
 			area: "exposure",
 			id: exposureIdOf(row),
+			findingKey: `${row.service}:${row.host}${row.path}`,
+			triage: "open",
+			firstSeenAt: null,
+			lastSeenAt: DateTime.toEpochMillis(row.lastSeen),
+			link: { _tag: "exposure" },
 			severity: exposedSeverity(row.signature),
 			title: `${categoryLabelOf(row.signature)} probe answered: ${row.path}`,
 			location: `${row.service} ${row.host}${row.path}`,
@@ -562,60 +436,6 @@ export interface RuntimesRead {
 	readonly skipped: ReadonlyArray<string>
 }
 
-export const readRuntimes = (tenant: TenantContext, window: SecurityWindow) =>
-	Effect.gen(function* () {
-		const warehouse = yield* WarehouseQueryService
-		const rows = yield* warehouse.compiledQuery(
-			tenant,
-			CH.compile(CH.runtimeVersionsQuery(), {
-				orgId: tenant.orgId,
-				startTime: window.startTime,
-				endTime: window.endTime,
-			}),
-			{ profile: "aggregation", context: "mcpRuntimeVersions" },
-		)
-		const products = Arr.flatMap(rows, (row): ReadonlyArray<RuntimeProduct> => {
-			const product = runtimeProductOf(row.runtimeName, row.sdkLanguage)
-			return product === undefined || row.runtimeVersion === "" ? [] : [product]
-		})
-		// Busiest services first, so the read cap drops the quietest versions.
-		const busiestFirst = Arr.sort(
-			rows,
-			Order.flip(Order.mapInput(Order.Number, (row: (typeof rows)[number]) => row.spans)),
-		)
-		const targets = Arr.flatMap(busiestFirst, (row) => {
-			const target = advisoryTargetOf(row)
-			return target === undefined ? [] : [target]
-		})
-		const [releases, advisories] = yield* Effect.all(
-			[
-				(yield* RuntimeReleaseCatalog).releases(products),
-				(yield* RuntimeAdvisoryCatalog).advisories(targets),
-			],
-			{ concurrency: 2 },
-		)
-		const entries = Arr.map(rows, (row): RuntimeEntry => {
-			const target = advisoryTargetOf(row)
-			const key = target === undefined ? undefined : advisoryKey(target)
-			return {
-				row,
-				posture: runtimePosture(row, (product) => releases[product]),
-				advisories: key === undefined ? undefined : advisories.advisories[key],
-				advisoryKey: key,
-			}
-		})
-		return { _tag: "read", entries, skipped: advisories.skipped } satisfies RuntimesRead
-	}).pipe(
-		Effect.catch((error) =>
-			Effect.logWarning("Security Center read failed", error).pipe(
-				Effect.as<AreaGate>({
-					_tag: "unavailable",
-					message: `Could not read runtimes: ${error.message}`,
-				}),
-			),
-		),
-	)
-
 export const runtimeLabelOf = (entry: RuntimeEntry): string => {
 	if (entry.posture.status === "emulated")
 		return `${RUNTIME_PRODUCTS[entry.posture.product].label} (reports Node.js ${entry.row.runtimeVersion})`
@@ -651,8 +471,8 @@ export const postureText = (posture: RuntimePosture): string => {
 }
 
 /** One row per (service, environment) on a version with advisories, past end of life, or behind. */
-export const runtimeRows = (entries: ReadonlyArray<RuntimeEntry>): ReadonlyArray<SecurityFindingRow> =>
-	Arr.flatMap(entries, (entry): ReadonlyArray<SecurityFindingRow> => {
+export const runtimeRows = (entries: ReadonlyArray<RuntimeEntry>): ReadonlyArray<SourcedFindingRow> =>
+	Arr.flatMap(entries, (entry): ReadonlyArray<SourcedFindingRow> => {
 		const advisories = entry.advisories ?? []
 		const summary = summarizeAdvisories(advisories)
 		const status = entry.posture.status
@@ -667,6 +487,20 @@ export const runtimeRows = (entries: ReadonlyArray<RuntimeEntry>): ReadonlyArray
 			{
 				area: "runtimes",
 				id: entry.advisoryKey ?? `${entry.row.service} ${runtimeLabelOf(entry)}`,
+				// One service and environment on one runtime version: an upgrade is a new finding.
+				findingKey: Arr.join(
+					[
+						entry.row.service,
+						entry.row.environment,
+						entry.row.runtimeName,
+						entry.row.runtimeVersion,
+					],
+					":",
+				),
+				triage: "open",
+				firstSeenAt: null,
+				lastSeenAt: DateTime.toEpochMillis(entry.row.lastSeen),
+				link: { _tag: "runtimes" },
 				severity,
 				title: `${runtimeLabelOf(entry)}: ${Arr.join(
 					Arr.filter(
@@ -707,8 +541,12 @@ export interface FindingFilters {
 	readonly service?: string | undefined
 }
 
-/** Triage states belong to code and dependency findings; telemetry rows are always current. */
-const hasTriage = (area: SecurityArea): boolean => area === "code" || area === "dependencies"
+/** Triage states belong to code, dependency and cloud findings; telemetry and device rows are always current. */
+const hasTriage = (area: SecurityArea): boolean =>
+	area === "code" || area === "dependencies" || area === "cloud"
+
+/** Areas whose findings belong to a repository. */
+const isRepositoryArea = (area: SecurityArea): boolean => area === "code" || area === "dependencies"
 
 export const matchesFilters = (row: SecurityFindingRow, filters: FindingFilters): boolean => {
 	if (filters.severity !== undefined && SEVERITY_RANK[row.severity] > SEVERITY_RANK[filters.severity])
@@ -719,7 +557,7 @@ export const matchesFilters = (row: SecurityFindingRow, filters: FindingFilters)
 		const repo = Str.toLowerCase(filters.repository)
 		const location = Str.toLowerCase(row.location)
 		if (
-			!hasTriage(row.area) ||
+			!isRepositoryArea(row.area) ||
 			!(Str.startsWith(`${repo}@`)(location) || Str.startsWith(`${repo} `)(location))
 		)
 			return false
@@ -731,13 +569,14 @@ export const matchesFilters = (row: SecurityFindingRow, filters: FindingFilters)
 	return true
 }
 
+/** Worst first, then the ones reaching the most production services, then by last sighting. */
 const FINDING_RANK: Order.Order<SecurityFindingRow> = Order.combineAll([
 	Order.mapInput(Order.Number, (row: SecurityFindingRow) => SEVERITY_RANK[row.severity]),
 	Order.flip(Order.mapInput(Order.Number, (row: SecurityFindingRow) => row.services.length)),
 	Order.make((a, b) => Str.localeCompare(a.lastSeen ?? "")(b.lastSeen ?? "")),
 ])
 
-export const rankFindings = (rows: ReadonlyArray<SecurityFindingRow>): ReadonlyArray<SecurityFindingRow> =>
+export const rankFindings = <Row extends SecurityFindingRow>(rows: ReadonlyArray<Row>): ReadonlyArray<Row> =>
 	Arr.sort(rows, FINDING_RANK)
 
 export const countBySeverity = (rows: ReadonlyArray<SecurityFindingRow>) => ({
@@ -752,14 +591,14 @@ export interface AreaResult {
 	readonly area: SecurityArea
 	readonly state: "findings" | "clear" | AreaGate["_tag"] | "no_data"
 	readonly summary: string
-	readonly rows: ReadonlyArray<SecurityFindingRow>
+	readonly rows: ReadonlyArray<SourcedFindingRow>
 	readonly notes: ReadonlyArray<string>
 }
 
-const plural = (n: number, noun: string) =>
+export const plural = (n: number, noun: string) =>
 	n === 1 ? `1 ${noun}` : `${n} ${Str.endsWith("y")(noun) ? `${Str.slice(0, -1)(noun)}ies` : `${noun}s`}`
 
-const gated = (area: SecurityArea, gate: AreaGate): AreaResult => ({
+export const gated = (area: SecurityArea, gate: AreaGate): AreaResult => ({
 	area,
 	state: gate._tag,
 	summary: gate.message,
@@ -768,7 +607,7 @@ const gated = (area: SecurityArea, gate: AreaGate): AreaResult => ({
 })
 
 /** Open telemetry rows and open triaged findings decide the state. */
-const stateOf = (rows: ReadonlyArray<SecurityFindingRow>): AreaResult["state"] =>
+export const stateOf = (rows: ReadonlyArray<SecurityFindingRow>): AreaResult["state"] =>
 	Arr.some(rows, (row) => row.status === "open" || !hasTriage(row.area)) ? "findings" : "clear"
 
 export const codeArea = (read: CodeRead, repositoryServices: RepositoryServices): AreaResult => {

@@ -31,7 +31,13 @@ import type { BreadcrumbEntry } from "../../../shell"
 import type { PageViewInputs } from "../../contract"
 import { relativeTime } from "../../kit/relative-time"
 import { statRail, statRailItem } from "../../kit/stat-rail"
-import { breadcrumbsOf as securityCrumbs, ROOMY_COLUMN, securityLayout, WIDE_COLUMN } from "../kit/layout"
+import {
+	breadcrumbsOf as securityCrumbs,
+	ROOMY_COLUMN,
+	securityLayout,
+	securityRailFlags,
+	WIDE_COLUMN,
+} from "../kit/layout"
 import { placeholderRows } from "../kit/parts"
 import {
 	accountsOf,
@@ -458,7 +464,7 @@ const overviewFailure = (h: H, model: Model): Html | null =>
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const clock = { nowMs: model.nowMs, timeZone: inputs.context.timeZone }
 	const frame = (children: ReadonlyArray<Html>) =>
-		securityLayout(h, { source: "cloud", hasCloud: true }, children)
+		securityLayout(h, { source: "cloud", ...securityRailFlags(inputs.context) }, children)
 	const failure = overviewFailure(h, model)
 	if (failure !== null) return frame([failure])
 	const overview = overviewOf(model)

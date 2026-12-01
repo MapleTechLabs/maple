@@ -3,7 +3,6 @@ import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Result, Sch
 import { HttpClient } from "effect/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { GcpConnectorService } from "../integrations/GcpConnectorService"
@@ -42,7 +41,6 @@ const makeWorld = () => {
 		Layer.effect(AwsConnectionService, AwsConnectionService.make),
 		Layer.effect(GcpConnectorService, GcpConnectorService.make),
 	).pipe(
-		Layer.provide(OrganizationFeatureFlagsService.allEnabled),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),

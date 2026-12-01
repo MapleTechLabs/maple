@@ -10,6 +10,7 @@ import {
 	type AlertsTab,
 	type AnomaliesSearch,
 	ErrorsSearch,
+	SecurityFindingStatusTab,
 	type SettingsSearch,
 	SettingsTab,
 } from "./search"
@@ -212,9 +213,6 @@ export const routeRedirect = (route: AppRoute): Option.Option<Redirect> =>
 			RecommendationsIndex: () => redirect(AppRoute.Settings({ search: { tab: "ingestion" } }), true),
 			InfraKubernetes: ({ search }) => redirect(AppRoute.InfraKubernetesPods({ search }), true),
 			ErrorIssues: (issues) => redirect(AppRoute.Errors({ search: errorsSearchOf(issues) }), true),
-			/** The code audit moved under `/security/code`; `/security` opens it until the hub has an overview. */
-			Security: () => redirect(AppRoute.SecurityCode(), true),
-			SecurityLegacyFindings: ({ search }) => redirect(AppRoute.SecurityCodeFindings({ search }), true),
 			SecurityLegacyRuns: ({ search }) => redirect(AppRoute.SecurityCodeRuns({ search }), true),
 			SecurityLegacyRun: ({ runId }) => redirect(AppRoute.SecurityRun({ runId }), true),
 			SecurityLegacyFinding: ({ targetId, fingerprint }) =>
@@ -223,21 +221,41 @@ export const routeRedirect = (route: AppRoute): Option.Option<Redirect> =>
 		() => Option.none(),
 	)
 
-const isCloudSecurityRoute = AppRoute.isAnyOf(["SecurityCloud", "SecurityCloudFinding"])
-
 const isLlmEvalsRoute = AppRoute.isAnyOf(["AgentSessionEvals", "AgentSessionEvaluator"])
 
+const isCodeStatusTab = Schema.is(SecurityFindingStatusTab)
+const isCodeSeverity = Schema.is(Schema.Literals(["critical", "high", "medium", "low", "informational"]))
+
+/** An old code audit link to `/security/findings`, kept to what the code audit's list reads. */
+const codeFindingsOf = ({ search }: typeof AppRoute.SecurityFindings.Type) =>
+	AppRoute.SecurityCodeFindings({
+		search: {
+			...(search.q === undefined ? undefined : { q: search.q }),
+			...(isCodeStatusTab(search.status) ? { status: search.status } : undefined),
+			...(isCodeSeverity(search.severity) ? { severity: search.severity } : undefined),
+		},
+	})
+
 /**
- * A route an org outside its rollout cannot open goes home (`/security/cloud` without
- * `cloudSecurity`, `/agent-sessions/evals` without `llmEvals`).
+ * Where a rollout decides the page: `/security` opens All findings with `securityPosture`, the code
+ * audit without it, which also takes `/security/findings` (its old address). A route an org outside
+ * its rollout cannot open goes home (`/agent-sessions/evals` without `llmEvals`).
  */
 export const flaggedRouteRedirect = (
 	route: AppRoute,
-	flags: Pick<OrganizationFeatureFlags, "cloudSecurity" | "llmEvals">,
-): Option.Option<Redirect> =>
-	(!flags.cloudSecurity && isCloudSecurityRoute(route)) || (!flags.llmEvals && isLlmEvalsRoute(route))
+	flags: Pick<OrganizationFeatureFlags, "llmEvals" | "securityPosture">,
+): Option.Option<Redirect> => {
+	if (route._tag === "Security")
+		return redirect(
+			flags.securityPosture ? AppRoute.SecurityFindings({ search: {} }) : AppRoute.SecurityCode(),
+			true,
+		)
+	if (route._tag === "SecurityFindings" && !flags.securityPosture)
+		return redirect(codeFindingsOf(route), true)
+	return !flags.llmEvals && isLlmEvalsRoute(route)
 		? redirect(AppRoute.Home({ search: {} }), true)
 		: Option.none()
+}
 
 const isSecurityRoute = AppRoute.isAnyOf([
 	"Security",
@@ -251,6 +269,7 @@ const isSecurityRoute = AppRoute.isAnyOf([
 	"SecurityCloud",
 	"SecurityCloudFinding",
 	"SecurityDevices",
+	"SecurityFindings",
 	"SecurityDetections",
 	"SecurityDetectionNew",
 	"SecurityRun",
