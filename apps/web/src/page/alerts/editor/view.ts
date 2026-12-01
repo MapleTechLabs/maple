@@ -21,7 +21,7 @@ import { RULE_CHART_TOKENS } from "../shared/rule-chart"
 import type { RuleForm } from "./form"
 import { Message } from "./message"
 import type { Model, Notice } from "./model"
-import { destinationTarget, isProtectedDefault } from "./derive"
+import { destinationTarget, isFlowRouted, isProtectedDefault } from "./derive"
 import type { AlertQueryTiming } from "@maple/domain/http"
 import { destinationsOf, draftTimingOf } from "./derive-rows"
 import type { RuleCard } from "./form"
@@ -191,7 +191,7 @@ const ruleCard = (
 	isDefault: boolean,
 	spec: CardSpec,
 ): Html => {
-	const issues = cardIssues(form, spec.card, timing, isDefault)
+	const issues = cardIssues(form, spec.card, timing, isDefault, isFlowRouted(model))
 	return sentenceCard(
 		h,
 		{

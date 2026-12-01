@@ -22,6 +22,35 @@ const loaded = (): Model =>
 	)
 
 describe("overviewOf", () => {
+	test("in the alert flows rollout, no rule is flagged as notifying nobody until the flows are read", () => {
+		const flows: PageContext = { ...context, hasAlertFlows: true }
+		const unrouted = { ...ruleRow(1), destination_ids_json: [] }
+		const reading = Arr.reduce(
+			[
+				Message.ReadClock({ nowMs: NOW }),
+				Message.UpdatedRules({ orgId: ORG, rows: [unrouted] }),
+				Message.UpdatedIncidents({ orgId: ORG, rows: [] }),
+			],
+			init(hubAt(), flows).model,
+			(model, message) => update(model, message, flows).model,
+		)
+		const flagged = (model: Model) =>
+			Option.map(overviewOf(model), (overview) =>
+				Arr.some(
+					[...overview.derivedByRuleId.values()],
+					(derived) => derived.attention.noDestinations,
+				),
+			)
+		expect(flagged(reading)).toEqual(Option.some(false))
+		// Read, with no flow routing it: now it is flagged.
+		const read = update(
+			reading,
+			Message.CompletedFetchHubRoutingFlows({ flows: { _tag: "Loaded", flows: [] } }),
+			flows,
+		).model
+		expect(flagged(read)).toEqual(Option.some(true))
+	})
+
 	test("a message that leaves the synced rows alone reuses the derived overview", () => {
 		const model = loaded()
 		const typed = update(model, Message.ChangedRulesQuery({ value: "pay" }), context).model

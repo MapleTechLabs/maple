@@ -7,7 +7,7 @@ import * as F from "./form-steps"
 import { Message, type SignalKind } from "./message"
 import type { Model } from "./model"
 import { applyDefaultDestination, planMetrics, planPreviews } from "./plan"
-import { isProtectedDefault } from "./derive"
+import { isFlowRouted, isProtectedDefault } from "./derive"
 import { draftTimingOf } from "./derive-rows"
 import { missingCards, RULE_CARDS } from "./summary"
 import { Option, String as Str, Array as Arr } from "effect"
@@ -51,7 +51,9 @@ export const initialize = (model: Model, context: PageContext): Return => {
 	const withCards: Model = {
 		...ready,
 		expandedCards:
-			draft.editingRule === null ? RULE_CARDS : missingCards(form, null, isProtectedDefault(ready)),
+			draft.editingRule === null
+				? RULE_CARDS
+				: missingCards(form, null, isProtectedDefault(ready), isFlowRouted(ready)),
 	}
 	const loaded = planned(applyDefaultDestination(withCards), context)
 	if (!draft.isShowingTemplates) return loaded
@@ -71,7 +73,12 @@ export const withMissingCardsOpen = (model: Model): Model =>
 				...model,
 				expandedCards: Arr.union(
 					model.expandedCards,
-					missingCards(model.form, draftTimingOf(model, model.form), isProtectedDefault(model)),
+					missingCards(
+						model.form,
+						draftTimingOf(model, model.form),
+						isProtectedDefault(model),
+						isFlowRouted(model),
+					),
 				),
 			}
 

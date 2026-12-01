@@ -360,7 +360,8 @@ export const init = (route: HubRoute, context: PageContext): Return => {
 		confirmDeleteWindowId: null,
 		deleteWindowDialog: Dialog.init(DELETE_WINDOW_DIALOG_ID, "alert-dialog"),
 		windowDialog: WindowDialog.init(WINDOW_DIALOG_ID),
-		routingFlows: null,
+		// Outside the rollout there are no flows to read: none routes a rule.
+		routingFlows: context.hasAlertFlows === true ? null : { _tag: "Loaded", flows: [] },
 	}
 	const deliveries = requestDeliveries(model, context, "Load")
 	const routing = requestRoutingDeliveries(deliveries.model, context, "Load")

@@ -1,11 +1,16 @@
-import { AlertFlowMode, type AlertFlowNodeKind, isAlertFlowEntryKind } from "@maple/domain/alert-flows"
+import {
+	ALERT_FLOW_SHADOW_MODE,
+	type AlertFlowMode,
+	type AlertFlowNodeKind,
+	isAlertFlowEntryKind,
+} from "@maple/domain/alert-flows"
 import { DateTime, Option } from "effect"
 import type { PortNodeTone } from "@maple/views/service-map/xyflow/port-node"
 import type { IconName } from "@maple/views/ui/icon"
 import { String as Str } from "effect"
 
 /** The mode that records what it would send instead of sending (new flows start in it). */
-export const SHADOW_MODE: AlertFlowMode = AlertFlowMode.literals[1]
+export const SHADOW_MODE: AlertFlowMode = ALERT_FLOW_SHADOW_MODE
 
 /** An ISO timestamp from the API in epoch ms, `NaN` when it does not parse. */
 export const isoMs = (iso: string): number =>

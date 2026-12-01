@@ -49,7 +49,8 @@ const overviewFor = lastBy(
 				deliveryEvents: Option.getOrElse(AsyncData.getData(deliveries), () => []),
 				now: nowMs,
 				flowRoutedRuleIds: flowRoutedRuleIds(routingFlows),
-				isFlowRoutingUnknown: isRoutingUnknown(routingFlows),
+				// Not read yet, or failed: any rule may be routed, so none is flagged as notifying nobody.
+				isFlowRoutingUnknown: routingFlows === null || isRoutingUnknown(routingFlows),
 			}),
 		)
 	},

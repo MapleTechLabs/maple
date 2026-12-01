@@ -344,6 +344,9 @@ export const AlertFlowMode = Schema.Literals(["live", "shadow"]).annotate({
 })
 export type AlertFlowMode = typeof AlertFlowMode.Type
 
+/** The mode a new flow starts in: it records what it would send until switched live. */
+export const ALERT_FLOW_SHADOW_MODE: AlertFlowMode = "shadow"
+
 // ---- Runs --------------------------------------------------------------------------------------
 
 export const AlertFlowRunStatus = Schema.Literals([

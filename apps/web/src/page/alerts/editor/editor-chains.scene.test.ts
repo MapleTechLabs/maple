@@ -24,6 +24,7 @@ import { init } from "./init"
 import { Message, type Tier } from "./message"
 import type { Model } from "./model"
 import { saveIssues } from "./derive"
+import { missingCards } from "./summary"
 import { update } from "./update"
 import { view as pageView } from "./view"
 
@@ -165,6 +166,10 @@ describe("alert rule editor, escalation chains", () => {
 		const routed = run(tiered, [pickChain("critical", chainUuid(2))])
 		expect(routed.form?.escalation?.escalationChainId).toBe(chainUuid(2))
 		expect(issuesOf(routed)).not.toContain("Critical destinations")
+		// The card's status agrees with Save: a flow-routed rule's notify card is not missing anything.
+		expect(
+			tiered.form === null ? ["no draft"] : missingCards(tiered.form, null, false, true),
+		).not.toContain("notify")
 		// An alert flow routing the rule hides the tier pickers: they cannot block its save.
 		const flowRouted = tiered.form === null ? [] : saveIssues(tiered.form, null, false, true)
 		expect(flowRouted).not.toContain("Critical destinations")
