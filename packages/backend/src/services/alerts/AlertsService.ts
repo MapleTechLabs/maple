@@ -4295,8 +4295,9 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								"@maple/http/errors/AlertIncidentNotFoundError": () => Effect.void,
 							}),
 						)
-						// A group that has recovered hands over nothing: its next breach starts a run.
-						if (evaluation.status === "breached")
+						// A group the rule has already resolved (by its own hysteresis) hands over nothing:
+						// its next breach starts a run. One healthy check still holds the episode.
+						if (lifecycle.transition !== "resolved")
 							yield* writeUnderClaim(claim, (db) =>
 								openSignalEpisode(
 									db,
