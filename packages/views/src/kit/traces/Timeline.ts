@@ -39,7 +39,7 @@ import {
 	SIDEBAR_WIDTH_MAX,
 	SIDEBAR_WIDTH_MIN,
 } from "../../traces/trace-timeline-types"
-import { EmptyMessage } from "../EmptyMessage"
+import { EmptyMessage } from "../Empty"
 import { Select, selectLabelId, SelectView } from "../Select"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"

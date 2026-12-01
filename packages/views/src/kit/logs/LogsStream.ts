@@ -135,6 +135,8 @@ export const LogsStreamMessage = UiSchema.TaggedEnum({
 export type LogsStreamMessage = typeof LogsStreamMessage.Type
 
 export const LogsStreamEvents = UiSchema.TaggedEnum({
+	/** The virtualizer's window moved: the last row it renders, for a parent that pages near the end. */
+	ChangedWindow: { lastIndex: Schema.Number },
 	/** A row was clicked or opened from the keyboard. */
 	OpenedLog: { index: Schema.Number },
 	/** The reader started or stopped inspecting (hovering, scrolled away, a row expanded). */
@@ -446,7 +448,14 @@ export const LogsStream = LogsStreamDef.make({
 					),
 				visibleChip: (visible) => Option.filter(visible, isRendered),
 				pendingOpen: (pending) => Option.filter(pending, (p) => isRendered(p.chip)),
-			})
+			}).emit(
+				LogsStreamEvents.ChangedWindow({
+					lastIndex: Option.getOrElse(
+						Option.map(Arr.last(rendered), (row) => row.index),
+						() => -1,
+					),
+				}),
+			)
 		},
 		ChangedScrolledAway: ($, { isScrolledAway }) => inspected($, { ...$.model, isScrolledAway }),
 		// The found row takes the keyboard focus, so it is marked and j/k carry on from it.

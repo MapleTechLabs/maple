@@ -422,6 +422,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/log",
+		title: "Log",
+		description:
+			"One log's page (Effect UI) inside the real shell: loaded, loading, failed, aged out and an unreadable link (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/empty-states",
 		title: "Empty states",
 		description:
