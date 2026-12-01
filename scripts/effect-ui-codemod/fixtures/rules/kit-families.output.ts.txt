@@ -10,7 +10,9 @@ const a = ExcludedEmptyHint(h, { excluded, onClear: Message.ClearedExclusions() 
 const b = FilterSection(h, config)
 const c = SingleCheckboxFilter(h, { title: "Errors", isChecked, onToggle: Message.Toggled() })
 const d = FilterSidebarFrame(h, { isWaiting }).children(FilterSidebarHeader(h, { onClear: Message.Cleared() }))
-const e = AttributeFilterAction(h, { label: "Filter", text: "Filter" }).on("click", Message.Filtered())
+const e = AttributeFilterAction(h, { label: "Filter", text: "Filter" })
+// EUI-TODO: attributeFilterAction let its click reach the element around it (no `stopPropagation: true`); Effect UI gives it to this control only, so move any outer action here by hand
+.on("click", Message.Filtered())
 const e2 = AttributeFilterAction(h, { label: "Exclude", text: "Exclude" }).on("click", Message.Excluded())
 const e3 = AttributeFilterAction(h, { label: "Keep", text: "Keep" })
 // EUI-TODO: attributeFilterAction stopPropagation `isNested` dropped: Effect UI never lets a click reach an outer handler, so check the outer element's behaviour

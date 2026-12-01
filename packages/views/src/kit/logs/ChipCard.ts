@@ -126,7 +126,7 @@ export const ChipCardView = <M>(
 									h.button
 										.attrs({
 											type: "button",
-											"aria-label": "Copy value",
+											"aria-label": "Copy key",
 											class: "-mx-0.5 cursor-pointer rounded-sm px-0.5 text-left hover:bg-surface-sunken active:bg-surface-sunken",
 											title: "Click to copy",
 										})

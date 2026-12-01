@@ -28,6 +28,7 @@ const RailMessage = UiSchema.TaggedEnum({
 	GotSections: { message: FilterSectionsMessage },
 	ToggledValue: { name: Schema.String },
 	ExcludedValue: { name: Schema.String },
+	OnlyValue: { name: Schema.String },
 	ChangedDraft: { min: Schema.String, max: Schema.String },
 	CommittedDraft: {},
 	AppliedRange: { min: Schema.UndefinedOr(Schema.Number), max: Schema.UndefinedOr(Schema.Number) },
@@ -79,6 +80,7 @@ const Rail = Html.component({
 					: [...$.model.selected, name],
 			}),
 		ExcludedValue: ($, { name }) => $.evolve({ excluded: [...$.model.excluded, name] }),
+		OnlyValue: ($, { name }) => $.evolve({ selected: [name] }),
 		ChangedDraft: ($, draft) => $.evolve({ draft: { min: draft.min, max: draft.max } }),
 		CommittedDraft: ($) => $.evolve({ committed: `${$.model.draft.min}-${$.model.draft.max}` }),
 		AppliedRange: ($, { min, max }) => $.evolve({ range: { min, max } }),
@@ -108,6 +110,7 @@ const Rail = Html.component({
 				toSectionsMessage: (message) => RailMessage.GotSections({ message }),
 				onToggle: (name) => RailMessage.ToggledValue({ name }),
 				onExclude: (name) => RailMessage.ExcludedValue({ name }),
+				onOnly: (name) => RailMessage.OnlyValue({ name }),
 				getOptionLabel: (name) => LABELS.get(name) ?? name,
 			}) ?? h.p.children("No group section"),
 			RangeFilterSection(h, {
@@ -200,6 +203,17 @@ describe("filter section", () => {
 			}),
 		))
 
+	it("Only shows just that value", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(Rail, { optionCount: 3 })
+				s.click(role("checkbox", { name: "grp_2" }))
+					.click(role("button", { name: "Show only grp_3" }))
+					.expect(status)
+					.toHaveText(/selected grp_3;/)
+			}),
+		))
+
 	it("an empty section draws nothing", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -253,7 +267,7 @@ describe("range filter", () => {
 			}),
 		))
 
-	it("the clear button answers Enter like a button", () =>
+	it.each(["Enter", " "])("the clear button answers %j like a button", (key) =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
@@ -263,13 +277,14 @@ describe("range filter", () => {
 					.click(trigger)
 					.expectExact(SaveRememberedFilterSection.make({ key: "Duration", isOpen: false }))
 					.resolve(SaveRememberedFilterSection, Component.noop)
-					.keydown(clear, "Enter")
+					.keydown(clear, key)
 					.expect(clear)
 					.toBeAbsent()
 					.expect(trigger)
 					.toHaveAttribute("aria-expanded", "false")
 			}),
-		))
+		),
+	)
 
 	it("the histogram's pointer reports name the hovered bucket and a drag selects a range", () =>
 		expectSteps(

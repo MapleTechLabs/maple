@@ -43,7 +43,15 @@ export type KitEntry = Readonly<{
 	 * The option that is the click (`key`, `onClick` by default) moves to `.on("click", ...)`; with a
 	 * click, `port` replaces the port (a button form) and `set` adds an option (`as: "button"`).
 	 */
-	click?: Readonly<{ key?: string; port?: string; set?: string }> | undefined
+	click?:
+		| Readonly<{
+				key?: string
+				port?: string
+				set?: string
+				/** The Foldkit click bubbled unless `stopPropagation: true`: a TODO marks every other call. */
+				bubbledByDefault?: boolean
+		  }>
+		| undefined
 }>
 
 const VIEWS = "@maple/views/kit/"
@@ -455,6 +463,9 @@ export const KIT = {
 			"AttributeFilterAction",
 			`${VIEWS}attributes/AttributeRow`,
 			"optsAttrs",
+			{
+				bubbledByDefault: true,
+			},
 		),
 	},
 	"ui/filters/active-filter-chips": {
