@@ -8,6 +8,15 @@ import { InspectInfraOutput, ListInfraOutput } from "./infra"
 import { DeleteSourceOutput, ListSourcesOutput, SourceMutationOutput } from "./sources"
 import { ListDataSourcesOutput, QueryDataSourceOutput } from "./data-sources"
 import { GetEvaluationScoresOutput, ListEvaluationsOutput } from "./evaluations"
+import {
+	BacktestAlertFlowOutput,
+	GetAlertFlowOutput,
+	GetAlertFlowRunOutput,
+	ListAlertFlowRunsOutput,
+	ListAlertFlowsOutput,
+	UpsertAlertFlowOutput,
+	ValidateAlertFlowOutput,
+} from "./alert-flows"
 import { SearchConsolePagesOutput, SearchConsoleQueriesOutput } from "./search-console"
 import { InspectUserOutput, ListUsersOutput } from "./users"
 import {
@@ -303,6 +312,13 @@ export const McpToolOutputs = {
 	list_alert_incidents: ListAlertIncidentsOutput,
 	list_alert_rules: ListAlertRulesOutput,
 	list_escalation_chains: ListEscalationChainsOutput,
+	list_alert_flows: ListAlertFlowsOutput,
+	get_alert_flow: GetAlertFlowOutput,
+	validate_alert_flow: ValidateAlertFlowOutput,
+	upsert_alert_flow: UpsertAlertFlowOutput,
+	backtest_alert_flow: BacktestAlertFlowOutput,
+	list_alert_flow_runs: ListAlertFlowRunsOutput,
+	get_alert_flow_run: GetAlertFlowRunOutput,
 	list_maintenance_windows: ListMaintenanceWindowsOutput,
 	list_oncall_schedules: ListOnCallSchedulesOutput,
 	list_alert_silences: ListAlertSilencesOutput,
