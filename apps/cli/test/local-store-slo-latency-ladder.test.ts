@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -117,10 +117,10 @@ describeWithChdb("v50 -> v51 service-overview SLO latency ladder", () => {
 	})
 
 	test("keeps every existing bucket and reads the ladder and its coverage as zero on them", async () => {
-		const state = await migration.preflight(context)
-		await migration.prepareTarget(context, state)
-		const progress = await migration.apply(context, state, undefined)
-		await migration.verify(context, state, progress)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
 
 		const old = await openStore(
 			targetDataDir,

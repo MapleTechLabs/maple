@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -76,13 +76,13 @@ describeWithChdb("v68 -> v69 trace_index sorts by RetentionDays", () => {
 	})
 
 	test("adds the column to the sorting key, rows read 30, and a re-run converges", async () => {
-		const state = await migration.preflight(context)
-		await migration.prepareTarget(context, state)
-		const progress = await migration.apply(context, state, undefined)
-		await migration.verify(context, state, progress)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
 		// A crash after the ALTERs re-runs apply on the already migrated target.
-		const resumed = await migration.apply(context, state, progress)
-		await migration.verify(context, state, resumed)
+		const resumed = await Effect.runPromise(migration.apply(context, state, progress))
+		await Effect.runPromise(migration.verify(context, state, resumed))
 
 		const migrated = await openStore(
 			targetDataDir,
