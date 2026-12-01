@@ -21,6 +21,7 @@ const RULE_TODOS = new Map<string, number>([
 	["kit-families", 2],
 	["kit-lists", 2],
 	["kit-overlays", 3],
+	["kit-traces", 1],
 	["option-import", 0],
 	["spreads", 2],
 ])
