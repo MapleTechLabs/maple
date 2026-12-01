@@ -6,7 +6,7 @@ import {
 } from "@maple/domain/alert-flows"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { fieldErrorText } from "@maple/views/ui/field"
+import { fieldErrorText, fieldGroupLabel } from "@maple/views/ui/field"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { icon } from "@maple/views/ui/icon"
 import { input } from "@maple/views/ui/input"
@@ -32,6 +32,13 @@ export const labelled = (
 		label(h, { attributes: [h.For(options.id)] }, [options.text]),
 		control,
 		...(options.error === undefined ? [] : [fieldErrorText(h, {}, options.error)]),
+	])
+
+/** A caption over a control that names itself (a segmented select's aria-label), so it labels nothing. */
+export const captioned = (h: H, options: Readonly<{ text: string }>, control: Html): Html =>
+	vstack(h, { gap: "1.5", className: "min-w-0" }, [
+		fieldGroupLabel(h, { attributes: [h.AriaHidden(true)] }, options.text),
+		control,
 	])
 
 export const textInput = (

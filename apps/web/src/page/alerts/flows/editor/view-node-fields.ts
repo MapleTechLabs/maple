@@ -31,6 +31,7 @@ import { Message, type Model } from "./model"
 import {
 	conditionRow,
 	fieldId,
+	captioned,
 	labelled,
 	removeButton,
 	selectInput,
@@ -64,9 +65,9 @@ const decodeComponent = Schema.decodeUnknownOption(StatusPageComponentId)
 const isLabel = Schema.is(AlertFlowLabel)
 
 const severityPicker = (h: H, node: AlertFlowNodeOf<"notify"> | AlertFlowNodeOf<"page">): Html =>
-	labelled(
+	captioned(
 		h,
-		{ id: fieldId(node.id, "severity"), text: "Severity" },
+		{ text: "Severity" },
 		segmentedSelect(h, {
 			ariaLabel: "Severity",
 			size: "sm",
@@ -127,9 +128,9 @@ const signalFields = (h: H, model: Model, node: AlertFlowNodeOf<"signal">): Read
 }
 
 const correlateFields = (h: H, model: Model, node: AlertFlowNodeOf<"correlate">): ReadonlyArray<Html> => [
-	labelled(
+	captioned(
 		h,
-		{ id: fieldId(node.id, "mode"), text: "Signals" },
+		{ text: "Signals" },
 		segmentedSelect(h, {
 			ariaLabel: "Signals",
 			size: "sm",
@@ -870,9 +871,9 @@ const statusPageFields = (h: H, model: Model, node: AlertFlowNodeOf<"status_page
 				],
 			),
 		),
-		labelled(
+		captioned(
 			h,
-			{ id: fieldId(node.id, "status"), text: "Set it to" },
+			{ text: "Set it to" },
 			segmentedSelect(h, {
 				ariaLabel: "Component status",
 				size: "sm",
@@ -959,9 +960,9 @@ const incidentEventFields = (
 }
 
 const endFields = (h: H, node: AlertFlowNodeOf<"end">): ReadonlyArray<Html> => [
-	labelled(
+	captioned(
 		h,
-		{ id: fieldId(node.id, "outcome"), text: "Record the run as" },
+		{ text: "Record the run as" },
 		segmentedSelect(h, {
 			ariaLabel: "Outcome",
 			size: "sm",
