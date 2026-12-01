@@ -220,8 +220,8 @@ export interface ProductEventsTimeseriesInput {
 	readonly bucketSeconds: number
 	readonly metric: ProductEventsTimeseriesQuery["metric"]
 	readonly groupBy?: ProductEventsTimeseriesQuery["groupBy"]
-	readonly filters?: ProductEventsFilters
-	readonly seriesLimit?: number
+	readonly filters?: ProductEventsFilters | undefined
+	readonly seriesLimit?: number | undefined
 	readonly wholeRange?: boolean
 }
 

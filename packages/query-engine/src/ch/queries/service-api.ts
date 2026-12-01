@@ -32,7 +32,7 @@ export type ServiceApiTiers = "spliced" | "raw"
 
 export interface ServiceApiScopeOpts {
 	readonly serviceName: string
-	readonly environments?: readonly string[]
+	readonly environments?: readonly string[] | undefined
 	/** Defaults to `"spliced"`. */
 	readonly tiers?: ServiceApiTiers
 }
@@ -159,7 +159,7 @@ const httpOutputs = <
 })
 
 export interface ServiceEndpointsWithHttpOpts extends ServiceApiScopeOpts {
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface ServiceEndpointsWithHttpOutput {
@@ -280,7 +280,7 @@ export interface ServiceApiTimeseriesOpts extends ServiceApiScopeOpts {
 	/** Build-time copy of the `bucketSeconds` param: an hour or more unlocks the hourly tier. */
 	readonly bucketSeconds: number
 	/** Per-endpoint series for these names; omitted means one merged series named `''`. */
-	readonly spanNames?: readonly string[]
+	readonly spanNames?: readonly string[] | undefined
 }
 
 export interface ServiceApiTimeseriesOutput {

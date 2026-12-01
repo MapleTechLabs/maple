@@ -20,14 +20,14 @@ export interface BreakdownQueryResult {
 }
 
 /** The label a query draws under: its legend if set, else its name. */
-export function toDisplayName(query: { name: string; legend?: string }): string {
+export function toDisplayName(query: { name: string; legend?: string | undefined }): string {
 	const trimmedLegend = Str.trim(query.legend ?? "")
 	return trimmedLegend || query.name
 }
 
 export function mergeBreakdownResults(
 	results: ReadonlyArray<BreakdownQueryResult>,
-	enabledQueries: ReadonlyArray<{ id: string; name: string; legend?: string }>,
+	enabledQueries: ReadonlyArray<{ id: string; name: string; legend?: string | undefined }>,
 ): Array<Record<string, string | number>> {
 	const successful = Arr.filter(results, (r) => r.status === "success" && r.data.length > 0)
 	if (successful.length === 0) return []
