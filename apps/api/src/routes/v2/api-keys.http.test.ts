@@ -130,7 +130,7 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, options.userId ?? USER, {
 					name: scopes === undefined ? "root-key" : `scoped:${Arr.join(scopes, ",")}`,
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					kind,
 					...(options.metadataJson !== undefined
 						? { metadataJson: options.metadataJson }

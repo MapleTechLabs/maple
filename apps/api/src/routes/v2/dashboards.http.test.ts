@@ -220,7 +220,7 @@ const makeHarness = (viewer?: Policy.Grants) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "dashboard-test",
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					...(roles === undefined
 						? undefined
 						: {

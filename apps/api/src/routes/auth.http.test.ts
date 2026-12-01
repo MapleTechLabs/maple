@@ -54,6 +54,10 @@ const makeHarness = (
 		readonly audit?: AuditLogService["Service"]
 	} = {},
 ) => {
+	const auditLayer =
+		services.audit !== undefined
+			? Layer.succeed(AuditLogService, services.audit)
+			: Layer.mock(AuditLogService)({})
 	const routes = HttpApiBuilder.layer(AuthSessionOnlyApi).pipe(
 		Layer.provide(HttpAuthSessionLive),
 		Layer.provide(ApiErrorBoundaryLive),
@@ -63,15 +67,14 @@ const makeHarness = (
 				Layer.mock(CliDeviceAuthService)(services.cli ?? {}),
 				Layer.mock(McpOAuthService)(services.mcp ?? {}),
 				Layer.mock(AuthService)(services.auth ?? {}),
-				services.audit !== undefined
-					? Layer.succeed(AuditLogService, services.audit)
-					: Layer.mock(AuditLogService)({}),
-				Layer.mock(OrganizationRegionService)({ ensureServedHere: () => Effect.void }),
+				auditLayer,
+				Layer.mock(OrganizationRegionService)({ region: "us", ensureServedHere: () => Effect.void }),
 				Layer.mock(OrgMembershipService)({ directory: "none" }),
 			),
 		),
 		Layer.provide(Env.layer),
 		Layer.provide(ConfigLive),
+		HttpRouter.provideRequest(auditLayer),
 	)
 	const { handler, dispose } = HttpRouter.toWebHandler(
 		routes.pipe(Layer.provide(HttpServer.layerServices)),

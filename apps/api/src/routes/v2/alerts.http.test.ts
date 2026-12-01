@@ -333,7 +333,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "alerts-test",
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					...(permissions === undefined
 						? undefined
 						: {

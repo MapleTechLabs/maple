@@ -387,7 +387,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "telemetry-test",
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),

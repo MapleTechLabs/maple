@@ -46,19 +46,21 @@ const catalogWarehouse = makeWarehouseServiceStub({
 	compiledQuery: (_tenant, compiled) => {
 		const query = compiledQueryOf(compiled)
 		const catalog = Str.includes("FROM metric_catalog")(query.sql)
-		return query.decodeRows(
-			catalog
-				? [
-						{
-							metricName: "http.requests",
-							metricType: "sum",
-							unit: "",
-							isMonotonic: 1,
-							description: "Requests",
-						},
-					]
-				: [],
-		)
+		return query
+			.decodeRows(
+				catalog
+					? [
+							{
+								metricName: "http.requests",
+								metricType: "sum",
+								unit: "",
+								isMonotonic: 1,
+								description: "Requests",
+							},
+						]
+					: [],
+			)
+			.pipe(Effect.orDie)
 	},
 	compiledQueryBounded: (_tenant, compiled) => {
 		const query = compiledQueryOf(compiled)
@@ -145,7 +147,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "prometheus-test",
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
@@ -163,7 +165,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 						? undefined
 						: { "content-type": "application/x-www-form-urlencoded" }),
 				},
-				body: form?.toString(),
+				...(form === undefined ? {} : { body: form.toString() }),
 			}),
 			Context.empty() as never,
 		)
@@ -512,7 +514,16 @@ describe("v2 Prometheus API with Grafana's settings", () => {
 			`/query_range?query=vector(1)&start=${T - 120 * 86_400}&end=${T}&step=1d`,
 		)
 		expect(range.status).toBe(200)
-		const values: ReadonlyArray<readonly [number, string]> = range.body.data.result[0].values
+		// `vector(1)` is one series: a matrix of exactly one result.
+		const [{ values }] = Schema.decodeUnknownSync(
+			Schema.Struct({
+				data: Schema.Struct({
+					result: Schema.Tuple([
+						Schema.Struct({ values: Schema.Array(Schema.Tuple([Schema.Number, Schema.String])) }),
+					]),
+				}),
+			}),
+		)(range.body).data.result
 		expect(values[0]).toEqual([T - 120 * 86_400, "1"])
 		expect(values.length).toBe(121)
 		await harness.dispose()

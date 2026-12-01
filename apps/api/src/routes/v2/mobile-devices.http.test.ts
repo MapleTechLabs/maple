@@ -121,7 +121,7 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "mobile-test",
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),

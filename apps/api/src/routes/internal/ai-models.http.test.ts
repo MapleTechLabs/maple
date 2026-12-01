@@ -6,7 +6,9 @@ import {
 	CurrentTenant,
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
+	type DetectAiModelResponse,
 } from "@maple/domain/http"
+import type { DetectedAiModel } from "@maple/ai-model-catalog"
 import { Context, Effect, Layer, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"

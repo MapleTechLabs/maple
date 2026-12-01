@@ -295,7 +295,10 @@ const event = (
 			| undefined = Cloudflare.Workers.makeRequestHandler(fetch)({
 			kind: "Cloudflare.Workers.WorkerEvent",
 			type: "fetch",
-			input: new Request(`http://api.maple.test${path}`, { method, headers }),
+			input: new Request(`http://api.maple.test${path}`, {
+				method,
+				...(headers === undefined ? {} : { headers }),
+			}),
 		})
 		assert.isDefined(fetchEvent)
 		const response: Response = yield* fetchEvent.pipe(Effect.provide(services), Scope.provide(request))

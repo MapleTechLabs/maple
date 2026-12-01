@@ -754,7 +754,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "phase1-test",
-					scopes,
+					...(scopes === undefined ? {} : { scopes }),
 					...(roles === undefined
 						? undefined
 						: {
