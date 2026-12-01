@@ -11,7 +11,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import type { BreadcrumbEntry } from "../../../shell"
 import { appRequestsLayer, ShowToast } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"
@@ -33,6 +32,8 @@ export const RecommendationProps = Schema.Struct({
 	recommendationKey: Schema.String,
 	orgId: Schema.String,
 	timeZone: Schema.String,
+	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
+	requiresSession: Schema.Boolean,
 })
 type RecommendationProps = typeof RecommendationProps.Type
 
@@ -57,7 +58,7 @@ const RecommendationDef = Html.component({
 		// Self-hosted mode has no session and holds every permission.
 		grants: {
 			query: ReadSessionGrants,
-			args: ({ props }) => (isClerkAuthEnabled ? { orgId: props.orgId } : undefined),
+			args: ({ props }) => (props.requiresSession ? { orgId: props.orgId } : undefined),
 		},
 	},
 })
@@ -69,8 +70,8 @@ const selectedOf = (list: Queries["list"], key: string): Option.Option<V2Recomme
 	AsyncResult.isSuccess(list) ? Arr.findFirst(list.value, (row) => String(row.id) === key) : Option.none()
 
 /** The viewer's grants: every permission without Clerk, else the session's once it answers. */
-const grantsOf = (grants: Queries["grants"]): ReadonlyArray<Policy.Permission> =>
-	!isClerkAuthEnabled ? Policy.allPermissions : AsyncResult.isSuccess(grants) ? (grants.value ?? []) : []
+const grantsOf = (requiresSession: boolean, grants: Queries["grants"]): ReadonlyArray<Policy.Permission> =>
+	!requiresSession ? Policy.allPermissions : AsyncResult.isSuccess(grants) ? (grants.value ?? []) : []
 
 const breadcrumbsOf = (list: Queries["list"], key: string): ReadonlyArray<BreadcrumbEntry> => [
 	{ label: "Ingestion", href: INGESTION_HREF },
@@ -187,7 +188,7 @@ export const RecommendationPageNoDeps = RecommendationDef.make({
 								titleContent: TitleContent(h, issue),
 								rightPanel: Sidebar(h, {
 									issue,
-									grants: grantsOf(h.queries.grants),
+									grants: grantsOf(h.props.requiresSession, h.queries.grants),
 									busy: model.busy,
 									nowMs: model.nowMs,
 									timeZone: h.props.timeZone,

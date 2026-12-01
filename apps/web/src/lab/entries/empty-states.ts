@@ -107,6 +107,7 @@ const recommendationsLoading = nativeLabPage("recommendations-loading", recommen
 	recommendationKey: "lab",
 	orgId: context.orgId,
 	timeZone: context.timeZone,
+	requiresSession: false,
 })
 
 const itemView = (model: Model, h: HtmlBuilder<Message>): Html => {

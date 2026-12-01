@@ -12,7 +12,12 @@ import { defineLabWithFlags } from "../define"
 
 // `/lab/recommendation?item=<state>`: the recommendation page (Effect UI) in one state, over fixtures.
 
-const props = { recommendationKey: FIXTURE_UUID, orgId: "org_lab_recommendation", timeZone: "UTC" }
+const props = {
+	recommendationKey: FIXTURE_UUID,
+	orgId: "org_lab_recommendation",
+	timeZone: "UTC",
+	requiresSession: true,
+}
 
 /** Each state's page, defined once: a lab mount is named by its state. */
 const PAGES = {

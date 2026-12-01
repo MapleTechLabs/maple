@@ -18,7 +18,7 @@ import { RecommendationPageNoDeps } from "./RecommendationPage"
 const html = (list: Parameters<typeof recommendationFixtureLayer>[0]) =>
 	componentHtml(
 		RecommendationPageNoDeps,
-		{ recommendationKey: FIXTURE_UUID, orgId: "org_parity", timeZone: "UTC" },
+		{ recommendationKey: FIXTURE_UUID, orgId: "org_parity", timeZone: "UTC", requiresSession: false },
 		recommendationFixtureLayer(list),
 	)
 

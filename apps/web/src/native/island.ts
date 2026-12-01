@@ -6,7 +6,6 @@
  * native page gets its route and context as props and reports through its `Outbox`. Removed at
  * the root swap, when the Effect UI root mounts pages itself.
  */
-import type { Renderer } from "@effect/ui"
 import { BrowserHost, type Html } from "@effect/ui/html"
 import { Array as Arr, type Context, Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
 import { Command, Mount, Submodel } from "foldkit"
@@ -15,6 +14,7 @@ import type { Resources } from "../platform/resources"
 import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../shell"
 import { definePage, type PageContext, PageOutMessage, type PageViewInputs } from "../page/contract"
+import { pushIslandProps, registerIsland } from "./island-roots"
 import { Outbox } from "./outbox"
 
 type RouteOf<Tags extends RouteTag> = Extract<AppRoute, { readonly _tag: Tags }>
@@ -56,15 +56,12 @@ const CaptureResources = Command.define("CaptureNativeResources", {
 	}),
 })
 
-/** The mounted islands' roots by key, so a route or context change can hand them new props. */
-const roots = new Map<string, Renderer.Root<unknown, never, unknown>>()
-
-const PushProps = Command.define("PushNativeProps", {
+export const PushProps = Command.define("PushNativeProps", {
 	args: { islandKey: Schema.String, props: Schema.Unknown },
 	messages: [IslandMessage.PushedProps],
 	execute: ({ islandKey, props }) =>
 		Effect.sync(() => {
-			roots.get(islandKey)?.setProps(props)
+			pushIslandProps(islandKey, props)
 			return IslandMessage.PushedProps()
 		}),
 })
@@ -130,10 +127,8 @@ export const defineNativePage = <
 						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the island's mount is its entry point
 					}).pipe(Effect.provide(Layer.merge(Layer.succeedContext(context), outbox)))
 					yield* Effect.acquireRelease(
-						Effect.sync(() =>
-							roots.set(islandKey, root as Renderer.Root<unknown, never, unknown>),
-						),
-						() => Effect.sync(() => roots.get(islandKey) === root && roots.delete(islandKey)),
+						Effect.sync(() => registerIsland(islandKey, root)),
+						(release) => Effect.sync(release),
 					)
 					return yield* Effect.never
 				}),

@@ -11,7 +11,7 @@ import { CreateMapping, DismissRecommendation, ReadClock, RecommendationMessage 
 import { RecommendationPageNoDeps } from "./RecommendationPage"
 
 const UUID = "0199a062-0000-7000-8000-000000000003"
-const props = { recommendationKey: UUID, orgId: "org_story", timeZone: "UTC" }
+const props = { recommendationKey: UUID, orgId: "org_story", timeZone: "UTC", requiresSession: false }
 
 const rename = Schema.decodeSync(V2Recommendation)({
 	id: encodePublicId(PublicIdPrefixes.recommendation, UUID),
