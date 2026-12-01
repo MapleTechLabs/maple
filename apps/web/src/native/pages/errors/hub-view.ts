@@ -595,7 +595,11 @@ const mergeEntries = (selected: ReadonlyArray<ErrorSignal>): ReadonlyArray<MenuE
  * Whether the selection can be merged: 2+ live error issues, few enough for one request, which
  * keeps one issue and folds at most MAX_ISSUE_MERGE_SOURCES into it.
  */
-export const canMergeSelection = (signals: ReadonlyArray<ErrorSignal>): boolean =>
+export const canMergeSelection = (
+	signals: ReadonlyArray<{
+		readonly issue: { readonly kind: ErrorSignal["issue"]["kind"]; readonly archivedAt: string | null }
+	}>,
+): boolean =>
 	signals.length >= 2 &&
 	signals.length <= MAX_ISSUE_MERGE_SOURCES + 1 &&
 	Arr.every(signals, (signal) => signal.issue.kind === "error" && signal.issue.archivedAt === null)

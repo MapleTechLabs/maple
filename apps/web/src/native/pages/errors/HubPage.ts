@@ -16,6 +16,7 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
+import { encodeJson } from "@maple/views/data/request-key"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { Array as Arr, Option, Record as Rec, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -110,6 +111,8 @@ export const HubModel = Schema.Struct({
 	/** The search box's input and its debounce generation. */
 	searchDraft: Schema.String,
 	searchGeneration: Schema.Number,
+	/** The service and env filters the ranking on screen answers (`rankingFiltersOf`). */
+	rankedFilters: Schema.NullOr(Schema.String),
 	/** The filter rail has mounted: until then its counts and environments are not requested. */
 	isFilterRailMounted: Schema.Boolean,
 	/** Later pages asked for by "Load more", by cursor; page one has none. */
@@ -143,15 +146,20 @@ const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFail
 const windowOf = (result: AsyncResult.AsyncResult<ErrorsWindow, unknown>): ErrorsWindow | null =>
 	AsyncResult.isSuccess(result) ? result.value : null
 
+/** The ranking's filters without its window: a new window alone keeps the ranked rows usable. */
+const rankingFiltersOf = (search: Search): string =>
+	encodeJson([search.service ? search.service : null, search.env ? search.env : null])
+
 /** The ranked hashes the list waits for: `Some(null)` when not ranking, `None` until ready. */
 const rankedHashesOf = (
 	search: Search,
 	ranking: AsyncResult.AsyncResult<ReadonlyArray<string>, LoadFailure>,
+	rankedFilters: string | null,
 ): Option.Option<ReadonlyArray<string> | null> =>
 	sortOf(search) !== "volume"
 		? Option.some(null)
-		: // A ranking kept from other args ranks the wrong issues: wait for the current one.
-			AsyncResult.isSuccess(ranking) && !ranking.waiting
+		: // A ranking kept from other filters ranks the wrong issues: wait for the current one.
+			AsyncResult.isSuccess(ranking) && (!ranking.waiting || rankedFilters === rankingFiltersOf(search))
 			? Option.some(ranking.value)
 			: Option.none()
 
@@ -208,6 +216,8 @@ export const HubDef = Html.component({
 		/** The volume sort ranks fingerprints first; every other sort asks nothing. */
 		ranking: {
 			query: GetErrorsRanking,
+			onChange: (result) =>
+				AsyncResult.isSuccess(result) && !result.waiting ? HubMessage.SettledRanking() : undefined,
 			args: ({ props, queries }) => {
 				const resolved = windowOf(queries.window)
 				return resolved === null || sortOf(props.search) !== "volume"
@@ -222,7 +232,7 @@ export const HubDef = Html.component({
 		pages: {
 			queryMany: ListErrorIssuesPage,
 			args: ({ props, model, queries }) =>
-				Option.match(rankedHashesOf(props.search, queries.ranking), {
+				Option.match(rankedHashesOf(props.search, queries.ranking, model.rankedFilters), {
 					onNone: () => [],
 					onSome: (hashes) => {
 						const query = listQueryOf(props.search, hashes)
@@ -465,6 +475,7 @@ export const entryModel = (search: Search): HubModel => ({
 	routeHref: searchHref(search),
 	searchDraft: search.q ?? "",
 	searchGeneration: 0,
+	rankedFilters: null,
 	isFilterRailMounted: false,
 	cursors: [],
 	selectedIds: [],
@@ -503,6 +514,7 @@ export const hubPageImpl: HubImpl = {
 				picker: null,
 			})
 		},
+		SettledRanking: ($) => $.evolve({ rankedFilters: rankingFiltersOf($.props.search) }),
 		MountedFilterRail: ($) =>
 			$.model.isFilterRailMounted ? $.model : $.evolve({ isFilterRailMounted: true }),
 		ClickedReload: ($) => {
@@ -859,7 +871,7 @@ const startWrite = (
 ): Outcome => {
 	const issueIds = asIssueIds(ids, signalsFrom($.props, $.queries))
 	if (issueIds.length === 0) return only(model)
-	const expectedStates = shownStates({ ...$, model }, issueIds)
+	const expectedStates = shownStates({ model, props: $.props, queries: $.queries }, issueIds)
 	return {
 		model: { ...model, writingIds: [...model.writingIds, ...issueIds] },
 		commands: [RunHubWrite.make({ ids: issueIds, write, isBulk, expectedStates })],

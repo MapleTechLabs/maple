@@ -20,6 +20,8 @@ export const HubMessage = UiSchema.TaggedEnum({
 	/** The URL's search now: a new one resyncs the search box and starts the list over. */
 	ReadRoute: { href: Schema.String, q: Schema.String },
 	MountedFilterRail: {},
+	/** The volume ranking answered for the filters on screen. */
+	SettledRanking: {},
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
 	ClickedRetry: {},
@@ -116,8 +118,11 @@ export const CopyRowText = Command.make(
 	"errors/CopyRowText",
 	{ args: { label: Schema.String, text: Schema.String, isPath: Schema.Boolean } },
 	({ label, text, isPath }) =>
-		Effect.map(writeClipboard(isPath ? `${window.location.origin}${text}` : text), (isOk) =>
-			HubMessage.CompletedCopy({ label, isOk }),
+		// Suspended: the origin is read when the copy runs, not when the Command is made.
+		Effect.suspend(() =>
+			Effect.map(writeClipboard(isPath ? `${window.location.origin}${text}` : text), (isOk) =>
+				HubMessage.CompletedCopy({ label, isOk }),
+			),
 		),
 )
 
