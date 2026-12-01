@@ -5,7 +5,7 @@ import type { PageContext, PageSlotBase } from "../page/contract"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
 import { AppRoute } from "../route"
 import { PushProps } from "./island"
-import { registerIsland } from "./island-roots"
+import { beginIsland, registerIsland } from "./island-roots"
 import { page } from "./pages/recommendations"
 
 const context: PageContext = {
@@ -85,6 +85,20 @@ describe("native page island", () => {
 			setProps: (next: never) => received.push(next),
 		})
 		expect(received).toEqual([props])
+		release()
+	})
+
+	it("a mount that starts drops an older pending push, so it keeps the props it was drawn with", async () => {
+		const stale = { recommendationKey: "rec_d", orgId: "org_island", timeZone: "Asia/Tokyo" }
+		await Effect.runPromise(
+			Effect.asVoid(PushProps({ islandKey: "Recommendation|rec_d|org_island", props: stale }).effect),
+		)
+		beginIsland("Recommendation|rec_d|org_island")
+		const received: Array<unknown> = []
+		const release = registerIsland("Recommendation|rec_d|org_island", {
+			setProps: (next: never) => received.push(next),
+		})
+		expect(received).toEqual([])
 		release()
 	})
 })
