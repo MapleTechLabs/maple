@@ -7,6 +7,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "@effect/ui"
 import { Effect, Layer, Schema } from "effect"
 import { Navigate, ShowToast } from "../../app-requests"
+import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import { ListRecommendations } from "../../queries/recommendations"
 import { ReadSessionGrants } from "../../queries/session-grants"
@@ -30,8 +31,18 @@ export const recommendationFixtureLayer = (
 		RetryRecommendations.toLayer(() => Effect.void),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
-		Outbox.make({ request: () => undefined, breadcrumbs: () => undefined }),
+		Outbox.silent,
 	)
+
+/**
+ * The fixture recommendation's page props, in `orgId` at UTC on a desktop viewport; with
+ * `requiresSession`, the page's controls follow the grants query instead of holding every permission.
+ */
+export const recommendationFixtureProps = (orgId: string, requiresSession = false) => ({
+	recommendationKey: FIXTURE_UUID,
+	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession }),
+	media: DESKTOP_MEDIA,
+})
 
 /** The page with those fixtures provided, ready for a lab entry. */
 export const recommendationFixturePage = (list: Parameters<typeof recommendationFixtureLayer>[0]) =>

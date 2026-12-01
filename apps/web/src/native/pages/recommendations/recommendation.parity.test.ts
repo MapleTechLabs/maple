@@ -7,18 +7,18 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import {
-	FIXTURE_UUID,
 	type FixtureKind,
 	type FixtureStatus,
 	recommendationFixture,
 	recommendationFixtureLayer,
+	recommendationFixtureProps,
 } from "./fixtures"
 import { RecommendationPageNoDeps } from "./RecommendationPage"
 
 const html = (list: Parameters<typeof recommendationFixtureLayer>[0]) =>
 	componentHtml(
 		RecommendationPageNoDeps,
-		{ recommendationKey: FIXTURE_UUID, orgId: "org_parity", timeZone: "UTC", requiresSession: false },
+		recommendationFixtureProps("org_parity"),
 		recommendationFixtureLayer(list),
 	)
 
