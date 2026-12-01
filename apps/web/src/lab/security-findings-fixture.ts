@@ -45,6 +45,12 @@ export const populatedFindings = (nowMs: number) =>
 				owner: { actorId: "5ec0a0d1-0000-4000-8000-0000000000c1", userId: OWNER_ADA.userId },
 				due: { at: nowMs - 5 * DAY, source: "policy" },
 				overdue: true,
+				ticket: {
+					provider: "linear",
+					identifier: "SEC-12",
+					url: "https://linear.app/acme/issue/SEC-12",
+					state: "In Progress",
+				},
 			},
 			{
 				source: "exposure",
@@ -61,6 +67,7 @@ export const populatedFindings = (nowMs: number) =>
 				owner: null,
 				due: null,
 				overdue: false,
+				ticket: null,
 			},
 			{
 				source: "cloud",
@@ -83,6 +90,7 @@ export const populatedFindings = (nowMs: number) =>
 				owner: { actorId: "5ec0a0d1-0000-4000-8000-0000000000c2", userId: OWNER_GRACE.userId },
 				due: { at: nowMs + 10 * DAY, source: "manual" },
 				overdue: false,
+				ticket: null,
 			},
 			{
 				source: "dependencies",
@@ -99,6 +107,7 @@ export const populatedFindings = (nowMs: number) =>
 				owner: null,
 				due: null,
 				overdue: false,
+				ticket: null,
 			},
 			{
 				source: "devices",
@@ -115,6 +124,7 @@ export const populatedFindings = (nowMs: number) =>
 				owner: null,
 				due: null,
 				overdue: false,
+				ticket: null,
 			},
 			{
 				source: "runtimes",
@@ -131,6 +141,7 @@ export const populatedFindings = (nowMs: number) =>
 				owner: null,
 				due: null,
 				overdue: false,
+				ticket: null,
 			},
 		],
 		total: 6,

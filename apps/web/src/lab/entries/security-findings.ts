@@ -93,7 +93,7 @@ export const lab = defineShellLab("Security findings", {
 						Message.CompletedFetchFirstPage({ key: clocked.firstPage.key ?? "", result }),
 						context,
 					).model
-		// Members and the default due-date policy, as their reads would answer.
+		// Members, the default due-date policy and a connected Linear, as their reads would answer.
 		const model = Arr.reduce(
 			[
 				Message.CompletedFetchOwners({
@@ -103,6 +103,13 @@ export const lab = defineShellLab("Security findings", {
 				}),
 				Message.CompletedFetchPolicy({
 					result: Result.succeed({ dueDays: DEFAULT_SECURITY_DUE_DAYS, overdueDestinationIds: [] }),
+				}),
+				Message.CompletedFetchLinear({
+					result: Result.succeed({
+						connected: true,
+						teams: [{ id: "team_sec", key: "SEC", name: "Security" }],
+						defaultTeamId: "team_sec",
+					}),
 				}),
 			],
 			answered,

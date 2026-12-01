@@ -37,6 +37,7 @@ import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@
 import { textLink } from "@maple/views/ui/text-link"
 import { truncatedText } from "@maple/views/ui/truncated-text"
 import { typography, typographyClass } from "@maple/views/ui/typography"
+import { AppRoute, hrefOf } from "../../../route"
 import type { PageViewInputs } from "../../contract"
 import { panelToolbar } from "../../kit/panel-toolbar"
 import { relativeTime } from "../../kit/relative-time"
@@ -206,8 +207,7 @@ const firstSeenCell = (h: H, entry: SecurityFindingEntry, clock: Clock): Html =>
 
 type Triage = ReturnType<typeof triageOf>
 
-/** Source gives way to owner and due date below an extra-wide screen; resource and first seen below 2xl. */
-const XL_COLUMN = "hidden xl:table-cell"
+/** Source, resource and first seen give way to owner, due date and issue below 2xl. */
 const XXL_COLUMN = "hidden 2xl:table-cell"
 
 /** "Ada · 4d overdue": owner and due date for a phone, which has no columns for them. */
@@ -272,6 +272,53 @@ const dueCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Triage
 	])
 }
 
+/** The finding's Linear issue and its state, or the way to file one. */
+const ticketCell = (h: H, model: Model, entry: SecurityFindingEntry): Html => {
+	const ticket = model.tickets[rowKeyOf(entry)] ?? entry.ticket
+	if (ticket !== null)
+		return vstack(h, { gap: "0.5" }, [
+			textLink(
+				h,
+				{
+					href: ticket.url,
+					className: "whitespace-nowrap",
+					attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
+				},
+				[ticket.identifier],
+			),
+			typography(h, { size: "2xs", tone: "muted", truncate: true }, [ticket.state ?? "Linear issue"]),
+		])
+	const linear = model.linear
+	if (linear === null) return h.empty
+	if (!linear.connected)
+		return textLink(
+			h,
+			{
+				href: hrefOf(AppRoute.Integrations({ search: { integration: "linear" } })),
+				className: "whitespace-nowrap",
+			},
+			["Connect Linear"],
+		)
+	return button(
+		h,
+		{
+			variant: "ghost",
+			size: "sm",
+			attributes: [
+				h.AriaLabel(`Create a Linear issue for ${entry.title}`),
+				h.OnClick(
+					Message.ClickedCreateIssue({
+						source: entry.source,
+						findingKey: entry.findingKey,
+						title: entry.title,
+					}),
+				),
+			],
+		},
+		["Create issue"],
+	)
+}
+
 const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Clock): Html => {
 	const small = typographyClass({ size: "2xs", tone: "muted" })
 	const triage = triageOf(entry, model)
@@ -311,7 +358,7 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 				],
 				"max-w-44 sm:max-w-96",
 			),
-			tableCell(h, [typography(h, { size: "xs" }, [SOURCE_LABEL[entry.source]])], `w-28 ${XL_COLUMN}`),
+			tableCell(h, [typography(h, { size: "xs" }, [SOURCE_LABEL[entry.source]])], `w-28 ${XXL_COLUMN}`),
 			tableCell(
 				h,
 				[
@@ -327,6 +374,7 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 			tableCell(h, [firstSeenCell(h, entry, clock)], `w-24 ${XXL_COLUMN}`),
 			tableCell(h, [ownerCell(h, model, entry, triage)], `w-40 ${WIDE_COLUMN}`),
 			tableCell(h, [dueCell(h, model, entry, triage)], `w-36 ${WIDE_COLUMN}`),
+			tableCell(h, [ticketCell(h, model, entry)], `w-28 ${WIDE_COLUMN}`),
 			tableCell(h, [typography(h, { size: "xs" }, [STATUS_LABEL[entry.status]])], "w-28"),
 		],
 		undefined,
@@ -345,11 +393,12 @@ const findingsTable = (
 			tableRow(h, [
 				tableHead(h, ["Severity"], "w-24"),
 				tableHead(h, ["Finding"]),
-				tableHead(h, ["Source"], `w-28 ${XL_COLUMN}`),
+				tableHead(h, ["Source"], `w-28 ${XXL_COLUMN}`),
 				tableHead(h, ["Resource"], XXL_COLUMN),
 				tableHead(h, ["First seen"], `w-24 ${XXL_COLUMN}`),
 				tableHead(h, ["Owner"], `w-40 ${WIDE_COLUMN}`),
 				tableHead(h, ["Due"], `w-36 ${WIDE_COLUMN}`),
+				tableHead(h, ["Issue"], `w-28 ${WIDE_COLUMN}`),
 				tableHead(h, ["Status"], "w-28"),
 			]),
 		]),
@@ -513,6 +562,43 @@ const policyDialog = (h: H, model: Model): Html => {
 	})
 }
 
+/** Files a Linear issue for one finding, in the team picked here. */
+const ticketDialog = (h: H, model: Model): Html => {
+	const teams = model.linear?.teams ?? []
+	const ids = { control: "ticket-team", label: "ticket-team-label", error: "ticket-team-error" }
+	return formDialog(h, {
+		slotId: "security-finding-ticket",
+		model: model.ticketDialog,
+		toParentMessage: (message) => Message.GotTicketDialogMessage({ message }),
+		title: "Create Linear issue",
+		description: model.ticketTarget?.title ?? "",
+		onSubmit: Message.SubmittedTicket(),
+		submitLabel: "Create issue",
+		isPending: model.isCreatingTicket,
+		isSubmitDisabled: model.ticketTeamId === "",
+		fields: [
+			field(h, { state: NO_STATE }, [
+				fieldLabel(h, { ids, state: NO_STATE }, "Team"),
+				nativeSelect(
+					h,
+					{
+						value: model.ticketTeamId,
+						attributes: [
+							h.Id(ids.control),
+							h.AriaLabelledBy(ids.label),
+							h.OnChange((teamId) => Message.ChangedTicketTeam({ teamId })),
+						],
+					},
+					Arr.map(teams, (team) => nativeOption(team.id, `${team.name} (${team.key})`)),
+				),
+			]),
+			typography(h, { size: "xs", tone: "muted", as: "p" }, [
+				"The issue gets the finding's severity as its priority, its due date, and a link back here.",
+			]),
+		],
+	})
+}
+
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const clock = { nowMs: model.nowMs, timeZone: inputs.context.timeZone }
 	const frame = (children: ReadonlyArray<Html>) =>
@@ -534,6 +620,10 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				}),
 			])
 		case "Loaded":
-			return frame([...loadedBody(h, model, screen.page, clock), policyDialog(h, model)])
+			return frame([
+				...loadedBody(h, model, screen.page, clock),
+				policyDialog(h, model),
+				ticketDialog(h, model),
+			])
 	}
 })

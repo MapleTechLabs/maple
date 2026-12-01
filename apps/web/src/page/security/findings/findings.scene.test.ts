@@ -5,6 +5,7 @@ import {
 	DEFAULT_SECURITY_DUE_DAYS,
 	IntegrationsPersistenceError,
 	SecurityFindingOwnersResponse,
+	type SecurityFindingTicket,
 	SecurityFindingsForbiddenError,
 	SecurityFindingsListResponse,
 	SecurityPostureDisabledError,
@@ -37,7 +38,9 @@ import { AppRoute, hrefOf } from "../../../route"
 import type { SecurityAllFindingsSearch } from "../../../route/search"
 import type { PageContext } from "../../contract"
 import {
+	CreateLinearIssue,
 	FetchFirstPage,
+	FetchLinear,
 	FetchNextPage,
 	FetchOwners,
 	FetchPolicy,
@@ -95,7 +98,7 @@ const triaged = (): Model =>
 	)
 
 describe("security all findings", () => {
-	test("opening the page reads the clock, the owners and policy, then the first page once, under its key", () => {
+	test("opening the page reads the clock, owners, policy and Linear, then the first page once, under its key", () => {
 		const opened = init(routeOf(), context)
 		const key = opened.model.firstPage.key ?? ""
 		expect(key).not.toBe("")
@@ -106,6 +109,7 @@ describe("security all findings", () => {
 				ReadFindingsClock(),
 				FetchOwners(),
 				FetchPolicy(),
+				FetchLinear(),
 				FetchFirstPage({ key, search: {} }),
 			]),
 		)
@@ -455,5 +459,112 @@ describe("security all findings", () => {
 			given(triaged()),
 			expectView(role("button", { name: "Due dates" })).toBeEnabled(),
 		)
+	})
+
+	const LINEAR = {
+		connected: true,
+		teams: [
+			{ id: "team_1", key: "SEC", name: "Security" },
+			{ id: "team_2", key: "ENG", name: "Engineering" },
+		],
+		defaultTeamId: "team_2",
+	}
+	const NO_LINEAR = { connected: false, teams: [], defaultTeamId: null }
+	const withLinear = (linear: typeof LINEAR | typeof NO_LINEAR) =>
+		pageUpdate(triaged(), Message.CompletedFetchLinear({ result: Result.succeed(linear) })).model
+
+	test("a row with an issue links to it and shows its state; the others offer to file one", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(withLinear(LINEAR)),
+			expectView(role("link", { name: "SEC-12" })).toHaveAttr(
+				"href",
+				"https://linear.app/acme/issue/SEC-12",
+			),
+			expectView(nth(all.role("row"), 1)).toContainText("In Progress"),
+			expectView(
+				role("button", { name: "Create a Linear issue for Secrets probe answered: /.env" }),
+			).toExist(),
+		)
+	})
+
+	test("without Linear connected, a row leads to connecting it", () => {
+		const model = withLinear(NO_LINEAR)
+		scene(
+			{ update: pageUpdate, view },
+			given(model),
+			expectView(nth(all.role("link", { name: "Connect Linear" }), 0)).toHaveAttr(
+				"href",
+				hrefOf(AppRoute.Integrations({ search: { integration: "linear" } })),
+			),
+		)
+		const clicked = pageUpdate(
+			model,
+			Message.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }),
+		)
+		expect(clicked.model.ticketDialog.isOpen).toBe(false)
+	})
+
+	test("filing an issue uses the remembered team, then shows the issue on the row", () => {
+		const rowKey = `cloud:${CLOUD_KEY}`
+		const opened = pageUpdate(
+			withLinear(LINEAR),
+			Message.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }),
+		).model
+		expect(opened.ticketDialog.isOpen).toBe(true)
+		expect(opened.ticketTeamId).toBe("team_2")
+		const picked = pageUpdate(opened, Message.ChangedTicketTeam({ teamId: "team_1" })).model
+		const submitted = pageUpdate(picked, Message.SubmittedTicket())
+		expect(Arr.map(submitted.commands ?? [], ({ name, args }) => ({ name, args }))).toEqual(
+			Arr.map(
+				[
+					CreateLinearIssue({
+						rowKey,
+						request: { source: "cloud", findingKey: CLOUD_KEY, teamId: "team_1" },
+					}),
+				],
+				({ name, args }) => ({ name, args }),
+			),
+		)
+		// A second submit while the first is in flight sends nothing.
+		expect(pageUpdate(submitted.model, Message.SubmittedTicket()).commands ?? []).toEqual([])
+		const ticket = {
+			provider: "linear",
+			identifier: "SEC-13",
+			url: "https://linear.app/acme/issue/SEC-13",
+			state: "Todo",
+		} satisfies SecurityFindingTicket
+		const done = pageUpdate(
+			submitted.model,
+			Message.CompletedCreateTicket({ rowKey, result: Result.succeed(ticket) }),
+		)
+		expect(done.model.ticketDialog.isOpen).toBe(false)
+		expect(done.model.linear?.defaultTeamId).toBe("team_1")
+		expect(done.outMessage?._tag).toBe("RequestedToast")
+		// The row shows the issue once the dialog has gone.
+		scene(
+			{ update: pageUpdate, view },
+			given({ ...withLinear(LINEAR), tickets: done.model.tickets }),
+			expectView(role("link", { name: "SEC-13" })).toExist(),
+		)
+	})
+
+	test("a failed issue says why and keeps the dialog open to retry", () => {
+		const rowKey = `cloud:${CLOUD_KEY}`
+		const opened = pageUpdate(
+			withLinear(LINEAR),
+			Message.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }),
+		).model
+		const submitted = pageUpdate(opened, Message.SubmittedTicket()).model
+		const failed = pageUpdate(
+			submitted,
+			Message.CompletedCreateTicket({
+				rowKey,
+				result: Result.fail(toLoadFailure(new IntegrationsPersistenceError({ message: "down" }))),
+			}),
+		)
+		expect(failed.outMessage?._tag).toBe("RequestedToast")
+		expect(failed.model.isCreatingTicket).toBe(false)
+		expect(failed.model.ticketDialog.isOpen).toBe(true)
 	})
 })

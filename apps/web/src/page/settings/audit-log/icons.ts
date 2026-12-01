@@ -36,6 +36,7 @@ const VERB_ICONS = {
 	submitted: "PlusIcon",
 	minted: "PlusIcon",
 	claimed: "PlusIcon",
+	ticket_created: "PlusIcon",
 	install_started: "PlusIcon",
 	connect_started: "PlusIcon",
 	connected: "PlusIcon",

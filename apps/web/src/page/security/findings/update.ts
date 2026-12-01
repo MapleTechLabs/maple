@@ -10,7 +10,9 @@ import { type PageContext, PageOutMessage, type PageReturn } from "../../contrac
 import { appendedPage, fetchingNext, freshLaterPages } from "@maple/views/data/infinite-pages"
 import { chain, slotStep } from "../../kit/keyed-step"
 import {
+	CreateLinearIssue,
 	FetchFirstPage,
+	FetchLinear,
 	FetchNextPage,
 	FetchOwners,
 	FetchPolicy,
@@ -87,6 +89,13 @@ const withFilter = (search: Search, filter: SelectFilter | "q", value: string): 
 const toast = (type: "success" | "error", title: string, description = "") =>
 	PageOutMessage.RequestedToast({ type, title, description })
 
+const liftTicketDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Return => ({
+	model: { ...model, ticketDialog: step.model },
+	commands: Command.mapMessages(step.commands ?? [], (message) =>
+		Message.GotTicketDialogMessage({ message }),
+	),
+})
+
 const liftDialog = (model: Model, step: ReturnType<typeof Dialog.update>): Return => ({
 	model: { ...model, policyDialog: step.model },
 	commands: Command.mapMessages(step.commands ?? [], (message) =>
@@ -123,8 +132,17 @@ export const init = (route: SecurityFindingsRoute, context: PageContext): Return
 		policyDraft: null,
 		isSavingPolicy: false,
 		destinations: null,
+		linear: null,
+		tickets: {},
+		ticketDialog: Dialog.init("security-finding-ticket", "dialog"),
+		ticketTarget: null,
+		ticketTeamId: "",
+		isCreatingTicket: false,
 	}
-	const start: Return = { model, commands: [ReadFindingsClock(), FetchOwners(), FetchPolicy()] }
+	const start: Return = {
+		model,
+		commands: [ReadFindingsClock(), FetchOwners(), FetchPolicy(), FetchLinear()],
+	}
 	return chain(start, (next) => readFirstPage(next, context, "Load"))
 }
 
@@ -151,7 +169,14 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			const firstPage = Keyed.accept(model.firstPage, key, result)
 			// A fresh read carries this page's writes, so they stop shadowing it.
 			const isFresh = firstPage !== model.firstPage && Result.isSuccess(result)
-			return { model: { ...model, firstPage, overrides: isFresh ? {} : model.overrides } }
+			return {
+				model: {
+					...model,
+					firstPage,
+					overrides: isFresh ? {} : model.overrides,
+					tickets: isFresh ? {} : model.tickets,
+				},
+			}
 		},
 		CompletedFetchNextPage: ({ key, generation, offset, result }) =>
 			key !== model.laterPages.key ||
@@ -258,4 +283,62 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				}),
 			}),
 		UpdatedDestinations: ({ destinations }) => ({ model: { ...model, destinations } }),
+		CompletedFetchLinear: ({ result }) => ({
+			model: { ...model, linear: Result.isSuccess(result) ? result.success : null },
+		}),
+		ClickedCreateIssue: ({ source, findingKey, title }) => {
+			const linear = model.linear
+			if (linear === null || !linear.connected) return { model }
+			const teamId = linear.defaultTeamId ?? linear.teams[0]?.id ?? ""
+			return liftTicketDialog(
+				{ ...model, ticketTarget: { source, findingKey, title }, ticketTeamId: teamId },
+				Dialog.open(model.ticketDialog),
+			)
+		},
+		GotTicketDialogMessage: ({ message: child }) =>
+			model.isCreatingTicket && Dialog.isDismissal(child)
+				? { model }
+				: liftTicketDialog(model, Dialog.update(model.ticketDialog, child)),
+		ChangedTicketTeam: ({ teamId }) => ({ model: { ...model, ticketTeamId: teamId } }),
+		SubmittedTicket: () => {
+			const target = model.ticketTarget
+			if (target === null || model.ticketTeamId === "" || model.isCreatingTicket) return { model }
+			return {
+				model: { ...model, isCreatingTicket: true },
+				commands: [
+					CreateLinearIssue({
+						rowKey: `${target.source}:${target.findingKey}`,
+						request: {
+							source: target.source,
+							findingKey: target.findingKey,
+							teamId: model.ticketTeamId,
+						},
+					}),
+				],
+			}
+		},
+		CompletedCreateTicket: ({ rowKey, result }) =>
+			Result.match(result, {
+				onSuccess: (ticket) => ({
+					...liftTicketDialog(
+						{
+							...model,
+							isCreatingTicket: false,
+							ticketTarget: null,
+							tickets: { ...model.tickets, [rowKey]: ticket },
+							// The team just used is the one offered next.
+							linear:
+								model.linear === null
+									? null
+									: { ...model.linear, defaultTeamId: model.ticketTeamId },
+						},
+						Dialog.close(model.ticketDialog),
+					),
+					outMessage: toast("success", `Created ${ticket.identifier}`),
+				}),
+				onFailure: (failure) => ({
+					model: { ...model, isCreatingTicket: false },
+					outMessage: toast("error", "Couldn't create the Linear issue", failure.message),
+				}),
+			}),
 	})

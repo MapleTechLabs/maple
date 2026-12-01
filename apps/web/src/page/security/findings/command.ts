@@ -1,4 +1,5 @@
 import {
+	SecurityFindingLinearIssueRequest,
 	SecurityFindingPolicy,
 	type SecurityFindingsListRequest,
 	SecurityFindingTrackingRequest,
@@ -75,4 +76,20 @@ export const SavePolicy = Command.define("SecurityApiSaveFindingPolicy", {
 		Effect.flatMap(MapleInternalApiClient, (api) =>
 			api.securityFindings.updatePolicy({ payload: policy }),
 		).pipe(settleTo((result) => Message.CompletedSavePolicy({ result }))),
+})
+
+export const FetchLinear = Command.define("SecurityApiFindingLinear", {
+	messages: [Message.CompletedFetchLinear],
+	execute: Effect.flatMap(MapleInternalApiClient, (api) => api.securityFindings.linear()).pipe(
+		settleTo((result) => Message.CompletedFetchLinear({ result })),
+	),
+})
+
+export const CreateLinearIssue = Command.define("SecurityApiCreateLinearIssue", {
+	args: { rowKey: Schema.String, request: SecurityFindingLinearIssueRequest },
+	messages: [Message.CompletedCreateTicket],
+	execute: ({ rowKey, request }) =>
+		Effect.flatMap(MapleInternalApiClient, (api) =>
+			api.securityFindings.createLinearIssue({ payload: request }),
+		).pipe(settleTo((result) => Message.CompletedCreateTicket({ rowKey, result }))),
 })

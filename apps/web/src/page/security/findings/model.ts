@@ -2,8 +2,10 @@ import {
 	AlertDestinationDocument,
 	SecurityFindingOwner,
 	SecurityFindingOwnersResponse,
+	SecurityFindingLinearResponse,
 	SecurityFindingPolicy,
 	SecurityFindingsListResponse,
+	SecurityFindingTicket,
 	SecurityFindingTrackingResponse,
 } from "@maple/domain/http"
 import { SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
@@ -75,6 +77,17 @@ export const Model = Schema.Struct({
 	isSavingPolicy: Schema.Boolean,
 	/** The org's alert destinations, read while the policy dialog is open. */
 	destinations: Schema.NullOr(Schema.Array(AlertDestinationDocument)),
+	/** Linear for findings; null until read or when the read failed. */
+	linear: Schema.NullOr(SecurityFindingLinearResponse),
+	/** Issues filed on this page, by row key, until the list reads them back. */
+	tickets: Schema.Record(Schema.String, SecurityFindingTicket),
+	ticketDialog: Dialog.Model,
+	/** The finding the issue dialog files for. */
+	ticketTarget: Schema.NullOr(
+		Schema.Struct({ source: SecurityAreaLiteral, findingKey: Schema.String, title: Schema.String }),
+	),
+	ticketTeamId: Schema.String,
+	isCreatingTicket: Schema.Boolean,
 })
 export type Model = typeof Model.Type
 
@@ -112,5 +125,14 @@ export const Message = defineMessageUnion({
 	SubmittedPolicy: {},
 	CompletedSavePolicy: { result: Schema.Result(SecurityFindingPolicy, LoadFailure) },
 	UpdatedDestinations: { destinations: Schema.Array(AlertDestinationDocument) },
+	CompletedFetchLinear: { result: Schema.Result(SecurityFindingLinearResponse, LoadFailure) },
+	ClickedCreateIssue: { source: SecurityAreaLiteral, findingKey: Schema.String, title: Schema.String },
+	GotTicketDialogMessage: { message: Dialog.Message },
+	ChangedTicketTeam: { teamId: Schema.String },
+	SubmittedTicket: {},
+	CompletedCreateTicket: {
+		rowKey: Schema.String,
+		result: Schema.Result(SecurityFindingTicket, LoadFailure),
+	},
 })
 export type Message = typeof Message.Type
