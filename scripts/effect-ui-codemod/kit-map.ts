@@ -499,6 +499,12 @@ export const KIT = {
 	},
 	"ui/logs/severity-badge": { severityBadge: entry("SeverityBadge", `${VIEWS}logs/SeverityBadge`, "same") },
 	"ui/logs/log-row": { logRow: entry("LogRow", `${VIEWS}logs/LogRow`, "same") },
+	"charts/heatmap-legend": {
+		heatmapLegend: entry("HeatmapLegend", `${VIEWS}charts/HeatmapLegend`, "same"),
+	},
+	"charts/linked-cursor": {
+		linkedCursorOverlay: entry("LinkedCursorOverlay", `${VIEWS}charts/LinkedCursor`, "same"),
+	},
 	"page/kit/dashboard-page": {
 		dashboardPage: entry("DashboardPage", `${WEB}DashboardPage`, "optsKidsArg"),
 	},
@@ -649,18 +655,57 @@ export const COMPONENT_PORTS = {
 		"LogsStreamView.view is the `LogsStream` component now: `LogsStream(h, { key, props: { id, rows, wrap, density, pinnedColumns, timeZone, isWaiting, footerText, canFilter, rowsKey, latestKey }, onEmit: { OpenedLog, ChangedInspecting, ChoseAttributeFilter } })` from @maple/views/kit/logs/LogsStream; `replaceRows` is a new `rowsKey`, `jumpToLatest` a new `latestKey`",
 	logsStreamToolbar:
 		"logsStreamToolbar is `LogsStreamToolbar(h, { isColumnsOpen, onRequestOpenColumns, onRequestCloseColumns, ... })` from @maple/views/kit/logs/LogsStreamToolbar: the page keeps the Columns picker's `open`; the tooltip and popover models leave the page",
+	// Charts: the page keeps the chart `Model` and folds the chart `Message`s with `update` (@maple/views/kit/charts/Chart)
+	plotFrame:
+		"plotFrame is `PlotFrame(h, { chartId, spec, ariaLabel, onMessage, tooltipBody, ... })` from @maple/views/kit/charts/PlotFrame now: `onMessage` maps the chart `Message`s, `tooltipBody` is an `Option` of the body (no portal argument)",
+	bucketTooltipBody:
+		"bucketTooltipBody is `BucketTooltipBody(h, tooltip)` from @maple/views/kit/charts/BucketTooltip now: no portal argument, the frame copies the body into the tooltip shell",
+	countTooltipBody:
+		"countTooltipBody is `CountTooltipBody(h, heading, count, color)` from @maple/views/kit/charts/HistogramChart now: no portal argument",
+	legendRow:
+		"legendRow is `LegendRow(h, state, onMessage, className?)` from @maple/views/kit/charts/PlotLegend now: `onMessage` maps the chart `Message`s",
+	legendColumn:
+		"legendColumn is `LegendColumn(h, state, onMessage, className?)` from @maple/views/kit/charts/PlotLegend now",
+	statsLegend:
+		"statsLegend is `StatsLegend(h, state, onMessage)` from @maple/views/kit/charts/PlotLegend now",
+	timeseriesLegend:
+		"timeseriesLegend is `TimeseriesLegend(h, model, inputs, onMessage)` from @maple/views/kit/charts/TimeseriesLegend now; it returns `null` where the Foldkit one returned `h.empty`",
+	titledHeader:
+		"titledHeader is `TitledHeader(h, title, (info) => legend)` from @maple/views/kit/charts/InfraMetricChart now",
+	metricView:
+		"InfraMetricChart.metricView is `MetricChart(h, { model, onMessage, rows, unit, ... })` from @maple/views/kit/charts/InfraMetricChart: the page keeps the chart `Model`, `header` is `(info) => content`",
+	"charts/histogram-chart.view":
+		"HistogramChart.view is `HistogramChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/HistogramChart: the page keeps the chart `Model` and folds its `Message`s with `update` (@maple/views/kit/charts/Chart)",
+	"charts/hbar-chart.view":
+		"HbarChart.view is `HbarChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/HbarChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/pie-chart.view":
+		"PieChart.view is `PieChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/PieChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/heatmap-chart.view":
+		"HeatmapChart.view is `HeatmapChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/HeatmapChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/infra-metric-chart.view":
+		"InfraMetricChart.view is `InfraMetricChart(h, { model, onMessage, spec, header?, overlay?, ... })` from @maple/views/kit/charts/InfraMetricChart: the page keeps the chart `Model`",
+	"charts/plot-box-chart.view":
+		"PlotBoxChart.view is `PlotBoxChart(h, { model, onMessage, chartId, spec, ariaLabel, height })` from @maple/views/kit/charts/PlotBoxChart: the page keeps the chart `Model`",
+	"charts/sparkline.view":
+		"Sparkline.view is `Sparkline(h, { ...inputs, onMessage })` from @maple/views/kit/charts/Sparkline: the hover reaches the page's chart `Model` through `onMessage`",
 } as const satisfies Readonly<Record<string, string>>
 
 /**
  * The kit module key of an import source: `@maple/views/ui/button` is `ui/button` (a family's
  * `@maple/views/ui/logs/log-row` is `ui/logs/log-row`), and any path
- * ending in `page/kit/<file>` or a relative `kit/<file>` from a page is `page/kit/<file>`.
+ * ending in `page/kit/<file>` or a relative `kit/<file>` from a page is `page/kit/<file>`, and a chart
+ * module (`@maple/views/charts/pie-chart`, `../charts/pie-chart`) is `charts/pie-chart`.
  */
 export const kitModuleOf = (source: string): string | undefined => {
 	const views = /^@maple\/views\/ui\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
 	if (views !== null) return `ui/${views[1]}`
 	const relativeUi = /(?:^|\/)ui\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
 	if (relativeUi !== null && source.startsWith(".")) return `ui/${relativeUi[1]}`
+	const charts = /^@maple\/views\/charts\/([\w-]+)$/.exec(source)
+	if (charts !== null) return `charts/${charts[1]}`
+	const relativeCharts = /(?:^|\/)charts\/([\w-]+)$/.exec(source)
+	if (relativeCharts !== null && source.startsWith(".") && !source.includes("/kit/"))
+		return `charts/${relativeCharts[1]}`
 	const page = /(?:^|\/)(?:page\/)?kit\/([\w-]+)$/.exec(source)
 	if (page !== null && (source.startsWith(".") || source.startsWith("@/page/")))
 		return `page/kit/${page[1]}`

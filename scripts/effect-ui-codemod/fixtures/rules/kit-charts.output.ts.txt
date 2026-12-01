@@ -1,0 +1,17 @@
+import { plotFrame } from "@maple/views/charts/plot-frame"
+import { legendRow } from "../charts/plot-legend"
+import * as PieChart from "@maple/views/charts/pie-chart"
+import { HeatmapLegend } from "@maple/views/kit/charts/HeatmapLegend"
+import { LinkedCursorOverlay } from "@maple/views/kit/charts/LinkedCursor"
+
+const a = HeatmapLegend(h, legend)
+const b = LinkedCursorOverlay(h, "latency")
+const c = plotFrame(h, { chartId, spec, ariaLabel, tooltipBody })
+// EUI-TODO: plotFrame is `PlotFrame(h, { chartId, spec, ariaLabel, onMessage, tooltipBody, ... })` from @maple/views/kit/charts/PlotFrame now: `onMessage` maps the chart `Message`s, `tooltipBody` is an `Option` of the body (no portal argument)
+
+const d = legendRow(h, state, "justify-center")
+// EUI-TODO: legendRow is `LegendRow(h, state, onMessage, className?)` from @maple/views/kit/charts/PlotLegend now: `onMessage` maps the chart `Message`s
+
+const e = h.submodel({ slotId: "pie", view: PieChart.view, model: model.pie, toParentMessage })
+// EUI-TODO: PieChart.view is `PieChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/PieChart: the page keeps the chart `Model` and folds its `Message`s with `update`
+

@@ -97,6 +97,23 @@ export const countTooltipBody = (
 		portal,
 	)
 
+/** What a histogram tooltip shows: the bin's heading and its count. */
+export const histogramTooltipOf = (
+	tooltip: ChartTooltip,
+	unit: string | undefined,
+): Option.Option<Readonly<{ heading: string; count: number }>> =>
+	ChartTooltip.match(tooltip, {
+		NumericBin: (bin) =>
+			Option.some({
+				heading: `${formatBound(bin.x1, unit ?? null)} – ${formatBound(bin.x2, unit ?? null)}`,
+				count: bin.value,
+			}),
+		CategoricalBin: (bin) => Option.some({ heading: bin.name, count: bin.value }),
+		HeatmapSlot: () => Option.none(),
+		PieSlice: () => Option.none(),
+		Bucket: () => Option.none(),
+	})
+
 const histogramTooltipBody = (
 	h: HtmlBuilder<Message>,
 	tooltip: ChartTooltip,
@@ -104,55 +121,61 @@ const histogramTooltipBody = (
 	unit: string | undefined,
 	portal: Attribute<Message>,
 ): Option.Option<Html> =>
-	ChartTooltip.match(tooltip, {
-		NumericBin: (bin) =>
-			Option.some(
-				countTooltipBody(
-					h,
-					`${formatBound(bin.x1, unit ?? null)} – ${formatBound(bin.x2, unit ?? null)}`,
-					bin.value,
-					color,
-					portal,
-				),
-			),
-		CategoricalBin: (bin) => Option.some(countTooltipBody(h, bin.name, bin.value, color, portal)),
-		HeatmapSlot: () => Option.none(),
-		PieSlice: () => Option.none(),
-		Bucket: () => Option.none(),
-	})
+	Option.map(histogramTooltipOf(tooltip, unit), ({ heading, count }) =>
+		countTooltipBody(h, heading, count, color, portal),
+	)
 
-export const view = Submodel.defineView<Model, Message, HistogramChartInputs>((model, inputs, h) => {
+/** The bar colour and the spec the inputs draw, or `None` for no plottable data. */
+export const histogramSpecOf = (
+	inputs: HistogramChartInputs,
+): Readonly<{ color: string; spec: Option.Option<ChartSpec> }> => {
 	const source = inputs.data
 	const binCount = inputs.bucketCount ?? DEFAULT_BIN_COUNT
 	const useLogY = inputs.logScaleY ?? inputs.logScale ?? false
 	const showTooltip = inputs.tooltip !== "hidden"
 	const color = resolveColor(inputs.theme, HISTOGRAM_BAR_TOKEN)
-	const frame = (spec: ChartSpec) =>
-		plotFrame(h, {
-			chartId: inputs.chartId,
-			className: inputs.className,
-			ariaLabel: "Value distribution",
-			spec,
-			tooltipBody: (portal) =>
-				Option.flatMap(model.tooltip, (tooltip) =>
-					histogramTooltipBody(h, tooltip, color, inputs.unit, portal),
-				),
-		})
-
 	if (isPrebucketed(source)) {
 		const bins: ReadonlyArray<CategoricalBin> = Arr.map(source, (row) => ({
 			name: cellText(row.name, EMPTY_VALUE),
 			value: asFiniteNumber(row.value),
 		}))
-		return frame(ChartSpec.CategoricalHistogram({ bins, color, useLogY, showTooltip }))
+		return {
+			color,
+			spec: Option.some(ChartSpec.CategoricalHistogram({ bins, color, useLogY, showTooltip })),
+		}
 	}
-
 	const bins = numericBins(source, binCount, inputs.bucketWidth)
-	if (bins.length > 0) {
-		return frame(
-			ChartSpec.NumericHistogram({ bins, color, unit: inputs.unit ?? null, useLogY, showTooltip }),
-		)
+	return {
+		color,
+		spec:
+			bins.length > 0
+				? Option.some(
+						ChartSpec.NumericHistogram({
+							bins,
+							color,
+							unit: inputs.unit ?? null,
+							useLogY,
+							showTooltip,
+						}),
+					)
+				: Option.none(),
 	}
+}
 
-	return chartNoData(h, { className: inputs.className })
+export const view = Submodel.defineView<Model, Message, HistogramChartInputs>((model, inputs, h) => {
+	const { color, spec } = histogramSpecOf(inputs)
+	return Option.match(spec, {
+		onNone: () => chartNoData(h, { className: inputs.className }),
+		onSome: (drawn) =>
+			plotFrame(h, {
+				chartId: inputs.chartId,
+				className: inputs.className,
+				ariaLabel: "Value distribution",
+				spec: drawn,
+				tooltipBody: (portal) =>
+					Option.flatMap(model.tooltip, (tooltip) =>
+						histogramTooltipBody(h, tooltip, color, inputs.unit, portal),
+					),
+			}),
+	})
 })

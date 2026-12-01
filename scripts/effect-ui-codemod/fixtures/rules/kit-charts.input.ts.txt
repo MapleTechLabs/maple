@@ -1,0 +1,11 @@
+import { heatmapLegend } from "@maple/views/charts/heatmap-legend"
+import { linkedCursorOverlay } from "@maple/views/charts/linked-cursor"
+import { plotFrame } from "@maple/views/charts/plot-frame"
+import { legendRow } from "../charts/plot-legend"
+import * as PieChart from "@maple/views/charts/pie-chart"
+
+const a = heatmapLegend(h, legend)
+const b = linkedCursorOverlay(h, "latency")
+const c = plotFrame(h, { chartId, spec, ariaLabel, tooltipBody })
+const d = legendRow(h, state, "justify-center")
+const e = h.submodel({ slotId: "pie", view: PieChart.view, model: model.pie, toParentMessage })
