@@ -1,0 +1,389 @@
+/**
+ * Postgres for the triage on top of Security Center findings: owners, due dates, overdue notices
+ * and tickets per (org, source, findingKey), and each org's due-date policy. Every query filters
+ * by org.
+ */
+import * as PG from "@maple-dev/effect-orm/postgres"
+import {
+	Actors,
+	AlertDestinations,
+	SecurityFindingPolicies,
+	SecurityFindingTracking,
+	type SecurityFindingPolicyRow,
+	type SecurityFindingTrackingRow,
+} from "@maple/db/tables"
+import {
+	DEFAULT_SECURITY_DUE_DAYS,
+	type SecurityFindingPolicy,
+	SecurityFindingTrackingPersistenceError,
+} from "@maple/domain/http"
+import type { SecurityArea } from "@maple/domain/mcp-outputs"
+import type { ActorId, AlertDestinationId, OrgId, UserId } from "@maple/primitives"
+import { Array as Arr, Clock, Context, Effect, Layer } from "effect"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+
+export interface TrackedFinding {
+	readonly row: SecurityFindingTrackingRow
+	/** The owner's user, null for an agent owner or none. */
+	readonly ownerUserId: UserId | null
+}
+
+export interface FindingRef {
+	readonly source: SecurityArea
+	readonly findingKey: string
+}
+
+/** What a write changes; an absent field is kept. */
+export interface TrackingPatch {
+	readonly ownerActorId?: ActorId | null
+	readonly dueAt?: number | null
+	readonly overdueNotifiedDueAt?: number | null
+	readonly ticket?: {
+		readonly provider: string
+		readonly externalId: string
+		readonly identifier: string
+		readonly url: string
+		readonly state: string | null
+	}
+	readonly ticketState?: { readonly state: string | null; readonly checkedAt: number }
+}
+
+export const trackingKey = (ref: FindingRef): string => `${ref.source}:${ref.findingKey}`
+
+export const DEFAULT_SECURITY_FINDING_POLICY: SecurityFindingPolicy = {
+	dueDays: DEFAULT_SECURITY_DUE_DAYS,
+	overdueDestinationIds: [],
+}
+
+const policyOf = (row: SecurityFindingPolicyRow | undefined): SecurityFindingPolicy =>
+	row === undefined
+		? DEFAULT_SECURITY_FINDING_POLICY
+		: {
+				dueDays: {
+					critical: row.criticalDays,
+					high: row.highDays,
+					medium: row.mediumDays,
+					low: row.lowDays,
+				},
+				overdueDestinationIds: row.overdueDestinationIds,
+			}
+
+const persistence = (message: string) => (cause: unknown) =>
+	new SecurityFindingTrackingPersistenceError({ message, cause })
+
+export interface SecurityFindingTrackingStoreApi {
+	/** Every tracked finding of the org by `trackingKey`, with its owner's user. */
+	readonly listTracked: (
+		orgId: OrgId,
+	) => Effect.Effect<ReadonlyMap<string, TrackedFinding>, SecurityFindingTrackingPersistenceError>
+	readonly getTracked: (
+		orgId: OrgId,
+		ref: FindingRef,
+	) => Effect.Effect<TrackedFinding | undefined, SecurityFindingTrackingPersistenceError>
+	/** Creates the row on first write. */
+	readonly patch: (
+		orgId: OrgId,
+		ref: FindingRef,
+		patch: TrackingPatch,
+		by: UserId | null,
+	) => Effect.Effect<TrackedFinding, SecurityFindingTrackingPersistenceError>
+	/** The caller's actor, if they ever got one; no row means they own nothing. */
+	readonly userActor: (
+		orgId: OrgId,
+		userId: UserId,
+	) => Effect.Effect<ActorId | undefined, SecurityFindingTrackingPersistenceError>
+	readonly policy: (
+		orgId: OrgId,
+	) => Effect.Effect<SecurityFindingPolicyRow | undefined, SecurityFindingTrackingPersistenceError>
+	readonly putPolicy: (
+		orgId: OrgId,
+		policy: SecurityFindingPolicy,
+		by: UserId,
+	) => Effect.Effect<SecurityFindingPolicy, SecurityFindingTrackingPersistenceError>
+	/** Remembers the Linear team the org last filed a finding issue in. */
+	readonly rememberLinearTeam: (
+		orgId: OrgId,
+		teamId: string,
+		by: UserId,
+	) => Effect.Effect<void, SecurityFindingTrackingPersistenceError>
+	/** Orgs that send overdue notices somewhere. */
+	readonly policiesWithOverdueDestinations: Effect.Effect<
+		ReadonlyArray<{ readonly orgId: OrgId; readonly policy: SecurityFindingPolicy }>,
+		SecurityFindingTrackingPersistenceError
+	>
+	/** The ids among `ids` that are the org's alert destinations. */
+	readonly ownDestinations: (
+		orgId: OrgId,
+		ids: ReadonlyArray<AlertDestinationId>,
+	) => Effect.Effect<ReadonlyArray<AlertDestinationId>, SecurityFindingTrackingPersistenceError>
+}
+
+export class SecurityFindingTrackingStore extends Context.Service<
+	SecurityFindingTrackingStore,
+	SecurityFindingTrackingStoreApi
+>()("@maple/backend/services/security/SecurityFindingTrackingStore", {
+	make: Effect.gen(function* () {
+		const database = yield* Database
+
+		const ownersOf = (orgId: OrgId, rows: ReadonlyArray<SecurityFindingTrackingRow>) => {
+			const actorIds = Arr.dedupe(
+				Arr.flatMap(rows, (row) => (row.ownerActorId === null ? [] : [row.ownerActorId])),
+			)
+			if (!Arr.isArrayNonEmpty(actorIds)) return Effect.succeed(new Map<ActorId, UserId | null>())
+			return database
+				.execute((db) =>
+					db.run(
+						PG.from(Actors)
+							.select()
+							.where(($) => [$.orgId.eq(orgId), $.id.in_(...actorIds)]),
+					),
+				)
+				.pipe(
+					Effect.map(
+						(actors) => new Map(Arr.map(actors, (actor) => [actor.id, actor.userId] as const)),
+					),
+				)
+		}
+
+		const withOwners = (orgId: OrgId, rows: ReadonlyArray<SecurityFindingTrackingRow>) =>
+			Effect.map(ownersOf(orgId, rows), (owners) =>
+				Arr.map(rows, (row): TrackedFinding => ({
+					row,
+					ownerUserId: row.ownerActorId === null ? null : (owners.get(row.ownerActorId) ?? null),
+				})),
+			)
+
+		const listTracked = Effect.fn("SecurityFindingTrackingStore.listTracked")(
+			function* (orgId: OrgId) {
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(SecurityFindingTracking)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				const tracked = yield* withOwners(orgId, rows)
+				yield* Effect.annotateCurrentSpan("maple.security.tracked_findings", rows.length)
+				return new Map(Arr.map(tracked, (entry) => [trackingKey(entry.row), entry] as const))
+			},
+			Effect.mapError(persistence("Could not read finding owners and due dates")),
+		)
+
+		const getTracked = Effect.fn("SecurityFindingTrackingStore.getTracked")(
+			function* (orgId: OrgId, ref: FindingRef) {
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(SecurityFindingTracking)
+							.select()
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.source.eq(ref.source),
+								$.findingKey.eq(ref.findingKey),
+							])
+							.limit(1),
+					),
+				)
+				const tracked = yield* withOwners(orgId, rows)
+				return tracked[0]
+			},
+			Effect.mapError(persistence("Could not read the finding")),
+		)
+
+		const patch = Effect.fn("SecurityFindingTrackingStore.patch")(
+			function* (orgId: OrgId, ref: FindingRef, change: TrackingPatch, by: UserId | null) {
+				const now = yield* Clock.currentTimeMillis
+				const set = {
+					...(change.ownerActorId === undefined ? {} : { ownerActorId: change.ownerActorId }),
+					...(change.dueAt === undefined ? {} : { dueAt: change.dueAt }),
+					...(change.overdueNotifiedDueAt === undefined
+						? {}
+						: { overdueNotifiedDueAt: change.overdueNotifiedDueAt }),
+					...(change.ticket === undefined
+						? {}
+						: {
+								ticketProvider: change.ticket.provider,
+								ticketExternalId: change.ticket.externalId,
+								ticketIdentifier: change.ticket.identifier,
+								ticketUrl: change.ticket.url,
+								ticketState: change.ticket.state,
+								ticketStateCheckedAt: now,
+							}),
+					...(change.ticketState === undefined
+						? {}
+						: {
+								ticketState: change.ticketState.state,
+								ticketStateCheckedAt: change.ticketState.checkedAt,
+							}),
+					updatedAt: now,
+					// A notice or a state refresh is Maple's, not a person's edit.
+					...(by === null ? {} : { updatedBy: by }),
+				}
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(SecurityFindingTracking)
+							.values({
+								orgId,
+								source: ref.source,
+								findingKey: ref.findingKey,
+								ownerActorId: null,
+								dueAt: null,
+								overdueNotifiedDueAt: null,
+								ticketProvider: null,
+								ticketExternalId: null,
+								ticketIdentifier: null,
+								ticketUrl: null,
+								ticketState: null,
+								ticketStateCheckedAt: null,
+								createdAt: now,
+								updatedBy: by,
+								...set,
+							})
+							.onConflictDoUpdate({
+								target: ["orgId", "source", "findingKey"],
+								set: () => set,
+							})
+							.returning(),
+					),
+				)
+				const tracked = yield* withOwners(orgId, rows)
+				const first = tracked[0]
+				if (first === undefined) {
+					return yield* new SecurityFindingTrackingPersistenceError({
+						message: "The finding was not saved",
+					})
+				}
+				return first
+			},
+			Effect.mapError((error) =>
+				error._tag === "@maple/http/errors/SecurityFindingTrackingPersistenceError"
+					? error
+					: persistence("Could not save the finding")(error),
+			),
+		)
+
+		const userActor = Effect.fn("SecurityFindingTrackingStore.userActor")(
+			function* (orgId: OrgId, userId: UserId) {
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(Actors)
+							.select()
+							.where(($) => [$.orgId.eq(orgId), $.type.eq("user"), $.userId.eq(userId)])
+							.limit(1),
+					),
+				)
+				return rows[0]?.id
+			},
+			Effect.mapError(persistence("Could not read the member")),
+		)
+
+		const policy = Effect.fn("SecurityFindingTrackingStore.policy")(
+			function* (orgId: OrgId) {
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(SecurityFindingPolicies)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				return rows[0]
+			},
+			Effect.mapError(persistence("Could not read the due-date policy")),
+		)
+
+		const upsertPolicy = (
+			orgId: OrgId,
+			by: UserId,
+			set: Partial<Omit<SecurityFindingPolicyRow, "orgId" | "createdAt">>,
+		) =>
+			Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis
+				const values = { ...set, updatedAt: now, updatedBy: by }
+				return yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(SecurityFindingPolicies)
+							.values({
+								orgId,
+								criticalDays: DEFAULT_SECURITY_DUE_DAYS.critical,
+								highDays: DEFAULT_SECURITY_DUE_DAYS.high,
+								mediumDays: DEFAULT_SECURITY_DUE_DAYS.medium,
+								lowDays: DEFAULT_SECURITY_DUE_DAYS.low,
+								overdueDestinationIds: [],
+								linearTeamId: null,
+								createdAt: now,
+								...values,
+							})
+							.onConflictDoUpdate({ target: ["orgId"], set: () => values })
+							.returning(),
+					),
+				)
+			})
+
+		const putPolicy = Effect.fn("SecurityFindingTrackingStore.putPolicy")(
+			function* (orgId: OrgId, next: SecurityFindingPolicy, by: UserId) {
+				const rows = yield* upsertPolicy(orgId, by, {
+					criticalDays: next.dueDays.critical,
+					highDays: next.dueDays.high,
+					mediumDays: next.dueDays.medium,
+					lowDays: next.dueDays.low,
+					overdueDestinationIds: next.overdueDestinationIds,
+				})
+				return policyOf(rows[0])
+			},
+			Effect.mapError(persistence("Could not save the due-date policy")),
+		)
+
+		const rememberLinearTeam = Effect.fn("SecurityFindingTrackingStore.rememberLinearTeam")(
+			function* (orgId: OrgId, teamId: string, by: UserId) {
+				yield* upsertPolicy(orgId, by, { linearTeamId: teamId })
+			},
+			Effect.mapError(persistence("Could not save the Linear team")),
+		)
+
+		const policiesWithOverdueDestinations = database
+			.execute((db) => db.run(PG.from(SecurityFindingPolicies).select()))
+			.pipe(
+				Effect.map((rows) =>
+					Arr.flatMap(rows, (row) =>
+						row.overdueDestinationIds.length === 0
+							? []
+							: [{ orgId: row.orgId, policy: policyOf(row) }],
+					),
+				),
+				Effect.mapError(persistence("Could not read due-date policies")),
+				Effect.withSpan("SecurityFindingTrackingStore.policiesWithOverdueDestinations"),
+			)
+
+		const ownDestinations = Effect.fn("SecurityFindingTrackingStore.ownDestinations")(
+			function* (orgId: OrgId, ids: ReadonlyArray<AlertDestinationId>) {
+				if (!Arr.isArrayNonEmpty(ids)) return []
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertDestinations)
+							.select()
+							.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)]),
+					),
+				)
+				return Arr.map(rows, (row) => row.id)
+			},
+			Effect.mapError(persistence("Could not read alert destinations")),
+		)
+
+		return {
+			listTracked,
+			getTracked,
+			patch,
+			userActor,
+			policy,
+			putPolicy,
+			rememberLinearTeam,
+			policiesWithOverdueDestinations,
+			ownDestinations,
+		} satisfies SecurityFindingTrackingStoreApi
+	}),
+}) {
+	/** `Database` comes from the app root. */
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+export { policyOf as securityFindingPolicyOf }

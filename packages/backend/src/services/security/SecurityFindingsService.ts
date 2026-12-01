@@ -6,9 +6,14 @@
  */
 import {
 	type SecurityFindingEntry,
+	type SecurityFindingPolicy,
+	SecurityFindingPolicyInvalidError,
 	type SecurityFindingSourceSummary,
 	type SecurityFindingsListRequest,
 	type SecurityFindingsListResponse,
+	type SecurityFindingTrackingRequest,
+	type SecurityFindingTrackingResponse,
+	SecurityFindingTrackingPersistenceError,
 	SecurityPostureDisabledError,
 	type TenantContext,
 } from "@maple/domain/http"
@@ -29,10 +34,19 @@ import {
 	FINDINGS_LIMIT,
 } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
+import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { RuntimeAdvisoryCatalog } from "./RuntimeAdvisoryCatalog"
+import { dueOf, isOverdue } from "./findings/due-dates"
+import {
+	DEFAULT_SECURITY_FINDING_POLICY,
+	SecurityFindingTrackingStore,
+	securityFindingPolicyOf,
+	type TrackedFinding,
+	trackingKey,
+} from "./SecurityFindingTrackingStore"
 import { RuntimeReleaseCatalog } from "./RuntimeReleaseCatalog"
 import {
 	type AreaGate,
@@ -116,8 +130,46 @@ export interface SecurityFindingsServiceApi {
 	readonly list: (
 		tenant: TenantContext,
 		request: SecurityFindingsListRequest,
-	) => Effect.Effect<SecurityFindingsListResponse, SecurityPostureDisabledError>
+	) => Effect.Effect<
+		SecurityFindingsListResponse,
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
+	>
+	/** Sets a finding's owner or due date, behind the same rollout. */
+	readonly setTracking: (
+		tenant: TenantContext,
+		request: SecurityFindingTrackingRequest,
+	) => Effect.Effect<
+		SecurityFindingTrackingResponse,
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
+	>
+	readonly policy: (
+		tenant: TenantContext,
+	) => Effect.Effect<
+		SecurityFindingPolicy,
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
+	>
+	readonly updatePolicy: (
+		tenant: TenantContext,
+		policy: SecurityFindingPolicy,
+	) => Effect.Effect<
+		SecurityFindingPolicy,
+		| SecurityPostureDisabledError
+		| SecurityFindingTrackingPersistenceError
+		| SecurityFindingPolicyInvalidError
+	>
 }
+
+/** What triage adds to a row: its owner, due date and whether it is past it. */
+interface Triage {
+	readonly owner: SecurityFindingEntry["owner"]
+	readonly due: SecurityFindingEntry["due"]
+	readonly overdue: boolean
+}
+
+const ownerOf = (tracked: TrackedFinding | undefined): SecurityFindingEntry["owner"] =>
+	tracked?.row.ownerActorId == null
+		? null
+		: { actorId: tracked.row.ownerActorId, userId: tracked.ownerUserId }
 
 /** Matched against the title, resource, id and key, case-insensitively. */
 const matchesSearch = (row: SourcedFindingRow, search: string): boolean => {
@@ -134,7 +186,7 @@ const matchesSearch = (row: SourcedFindingRow, search: string): boolean => {
 const dedupeByKey = (rows: ReadonlyArray<SourcedFindingRow>): ReadonlyArray<SourcedFindingRow> =>
 	Arr.dedupeWith(rows, (a, b) => a.area === b.area && a.findingKey === b.findingKey)
 
-const entryOf = (row: SourcedFindingRow): SecurityFindingEntry => ({
+const entryOf = (row: SourcedFindingRow, triage: Triage): SecurityFindingEntry => ({
 	source: row.area,
 	findingKey: row.findingKey,
 	severity: row.severity,
@@ -146,6 +198,9 @@ const entryOf = (row: SourcedFindingRow): SecurityFindingEntry => ({
 	firstSeenAt: row.firstSeenAt,
 	lastSeenAt: row.lastSeenAt,
 	link: row.link,
+	owner: triage.owner,
+	due: triage.due,
+	overdue: triage.overdue,
 })
 
 export class SecurityFindingsService extends Context.Service<
@@ -161,6 +216,19 @@ export class SecurityFindingsService extends Context.Service<
 		const advisoryCatalog = yield* RuntimeAdvisoryCatalog
 		const cloudStore = yield* CloudSecurityStore
 		const deviceSecurity = yield* DeviceSecurityService
+		const tracking = yield* SecurityFindingTrackingStore
+		const actors = yield* ErrorActorsService
+
+		const requirePosture = Effect.fn("SecurityFindingsService.requirePosture")(function* (
+			tenant: TenantContext,
+		) {
+			const flags = yield* featureFlags.flags(tenant.orgId)
+			if (!flags.securityPosture) {
+				return yield* new SecurityPostureDisabledError({
+					message: "All findings is not enabled for this organization.",
+				})
+			}
+		})
 
 		/** Every target with its findings and latest run. */
 		const readCode = Effect.fn("SecurityFindingsService.readCode")(
@@ -383,12 +451,7 @@ export class SecurityFindingsService extends Context.Service<
 			tenant: TenantContext,
 			request: SecurityFindingsListRequest,
 		) {
-			const flags = yield* featureFlags.flags(tenant.orgId)
-			if (!flags.securityPosture) {
-				return yield* new SecurityPostureDisabledError({
-					message: "All findings is not enabled for this organization.",
-				})
-			}
+			yield* requirePosture(tenant)
 			const status = request.status ?? "open"
 			const wanted = new Set<SecurityArea>(request.sources ?? SECURITY_AREAS)
 			const now = yield* Clock.currentTimeMillis
@@ -399,17 +462,46 @@ export class SecurityFindingsService extends Context.Service<
 			}
 			const skip = Effect.undefined
 			// Code findings borrow the dependency scanner's repository-to-service join, so they read it too.
-			const [code, dependencies, exposure, runtimes, cloud, devices] = yield* Effect.all(
-				[
-					wanted.has("code") ? readCode(tenant) : skip,
-					wanted.has("code") || wanted.has("dependencies") ? readDependencies(tenant) : skip,
-					wanted.has("exposure") ? readExposure(tenant, window) : skip,
-					wanted.has("runtimes") ? readRuntimes(tenant, window) : skip,
-					wanted.has("cloud") ? readCloud(tenant, cloudStatusesOf(status)) : skip,
-					wanted.has("devices") ? readDevices(tenant) : skip,
-				],
-				{ concurrency: "unbounded" },
-			)
+			const [[tracked, policyRow], [code, dependencies, exposure, runtimes, cloud, devices]] =
+				yield* Effect.all(
+					[
+						Effect.all([tracking.listTracked(tenant.orgId), tracking.policy(tenant.orgId)], {
+							concurrency: 2,
+						}),
+						Effect.all(
+							[
+								wanted.has("code") ? readCode(tenant) : skip,
+								wanted.has("code") || wanted.has("dependencies")
+									? readDependencies(tenant)
+									: skip,
+								wanted.has("exposure") ? readExposure(tenant, window) : skip,
+								wanted.has("runtimes") ? readRuntimes(tenant, window) : skip,
+								wanted.has("cloud") ? readCloud(tenant, cloudStatusesOf(status)) : skip,
+								wanted.has("devices") ? readDevices(tenant) : skip,
+							],
+							{ concurrency: "unbounded" },
+						),
+					],
+					{ concurrency: 2 },
+				)
+			const dueDays = securityFindingPolicyOf(policyRow).dueDays
+			const triageOf = (row: SourcedFindingRow): Triage => {
+				const entry = tracked.get(trackingKey({ source: row.area, findingKey: row.findingKey }))
+				const due = dueOf(row, entry?.row.dueAt ?? null, dueDays)
+				return { owner: ownerOf(entry), due, overdue: isOverdue(row.triage, due, now) }
+			}
+			const ownerFilter = request.owner
+			const matchesOwner = (triage: Triage): boolean => {
+				if (ownerFilter === undefined) return true
+				if (ownerFilter === "unassigned") return triage.owner === null
+				const userId = ownerFilter === "mine" ? tenant.userId : ownerFilter
+				return triage.owner?.userId === userId
+			}
+			const matchesTriage = (row: SourcedFindingRow): boolean => {
+				if (ownerFilter === undefined && request.overdue !== true) return true
+				const triage = triageOf(row)
+				return matchesOwner(triage) && (request.overdue !== true || triage.overdue)
+			}
 			// One result per source, in `SECURITY_AREAS` order.
 			const results: ReadonlyArray<AreaResult> = Arr.filter(
 				[
@@ -448,7 +540,7 @@ export class SecurityFindingsService extends Context.Service<
 				"result.rowCount": ranked.length,
 			})
 			return {
-				findings: Arr.map(page, entryOf),
+				findings: Arr.map(page, (row) => entryOf(row, triageOf(row))),
 				total: ranked.length,
 				nextOffset: offset + page.length < ranked.length ? offset + page.length : null,
 				sources: Arr.map(results, (result, i): SecurityFindingSourceSummary => ({
@@ -466,6 +558,72 @@ export class SecurityFindingsService extends Context.Service<
 			} satisfies SecurityFindingsListResponse
 		})
 
+		const setTracking = Effect.fn("SecurityFindingsService.setTracking")(function* (
+			tenant: TenantContext,
+			request: SecurityFindingTrackingRequest,
+		) {
+			yield* requirePosture(tenant)
+			yield* Effect.annotateCurrentSpan({
+				orgId: tenant.orgId,
+				"maple.security.source": request.source,
+			})
+			const owner = request.owner
+			const ownerActorId =
+				owner === undefined
+					? undefined
+					: owner === null
+						? null
+						: (yield* actors.ensureUserActor(tenant.orgId, owner).pipe(
+								Effect.mapError(
+									(cause) =>
+										new SecurityFindingTrackingPersistenceError({
+											message: "Could not save the owner",
+											cause,
+										}),
+								),
+							)).id
+			const saved = yield* tracking.patch(
+				tenant.orgId,
+				{ source: request.source, findingKey: request.findingKey },
+				{
+					...(ownerActorId === undefined ? {} : { ownerActorId }),
+					...(request.dueAt === undefined ? {} : { dueAt: request.dueAt }),
+				},
+				tenant.userId,
+			)
+			return {
+				source: saved.row.source,
+				findingKey: saved.row.findingKey,
+				owner: ownerOf(saved),
+				dueAt: saved.row.dueAt,
+			} satisfies SecurityFindingTrackingResponse
+		})
+
+		const policy = Effect.fn("SecurityFindingsService.policy")(function* (tenant: TenantContext) {
+			yield* requirePosture(tenant)
+			const row = yield* tracking.policy(tenant.orgId)
+			return row === undefined ? DEFAULT_SECURITY_FINDING_POLICY : securityFindingPolicyOf(row)
+		})
+
+		const updatePolicy = Effect.fn("SecurityFindingsService.updatePolicy")(function* (
+			tenant: TenantContext,
+			next: SecurityFindingPolicy,
+		) {
+			yield* requirePosture(tenant)
+			const wanted = Arr.dedupe(next.overdueDestinationIds)
+			const own = yield* tracking.ownDestinations(tenant.orgId, wanted)
+			if (own.length !== wanted.length) {
+				return yield* new SecurityFindingPolicyInvalidError({
+					message: "An overdue notice destination is not one of this organization's.",
+				})
+			}
+			return yield* tracking.putPolicy(
+				tenant.orgId,
+				{ dueDays: next.dueDays, overdueDestinationIds: wanted },
+				tenant.userId,
+			)
+		})
+
 		return {
 			readCode,
 			readDependencies,
@@ -474,6 +632,9 @@ export class SecurityFindingsService extends Context.Service<
 			readCloud,
 			readDevices,
 			list,
+			setTracking,
+			policy,
+			updatePolicy,
 		} satisfies SecurityFindingsServiceApi
 	}),
 }) {
@@ -487,6 +648,8 @@ export class SecurityFindingsService extends Context.Service<
 			RuntimeAdvisoryCatalog.layer,
 			CloudSecurityStore.layer,
 			DeviceSecurityService.layer,
+			SecurityFindingTrackingStore.layer,
+			ErrorActorsService.layer,
 		]),
 	)
 }
