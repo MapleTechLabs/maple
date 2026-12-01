@@ -4,7 +4,7 @@ import {
 	type QueryBuilderMetricType,
 } from "@maple/query-engine/query-builder"
 import { type MetricsQueryDraftSchema, toQueryBuilderMetricType } from "@maple/query-model"
-import type { MetricRow } from "../../../native/pages/metrics/shared"
+import type { MetricRow } from "./shared"
 import { METRICS_PERCENTILES } from "@maple/domain/query-engine"
 import { Array as Arr, Record as Rec, String as Str, Option, Schema } from "effect"
 

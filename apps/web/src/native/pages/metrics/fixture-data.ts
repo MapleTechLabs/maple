@@ -2,6 +2,8 @@
 import { Array as Arr, String as Str } from "effect"
 import type { MetricRow } from "./shared"
 import type { MetricsSummaryRow, SparklineSeries } from "../../queries/metrics"
+import type { MetricDistribution } from "../../queries/metric-detail"
+import type { MetricExemplarRow } from "@maple/domain/http"
 
 export const metricRow = (
 	metricName: string,
@@ -55,3 +57,67 @@ const sparkPoints = (base: number) =>
 /** A sparkline answer for `metricNames`: six rising points each, offset by the name's place. */
 export const fixtureSparklines = (metricNames: ReadonlyArray<string>): SparklineSeries =>
 	Arr.map(metricNames, (metricName, index) => ({ metricName, points: sparkPoints(index + 1) }))
+
+// A metric's page: `http.server.request.duration` and its reads.
+
+export const DETAIL_NAME = "http.server.request.duration"
+
+export const detailRow = (metricType: string, overrides: Partial<MetricRow> = {}) =>
+	metricRow(DETAIL_NAME, metricType, {
+		metricUnit: "s",
+		metricDescription: "Duration of HTTP server requests.",
+		dataPointCount: 2000,
+		...overrides,
+	})
+
+/** The histogram on two services. */
+export const HISTOGRAM_ROWS: ReadonlyArray<MetricRow> = [
+	detailRow("histogram"),
+	detailRow("histogram", { serviceName: "payment-svc" }),
+]
+
+export const ATTRIBUTE_KEYS = [
+	{ attributeKey: "http.route", usageCount: 4100 },
+	{ attributeKey: "http.method", usageCount: 3900 },
+]
+
+export const TIMESERIES = [
+	{ bucket: "2026-10-01 11:00:00", value: 0.21 },
+	{ bucket: "2026-10-01 11:01:00", value: 0.34 },
+	{ bucket: "2026-10-01 11:02:00", value: 0.18 },
+]
+
+export const BREAKDOWN = [
+	{ name: "payment-svc", value: 0.171 },
+	{ name: "checkout-api", value: 0.092 },
+]
+
+const MINUTE_A = "2026-10-01T11:00:00.000Z"
+const MINUTE_B = "2026-10-01T11:01:00.000Z"
+
+const exemplar = (bucket: string, value: number, traceId: string): MetricExemplarRow => ({
+	bucket,
+	timestamp: bucket,
+	value,
+	traceId,
+	spanId: `${traceId}-span`,
+	serviceName: "checkout-api",
+})
+
+export const EXEMPLARS: ReadonlyArray<MetricExemplarRow> = [
+	exemplar(MINUTE_A, 2.5, "trace-slow"),
+	exemplar(MINUTE_A, 0.04, "trace-fast"),
+	exemplar(MINUTE_B, 0.3, "trace-mid"),
+]
+
+const cell = (bucket: string, lowerBound: number | null, upperBound: number | null, count: number) => ({
+	bucket,
+	lowerBound,
+	upperBound,
+	count,
+})
+
+export const DISTRIBUTION: MetricDistribution = {
+	rows: [cell(MINUTE_A, null, 0.1, 40), cell(MINUTE_A, 1, null, 3), cell(MINUTE_B, 0.1, 1, 12)],
+	bucketSeconds: 60,
+}

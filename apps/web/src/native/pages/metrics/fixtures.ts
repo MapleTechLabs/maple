@@ -41,7 +41,7 @@ export const METRICS_NOW = Date.UTC(2026, 9, 1, 12)
 export const METRICS_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
 
 /** The URL's own range when it names one, the fixture day otherwise. */
-const fixtureWindow = ResolveMetricsWindow.toLayer(({ startTime, endTime }) =>
+export const fixtureWindow = ResolveMetricsWindow.toLayer(({ startTime, endTime }) =>
 	Effect.succeed({
 		window: startTime !== undefined && endTime !== undefined ? { startTime, endTime } : METRICS_WINDOW,
 		nowMs: METRICS_NOW,
@@ -89,7 +89,7 @@ const browseData = (answers: MetricsBrowseAnswers) =>
 	)
 
 /** Every app request dropped: no root to answer them. */
-const silentRequests = Layer.mergeAll(
+export const silentRequests = Layer.mergeAll(
 	ShowToast.toLayer(() => Effect.void),
 	Navigate.toLayer(() => Effect.void),
 	PinNamespace.toLayer(() => Effect.void),
