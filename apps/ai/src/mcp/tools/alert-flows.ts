@@ -1,3 +1,4 @@
+import { stringifyJsonPretty } from "../lib/json"
 import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
 import { AlertFlowsService, MAX_RUNS_PER_PAGE } from "@maple/backend/services/alerts/AlertFlowsService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
@@ -254,6 +255,13 @@ const ruleAsFlow = Effect.fn("McpTool.upsertAlertFlow.fromRule")(function* (raw:
 			message: `No alert rule ${raw} in this organization; list_alert_rules shows the ids.`,
 			parameter: "from_rule_id",
 		})
+	// Two tiers route each severity to its own people, and a rule re-pages when a breach escalates
+	// mid-episode; one flow graph cannot copy that silently, so the agent builds the branch itself.
+	if (rule.value.thresholds.length > 1)
+		return yield* new McpInvalidInputError({
+			message: `Rule ${raw} has warning and critical tiers, which notify different people; from_rule_id only converts single-tier rules. Build the graph yourself: signal -> branch on trigger.severity (path "critical" when it is "critical", otherwise the warning path), each path to that tier's notify/page nodes. Note a flow run keeps the severity it opened at.`,
+			parameter: "from_rule_id",
+		})
 	const graph = graphFromRule(rule.value)
 	if (Option.isNone(graph))
 		return yield* new McpInvalidInputError({
@@ -440,6 +448,11 @@ export function registerBacktestAlertFlowTool(server: McpToolRegistrar) {
 					["Incidents the flow opens", output.incidentsOpened],
 					["Incidents the rules open alone", output.ruleIncidents],
 				]),
+				doc.heading("Nodes"),
+				doc.table(
+					["Node", "Runs"],
+					Arr.map(output.nodes, (node) => [node.nodeId, String(node.reached)]),
+				),
 				doc.heading("Edges"),
 				doc.table(
 					["From", "To", "Runs"],
@@ -578,7 +591,7 @@ export function registerGetAlertFlowRunTool(server: McpToolRegistrar) {
 					["Node", "Port", "Outcome", "Detail", "Started", "Ended"],
 					Arr.map(output.run.steps, (step) => [
 						step.nodeId,
-						step.port ?? "(waiting)",
+						step.port ?? (step.endedAt === null ? "(waiting)" : "(none)"),
 						step.outcome,
 						step.detail ?? "",
 						step.startedAt,
@@ -591,6 +604,9 @@ export function registerGetAlertFlowRunTool(server: McpToolRegistrar) {
 							doc.list(Arr.map(output.run.waiting, (w) => `${w.nodeId} until ${w.wakeAt}`)),
 						]
 					: []),
+				// What the branches compared: trigger and signal values, gathered counts, the diagnosis.
+				doc.heading("Context"),
+				doc.code("json", stringifyJsonPretty(output.run.context) ?? "{}"),
 			],
 			next: [doc.next("get_alert_flow", { flow_id: output.run.flowId }, "the flow this run walked")],
 		}),

@@ -16,8 +16,10 @@ import {
 	AlertFlowInvalidError,
 	type AlertFlowsDisabledError,
 	type AlertFlowGraph,
+	AlertGroupBy,
 	type AlertPersistenceError,
 	AlertSeverity,
+	AlertThresholds,
 	type OrgId,
 } from "@maple/domain/http"
 import type { ManagedWarehouseError } from "@maple/domain/http"
@@ -38,6 +40,18 @@ const DAY_MS = 86_400_000
 const DEPLOY_EDGE_MS = 3_600_000
 
 const decodeSeverity = Schema.decodeUnknownOption(AlertSeverity)
+const decodeGroupBy = Schema.decodeUnknownOption(Schema.fromJsonString(AlertGroupBy))
+const decodeThresholds = Schema.decodeUnknownOption(AlertThresholds)
+
+const RECOVERY_NOTE =
+	"Recovery values are approximated: checks record a value inside a recovery band as healthy, so replayed breaches can end before the rule would recover."
+
+/** Whether any tier holds open past its trigger until a recovery value is crossed. */
+const hasRecoveryBand = (thresholdsJson: unknown): boolean =>
+	Option.match(decodeThresholds(thresholdsJson), {
+		onNone: () => false,
+		onSome: (tiers) => Arr.some(tiers, (tier) => tier.recoveryValue !== null),
+	})
 
 export interface AlertFlowBacktestServiceApi {
 	readonly backtest: (
@@ -139,6 +153,8 @@ export class AlertFlowBacktestService extends Context.Service<
 							consecutiveBreachesRequired: $.consecutiveBreachesRequired,
 							breachesOutOf: $.breachesOutOf,
 							consecutiveHealthyRequired: $.consecutiveHealthyRequired,
+							groupBy: $.groupBy,
+							thresholdsJson: $.thresholdsJson,
 						}))
 						.where(($) => [$.orgId.eq(orgId), $.id.in_(...ruleIds)]),
 				),
@@ -168,6 +184,7 @@ export class AlertFlowBacktestService extends Context.Service<
 					breachesOutOf: rule.breachesOutOf,
 					consecutiveHealthyRequired: rule.consecutiveHealthyRequired,
 					severity: Option.getOrElse(decodeSeverity(rule.severity), () => "warning" as const),
+					groupBy: rule.groupBy === null ? null : Option.getOrNull(decodeGroupBy(rule.groupBy)),
 				}),
 			)
 
@@ -176,8 +193,15 @@ export class AlertFlowBacktestService extends Context.Service<
 				onSome: (services) => readDeploys(orgId, services, since, until),
 			})
 
-			const outcome = replayFlow({ graph, episodes, deploys })
 			const capped = rows.length >= CH.FLOW_BACKTEST_CHECKS_CAP
+			// A capped read covers only up to its last check; steps due after it stay pending.
+			const observedThroughMs = capped
+				? Option.match(Arr.last(checks), { onNone: () => nowMs, onSome: (c) => c.timestampMs })
+				: nowMs
+			const outcome = replayFlow({ graph, episodes, deploys, observedThroughMs })
+			const recoveryNotes = Arr.some(rules, (rule) => hasRecoveryBand(rule.thresholdsJson))
+				? [RECOVERY_NOTE]
+				: []
 			yield* Effect.annotateCurrentSpan({
 				"result.rowCount": rows.length,
 				"maple.alert_flow.backtest_runs": outcome.runs,
@@ -190,12 +214,15 @@ export class AlertFlowBacktestService extends Context.Service<
 				nodes: outcome.nodes,
 				edges: outcome.edges,
 				stopped: outcome.stopped,
-				notes: capped
-					? Arr.append(
-							outcome.notes,
-							`Read the first ${CH.FLOW_BACKTEST_CHECKS_CAP} checks; the end of the window was not replayed. Try fewer days.`,
-						)
-					: outcome.notes,
+				notes: [
+					...outcome.notes,
+					...recoveryNotes,
+					...(capped
+						? [
+								`Read the first ${CH.FLOW_BACKTEST_CHECKS_CAP} checks; the end of the window was not replayed. Try fewer days.`,
+							]
+						: []),
+				],
 			})
 		})
 

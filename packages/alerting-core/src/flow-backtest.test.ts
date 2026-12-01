@@ -15,6 +15,8 @@ const DEST = "0199a002-0000-7000-8000-000000000001"
 const CHAIN = "0199a003-0000-7000-8000-000000000001"
 const MIN = 60_000
 const T0 = Date.UTC(2026, 10, 20, 12)
+/** The checks run a day past every episode below. */
+const END = T0 + 24 * 60 * MIN
 
 const decode = Schema.decodeUnknownSync(AlertFlowGraph)
 
@@ -77,6 +79,9 @@ const episode = (
 	endMs: endMin === null ? null : T0 + endMin * MIN,
 	severity: "critical",
 	peakValue: 0.2,
+	openSeverity: "critical",
+	openValue: 0.2,
+	labels: {},
 })
 
 const edgeCount = (outcome: ReturnType<typeof replayFlow>, from: string, to: string) =>
@@ -117,6 +122,9 @@ describe("breachEpisodes", () => {
 				endMs: null,
 				severity: "critical",
 				peakValue: 12,
+				openSeverity: "critical",
+				openValue: 11,
+				labels: {},
 			},
 			{
 				ruleId: RULE_A,
@@ -126,6 +134,9 @@ describe("breachEpisodes", () => {
 				endMs: T0 + 6 * MIN,
 				severity: "critical",
 				peakValue: 13,
+				openSeverity: "critical",
+				openValue: 12,
+				labels: {},
 			},
 		])
 	})
@@ -146,6 +157,7 @@ describe("replayFlow", () => {
 			graph: outage,
 			episodes: [episode(RULE_A, 0, 20), episode(RULE_B, 2, 30)],
 			deploys: [],
+			observedThroughMs: END,
 		})
 		expect(outcome.runs).toBe(1)
 		expect(outcome.incidentsOpened).toBe(1)
@@ -173,6 +185,7 @@ describe("replayFlow", () => {
 				{ serviceName: "checkout", atMs: T0 - 5 * MIN },
 				{ serviceName: "cart", atMs: T0 },
 			],
+			observedThroughMs: END,
 		})
 		expect(outcome.incidentsOpened).toBe(0)
 		expect(outcome.stopped).toEqual([{ nodeId: "gate", port: "suppressed", count: 1 }])
@@ -183,6 +196,7 @@ describe("replayFlow", () => {
 			graph: outage,
 			episodes: [episode(RULE_A, 0, 4), episode(RULE_B, 1, 30)],
 			deploys: [],
+			observedThroughMs: END,
 		})
 		expect(outcome.incidentsOpened).toBe(0)
 		expect(outcome.stopped).toEqual([{ nodeId: "confirm", port: "recovered", count: 1 }])
@@ -193,6 +207,7 @@ describe("replayFlow", () => {
 			graph: outage,
 			episodes: [episode(RULE_A, 0, 5), episode(RULE_B, 120, 130)],
 			deploys: [],
+			observedThroughMs: END,
 		})
 		expect(outcome.runs).toBe(2)
 		expect(outcome.incidentsOpened).toBe(0)
@@ -204,6 +219,7 @@ describe("replayFlow", () => {
 			graph: outage,
 			episodes: [episode(RULE_A, 0, 20), episode(RULE_B, 2, 30)],
 			deploys: null,
+			observedThroughMs: END,
 		})
 		expect(outcome.incidentsOpened).toBe(1)
 		expect(outcome.notes).toContain("Deploys could not be read, so deploy gates passed every run.")
@@ -214,6 +230,7 @@ describe("replayFlow", () => {
 			graph: outage,
 			episodes: [episode(RULE_A, 0, 20, "a"), episode(RULE_A, 0, 20, "b"), episode(RULE_A, 0, 20, "c")],
 			deploys: [],
+			observedThroughMs: END,
 			maxEpisodes: 2,
 		})
 		expect(outcome.runs).toBe(2)
@@ -247,10 +264,138 @@ describe("replayFlow", () => {
 			graph: simple,
 			episodes: [episode(RULE_A, 0, 10), episode(RULE_A, 30, null)],
 			deploys: [],
+			observedThroughMs: END,
 		})
 		expect(outcome.runs).toBe(2)
 		expect(outcome.incidentsOpened).toBe(2)
 		expect(reached(outcome, "summary")).toBe(1)
 		expect(reached(outcome, "escalate")).toBe(1)
+	})
+
+	const routed = (field: string, op: "gt" | "eq", value: number | string) =>
+		decode({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: RULE_A },
+				{ id: "route", kind: "branch", paths: [{ id: "hot", when: [{ field, op, value }] }] },
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN, severity: "critical" },
+				{ id: "tell", kind: "notify", destination_ids: [DEST], severity: "warning" },
+			],
+			edges: [
+				{ from: "errors", to: "route" },
+				{ from: "route.hot", to: "page" },
+				{ from: "route.otherwise", to: "tell" },
+			],
+		})
+	const ruleChecks = (groupKey: string, values: ReadonlyArray<number>): ReadonlyArray<BacktestCheck> =>
+		Arr.map(values, (value, index) => ({
+			ruleId: RULE_A,
+			groupKey,
+			timestampMs: T0 + index * MIN,
+			status: "breached",
+			level: "warning",
+			observedValue: value,
+		}))
+	const singleBreach: BacktestRulePolicy = {
+		ruleId: RULE_A,
+		consecutiveBreachesRequired: 1,
+		breachesOutOf: null,
+		consecutiveHealthyRequired: 1,
+		severity: "warning",
+	}
+
+	test("the opening check's value routes the run, not the episode's later peak", () => {
+		const episodes = breachEpisodes(ruleChecks("checkout", [6, 12, 15]), singleBreach)
+		const outcome = replayFlow({
+			graph: routed("trigger.value", "gt", 10),
+			episodes,
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect(reached(outcome, "page")).toBe(0)
+		expect(reached(outcome, "tell")).toBe(1)
+	})
+
+	test("a rule grouped by one attribute labels the run's group with it", () => {
+		const graph = routed("group.service.name", "eq", "checkout")
+		const replay = (groupBy: ReadonlyArray<string>) =>
+			replayFlow({
+				graph,
+				episodes: breachEpisodes(ruleChecks("checkout", [12]), { ...singleBreach, groupBy }),
+				deploys: [],
+				observedThroughMs: END,
+			})
+		expect(reached(replay(["service.name"]), "page")).toBe(1)
+		// With two attributes the group key names no single label, as live.
+		expect(reached(replay(["service.name", "deployment.environment"]), "page")).toBe(0)
+	})
+
+	test("breaches that start within the window but never overlap do not correlate", () => {
+		const outcome = replayFlow({
+			graph: outage,
+			episodes: [episode(RULE_A, 0, 2), episode(RULE_B, 5, 8)],
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect(outcome.runs).toBe(1)
+		expect(outcome.incidentsOpened).toBe(0)
+		expect(outcome.stopped).toEqual([{ nodeId: "both", port: "not_met", count: 1 }])
+	})
+
+	test("a wait due after the checks end leaves the run incomplete, not acting or stopped", () => {
+		const waited = decode({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: RULE_A },
+				{ id: "confirm", kind: "wait", minutes: 5, recheck: true },
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN, severity: "critical" },
+			],
+			edges: [
+				{ from: "errors", to: "confirm" },
+				{ from: "confirm.holds", to: "page" },
+			],
+		})
+		const outcome = replayFlow({
+			graph: waited,
+			episodes: [episode(RULE_A, 0, null)],
+			deploys: [],
+			observedThroughMs: T0 + 2 * MIN,
+		})
+		expect(outcome.runs).toBe(1)
+		expect(outcome.incomplete).toBe(1)
+		expect(outcome.incidentsOpened).toBe(0)
+		expect(edgeCount(outcome, "confirm.holds", "page")).toBe(0)
+		expect(outcome.stopped).toEqual([])
+		expect(outcome.notes).toContain(
+			"1 run was still under way when the checks end, with a step due later; it is counted as incomplete, not as acting or stopping.",
+		)
+	})
+
+	test("a suppressed run frees its group for a later same-group trigger", () => {
+		const gated = decode({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: RULE_A },
+				{ id: "latency", kind: "signal", rule_id: RULE_B },
+				{
+					id: "gate",
+					kind: "gate",
+					conditions: [{ type: "deploy", service_name: "checkout", within_minutes: 10 }],
+				},
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN, severity: "critical" },
+			],
+			edges: [
+				{ from: "errors", to: "gate" },
+				{ from: "latency", to: "gate" },
+				{ from: "gate.pass", to: "page" },
+			],
+		})
+		const outcome = replayFlow({
+			graph: gated,
+			// Errors stays high past the latency breach; its run ended at the gate.
+			episodes: [episode(RULE_A, 0, 60), episode(RULE_B, 15, 60)],
+			deploys: [{ serviceName: "checkout", atMs: T0 - 5 * MIN }],
+			observedThroughMs: END,
+		})
+		expect(outcome.runs).toBe(2)
+		expect(outcome.incidentsOpened).toBe(1)
+		expect(outcome.stopped).toEqual([{ nodeId: "gate", port: "suppressed", count: 1 }])
 	})
 })

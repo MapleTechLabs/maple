@@ -65,10 +65,11 @@ export const AlertEscalationRuns = PG.table("alert_escalation_runs", {
 		PG.index("alert_escalation_runs_live_idx", ["status", "nextStepAt"], {
 			where: `"status" in ('active', 'acknowledged')`,
 		}),
-		// At most one live run per incident: a newer tier's chain supersedes the old one.
+		// One live run per chain on an incident. A rule's newer tier supersedes its old chain in code;
+		// an alert flow can page two chains on one incident.
 		PG.uniqueIndex<AlertEscalationRunsColumns>(
-			"alert_escalation_runs_live_incident_idx",
-			["incidentId"],
+			"alert_escalation_runs_live_incident_chain_idx",
+			["incidentId", "chainId"],
 			{
 				where: ($) => $.status.in_("active", "acknowledged"),
 			},
