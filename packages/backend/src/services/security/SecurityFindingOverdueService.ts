@@ -3,7 +3,7 @@
  * them once when an open finding passes its due date. A later due date (moved by hand or by a
  * policy change) can notify again; the claim in `SecurityFindingTrackingStore` keeps it once.
  */
-import type { SecurityFindingEntry, SecurityFindingsListResponse } from "@maple/domain/http"
+import type { SecurityFindingEntry } from "@maple/domain/http"
 import type { AlertDestinationId, OrgId } from "@maple/primitives"
 import { Array as Arr, Clock, Context, DateTime, Effect, Layer } from "effect"
 import { Env } from "@maple/backend/platform/Env"
@@ -15,14 +15,25 @@ import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
 
 /** The hourly cron acts in this UTC hour only, which makes the check daily. */
 export const OVERDUE_CHECK_HOUR_UTC = 8
-/** Overdue findings read per org and run, most severe first; the rest wait a day. */
-const MAX_PAGES = 10
+/** Notices sent per org and run, most severe first; sent ones drop out, so the rest go next day. */
+export const MAX_NOTICES_PER_RUN = 500
 
 export interface OverdueTickResult {
 	readonly skipped: boolean
 	readonly orgs: number
 	readonly notified: number
 	readonly orgFailures: number
+	/** Orgs with a policy that are out of the `securityPosture` rollout. */
+	readonly orgsDisabled: number
+	/** Destinations that failed a notice; a notice no destination took is retried next run. */
+	readonly failedDeliveries: number
+}
+
+interface OrgRun {
+	readonly notified: number
+	readonly failedDeliveries: number
+	readonly failed: boolean
+	readonly disabled: boolean
 }
 
 export interface SecurityFindingOverdueServiceApi {
@@ -47,50 +58,27 @@ export class SecurityFindingOverdueService extends Context.Service<
 				q: finding.findingKey,
 			}).toString()}`
 
-		/** Every overdue open finding, a page at a time. */
-		const overdueOf = (orgId: OrgId) => {
-			const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
-			const page = (
-				offset: number,
-				pages: number,
-			): Effect.Effect<
-				ReadonlyArray<SecurityFindingEntry>,
-				Effect.Error<ReturnType<typeof findings.list>>
-			> =>
-				findings
-					.list(tenant, { status: "open", overdue: true, limit: 200, offset })
-					.pipe(
-						Effect.flatMap((read: SecurityFindingsListResponse) =>
-							read.nextOffset === null || pages + 1 >= MAX_PAGES
-								? Effect.succeed(read.findings)
-								: Effect.map(page(read.nextOffset, pages + 1), (rest) => [
-										...read.findings,
-										...rest,
-									]),
-						),
-					)
-			return page(0, 0)
-		}
-
+		/** Claims the notice, sends it, and gives the claim back when no destination took it. */
 		const notifyOne = (
 			orgId: OrgId,
 			destinationIds: ReadonlyArray<AlertDestinationId>,
 			finding: SecurityFindingEntry,
 		) =>
 			Effect.gen(function* () {
-				if (finding.due === null) return false
+				if (finding.due === null) return { sent: false, failed: 0 }
+				const dueAt = finding.due.at
 				const ref = { source: finding.source, findingKey: finding.findingKey }
-				const claimed = yield* tracking.claimOverdueNotice(orgId, ref, finding.due.at)
-				if (!claimed) return false
-				yield* dispatcher.dispatch(orgId, destinationIds, {
-					deliveryKey: `secfind:${orgId}:${finding.source}:${finding.findingKey}:overdue:${finding.due.at}`,
+				const claimed = yield* tracking.claimOverdueNotice(orgId, ref, dueAt)
+				if (!claimed) return { sent: false, failed: 0 }
+				const result = yield* dispatcher.dispatch(orgId, destinationIds, {
+					deliveryKey: `secfind:${orgId}:${finding.source}:${finding.findingKey}:overdue:${dueAt}`,
 					ruleId: `${finding.source}:${finding.findingKey}`,
 					ruleName: `Overdue security finding: ${finding.title}`,
 					groupKey: finding.resource,
 					signalType: "audit",
 					severity: finding.severity === "critical" ? "critical" : "warning",
 					comparator: "gte",
-					threshold: finding.due.at,
+					threshold: dueAt,
 					eventType: "trigger",
 					incidentId: null,
 					incidentStatus: "open",
@@ -100,7 +88,27 @@ export class SecurityFindingOverdueService extends Context.Service<
 					sampleCount: null,
 					linkUrl: linkOf(finding),
 				})
-				return true
+				if (result.failed > 0) {
+					yield* Effect.logWarning("Security overdue notice failed for a destination").pipe(
+						Effect.annotateLogs({
+							orgId,
+							findingKey: finding.findingKey,
+							failedDestinations: Arr.join(
+								Arr.flatMap(result.destinations, (d) =>
+									d.status === "failed"
+										? [`${d.destinationId}: ${d.error ?? "failed"}`]
+										: [],
+								),
+								", ",
+							),
+						}),
+					)
+				}
+				if (result.delivered === 0) {
+					yield* tracking.releaseOverdueNotice(orgId, ref, dueAt)
+					return { sent: false, failed: result.failed }
+				}
+				return { sent: true, failed: result.failed }
 			})
 
 		const runOrg = Effect.fn("SecurityFindingOverdueService.runOrg")(function* (
@@ -108,20 +116,21 @@ export class SecurityFindingOverdueService extends Context.Service<
 			destinationIds: ReadonlyArray<AlertDestinationId>,
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId })
-			const overdue = yield* overdueOf(orgId)
+			const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
+			const overdue = yield* findings.overdueToNotify(tenant, MAX_NOTICES_PER_RUN)
 			const sent = yield* Effect.forEach(
 				overdue,
 				(finding) => notifyOne(orgId, destinationIds, finding),
-				{
-					concurrency: 4,
-				},
+				{ concurrency: 4 },
 			)
-			const notified = Arr.filter(sent, (value) => value).length
+			const notified = Arr.filter(sent, (one) => one.sent).length
+			const failedDeliveries = Arr.reduce(sent, 0, (sum, one) => sum + one.failed)
 			yield* Effect.annotateCurrentSpan({
 				"maple.security.overdue": overdue.length,
 				"maple.security.notified": notified,
+				"maple.security.failed_deliveries": failedDeliveries,
 			})
-			return notified
+			return { notified, failedDeliveries }
 		})
 
 		const runTick = Effect.fn("SecurityFindingOverdueService.runTick")(function* (options?: {
@@ -132,7 +141,14 @@ export class SecurityFindingOverdueService extends Context.Service<
 				options?.force !== true &&
 				DateTime.getPartUtc(DateTime.makeUnsafe(now), "hour") !== OVERDUE_CHECK_HOUR_UTC
 			) {
-				return { skipped: true, orgs: 0, notified: 0, orgFailures: 0 }
+				return {
+					skipped: true,
+					orgs: 0,
+					notified: 0,
+					orgFailures: 0,
+					orgsDisabled: 0,
+					failedDeliveries: 0,
+				}
 			}
 			const policies = yield* tracking.policiesWithOverdueDestinations.pipe(
 				Effect.tapError((error) =>
@@ -140,16 +156,29 @@ export class SecurityFindingOverdueService extends Context.Service<
 				),
 				Effect.orElseSucceed(() => []),
 			)
-			// One org failing (rollout off, a source down) never stops the others.
+			// One org failing (a source down) never stops the others; an org out of the rollout is skipped.
 			const results = yield* Effect.forEach(
 				policies,
 				({ orgId, policy }) =>
 					runOrg(orgId, policy.overdueDestinationIds).pipe(
-						Effect.map((notified) => ({ notified, failed: false })),
+						Effect.map((run): OrgRun => ({ ...run, failed: false, disabled: false })),
+						Effect.catchTag("@maple/http/errors/SecurityPostureDisabledError", () =>
+							Effect.succeed<OrgRun>({
+								notified: 0,
+								failedDeliveries: 0,
+								failed: false,
+								disabled: true,
+							}),
+						),
 						Effect.catch((error) =>
 							Effect.logWarning("Security overdue check failed for an org", error).pipe(
 								Effect.annotateLogs({ orgId }),
-								Effect.as({ notified: 0, failed: true }),
+								Effect.as<OrgRun>({
+									notified: 0,
+									failedDeliveries: 0,
+									failed: true,
+									disabled: false,
+								}),
 							),
 						),
 					),
@@ -160,6 +189,8 @@ export class SecurityFindingOverdueService extends Context.Service<
 				orgs: policies.length,
 				notified: Arr.reduce(results, 0, (sum, result) => sum + result.notified),
 				orgFailures: Arr.filter(results, (result) => result.failed).length,
+				orgsDisabled: Arr.filter(results, (result) => result.disabled).length,
+				failedDeliveries: Arr.reduce(results, 0, (sum, result) => sum + result.failedDeliveries),
 			}
 		})
 

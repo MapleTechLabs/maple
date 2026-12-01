@@ -7,6 +7,7 @@
 import {
 	type SecurityFindingEntry,
 	type SecurityFindingPolicy,
+	SecurityFindingNotFoundError,
 	SecurityFindingOwnerInvalidError,
 	SecurityFindingPolicyInvalidError,
 	type SecurityFindingSourceSummary,
@@ -48,6 +49,7 @@ import {
 	DEFAULT_SECURITY_FINDING_POLICY,
 	SecurityFindingTrackingStore,
 	securityFindingPolicyOf,
+	type FindingRef,
 	type TrackedFinding,
 	trackingKey,
 } from "./SecurityFindingTrackingStore"
@@ -140,6 +142,25 @@ export interface SecurityFindingsServiceApi {
 		SecurityFindingsListResponse,
 		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
 	>
+	/** One finding by its exact (source, key), any status. */
+	readonly findingOf: (
+		tenant: TenantContext,
+		ref: FindingRef,
+	) => Effect.Effect<
+		SecurityFindingEntry,
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError | SecurityFindingNotFoundError
+	>
+	/**
+	 * The overdue open findings not yet noticed for their current due date, most severe first,
+	 * at most `limit`: notified ones drop out, so a backlog drains over runs.
+	 */
+	readonly overdueToNotify: (
+		tenant: TenantContext,
+		limit: number,
+	) => Effect.Effect<
+		ReadonlyArray<SecurityFindingEntry>,
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
+	>
 	/** Sets a finding's owner or due date, behind the same rollout. */
 	readonly setTracking: (
 		tenant: TenantContext,
@@ -149,6 +170,7 @@ export interface SecurityFindingsServiceApi {
 		| SecurityPostureDisabledError
 		| SecurityFindingTrackingPersistenceError
 		| SecurityFindingOwnerInvalidError
+		| SecurityFindingNotFoundError
 	>
 	/** The org's members, who can own findings; none on a deployment without a member directory. */
 	readonly owners: (
@@ -180,6 +202,16 @@ interface Triage {
 	readonly due: SecurityFindingEntry["due"]
 	readonly overdue: boolean
 	readonly ticket: SecurityFindingEntry["ticket"]
+	/** The due date the last overdue notice was sent for. */
+	readonly notifiedDueAt: number | null
+}
+
+/** Filters only internal reads use. */
+interface InternalFilter {
+	/** Exactly this key, unlike the substring `search`. */
+	readonly findingKey?: string
+	/** Drops findings already noticed for their current due date. */
+	readonly unnotified?: boolean
 }
 
 /** The finding's Linear issue, from its tracking row. */
@@ -478,11 +510,12 @@ export class SecurityFindingsService extends Context.Service<
 			Effect.catch(unavailable("device findings")),
 		)
 
-		const list = Effect.fn("SecurityFindingsService.list")(function* (
+		/** Every matching row ranked, with its triage; `list` pages it. */
+		const rank = Effect.fn("SecurityFindingsService.rank")(function* (
 			tenant: TenantContext,
 			request: SecurityFindingsListRequest,
+			internal: InternalFilter = {},
 		) {
-			yield* requirePosture(tenant)
 			const status = request.status ?? "open"
 			const wanted = new Set<SecurityArea>(request.sources ?? SECURITY_AREAS)
 			const now = yield* Clock.currentTimeMillis
@@ -524,6 +557,7 @@ export class SecurityFindingsService extends Context.Service<
 					due,
 					overdue: isOverdue(row.triage, due, now),
 					ticket: ticketOf(entry),
+					notifiedDueAt: entry?.row.overdueNotifiedDueAt ?? null,
 				}
 			}
 			const ownerFilter = request.owner
@@ -534,9 +568,15 @@ export class SecurityFindingsService extends Context.Service<
 				return triage.owner?.userId === userId
 			}
 			const matchesTriage = (row: SourcedFindingRow): boolean => {
-				if (ownerFilter === undefined && request.overdue !== true) return true
+				if (ownerFilter === undefined && request.overdue !== true && internal.unnotified !== true)
+					return true
 				const triage = triageOf(row)
-				return matchesOwner(triage) && (request.overdue !== true || triage.overdue)
+				return (
+					matchesOwner(triage) &&
+					(request.overdue !== true || triage.overdue) &&
+					(internal.unnotified !== true ||
+						(triage.due !== null && triage.notifiedDueAt !== triage.due.at))
+				)
 			}
 			// One result per source, in `SECURITY_AREAS` order.
 			const results: ReadonlyArray<AreaResult> = Arr.filter(
@@ -562,20 +602,30 @@ export class SecurityFindingsService extends Context.Service<
 							(status === "all" || row.triage === status) &&
 							(severity === undefined ||
 								SEVERITY_RANK[row.severity] <= SEVERITY_RANK[severity]) &&
+							(internal.findingKey === undefined || row.findingKey === internal.findingKey) &&
 							matchesSearch(row, search) &&
 							matchesTriage(row),
 					),
 				),
 			)
 			const ranked = rankFindings(Arr.flatten(matched))
-			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
-			const offset = request.offset ?? 0
-			const page = ranked.slice(offset, offset + limit)
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.security.sources": results.length,
 				"result.rowCount": ranked.length,
 			})
+			return { ranked, triageOf, results, matched, startMs, now }
+		})
+
+		const list = Effect.fn("SecurityFindingsService.list")(function* (
+			tenant: TenantContext,
+			request: SecurityFindingsListRequest,
+		) {
+			yield* requirePosture(tenant)
+			const { ranked, triageOf, results, matched, startMs, now } = yield* rank(tenant, request)
+			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
+			const offset = request.offset ?? 0
+			const page = ranked.slice(offset, offset + limit)
 			return {
 				findings: Arr.map(page, (row) => entryOf(row, triageOf(row))),
 				total: ranked.length,
@@ -595,14 +645,50 @@ export class SecurityFindingsService extends Context.Service<
 			} satisfies SecurityFindingsListResponse
 		})
 
-		/** A member's actor; the owner must be in the org unless there is no member directory. */
+		const findingOf = Effect.fn("SecurityFindingsService.findingOf")(function* (
+			tenant: TenantContext,
+			ref: FindingRef,
+		) {
+			yield* requirePosture(tenant)
+			const { ranked, triageOf } = yield* rank(
+				tenant,
+				{ sources: [ref.source], status: "all" },
+				{ findingKey: ref.findingKey },
+			)
+			const row = ranked[0]
+			if (row === undefined) {
+				return yield* new SecurityFindingNotFoundError({
+					message: "This finding is no longer in Security. Refresh the list.",
+				})
+			}
+			return entryOf(row, triageOf(row))
+		})
+
+		const overdueToNotify = Effect.fn("SecurityFindingsService.overdueToNotify")(function* (
+			tenant: TenantContext,
+			limit: number,
+		) {
+			yield* requirePosture(tenant)
+			const { ranked, triageOf } = yield* rank(
+				tenant,
+				{ status: "open", overdue: true },
+				{ unnotified: true },
+			)
+			return Arr.map(Arr.take(ranked, limit), (row) => entryOf(row, triageOf(row)))
+		})
+
+		/**
+		 * A member's actor. With a member directory the owner must be in it; without one, only the
+		 * caller or a user who already has an actor in this org can own a finding.
+		 */
 		const ownerActorOf = Effect.fn("SecurityFindingsService.ownerActorOf")(function* (
 			tenant: TenantContext,
 			userId: UserId,
 		) {
-			yield* orgMembers.resolveMembers(tenant.orgId, [userId]).pipe(
+			const directory = yield* orgMembers.resolveMembers(tenant.orgId, [userId]).pipe(
+				Effect.as(true),
 				Effect.catchTags({
-					"@maple/http/errors/AlertMemberDirectoryNotConfiguredError": () => Effect.void,
+					"@maple/http/errors/AlertMemberDirectoryNotConfiguredError": () => Effect.succeed(false),
 					"@maple/http/errors/AlertRecipientSelectionError": () =>
 						Effect.fail(
 							new SecurityFindingOwnerInvalidError({
@@ -618,6 +704,15 @@ export class SecurityFindingsService extends Context.Service<
 						),
 				}),
 			)
+			if (!directory && userId !== tenant.userId) {
+				const existing = yield* tracking.userActor(tenant.orgId, userId)
+				if (existing === undefined) {
+					return yield* new SecurityFindingOwnerInvalidError({
+						message: "The owner is not a member of this organization.",
+					})
+				}
+				return existing
+			}
 			const actor = yield* actors.ensureUserActor(tenant.orgId, userId).pipe(
 				Effect.mapError(
 					(cause) =>
@@ -639,6 +734,8 @@ export class SecurityFindingsService extends Context.Service<
 				orgId: tenant.orgId,
 				"maple.security.source": request.source,
 			})
+			// Only findings the list knows get a row, so junk keys never pile up.
+			yield* findingOf(tenant, { source: request.source, findingKey: request.findingKey })
 			const owner = request.owner
 			const ownerActorId =
 				owner === undefined ? undefined : owner === null ? null : yield* ownerActorOf(tenant, owner)
@@ -716,6 +813,8 @@ export class SecurityFindingsService extends Context.Service<
 			readDevices,
 			list,
 			requirePosture,
+			findingOf,
+			overdueToNotify,
 			setTracking,
 			owners,
 			policy,

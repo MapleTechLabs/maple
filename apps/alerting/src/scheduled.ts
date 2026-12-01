@@ -609,7 +609,13 @@ const securityOverdueTick = makeTick(
 	(result) =>
 		result.skipped
 			? undefined
-			: { orgs: result.orgs, notified: result.notified, orgFailures: result.orgFailures },
+			: {
+					orgs: result.orgs,
+					notified: result.notified,
+					orgFailures: result.orgFailures,
+					orgsDisabled: result.orgsDisabled,
+					failedDeliveries: result.failedDeliveries,
+				},
 )
 
 const sessionChecksTick = makeTick(

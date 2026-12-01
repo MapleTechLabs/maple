@@ -370,6 +370,7 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 				SecurityFindingsForbiddenError,
 				SecurityFindingTrackingPersistenceError,
 				SecurityFindingOwnerInvalidError,
+				SecurityFindingNotFoundError,
 			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)
