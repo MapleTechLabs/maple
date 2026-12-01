@@ -1,7 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-const swatchClass = (
+export const swatchClass = (
 	options: {
 		readonly dashed?: boolean | undefined
 		readonly round?: boolean | undefined
