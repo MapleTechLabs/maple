@@ -11,6 +11,23 @@ Hazel already did this move (PRs #670, #695, #696, #711, #715, 2026-11-26 to 11-
 `hazel/docs/hazel-ui-phase4.md`). This plan reuses what Hazel learned and drops what only Hazel
 needed.
 
+## Status (2026-12-01, branch `eui/phase0`)
+
+- **G0 done:** Effect UI pinned in the `effect` catalog (`pkg.pr.new` build `9a74c82`); typecheck,
+  CI lint and the ui pattern/baseline checks pass with both frameworks installed.
+- **G1 done (islands):** `apps/web/src/native/` holds the adapter (`island.ts`, `outbox.ts`,
+  `app-requests.ts`, `chrome.ts`), the lab helper (`lab.ts`), queries and the first page,
+  `pages/recommendations`. The Foldkit recommendation page is deleted. In a local browser run the
+  page mounted inside the Foldkit shell, reported its breadcrumbs and drew its error state with no
+  console errors; its loaded states are covered by tests, and the live data path is still to be
+  seen on a `preview:web` deploy.
+- **G3 done:** HTML parity harness (`packages/views/src/parity/render.ts`). A page lane writes its
+  Foldkit page's HTML per state as baselines (`__parity__/<state>.html`) while both pages exist,
+  then deletes the Foldkit page; the native page stays held to the baselines.
+- **Kit:** 25 Effect UI kit modules (`packages/views/src/kit`, `apps/web/src/native/kit`), each
+  with parity tests against its Foldkit original.
+- **Open:** G2 (devtools and hot state), lanes C1 (codemod), L1 (lint rules), F1 to F6.
+
 ## What we have
 
 | Area                        | Foldkit source (lines, no tests)         | Notes                                                                                        |
