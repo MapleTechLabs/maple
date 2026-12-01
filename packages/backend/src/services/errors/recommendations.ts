@@ -234,7 +234,7 @@ export function planReconcileIssues(
 		updates.push({
 			id: row.id,
 			usageCount: rec.usageCount,
-			nextStatus: row.status === "resolved" ? "open" : undefined,
+			...(row.status === "resolved" ? { nextStatus: "open" as const } : {}),
 		})
 	}
 
