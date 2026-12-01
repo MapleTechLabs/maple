@@ -105,7 +105,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/traces",
 		title: "Traces",
 		description:
-			"The traces list over fixtures: the span name search, the filter rail and its chips, each re-reading the fixtures (`?q=` starts a search).",
+			"The `/traces` page (Effect UI) inside the real shell: loaded, loading, empty, never received, failed, filtered, the peek sheet and the advanced filter (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/trace",
+		title: "Trace",
+		description:
+			"One trace's page (Effect UI) inside the real shell: the Timeline, Waterfall and Flow tabs, a selected span's panel, loading, failed, not found and an invalid id (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

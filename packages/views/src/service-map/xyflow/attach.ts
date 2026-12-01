@@ -396,6 +396,27 @@ const observePane = (renderer: HTMLElement, emit: (message: MountMessage) => voi
 	return () => observer.disconnect()
 }
 
+/** What the canvas's imperative half reports: the camera, the pane, measurements and drags. */
+export type FlowCanvasReport = MountMessage
+
+/**
+ * Attaches d3-zoom gestures, pane size and node measurement to `.react-flow__renderer`, reporting
+ * through `emit`; the returned function detaches them. Shared by the Foldkit and Effect UI mounts.
+ */
+export const attachFlowCanvas = (
+	element: HTMLElement,
+	limits: FlowLimits,
+	emit: (message: MountMessage) => void,
+): (() => void) => {
+	const releases = [
+		observePane(element, emit),
+		observeNodes(element, emit),
+		attachPanZoom(XYSystem, element, limits, emit),
+		attachNodeDrag(element, emit),
+	]
+	return () => Arr.forEach(releases, (release) => release())
+}
+
 /**
  * The imperative half of `<ReactFlow>` on `.react-flow__renderer`: d3-zoom gestures, pane size and
  * node measurement. Everything it learns returns as canvas Messages; the view renders the camera.
@@ -413,18 +434,12 @@ export const AttachFlowCanvas = Mount.defineStream("AttachFlowCanvas", {
 	execute: ({ element, minZoom, maxZoom, gestures }) =>
 		Stream.callback<MountMessage>((queue) =>
 			Effect.acquireRelease(
-				Effect.succeed(XYSystem).pipe(
-					Effect.map((system) => {
-						if (!(element instanceof HTMLElement)) return () => {}
-						const emit = (message: MountMessage) => Queue.offerUnsafe(queue, message)
-						const releases = [
-							observePane(element, emit),
-							observeNodes(element, emit),
-							attachPanZoom(system, element, { minZoom, maxZoom, gestures }, emit),
-							attachNodeDrag(element, emit),
-						]
-						return () => Arr.forEach(releases, (release) => release())
-					}),
+				Effect.sync(() =>
+					element instanceof HTMLElement
+						? attachFlowCanvas(element, { minZoom, maxZoom, gestures }, (message) =>
+								Queue.offerUnsafe(queue, message),
+							)
+						: () => {},
 				),
 				(release) => Effect.sync(release),
 			).pipe(Effect.flatMap(() => Effect.never)),

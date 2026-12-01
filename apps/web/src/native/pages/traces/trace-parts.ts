@@ -1,0 +1,405 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The trace page's pieces: header, anatomy strip, error callout, product events and the states. */
+import type { Html } from "@effect/ui/html"
+import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
+import { getServiceColor } from "@maple/ui/lib/colors"
+import { countLabel, formatDuration, formatPercent } from "@maple/ui/lib/format"
+import { getHttpInfo, httpStatusTextClass } from "@maple/ui/lib/http"
+import { shortId } from "@maple/ui/lib/ids"
+import { cn } from "@maple/ui/lib/utils"
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { Button, LinkButton } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
+import { DocsLink } from "@maple/views/kit/DocsLink"
+import { Heading } from "@maple/views/kit/Heading"
+import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
+import { Icon } from "@maple/views/kit/Icon"
+import { Panel } from "@maple/views/kit/Panel"
+import { Pressable } from "@maple/views/kit/Pressable"
+import { DividedList } from "@maple/views/kit/Rule"
+import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
+import { Skeleton, SkeletonList, SkeletonMeter } from "@maple/views/kit/Skeleton"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { StatFigure } from "@maple/views/kit/StatFigure"
+import { StatusDot } from "@maple/views/kit/StatusDot"
+import { Timestamp } from "@maple/views/kit/Timestamp"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
+import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
+import { Typography } from "@maple/views/kit/Typography"
+import { styleText } from "@maple/views/kit/style-text"
+import { computeServiceShares, type ServiceShare } from "@maple/views/traces/service-shares"
+import { collectTraceErrors, spanHttpStatus, type TraceErrors } from "@maple/views/traces/trace-errors"
+import { type SpanNodeData, toSpanNode, type TraceData } from "@maple/views/traces/trace-data"
+import { typographyClass } from "@maple/views/ui/typography"
+import { Array as Arr, Option, Record as Rec } from "effect"
+import { docsUrl } from "../../../page/kit/docs"
+import { AppRoute, hrefOf } from "../../../route"
+import { DetailTitle } from "../../kit/DetailHeader"
+import { RelativeTime } from "../../kit/RelativeTime"
+import { ResourceNotFound } from "../../kit/ResourceNotFound"
+import type { ProductEvent } from "../../queries/traces"
+import { correlationWindow } from "./trace-route"
+
+/** A loaded trace: its data, its start and its root span (missing in a broken trace). */
+export interface LoadedTrace {
+	readonly data: TraceData
+	readonly traceStartTime: string
+	readonly rootSpan: SpanNodeData | undefined
+}
+
+/** No spans (or no start) is a trace that isn't there; a missing root still renders a body. */
+export const selectTrace = (data: TraceData): Option.Option<LoadedTrace> =>
+	data.spans.length === 0 || data.traceStartTime === undefined
+		? Option.none()
+		: Option.some({ data, traceStartTime: data.traceStartTime, rootSpan: data.rootSpans[0] })
+
+// --- the header ----------------------------------------------------------------------------------
+
+export const TitleContent = <M>(h: Html.H<M>, trace: LoadedTrace) => {
+	const root = trace.rootSpan
+	if (root === undefined) return undefined
+	const isHttp =
+		getHttpInfo({
+			spanName: root.spanName,
+			spanAttributes: { ...root.spanAttributes },
+			spanKind: root.spanKind,
+		}) !== null
+	return DetailTitle(h, {
+		kind: ["Trace", root.serviceName],
+		titleText: root.spanName,
+		title: isHttp
+			? [
+					HttpSpanLabel(h, {
+						spanName: root.spanName,
+						spanAttributes: root.spanAttributes,
+						spanKind: root.spanKind,
+						className: "gap-3",
+					}),
+				]
+			: [root.spanName],
+	})
+}
+
+/** "View logs (N)" when any log carries the trace id; nothing otherwise. */
+export const LogsLink = <M>(h: Html.H<M>, traceId: string, trace: LoadedTrace, logsCount: number | null) =>
+	Option.match(correlationWindow(trace.traceStartTime, trace.data.totalDurationMs), {
+		onNone: () => null,
+		onSome: ({ startTime, endTime }) =>
+			logsCount === null || logsCount === 0
+				? null
+				: LinkButton(
+						h,
+						{
+							variant: "outline",
+							size: "sm",
+							href: hrefOf(AppRoute.Logs({ search: { traceId, startTime, endTime } })),
+						},
+						[Icon(h, "FileIcon"), " View logs (", String(logsCount), ")"],
+					),
+	})
+
+/** "View session replay" when a browser session observed the trace. */
+export const ReplayLink = <M>(h: Html.H<M>, sessionId: string | null) =>
+	sessionId === null
+		? null
+		: LinkButton(
+				h,
+				{ variant: "outline", size: "sm", href: hrefOf(AppRoute.Replay({ sessionId, search: {} })) },
+				[Icon(h, "EyeIcon"), " View session replay"],
+			)
+
+// --- the anatomy strip ---------------------------------------------------------------------------
+
+/** One segment per service, as wide as its share, each naming its service, time and share on hover. */
+const ServiceSpectrumBar = <M>(h: Html.H<M>, shares: ReadonlyArray<ServiceShare>) =>
+	shares.length === 0
+		? null
+		: HStack(h, {
+				align: "stretch",
+				className: "h-1.5 w-full gap-px overflow-hidden rounded-full",
+			}).children(
+				Arr.map(shares, (share) =>
+					h.span.attrs({
+						class: "h-full",
+						"data-base-ui-tooltip-trigger": "",
+						"data-slot": "tooltip-trigger",
+						...tooltipTrigger(
+							`${share.serviceName} · ${formatDuration(share.durationMs)} · ${formatPercent(share.percent / 100)}`,
+						),
+						style: styleText({
+							width: `${share.percent}%`,
+							"min-width": "4px",
+							"background-color": getServiceColor(share.serviceName),
+						}),
+					}),
+				),
+			)
+
+/** The absolute start in the viewer's zone, with its age. */
+const StartedAt = <M>(h: Html.H<M>, startTime: string, timeZone: string, nowMs: number) => {
+	const epochMs = parseWarehouseDateTime(startTime)
+	if (Number.isNaN(epochMs)) return null
+	return Typography(h, { numeric: true }).children(
+		Timestamp(h, {
+			value: epochMs,
+			timeZone,
+			nowMs,
+			withMilliseconds: true,
+			className: "text-foreground",
+		}),
+		" · ",
+		RelativeTime(h, { value: epochMs, nowMs, timeZone }),
+	)
+}
+
+export type AnatomyInput<M> = Readonly<{
+	trace: LoadedTrace
+	hasError: boolean
+	timeZone: string
+	nowMs: number
+	onCopyTraceId: M
+}>
+
+export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
+	const { trace } = input
+	const root = trace.rootSpan
+	const shares = computeServiceShares(trace.data.rootSpans)
+	const resource = root?.resourceAttributes ?? {}
+	const deploymentEnv = resource["deployment.environment.name"] || resource["deployment.environment"]
+	const commitSha = resource["vcs.ref.head.revision"]
+	const httpStatusCode =
+		root === undefined
+			? undefined
+			: getHttpInfo({
+					spanName: root.spanName,
+					spanAttributes: { ...root.spanAttributes },
+					spanKind: root.spanKind,
+				})?.statusCode
+	return h.div.class("shrink-0 space-y-2").children(
+		HStack(h, {
+			align: "baseline",
+			justify: "between",
+			wrap: true,
+			className: "gap-x-6 gap-y-1",
+		}).children(
+			StatFigure(h, {
+				value: formatDuration(trace.data.totalDurationMs),
+				unit: `${countLabel(trace.data.spans.length, "span")} · ${countLabel(shares.length, "service")}`,
+				className: "min-w-0",
+			}),
+			HStack(h, {
+				align: "center",
+				wrap: true,
+				shrink: true,
+				className: "gap-x-3 gap-y-1 text-xs text-muted-foreground",
+			}).children(
+				StartedAt(h, trace.traceStartTime, input.timeZone, input.nowMs),
+				HStack(h, {
+					as: "span",
+					gap: "1.5",
+					align: "center",
+					className: cn(
+						"font-medium",
+						input.hasError ? "text-severity-error" : "text-severity-info",
+					),
+				}).children(
+					StatusDot(h, { tone: input.hasError ? "crit" : "ok" }),
+					input.hasError ? "Error" : "OK",
+				),
+				httpStatusCode !== undefined &&
+					httpStatusCode !== null &&
+					h.span
+						.class(
+							cn(
+								typographyClass({ weight: "medium", mono: true }),
+								httpStatusTextClass(httpStatusCode),
+							),
+						)
+						.children("HTTP ", String(httpStatusCode)),
+				deploymentEnv !== undefined &&
+					deploymentEnv !== "" &&
+					h.span
+						.class(deploymentEnv === "production" ? "text-severity-warn" : "text-chart-p50")
+						.children(deploymentEnv),
+				commitSha !== undefined &&
+					commitSha !== "" &&
+					Pressable(h, {
+						className:
+							"cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground active:text-foreground",
+					})
+						.attrs({ "data-slot": "hover-card-trigger" })
+						.children(shortId(commitSha, "sha")),
+				TraceIdBadge(h, trace.data.traceId, {
+					size: "default",
+					className: "text-xs max-w-[10rem]",
+					onCopy: input.onCopyTraceId,
+				}),
+			),
+		),
+		ServiceSpectrumBar(h, shares),
+		HStack(h, { align: "center", wrap: true, className: "gap-x-4 gap-y-1" }).children(
+			Arr.map(shares, (share) =>
+				ServiceLabel(h, { serviceName: share.serviceName, dot: "sm", size: "xs", truncate: "none" }, [
+					Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(
+						formatPercent(share.percent / 100),
+					),
+				]),
+			),
+		),
+	)
+}
+
+// --- findings ------------------------------------------------------------------------------------
+
+export const traceErrors = (rootSpans: ReadonlyArray<SpanNodeData>): TraceErrors =>
+	collectTraceErrors(Arr.map(rootSpans, toSpanNode))
+
+/** The failure up front: where the trace most likely broke and why, one click from its span. */
+export const ErrorCallout = <M>(
+	h: Html.H<M>,
+	errors: TraceErrors,
+	selectedSpanId: string | undefined,
+	onViewSpan: (spanId: string) => M,
+) => {
+	const origin = errors.origin
+	if (origin === undefined) return null
+	const httpStatus = spanHttpStatus(origin)
+	const reason = origin.statusMessage || (httpStatus === undefined ? undefined : `HTTP ${httpStatus}`)
+	return Alert(h, { variant: "crit", size: "sm", className: "shrink-0" }).children(
+		Icon(h, "CircleXmarkIcon"),
+		AlertTitle(h, "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5").children(
+			Typography(h, { tone: "error" }).children(countLabel(errors.spans.length, "failed span")),
+			errors.spans.length > 1 &&
+				Typography(h, { tone: "muted", weight: "normal" }).children("likely origin"),
+			ServiceLabel(
+				h,
+				{
+					serviceName: origin.serviceName,
+					dot: "sm",
+					tone: "muted",
+					weight: "normal",
+					truncate: "none",
+					className: "min-w-0",
+				},
+				[Typography(h, { mono: true, weight: "normal", truncate: true }).children(origin.spanName)],
+			),
+		),
+		reason !== undefined &&
+			reason !== "" &&
+			AlertDescription(h, "min-w-0").children(
+				h.p
+					.attrs({
+						class: "line-clamp-2 font-mono text-xs [overflow-wrap:anywhere]",
+						title: reason,
+					})
+					.children(reason),
+			),
+		AlertAction(h).children(
+			Button(h, { size: "sm", variant: "outline", isDisabled: selectedSpanId === origin.spanId }, [
+				"View span",
+			]).on("click", onViewSpan(origin.spanId)),
+		),
+	)
+}
+
+const ProductEventRow = <M>(h: Html.H<M>, event: ProductEvent, onPick: (spanId: string) => M) => {
+	const person = event.userId || event.groupId || event.visitorId
+	const content = [
+		Typography(h, { weight: "medium" }).children(event.eventName),
+		event.serviceName !== "" &&
+			ServiceLabel(h, { serviceName: event.serviceName, tone: "muted", truncate: "none" }),
+		person !== "" && Typography(h, { tone: "muted" }).children("· ", person),
+		...Arr.map(Rec.toEntries(event.attributes), ([key, value]) =>
+			Badge(h, { variant: "secondary", weight: "normal" }).children(key, ": ", value),
+		),
+	]
+	const rowClassName = "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-left text-xs"
+	return event.spanId === ""
+		? h.li.class(rowClassName).children(content)
+		: h.li.children(
+				Pressable(h, {
+					className: `${rowClassName} hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none`,
+				})
+					.on("click", onPick(event.spanId))
+					.children(content),
+			)
+}
+
+/** The product events this trace produced; nothing while loading, on failure or when there are none. */
+export const ProductEvents = <M>(
+	h: Html.H<M>,
+	events: ReadonlyArray<ProductEvent>,
+	onPick: (spanId: string) => M,
+) =>
+	events.length === 0
+		? null
+		: Panel(h, { tone: "background" }).children(
+				HStack(h, {
+					gap: "2",
+					align: "center",
+					as: "header",
+					className: "border-b px-3 py-2",
+				}).children(
+					Icon(h, "ChartBarTrendUpIcon", { className: "size-3.5 text-muted-foreground" }),
+					HStack(h, { gap: "2.5", align: "baseline" }).children(
+						Heading(h, { level: 2, variant: "subsection" }).children(
+							"Product events",
+							h.span
+								.class("ml-2 font-mono text-xs text-muted-foreground")
+								.children(String(events.length)),
+						),
+					),
+				),
+				DividedList(h, { as: "ul", bordered: false }).children(
+					Arr.map(events, (event) => ProductEventRow(h, event, onPick)),
+				),
+			)
+
+// --- states --------------------------------------------------------------------------------------
+
+const LoadingRow = <M>(h: Html.H<M>) =>
+	HStack(h, { gap: "2", align: "center", className: "border-b p-3" }).children(
+		Skeleton(h, { className: "size-4" }),
+		Skeleton(h, { className: "h-4 w-20" }),
+		Skeleton(h, { className: "h-4 w-16" }),
+		Skeleton(h, { className: "h-4 flex-1" }),
+		Skeleton(h, { className: "h-2 w-32" }),
+		Skeleton(h, { className: "h-4 w-16" }),
+	)
+
+export const DetailLoading = <M>(h: Html.H<M>) =>
+	h.div.class("space-y-4").children(
+		h.div
+			.class("space-y-2")
+			.children(
+				Skeleton(h, { className: "h-8 w-32" }),
+				SkeletonMeter(h),
+				HStack(h, { gap: "4", align: "stretch" }).children(
+					Skeleton(h, { className: "h-4 w-24" }),
+					Skeleton(h, { className: "h-4 w-24" }),
+					Skeleton(h, { className: "h-4 w-24" }),
+				),
+			),
+		SkeletonList(h, {
+			rows: 5,
+			className: "gap-0 rounded-md border",
+			renderRow: () => LoadingRow(h),
+		}),
+	)
+
+export type NotFoundCopy = Readonly<{ title: string; description: string; hasRetentionLink?: boolean }>
+
+export const TraceNotFound = <M>(h: Html.H<M>, traceId: string, backHref: string, copy: NotFoundCopy) =>
+	ResourceNotFound(h, {
+		title: copy.title,
+		description: [
+			VStack(h, { gap: "3", align: "center" }).children(
+				TraceIdBadge(h, traceId),
+				h.p.class("max-w-md").children(copy.description),
+				copy.hasRetentionLink === true &&
+					DocsLink(h, docsUrl("retention"), "How long traces are kept"),
+			),
+		],
+		back: { href: backHref, label: "Back to Traces" },
+	})
