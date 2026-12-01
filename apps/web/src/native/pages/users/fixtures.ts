@@ -70,7 +70,7 @@ const listData = (answers: UsersListAnswers) =>
 		ListUserGroups.toLayer(answers.groups),
 		GetUsersFacets.toLayer(answers.facets),
 		ReadSignalPresence.toLayer(answers.presence),
-		LoadHighlighter.toLayer(() => Effect.succeed(true)),
+		LoadHighlighter.layer,
 		RefreshUsers.toLayer(() => Effect.void),
 	)
 
