@@ -225,18 +225,31 @@ const parseFlags = (args: ReadonlyArray<string>): Flags => {
 /** The command's own exit code; anything it did not handle prints as unexpected and exits 1. */
 const program = main(process.argv.slice(2)).pipe(
 	Effect.catchTag("ConfigError", (error) => stderr(`error: ${error.message}\n`).pipe(Effect.as(1))),
-	Effect.catchCause((cause) => {
-		const error = Cause.squash(cause)
-		return stderr(
-			`unexpected: ${Predicate.isError(error) ? (error.stack ?? error.message) : String(error)}\n`,
-		).pipe(Effect.as(1))
-	}),
+	// An interrupt (Ctrl+C, SIGTERM) is not unexpected: let it reach teardown.
+	Effect.catchCauseIf(
+		(cause) => !Cause.hasInterruptsOnly(cause),
+		(cause) => {
+			const error = Cause.squash(cause)
+			return stderr(
+				`unexpected: ${Predicate.isError(error) ? (error.stack ?? error.message) : String(error)}\n`,
+			).pipe(Effect.as(1))
+		},
+	),
 	// The CLI's entry point: the one place its layer is provided.
 	// oxlint-disable-next-line effecttsgo/strict-effect-provide
 	Effect.provide(FetchHttpClient.layer),
 )
 
+/** 130 on an interrupt, the conventional exit for a signalled abort. */
 const teardown: Runtime.Teardown = (exit) =>
-	process.exit(Exit.isSuccess(exit) && Predicate.isNumber(exit.value) ? exit.value : 1)
+	process.exit(
+		Exit.isSuccess(exit)
+			? Predicate.isNumber(exit.value)
+				? exit.value
+				: 1
+			: Cause.hasInterruptsOnly(exit.cause)
+				? 130
+				: 1,
+	)
 
 BunRuntime.runMain(program, { teardown, disableErrorReporting: true })
