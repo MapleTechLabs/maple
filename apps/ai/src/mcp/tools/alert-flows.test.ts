@@ -240,6 +240,8 @@ describe("alert flow MCP tools, driven like an agent", () => {
 					["unreachable", "tell_payments"],
 					["unreachable", "page"],
 					["unreachable", "orphan"],
+					// The cut path also leaves the lifecycle node with no incident to listen to.
+					["incident_event_without_incident", "unacked"],
 				],
 			)
 			assert.include(

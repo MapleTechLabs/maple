@@ -493,7 +493,7 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 			const flows = yield* AlertFlowsService
 			const flowId = yield* P.decodeResourceId("alertFlow", "flow_id")(params.flow_id)
 			const runs = yield* flows
-				.listRuns(tenant.orgId, flowId, params.limit)
+				.listRuns(tenant.orgId, flowId, { limit: params.limit, offset: 0 })
 				.pipe(Effect.mapError(toFlowMcpError("list_alert_flow_runs")))
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": runs.length })
 			return { flowId, runs: Arr.map(runs, toAlertFlowRunRow), total: runs.length }

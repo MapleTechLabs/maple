@@ -93,10 +93,11 @@ export interface AlertFlowsServiceApi {
 		permissions: Policy.Grants,
 		flowId: AlertFlowId,
 	) => Effect.Effect<void, FlowsError | AlertForbiddenError | AlertFlowNotFoundError>
+	/** Newest first; `offset` pages back through every run the flow has had. */
 	readonly listRuns: (
 		orgId: OrgId,
 		flowId: AlertFlowId,
-		limit: number,
+		page: { readonly limit: number; readonly offset: number },
 	) => Effect.Effect<ReadonlyArray<AlertFlowRunDocument>, FlowsError | AlertFlowNotFoundError>
 	readonly getRun: (
 		orgId: OrgId,
@@ -643,7 +644,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			const listRuns = Effect.fn("AlertFlowsService.listRuns")(function* (
 				orgId: OrgId,
 				flowId: AlertFlowId,
-				limit: number,
+				page: { readonly limit: number; readonly offset: number },
 			) {
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
@@ -652,8 +653,9 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							PG.from(AlertFlowRuns)
 								.select()
 								.where(($) => [$.orgId.eq(orgId), $.flowId.eq(flowId)])
-								.orderBy(["startedAt", "desc"])
-								.limit(Math.min(limit, MAX_RUNS_PER_PAGE)),
+								.orderBy(["startedAt", "desc"], ["id", "desc"])
+								.limit(Math.min(page.limit, MAX_RUNS_PER_PAGE + 1))
+								.offset(page.offset),
 						)
 						const steps = yield* stepsOf(
 							db,

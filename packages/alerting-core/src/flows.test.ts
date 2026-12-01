@@ -280,11 +280,40 @@ describe("node decisions", () => {
 		expect(decideWait(wait, 0, 3 * minute, false)).toEqual({ kind: "take", port: "recovered" })
 	})
 
-	test("investigate takes diagnosis when it lands, timeout after the limit", () => {
+	test("investigate takes diagnosis when it lands by the limit, timeout otherwise, however late it is decided", () => {
 		const inv = node("inv", "investigate")
-		expect(decideInvestigate(inv, 0, minute, false)).toEqual({ kind: "wait", untilMs: 5 * minute })
-		expect(decideInvestigate(inv, 0, minute, true)).toEqual({ kind: "take", port: "diagnosis" })
-		expect(decideInvestigate(inv, 0, 5 * minute, false)).toEqual({ kind: "take", port: "timeout" })
+		expect(decideInvestigate(inv, 0, minute, null)).toEqual({ kind: "wait", untilMs: 5 * minute })
+		expect(decideInvestigate(inv, 0, minute, minute)).toEqual({ kind: "take", port: "diagnosis" })
+		expect(decideInvestigate(inv, 0, 5 * minute, null)).toEqual({ kind: "take", port: "timeout" })
+		// Decided at 7m: a diagnosis from 4m counts, one from 6m is past the cap.
+		expect(decideInvestigate(inv, 0, 7 * minute, 4 * minute)).toEqual({ kind: "take", port: "diagnosis" })
+		expect(decideInvestigate(inv, 0, 7 * minute, 6 * minute)).toEqual({ kind: "take", port: "timeout" })
+	})
+
+	test("correlate ignores a breach that began after its deadline, even when decided late", () => {
+		const both = node("both", "correlate")
+		expect(
+			decideCorrelate(
+				both,
+				[
+					{ nodeId: "errors", breachedSinceMs: 9 * minute },
+					{ nodeId: "latency", breachedSinceMs: 11 * minute },
+				],
+				0,
+				11 * minute,
+			),
+		).toEqual({ kind: "take", port: "not_met" })
+		expect(
+			decideCorrelate(
+				both,
+				[
+					{ nodeId: "errors", breachedSinceMs: 8 * minute },
+					{ nodeId: "latency", breachedSinceMs: 9 * minute },
+				],
+				0,
+				11 * minute,
+			),
+		).toEqual({ kind: "take", port: "met" })
 	})
 
 	test("gates hold on deploys and on schedules in the given zone", () => {
@@ -404,5 +433,61 @@ describe("schedule gates (review)", () => {
 		expect(insideWeeklyWindow([5], 22, 6, { day: 6, hour: 7 })).toBe(false)
 		expect(insideWeeklyWindow([5], 22, 6, { day: 5, hour: 5 })).toBe(false)
 		expect(insideWeeklyWindow([1, 2], 9, 17, { day: 2, hour: 16 })).toBe(true)
+	})
+})
+
+describe("validation (review)", () => {
+	test("a duplicated node id does not hide a loop", () => {
+		const graph = decode({
+			nodes: [
+				{ id: "s", kind: "signal", rule_id: RULE_A },
+				{ id: "s", kind: "signal", rule_id: RULE_B },
+				{ id: "a", kind: "wait", minutes: 1, recheck: false },
+				{ id: "b", kind: "wait", minutes: 1, recheck: false },
+			],
+			edges: [
+				{ from: "s", to: "a" },
+				{ from: "a", to: "b" },
+				{ from: "b", to: "a" },
+			],
+		})
+		expect(codes(graph)).toEqual(expect.arrayContaining(["duplicate_node_id", "cycle"]))
+	})
+
+	test("an incident event needs a signal path that opens the incident, not only a lifecycle one", () => {
+		const graph = decode({
+			nodes: [
+				{ id: "s", kind: "signal", rule_id: RULE_A },
+				{ id: "stop", kind: "end", outcome: "done" },
+				{ id: "resolved", kind: "incident_event", event: { type: "resolved" } },
+				{ id: "tell", kind: "notify", destination_ids: [DEST], severity: "warning" },
+			],
+			edges: [
+				{ from: "s", to: "stop" },
+				{ from: "resolved", to: "tell" },
+			],
+		})
+		expect(codes(graph)).toEqual(["incident_event_without_incident"])
+	})
+
+	test("a numeric comparison against a list is refused, and never matches", () => {
+		const graph = decode({
+			nodes: [
+				{ id: "s", kind: "signal", rule_id: RULE_A },
+				{
+					id: "b",
+					kind: "branch",
+					paths: [{ id: "high", when: [{ field: "trigger.value", op: "gt", value: [] }] }],
+				},
+			],
+			edges: [{ from: "s", to: "b" }],
+		})
+		expect(codes(graph)).toEqual(["bad_condition_value"])
+		expect(evaluateCondition(context(), { field: "trigger.value", op: "gt", value: [] })).toBe(false)
+	})
+
+	test("a group label lookup reads only the labels the trigger stored", () => {
+		expect(evaluateCondition(context(), { field: "group.constructor", op: "eq", value: "x" })).toBe(false)
+		expect(evaluateCondition(context(), { field: "group.constructor", op: "neq", value: "x" })).toBe(true)
 	})
 })

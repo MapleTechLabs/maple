@@ -67,18 +67,20 @@ The escalation runner already does the hard part: a durable run, advanced by the
 with compare-and-set on its position so each step is sent at most once
 (`packages/alerting-core/src/escalation.ts`, `alert-escalation-runs.ts`). Flows generalise it.
 
-- **Definition**: `AlertFlowDefinition`, an Effect Schema tagged union of steps in
-  `packages/domain/src/alert-flows.ts`. Limits: 30 steps, branch depth 3, waits <= 24h.
+- **Definition**: `AlertFlowGraph` (nodes and port edges) in `packages/domain/src/alert-flows.ts`.
+  Limits: 40 nodes, 80 edges, waits <= 24h, no loops.
 - **Versioning**: every save writes a new `version`. A run pins the version it started on, so an
   edit never changes a run mid-flight.
-- **Run**: one per (flow, group key, trigger episode). Row in `alert_flow_runs`: `status`
-  (`running | waiting | suppressed | completed | failed | cancelled`), `cursor` (step path, e.g.
-  `[5, "then", 0]`), `wakeAt`, `context` (schema-typed jsonb: trigger values, enrich results,
-  diagnosis), `incidentId`.
-- **Interpreter**: pure `planFlowStep(definition, run, inputs) -> plan` in `@maple/alerting-core`,
-  same style as `EscalationAdvancePlan`: `wait | advance | branch | act | end`. The backend
-  applies the plan with CAS on `(cursor, attempt)`. All the fiddly semantics are unit-testable
-  with no DB.
+- **Run**: one per (flow, group key) while active. Row in `alert_flow_runs`: `status`
+  (`running | incident_open | completed | suppressed | cancelled | failed`), `tokens_json`
+  (one token per active path: the node it waits at, when it entered and when it wakes, plus the
+  nodes already run), `next_wake_at` (the earliest token wake), `context` (trigger values,
+  gathered counts, diagnosis), `incident_id`. Parallel paths are parallel tokens; the run ends when
+  no token is left and its incident (if any) has resolved.
+- **Interpreter**: pure decisions per node in `@maple/alerting-core/flows` (`decideCorrelate`,
+  `decideWait`, `decideInvestigate`, `decideBranch`, `firstHoldingGate`) and token moves
+  (`takePort`, `sleepToken`). Each due token is decided on its own; the backend writes the run
+  back fenced on `attempt`. All of it is unit-testable with no DB.
 - **Scheduling**: the existing tick (`apps/alerting`) claims runs whose `wakeAt <= now`, the same
   lease as delivery. Correlation windows are answered from `alert_checks` and rule state, not new
   warehouse queries; enrich steps run through `WarehouseQueryService.compiledQuery()` with the
