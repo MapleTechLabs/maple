@@ -22,6 +22,8 @@ export type Lowering =
 	| "classKids"
 	/** `x(h, label, kids, className?, attributes?)` to `X(h, label, className?).children(...kids)`. */
 	| "labelKidsClass"
+	/** `x(h, a, b, kids, className?)` to `X(h, a, b, className?).children(...kids)`. */
+	| "pairKidsClass"
 	/** Same arguments. */
 	| "same"
 	/** `skeleton(h, className?, style?, element?)` to `Skeleton(h, { className, style, as })`. */
@@ -285,6 +287,87 @@ export const KIT = {
 		signalEmptyState: entry("SignalEmptyState", `${VIEWS}SignalEmptyState`, "same"),
 	},
 	"ui/toast-view": { regions: entry("ToastRegions", `${VIEWS}ToastView`, "same", false) },
+	// Overlays: the stateful parts (Dialog, Popover, Tooltip, HoverCard) are components, below.
+	"ui/dialog-view": {
+		dialogHeader: entry("DialogHeader", `${VIEWS}DialogView`, "labelKidsClass"),
+		dialogTitle: entry("DialogTitle", `${VIEWS}DialogView`, "pairKidsClass"),
+		dialogDescription: entry("DialogDescription", `${VIEWS}DialogView`, "pairKidsClass"),
+		dialogFooter: entry("DialogFooter", `${VIEWS}DialogView`, "labelKidsClass"),
+		dialogFooterHint: entry("DialogFooterHint", `${VIEWS}DialogView`, "same"),
+	},
+	"ui/popover": {
+		popoverTitle: entry("PopoverTitle", `${VIEWS}Popover`, "labelKidsClass"),
+		popoverDescription: entry("PopoverDescription", `${VIEWS}Popover`, "labelKidsClass"),
+	},
+	"ui/form-dialog": { formDialogForm: entry("FormDialogForm", `${VIEWS}FormDialog`, "labelKidsClass") },
+	// Menus: the stateful menus (`Menu`, `ContextMenu`, `NavigationMenu`) are components, below.
+	"ui/dropdown-menu": {
+		menuGroup: entry("MenuGroup", `${VIEWS}DropdownMenu`, "same"),
+		menuItem: entry("MenuItem", `${VIEWS}DropdownMenu`, "optsKidsArg"),
+		menuSeparator: entry("MenuSeparator", `${VIEWS}DropdownMenu`, "same"),
+		menuShortcut: entry("MenuShortcut", `${VIEWS}DropdownMenu`, "same"),
+		menuRadioGroup: entry("MenuRadioGroup", `${VIEWS}DropdownMenu`, "same"),
+	},
+	"ui/context-menu-view": {
+		idleTrigger: entry("ContextMenuIdleTrigger", `${VIEWS}ContextMenuView`, "optsKidsArg"),
+	},
+	"ui/command": {
+		commandGroup: entry("CommandGroup", `${VIEWS}Command`, "optsKidsArg"),
+		commandHints: entry("CommandHints", `${VIEWS}Command`, "same", false),
+		commandOption: entry("CommandOption", `${VIEWS}Command`, "optsKidsArg"),
+		commandListbox: entry("CommandListbox", `${VIEWS}Command`, "optsKidsArg"),
+		commandEmpty: entry("CommandEmpty", `${VIEWS}Command`, "optsKidsArg"),
+	},
+	// Select and combobox: the stateful views take a running `Select` / `Combobox`'s parts, below.
+	"ui/native-select": { nativeSelect: entry("NativeSelect", `${VIEWS}NativeSelect`, "optsKidsArg") },
+	"ui/combobox-view": {
+		dismissButton: entry("DismissButton", `${VIEWS}ComboboxView`, "same"),
+		chipsInput: entry("ComboboxChipsInput", `${VIEWS}ComboboxView`, "same"),
+	},
+	// Form controls.
+	"ui/label": { label: entry("Label", `${VIEWS}Label`, "optsChain") },
+	"ui/input": { input: entry("Input", `${VIEWS}Input`, "same") },
+	"ui/textarea": { textarea: entry("Textarea", `${VIEWS}Textarea`, "same") },
+	"ui/field": {
+		field: entry("Field", `${VIEWS}Field`, "optsChain"),
+		fieldLabel: entry("FieldLabel", `${VIEWS}Field`, "optsChain"),
+		fieldGroupLabel: entry("FieldGroupLabel", `${VIEWS}Field`, "optsChain"),
+		input: entry("FieldInput", `${VIEWS}Field`, "same"),
+		fieldDescription: entry("FieldDescription", `${VIEWS}Field`, "optsChain"),
+		fieldError: entry("FieldError", `${VIEWS}Field`, "optsChain"),
+		fieldErrorText: entry("FieldErrorText", `${VIEWS}Field`, "optsChain"),
+	},
+	"ui/input-group": {
+		inputGroup: entry("InputGroup", `${VIEWS}InputGroup`, "optsChain"),
+		inputGroupAddon: entry("InputGroupAddon", `${VIEWS}InputGroup`, "optsChain"),
+		inputGroupText: entry("InputGroupText", `${VIEWS}InputGroup`, "optsChain"),
+		inputGroupButton: entry("InputGroupButton", `${VIEWS}InputGroup`, "optsKidsArg"),
+		inputGroupInput: entry("InputGroupInput", `${VIEWS}InputGroup`, "same"),
+	},
+	"ui/file-input": { fileInput: entry("FileInput", `${VIEWS}FileInput`, "same") },
+	"ui/search-input": { searchInput: entry("SearchInput", `${VIEWS}SearchInput`, "same") },
+	"ui/compact-search-input": {
+		compactSearchInput: entry("CompactSearchInput", `${VIEWS}CompactSearchInput`, "same"),
+	},
+	"ui/bare-input": { bareInput: entry("BareInput", `${VIEWS}BareInput`, "same") },
+	"ui/inline-rename-input": {
+		inlineRenameInput: entry("InlineRenameInput", `${VIEWS}InlineRenameInput`, "same"),
+	},
+	"ui/choice-card": { choiceCard: entry("ChoiceCard", `${VIEWS}ChoiceCard`, "optsKidsArg") },
+	"ui/radio-group": { radioGroup: entry("RadioGroup", `${VIEWS}RadioGroup`, "optsChain") },
+	"ui/switch": { switchControl: entry("SwitchControl", `${VIEWS}Switch`, "same", false) },
+	"ui/toggle": {
+		toggle: entry("Toggle", `${VIEWS}Toggle`, "optsKidsArg"),
+		togglePrimitive: entry("TogglePrimitive", `${VIEWS}Toggle`, "optsKidsArg"),
+	},
+	"ui/toggle-group": {
+		controlledView: entry("ControlledToggleGroup", `${VIEWS}ToggleGroup`, "same"),
+	},
+	"ui/segmented-select": {
+		segmentedSelect: entry("SegmentedSelect", `${VIEWS}SegmentedSelect`, "same"),
+		multiSegmentedSelect: entry("MultiSegmentedSelect", `${VIEWS}SegmentedSelect`, "same"),
+	},
+	"ui/otp-field": { otpFieldSeparator: entry("OtpFieldSeparator", `${VIEWS}OtpField`, "same") },
 	"page/kit/dashboard-page": {
 		dashboardPage: entry("DashboardPage", `${WEB}DashboardPage`, "optsKidsArg"),
 	},
@@ -312,9 +395,95 @@ export const COMPONENT_PORTS = {
 	"ui/tabs-view.view":
 		"TabsView.view is `TabsView(h, { idBase, values, selected, labels, panel, onSelect })` from @maple/views/kit/Tabs now: the page's Model keeps `selected` and sets it on `onSelect`; the Tabs submodel leaves the page",
 	radioCard:
-		"radioCard is `ControlCard(h, { inputId, isChecked, tone })` from @maple/views/kit/ControlCard now, with the ported radio as its first child",
+		"radioCard is `RadioCard(h, { config, value, tone }, children)` from @maple/views/kit/ControlCard now; `config` is the kit `RadioGroupConfig` (`value`, `items`, `onSelect`, `onMove`), not the Foldkit submodel's",
 	checkboxCard:
-		"checkboxCard is `ControlCard(h, { inputId, isChecked, tone })` from @maple/views/kit/ControlCard now, with the ported checkbox as its first child",
+		"checkboxCard is `CheckboxCard(h, { checkbox, tone }, children)` from @maple/views/kit/ControlCard now; `checkbox` is the kit `Checkbox`'s options (`id`, `inputId`, `isChecked`, `onToggle`)",
+	// Overlays
+	"ui/dialog.view":
+		"Dialog.view is the `Dialog` component now: `Dialog(h, { key, props: { id, kind, open }, onEmit: { RequestedOpen, RequestedClose }, view: (dialog) => ... })` from @maple/views/kit/Dialog, drawn with `DialogPortal(h, dialog)` from @maple/views/kit/DialogView; the page owns `open`",
+	"ui/dialog-view.view":
+		"DialogView.view is `DialogPortal(h, dialog, options)?.children(content)` from @maple/views/kit/DialogView, inside the `Dialog` component's view",
+	dialogPanel:
+		"dialogPanel is `DialogPanel(h, kind, id, { className, ... }).children(kids)` from @maple/views/kit/DialogView now",
+	"ui/popover.view":
+		"Popover.view is the `Popover` component now: `Popover(h, { key, props: { id, open, side, align }, onEmit, view: (popover) => PopoverWithTrigger(h, popover, trigger, PopoverPortal(h, popover)) })` from @maple/views/kit/Popover; the page owns `open`",
+	"ui/tooltip.view":
+		"Tooltip.view is the `Tooltip` component now: `Tooltip(h, { key, props: { id }, view: (tooltip) => [tooltip.trigger(h.button), TooltipPortal(h, tooltip)?.children(content)] })` from @maple/views/kit/Tooltip; it owns its open state",
+	"ui/hover-card.view":
+		"HoverCard.view is the `HoverCard` component now (@maple/views/kit/HoverCard): `HoverCard(h, { key, props, view })`; it owns its open state",
+	confirmDialog:
+		"confirmDialog is `ConfirmDialog(h, { id, open, onClose, ... })` from @maple/views/kit/ConfirmDialog now: a `Dialog` component the page opens with `open`, not a Dialog submodel",
+	formDialog:
+		"formDialog is `FormDialog(h, { id, open, onClose, ... })` from @maple/views/kit/FormDialog now: a `Dialog` component the page opens with `open`, not a Dialog submodel",
+	leftSheet:
+		"leftSheet is `LeftSheet(h, options).children(...)` from @maple/views/kit/Sheet now, inside a `Dialog` component's portal",
+	sidePanelSheet:
+		"sidePanelSheet is `SidePanelSheet(h, { id, open, onClose, ... })` from @maple/views/kit/Sheet now: a `Dialog` component the page opens with `open`",
+	// Menus
+	"ui/menu-view.view":
+		"MenuView.view is the `Menu` component now: `Menu(h, { key, props: { id }, onEmit, view: (menu) => MenuView(h, menu, { entries, toView }) })` from @maple/views/kit/Menu and kit/MenuView",
+	"ui/context-menu-view.view":
+		"ContextMenuView.view is the `ContextMenu` component now: `ContextMenu(h, { key, props: { id }, onEmit, view: (menu) => ContextMenuView(h, menu, options) })` from @maple/views/kit/ContextMenu and kit/ContextMenuView",
+	"ui/navigation-menu.view":
+		"NavigationMenu.view is the `NavigationMenu` component now: `NavigationMenu(h, { key, props: { id }, view: (nav) => NavigationMenuView(h, nav, options) })` from @maple/views/kit/NavigationMenu",
+	rowActionsMenu:
+		"rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel",
+	menuPopup:
+		"menuPopup is `MenuPopup(h, options, kids)` from @maple/views/kit/DropdownMenu now: `mount` is an Effect UI Mount and `onKeyDown` returns the message or `undefined`, not an `Option`",
+	menuCheckableItem:
+		"menuCheckableItem is `MenuCheckableItem(h, { id, isHighlighted, kind, isChecked }, kids)` from @maple/views/kit/DropdownMenu now: its `onHighlight` / `onSelect` are chained (or come from the `Menu`'s `item` part)",
+	menuSubTrigger:
+		"menuSubTrigger is `MenuSubTrigger(h, { id, isHighlighted, isSubmenuOpen }, kids)` from @maple/views/kit/DropdownMenu now: its `onHighlight` / `onSelect` are chained (or come from the `Menu`'s parts)",
+	navigationMenuLink:
+		"navigationMenuLink is `NavigationMenuLink(h, { href, className }, kids)` from @maple/views/kit/NavigationMenu now",
+	hiddenInput:
+		"hiddenInput from ui/choice is `HiddenInput(h, options)` (@maple/views/kit/Choice), its `onActivate` a message rather than an `Option`; from ui/combobox-view it is `ComboboxHiddenInput(h, combobox)` (@maple/views/kit/ComboboxView)",
+	inputAttributes:
+		"combobox inputAttributes is the `Combobox`'s `input` part now (`combobox.input(h.input, options)`, @maple/views/kit/Combobox); `comboboxInputAttributes(state, options)` gives the attributes alone",
+	menuLabel: "menuLabel is `MenuLabel(h, { id, className }, kids)` from @maple/views/kit/DropdownMenu now",
+	menuTriggerAttributes:
+		'menuTriggerAttributes is `.attrs(menuTriggerAttributes({ id, isOpen }))` from @maple/views/kit/DropdownMenu now, its `onToggle` chained as `.on("click", onToggle)`',
+	commandInput:
+		"commandInput is `CommandInput(h, palette, { placeholder, ariaLabel, hasDismissButton })` from @maple/views/kit/Command now: `palette` is an autocomplete `Combobox`'s parts over `commandValues(groups)`",
+	commandList:
+		"commandList is `CommandList(h, palette, groups, options)` from @maple/views/kit/Command now (a `Combobox`'s parts); chain `.onMount(MeasureCommandList())` for `viewportAttributes`",
+	commandItem:
+		"commandItem is `CommandItem` / `CommandLinkItem(h, { listboxId, index, isHighlighted, item })` from @maple/views/kit/Command now, its events chained (or the `Combobox`'s `option` part)",
+	commandHiddenInput:
+		"commandHiddenInput is `CommandHiddenInput(h, palette)` from @maple/views/kit/Command now, over a `Combobox`'s parts",
+	commandFooter:
+		"commandFooter is `CommandFooter(h, { className }, kids)` from @maple/views/kit/Command now",
+	// Select and combobox
+	"ui/select-view.view":
+		"SelectView.view is the `Select` component now: `Select(h, { key, props: { id, value, entries }, onEmit: { ChangedValue }, view: (select) => SelectView(h, select, options) })` from @maple/views/kit/Select",
+	"ui/combobox-view.view":
+		"ComboboxView.view is the `Combobox` component now: `Combobox(h, { key, props: { id, mode, items, selected }, onEmit, view: (combobox) => ComboboxView(h, combobox, inputs) })` from @maple/views/kit/Combobox and kit/ComboboxView",
+	"ui/combobox-view.chipsView":
+		"ComboboxView.chipsView is `ComboboxChipsView(h, combobox, inputs)` from @maple/views/kit/ComboboxView, inside a `Combobox` component (mode `multiple`)",
+	"ui/autocomplete.view":
+		"Autocomplete.view is `AutocompleteView(h, combobox, inputs)` from @maple/views/kit/Autocomplete, inside a `Combobox` component (mode `autocomplete`)",
+	autocompleteField:
+		"autocompleteField is `AutocompleteField(h, combobox, options)` from @maple/views/kit/Autocomplete now, over a `Combobox`'s parts",
+	comboboxPicker:
+		"comboboxPicker is `ComboboxPickerView(h, combobox, inputs)` from @maple/views/kit/ComboboxPicker now, inside a `Combobox` component",
+	listPopup:
+		"listPopup is `ComboboxListPopup(h, combobox, options)` from @maple/views/kit/ComboboxView now, over a `Combobox`'s parts",
+	inputField:
+		"inputField is `ComboboxInputField(h, combobox, inputs)` from @maple/views/kit/ComboboxView now, over a `Combobox`'s parts",
+	// Form controls
+	"ui/checkbox.view":
+		"Checkbox.view is `Checkbox(h, { id, inputId, isChecked, onToggle })` from @maple/views/kit/Checkbox now: the page keeps `isChecked`, no submodel",
+	"ui/switch.view":
+		"Switch.view is `Switch(h, { id, inputId, isChecked, onToggle })` from @maple/views/kit/Switch now: the page keeps `isChecked`, no submodel",
+	radio: "radio is `Radio(h, config, value, className?)` from @maple/views/kit/RadioGroup now; `config` is `{ value, items, onSelect, onMove }`, not the Foldkit submodel's",
+	"ui/toggle-group.view":
+		"ToggleGroup.view is `ToggleGroup(h, config)` from @maple/views/kit/ToggleGroup now: the page keeps the pressed values, no submodel",
+	otpField:
+		"otpField is `OtpField(h, config, kids)` from @maple/views/kit/OtpField now; its config holds the field's state (`applyOtpEdit`), not the Foldkit submodel",
+	otpFieldInput:
+		"otpFieldInput is `OtpFieldInput(h, config, index, className?)` from @maple/views/kit/OtpField now",
+	controlAttributes:
+		"field controlAttributes has no port: the Field state lives in the page's Model; draw `FieldInput(h, { ids, state })` and chain the control's handlers",
 } as const satisfies Readonly<Record<string, string>>
 
 /**

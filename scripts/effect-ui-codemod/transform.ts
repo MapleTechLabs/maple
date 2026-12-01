@@ -697,6 +697,10 @@ export const transform = (
 						: `, ${print(rest[2])}`
 				return withKids(`${port()}(${h}, ${printArgs([rest[0]])}${cls})`, rest[1], attrsArg(rest[3]))
 			}
+			case "pairKidsClass": {
+				const cls = rest[3] === undefined || isUndefined(rest[3]) ? "" : `, ${print(rest[3])}`
+				return withKids(`${port()}(${h}, ${printArgs([rest[0], rest[1]])}${cls})`, rest[2], [])
+			}
 			case "skeleton": {
 				const keys = ["className", "style", "as"]
 				const parts = rest
