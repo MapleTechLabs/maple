@@ -1,0 +1,20 @@
+import { describe, expect, test } from "vitest"
+import { classifyDiagnosis } from "./AlertFlowRunner"
+
+describe("classifyDiagnosis", () => {
+	const choices = ["upstream_provider", "our_code"]
+
+	test("reads the choice the headline names", () => {
+		expect(classifyDiagnosis(choices, "Our code: the pool is exhausted", null)).toBe("our_code")
+	})
+
+	test("falls back to the suspected cause when the headline names no choice", () => {
+		expect(classifyDiagnosis(choices, "Checkout is failing", "An upstream provider returns 502s")).toBe(
+			"upstream_provider",
+		)
+	})
+
+	test("is null when neither names a choice", () => {
+		expect(classifyDiagnosis(choices, "Checkout is failing", "Unclear")).toBeNull()
+	})
+})

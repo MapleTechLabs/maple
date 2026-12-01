@@ -157,9 +157,12 @@ export const classifyDiagnosis = (
 	suspectedCause: string | null,
 ): string | null => {
 	const norm = (text: string) => Str.replaceAll("_", " ")(Str.toLowerCase(text))
-	const named = (text: string | null) =>
-		text === null ? undefined : Arr.findFirst(choices, (choice) => Str.includes(norm(choice))(norm(text)))
-	return Option.getOrNull(named(headline) ?? named(suspectedCause) ?? Option.none())
+	const named = (text: string | null): Option.Option<string> =>
+		text === null
+			? Option.none()
+			: Arr.findFirst(choices, (choice) => Str.includes(norm(choice))(norm(text)))
+	// The headline first; the suspected cause when the headline names no choice.
+	return Option.getOrNull(Option.orElse(named(headline), () => named(suspectedCause)))
 }
 
 const signalKey = (ruleId: string, groupKey: string) => `${ruleId}\u0000${groupKey}`
