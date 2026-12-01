@@ -10,6 +10,9 @@ import {
 } from "@maple/query-engine/execution"
 import type { SqlQueryOptions } from "@maple/query-engine/profiles"
 
+const capabilityCompileUnsupported = () =>
+	Effect.die("answeringCompiledQuery does not run capability compiles")
+
 export interface CompiledQueryCall {
 	readonly tenant: ExecutionTenant
 	readonly sql: string
@@ -39,7 +42,7 @@ export const answeringCompiledQuery = (
 		options?: SqlQueryOptions,
 	): Effect.Effect<ReadonlyArray<T>> {
 		if (typeof compiled === "function") {
-			return Effect.die("answeringCompiledQuery does not run capability compiles")
+			return capabilityCompileUnsupported()
 		}
 		const query = compiledQueryOf(compiled)
 		return query.decodeRows(answer({ tenant, sql: query.sql, options })).pipe(Effect.orDie)

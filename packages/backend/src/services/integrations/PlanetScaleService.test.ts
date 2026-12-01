@@ -135,8 +135,9 @@ const stubApi = (fixtures: {
 		if (Option.isSome(deployRequestsMatch)) {
 			return json({
 				data:
-					fixtures.deployRequestsByDatabase?.[decodeURIComponent(nth(deployRequestsMatch.value, 1))] ??
-					[],
+					fixtures.deployRequestsByDatabase?.[
+						decodeURIComponent(nth(deployRequestsMatch.value, 1))
+					] ?? [],
 			})
 		}
 		if (Str.includes("/databases")(url)) {

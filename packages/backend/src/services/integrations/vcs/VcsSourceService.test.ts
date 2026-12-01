@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-fake"
+import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
 import { type GitCommitSha, OrgId } from "@maple/domain/http"
 import {
 	Cause,

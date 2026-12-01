@@ -13,15 +13,15 @@ describe("gcpSqlSettings", () => {
 	it("reads the size off the tier and PostgreSQL's default connection limit for it", () => {
 		const [name, settings] = nth(
 			gcpSqlSettings([
-			instance("orders-db", {
-				settings: {
-					tier: "db-custom-4-16384",
-					edition: "ENTERPRISE",
-					availabilityType: "REGIONAL",
-					dataDiskSizeGb: "100",
-					insightsConfig: { queryInsightsEnabled: true },
-				},
-			}),
+				instance("orders-db", {
+					settings: {
+						tier: "db-custom-4-16384",
+						edition: "ENTERPRISE",
+						availabilityType: "REGIONAL",
+						dataDiskSizeGb: "100",
+						insightsConfig: { queryInsightsEnabled: true },
+					},
+				}),
 			]),
 			0,
 		)
@@ -44,12 +44,12 @@ describe("gcpSqlSettings", () => {
 	it("takes the max_connections flag over the default", () => {
 		const [, settings] = nth(
 			gcpSqlSettings([
-			instance("orders-db", {
-				settings: {
-					tier: "db-custom-1-3840",
-					databaseFlags: [{ name: "max_connections", value: "250" }],
-				},
-			}),
+				instance("orders-db", {
+					settings: {
+						tier: "db-custom-1-3840",
+						databaseFlags: [{ name: "max_connections", value: "250" }],
+					},
+				}),
 			]),
 			0,
 		)

@@ -376,7 +376,9 @@ describe("connecting an existing GitHub installation", () => {
 				const error =
 					refusal === "install-state"
 						? findError(
-								yield* Effect.exit(service.completeConnect("42", selection.state, undefined, INITIATOR)),
+								yield* Effect.exit(
+									service.completeConnect("42", selection.state, undefined, INITIATOR),
+								),
 							)
 						: findError(
 								yield* Effect.exit(
@@ -1488,7 +1490,10 @@ describe("GithubConnectService", () => {
 				assert.strictEqual((yield* repoFor(repo, orgId, "7")).trackedBranch, "release")
 				const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 				assert.strictEqual(backfills.length, 1)
-				assert.strictEqual(nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "", "release")
+				assert.strictEqual(
+					nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+					"release",
+				)
 			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 		},
 	)

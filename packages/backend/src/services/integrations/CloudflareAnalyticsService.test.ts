@@ -1,5 +1,8 @@
 import { CloudflareFeatureSettingsRequest, IntegrationsValidationError } from "@maple/domain/http"
-import { answeringCompiledQuery, type CompiledQueryCall } from "@maple/backend/testing/compiled-query-stub"
+import {
+	answeringCompiledQuery,
+	type CompiledQueryCall,
+} from "@maple/backend/testing/compiled-query-test-support"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
@@ -60,9 +63,7 @@ import { CloudflareAnalyticsService, hasAnalyticsScopes } from "./CloudflareAnal
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import type { MetricGaugeRow, MetricSumRow } from "./cloudflare-analytics/mapping"
 import type { OtlpMetricsPayload } from "./cloudflare-analytics/otlp"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -505,7 +506,9 @@ const makeWarehouseStub = (
 		// row schema (the `CHNumber` coercion it derives from the SELECT) is exercised.
 		compiledQuery: answeringCompiledQuery(({ tenant, sql, options }) => {
 			queryStub?.calls.push({ sql, orgId: tenant.orgId, options })
-			return (options?.context === "cloudflareUsageStats" ? queryStub?.statsRows : queryStub?.rows) ?? []
+			return (
+				(options?.context === "cloudflareUsageStats" ? queryStub?.statsRows : queryStub?.rows) ?? []
+			)
 		}),
 	})
 

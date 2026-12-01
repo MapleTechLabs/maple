@@ -98,7 +98,12 @@ describe("mergeLandingPages order", () => {
 			page("https://acme.dev/c", 20, 400, 4),
 		]
 		const paths = (sort?: Parameters<typeof mergeLandingPages>[0]["sort"]) =>
-			Arr.map(mergeLandingPages({ pages, entries: [], conversions: null, ...(sort === undefined ? {} : { sort }) }), (row) => row.path)
+			Arr.map(
+				sort === undefined
+					? mergeLandingPages({ pages, entries: [], conversions: null })
+					: mergeLandingPages({ pages, entries: [], conversions: null, sort }),
+				(row) => row.path,
+			)
 		expect(paths()).toEqual(["/a", "/c", "/b"])
 		expect(paths({ sortBy: "impressions" })).toEqual(["/b", "/c", "/a"])
 		expect(paths({ sortBy: "position" })).toEqual(["/b", "/c", "/a"])
@@ -113,7 +118,12 @@ describe("mergeLandingPages order", () => {
 			page("https://acme.dev/d", 9, 40, 2),
 		]
 		const paths = (sort?: Parameters<typeof mergeLandingPages>[0]["sort"]) =>
-			Arr.map(mergeLandingPages({ pages, entries: [], conversions: null, ...(sort === undefined ? {} : { sort }) }), (row) => row.path)
+			Arr.map(
+				sort === undefined
+					? mergeLandingPages({ pages, entries: [], conversions: null })
+					: mergeLandingPages({ pages, entries: [], conversions: null, sort }),
+				(row) => row.path,
+			)
 		expect(paths()).toEqual(["/d", "/c", "/b", "/a"])
 		expect(paths({ sortBy: "impressions" })).toEqual(["/b", "/d", "/c", "/a"])
 	})

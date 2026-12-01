@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-fake"
+import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
 import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 import { randomUUID } from "node:crypto"
@@ -547,7 +547,10 @@ describe("GithubProvider.webhookToJobs", () => {
 			})
 			const job = nth(jobs, 0)
 			if (job.kind !== "push") return assert.fail("expected a push job")
-			assert.strictEqual(nth(job.commits, 0).authorAvatarUrl, "https://github.acme.com/octocat.png?size=64")
+			assert.strictEqual(
+				nth(job.commits, 0).authorAvatarUrl,
+				"https://github.acme.com/octocat.png?size=64",
+			)
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
@@ -2289,7 +2292,10 @@ describe("VcsSyncService orchestrator", () => {
 			ids: ["github"],
 			resolve: () => Effect.succeed(fakeProvider),
 		} satisfies VcsProviderRegistryApi)
-		const queue = recordingQueueLayer(opts.sent, opts.sentDelays === undefined ? {} : { sentDelays: opts.sentDelays })
+		const queue = recordingQueueLayer(
+			opts.sent,
+			opts.sentDelays === undefined ? {} : { sentDelays: opts.sentDelays },
+		)
 		const repoLive = testRepoLayer(testDb)
 		const forwarded = opts.forwardedPullRequests
 		const sink = Layer.succeed(PullRequestEventSink, {
@@ -3423,7 +3429,10 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 			const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 			assert.strictEqual(backfills.length, 1)
-			assert.strictEqual(nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "", "main")
+			assert.strictEqual(
+				nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+				"main",
+			)
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
 	})
 
@@ -3462,7 +3471,10 @@ describe("VcsSyncService orchestrator", () => {
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 			const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 			assert.strictEqual(backfills.length, 1)
-			assert.strictEqual(nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "", "main")
+			assert.strictEqual(
+				nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+				"main",
+			)
 		}).pipe(
 			Effect.provide(
 				orchestratorLayer(testDb, {
@@ -3496,7 +3508,10 @@ describe("VcsSyncService orchestrator", () => {
 			)
 			const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 			assert.strictEqual(backfills.length, 1)
-			assert.strictEqual(nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : undefined, "main")
+			assert.strictEqual(
+				nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : undefined,
+				"main",
+			)
 			// Forced ⇒ the payload is discarded (we re-walk instead), so SHA_A is not stored.
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))

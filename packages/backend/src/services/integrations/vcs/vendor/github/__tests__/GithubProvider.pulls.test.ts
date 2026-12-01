@@ -1073,7 +1073,9 @@ describe("GithubProvider reading why a CI job failed", () => {
 			const provider = yield* GithubProvider
 			const annotations = yield* provider.fetchWorkflowJobAnnotations(INSTALLATION, REPO, "555")
 			assert.isTrue(
-				Str.endsWith("/repos/octo/shop/check-runs/555/annotations?per_page=100&page=1")(nth(requests, 1)),
+				Str.endsWith("/repos/octo/shop/check-runs/555/annotations?per_page=100&page=1")(
+					nth(requests, 1),
+				),
 			)
 			assert.deepStrictEqual(annotations, [
 				{

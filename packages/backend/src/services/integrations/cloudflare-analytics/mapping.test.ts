@@ -668,10 +668,7 @@ describe("query documents", () => {
 	})
 
 	it("top-traffic filter variables skip empty arrays and blank strings", () => {
-		assert.deepStrictEqual(
-			topTrafficFilterVariables({ contains: "", hosts: [] }),
-			{},
-		)
+		assert.deepStrictEqual(topTrafficFilterVariables({ contains: "", hosts: [] }), {})
 	})
 
 	it("settings query includes zones only when requested", () => {

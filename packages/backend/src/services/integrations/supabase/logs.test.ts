@@ -32,8 +32,10 @@ const otlp = (raw: ReadonlyArray<unknown>) => logsToOtlp(resource, decodeLogRows
 
 const attributeMap = (attributes: ReadonlyArray<{ key: string; value: { stringValue: string } }>) =>
 	Rec.fromEntries(Arr.map(attributes, (attribute) => [attribute.key, attribute.value.stringValue]))
-const attributeOf = (attributes: ReadonlyArray<{ key: string; value: { stringValue: string } }>, key: string) =>
-	Option.getOrThrow(Arr.findFirst(attributes, (attribute) => attribute.key === key)).value.stringValue
+const attributeOf = (
+	attributes: ReadonlyArray<{ key: string; value: { stringValue: string } }>,
+	key: string,
+) => Option.getOrThrow(Arr.findFirst(attributes, (attribute) => attribute.key === key)).value.stringValue
 const logRecordsOf = (payload: ReturnType<typeof otlp>) =>
 	nth(nth(payload.resourceLogs, 0).scopeLogs, 0).logRecords
 

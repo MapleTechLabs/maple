@@ -736,7 +736,10 @@ describe("SupabaseConnectionService log drains", () => {
 			const service = yield* SupabaseConnectionService
 			const connected = yield* connect(fake)
 			assert.deepStrictEqual(
-				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [drain.managedByMaple, drain.toMaple]),
+				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [
+					drain.managedByMaple,
+					drain.toMaple,
+				]),
 				[[false, false]],
 			)
 			yield* service.updateProject(

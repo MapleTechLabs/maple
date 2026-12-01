@@ -557,7 +557,11 @@ describe("GcpMetricsService", () => {
 
 				// The assertion is an RS256 JWT from Maple's account, valid for ten minutes.
 				assert.lengthOf(calls.oauth, 1)
-				const [header, claims, signature] = Str.split(".")(nth(calls.oauth, 0)) as [string, string, string]
+				const [header, claims, signature] = Str.split(".")(nth(calls.oauth, 0)) as [
+					string,
+					string,
+					string,
+				]
 				assert.deepStrictEqual(decodeJwtPart(header), { alg: "RS256", typ: "JWT", kid: "key-1" })
 				assert.deepStrictEqual(decodeJwtPart(claims), {
 					iss: MAPLE_ACCOUNT,

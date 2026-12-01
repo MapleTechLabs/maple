@@ -243,7 +243,12 @@ const spansOf = (call: IngestCall) =>
 /** A job's spans in the order the sink writes them: the job, its wait for a runner, then its two steps. */
 const jobSpans = (call: IngestCall) => {
 	const spans = spansOf(call)
-	return { jobSpan: nth(spans, 0), queueSpan: nth(spans, 1), installStep: nth(spans, 2), testStep: nth(spans, 3) }
+	return {
+		jobSpan: nth(spans, 0),
+		queueSpan: nth(spans, 1),
+		installStep: nth(spans, 2),
+		testStep: nth(spans, 3),
+	}
 }
 const attr = (attributes: OtlpRequest["resourceSpans"][number]["resource"]["attributes"], key: string) => {
 	const value = Option.getOrUndefined(
@@ -331,7 +336,9 @@ describe("CiTraceService", () => {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowRun(orgId, run)
 			assert.lengthOf(calls, 1)
-			assert.isUndefined(attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "maple_source_id"))
+			assert.isUndefined(
+				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "maple_source_id"),
+			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -454,7 +461,10 @@ describe("CiTraceService", () => {
 					startLine: 4,
 				},
 			])
-			assert.strictEqual(nth(spansOf(nth(calls, 0)), 0).status.message, "src/a.test.ts:4: expected 2 to be 3")
+			assert.strictEqual(
+				nth(spansOf(nth(calls, 0)), 0).status.message,
+				"src/a.test.ts:4: expected 2 to be 3",
+			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -560,7 +570,10 @@ describe("CiTraceService", () => {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowRun(orgId, run)
 			yield* sink.onWorkflowRun(orgId, { ...run, runAttempt: 2 })
-			assert.notStrictEqual(nth(spansOf(nth(calls, 0)), 0).traceId, nth(spansOf(nth(calls, 1)), 0).traceId)
+			assert.notStrictEqual(
+				nth(spansOf(nth(calls, 0)), 0).traceId,
+				nth(spansOf(nth(calls, 1)), 0).traceId,
+			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -651,7 +664,10 @@ describe("CiTraceService", () => {
 			assert.notStrictEqual(
 				rotated.publicKey,
 				Option.getOrUndefined(
-					Option.map(Option.fromNullishOr(nth(calls, 0).authorization), Str.slice("Bearer ".length)),
+					Option.map(
+						Option.fromNullishOr(nth(calls, 0).authorization),
+						Str.slice("Bearer ".length),
+					),
 				),
 			)
 		})
@@ -830,7 +846,10 @@ describe("CiTraceService", () => {
 
 			const records = recordsOf(logCalls)
 			assert.lengthOf(records, kept + 1)
-			assert.match(nth(records, -1).body.stringValue, /^Log truncated: .*actions\/runs\/9001\/job\/555$/)
+			assert.match(
+				nth(records, -1).body.stringValue,
+				/^Log truncated: .*actions\/runs\/9001\/job\/555$/,
+			)
 			assert.strictEqual(nth(records, -1).severityText, "WARN")
 			assert.isTrue(Arr.every(logCalls, (call) => recordsOf([call]).length <= 1000))
 			// Reading stops within a chunk of the cap, not at the end of an endless log.
