@@ -6,6 +6,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
+import { AlertRuleUpsertRequest } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertFlowGraph } from "@maple/domain/http/v2"
 import {
 	BacktestAlertFlowOutput,
@@ -326,6 +327,46 @@ describe("alert flow MCP tools, driven like an agent", () => {
 				call("upsert_alert_flow", { from_rule_id: rule.id, flow_id: upgraded.flow.id }),
 			)
 			assert.strictEqual(both._tag, "@maple/mcp/errors/McpInvalidInputError")
+		}).pipe(Effect.provide(layerFor(testDb, { rows: [] })))
+	})
+
+	it.effect("refuses to convert a two-tier rule, pointing at a severity branch", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertRuleUpsertRequest({
+					name: "Checkout error rate, tiered",
+					enabled: true,
+					serviceNames: ["checkout"],
+					signalType: "error_rate",
+					comparator: "gt",
+					windowMinutes: 5,
+					thresholds: [
+						{
+							severity: "warning",
+							value: 5,
+							upper: null,
+							recoveryValue: null,
+							destinationIds: [destination.id],
+						},
+						{
+							severity: "critical",
+							value: 15,
+							upper: null,
+							recoveryValue: null,
+							destinationIds: [destination.id],
+						},
+					],
+				}),
+			)
+			const refused = yield* Effect.flip(call("upsert_alert_flow", { from_rule_id: rule.id }))
+			assert.strictEqual(refused._tag, "@maple/mcp/errors/McpInvalidInputError")
+			assert.include(refused.message, "branch on trigger.severity")
 		}).pipe(Effect.provide(layerFor(testDb, { rows: [] })))
 	})
 })

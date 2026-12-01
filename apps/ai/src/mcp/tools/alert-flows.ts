@@ -254,6 +254,13 @@ const ruleAsFlow = Effect.fn("McpTool.upsertAlertFlow.fromRule")(function* (raw:
 			message: `No alert rule ${raw} in this organization; list_alert_rules shows the ids.`,
 			parameter: "from_rule_id",
 		})
+	// Two tiers route each severity to its own people, and a rule re-pages when a breach escalates
+	// mid-episode; one flow graph cannot copy that silently, so the agent builds the branch itself.
+	if (rule.value.thresholds.length > 1)
+		return yield* new McpInvalidInputError({
+			message: `Rule ${raw} has warning and critical tiers, which notify different people; from_rule_id only converts single-tier rules. Build the graph yourself: signal -> branch on trigger.severity (path "critical" when it is "critical", otherwise the warning path), each path to that tier's notify/page nodes. Note a flow run keeps the severity it opened at.`,
+			parameter: "from_rule_id",
+		})
 	const graph = graphFromRule(rule.value)
 	if (Option.isNone(graph))
 		return yield* new McpInvalidInputError({
