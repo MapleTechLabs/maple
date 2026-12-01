@@ -106,6 +106,24 @@ export const KIT = {
 	"ui/person-avatar": { personTrigger: entry("personTrigger", `${VIEWS}TooltipTrigger`, "trigger") },
 	"ui/typography": { typography: entry("Typography", `${VIEWS}Typography`, "optsChain") },
 	"ui/copy-button": { copyIndicator: entry("CopyIndicator", `${VIEWS}CopyButton`, "same") },
+	"ui/mini-bars": { miniBars: entry("MiniBars", `${VIEWS}MiniBars`, "same") },
+	"ui/tone-bars": { toneBars: entry("ToneBars", `${VIEWS}ToneBars`, "same") },
+	"ui/delta": { delta: entry("Delta", `${VIEWS}Delta`, "same") },
+	"ui/stat-figure": { statFigure: entry("StatFigure", `${VIEWS}StatFigure`, "same") },
+	"ui/metric-type": { metricTypeBadge: entry("MetricTypeBadge", `${VIEWS}MetricType`, "same") },
+	"ui/marker": {
+		marker: entry("Marker", `${VIEWS}Marker`, "optsChain"),
+		markerIcon: entry("MarkerIcon", `${VIEWS}Marker`, "kidsClass"),
+		markerContent: entry("MarkerContent", `${VIEWS}Marker`, "kidsClass"),
+	},
+	"ui/swatch": { swatch: entry("Swatch", `${VIEWS}Swatch`, "same") },
+	"ui/qr-code": { qrCode: entry("QrCode", `${VIEWS}QrCode`, "same") },
+	"ui/drag-grip": { dragGrip: entry("DragGrip", `${VIEWS}DragGrip`, "same") },
+	"ui/contribution-calendar": {
+		contributionCalendar: entry("ContributionCalendar", `${VIEWS}ContributionCalendar`, "same"),
+	},
+	"ui/shift-timeline": { shiftTimeline: entry("ShiftTimeline", `${VIEWS}ShiftTimeline`, "same") },
+	"ui/color-picker": { colorPicker: entry("ColorPicker", `${VIEWS}ColorPicker`, "same") },
 	"page/kit/dashboard-page": {
 		dashboardPage: entry("DashboardPage", `${WEB}DashboardPage`, "optsKidsArg"),
 	},
@@ -130,6 +148,10 @@ export const COMPONENT_PORTS = {
 		"CopyButton.view is the `CopyButton` component now: `CopyButton(h, { props: { value, label, ... }, onEmit: { Copied, FailedCopy } })` from @maple/views/kit/CopyButton; its model leaves the page",
 	copyButton:
 		"copyButton is the `CopyButton` component now: `CopyButton(h, { props, onEmit })` (@maple/views/kit/CopyButton)",
+	"ui/calendar-view.view":
+		"calendar-view's view is the `Calendar` component now: `Calendar(h, { props: { today, selected, initialMonth }, onEmit: { Picked } })` from @maple/views/kit/Calendar; the page keeps the selected day, the month and focus leave its model",
+	"ui/resizable.view":
+		"Resizable.view is `Resizable(h, { model, onMessage, withHandle, className }, panels)` from @maple/views/kit/Resizable: the page keeps `Model` and folds each `Message` with `update`; panels are children, not `toPanels`",
 } as const satisfies Readonly<Record<string, string>>
 
 /**

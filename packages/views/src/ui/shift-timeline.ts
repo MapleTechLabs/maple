@@ -123,7 +123,7 @@ export const timelineDays = (fromMs: number, toMs: number, timeZone: string): Re
 	})
 }
 
-const BAR_TONE = {
+export const BAR_TONE = {
 	neutral: "bg-surface-strong border-border text-foreground",
 	primary: toneBoxClass("primary"),
 	// An override is the one bar that must stand out, even 8px wide on a dark surface: a stronger
@@ -134,12 +134,12 @@ const BAR_TONE = {
 } as const satisfies Record<TimelineBarTone, string>
 
 /** The narrowest a bar draws, so a short shift stays visible and clickable. */
-const MIN_BAR_PX = 8
+export const MIN_BAR_PX = 8
 
-const FOCUS_CLASS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+export const FOCUS_CLASS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
 // A container, so the label can leave when the bar is too narrow to hold it.
-const BAR_CLASS = "@container absolute inset-y-1 overflow-hidden rounded-sm border text-left"
+export const BAR_CLASS = "@container absolute inset-y-1 overflow-hidden rounded-sm border text-left"
 
 /** How far a bar may grow to reach its floor: up to the next bar's start in the lane, or the range's end. */
 export const barRoomPct = <M>(
@@ -238,7 +238,7 @@ const barView = <M>(
 	})
 
 // Sized by the timeline's own width, so it stays narrow in a side panel on a wide screen.
-const LABEL_COLUMN = "sticky left-0 z-10 w-32 shrink-0 border-r bg-background px-3 @2xl:w-40"
+export const LABEL_COLUMN = "sticky left-0 z-10 w-32 shrink-0 border-r bg-background px-3 @2xl:w-40"
 
 /**
  * The timeline: a header of days, then one row per lane (label column, bars track), ruled by day,

@@ -83,7 +83,7 @@ const showMonth = (model: Model, date: CalendarDate): Model => ({
 })
 
 /** react-day-picker's `getNextFocus` for one key (no disabled days, no min/max). */
-const moveFocus = (date: CalendarDate, key: DayKey, isShift: boolean): CalendarDate => {
+export const moveFocus = (date: CalendarDate, key: DayKey, isShift: boolean): CalendarDate => {
 	switch (key) {
 		case "ArrowLeft":
 			return Calendar.addDays(date, -1)
@@ -117,7 +117,7 @@ export const gridWeeks = (model: Model): ReadonlyArray<ReadonlyArray<CalendarDat
 	)
 }
 
-const isInGrid = (model: Model, date: CalendarDate): boolean =>
+export const isInGrid = (model: Model, date: CalendarDate): boolean =>
 	Arr.some(gridWeeks(model), (week) => Arr.some(week, (day) => Calendar.isEqual(day, date)))
 
 /** react-day-picker's focus target: the focused day, else the selected one, else today, else the 1st. */
