@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit, Layer, Schema, String as Str } from "effect"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import {
@@ -11,23 +11,39 @@ import {
 	DevicesResponse,
 	DeviceSource,
 	DeviceVulnerabilityFinding,
+	AlertRecipientSelectionError,
 	IntegrationsPersistenceError,
 	RoleName,
 	type SecurityFindingsListRequest,
 	type TenantContext,
 } from "@maple/domain/http"
-import { AwsAccountId, AwsConnectionId, AwsRegion, OrgId, UserId } from "@maple/primitives"
+import {
+	AlertDestinationId,
+	AwsAccountId,
+	AwsConnectionId,
+	AwsRegion,
+	OrgId,
+	UserId,
+} from "@maple/primitives"
+import { TestClock } from "effect/testing"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudSecurityStore } from "../cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "../dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "../device-security/DeviceSecurityService"
+import { ErrorActorsService } from "../errors/ErrorActorsService"
 import { OrganizationFeatureFlagsService } from "../org/OrganizationFeatureFlagsService"
+import { OrgMembersService } from "../org/OrgMembersService"
 import { SecurityAuditStore } from "../security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "../warehouse/WarehouseQueryService"
 import { RuntimeAdvisoryCatalog } from "./RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "./RuntimeReleaseCatalog"
 import { SecurityFindingsService } from "./SecurityFindingsService"
+import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
 
 const orgId = Schema.decodeSync(OrgId)("org_findings")
 const tenant: TenantContext = {
@@ -142,6 +158,9 @@ const devices = (failing: number) =>
 		moreVulnerabilities: 0,
 	})
 
+const teammate = Schema.decodeSync(UserId)("user_2")
+const MEMBERS: ReadonlySet<string> = new Set([tenant.userId, teammate])
+
 interface World {
 	readonly flags?: OrganizationFeatureFlags
 	readonly cloud?: ReadonlyArray<CloudSecurityFindingRow>
@@ -189,6 +208,29 @@ const serviceOf = (world: World) =>
 				}),
 				Layer.mock(DeviceSecurityService)({
 					devices: () => Effect.succeed(devices(world.failingDevices ?? 6)),
+				}),
+				Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
+					Layer.provide(createTestDb(trackedDbs).layer),
+				),
+				Layer.mock(OrgMembersService)({
+					resolveMembers: (_orgId, userIds) => {
+						const unknownUserIds = Arr.filter(userIds, (id) => !MEMBERS.has(id))
+						return Arr.isReadonlyArrayNonEmpty(unknownUserIds)
+							? Effect.fail(
+									new AlertRecipientSelectionError({
+										message: "not members",
+										unknownUserIds,
+									}),
+								)
+							: Effect.succeed(
+									Arr.map(userIds, (userId) => ({
+										userId,
+										email: `${userId}@acme.test`,
+										name: null,
+										imageUrl: null,
+									})),
+								)
+					},
 				}),
 			),
 		),
@@ -335,5 +377,113 @@ describe("SecurityFindingsService.list", () => {
 				["unavailable", "findings"],
 			)
 		}),
+	)
+})
+
+const DAY = 24 * 60 * 60 * 1000
+const CVE_KEY = "cve:fleet:fleet-1:CVE-2024-1111"
+const cloudKey = `${connectionId}:us-east-1:guardduty:f-1`
+
+/** One service and database for a whole test, so writes show up in later reads. */
+const withService = <A, E>(world: World, body: Effect.Effect<A, E, SecurityFindingsService>) =>
+	body.pipe(Effect.provide(serviceOf(world)))
+
+describe("SecurityFindingsService triage", () => {
+	it.effect("assigns owners, filters by mine and unassigned, and refuses a non-member", () =>
+		withService(
+			{ cloud: [cloudRow()] },
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const saved = yield* service.setTracking(tenant, {
+					source: "devices",
+					findingKey: CVE_KEY,
+					owner: tenant.userId,
+				})
+				assert.strictEqual(saved.owner?.userId, tenant.userId)
+				yield* service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, owner: teammate })
+
+				const mine = yield* service.list(tenant, { ...STORED, owner: "mine" })
+				assert.deepStrictEqual(
+					Arr.map(mine.findings, (row) => row.findingKey),
+					[CVE_KEY],
+				)
+				const theirs = yield* service.list(tenant, { ...STORED, owner: teammate })
+				assert.deepStrictEqual(
+					Arr.map(theirs.findings, (row) => row.findingKey),
+					[cloudKey],
+				)
+				const unassigned = yield* service.list(tenant, { ...STORED, owner: "unassigned" })
+				assert.strictEqual(unassigned.total, 2)
+				assert.isTrue(Arr.every(unassigned.findings, (row) => row.owner === null))
+
+				const stranger = Schema.decodeSync(UserId)("user_outside")
+				const exit = yield* Effect.exit(
+					service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, owner: stranger }),
+				)
+				assert.include(JSON.stringify(exit), "SecurityFindingOwnerInvalidError")
+			}),
+		),
+	)
+
+	it.effect(
+		"dates findings from first seen and the policy, lets a hand-set date win, and filters overdue",
+		() =>
+			withService(
+				{ cloud: [cloudRow()] },
+				Effect.gen(function* () {
+					const service = yield* SecurityFindingsService
+					yield* TestClock.setTime(10 * DAY)
+					const read = yield* service.list(tenant, STORED)
+					const byKey = new Map(Arr.map(read.findings, (row) => [row.findingKey, row] as const))
+					assert.deepStrictEqual(byKey.get(CVE_KEY)?.due, { at: 4_000 + 7 * DAY, source: "policy" })
+					assert.isTrue(byKey.get(CVE_KEY)?.overdue)
+					assert.deepStrictEqual(byKey.get(cloudKey)?.due, {
+						at: 1_000 + 30 * DAY,
+						source: "policy",
+					})
+					assert.isFalse(byKey.get(cloudKey)?.overdue)
+
+					yield* service.setTracking(tenant, {
+						source: "cloud",
+						findingKey: cloudKey,
+						dueAt: 5 * DAY,
+					})
+					const overdue = yield* service.list(tenant, { ...STORED, overdue: true })
+					assert.deepStrictEqual(
+						Arr.map(overdue.findings, (row) => [row.findingKey, row.due?.source]),
+						[
+							[CVE_KEY, "policy"],
+							[cloudKey, "manual"],
+						],
+					)
+
+					yield* service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, dueAt: null })
+					yield* service.updatePolicy(tenant, {
+						dueDays: { critical: 30, high: 30, medium: 90, low: 180 },
+						overdueDestinationIds: [],
+					})
+					const relaxed = yield* service.list(tenant, { ...STORED, overdue: true })
+					assert.strictEqual(relaxed.total, 0)
+				}),
+			),
+	)
+
+	it.effect("refuses a policy naming another org's destination", () =>
+		withService(
+			{},
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const exit = yield* Effect.exit(
+					service.updatePolicy(tenant, {
+						dueDays: { critical: 7, high: 30, medium: 90, low: 180 },
+						overdueDestinationIds: [
+							Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000001"),
+						],
+					}),
+				)
+				assert.include(JSON.stringify(exit), "SecurityFindingPolicyInvalidError")
+				assert.deepStrictEqual((yield* service.policy(tenant)).overdueDestinationIds, [])
+			}),
+		),
 	)
 })
