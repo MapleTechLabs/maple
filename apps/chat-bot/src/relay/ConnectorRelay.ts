@@ -154,10 +154,10 @@ const logStorageFailure = (error: ConnectorRelayStorageError) =>
 		Effect.annotateLogs({ "error.type": error._tag, "maple.chat.storage_operation": error.operation }),
 	)
 
-/** The heavy half's promise, as an Effect that fails typed rather than as a defect. */
-const runtimeCall = <A>(operation: string, call: () => Promise<A>) =>
+/** The heavy half's import, as an Effect that fails typed rather than as a defect. */
+const loadHeavyHalf = (operation: string, load: () => Promise<ConnectorRelayRuntime>) =>
 	Effect.tryPromise({
-		try: call,
+		try: load,
 		catch: (cause) =>
 			new ConnectorRelayRunFailed({ operation, message: `The relayed ${operation} failed`, cause }),
 	})
@@ -385,19 +385,19 @@ export class ConnectorRelay {
 				if (recorded === key) recorded = undefined
 				this.relaying.delete(key)
 			})
-		return runtimeCall("event", async () => {
-			const { runInboundEvent } = await this.runtime()
-			await runInboundEvent(
-				{
-					env: this.env,
-					chatSessions: this.chatSessions,
-					...this.relayPorts(event),
-					recordTurn,
-					handOffTurn,
-				},
-				event,
-			)
-		}).pipe(
+		return loadHeavyHalf("event", this.runtime).pipe(
+			Effect.flatMap(({ runInboundEvent }) =>
+				runInboundEvent(
+					{
+						env: this.env,
+						chatSessions: this.chatSessions,
+						...this.relayPorts(event),
+						recordTurn,
+						handOffTurn,
+					},
+					event,
+				),
+			),
 			// Summarized, never rendered: the cause can carry the conversation.
 			Effect.catchCause((cause) =>
 				Effect.logError("Chat relay event failed").pipe(
@@ -414,17 +414,17 @@ export class ConnectorRelay {
 
 	/** Kept only while the session is still running the turn; cleared however else it ends. */
 	private settle(key: string, checkpoint: unknown): Effect.Effect<void, ConnectorRelayStorageError> {
-		return runtimeCall("settle", async () => {
-			const { settleInboundTurn } = await this.runtime()
-			return settleInboundTurn(
-				{
-					env: this.env,
-					chatSessions: this.chatSessions,
-					recordTurn: (next) => this.recordTurn(next),
-				},
-				checkpoint,
-			)
-		}).pipe(
+		return loadHeavyHalf("settle", this.runtime).pipe(
+			Effect.flatMap(({ settleInboundTurn }) =>
+				settleInboundTurn(
+					{
+						env: this.env,
+						chatSessions: this.chatSessions,
+						recordTurn: (next) => this.recordTurn(next),
+					},
+					checkpoint,
+				),
+			),
 			// A settle that failed is cleared like a finished one, as it always was.
 			Effect.catchCause((cause) =>
 				Effect.logError("Chat relay settle failed").pipe(

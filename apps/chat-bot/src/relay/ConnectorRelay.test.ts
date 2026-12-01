@@ -36,12 +36,14 @@ const heavy = (stand?: {
 		const actual = await import("./run.ts")
 		return {
 			runInboundEvent: (host, inbound) =>
-				stand?.event === undefined ? actual.runInboundEvent(host, inbound) : stand.event(host),
+				stand?.event === undefined
+					? actual.runInboundEvent(host, inbound)
+					: Effect.promise(() => stand.event?.(host) ?? Promise.resolve()),
 			settleInboundTurn: (host, stored) => {
 				settled.push(stored)
 				return stand?.settle === undefined
 					? actual.settleInboundTurn(host, stored)
-					: Promise.resolve(stand.settle)
+					: Effect.succeed(stand.settle)
 			},
 		}
 	}
