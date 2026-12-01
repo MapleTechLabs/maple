@@ -54,6 +54,7 @@ import {
 	TRACE_LOG_LIMIT,
 } from "../log-sheet/panels"
 import type { TraceSpans } from "../log-source"
+import { COPYABLE_CLASS } from "../classes"
 
 /** Where the app sends a log's trace link (at its span when it can). */
 export type TraceHref = (traceId: TraceId, spanId: SpanId | undefined, timestamp: string) => string
@@ -140,7 +141,7 @@ const Copyable = <M>(
 	return Pressable(h, {
 		label: "Copy value",
 		className: cn(
-			"-mx-0.5 cursor-pointer rounded-sm px-0.5 text-left",
+			COPYABLE_CLASS,
 			status === "idle" && "hover:bg-surface-sunken active:bg-surface-sunken",
 			status === "copied" && "bg-severity-info-a3",
 			status === "error" && "bg-severity-error-a3",

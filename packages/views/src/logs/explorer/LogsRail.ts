@@ -54,6 +54,7 @@ import {
 	withoutMatchMode,
 } from "./query"
 import { parseLogSearch } from "./search-query"
+import { SEARCH_HELP_NOTE_CLASS } from "../classes"
 
 export const LogsRailProps = Schema.Struct({
 	...ExplorerInput.fields,
@@ -188,7 +189,7 @@ const SearchHelpContent = (h: H) => [
 		"What you can search",
 	),
 	h.p
-		.class("mt-1 text-2xs text-muted-foreground leading-relaxed")
+		.class(SEARCH_HELP_NOTE_CLASS)
 		.children("One box. It reads the shape of what you type and picks the lookup."),
 	h.dl.class("mt-3 space-y-2.5").children(Arr.map(LOOKUPS, (lookup) => LookupRow(h, lookup))),
 	h.div

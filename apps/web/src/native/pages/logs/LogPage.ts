@@ -27,6 +27,7 @@ import { DashboardPage } from "../../kit/DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "../../kit/DetailHeader"
 import { GetLog, LogTag } from "../../queries/logs"
 import { copiedToast } from "./toasts"
+import { LOG_PAGE_GRID_CLASS } from "@maple/views/logs/classes"
 
 export const LogPageProps = nativePageProps({ logId: Schema.String })
 export type LogPageProps = typeof LogPageProps.Type
@@ -83,7 +84,7 @@ export const breadcrumbsOf = (key: LogKey | null, log: LogResult): ReadonlyArray
 const Loading = (h: H) => [
 	SkeletonBlock(h, { height: "24" }),
 	h.div
-		.class("grid gap-3 lg:grid-cols-[1fr_minmax(360px,440px)]")
+		.class(LOG_PAGE_GRID_CLASS)
 		.children(
 			Skeleton(h, { className: "h-64 w-full rounded-md" }),
 			Skeleton(h, { className: "h-64 w-full rounded-md" }),

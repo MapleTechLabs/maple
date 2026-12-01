@@ -47,6 +47,7 @@ import {
 	TraceTimeline,
 	tooltipContent,
 } from "./LogSheetView"
+import { LOG_PAGE_GRID_CLASS, SHEET_TAB_PANEL_CLASS } from "../classes"
 
 const TraceHrefSchema = Schema.declare((input: unknown): input is TraceHref => typeof input === "function")
 
@@ -383,7 +384,7 @@ const SheetTabs = (
 		labels: Arr.map(values, (value) => TAB_LABELS.get(value) ?? value),
 		className: vstackClass({ grow: true, className: "min-h-0" }),
 		listClassName: "shrink-0 px-4",
-		panelClassName: "flex-1 min-h-0 mt-0",
+		panelClassName: SHEET_TAB_PANEL_CLASS,
 		tabContent: (value, label) => [
 			Icon(h, TAB_ICONS.get(value) ?? "CircleInfoIcon", { size: 14 }),
 			` ${label}`,
@@ -438,7 +439,7 @@ export const LogSheetBody = (
 					]),
 				),
 				h.div
-					.class("grid gap-3 lg:grid-cols-[1fr_minmax(360px,440px)]")
+					.class(LOG_PAGE_GRID_CLASS)
 					.children(
 						Panel(h).children(
 							PanelHeader(h, { title: "Attributes" }),
