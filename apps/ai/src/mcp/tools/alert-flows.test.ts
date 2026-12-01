@@ -16,6 +16,10 @@ import {
 	ValidateAlertFlowOutput,
 } from "@maple/domain/mcp-outputs"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertFlowRuns, AlertFlowRunSteps } from "@maple/db/tables"
+import { AlertFlowId, AlertFlowRunId } from "@maple/primitives"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import {
@@ -35,6 +39,7 @@ import type { McpToolRequirements } from "./runtime-services"
 import { ignoreFamily, type McpToolError, type McpToolRegistrar } from "./types"
 import {
 	registerBacktestAlertFlowTool,
+	registerGetAlertFlowRunTool,
 	registerGetAlertFlowTool,
 	registerListAlertFlowRunsTool,
 	registerListAlertFlowsTool,
@@ -82,6 +87,7 @@ const tools = (): ReadonlyMap<string, Invoke> => {
 		registerBacktestAlertFlowTool,
 		registerUpsertAlertFlowTool,
 		registerListAlertFlowRunsTool,
+		registerGetAlertFlowRunTool,
 	])
 		register(registrar)
 	return byName
@@ -327,6 +333,62 @@ describe("alert flow MCP tools, driven like an agent", () => {
 				call("upsert_alert_flow", { from_rule_id: rule.id, flow_id: upgraded.flow.id }),
 			)
 			assert.strictEqual(both._tag, "@maple/mcp/errors/McpInvalidInputError")
+
+			// A run of it, read back the way an agent asks why it went where it did.
+			const database = yield* Database
+			const runId = Schema.decodeSync(AlertFlowRunId)("0199b000-0000-7000-8000-000000000009")
+			yield* database.execute((db) =>
+				Effect.andThen(
+					db.run(
+						PG.insertInto(AlertFlowRuns).values({
+							id: runId,
+							orgId,
+							flowId: Schema.decodeSync(AlertFlowId)(upgraded.flow.id),
+							version: 1,
+							mode: "live",
+							groupKey: "__total__",
+							triggerRuleId: rule.id,
+							triggerNodeId: "signal",
+							status: "completed",
+							tokensJson: { tokens: [], visited: ["signal", "notify"] },
+							contextJson: {
+								trigger: {
+									signalNodeId: "signal",
+									value: 12.5,
+									severity: "critical",
+									groupKey: "__total__",
+									labels: {},
+								},
+							},
+							incidentId: null,
+							investigationId: null,
+							nextWakeAt: null,
+							claimedAt: null,
+							attempt: 1,
+							acted: true,
+							startedAt: 0,
+							endedAt: 60_000,
+							updatedAt: 60_000,
+						}),
+					),
+					db.run(
+						PG.insertInto(AlertFlowRunSteps).values({
+							orgId,
+							runId,
+							nodeId: "notify",
+							port: "out",
+							outcome: "sent",
+							detail: "notify: 1 queued",
+							outputJson: null,
+							startedAt: 0,
+							endedAt: 60_000,
+						}),
+					),
+				),
+			)
+			const read = yield* call("get_alert_flow_run", { run_id: runId })
+			assert.include(read.text, "notify: 1 queued")
+			assert.include(read.text, '"value": 12.5')
 		}).pipe(Effect.provide(layerFor(testDb, { rows: [] })))
 	})
 
