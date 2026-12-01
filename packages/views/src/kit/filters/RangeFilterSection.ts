@@ -179,6 +179,15 @@ const Trigger = <M>(h: Html.H<M>, config: RangeFilterSectionConfig<M>, isOpen: b
 								class: "rounded-xs hover:text-muted-foreground active:text-muted-foreground",
 							})
 							.on("click", config.onApply(undefined, undefined))
+							// A `role="button"` answers Enter and Space as a native button does.
+							.on(
+								"keydown",
+								({ key }) =>
+									key === "Enter" || key === " "
+										? config.onApply(undefined, undefined)
+										: undefined,
+								{ preventDefault: true },
+							)
 							.children(Icon(h, "XmarkIcon", { className: "size-3" })),
 					),
 				SectionChevron(h, isOpen),

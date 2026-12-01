@@ -626,10 +626,29 @@ export const transform = (
 				return { port: port(), text: split.text, steps: split.steps }
 			}
 			const key = click.key ?? "onClick"
-			const split = splitOptions(node, [key, "clickOptions"])
+			// Options held in a variable cannot be split: their click would be lost silently.
+			if (node !== undefined && node.type !== "ObjectExpression" && !isUndefined(node))
+				return {
+					port: port(),
+					text: print(node),
+					steps: [
+						{
+							kind: "todo",
+							reason: `${name} options \`${slice(node)}\` are not a literal: move its \`${key}\` to \`.on("click", ...)\` by hand`,
+						},
+					],
+				}
+			const split = splitOptions(node, [key, "clickOptions", "stopPropagation"])
 			const handler = split.taken.get(key)
 			const clickOptions = split.taken.get("clickOptions")
+			const stopPropagation = split.taken.get("stopPropagation")
 			const steps: Array<Step> = [...split.steps]
+			// Effect UI gives a click only to the innermost element with a handler: nothing to stop.
+			if (stopPropagation !== undefined && !isLiteralTrue(stopPropagation))
+				steps.push({
+					kind: "todo",
+					reason: `${name} stopPropagation \`${slice(stopPropagation)}\` dropped: Effect UI never lets a click reach an outer handler, so check the outer element's behaviour`,
+				})
 			if (handler !== undefined)
 				steps.push({ kind: "call", name: "on", args: `"click", ${print(handler)}` })
 			if (clickOptions !== undefined)
@@ -921,6 +940,9 @@ const propertyValue = (node: Node | undefined, key: string): Node | undefined =>
 				)
 				return property === undefined ? undefined : field(property, "value")
 			})()
+
+/** `true` written out: oxc parses it as a boolean `Literal`. */
+const isLiteralTrue = (node: Node): boolean => node.type === "Literal" && node["value"] === true
 
 const isUndefined = (node: Node | undefined): boolean =>
 	node !== undefined && node.type === "Identifier" && node["name"] === "undefined"

@@ -500,7 +500,6 @@ export const KIT = {
 		logMessageView: entry("LogMessageView", `${VIEWS}logs/LogMessage`, "same"),
 	},
 	"ui/logs/severity-badge": { severityBadge: entry("SeverityBadge", `${VIEWS}logs/SeverityBadge`, "same") },
-	"ui/logs/log-row": { logRow: entry("LogRow", `${VIEWS}logs/LogRow`, "same") },
 	"charts/heatmap-legend": {
 		heatmapLegend: entry("HeatmapLegend", `${VIEWS}charts/HeatmapLegend`, "same"),
 	},
@@ -668,6 +667,7 @@ export const COMPONENT_PORTS = {
 		"attributesSection is drawn by the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit })` from @maple/views/kit/attributes/AttributesPanel; the span panel's (traces/span-panel/attributes) is `AttributesSection(h, state, events, scope, attributes, title, options)` from @maple/views/kit/traces/SpanPanelParts",
 	"ui/attributes/attributes-view.view":
 		"AttributesView.view is the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit: { ChoseAttributeFilter } })` from @maple/views/kit/attributes/AttributesPanel; its model leaves the page",
+	logRow: "logRow is `LogRow(h, events, row, index, start, state)` from @maple/views/kit/logs/LogRow, drawn by the `LogsStream` component: its `RowState` takes `panelId` (not `panel`) and its `RowEvents` take `choseAttributeFilter` (not `gotPanelMessage`); mount `LogsStream` instead",
 	logRowExpanded:
 		"logRowExpanded is `LogRowExpanded(h, log, { panelId, highlight, jsonStatus, canFilter }, { clickedDetails, clickedCopyJson, toPanelEvent })` from @maple/views/kit/logs/LogRowExpanded; its attributes panel is a child component keyed by `panelId`",
 	chipCard:
