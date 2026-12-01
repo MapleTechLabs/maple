@@ -1640,7 +1640,7 @@ export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("
 	}).check(
 		// Neither would read every service's minutes across the org.
 		Schema.makeFilter(
-			(request: { readonly serviceName?: string; readonly commitSha?: string }) =>
+			(request: { readonly serviceName?: string | undefined; readonly commitSha?: string | undefined }) =>
 				request.serviceName !== undefined ||
 				request.commitSha !== undefined ||
 				"a serviceName or a commitSha is required",

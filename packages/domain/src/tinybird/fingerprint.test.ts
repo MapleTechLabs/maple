@@ -37,7 +37,7 @@ describe("maple.fingerprint override", () => {
 			exceptionType: "PaymentError",
 			exceptionStacktrace: `PaymentError: ${message}\n    at ${fn} (/app/src/pay.ts:4:2)`,
 			statusMessage: message,
-			customFingerprint,
+			...(customFingerprint === undefined ? {} : { customFingerprint }),
 		})
 
 	it("groups different stacks and messages by the user key alone", () => {
