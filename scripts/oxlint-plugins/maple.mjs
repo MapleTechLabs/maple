@@ -429,9 +429,9 @@ const NO_RAW_TOOL_LAYER_MESSAGE =
 /**
  * `<toolkit>.toLayer(...)`, which is the Effect AI `Toolkit` registration seam.
  *
- * The name is distinctive enough to match on its own: the only `toLayer` in the
- * repository is Toolkit's. `genai-spans.ts` owns the one permitted call and
- * disables the rule on that line.
+ * The name matches on its own, so `.oxlintrc.json` turns the rule on only in apps/ai,
+ * where the toolkits live (Effect UI's Query and Command services also have a `toLayer`).
+ * `genai-spans.ts` owns the one permitted call and disables the rule on that line.
  */
 const noRawToolLayer = {
 	meta: {

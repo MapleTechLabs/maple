@@ -13,17 +13,17 @@ needed.
 
 ## What we have
 
-| Area                         | Foldkit source (lines, no tests) | Notes                                                                                    |
-| ---------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
-| `apps/web/src/page`          | 397k                             | 30 areas. Biggest: infra-integrations 54k, alerts 40k, settings 39k, kit 27k, dashboards 26k |
-| `apps/web/src/lab`           | 67k                              | 146 lab pages and fixtures (PR screenshots, feature threads)                              |
-| `apps/web/src` root + shell  | 18k                              | `update.ts` root, `page/contract.ts` + `registry.ts`, shell, route, data, platform, og    |
-| `packages/views`             | 95k                              | kit `ui/` 57k, charts 13k, service map 10k, traces 7k, logs 4k                            |
-| `apps/local-ui`              | 21k                              | Maple Local, shares `packages/views`                                                     |
-| `apps/landing`               | 25 files                         | `foldkit-island` SSR + hydrated islands (nav, pricing, live demos, docs search)          |
-| `packages/email`             | 3 files                          | build-time `renderToString` for templates                                                 |
-| `packages/effect-sdk`        | `src/foldkit/*`                  | customer-facing Foldkit tracer adapter (`@maple/effect-sdk/foldkit`) + docs page          |
-| Tests                        | 122k lines in web, 328 scene/story files | `foldkit/scene` in 280 files                                                     |
+| Area                        | Foldkit source (lines, no tests)         | Notes                                                                                        |
+| --------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `apps/web/src/page`         | 397k                                     | 30 areas. Biggest: infra-integrations 54k, alerts 40k, settings 39k, kit 27k, dashboards 26k |
+| `apps/web/src/lab`          | 67k                                      | 146 lab pages and fixtures (PR screenshots, feature threads)                                 |
+| `apps/web/src` root + shell | 18k                                      | `update.ts` root, `page/contract.ts` + `registry.ts`, shell, route, data, platform, og       |
+| `packages/views`            | 95k                                      | kit `ui/` 57k, charts 13k, service map 10k, traces 7k, logs 4k                               |
+| `apps/local-ui`             | 21k                                      | Maple Local, shares `packages/views`                                                         |
+| `apps/landing`              | 25 files                                 | `foldkit-island` SSR + hydrated islands (nav, pricing, live demos, docs search)              |
+| `packages/email`            | 3 files                                  | build-time `renderToString` for templates                                                    |
+| `packages/effect-sdk`       | `src/foldkit/*`                          | customer-facing Foldkit tracer adapter (`@maple/effect-sdk/foldkit`) + docs page             |
+| Tests                       | 122k lines in web, 328 scene/story files | `foldkit/scene` in 280 files                                                                 |
 
 Foldkit API use (files): `Command` 659, `OutMessage` 411, `h.submodel` 373, `Route/Router` 357,
 `Mount` 279, `Subscription` 88, `@foldkit/ui` 42 (mostly `animation`), `createLazy` 37,
@@ -74,13 +74,24 @@ stateless view helpers with the same names and classes.
 `@effect/ui-kit` (upstream headless primitives) is optional. Adopt only where it replaces our own
 keyboard/focus code without changing the DOM; decide per primitive during the kit wave.
 
-## Order: root first, Foldkit pages hosted inside it
+## Order: pages as islands in the Foldkit root, root swap last (changed at G1)
 
-Hazel's final shape, not its first plan: an Effect UI root owns routing, history, the shell frame,
-toasts and modals, and mounts the still-unported Foldkit app in one hole for routes not yet ported.
-A page lane registers its route in a native page registry and deletes the Foldkit page. Benefits:
-the app ships every day, each page swaps on its own, and the risky root questions (router, history
-restore, hot reload, devtools) are answered once, at the start.
+The first plan was root first (Hazel's final shape). Maple's root (`update.ts`, 1.3k lines: Clerk,
+session, onboarding, plan gate, preload, parked pages) would serialise every lane behind the
+hardest port, so pages move first as **islands**: `defineNativePage` (`apps/web/src/native/island.ts`)
+registers an Effect UI page with the Foldkit page registry. The Foldkit wrapper draws one element
+with a Mount that runs `BrowserHost.mountEffect` on it, hands the page new props on route or
+context changes (`Root.setProps`), and turns what the page reports into the root's messages:
+
+- Requests are `Command.Service`s (`native/app-requests.ts`: `ShowToast`, `Navigate`, more as
+  pages need them) written to the island's `Outbox`, which the wrapper returns as `PageOutMessage`s.
+- Breadcrumbs are a Subscription keyed on the trail (`native/chrome.ts`).
+- The app's one `Resources` context (read cache, warehouse batcher, org collections) is captured
+  once by a Foldkit Command, and every island runs on it.
+- Each island has its own Effect UI query cache (one per mount). Data that must survive a page
+  change keeps going through `ReadCache` until the root swap gives the app one cache.
+
+The root swap (Z1) is the last serial step, once every page is a component.
 
 Maple rules that change the Hazel recipe:
 
@@ -98,22 +109,36 @@ integrator. Lanes never touch `bun.lock`, `package.json`, CI or generated files.
 
 ### Phase 0: gates (serial, about 1 day)
 
-| Lane | Work                                                                                                                                                                                                 | Done when                                                                                       |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| G0   | Install `@effect/ui` at a pinned pkg.pr.new sha (catalog), alongside Foldkit. Lint/tsgo plugin quirks (`experimentalApiUsage`), Vite config, the vendor chunk rule                                   | typecheck, CI lint and the web build pass with both installed                                  |
-| G1   | Root spike: `AppRoute` as an Effect UI `Route`, root on `BrowserHost.mount` + `BrowserRouter`, the Foldkit app mounted in a hole for every route, one real page native (pick `share` or `anomalies`) | routes switch both ways, Back restores the native page's Model, head titles, no extra requests  |
-| G2   | Dev loop: Effect UI devtools + hot state keep on the root (upstream has devtools now; Hazel had to patch `Renderer.mount`)                                                                           | edit a native page in `bun dev`: state survives, devtools shows the root                        |
-| G3   | Parity check: per-page screenshot compare (Foldkit vs Effect UI behind a `maple:native:<route>` flag) at 390 and 1440, light and dark, pinned clock, over lab fixtures; stores baselines before delete | reproduces 0 diff for the G1 page                                                               |
+| Lane | Work                                                                                                                                                                                                                                                                                                                                                                            | Done when                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| G0   | Install `@effect/ui` at a pinned pkg.pr.new sha (catalog), alongside Foldkit. Lint/tsgo plugin quirks (`experimentalApiUsage`), Vite config, the vendor chunk rule                                                                                                                                                                                                              | typecheck, CI lint and the web build pass with both installed                                  |
+| G1   | Root spike: `AppRoute` as an Effect UI `Route`, root on `BrowserHost.mount` + `BrowserRouter`, the Foldkit app mounted in a hole for every route, one real page native (pick `share` or `anomalies`)                                                                                                                                                                            | routes switch both ways, Back restores the native page's Model, head titles, no extra requests |
+| G2   | Dev loop: Effect UI devtools + hot state keep on the root (upstream has devtools now; Hazel had to patch `Renderer.mount`)                                                                                                                                                                                                                                                      | edit a native page in `bun dev`: state survives, devtools shows the root                       |
+| G3   | Parity check, DONE as HTML parity: both frameworks render a view to HTML on the server (`packages/views/src/parity/render.ts`), normalised (markers, attribute order, bare booleans); equal markup under one stylesheet is an equal page. Runs in Node in under a second, so every kit piece and every page state gets a test. Screenshots only where a page differs on purpose | Stack, Icon, Button at 0 diff                                                                  |
+
+Findings from phase 0:
+
+- **Every view is rewritten**, not renamed: Foldkit's `h.div([h.Class(..), h.OnClick(m)], [kids])`
+  is Effect UI's `h.div.class(..).on("click", m).children(kids)`. A codemod (ts-morph) for the
+  common shapes is worth its own lane (C1, phase 1) before the page waves.
+- **Kit helpers return builders**: `Button(h, opts, kids).on("click", Clicked())` replaces the
+  `attributes` option. `className` options stay and merge with `cn()` (Effect UI's `.class()`
+  appends, tailwind-merge does not run), so class order and pixels match.
+- **The design lint rules match Foldkit's syntax** (`h.button(`, `h.Class(`...). They are ported to
+  the chained syntax in lane L1 (phase 1), or ported pages lose design enforcement. The new kit
+  folders are exempt like the old kit.
 
 ### Phase 1: foundations (parallel)
 
-| Lane | Work                                                                                                                                         |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1   | App requests: one `Command.Service` per `PageOutMessage` (navigation, toasts, namespace pin, customer refresh, reconnect...), bridged to the Foldkit root until the swap |
-| F2   | Session and `PageContext` as root-shared state (org, pinned namespace, time zone, infra surfaces, rollout flags, AI card gate)              |
-| F3   | Data: `Query` definitions over `@maple/web-data` and the warehouse client, invalidation tags, the live-query helper for Electric collections. Replaces `ReadCache` |
-| F4   | Telemetry adapter in `@maple/effect-sdk` (`/effect-ui` export) on `MessageLog`, same span names and attributes as today                      |
-| F5   | Media flags (`isMobile`, `isBelowLg`...) and the shell's page rails as root state                                                           |
+| Lane | Work                                                                                                                                                                               |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1   | App requests: one `Command.Service` per `PageOutMessage` (navigation, toasts, namespace pin, customer refresh, reconnect...), bridged to the Foldkit root until the swap           |
+| F2   | Session and `PageContext` as root-shared state (org, pinned namespace, time zone, infra surfaces, rollout flags, AI card gate)                                                     |
+| F3   | Data: `Query` definitions over `@maple/web-data` and the warehouse client, invalidation tags, the live-query helper for Electric collections. Replaces `ReadCache`                 |
+| F4   | Telemetry adapter in `@maple/effect-sdk` (`/effect-ui` export) on `MessageLog`, same span names and attributes as today                                                            |
+| F5   | Media flags (`isMobile`, `isBelowLg`...) and the shell's page rails as root state                                                                                                  |
+| C1   | Codemod: Foldkit view syntax to Effect UI builders for literal attribute lists, `h.Class`/`h.On*`/`h.DataAttribute`, kit calls with `attributes`; flags what it cannot rewrite     |
+| L1   | The `maple/*` design lint rules on Effect UI's chained syntax, with tests on both syntaxes until the swap                                                                          |
 | F6   | Lab shell on the new root: lab routing, real-shell wrapper, worst-case toggle, fixture Layers that provide a page's queries and commands; hosts Foldkit lab pages until each moves |
 
 ### Phase 2: kit and shared views (parallel, before pages)
@@ -146,23 +171,23 @@ matching app page (kit galleries, chart prototypes, benches) go in the kit lanes
 
 ### Phase 4: swap and removal (serial)
 
-| Lane | Work                                                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Z1   | Drop the Foldkit hole: the root owns everything `update.ts` did. `PageOutMessage`, `page/contract.ts`, `page/registry.ts` go               |
-| Z2   | Landing islands on Effect UI SSR + hydrate (`HtmlServer`, `HtmlHydrate`); email templates on Effect UI's server render                     |
+| Lane | Work                                                                                                                                                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Z1   | Drop the Foldkit hole: the root owns everything `update.ts` did. `PageOutMessage`, `page/contract.ts`, `page/registry.ts` go                                             |
+| Z2   | Landing islands on Effect UI SSR + hydrate (`HtmlServer`, `HtmlHydrate`); email templates on Effect UI's server render                                                   |
 | Z3   | Remove `foldkit`, `@foldkit/*`, the patch, the Vite plugin, the Foldkit lint rules, devtools MCP relay. Update CLAUDE.md, `apps/web/CLAUDE.md`, `docs/foldkit-decisions` |
 
 ## Risks
 
-| Risk                                                     | Mitigation                                                                                                     |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Experimental API on a pkg.pr.new pin                     | Pin one sha in the catalog; bumps are their own PR between waves, never inside one                             |
-| Scale: ~600k lines incl. tests, ~3x Hazel                | Kit first, small pages first to fix the recipe, then wide waves; integrator merges, lanes own paths only       |
-| Parent-to-child patterns (~150 sites at Hazel's size, more here) | Recipe table in the agent brief (from Hazel's gaps table), reviewed after wave 1                     |
-| Perf regressions (big tables, live sync, dashboards)     | Per-component render should help; bench the traces list, alerts hub and a large dashboard before and after   |
-| No lazy pages vs Effect UI's guidance                    | Measure startup JS at G1 and after each wave; the root mounts pages eagerly                                    |
-| Customers on `@maple/effect-sdk/foldkit`                 | Keep it, add the Effect UI adapter beside it, deprecate later                                                   |
-| Lab screenshots and PR evidence flows depend on the lab  | Lab shell ported early (F6); each page's lab entries move with the page                                        |
+| Risk                                                             | Mitigation                                                                                                 |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Experimental API on a pkg.pr.new pin                             | Pin one sha in the catalog; bumps are their own PR between waves, never inside one                         |
+| Scale: ~600k lines incl. tests, ~3x Hazel                        | Kit first, small pages first to fix the recipe, then wide waves; integrator merges, lanes own paths only   |
+| Parent-to-child patterns (~150 sites at Hazel's size, more here) | Recipe table in the agent brief (from Hazel's gaps table), reviewed after wave 1                           |
+| Perf regressions (big tables, live sync, dashboards)             | Per-component render should help; bench the traces list, alerts hub and a large dashboard before and after |
+| No lazy pages vs Effect UI's guidance                            | Measure startup JS at G1 and after each wave; the root mounts pages eagerly                                |
+| Customers on `@maple/effect-sdk/foldkit`                         | Keep it, add the Effect UI adapter beside it, deprecate later                                              |
+| Lab screenshots and PR evidence flows depend on the lab          | Lab shell ported early (F6); each page's lab entries move with the page                                    |
 
 ## Acceptance and pace (user, 2026-12-01)
 
