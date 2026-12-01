@@ -11,9 +11,11 @@ import {
 } from "@maple/views/logs/fixtures"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as LogsStream from "@maple/views/ui/logs/logs-stream"
-import { Array as Arr, Result } from "effect"
+import { Effect, Array as Arr, Result } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import * as Dialog from "@maple/views/ui/dialog"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { PageContext } from "../../../page/contract"
 import type { PageViewInputs } from "../../../page/kit/inputs"
 import { Message } from "../../../page/logs/message"
@@ -97,6 +99,20 @@ const answered = (
 	return Arr.reduce(Arr.map(messages, ex), model, (next, message) => update(next, message, context).model)
 }
 
+const settled = (model: Model): Model => ({
+	...model,
+	explorer: {
+		...model.explorer,
+		detail: {
+			...model.explorer.detail,
+			dialog: Dialog.init(model.explorer.detail.dialog.id, "sheet", { isOpen: true }),
+		},
+	},
+})
+
+// Highlighted JSON is drawn once the highlighter loaded; the sheet is drawn settled open.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
+
 describe("local logs baselines", () => {
 	it("draws every state", async () => {
 		const plain = contextAt()
@@ -113,15 +129,17 @@ describe("local logs baselines", () => {
 			["failed", answered(entered(plain), plain, { isFailed: true }), plain],
 			[
 				"sheet",
-				update(
-					loaded,
-					ex(
-						LogsExplorer.Message.GotStreamMessage({
-							message: LogsStream.Message.ClickedRow({ index: 2 }),
-						}),
-					),
-					plain,
-				).model,
+				settled(
+					update(
+						loaded,
+						ex(
+							LogsExplorer.Message.GotStreamMessage({
+								message: LogsStream.Message.ClickedRow({ index: 2 }),
+							}),
+						),
+						plain,
+					).model,
+				),
 				plain,
 			],
 		]

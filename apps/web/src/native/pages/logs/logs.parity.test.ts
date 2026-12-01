@@ -19,9 +19,11 @@ import { foldkitHtml } from "@maple/views/parity/render"
 import * as LogsStream from "@maple/views/ui/logs/logs-stream"
 import * as Tabs from "@maple/views/ui/tabs"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Result, Schema } from "effect"
+import { Effect, Array as Arr, Result, Schema } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import * as Dialog from "@maple/views/ui/dialog"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { PageContext } from "../../../page/contract"
 import { savedView, viewsDriver } from "../../../page/kit/saved-views/test-views"
 import type * as SavedViews from "../../../page/kit/saved-views"
@@ -201,7 +203,19 @@ const sheetAt = (tab: number, search: Search = {}): Model => {
 					}),
 				]),
 	]
-	return Arr.reduce(Arr.map(panelAnswers, detailMessage), tabbed, step(CONTEXT))
+	const done = Arr.reduce(Arr.map(panelAnswers, detailMessage), tabbed, step(CONTEXT))
+	const shown = done.explorer.detail
+	return {
+		...done,
+		explorer: {
+			...done.explorer,
+			detail: {
+				...shown,
+				dialog: Dialog.init(shown.dialog.id, "sheet", { isOpen: true }),
+				tabs: Tabs.init({ idBase: 900, values: shown.tabs.values, selected: shown.tabs.selected }),
+			},
+		},
+	}
 }
 
 const views = viewsDriver((model: Model, message: SavedViews.Message) =>
@@ -212,6 +226,9 @@ const liveScrolledAway = (): Model => {
 	const opened = sheetAt(0, { refresh: 30 })
 	return { ...opened, explorer: { ...opened.explorer, isScrolledAway: true } }
 }
+
+// Highlighted JSON is drawn once the highlighter loaded; the sheet is drawn settled open.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("logs list baselines", () => {
 	it("draws every state", async () => {
