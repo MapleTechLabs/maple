@@ -2,6 +2,7 @@ import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertFlowBacktestService } from "./AlertFlowBacktestService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
@@ -237,6 +238,8 @@ export const defaultTestRuntime: AlertRuntimeApi = {
 export interface TestOverrides extends Partial<AlertRuntimeApi> {
 	/** Provided as `FetchHttpClient.Fetch`, so every outbound call goes through it. */
 	readonly fetch?: typeof fetch
+	/** The org's alertFlows rollout as the tick and runner read it, switchable mid-test. */
+	readonly alertFlowsFlag?: { value: boolean }
 	/** The investigation agent's port; absent means investigations cannot start. */
 	readonly chatSessions?: ChatSessionsApi
 	/** Records every incident push instead of sending it through the real push service. */
@@ -311,8 +314,24 @@ export const makeLayer = (
 		memberPagesFail,
 		memberPagesUnconfigured,
 		memberPagesApple,
+		alertFlowsFlag,
 		...runtimeOverrides
 	} = overrides
+	// The tick and the runner read the flag on every call, so a test can withdraw it.
+	const engineFlagsLive = Layer.succeed(OrganizationFeatureFlagsService, {
+		flags: () =>
+			Effect.sync(() => ({
+				...ENABLED_ORGANIZATION_FEATURE_FLAGS,
+				alertFlows: alertFlowsFlag?.value ?? true,
+			})),
+		known: () =>
+			Effect.sync(() =>
+				Option.some({
+					...ENABLED_ORGANIZATION_FEATURE_FLAGS,
+					alertFlows: alertFlowsFlag?.value ?? true,
+				}),
+			),
+	})
 	const noPushes = { sent: 0, failed: 0, unregistered: 0, skipped: 0 }
 	const mobilePushLive =
 		pushes === undefined && memberPages === undefined
@@ -439,7 +458,12 @@ export const makeLayer = (
 				),
 			),
 		),
-		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
+		Layer.provide(
+			Layer.mergeAll(
+				chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions),
+				engineFlagsLive,
+			),
+		),
 	)
 	const alertSilencesLive = AlertSilencesService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
@@ -448,7 +472,7 @@ export const makeLayer = (
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
 	)
 	const alertFlowRunnerLive = Layer.effect(AlertFlowRunner, AlertFlowRunner.make).pipe(
-		Layer.provide(Layer.mergeAll(alertsLive, warehouseLive, databaseLive, runtimeLive)),
+		Layer.provide(Layer.mergeAll(alertsLive, warehouseLive, databaseLive, runtimeLive, engineFlagsLive)),
 		Layer.provide(InvestigationStarter.layer),
 		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
 		Layer.provide(databaseLive),

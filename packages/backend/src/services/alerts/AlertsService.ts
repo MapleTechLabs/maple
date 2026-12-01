@@ -274,6 +274,7 @@ import { incidentAcknowledgedBy } from "./delivery/transports/chat"
 import type { WithinLease } from "./delivery/Transport"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
@@ -870,6 +871,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			const chatAlertPoster = yield* ChatAlertPoster
 			const memberNotifier = yield* AlertMemberNotifier
 			const orgMembers = yield* OrgMembersService
+			const featureFlags = yield* OrganizationFeatureFlagsService
 			const chatConnectors = yield* ChatConnectorRegistry
 			// Connectors a page can reach a person through; the rest are not paged at all.
 			const directMessageConnectors = new Set(
@@ -6345,7 +6347,19 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					ruleCacheKey(state.orgId, state.ruleId),
 				)
 
-				const flowsByRule = routingFlowsByRule(flowRows)
+				// The rollout flag gates the engine too: an org without it keeps its rules' own incidents.
+				const flowOrgs = Arr.dedupe(Arr.map(flowRows, (flow) => flow.orgId))
+				const flaggedOrgs = yield* Effect.forEach(
+					flowOrgs,
+					(orgId) =>
+						featureFlags
+							.flags(orgId)
+							.pipe(Effect.map((flags) => (flags.alertFlows ? [orgId] : []))),
+					{ concurrency: 8 },
+				).pipe(Effect.map((orgs) => new Set(Arr.flatten(orgs))))
+				const flowsByRule = routingFlowsByRule(
+					Arr.filter(flowRows, (flow) => flaggedOrgs.has(flow.orgId)),
+				)
 				return {
 					flowsFor: (orgId, ruleId) => flowsByRule.get(ruleCacheKey(orgId, ruleId)) ?? [],
 					stateFor: (orgId, ruleId, groupKey) =>
@@ -8153,6 +8167,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				InvestigationStarter.layer,
 				AlertMemberNotifier.layer,
 				OrgMembersService.layer,
+				OrganizationFeatureFlagsService.layer,
 				ChatAlertPoster.layer,
 				LinearIssueTracker.layer,
 				MobilePushService.layer,

@@ -20,7 +20,10 @@ const DisabledByDefaultFeatureFlag = Schema.Unknown.pipe(
  */
 export const OrganizationFeatureFlags = Schema.Struct({
 	aiAutoTriage: DisabledByDefaultFeatureFlag,
-	/** Gates multi-step alert flows: the Flows pages, the v2 resource, the MCP tools and the runner. */
+	/**
+	 * Gates multi-step alert flows: creating them, the Flows pages, and the engine. Withdrawn, the
+	 * tick skips the org's flows (its rules alert on their own) and the runner stops its runs.
+	 */
 	alertFlows: DisabledByDefaultFeatureFlag,
 	/** Gates cloud security findings: the AWS connection's `security` module and the Cloud findings tab. */
 	cloudSecurity: DisabledByDefaultFeatureFlag,
