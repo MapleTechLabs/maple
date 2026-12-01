@@ -44,13 +44,13 @@ const answer = <A>(value: FixtureAnswer<A>): Effect.Effect<A, LoadFailure> =>
 			: Effect.succeed(value)
 
 export type LogFixtureAnswers = Readonly<{
-	list?: FixtureAnswer<LogsSearchPage>
-	facets?: FixtureAnswer<LogFacets>
-	volume?: FixtureAnswer<ReadonlyArray<LogVolumeBucket>>
-	patterns?: FixtureAnswer<LogPatterns>
-	hasPatterns?: boolean
+	list?: FixtureAnswer<LogsSearchPage> | undefined
+	facets?: FixtureAnswer<LogFacets> | undefined
+	volume?: FixtureAnswer<ReadonlyArray<LogVolumeBucket>> | undefined
+	patterns?: FixtureAnswer<LogPatterns> | undefined
+	hasPatterns?: boolean | undefined
 	/** The sheet's panels: the trace's logs and spans, and the context around a log. */
-	panels?: "answered" | "never"
+	panels?: "answered" | "never" | undefined
 }>
 
 /** Eight rows, the error log among them, with more pages to come. */
