@@ -235,7 +235,9 @@ const checkGraph = (graph: AlertFlowGraph, names: Names) => {
 	}
 }
 
-const toDocument = (row: AlertFlowRow, names: Names) => {
+type LastRun = AlertFlowDocument["lastRun"]
+
+const toDocument = (row: AlertFlowRow, names: Names, lastRun: LastRun) => {
 	const checked = checkGraph(row.graphJson, names)
 	return new AlertFlowDocument({
 		id: row.id,
@@ -252,8 +254,42 @@ const toDocument = (row: AlertFlowRow, names: Names) => {
 		updatedAt: iso(row.updatedAt),
 		createdBy: row.createdBy,
 		updatedBy: row.updatedBy,
+		lastRun,
 	})
 }
+
+/** Each flow's latest run, in one read (`alert_flow_runs_org_flow_idx`). */
+const loadLastRuns = (db: MapleDb, orgId: OrgId, flowIds: ReadonlyArray<AlertFlowId>) =>
+	Arr.isReadonlyArrayNonEmpty(flowIds)
+		? db
+				.run(
+					PG.from(AlertFlowRuns)
+						.select(($) => ({
+							id: $.id,
+							flowId: $.flowId,
+							status: $.status,
+							startedAt: $.startedAt,
+						}))
+						.distinctOn("flowId")
+						.where(($) => [$.orgId.eq(orgId), $.flowId.in_(...flowIds)])
+						.orderBy(($) => [
+							[$.flowId, "asc"],
+							[$.startedAt, "desc"],
+							[$.id, "desc"],
+						]),
+				)
+				.pipe(
+					Effect.map(
+						(rows): ReadonlyMap<string, NonNullable<LastRun>> =>
+							new Map(
+								Arr.map(rows, (run) => [
+									run.flowId,
+									{ id: run.id, status: run.status, startedAt: iso(run.startedAt) },
+								]),
+							),
+					),
+				)
+		: Effect.succeed<ReadonlyMap<string, NonNullable<LastRun>>>(new Map())
 
 export const toRunDocument = (row: AlertFlowRunRow, steps: ReadonlyArray<AlertFlowRunStepRow>) =>
 	new AlertFlowRunDocument({
@@ -411,7 +447,12 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							nodes: Arr.flatMap(rows, (row) => row.graphJson.nodes),
 							edges: [],
 						})
-						return Arr.map(rows, (row) => toDocument(row, names))
+						const lastRuns = yield* loadLastRuns(
+							db,
+							orgId,
+							Arr.map(rows, (row) => row.id),
+						)
+						return Arr.map(rows, (row) => toDocument(row, names, lastRuns.get(row.id) ?? null))
 					}),
 				)
 			})
@@ -421,7 +462,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 					Effect.gen(function* () {
 						const row = yield* findRow(db, orgId, flowId)
 						const names = yield* loadNames(db, orgId, row.graphJson)
-						return toDocument(row, names)
+						const lastRuns = yield* loadLastRuns(db, orgId, [row.id])
+						return toDocument(row, names, lastRuns.get(row.id) ?? null)
 					}),
 				)
 			})
@@ -506,7 +548,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 									createdBy: userId,
 								}),
 							)
-							return toDocument(row, names)
+							return toDocument(row, names, null)
 						}),
 					),
 				)
@@ -584,7 +626,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								flowId,
 								Arr.filter(current.ruleIdsJson, (ruleId) => !Arr.contains(routed, ruleId)),
 							)
-							return toDocument(row, names)
+							const lastRuns = yield* loadLastRuns(db, orgId, [row.id])
+							return toDocument(row, names, lastRuns.get(row.id) ?? null)
 						}),
 					),
 				)

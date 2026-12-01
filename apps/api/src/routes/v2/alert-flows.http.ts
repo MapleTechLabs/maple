@@ -33,6 +33,14 @@ export const toV2AlertFlow = (doc: AlertFlowDocument): V2AlertFlow => ({
 	warnings: doc.warnings,
 	created_at: timestamp(doc.createdAt),
 	updated_at: timestamp(doc.updatedAt),
+	last_run:
+		doc.lastRun === null
+			? null
+			: {
+					id: doc.lastRun.id,
+					status: doc.lastRun.status,
+					started_at: timestamp(doc.lastRun.startedAt),
+				},
 })
 
 export const toV2AlertFlowRun = (doc: AlertFlowRunDocument): V2AlertFlowRun => ({
