@@ -316,6 +316,7 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 				JOIN alert_incidents a ON a.org_id = m.org_id AND a.rule_id = m.alert_rule_id
 				LEFT JOIN status_page_incidents i ON i.alert_incident_id = a.id AND i.page_id = p.id
 				WHERE a.status <> 'resolved'
+					AND a.flow_id IS NULL
 					AND a.severity = 'critical'
 					AND a.first_triggered_at >= ${msToSqlTimestamp(at - AUTO_INCIDENT_OPEN_RETRY_MS)}::timestamptz
 					AND i.id IS NULL

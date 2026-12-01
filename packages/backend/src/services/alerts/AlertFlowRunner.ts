@@ -36,9 +36,10 @@ import {
 	type AlertFlowRunStatus,
 	type AlertIncidentId,
 	type AlertRuleId,
+	type AlertSeverity,
 	type OrgId,
 } from "@maple/domain/http"
-import { InvestigationId } from "@maple/primitives"
+import { AlertFlowRunId, InvestigationId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import * as CH from "@maple/query-engine/ch"
 import { formatWarehouseDateTime } from "@maple/query-engine"
@@ -74,6 +75,7 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { makePersistenceError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 import { AlertsService } from "./AlertsService"
+import { startFlowRun } from "./alert-flow-routing"
 
 export const FLOW_RUNS_PER_TICK = 100
 /** A claim older than this is abandoned and another tick may take the run. */
@@ -84,11 +86,16 @@ const MAX_NODES_PER_ADVANCE = 50
 const INCIDENT_POLL_MS = 5 * 60_000
 /** A waiting investigation is checked this often. */
 const INVESTIGATION_POLL_MS = 60_000
+/** How far back the deploy gate looks for a release, so one already running is not new. */
+const DEPLOY_HISTORY_MS = 24 * 60 * 60_000
+
 /** Advances in a row that may fail before the run is given up as failed. */
 const MAX_FAILURES = 10
 
 const MINUTE = 60_000
 const decodeInvestigationIdSync = Schema.decodeUnknownSync(InvestigationId)
+const decodeRunIdSync = Schema.decodeUnknownSync(AlertFlowRunId)
+const decodeSeverity = (raw: string | null): AlertSeverity => (raw === "warning" ? "warning" : "critical")
 const decodeIsoSync = Schema.decodeUnknownSync(IsoDateTimeString)
 
 const FlowRunContextSchema = Schema.Struct({
@@ -140,6 +147,8 @@ interface RunFacts {
 	readonly flowName: string
 	/** signal_since by `${ruleId}\u0000${groupKey}`. */
 	readonly signals: ReadonlyMap<string, number | null>
+	/** Each group's last value and episode severity, for correlated inputs and a new episode's run. */
+	readonly values: ReadonlyMap<string, { readonly value: number | null; readonly severity: string | null }>
 	readonly ruleNames: ReadonlyMap<string, string>
 	readonly incident: {
 		readonly id: AlertIncidentId
@@ -245,7 +254,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							Arr.isReadonlyArrayNonEmpty(ruleIds)
 								? db.run(
 										PG.from(AlertRuleStates)
-											.select("ruleId", "groupKey", "signalSince")
+											.select(
+												"ruleId",
+												"groupKey",
+												"signalSince",
+												"signalSeverity",
+												"lastValue",
+											)
 											.where(($) => [$.orgId.eq(run.orgId), $.ruleId.in_(...ruleIds)]),
 									)
 								: Effect.succeed([]),
@@ -266,6 +281,16 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						return {
 							graph,
 							flowName,
+							values: new Map(
+								Arr.map(
+									states,
+									(s) =>
+										[
+											signalKey(s.ruleId, s.groupKey),
+											{ value: s.lastValue, severity: s.signalSeverity },
+										] as const,
+								),
+							),
 							signals: new Map(
 								Arr.map(
 									states,
@@ -314,7 +339,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						),
 						{
 							orgId,
-							startTime: formatWarehouseDateTime(nowMs - withinMinutes * MINUTE),
+							// A day of history before the window: a release already running then is no deploy.
+							startTime: formatWarehouseDateTime(
+								nowMs - withinMinutes * MINUTE - DEPLOY_HISTORY_MS,
+							),
 							endTime: formatWarehouseDateTime(nowMs),
 						},
 					),
@@ -509,6 +537,37 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							}),
 						)
 
+			const startNextEpisodeRun = (run: AlertFlowRunRow, facts: RunFacts, episodeStart: number) =>
+				dbExecute((db) =>
+					Effect.gen(function* () {
+						const flows = yield* db.run(
+							PG.from(AlertFlows)
+								.select("id", "version", "mode", "graphJson", "enabled")
+								.where(($) => [$.orgId.eq(run.orgId), $.id.eq(run.flowId)])
+								.limit(1),
+						)
+						const flow = flows[0]
+						if (flow === undefined || !flow.enabled) return
+						const state = facts.values.get(signalKey(run.triggerRuleId, run.groupKey))
+						yield* startFlowRun(
+							db,
+							{ id: flow.id, version: flow.version, mode: flow.mode, graph: flow.graphJson },
+							{
+								orgId: run.orgId,
+								ruleId: run.triggerRuleId,
+								groupKey: run.groupKey,
+								severity: decodeSeverity(state?.severity ?? null),
+								value: state?.value ?? null,
+								labels:
+									Option.getOrElse(decodeContext(run.contextJson), () => null)?.trigger
+										.labels ?? {},
+								nowMs: episodeStart,
+							},
+							() => decodeRunIdSync(runtime.makeUuid()),
+						)
+					}),
+				)
+
 			const advance = Effect.fn("AlertFlowRunner.advance")(function* (
 				run: AlertFlowRunRow,
 				nowMs: number,
@@ -546,7 +605,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				let investigationId = run.investigationId
 				let acted = run.acted
 				const steps: Array<StepWrite> = []
-				const triggerBreaching = breachedSince(facts, run.triggerRuleId, run.groupKey, true) !== null
+				// The episode that started this run, not a newer one: a breach that recovered and came back
+				// during a wait must not pass the old run's recheck (it gets its own run).
+				const triggerEpisode = facts.signals.get(signalKey(run.triggerRuleId, run.groupKey)) ?? null
+				const triggerBreaching = triggerEpisode !== null && triggerEpisode === run.startedAt
 
 				// Lifecycle: resolve with the trigger, and start the incident-event paths that are due.
 				let incident = facts.incident
@@ -739,6 +801,21 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									},
 								)
 								const decision = decideCorrelate(node, inputs, run.startedAt, nowMs)
+								if (decision.kind === "take" && decision.port === "met") {
+									// Branches read each correlated signal's value (`signal.<node>.value`).
+									const values = Arr.flatMap(predecessors(facts.graph, node.id), (id) => {
+										const input = nodeById(facts.graph, id)
+										if (input?.kind !== "signal") return []
+										const exact = facts.values.get(signalKey(input.rule_id, run.groupKey))
+										return exact === undefined
+											? []
+											: [[id, { value: exact.value }] as const]
+									})
+									context = {
+										...context,
+										signals: { ...context.signals, ...Rec.fromEntries(values) },
+									}
+								}
 								if (decision.kind === "wait")
 									return {
 										kind: "wait",
@@ -788,21 +865,21 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									node.conditions,
 									(c) => c.type === "silence" || c.type === "maintenance",
 								)
-								const silenced = needsSilence
+								const silence = needsSilence
 									? yield* alerts.flowSilenced(
 											run.orgId,
 											run.triggerRuleId,
 											run.groupKey,
 											nowMs,
 										)
-									: false
+									: { silenced: false, maintenance: false }
 								const holding = firstHoldingGate(
 									node,
 									{
 										deployInWindow: (service, within) =>
 											deployed.get(`${service ?? ""}|${within}`) ?? false,
-										maintenanceOpen: silenced,
-										silenced,
+										maintenanceOpen: silence.maintenance,
+										silenced: silence.silenced,
 									},
 									context,
 									nowMs,
@@ -991,6 +1068,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					},
 					steps,
 				)
+				// A newer episode of the trigger that this run kept from starting its own run starts it now.
+				if (ended && triggerEpisode !== null && triggerEpisode !== run.startedAt)
+					yield* startNextEpisodeRun(run, facts, triggerEpisode)
 				yield* Effect.annotateCurrentSpan({
 					"maple.alert_flow.status": status,
 					"maple.alert_flow.steps": steps.length,

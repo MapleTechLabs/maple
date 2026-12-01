@@ -1,6 +1,7 @@
 import type { AlertFlowId, EscalationChainId, StatusPageComponentId, StatusPageId } from "@maple/primitives"
 import {
 	closeSignalEpisode,
+	closeSignalEpisodes,
 	openSignalEpisode,
 	routingFlowsByRule,
 	selectRoutingFlows,
@@ -368,6 +369,8 @@ interface PreparedIncidentDelivery {
 	readonly scheduledAt: number
 	/** Set when a silence holds this delivery back: it is written `silenced` and never sent. */
 	readonly silenceId: AlertSilenceId | null
+	/** An alert flow node's id: two nodes telling one destination in the same tick keep both rows. */
+	readonly keySuffix?: string
 }
 
 /**
@@ -758,7 +761,7 @@ export interface AlertsServiceApi {
 		ruleId: AlertRuleId,
 		groupKey: string,
 		atMs: number,
-	) => Effect.Effect<boolean, AlertPersistenceError>
+	) => Effect.Effect<{ readonly silenced: boolean; readonly maintenance: boolean }, AlertPersistenceError>
 	readonly runSchedulerTick: (lane?: AlertSchedulerLane) => Effect.Effect<
 		{
 			readonly evaluatedCount: number
@@ -2009,12 +2012,19 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							delivery.eventType,
 							delivery.payload,
 							delivery.scheduledAt,
-							buildDeliveryKey(
-								delivery.incidentId,
-								delivery.destinationId,
-								delivery.eventType,
-								delivery.scheduledAt,
-							),
+							delivery.keySuffix === undefined
+								? buildDeliveryKey(
+										delivery.incidentId,
+										delivery.destinationId,
+										delivery.eventType,
+										delivery.scheduledAt,
+									)
+								: `${buildDeliveryKey(
+										delivery.incidentId,
+										delivery.destinationId,
+										delivery.eventType,
+										delivery.scheduledAt,
+									)}:${delivery.keySuffix}`,
 							1,
 							delivery.silenceId,
 						),
@@ -5628,6 +5638,15 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								(opts.staleGroupKeys ? HashSet.has(opts.staleGroupKeys, i.groupKey) : false),
 						)
 
+				// Routed groups have no incident of their own: end their episodes so flows resolve theirs.
+				const staleKeys = opts.resolveAll
+					? ("all" as const)
+					: opts.staleGroupKeys === undefined
+						? []
+						: Arr.fromIterable(opts.staleGroupKeys)
+				const closedAt = yield* now
+				yield* dbExecute((db) => closeSignalEpisodes(db, orgId, ruleId, staleKeys, closedAt))
+
 				if (toResolve.length === 0) return
 
 				const timestamp = yield* now
@@ -7926,9 +7945,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								yield* db.run(
 									PG.insertInto(AlertIncidents).values(incident).onConflictDoNothing(),
 								)
-							yield* insertIncidentDeliveries(db, deliveries)
+							yield* insertIncidentDeliveries(
+								db,
+								Arr.map(deliveries, (delivery) => ({ ...delivery, keySuffix: input.nodeId })),
+							)
 							if (chain !== null && prepared?.payload != null)
 								yield* startEscalationRun(db, {
+									// Two Page nodes in one run each page their own chain.
+									supersede: false,
 									id: decodeAlertEscalationRunIdSync(makeUuid()),
 									orgId: input.orgId,
 									incidentId: incident.id,
@@ -7993,6 +8017,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				)
 			}, Effect.mapError(toFlowPersistenceError))
 
+			/** A gate's silence facts: any matching silence, and one written by a maintenance window. */
 			const flowSilenced = Effect.fn("AlertsService.flowSilenced")(function* (
 				orgId: OrgId,
 				ruleId: AlertRuleId,
@@ -8001,7 +8026,24 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			) {
 				const ruleRow = yield* requireRuleRow(orgId, ruleId)
 				const normalized = yield* normalizeRuleRow(ruleRow)
-				return (yield* findActiveSilence(orgId, normalized, groupKey, null, atMs)) !== null
+				const rows = yield* dbExecute((db) => selectActiveSilences(db, orgId, atMs))
+				const scope = {
+					ruleId: normalized.id,
+					tags: normalized.tags,
+					serviceNames: normalized.serviceNames,
+					environments: normalized.environments,
+					groupBy: alertSilenceGroupBy(normalized),
+					groupKey,
+					labels: null,
+				}
+				return {
+					silenced: firstMatchingSilence(rows, scope) !== null,
+					maintenance:
+						firstMatchingSilence(
+							Arr.filter(rows, (row) => row.maintenanceWindowId !== null),
+							scope,
+						) !== null,
+				}
 			}, Effect.mapError(toFlowPersistenceError))
 
 			// `AlertsService.of(...)` can't be used here — referencing the class inside

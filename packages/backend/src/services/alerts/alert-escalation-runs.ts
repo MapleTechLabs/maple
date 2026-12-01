@@ -91,6 +91,8 @@ export interface StartEscalationRunInput {
 	readonly nowMs: number
 	/** Start past step 1, which a flap-suppressed re-open's predecessor already paged. */
 	readonly firstStepSent?: boolean
+	/** False for an alert flow's Page node: other chains on the incident keep paging. */
+	readonly supersede?: boolean
 }
 
 /**
@@ -101,37 +103,41 @@ export interface StartEscalationRunInput {
 export const startEscalationRun = (db: MapleDb, input: StartEscalationRunInput) =>
 	Effect.gen(function* () {
 		const position = startPosition(input)
-		yield* db.run(
-			PG.update(AlertEscalationRuns)
-				.set({ status: "superseded", endedAt: input.nowMs, updatedAt: input.nowMs })
-				.where(($) => [
-					$.orgId.eq(input.orgId),
-					$.incidentId.eq(input.incidentId),
-					$.status.in_(...LIVE_STATUSES),
-				]),
-		)
+		if (input.supersede !== false)
+			yield* db.run(
+				PG.update(AlertEscalationRuns)
+					.set({ status: "superseded", endedAt: input.nowMs, updatedAt: input.nowMs })
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.incidentId.eq(input.incidentId),
+						$.status.in_(...LIVE_STATUSES),
+					]),
+			)
 		if (position === null) return
 		yield* db.run(
-			PG.insertInto(AlertEscalationRuns).values({
-				id: input.id,
-				orgId: input.orgId,
-				incidentId: input.incidentId,
-				chainId: input.chain.id,
-				chainName: input.chain.name,
-				severity: input.severity,
-				stepsJson: input.chain.steps,
-				repeatCount: input.chain.repeatCount,
-				stepIndex: position.stepIndex,
-				passIndex: position.passIndex,
-				nextStepAt: position.nextStepAt,
-				status: "active",
-				payloadJson: input.payload,
-				stepsSent: 0,
-				lastStepAt: null,
-				endedAt: null,
-				createdAt: input.nowMs,
-				updatedAt: input.nowMs,
-			}),
+			PG.insertInto(AlertEscalationRuns)
+				.values({
+					id: input.id,
+					orgId: input.orgId,
+					incidentId: input.incidentId,
+					chainId: input.chain.id,
+					chainName: input.chain.name,
+					severity: input.severity,
+					stepsJson: input.chain.steps,
+					repeatCount: input.chain.repeatCount,
+					stepIndex: position.stepIndex,
+					passIndex: position.passIndex,
+					nextStepAt: position.nextStepAt,
+					status: "active",
+					payloadJson: input.payload,
+					stepsSent: 0,
+					lastStepAt: null,
+					endedAt: null,
+					createdAt: input.nowMs,
+					updatedAt: input.nowMs,
+				})
+				// The same chain already paging this incident keeps its place.
+				.onConflictDoNothing(),
 		)
 	})
 
