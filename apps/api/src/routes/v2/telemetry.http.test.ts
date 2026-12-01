@@ -35,6 +35,11 @@ import {
 } from "@maple/backend/services/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
+import type {
+	CompiledQueryFirstStub,
+	CompiledQueryStub,
+	WarehouseServiceStubOverrides,
+} from "@maple/backend/testing/warehouse-test-support"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
 import { ReplayBlobStore } from "@maple/backend/services/session-replays/ReplayBlobStore"
@@ -250,16 +255,30 @@ const rowsForSql = (sql: string): ReadonlyArray<Record<string, unknown>> => {
 	return []
 }
 
-const warehouseStub = makeWarehouseServiceStub({
-	query: () => Effect.die(new Error("unexpected named query")),
-	compiledQuery: (_tenant, compiled) =>
-		compiledQueryOf(compiled).decodeRows(rowsForSql(compiledQueryOf(compiled).sql)),
-	compiledQueryFirst: (_tenant, compiled) =>
-		compiledQueryOf(compiled)
-			.decodeRows(rowsForSql(compiledQueryOf(compiled).sql))
-			.pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]))),
-	ingest: () => Effect.void,
-})
+const stubRows: CompiledQueryStub = (_tenant, compiled) =>
+	compiledQueryOf(compiled)
+		.decodeRows(rowsForSql(compiledQueryOf(compiled).sql))
+		.pipe(Effect.orDie)
+
+const stubFirstRow: CompiledQueryFirstStub = (_tenant, compiled) =>
+	compiledQueryOf(compiled)
+		.decodeRows(rowsForSql(compiledQueryOf(compiled).sql))
+		.pipe(
+			Effect.orDie,
+			Effect.map((rows) => Arr.head(rows)),
+		)
+
+/** The fixture warehouse, with some methods replaced by a test that observes them. */
+const warehouseStubWith = (overrides: WarehouseServiceStubOverrides = {}) =>
+	makeWarehouseServiceStub({
+		query: () => Effect.die(new Error("unexpected named query")),
+		compiledQuery: stubRows,
+		compiledQueryFirst: stubFirstRow,
+		ingest: () => Effect.void,
+		...overrides,
+	})
+
+const warehouseStub = warehouseStubWith()
 
 const queryEngineStub = {
 	execute: (_tenant, request) => {
@@ -301,6 +320,9 @@ const queryEngineStub = {
 					},
 				}),
 			)
+		}
+		if (request.query.kind !== "timeseries") {
+			return Effect.die(new Error(`no fixture for a ${request.query.kind} query`))
 		}
 		return Effect.succeed(
 			new QueryEngineExecuteResponse({
@@ -675,17 +697,16 @@ describe("v2 telemetry reads over HTTP", () => {
 
 	it("preserves fractional bounds and reads complete traces by their sorting-key identity", async () => {
 		const observedSql: string[] = []
-		const observingWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const observingWarehouse = warehouseStubWith({
 			compiledQuery: (tenant, compiled, options) => {
 				observedSql.push(compiledQueryOf(compiled).sql)
-				return warehouseStub.compiledQuery(tenant, compiled, options)
+				return stubRows(tenant, compiled, options)
 			},
 			compiledQueryFirst: (tenant, compiled, options) => {
 				observedSql.push(compiledQueryOf(compiled).sql)
-				return warehouseStub.compiledQueryFirst(tenant, compiled, options)
+				return stubFirstRow(tenant, compiled, options)
 			},
-		}
+		})
 		const harness = makeHarness(observingWarehouse)
 		const key = await harness.bootstrapKey()
 
@@ -721,17 +742,16 @@ describe("v2 telemetry reads over HTTP", () => {
 	// nothing checked the parameter VALUES the route actually sends.
 	it("sends second-precision window bounds to the rollup-backed summary endpoints", async () => {
 		const observedSql: string[] = []
-		const observingWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const observingWarehouse = warehouseStubWith({
 			compiledQuery: (tenant, compiled, options) => {
 				observedSql.push(compiledQueryOf(compiled).sql)
-				return warehouseStub.compiledQuery(tenant, compiled, options)
+				return stubRows(tenant, compiled, options)
 			},
 			compiledQueryFirst: (tenant, compiled, options) => {
 				observedSql.push(compiledQueryOf(compiled).sql)
-				return warehouseStub.compiledQueryFirst(tenant, compiled, options)
+				return stubFirstRow(tenant, compiled, options)
 			},
-		}
+		})
 		const harness = makeHarness(observingWarehouse)
 		const key = await harness.bootstrapKey()
 
@@ -832,7 +852,7 @@ describe("v2 telemetry reads over HTTP", () => {
 		const queryEngine: QueryEngineServiceApi = {
 			...queryEngineStub,
 			execute: (tenant, request) => {
-				observedFilters.push(request.query.filters)
+				observedFilters.push("filters" in request.query ? request.query.filters : undefined)
 				return queryEngineStub.execute(tenant, request)
 			},
 		}
@@ -980,13 +1000,12 @@ describe("v2 telemetry reads over HTTP", () => {
 
 	it("applies bounded ClickHouse settings to log body searches", async () => {
 		let observedOptions: Parameters<WarehouseQueryServiceApi["compiledQuery"]>[2]
-		const observingWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const observingWarehouse = warehouseStubWith({
 			compiledQuery: (tenant, compiled, options) => {
 				observedOptions = options
-				return warehouseStub.compiledQuery(tenant, compiled, options)
+				return stubRows(tenant, compiled, options)
 			},
-		}
+		})
 		const harness = makeHarness(observingWarehouse)
 		const key = await harness.bootstrapKey(["logs:read"])
 		const response = await harness.request("POST", "/v2/logs/search", key.secret, {
@@ -1001,13 +1020,12 @@ describe("v2 telemetry reads over HTTP", () => {
 
 	it("lists the organization's deployment environments", async () => {
 		const observedSql: string[] = []
-		const observingWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const observingWarehouse = warehouseStubWith({
 			compiledQuery: (tenant, compiled, options) => {
 				observedSql.push(compiledQueryOf(compiled).sql)
-				return warehouseStub.compiledQuery(tenant, compiled, options)
+				return stubRows(tenant, compiled, options)
 			},
-		}
+		})
 		const harness = makeHarness(observingWarehouse)
 		const key = await harness.bootstrapKey(["environments:read"])
 
@@ -1052,10 +1070,11 @@ describe("v2 telemetry reads over HTTP", () => {
 			message: "SECRET_CLICKHOUSE_DIAGNOSTIC",
 			pipeName: "traceSummaries",
 		})
-		const harness = makeHarness({
-			...warehouseStub,
-			compiledQuery: () => Effect.fail(failure),
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: () => Effect.fail(failure),
+			}),
+		)
 		const key = await harness.bootstrapKey(["traces:read"])
 		const response = await harness.request("POST", "/v2/traces/search", key.secret, {
 			start_time: START,
@@ -1093,26 +1112,26 @@ const asWarehouseFailure = (error: { readonly message: string }) =>
 const observingWarehouse = (
 	observedSql: string[],
 	rows: (sql: string) => ReadonlyArray<Record<string, unknown>> = rowsForSql,
-): WarehouseQueryServiceApi => ({
-	...warehouseStub,
-	compiledQuery: (_tenant, compiled) => {
-		const sql = compiledQueryOf(compiled).sql
-		observedSql.push(sql)
-		return compiledQueryOf(compiled).decodeRows(rows(sql)).pipe(Effect.mapError(asWarehouseFailure))
-	},
-	compiledQueryFirst: (_tenant, compiled) => {
-		const sql = compiledQueryOf(compiled).sql
-		observedSql.push(sql)
-		return compiledQueryOf(compiled)
-			.decodeRows(rows(sql))
-			.pipe(
-				Effect.mapBoth({
-					onFailure: asWarehouseFailure,
-					onSuccess: (decoded) => Option.fromNullishOr(decoded[0]),
-				}),
-			)
-	},
-})
+): WarehouseQueryServiceApi =>
+	warehouseStubWith({
+		compiledQuery: (_tenant, compiled) => {
+			const sql = compiledQueryOf(compiled).sql
+			observedSql.push(sql)
+			return compiledQueryOf(compiled).decodeRows(rows(sql)).pipe(Effect.mapError(asWarehouseFailure))
+		},
+		compiledQueryFirst: (_tenant, compiled) => {
+			const sql = compiledQueryOf(compiled).sql
+			observedSql.push(sql)
+			return compiledQueryOf(compiled)
+				.decodeRows(rows(sql))
+				.pipe(
+					Effect.mapBoth({
+						onFailure: asWarehouseFailure,
+						onSuccess: (decoded) => Option.fromNullishOr(decoded[0]),
+					}),
+				)
+		},
+	})
 
 const snapshotRows = (sql: string) =>
 	Str.includes("AS requestCount")(sql)
@@ -1476,13 +1495,14 @@ describe("v2 reads shared with the dashboard", () => {
 describe("v2 replay migration parity", () => {
 	it("narrows a session search to one group by its exact id", async () => {
 		const observedSql: string[] = []
-		const harness = makeHarness({
-			...warehouseStub,
-			compiledQuery: (tenant, compiled, options) => {
-				observedSql.push(compiledQueryOf(compiled).sql)
-				return warehouseStub.compiledQuery(tenant, compiled, options)
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: (tenant, compiled, options) => {
+					observedSql.push(compiledQueryOf(compiled).sql)
+					return stubRows(tenant, compiled, options)
+				},
+			}),
+		)
 		try {
 			const key = await harness.bootstrapKey(["session_replays:read"])
 			const search = await harness.request("POST", "/v2/session_replays/search", key.secret, {
@@ -1570,12 +1590,15 @@ describe("v2 replay migration parity", () => {
 								{ ...replay, sessionId: "unrecorded", recorded: "false" },
 								{ ...replay, sessionId: "recorded", recorded: "true" },
 							]
-				return compiledQueryOf(compiled).decodeRows(rows)
+				return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
 			},
 			compiledQueryFirst: (_tenant, compiled, options) =>
 				compiledQueryOf(compiled)
 					.decodeRows(options?.context === "v2GetReplayActivity" ? [] : [replay])
-					.pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]))),
+					.pipe(
+						Effect.orDie,
+						Effect.map((rows) => Arr.head(rows)),
+					),
 		})
 		const harness = makeHarness(warehouse)
 		try {
