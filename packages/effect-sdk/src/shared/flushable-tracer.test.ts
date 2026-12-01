@@ -12,7 +12,7 @@ import { makeSpanBuffer, type OtlpSpan } from "./flushable-tracer.js"
 
 // A benign error flagged exactly the way Effect's RouteNotFound is.
 class BenignError extends Data.TaggedError("BenignError")<{}> {
-	readonly [ErrorReporter.ignore] = true
+	override readonly [ErrorReporter.ignore] = true
 }
 // A real reportable failure (no ignore flag) — e.g. a 400/500.
 class ReportableError extends Data.TaggedError("ReportableError")<{}> {}

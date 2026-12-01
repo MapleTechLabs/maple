@@ -2,6 +2,8 @@
 	"include": ["**/*.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
+		"noImplicitReturns": true,
+		"noImplicitOverride": true,
 		"target": "ES2022",
 		"module": "ESNext",
 		"lib": ["ES2022"],
