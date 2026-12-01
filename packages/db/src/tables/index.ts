@@ -110,6 +110,7 @@ import {
 	SecurityAuditUnits,
 } from "./security-audit"
 import { DependencyFindings, DependencyScanMatches, DependencyScans } from "./dependency-scan"
+import { RepoScanFindings, RepoScans } from "./repo-scan"
 import { SupabaseConnections, SupabaseProjectInsights, SupabaseProjects } from "./supabase"
 import { OrgSupportChannels } from "./support-channels"
 import {
@@ -147,6 +148,7 @@ export * from "./billing-links"
 export * from "./cancellation-reviews"
 export * from "./cloud-security"
 export * from "./dependency-scan"
+export * from "./repo-scan"
 export * from "./chat-identities"
 export * from "./chat-workspaces"
 export * from "./cli-device-authorizations"
@@ -346,6 +348,8 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	DependencyScans,
 	DependencyScanMatches,
 	DependencyFindings,
+	RepoScans,
+	RepoScanFindings,
 	SupabaseConnections,
 	SupabaseProjects,
 	SupabaseProjectInsights,

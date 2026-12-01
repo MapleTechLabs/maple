@@ -86,7 +86,10 @@ const STAGES: ReadonlyArray<MapleStage> = [
 const onEveryStage = (config: (stage: MapleStage) => Config.Config<unknown>) => Arr.map(STAGES, config)
 
 const DEPLOYABLES = {
-	api: onEveryStage((stage) => apiConfiguredEnv(stage, "us", {})),
+	// With and without a sandbox Worker, as for ai: the repository scans run in it.
+	api: Arr.flatMap([true, false], (sandbox) =>
+		onEveryStage((stage) => apiConfiguredEnv(stage, "us", {}, { sandbox })),
+	),
 	// With and without a sandbox Worker: its token is bound only where one deploys.
 	ai: Arr.flatMap([true, false], (sandbox) =>
 		onEveryStage((stage) => aiConfiguredEnv({ stage, region: "us", domains: {}, sandbox })),

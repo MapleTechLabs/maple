@@ -213,6 +213,9 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"DependencyScans",
 	"DependencyScanMatches",
 	"DependencyFindings",
+	// Which secrets and misconfigurations the org's repositories hold.
+	"RepoScans",
+	"RepoScanFindings",
 	// Same purge, different column: these record an *approval* rather than ownership.
 	"McpOAuthAuthorizations",
 	"CliDeviceAuthorizations",

@@ -17,6 +17,7 @@ const BACKFILL_KINDS: ReadonlySet<string> = new Set<VcsSyncJob["kind"]>([
 	"sync-branches",
 	"sync-commits",
 	"dependency-scan",
+	"repo-scan",
 ])
 
 /**

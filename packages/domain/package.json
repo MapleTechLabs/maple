@@ -93,6 +93,7 @@
 		"./sandbox": "./src/sandbox.ts",
 		"./executor": "./src/executor.ts",
 		"./dependency-scan": "./src/dependency-scan.ts",
+		"./repo-scan": "./src/repo-scan.ts",
 		"./security-audit": "./src/security-audit.ts",
 		"./onboarding-agent-run": "./src/onboarding-agent-run.ts",
 		"./onboarding-checklist": "./src/onboarding-checklist.ts",

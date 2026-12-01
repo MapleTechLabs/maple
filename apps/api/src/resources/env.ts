@@ -21,9 +21,16 @@ import {
 } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
-export const apiConfiguredEnv = (stage: MapleStage, region: MapleRegion, domains: MapleDomains) =>
+export const apiConfiguredEnv = (
+	stage: MapleStage,
+	region: MapleRegion,
+	domains: MapleDomains,
+	/** Whether this deploy has a sandbox Worker: repository scans for secrets and misconfigurations run there. */
+	options: { readonly sandbox: boolean } = { sandbox: false },
+) =>
 	merge(
 		mapleServerEnv(stage, region, domains),
+		...(options.sandbox ? [Secrets.SandboxInternalServiceToken.required] : []),
 		statusDomainsEnv(stage, region),
 		devOrgOverrideEnv(stage),
 		// PR previews only: the shared key behind the sign-in page's preview access form.

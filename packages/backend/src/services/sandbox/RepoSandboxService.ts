@@ -28,6 +28,9 @@ import {
 export const SANDBOX_MAX_OUTPUT_BYTES = 48 * 1024
 export const SANDBOX_DEFAULT_TIMEOUT_SECONDS = 30
 export const SANDBOX_MAX_TIMEOUT_SECONDS = 120
+/** A scanner's report (`report`) may run this long and print this much: one machine-read JSON report. */
+export const SANDBOX_REPORT_MAX_TIMEOUT_SECONDS = 600
+export const SANDBOX_REPORT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 /**
  * Cloudflare's sandbox image ships git but not ripgrep, and the checkout is a
  * real clone — so `git grep` and `git ls-files` are both what is available and
@@ -187,6 +190,13 @@ export interface ExecOptions {
 	readonly timeoutSeconds?: number | undefined
 }
 
+export interface ReportOptions {
+	readonly command: string
+	readonly args: ReadonlyArray<string>
+	readonly timeoutSeconds: number
+	readonly maxOutputBytes: number
+}
+
 export interface RepoSandboxServiceApi {
 	readonly grep: (
 		orgId: OrgId,
@@ -209,15 +219,24 @@ export interface RepoSandboxServiceApi {
 		options: ExecOptions,
 	) => Effect.Effect<SandboxCommandResult, SandboxError>
 	/**
+	 * A scanner run whose stdout is a report for code, not a model: longer and larger bounds than
+	 * `exec`, the same posture (unprivileged, read-only checkout, no network).
+	 */
+	readonly report: (
+		orgId: OrgId,
+		target: RepositoryTarget,
+		options: ReportOptions,
+	) => Effect.Effect<SandboxCommandResult, SandboxError>
+	/**
 	 * Check the commit out ahead of the first tool that needs it. Succeeds once the checkout is
 	 * ready; a clone still running when the wait ends carries on in the container regardless.
 	 */
 	readonly prepare: (orgId: OrgId, target: RepositoryTarget) => Effect.Effect<void, SandboxError>
 }
 
-const limits = (timeoutSeconds: number) =>
+const limits = (timeoutSeconds: number, maxOutputBytes: number = SANDBOX_MAX_OUTPUT_BYTES) =>
 	new SandboxLimits({
-		maxOutputBytes: SANDBOX_MAX_OUTPUT_BYTES,
+		maxOutputBytes,
 		maxWallTime: Duration.seconds(timeoutSeconds),
 	})
 
@@ -275,6 +294,7 @@ export class RepoSandboxService extends Context.Service<RepoSandboxService, Repo
 				args: ReadonlyArray<string>,
 				cwd: string | undefined,
 				timeoutSeconds: number,
+				maxOutputBytes?: number,
 			) =>
 				drain(
 					sandbox.execute(
@@ -286,7 +306,7 @@ export class RepoSandboxService extends Context.Service<RepoSandboxService, Repo
 							environment,
 							mounts: [repoMount({ orgId, repository: target.repository, ref: target.ref })],
 							network: NETWORK_DISABLED,
-							limits: limits(timeoutSeconds),
+							limits: limits(timeoutSeconds, maxOutputBytes),
 							secretHandles: [],
 							artifactRules: [],
 						}),
@@ -368,13 +388,27 @@ export class RepoSandboxService extends Context.Service<RepoSandboxService, Repo
 				},
 			)
 
+			const report: RepoSandboxServiceApi["report"] = Effect.fn("RepoSandboxService.report")(
+				function* (orgId, target, options) {
+					const timeout = Math.min(
+						SANDBOX_REPORT_MAX_TIMEOUT_SECONDS,
+						Math.max(1, options.timeoutSeconds),
+					)
+					const bytes = Math.min(
+						SANDBOX_REPORT_MAX_OUTPUT_BYTES,
+						Math.max(1, options.maxOutputBytes),
+					)
+					return yield* run(orgId, target, options.command, options.args, undefined, timeout, bytes)
+				},
+			)
+
 			const prepare: RepoSandboxServiceApi["prepare"] = Effect.fn("RepoSandboxService.prepare")(
 				function* (orgId, target) {
 					yield* run(orgId, target, "true", [], undefined, SANDBOX_DEFAULT_TIMEOUT_SECONDS)
 				},
 			)
 
-			return { grep, listFiles, readFile, exec, prepare } satisfies RepoSandboxServiceApi
+			return { grep, listFiles, readFile, exec, report, prepare } satisfies RepoSandboxServiceApi
 		}),
 	},
 ) {
