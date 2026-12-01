@@ -16,6 +16,8 @@ import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../shell"
 import { definePage, type PageContext, PageOutMessage, type PageViewInputs } from "../page/contract"
 import { Outbox } from "./outbox"
+// Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
+import "./hot"
 
 type RouteOf<Tags extends RouteTag> = Extract<AppRoute, { readonly _tag: Tags }>
 

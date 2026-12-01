@@ -11,6 +11,8 @@ import { Mount } from "foldkit"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import type { MountAction } from "foldkit/mount"
 import { defineMessageUnion } from "foldkit/message"
+// Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
+import "./hot"
 
 /** Never sent: a lab mount reports nothing, but a Foldkit Mount names at least one message. */
 const NativeLabMessage = defineMessageUnion({ MountedNativeLabPage: {} })
