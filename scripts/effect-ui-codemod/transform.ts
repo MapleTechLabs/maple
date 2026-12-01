@@ -640,6 +640,22 @@ export const transform = (
 				}
 			const split = splitOptions(node, [key, "clickOptions", "stopPropagation"])
 			const handler = split.taken.get(key)
+			// A spread may carry the click: it cannot be moved onto `.on("click", ...)` from here.
+			const hasSpread =
+				node !== undefined &&
+				node.type === "ObjectExpression" &&
+				list(node, "properties").some((property) => property.type === "SpreadElement")
+			if (handler === undefined && hasSpread)
+				return {
+					port: port(),
+					text: print(node),
+					steps: [
+						{
+							kind: "todo",
+							reason: `${name} options \`${slice(node)}\` spread another object: if it holds \`${key}\`, move it to \`.on("click", ...)\` by hand`,
+						},
+					],
+				}
 			const clickOptions = split.taken.get("clickOptions")
 			const stopPropagation = split.taken.get("stopPropagation")
 			const steps: Array<Step> = [...split.steps]
