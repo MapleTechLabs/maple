@@ -513,7 +513,7 @@ describe("AnomalyDetectionService.runTick outbound budget", () => {
 						.pipe(Effect.orDie),
 				compiledQuery: (tenant, compiled, queryOptions) => {
 					const context = queryOptions?.context ?? ""
-					const isBaseline = context.endsWith("Baseline")
+					const isBaseline = Str.endsWith("Baseline")(context)
 					const latencyMs =
 						tenant.orgId === orgs[0] && context === options.slowContext
 							? SLOW_MS
