@@ -10,7 +10,7 @@ import * as Policy from "@maple/domain/policy"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import fc from "fast-check"
-import { MetricName, OrgId, UserId } from "@maple/domain"
+import { MetricName, OrgId, ServiceName, UserId } from "@maple/domain"
 import {
 	QueryEngineExecuteRequest,
 	type MetricsMetric,
@@ -26,6 +26,7 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { defined } from "../../testing/defined"
 import type { TenantContext } from "@maple/domain/http"
 
 const database = uniqueDatabase("maple_metrics_fuzz_e2e")
@@ -77,7 +78,7 @@ const prng = (seed: number) => {
 
 const buildWorld = (seed: number, kind: "gauge" | "counter"): ReadonlyArray<Series> => {
 	const rand = prng(seed + (kind === "gauge" ? 1 : 2))
-	const pick = <A>(items: ReadonlyArray<A>): A => items[Math.floor(rand() * items.length)]
+	const pick = <A>(items: ReadonlyArray<A>): A => defined(items[Math.floor(rand() * items.length)])
 	const generated = Arr.makeBy(24, (): Series => {
 		const intervalMs = pick([5_000, 10_000, 15_000, 30_000, 60_000])
 		// Series start before the window (counters need a previous sample) and some stop early.
@@ -181,7 +182,7 @@ const reduceInTime = (points: ReadonlyArray<Point>, metric: MetricsMetric): numb
 		case "count":
 			return values.length
 		default:
-			return Arr.reduce(points, points[0], (best, p) => (p.ms > best.ms ? p : best)).value
+			return Arr.reduce(points, defined(points[0]), (best, p) => (p.ms > best.ms ? p : best)).value
 	}
 }
 
@@ -363,13 +364,15 @@ const specOf = (q: FuzzQuery): QuerySpec => {
 		filters: {
 			metricName: Schema.decodeSync(MetricName)(q.kind === "gauge" ? "fuzz.gauge" : "fuzz.counter"),
 			metricType: q.kind === "gauge" ? "gauge" : "sum",
-			...(q.serviceFilter === undefined ? undefined : { serviceName: q.serviceFilter }),
+			...(q.serviceFilter === undefined
+				? undefined
+				: { serviceName: Schema.decodeSync(ServiceName)(q.serviceFilter) }),
 			...(q.attributeKeys.length > 0 ? { groupByAttributeKeys: q.attributeKeys } : undefined),
 			...(q.resourceKeys.length > 0 ? { groupByResourceAttributeKeys: q.resourceKeys } : undefined),
 		},
 		bucketSeconds: q.bucketSeconds,
 		...(q.seriesLimit === undefined ? undefined : { seriesLimit: q.seriesLimit }),
-	} as QuerySpec
+	}
 }
 
 const fuzzQuery: fc.Arbitrary<FuzzQuery> = fc

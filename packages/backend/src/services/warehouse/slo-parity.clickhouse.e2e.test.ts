@@ -143,7 +143,7 @@ const SEED_SPANS: ReadonlyArray<SeedSpan> = [
 ]
 
 /** A ClickHouse string literal: backslashes and quotes escaped in one pass. */
-const quote = (value: string): string => `'${Str.replace(/[\\']/g, (char: string) => `\\${char}`)(value)}'`
+const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
 const seed = async (): Promise<void> => {
 	const rows = Arr.join(

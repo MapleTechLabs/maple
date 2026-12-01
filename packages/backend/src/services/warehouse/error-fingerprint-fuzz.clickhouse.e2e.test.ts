@@ -13,7 +13,7 @@ import {
 	resolveCustomFingerprint,
 } from "@maple/domain/tinybird/fingerprint"
 import { migrations } from "@maple/domain/clickhouse"
-import { Schema, Array as Arr, Option, String as Str } from "effect"
+import { Schema, Array as Arr, Option, Predicate, String as Str } from "effect"
 import fc from "fast-check"
 import { msToDate } from "../../platform/time"
 import {
@@ -320,9 +320,11 @@ const Case = fc
 type Case = typeof Case extends fc.Arbitrary<infer A> ? A : never
 
 /** ClickHouse treats every input as UTF-8 bytes; a lone surrogate has no such encoding. */
+const LONE_SURROGATE = /\p{Surrogate}/u
 const wellFormed = (c: Case) =>
-	Arr.every([c.type, c.stack, c.message, c.eventKey ?? "", c.spanKey ?? "", c.span.name], (s) =>
-		s.isWellFormed(),
+	Arr.every(
+		[c.type, c.stack, c.message, c.eventKey ?? "", c.spanKey ?? "", c.span.name],
+		(s) => !LONE_SURROGATE.test(s),
 	)
 const CASES = Arr.filter(fc.sample(Case, { numRuns: RUNS, seed: SEED }), wellFormed)
 
@@ -362,14 +364,15 @@ const traceRow = (c: Case, spanId: string) => {
 }
 
 const mirrorRow = (c: Case, spanId: string) => {
+	// The view reads the event's key first, then the span's; a blank value counts as unset.
+	const customFingerprint = resolveCustomFingerprint(c.viaAttributes ? undefined : c.eventKey, c.spanKey)
 	const inputs = computeFingerprintInputs({
 		exceptionType: c.type,
 		exceptionStacktrace: c.stack,
 		statusMessage: c.message,
 		messageFromEvent: messageFromEvent(c),
 		span: c.span,
-		// The view reads the event's key first, then the span's; a blank value counts as unset.
-		customFingerprint: resolveCustomFingerprint(c.viaAttributes ? undefined : c.eventKey, c.spanKey),
+		...(customFingerprint === undefined ? {} : { customFingerprint }),
 	})
 	return JSON.stringify({
 		SpanId: spanId,
@@ -441,7 +444,7 @@ describe.skipIf(!clickhouseE2eEnabled)("error fingerprint differential fuzz (Cli
 		)
 		mismatches = Arr.map(
 			Arr.filter(Str.split("\n")(body), (line) => Str.trim(line).length > 0),
-			decodeMismatch,
+			(line) => decodeMismatch(line),
 		)
 		// The lineage view must pair each re-keyed hash with the previous hash the mirror derives.
 		const hashOf = (column: string) => `if(
@@ -471,16 +474,12 @@ describe.skipIf(!clickhouseE2eEnabled)("error fingerprint differential fuzz (Cli
 				Arr.findFirst(migrations, (migration) => migration.version === 61),
 				(migration) =>
 					Arr.findFirst(
-						migration.statements,
-						(statement) =>
-							typeof statement === "string" &&
-							Str.startsWith("CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_mv ")(
-								statement,
-							),
+						Arr.filter(migration.statements, Predicate.isString),
+						Str.startsWith("CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_mv "),
 					),
 			),
 		)
-		assert.isString(previousView)
+		assert.isDefined(previousView)
 		const real = `SELECT DISTINCT e.FingerprintHash AS FingerprintHash, p.FingerprintHash AS PreviousFingerprintHash
 			FROM error_events AS e INNER JOIN (${previousView.slice(previousView.indexOf(" AS\n") + 4)}) AS p ON e.SpanId = p.SpanId
 			WHERE e.OrgId = '${ORG_ID}'`
