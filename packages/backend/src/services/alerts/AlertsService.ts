@@ -4295,22 +4295,24 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								"@maple/http/errors/AlertIncidentNotFoundError": () => Effect.void,
 							}),
 						)
-						yield* writeUnderClaim(claim, (db) =>
-							openSignalEpisode(
-								db,
-								{
-									orgId: row.orgId,
-									ruleId: row.id,
-									groupKey,
-									severity: decodeAlertSeveritySync(openIncident.severity),
-									value: evaluation.value,
-									labels: episodeLabels,
-									nowMs: openIncident.firstTriggeredAt,
-								},
-								flows,
-								() => decodeAlertFlowRunIdSync(makeUuid()),
-							),
-						)
+						// A group that has recovered hands over nothing: its next breach starts a run.
+						if (evaluation.status === "breached")
+							yield* writeUnderClaim(claim, (db) =>
+								openSignalEpisode(
+									db,
+									{
+										orgId: row.orgId,
+										ruleId: row.id,
+										groupKey,
+										severity: decodeAlertSeveritySync(openIncident.severity),
+										value: evaluation.value,
+										labels: episodeLabels,
+										nowMs: openIncident.firstTriggeredAt,
+									},
+									flows,
+									() => decodeAlertFlowRunIdSync(makeUuid()),
+								),
+							)
 						return routedResult
 					}
 

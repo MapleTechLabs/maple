@@ -1219,6 +1219,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								return { claimed: false, acted: false, ended: false, failed: false }
 							const run = claimed.value
 							if (run.failures >= MAX_FAILURES) {
+								// A run given up on still closes what it opened, as a stopped run does.
+								if (run.incidentId !== null)
+									yield* alerts.flowResolve(
+										run.orgId,
+										run.incidentId,
+										"Resolved: the alert flow run failed to advance and was stopped",
+									)
 								yield* finish(run, { status: "failed", nextWakeAt: null, endedAt: nowMs }, [])
 								return { claimed: true, acted: false, ended: true, failed: true }
 							}
@@ -1252,7 +1259,12 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									}),
 								),
 							)
-						}),
+						}).pipe(
+							// One span per run: four advance at once under the tick.
+							Effect.withSpan("AlertFlowRunner.runOne", {
+								attributes: { "maple.alert_flow.run_id": next.id },
+							}),
+						),
 					{ concurrency: 4 },
 				)
 				const result: AlertFlowTickResult = {
