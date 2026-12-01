@@ -22,22 +22,22 @@ export { Message, type Model } from "./combobox"
 
 export type FieldOptions<M = never> = Readonly<{
 	items: ReadonlyArray<string>
-	ariaLabel?: string
-	placeholder?: string
-	size?: "default" | "lg"
+	ariaLabel?: string | undefined
+	placeholder?: string | undefined
+	size?: "default" | "lg" | undefined
 	/** `className` of `AutocompleteInput`, on the `Input` control (the command palette's). */
-	className?: string
+	className?: string | undefined
 	/** The command palette's inline list: no dismiss button, list-empty markers. */
-	isInline?: boolean
-	isListEmpty?: boolean
+	isInline?: boolean | undefined
+	isListEmpty?: boolean | undefined
 	/** `Command inline={false}` inside a dialog: the inline layout, but with the dismiss button. */
-	hasDismissButton?: boolean
+	hasDismissButton?: boolean | undefined
 	/** `filter={null}`: `items` are already the list (the command palette's fuse ranking). */
-	isUnfiltered?: boolean
+	isUnfiltered?: boolean | undefined
 	/** The magnifier (default) or none. */
-	hasStartAddon?: boolean
+	hasStartAddon?: boolean | undefined
 	/** `showClear`: Base UI renders the clear button while the input holds a value. */
-	onClear?: M
+	onClear?: M | undefined
 }>
 
 /** `AutocompleteInput` with a magnifier start addon (unless `hasStartAddon: false`). */

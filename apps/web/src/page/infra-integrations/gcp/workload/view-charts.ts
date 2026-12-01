@@ -30,7 +30,11 @@ import { Array as Arr, String as Str } from "effect"
 import { textLink } from "@maple/views/ui/text-link"
 
 type H = HtmlBuilder<Message>
-type TimeSearch = Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+type TimeSearch = Readonly<{
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
+}>
 
 export type ChartsContext = Readonly<{ theme: ThemeColors; timeZone: string }>
 

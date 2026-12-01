@@ -11,15 +11,15 @@ export const CHART_HEIGHT = 200
 
 export type ChartCardOptions<M = never> = Readonly<{
 	/** Omit for a chart that renders its own header. */
-	title?: Html | string
-	description?: Html | string
-	legend?: Html
-	scope?: Html
+	title?: Html | string | undefined
+	description?: Html | string | undefined
+	legend?: Html | undefined
+	scope?: Html | undefined
 	/** Drops the border, for a chart that is a section of an already divided page. */
-	bare?: boolean
-	className?: string
+	bare?: boolean | undefined
+	className?: string | undefined
 	/** Props on the frame (an `aria-label`). */
-	attributes?: ReadonlyArray<Attribute<M>>
+	attributes?: ReadonlyArray<Attribute<M>> | undefined
 }>
 
 const header = <M>(h: HtmlBuilder<M>, options: ChartCardOptions<M>): Html | null => {

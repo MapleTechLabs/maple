@@ -60,7 +60,7 @@ export type ServicePanelInputs<M> = Readonly<{
 	/** The spans this service wrote, in the app's traces list. */
 	tracesHref: string
 	toMapMessage: (message: ServiceMap.Message) => M
-	infrastructure?: InfrastructureTab<M>
+	infrastructure?: InfrastructureTab<M> | undefined
 }>
 
 const cloudflareOf = <M>(inputs: ServicePanelInputs<M>) =>

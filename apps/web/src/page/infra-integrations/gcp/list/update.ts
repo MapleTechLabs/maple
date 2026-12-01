@@ -2,7 +2,7 @@ import { chartEnvHandlers } from "@maple/views/charts/chart-env"
 import type { RequestMode } from "@maple/views/data/keyed"
 import { GCP_CLOUD_SQL_INVENTORY_QUERY } from "../inventory"
 import { gcpSparklineServices } from "../list-model"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestSlot } from "../../kit/slot"
@@ -277,11 +277,13 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(picker) => Message.GotTimePickerMessage({ message: picker }),
 				(preset) => hrefOfSearch(withPreset(model.search, preset)),
 			)
-			return {
-				model: { ...model, timePicker: step.timePicker },
-				commands: step.commands,
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, timePicker: step.timePicker },
+					commands: step.commands,
+				},
+				step.outMessage,
+			)
 		},
 		// Sparklines draw no focus or tooltip: their chart state is never read.
 		GotSparklineMessage: () => ({ model }),
@@ -293,9 +295,11 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(resourceTypeSelect) => ({ resourceTypeSelect }),
 				(m) => Message.GotResourceTypeSelectMessage({ message: m }),
 			)
-			return next.outMessage === undefined
-				? lifted
-				: { ...lifted, outMessage: resourceFilter(model, "type", next.outMessage.value).outMessage }
+			const outMessage =
+				next.outMessage === undefined
+					? undefined
+					: resourceFilter(model, "type", next.outMessage.value).outMessage
+			return outMessage === undefined ? lifted : { ...lifted, outMessage }
 		},
 		GotProjectMenuMessage: ({ message: inner }) => {
 			const step = stepProjectMenu(model.projectMenu, inner)
@@ -319,11 +323,10 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(resourceProjectSelect) => ({ resourceProjectSelect }),
 				(m) => Message.GotResourceProjectSelectMessage({ message: m }),
 			)
-			return next.outMessage === undefined
-				? lifted
-				: {
-						...lifted,
-						outMessage: resourceFilter(model, "project", next.outMessage.value).outMessage,
-					}
+			const outMessage =
+				next.outMessage === undefined
+					? undefined
+					: resourceFilter(model, "project", next.outMessage.value).outMessage
+			return outMessage === undefined ? lifted : { ...lifted, outMessage }
 		},
 	})

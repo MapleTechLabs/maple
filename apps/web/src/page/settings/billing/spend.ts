@@ -315,14 +315,16 @@ export function buildSpendModel({
 		const billingUnits = rawBillingUnits > 0 ? rawBillingUnits : 1
 		billingUnitsByFeature[featureId] = billingUnits
 		const amount = item?.price?.amount
+		const overageAllowed = balance?.overageAllowed
+		const overageLimit = spendLimitFor(customer, featureId)?.overageLimit
 		pricing[featureId] = {
 			used: meteredUsage(balance, usage?.[featureId]?.sum),
 			included: balance?.granted ?? item?.included ?? null,
 			ratePerUnit: amount == null ? null : amount / billingUnits,
 			unlimited: balance?.unlimited === true,
 			// A hard-capped feature bills no overage — see `billsOverage`.
-			overageAllowed: balance?.overageAllowed,
-			overageLimit: spendLimitFor(customer, featureId)?.overageLimit,
+			...(overageAllowed === undefined ? undefined : { overageAllowed }),
+			...(overageLimit === undefined ? undefined : { overageLimit }),
 		}
 	}
 

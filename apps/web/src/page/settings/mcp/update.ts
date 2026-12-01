@@ -1,5 +1,5 @@
 import { Array, Option, Result, String as Str } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
 import * as CopyButton from "@maple/views/ui/copy-button"
@@ -47,24 +47,25 @@ const liftRevokeDialog = (model: Model, step: ReturnType<typeof Dialog.update>):
 /** The new secret goes into every snippet. */
 const liftCreateKey = (model: Model, step: ReturnType<typeof CreateKey.update>): Return => {
 	const out = step.outMessage
-	return {
-		model: {
-			...model,
-			createKey: step.model,
-			createdSecret: out?._tag === "CreatedKey" ? out.secret : model.createdSecret,
+	return Update.withOutMessage(
+		{
+			model: {
+				...model,
+				createKey: step.model,
+				createdSecret: out?._tag === "CreatedKey" ? out.secret : model.createdSecret,
+			},
+			commands: Command.mapMessages(step.commands ?? [], (inner) =>
+				Message.GotCreateKeyMessage({ message: inner }),
+			),
 		},
-		commands: Command.mapMessages(step.commands ?? [], (inner) =>
-			Message.GotCreateKeyMessage({ message: inner }),
-		),
-		outMessage:
-			out?._tag === "RequestedToast"
-				? PageOutMessage.RequestedToast({
-						type: out.type,
-						title: out.title,
-						description: out.description,
-					})
-				: undefined,
-	}
+		out?._tag === "RequestedToast"
+			? PageOutMessage.RequestedToast({
+					type: out.type,
+					title: out.title,
+					description: out.description,
+				})
+			: undefined,
+	)
 }
 
 /** Back on the tab: connections and tools stay up while they load again. */

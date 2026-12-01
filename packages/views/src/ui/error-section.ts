@@ -22,9 +22,9 @@ const parsedErrorBody = memoizeByText(parseErrorBody)
 export type ErrorSectionOptions<M> = Readonly<{
 	message: string
 	/** Banner heading; "Fatal" for fatal-severity logs. */
-	title?: string
+	title?: string | undefined
 	/** `exception.type`, beside the title. */
-	badge?: string
+	badge?: string | undefined
 	isExpanded: boolean
 	onToggle: M
 	bodyStatus: CopyStatus
@@ -33,8 +33,8 @@ export type ErrorSectionOptions<M> = Readonly<{
 	prompt?: Readonly<{
 		status: CopyStatus
 		onCopy: M
-		tooltipId?: string
-		trigger?: ReadonlyArray<ChildAttribute>
+		tooltipId?: string | undefined
+		trigger?: ReadonlyArray<ChildAttribute> | undefined
 	}>
 }>
 

@@ -49,7 +49,7 @@ export const frameRetained = (frame: Frame): Partial<Retained> =>
 		}),
 	})
 
-export type FrameSearch = WindowSearch & Readonly<{ repo?: VcsRepositoryId }>
+export type FrameSearch = WindowSearch & Readonly<{ repo?: VcsRepositoryId | undefined }>
 
 const isRepositoryId = Schema.is(VcsRepositoryId)
 
