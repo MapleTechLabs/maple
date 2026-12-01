@@ -2264,9 +2264,20 @@ describe("AlertsService", () => {
 
 				assert.strictEqual(requestCount, 0)
 				const events = yield* alerts.listDeliveryEvents(orgId)
-				assert.isTrue(
-					Arr.every(events.events, (event: { status: string }) => event.status === "failed"),
+				// Credentials Maple cannot read take the bounded retries: each first attempt fails and
+				// queues its second.
+				const attempts = Arr.map(
+					events.events,
+					(event: { status: string; attemptNumber: number }) => [event.status, event.attemptNumber],
 				)
+				assert.sameDeepMembers(attempts, [
+					["failed", 1],
+					["failed", 1],
+					["failed", 1],
+					["queued", 2],
+					["queued", 2],
+					["queued", 2],
+				])
 				const health = yield* readDestinationHealth(testDb, destination.id)
 				assert.strictEqual(health?.enabled, true)
 				assert.strictEqual(health?.consecutiveFailures, 0)
