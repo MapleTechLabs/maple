@@ -386,6 +386,21 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				return Arr.map(rows, (row) => `${row.serviceName} ${Str.slice(0, 8)(row.commitSha)}`)
 			})
 
+			/** A read the run goes on without still leaves a warning and a span attribute. */
+			const noteReadFailure =
+				(read: string) =>
+				<A, E, R>(effect: Effect.Effect<A, E, R>) =>
+					effect.pipe(
+						Effect.tapError((error) =>
+							Effect.andThen(
+								Effect.annotateCurrentSpan("maple.alert_flow.read_failed", read),
+								Effect.logWarning("alert flow read failed; the run goes on without it").pipe(
+									Effect.annotateLogs({ read, error: String(error) }),
+								),
+							),
+						),
+					)
+
 			/** One gather item; a failed query reads as nothing gathered, so the run goes on. */
 			const gatherItem = (
 				orgId: OrgId,
@@ -395,9 +410,15 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				const none = (): ReadonlyArray<string> => []
 				const lines =
 					item.type === "top_failing_routes"
-						? gatherTopErrors(orgId, item.limit, nowMs).pipe(Effect.orElseSucceed(none))
+						? gatherTopErrors(orgId, item.limit, nowMs).pipe(
+								noteReadFailure("top_failing_routes"),
+								Effect.orElseSucceed(none),
+							)
 						: item.type === "recent_deploys"
-							? gatherDeploys(orgId, item.limit, nowMs).pipe(Effect.orElseSucceed(none))
+							? gatherDeploys(orgId, item.limit, nowMs).pipe(
+									noteReadFailure("recent_deploys"),
+									Effect.orElseSucceed(none),
+								)
 							: Effect.succeed(none())
 				return lines.pipe(Effect.map((found) => ({ type: item.type, lines: found })))
 			}
@@ -697,6 +718,17 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						)
 						incidentId = result.incidentId
 						acted = true
+						if (result.queued === null)
+							return {
+								outcome: "sent" as const,
+								detail: `${node.kind}: sent on an earlier attempt`,
+							}
+						// A status page node writes nothing when its page or component is gone.
+						if (action.kind === "status_page" && result.queued === 0)
+							return {
+								outcome: "failed" as const,
+								detail: "status_page: the page or component no longer exists",
+							}
 						return { outcome: "sent" as const, detail: `${node.kind}: ${result.queued} queued` }
 					})
 
@@ -846,6 +878,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 															hit,
 														] as const,
 												),
+												noteReadFailure("deploy_gate"),
 												Effect.orElseSucceed(
 													() =>
 														[

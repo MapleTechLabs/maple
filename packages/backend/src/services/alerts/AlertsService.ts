@@ -746,7 +746,8 @@ export interface AlertsServiceApi {
 		input: AlertFlowActInput,
 		action: AlertFlowAction,
 	) => Effect.Effect<
-		{ readonly incidentId: AlertIncidentId; readonly queued: number },
+		/** `queued` counts deliveries, chains and status page writes; null when the node acted on an earlier attempt. */
+		{ readonly incidentId: AlertIncidentId; readonly queued: number | null },
 		AlertPersistenceError
 	>
 	/** Resolves a flow's incident and its status page incidents; already resolved is fine. */
@@ -7940,7 +7941,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									])
 									.limit(1),
 							)
-							if (acted.length > 0) return 0
+							if (acted.length > 0) return null
 							if (isNew)
 								yield* db.run(
 									PG.insertInto(AlertIncidents).values(incident).onConflictDoNothing(),
@@ -7961,15 +7962,17 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									payload: prepared.payload,
 									nowMs: input.nowMs,
 								})
-							if (action.kind === "status_page")
-								yield* openForFlowComponent(db, {
-									orgId: input.orgId,
-									alertIncidentId: incident.id,
-									pageId: action.pageId,
-									componentId: action.componentId,
-									status: action.status,
-									at: input.nowMs,
-								})
+							const shown =
+								action.kind === "status_page"
+									? yield* openForFlowComponent(db, {
+											orgId: input.orgId,
+											alertIncidentId: incident.id,
+											pageId: action.pageId,
+											componentId: action.componentId,
+											status: action.status,
+											at: input.nowMs,
+										})
+									: 0
 							// The marker the check above reads, in the act's own transaction.
 							yield* db.run(
 								PG.insertInto(AlertFlowRunSteps)
@@ -7989,7 +7992,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										set: { port: "out", outcome: "sent", endedAt: input.nowMs },
 									}),
 							)
-							return deliveries.length + (chain === null ? 0 : 1)
+							return deliveries.length + (chain === null ? 0 : 1) + shown
 						}),
 					),
 				)
