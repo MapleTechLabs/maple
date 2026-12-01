@@ -1,5 +1,9 @@
-import type { SecurityFindingDue, SecurityFindingDueDays, SecurityFindingStatus } from "@maple/domain/http"
-import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
+import type {
+	SecurityFindingDue,
+	SecurityFindingDueDays,
+	SecurityFindingStatus,
+} from "./http/security-findings"
+import type { SecuritySeverity } from "./mcp-outputs/security"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

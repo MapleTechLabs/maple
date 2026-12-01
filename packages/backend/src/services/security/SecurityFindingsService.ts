@@ -43,7 +43,7 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { RuntimeAdvisoryCatalog } from "./RuntimeAdvisoryCatalog"
-import { dueOf, isOverdue } from "./findings/due-dates"
+import { dueOf, isOverdue } from "@maple/domain/security-finding-due"
 import {
 	DEFAULT_SECURITY_FINDING_POLICY,
 	SecurityFindingTrackingStore,

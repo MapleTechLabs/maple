@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { DEFAULT_SECURITY_DUE_DAYS } from "@maple/domain/http"
-import { dueOf, isOverdue } from "./due-dates"
+import { DEFAULT_SECURITY_DUE_DAYS } from "./http/security-findings"
+import { dueOf, isOverdue } from "./security-finding-due"
 
 const DAY = 24 * 60 * 60 * 1000
 
