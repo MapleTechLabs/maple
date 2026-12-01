@@ -183,18 +183,21 @@ export const archiveCreate = Command.make("create", {
 						`from ${prettyPath(dataDir)}\n`,
 				),
 			)
+			const createContext = yield* Effect.context()
 			const result = yield* maintenanceOperation({
 				operation: "archive.create",
 				try: () =>
-					createArchiveGeneration(
-						dataDir,
-						archiveDir,
-						a.signal,
-						rangeDate,
-						tuning,
-						checkpointId ?? "current",
-						{},
-						{ allowShrink: a.allowShrink },
+					Effect.runPromiseWith(createContext)(
+						createArchiveGeneration(
+							dataDir,
+							archiveDir,
+							a.signal,
+							rangeDate,
+							tuning,
+							checkpointId ?? "current",
+							{},
+							{ allowShrink: a.allowShrink },
+						),
 					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
@@ -412,9 +415,13 @@ export const archiveReconcile = Command.make("reconcile", {
 			// Both modes go through the locked runArchiveReconciliation: dry-run returns the plan
 			// without mutating; apply takes the maintenance lock, so it never races create/GC
 			// planning or pointer/catalog repair.
+			const reconcileContext = yield* Effect.context()
 			const decision = yield* maintenanceOperation({
 				operation: "archive.reconcile",
-				try: () => runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: a.dryRun }),
+				try: () =>
+					Effect.runPromiseWith(reconcileContext)(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: a.dryRun }),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})

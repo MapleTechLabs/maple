@@ -19,8 +19,8 @@ const sharedFile = join(root, "packages/ui/src/styles/tokens.css")
 const DECL_RE = /^\s*(--[\w-]+)\s*:/gm
 
 const sharedTokens = new Set<string>()
-for (const match of readFileSync(sharedFile, "utf8").matchAll(DECL_RE)) {
-	sharedTokens.add(match[1])
+for (const [, token] of readFileSync(sharedFile, "utf8").matchAll(DECL_RE)) {
+	if (token !== undefined) sharedTokens.add(token)
 }
 if (sharedTokens.size === 0) {
 	console.error(`No token declarations found in ${sharedFile} — is the file intact?`)
@@ -43,9 +43,9 @@ for (const scanRoot of SCAN_ROOTS) {
 	for (const file of walk(join(root, scanRoot))) {
 		const lines = readFileSync(file, "utf8").split("\n")
 		lines.forEach((line, i) => {
-			for (const match of line.matchAll(DECL_RE)) {
-				if (sharedTokens.has(match[1])) {
-					violations.push(`${relative(root, file)}:${i + 1}  re-declares ${match[1]}`)
+			for (const [, token] of line.matchAll(DECL_RE)) {
+				if (token !== undefined && sharedTokens.has(token)) {
+					violations.push(`${relative(root, file)}:${i + 1}  re-declares ${token}`)
 				}
 			}
 		})
@@ -64,8 +64,11 @@ if (violations.length > 0) {
 // Charts and the mobile app read HTTP_METHOD_HEX; the badges read the `--http-*` tokens. Every
 // method needs its token, at the same value.
 const methodTokens = new Map(
-	[...readFileSync(sharedFile, "utf8").matchAll(/^\s*--http-([a-z]+)\s*:\s*([^;]+);/gm)].map(
-		([, method, value]) => [method.toUpperCase(), value.trim().toLowerCase()],
+	[...readFileSync(sharedFile, "utf8").matchAll(/^\s*--http-([a-z]+)\s*:\s*([^;]+);/gm)].flatMap(
+		([, method, value]) =>
+			method === undefined || value === undefined
+				? []
+				: [[method.toUpperCase(), value.trim().toLowerCase()] as const],
 	),
 )
 const methodDrift = Object.entries(HTTP_METHOD_HEX).filter(

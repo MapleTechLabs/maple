@@ -13,7 +13,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
@@ -77,6 +77,7 @@ const makeHarness = (role: string) => {
 			}),
 		delete: unused,
 		setMemberRole: unused,
+		settleMembership: unused,
 	})
 	const audit = Layer.succeed(AuditLogService, {
 		record: (input) =>
@@ -84,7 +85,7 @@ const makeHarness = (role: string) => {
 				() =>
 					void audited.push({
 						action: input.action,
-						metadata: input.metadata,
+						...(input.metadata === undefined ? undefined : { metadata: input.metadata }),
 						...(input.changes !== undefined ? { changes: input.changes } : undefined),
 					}),
 			),
@@ -114,7 +115,10 @@ const makeHarness = (role: string) => {
 		Layer.provideMerge(authorization),
 		Layer.provide(Layer.mergeAll(service, audit)),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	handlers.push(() => void dispose())
 
 	const send = async (method: string, path: string, body: unknown) => {
@@ -139,15 +143,17 @@ describe("/internal/roles", () => {
 		const harness = makeHarness("org:analyst")
 		const response = await harness.send("GET", "/members", undefined)
 		expect(response.status).toBe(200)
-		expect(response.body.members).toEqual([
-			{
-				userId: "user_roles_route",
-				name: "Ana Analyst",
-				identifier: "ana@acme.test",
-				imageUrl: null,
-				permissions: ["telemetry:read"],
-			},
-		])
+		expect(response.body).toEqual({
+			members: [
+				{
+					userId: "user_roles_route",
+					name: "Ana Analyst",
+					identifier: "ana@acme.test",
+					imageUrl: null,
+					permissions: ["telemetry:read"],
+				},
+			],
+		})
 	})
 
 	it("refuses to create a role for a member without roles:manage, and changes nothing", async () => {
@@ -162,7 +168,7 @@ describe("/internal/roles", () => {
 		const harness = makeHarness("org:admin")
 		const response = await harness.createRole()
 		expect(response.status).toBe(200)
-		expect(response.body.id).toBe("role_oncall000000")
+		expect(response.body).toMatchObject({ id: "role_oncall000000" })
 		expect(harness.audited).toEqual([
 			{
 				action: "role.created",

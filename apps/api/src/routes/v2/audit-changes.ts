@@ -107,12 +107,16 @@ export const redactAuditUrl = redactUrlSecrets
 const redactedField = (field: string): readonly [string, string] => [field, "<redacted>"]
 const updatedField = (field: string): readonly [string, string] => [field, "<updated>"]
 
-export const auditDiff = <Field extends string>(spec: {
+export const auditDiff = <
+	Field extends string,
+	WriteOnly extends string = never,
+	Opaque extends string = never,
+>(spec: {
 	readonly fields: ReadonlyArray<Field>
 	readonly summarize?: Partial<Record<Field, string>>
 	readonly redact?: Partial<Record<Field, (value: string) => string>>
-	readonly writeOnly?: ReadonlyArray<string>
-	readonly opaque?: ReadonlyArray<string>
+	readonly writeOnly?: ReadonlyArray<WriteOnly>
+	readonly opaque?: ReadonlyArray<Opaque>
 }) => {
 	const redactors: Record<string, ((value: string) => string) | undefined> = spec.redact ?? {}
 
@@ -130,13 +134,13 @@ export const auditDiff = <Field extends string>(spec: {
 	}
 
 	return (
-		payload: { readonly [P in Field]?: unknown },
+		payload: { readonly [P in Field | WriteOnly | Opaque]?: unknown },
 		before: { readonly [P in Field]: unknown },
 		after: { readonly [P in Field]: unknown },
 	): AuditChanges | undefined => {
 		const diffed = diffAuditChanges(
-			pickPresentFields(spec.fields, payload, before),
-			pickPresentFields(spec.fields, payload, after),
+			pickPresentFields<Field>(spec.fields, payload, before),
+			pickPresentFields<Field>(spec.fields, payload, after),
 		)
 		const compacted = diffed === undefined ? undefined : compactAuditChanges(diffed, spec.summarize ?? {})
 		const observable = compacted === undefined ? undefined : redactChanges(compacted)

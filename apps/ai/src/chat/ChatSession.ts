@@ -35,6 +35,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import {
+	Cause,
 	Effect,
 	FileSystem,
 	Layer,
@@ -269,21 +270,30 @@ const settlesWhenAbandoned = (input: TurnInput): boolean =>
 	(input.origin.kind === "autonomous" && chatSessionKind(input.sessionId).mode === "pr-reply")
 
 /** How the session runs a turn: a port for the same reason as {@link ProposalApplier}. */
-export type TurnRunner = (input: RunChatSessionTurnInput) => Promise<void>
+export type TurnRunner = (input: RunChatSessionTurnInput) => Effect.Effect<void, ChatSessionError>
 
-const runThroughWorker: TurnRunner = async (input) => {
-	const { runChatSessionTurn } = await import("./turn-runner")
-	return runChatSessionTurn(input)
-}
+const runThroughWorker: TurnRunner = (input) =>
+	attempt("Failed to run the turn", () => import("./turn-runner")).pipe(
+		Effect.flatMap(({ runChatSessionTurn }) =>
+			runChatSessionTurn(input).pipe(
+				Effect.mapError(
+					(cause) => new ChatSessionError({ message: "Failed to run the turn", cause }),
+				),
+			),
+		),
+	)
 
 /** What the copy says when applying an approved mutation fell over rather than failing in-band. */
 const PROPOSAL_FAILED = "Maple couldn't apply this change. Check whether it went through in Maple."
 
 /** A promise the session awaits (a stream write, the turn runner, the applier) rejected. */
-class ChatSessionError extends Schema.TaggedError<ChatSessionError>()("@maple/ai/chat/ChatSessionError", {
-	message: Schema.String,
-	cause: Schema.Defect(),
-}) {}
+export class ChatSessionError extends Schema.TaggedError<ChatSessionError>()(
+	"@maple/ai/chat/ChatSessionError",
+	{
+		message: Schema.String,
+		cause: Schema.Defect(),
+	},
+) {}
 
 /** `thunk`'s rejection, or its synchronous throw, as a {@link ChatSessionError}. */
 const attempt = <A>(message: string, thunk: () => Promise<A>): Effect.Effect<A, ChatSessionError> =>
@@ -300,12 +310,26 @@ const attempt = <A>(message: string, thunk: () => Promise<A>): Effect.Effect<A, 
  * The signature is the applier's own, through a type-only import — erased at compile time, so it
  * costs nothing at module scope; the ban is on the VALUE import below.
  */
-export type ProposalApplier = (input: ApplyChatProposalInput) => Promise<AppliedProposal>
+export type ProposalApplier = (
+	input: ApplyChatProposalInput,
+) => Effect.Effect<AppliedProposal, ChatSessionError>
 
-const applyThroughWorker: ProposalApplier = async (input) => {
-	const { applyChatProposal } = await import("./apply-proposal")
-	return applyChatProposal(input)
-}
+const applyThroughWorker: ProposalApplier = (input) =>
+	attempt("Failed to apply a proposal", () => import("./apply-proposal")).pipe(
+		Effect.flatMap(({ applyChatProposal }) =>
+			applyChatProposal(input).pipe(
+				// An interrupt or a runtime that would not build: settled with the session's own copy.
+				Effect.catchCause((cause) =>
+					Effect.fail(
+						new ChatSessionError({
+							message: "Failed to apply a proposal",
+							cause: Cause.squash(cause),
+						}),
+					),
+				),
+			),
+		),
+	)
 
 /** A proposed tool call, as the log holds it. */
 interface Proposal {
@@ -640,12 +664,16 @@ export class ChatSession {
 	 * Durable Object binding, which only Maple's own Workers hold, and that is the same trust
 	 * `beginTurn` already runs on.
 	 */
-	async settleProposal(input: ChatProposalSettlement): Promise<ChatProposalOutcome> {
+	settleProposal(input: ChatProposalSettlement): Effect.Effect<ChatProposalOutcome> {
+		return Effect.suspend(() => this.settle(input))
+	}
+
+	private settle(input: ChatProposalSettlement): Effect.Effect<ChatProposalOutcome> {
 		const proposal = this.findProposal(input.toolCallId)
-		if (proposal === undefined) return "unknown"
+		if (proposal === undefined) return Effect.succeed("unknown")
 		// Two clicks on one control: the durable half catches the second once the first has written
 		// its result, and the in-memory half catches it while the first is still running the tool.
-		if (proposal.settled || this.settling.has(input.toolCallId)) return "settled"
+		if (proposal.settled || this.settling.has(input.toolCallId)) return Effect.succeed("settled")
 		this.settling.add(input.toolCallId)
 		// Only an explicit approve runs the tool. This arrives undecoded over RPC from other
 		// Workers, so a skewed or malformed decision declines rather than approving.
@@ -656,22 +684,20 @@ export class ChatSession {
 						output: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
 						isError: true,
 					})
-		return Effect.runPromise(
-			decided.pipe(
-				Effect.map((result): ChatProposalOutcome => {
-					this.append({
-						type: "tool-result",
-						// The assistant message that issued the proposal: the transcript fold opens a message
-						// by id and only then finds the call in it, so anything else leaves the proposal open.
-						messageId: proposal.messageId,
-						callId: input.toolCallId,
-						output: result.output,
-						...(result.isError ? { isError: true } : undefined),
-					})
-					return "decided"
-				}),
-				Effect.ensuring(Effect.sync(() => this.settling.delete(input.toolCallId))),
-			),
+		return decided.pipe(
+			Effect.map((result): ChatProposalOutcome => {
+				this.append({
+					type: "tool-result",
+					// The assistant message that issued the proposal: the transcript fold opens a message
+					// by id and only then finds the call in it, so anything else leaves the proposal open.
+					messageId: proposal.messageId,
+					callId: input.toolCallId,
+					output: result.output,
+					...(result.isError ? { isError: true } : undefined),
+				})
+				return "decided"
+			}),
+			Effect.ensuring(Effect.sync(() => this.settling.delete(input.toolCallId))),
 		)
 	}
 
@@ -702,14 +728,12 @@ export class ChatSession {
 		settlement: ChatProposalSettlement,
 		proposal: Proposal,
 	): Effect.Effect<AppliedProposal> {
-		return attempt("Failed to apply a proposal", () =>
-			this.applier({
-				...settlement,
-				env: this.env,
-				tool: proposal.name,
-				input: proposal.input,
-			}),
-		).pipe(
+		return this.applier({
+			...settlement,
+			env: this.env,
+			tool: proposal.name,
+			input: proposal.input,
+		}).pipe(
 			Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
 				Effect.logError("[chat.approval] Failed to apply a proposal", error.cause).pipe(
 					Effect.as({ output: PROPOSAL_FAILED, isError: true }),
@@ -755,11 +779,14 @@ export class ChatSession {
 	 * Erase the conversation for a deleted organization: abort its turn, then drop the heartbeat
 	 * and every row. Idempotent: a later activation finds an empty object and erases it again.
 	 */
-	async erase(): Promise<void> {
-		if (!this.erased) this.transition({ _tag: "Abort", reason: "erased" })
-		this.erased = true
-		await this.ctx.storage.deleteAlarm()
-		await this.ctx.storage.deleteAll()
+	erase(): Effect.Effect<void> {
+		return Effect.suspend(() => {
+			if (!this.erased) this.transition({ _tag: "Abort", reason: "erased" })
+			this.erased = true
+			return Effect.promise(() => this.ctx.storage.deleteAlarm()).pipe(
+				Effect.andThen(Effect.promise(() => this.ctx.storage.deleteAll())),
+			)
+		})
 	}
 
 	/** Interrupt `messageId`'s fiber if this activation runs it; a straggler's id matches nothing. */
@@ -867,7 +894,7 @@ export class ChatSession {
 		}
 		this.ctx.waitUntil(
 			Effect.runPromise(
-				attempt("Failed to record an abandoned turn", () => this.runner(input)).pipe(
+				this.runner(input).pipe(
 					Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
 						Effect.logError("[chat.turn] Failed to record an abandoned turn", error.cause),
 					),
@@ -938,7 +965,7 @@ export class ChatSession {
 	private runTurn(input: RunChatSessionTurnInput): Promise<void> {
 		const messageId = input.messageId
 		return Effect.runPromise(
-			attempt("Failed to run the turn", () => this.runner(input)).pipe(
+			this.runner(input).pipe(
 				Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
 					Effect.logError("[chat.turn] Failed to run the turn", error.cause),
 				),
@@ -1025,7 +1052,7 @@ export const chatSessionRpc = (session: ChatSession) =>
 						}),
 						Effect.as(undefined),
 					),
-		settleProposal: (input) => Effect.promise(() => session.settleProposal(input)),
+		settleProposal: (input) => session.settleProposal(input),
 		holdsTurn: (messageId) => Effect.sync(() => session.holdsTurn(messageId)),
 		// A caller releasing a turn without saying how it ended is ending one that failed.
 		endTurn: (messageId) => Effect.sync(() => void session.endTurn(messageId, TURN_FAILED)),
@@ -1033,7 +1060,7 @@ export const chatSessionRpc = (session: ChatSession) =>
 		// Over RPC like `beginTurn`: the object cannot read its own name, so the caller's id is checked.
 		erase: (input) =>
 			orgIdFromChatSessionId(input.sessionId) === input.orgId
-				? Effect.promise(() => session.erase()).pipe(Effect.as(true))
+				? session.erase().pipe(Effect.as(true))
 				: Effect.logError("[chat.erase] Refused an erase for another org's session").pipe(
 						Effect.as(false),
 					),

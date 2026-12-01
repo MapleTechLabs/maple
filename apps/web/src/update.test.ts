@@ -248,7 +248,6 @@ describe("re-render on change only", () => {
 			isRegionOpen: false,
 			flags: {
 				aiAutoTriage: false,
-				cloudSecurity: false,
 				dataSources: false,
 				llmEvals: false,
 				profiling: false,

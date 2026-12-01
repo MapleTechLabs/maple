@@ -2,7 +2,7 @@
 // The one executor behind every row of `steps.ts`: clone the stopped store, alter
 // the clone, bootstrap the target snapshot over it, verify, and never touch the source.
 import { resolve } from "node:path"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	finishZeroKeyRepairSql,
 	keyColumnProbeSql,
@@ -28,23 +28,14 @@ import {
 	rawRowCounts,
 	retainedRawRowCounts,
 	strictDecoder,
-	UnsignedDecimal,
 } from "./journal-codecs"
+import { asMigrationError, LocalMigrationStepError, RowCountMismatch } from "./errors"
+import { syscallError } from "../store-errors"
 
-/** A journaled step state or progress this build cannot resume, or a count query with no row. */
-export class LocalMigrationStepError extends Schema.TaggedError<LocalMigrationStepError>()(
-	"@maple/cli/LocalMigrationStepError",
-	{ message: Schema.String, moduleId: Schema.String },
-) {}
+export { LocalMigrationStepError, RowCountMismatch } from "./errors"
 
-/** A row count the target does not reproduce; `table` names the table or the count key. */
-export class RowCountMismatch extends Schema.TaggedError<RowCountMismatch>()("@maple/cli/RowCountMismatch", {
-	message: Schema.String,
-	moduleId: Schema.String,
-	table: Schema.String,
-	expected: UnsignedDecimal,
-	actual: UnsignedDecimal,
-}) {}
+/** Runs synchronous chDB work inside a module lifecycle, keeping typed failures as themselves. */
+const inDb = <A>(run: () => A) => Effect.try({ try: run, catch: asMigrationError })
 
 /** One typed schema change; each renders to idempotent SQL run against the staged target. */
 export type StepOperation =
@@ -476,78 +467,96 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 		],
 		decodeState,
 		decodeProgress,
-		preflight: async (context) => {
-			await context.ensureCapacity()
-			const retentionDays = readRawTelemetryRetentionDays(context.dataDir)
-			const countedOn = Str.slice(0, 10)(new Date().toISOString())
-			const measured = await context.openSource(
-				(db) => {
-					const manifest = expectedManifest(source.manifest, retentionDays)
-					assertPhysicalSchema(db, manifest)
-					const rawRows = retainedRawRowCounts(db, manifest, countedOn)
-					const counts =
-						spec.counts === undefined
-							? undefined
-							: Arr.map(
-									spec.counts.measure,
-									([key, sql]) => [key, scalarCount(db, sql)] as const,
-								)
-					return { rawRows, counts: counts === undefined ? undefined : Rec.fromEntries(counts) }
-				},
-				{ schemaSql: source.sql, bootstrapSchema: false },
-			)
-			return makeState(measured.rawRows, measured.counts, retentionDays, countedOn)
-		},
-		prepareTarget: async (context, state) => {
-			await context.closeStores()
-			const sourceDir = resolve(context.sourceDataDir)
-			const targetDir = resolve(context.targetDataDir)
-			if (sourceDir !== targetDir) await cloneStoreForStaging(sourceDir, targetDir)
-			return state
-		},
-		apply: async (context, state) => {
-			if ((spec.beforeBootstrap ?? []).length > 0)
-				await context.openTarget((db) => run(db, spec.beforeBootstrap), {
-					schemaSql: source.sql,
-					bootstrapSchema: false,
-				})
-			return context.openTarget(
-				(db) => {
-					run(db, spec.afterBootstrap)
-					return spec.custom === undefined ? INSTALLED : spec.custom.apply(db, state)
-				},
-				{ schemaSql: target.sql, bootstrapSchema: true },
-			)
-		},
-		verify: async (context, state, progress) => {
-			await context.openTarget(
-				(db) => {
-					assertPhysicalSchema(db, expectedManifest(target.manifest, state.retentionDays))
-					// Counted against the source's TTLs, as at preflight; older journals compare exact.
-					const targetRows =
-						typeof state.countedOn === "string"
-							? retainedRawRowCounts(
-									db,
-									expectedManifest(source.manifest, state.retentionDays),
-									state.countedOn,
-								)
-							: rawRowCounts(db)
-					for (const table of RAW_TABLES) {
-						if (targetRows[table] !== state.rawRows[table])
-							throw new RowCountMismatch({
-								message: `${label} raw telemetry verification failed for ${table}`,
+		preflight: (context) =>
+			Effect.gen(function* () {
+				yield* context.ensureCapacity
+				const retentionDays = yield* inDb(() => readRawTelemetryRetentionDays(context.dataDir))
+				const now = yield* DateTime.now
+				const countedOn = DateTime.formatIsoDateUtc(now)
+				const measured = yield* context.openSource(
+					(db) =>
+						inDb(() => {
+							const manifest = expectedManifest(source.manifest, retentionDays)
+							assertPhysicalSchema(db, manifest)
+							const rawRows = retainedRawRowCounts(db, manifest, countedOn)
+							const counts =
+								spec.counts === undefined
+									? undefined
+									: Arr.map(
+											spec.counts.measure,
+											([key, sql]) => [key, scalarCount(db, sql)] as const,
+										)
+							return {
+								rawRows,
+								counts: counts === undefined ? undefined : Rec.fromEntries(counts),
+							}
+						}),
+					{ schemaSql: source.sql, bootstrapSchema: false },
+				)
+				return makeState(measured.rawRows, measured.counts, retentionDays, countedOn)
+			}),
+		prepareTarget: (context, state) =>
+			Effect.gen(function* () {
+				yield* context.closeStores
+				const sourceDir = resolve(context.sourceDataDir)
+				const targetDir = resolve(context.targetDataDir)
+				if (sourceDir !== targetDir)
+					yield* Effect.tryPromise({
+						try: () => cloneStoreForStaging(sourceDir, targetDir),
+						catch: syscallError,
+					})
+				return state
+			}),
+		apply: (context, state) =>
+			Effect.gen(function* () {
+				if ((spec.beforeBootstrap ?? []).length > 0)
+					yield* context.openTarget((db) => inDb(() => run(db, spec.beforeBootstrap)), {
+						schemaSql: source.sql,
+						bootstrapSchema: false,
+					})
+				return yield* context.openTarget(
+					(db) =>
+						inDb(() => {
+							run(db, spec.afterBootstrap)
+							return spec.custom === undefined ? INSTALLED : spec.custom.apply(db, state)
+						}),
+					{ schemaSql: target.sql, bootstrapSchema: true },
+				)
+			}),
+		verify: (context, state, progress) =>
+			context.openTarget(
+				(db) =>
+					Effect.gen(function* () {
+						const targetRows = yield* inDb(() => {
+							assertPhysicalSchema(db, expectedManifest(target.manifest, state.retentionDays))
+							// Counted against the source's TTLs, as at preflight; older journals compare exact.
+							return typeof state.countedOn === "string"
+								? retainedRawRowCounts(
+										db,
+										expectedManifest(source.manifest, state.retentionDays),
+										state.countedOn,
+									)
+								: rawRowCounts(db)
+						})
+						const mismatch = Arr.findFirst(
+							RAW_TABLES,
+							(table) => targetRows[table] !== state.rawRows[table],
+						)
+						if (Option.isSome(mismatch))
+							return yield* new RowCountMismatch({
+								message: `${label} raw telemetry verification failed for ${mismatch.value}`,
 								moduleId: spec.id,
-								table,
-								expected: state.rawRows[table] ?? "0",
-								actual: targetRows[table] ?? "0",
+								table: mismatch.value,
+								expected: state.rawRows[mismatch.value] ?? "0",
+								actual: targetRows[mismatch.value] ?? "0",
 							})
-					}
-					if (spec.counts !== undefined) verifyCounts(db, spec.counts, state)
-					spec.custom?.verify(db, state, progress)
-				},
+						yield* inDb(() => {
+							if (spec.counts !== undefined) verifyCounts(db, spec.counts, state)
+							spec.custom?.verify(db, state, progress)
+						})
+					}),
 				{ schemaSql: target.sql, bootstrapSchema: false },
-			)
-		},
-		recover: async (_context, state, progress) => ({ state, progress }),
+			),
+		recover: (_context, state, progress) => Effect.succeed({ state, progress }),
 	}
 }
