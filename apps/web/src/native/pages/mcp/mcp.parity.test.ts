@@ -7,10 +7,11 @@ import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { McpServersSearch } from "../../../route/search"
-import { OVERVIEW, QUIET_OVERVIEW, SERVERS } from "./fixture-data"
+import { OVERVIEW, QUIET_OVERVIEW, SERVERS, TOOL } from "./fixture-data"
 import { type McpAnswers, mcpFixtureContext, mcpFixtureLayer } from "./fixtures"
 import { McpServerPageNoDeps } from "./McpServerPage"
 import { McpServersPageNoDeps } from "./McpServersPage"
+import { McpToolPageNoDeps } from "./McpToolPage"
 
 const failure = toLoadFailure(new Error("The warehouse is unreachable"))
 
@@ -81,5 +82,25 @@ const SERVER_STATES: ReadonlyArray<readonly [string, Search, McpAnswers]> = [
 describe("MCP server parity", () => {
 	it.each(SERVER_STATES)("%s matches the Foldkit page", async (state, search, answers) => {
 		expect(firstDifference(baseline(state), await serverHtml(search, answers))).toBeNull()
+	})
+})
+
+const toolHtml = (search: Search, answers: McpAnswers) =>
+	componentHtml(
+		McpToolPageNoDeps,
+		{ service: "maple-ai", tool: "run_sql", search, ...mcpFixtureContext("org_parity") },
+		mcpFixtureLayer(answers),
+	)
+
+const TOOL_STATES: ReadonlyArray<readonly [string, Search, McpAnswers]> = [
+	["tool-loading", {}, {}],
+	["tool-failed", {}, { tool: () => Effect.fail(failure) }],
+	["tool-loaded", {}, { tool: () => Effect.succeed(TOOL) }],
+	["tool-failed-calls", { calls: "failed", percentile: "p95" }, { tool: () => Effect.succeed(TOOL) }],
+]
+
+describe("MCP tool parity", () => {
+	it.each(TOOL_STATES)("%s matches the Foldkit page", async (state, search, answers) => {
+		expect(firstDifference(baseline(state), await toolHtml(search, answers))).toBeNull()
 	})
 })

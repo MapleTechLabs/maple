@@ -629,6 +629,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/mcp-tool",
+		title: "MCP tool",
+		description:
+			"One MCP tool's page (Effect UI) in the real shell: the slowest and failed calls, a tool with no failures, loading and an error. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/mcp",
 		title: "MCP hub",
 		description:

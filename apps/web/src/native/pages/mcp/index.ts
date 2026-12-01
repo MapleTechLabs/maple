@@ -2,7 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { mcpOverviewRead, mcpServersRead } from "../../queries/mcp"
+import { mcpOverviewRead, mcpServersRead, mcpToolRead } from "../../queries/mcp"
+import { McpToolPage, McpToolProps, toolArgs } from "./McpToolPage"
 import { McpServerPage, McpServerProps, overviewArgs } from "./McpServerPage"
 import { McpServersPage, McpServersProps } from "./McpServersPage"
 import { DEFAULT_MCP_PRESET, type Search, SERVERS_CRUMB, windowArgs } from "./shared"
@@ -52,3 +53,24 @@ export const mcpServerPageSpec: NativePageSpec<"McpServer", McpServerProps> = {
 
 /** `/mcp-servers/$service`: one instance across servers; route changes arrive as props. */
 export const serverPage = defineNativePage("McpServer", McpServerPage, mcpServerPageSpec)
+
+export const mcpToolPageSpec: NativePageSpec<"McpServerTool", McpToolProps> = {
+	routes: ["McpServerTool"],
+	propsSchema: McpToolProps,
+	props: (route, envelope) => ({
+		service: route.serviceName,
+		tool: route.toolName,
+		search: route.search,
+		...envelope,
+	}),
+	breadcrumbs: [SERVERS_CRUMB],
+	// A link warms the tool's read.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		return [mcpToolRead.preload(toolArgs(orgId, route.serviceName, route.toolName, route.search, window))]
+	},
+}
+
+/** `/mcp-servers/$service/tools/$tool`: one instance across tools; route changes arrive as props. */
+export const toolPage = defineNativePage("McpServerTool", McpToolPage, mcpToolPageSpec)
