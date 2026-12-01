@@ -1,6 +1,7 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	CloudAccountId,
+	CloudComplianceStatus,
 	CloudConnectionId,
 	CloudLocation,
 	CloudFindingSeverity,
@@ -76,6 +77,17 @@ export const CloudSecurityFindings = PG.table("cloud_security_findings", {
 		providerUpdatedAt: PG.column(PG.timestamptzMillis, { name: "provider_updated_at" }),
 		/** When Maple first saw it closed (archived or resolved); null while open. Pruning counts from it. */
 		closedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "closed_at" }),
+		/** Security Hub's consolidated control id (`IAM.6`); null for other services and non-control findings. */
+		securityControlId: PG.column(PG.nullable(PG.text), { name: "security_control_id" }),
+		/** Security Hub's `RelatedRequirements`: the standards' requirement ids the check maps to. */
+		relatedRequirements: PG.column(PG.array(PG.text), { name: "related_requirements", default: [] }),
+		/**
+		 * The control check's result. A PASSED row first seen passing is evidence, not a finding: it
+		 * keeps a null `closed_at` and the findings lists leave it out.
+		 */
+		complianceStatus: PG.column(PG.nullable(PG.brand(PG.text, CloudComplianceStatus)), {
+			name: "compliance_status",
+		}),
 		/** The service's finding, trimmed; null when it was too large to keep. */
 		detail: PG.nullable(PG.jsonb(Schema.Record(Schema.String, Schema.Unknown))),
 		syncedAt: PG.column(PG.timestamptzMillis, { name: "synced_at" }),
@@ -84,6 +96,10 @@ export const CloudSecurityFindings = PG.table("cloud_security_findings", {
 	indexes: [
 		PG.index("cloud_security_findings_org_status_idx", ["orgId", "status", "lastSeenAt"]),
 		PG.index("cloud_security_findings_org_resource_idx", ["orgId", "resourceId"]),
+		// The Compliance page's passed checks: a row per resource and control, read per control.
+		PG.index("cloud_security_findings_org_passed_control_idx", ["orgId", "securityControlId"], {
+			where: `"compliance_status" = 'PASSED'`,
+		}),
 	],
 	foreignKeys: [...ownerForeignKeys],
 	tenantColumn: "orgId",

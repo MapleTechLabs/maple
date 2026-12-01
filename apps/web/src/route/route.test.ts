@@ -541,6 +541,18 @@ describe("routes", () => {
 		)
 	})
 
+	test("/security/compliance holds the framework and needs the securityPosture rollout", () => {
+		const on = { llmEvals: false, securityPosture: true }
+		const off = { ...on, securityPosture: false }
+		const urlOf = (path: string, flags: typeof on) =>
+			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)
+		expect(parse("/security/compliance?framework=%22iso27001%22")).toEqual(
+			AppRoute.SecurityCompliance({ search: { framework: "iso27001" } }),
+		)
+		expect(urlOf("/security/compliance", on)).toEqual(Option.none())
+		expect(urlOf("/security/compliance", off)).toEqual(Option.some("/security/code"))
+	})
+
 	test("an unknown path is NotFound", () => {
 		expect(parse("/nope/nope")).toEqual(AppRoute.NotFound({ path: "/nope/nope" }))
 	})

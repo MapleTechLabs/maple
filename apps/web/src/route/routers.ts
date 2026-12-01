@@ -258,6 +258,11 @@ const routers = {
 		search(Search.SecurityAllFindingsSearch),
 		Route.mapTo(AppRoute.SecurityFindings),
 	),
+	SecurityCompliance: pipe(
+		path("security", "compliance"),
+		search(Search.SecurityComplianceSearch),
+		Route.mapTo(AppRoute.SecurityCompliance),
+	),
 	SecurityAuditLog: pipe(
 		path("security", "audit-log"),
 		search(Search.SecurityAuditLogSearch),

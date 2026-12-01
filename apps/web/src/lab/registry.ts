@@ -700,6 +700,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-compliance",
+		title: "Security compliance",
+		description:
+			"Security > Compliance over fixtures: SOC 2 readiness with failing, passing, no-evidence and outside-Maple controls, a partial read (Cloud unavailable), nothing connected, not enabled, forbidden, error and loading. Pick one with ?state=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/product-analytics",
 		title: "Product analytics",
 		description:

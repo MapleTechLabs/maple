@@ -89,6 +89,7 @@ import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetS
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
 import { FleetConnectionService } from "@maple/backend/services/integrations/FleetConnectionService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
+import { ComplianceService } from "@maple/backend/services/compliance/ComplianceService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
@@ -267,6 +268,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	RailwayMetricsService.layer,
 	FleetConnectionService.layer,
 	DeviceSecurityService.layer,
+	ComplianceService.layer,
 	VercelIntegrationService.layer,
 	SupabaseOAuthService.layer,
 	SupabaseConnectionService.layer,

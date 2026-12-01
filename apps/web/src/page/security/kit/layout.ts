@@ -14,6 +14,7 @@ import { vstack } from "@maple/views/ui/stack"
 
 export type SecuritySource =
 	| "findings"
+	| "compliance"
 	| "code"
 	| "dependencies"
 	| "runtimes"
@@ -26,6 +27,7 @@ export type CodeTab = "overview" | "findings" | "runs"
 
 const SOURCE_LABEL = {
 	findings: "All findings",
+	compliance: "Compliance",
 	code: "Code security audit",
 	dependencies: "Dependencies",
 	runtimes: "Runtimes",
@@ -54,9 +56,18 @@ const FINDINGS_ITEM: NavShellSection<never>["items"][number] = {
 	href: hrefOf(AppRoute.SecurityFindings({ search: {} })),
 }
 
+/** Controls of SOC 2, ISO 27001 and CIS AWS read against the findings, in the same rollout. */
+const COMPLIANCE_ITEM: NavShellSection<never>["items"][number] = {
+	kind: "link",
+	id: "compliance",
+	label: SOURCE_LABEL.compliance,
+	icon: "ShieldCheckIcon",
+	href: hrefOf(AppRoute.SecurityCompliance({ search: {} })),
+}
+
 /** Which flagged rows the rail lists. */
 export type SecurityRailFlags = Readonly<{
-	/** The org is in the `securityPosture` rollout: the rail opens with All findings. */
+	/** The org is in the `securityPosture` rollout: the rail opens with All findings and Compliance. */
 	hasFindings?: boolean
 }>
 
@@ -72,7 +83,7 @@ const sectionsOf = (flags: Required<SecurityRailFlags>): ReadonlyArray<NavShellS
 		id: "sources",
 		title: "Sources",
 		items: [
-			...(flags.hasFindings ? [FINDINGS_ITEM] : []),
+			...(flags.hasFindings ? [FINDINGS_ITEM, COMPLIANCE_ITEM] : []),
 			{
 				kind: "link",
 				id: "code",
@@ -214,6 +225,8 @@ const codeTabs = <M>(h: HtmlBuilder<M>, active: CodeTab): Html =>
 const DESCRIPTION = {
 	findings:
 		"Every source's findings on one list, worst first: code, dependencies, exposure, runtimes, cloud and devices.",
+	compliance:
+		"How ready each framework's controls look from your findings and setup. Readiness, not an audit or a certification.",
 	code: "Deep code audits of your connected repositories. Findings are visible to roles that open the Security Center.",
 	exposure: "Scanners probing your HTTP services over the last 7 days, read from server spans.",
 	cloud: "Findings from AWS security services and Google Cloud Security Command Center, matched to the services they affect.",
@@ -253,7 +266,10 @@ export const securityLayout = <M>(
 		h,
 		{
 			...securityRailOptions(h, options.source, {
-				hasFindings: options.hasFindings === true || options.source === "findings",
+				hasFindings:
+					options.hasFindings === true ||
+					options.source === "findings" ||
+					options.source === "compliance",
 			}),
 			title: SOURCE_LABEL[options.source],
 			description: DESCRIPTION[options.source],

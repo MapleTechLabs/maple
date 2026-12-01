@@ -67,6 +67,7 @@ export const ANTICIPATED_ERROR_IDENTIFIER_LIST: ReadonlyArray<string> = [
 	"@maple/http/errors/CliDeviceRateLimitError",
 	"@maple/http/errors/CloudFindingNotFoundError",
 	"@maple/http/errors/CloudSecurityForbiddenError",
+	"@maple/http/errors/ComplianceDisabledError",
 	"@maple/http/errors/CostBudgetForbiddenError",
 	"@maple/http/errors/CostBudgetInvalidError",
 	"@maple/http/errors/CostBudgetNotFoundError",

@@ -1,3 +1,4 @@
+import { saveFile } from "../../kit/save-file"
 import { AiSessionSpanCursor } from "@maple/domain/http"
 import { getAiSessionSpans, getAiSessionSummary } from "@maple/web-data/warehouse/ai-sessions"
 import { getAiSessionEvaluations } from "@maple/web-data/warehouse/ai-evaluations"
@@ -132,15 +133,10 @@ export const RunCodeAction = Command.define("RunAgentSessionCodeAction", {
 	execute: ({ action, code, language }) =>
 		(action === "copy"
 			? writeClipboard(code)
-			: Effect.sync(() => {
-					const url = URL.createObjectURL(new Blob([code], { type: "text/plain" }))
-					const anchor = document.createElement("a")
-					anchor.href = url
-					anchor.download = `file.${DOWNLOAD_EXTENSIONS.get(language) ?? "txt"}`
-					anchor.click()
-					URL.revokeObjectURL(url)
-					return false
-				})
+			: Effect.as(
+					saveFile(`file.${DOWNLOAD_EXTENSIONS.get(language) ?? "txt"}`, code, "text/plain"),
+					false,
+				)
 		).pipe(Effect.map((isCopied) => Message.CompletedCodeAction({ code, isCopied }))),
 })
 
