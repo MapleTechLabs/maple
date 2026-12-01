@@ -127,6 +127,62 @@ export interface FindingSignal {
 	readonly link: ComplianceEvidenceLink
 }
 
+/**
+ * How many open findings share everything a rule matches on. Counted in full by each store, so a
+ * control fails however many findings there are; `findings` lists only the most severe.
+ */
+export interface FailureCount {
+	readonly source: ComplianceSignalSource
+	/** Null when the source counts per severity only: its rules match every type. */
+	readonly type: string | null
+	readonly severity: ComplianceSeverity
+	readonly securityControlId: string | null
+	readonly relatedRequirements: ReadonlyArray<string>
+	readonly count: number
+}
+
+/** The reads one compliance evaluation makes; one that fails leaves its controls unknown. */
+export const COMPLIANCE_READ_SOURCES = [
+	"cloud",
+	"dependencies",
+	"devices",
+	"code",
+	"settings",
+	"telemetry",
+] as const
+export const ComplianceReadSource = Schema.Literals(COMPLIANCE_READ_SOURCES)
+export type ComplianceReadSource = typeof ComplianceReadSource.Type
+
+export const READ_SOURCE_OF_SIGNAL = {
+	guardduty: "cloud",
+	securityhub: "cloud",
+	inspector: "cloud",
+	access_analyzer: "cloud",
+	security_command_center: "cloud",
+	dependency: "dependencies",
+	device_vulnerability: "devices",
+	device_policy: "devices",
+	runtime: "telemetry",
+	exposure: "telemetry",
+	code_audit: "code",
+} as const satisfies Record<ComplianceSignalSource, ComplianceReadSource>
+
+export const READ_SOURCE_OF_COVERAGE = {
+	guardduty_enabled: "cloud",
+	securityhub_enabled: "cloud",
+	inspector_enabled: "cloud",
+	access_analyzer_enabled: "cloud",
+	scc_enabled: "cloud",
+	dependency_scanning: "dependencies",
+	device_management: "devices",
+	runtime_telemetry: "telemetry",
+	exposure_telemetry: "telemetry",
+	code_audit: "code",
+	sso_configured: "settings",
+	audit_detections: "settings",
+	alert_destinations: "settings",
+} as const satisfies Record<ComplianceCoverageKey, ComplianceReadSource>
+
 /** A Security Hub control that passed, on every resource it checked that is still active. */
 export interface PassedCheckSignal {
 	readonly securityControlId: string
@@ -136,7 +192,36 @@ export interface PassedCheckSignal {
 }
 
 export interface ComplianceSignals {
+	/** Open findings listed as evidence, most severe first; may be capped. */
 	readonly findings: ReadonlyArray<FindingSignal>
+	/** Every open finding, counted: what decides whether a control fails. */
+	readonly failures: ReadonlyArray<FailureCount>
 	readonly passedChecks: ReadonlyArray<PassedCheckSignal>
 	readonly coverage: ReadonlyArray<ComplianceCoverageKey>
+	/** Reads that failed: controls they feed show unknown rather than passing. */
+	readonly unavailable: ReadonlyArray<ComplianceReadSource>
+}
+
+/** The failure counts of a list of findings, for sources small enough to read in full. */
+export const failureCountsOf = (findings: ReadonlyArray<FindingSignal>): ReadonlyArray<FailureCount> => {
+	const counts = new Map<string, FailureCount>()
+	findings.forEach((finding) => {
+		const key = JSON.stringify([
+			finding.source,
+			finding.type,
+			finding.severity,
+			finding.securityControlId,
+			finding.relatedRequirements,
+		])
+		const existing = counts.get(key)
+		counts.set(key, {
+			source: finding.source,
+			type: finding.type,
+			severity: finding.severity,
+			securityControlId: finding.securityControlId,
+			relatedRequirements: finding.relatedRequirements,
+			count: (existing?.count ?? 0) + 1,
+		})
+	})
+	return Array.from(counts.values())
 }

@@ -91,7 +91,11 @@ export const SOC2_CONTROLS: ReadonlyArray<ComplianceControl> = [
 		"Boundary protection",
 		"Systems are protected against threats from outside their boundaries.",
 	),
-	soc2("CC6.7", "Data in transit and at rest", "Data is protected while it moves and where it is stored."),
+	soc2(
+		"CC6.7",
+		"Data in transmission",
+		"Data is restricted to authorized parties and protected while it moves or is removed.",
+	),
 	soc2("CC6.8", "Malicious software", "Unauthorized or malicious software is prevented or detected."),
 	soc2("CC7.1", "Vulnerability detection", "Configuration changes and new vulnerabilities are detected."),
 	soc2("CC7.2", "Anomaly monitoring", "System components are monitored for anomalies and attacks."),

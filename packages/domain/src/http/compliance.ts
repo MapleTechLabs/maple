@@ -1,10 +1,11 @@
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { Schema } from "effect"
 import { ComplianceFrameworkId } from "../compliance/frameworks"
-import { ControlStatus } from "../compliance/evaluate"
+import { CisEvidence, ControlStatus } from "../compliance/evaluate"
 import {
 	ComplianceCoverageKey,
 	ComplianceEvidenceLink,
+	ComplianceReadSource,
 	ComplianceSeverity,
 	ComplianceSignalSource,
 } from "../compliance/signals"
@@ -27,6 +28,8 @@ export class ComplianceFrameworkSummary extends Schema.Class<ComplianceFramework
 	passing: Schema.Number,
 	failing: Schema.Number,
 	noEvidence: Schema.Number,
+	/** Controls a failed source read leaves undecided. */
+	unknown: Schema.Number,
 	notCovered: Schema.Number,
 	total: Schema.Number,
 }) {}
@@ -37,6 +40,8 @@ export class ComplianceCoverage extends Schema.Class<ComplianceCoverage>("Compli
 	present: Schema.Boolean,
 	/** What it says when present, or what to set up when not. */
 	label: Schema.String,
+	/** Supports the control but never makes it pass on its own. */
+	supporting: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 export class ComplianceSummaryResponse extends Schema.Class<ComplianceSummaryResponse>(
@@ -44,8 +49,10 @@ export class ComplianceSummaryResponse extends Schema.Class<ComplianceSummaryRes
 )({
 	frameworks: Schema.Array(ComplianceFrameworkSummary),
 	coverage: Schema.Array(ComplianceCoverage),
-	/** Sources that could not be read this time; their controls may show less evidence than there is. */
-	unavailable: Schema.Array(Schema.String),
+	/** Sources that could not be read this time; controls they feed read unknown unless failing. */
+	unavailable: Schema.Array(ComplianceReadSource),
+	/** Why CIS AWS shows the evidence it does. */
+	cisEvidence: CisEvidence,
 	evaluatedAt: Schema.Number,
 }) {}
 
@@ -80,6 +87,8 @@ export class ComplianceControlResult extends Schema.Class<ComplianceControlResul
 		passed: Schema.Array(CompliancePassedCheck),
 		/** Coverage that speaks for it, in place or missing. */
 		coverage: Schema.Array(ComplianceCoverage),
+		/** Sources feeding it that could not be read; set when the status is unknown. */
+		unavailable: Schema.Array(ComplianceReadSource),
 	},
 ) {}
 
@@ -88,7 +97,8 @@ export class ComplianceControlsResponse extends Schema.Class<ComplianceControlsR
 )({
 	framework: ComplianceFrameworkSummary,
 	controls: Schema.Array(ComplianceControlResult),
-	unavailable: Schema.Array(Schema.String),
+	unavailable: Schema.Array(ComplianceReadSource),
+	cisEvidence: CisEvidence,
 	evaluatedAt: Schema.Number,
 }) {}
 

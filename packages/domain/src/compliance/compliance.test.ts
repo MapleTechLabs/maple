@@ -7,14 +7,27 @@ import {
 	type ComplianceSignals,
 	type FindingSignal,
 	type PassedCheckSignal,
+	cisEvidenceOf,
 	cisRecommendationOf,
 	controlKey,
 	controlsOf,
 	evaluateFramework,
+	failureCountsOf,
 	tallyOf,
 } from "./index"
 
-const NONE: ComplianceSignals = { findings: [], passedChecks: [], coverage: [] }
+const NONE: ComplianceSignals = {
+	findings: [],
+	failures: [],
+	passedChecks: [],
+	coverage: [],
+	unavailable: [],
+}
+
+/** Signals whose findings are read in full: the counts are the findings'. */
+const withFindings = (
+	signals: Omit<Partial<ComplianceSignals>, "failures"> & Pick<ComplianceSignals, "findings">,
+): ComplianceSignals => ({ ...NONE, ...signals, failures: failureCountsOf(signals.findings) })
 
 const finding = (
 	overrides: Partial<FindingSignal> & Pick<FindingSignal, "source" | "type">,
@@ -96,58 +109,95 @@ describe("evaluateFramework", () => {
 	})
 
 	it("fails a control on an open finding, most severe first", () => {
-		const signals: ComplianceSignals = {
-			...NONE,
+		const signals = withFindings({
 			coverage: ["dependency_scanning", "inspector_enabled"],
 			findings: [
 				finding({ source: "inspector", type: "CVE-2024-1", severity: "medium" }),
 				finding({ source: "dependency", type: "GHSA-1", severity: "critical" }),
 			],
-		}
+		})
 		const evaluation = statusOf("soc2", "CC7.1", signals)
 		expect(evaluation?.status).toBe("failing")
+		expect(evaluation?.failingCount).toBe(2)
 		expect(Arr.map(evaluation?.failing ?? [], (entry) => entry.type)).toEqual(["GHSA-1", "CVE-2024-1"])
 	})
 
-	it("does not fail a control on an informational finding", () => {
+	it("fails a control on counted findings none of which made the listed evidence", () => {
+		// A low finding past the listing cap: only its count arrives, and it still fails the control.
 		const signals: ComplianceSignals = {
 			...NONE,
-			coverage: ["guardduty_enabled"],
-			findings: [finding({ source: "guardduty", type: "Recon:EC2/Portscan", severity: "info" })],
+			coverage: ["dependency_scanning"],
+			failures: [
+				{
+					source: "dependency",
+					type: null,
+					severity: "low",
+					securityControlId: null,
+					relatedRequirements: [],
+					count: 7000,
+				},
+			],
 		}
-		expect(statusOf("soc2", "CC7.2", signals)?.status).toBe("passing")
+		const evaluation = statusOf("iso27001", "A.8.8", signals)
+		expect(evaluation?.status).toBe("failing")
+		expect(evaluation?.failingCount).toBe(7000)
+		expect(evaluation?.failing).toEqual([])
+	})
+
+	it("matches a type-less count only to rules that take every type of its source", () => {
+		const signals: ComplianceSignals = {
+			...NONE,
+			failures: [
+				{
+					source: "guardduty",
+					type: null,
+					severity: "high",
+					securityControlId: null,
+					relatedRequirements: [],
+					count: 1,
+				},
+			],
+		}
+		expect(statusOf("soc2", "CC7.2", signals)?.status).toBe("failing")
+		expect(statusOf("soc2", "CC6.8", signals)?.status).toBe("no_evidence")
+	})
+
+	it("does not fail a control on an informational finding", () => {
+		const signals = withFindings({
+			coverage: ["guardduty_enabled"],
+			findings: [
+				finding({ source: "guardduty", type: "Backdoor:EC2/C&CActivity.B", severity: "info" }),
+			],
+		})
+		expect(statusOf("soc2", "CC6.8", signals)?.status).toBe("passing")
 	})
 
 	it("maps GuardDuty malware types to the malware controls and other types only to monitoring", () => {
-		const malware: ComplianceSignals = {
-			...NONE,
+		const malware = withFindings({
 			findings: [finding({ source: "guardduty", type: "Backdoor:EC2/C&CActivity.B" })],
-		}
+		})
 		expect(statusOf("soc2", "CC6.8", malware)?.status).toBe("failing")
 		expect(statusOf("iso27001", "A.8.7", malware)?.status).toBe("failing")
-		const portscan: ComplianceSignals = {
-			...NONE,
+		const portscan = withFindings({
 			findings: [finding({ source: "guardduty", type: "Recon:EC2/Portscan" })],
-		}
+		})
 		expect(statusOf("soc2", "CC6.8", portscan)?.status).toBe("no_evidence")
 		expect(statusOf("soc2", "CC7.2", portscan)?.status).toBe("failing")
 	})
 
 	it("maps an SCC finding by class and by category", () => {
-		const signals: ComplianceSignals = {
-			...NONE,
+		const signals = withFindings({
 			findings: [
 				finding({ source: "security_command_center", type: "MISCONFIGURATION/OPEN_FIREWALL" }),
 			],
-		}
+		})
 		expect(statusOf("iso27001", "A.8.20", signals)?.status).toBe("failing")
 		expect(statusOf("iso27001", "A.8.9", signals)?.status).toBe("failing")
 		expect(statusOf("iso27001", "A.8.12", signals)?.status).toBe("no_evidence")
 	})
 
 	it("maps Security Hub control results by control family", () => {
-		const signals: ComplianceSignals = {
-			...NONE,
+		const signals = withFindings({
 			findings: [
 				finding({
 					source: "securityhub",
@@ -156,16 +206,39 @@ describe("evaluateFramework", () => {
 				}),
 			],
 			passedChecks: [passed("EC2.7")],
-		}
+		})
 		expect(statusOf("soc2", "CC6.1", signals)?.status).toBe("failing")
 		const encryption = statusOf("iso27001", "A.8.24", signals)
 		expect(encryption?.status).toBe("passing")
 		expect(Arr.map(encryption?.passed ?? [], (check) => check.securityControlId)).toEqual(["EC2.7"])
 	})
 
+	it("reads at-rest encryption as access security and only TLS checks as data in transmission", () => {
+		const atRest: ComplianceSignals = { ...NONE, passedChecks: [passed("EC2.7"), passed("RDS.3")] }
+		expect(statusOf("soc2", "CC6.1", atRest)?.status).toBe("passing")
+		expect(statusOf("soc2", "CC6.7", atRest)?.status).toBe("no_evidence")
+		const transit: ComplianceSignals = { ...NONE, passedChecks: [passed("S3.5")] }
+		expect(statusOf("soc2", "CC6.7", transit)?.status).toBe("passing")
+	})
+
+	it("reads KMS.1 and KMS.2 as IAM policy checks", () => {
+		const signals = withFindings({
+			findings: [
+				finding({
+					source: "securityhub",
+					type: "security-control/KMS.1",
+					securityControlId: "KMS.1",
+				}),
+			],
+		})
+		expect(statusOf("soc2", "CC6.3", signals)?.status).toBe("failing")
+		expect(statusOf("iso27001", "A.5.15", signals)?.status).toBe("failing")
+		expect(statusOf("soc2", "CC6.7", signals)?.status).toBe("no_evidence")
+		expect(statusOf("iso27001", "A.8.24", signals)?.status).toBe("no_evidence")
+	})
+
 	it("reads CIS AWS straight from the requirements Security Hub reports", () => {
-		const signals: ComplianceSignals = {
-			...NONE,
+		const signals = withFindings({
 			coverage: ["securityhub_enabled"],
 			findings: [
 				finding({
@@ -176,7 +249,7 @@ describe("evaluateFramework", () => {
 				}),
 			],
 			passedChecks: [passed("IAM.9", ["CIS AWS Foundations Benchmark v3.0.0/1.5"])],
-		}
+		})
 		expect(statusOf("cis_aws", "1.4", signals)?.status).toBe("failing")
 		expect(statusOf("cis_aws", "1.5", signals)?.status).toBe("passing")
 		// Security Hub on, but no result for this recommendation: no evidence either way.
@@ -188,9 +261,101 @@ describe("evaluateFramework", () => {
 		expect(statusOf("cis_aws", "1.20", signals)?.status).toBe("passing")
 	})
 
-	it("passes identity controls on enterprise SSO", () => {
+	it("lists enterprise SSO into Maple as supporting evidence that passes nothing alone", () => {
 		const signals: ComplianceSignals = { ...NONE, coverage: ["sso_configured"] }
-		expect(statusOf("iso27001", "A.5.16", signals)?.status).toBe("passing")
-		expect(statusOf("soc2", "CC6.2", signals)?.coverage).toEqual(["sso_configured"])
+		const identity = statusOf("iso27001", "A.5.16", signals)
+		expect(identity?.status).toBe("no_evidence")
+		expect(identity?.supporting).toEqual(["sso_configured"])
+		expect(identity?.coverage).toEqual([])
+		expect(statusOf("soc2", "CC6.1", signals)?.status).toBe("no_evidence")
+	})
+
+	it("does not pass monitoring on GuardDuty or probe telemetry being on somewhere", () => {
+		const enabled: ComplianceSignals = {
+			...NONE,
+			coverage: ["guardduty_enabled", "exposure_telemetry", "scc_enabled"],
+		}
+		const monitoring = statusOf("soc2", "CC7.2", enabled)
+		expect(monitoring?.status).toBe("no_evidence")
+		expect(monitoring?.supporting).toEqual(
+			expect.arrayContaining(["guardduty_enabled", "exposure_telemetry", "scc_enabled"]),
+		)
+		// A setting that decides the control still passes it, with the rest as support.
+		const detections: ComplianceSignals = {
+			...enabled,
+			coverage: [...enabled.coverage, "audit_detections"],
+		}
+		expect(statusOf("soc2", "CC7.2", detections)?.status).toBe("passing")
+	})
+
+	it("reads a control unknown when a source that feeds it was not read", () => {
+		const signals: ComplianceSignals = {
+			...NONE,
+			coverage: ["inspector_enabled"],
+			unavailable: ["dependencies"],
+		}
+		const patching = statusOf("soc2", "CC7.1", signals)
+		expect(patching?.status).toBe("unknown")
+		expect(patching?.unavailable).toEqual(["dependencies"])
+		// The failed read does not feed alert delivery, so that control reads as before.
+		expect(statusOf("soc2", "CC7.4", signals)?.status).toBe("no_evidence")
+		expect(tallyOf(evaluateFramework("soc2", signals)).unknown).toBeGreaterThan(0)
+	})
+
+	it("keeps a control failing when another source that feeds it was not read", () => {
+		const signals = withFindings({
+			findings: [finding({ source: "inspector", type: "CVE-2024-1" })],
+			unavailable: ["dependencies"],
+		})
+		expect(statusOf("soc2", "CC7.1", signals)?.status).toBe("failing")
+	})
+
+	it("reads every CIS recommendation unknown when the cloud read failed", () => {
+		const signals: ComplianceSignals = { ...NONE, unavailable: ["cloud"] }
+		expect(statusOf("cis_aws", "1.4", signals)?.status).toBe("unknown")
+	})
+})
+
+describe("cisEvidenceOf", () => {
+	const securityHub = (relatedRequirements: ReadonlyArray<string>, securityControlId: string | null) =>
+		withFindings({
+			findings: [
+				finding({
+					source: "securityhub",
+					type:
+						securityControlId === null
+							? "arn:aws:securityhub:::ruleset/x"
+							: "security-control/IAM.4",
+					securityControlId,
+					relatedRequirements,
+				}),
+			],
+		})
+
+	it("finds v3.0.0 results", () => {
+		expect(cisEvidenceOf(securityHub(["CIS AWS Foundations Benchmark v3.0.0/1.4"], "IAM.4"))).toBe(
+			"found",
+		)
+	})
+
+	it("says when only earlier CIS versions report, by requirement or by generator", () => {
+		expect(cisEvidenceOf(securityHub(["CIS AWS Foundations Benchmark v1.4.0/1.4"], "IAM.4"))).toBe(
+			"earlier_versions_only",
+		)
+		const generator = withFindings({
+			findings: [
+				finding({
+					source: "securityhub",
+					type: "arn:aws:securityhub:::ruleset/cis-aws-foundations-benchmark/v/1.2.0/rule/1.1",
+				}),
+			],
+		})
+		expect(cisEvidenceOf(generator)).toBe("earlier_versions_only")
+	})
+
+	it("says when no consolidated control results arrive, or CIS is not among them", () => {
+		expect(cisEvidenceOf(NONE)).toBe("no_control_results")
+		expect(cisEvidenceOf(securityHub([], null))).toBe("no_control_results")
+		expect(cisEvidenceOf(securityHub(["NIST.800-53.r5 AC-2"], "IAM.4"))).toBe("not_enabled")
 	})
 })
