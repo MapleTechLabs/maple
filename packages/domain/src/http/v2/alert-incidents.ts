@@ -310,7 +310,7 @@ export const V2AlertIncidentEvent = Schema.Struct({
 	detail: Schema.optionalKey(
 		Schema.String.annotate({
 			description:
-				"Set on an `on_call_gap` event that is about schedules: the names of those that had nobody on call. Absent when the step reached nobody for another reason (its destinations are disabled, its people have left).",
+				"Set on an `on_call_gap` event that is about schedules: the names of those that had nobody on call. Absent when the step reached nobody for another reason (its destinations are disabled, its people have left). On a `resolved` event with no actor, why Maple resolved it (handed to an alert flow, the flow's run ended).",
 			examples: ["Checkout primary"],
 		}),
 	),

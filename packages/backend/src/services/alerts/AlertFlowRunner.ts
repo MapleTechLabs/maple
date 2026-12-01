@@ -751,6 +751,12 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								outcome: "failed" as const,
 								detail: "status_page: the page or component no longer exists",
 							}
+						// Every destination it names is turned off: the step reached nobody, so say so.
+						if (action.kind === "notify" && result.queued === 0)
+							return {
+								outcome: "failed" as const,
+								detail: "notify: no enabled destination to send to",
+							}
 						if (result.statusPage === "unchanged")
 							return {
 								outcome: "passed" as const,

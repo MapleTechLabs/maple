@@ -4387,6 +4387,21 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
 						else if (lifecycle.transition === "resolved")
 							yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+						// A shadow flow saved while the rule's incident was already open watches that
+						// episode from its start, as a live flow taking it over would.
+						else if (openIncident != null && state?.signalSince == null)
+							yield* writeUnderClaim(claim, (db) =>
+								openSignalEpisode(
+									db,
+									{
+										...episode,
+										severity: decodeAlertSeveritySync(openIncident.severity),
+										nowMs: openIncident.firstTriggeredAt,
+									},
+									shadowFlows,
+									() => decodeAlertFlowRunIdSync(makeUuid()),
+								),
+							)
 					}
 
 					// Someone resolved this group's incident by hand while it still breached: it opens
@@ -5637,20 +5652,21 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									.returning(),
 							)
 							if (rows.length > 0) {
-								if (actor !== null)
-									yield* db.run(
-										PG.insertInto(AlertIncidentEvents).values({
-											id: decodeAlertIncidentEventIdSync(makeUuid()),
-											orgId,
-											incidentId,
-											type: "resolved",
-											actorUserId: actor.userId,
-											actorName: actor.name,
-											source: actor.source,
-											detail: null,
-											createdAt: timestamp,
-										}),
-									)
+								// A person's resolve names them; the engine's (a handover, a flow's end) keeps its
+								// reason on the timeline, since the all-clear carrying it may not be delivered.
+								yield* db.run(
+									PG.insertInto(AlertIncidentEvents).values({
+										id: decodeAlertIncidentEventIdSync(makeUuid()),
+										orgId,
+										incidentId,
+										type: "resolved",
+										actorUserId: actor === null ? null : actor.userId,
+										actorName: actor === null ? null : actor.name,
+										source: actor === null ? null : actor.source,
+										detail: actor === null ? note : null,
+										createdAt: timestamp,
+									}),
+								)
 								// Read under the resolve's lock: an incident that told nobody still owes the
 								// all-clear to each destination a page reached before it committed.
 								const owed = !toldNobody(rows[0] ?? incident)
