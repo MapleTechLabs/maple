@@ -27,7 +27,9 @@ export default (element: HTMLElement) =>
 								init: () => config.init(decoded),
 								update: config.update,
 								view: config.view,
-								viewTransition: config.viewTransition,
+								...(config.viewTransition !== undefined && {
+									viewTransition: config.viewTransition,
+								}),
 								container,
 								devTools: false,
 							}),

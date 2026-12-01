@@ -36,7 +36,10 @@ interface Grade {
 	readonly expectationFailures: ReadonlyArray<string>
 }
 
-const panelTypeOf = (widget: { visualization: string; display: { chartId?: string } }): PanelType => {
+const panelTypeOf = (widget: {
+	visualization: string
+	display: { chartId?: string | undefined }
+}): PanelType => {
 	if (widget.visualization !== "chart") return widget.visualization as PanelType
 	const chartId = widget.display.chartId ?? ""
 	if (Str.includes("bar")(chartId)) return "bar"

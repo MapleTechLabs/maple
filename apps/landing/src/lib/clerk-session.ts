@@ -28,7 +28,7 @@ interface ClerkGlobal {
 
 declare global {
 	interface Window {
-		Clerk?: ClerkGlobal
+		Clerk?: ClerkGlobal | undefined
 	}
 }
 
