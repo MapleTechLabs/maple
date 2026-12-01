@@ -7,7 +7,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
  * a swap never blinks or shifts the layout. Every layer stays mounted; hidden ones are aria-hidden.
  */
 
-const VARIANT = {
+export const CROSSFADE_VARIANT = {
 	/** A glyph: the hidden one shrinks back a little (spinner into a check). */
 	glyph: {
 		layer: "transition-[opacity,scale] duration-240 ease-out",
@@ -29,7 +29,7 @@ export type CrossfadeLayer = Readonly<{
 }>
 
 export type CrossfadeOptions = Readonly<{
-	variant: keyof typeof VARIANT
+	variant: keyof typeof CROSSFADE_VARIANT
 	as?: "span" | "div"
 	className?: string
 }>
@@ -39,7 +39,7 @@ export const crossfade = <M>(
 	options: CrossfadeOptions,
 	layers: ReadonlyArray<CrossfadeLayer>,
 ): Html => {
-	const variant = VARIANT[options.variant]
+	const variant = CROSSFADE_VARIANT[options.variant]
 	const element = options.as === "div" ? h.div : h.span
 	return element(
 		[h.Class(cn("grid place-items-center", options.className))],

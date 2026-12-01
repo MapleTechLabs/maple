@@ -128,7 +128,7 @@ export const PortalToasts = Mount.define("PortalToasts", {
 })
 
 /** `recalculateHeight`: the natural height (with `height: auto`), again whenever the content resizes. */
-const measure = (root: HTMLElement): number => {
+export const measure = (root: HTMLElement): number => {
 	const previous = root.style.height
 	root.style.height = "auto"
 	const height = root.offsetHeight
