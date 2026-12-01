@@ -473,9 +473,13 @@ export const archiveGc = Command.make("gc", {
 			// Deleting published generations is destructive, so like expire and
 			// retire-live it happens only with --apply; --dry-run always wins.
 			const dryRun = a.dryRun || !a.apply
+			const gcContext = yield* Effect.context()
 			const result = yield* maintenanceOperation({
 				operation: "archive.gc",
-				try: () => runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: a.keep, dryRun }),
+				try: () =>
+					Effect.runPromiseWith(gcContext)(
+						runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: a.keep, dryRun }),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})

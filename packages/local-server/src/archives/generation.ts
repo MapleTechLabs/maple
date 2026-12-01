@@ -66,17 +66,17 @@ import {
 	type WrittenShard,
 } from "./export"
 import {
-	advancePhase,
-	archiveCompletedOperation,
-	assertPointerConsistent,
-	inspectActiveOperation,
-	migrateActiveIntentIfLegacy,
-	migrateV2CreateIntent,
+	advancePhasePromise as advancePhase,
+	archiveCompletedOperationPromise as archiveCompletedOperation,
+	assertPointerConsistentOrThrow as assertPointerConsistent,
+	inspectActiveOperationOrThrow as inspectActiveOperation,
+	migrateActiveIntentIfLegacyPromise as migrateActiveIntentIfLegacy,
+	migrateV2CreateIntentOrThrow as migrateV2CreateIntent,
 	ownedPathsFor,
-	parseArchiveOperationIntent,
+	parseArchiveOperationIntentOrThrow as parseArchiveOperationIntent,
 	phaseAtLeast,
-	resolveBaseActiveGenerationId,
-	writeInitialIntent,
+	resolveBaseActiveGenerationIdOrThrow as resolveBaseActiveGenerationId,
+	writeInitialIntentPromise as writeInitialIntent,
 	type ArchiveOperationIntent,
 	type ArchiveOperationPhase,
 	type CreateOperationIntent,
@@ -986,12 +986,13 @@ export const reconcileArchiveGeneration = async (
 			return
 		}
 		case "GcVerifyComplete": {
-			const { verifyCompleteAndArchiveGc } = await import("./gc")
+			const { verifyCompleteAndArchiveGcPromise: verifyCompleteAndArchiveGc } = await import("./gc")
 			await verifyCompleteAndArchiveGc(archiveDir, decision.intent)
 			return
 		}
 		case "GcResume": {
-			const { resumeFrozenTargetsAndCompleteGc } = await import("./gc")
+			const { resumeFrozenTargetsAndCompleteGcPromise: resumeFrozenTargetsAndCompleteGc } =
+				await import("./gc")
 			await resumeFrozenTargetsAndCompleteGc(archiveDir, decision.intent)
 			return
 		}
@@ -1419,7 +1420,7 @@ export const inspectReconciliationState = async (
 		}
 		if (gc.phase === "complete") {
 			// Terminal GC: verify all invariants (no repair).
-			const { verifyCompletedGcInvariants } = await import("./gc")
+			const { verifyCompletedGcInvariantsPromise: verifyCompletedGcInvariants } = await import("./gc")
 			await verifyCompletedGcInvariants(archiveDir, gc)
 		} else {
 			// GC resume: preflight EVERY remaining target before the decision
@@ -1427,7 +1428,7 @@ export const inspectReconciliationState = async (
 			// CAS, and both-present detection — all checked read-only here, so
 			// dry-run returns FailClosed for the same state apply would reject
 			// AFTER partially deleting earlier targets.
-			const { preflightGcTargets } = await import("./gc")
+			const { preflightGcTargetsPromise: preflightGcTargets } = await import("./gc")
 			await preflightGcTargets(archiveDir, gc)
 		}
 	} catch (error) {
