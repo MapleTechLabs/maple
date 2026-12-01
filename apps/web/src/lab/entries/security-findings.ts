@@ -27,7 +27,6 @@ import { defineShellLab } from "../shell-lab"
 
 const STATES = [
 	"populated",
-	"due-dates",
 	"partial",
 	"empty",
 	"filtered-empty",
@@ -43,7 +42,6 @@ const isState = Schema.is(State)
 const resultOf = (state: State, nowMs: number) => {
 	switch (state) {
 		case "populated":
-		case "due-dates":
 			return Result.succeed(populatedFindings(nowMs))
 		case "partial":
 			return Result.succeed(partialFindings(nowMs))
@@ -110,13 +108,7 @@ export const lab = defineShellLab("Security findings", {
 			answered,
 			(current, message) => Findings.update(current, message, context).model,
 		)
-		// `due-dates` opens the policy dialog over the populated list.
-		const opened =
-			state === "due-dates" ? Findings.update(model, Message.ClickedEditPolicy(), context) : { model }
-		return {
-			model: opened.model,
-			commands: Arr.filter([...(started.commands ?? []), ...(opened.commands ?? [])], isLocalCommand),
-		}
+		return { model, commands: Arr.filter(started.commands ?? [], isLocalCommand) }
 	},
 	update: (model, message) => {
 		const next = Findings.update(model, message, context)

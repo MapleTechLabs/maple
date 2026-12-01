@@ -205,6 +205,10 @@ const firstSeenCell = (h: H, entry: SecurityFindingEntry, clock: Clock): Html =>
 
 type Triage = ReturnType<typeof triageOf>
 
+/** Source gives way to owner and due date below an extra-wide screen; resource and first seen below 2xl. */
+const XL_COLUMN = "hidden xl:table-cell"
+const XXL_COLUMN = "hidden 2xl:table-cell"
+
 /** "Ada · 4d overdue": owner and due date for a phone, which has no columns for them. */
 const phoneTriageLine = (model: Model, triage: Triage): string =>
 	`${triage.owner === null ? "Unassigned" : ownerLabel(triage.owner.userId, model.owners)} · ${
@@ -220,6 +224,7 @@ const ownerCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Tria
 		h,
 		{
 			size: "sm",
+			className: "w-36",
 			value: current,
 			isDisabled: model.saving.includes(rowKeyOf(entry)),
 			attributes: [
@@ -244,6 +249,7 @@ const dueCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Triage
 			id: `due-${rowKeyOf(entry)}`,
 			type: "date",
 			size: "sm",
+			className: "w-32",
 			isDisabled: model.saving.includes(rowKeyOf(entry)),
 			attributes: [
 				h.AriaLabel(`Due date of ${entry.title}`),
@@ -284,11 +290,12 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 							),
 						]),
 						truncatedText(h, { text: entry.detail, tooltip: "overflow", className: small }),
-						// A phone has no Source, Resource, Owner or Due column: they ride under the title.
+						// Without the Source and Resource columns, both ride under the title; a phone also
+						// loses the Owner and Due columns.
 						truncatedText(h, {
 							text: `${SOURCE_LABEL[entry.source]} · ${entry.resource}`,
 							mono: true,
-							className: `${small} sm:hidden`,
+							className: `${small} 2xl:hidden`,
 						}),
 						typography(
 							h,
@@ -303,11 +310,7 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 				],
 				"max-w-44 sm:max-w-96",
 			),
-			tableCell(
-				h,
-				[typography(h, { size: "xs" }, [SOURCE_LABEL[entry.source]])],
-				`w-28 ${WIDE_COLUMN}`,
-			),
+			tableCell(h, [typography(h, { size: "xs" }, [SOURCE_LABEL[entry.source]])], `w-28 ${XL_COLUMN}`),
 			tableCell(
 				h,
 				[
@@ -318,9 +321,9 @@ const findingRow = (h: H, model: Model, entry: SecurityFindingEntry, clock: Cloc
 						className: typographyClass({ size: "xs" }),
 					}),
 				],
-				`max-w-56 ${WIDE_COLUMN}`,
+				`max-w-56 ${XXL_COLUMN}`,
 			),
-			tableCell(h, [firstSeenCell(h, entry, clock)], `w-28 ${WIDE_COLUMN}`),
+			tableCell(h, [firstSeenCell(h, entry, clock)], `w-24 ${XXL_COLUMN}`),
 			tableCell(h, [ownerCell(h, model, entry, triage)], `w-40 ${WIDE_COLUMN}`),
 			tableCell(h, [dueCell(h, model, entry, triage)], `w-36 ${WIDE_COLUMN}`),
 			tableCell(h, [typography(h, { size: "xs" }, [STATUS_LABEL[entry.status]])], "w-28"),
@@ -341,9 +344,9 @@ const findingsTable = (
 			tableRow(h, [
 				tableHead(h, ["Severity"], "w-24"),
 				tableHead(h, ["Finding"]),
-				tableHead(h, ["Source"], `w-28 ${WIDE_COLUMN}`),
-				tableHead(h, ["Resource"], WIDE_COLUMN),
-				tableHead(h, ["First seen"], `w-28 ${WIDE_COLUMN}`),
+				tableHead(h, ["Source"], `w-28 ${XL_COLUMN}`),
+				tableHead(h, ["Resource"], XXL_COLUMN),
+				tableHead(h, ["First seen"], `w-24 ${XXL_COLUMN}`),
 				tableHead(h, ["Owner"], `w-40 ${WIDE_COLUMN}`),
 				tableHead(h, ["Due"], `w-36 ${WIDE_COLUMN}`),
 				tableHead(h, ["Status"], "w-28"),
