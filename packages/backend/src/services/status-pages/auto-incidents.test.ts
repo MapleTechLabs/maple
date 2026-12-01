@@ -1,0 +1,63 @@
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import { AlertIncidentId } from "@maple/domain/http"
+import { StatusPageComponentId } from "@maple/primitives"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { openForFlowComponent } from "./auto-incidents"
+import { newPageId, NOW, ORG, seedAlertIncident, seedComponent, seedPage } from "./status-page-test-support"
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+
+const pageIncidents = (testDb: TestDb, pageId: string) =>
+	Effect.promise(() =>
+		testDb.pglite.query<{ title: string; components: number; updates: number }>(
+			`SELECT i.title,
+				(SELECT count(*)::int FROM status_page_incident_components c WHERE c.incident_id = i.id) AS components,
+				(SELECT count(*)::int FROM status_page_incident_updates u WHERE u.incident_id = i.id) AS updates
+			 FROM status_page_incidents i WHERE i.page_id = $1`,
+			[pageId],
+		),
+	).pipe(Effect.map((result) => result.rows))
+
+describe("openForFlowComponent", () => {
+	it.effect(
+		"a second component on a page the alert already opened an incident on joins that incident",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const pageId = newPageId()
+				const api = StatusPageComponentId.make(SecureRandom.uuidV4Unsafe())
+				const web = StatusPageComponentId.make(SecureRandom.uuidV4Unsafe())
+				const alertIncidentId = Schema.decodeSync(AlertIncidentId)(SecureRandom.uuidV4Unsafe())
+				yield* seedPage(testDb, { id: pageId, slug: "acme-flow", autoIncidents: "publish" })
+				yield* seedComponent(testDb, { id: api, pageId, name: "API", position: 0 })
+				yield* seedComponent(testDb, { id: web, pageId, name: "Web", position: 1 })
+				yield* seedAlertIncident(testDb, { id: alertIncidentId, status: "open" })
+				const database = yield* Database
+				const open = (componentId: StatusPageComponentId) =>
+					database.execute((db) =>
+						db.transaction(
+							openForFlowComponent(db, {
+								orgId: ORG,
+								alertIncidentId,
+								pageId,
+								componentId,
+								status: "down",
+								at: NOW,
+							}),
+						),
+					)
+				assert.strictEqual(yield* open(api), 1)
+				assert.strictEqual(yield* open(web), 1)
+				// The same component again (a retried node) writes nothing.
+				assert.strictEqual(yield* open(web), 0)
+				assert.deepStrictEqual(yield* pageIncidents(testDb, pageId), [
+					{ title: "API is down", components: 2, updates: 2 },
+				])
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
+})

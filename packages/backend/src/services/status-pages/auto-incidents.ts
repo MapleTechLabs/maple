@@ -194,7 +194,8 @@ export const openForFlowComponent = (db: MapleDb, input: OpenForFlowComponentInp
 					$.pageId.eq(input.pageId),
 				]),
 		)
-		if (existing.length > 0) return 0
+		const open = existing[0]
+		if (open !== undefined) return yield* attachFlowComponent(db, input, open.id, component.name)
 		const id = StatusPageIncidentId.make(randomUUID())
 		const down = input.status === "down"
 		yield* db.run(
@@ -229,6 +230,39 @@ export const openForFlowComponent = (db: MapleDb, input: OpenForFlowComponentInp
 				incidentId: id,
 				status: "investigating",
 				body: `We are investigating ${down ? "an outage" : "degraded performance"} of ${component.name}.`,
+				source: "auto",
+				createdBy: null,
+				overlayEntryId: null,
+				createdAt: input.at,
+			}),
+		)
+		yield* bumpPage(db, input.orgId, input.pageId)
+		return 1
+	})
+
+/** A later status_page node on a page this alert already opened an incident on: its component joins it. */
+const attachFlowComponent = (
+	db: MapleDb,
+	input: OpenForFlowComponentInput,
+	incidentId: StatusPageIncidentId,
+	componentName: string,
+) =>
+	Effect.gen(function* () {
+		const added = yield* db.run(
+			PG.insertInto(StatusPageIncidentComponents)
+				.values({ incidentId, componentId: input.componentId, orgId: input.orgId })
+				.onConflictDoNothing()
+				.returning(($) => ({ componentId: $.componentId })),
+		)
+		if (added.length === 0) return 0
+		const down = input.status === "down"
+		yield* db.run(
+			PG.insertInto(StatusPageIncidentUpdates).values({
+				id: StatusPageIncidentUpdateId.make(randomUUID()),
+				orgId: input.orgId,
+				incidentId,
+				status: "investigating",
+				body: `${componentName} is also affected: ${down ? "an outage" : "degraded performance"}.`,
 				source: "auto",
 				createdBy: null,
 				overlayEntryId: null,
