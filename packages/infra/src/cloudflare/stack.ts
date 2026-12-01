@@ -146,6 +146,6 @@ export const mapleWorkerProps = (app: string, stack: MapleStackContext) => {
 	return {
 		...mapleSiteProps(app, stack),
 		compatibility: { date: WORKER_COMPATIBILITY_DATE },
-		...(dev === undefined ? {} : { dev }),
+		...(dev === undefined ? undefined : { dev }),
 	}
 }

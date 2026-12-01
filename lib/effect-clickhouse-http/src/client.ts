@@ -228,7 +228,7 @@ export const make = (
 					queryId: id,
 					rows: decodeRows(
 						body,
-						{ ...info, ...(exceptionTag === undefined ? {} : { exceptionTag }) },
+						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
 						options.limits ?? {},
 					),
 				}

@@ -77,7 +77,7 @@ export default class AuditArchiveWorker extends Cloudflare.Worker<AuditArchiveWo
 			queue,
 			{
 				...AUDIT_ARCHIVE_CONSUMER,
-				...(dlq.Props.name === undefined ? {} : { deadLetterQueue: dlq.Props.name }),
+				...(dlq.Props.name === undefined ? undefined : { deadLetterQueue: dlq.Props.name }),
 			},
 			(stream) =>
 				Effect.flatMap(Stream.runCollect(stream), (messages) =>

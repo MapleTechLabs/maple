@@ -691,7 +691,7 @@ function takeCounter(
 		writeRecord({
 			...record,
 			chunkSeq: next.chunkSeq,
-			...(next.metaVersion === undefined ? {} : { metaVersion: next.metaVersion }),
+			...(next.metaVersion === undefined ? undefined : { metaVersion: next.metaVersion }),
 		})
 		return value
 	}

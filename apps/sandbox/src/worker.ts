@@ -131,7 +131,7 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 					attempt(`run ${argv[0]}`, async () => {
 						const process = await container.exec(argv, {
 							env: EXEC_ENV,
-							...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
+							...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
 						})
 						return process.output()
 					}),

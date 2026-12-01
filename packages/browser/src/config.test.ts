@@ -195,7 +195,12 @@ describe("resolveConfig", () => {
 			resolveConfig({
 				ingestKey: "k",
 				serviceName: "s",
-				replay: { networkBodies: { urls: ["/api"], ...(maxLength === undefined ? {} : { maxLength }) } },
+				replay: {
+					networkBodies: {
+						urls: ["/api"],
+						...(maxLength === undefined ? undefined : { maxLength }),
+					},
+				},
 			}).networkBodies?.maxLength
 		expect(resolve()).toBe(1_000)
 		expect(resolve(200)).toBe(200)

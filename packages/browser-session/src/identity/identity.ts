@@ -133,11 +133,11 @@ export function normalizeIdentity(input: IdentifyInput): ResolvedIdentity | unde
 	const groupId = readEntry(input, "groupId", field)
 	const groupName = readEntry(input, "groupName", field)
 	const resolved: ResolvedIdentity = {
-		...(id === undefined ? {} : { id }),
-		...(email === undefined ? {} : { email }),
-		...(username === undefined ? {} : { username }),
-		...(groupId === undefined ? {} : { groupId }),
-		...(groupName === undefined ? {} : { groupName }),
+		...(id === undefined ? undefined : { id }),
+		...(email === undefined ? undefined : { email }),
+		...(username === undefined ? undefined : { username }),
+		...(groupId === undefined ? undefined : { groupId }),
+		...(groupName === undefined ? undefined : { groupName }),
 		traits: readEntry(input, "traits", normalizeTraits) ?? {},
 	}
 	// An object with nothing usable in it reads as "clear the identity" — the

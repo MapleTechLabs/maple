@@ -232,7 +232,9 @@ export function resolveConfig(config: MapleBrowserConfig): ResolvedConfig {
 		persistVisitorId: config.privacy?.persistVisitorId ?? true,
 		persistence: config.privacy?.persistence ?? "browser",
 		crossSubdomainCookie: config.privacy?.crossSubdomainCookie ?? true,
-		...(config.privacy?.cookieDomain === undefined ? {} : { cookieDomain: config.privacy.cookieDomain }),
+		...(config.privacy?.cookieDomain === undefined
+			? undefined
+			: { cookieDomain: config.privacy.cookieDomain }),
 		requireConsent: config.privacy?.requireConsent ?? false,
 		captureUserEmail: config.privacy?.captureUserEmail ?? true,
 		respectDoNotTrack: config.privacy?.respectDoNotTrack ?? false,

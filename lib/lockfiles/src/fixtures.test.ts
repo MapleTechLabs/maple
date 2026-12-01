@@ -51,7 +51,9 @@ const parseFixture = (fixture: Fixture, withManifests = true): Promise<ParsedLoc
 		parseLockfile({
 			path: real(fixture.lockfile),
 			content: readFileSync(fixture.lockfile, "utf8"),
-			...(withManifests && fixture.manifests !== undefined ? { manifests: fixture.manifests } : {}),
+			...(withManifests && fixture.manifests !== undefined
+				? { manifests: fixture.manifests }
+				: undefined),
 		}),
 	)
 

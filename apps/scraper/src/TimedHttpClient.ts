@@ -45,7 +45,7 @@ const transportError = (request: HttpClientRequest.HttpClientRequest, cause: unk
 		reason: new HttpClientError.TransportError({
 			request,
 			cause,
-			...(description === undefined ? {} : { description }),
+			...(description === undefined ? undefined : { description }),
 		}),
 	})
 
@@ -193,7 +193,9 @@ const toWeb = (request: HttpClientRequest.HttpClientRequest, response: http.Inco
 				request,
 				new Response(body === null ? null : Readable.toWeb(body), {
 					status,
-					...(response.statusMessage === undefined ? {} : { statusText: response.statusMessage }),
+					...(response.statusMessage === undefined
+						? undefined
+						: { statusText: response.statusMessage }),
 					headers,
 				}),
 			)

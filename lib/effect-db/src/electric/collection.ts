@@ -5,7 +5,7 @@ import { BTreeIndex } from "@tanstack/db"
 import type { ElectricCollectionUtils, Txid } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import { Array as Arr, Effect, type ManagedRuntime, Random, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, type ManagedRuntime, Random, Schema, String as Str, Struct } from "effect"
 import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
@@ -393,20 +393,19 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 		: config.shapeOptions
 
 	// The Effect handlers are replaced by their Promise forms below, never passed through.
-	const { onInsert: _onInsert, onUpdate: _onUpdate, onDelete: _onDelete, schema, ...baseConfig } = config
 	const electricConfig = {
 		autoIndex: "eager" as const,
 		defaultIndexType: BTreeIndex,
-		...baseConfig,
+		...Struct.omit(config, ["schema", "onInsert", "onUpdate", "onDelete"]),
 		shapeOptions: modifiedSyncOptions,
-		...(promiseOnInsert === undefined ? {} : { onInsert: promiseOnInsert }),
-		...(promiseOnUpdate === undefined ? {} : { onUpdate: promiseOnUpdate }),
-		...(promiseOnDelete === undefined ? {} : { onDelete: promiseOnDelete }),
+		...(promiseOnInsert === undefined ? undefined : { onInsert: promiseOnInsert }),
+		...(promiseOnUpdate === undefined ? undefined : { onUpdate: promiseOnUpdate }),
+		...(promiseOnDelete === undefined ? undefined : { onDelete: promiseOnDelete }),
 	}
 	const standardConfig =
-		schema === undefined
+		config.schema === undefined
 			? electricCollectionOptions(electricConfig)
-			: electricCollectionOptions({ ...electricConfig, schema })
+			: electricCollectionOptions({ ...electricConfig, schema: config.schema })
 	const awaitTxIdEffect = (
 		txid: Txid,
 		timeout: number = 30000,
@@ -504,9 +503,8 @@ export function createEffectCollection<A extends Row<unknown>, TRuntime>(
 		schema: standardSchema,
 	} as Parameters<typeof effectElectricCollectionOptions>[0])
 
+	type Created = [typeof standardSchema, string | number, EffectElectricCollectionUtils]
 	// oxlint-disable-next-line typescript/no-unsafe-argument -- no createCollection overload accepts the generic schema config; the result is typed below
-	const collection = tanstackCreateCollection<typeof standardSchema, string | number, EffectElectricCollectionUtils>(
-		options as any,
-	)
+	const collection = tanstackCreateCollection<Created[0], Created[1], Created[2]>(options as any)
 	return collection as EffectCollection<A>
 }

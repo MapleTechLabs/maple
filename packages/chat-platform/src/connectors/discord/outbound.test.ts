@@ -30,7 +30,7 @@ const stub = (attempts: ReadonlyArray<Attempt>) => {
 				request,
 				new Response(attempt.body, {
 					status: attempt.status,
-					...(attempt.headers === undefined ? {} : { headers: attempt.headers }),
+					...(attempt.headers === undefined ? undefined : { headers: attempt.headers }),
 				}),
 			),
 		)

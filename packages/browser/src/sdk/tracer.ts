@@ -121,7 +121,7 @@ export class Tracer implements ApiTracer {
 			traceId,
 			spanId,
 			traceFlags: sampled ? TraceFlags.SAMPLED : TraceFlags.NONE,
-			...(traceState === undefined ? {} : { traceState }),
+			...(traceState === undefined ? undefined : { traceState }),
 		}
 		if (result.decision === SamplingDecision.NOT_RECORD) return trace.wrapSpanContext(spanContext)
 		const attributes = cleanAttributes({ ...initial.attributes, ...result.attributes })

@@ -32,7 +32,7 @@ const stub = (attempts: ReadonlyArray<Attempt>, credentials: string | null = CRE
 				request,
 				new Response(attempt.body, {
 					status: attempt.status,
-					...(attempt.headers === undefined ? {} : { headers: attempt.headers }),
+					...(attempt.headers === undefined ? undefined : { headers: attempt.headers }),
 				}),
 			),
 		)

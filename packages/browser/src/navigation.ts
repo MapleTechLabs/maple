@@ -100,7 +100,10 @@ export function startNavigation(path: string): void {
 	const startTime = joinServer ? Math.max(performance.timeOrigin, consentAllowedSince()) : undefined
 	const span = live.startSpan(
 		kind,
-		{ ...(startTime === undefined ? {} : { startTime }), attributes: { "url.path": scrubUrl(path) } },
+		{
+			...(startTime === undefined ? undefined : { startTime }),
+			attributes: { "url.path": scrubUrl(path) },
+		},
 		parent,
 	)
 	navigation = { kind, span, startedAt: startTime ?? Date.now() }
