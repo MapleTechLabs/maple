@@ -6,6 +6,7 @@ import {
 	SecurityFindingPolicy,
 	SecurityFindingsListResponse,
 	SecurityFindingTicket,
+	SecurityFindingTicketUnlinkResponse,
 	SecurityFindingTrackingResponse,
 } from "@maple/domain/http"
 import { SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
@@ -79,8 +80,10 @@ export const Model = Schema.Struct({
 	destinations: Schema.NullOr(Schema.Array(AlertDestinationDocument)),
 	/** Linear for findings; null until read or when the read failed. */
 	linear: Schema.NullOr(SecurityFindingLinearResponse),
-	/** Issues filed on this page, by row key, until the list reads them back. */
-	tickets: Schema.Record(Schema.String, SecurityFindingTicket),
+	/** Issues filed (or null: unlinked) on this page, by row key, until the list reads them back. */
+	tickets: Schema.Record(Schema.String, Schema.NullOr(SecurityFindingTicket)),
+	/** The row key whose issue is being unlinked. */
+	unlinkingKey: Schema.NullOr(Schema.String),
 	ticketDialog: Dialog.Model,
 	/** The finding the issue dialog files for. */
 	ticketTarget: Schema.NullOr(
@@ -130,6 +133,11 @@ export const Message = defineMessageUnion({
 	GotTicketDialogMessage: { message: Dialog.Message },
 	ChangedTicketTeam: { teamId: Schema.String },
 	SubmittedTicket: {},
+	ClickedUnlinkIssue: { source: SecurityAreaLiteral, findingKey: Schema.String },
+	CompletedUnlinkTicket: {
+		rowKey: Schema.String,
+		result: Schema.Result(SecurityFindingTicketUnlinkResponse, LoadFailure),
+	},
 	CompletedCreateTicket: {
 		rowKey: Schema.String,
 		result: Schema.Result(SecurityFindingTicket, LoadFailure),

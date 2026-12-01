@@ -39,6 +39,7 @@ import type { SecurityAllFindingsSearch } from "../../../route/search"
 import type { PageContext } from "../../contract"
 import {
 	CreateLinearIssue,
+	UnlinkTicket,
 	FetchFirstPage,
 	FetchLinear,
 	FetchNextPage,
@@ -566,5 +567,38 @@ describe("security all findings", () => {
 		expect(failed.outMessage?._tag).toBe("RequestedToast")
 		expect(failed.model.isCreatingTicket).toBe(false)
 		expect(failed.model.ticketDialog.isOpen).toBe(true)
+	})
+
+	test("unlinking an issue sends one request, then the row offers to file a new one", () => {
+		const findingKey = "acme/shop@main#sqli-orders-export"
+		const rowKey = `code:${findingKey}`
+		const model = withLinear(LINEAR)
+		const clicked = pageUpdate(model, Message.ClickedUnlinkIssue({ source: "code", findingKey }))
+		expect(Arr.map(clicked.commands ?? [], ({ name, args }) => ({ name, args }))).toEqual(
+			Arr.map(
+				[UnlinkTicket({ rowKey, request: { source: "code", findingKey } })],
+				({ name, args }) => ({ name, args }),
+			),
+		)
+		// A second click while the first is in flight sends nothing.
+		expect(
+			pageUpdate(clicked.model, Message.ClickedUnlinkIssue({ source: "code", findingKey })).commands ??
+				[],
+		).toEqual([])
+		const done = pageUpdate(
+			clicked.model,
+			Message.CompletedUnlinkTicket({ rowKey, result: Result.succeed({ unlinked: true }) }),
+		)
+		expect(done.outMessage?._tag).toBe("RequestedToast")
+		scene(
+			{ update: pageUpdate, view },
+			given(done.model),
+			expectView(role("link", { name: "SEC-12" })).toBeAbsent(),
+			expectView(
+				role("button", {
+					name: "Create a Linear issue for SQL injection in the orders export filter",
+				}),
+			).toExist(),
+		)
 	})
 })

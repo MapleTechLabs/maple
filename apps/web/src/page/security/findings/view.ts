@@ -32,7 +32,7 @@ import { listFooter } from "@maple/views/ui/list-footer"
 import { nativeOption, nativeSelect } from "@maple/views/ui/native-select"
 import { panel } from "@maple/views/ui/panel"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
-import { vstack } from "@maple/views/ui/stack"
+import { hstack, vstack } from "@maple/views/ui/stack"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
 import { textLink } from "@maple/views/ui/text-link"
 import { truncatedText } from "@maple/views/ui/truncated-text"
@@ -55,6 +55,7 @@ import {
 	ownerLabel,
 	policyOfDraft,
 	rowKeyOf,
+	rowTicketOf,
 	screenOf,
 	SEVERITY_FLOOR_LABEL,
 	SEVERITY_FLOORS,
@@ -212,7 +213,7 @@ const XXL_COLUMN = "hidden 2xl:table-cell"
 
 /** "Ada · 4d overdue · SEC-12": owner, due date and issue for a phone, which has no columns for them. */
 const phoneTriageLine = (model: Model, entry: SecurityFindingEntry, triage: Triage): string => {
-	const ticket = model.tickets[rowKeyOf(entry)] ?? entry.ticket
+	const ticket = rowTicketOf(entry, model)
 	return Arr.join(
 		[
 			triage.owner === null ? "Unassigned" : ownerLabel(triage.owner.userId, model.owners),
@@ -281,7 +282,7 @@ const dueCell = (h: H, model: Model, entry: SecurityFindingEntry, triage: Triage
 
 /** The finding's Linear issue and its state, or the way to file one. */
 const ticketCell = (h: H, model: Model, entry: SecurityFindingEntry): Html => {
-	const ticket = model.tickets[rowKeyOf(entry)] ?? entry.ticket
+	const ticket = rowTicketOf(entry, model)
 	if (ticket !== null)
 		return vstack(h, { gap: "0.5" }, [
 			textLink(
@@ -293,7 +294,29 @@ const ticketCell = (h: H, model: Model, entry: SecurityFindingEntry): Html => {
 				},
 				[ticket.identifier],
 			),
-			typography(h, { size: "2xs", tone: "muted", truncate: true }, [ticket.state ?? "Linear issue"]),
+			hstack(h, { gap: "1", align: "center" }, [
+				typography(h, { size: "2xs", tone: "muted", truncate: true }, [
+					ticket.state ?? "Linear issue",
+				]),
+				button(
+					h,
+					{
+						variant: "ghost",
+						size: "2xs",
+						isLoading: model.unlinkingKey === rowKeyOf(entry),
+						attributes: [
+							h.AriaLabel(`Unlink ${ticket.identifier} from ${entry.title}`),
+							h.OnClick(
+								Message.ClickedUnlinkIssue({
+									source: entry.source,
+									findingKey: entry.findingKey,
+								}),
+							),
+						],
+					},
+					["Unlink"],
+				),
+			]),
 		])
 	const linear = model.linear
 	if (linear === null) return h.empty

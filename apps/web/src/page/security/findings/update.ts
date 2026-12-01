@@ -11,6 +11,7 @@ import { appendedPage, fetchingNext, freshLaterPages } from "@maple/views/data/i
 import { chain, slotStep } from "../../kit/keyed-step"
 import {
 	CreateLinearIssue,
+	UnlinkTicket,
 	FetchFirstPage,
 	FetchLinear,
 	FetchNextPage,
@@ -134,6 +135,7 @@ export const init = (route: SecurityFindingsRoute, context: PageContext): Return
 		destinations: null,
 		linear: null,
 		tickets: {},
+		unlinkingKey: null,
 		ticketDialog: Dialog.init("security-finding-ticket", "dialog"),
 		ticketTarget: null,
 		ticketTeamId: "",
@@ -317,6 +319,29 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				],
 			}
 		},
+		ClickedUnlinkIssue: ({ source, findingKey }) =>
+			model.unlinkingKey !== null
+				? { model }
+				: {
+						model: { ...model, unlinkingKey: `${source}:${findingKey}` },
+						commands: [
+							UnlinkTicket({
+								rowKey: `${source}:${findingKey}`,
+								request: { source, findingKey },
+							}),
+						],
+					},
+		CompletedUnlinkTicket: ({ rowKey, result }) =>
+			Result.match(result, {
+				onSuccess: () => ({
+					model: { ...model, unlinkingKey: null, tickets: { ...model.tickets, [rowKey]: null } },
+					outMessage: toast("success", "Unlinked the Linear issue"),
+				}),
+				onFailure: (failure) => ({
+					model: { ...model, unlinkingKey: null },
+					outMessage: toast("error", "Couldn't unlink the Linear issue", failure.message),
+				}),
+			}),
 		CompletedCreateTicket: ({ rowKey, result }) =>
 			Result.match(result, {
 				onSuccess: (ticket) => ({

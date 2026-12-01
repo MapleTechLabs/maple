@@ -1,5 +1,6 @@
 import {
 	SecurityFindingLinearIssueRequest,
+	SecurityFindingTicketUnlinkRequest,
 	SecurityFindingPolicy,
 	type SecurityFindingsListRequest,
 	SecurityFindingTrackingRequest,
@@ -92,4 +93,13 @@ export const CreateLinearIssue = Command.define("SecurityApiCreateLinearIssue", 
 		Effect.flatMap(MapleInternalApiClient, (api) =>
 			api.securityFindings.createLinearIssue({ payload: request }),
 		).pipe(settleTo((result) => Message.CompletedCreateTicket({ rowKey, result }))),
+})
+
+export const UnlinkTicket = Command.define("SecurityApiUnlinkTicket", {
+	args: { rowKey: Schema.String, request: SecurityFindingTicketUnlinkRequest },
+	messages: [Message.CompletedUnlinkTicket],
+	execute: ({ rowKey, request }) =>
+		Effect.flatMap(MapleInternalApiClient, (api) =>
+			api.securityFindings.unlinkTicket({ payload: request }),
+		).pipe(settleTo((result) => Message.CompletedUnlinkTicket({ rowKey, result }))),
 })

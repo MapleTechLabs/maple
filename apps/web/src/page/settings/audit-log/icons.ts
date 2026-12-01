@@ -62,6 +62,7 @@ const VERB_ICONS = {
 	uninstalled: "TrashIcon",
 	disconnected: "TrashIcon",
 	identity_unlinked: "TrashIcon",
+	ticket_unlinked: "TrashIcon",
 	revoked: "LockIcon",
 	break_glass_revoked: "LockIcon",
 	custom_domain_removed: "TrashIcon",

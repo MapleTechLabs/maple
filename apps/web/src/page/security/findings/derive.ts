@@ -208,6 +208,15 @@ export const sourceNames = (sources: ReadonlyArray<SecurityFindingSourceSummary>
 		: `${Arr.join(Arr.dropRight(names, 1), ", ")} and ${last.value}`
 }
 
+/** A row's issue: the list's, under this page's own creates and unlinks. */
+export const rowTicketOf = (
+	entry: SecurityFindingEntry,
+	model: Pick<Model, "tickets">,
+): SecurityFindingEntry["ticket"] => {
+	const local = model.tickets[rowKeyOf(entry)]
+	return local === undefined ? entry.ticket : local
+}
+
 /** A row's owner, due date and overdue flag: the list's, under this page's own writes. */
 export const triageOf = (
 	entry: SecurityFindingEntry,
