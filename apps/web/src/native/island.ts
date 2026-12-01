@@ -16,6 +16,8 @@ import type { BreadcrumbEntry } from "../shell"
 import { definePage, type PageContext, PageOutMessage, type PageViewInputs } from "../page/contract"
 import { beginIsland, pushIslandProps, registerIsland } from "./island-roots"
 import { Outbox } from "./outbox"
+// Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
+import "./hot"
 
 type RouteOf<Tags extends RouteTag> = Extract<AppRoute, { readonly _tag: Tags }>
 
