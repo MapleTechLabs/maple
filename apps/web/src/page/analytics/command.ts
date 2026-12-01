@@ -129,7 +129,7 @@ export const FetchSearchLanding = define(
 		...SearchWindow,
 		...SearchOrder,
 		limit: Schema.optionalKey(Schema.Number),
-		conversionEvent: Schema.optional(Schema.String),
+		conversionEvent: Schema.optionalKey(Schema.String),
 	},
 	(data) => getSearchConsoleLandingPages({ data }),
 )

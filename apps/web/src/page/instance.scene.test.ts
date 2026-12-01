@@ -138,9 +138,9 @@ describe("page instances", () => {
 
 type Node = Readonly<{
 	sel?: string | undefined
-	key?: PropertyKey
-	data?: Readonly<Record<string, unknown>>
-	children?: ReadonlyArray<Node | string>
+	key?: PropertyKey | undefined
+	data?: Readonly<Record<string, unknown>> | undefined
+	children?: ReadonlyArray<Node | string> | undefined
 }>
 
 const isMountNode = (node: Node, name: string) => {

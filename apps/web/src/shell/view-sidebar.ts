@@ -324,8 +324,7 @@ export const userAvatar = (
 			size: className === undefined ? "sm" : "default",
 			className: className ?? "size-6",
 			fallbackClassName: cn("font-medium", warmAvatarTone(image?.label ?? initials)),
-			...(image?.url !== undefined && { imageUrl: image.url }),
-			imageLabel: image?.label,
+			...(image !== undefined && { imageUrl: image.url, imageLabel: image.label }),
 		},
 		initials,
 	)

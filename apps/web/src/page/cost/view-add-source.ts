@@ -348,29 +348,30 @@ const githubInstallationRow = (h: H, model: Model, installation: GithubCostInsta
 		title: installation.accountLogin,
 		...(stateNote !== undefined && { meta: stateNote }),
 		wrapMeta: true,
-		trailing:
-			installation.state === "available"
-				? button(
-						h,
-						{
-							variant: "outline",
-							size: "sm",
-							isLoading: model.githubAdding === installation.installationId,
-							isDisabled: model.sourceWrite !== "Idle",
-							attributes: [
-								h.AriaLabel(`Add ${installation.accountLogin}`),
-								h.OnClick(
-									Message.ClickedAddGithubInstallation({
-										installationId: installation.installationId,
-									}),
-								),
-							],
-						},
-						["Add"],
-					)
-				: installation.state === "added"
-					? badge(h, { variant: "muted", size: "sm" }, ["Added"])
-					: undefined,
+		...(installation.state !== "inactive" &&
+			installation.state !== "user_account" && {
+				trailing:
+					installation.state === "available"
+						? button(
+								h,
+								{
+									variant: "outline",
+									size: "sm",
+									isLoading: model.githubAdding === installation.installationId,
+									isDisabled: model.sourceWrite !== "Idle",
+									attributes: [
+										h.AriaLabel(`Add ${installation.accountLogin}`),
+										h.OnClick(
+											Message.ClickedAddGithubInstallation({
+												installationId: installation.installationId,
+											}),
+										),
+									],
+								},
+								["Add"],
+							)
+						: badge(h, { variant: "muted", size: "sm" }, ["Added"]),
+			}),
 	})
 	return vstack(h, { as: "li", gap: "1", attributes: [h.Key(installation.installationId)] }, [
 		row,
