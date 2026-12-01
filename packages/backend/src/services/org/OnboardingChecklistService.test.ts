@@ -107,7 +107,7 @@ const stubs = (world: World) =>
 			ensureForCaller: die,
 			sendInvite: die,
 		}),
-		Layer.succeed(OrganizationService, {
+		Layer.mock(OrganizationService)({
 			retrieve: (orgId) =>
 				Effect.suspend(() => {
 					world.orgLookups += 1
@@ -121,7 +121,6 @@ const stubs = (world: World) =>
 								createdAtMs: world.orgCreatedAtMs,
 							})
 				}),
-			delete: die,
 		}),
 		Layer.succeed(SignalPresenceService, {
 			read: () =>
@@ -198,6 +197,7 @@ const stubs = (world: World) =>
 			aggregateEvents: die,
 			attach: die,
 			previewAttach: die,
+			cancelPlans: die,
 			openCustomerPortal: die,
 			listPlans: die,
 			applyReward: (customerId, options) =>

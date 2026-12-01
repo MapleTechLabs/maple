@@ -251,6 +251,7 @@ describe("CloudSecurityStore", () => {
 				projectId: project,
 				logsEnabled: true,
 				metricsEnabled: false,
+				securityEnabled: false,
 			})
 			const location = Schema.decodeSync(GcpLocation)("global")
 			const scc: CloudFindingWrite = {

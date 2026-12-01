@@ -121,7 +121,6 @@ const stubs = (world: World) =>
 					imageUrl: null,
 					createdAtMs: 0,
 				}),
-			delete: die,
 		}),
 	)
 
