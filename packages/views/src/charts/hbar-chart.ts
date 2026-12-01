@@ -50,24 +50,36 @@ export const hbarBars = (source: ReadonlyArray<Record<string, unknown>>) => {
 	}))
 }
 
-export const view = Submodel.defineView<Model, Message, HbarChartInputs>((model, inputs, h) => {
-	const bars = hbarBars(inputs.data)
-	if (bars.length === 0) return chartNoData(h, { className: inputs.className })
-	const height = model.containerHeight
-	const maxRows = height > 0 ? Math.max(1, Math.floor((height - MORE_ROW_H) / ROW_FULL_H)) : bars.length
-	const truncated = bars.length > maxRows
+/** How many rows fit the measured height, how many are cut, and the row and bar heights. */
+export const hbarLayout = (count: number, height: number) => {
+	const maxRows = height > 0 ? Math.max(1, Math.floor((height - MORE_ROW_H) / ROW_FULL_H)) : count
+	const truncated = count > maxRows
 	// TODO(hbar-scroll): the "+N more" count does not follow the inner scroll position.
 	const hiddenCount = truncated
-		? Math.max(0, bars.length - Math.floor((height - MORE_ROW_H + ROW_GAP) / ROW_FULL_H))
+		? Math.max(0, count - Math.floor((height - MORE_ROW_H + ROW_GAP) / ROW_FULL_H))
 		: 0
 	const rowH =
 		height > 0 && !truncated
-			? Math.min(ROW_MAX_H, Math.max(ROW_MIN_H, (height - ROW_GAP * (bars.length - 1)) / bars.length))
+			? Math.min(ROW_MAX_H, Math.max(ROW_MIN_H, (height - ROW_GAP * (count - 1)) / count))
 			: ROW_MIN_H
 	const barH = Math.round(
 		BAR_MIN_THICKNESS +
 			((BAR_MAX_THICKNESS - BAR_MIN_THICKNESS) * (rowH - ROW_MIN_H)) / (ROW_MAX_H - ROW_MIN_H),
 	)
+	return { truncated, hiddenCount, rowH, barH }
+}
+
+/** A bar's value label: the unit's format, else a plain number. */
+export const hbarValueLabel = (value: number, unit?: string): string => fmtValue(value, unit)
+
+export const HBAR_ROW_GAP = ROW_GAP
+export const HBAR_MORE_ROW_H = MORE_ROW_H
+export const HBAR_PCT_FLOOR = PCT_FLOOR
+
+export const view = Submodel.defineView<Model, Message, HbarChartInputs>((model, inputs, h) => {
+	const bars = hbarBars(inputs.data)
+	if (bars.length === 0) return chartNoData(h, { className: inputs.className })
+	const { truncated, hiddenCount, rowH, barH } = hbarLayout(bars.length, model.containerHeight)
 	const hover = Option.getOrNull(model.activeKey)
 	return h.div(
 		[
