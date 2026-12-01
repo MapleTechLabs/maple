@@ -26,11 +26,11 @@ export type ViewInputs = Readonly<{
 	timeZone: string
 }>
 
-const LINK_CLASS =
+export const LINK_CLASS =
 	"inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-2xs text-muted-foreground hover:text-foreground active:text-foreground"
 
 /** The matching infra detail route, per kind. */
-const correlationHref = (correlation: InfraCorrelation): string => {
+export const correlationHref = (correlation: InfraCorrelation): string => {
 	switch (correlation.kind) {
 		case "container":
 			return hrefOf(
@@ -53,35 +53,37 @@ const correlationHref = (correlation: InfraCorrelation): string => {
 	}
 }
 
-const section = (h: H, model: Model, correlation: InfraCorrelation, timeZone: string): Html =>
-	h.section(
-		[h.Key(`${correlation.kind}:${correlation.identifier}`), h.Class("space-y-2")],
+/** A correlation's title, its infra link and its identifier, above its charts. */
+export const correlationHeader = <M>(h: HtmlBuilder<M>, correlation: InfraCorrelation): Html =>
+	h.div(
+		[h.Class("space-y-0.5")],
 		[
 			h.div(
-				[h.Class("space-y-0.5")],
+				[h.Class("flex items-center justify-between gap-2")],
 				[
-					h.div(
-						[h.Class("flex items-center justify-between gap-2")],
-						[
-							h.span([h.Class("text-xs font-medium text-foreground")], [correlation.title]),
-							h.a(
-								[h.Href(correlationHref(correlation)), h.Class(LINK_CLASS)],
-								["View in Infrastructure", icon(h, "ExternalLinkIcon", { size: 12 })],
-							),
-						],
+					h.span([h.Class("text-xs font-medium text-foreground")], [correlation.title]),
+					h.a(
+						[h.Href(correlationHref(correlation)), h.Class(LINK_CLASS)],
+						["View in Infrastructure", icon(h, "ExternalLinkIcon", { size: 12 })],
 					),
-					truncatedText(h, {
-						text: correlation.identifier,
-						mono: true,
-						className: "text-2xs text-muted-foreground",
-					}),
 				],
 			),
-			correlationCharts(h, model, correlation, timeZone),
+			truncatedText(h, {
+				text: correlation.identifier,
+				mono: true,
+				className: "text-2xs text-muted-foreground",
+			}),
 		],
 	)
 
-const noCorrelation = (h: H): Html =>
+const section = (h: H, model: Model, correlation: InfraCorrelation, timeZone: string): Html =>
+	h.section(
+		[h.Key(`${correlation.kind}:${correlation.identifier}`), h.Class("space-y-2")],
+		[correlationHeader(h, correlation), correlationCharts(h, model, correlation, timeZone)],
+	)
+
+/** No resource attribute links the record to infrastructure. */
+export const noCorrelation = <M>(h: HtmlBuilder<M>): Html =>
 	emptyMessage(h, { dashed: true, className: "flex flex-col items-center gap-2 py-12" }, [
 		h.p([], ["No Kubernetes, container, or host metadata on this record"]),
 		h.p(
