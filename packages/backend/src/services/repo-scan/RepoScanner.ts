@@ -177,7 +177,9 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 									checkoutPending: false,
 								}),
 						),
-						Effect.withSpan(`RepoScanner.${name}`),
+						Effect.withSpan("RepoScanner.runScanner", {
+							attributes: { "maple.repo_scan.scanner": name },
+						}),
 					)
 
 			const scan: RepoScannerApi["scan"] = Effect.fn("RepoScanner.scan")(
