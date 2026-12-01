@@ -14,7 +14,7 @@ import {
 	isAlertFlowEntryKind,
 	isAlertFlowIncidentKind,
 } from "@maple/domain/alert-flows"
-import { Array as Arr, DateTime, Option, String as Str } from "effect"
+import { Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
 
 // ---- Edges -------------------------------------------------------------------------------------
 
@@ -58,6 +58,7 @@ export type FlowIssueCode =
 	| "incident_event_without_incident"
 	| "duplicate_branch_path"
 	| "unknown_field_node"
+	| "bad_condition_value"
 	| "duplicate_edge"
 
 export interface FlowIssue {
@@ -81,13 +82,14 @@ export interface FlowValidation {
 
 const FIELD_NODE_REF = /^(signal|gather)\.([a-z][a-z0-9_]{0,39})\./u
 
-const fieldRefsOf = (node: AlertFlowNode): ReadonlyArray<string> => {
-	if (node.kind === "branch")
-		return Arr.flatMap(node.paths, (path) => Arr.map(path.when, (condition) => condition.field))
+const conditionsOf = (node: AlertFlowNode): ReadonlyArray<AlertFlowCondition> => {
+	if (node.kind === "branch") return Arr.flatMap(node.paths, (path) => path.when)
 	if (node.kind === "gate")
-		return Arr.flatMap(node.conditions, (c) => (c.type === "condition" ? [c.condition.field] : []))
+		return Arr.flatMap(node.conditions, (c) => (c.type === "condition" ? [c.condition] : []))
 	return []
 }
+
+const NUMERIC_OPS: ReadonlyArray<AlertFlowCondition["op"]> = ["gt", "gte", "lt", "lte"]
 
 const quoteList = (values: ReadonlyArray<string>): string =>
 	Arr.join(
@@ -174,7 +176,8 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 	// Cycles: Kahn's algorithm over the valid edges.
 	const indegree = new Map<string, number>(Arr.map(graph.nodes, (node) => [node.id, 0] as const))
 	for (const edge of valid) indegree.set(edge.to, (indegree.get(edge.to) ?? 0) + 1)
-	const queue = Arr.flatMap(graph.nodes, (node) => ((indegree.get(node.id) ?? 0) === 0 ? [node.id] : []))
+	// Seeded from the unique ids: a duplicated id must not be counted twice and hide a loop.
+	const queue = Arr.flatMap([...indegree.entries()], ([id, degree]) => (degree === 0 ? [id] : []))
 	let ordered = 0
 	for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
 		ordered++
@@ -186,11 +189,11 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 			}
 	}
 	if (ordered < ids.size) {
-		const looped = Arr.flatMap(graph.nodes, (node) => ((indegree.get(node.id) ?? 0) > 0 ? [node.id] : []))
+		const looped = Arr.flatMap([...indegree.entries()], ([id, degree]) => (degree > 0 ? [id] : []))
 		issues.push({
 			code: "cycle",
 			nodeId: looped[0],
-			message: `These nodes form a loop: ${Arr.join(looped, ", ")}. Flows run top to bottom and cannot loop.`,
+			message: `These nodes are in a loop or after one: ${Arr.join(looped, ", ")}. Flows run top to bottom and cannot loop.`,
 		})
 	}
 
@@ -243,7 +246,14 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 					message: `"${node.id}" has two paths named "${dupe.value}" ("otherwise" is reserved).`,
 				})
 		}
-		for (const field of fieldRefsOf(node)) {
+		for (const condition of conditionsOf(node))
+			if (Arr.contains(NUMERIC_OPS, condition.op) && typeof condition.value === "object")
+				issues.push({
+					code: "bad_condition_value",
+					nodeId: node.id,
+					message: `"${node.id}" compares ${condition.field} ${condition.op} against a list; give a number.`,
+				})
+		for (const field of Arr.map(conditionsOf(node), (condition) => condition.field)) {
 			const match = FIELD_NODE_REF.exec(field)
 			const kind = match?.[1]
 			const ref = match?.[2]
@@ -267,17 +277,25 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 				})
 	}
 
-	if (!Arr.some(graph.nodes, (node) => isAlertFlowIncidentKind(node.kind))) {
+	// What a signal can reach, lifecycle paths left out: only these can open the run's incident.
+	const fromSignals = new Set<string>()
+	const signalStack = Arr.flatMap(graph.nodes, (node) => (node.kind === "signal" ? [node.id] : []))
+	for (let id = signalStack.pop(); id !== undefined; id = signalStack.pop()) {
+		if (fromSignals.has(id)) continue
+		fromSignals.add(id)
+		for (const edge of valid) if (edge.from === id) signalStack.push(edge.to)
+	}
+	if (!Arr.some(graph.nodes, (node) => isAlertFlowIncidentKind(node.kind) && fromSignals.has(node.id))) {
 		warnings.push({
 			code: "no_action",
-			message: "No notify, page or status page node: this flow never tells anyone.",
+			message: "No notify, page or status page node follows a signal: this flow never tells anyone.",
 		})
 		for (const node of graph.nodes)
 			if (node.kind === "incident_event")
 				issues.push({
 					code: "incident_event_without_incident",
 					nodeId: node.id,
-					message: `"${node.id}" listens to the run's incident, but no node opens one (notify, page or status page).`,
+					message: `"${node.id}" listens to the run's incident, but no path from a signal opens one (notify, page or status page).`,
 				})
 	}
 
@@ -332,7 +350,8 @@ export const resolveField = (context: FlowRunContext, field: string): string | n
 	if (field === "trigger.value") return context.trigger.value
 	if (field === "trigger.severity") return context.trigger.severity
 	if (field === "trigger.group_key") return context.trigger.groupKey
-	if (Str.startsWith("group.")(field)) return context.trigger.labels[Str.slice(6)(field)] ?? null
+	if (Str.startsWith("group.")(field))
+		return Option.getOrNull(Rec.get(context.trigger.labels, Str.slice(6)(field)))
 	const ref = FIELD_NODE_REF.exec(field)
 	if (ref?.[1] === "signal") return context.signals[ref[2] ?? ""]?.value ?? null
 	if (ref?.[1] === "gather") return context.gather[ref[2] ?? ""]?.count ?? null
@@ -366,6 +385,8 @@ export const evaluateCondition = (context: FlowRunContext, condition: AlertFlowC
 		case "gte":
 		case "lt":
 		case "lte": {
+			// A list compares as nothing (Number([]) is 0); validation refuses it too.
+			if (typeof expected === "object") return false
 			const a = Number(actual)
 			const b = Number(expected)
 			return Number.isFinite(a) && Number.isFinite(b) && compareNumbers(condition.op, a, b)
@@ -429,9 +450,12 @@ export const decideCorrelate = (
 	nowMs: number,
 ): NodeDecision => {
 	const windowMs = node.within_minutes * 60_000
-	const starts = Arr.map(inputs, (input) => input.breachedSinceMs)
-	if (correlationMet(node.mode, starts, windowMs)) return { kind: "take", port: "met" }
 	const deadline = runStartedAtMs + windowMs
+	// A breach that began after the deadline does not count, however late this decision runs.
+	const starts = Arr.map(inputs, (input) =>
+		input.breachedSinceMs !== null && input.breachedSinceMs <= deadline ? input.breachedSinceMs : null,
+	)
+	if (correlationMet(node.mode, starts, windowMs)) return { kind: "take", port: "met" }
 	return nowMs >= deadline ? { kind: "take", port: "not_met" } : { kind: "wait", untilMs: deadline }
 }
 
@@ -528,15 +552,18 @@ export const decideWait = (
 	return { kind: "take", port: stillBreaching ? "holds" : "recovered" }
 }
 
-/** Investigate: diagnosis once one lands, timeout after the node's limit. */
+/**
+ * Investigate: `diagnosis` when one landed by the node's limit (`landedAtMs`, its diagnosis time),
+ * `timeout` once the limit passed without one, however late this decision runs.
+ */
 export const decideInvestigate = (
 	node: AlertFlowNodeOf<"investigate">,
 	enteredAtMs: number,
 	nowMs: number,
-	landed: boolean,
+	landedAtMs: number | null,
 ): NodeDecision => {
-	if (landed) return { kind: "take", port: "diagnosis" }
 	const untilMs = enteredAtMs + node.timeout_minutes * 60_000
+	if (landedAtMs !== null && landedAtMs <= untilMs) return { kind: "take", port: "diagnosis" }
 	return nowMs >= untilMs ? { kind: "take", port: "timeout" } : { kind: "wait", untilMs }
 }
 
@@ -637,6 +664,8 @@ const describeCondition = (condition: AlertFlowCondition): string => {
 	return `${condition.field} ${CONDITION_OPS[condition.op]} ${value}`
 }
 
+const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
+
 const describeGate = (condition: GateCondition): string => {
 	switch (condition.type) {
 		case "deploy":
@@ -645,10 +674,15 @@ const describeGate = (condition: GateCondition): string => {
 			return "a maintenance window is open"
 		case "silence":
 			return "it is silenced"
-		case "schedule":
+		case "schedule": {
+			const days = Arr.join(
+				Arr.map(condition.days, (day) => WEEKDAY_NAMES[day] ?? String(day)),
+				", ",
+			)
 			return condition.suppress_inside
-				? `between ${condition.start_hour}:00 and ${condition.end_hour}:00 ${condition.time_zone}`
-				: `outside ${condition.start_hour}:00-${condition.end_hour}:00 ${condition.time_zone}`
+				? `between ${condition.start_hour}:00 and ${condition.end_hour}:00 ${condition.time_zone} on ${days}`
+				: `outside ${condition.start_hour}:00-${condition.end_hour}:00 ${condition.time_zone} on ${days}`
+		}
 		case "condition":
 			return describeCondition(condition.condition)
 	}
