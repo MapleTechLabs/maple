@@ -17,10 +17,8 @@ import {
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	type AlertServices,
 	tracesRow,
