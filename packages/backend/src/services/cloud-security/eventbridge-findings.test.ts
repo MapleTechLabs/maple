@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
+import { IAM6_CONTROL_FINDING } from "./asff-samples"
 import { findingEvent, MAX_FINDINGS_PER_EVENT } from "./eventbridge-findings"
 
 // Events as EventBridge delivers them, trimmed from the samples in each service's documentation.
@@ -116,6 +117,54 @@ describe("findingEvent", () => {
 			["passed", "resolved", "medium"],
 		])
 		expect(event?.skipped).toBe(2)
+	})
+
+	it("keeps a control result's control id, requirements and status, passed ones included", () => {
+		const event = read(
+			envelope("aws.securityhub", "Security Hub Findings - Imported", {
+				findings: [
+					IAM6_CONTROL_FINDING,
+					{
+						...IAM6_CONTROL_FINDING,
+						Id: "passed",
+						Compliance: { ...IAM6_CONTROL_FINDING.Compliance, Status: "PASSED" },
+					},
+					{ ...IAM6_CONTROL_FINDING, Id: "archived", RecordState: "ARCHIVED" },
+				],
+			}),
+		)
+		expect(
+			Arr.map(event?.findings ?? [], (f) => [
+				f.findingId === IAM6_CONTROL_FINDING.Id ? "failed" : f.findingId,
+				f.status,
+				f.securityControlId,
+				f.complianceStatus,
+			]),
+		).toEqual([
+			["failed", "active", "IAM.6", "FAILED"],
+			["passed", "resolved", "IAM.6", "PASSED"],
+			// An archived result no longer runs on its resource: no status to count.
+			["archived", "resolved", "IAM.6", null],
+		])
+		expect(event?.findings[0]?.relatedRequirements).toEqual(
+			IAM6_CONTROL_FINDING.Compliance.RelatedRequirements,
+		)
+	})
+
+	it("keeps the control columns when the finding is too large to keep its detail", () => {
+		const event = read(
+			envelope("aws.securityhub", "Security Hub Findings - Imported", {
+				findings: [
+					{
+						...IAM6_CONTROL_FINDING,
+						Remediation: { Recommendation: { Text: Str.repeat(20_000)("x") } },
+					},
+				],
+			}),
+		)
+		expect(event?.findings[0]?.detail).toBeNull()
+		expect(event?.findings[0]?.securityControlId).toBe("IAM.6")
+		expect(event?.findings[0]?.relatedRequirements).toContain("CIS AWS Foundations Benchmark v3.0.0/1.6")
 	})
 
 	it("reads Inspector's event times, which are not ISO", () => {

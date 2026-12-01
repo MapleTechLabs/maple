@@ -236,6 +236,8 @@ const routers = {
 	),
 	SecurityExposure: pipe(path("security", "exposure"), Route.mapTo(AppRoute.SecurityExposure)),
 	SecurityRuntimes: pipe(path("security", "runtimes"), Route.mapTo(AppRoute.SecurityRuntimes)),
+	SecuritySecrets: pipe(path("security", "secrets"), Route.mapTo(AppRoute.SecuritySecrets)),
+	SecurityIac: pipe(path("security", "iac"), Route.mapTo(AppRoute.SecurityIac)),
 	SecurityDependencies: pipe(
 		path("security", "dependencies"),
 		search(Search.SecurityDependenciesSearch),
@@ -252,6 +254,17 @@ const routers = {
 		Route.mapTo(AppRoute.SecurityCloud),
 	),
 	SecurityDevices: pipe(path("security", "devices"), Route.mapTo(AppRoute.SecurityDevices)),
+	// All findings; before it, the code audit's findings, which `flaggedRouteRedirect` still sends on.
+	SecurityFindings: pipe(
+		path("security", "findings"),
+		search(Search.SecurityAllFindingsSearch),
+		Route.mapTo(AppRoute.SecurityFindings),
+	),
+	SecurityCompliance: pipe(
+		path("security", "compliance"),
+		search(Search.SecurityComplianceSearch),
+		Route.mapTo(AppRoute.SecurityCompliance),
+	),
 	SecurityAuditLog: pipe(
 		path("security", "audit-log"),
 		search(Search.SecurityAuditLogSearch),
@@ -275,11 +288,6 @@ const routers = {
 		Route.mapTo(AppRoute.SecurityFinding),
 	),
 	// The code audit's pages before they moved under `/security/code`; `routeRedirect` sends them on.
-	SecurityLegacyFindings: pipe(
-		path("security", "findings"),
-		search(Search.SecurityFindingsSearch),
-		Route.mapTo(AppRoute.SecurityLegacyFindings),
-	),
 	SecurityLegacyRuns: pipe(
 		path("security", "runs"),
 		search(Search.SecurityRunsSearch),

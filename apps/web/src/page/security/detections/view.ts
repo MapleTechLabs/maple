@@ -39,7 +39,7 @@ import {
 import { DETECTION_TEMPLATES, type DetectionTemplate } from "../kit/detection-templates"
 import { BELOW_LAPTOP, LAPTOP_COLUMN } from "../../kit/laptop-column"
 import { notifiesNoOne } from "../../kit/notifies-no-one"
-import { securityLayout } from "../kit/layout"
+import { securityLayout, securityRailFlags } from "../kit/layout"
 import { placeholderRows } from "../kit/parts"
 import { detectionById, detectionsOf, notifiesText } from "./derive"
 import { accessOf, Message, type Model } from "./model"
@@ -311,13 +311,19 @@ const isRefused = (model: Model): boolean =>
 const newDetectionButton = (h: H): Html =>
 	linkButton(h, { size: "sm", href: detectionFormHref() }, [icon(h, "PlusIcon"), "New detection"])
 
-export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, _inputs, h) => {
+export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	if (accessOf(model) === "unknown")
-		return securityLayout(h, { source: "detections" }, [placeholderRows(h, 4)])
-	if (isRefused(model)) return securityLayout(h, { source: "detections" }, [adminsOnly(h)])
+		return securityLayout(h, { ...securityRailFlags(inputs.context), source: "detections" }, [
+			placeholderRows(h, 4),
+		])
+	if (isRefused(model))
+		return securityLayout(h, { ...securityRailFlags(inputs.context), source: "detections" }, [
+			adminsOnly(h),
+		])
 	return securityLayout(
 		h,
 		{
+			...securityRailFlags(inputs.context),
 			source: "detections",
 			actions: newDetectionButton(h),
 			overlay: [deleteDialog(h, model)],

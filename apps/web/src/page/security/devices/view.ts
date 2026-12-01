@@ -37,7 +37,7 @@ import { relativeTime } from "../../kit/relative-time"
 import { sectionHeading } from "../../kit/section-heading"
 import { statRail, statRailItem } from "../../kit/stat-rail"
 import { osName, platformLabel as platformMark } from "../../kit/platform-label"
-import { securityLayout, WIDE_COLUMN } from "../kit/layout"
+import { securityLayout, securityRailFlags, WIDE_COLUMN } from "../kit/layout"
 import { placeholderRows } from "../kit/parts"
 import {
 	ALL_PLATFORMS,
@@ -734,7 +734,8 @@ const connectedBody = (h: H, model: Model, devices: Devices, clock: Clock): Read
 
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const clock = { nowMs: model.nowMs, timeZone: inputs.context.timeZone }
-	const frame = (children: ReadonlyArray<Html>) => securityLayout(h, { source: "devices" }, children)
+	const frame = (children: ReadonlyArray<Html>) =>
+		securityLayout(h, { source: "devices", ...securityRailFlags(inputs.context) }, children)
 	const screen = screenOf(model)
 	switch (screen._tag) {
 		case "Loading":

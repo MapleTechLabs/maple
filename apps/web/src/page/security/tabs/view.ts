@@ -3,7 +3,7 @@ import type { Html } from "foldkit/html"
 import type { PageViewInputs } from "../../contract"
 import { addTargetView } from "../kit/add-target-view"
 import { spendSettingsView } from "../kit/spend-settings-view"
-import { securityLayout } from "../kit/layout"
+import { securityLayout, securityRailFlags } from "../kit/layout"
 import { gateState } from "../kit/parts"
 import { activeRepositoriesOf, pageGateOf } from "./derive"
 import { Message, type Model } from "./model"
@@ -17,7 +17,12 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	const gate = pageGateOf(model)
 	const aiGate =
 		inputs.context.aiCardGate === undefined ? undefined : { aiCardGate: inputs.context.aiCardGate }
-	if (gate !== null) return securityLayout(h, { source: "code", codeTab: model.tab }, [gateState(h, gate)])
+	if (gate !== null)
+		return securityLayout(
+			h,
+			{ ...securityRailFlags(inputs.context), source: "code", codeTab: model.tab },
+			[gateState(h, gate)],
+		)
 	const overlay: ReadonlyArray<Html> = [
 		h.submodel({
 			slotId: "security-add-target-form",
@@ -39,6 +44,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			return securityLayout(
 				h,
 				{
+					...securityRailFlags(inputs.context),
 					source: "code",
 					...aiGate,
 					codeTab: "overview",
@@ -51,6 +57,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			return securityLayout(
 				h,
 				{
+					...securityRailFlags(inputs.context),
 					source: "code",
 					...aiGate,
 					codeTab: "findings",
@@ -63,6 +70,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 			return securityLayout(
 				h,
 				{
+					...securityRailFlags(inputs.context),
 					source: "code",
 					...aiGate,
 					codeTab: "runs",

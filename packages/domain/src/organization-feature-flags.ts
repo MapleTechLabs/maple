@@ -38,6 +38,11 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	profiling: DisabledByDefaultFeatureFlag,
 	/** Gates the scheduled security audit API; internal-only while it is built out. */
 	securityAudit: DisabledByDefaultFeatureFlag,
+	/**
+	 * Gates the security posture surfaces: All findings, owners and due dates, finding tickets,
+	 * repository scans and Compliance.
+	 */
+	securityPosture: DisabledByDefaultFeatureFlag,
 }).pipe(
 	Schema.encodeKeys({
 		aiAutoTriage: "aiautotriage",
@@ -45,6 +50,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 		llmEvals: "llmevals",
 		profiling: "profiling",
 		securityAudit: "securityaudit",
+		securityPosture: "securityposture",
 	}),
 )
 
@@ -59,6 +65,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	llmEvals: false,
 	profiling: false,
 	securityAudit: false,
+	securityPosture: false,
 }
 
 /**
@@ -72,6 +79,7 @@ export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	llmEvals: true,
 	profiling: true,
 	securityAudit: true,
+	securityPosture: true,
 }
 
 /** Decode Clerk metadata, falling back to every rollout disabled for non-object input. */

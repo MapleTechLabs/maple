@@ -31,6 +31,7 @@ import {
 	type WorkflowRunJob,
 	type DependencyScanJob,
 	type DependencyScanTrigger,
+	type RepoScanJob,
 } from "@maple/domain/http"
 import {
 	Clock,
@@ -48,6 +49,7 @@ import {
 import type { VcsProviderClient } from "./VcsProviderClient"
 import {
 	DependencyScanSink,
+	RepoScanSink,
 	PullRequestChecklistSink,
 	PullRequestCiApprovalSink,
 	PullRequestCommentSink,
@@ -160,27 +162,42 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 			const scanSink = yield* Effect.serviceOption(DependencyScanSink).pipe(
 				Effect.map(Option.getOrUndefined),
 			)
+			const repoScanSink = yield* Effect.serviceOption(RepoScanSink).pipe(
+				Effect.map(Option.getOrUndefined),
+			)
 			// Where provider audit events land; a root without it drops them.
 			const auditSink = yield* Effect.serviceOption(AuditEventSink).pipe(
 				Effect.map(Option.getOrUndefined),
 			)
 
-			/** A scan of each repository's tracked branch head; none in a root without the scanner. */
+			/**
+			 * A dependency scan and a secret/misconfiguration scan of each repository's tracked branch
+			 * head; neither in a root without its scanner.
+			 */
 			const enqueueScans = (
 				installation: VcsInstallation,
 				externalRepoIds: ReadonlyArray<string>,
-				trigger: DependencyScanTrigger,
+				trigger: Exclude<DependencyScanTrigger, "production">,
 			) =>
-				scanSink === undefined || externalRepoIds.length === 0
+				externalRepoIds.length === 0
 					? Effect.void
 					: queue.sendBatch(
-							Arr.map(externalRepoIds, (externalRepoId): VcsSyncJob => ({
-								kind: "dependency-scan",
-								provider: installation.provider,
-								externalInstallationId: installation.externalInstallationId,
-								externalRepoId,
-								trigger,
-							})),
+							Arr.flatMap(externalRepoIds, (externalRepoId): ReadonlyArray<VcsSyncJob> => {
+								const target = {
+									provider: installation.provider,
+									externalInstallationId: installation.externalInstallationId,
+									externalRepoId,
+									trigger,
+								}
+								return [
+									...(scanSink === undefined
+										? []
+										: [{ kind: "dependency-scan" as const, ...target }]),
+									...(repoScanSink === undefined
+										? []
+										: [{ kind: "repo-scan" as const, ...target }]),
+								]
+							}),
 						)
 
 			// The repo's single tracked branch, with the default-branch fallback for a
@@ -690,7 +707,13 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 			//  - soft-removed repo: paused until access is re-granted (which flips it active).
 			const resolveRepositoryForJob = Effect.fn("VcsSyncService.resolveRepositoryForJob")(function* (
 				installation: VcsInstallation,
-				job: PushJob | SyncCommitsJob | SyncBranchesJob | BranchEventJob | DependencyScanJob,
+				job:
+					| PushJob
+					| SyncCommitsJob
+					| SyncBranchesJob
+					| BranchEventJob
+					| DependencyScanJob
+					| RepoScanJob,
 			) {
 				const repositoryOpt = yield* repo.resolveRepository(
 					installation.orgId,
@@ -987,6 +1010,21 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				const repositoryOpt = yield* resolveRepositoryForJob(installation, job)
 				if (Option.isNone(repositoryOpt)) return
 				yield* scanSink.onScanRequested(installation, repositoryOpt.value, job)
+			})
+
+			const handleRepoScan = Effect.fn("VcsSyncService.handleRepoScan")(function* (
+				installation: VcsInstallation,
+				job: RepoScanJob,
+			) {
+				yield* Effect.annotateCurrentSpan({
+					"vcs.repository.external_id": job.externalRepoId,
+					"maple.repo_scan.trigger": job.trigger,
+					"maple.repo_scan.forwarded": repoScanSink !== undefined,
+				})
+				if (repoScanSink === undefined || !(yield* ensureProcessable(installation, job.kind))) return
+				const repositoryOpt = yield* resolveRepositoryForJob(installation, job)
+				if (Option.isNone(repositoryOpt)) return
+				yield* repoScanSink.onScanRequested(installation, repositoryOpt.value, job)
 			})
 
 			const handleBranchEvent = Effect.fn("VcsSyncService.handleBranchEvent")(function* (
@@ -1516,6 +1554,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					Match.discriminator("kind")("dependency-scan", (job) =>
 						handleDependencyScan(installation, job),
 					),
+					Match.discriminator("kind")("repo-scan", (job) => handleRepoScan(installation, job)),
 					Match.discriminator("kind")("branch-event", (job) =>
 						handleBranchEvent(installation, job),
 					),

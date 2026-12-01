@@ -290,6 +290,8 @@ export class AwsSecurityFindingsService extends Context.Service<
 				{ concurrency: READ_CONCURRENCY },
 			)
 			yield* store.pruneClosed(row.orgId, now - CLOSED_FINDING_RETENTION_MS)
+			// Rows stored before the compliance columns existed; a no-op once they are filled.
+			yield* store.backfillCompliance(row.orgId)
 			const reads = Arr.filter(polls, (poll) => poll.read).length
 			const findings = Arr.reduce(polls, 0, (total, poll) => total + poll.findings)
 			const auditEvents = Arr.reduce(polls, 0, (total, poll) => total + poll.auditEvents)

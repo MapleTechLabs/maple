@@ -44,6 +44,7 @@ const member: ClerkOrganization = {
 		llmEvals: false,
 		profiling: false,
 		securityAudit: false,
+		securityPosture: false,
 	},
 }
 

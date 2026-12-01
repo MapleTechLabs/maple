@@ -1,5 +1,11 @@
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
-import { DependencyScanService } from "@maple/backend/services/dependency-scan/DependencyScanService"
+import {
+	DependencyScanReader,
+	DependencyScanService,
+} from "@maple/backend/services/dependency-scan/DependencyScanService"
+import { RepoScanService } from "@maple/backend/services/repo-scan/RepoScanService"
+import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+import { SecurityFindingTicketService } from "@maple/backend/services/security/SecurityFindingTicketService"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { Layer } from "effect"
@@ -85,6 +91,7 @@ import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetS
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
 import { FleetConnectionService } from "@maple/backend/services/integrations/FleetConnectionService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
+import { ComplianceService } from "@maple/backend/services/compliance/ComplianceService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
@@ -263,6 +270,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	RailwayMetricsService.layer,
 	FleetConnectionService.layer,
 	DeviceSecurityService.layer,
+	ComplianceService.layer,
 	VercelIntegrationService.layer,
 	SupabaseOAuthService.layer,
 	SupabaseConnectionService.layer,
@@ -303,6 +311,9 @@ export const HttpServicesLive = Layer.mergeAll(
 	RuntimeReleaseCatalog.layer,
 	RuntimeAdvisoryCatalog.layer,
 	DependencyScanService.layer,
+	RepoScanService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
+	SecurityFindingsService.layer.pipe(Layer.provide(DependencyScanReader.layer)),
+	SecurityFindingTicketService.layer,
 	TelemetryReadService.layer,
 	DashboardWidgetDataService.layer,
 	AlertDestinationsService.layer,

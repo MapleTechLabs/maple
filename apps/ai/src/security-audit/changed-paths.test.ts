@@ -38,6 +38,7 @@ const fakeGit = (changed: ReadonlyArray<string>, maxBytes: number) => {
 	}
 	const sandbox: RepoSandboxServiceApi = {
 		prepare: () => Effect.void,
+		report: () => answer([]),
 		grep: () => answer([]),
 		listFiles: () => answer([]),
 		readFile: () => answer([]),

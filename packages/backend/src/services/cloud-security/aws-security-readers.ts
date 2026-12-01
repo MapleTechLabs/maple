@@ -45,6 +45,7 @@ import {
 	inspectorStatus,
 	msOf,
 	readFinding,
+	securityHubCompliance,
 	securityHubStatus,
 } from "./finding-read"
 
@@ -492,6 +493,12 @@ export const normalizeSecurityHub = (
 				remediation: finding.Remediation,
 				resources: finding.Resources,
 			},
+			compliance: securityHubCompliance({
+				recordState: finding.RecordState,
+				securityControlId: finding.Compliance?.SecurityControlId,
+				relatedRequirements: finding.Compliance?.RelatedRequirements,
+				status: finding.Compliance?.Status,
+			}),
 		},
 		nowMs,
 	)
@@ -512,46 +519,81 @@ const readSecurityHub = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
 			SecurityHub.describeHub({ region: target.region }),
 			new Set(["InvalidAccessException", "ResourceNotFoundException"]),
 		)
-		// The first read takes what is open and not passing; a passed control would only be stored closed.
-		const filters: SecurityHub.AwsSecurityFindingFilters = {
-			...securityHubScope(target),
-			...(target.cursorAt === null
-				? {
-						RecordState: [{ Value: "ACTIVE", Comparison: "EQUALS" }],
-						ComplianceStatus: [{ Value: "PASSED", Comparison: "NOT_EQUALS" }],
-					}
-				: { UpdatedAt: [{ Start: isoOf(target.cursorAt), End: isoOf(target.nowMs) }] }),
-		}
 		const tracked = yield* trackingNewest(sink)
-		const read = yield* pagesOf(
-			(token) =>
-				mapAt(
-					callAs(target)(
-						"SecurityHub.GetFindings",
-						SecurityHub.getFindings({
-							region: target.region,
-							Filters: filters,
-							SortCriteria: [{ Field: "UpdatedAt", SortOrder: "asc" }],
-							MaxResults: 100,
-							NextToken: token,
-						}),
-					),
-					(page, nowMs) => ({
-						items: Arr.getSomes(
-							Arr.map(page.Findings, (finding) => normalizeSecurityHub(finding, nowMs)),
+		const pass = (filters: SecurityHub.AwsSecurityFindingFilters, maxPages: number) =>
+			Effect.gen(function* () {
+				yield* Ref.set(tracked.newest, null)
+				const read = yield* pagesOf(
+					(token) =>
+						mapAt(
+							callAs(target)(
+								"SecurityHub.GetFindings",
+								SecurityHub.getFindings({
+									region: target.region,
+									Filters: { ...securityHubScope(target), ...filters },
+									SortCriteria: [{ Field: "UpdatedAt", SortOrder: "asc" }],
+									MaxResults: 100,
+									NextToken: token,
+								}),
+							),
+							(page, nowMs) => ({
+								items: Arr.getSomes(
+									Arr.map(page.Findings, (finding) => normalizeSecurityHub(finding, nowMs)),
+								),
+								next: page.NextToken,
+							}),
 						),
-						next: page.NextToken,
-					}),
-				),
-			tracked.sink,
+					tracked.sink,
+					maxPages,
+					target.deadlineMs,
+				)
+				return { ...read, newest: yield* Ref.get(tracked.newest) }
+			})
+		if (target.cursorAt !== null) {
+			const read = yield* pass(
+				{ UpdatedAt: [{ Start: isoOf(target.cursorAt), End: isoOf(target.nowMs) }] },
+				MAX_PAGES,
+			)
+			return {
+				state: "enabled",
+				findings: read.count,
+				...sortedProgress(target, read.newest, read.complete),
+				seenIds: null,
+				windowMs: null,
+			} satisfies RegionRead
+		}
+		// The first read takes what is active: open results first, so passed controls kept as
+		// compliance evidence never use up the pages a failed check needs.
+		const active = { RecordState: [{ Value: "ACTIVE", Comparison: "EQUALS" as const }] }
+		const open = yield* pass(
+			{ ...active, ComplianceStatus: [{ Value: "PASSED", Comparison: "NOT_EQUALS" }] },
 			MAX_PAGES,
-			target.deadlineMs,
 		)
-		const newest = yield* Ref.get(tracked.newest)
+		if (!open.complete) {
+			// The cursor read that follows sees what changes later; older passes wait for a re-check.
+			return {
+				state: "enabled",
+				findings: open.count,
+				...sortedProgress(target, open.newest, false),
+				seenIds: null,
+				windowMs: null,
+			} satisfies RegionRead
+		}
+		const passed = yield* pass(
+			{ ...active, ComplianceStatus: [{ Value: "PASSED", Comparison: "EQUALS" }] },
+			Num.max(1, MAX_PAGES - open.pages),
+		)
+		// Both passes whole: on from the newest of either. Passes cut short: on from the last one read,
+		// so the cursor read repeats some open results rather than skip a pass.
+		const newest = passed.complete
+			? open.newest === null
+				? passed.newest
+				: Num.max(open.newest, passed.newest ?? open.newest)
+			: passed.newest
 		return {
 			state: "enabled",
-			findings: read.count,
-			...sortedProgress(target, newest, read.complete),
+			findings: open.count + passed.count,
+			...sortedProgress(target, newest, passed.complete),
 			seenIds: null,
 			windowMs: null,
 		} satisfies RegionRead

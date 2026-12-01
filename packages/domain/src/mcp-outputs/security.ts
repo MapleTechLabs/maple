@@ -1,8 +1,11 @@
 import { Schema } from "effect"
 import { ATTACK_STAGES } from "../security-telemetry"
 
-/** The Security Center's four sources of findings. */
-export const SECURITY_AREAS = ["code", "dependencies", "exposure", "runtimes"] as const
+/**
+ * The Security Center's sources of findings. New sources go at the end: `cloud` and `devices`
+ * only show in the MCP overview once the org has them set up.
+ */
+export const SECURITY_AREAS = ["code", "dependencies", "exposure", "runtimes", "cloud", "devices"] as const
 export const SecurityAreaLiteral = Schema.Literals(SECURITY_AREAS)
 export type SecurityArea = typeof SecurityAreaLiteral.Type
 
@@ -56,7 +59,7 @@ export const SecurityServiceRef = Schema.Struct({
 
 export const SecurityFindingRow = Schema.Struct({
 	area: SecurityAreaLiteral,
-	/** What `inspect_security_finding` takes: a code fingerprint, a dependency finding id, or an advisory id. */
+	/** What `inspect_security_finding` takes: a code fingerprint, a dependency finding id, an advisory id, a cloud finding id or a CVE. */
 	id: Schema.String,
 	severity: SecuritySeverityLiteral,
 	title: Schema.String,

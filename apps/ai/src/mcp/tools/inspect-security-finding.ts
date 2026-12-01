@@ -15,14 +15,11 @@ import {
 	exposedSeverity,
 	exposureIdOf,
 	fixedByRun,
-	readCode,
-	readDependencies,
-	readExposure,
 	postureText,
-	readRuntimes,
 	repositoryServicesOf,
 	runtimeLabelOf,
-} from "../lib/security"
+} from "@maple/backend/services/security/findings/rows"
+import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
 import type { McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_finding"
@@ -62,6 +59,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.inspectSecurityFinding")(function* (params) {
 			const { id, repository } = params
 			const tenant = yield* CurrentMcpTenant
+			const findings = yield* SecurityFindingsService
 			const query = id.trim()
 			const needle = query.toLowerCase()
 			const dependencyId = decodeDependencyId(query)
@@ -72,12 +70,14 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 			const isExposureId = /^[^\s:]+:\//u.test(query)
 			const [code, dependencies, runtimes, exposure] = yield* Effect.all(
 				[
-					isDependencyId || isExposureId ? Effect.undefined : readCode(tenant),
+					isDependencyId || isExposureId ? Effect.undefined : findings.readCode(tenant),
 					isExposureId
 						? Effect.undefined
-						: readDependencies(tenant, { findingId: Option.getOrUndefined(dependencyId) }),
-					isDependencyId || isExposureId ? Effect.undefined : readRuntimes(tenant, window),
-					isExposureId ? readExposure(tenant, window) : Effect.undefined,
+						: findings.readDependencies(tenant, {
+								findingId: Option.getOrUndefined(dependencyId),
+							}),
+					isDependencyId || isExposureId ? Effect.undefined : findings.readRuntimes(tenant, window),
+					isExposureId ? findings.readExposure(tenant, window) : Effect.undefined,
 				],
 				{ concurrency: 4 },
 			)

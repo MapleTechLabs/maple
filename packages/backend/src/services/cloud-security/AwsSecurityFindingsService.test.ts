@@ -294,6 +294,43 @@ describe("AwsSecurityFindingsService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("reads failed checks first on a first read, so passes never use up their pages", () => {
+		const world = makeWorld()
+		const at = Date.parse("2026-11-01T00:00:00Z")
+		// More passes, all older, than a poll's pages hold; one failed check after them.
+		const passes = Arr.makeBy(2_100, (index) => ({
+			id: `sh-pass-${index}`,
+			productName: "Security Hub",
+			generatorId: "security-control/S3.8",
+			title: "S3 public access block",
+			label: "INFORMATIONAL",
+			updatedAtMs: at + index,
+			compliance: "PASSED" as const,
+		}))
+		world.aws.regions["us-east-1"] = {
+			securityhub: [
+				...passes,
+				{
+					id: "sh-failed",
+					productName: "Security Hub",
+					generatorId: "security-control/IAM.4",
+					title: "Root access key",
+					label: "CRITICAL",
+					updatedAtMs: at + 10_000,
+					compliance: "FAILED" as const,
+				},
+			],
+		}
+		return Effect.gen(function* () {
+			yield* connect(world)
+			yield* poll
+			const rows = yield* findingRows(world)
+			assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-failed" && row.status === "active"))
+			// The passes take what pages are left: kept as evidence, up to where the read stopped.
+			assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-pass-0"))
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("records a service the role may not read as denied and still reads the rest", () => {
 		const world = makeWorld()
 		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()], securityhub: [] }

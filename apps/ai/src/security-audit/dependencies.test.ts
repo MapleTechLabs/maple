@@ -23,6 +23,7 @@ const sandbox = (npmrcTruncated: boolean): RepoSandboxServiceApi => {
 		grep: () => result(""),
 		listFiles: () => result(""),
 		readFile: () => result(""),
+		report: () => result(""),
 	}
 }
 
