@@ -51,7 +51,10 @@ const die = () => Effect.die("not used by SourceRemovalService")
 /** Integration services that record each disconnect they are asked for. */
 const makeLayer = (testDb: TestDb, calls: string[]) => {
 	const record = (call: string) => Effect.sync(() => void calls.push(call))
-	const disconnected = (platform: string) => () => Effect.as(record(platform), { disconnected: true })
+	const disconnected =
+		<const A extends object>(platform: string, outcome: A) =>
+		() =>
+			Effect.as(record(platform), { disconnected: true, ...outcome })
 	const integrations = Layer.mergeAll(
 		Layer.succeed(ScrapeTargetsService, {
 			list: die,
@@ -83,6 +86,7 @@ const makeLayer = (testDb: TestDb, calls: string[]) => {
 						projectId,
 						logsEnabled: true,
 						metricsEnabled: true,
+						securityEnabled: false,
 						createdAt: 0,
 						lastLogReceivedAt: null,
 						lastLogError: null,
@@ -104,6 +108,7 @@ const makeLayer = (testDb: TestDb, calls: string[]) => {
 			setup: die,
 			check: die,
 			checkDue: die(),
+			rotateEventsKey: die,
 			delete: (_orgId, connectionId) =>
 				Effect.as(record(`aws:${connectionId}`), {
 					connection: {
@@ -121,6 +126,7 @@ const makeLayer = (testDb: TestDb, calls: string[]) => {
 						lastCheckError: null,
 						createdAt: 0,
 						metricStream: null,
+						metricStreamChangedAt: null,
 						metricsLastReceivedAt: null,
 						metricsLastError: null,
 					},
@@ -132,13 +138,13 @@ const makeLayer = (testDb: TestDb, calls: string[]) => {
 			completeConnect: die,
 			getStatus: die,
 			getValidAccessToken: die,
-			disconnect: disconnected("cloudflare"),
+			disconnect: disconnected("cloudflare", { grantRevoked: true }),
 			markConnectionRevoked: die,
 		}),
 		Layer.succeed(RailwayMetricsService, {
 			getStatus: die,
 			connect: die,
-			disconnect: disconnected("railway"),
+			disconnect: disconnected("railway", {}),
 			sync: die,
 			pollOrg: die,
 			pollAllOrgs: die(),
@@ -147,17 +153,18 @@ const makeLayer = (testDb: TestDb, calls: string[]) => {
 			getStatus: die,
 			finalizeOrgSelection: die,
 			setMetricsToken: die,
-			disconnect: disconnected("planetscale"),
+			disconnect: disconnected("planetscale", { webhooksRemoved: true }),
 			loadConnection: die,
 			loadConnectionById: die,
 			webhookConfig: die,
+			setFeatures: die,
 		}),
 		Layer.succeed(SupabaseConnectionService, {
 			getStatus: die,
 			finalizeConnect: die,
 			sync: die,
 			updateProject: die,
-			disconnect: disconnected("supabase"),
+			disconnect: disconnected("supabase", { drainsRemoved: true, grantRevoked: true }),
 			discoverOrg: die,
 			discoverAllOrgs: die(),
 		}),
@@ -248,7 +255,7 @@ describe("SourceRemovalService", () => {
 				for (const [installation, source, login] of [
 					[INSTALLATION_A, SOURCE_A, "acme"],
 					[INSTALLATION_B, SOURCE_B, "acme-labs"],
-				]) {
+				] as const) {
 					await insertSource(testDb, source, "github")
 					await executeSql(
 						testDb,
