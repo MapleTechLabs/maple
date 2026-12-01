@@ -2,7 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { mcpOverviewRead, mcpServersRead, mcpToolRead } from "../../queries/mcp"
+import {
+	mcpOverviewRead,
+	mcpServersRead,
+	mcpSessionRead,
+	mcpSessionsRead,
+	mcpToolRead,
+} from "../../queries/mcp"
+import { McpSessionPage, McpSessionProps, sessionArgs } from "./McpSessionPage"
+import { McpSessionsPage, McpSessionsProps, sessionsArgs } from "./McpSessionsPage"
 import { McpToolPage, McpToolProps, toolArgs } from "./McpToolPage"
 import { McpServerPage, McpServerProps, overviewArgs } from "./McpServerPage"
 import { McpServersPage, McpServersProps } from "./McpServersPage"
@@ -74,3 +82,40 @@ export const mcpToolPageSpec: NativePageSpec<"McpServerTool", McpToolProps> = {
 
 /** `/mcp-servers/$service/tools/$tool`: one instance across tools; route changes arrive as props. */
 export const toolPage = defineNativePage("McpServerTool", McpToolPage, mcpToolPageSpec)
+
+export const mcpSessionsPageSpec: NativePageSpec<"McpServerSessions", McpSessionsProps> = {
+	routes: ["McpServerSessions"],
+	propsSchema: McpSessionsProps,
+	props: (route, envelope) => ({ service: route.serviceName, search: route.search, ...envelope }),
+	breadcrumbs: [SERVERS_CRUMB],
+	// A link warms the server's sessions.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		return [mcpSessionsRead.preload(sessionsArgs(orgId, route.serviceName, route.search, window))]
+	},
+}
+
+/** `/mcp-servers/$service/sessions`: one instance across servers; route changes arrive as props. */
+export const sessionsPage = defineNativePage("McpServerSessions", McpSessionsPage, mcpSessionsPageSpec)
+
+export const mcpSessionPageSpec: NativePageSpec<"McpServerSession", McpSessionProps> = {
+	routes: ["McpServerSession"],
+	propsSchema: McpSessionProps,
+	props: (route, envelope) => ({
+		service: route.serviceName,
+		sessionId: route.sessionId,
+		search: route.search,
+		...envelope,
+	}),
+	breadcrumbs: [SERVERS_CRUMB],
+	// A link warms the session's requests.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		return [mcpSessionRead.preload(sessionArgs(orgId, route.serviceName, route.sessionId, window))]
+	},
+}
+
+/** `/mcp-servers/$service/sessions/$sessionId`: route changes arrive as props. */
+export const sessionPage = defineNativePage("McpServerSession", McpSessionPage, mcpSessionPageSpec)

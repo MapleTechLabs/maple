@@ -1,6 +1,6 @@
 import type { McpSessionRequestItem } from "@maple/domain/http"
 import { describe, expect, it } from "vitest"
-import { linkedAgentSessions, medianLengthMs, sessionToolsOf, sessionUserLabel } from "./view-sessions"
+import { linkedAgentSessions, medianLengthMs, sessionToolsOf, sessionUserLabel } from "./sessions-data"
 
 const request = (overrides: Partial<McpSessionRequestItem>): McpSessionRequestItem => ({
 	timeMs: 0,

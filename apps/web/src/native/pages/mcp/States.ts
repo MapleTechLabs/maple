@@ -21,7 +21,7 @@ import { Array as Arr } from "effect"
 import { MetricStripLoading } from "../../kit/MetricStrip"
 import { SEMCONV_MCP_URL } from "./view-data"
 
-// The MCP pages' empty, loading, error and quiet-window states (Effect UI), as `page/mcp/view-states`.
+// The MCP pages' empty, loading, error and quiet-window states (Effect UI), ported from the Foldkit `page/mcp/view-states` (now deleted).
 
 const SPAN_EXAMPLE: ReadonlyArray<readonly [string, string, string]> = [
 	["mcp.method.name", "tools/call", ""],

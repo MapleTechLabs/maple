@@ -1,21 +1,33 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// Each state's HTML is held to the baseline the Foldkit MCP hub drew
-// (`__parity__/<route>-<state>.html`, from `mcp.baseline.test.ts`).
+// Each state's HTML is held to the baseline the Foldkit MCP hub drew before it was deleted
+// (`__parity__/<route>-<state>.html`; `servers-resolving` drew the same as `servers-loading`).
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { McpServersSearch } from "../../../route/search"
-import { OVERVIEW, QUIET_OVERVIEW, SERVERS, TOOL } from "./fixture-data"
+import {
+	NO_SESSIONS,
+	OVERVIEW,
+	QUIET_OVERVIEW,
+	QUIET_SESSIONS,
+	SERVERS,
+	SESSION,
+	SESSIONS,
+	TOOL,
+	USER_SESSION,
+} from "./fixture-data"
 import { type McpAnswers, mcpFixtureContext, mcpFixtureLayer } from "./fixtures"
 import { McpServerPageNoDeps } from "./McpServerPage"
 import { McpServersPageNoDeps } from "./McpServersPage"
+import { McpSessionPageNoDeps } from "./McpSessionPage"
+import { McpSessionsPageNoDeps } from "./McpSessionsPage"
 import { McpToolPageNoDeps } from "./McpToolPage"
 
 const failure = toLoadFailure(new Error("The warehouse is unreachable"))
 
-/** The Foldkit hub's HTML per state, as `mcp.baseline.test.ts` wrote it. */
+/** The Foldkit hub's HTML per state. */
 const BASELINES: Readonly<Record<string, string>> = import.meta.glob("./__parity__/*.html", {
 	query: "?raw",
 	import: "default",
@@ -102,5 +114,53 @@ const TOOL_STATES: ReadonlyArray<readonly [string, Search, McpAnswers]> = [
 describe("MCP tool parity", () => {
 	it.each(TOOL_STATES)("%s matches the Foldkit page", async (state, search, answers) => {
 		expect(firstDifference(baseline(state), await toolHtml(search, answers))).toBeNull()
+	})
+})
+
+const sessionsHtml = (search: Search, answers: McpAnswers) =>
+	componentHtml(
+		McpSessionsPageNoDeps,
+		{ service: "maple-ai", search, ...mcpFixtureContext("org_parity") },
+		mcpFixtureLayer(answers),
+	)
+
+const sessionsOf = (value: typeof SESSIONS): McpAnswers => ({ sessions: () => Effect.succeed(value) })
+
+const SESSIONS_STATES: ReadonlyArray<readonly [string, Search, McpAnswers]> = [
+	["sessions-loading", {}, {}],
+	["sessions-failed", {}, { sessions: () => Effect.fail(failure) }],
+	["sessions-quiet", {}, sessionsOf(QUIET_SESSIONS)],
+	["sessions-none", {}, sessionsOf(NO_SESSIONS)],
+	["sessions-loaded", {}, sessionsOf(SESSIONS)],
+	["sessions-filtered", { failing: true, q: "u_42" }, sessionsOf(SESSIONS)],
+]
+
+describe("MCP sessions parity", () => {
+	it.each(SESSIONS_STATES)("%s matches the Foldkit page", async (state, search, answers) => {
+		expect(firstDifference(baseline(state), await sessionsHtml(search, answers))).toBeNull()
+	})
+})
+
+const sessionHtml = (sessionId: string, answers: McpAnswers) =>
+	componentHtml(
+		McpSessionPageNoDeps,
+		{ service: "maple-ai", sessionId, search: {}, ...mcpFixtureContext("org_parity") },
+		mcpFixtureLayer(answers),
+	)
+
+const sessionOf = (value: typeof SESSION): McpAnswers => ({ session: () => Effect.succeed(value) })
+
+const SESSION_STATES: ReadonlyArray<readonly [string, string, McpAnswers]> = [
+	["session-loading", "7f3c2a9e", {}],
+	["session-user-loading", "user:u_42:1761995520000", {}],
+	["session-failed", "7f3c2a9e", { session: () => Effect.fail(failure) }],
+	["session-not-found", "7f3c2a9e", sessionOf({ ...SESSION, requests: [] })],
+	["session-loaded", "7f3c2a9e", sessionOf(SESSION)],
+	["session-user", "user:u_42:1761995520000", sessionOf(USER_SESSION)],
+]
+
+describe("MCP session parity", () => {
+	it.each(SESSION_STATES)("%s matches the Foldkit page", async (state, sessionId, answers) => {
+		expect(firstDifference(baseline(state), await sessionHtml(sessionId, answers))).toBeNull()
 	})
 })

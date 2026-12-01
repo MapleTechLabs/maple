@@ -629,18 +629,26 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/mcp-tool",
-		title: "MCP tool",
+		path: "/lab/mcp-sessions",
+		title: "MCP sessions",
 		description:
-			"One MCP tool's page (Effect UI) in the real shell: the slowest and failed calls, a tool with no failures, loading and an error. Pick one with ?item=.",
+			"One MCP server's sessions (Effect UI) in the real shell: listed, a server that names no user, a quiet window, loading and failed. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
 	{
-		path: "/lab/mcp",
-		title: "MCP hub",
+		path: "/lab/mcp-session",
+		title: "MCP session",
 		description:
-			"The MCP hub over maple-ai's spec spans from Nov 1, 2026: the server list, a server's overview, the run_sql tool page, the service page's MCP tab, and the empty, loading, error and quiet states (?view=list|server|tool|service|empty|loading|error|quiet).",
+			"One MCP session (Effect UI) in the real shell: an issued session, a user session read in part, one not found in the window, loading and failed. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/mcp-tool",
+		title: "MCP tool",
+		description:
+			"One MCP tool's page (Effect UI) in the real shell: the slowest and failed calls, a tool with no failures, loading and an error. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},

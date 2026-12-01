@@ -7,7 +7,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { clientMarkOf } from "../pages/mcp/view-data"
 
-// An MCP client's mark and kind tag (Effect UI), as `page/mcp/view-kit`'s `clientIcon` and `kindTag`.
+// An MCP client's mark and kind tag (Effect UI), ported from the Foldkit `page/mcp/view-kit` (now deleted)'s `clientIcon` and `kindTag`.
 
 /** The client's mark, decorative beside its name: the Maple mark's own `role="img"` label is dropped. */
 export const McpClientIcon = <M>(h: Html.H<M>, name: string, size = 14) => {

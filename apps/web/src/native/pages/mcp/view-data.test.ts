@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clientMarkOf } from "./view-kit"
+import { clientMarkOf } from "./view-data"
 
 const iconOf = (name: string) => clientMarkOf(name).icon
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clientInfoUnit, coverageRows, failureKinds, sessionsScreen } from "./data-map"
+import { clientInfoUnit, coverageRows, failureKinds, sessionsScreen } from "./data"
 import { Array as Arr, Option } from "effect"
 
 const coverage = {

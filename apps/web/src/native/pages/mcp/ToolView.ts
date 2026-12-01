@@ -44,7 +44,7 @@ import {
 } from "./McpKit"
 import { clientPlot, type McpWindow, seriesRows } from "./view-data"
 
-// One MCP tool's page (Effect UI), as `page/mcp/view-tool`: four charts, the failures grouped by
+// One MCP tool's page (Effect UI), ported from the Foldkit `page/mcp/view-tool` (now deleted): four charts, the failures grouped by
 // `error.type` (and message, once the server records one), then the calls.
 
 /** Which calls the Calls table lists. */

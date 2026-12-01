@@ -25,7 +25,7 @@ import { SeriesLegend } from "../../kit/SeriesLegend"
 import { ToolPlot, type ToolPlotInputs } from "../../kit/ToolPlot"
 import { VolumeSparkCell } from "../../kit/ToolSpark"
 
-// Pieces every MCP view shares (Effect UI), as `page/mcp/view-kit`: the chart cell, section
+// Pieces every MCP view shares (Effect UI), ported from the Foldkit `page/mcp/view-kit` (now deleted): the chart cell, section
 // headings, number cells, client glyphs, the scope row.
 
 /** A Volume spark's colour, resolved for the canvas, and where its (ignored) messages go. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { connectedText } from "./view-states"
+import { connectedText } from "./States"
 
 describe("connectedText", () => {
 	it("names one or two clients in full", () => {

@@ -56,7 +56,7 @@ import type {
 } from "./data"
 import { clientPlot, type McpWindow, SEMCONV_MCP_URL, seriesRows, toolColor } from "./view-data"
 
-// A server's tools page (Effect UI), as `page/mcp/view-server`: toolbar, scope, a metric strip that
+// A server's tools page (Effect UI), ported from the Foldkit `page/mcp/view-server` (now deleted): toolbar, scope, a metric strip that
 // picks the chart, the tools table, then who calls, why calls fail, the protocol and what is sent.
 
 export const McpMetric = Schema.Literals(["calls", "error_rate", "duration", "clients"])

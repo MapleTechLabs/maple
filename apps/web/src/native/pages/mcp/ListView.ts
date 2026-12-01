@@ -34,7 +34,7 @@ import {
 } from "./McpKit"
 import { SEMCONV_MCP_URL } from "./view-data"
 
-// `/mcp-servers`' body (Effect UI), as `page/mcp/view-list`: every service that answers MCP requests, one row each.
+// `/mcp-servers`' body (Effect UI), ported from the Foldkit `page/mcp/view-list` (now deleted): every service that answers MCP requests, one row each.
 
 export type ListBodyOptions<M> = Readonly<{
 	onOpenServer: (service: string) => M

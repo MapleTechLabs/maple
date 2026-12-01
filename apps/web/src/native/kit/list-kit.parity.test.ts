@@ -27,7 +27,6 @@ import {
 	toolTableRow,
 } from "../../page/kit/tools/table"
 import { linkTabStrip } from "../../page/kit/underline-tabs"
-import { clientIcon, kindTag } from "../../page/mcp/view-kit"
 import { AgentPromptButton } from "./AgentPromptButton"
 import { CustomRange } from "./CustomRange"
 import { ListToolbar } from "./ListToolbar"
@@ -38,6 +37,15 @@ import { TimeControls } from "./TimeControls"
 import { TimeRangePicker } from "./TimeRangePicker"
 import { Th, ToolTable, ToolTableBody, ToolTableFooter, ToolTableHead, ToolTableRow } from "./ToolTable"
 import { WorkflowRingIcon } from "./WorkflowRing"
+
+const MCP_CLIENT_BASELINES: Readonly<Record<string, string>> = import.meta.glob(
+	"./__parity__/mcp-client-*.html",
+	{
+		query: "?raw",
+		import: "default",
+		eager: true,
+	},
+)
 
 describe("stat rail parity", () => {
 	it("flush, busy and boxed rails with every tile option", async () => {
@@ -277,12 +285,12 @@ describe("list toolbar, tabs, rings and client marks parity", () => {
 			["maple-ai", "unknown"],
 			["Python (httpx)", "script"],
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => h.span([], [clientIcon(h, client, 12), ...kindTag(h, kind)]),
-					(h) => h.span.children(McpClientIcon(h, client, 12), McpKindTag(h, kind)),
-				),
-			).toBeNull()
+			// Held to the Foldkit marks' HTML, written before `page/mcp` moved to Effect UI.
+			const want = MCP_CLIENT_BASELINES[`./__parity__/mcp-client-${kind}.html`] ?? ""
+			const got = await effectUiHtml((h) =>
+				h.span.children(McpClientIcon(h, client, 12), McpKindTag(h, kind)),
+			)
+			expect(firstDifference(want, got)).toBeNull()
 		}
 	})
 })
