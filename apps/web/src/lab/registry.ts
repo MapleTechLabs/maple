@@ -748,6 +748,30 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-findings",
+		title: "Security findings",
+		description:
+			"Security > All findings over fixtures: every source ranked together, a partial read (Cloud unavailable, Devices not connected), all clear, a filter that matches nothing, not enabled, forbidden, error and loading. Pick one with ?state=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-compliance",
+		title: "Security compliance",
+		description:
+			"Security > Compliance over fixtures: SOC 2 readiness with failing, passing, no-evidence and outside-Maple controls, a partial read (Cloud unavailable), nothing connected, not enabled, forbidden, error and loading. Pick one with ?state=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-repo-scan",
+		title: "Security repository scans",
+		description:
+			"Security > Secrets and Infrastructure as code over fixtures: populated, all clean, never scanned and a failed scan, not connected, not enabled, forbidden, error and loading. Pick the page with ?kind=secret|misconfiguration and one with ?state=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/product-analytics",
 		title: "Product analytics",
 		description:
