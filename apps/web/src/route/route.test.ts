@@ -278,23 +278,20 @@ describe("routes", () => {
 
 	test("every org opens /product-analytics, with no rollout flag on", () => {
 		for (const path of ["/product-analytics", "/product-analytics?tab=funnels&timePreset=7d"]) {
-			expect(
-				flaggedRouteRedirect(parse(path), {
-					cloudSecurity: false,
-					llmEvals: false,
-					securityPosture: false,
-				}),
-			).toEqual(Option.none())
+			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
+				Option.none(),
+			)
 		}
 	})
 
 	test("an org outside the llmEvals rollout is sent home from the Evals pages", () => {
-		const flags = { cloudSecurity: true, securityPosture: false }
 		for (const path of ["/agent-sessions/evals", "/agent-sessions/evals/faithfulness?failing=true"]) {
-			expect(flaggedRouteRedirect(parse(path), { ...flags, llmEvals: false })).toEqual(
+			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
 				Option.some({ url: "/", isReplace: true }),
 			)
-			expect(flaggedRouteRedirect(parse(path), { ...flags, llmEvals: true })).toEqual(Option.none())
+			expect(flaggedRouteRedirect(parse(path), { llmEvals: true, securityPosture: false })).toEqual(
+				Option.none(),
+			)
 		}
 	})
 
@@ -318,28 +315,17 @@ describe("routes", () => {
 	})
 
 	test("every org opens the cost pages, with no rollout flag on", () => {
-		const off = { cloudSecurity: false, llmEvals: false, securityPosture: false }
+		const off = { llmEvals: false, securityPosture: false }
 		for (const path of ["/cost", "/cost?groupBy=region", "/cost/budgets", "/cost/budgets/new"]) {
 			expect(flaggedRouteRedirect(parse(path), off)).toEqual(Option.none())
 		}
 	})
 
-	test("an org outside the cloudSecurity rollout is sent home from the Cloud findings and their detail", () => {
+	test("every org opens the Cloud findings and their detail, with no rollout flag on", () => {
 		for (const path of ["/security/cloud?severity=critical", "/security/cloud/finding?id=f-1"]) {
-			expect(
-				flaggedRouteRedirect(parse(path), {
-					cloudSecurity: false,
-					llmEvals: true,
-					securityPosture: false,
-				}),
-			).toEqual(Option.some({ url: "/", isReplace: true }))
-			expect(
-				flaggedRouteRedirect(parse(path), {
-					cloudSecurity: true,
-					llmEvals: true,
-					securityPosture: false,
-				}),
-			).toEqual(Option.none())
+			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
+				Option.none(),
+			)
 		}
 	})
 
@@ -535,7 +521,7 @@ describe("routes", () => {
 	})
 
 	test("/security opens All findings with the securityPosture rollout, the code audit without it", () => {
-		const on = { cloudSecurity: false, llmEvals: false, securityPosture: true }
+		const on = { llmEvals: false, securityPosture: true }
 		const off = { ...on, securityPosture: false }
 		const urlOf = (path: string, flags: typeof on) =>
 			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)

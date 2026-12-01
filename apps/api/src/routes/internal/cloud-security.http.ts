@@ -13,7 +13,7 @@ const cloudSecurityTenant = Effect.tap(CurrentTenant.Context, (tenant) =>
 	),
 )
 
-// The Security hub's Cloud tab. The service gates on the `cloudSecurity` rollout; every endpoint reads.
+// The Security hub's Cloud tab; every endpoint reads.
 export const HttpCloudSecurityLive = HttpApiBuilder.group(MapleInternalApi, "cloudSecurity", (handlers) =>
 	Effect.gen(function* () {
 		const reads = yield* CloudSecurityReadService

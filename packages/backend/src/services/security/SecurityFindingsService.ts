@@ -326,13 +326,6 @@ export class SecurityFindingsService extends Context.Service<
 		/** The worst findings of each status asked for, matched to the services whose telemetry carried them. */
 		const readCloud = Effect.fn("SecurityFindingsService.readCloud")(
 			function* (tenant: TenantContext, statuses: ReadonlyArray<CloudFindingStatus>) {
-				const flags = yield* featureFlags.flags(tenant.orgId)
-				if (!flags.cloudSecurity) {
-					return {
-						_tag: "not_enabled",
-						message: "Cloud security is not enabled for this organization.",
-					} satisfies CloudRead
-				}
 				const [states, pages] = yield* Effect.all(
 					[
 						cloudStore.orgServiceStates(tenant.orgId),

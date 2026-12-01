@@ -3,7 +3,6 @@ import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit, Layer, Schema, String as Str } from "effect"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import {
-	DISABLED_ORGANIZATION_FEATURE_FLAGS,
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
 	type OrganizationFeatureFlags,
 } from "@maple/domain/organization-feature-flags"
@@ -334,22 +333,6 @@ describe("SecurityFindingsService.list", () => {
 			assert.deepStrictEqual(
 				Arr.map(read.sources, (source) => source.state),
 				["unavailable", "findings"],
-			)
-		}),
-	)
-
-	it.effect("says a source outside its own rollout is not enabled", () =>
-		Effect.gen(function* () {
-			const read = yield* list(
-				{ flags: { ...DISABLED_ORGANIZATION_FEATURE_FLAGS, securityPosture: true } },
-				STORED,
-			)
-			assert.deepStrictEqual(
-				Arr.map(read.sources, (source) => [source.source, source.state]),
-				[
-					["cloud", "not_enabled"],
-					["devices", "findings"],
-				],
 			)
 		}),
 	)

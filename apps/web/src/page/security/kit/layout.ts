@@ -36,7 +36,7 @@ const SOURCE_LABEL = {
 	detections: "Detections",
 } satisfies Record<SecuritySource, string>
 
-/** Cloud findings, for an org in the `cloudSecurity` rollout. */
+/** Cloud findings. */
 const CLOUD_ITEM: NavShellSection<never>["items"][number] = {
 	kind: "link",
 	id: "cloud",
@@ -56,17 +56,14 @@ const FINDINGS_ITEM: NavShellSection<never>["items"][number] = {
 
 /** Which flagged rows the rail lists. */
 export type SecurityRailFlags = Readonly<{
-	/** The org is in the `cloudSecurity` rollout: the rail lists Cloud. */
-	hasCloud?: boolean
 	/** The org is in the `securityPosture` rollout: the rail opens with All findings. */
 	hasFindings?: boolean
 }>
 
 /** The rail's flagged rows from the page context. */
 export const securityRailFlags = (
-	context: Readonly<{ hasCloudSecurity?: boolean; hasSecurityPosture?: boolean }>,
+	context: Readonly<{ hasSecurityPosture?: boolean }>,
 ): Required<SecurityRailFlags> => ({
-	hasCloud: context.hasCloudSecurity === true,
 	hasFindings: context.hasSecurityPosture === true,
 })
 
@@ -104,7 +101,7 @@ const sectionsOf = (flags: Required<SecurityRailFlags>): ReadonlyArray<NavShellS
 				icon: "GlobeIcon",
 				href: hrefOf(AppRoute.SecurityExposure()),
 			},
-			...(flags.hasCloud ? [CLOUD_ITEM] : []),
+			CLOUD_ITEM,
 			{
 				kind: "link",
 				id: "devices",
@@ -256,7 +253,6 @@ export const securityLayout = <M>(
 		h,
 		{
 			...securityRailOptions(h, options.source, {
-				hasCloud: options.hasCloud === true || options.source === "cloud",
 				hasFindings: options.hasFindings === true || options.source === "findings",
 			}),
 			title: SOURCE_LABEL[options.source],

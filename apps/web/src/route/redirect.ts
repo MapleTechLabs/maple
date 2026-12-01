@@ -221,8 +221,6 @@ export const routeRedirect = (route: AppRoute): Option.Option<Redirect> =>
 		() => Option.none(),
 	)
 
-const isCloudSecurityRoute = AppRoute.isAnyOf(["SecurityCloud", "SecurityCloudFinding"])
-
 const isLlmEvalsRoute = AppRoute.isAnyOf(["AgentSessionEvals", "AgentSessionEvaluator"])
 
 const isCodeStatusTab = Schema.is(SecurityFindingStatusTab)
@@ -241,12 +239,11 @@ const codeFindingsOf = ({ search }: typeof AppRoute.SecurityFindings.Type) =>
 /**
  * Where a rollout decides the page: `/security` opens All findings with `securityPosture`, the code
  * audit without it, which also takes `/security/findings` (its old address). A route an org outside
- * its rollout cannot open goes home (`/security/cloud` without `cloudSecurity`,
- * `/agent-sessions/evals` without `llmEvals`).
+ * its rollout cannot open goes home (`/agent-sessions/evals` without `llmEvals`).
  */
 export const flaggedRouteRedirect = (
 	route: AppRoute,
-	flags: Pick<OrganizationFeatureFlags, "cloudSecurity" | "llmEvals" | "securityPosture">,
+	flags: Pick<OrganizationFeatureFlags, "llmEvals" | "securityPosture">,
 ): Option.Option<Redirect> => {
 	if (route._tag === "Security")
 		return redirect(
@@ -255,8 +252,7 @@ export const flaggedRouteRedirect = (
 		)
 	if (route._tag === "SecurityFindings" && !flags.securityPosture)
 		return redirect(codeFindingsOf(route), true)
-	return (!flags.cloudSecurity && isCloudSecurityRoute(route)) ||
-		(!flags.llmEvals && isLlmEvalsRoute(route))
+	return !flags.llmEvals && isLlmEvalsRoute(route)
 		? redirect(AppRoute.Home({ search: {} }), true)
 		: Option.none()
 }
