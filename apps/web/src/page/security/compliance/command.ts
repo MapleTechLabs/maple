@@ -1,5 +1,5 @@
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
-import { Clock, Effect, Result, Schema } from "effect"
+import { Clock, Effect, Result, Schema, String as Str } from "effect"
 import { Command } from "foldkit"
 import { settled, settleTo } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
@@ -28,7 +28,7 @@ export const FetchControls = Command.define("SecurityApiComplianceControls", {
 
 /** `maple-soc2-readiness-2026-12-01.csv`: the framework and the day, so exports sort by date. */
 export const exportFileName = (framework: ComplianceFrameworkId, nowMs: number): string =>
-	`maple-${framework}-readiness-${new Date(nowMs).toISOString().slice(0, 10)}.csv`
+	`maple-${framework}-readiness-${Str.slice(0, 10)(new Date(nowMs).toISOString())}.csv`
 
 export const ExportCsv = Command.define("SecurityApiComplianceExport", {
 	args: { framework: ComplianceFrameworkId },

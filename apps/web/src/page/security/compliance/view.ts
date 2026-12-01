@@ -100,9 +100,8 @@ const frameworkTabs = (h: H, model: Model, summary: Summary): Html =>
 				key: framework.id,
 				href: frameworkHref(framework.id),
 				label: framework.name,
-				...(tally === undefined || tally.failing === 0
-					? {}
-					: { count: tally.failing, countTone: "error" as const }),
+				count: tally === undefined || tally.failing === 0 ? undefined : tally.failing,
+				countTone: "error" as const,
 				isCurrent: framework.id === model.framework,
 				isRouteActive: framework.id === model.framework,
 			}
