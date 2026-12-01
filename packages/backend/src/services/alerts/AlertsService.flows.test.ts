@@ -328,6 +328,62 @@ describe("alert flow runs", () => {
 		},
 	)
 
+	it.effect(
+		"a live flow taking a rule that has since recovered closes its incident and starts no run",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const flows = yield* AlertFlowsService
+				const flow = yield* createFlow("shadow")
+				yield* minutes(7)
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* flows.update(
+					orgId,
+					userId,
+					adminGrants,
+					flow.id,
+					new AlertFlowPatchRequest({ mode: "live" }),
+				)
+				yield* minutes(3)
+				const after = yield* snapshot
+				assert.deepStrictEqual(
+					Arr.map(after.incidents, (incident) => incident.flowId),
+					[null],
+				)
+				// Only the shadow run from before the switch: the recovered group started none.
+				assert.strictEqual(after.runs.length, 1)
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
+
+	it.effect("a run given up on after repeated failures resolves the incident it opened", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			yield* createFlow("live")
+			yield* minutes(7)
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AlertFlowRuns)
+						.set({ failures: 10, nextWakeAt: 0 })
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			yield* minutes(1)
+			const incidents = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidents)
+						.select("flowId", "status")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.map(incidents, (incident) => incident.status),
+				["resolved"],
+			)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
 	it.effect("switching a shadow flow to live mid-breach hands the rule's incident to the flow", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {
