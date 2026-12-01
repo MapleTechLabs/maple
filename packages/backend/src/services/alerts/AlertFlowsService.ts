@@ -22,6 +22,7 @@ import {
 	type AlertFlowGraph,
 	type AlertFlowId,
 	type AlertFlowRunId,
+	type AlertRuleId,
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
@@ -32,6 +33,7 @@ import {
 	AlertFlowRunSteps,
 	AlertFlows,
 	AlertFlowVersions,
+	AlertRuleStates,
 	AlertRules,
 	EscalationChains,
 	StatusPageComponents,
@@ -349,19 +351,67 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 					return names
 				})
 
-			const cancelActiveRuns = (db: MapleDb, orgId: OrgId, flowId: AlertFlowId, nowMs: number) =>
-				db.run(
-					PG.update(AlertFlowRuns)
-						.set({ status: "cancelled", endedAt: nowMs, nextWakeAt: null, updatedAt: nowMs })
-						.where(($) => [
-							$.orgId.eq(orgId),
-							$.flowId.eq(flowId),
-							$.status.in_("running", "incident_open"),
-						]),
-				)
+			/**
+			 * A disabled or deleted flow's runs are woken for the runner to stop: it resolves their
+			 * incidents and cancels them. The attempt bump fences out an act a tick has in flight.
+			 */
+			const stopActiveRuns = (db: MapleDb, orgId: OrgId, flowId: AlertFlowId, nowMs: number) =>
+				Effect.gen(function* () {
+					const active = yield* db.run(
+						PG.from(AlertFlowRuns)
+							.select("id", "attempt")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.flowId.eq(flowId),
+								$.status.in_("running", "incident_open"),
+							]),
+					)
+					yield* Effect.forEach(
+						active,
+						(run) =>
+							db.run(
+								PG.update(AlertFlowRuns)
+									.set({
+										attempt: run.attempt + 1,
+										claimedAt: null,
+										nextWakeAt: nowMs,
+										updatedAt: nowMs,
+									})
+									.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
+							),
+						{ discard: true },
+					)
+				})
+
+			/**
+			 * Rules this flow stops reading go back to opening their own incidents. Their breach
+			 * episode is cleared unless another enabled flow still reads them, so a later
+			 * re-route starts fresh instead of reading a stale episode as still open.
+			 */
+			const releaseRules = (
+				db: MapleDb,
+				orgId: OrgId,
+				flowId: AlertFlowId,
+				released: ReadonlyArray<AlertRuleId>,
+			) =>
+				Effect.gen(function* () {
+					if (Arr.isReadonlyArrayEmpty(released)) return
+					const others = yield* db.run(
+						PG.from(AlertFlows)
+							.select("ruleIdsJson")
+							.where(($) => [$.orgId.eq(orgId), $.enabled.eq(true), $.id.neq(flowId)]),
+					)
+					const stillRouted = new Set(Arr.flatMap(others, (flow) => flow.ruleIdsJson))
+					const cleared = Arr.filter(released, (ruleId) => !stillRouted.has(ruleId))
+					if (Arr.isReadonlyArrayNonEmpty(cleared))
+						yield* db.run(
+							PG.update(AlertRuleStates)
+								.set({ signalSince: null, signalSeverity: null })
+								.where(($) => [$.orgId.eq(orgId), $.ruleId.in_(...cleared)]),
+						)
+				})
 
 			const list = Effect.fn("AlertFlowsService.list")(function* (orgId: OrgId) {
-				yield* requireEnabled(orgId)
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
 						const rows = yield* db.run(
@@ -381,7 +431,6 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			})
 
 			const get = Effect.fn("AlertFlowsService.get")(function* (orgId: OrgId, flowId: AlertFlowId) {
-				yield* requireEnabled(orgId)
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
 						const row = yield* findRow(db, orgId, flowId)
@@ -484,7 +533,6 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				flowId: AlertFlowId,
 				request: AlertFlowPatchRequest,
 			) {
-				yield* requireEnabled(orgId)
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				return yield* dbExecute((db) =>
@@ -536,7 +584,14 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 										createdBy: userId,
 									}),
 								)
-							if (request.enabled === false) yield* cancelActiveRuns(db, orgId, flowId, nowMs)
+							if (request.enabled === false) yield* stopActiveRuns(db, orgId, flowId, nowMs)
+							const routed = row.enabled ? row.ruleIdsJson : []
+							yield* releaseRules(
+								db,
+								orgId,
+								flowId,
+								Arr.filter(current.ruleIdsJson, (ruleId) => !Arr.contains(routed, ruleId)),
+							)
 							return toDocument(row, names)
 						}),
 					),
@@ -548,14 +603,14 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				permissions: Policy.Grants,
 				flowId: AlertFlowId,
 			) {
-				yield* requireEnabled(orgId)
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
-							yield* findRow(db, orgId, flowId)
-							yield* cancelActiveRuns(db, orgId, flowId, nowMs)
+							const current = yield* findRow(db, orgId, flowId)
+							yield* stopActiveRuns(db, orgId, flowId, nowMs)
+							yield* releaseRules(db, orgId, flowId, current.ruleIdsJson)
 							yield* db.run(
 								PG.deleteFrom(AlertFlowVersions).where(($) => [
 									$.orgId.eq(orgId),
@@ -584,7 +639,6 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				flowId: AlertFlowId,
 				limit: number,
 			) {
-				yield* requireEnabled(orgId)
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
 						yield* findRow(db, orgId, flowId)
@@ -637,7 +691,6 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				orgId: OrgId,
 				runId: AlertFlowRunId,
 			) {
-				yield* requireEnabled(orgId)
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
 						const run = yield* findRun(db, orgId, runId)
@@ -652,23 +705,26 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				permissions: Policy.Grants,
 				runId: AlertFlowRunId,
 			) {
-				yield* requireEnabled(orgId)
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
-						yield* findRun(db, orgId, runId)
+						const before = yield* findRun(db, orgId, runId)
+						// The attempt bump fences out a tick that holds the run: its act and its write both stop.
 						yield* db.run(
 							PG.update(AlertFlowRuns)
 								.set({
 									status: "cancelled",
 									endedAt: nowMs,
 									nextWakeAt: null,
+									claimedAt: null,
+									attempt: before.attempt + 1,
 									updatedAt: nowMs,
 								})
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.id.eq(runId),
+									$.attempt.eq(before.attempt),
 									$.status.in_("running", "incident_open"),
 								]),
 						)
