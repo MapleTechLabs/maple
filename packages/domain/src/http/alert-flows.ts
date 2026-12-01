@@ -50,6 +50,10 @@ export class AlertFlowDocument extends Schema.Class<AlertFlowDocument>("AlertFlo
 	updatedAt: IsoDateTimeString,
 	createdBy: Schema.String,
 	updatedBy: Schema.String,
+	/** The flow's latest run, so a list shows how each flow last went without a read per flow. */
+	lastRun: Schema.NullOr(
+		Schema.Struct({ id: AlertFlowRunId, status: AlertFlowRunStatus, startedAt: IsoDateTimeString }),
+	),
 }) {}
 
 export class AlertFlowUpsertRequest extends Schema.Class<AlertFlowUpsertRequest>("AlertFlowUpsertRequest")({

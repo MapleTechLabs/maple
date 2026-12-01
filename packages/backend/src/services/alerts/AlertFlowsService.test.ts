@@ -408,6 +408,12 @@ describe("AlertFlowsService", () => {
 				Arr.map(second, (run) => run.id),
 				[ids[0]],
 			)
+			// The flow list carries each flow's latest run, read once for the whole list.
+			const [listed] = yield* flows.list(orgId)
+			assert.deepStrictEqual(
+				{ id: listed?.lastRun?.id, status: listed?.lastRun?.status },
+				{ id: ids[2], status: "cancelled" },
+			)
 			const missing = yield* Effect.flip(flows.listRuns(otherOrgId, flow.id, { limit: 2, offset: 0 }))
 			assert.strictEqual(missing._tag, "@maple/http/errors/AlertFlowNotFoundError")
 		}).pipe(Effect.provide(layer())),

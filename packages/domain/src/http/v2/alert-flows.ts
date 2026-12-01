@@ -94,7 +94,18 @@ const flowExample = {
 	warnings: [],
 	created_at: "2026-12-01T09:00:00.000Z",
 	updated_at: "2026-12-01T09:00:00.000Z",
+	last_run: {
+		id: "afrun_Bq7cN1vXk2mJ8sRtYw4LpE",
+		status: "completed",
+		started_at: "2026-12-01T10:12:00.000Z",
+	},
 } as const
+
+export const V2AlertFlowLastRun = Schema.Struct({
+	id: AlertFlowRunPublicId,
+	status: AlertFlowRunStatus,
+	started_at: Timestamp,
+}).annotate({ identifier: "AlertFlowLastRun", title: "Alert Flow Last Run" })
 
 export const V2AlertFlow = Schema.Struct({
 	id: AlertFlowPublicId,
@@ -111,12 +122,15 @@ export const V2AlertFlow = Schema.Struct({
 	graph: V2AlertFlowGraph,
 	rule_ids: Schema.Array(AlertRulePublicId).annotate({
 		description:
-			"Rules the signal nodes read. While the flow is enabled these rules still evaluate but open no incident of their own: the flow decides.",
+			"Rules the signal nodes read. While the flow is enabled and live these rules still evaluate but open no incident of their own: the flow decides. A shadow flow leaves them alerting.",
 	}),
 	summary: Schema.String.annotate({ description: "The graph as indented sentences, one node per line." }),
 	warnings: Schema.Array(V2AlertFlowIssue),
 	created_at: Timestamp,
 	updated_at: Timestamp,
+	last_run: Schema.NullOr(V2AlertFlowLastRun).annotate({
+		description: "The flow's latest run, or null when it has never run.",
+	}),
 }).annotate({
 	identifier: "AlertFlow",
 	title: "Alert Flow",
