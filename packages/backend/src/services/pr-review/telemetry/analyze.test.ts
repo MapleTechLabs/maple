@@ -1,3 +1,4 @@
+import { at } from "../../../testing/indexed"
 import type { PullRequestFile } from "@maple/domain/http"
 import { assert, describe, it } from "vitest"
 import { analyzeTelemetry, EMPTY_CATALOG, frameMatchesPath, type TelemetryCatalog } from "./analyze"
@@ -135,7 +136,7 @@ describe("analyzeTelemetry", () => {
 			[["payment.provider", "attribute", 2, 1_000]],
 		)
 		assert.deepStrictEqual(
-			Arr.map(telemetry.contractBreaks[0]?.references, (ref) => ref.id),
+			Arr.map(at(telemetry.contractBreaks, 0).references, (ref) => ref.id),
 			["rule-1"],
 		)
 		assert.deepStrictEqual(

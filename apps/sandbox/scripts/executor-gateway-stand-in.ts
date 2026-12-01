@@ -8,6 +8,7 @@
  * Also `executor:local`'s gateway, with the audited clone's git directory mounted as fixture.git.
  */
 import { spawn } from "node:child_process"
+import { buffer } from "node:stream/consumers"
 import { Effect, String as Str } from "effect"
 import { gatewayFetch } from "../src/executor-gateway.ts"
 
@@ -35,9 +36,7 @@ const gitBackend = async (request: Request): Promise<Response> => {
 		},
 	})
 	child.stdin.end(Buffer.from(await request.arrayBuffer()))
-	const chunks: Array<Buffer> = []
-	for await (const chunk of child.stdout) chunks.push(Buffer.from(chunk))
-	const output = Buffer.concat(chunks)
+	const output = await buffer(child.stdout)
 	const split = output.indexOf("\r\n\r\n")
 	const headers = new Headers()
 	let status = 200

@@ -264,8 +264,9 @@ const statusOf = (code: number) => (code === 2 ? "Error" : code === 1 ? "Ok" : "
 
 const rows = Arr.flatMap(payloads, (payload) =>
 	Arr.flatMap(payload.resourceSpans, (resourceSpan) => {
+		const attributes = mapOf(resourceSpan.resource.attributes)
 		const resource = {
-			...mapOf(resourceSpan.resource.attributes),
+			...attributes,
 			maple_org_id: org,
 			maple_ingest_source: "seed-ci-runs",
 		}
@@ -278,7 +279,7 @@ const rows = Arr.flatMap(payloads, (payload) =>
 				trace_state: "",
 				span_name: span.name,
 				span_kind: kindOf(span.kind),
-				service_name: resource["service.name"] ?? "github-actions",
+				service_name: attributes["service.name"] ?? "github-actions",
 				resource_schema_url: "",
 				resource_attributes: resource,
 				scope_schema_url: "",

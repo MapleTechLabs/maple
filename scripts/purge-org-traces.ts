@@ -32,9 +32,19 @@ interface Target {
 	readonly extra?: string
 }
 
-const raw = (name: string, extra?: string): Target => ({ name, timeColumn: "Timestamp", grain: "raw", extra })
+const raw = (name: string, extra?: string): Target => ({
+	name,
+	timeColumn: "Timestamp",
+	grain: "raw",
+	...(extra !== undefined && { extra }),
+})
 const minute = (name: string): Target => ({ name, timeColumn: "Minute", grain: "minute" })
-const hour = (name: string, extra?: string): Target => ({ name, timeColumn: "Hour", grain: "hour", extra })
+const hour = (name: string, extra?: string): Target => ({
+	name,
+	timeColumn: "Hour",
+	grain: "hour",
+	...(extra !== undefined && { extra }),
+})
 const day = (name: string): Target => ({ name, timeColumn: "Day", grain: "day" })
 
 const TRACE_SCOPES = "AttributeScope IN ('span', 'resource')"

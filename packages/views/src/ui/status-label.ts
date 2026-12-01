@@ -12,7 +12,7 @@ export type StatusLabelOptions<Message = never> = Readonly<{
 	strong?: boolean
 	/** `2xs` beside a dense row's other chips. */
 	size?: "xs" | "2xs"
-	className?: string
+	className?: string | undefined
 	attributes?: ReadonlyArray<Attribute<Message>>
 }>
 

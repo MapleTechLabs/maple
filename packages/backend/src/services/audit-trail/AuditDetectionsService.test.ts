@@ -14,8 +14,10 @@ import {
 	makeLayer,
 } from "@maple/backend/services/alerts/alerts-service-test-support"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { AuditDetectionsService, type CreateAuditDetectionInput } from "./AuditDetectionsService"
 
 const trackedDbs: TestDb[] = []
@@ -30,10 +32,9 @@ const editorId = asUserId("user_audit_detections_editor")
 const harness = (matchingEvents = 0) => {
 	const testDb = createTestDb(trackedDbs)
 	const warehouse = makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) =>
-			compiledQueryOf(compiled)
-				.decodeRows(options?.context === "auditTrailCount" ? [{ events: matchingEvents }] : [])
-				.pipe(Effect.orDie),
+		compiledQuery: compiledQueryAnswering((_compiled, options) =>
+			options?.context === "auditTrailCount" ? [{ events: matchingEvents }] : [],
+		),
 	})
 	const detections = Layer.effect(AuditDetectionsService, AuditDetectionsService.make).pipe(
 		Layer.provide(testDb.layer),

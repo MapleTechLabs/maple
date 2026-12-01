@@ -1417,14 +1417,14 @@ export interface TracesRootListOutput {
 }
 
 export interface TraceSummariesOpts extends TracesBaseWhereOpts {
-	serviceName?: string
-	spanName?: string
-	hasError?: boolean
-	minDurationMs?: number
-	maxDurationMs?: number
-	httpMethod?: string
-	httpStatusCode?: string
-	deploymentEnv?: string
+	serviceName?: string | undefined
+	spanName?: string | undefined
+	hasError?: boolean | undefined
+	minDurationMs?: number | undefined
+	maxDurationMs?: number | undefined
+	httpMethod?: string | undefined
+	httpStatusCode?: string | undefined
+	deploymentEnv?: string | undefined
 	namespace?: string
 	spanScope?: "root"
 	httpRoute?: string

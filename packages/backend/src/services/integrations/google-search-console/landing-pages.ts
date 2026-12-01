@@ -135,9 +135,10 @@ export const mergeSearchPages = (pages: ReadonlyArray<SearchPageRow>): ReadonlyA
 	return Arr.sort(rows, byClicks)
 }
 
+/** Forwarded from the request: undefined takes the default order. */
 export interface SearchPageSort {
-	readonly sortBy?: SearchConsoleSortKey
-	readonly sortDir?: "asc" | "desc"
+	readonly sortBy?: SearchConsoleSortKey | undefined
+	readonly sortDir?: "asc" | "desc" | undefined
 }
 
 /**

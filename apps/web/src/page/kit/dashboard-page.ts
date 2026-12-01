@@ -129,19 +129,19 @@ const stickyArea = <M>(
 			: [h.div([h.Class(cn("w-full space-y-4", PAGE_WIDTH[width]))], children)],
 	)
 
-const UNPINNED_BODY = "max-md:flex-none max-md:overflow-visible"
+export const UNPINNED_BODY = "max-md:flex-none max-md:overflow-visible"
 
 const fillArea = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html>, className?: string): Html =>
 	h.div([h.DataAttribute("slot", "page-fill"), h.Class(cn(pageFillStyles, className))], children)
 
 // Every capped width is left-aligned on the page gutter, so the header, body and top bar share one edge.
-const PAGE_WIDTH = {
+export const PAGE_WIDTH = {
 	full: null,
 	wide: "max-w-(--breakpoint-2xl)",
 	narrow: "max-w-3xl",
 	settings: "max-w-4xl",
 } as const
-const PAGE_GAP = { none: null, sm: "gap-3", md: "gap-4", lg: "gap-6" } as const
+export const PAGE_GAP = { none: null, sm: "gap-3", md: "gap-4", lg: "gap-6" } as const
 export type PageWidth = keyof typeof PAGE_WIDTH
 export type PageGap = keyof typeof PAGE_GAP
 

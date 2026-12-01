@@ -507,8 +507,8 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 				const created = yield* service
 					.create(tenant.orgId, {
 						name: params.name,
-						enabled: params.enabled,
-						position: params.position,
+						...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
+						...(params.position === undefined ? undefined : { position: params.position }),
 						spec: {
 							signals: yield* decodeSignals(params.signals),
 							conditions: params.conditions ?? [],

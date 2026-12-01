@@ -52,7 +52,7 @@ export const update = (model: Model, message: Message): UpdateReturn => {
 	return {
 		model: { ...model, pricing: next.model },
 		commands: Command.mapMessages(next.commands ?? [], toPricing),
-		outMessage: next.outMessage,
+		...(next.outMessage !== undefined && { outMessage: next.outMessage }),
 	}
 }
 

@@ -35,7 +35,7 @@ const mirrorBackups = Effect.gen(function* () {
 	const jurisdiction = REGION_INFRA[region].storageJurisdiction
 	const bucket = yield* Cloudflare.R2.Bucket("sandbox-mirrors", {
 		name: bucketName,
-		jurisdiction,
+		...(jurisdiction !== undefined && { jurisdiction }),
 		lifecycleRules: [
 			{
 				id: "expire-mirror-backups",

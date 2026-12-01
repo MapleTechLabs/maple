@@ -263,7 +263,11 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 
 			const [result, totalMatching] = yield* Effect.all(
 				[
-					readModels.listIssues(tenant.orgId, { ...filterOpts, limit: params.limit, cursor }),
+					readModels.listIssues(tenant.orgId, {
+						...filterOpts,
+						limit: params.limit,
+						...(cursor === undefined ? undefined : { cursor }),
+					}),
 					readModels.countIssues(tenant.orgId, filterOpts),
 				],
 				{ concurrency: "unbounded" },

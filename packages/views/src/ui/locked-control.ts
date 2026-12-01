@@ -15,9 +15,7 @@ export const lockedControl = <Message>(
 ): Html =>
 	h.span(
 		[
-			h.Class(
-				`inline-flex max-w-full cursor-not-allowed rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background *:pointer-events-none *:grayscale ${options.className ?? ""}`,
-			),
+			h.Class(lockedControlClass(options.className)),
 			h.Tabindex(0),
 			h.Role("group"),
 			h.AriaLabel(reason),
@@ -26,3 +24,7 @@ export const lockedControl = <Message>(
 		],
 		[control],
 	)
+
+/** The wrapper's classes: greyed, no pointer on the control, a focus ring on the wrapper. */
+export const lockedControlClass = (className?: string): string =>
+	`inline-flex max-w-full cursor-not-allowed rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background *:pointer-events-none *:grayscale ${className ?? ""}`

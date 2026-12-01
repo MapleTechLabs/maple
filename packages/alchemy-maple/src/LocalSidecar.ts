@@ -32,7 +32,12 @@ export const localSpec: LocalSpec = Effect.gen(function* () {
 				// The sidecar process's entry point: it owns its HTTP transport.
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide
 				(yield* provisionLibchdb().pipe(Effect.provide(FetchHttpClient.layer))).path
-			const local = yield* startLocal({ ...config, libchdb })
+			const { port, ...rest } = config
+			const local = yield* startLocal({
+				...rest,
+				...(port === undefined ? undefined : { port }),
+				libchdb,
+			})
 			return {
 				endpoint: local.endpoint,
 				dashboardUrl: local.dashboardUrl,

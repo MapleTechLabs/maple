@@ -88,22 +88,23 @@ export const CF_FILTERABLE: Record<string, ReadonlyArray<CfFilterKey>> = {
 	[CF_METRIC.dnsQueries]: ["dnsQueryName", "dnsResponseCode"],
 } satisfies Record<string, ReadonlyArray<CfFilterKey>>
 
+/** Callers forward request fields, so an undefined filter is no filter. */
 export interface CloudflareFilterOpts {
-	readonly hosts?: ReadonlyArray<string>
-	readonly cacheStatuses?: ReadonlyArray<string>
-	readonly statusClasses?: ReadonlyArray<string>
-	readonly paths?: ReadonlyArray<string>
+	readonly hosts?: ReadonlyArray<string> | undefined
+	readonly cacheStatuses?: ReadonlyArray<string> | undefined
+	readonly statusClasses?: ReadonlyArray<string> | undefined
+	readonly paths?: ReadonlyArray<string> | undefined
 	/** Case-insensitive substring match on the stored path — the "everything under /api" affordance. */
-	readonly pathContains?: string
-	readonly countries?: ReadonlyArray<string>
-	readonly methods?: ReadonlyArray<string>
-	readonly protocols?: ReadonlyArray<string>
-	readonly deviceTypes?: ReadonlyArray<string>
-	readonly firewallActions?: ReadonlyArray<string>
-	readonly firewallSources?: ReadonlyArray<string>
-	readonly firewallRuleIds?: ReadonlyArray<string>
-	readonly dnsQueryNames?: ReadonlyArray<string>
-	readonly dnsResponseCodes?: ReadonlyArray<string>
+	readonly pathContains?: string | undefined
+	readonly countries?: ReadonlyArray<string> | undefined
+	readonly methods?: ReadonlyArray<string> | undefined
+	readonly protocols?: ReadonlyArray<string> | undefined
+	readonly deviceTypes?: ReadonlyArray<string> | undefined
+	readonly firewallActions?: ReadonlyArray<string> | undefined
+	readonly firewallSources?: ReadonlyArray<string> | undefined
+	readonly firewallRuleIds?: ReadonlyArray<string> | undefined
+	readonly dnsQueryNames?: ReadonlyArray<string> | undefined
+	readonly dnsResponseCodes?: ReadonlyArray<string> | undefined
 }
 
 /** Filter key → the option field carrying its values, so both directions stay in one table. */

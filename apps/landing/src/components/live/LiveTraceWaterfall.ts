@@ -40,12 +40,13 @@ export const LiveTraceWaterfall = makeIsland({
 				virtualRows: Arr.map(rows, (_, index) => ({ index, start: index * ROW_HEIGHT })),
 				totalSize: rows.length * ROW_HEIGHT,
 			},
-			commands,
+			...(commands !== undefined && { commands }),
 		}
 	},
 	update: (model, message: Waterfall.Message) => {
 		const next = Waterfall.update(model, message)
-		if (next.outMessage === undefined) return { model: next.model, commands: next.commands }
+		if (next.outMessage === undefined)
+			return { model: next.model, ...(next.commands !== undefined && { commands: next.commands }) }
 		const selected = Waterfall.setSelectedSpanId(next.model, next.outMessage.spanId)
 		return { model: selected.model, commands: [...(next.commands ?? []), ...(selected.commands ?? [])] }
 	},

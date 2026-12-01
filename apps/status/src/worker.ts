@@ -37,7 +37,7 @@ const props = Effect.gen(function* () {
 			...(stack.domains.status === undefined ? undefined : { MAPLE_STATUS_HOST: stack.domains.status }),
 		},
 		// Pages are served at `/s/<org key>/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
-		domain: stack.domains.status,
+		...(stack.domains.status === undefined ? undefined : { domain: stack.domains.status }),
 		workersDev: true,
 		// The link preview's fonts, as Data modules: this Worker has no static assets.
 		rules: [{ globs: ["**/*.ttf"] }],

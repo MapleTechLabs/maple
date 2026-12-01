@@ -11,8 +11,8 @@ import { anchorPosition, positionDefaults } from "./overlay/position"
 // `popover`, so the browser owns open, close, Escape and presses outside; the Mount owns the
 // picker's HSV (a grey keeps the hue it came from), the drags, the arrow keys and the hex field.
 
-const triggerIdOf = (id: string): string => `${id}-trigger`
-const popupIdOf = (id: string): string => `${id}-popup`
+export const triggerIdOf = (id: string): string => `${id}-trigger`
+export const popupIdOf = (id: string): string => `${id}-popup`
 
 /** What the picker's Mount sends: once when mounted, then each picked colour. */
 export const ColorPickerMessage = defineMessageUnion({
@@ -22,10 +22,10 @@ export const ColorPickerMessage = defineMessageUnion({
 type ColorPickerMessage = typeof ColorPickerMessage.Type
 
 const hueHex = (hue: number): string => hsvToHex({ hue, saturation: 1, value: 1 })
-const WHITE = hsvToHex({ hue: 0, saturation: 0, value: 1 })
+export const WHITE = hsvToHex({ hue: 0, saturation: 0, value: 1 })
 const BLACK = hsvToHex({ hue: 0, saturation: 0, value: 0 })
-const HUE_RAIL = `linear-gradient(to right, ${Arr.join(Arr.map([0, 60, 120, 180, 240, 300, 360], hueHex), ", ")})`
-const AREA = `linear-gradient(to top, ${BLACK}, transparent), linear-gradient(to right, ${WHITE}, var(--color-picker-hue))`
+export const HUE_RAIL = `linear-gradient(to right, ${Arr.join(Arr.map([0, 60, 120, 180, 240, 300, 360], hueHex), ", ")})`
+export const AREA = `linear-gradient(to top, ${BLACK}, transparent), linear-gradient(to right, ${WHITE}, var(--color-picker-hue))`
 
 const clampUnit = (value: number): number => Math.min(1, Math.max(0, value))
 
@@ -250,31 +250,39 @@ const openings = (popup: HTMLElement): Stream.Stream<boolean> =>
 		).pipe(Effect.andThen(Effect.never)),
 	)
 
+/** The picker popup's work: its drags, keys, hex field and presets, and its placement under the swatch while open. */
+export const colorPickerInput = (
+	popup: HTMLElement,
+	triggerId: string,
+): Stream.Stream<ColorPickerMessage> => {
+	const placement = openings(popup).pipe(
+		Stream.switchMap((isOpen) =>
+			isOpen
+				? anchorPosition(popup, {
+						...positionDefaults,
+						anchor: { _tag: "Element", id: triggerId },
+						side: "bottom",
+						align: "start",
+						sideOffset: 4,
+						positionMethod: "fixed",
+					}).pipe(Stream.drain)
+				: Stream.empty,
+		),
+	)
+	return Stream.merge(picks(popup, triggerId), placement)
+}
+
 /** Pointer drags, keys, the hex field and placement under the swatch while open. */
 export const MountColorPicker = Mount.defineStream("MountColorPicker", {
 	args: { triggerId: Schema.String },
 	messages: [ColorPickerMessage.CompletedMountColorPicker, ColorPickerMessage.PickedColor],
-	execute: ({ element, triggerId }) => {
-		if (!(element instanceof HTMLElement)) return Stream.empty
-		const placement = openings(element).pipe(
-			Stream.switchMap((isOpen) =>
-				isOpen
-					? anchorPosition(element, {
-							...positionDefaults,
-							anchor: { _tag: "Element", id: triggerId },
-							side: "bottom",
-							align: "start",
-							sideOffset: 4,
-							positionMethod: "fixed",
-						}).pipe(Stream.drain)
-					: Stream.empty,
-			),
-		)
-		return Stream.concat(
-			Stream.make(ColorPickerMessage.CompletedMountColorPicker()),
-			Stream.merge(picks(element, triggerId), placement),
-		)
-	},
+	execute: ({ element, triggerId }) =>
+		element instanceof HTMLElement
+			? Stream.concat(
+					Stream.make(ColorPickerMessage.CompletedMountColorPicker()),
+					colorPickerInput(element, triggerId),
+				)
+			: Stream.empty,
 })
 
 export type ColorPickerOptions<M> = Readonly<{
@@ -297,12 +305,14 @@ export type ColorPickerOptions<M> = Readonly<{
 	className?: string
 }>
 
-const TRIGGER =
+export const TRIGGER =
 	"relative size-8 shrink-0 cursor-pointer rounded-sm border bg-transparent p-0.5 outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-const POPUP =
+export const POPUP =
 	"inset-auto m-0 w-60 overflow-visible rounded-lg border bg-popover p-3 text-popover-foreground shadow-popup outline-none transition-[opacity,scale] duration-100 starting:scale-98 starting:opacity-0"
-const SLIDER_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring"
-const THUMB =
+export const PRESET =
+	"size-5 cursor-pointer rounded-xs border outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+export const SLIDER_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring"
+export const THUMB =
 	"pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-raised"
 
 /**
@@ -449,9 +459,7 @@ export const colorPicker = <M>(h: HtmlBuilder<M>, options: ColorPickerOptions<M>
 														h.Key(preset),
 														h.Type("button"),
 														h.AriaLabel(preset),
-														h.Class(
-															"size-5 cursor-pointer rounded-xs border outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-														),
+														h.Class(PRESET),
 														h.Style({ "background-color": preset }),
 														h.DataAttribute("color-picker-preset", preset),
 													],

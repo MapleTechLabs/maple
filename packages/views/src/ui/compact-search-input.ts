@@ -18,16 +18,18 @@ export type CompactSearchInputOptions<M> = Readonly<{
 	className?: string
 }>
 
+export const COMPACT_SEARCH_FRAME =
+	"flex h-6 items-center gap-1.5 rounded-sm border border-border-subtle bg-surface-well px-2 focus-within:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24"
+
+export const COMPACT_SEARCH_INPUT =
+	"min-w-0 flex-1 bg-transparent font-mono text-2xs text-foreground placeholder:text-foreground-subtle focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+
+export const COMPACT_SEARCH_CLEAR =
+	"relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:size-3"
+
 export const compactSearchInput = <M>(h: HtmlBuilder<M>, options: CompactSearchInputOptions<M>): Html =>
 	h.label(
-		[
-			h.Class(
-				cn(
-					"flex h-6 items-center gap-1.5 rounded-sm border border-border-subtle bg-surface-well px-2 focus-within:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24",
-					options.className,
-				),
-			),
-		],
+		[h.Class(cn(COMPACT_SEARCH_FRAME, options.className))],
 		[
 			icon(h, "MagnifierIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
 			h.input([
@@ -45,9 +47,7 @@ export const compactSearchInput = <M>(h: HtmlBuilder<M>, options: CompactSearchI
 						]),
 				...(options.placeholder === undefined ? [] : [h.Placeholder(options.placeholder)]),
 				h.AriaLabel(options.ariaLabel),
-				h.Class(
-					"min-w-0 flex-1 bg-transparent font-mono text-2xs text-foreground placeholder:text-foreground-subtle focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden",
-				),
+				h.Class(COMPACT_SEARCH_INPUT),
 			]),
 			...(options.value === ""
 				? []
@@ -57,9 +57,7 @@ export const compactSearchInput = <M>(h: HtmlBuilder<M>, options: CompactSearchI
 								h.Type("button"),
 								h.AriaLabel(options.clearLabel ?? "Clear filter"),
 								h.OnClick(options.onClear),
-								h.Class(
-									"relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:size-3",
-								),
+								h.Class(COMPACT_SEARCH_CLEAR),
 							],
 							[icon(h, "XmarkIcon")],
 						),

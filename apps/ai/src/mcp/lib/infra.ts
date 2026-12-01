@@ -38,8 +38,8 @@ export type InfraSort = "saturation" | "cpu" | "memory" | "name" | "last_seen"
 
 /** Same `YYYY-MM-DD HH:mm:ss` UTC as the window, so a peak reads against its bounds. */
 export const iso = (value: DateTime.Utc): string => formatWarehouseDateTime(DateTime.toEpochMillis(value))
-const list = (value: string | undefined): ReadonlyArray<string> | undefined =>
-	value === undefined ? undefined : [value]
+/** The `search` filter a list query takes, left out when nothing was searched. */
+const searchOf = (search: string | undefined) => (search === undefined ? undefined : { search })
 
 const compileParams = (orgId: OrgId, window: InfraWindow) => ({
 	orgId,
@@ -300,24 +300,34 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 		switch (kind) {
 			case "hosts": {
 				const rows = yield* executor.compiledQuery(
-					CH.compile(CH.listHostsQuery({ search: filters.search ?? filters.host, limit }), params),
+					CH.compile(
+						CH.listHostsQuery({
+							...searchOf(filters.search ?? filters.host),
+							limit,
+						}),
+						params,
+					),
 					{ profile: "list", context: "listHosts" },
 				)
 				return { rows: Arr.map(rows, hostRow), summary: undefined }
 			}
 			case "pods": {
 				const podFilters = {
-					search: filters.search,
-					namespaces: list(filters.namespace),
-					clusters: list(filters.cluster),
-					nodeNames: list(filters.node),
-					environments: list(filters.environment),
+					...(filters.search === undefined ? undefined : { search: filters.search }),
+					...(filters.namespace === undefined ? undefined : { namespaces: [filters.namespace] }),
+					...(filters.cluster === undefined ? undefined : { clusters: [filters.cluster] }),
+					...(filters.node === undefined ? undefined : { nodeNames: [filters.node] }),
+					...(filters.environment === undefined
+						? undefined
+						: { environments: [filters.environment] }),
 					...(filters.includeEnded ? { lifecycle: "all" as const } : undefined),
 					...(filters.workload === undefined
 						? undefined
 						: {
 								workloadKind: filters.workloadKind ?? "deployment",
-								workloadName: filters.workload,
+								...(filters.workload === undefined
+									? undefined
+									: { workloadName: filters.workload }),
 							}),
 				}
 				const [rows, counts] = yield* Effect.all(
@@ -368,9 +378,11 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 				const rows = yield* executor.compiledQuery(
 					CH.compile(
 						CH.listNodesQuery({
-							search: filters.search ?? filters.node,
-							clusters: list(filters.cluster),
-							environments: list(filters.environment),
+							...searchOf(filters.search ?? filters.node),
+							...(filters.cluster === undefined ? undefined : { clusters: [filters.cluster] }),
+							...(filters.environment === undefined
+								? undefined
+								: { environments: [filters.environment] }),
 							limit,
 						}),
 						params,
@@ -389,10 +401,16 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 								CH.compile(
 									CH.listWorkloadsQuery({
 										kind: workloadKind,
-										search: filters.search ?? filters.workload,
-										namespaces: list(filters.namespace),
-										clusters: list(filters.cluster),
-										environments: list(filters.environment),
+										...searchOf(filters.search ?? filters.workload),
+										...(filters.namespace === undefined
+											? undefined
+											: { namespaces: [filters.namespace] }),
+										...(filters.cluster === undefined
+											? undefined
+											: { clusters: [filters.cluster] }),
+										...(filters.environment === undefined
+											? undefined
+											: { environments: [filters.environment] }),
 										limit,
 									}),
 									params,
@@ -408,10 +426,12 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 			}
 			case "containers": {
 				const containerFilters = {
-					search: filters.search,
-					hostNames: list(filters.host),
-					environments: list(filters.environment),
-					composeServices: list(filters.workload),
+					...(filters.search === undefined ? undefined : { search: filters.search }),
+					...(filters.host === undefined ? undefined : { hostNames: [filters.host] }),
+					...(filters.environment === undefined
+						? undefined
+						: { environments: [filters.environment] }),
+					...(filters.workload === undefined ? undefined : { composeServices: [filters.workload] }),
 				}
 				const [rows, counts] = yield* Effect.all(
 					[

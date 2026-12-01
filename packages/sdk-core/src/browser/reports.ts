@@ -53,10 +53,13 @@ function parseReportBody(body: unknown): ReportFields {
 }
 
 function sourceAttributes(fields: ReportFields): Record<string, LogAttributeValue> {
+	const { lineNumber, columnNumber } = fields
 	return {
 		...(fields.sourceFile ? { "code.file.path": scrubUrl(fields.sourceFile) } : undefined),
-		...((fields.lineNumber ?? 0) > 0 ? { "code.line.number": fields.lineNumber } : undefined),
-		...((fields.columnNumber ?? 0) > 0 ? { "code.column.number": fields.columnNumber } : undefined),
+		...(lineNumber !== undefined && lineNumber > 0 ? { "code.line.number": lineNumber } : undefined),
+		...(columnNumber !== undefined && columnNumber > 0
+			? { "code.column.number": columnNumber }
+			: undefined),
 	}
 }
 

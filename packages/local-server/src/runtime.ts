@@ -18,7 +18,7 @@ import {
 	resetLiveStorePreservingCheckpoints,
 	resolveChdbConfigFile,
 } from "./checkpoints"
-import { isMigrationIncomplete, readMigrationJournalStructure } from "./local-store-migration-journal"
+import { isMigrationIncomplete, readMigrationJournalStructureEffect } from "./local-store-migration-journal"
 import { NO_REMOTE_AUTH } from "./remote-auth"
 import { CURRENT_LOCAL_SCHEMA } from "./schema-identity"
 import { storeBlocker, type StoreBlocker } from "./store-gate"
@@ -102,15 +102,16 @@ const bindablePort = ({ port, strict }: PortChoice) =>
 /** Fail closed on any store the CLI would only open after an explicit choice. */
 const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy) =>
 	Effect.gen(function* () {
-		const journal = yield* Effect.tryPromise({
-			try: () => readMigrationJournalStructure(dataDir),
-			catch: (error) =>
-				new LocalStoreMigrationError({
-					dataDir,
-					phase: "read-journal",
-					message: describeError(error),
-				}),
-		})
+		const journal = yield* readMigrationJournalStructureEffect(dataDir).pipe(
+			Effect.mapError(
+				(error) =>
+					new LocalStoreMigrationError({
+						dataDir,
+						phase: "read-journal",
+						message: describeError(error),
+					}),
+			),
+		)
 		if (journal !== null && isMigrationIncomplete(journal.phase))
 			return yield* new LocalStoreMigrationError({
 				dataDir,
@@ -135,7 +136,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 							message: `the local store at ${dataDir} is incompatible with this build's chDB (store: ${blocker.found}; build: ${blocker.current}). Reset it with maple.`,
 						})
 					case "dirty": {
-						const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+						const availability = yield* checkpointAvailability(dataDir)
 						return yield* new LocalStoreDirtyError({
 							dataDir,
 							policy: "fail",
@@ -234,6 +235,8 @@ const acquireLocal = (options: LocalOptions, portChoice: PortChoice) =>
 		yield* refuseUnsafeStore(dataDir, options.onDirtyStore ?? "fail")
 
 		yield* (yield* FileSystem).makeDirectory(dataDir, { recursive: true })
+		const configFile = yield* resolveChdbConfigFile(dataDir, undefined)
+		const assets = yield* resolveUiAssets
 		const { port: boundPort } = yield* startServer({
 			hostname: HOSTNAME,
 			browserHosts: [HOSTNAME],
@@ -241,9 +244,9 @@ const acquireLocal = (options: LocalOptions, portChoice: PortChoice) =>
 			corsOrigin: ui.origin,
 			port,
 			dataDir,
-			configFile: yield* resolveChdbConfigFile(dataDir, undefined),
+			...(configFile === undefined ? undefined : { configFile }),
 			auth: NO_REMOTE_AUTH,
-			assets: yield* resolveUiAssets,
+			...(assets === undefined ? undefined : { assets }),
 		})
 		const endpoint = serverUrl(HOSTNAME, boundPort)
 		// How a second `alchemy dev` of the same stack finds this server (and `maple status` too).

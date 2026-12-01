@@ -6,7 +6,7 @@
 		"dev": "vite dev --port ${PORT:-3471} --host ${HOST:-127.0.0.1}",
 		"build": "vite build",
 		"test": "vitest run --passWithNoTests",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p e2e/tsconfig.json",
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
 		"test:e2e": "cd e2e && playwright test",
 		"og:fonts": "bun scripts/build-og-fonts.ts"
 	},
@@ -47,6 +47,7 @@
 		"@tanstack/virtual-core": "3.19.13",
 		"@xyflow/system": "1.0.1",
 		"d3-scale": "^4.0.3",
+		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
 		"foldkit": "0.171.0",
 		"three": "^0.187.0"

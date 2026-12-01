@@ -498,7 +498,7 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary): Html => {
 				httpSpanLabel(h, {
 					spanName: summary.rootSpanName || "trace",
 					spanAttributes: parseAttributes(summary.rootSpanAttributes),
-					spanKind: summary.rootSpanKind,
+					...(summary.rootSpanKind !== undefined && { spanKind: summary.rootSpanKind }),
 					className: "min-w-0 flex-1",
 					textClassName: cn(
 						typographyClass({ size: "xs", weight: "medium", truncate: true }),

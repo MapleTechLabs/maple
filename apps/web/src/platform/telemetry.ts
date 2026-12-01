@@ -1,3 +1,4 @@
+import { MapleEffectUi } from "@maple-dev/effect-sdk/effect-ui"
 import { MapleFoldkit } from "@maple-dev/effect-sdk/foldkit"
 import { ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/domain/anticipated-errors"
 import { selfIngestUrl } from "./ingest-url"
@@ -62,3 +63,13 @@ const maple = MapleFoldkit.make({
 })
 
 export const instrument = maple.instrument
+
+/**
+ * The same telemetry for Effect UI pages inside the Foldkit root (`native/island.ts`): Command and
+ * query spans, failed instances and slow phases, on the tracer the Foldkit resources carry.
+ */
+export const nativeTelemetry = MapleEffectUi.observe({
+	captureException: maple.captureException,
+	// One frame, as for Foldkit's view and patch above.
+	slowPhases: { View: 16, Flush: 16 },
+})

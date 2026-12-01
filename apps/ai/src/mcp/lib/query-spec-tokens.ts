@@ -236,13 +236,23 @@ const metricAlias = (
 				value: { metric: "count", errorsOnly: true },
 				decision: `metric: "${input.metric}" read as metric="count" over error spans only (status Error)`,
 			}
-		: { value: { metric: input.metric, errorsOnly: false } }
+		: {
+				value: {
+					...(input.metric === undefined ? undefined : { metric: input.metric }),
+					errorsOnly: false,
+				},
+			}
 
 const groupByAlias = (
 	input: TokenAliasInput,
 	valid: TokenSet,
 ): Alias<{ group_by?: string; attribute_key?: string }> => {
-	const unchanged = { value: { group_by: input.group_by, attribute_key: input.attribute_key } }
+	const unchanged = {
+		value: {
+			...(input.group_by === undefined ? undefined : { group_by: input.group_by }),
+			...(input.attribute_key === undefined ? undefined : { attribute_key: input.attribute_key }),
+		},
+	}
 	const token = input.group_by
 	// A stray attribute_value stays an error ("requires attribute_key") rather than becoming a filter.
 	if (

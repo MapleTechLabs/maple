@@ -50,18 +50,18 @@ const headerActions = (h: HtmlBuilder<Message>, model: Model): Html => {
 		onReset: Message.ClickedResetTimeRange(),
 		onReload: Message.ClickedReload(),
 		isReloading: model.isReloading,
-		reloadControls: isCustomRange
-			? undefined
-			: liveControls(h, {
-					refreshInterval: resolveRefreshIntervalSeconds(model.search.refresh, undefined),
-					isInspecting: LogsExplorer.isInspectingOf(model.explorer),
-					isScrolledAway: model.explorer.isScrolledAway,
-					isReloading: model.isReloading,
-					onReload: Message.ClickedReload(),
-					onJumpToLatest: Message.ClickedJumpToLatest(),
-					menu: model.refreshMenu,
-					toMenuMessage: (message) => Message.GotRefreshMenuMessage({ message }),
-				}),
+		...(!isCustomRange && {
+			reloadControls: liveControls(h, {
+				refreshInterval: resolveRefreshIntervalSeconds(model.search.refresh, undefined),
+				isInspecting: LogsExplorer.isInspectingOf(model.explorer),
+				isScrolledAway: model.explorer.isScrolledAway,
+				isReloading: model.isReloading,
+				onReload: Message.ClickedReload(),
+				onJumpToLatest: Message.ClickedJumpToLatest(),
+				menu: model.refreshMenu,
+				toMenuMessage: (message) => Message.GotRefreshMenuMessage({ message }),
+			}),
+		}),
 		trigger: (label) =>
 			h.submodel({
 				slotId: "time-range-picker",

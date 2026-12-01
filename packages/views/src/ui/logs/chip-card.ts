@@ -159,7 +159,7 @@ const cardView = (h: HtmlBuilder<Message>, index: number, chip: LogChip, canFilt
 											h.button(
 												[
 													h.Type("button"),
-													h.AriaLabel("Copy value"),
+													h.AriaLabel("Copy key"),
 													h.Class(
 														"-mx-0.5 cursor-pointer rounded-sm px-0.5 text-left hover:bg-surface-sunken active:bg-surface-sunken",
 													),
@@ -187,7 +187,7 @@ const cardView = (h: HtmlBuilder<Message>, index: number, chip: LogChip, canFilt
 													h.span([h.Class("select-text")], [chip.value]),
 													valueCopyButton(
 														h,
-														chip.key,
+														`${chip.key} value`,
 														Message.ClickedCardCopy({ part: "value" }),
 													),
 												],

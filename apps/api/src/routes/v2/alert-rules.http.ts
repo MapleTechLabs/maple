@@ -333,7 +333,7 @@ const mergeThresholds = (
 		return Effect.fail(
 			V2ParameterInvalid.make(
 				`This rule has severity tiers; update \`thresholds\` instead of \`${legacyKeys[0]}\`.`,
-				{ param: legacyKeys[0] },
+				legacyKeys[0] === undefined ? {} : { param: legacyKeys[0] },
 			),
 		)
 	}

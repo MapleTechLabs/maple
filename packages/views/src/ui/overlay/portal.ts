@@ -1,15 +1,19 @@
 import { Array, Effect, Option, type Scope } from "effect"
+import { trackOpen } from "./top-layer"
 
 /**
  * DOM side of Base UI's floating layer, used by overlay Mounts: the portal to `<body>`, marking
  * what lies outside a popup, the scroll lock, and moving focus in and back out.
  */
 
-/** `FloatingPortal`: the element lives at the end of `<body>` while mounted. */
+/** `FloatingPortal`: the element lives at the end of `<body>` while mounted, the newest open overlay. */
 export const portalToBody = (element: Element): Effect.Effect<void, never, Scope.Scope> =>
-	Effect.acquireRelease(
-		Effect.sync(() => document.body.appendChild(element)),
-		() => Effect.sync(() => element.remove()),
+	Effect.andThen(
+		trackOpen(element),
+		Effect.acquireRelease(
+			Effect.sync(() => document.body.appendChild(element)),
+			() => Effect.sync(() => element.remove()),
+		),
 	)
 
 const INERT_MARKER = "data-base-ui-inert"

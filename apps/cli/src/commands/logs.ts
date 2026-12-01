@@ -43,17 +43,20 @@ export const logs = Command.make("logs", {
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
 			const filters = {
-				service: Option.getOrUndefined(a.service),
-				severity: Option.getOrUndefined(a.severity),
-				search: Option.getOrUndefined(a.search),
+				...Option.match(a.service, { onNone: () => undefined, onSome: (service) => ({ service }) }),
+				...Option.match(a.severity, {
+					onNone: () => undefined,
+					onSome: (severity) => ({ severity }),
+				}),
+				...Option.match(a.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
 			}
 			const traceId = Option.getOrUndefined(a.traceId)
 			const environment = Option.getOrUndefined(a.environment)
 			const result = yield* Ops.searchLogs({
 				range,
 				...filters,
-				environment,
-				traceId,
+				...(environment === undefined ? undefined : { environment }),
+				...(traceId === undefined ? undefined : { traceId }),
 				limit: a.limit,
 				offset: a.offset,
 				includeAttributes: a.attributes,

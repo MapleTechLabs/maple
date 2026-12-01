@@ -26,7 +26,7 @@ import { Array as Arr } from "effect"
 // `backdropBar` behind a row, and a stepped `levelMeter`.
 
 /** Width for a fraction: clamped to 0..1, and a non-zero value is never thinner than `minVisible`%. */
-const widthPercent = (fraction: number, minVisible: number): number =>
+export const widthPercent = (fraction: number, minVisible: number): number =>
 	!Number.isFinite(fraction) || fraction <= 0 ? 0 : Math.max(Math.min(fraction, 1) * 100, minVisible)
 
 export interface MeterOptions {
@@ -92,7 +92,11 @@ export interface BarSegment {
 	readonly title?: string | undefined
 }
 
-const segmentStyle = (segment: BarSegment, sum: number, minVisible: number): Record<string, string> => {
+export const segmentStyle = (
+	segment: BarSegment,
+	sum: number,
+	minVisible: number,
+): Record<string, string> => {
 	const width = `${Math.max((segment.value / sum) * 100, minVisible)}%`
 	if (segment.color === undefined) return { width }
 	return { width, "background-color": segment.color }
@@ -163,7 +167,7 @@ export const barFillClass = (className?: string): string =>
 export type LevelRamp = "low-is-good" | "high-is-good"
 
 /** Lit pips by where the level sits: the bottom two fifths, the middle fifth or the top two. */
-const rampFill = (value: number, max: number, ramp: LevelRamp): string => {
+export const rampFill = (value: number, max: number, ramp: LevelRamp): string => {
 	const fraction = max > 0 ? value / max : 0
 	if (fraction > 0.4 && fraction <= 0.6) return levelMeterPipMidStyles
 	const isLow = fraction <= 0.4

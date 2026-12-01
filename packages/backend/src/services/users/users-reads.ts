@@ -423,8 +423,12 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 			const scoped = { ...filter, searchUserIds: ids }
 			const page = (scope: CH.UsersScope) =>
 				listPage(tenant, params, scope, scoped, limit, (bound) => listRows(scope, scoped, bound))
-			const channels = { ...scope, requestChannels: scope.activityRollup }
-			return page({ ...channels, activityIdentity: scope.activityRollup }).pipe(
+			const rollup = scope.activityRollup
+			const channels = { ...scope, ...(rollup === undefined ? undefined : { requestChannels: rollup }) }
+			return page({
+				...channels,
+				...(rollup === undefined ? undefined : { activityIdentity: rollup }),
+			}).pipe(
 				// A rollup without migration 0065's identity: the users, named from replays and MCP only.
 				Effect.catchIf(isMissingUserActivityIdentity, () => page(channels)),
 				// A rollup without migration 0058's channel counts: the users, without channels.

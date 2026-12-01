@@ -3,6 +3,7 @@
  *
  * Auth: GITHUB_REPOSITORY + GITHUB_TOKEN/GH_TOKEN.
  */
+import { allRecords, arrayField, isMalformedArrayField, numberField, stringField } from "./json-shape"
 
 /** `live`: open with a preview label. `retired`: closed, or open without one. */
 export type PreviewState = "live" | "retired" | "unknown"
@@ -51,10 +52,16 @@ export const hasActivePreviewRun = async (prNumber: string): Promise<boolean | "
 				console.log(`⚠ Could not list ${status} preview runs (HTTP ${response.status})`)
 				return "unknown"
 			}
-			const { workflow_runs: runs = [] } = (await response.json()) as {
-				workflow_runs?: ReadonlyArray<{ pull_requests?: ReadonlyArray<{ number?: number }> }>
-			}
-			if (runs.some((run) => run.pull_requests?.some((pull) => String(pull.number) === prNumber))) {
+			const body: unknown = await response.json()
+			// GitHub always lists `workflow_runs`; an answer without a readable list must not clear the guard.
+			const runs = arrayField(body, "workflow_runs")
+			if (runs === undefined || !allRecords(runs)) return "unknown"
+			const unreadablePulls = (run: unknown) =>
+				isMalformedArrayField(run, "pull_requests") ||
+				!allRecords(arrayField(run, "pull_requests") ?? [])
+			if (runs.some(unreadablePulls)) return "unknown"
+			const forThisPull = (pull: unknown) => String(numberField(pull, "number")) === prNumber
+			if (runs.some((run) => arrayField(run, "pull_requests")?.some(forThisPull))) {
 				return true
 			}
 		}
@@ -87,9 +94,16 @@ export const fetchPreviewState = async (prNumber: string): Promise<PreviewState>
 			console.log(`⚠ Could not look up PR #${prNumber} state (HTTP ${response.status})`)
 			return "unknown"
 		}
-		return previewStateOf(
-			(await response.json()) as { state?: string; labels?: ReadonlyArray<{ name?: string }> },
-		)
+		const pull: unknown = await response.json()
+		// Unreadable labels could make an open PR look retired, and "retired" lets a preview be deleted.
+		if (isMalformedArrayField(pull, "labels") || !allRecords(arrayField(pull, "labels") ?? []))
+			return "unknown"
+		const state = stringField(pull, "state")
+		const labels = (arrayField(pull, "labels") ?? []).map((label) => {
+			const name = stringField(label, "name")
+			return name === undefined ? {} : { name }
+		})
+		return previewStateOf(state === undefined ? { labels } : { state, labels })
 	} catch (error) {
 		console.log(
 			`⚠ Could not look up PR #${prNumber} state (${error instanceof Error ? error.message : String(error)})`,

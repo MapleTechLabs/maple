@@ -4,6 +4,7 @@ import { DASHBOARD_TEMPLATES, buildTemplatePreview, listTemplateMetadata } from 
 import { serviceWhereClause } from "./helpers"
 import type { WidgetDef } from "./types"
 import { Array as Arr, Option } from "effect"
+import { at } from "../testing/indexed"
 
 const PREVIEW_KINDS = new Set<string>(DashboardTemplatePreviewKind.literals)
 
@@ -40,7 +41,7 @@ function expectGaplessRows(templateId: string, widgets: ReadonlyArray<WidgetDef>
 			return edge + w.layout.w
 		})
 
-		expectedY += row[0].layout.h
+		expectedY += at(row, 0).layout.h
 	}
 }
 

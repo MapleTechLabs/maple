@@ -92,7 +92,13 @@ const metricStrip = (
 				eyebrow: metric.label,
 				value: isAvailable && value !== null ? metric.format(value) : EMPTY_VALUE,
 				spark: isAvailable ? Arr.map(metric.series(source), (point) => point.value) : undefined,
-				delta: change === null ? undefined : delta(h, { ratio: change, invert: metric.invertDelta }),
+				delta:
+					change === null
+						? undefined
+						: delta(h, {
+								ratio: change,
+								...(metric.invertDelta !== undefined && { invert: metric.invertDelta }),
+							}),
 				subline: isAvailable ? metric.subline(source) : "No visitor ids",
 				isSelected: metric.key === selected,
 				isDisabled: !isAvailable,
@@ -315,10 +321,10 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 					filterKey: "pagePath",
 					noun: "page",
 					nounPlural: "pages",
-					renderIcon: isMultiSite
-						? (h: H, row: { readonly secondary?: string }) =>
-								favicon(h, model, row.secondary ?? "")
-						: undefined,
+					...(isMultiSite && {
+						renderIcon: (h: H, row: { readonly secondary?: string }) =>
+							favicon(h, model, row.secondary ?? ""),
+					}),
 					emptyMessage: (h: H) => [
 						"No page views in this window",
 						hstack(h, { align: "stretch", justify: "center", as: "span", className: "mt-2" }, [

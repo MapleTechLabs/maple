@@ -56,13 +56,13 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
  * to both reads so a trace resolves to the same session in each.
  */
 const countedFilters = (payload: {
-	readonly vendorIds?: ReadonlyArray<string>
-	readonly serviceNames?: ReadonlyArray<string>
-	readonly deploymentEnvs?: ReadonlyArray<string>
-	readonly models?: ReadonlyArray<string>
-	readonly agentNames?: ReadonlyArray<string>
-	readonly toolNames?: ReadonlyArray<string>
-	readonly search?: string
+	readonly vendorIds?: ReadonlyArray<string> | undefined
+	readonly serviceNames?: ReadonlyArray<string> | undefined
+	readonly deploymentEnvs?: ReadonlyArray<string> | undefined
+	readonly models?: ReadonlyArray<string> | undefined
+	readonly agentNames?: ReadonlyArray<string> | undefined
+	readonly toolNames?: ReadonlyArray<string> | undefined
+	readonly search?: string | undefined
 }) => ({
 	vendorIds: payload.vendorIds,
 	serviceNames: payload.serviceNames,
@@ -861,12 +861,12 @@ export const readAiToolErrorSamples = Effect.fn("AiSessionReads.toolErrorSamples
  * so which one is drawn is a choice the client makes without a round trip.
  */
 const toolsSelection = (payload: {
-	readonly tool?: string
-	readonly model?: string
-	readonly service?: string
-	readonly env?: string
-	readonly search?: string
-	readonly failingOnly?: boolean
+	readonly tool?: string | undefined
+	readonly model?: string | undefined
+	readonly service?: string | undefined
+	readonly env?: string | undefined
+	readonly search?: string | undefined
+	readonly failingOnly?: boolean | undefined
 }) => ({
 	tool: payload.tool,
 	model: payload.model,

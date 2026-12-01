@@ -59,8 +59,8 @@ for (const kitRoot of KIT_ROOTS) {
 	lines.push("", `## ${kitRoot}`, "")
 	for (const file of walk(join(root, kitRoot))) {
 		const source = readFileSync(file, "utf8")
-		const exports = [...source.matchAll(/^export (?:const|function) ([a-z][A-Za-z0-9]*)/gm)].map(
-			(m) => m[1],
+		const exports = [...source.matchAll(/^export (?:const|function) ([a-z][A-Za-z0-9]*)/gm)].flatMap(
+			([, name]) => (name === undefined ? [] : [name]),
 		)
 		const stateful = exports.includes("update")
 		const names = exports.filter((name) => !PLUMBING.has(name))

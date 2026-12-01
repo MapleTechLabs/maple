@@ -42,6 +42,9 @@ const ecosystemOf = (command) =>
  * The per-manager variants of a shell block, or undefined when the block does
  * anything besides installing packages (exports, chained commands, a mix of
  * npm and pip), so it renders unchanged.
+ *
+ * @param {string} source
+ * @returns {{ storageKey: string, variants: Array<{ id: string, value: string }> } | undefined}
  */
 export function installVariants(source) {
 	// Logical commands: a trailing `\` continues onto the next line.

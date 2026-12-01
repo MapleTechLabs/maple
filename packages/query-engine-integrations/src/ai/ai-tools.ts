@@ -77,7 +77,7 @@ import {
 	type CHUnionQuery,
 } from "@maple-dev/effect-orm/clickhouse"
 import { AI_TOOLS_BREAKDOWN_MAX, AI_TOOLS_OTHER_SERIES_KEY, type AiToolsPeriod } from "@maple/domain/http"
-import { Array as Arr, type DateTime, Option, Schema, Record as Rec, String as Str } from "effect"
+import { Array as Arr, type DateTime, Option, Schema, Record as Rec, String as Str, Struct } from "effect"
 import { QueryBuilderDefect } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { exactDateTime64, inTraces, orgIdParam, paramTraceWindow } from "@maple/query-engine/ch/tables"
@@ -99,24 +99,25 @@ import {
  * and `env` are the ambient scope the rest of the product filters by. All four
  * are exact matches, not prefixes — they come from the sessions page's own
  * facets, so a value that is not a facet value selects nothing by design.
+ * Callers forward request fields, so an undefined filter is no filter.
  */
 export interface AiToolsFilterOpts {
 	/** `gen_ai.tool.name`, as the index stores it. */
-	readonly tool?: string
+	readonly tool?: string | undefined
 	/** The RESOLVED model — the parent's, else the trace's. See the file header. */
-	readonly model?: string
-	readonly service?: string
+	readonly model?: string | undefined
+	readonly service?: string | undefined
 	/** `deployment.environment(.name)`, both spellings coalesced by the MV. */
-	readonly env?: string
+	readonly env?: string | undefined
 	/**
 	 * Tool-name substring, case-insensitive — the toolbar's text box, and the
 	 * one filter here that is NOT an exact facet value. It narrows the whole
 	 * population, so the tiles, the chart and both panels agree about which
 	 * calls they are describing.
 	 */
-	readonly search?: string
+	readonly search?: string | undefined
 	/** Keep only calls whose span failed (`IsError = 1`). */
-	readonly failingOnly?: boolean
+	readonly failingOnly?: boolean | undefined
 	/**
 	 * What the chart's series split by, where the caller has an opinion. Absent
 	 * means {@link aiToolsSeriesKind} derives it from the selection, which is what
@@ -124,7 +125,7 @@ export interface AiToolsFilterOpts {
 	 * already one tool's page, and a split it then re-merges client-side would
 	 * double-count sessions and average quantiles.
 	 */
-	readonly split?: AiToolsSeriesKind
+	readonly split?: AiToolsSeriesKind | undefined
 }
 
 /** A search needle is a literal, so its `%`/`_` must not act as LIKE wildcards. */
@@ -587,7 +588,7 @@ export type AiToolsBreakdownsOutput = typeof aiToolsBreakdownsRowSchema.Type
  * empty-window guard: a key is in the result because a row produced it.
  */
 export function aiToolsBreakdownsQuery(opts: AiToolsFilterOpts = {}) {
-	return fromQuery(toolCalls({ ...opts, tool: undefined }, "current"), "tool_breakdown")
+	return fromQuery(toolCalls(Struct.omit(opts, ["tool"]), "current"), "tool_breakdown")
 		.select(($) => ({
 			key: $.toolName,
 			...measures($),
@@ -646,14 +647,14 @@ export const AI_TOOL_ERROR_BREAKDOWN_LIMIT = 100
 
 export interface AiToolErrorsOpts extends AiToolsFilterOpts {
 	/** The group a detail read is for: `ErrorFingerprint` as a decimal string. */
-	readonly fingerprint?: string
+	readonly fingerprint?: string | undefined
 	/** One session's samples — the modal's sessions list, as a filter on its samples. */
-	readonly session?: string
+	readonly session?: string | undefined
 	/** One raw message's samples. `''` is a real message — a failure that said nothing. */
-	readonly variant?: string
+	readonly variant?: string | undefined
 	/** Samples strictly older than this position, in the order the pages are read. */
-	readonly before?: { readonly timestamp: string; readonly spanId: string }
-	readonly limit?: number
+	readonly before?: { readonly timestamp: string; readonly spanId: string } | undefined
+	readonly limit?: number | undefined
 }
 
 /** A read narrowed to one group, where the opts name one. */
@@ -713,19 +714,18 @@ export type AiToolErrorsOutput = typeof aiToolErrorsRowSchema.Type
 export function aiToolErrorsQuery(opts: AiToolErrorsOpts = {}) {
 	// Column names differ from the aliases below (`callErrorType`, `failureMessage`):
 	// an aggregate aliased to its own input's name would read itself.
-	const numbered = fromQuery(
-		toolCalls({ ...opts, failingOnly: undefined }, "current"),
-		"tool_calls",
-	).select(($) => ({
-		ts: $.ts,
-		bucket: isoBucket($.ts),
-		sessionKey: $.sessionKey,
-		isError: $.isError,
-		callErrorType: $.errorType,
-		failureMessage: $.failureMessage,
-		fingerprint: $.fingerprint,
-		newerCalls: CH.rawExpr("row_number() OVER (ORDER BY ts DESC, spanId DESC) - 1", T.uint64),
-	}))
+	const numbered = fromQuery(toolCalls(Struct.omit(opts, ["failingOnly"]), "current"), "tool_calls").select(
+		($) => ({
+			ts: $.ts,
+			bucket: isoBucket($.ts),
+			sessionKey: $.sessionKey,
+			isError: $.isError,
+			callErrorType: $.errorType,
+			failureMessage: $.failureMessage,
+			fingerprint: $.fingerprint,
+			newerCalls: CH.rawExpr("row_number() OVER (ORDER BY ts DESC, spanId DESC) - 1", T.uint64),
+		}),
+	)
 	return (
 		fromQuery(numbered, "numbered_tool_calls")
 			.select(($) => ({

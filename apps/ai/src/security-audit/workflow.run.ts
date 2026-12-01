@@ -752,10 +752,11 @@ const agentsOn = (
 			orgId: payload.orgId,
 			sessionId: `audit-${payload.runId}`,
 		}
+		const discoveryFallback = resolveSecurityAuditDiscoveryFallback(settings, payload.models, tags)
 		const models = {
 			discovery: resolveSecurityAuditModel(settings, "discovery", tags, payload.models.discovery),
 			validation: resolveSecurityAuditModel(settings, "validation", tags, payload.models.validation),
-			discoveryFallback: resolveSecurityAuditDiscoveryFallback(settings, payload.models, tags),
+			...(discoveryFallback === undefined ? undefined : { discoveryFallback }),
 		}
 		return yield* makeAuditAgents(models, source, execution).pipe(
 			// The Workflow run is the entry point that owns these clients.

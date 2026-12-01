@@ -167,6 +167,9 @@ export class TinybirdOrgTokenService extends Context.Service<
 				"maple.tinybird.jwt.read_bounded_scopes",
 				Arr.filter(datasourceNames, (name) => readBounds.value.has(name)).length,
 			)
+			// The ceiling is for SQL a customer wrote; Maple's own reads are not capped by it.
+			const rpsLimit =
+				use === "raw-sql" ? Option.getOrUndefined(env.TINYBIRD_RAW_SQL_JWT_RPS_LIMIT) : undefined
 			const token = yield* Effect.try({
 				try: () =>
 					mintOrgReadJwt({
@@ -179,13 +182,7 @@ export class TinybirdOrgTokenService extends Context.Service<
 						nowSeconds: Math.floor(nowMs / 1000),
 						ttlSeconds: JWT_TTL_SECONDS,
 						use,
-						// The ceiling is for SQL a customer wrote; Maple's own reads are not capped by it.
-						...(use === "raw-sql"
-							? Option.match(env.TINYBIRD_RAW_SQL_JWT_RPS_LIMIT, {
-									onNone: () => undefined,
-									onSome: (rpsLimit) => ({ rpsLimit }),
-								})
-							: undefined),
+						...(rpsLimit === undefined ? undefined : { rpsLimit }),
 					}),
 				catch: (cause) =>
 					new TinybirdOrgTokenMintError({

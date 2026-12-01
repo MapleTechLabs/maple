@@ -118,7 +118,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 
 /** A popup opened from inside the dialog (a select, a menu): its portal is outside the popup but
  * pressing in it is not a press outside the dialog (Base UI's floating tree). */
-const nestedPopups = (portal: Element) =>
+export const nestedPopups = (portal: Element) =>
 	`[data-base-ui-portal]:not([data-slot^="toast"])${portal.id === "" ? "" : `:not(#${CSS.escape(portal.id)})`}`
 
 /**

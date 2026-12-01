@@ -339,10 +339,9 @@ const pageColumns = (
 					label: "Conversions",
 					width: "w-28",
 					from: "full" as const,
-					tooltip:
-						eventName === undefined
-							? undefined
-							: `Sessions that started on this page and fired ${eventName}`,
+					...(eventName !== undefined && {
+						tooltip: `Sessions that started on this page and fired ${eventName}`,
+					}),
 					text: (row: SearchConsoleLandingPage) =>
 						row.conversions === null ? EMPTY_VALUE : formatNumber(row.conversions),
 					isQuiet: (row: SearchConsoleLandingPage) =>
@@ -409,7 +408,7 @@ const searchTable = <Row extends SearchMetrics>(
 	)
 	const hiddenBelow = (column: Column<Row>) =>
 		isDialog || column.from === undefined ? undefined : FROM[column.from]
-	const nameColumn = columnClass({ min: "0", className: isDialog ? "max-sm:min-w-48" : undefined })
+	const nameColumn = columnClass({ min: "0", ...(isDialog && { className: "max-sm:min-w-48" }) })
 	const sortHead = (key: SearchConsoleSortKey | "name") => ({
 		isActive: sortKey === key,
 		dir: sort.dir,

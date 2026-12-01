@@ -20,11 +20,12 @@ export const METRIC_TYPE_COLORS = new Map<string, string>([
 /** The type's short label ("Exp Hist"), or the raw type when it is unknown. */
 export const metricTypeLabel = (type: string): string => METRIC_TYPE_CONFIG.get(type)?.label ?? type
 
+/** The type's badge label and tint; an unknown type is muted and keeps its raw name. */
+export const metricTypeBadgeConfig = (type: string): Readonly<{ label: string; className: string }> =>
+	METRIC_TYPE_CONFIG.get(type) ?? { label: type, className: "bg-muted text-muted-foreground" }
+
 /** The type as a tinted badge. */
 export const metricTypeBadge = <M>(h: HtmlBuilder<M>, type: string): Html => {
-	const config = METRIC_TYPE_CONFIG.get(type) ?? {
-		label: type,
-		className: "bg-muted text-muted-foreground",
-	}
+	const config = metricTypeBadgeConfig(type)
 	return badge(h, { variant: "secondary", className: config.className }, [config.label])
 }

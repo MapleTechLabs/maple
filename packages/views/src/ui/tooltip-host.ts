@@ -78,7 +78,8 @@ const Row = Schema.Struct({
 })
 const RowsJson = Schema.fromJsonString(Schema.Array(Row))
 const decodeRows = Schema.decodeUnknownOption(RowsJson)
-const encodeRows = Schema.encodeSync(RowsJson)
+/** The rows as `data-tooltip-rows` carries them. */
+export const encodeTooltipRows = Schema.encodeSync(RowsJson)
 
 /** `<TooltipTrigger>` + `<TooltipPopup>{content}</TooltipPopup>`. */
 export const tooltipTrigger = <Message>(
@@ -95,7 +96,7 @@ export const tooltipTrigger = <Message>(
 	...(options.tone === undefined ? [] : [h.DataAttribute("tooltip-tone", options.tone)]),
 	...(options.rows === undefined || options.rows.length === 0
 		? []
-		: [h.DataAttribute("tooltip-rows", encodeRows(options.rows))]),
+		: [h.DataAttribute("tooltip-rows", encodeTooltipRows(options.rows))]),
 	...(options.footer === undefined ? [] : [h.DataAttribute("tooltip-footer", options.footer)]),
 	...(options.isGrouped === true ? [h.DataAttribute("tooltip-group", "")] : []),
 ]

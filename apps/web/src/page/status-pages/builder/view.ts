@@ -385,6 +385,7 @@ const draftDocument = (model: Model): string => {
 		},
 		components: Arr.map(orderedRows(model), (row, index) => {
 			const monitorId = Option.getOrNull(decodeMonitorId(row.form.monitorId))
+			const days = daysOf(model.previewHistory, monitorId)
 			return {
 				id: draftComponentId(index),
 				name: Str.trim(row.form.name) === "" ? "Untitled component" : Str.trim(row.form.name),
@@ -394,7 +395,7 @@ const draftDocument = (model: Model): string => {
 				manualStatus: Option.getOrNull(decodeStatus(row.form.manualStatus)),
 				showUptime: row.form.showUptime,
 				monitored: monitorId !== null,
-				days: daysOf(model.previewHistory, monitorId),
+				...(days !== undefined && { days }),
 			}
 		}),
 		incidents: [],

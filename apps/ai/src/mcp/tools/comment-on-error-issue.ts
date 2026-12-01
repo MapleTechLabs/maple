@@ -43,7 +43,7 @@ export function registerCommentOnErrorIssueTool(server: McpToolRegistrar) {
 			const event = yield* workflow
 				.commentOnIssue(tenant.orgId, actorId, params.issue_id, params.body, {
 					kind,
-					visibility: params.visibility,
+					...(params.visibility === undefined ? undefined : { visibility: params.visibility }),
 				})
 				.pipe(
 					Effect.catchTags({

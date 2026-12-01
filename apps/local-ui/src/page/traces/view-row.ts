@@ -67,7 +67,9 @@ export const traceRow = (
 			[row.spanCount === null ? EMPTY_VALUE : formatNumber(row.spanCount)],
 			"text-right tabular-nums text-muted-foreground",
 		),
-		tableCell(h, [traceStatusBadge(h, { hasError: row.hasError, httpStatusCode })]),
+		tableCell(h, [
+			traceStatusBadge(h, { hasError: row.hasError, httpStatusCode: httpStatusCode ?? null }),
+		]),
 		tableCell(
 			h,
 			[formatRelativeFrom(DateTime.toEpochMillis(row.startTime), nowMs)],

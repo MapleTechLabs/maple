@@ -106,7 +106,7 @@ const tileChart = (
 				gradientPrefix: tile.gradientPrefix,
 				showTooltip: true,
 			}),
-			legend: tile.kind === "Latency" ? fixedMetricLegend(h, latencySeries(context.theme)) : undefined,
+			...(tile.kind === "Latency" && { legend: fixedMetricLegend(h, latencySeries(context.theme)) }),
 		},
 		toParentMessage: (message: Chart.Message) => Message.GotChartMessage({ chartId: tile.id, message }),
 	})

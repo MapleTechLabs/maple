@@ -8,32 +8,33 @@ import {
 
 export { type AttributeFilterEntry, formatAttributeClause } from "@maple/views/lib/where-clause-filters"
 
+/** The traces URL search: a key set to undefined clears that param. */
 export interface TracesSearchLike {
-	services?: string[]
-	spanNames?: string[]
-	hasError?: boolean
-	minDurationMs?: number
-	maxDurationMs?: number
-	httpMethods?: string[]
-	httpStatusCodes?: string[]
-	deploymentEnvs?: string[]
-	namespaces?: string[]
-	startTime?: string
-	endTime?: string
-	rootOnly?: boolean
-	whereClause?: string
-	attributeFilters?: readonly AttributeFilterEntry[]
-	resourceAttributeFilters?: readonly AttributeFilterEntry[]
-	serviceMatchMode?: FilterMatchMode
-	spanNameMatchMode?: FilterMatchMode
-	deploymentEnvMatchMode?: FilterMatchMode
-	namespaceMatchMode?: FilterMatchMode
-	excludedServices?: string[]
-	excludedSpanNames?: string[]
-	excludedDeploymentEnvs?: string[]
-	excludedNamespaces?: string[]
-	excludedHttpMethods?: string[]
-	excludedHttpStatusCodes?: string[]
+	services?: string[] | undefined
+	spanNames?: string[] | undefined
+	hasError?: boolean | undefined
+	minDurationMs?: number | undefined
+	maxDurationMs?: number | undefined
+	httpMethods?: string[] | undefined
+	httpStatusCodes?: string[] | undefined
+	deploymentEnvs?: string[] | undefined
+	namespaces?: string[] | undefined
+	startTime?: string | undefined
+	endTime?: string | undefined
+	rootOnly?: boolean | undefined
+	whereClause?: string | undefined
+	attributeFilters?: readonly AttributeFilterEntry[] | undefined
+	resourceAttributeFilters?: readonly AttributeFilterEntry[] | undefined
+	serviceMatchMode?: FilterMatchMode | undefined
+	spanNameMatchMode?: FilterMatchMode | undefined
+	deploymentEnvMatchMode?: FilterMatchMode | undefined
+	namespaceMatchMode?: FilterMatchMode | undefined
+	excludedServices?: string[] | undefined
+	excludedSpanNames?: string[] | undefined
+	excludedDeploymentEnvs?: string[] | undefined
+	excludedNamespaces?: string[] | undefined
+	excludedHttpMethods?: string[] | undefined
+	excludedHttpStatusCodes?: string[] | undefined
 }
 
 type FilterMatchMode = "contains"
@@ -45,8 +46,9 @@ export interface ParsedWhereClauseFilters extends AttributeMaps {
 	namespace?: string
 	httpMethod?: string
 	httpStatusCode?: string
-	hasError?: true
-	rootOnly?: false
+	/** A later clause can reset an earlier one's value to undefined. */
+	hasError?: true | undefined
+	rootOnly?: false | undefined
 	minDurationMs?: number
 	maxDurationMs?: number
 	matchModes?: Partial<Record<string, FilterMatchMode>>

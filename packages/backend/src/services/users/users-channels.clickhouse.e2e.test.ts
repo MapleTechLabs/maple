@@ -4,6 +4,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { OrgId } from "@maple/domain/http"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import {
@@ -15,7 +16,7 @@ import {
 import { channelsOf } from "./users-reads"
 
 const database = uniqueDatabase("maple_users_channels_e2e")
-const ORG_ID = "org_users_channels"
+const ORG_ID = Schema.decodeSync(OrgId)("org_users_channels")
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000

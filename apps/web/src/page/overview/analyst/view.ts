@@ -74,8 +74,8 @@ const statusLine = (h: H, verdict: Verdict): Html =>
 
 type SectionOptions = Readonly<{
 	title: string
-	/** The header's right side: the count that sums the section up. */
-	summary?: string
+	/** The header's right side: the count that sums the section up, undefined until it is ready. */
+	summary?: string | undefined
 	footer: Readonly<{ label: string; href: string }>
 }>
 
