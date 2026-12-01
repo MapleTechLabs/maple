@@ -13,6 +13,7 @@ import { Message as SetupMessage } from "../../../page/overview/setup-checklist"
 import { initWith, update } from "../../../page/overview/update"
 import { view } from "../../../page/overview/view"
 import { view as analystView } from "../../../page/overview/analyst/view"
+import type { Message as AnalystMessage } from "../../../page/overview/analyst/message"
 import { metricsGrid } from "../../../page/overview/view-metrics"
 import { environmentFilter } from "../../../page/overview/derive"
 import { ANALYST_CONTEXT, analystHomeModel, STATES } from "../../../lab/analyst-home-fixture"
@@ -430,7 +431,9 @@ describe("overview page parity", () => {
 
 	it.each(STATES)("draws the analyst page %s", async (state) => {
 		await expect(
-			await foldkitHtml((h) => analystView(analystHomeModel(state), { context: ANALYST_CONTEXT }, h)),
+			await foldkitHtml<AnalystMessage>((h) =>
+				analystView(analystHomeModel(state), { context: ANALYST_CONTEXT }, h),
+			),
 		).toMatchFileSnapshot(`__parity__/analyst-${state}.html`)
 	})
 })
