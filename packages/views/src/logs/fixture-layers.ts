@@ -28,6 +28,8 @@ import {
 	RefreshLogs,
 	SearchLogs,
 } from "./queries"
+import { RetryLogFacets } from "./explorer/LogsRail"
+import { RetryLogPatterns } from "./explorer/LogsStreamArea"
 
 /** One read's fixture: a value, still loading, or a failure. */
 export type FixtureAnswer<A> = A | "never" | Readonly<{ fail: LoadFailure }>
@@ -75,4 +77,6 @@ export const logFixtureLayer = (answers: LogFixtureAnswers = {}) =>
 			answers.panels === "never" ? Effect.never : Effect.succeed(FIXTURE_TRACE_SPANS),
 		),
 		RefreshLogs.toLayer(() => Effect.void),
+		RetryLogFacets.toLayer(() => Effect.void),
+		RetryLogPatterns.toLayer(() => Effect.void),
 	)

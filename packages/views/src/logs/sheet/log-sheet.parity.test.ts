@@ -4,7 +4,8 @@
 // for each tab of the open sheet and for the log's own page, panels answered by the fixtures.
 import { Effect, Layer, Array as Arr, Result } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
+import { awaitHighlighter } from "../../lib/highlight"
 import { View } from "@effect/ui"
 import { AsyncResult } from "effect/reactivity"
 import { Html } from "@effect/ui/html"
@@ -143,6 +144,9 @@ const props = (log: LogRecord, overrides: Partial<LogSheetProps> = {}): LogSheet
 	traceHref,
 	...overrides,
 })
+
+// Highlighted JSON is drawn once the highlighter loaded, in both frameworks.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("log sheet parity", () => {
 	it("draws the open sheet on its Attributes tab like the Foldkit sheet", async () => {

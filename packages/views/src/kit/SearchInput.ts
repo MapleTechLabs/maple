@@ -19,6 +19,8 @@ export type SearchInputOptions<M> = Readonly<{
 	/** `sm` for in-panel filters; `default` matches the page toolbar's controls. */
 	size?: "sm" | "default" | undefined
 	className?: string | undefined
+	/** `data-shortcut-focus` on the input: the page shortcut (`/`) that focuses it. */
+	shortcutFocus?: string | undefined
 	/** Extra trailing addon content before the clear button. */
 	trailing?: ReadonlyArray<View.Content<M>> | undefined
 }>
@@ -30,7 +32,11 @@ export const SearchInput = <M>(h: Html.H<M>, options: SearchInputOptions<M>) => 
 	return InputGroup(h, { className: options.className }).children(
 		InputGroupAddon(h).children(Icon(h, "MagnifierIcon")),
 		InputGroupInput(h, { id: options.id, size: options.size ?? "sm", type: "text" })
-			.attrs({ placeholder: options.placeholder, "aria-label": options.ariaLabel })
+			.attrs({
+				placeholder: options.placeholder,
+				"aria-label": options.ariaLabel,
+				"data-shortcut-focus": options.shortcutFocus,
+			})
 			.value(options.value)
 			.on("input", ({ value }) => options.onInput(value)),
 		(hasValue || trailing.length > 0) &&
