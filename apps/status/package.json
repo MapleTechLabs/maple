@@ -6,7 +6,7 @@
 		"og:fonts": "bun scripts/build-og-fonts.ts",
 		"og:samples": "bun scripts/render-og-samples.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",

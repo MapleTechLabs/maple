@@ -312,13 +312,14 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		}),
 	})
 
-	return {
+	const error = identityOf(traces[0], Option.getOrUndefined(summaryRow))
+	const output: ErrorDetailOutput = {
 		fingerprintHash: input.fingerprintHash,
 		timeRange: sampleRange,
-		summary,
+		...(summary !== undefined && { summary }),
 		anchored: anchoredRange !== undefined,
 		related,
-		error: identityOf(traces[0], Option.getOrUndefined(summaryRow)),
+		...(error !== undefined && { error }),
 		traces: pipe(
 			traces,
 			Arr.map((t, i): ErrorDetailTrace => ({
@@ -345,8 +346,9 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 				),
 			})),
 		),
-		timeseries,
+		...(timeseries !== undefined && { timeseries }),
 	}
+	return output
 })
 
 /** Fingerprints that fired inside the sampled traces too, read over just those traces' span. */

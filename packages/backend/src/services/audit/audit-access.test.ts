@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { MapleInternalApi } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { HttpApi, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
@@ -13,6 +13,7 @@ import { ActorId } from "@maple/primitives"
 import { makeMemoryAuditLog } from "./AuditLogService"
 import { auditAttribution, recordMcpToolAudit, recordRawSqlAudit, withAuditedRead } from "./audit-access"
 import { AuditLogService } from "./AuditLogService"
+import { at } from "../../testing/indexed"
 
 const ORG = Schema.decodeSync(OrgId)("org_audit_access_test")
 const USER = Schema.decodeSync(UserId)("user_audit_access_test")
@@ -30,16 +31,19 @@ const CONNECTOR_ORIGIN: ChatTurnOrigin = {
 }
 
 /** The `{ group, endpoint }` a security middleware receives for one endpoint. */
-const endpointOf = (
-	api: { readonly groups: Record<string, HttpApiGroup.Top> },
+const endpointOf = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+	api: HttpApi.HttpApi<Id, Groups>,
 	group: string,
 	name: string,
 ) => {
-	const found = api.groups[group]
-	if (found === undefined) throw new Error(`no group ${group}`)
-	const endpoint = found.endpoints[name] as HttpApiEndpoint.Top | undefined
-	if (endpoint === undefined) throw new Error(`no endpoint ${group}.${name}`)
-	return { group: found, endpoint }
+	const found: Array<{ readonly group: HttpApiGroup.Top; readonly endpoint: HttpApiEndpoint.Top }> = []
+	HttpApi.reflect(api, {
+		predicate: (candidate) =>
+			candidate.group.identifier === group && candidate.endpoint.identifier === name,
+		onGroup: () => undefined,
+		onEndpoint: (matched) => void found.push({ group: matched.group, endpoint: matched.endpoint }),
+	})
+	return at(found, 0)
 }
 
 const request = (method: string, url: string, body?: string) =>
@@ -73,7 +77,7 @@ describe("withAuditedRead", () => {
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 			expect(entries).toHaveLength(1)
-			const entry = entries[0]
+			const entry = at(entries, 0)
 			expect(entry.action).toBe("telemetry.read")
 			expect(entry.userId).toBe(USER)
 			expect(entry.requestId).toBe("ray-1")
@@ -161,7 +165,7 @@ describe("withAuditedRead", () => {
 			expect(Result.isFailure(outcome)).toBe(true)
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 			expect(entries).toHaveLength(1)
-			expect(entries[0].metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
+			expect(at(entries, 0).metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
 		}),
 	)
 })
@@ -328,6 +332,7 @@ describe("recordMcpToolAudit", () => {
 					orgId: ORG,
 					userId: CONNECTOR_PLACEHOLDER_USER,
 					roles: [],
+					permissions: Policy.grantsOf([]),
 					authMode: "self_hosted",
 				},
 			})
@@ -348,7 +353,13 @@ describe("recordMcpToolAudit", () => {
 					steps: [{ url: "https://api.example.com/login?api_key=k3y-123" }],
 					service: "api",
 				},
-				tenant: { orgId: ORG, userId: USER, roles: [], authMode: "self_hosted" },
+				tenant: {
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
 			})
 
 			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
@@ -370,7 +381,13 @@ describe("recordMcpToolAudit", () => {
 				...toolCall,
 				name: "create_note",
 				input: { body, link: "https://docs.example.com/runbook?step=2" },
-				tenant: { orgId: ORG, userId: USER, roles: [], authMode: "self_hosted" },
+				tenant: {
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
 			})
 
 			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
@@ -397,7 +414,13 @@ describe("recordMcpToolAudit", () => {
 					shallow: nest(5, "https://metrics.example.com/metrics?token=s3cr3t-token"),
 					deep: nest(100_000, "https://metrics.example.com/metrics?token=d33p-token"),
 				},
-				tenant: { orgId: ORG, userId: USER, roles: [], authMode: "self_hosted" },
+				tenant: {
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
 			})
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
@@ -469,13 +492,13 @@ describe("recordRawSqlAudit", () => {
 				["telemetry.sql_executed", "allowed"],
 				["telemetry.sql_executed", "denied"],
 			])
-			expect(entries[1].denialReason).toBe("missing $__orgFilter")
-			expect(entries[0].metadata).toMatchObject({
+			expect(at(entries, 1).denialReason).toBe("missing $__orgFilter")
+			expect(at(entries, 0).metadata).toMatchObject({
 				sql: "SELECT 1",
 				row_count: 3,
 				context: "mcp.run_sql",
 			})
-			expect(entries[0].source).toBe("mcp")
+			expect(at(entries, 0).source).toBe("mcp")
 		}).pipe(
 			Effect.provideService(CurrentAuditActor, { type: "api_key", source: "mcp" }),
 			Effect.provide(AuditLogService.layerMemory),

@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { createHash } from "node:crypto"
 import { McpConnectionId, OrgId, RoleName, UserId } from "@maple/domain/http"
@@ -8,6 +9,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { McpConnectionsService } from "./McpConnectionsService"
 import { McpOAuthService } from "./McpOAuthService"
+import { at } from "../../testing/indexed"
 
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
@@ -65,6 +67,7 @@ const connect = Effect.fnUntraced(function* (clientName: string, user: UserId, o
 		orgId: org,
 		userId: user,
 		roles: [memberRole],
+		permissions: Policy.grantsOf([memberRole]),
 		userEmail: `${user}@acme.dev`,
 	})
 	const tokens = yield* oauth.exchangeAuthorizationCode(
@@ -143,7 +146,7 @@ describe("McpConnectionsService", () => {
 			const oauth = yield* McpOAuthService
 			const apiKeys = yield* ApiKeysService
 			const claude = yield* connect("Claude Code", alice, orgId)
-			const [connection] = yield* connections.list(orgId, admin)
+			const connection = at(yield* connections.list(orgId, admin), 0)
 
 			const revoked = yield* connections.revoke(orgId, connection.id, {
 				userId: alice,
@@ -166,7 +169,7 @@ describe("McpConnectionsService", () => {
 		Effect.gen(function* () {
 			const connections = yield* McpConnectionsService
 			yield* connect("Claude Code", alice, orgId)
-			const [connection] = yield* connections.list(orgId, admin)
+			const connection = at(yield* connections.list(orgId, admin), 0)
 
 			const asBob = yield* Effect.flip(
 				connections.revoke(orgId, connection.id, { userId: bob, seesAll: false }),

@@ -34,7 +34,7 @@ const template = (id: string, name: string) =>
 
 const TEMPLATES = [template("service-health", "Service Health"), template("blank", "Blank dashboard")]
 
-const loaded = (search: { template?: string } = {}): Return => {
+const loaded = (search: { template?: string | undefined } = {}): Return => {
 	const entered = init({ search }, context).model
 	return pageUpdate(
 		entered,

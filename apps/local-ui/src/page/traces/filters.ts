@@ -2,18 +2,32 @@ import { Array as Arr, Record as Rec } from "effect"
 // The traces list's filters from the hash query.
 
 export interface TraceFilters {
-	readonly search?: string
-	readonly service?: string
-	readonly span?: string
-	readonly errorsOnly?: boolean
-	readonly method?: string
-	readonly status?: string
-	readonly env?: string
-	readonly ns?: string
-	readonly minDurationMs?: number
-	readonly maxDurationMs?: number
-	readonly scope?: "root" | "spans"
+	readonly search: string | undefined
+	readonly service: string | undefined
+	readonly span: string | undefined
+	readonly errorsOnly: boolean
+	readonly method: string | undefined
+	readonly status: string | undefined
+	readonly env: string | undefined
+	readonly ns: string | undefined
+	readonly minDurationMs: number | undefined
+	readonly maxDurationMs: number | undefined
+	readonly scope: "root" | "spans"
 }
+
+/** The span-name match: a facet pick is exact, else the toolbar search matches by substring. */
+export const spanMatchOf = (filters: TraceFilters) =>
+	filters.span
+		? { spanName: filters.span }
+		: filters.search
+			? { spanName: filters.search, matchModes: { spanName: "contains" as const } }
+			: {}
+
+/** The duration bounds that are set. */
+export const durationBoundsOf = (filters: TraceFilters) => ({
+	...(filters.minDurationMs !== undefined && { minDurationMs: filters.minDurationMs }),
+	...(filters.maxDurationMs !== undefined && { maxDurationMs: filters.maxDurationMs }),
+})
 
 /** Parse a URL param as a non-negative integer; anything else means "unset". */
 export const parseNonNegativeInt = (raw: string | null): number | undefined => {

@@ -12,7 +12,7 @@ export type ListToolbarOptions = Readonly<{
 	trailing?: ReadonlyArray<Html>
 	/** Inside a panel: a divided header row instead of a bare row above the list. */
 	framed?: boolean
-	className?: string
+	className?: string | undefined
 }>
 
 export const listToolbar = <M>(h: HtmlBuilder<M>, options: ListToolbarOptions): Html =>

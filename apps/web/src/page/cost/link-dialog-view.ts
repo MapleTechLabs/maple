@@ -58,20 +58,19 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ slotId: strin
 			submitLabel: link === null ? "Link" : "Save",
 			isPending: model.write === "Saving",
 			isSubmitDisabled: !canSave(model) || model.write === "Removing",
-			footerStart:
-				link === null
-					? undefined
-					: button(
-							h,
-							{
-								variant: "ghost",
-								size: "sm",
-								isLoading: model.write === "Removing",
-								isDisabled: model.write === "Saving",
-								attributes: [h.OnClick(Message.ClickedRemove())],
-							},
-							["Remove link"],
-						),
+			...(link !== null && {
+				footerStart: button(
+					h,
+					{
+						variant: "ghost",
+						size: "sm",
+						isLoading: model.write === "Removing",
+						isDisabled: model.write === "Saving",
+						attributes: [h.OnClick(Message.ClickedRemove())],
+					},
+					["Remove link"],
+				),
+			}),
 			fields: [
 				h.submodel({
 					slotId: "cost-link-service",

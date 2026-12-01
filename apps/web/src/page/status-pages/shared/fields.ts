@@ -23,7 +23,8 @@ type Frame = Readonly<{
 	id: string
 	label: string
 	/** Text, or text with links in it. */
-	hint?: string | ReadonlyArray<Html | string>
+	/** Computed by each form, undefined when the field has none. */
+	hint?: string | ReadonlyArray<Html | string> | undefined
 	/** Replaces the hint, in the error colour. */
 	error?: string | null
 	className?: string
@@ -51,7 +52,7 @@ const frame = <M>(h: HtmlBuilder<M>, options: Frame, control: Html): Html => {
 	return field(h, { state, className: cn("items-stretch gap-1.5", options.className) }, [
 		fieldLabel(
 			h,
-			{ ids, state, className: options.isLabelHidden === true ? "sr-only" : undefined },
+			{ ids, state, ...(options.isLabelHidden === true && { className: "sr-only" }) },
 			options.label,
 		),
 		control,
@@ -68,7 +69,7 @@ export const textField = <M>(
 	options: Common<M> &
 		Readonly<{
 			value: string
-			placeholder?: string
+			placeholder?: string | undefined
 			type?: string
 			isMono?: boolean
 			/** Commits the field: the editor saves as you go. */

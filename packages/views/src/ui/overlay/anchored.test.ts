@@ -7,6 +7,9 @@ afterEach(() => {
 	Object.defineProperty(globalThis, "document", { value: original, configurable: true })
 })
 
+/** A portal stand-in: open (no exit playing) and matching the dismissable-portal selector. */
+const portal = () => Object.assign(new EventTarget(), { matches: () => false, querySelector: () => null })
+
 /** Escapes `strayEscapes(root)` emits for `keys` pressed on a document whose last portal is topmost. */
 const escapesFor = (root: EventTarget, portals: ReadonlyArray<EventTarget>, keys: ReadonlyArray<string>) =>
 	Effect.runPromise(
@@ -29,12 +32,12 @@ const escapesFor = (root: EventTarget, portals: ReadonlyArray<EventTarget>, keys
 
 describe("strayEscapes", () => {
 	test("an Escape with focus on the body reaches the topmost dialog; other keys do not", async () => {
-		const root = new EventTarget()
-		expect(await escapesFor(root, [new EventTarget(), root], ["Enter", "Escape"])).toBe(1)
+		const root = portal()
+		expect(await escapesFor(root, [portal(), root], ["Enter", "Escape"])).toBe(1)
 	})
 
 	test("a dialog under another portal leaves the Escape to the topmost one", async () => {
-		const root = new EventTarget()
-		expect(await escapesFor(root, [root, new EventTarget()], ["Escape"])).toBe(0)
+		const root = portal()
+		expect(await escapesFor(root, [root, portal()], ["Escape"])).toBe(0)
 	})
 })

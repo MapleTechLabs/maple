@@ -7,7 +7,7 @@ import {
 	resolveTimeRangeWindow,
 } from "@maple/query-engine"
 import * as Policy from "@maple/domain/policy"
-import { Option, Schema, Array as Arr } from "effect"
+import { Option, Schema, Struct, Array as Arr } from "effect"
 import { Command } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
@@ -168,8 +168,8 @@ export const previewWidgetOf = (model: Model): Widget | null => {
 	}
 	const source = editedSourceOf(model, "staged")
 	return {
-		...widget,
-		timeRange: state.timeRange ?? undefined,
+		...Struct.omit(widget, ["timeRange"]),
+		...(state.timeRange != null && { timeRange: state.timeRange }),
 		visualization: state.visualization,
 		dataSource:
 			source === null

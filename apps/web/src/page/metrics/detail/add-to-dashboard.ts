@@ -169,7 +169,7 @@ export const CreateDashboard = Command.define("CreateDashboardWithMetricWidget",
 			const queryId = yield* random.uuidV4()
 			const widget = { id: widgetId, ...widgetOf(draft, declaredUnit, queryId) }
 			const created = yield* client.dashboards.create({
-				payload: createPayload({
+				payload: yield* createPayload({
 					name,
 					timeRange,
 					widgets: [{ ...widget, layout: { x: 0, y: 0, ...defaultWidgetLayout("chart") } }],

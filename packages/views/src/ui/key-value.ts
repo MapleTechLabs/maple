@@ -28,7 +28,7 @@ import { type CopyStatus, copyButton } from "./copy-button"
 type Children = ReadonlyArray<Html | string>
 export type KeyValueLayout = "split" | "grid" | "stacked" | "inline"
 
-const LIST_LAYOUT_STYLES = {
+export const KEY_VALUE_LIST_LAYOUT_STYLES = {
 	split: keyValueListSplitStyles,
 	grid: keyValueListGridStyles,
 	stacked: keyValueListStackedStyles,
@@ -52,7 +52,7 @@ export const keyValueList = <M>(
 			h.Class(
 				cn(
 					keyValueListStyles,
-					LIST_LAYOUT_STYLES[layout],
+					KEY_VALUE_LIST_LAYOUT_STYLES[layout],
 					options.divided === true && keyValueListDividedStyles,
 					options.className,
 				),

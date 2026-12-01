@@ -16,21 +16,21 @@ export interface EyebrowOptions<Message> {
 	readonly tone?: keyof typeof eyebrowToneStyles
 	readonly size?: keyof typeof eyebrowSizeStyles
 	readonly as?: "span" | "div" | "p" | "ul" | "h2" | "h3" | "h4" | "h5"
-	readonly className?: string
+	readonly className?: string | undefined
 	readonly attributes?: ReadonlyArray<Attribute<Message>>
 	/** A glyph before the label, for a group whose kind reads faster as a picture. */
 	readonly icon?: IconName
 }
 
 // A trailing "(hint)" often holds units or syntax (`5m`, `AND`); the mono variant's uppercasing would change its meaning.
-const HINT = /^(.*\S)(\s+\(.*\))$/
+export const EYEBROW_HINT = /^(.*\S)(\s+\(.*\))$/
 
 /** Keeps a trailing "(hint)" out of an uppercase transform; for any uppercased label. */
 export const withHint = <Message>(
 	h: HtmlBuilder<Message>,
 	child: Html | string,
 ): ReadonlyArray<Html | string> => {
-	const match = typeof child === "string" ? HINT.exec(child) : null
+	const match = typeof child === "string" ? EYEBROW_HINT.exec(child) : null
 	return match === null
 		? [child]
 		: [match[1] ?? "", h.span([h.Class("normal-case tracking-normal")], [match[2] ?? ""])]

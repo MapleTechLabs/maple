@@ -50,11 +50,13 @@ export interface SourceMapReaderApi {
 	) => Effect.Effect<void, SourceMapStorageError>
 }
 
-export const toSourceMapStorageError = (error: DatabaseError | ObjectStoreError) =>
-	new SourceMapStorageError({
+export const toSourceMapStorageError = (error: DatabaseError | ObjectStoreError) => {
+	const cause = describeCause(error.cause)
+	return new SourceMapStorageError({
 		message: error.message,
-		...(describeCause(error.cause) === undefined ? undefined : { cause: describeCause(error.cause) }),
+		...(cause === undefined ? undefined : { cause }),
 	})
+}
 
 export class SourceMapReader extends Context.Service<SourceMapReader, SourceMapReaderApi>()(
 	"@maple/backend/services/sourcemaps/SourceMapReader",

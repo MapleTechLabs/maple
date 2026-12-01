@@ -85,9 +85,10 @@ const renderedLocalResult = await format(localOutputPath, renderedLocalSource, {
 	tabWidth: 4,
 	useTabs: true,
 })
-if (renderedLocalResult.errors.length > 0) {
+const [firstRenderedLocalResultError] = renderedLocalResult.errors
+if (firstRenderedLocalResultError !== undefined) {
 	throw new Error(
-		`Failed to format generated local insert mappings: ${renderedLocalResult.errors[0].message}`,
+		`Failed to format generated local insert mappings: ${firstRenderedLocalResultError.message}`,
 	)
 }
 const renderedLocal = renderedLocalResult.code
@@ -187,13 +188,13 @@ function buildMapping(
 function jsonLeaf(table: string, column: string, jsonPath: string): string {
 	// Accept `$.field` and `$.field[:]` (array). Anything else is a nested or
 	// expression path we don't auto-map for local ingest.
-	const match = /^\$\.([A-Za-z_][A-Za-z0-9_]*)(\[:\])?$/.exec(jsonPath)
-	if (!match) {
+	const field = /^\$\.([A-Za-z_][A-Za-z0-9_]*)(\[:\])?$/.exec(jsonPath)?.[1]
+	if (field === undefined) {
 		throw new Error(
 			`Unsupported jsonPath "${jsonPath}" for ${table}.${column}; generator only handles top-level $.field and $.field[:] paths.`,
 		)
 	}
-	return match[1]
+	return field
 }
 
 function renderRustMappings(revision: string, datasources: Record<string, DatasourceMapping>): string {

@@ -121,14 +121,15 @@ const COLUMN_VISIBILITY = [
 const columnVisibilityClass = (index: number): string =>
 	COLUMN_VISIBILITY[Math.min(index, COLUMN_VISIBILITY.length - 1)] ?? ""
 
+/** A widget's decoded display column: an unset key may be undefined. */
 type Column = Readonly<{
 	field: string
 	header: string
-	unit?: string
-	width?: number
-	align?: "left" | "center" | "right"
-	hidden?: boolean
-	thresholds?: ReadonlyArray<{ readonly value: number; readonly color: string }>
+	unit?: string | undefined
+	width?: number | undefined
+	align?: "left" | "center" | "right" | undefined
+	hidden?: boolean | undefined
+	thresholds?: ReadonlyArray<{ readonly value: number; readonly color: string }> | undefined
 }>
 
 const rowsOf = (state: WidgetDataState): ReadonlyArray<Row> =>

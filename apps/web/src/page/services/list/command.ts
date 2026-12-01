@@ -52,6 +52,12 @@ const toWarehouseInput = (input: OverviewInput): GetServiceOverviewInput => ({
 /** Snapped on entry, re-resolved against the real clock on Reload. */
 export const ResolveWindow = resolveWindowCommand("ResolveServicesWindow", Message.CompletedResolveWindow)
 
+/** The overview rows; Maple's own services (uptime checks) stay off the list. */
+export const loadServiceOverview = (input: OverviewInput) =>
+	Effect.map(getServiceOverview({ data: toWarehouseInput(input) }), (response) =>
+		Arr.filter(response.data, (row) => !isMapleService(row)),
+	)
+
 // Fetches carry their request key back so `update` drops a superseded answer.
 
 export const FetchOverview = Command.define("FetchServiceOverview", {
@@ -60,10 +66,7 @@ export const FetchOverview = Command.define("FetchServiceOverview", {
 	execute: ({ key, refresh, input }) =>
 		readThrough(
 			{ key, refresh, idleTtlMs: IdleTtl.serviceOverview, schema: Schema.Array(ServiceRow) },
-			// Maple's own services (uptime checks) stay off the list.
-			Effect.map(getServiceOverview({ data: toWarehouseInput(input) }), (response) =>
-				Arr.filter(response.data, (row) => !isMapleService(row)),
-			),
+			loadServiceOverview(input),
 		).pipe(settleTo((result) => Message.CompletedFetchOverview({ key, result }))),
 })
 

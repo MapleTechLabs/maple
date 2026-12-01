@@ -11,7 +11,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
@@ -78,12 +78,13 @@ const warehouseStub = (
 		query: () => Effect.die(new Error("unexpected warehouse pipe query")),
 		rawSqlQuery: () => Effect.succeed([]),
 		compiledQuery: (_tenant, compiled) => {
-			const table = Arr.findFirst(Rec.keys(rowsByTable), (name) =>
+			const rows = Arr.findFirst(Rec.keys(rowsByTable), (name) =>
 				Str.includes(`FROM ${name}`)(compiledQueryOf(compiled).sql),
+			).pipe(
+				Option.flatMap((name) => Rec.get(rowsByTable, name)),
+				Option.getOrElse(() => []),
 			)
-			return compiledQueryOf(compiled)
-				.decodeRows(Option.isNone(table) ? [] : rowsByTable[table.value])
-				.pipe(Effect.orDie)
+			return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
 		},
 		compiledQueryFirst: () => Effect.die(new Error("unexpected compiled query")),
 		// `fetchWarehouseInputs` / `fetchTraceCompleteness` warm the route before
@@ -113,7 +114,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 					IntegrationInventoryService.layer,
 					OnboardingService.layer.pipe(Layer.provide(ProductEventsService.noop)),
 					// An undatable org: the audit may stamp an existing row but never creates one.
-					Layer.succeed(OrganizationService, {
+					Layer.mock(OrganizationService)({
 						retrieve: () => Effect.die("org lookup not exercised"),
 					}),
 					Layer.effect(SignalPresenceService, SignalPresenceService.make).pipe(
@@ -136,7 +137,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 		Layer.provideMerge(servicesLive),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	// `testDb.layer` applies the migrations when it is first built, so raw seed SQL must wait for it.
@@ -149,7 +153,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 				method,
 				headers: options.token !== undefined ? { authorization: `Bearer ${options.token}` } : {},
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
@@ -159,7 +163,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "audit-test", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "audit-test",
+					...(scopes === undefined ? undefined : { scopes }),
+				})
 			}),
 		)
 

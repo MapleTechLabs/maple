@@ -48,9 +48,9 @@ export const nativeSelect = <Message>(
 		defaultValue?: string
 		/** Controlled: the select shows this value on every render, whatever was picked last. */
 		value?: string
-		isDisabled?: boolean
+		isDisabled?: boolean | undefined
 		/** A mark before the value (the picked option's status dot); decorative, the value names it. */
-		leading?: Html
+		leading?: Html | undefined
 		attributes?: ReadonlyArray<Attribute<Message>>
 	}>,
 	entries: ReadonlyArray<NativeSelectEntry>,

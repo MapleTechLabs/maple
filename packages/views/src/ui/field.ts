@@ -92,7 +92,7 @@ export const field = <Message>(
 export type FieldIds = Readonly<{ control: string; label: string; error: string; description?: string }>
 
 // The eyebrow look on a field label (a dense editor rail).
-const EYEBROW_LABEL = cn(eyebrowVariants({ variant: "label" }), "sm:text-xs sm:leading-normal")
+export const EYEBROW_LABEL = cn(eyebrowVariants({ variant: "label" }), "sm:text-xs sm:leading-normal")
 
 /** Base UI `Field.Label`, wired to the control by id. */
 export const fieldLabel = <Message>(
@@ -131,7 +131,7 @@ export const fieldGroupLabel = <Message>(
 	)
 
 /** The ids Base UI lists in the control's `aria-describedby`: the description, then a shown error. */
-const describedBy = (ids: FieldIds, state: FieldState): ReadonlyArray<string> => [
+export const describedBy = (ids: FieldIds, state: FieldState): ReadonlyArray<string> => [
 	...(ids.description === undefined ? [] : [ids.description]),
 	...(state.isInvalid ? [ids.error] : []),
 ]

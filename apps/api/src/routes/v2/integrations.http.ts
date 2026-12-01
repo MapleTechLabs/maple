@@ -270,7 +270,9 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const result = yield* planetscaleOAuth
 								.startConnect(tenant.orgId, tenant.userId, {
 									callbackUrl: `${origin}${PLANETSCALE_CALLBACK_PATH}`,
-									returnTo: payload.return_to,
+									...(payload.return_to === undefined
+										? undefined
+										: { returnTo: payload.return_to }),
 								})
 								.pipe(tapHttpErrors("PlanetScale connect failed"))
 							yield* recordHttpAudit("planetscale_integration.connect_started")
@@ -310,8 +312,12 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const status = yield* planetscale
 								.finalizeOrgSelection(tenant.orgId, {
 									organization: payload.organization,
-									includeBranches: payload.include_branches,
-									excludeBranches: payload.exclude_branches,
+									...(payload.include_branches === undefined
+										? undefined
+										: { includeBranches: payload.include_branches }),
+									...(payload.exclude_branches === undefined
+										? undefined
+										: { excludeBranches: payload.exclude_branches }),
 								})
 								.pipe(tapHttpErrors("PlanetScale organization selection failed"))
 							yield* recordHttpAudit("planetscale_integration.organization_selected", {

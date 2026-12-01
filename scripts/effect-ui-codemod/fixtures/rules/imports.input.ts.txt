@@ -1,0 +1,14 @@
+import { Option, Array as Arr } from "effect"
+import type { Html, HtmlBuilder } from "foldkit/html"
+import { icon } from "@maple/views/ui/icon"
+import { typography, typographyClass } from "@maple/views/ui/typography"
+import { Message } from "./message"
+
+type H = HtmlBuilder<Message>
+
+const title = (h: H, text: string): Html => typography(h, { className: typographyClass({ tone: "muted" }) }, [text])
+
+const parts = (h: H, names: ReadonlyArray<string>): ReadonlyArray<Html | string> =>
+	Arr.map(names, (name) => h.span([h.OnKeyUpPreventDefault((key) => (key === "x" ? Option.some(Message.X()) : Option.none()))], [name]))
+
+const glyph = (h: H): Html | null => (Math.random() > 0.5 ? icon(h, "BoltIcon") : null)

@@ -375,18 +375,20 @@ const groupFigures = <M>(
 				"No one else in this group was active in this window",
 			]),
 		]
+	const activeShare = shareOf(stats.activeToday, stats.users)
+	const errorShare = shareOf(stats.withErrors, stats.users)
 	return [
 		detailRailStats(h, [
 			{ label: "Users", value: formatNumber(stats.users) },
 			{
 				label: "Active 24h",
 				value: formatNumber(stats.activeToday),
-				detail: shareOf(stats.activeToday, stats.users),
+				...(activeShare !== undefined && { detail: activeShare }),
 			},
 			{
 				label: "Hit an error",
 				value: formatNumber(stats.withErrors),
-				detail: shareOf(stats.withErrors, stats.users),
+				...(errorShare !== undefined && { detail: errorShare }),
 				...(stats.withErrors > 0 && { tone: "error" as const }),
 			},
 			{ label: "Sessions per user", value: perUserText(stats.sessions / stats.users) },
@@ -820,7 +822,7 @@ const activityRow = <M>(h: HtmlBuilder<M>, item: ActivityItem, timeZone: string)
 		h,
 		{
 			isSelected: false,
-			href: item.href ?? undefined,
+			...(item.href !== null && { href: item.href }),
 			className:
 				item.href === null
 					? ACTIVITY_ROW_CLASS

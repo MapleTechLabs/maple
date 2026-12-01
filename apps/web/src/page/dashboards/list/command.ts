@@ -112,7 +112,7 @@ export const WaitSearchDebounce = Command.define("WaitDashboardsSearchDebounce",
 const createFromPortable = (orgId: string, portable: PortableDashboard) =>
 	Effect.gen(function* () {
 		const client = yield* MapleApiV2Client
-		const created = yield* client.dashboards.create({ payload: createPayload(portable) })
+		const created = yield* client.dashboards.create({ payload: yield* createPayload(portable) })
 		// Blank, imported or duplicated: every create is one `dashboard_created`.
 		yield* trackProduct("dashboard_created", { widgets: portable.widgets.length })
 		yield* awaitTxid(orgId, created.txid)

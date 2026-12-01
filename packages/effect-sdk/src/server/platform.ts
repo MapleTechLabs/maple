@@ -277,6 +277,7 @@ const decodeArch = Schema.decodeUnknownOption(ProcessArch)
 export const platformAttributesFrom = (input: DetectInput): PlatformAttributes => {
 	const { runtime, provider, platform } = detectEnvironment(input)
 	const env = Rec.fromIterableWith(PLATFORM_ENV_KEYS, (key) => [key, input.env(key)])
+	const runtimeVersion = readRuntimeVersion(runtime, input.globals)
 	return derivePlatformAttributes({
 		runtime,
 		provider,
@@ -285,7 +286,7 @@ export const platformAttributesFrom = (input: DetectInput): PlatformAttributes =
 			Option.map(decodeArch(input.globals), (g) => g.process.arch),
 			() => "",
 		),
-		runtimeVersion: readRuntimeVersion(runtime, input.globals),
+		...(runtimeVersion === undefined ? undefined : { runtimeVersion }),
 		env,
 	})
 }

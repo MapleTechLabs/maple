@@ -28,7 +28,12 @@ const fakeBinding = (status: number, answer: { body?: string; headers?: HeadersI
 	const binding = {
 		fetch: (input: RequestInfo, init?: RequestInit) => {
 			seen.push(new Request(input, init))
-			return Promise.resolve(new Response(answer.body ?? null, { status, headers: answer.headers }))
+			return Promise.resolve(
+				new Response(answer.body ?? null, {
+					status,
+					...(answer.headers === undefined ? undefined : { headers: answer.headers }),
+				}),
+			)
 		},
 	}
 	return { binding, seen }

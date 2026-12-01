@@ -100,7 +100,7 @@ const make = Effect.gen(function* () {
 		return yield* warehouse.compiledQuery(tenant, compiled, {
 			profile: "list",
 			context: "v2LogSearch",
-			settings: opts.search ? LOGS_BODY_SEARCH_SETTINGS : undefined,
+			...(opts.search ? { settings: LOGS_BODY_SEARCH_SETTINGS } : undefined),
 		})
 	})
 
@@ -251,15 +251,13 @@ const make = Effect.gen(function* () {
 		window: TelemetryWindow,
 	) {
 		const params = { orgId: tenant.orgId, ...window }
+		const env = opts.deploymentEnv === undefined ? {} : { deploymentEnv: opts.deploymentEnv }
 		const compiled = opts.serviceName
 			? CH.compile(
-					CH.serviceDependenciesForServiceQuery({
-						serviceName: opts.serviceName,
-						deploymentEnv: opts.deploymentEnv,
-					}),
+					CH.serviceDependenciesForServiceQuery({ serviceName: opts.serviceName, ...env }),
 					params,
 				)
-			: CH.serviceDependenciesSQL({ deploymentEnv: opts.deploymentEnv }, params)
+			: CH.serviceDependenciesSQL(env, params)
 		return yield* warehouse.compiledQuery(tenant, compiled, {
 			profile: "aggregation",
 			context: "v2ServiceMap",

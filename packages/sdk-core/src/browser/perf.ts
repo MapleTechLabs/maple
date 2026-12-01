@@ -58,12 +58,11 @@ function scriptsOf(entry: PerformanceEntry): ScriptTiming[] {
 		return [
 			{
 				duration: script.duration,
-				invoker: typeof invoker === "string" && invoker !== "" ? invoker : undefined,
-				sourceURL: typeof sourceURL === "string" && sourceURL !== "" ? sourceURL : undefined,
-				sourceFunctionName:
-					typeof sourceFunctionName === "string" && sourceFunctionName !== ""
-						? sourceFunctionName
-						: undefined,
+				...(typeof invoker === "string" && invoker !== "" ? { invoker } : undefined),
+				...(typeof sourceURL === "string" && sourceURL !== "" ? { sourceURL } : undefined),
+				...(typeof sourceFunctionName === "string" && sourceFunctionName !== ""
+					? { sourceFunctionName }
+					: undefined),
 			},
 		]
 	})

@@ -533,7 +533,7 @@ export function factoryMachine(
 		/** The map's wind clock, in seconds. */
 		wind: () => number
 		/** A customized building type; defaults to the one the node's kind implies. */
-		building?: MachineKind
+		building?: MachineKind | undefined
 	},
 ): THREE.Group {
 	const kind = building ?? defaultBuilding(node)

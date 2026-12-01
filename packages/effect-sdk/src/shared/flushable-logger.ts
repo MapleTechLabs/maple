@@ -24,7 +24,10 @@ export interface LogBuffer {
 
 const MAX_BUFFER = 10_000
 
-export const makeLogBuffer = (options: { readonly excludeLogSpans?: boolean } = {}): LogBuffer => {
+/** `excludeLogSpans` is forwarded from optional SDK config, so undefined means the default. */
+export const makeLogBuffer = (
+	options: { readonly excludeLogSpans?: boolean | undefined } = {},
+): LogBuffer => {
 	let buffer: Array<LogRecord> = []
 	let capture: CaptureState = "Open"
 	let epoch = 0

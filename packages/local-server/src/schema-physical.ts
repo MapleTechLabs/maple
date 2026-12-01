@@ -111,7 +111,10 @@ export const inspectPhysicalSchema = (db: Pick<Chdb, "query">): PhysicalSchema =
 			engine: table.engine,
 			partitionBy: table.partition_key,
 			orderBy: table.sorting_key,
-			ttl: ttlFromDefinition(table.create_table_query),
+			...Option.match(Option.fromUndefinedOr(ttlFromDefinition(table.create_table_query)), {
+				onNone: () => undefined,
+				onSome: (ttl) => ({ ttl }),
+			}),
 			indexes: Array.from(
 				new Set([
 					...(indexesByTable.get(table.name) ?? []),

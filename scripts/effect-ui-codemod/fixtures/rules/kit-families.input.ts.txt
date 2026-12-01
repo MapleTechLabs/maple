@@ -1,0 +1,19 @@
+import { excludedEmptyHint } from "@maple/views/ui/filters/excluded-empty-hint"
+import { filterSection, singleCheckboxFilter } from "@maple/views/ui/filters/filter-section"
+import { filterSidebarFrame, filterSidebarHeader } from "@maple/views/ui/filters/filter-sidebar"
+import { attributeFilterAction, attributeRow } from "../ui/attributes/attribute-row"
+import { severityBadge } from "@maple/views/ui/logs/severity-badge"
+import { logsStreamToolbar } from "@maple/views/ui/logs/logs-stream-toolbar"
+
+const a = excludedEmptyHint(h, { excluded, onClear: Message.ClearedExclusions() })
+const b = filterSection(h, config)
+const c = singleCheckboxFilter(h, { title: "Errors", isChecked, onToggle: Message.Toggled() })
+const d = filterSidebarFrame(h, { isWaiting }, [filterSidebarHeader(h, { onClear: Message.Cleared() })])
+const e = attributeFilterAction(h, { label: "Filter", text: "Filter", onClick: Message.Filtered() })
+const e2 = attributeFilterAction(h, { label: "Exclude", text: "Exclude", onClick: Message.Excluded(), stopPropagation: true })
+const e3 = attributeFilterAction(h, { label: "Keep", text: "Keep", onClick: Message.Kept(), stopPropagation: isNested })
+const e4 = attributeFilterAction(h, filterOptions)
+const e5 = attributeFilterAction(h, { ...filterOptions, label: "Only" })
+const f = severityBadge(h, { severity: "ERROR" })
+const g = attributeRow(h, context, key, value)
+const i = logsStreamToolbar(h, options)

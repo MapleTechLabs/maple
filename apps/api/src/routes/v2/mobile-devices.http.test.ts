@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
@@ -93,7 +93,10 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (method: string, path: string, token: string, body?: unknown) => {
@@ -104,9 +107,9 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -118,7 +121,7 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "mobile-test",
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
@@ -360,7 +363,7 @@ describe("v2 mobile devices", () => {
 			await harness.runtime.runPromise(
 				Effect.gen(function* () {
 					const devices = yield* MobileDevicesService
-					const [device] = yield* devices.listForOrg(ORG)
+					const device = yield* Effect.fromOption(Arr.head(yield* devices.listForOrg(ORG)))
 					// Writes are org-scoped: another org naming this device id touches nothing.
 					yield* devices.disable(OTHER_ORG, device.id, "Unregistered")
 					yield* devices.markPushed(OTHER_ORG, [device.id])

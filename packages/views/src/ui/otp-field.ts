@@ -42,11 +42,11 @@ export const init = (config: {
 /** Every slot is filled (Base UI's `complete` state). */
 export const isComplete = (model: Model): boolean => Arr.every(model.slots, (slot) => slot !== "")
 
-const REJECTED = { numeric: /\D/g, alphanumeric: /[^a-zA-Z0-9]/g } as const
-const SLOT_PATTERN = { numeric: "\\d", alphanumeric: "[a-zA-Z0-9]" } as const
-const INPUT_MODE = { numeric: "numeric", alphanumeric: "text" } as const
+export const REJECTED = { numeric: /\D/g, alphanumeric: /[^a-zA-Z0-9]/g } as const
+export const SLOT_PATTERN = { numeric: "\\d", alphanumeric: "[a-zA-Z0-9]" } as const
+export const INPUT_MODE = { numeric: "numeric", alphanumeric: "text" } as const
 
-const normalize = (model: Model, text: string): string => {
+export const normalize = (model: Model, text: string): string => {
 	const valid = Str.replace(REJECTED[model.validation], "")(text)
 	return model.isUppercase ? Str.toUpperCase(valid) : valid
 }
@@ -130,7 +130,7 @@ const fillAttributes = <M>(h: HtmlBuilder<M>, model: Model, isFilled: boolean) =
 ]
 
 /** The roving tab stop: the first empty slot, else the last. */
-const activeIndex = (model: Model): number => {
+export const activeIndex = (model: Model): number => {
 	const empty = model.slots.indexOf("")
 	return empty === -1 ? model.slots.length - 1 : empty
 }

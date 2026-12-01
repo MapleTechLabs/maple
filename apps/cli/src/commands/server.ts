@@ -507,7 +507,7 @@ const ensureInitialCheckpoint = (
 	hadLiveData: boolean,
 ): Effect.Effect<Option.Option<number>> =>
 	Effect.gen(function* () {
-		const availability = yield* Effect.promise(() => checkpointAvailability(target.dataDir))
+		const availability = yield* checkpointAvailability(target.dataDir)
 		if (!needsInitialCheckpoint(availability, hadLiveData)) return Option.none<number>()
 
 		yield* Effect.sync(() =>
@@ -1073,15 +1073,16 @@ export const start = Command.make("start", {
 					// before reset, compatibility, dirty-store, or directory creation logic.
 					yield* reconcileCheckpointRecovery(dataDir)
 
-					const migrationIncomplete = yield* Effect.tryPromise({
-						try: () => localMigrationIsIncomplete(dataDir),
-						catch: (error) =>
-							new LocalStoreMigrationError({
-								dataDir,
-								phase: "read-journal",
-								message: `cannot read the local migration journal: ${describeError(error)}`,
-							}),
-					})
+					const migrationIncomplete = yield* localMigrationIsIncomplete(dataDir).pipe(
+						Effect.mapError(
+							(error) =>
+								new LocalStoreMigrationError({
+									dataDir,
+									phase: "read-journal",
+									message: `cannot read the local migration journal: ${describeError(error)}`,
+								}),
+						),
+					)
 					if (migrationIncomplete && !a.reset) {
 						return yield* new LocalStoreMigrationError({
 							dataDir,
@@ -1095,15 +1096,16 @@ export const start = Command.make("start", {
 						})
 					}
 					if (migrationIncomplete) {
-						yield* Effect.tryPromise({
-							try: () => abandonLocalStoreMigration(dataDir),
-							catch: (error) =>
-								new LocalStoreMigrationError({
-									dataDir,
-									phase: "preserve",
-									message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
-								}),
-						})
+						yield* abandonLocalStoreMigration(dataDir).pipe(
+							Effect.mapError(
+								(error) =>
+									new LocalStoreMigrationError({
+										dataDir,
+										phase: "preserve",
+										message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
+									}),
+							),
+						)
 					}
 
 					if (a.reset) {
@@ -1157,9 +1159,7 @@ export const start = Command.make("start", {
 												: ""),
 									})
 								case "dirty": {
-									const availability = yield* Effect.promise(() =>
-										checkpointAvailability(dataDir),
-									)
+									const availability = yield* checkpointAvailability(dataDir)
 									return yield* new LocalStoreDirtyError({
 										dataDir,
 										policy: "fail",
@@ -1192,7 +1192,7 @@ export const start = Command.make("start", {
 					const blocker = yield* storeBlocker(dataDir)
 					if (blocker?.kind === "dirty" && onDirtyStore !== "fail") {
 						if (onDirtyStore === "restore-checkpoint") {
-							const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+							const availability = yield* checkpointAvailability(dataDir)
 							if (!availability.available) {
 								return yield* new LocalStoreDirtyError({
 									dataDir,
@@ -1261,13 +1261,17 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						corsOrigin: hostedUiUrl === undefined ? undefined : hostedUiOrigin(hostedUiUrl),
+						...(hostedUiUrl === undefined
+							? undefined
+							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
 						advertiseHost,
 						port: a.port,
 						dataDir,
-						configFile: chdbConfigFile,
-						minimumRawTelemetryRetentionDays: requestedRetentionDays,
-						assets,
+						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
+						...(requestedRetentionDays === undefined
+							? undefined
+							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
+						...(assets === undefined ? undefined : { assets }),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,
@@ -1530,15 +1534,16 @@ export const reset = Command.make("reset", { dataDir: dataDirFlag, yes: yesFlag 
 						claimPidFileExclusive(serverPidPath(dataDir), { busy: runningRefusal(scope) }),
 						() => releasePidFile(serverPidPath(dataDir)),
 					)
-					const abandonedMigration = yield* Effect.tryPromise({
-						try: () => abandonLocalStoreMigration(dataDir),
-						catch: (error) =>
-							new LocalStoreMigrationError({
-								dataDir,
-								phase: "preserve",
-								message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
-							}),
-					})
+					const abandonedMigration = yield* abandonLocalStoreMigration(dataDir).pipe(
+						Effect.mapError(
+							(error) =>
+								new LocalStoreMigrationError({
+									dataDir,
+									phase: "preserve",
+									message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
+								}),
+						),
+					)
 					const { preserved } = yield* resetLiveStorePreservingCheckpoints(dataDir)
 					yield* Effect.sync(() =>
 						process.stderr.write(
@@ -1661,7 +1666,7 @@ export const restore = Command.make("restore", {
 					yield* reconcileCheckpointRecovery(dataDir)
 
 					// Fail fast, and legibly, when there is nothing to restore.
-					const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+					const availability = yield* checkpointAvailability(dataDir)
 					if (!availability.available) {
 						return yield* new CheckpointUnavailableError({
 							dataDir,

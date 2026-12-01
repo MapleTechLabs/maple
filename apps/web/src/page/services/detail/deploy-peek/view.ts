@@ -46,7 +46,12 @@ export type ViewInputs = Readonly<{
 	nowMs: number
 	timeZone: string
 	/** The page's window, carried onto the links to the commit's other deploys. */
-	timeSearch: Readonly<{ startTime?: string; endTime?: string; timePreset?: string }>
+	/** The route's time search, whose keys may be undefined. */
+	timeSearch: Readonly<{
+		startTime?: string | undefined
+		endTime?: string | undefined
+		timePreset?: string | undefined
+	}>
 }>
 
 const shaLabel = (sha: string) => (isResolvableSha(sha) ? shortId(sha, "sha") : sha)

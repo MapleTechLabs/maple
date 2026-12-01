@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { QueryEngineResult } from "@maple/domain/query-engine"
-import { Clock, Effect } from "effect"
+import { Array as Arr, Clock, Effect } from "effect"
 import { QueryEngineExecutionError } from "@maple/domain/http"
 import { runQueryEngineBatch } from "@/routes/query-engine-batch"
 
@@ -25,7 +25,7 @@ describe("runQueryEngineBatch", () => {
 				execute: (n: number) => Effect.succeed(countResult(n)),
 			})
 			assert.strictEqual(outcomes.length, 3)
-			assert.deepStrictEqual(outcomes.map(totalOf), [10, 20, 30])
+			assert.deepStrictEqual(Arr.map(outcomes, totalOf), [10, 20, 30])
 		}),
 	)
 
@@ -40,7 +40,7 @@ describe("runQueryEngineBatch", () => {
 			})
 
 			assert.deepStrictEqual(
-				outcomes.map((o) => o.outcome),
+				Arr.map(outcomes, (o) => o.outcome),
 				["success", "failure", "success"],
 			)
 			const failed = outcomes[1]
@@ -72,7 +72,7 @@ describe("runQueryEngineBatch", () => {
 			// per-item 120ms timeout would take 4 waves × 120ms ≈ 480ms.
 			assert.ok(elapsed < 300, `batch ran ${elapsed}ms — the deadline is per-item, not shared`)
 			// Everything timed out, and a timeout is a per-item failure, not a throw.
-			assert.ok(outcomes.every((o) => o.outcome === "failure"))
+			assert.ok(Arr.every(outcomes, (o) => o.outcome === "failure"))
 			const first = outcomes[0]
 			assert.ok(first !== undefined && first.outcome === "failure")
 			assert.strictEqual(first.error._tag, "@maple/http/errors/QueryEngineTimeoutError")
@@ -92,7 +92,7 @@ describe("runQueryEngineBatch", () => {
 			})
 
 			assert.deepStrictEqual(
-				outcomes.map((o) => o.outcome),
+				Arr.map(outcomes, (o) => o.outcome),
 				["success", "failure", "success"],
 			)
 		}),

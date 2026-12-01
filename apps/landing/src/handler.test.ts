@@ -133,7 +133,12 @@ describe("404 handling", () => {
 	})
 
 	it("returns a markdown 404 with recovery links to non-browser clients", async () => {
-		for (const headers of [{ Accept: "*/*" }, {}, { Accept: "text/markdown" }]) {
+		const acceptHeaders: ReadonlyArray<Record<string, string>> = [
+			{ Accept: "*/*" },
+			{},
+			{ Accept: "text/markdown" },
+		]
+		for (const headers of acceptHeaders) {
 			const response = await get("/some-path-that-does-not-exist", headers)
 			expect(response.status).toBe(404)
 			expect(response.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8")

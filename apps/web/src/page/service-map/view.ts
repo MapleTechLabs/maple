@@ -216,8 +216,9 @@ const mapArea = (h: H, model: Model, inputs: PageViewInputs): Html =>
 			if (rows === null || model.window === null || Option.isNone(model.map))
 				return serviceMapLoading(h)
 			const map = model.map.value
+			const renderScene = sceneOf(h, model, map)
 			return mapView(h, map, toMap, {
-				renderScene: sceneOf(h, model, map),
+				...(renderScene !== undefined && { renderScene }),
 				emptyState: serviceMapEmptyState(h, model, inputs.context.timeZone),
 				detailPanel: detailPanel(
 					h,

@@ -129,7 +129,6 @@ const layerFor = (testDb: TestDb, world: World) =>
 				Layer.succeed(OrganizationService, {
 					create: die,
 					chooseRegion: die,
-					delete: die,
 					retrieve: (id) =>
 						Effect.succeed({
 							id,

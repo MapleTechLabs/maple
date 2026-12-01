@@ -1401,7 +1401,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								? []
 								: yield* runQuery(Queries.serviceDeploys, tenant, {
 										...payload,
-										serviceNames,
+										...(serviceNames === undefined ? undefined : { serviceNames }),
 									})
 						return new ServiceDeploysResponse({
 							deploys: Arr.map(rows, toDeployVerificationRow),

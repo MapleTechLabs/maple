@@ -22,6 +22,10 @@ const CHECKED = {
 	primary: "border-primary-a4 bg-primary-a1",
 } as const satisfies Record<ControlCardTone, string>
 
+/** The card frame's classes: checked in the tone, otherwise the hover surface. */
+export const controlCardClass = (isChecked: boolean, tone: ControlCardTone): string =>
+	cn(FRAME, isChecked ? CHECKED[tone] : UNCHECKED)
+
 const card = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{ key: string; inputId: string; isChecked: boolean; tone: ControlCardTone }>,
@@ -31,7 +35,7 @@ const card = <M>(
 	label(
 		h,
 		{
-			className: cn(FRAME, options.isChecked ? CHECKED[options.tone] : UNCHECKED),
+			className: controlCardClass(options.isChecked, options.tone),
 			attributes: [h.Key(options.key), h.Id(labelIdOf(options.inputId))],
 		},
 		[...control, ...children],

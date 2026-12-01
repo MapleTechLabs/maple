@@ -134,7 +134,7 @@ const call = async (name: string, method: "GET" | "POST", path: string, body?: u
 	const outcome = await timedFetch(`${apiUrl}${path}`, {
 		method,
 		headers,
-		body: body === undefined ? undefined : encodeJson(body),
+		...(body !== undefined && { body: encodeJson(body) }),
 	}).then(
 		// Every call is a known-good request from an org admin, so any 4xx is a regression too.
 		async (response) => ({

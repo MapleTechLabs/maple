@@ -11,6 +11,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
+import { at } from "../../testing/indexed"
 
 const trackedDbs: TestDb[] = []
 
@@ -467,7 +468,7 @@ describe("CloudflareOAuthService", () => {
 				callbackUrl: "https://api.example.com/api/integrations/cloudflare/callback",
 			})
 			yield* service.completeConnect("auth-code", state, initiatorA)
-			const [connected] = yield* owners()
+			const connected = at(yield* owners(), 0)
 			assert.deepStrictEqual(connected, {
 				source: connected.source,
 				name: "Acme Inc",

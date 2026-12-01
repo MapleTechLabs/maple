@@ -9,7 +9,8 @@ import {
 	PgConnectionScopeClosedError,
 	withPgConnectionScopeOf,
 } from "./pg-connection-scope"
-import { toDatabaseError } from "./DatabaseLive"
+import { executeWithSpan, type ExecuteError, toDatabaseError } from "./DatabaseLive"
+import type { MapleDb } from "@maple/db/client"
 
 /**
  * A scope with the real state machine's one property that matters here: once
@@ -20,7 +21,7 @@ const refusingScope = () => {
 	let closed = false
 	let runs = 0
 	const scope: PgConnectionScopeApi = {
-		run: (fn) =>
+		run: <A, E, R>(fn: (db: MapleDb) => Effect.Effect<A, E, R>): Effect.Effect<A, ExecuteError<E>, R> =>
 			Effect.suspend(() => {
 				if (closed) {
 					return Effect.fail(
@@ -28,7 +29,8 @@ const refusingScope = () => {
 					)
 				}
 				runs += 1
-				return fn(undefined as never)
+				// The statement runs as the real scope runs it, driver errors absorbed the same way.
+				return executeWithSpan(() => fn(undefined as never))
 			}),
 		close: Effect.sync(() => {
 			closed = true

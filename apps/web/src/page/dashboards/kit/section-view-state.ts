@@ -21,6 +21,19 @@ export interface SectionViewSearch {
 	widget?: string | undefined
 }
 
+/** The section state a page keeps locally (not in the URL): only the keys that are set. */
+export interface LocalSectionView {
+	readonly collapsed?: string
+	readonly expanded?: string
+	readonly tab?: string
+}
+
+export const localSectionView = (search: SectionViewSearch): LocalSectionView => ({
+	...(search.collapsed !== undefined && { collapsed: search.collapsed }),
+	...(search.expanded !== undefined && { expanded: search.expanded }),
+	...(search.tab !== undefined && { tab: search.tab }),
+})
+
 const PAIR_SEPARATOR = ":"
 
 export function parseIdList(value: string | undefined): ReadonlySet<string> {

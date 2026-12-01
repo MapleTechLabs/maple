@@ -692,11 +692,14 @@ const updateWrite = (
 							value: form.status,
 							onChange: (value) => Message.ChangedUpdateField({ field: "status", value }),
 							// A status the API would refuse stays shown, locked with the reason.
-							options: Arr.map(STATUSES_OF_KIND[form.kind], (status) => ({
-								value: status,
-								label: INCIDENT_STATUS_LABEL[status],
-								lockedReason: updateStatusIssue(incident, status, time.nowMs) ?? undefined,
-							})),
+							options: Arr.map(STATUSES_OF_KIND[form.kind], (status) => {
+								const lockedReason = updateStatusIssue(incident, status, time.nowMs)
+								return {
+									value: status,
+									label: INCIDENT_STATUS_LABEL[status],
+									...(lockedReason !== null && { lockedReason }),
+								}
+							}),
 						}),
 						...(form.status === closingStatus(form.kind)
 							? [

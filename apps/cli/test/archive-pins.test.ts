@@ -255,6 +255,19 @@ describe("maintenance lock", () => {
 		})
 	})
 
+	it("reports a failed release over the task's own failure, as finally did", async () => {
+		await withDataDir(async (dataDir) => {
+			await rejects(
+				withMaintenanceLock(dataDir, newCheckpointId(), async () => {
+					// The release reads the owner record back; without it the lock cannot be removed.
+					rmSync(join(`${dataDir}.maple-maintenance-lock`, "owner.json"))
+					throw new Error("boom")
+				}),
+				/owner\.json/,
+			)
+		})
+	})
+
 	it("rejects a concurrent owner while the lock is held", async () => {
 		await withDataDir(async (dataDir) => {
 			// Acquire the lock directly and hold it across the second attempt.

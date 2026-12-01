@@ -122,41 +122,50 @@ const runUpload = (options: MapleSourceMapsOptions, mapsDir: string) =>
  * hashed names, so a browser or CDN that cached a chunk may serve the old copy for that release.
  */
 export const mapleSourceMaps = (options: MapleSourceMapsOptions = {}): Plugin =>
-	sourceMapsPlugin({ mapsDir: options.mapsDir, environments: options.environments }, async (build, log) => {
-		// The plugin's own entry point: the build hook is where this Effect program runs.
-		const outcome = await Effect.runPromise(
-			runUpload(options, build.mapsDir).pipe(
-				Effect.provide([
-					NodeServices.layer,
-					FetchHttpClient.layer,
-					// Effect's default provider reads the environment once per process; a second
-					// build (watch mode, a script that sets the key later) must see it as it is now.
-					// @effect-diagnostics-next-line processEnv:off -- the plugin entry point snapshots the env per build
-					ConfigProvider.layer(ConfigProvider.fromEnvRecord({ ...process.env })),
-				]),
-			),
-		)
-		const fail = (message: string) =>
-			options.failOnError === true ? log.error(message) : log.warn(message)
-		switch (outcome._tag) {
-			case "off":
-				return
-			case "notConfigured":
-				return log.warn(`${outcome.reason}: source maps were kept in ${build.mapsDir}, not uploaded.`)
-			case "failed":
-				return fail(outcome.message)
-			case "done": {
-				const { summary } = outcome
-				Arr.forEach(summary.skipped, (skip) =>
-					log.warn(`skipped the source map for ${skip.minifiedPath}: ${skip.reason}`),
-				)
-				Arr.forEach(summary.failed, (failure) =>
-					log.warn(
-						`could not upload the source map for ${failure.minifiedPath}: ${failure.message}`,
-					),
-				)
-				log.info(`uploaded ${summary.uploaded} source map(s) for ${outcome.service} to Maple`)
-				if (summary.failed.length > 0) fail(`${summary.failed.length} source map upload(s) failed`)
+	sourceMapsPlugin(
+		{
+			...(options.mapsDir === undefined ? undefined : { mapsDir: options.mapsDir }),
+			...(options.environments === undefined ? undefined : { environments: options.environments }),
+		},
+		async (build, log) => {
+			// The plugin's own entry point: the build hook is where this Effect program runs.
+			const outcome = await Effect.runPromise(
+				runUpload(options, build.mapsDir).pipe(
+					Effect.provide([
+						NodeServices.layer,
+						FetchHttpClient.layer,
+						// Effect's default provider reads the environment once per process; a second
+						// build (watch mode, a script that sets the key later) must see it as it is now.
+						// @effect-diagnostics-next-line processEnv:off -- the plugin entry point snapshots the env per build
+						ConfigProvider.layer(ConfigProvider.fromEnvRecord({ ...process.env })),
+					]),
+				),
+			)
+			const fail = (message: string) =>
+				options.failOnError === true ? log.error(message) : log.warn(message)
+			switch (outcome._tag) {
+				case "off":
+					return
+				case "notConfigured":
+					return log.warn(
+						`${outcome.reason}: source maps were kept in ${build.mapsDir}, not uploaded.`,
+					)
+				case "failed":
+					return fail(outcome.message)
+				case "done": {
+					const { summary } = outcome
+					Arr.forEach(summary.skipped, (skip) =>
+						log.warn(`skipped the source map for ${skip.minifiedPath}: ${skip.reason}`),
+					)
+					Arr.forEach(summary.failed, (failure) =>
+						log.warn(
+							`could not upload the source map for ${failure.minifiedPath}: ${failure.message}`,
+						),
+					)
+					log.info(`uploaded ${summary.uploaded} source map(s) for ${outcome.service} to Maple`)
+					if (summary.failed.length > 0)
+						fail(`${summary.failed.length} source map upload(s) failed`)
+				}
 			}
-		}
-	})
+		},
+	)
