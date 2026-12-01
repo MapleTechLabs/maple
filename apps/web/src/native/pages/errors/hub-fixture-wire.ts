@@ -167,4 +167,4 @@ export const HUB_SERVICE_COUNTS = [
 export const HUB_ENVIRONMENTS = ["production", "staging"]
 
 /** The issues' ids as decoded (what rows, selection and writes carry). */
-export const ISSUE_IDS = Arr.map(Arr.range(0, 3), (index) => hubIssue(index).id)
+export const ISSUE_IDS = [hubIssue(0).id, hubIssue(1).id, hubIssue(2).id, hubIssue(3).id] as const

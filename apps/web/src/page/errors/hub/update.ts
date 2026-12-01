@@ -8,7 +8,7 @@ import {
 	HUB_SORTS,
 	HUB_VIEWS,
 	SEVERITY_FILTERS,
-} from "./hub-params"
+} from "../../../native/pages/errors/hub-params"
 import type { IssueKind } from "@maple/domain/http"
 import { sparkFingerprintHashes } from "../kit/error-signal"
 import { Option, Array as Arr, String as Str } from "effect"

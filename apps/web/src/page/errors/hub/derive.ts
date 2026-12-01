@@ -7,7 +7,7 @@ import {
 	type HubSort,
 	type HubView,
 	type SeverityFilter,
-} from "./hub-params"
+} from "../../../native/pages/errors/hub-params"
 import { buildErrorSignals, type ErrorSignal, indexInvestigationsByIssue } from "../kit/error-signal"
 import { errorIssueFromV2 } from "../../../data/error-issues"
 import { Option, Array as Arr, String as Str, Order } from "effect"

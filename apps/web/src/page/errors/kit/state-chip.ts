@@ -11,7 +11,7 @@ import { WORKFLOW_LABEL, workflowRingIcon } from "../../kit/issue-workflow"
 import { typography } from "@maple/views/ui/typography"
 
 /** What each investigation state means, for the chip's tooltip. */
-const INVESTIGATION_DESCRIPTION = {
+export const INVESTIGATION_DESCRIPTION = {
 	investigating: "Maple's agent is looking into this error now.",
 	diagnosed: "Maple's agent found a likely root cause.",
 	inconclusive: "Maple's agent looked into this error but couldn't pin down a cause.",
