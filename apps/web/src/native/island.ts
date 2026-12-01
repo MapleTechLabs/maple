@@ -11,6 +11,7 @@ import { Array as Arr, type Context, Deferred, Effect, Layer, Queue, Schema, Str
 import { Command, Mount, Submodel } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import type { Resources } from "../platform/resources"
+import { nativeTelemetry } from "../platform/telemetry"
 import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../shell"
 import { definePage, type PageContext, PageOutMessage, type PageViewInputs } from "../page/contract"
@@ -127,8 +128,15 @@ export const defineNativePage = <
 					const root = yield* BrowserHost.mountEffect(component, Effect.succeed(props), element, {
 						head: false,
 						key: islandKey,
+					}).pipe(
+						// The telemetry wraps the tracer the resources carry, and wins over it.
 						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the island's mount is its entry point
-					}).pipe(Effect.provide(Layer.merge(Layer.succeedContext(context), outbox)))
+						Effect.provide(
+							nativeTelemetry.pipe(
+								Layer.provideMerge(Layer.merge(Layer.succeedContext(context), outbox)),
+							),
+						),
+					)
 					yield* Effect.acquireRelease(
 						Effect.sync(() => registerIsland(islandKey, root)),
 						(release) => Effect.sync(release),
