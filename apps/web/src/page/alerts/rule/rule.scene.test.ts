@@ -385,6 +385,24 @@ describe("alert rule", () => {
 	})
 })
 
+describe("alert rule page, alert flows", () => {
+	test("flows that could not be read say so, and Try again reads them again", () => {
+		const failed = pageUpdate(
+			loaded(),
+			Message.CompletedFetchRoutingFlows({ flows: { _tag: "Failed" } }),
+		).model
+		scene(
+			{ update: pageUpdate, view },
+			given(failed),
+			themeResolved(),
+			expectView(text(/Couldn't load alert flows/u)).toExist(),
+		)
+		const retried = pageUpdate(failed, Message.ClickedRetryRoutingFlows())
+		expect(names(retried.commands)).toEqual(["FetchAlertRuleRoutingFlows"])
+		expect(retried.model.routingFlows).toBeNull()
+	})
+})
+
 describe("alert rule page, silences", () => {
 	const silence = {
 		id: Schema.decodeSync(AlertSilenceId)("22222222-2222-4222-8222-222222222222"),
