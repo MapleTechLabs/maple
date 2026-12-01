@@ -6,8 +6,11 @@ import {
 	commandEmpty,
 	commandFooter,
 	commandGroup,
+	commandHiddenInput,
 	commandHints,
+	commandInput,
 	commandItem,
+	commandList,
 	commandListbox,
 	commandOption,
 } from "../ui/command"
@@ -15,12 +18,18 @@ import {
 	CommandEmpty,
 	CommandFooter,
 	CommandGroup,
+	type CommandGroupData,
+	CommandHiddenInput,
 	CommandHints,
+	CommandInput,
 	CommandItem,
 	CommandLinkItem,
+	CommandList,
 	CommandListbox,
 	CommandOption,
+	commandValues,
 } from "./Command"
+import { standInParts } from "./testing/combobox-parts"
 
 describe("command parity", () => {
 	it("a row: plain, highlighted with a shortcut sequence, with leading, body and trailing", async () => {
@@ -106,5 +115,133 @@ describe("command parity", () => {
 				(h) => CommandListbox(h, { className: "max-h-60" }, [CommandEmpty(h, {}, ["No results"])]),
 			),
 		).toBeNull()
+	})
+})
+
+type Palette = Readonly<{ inputValue?: string; highlighted?: number | null; isUnfiltered?: boolean }>
+
+/** The palette's Foldkit Model: an inline autocomplete, always open. */
+const foldkitPalette = (state: Palette): Combobox.Model => ({
+	...Combobox.init("palette", "autocomplete", { isOpen: true }),
+	inputValue: state.inputValue ?? "",
+	highlighted: state.highlighted ?? null,
+})
+
+/** The same palette as a combobox's parts, over the groups' values. */
+const effectPalette = (state: Palette, groups: ReadonlyArray<CommandGroupData<unknown>>) => {
+	const model = foldkitPalette(state)
+	return standInParts({
+		id: model.id,
+		mode: "autocomplete",
+		items: commandValues(groups),
+		selected: [],
+		isUnfiltered: state.isUnfiltered,
+		phase: "open",
+		generation: 0,
+		side: model.side,
+		align: model.align,
+		inputValue: model.inputValue,
+		highlighted: model.highlighted,
+	})
+}
+
+describe("command palette parity", () => {
+	it("the input: its name from the placeholder or given, with or without the dismiss button", async () => {
+		const cases = [
+			{ placeholder: "Search…", ariaLabel: undefined, hasDismissButton: undefined, inputValue: "" },
+			{
+				placeholder: "Search…",
+				ariaLabel: "Search commands and pages",
+				hasDismissButton: true,
+				inputValue: "trac",
+			},
+		] as const
+		for (const c of cases) {
+			const options = {
+				placeholder: c.placeholder,
+				ariaLabel: c.ariaLabel,
+				hasDismissButton: c.hasDismissButton,
+			}
+			expect(
+				await parityDifference(
+					(h) =>
+						commandInput(
+							h,
+							foldkitPalette({ inputValue: c.inputValue }),
+							{ ...options, groups: [] },
+							(message) => message,
+						),
+					(h) => CommandInput(h, effectPalette({ inputValue: c.inputValue }, []), options),
+				),
+			).toBeNull()
+		}
+	})
+
+	it("the hidden input", async () => {
+		expect(
+			await parityDifference(
+				(h) => commandHiddenInput(h, foldkitPalette({ inputValue: "logs" })),
+				(h) => CommandHiddenInput(h, effectPalette({ inputValue: "logs" }, [])),
+			),
+		).toBeNull()
+	})
+
+	it("the list: groups and loose items, filtered by the input, highlighted, links, empty", async () => {
+		const groupsOf = <H>(
+			leading: H,
+		): ReadonlyArray<{
+			label?: string
+			labelLeading?: H
+			labelClassName?: string
+			items: ReadonlyArray<{ title: string; value?: string; shortcut?: string; href?: string }>
+		}> => [
+			{ items: [{ title: "Ask Maple", shortcut: "G A" }] },
+			{
+				label: "Pages",
+				labelLeading: leading,
+				labelClassName: "uppercase",
+				items: [
+					{ title: "Traces", href: "/traces" },
+					{ title: "Logs", value: "logs", shortcut: "G L" },
+				],
+			},
+			{ label: "Services", items: [{ title: "checkout-svc" }, { title: "payment-svc" }] },
+		]
+		const cases: ReadonlyArray<
+			Readonly<{ state: Palette; listClassName?: string; itemClassName?: string; isMeasured?: boolean }>
+		> = [
+			{ state: {} },
+			{ state: { highlighted: 2 }, listClassName: "max-h-80", itemClassName: "h-9" },
+			{ state: { inputValue: "svc", highlighted: 0 }, isMeasured: true },
+			{ state: { inputValue: "svc", isUnfiltered: true } },
+			{ state: { inputValue: "zzz" } },
+		]
+		for (const c of cases) {
+			const options = {
+				listClassName: c.listClassName,
+				itemClassName: c.itemClassName,
+				hasMeasuredScrollbar: c.isMeasured,
+				isUnfiltered: c.state.isUnfiltered,
+			}
+			expect(
+				await parityDifference(
+					(h) =>
+						commandList(
+							h,
+							foldkitPalette(c.state),
+							groupsOf(h.span([h.Class("size-3")], [])),
+							(message) => message,
+							{ ...options, empty: h.div([], ["No results"]) },
+						),
+					(h) => {
+						const groups = groupsOf(h.span.class("size-3"))
+						return CommandList(h, effectPalette(c.state, groups), groups, {
+							...options,
+							empty: h.div.children("No results"),
+						})
+					},
+				),
+			).toBeNull()
+		}
 	})
 })

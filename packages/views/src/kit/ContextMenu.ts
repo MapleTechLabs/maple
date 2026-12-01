@@ -5,22 +5,23 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
 import { Point, subPopupId } from "../ui/context-menu"
 import { popupId } from "../ui/overlay/popup-state"
+import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { isRovingKey, nextIndex } from "../ui/overlay/roving"
 import { typeaheadMatch } from "./Menu"
 import {
-	closeTransition,
-	initTransition,
-	isMounted,
-	openTransition,
-	PopupTransition,
-	paintedTransition,
-	settledTransition,
-	startedTransition,
-	waitForPaint,
-	waitForSettle,
-} from "./popup-transition"
-import { anchoredTopLayer } from "./top-layer"
+	closing,
+	initPresence,
+	isPopupMounted,
+	isPopupOpen,
+	opening,
+	painted,
+	PopupPresence,
+	settled,
+	waitForEnter,
+	waitForExit,
+} from "./presence"
 
 // Base UI `ContextMenu` (Effect UI), the behaviour of `../ui/context-menu`: a headless component
 // whose parts add handlers, refs and mounts to the markup `ContextMenuView` draws. A right-click
@@ -42,7 +43,7 @@ export const ContextMenuProps = Schema.Struct({
 })
 
 export const ContextMenuModel = Schema.Struct({
-	...PopupTransition,
+	...PopupPresence,
 	side: Side,
 	align: Align,
 	point: Point,
@@ -106,30 +107,33 @@ const step = (
 ): Step => ({ model, commands, event })
 
 const withTransition = (before: ContextMenuModel, next: Step): Step =>
-	startedTransition(before, next.model)
-		? {
+	before.generation === next.model.generation
+		? next
+		: {
 				...next,
 				commands: [
 					...next.commands,
-					waitForPaint(next.model.transitionGeneration, (generation) =>
-						ContextMenuMessage.PaintedPopup({ generation }),
-					),
+					next.model.phase === "starting"
+						? waitForEnter(next.model.generation, (generation) =>
+								ContextMenuMessage.PaintedPopup({ generation }),
+							)
+						: waitForExit(ContextMenuPopupRef, next.model.generation, (generation) =>
+								ContextMenuMessage.SettledPopup({ generation }),
+							),
 				],
 			}
-		: next
 
 const close = (model: ContextMenuModel): Step =>
 	withTransition(
 		model,
-		step(
-			closeTransition({
-				...model,
-				highlighted: null,
-				submenu: null,
-				subHighlighted: null,
-				typeahead: "",
-			}),
-		),
+		step({
+			...model,
+			highlighted: null,
+			submenu: null,
+			subHighlighted: null,
+			typeahead: "",
+			...closing(model),
+		}),
 	)
 
 /** The highlight moves in `update`, from the current Model, so fast keystrokes never reuse a stale one. */
@@ -181,24 +185,13 @@ const pressMenuKey = (
 	})
 }
 
-const transitionStep = (model: ContextMenuModel, next: ContextMenuModel): Step =>
-	next.transition === model.transition
-		? step(next)
-		: next.transition === "EnterAnimating" || next.transition === "LeaveAnimating"
-			? step(next, [
-					waitForSettle(ContextMenuPopupRef, next.transitionGeneration, (generation) =>
-						ContextMenuMessage.SettledPopup({ generation }),
-					),
-				])
-			: step(next)
-
 /** The update as plain data, from the Model before a message to the Model and effects after. */
 export const contextMenuStep = (model: ContextMenuModel, message: ContextMenuMessage): Step =>
 	ContextMenuMessage.match(message, {
 		OpenedContextMenu: ({ point }) =>
 			withTransition(
 				model,
-				step(openTransition({ ...model, point, highlighted: null, typeahead: "" })),
+				step({ ...model, point, highlighted: null, typeahead: "", ...opening(model) }),
 			),
 		PressedOutside: () => close(model),
 		PressedMenuKey: ({ key, entries }) => pressMenuKey(model, key, entries),
@@ -225,8 +218,8 @@ export const contextMenuStep = (model: ContextMenuModel, message: ContextMenuMes
 		ChangedPlacement: ({ side, align }) => step({ ...model, side, align }),
 		ElapsedTypeahead: ({ generation }) =>
 			step(generation === model.typeaheadGeneration ? { ...model, typeahead: "" } : model),
-		PaintedPopup: ({ generation }) => transitionStep(model, paintedTransition(model, generation)),
-		SettledPopup: ({ generation }) => step(settledTransition(model, generation)),
+		PaintedPopup: ({ generation }) => step(painted(model, generation)),
+		SettledPopup: ({ generation }) => step(settled(model, generation)),
 	})
 
 /** Top layer, `aria-hidden` on the page, scroll lock, focus on the menu, placement at the pointer. */
@@ -234,7 +227,8 @@ export const MountContextMenu = Mount.makeStream(
 	"MountContextMenu",
 	{ args: { id: Schema.String, point: Point } },
 	(element: Element, { id, point }) =>
-		anchoredTopLayer(element, {
+		anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: ":scope > [data-side]",
 			popupSelector: `#${CSS.escape(popupId(id))}`,
 			config: {
@@ -269,7 +263,8 @@ export const MountContextSubmenu = Mount.makeStream(
 	"MountContextSubmenu",
 	{ args: { id: Schema.String, triggerId: Schema.String } },
 	(element: Element, { id, triggerId }) =>
-		anchoredTopLayer(element, {
+		anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: ":scope > [data-side]",
 			popupSelector: `#${CSS.escape(subPopupId(id))}`,
 			config: {
@@ -311,7 +306,7 @@ const MENU_KEYS: ReadonlySet<string> = new Set([
  */
 export const ContextMenu = ContextMenuDef.make({
 	init: () => ({
-		...initTransition(false),
+		...initPresence(false),
 		side: "right",
 		align: "start",
 		point: { x: 0, y: 0 },
@@ -328,8 +323,8 @@ export const ContextMenu = ContextMenuDef.make({
 	},
 	parts: (p, model) => ({
 		id: p.props.id,
-		isOpen: model.isOpen,
-		isVisible: isMounted(model),
+		isOpen: isPopupOpen(model.phase),
+		isVisible: isPopupMounted(model.phase),
 		highlighted: model.highlighted,
 		submenu: model.submenu,
 		subHighlighted: model.subHighlighted,

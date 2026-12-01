@@ -20,25 +20,26 @@ import {
 	navigationMenuViewportStyles,
 } from "../ui/navigation-menu.styles"
 import { popupId, portalId } from "../ui/overlay/popup-state"
+import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { SR_ONLY_STYLE } from "../ui/overlay/transition"
 import { IconTree } from "./Icon"
 import { type Content, FocusGuard } from "./MenuView"
 import {
-	closeTransition,
-	initTransition,
-	isMounted,
-	openTransition,
-	PopupTransition,
-	paintedTransition,
-	settledTransition,
-	startedTransition,
+	closing,
+	initPresence,
+	isPopupMounted,
+	isPopupOpen,
+	opening,
+	painted,
+	PopupPresence,
+	settled,
 	stateAttributes,
-	waitForPaint,
-	waitForSettle,
-} from "./popup-transition"
+	waitForEnter,
+	waitForExit,
+} from "./presence"
 import { styleText } from "./style-text"
-import { anchoredTopLayer } from "./top-layer"
 
 // Base UI `NavigationMenu` (Effect UI), as `../ui/navigation-menu` behaves and draws it: a trigger
 // opens its content in one shared popup below the list (offset 8, start-aligned) on click, or after
@@ -56,7 +57,7 @@ export const NavigationMenuProps = Schema.Struct({
 })
 
 export const NavigationMenuModel = Schema.Struct({
-	...PopupTransition,
+	...PopupPresence,
 	side: Side,
 	align: Align,
 	/** The open item's value; kept while the popup plays its exit. */
@@ -104,17 +105,21 @@ type Step = Readonly<{
 const step = (model: NavigationMenuModel, commands: Step["commands"] = []): Step => ({ model, commands })
 
 const withTransition = (before: NavigationMenuModel, next: Step): Step =>
-	startedTransition(before, next.model)
-		? {
+	before.generation === next.model.generation
+		? next
+		: {
 				...next,
 				commands: [
 					...next.commands,
-					waitForPaint(next.model.transitionGeneration, (generation) =>
-						NavigationMenuMessage.PaintedPopup({ generation }),
-					),
+					next.model.phase === "starting"
+						? waitForEnter(next.model.generation, (generation) =>
+								NavigationMenuMessage.PaintedPopup({ generation }),
+							)
+						: waitForExit(NavigationPopupRef, next.model.generation, (generation) =>
+								NavigationMenuMessage.SettledPopup({ generation }),
+							),
 				],
 			}
-		: next
 
 const bumped = (model: NavigationMenuModel): NavigationMenuModel => ({
 	...model,
@@ -128,32 +133,21 @@ const schedule = (model: NavigationMenuModel, value: string | null): Step => {
 
 /** Opens `value`, or switches the open popup's content to it. */
 const show = (model: NavigationMenuModel, value: string): Step =>
-	model.isOpen
+	isPopupOpen(model.phase)
 		? step({ ...bumped(model), value })
-		: withTransition(model, step(openTransition({ ...bumped(model), value })))
+		: withTransition(model, step({ ...bumped(model), value, ...opening(model) }))
 
 const close = (model: NavigationMenuModel): Step =>
-	withTransition(model, step(closeTransition(bumped(model))))
-
-const transitionStep = (model: NavigationMenuModel, next: NavigationMenuModel): Step =>
-	next.transition === model.transition
-		? step(next)
-		: next.transition === "EnterAnimating" || next.transition === "LeaveAnimating"
-			? step(next, [
-					waitForSettle(NavigationPopupRef, next.transitionGeneration, (generation) =>
-						NavigationMenuMessage.SettledPopup({ generation }),
-					),
-				])
-			: step(next)
+	withTransition(model, step({ ...bumped(model), ...closing(model) }))
 
 /** The update as plain data, from the Model before a message to the Model and Commands after. */
 export const navigationMenuStep = (model: NavigationMenuModel, message: NavigationMenuMessage): Step =>
 	NavigationMenuMessage.match(message, {
 		ClickedTrigger: ({ value }) =>
-			model.isOpen && model.value === value ? close(model) : show(model, value),
+			isPopupOpen(model.phase) && model.value === value ? close(model) : show(model, value),
 		EnteredTrigger: ({ value }) =>
-			model.isOpen && model.value === value ? step(bumped(model)) : schedule(model, value),
-		LeftTrigger: () => (model.isOpen ? schedule(model, null) : step(bumped(model))),
+			isPopupOpen(model.phase) && model.value === value ? step(bumped(model)) : schedule(model, value),
+		LeftTrigger: () => (isPopupOpen(model.phase) ? schedule(model, null) : step(bumped(model))),
 		EnteredPopup: () => step(bumped(model)),
 		LeftPopup: () => schedule(model, null),
 		ElapsedHoverDelay: ({ generation, value }) =>
@@ -177,8 +171,8 @@ export const navigationMenuStep = (model: NavigationMenuModel, message: Navigati
 		PressedOutside: () => close(model),
 		TabbedOut: () => close(model),
 		ChangedPlacement: ({ side, align }) => step({ ...model, side, align }),
-		PaintedPopup: ({ generation }) => transitionStep(model, paintedTransition(model, generation)),
-		SettledPopup: ({ generation }) => step(settledTransition(model, generation)),
+		PaintedPopup: ({ generation }) => step(painted(model, generation)),
+		SettledPopup: ({ generation }) => step(settled(model, generation)),
 	})
 
 /** Top layer, placement under the open trigger, presses outside the menu, and Base UI's focus guards. */
@@ -186,7 +180,8 @@ export const MountNavigationMenu = Mount.makeStream(
 	"MountNavigationMenu",
 	{ args: { id: Schema.String, value: Schema.String, align: Align } },
 	(element: Element, { id, value, align }) =>
-		anchoredTopLayer(element, {
+		anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: ":scope > [role=presentation]",
 			popupSelector: `#${CSS.escape(popupId(id))}`,
 			config: {
@@ -229,7 +224,7 @@ const onEscape = ({ key }: { readonly key: string }) =>
 /** The navigation menu's behaviour; `NavigationMenuView` draws Base UI's list and popup from its parts. */
 export const NavigationMenu = NavigationMenuDef.make({
 	init: ($) => ({
-		...initTransition($.props.initialValue !== undefined),
+		...initPresence($.props.initialValue !== undefined),
 		side: "bottom",
 		align: "start",
 		value: $.props.initialValue ?? null,
@@ -243,7 +238,7 @@ export const NavigationMenu = NavigationMenuDef.make({
 		id: p.props.id,
 		model,
 		/** The open item's value while its popup is rendered. */
-		shownValue: isMounted(model) ? model.value : null,
+		shownValue: isPopupMounted(model.phase) ? model.value : null,
 		trigger: p.part("button", (b, value: string) =>
 			b
 				.ref(TriggerNode.at(value))
@@ -303,7 +298,7 @@ const Trigger = <M>(
 	item: TriggerItem<M>,
 ): ReadonlyArray<Content<M>> => {
 	const { id, model } = nav
-	const isOpen = model.isOpen && model.value === item.value
+	const isOpen = isPopupOpen(model.phase) && model.value === item.value
 	const button = nav
 		.trigger(h.button, item.value)
 		.key("trigger")
@@ -354,7 +349,7 @@ const Portal = <M>(
 	value: string,
 ) => {
 	const { id, model } = nav
-	const state = stateAttributes(model)
+	const state = stateAttributes(model.phase)
 	const placement = { "data-align": model.align, ...state, "data-side": model.side }
 	const open = Arr.findFirst(
 		items,
@@ -422,7 +417,7 @@ export const NavigationMenuView = <M>(
 	nav: NavigationMenuParts,
 	options: NavigationMenuViewOptions<M>,
 ) => {
-	const openAttribute = { "data-open": nav.model.isOpen ? "" : undefined }
+	const openAttribute = { "data-open": isPopupOpen(nav.model.phase) ? "" : undefined }
 	return h.nav
 		.attrs({
 			class: cn(navigationMenuStyles, options.className),

@@ -9,15 +9,16 @@ import { hoverCardContentStyles, hoverCardPositionerStyles } from "../ui/hover-c
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overlay/popup-state"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {
 	type AnchoredMountEvent,
-	isMounted,
-	liftToTopLayer,
+	isPopupMounted,
+	phaseOf,
 	placementEvents,
 	type Presence,
 	presenceEvents,
-	stateAttrs,
-} from "./Overlay"
+	stateAttributes,
+} from "./presence"
 
 // Base UI `PreviewCard` (Effect UI), as `../ui/hover-card`: opens after the pointer rests on a
 // trigger (600 ms), closes after it leaves trigger and card (300 ms). It owns `isOpen`. One card
@@ -202,7 +203,7 @@ export const HoverCard = HoverCardDef.make({
 			id,
 			isOpen: model.isOpen,
 			presence,
-			isMounted: isMounted(presence),
+			isMounted: isPopupMounted(phaseOf(presence)),
 			isInteractive: p.props.interactive ?? true,
 			triggerId: model.triggerId,
 			side: placed.side,
@@ -264,7 +265,7 @@ export type HoverCardParts = Component.Headless.Parts<typeof HoverCard>
  */
 export const HoverCardPortal = <M>(h: Html.H<M>, hoverCard: HoverCardParts, className?: string) => {
 	if (!hoverCard.isMounted) return null
-	const state = stateAttrs(hoverCard.presence)
+	const state = stateAttributes(phaseOf(hoverCard.presence))
 	return hoverCard
 		.card(
 			h.div.attrs({

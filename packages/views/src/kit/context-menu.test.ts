@@ -20,7 +20,7 @@ import {
 	WaitContextTypeahead,
 } from "./ContextMenu"
 import { type ContextMenuEntry, ContextMenuIdleTrigger, ContextMenuView } from "./ContextMenuView"
-import { isMounted, type TransitionState } from "./popup-transition"
+import { isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
 
 const foldkitEntries = (h: HtmlBuilder<unknown>): ReadonlyArray<FoldkitContextMenuView.Entry> => [
 	{ _tag: "Item", label: "Filter by service", shortcut: "F" },
@@ -56,30 +56,37 @@ const effectEntries = (h: EffectHtml.H<unknown>): ReadonlyArray<ContextMenuEntry
 	{ _tag: "Item", label: "Hide span", variant: "destructive" },
 ]
 
+/** Foldkit's animation for a phase: the entry frame, the exit, or idle. */
+const transitionOf = (phase: PopupPhase) =>
+	phase === "starting" ? "EnterStart" : phase === "ending" ? "LeaveAnimating" : "Idle"
+
 type State = Readonly<{
-	isOpen: boolean
-	transition: TransitionState
+	phase: PopupPhase
 	highlighted: number | null
 	submenu: number | null
 	subHighlighted: number | null
 }>
 
 const STATES: ReadonlyArray<State> = [
-	{ isOpen: false, transition: "Idle", highlighted: null, submenu: null, subHighlighted: null },
-	{ isOpen: true, transition: "EnterStart", highlighted: null, submenu: null, subHighlighted: null },
-	{ isOpen: true, transition: "Idle", highlighted: 1, submenu: null, subHighlighted: null },
-	{ isOpen: true, transition: "Idle", highlighted: 4, submenu: 4, subHighlighted: 0 },
-	{ isOpen: false, transition: "LeaveAnimating", highlighted: null, submenu: null, subHighlighted: null },
+	{ phase: "closed", highlighted: null, submenu: null, subHighlighted: null },
+	{ phase: "starting", highlighted: null, submenu: null, subHighlighted: null },
+	{ phase: "open", highlighted: 1, submenu: null, subHighlighted: null },
+	{ phase: "open", highlighted: 4, submenu: 4, subHighlighted: 0 },
+	{ phase: "ending", highlighted: null, submenu: null, subHighlighted: null },
 ]
 
 const foldkitModel = (state: State): FoldkitContextMenu.Model => {
-	const base = FoldkitContextMenu.init("cm", { isOpen: state.isOpen, point: { x: 10, y: 20 } })
+	const base = FoldkitContextMenu.init("cm", { isOpen: isPopupOpen(state.phase), point: { x: 10, y: 20 } })
 	return {
 		...base,
 		highlighted: state.highlighted,
 		submenu: state.submenu,
 		subHighlighted: state.subHighlighted,
-		animation: { ...base.animation, isShowing: state.isOpen, transitionState: state.transition },
+		animation: {
+			...base.animation,
+			isShowing: isPopupOpen(state.phase),
+			transitionState: transitionOf(state.phase),
+		},
 	}
 }
 
@@ -91,9 +98,8 @@ const inert = <B extends View.PartTarget<string>>(
 
 const partsAt = (state: State): ContextMenuParts => {
 	const model: ContextMenuModel = {
-		isOpen: state.isOpen,
-		transition: state.transition,
-		transitionGeneration: 0,
+		phase: state.phase,
+		generation: 0,
 		side: "right",
 		align: "start",
 		point: { x: 10, y: 20 },
@@ -105,8 +111,8 @@ const partsAt = (state: State): ContextMenuParts => {
 	}
 	return {
 		id: "cm",
-		isOpen: model.isOpen,
-		isVisible: isMounted(model),
+		isOpen: isPopupOpen(model.phase),
+		isVisible: isPopupMounted(model.phase),
 		highlighted: model.highlighted,
 		submenu: model.submenu,
 		subHighlighted: model.subHighlighted,
@@ -193,8 +199,7 @@ const opened = Effect.map(scene, (s) =>
 	s
 		.fire(area, "contextmenu", { x: 30, y: 40, button: 2 })
 		.expectMount(MOUNT)
-		.resolve(HtmlCommand.WaitForPaint, undefined)
-		.resolve(HtmlCommand.WaitForAnimations, FOUND),
+		.resolve(HtmlCommand.WaitForPaint, undefined),
 )
 
 describe("context menu scene", () => {
@@ -235,7 +240,6 @@ describe("context menu scene", () => {
 					.emitted(ContextMenuEvents.SelectedItem({ index: 5 }))
 					.expect(menu)
 					.toHaveAttribute("data-ending-style", "")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.expect(menu)
 					.toBeAbsent()
@@ -273,7 +277,6 @@ describe("context menu scene", () => {
 					})
 					.click(HtmlLocator.role("menuitem", { name: "Logs" }))
 					.emitted(ContextMenuEvents.SelectedSubItem({ submenu: 4, index: 0 }))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 			}),
 		))
@@ -285,16 +288,13 @@ describe("context menu scene", () => {
 				s.keydown(menu, "Escape")
 					.expect(area)
 					.toHaveAttribute("data-popup-open", false)
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.fire(area, "contextmenu", { x: 30, y: 40, button: 2 })
 					.expectMount(MOUNT)
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.mounted(MountContextMenu, ContextMenuMessage.PressedOutside())
 					.expect(menu)
 					.toHaveAttribute("data-closed", "")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 			}),
 		))

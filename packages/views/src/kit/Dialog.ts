@@ -6,7 +6,8 @@ import { Effect, Option, Schema, Stream } from "effect"
 import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog"
 import { outsidePresses, strayEscapes } from "../ui/overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "../ui/overlay/portal"
-import { isMounted, liftToTopLayer, type Presence, type PresenceEvent, presenceEvents } from "./Overlay"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
+import { isPopupMounted, phaseOf, type Presence, type PresenceEvent, presenceEvents } from "./presence"
 
 // Base UI `Dialog` / `AlertDialog` (Effect UI), as `../ui/dialog`. Headless: the parent owns `open`
 // and hears `RequestedOpen` / `RequestedClose` (trigger, Escape, outside press, Close buttons), and
@@ -138,7 +139,7 @@ export const Dialog = DialogDef.make({
 	parts: (p, model) => {
 		const { id, kind, open } = p.props
 		const presence: Presence = { open, isShowing: model.isShowing }
-		const mounted = isMounted(presence)
+		const mounted = isPopupMounted(phaseOf(presence))
 		return {
 			id,
 			kind,

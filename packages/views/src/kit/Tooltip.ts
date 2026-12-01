@@ -11,15 +11,16 @@ import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overla
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { OPEN_DELAY } from "../ui/tooltip"
 import { tooltipPopupStyles, tooltipPositionerStyles, tooltipViewportStyles } from "../ui/tooltip.styles"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {
 	type AnchoredMountEvent,
-	isMounted,
-	liftToTopLayer,
+	isPopupMounted,
+	phaseOf,
 	placementEvents,
 	type Presence,
 	presenceEvents,
-	stateAttrs,
-} from "./Overlay"
+	stateAttributes,
+} from "./presence"
 import { styleText } from "./style-text"
 
 // Base UI `Tooltip` (Effect UI), as `../ui/tooltip`: the explicit tooltip component. Opens after the
@@ -225,7 +226,7 @@ export const Tooltip = TooltipDef.make({
 			id,
 			isOpen: model.isOpen,
 			presence,
-			isMounted: isMounted(presence),
+			isMounted: isPopupMounted(phaseOf(presence)),
 			/** The trigger it is anchored to now. */
 			triggerId: model.triggerId,
 			side: placed.side,
@@ -299,7 +300,7 @@ export const TooltipPortal = <M>(h: Html.H<M>, tooltip: TooltipParts, options: T
 	if (!tooltip.isMounted) return null
 	const placement = {
 		"data-align": tooltip.align,
-		...stateAttrs(tooltip.presence),
+		...stateAttributes(phaseOf(tooltip.presence)),
 		"data-side": tooltip.side,
 	}
 	return h.div.attr("data-current", "true").forward((current) =>

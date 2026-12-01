@@ -19,7 +19,7 @@ import {
 	NavigationMenuView,
 	WaitHoverDelay,
 } from "./NavigationMenu"
-import { isMounted, type TransitionState } from "./popup-transition"
+import { isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
 
 const foldkitItems = (h: HtmlBuilder<unknown>): ReadonlyArray<FoldkitNavigationMenu.NavigationMenuItem> => [
 	{
@@ -49,13 +49,17 @@ const effectItems = (h: EffectHtml.H<unknown>): ReadonlyArray<NavigationMenuItem
 	{ _tag: "Item", content: [h.a.attr("href", "/blog").children("Blog")] },
 ]
 
-type State = Readonly<{ isOpen: boolean; transition: TransitionState; value: string | null }>
+/** Foldkit's animation for a phase: the entry frame, the exit, or idle. */
+const transitionOf = (phase: PopupPhase) =>
+	phase === "starting" ? "EnterStart" : phase === "ending" ? "LeaveAnimating" : "Idle"
+
+type State = Readonly<{ phase: PopupPhase; value: string | null }>
 
 const STATES: ReadonlyArray<State> = [
-	{ isOpen: false, transition: "Idle", value: null },
-	{ isOpen: true, transition: "EnterStart", value: "product" },
-	{ isOpen: true, transition: "Idle", value: "docs" },
-	{ isOpen: false, transition: "LeaveAnimating", value: "docs" },
+	{ phase: "closed", value: null },
+	{ phase: "starting", value: "product" },
+	{ phase: "open", value: "docs" },
+	{ phase: "ending", value: "docs" },
 ]
 
 /** A part that adds nothing: the parts carry handlers, refs and mounts, never markup. */
@@ -66,9 +70,8 @@ const inert = <B extends View.PartTarget<string>>(
 
 const partsAt = (state: State): NavigationMenuParts => {
 	const model: NavigationMenuModel = {
-		isOpen: state.isOpen,
-		transition: state.transition,
-		transitionGeneration: 0,
+		phase: state.phase,
+		generation: 0,
 		side: "bottom",
 		align: "start",
 		value: state.value,
@@ -77,7 +80,7 @@ const partsAt = (state: State): NavigationMenuParts => {
 	return {
 		id: "nav",
 		model,
-		shownValue: isMounted(model) ? model.value : null,
+		shownValue: isPopupMounted(model.phase) ? model.value : null,
 		trigger: inert,
 		portal: inert,
 		popup: inert,
@@ -98,11 +101,11 @@ describe("navigation menu parity", () => {
 							slotId: "nav",
 							model: {
 								...base,
-								isOpen: state.isOpen,
+								isOpen: isPopupOpen(state.phase),
 								animation: {
 									...base.animation,
-									isShowing: state.isOpen,
-									transitionState: state.transition,
+									isShowing: isPopupOpen(state.phase),
+									transitionState: transitionOf(state.phase),
 								},
 							},
 							view: FoldkitNavigationMenu.view,
@@ -165,13 +168,11 @@ describe("navigation menu scene", () => {
 				s.click(product)
 					.expectMount(mountFor("product"))
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.expect(content)
 					.toHaveText("Traces")
 					.click(product)
 					.expect(popup)
 					.toHaveAttribute("data-ending-style", "")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.expect(popup)
 					.toBeAbsent()
@@ -211,11 +212,10 @@ describe("navigation menu scene", () => {
 				const s = yield* sceneOf({ id: "nav", initialValue: "product" })
 				s.expectMount(mountFor("product"))
 					.keydown(popup, "Escape")
-					.expectExact(HtmlCommand.WaitForPaint, HtmlCommand.Focus)
+					.expectExact(HtmlCommand.WaitForAnimations, HtmlCommand.Focus)
 					.resolve(HtmlCommand.Focus, FOUND)
 					.expect(product)
 					.toHaveAttribute("aria-expanded", "false")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 			}),
 		))
@@ -228,16 +228,13 @@ describe("navigation menu scene", () => {
 					.mounted(MountNavigationMenu, NavigationMenuMessage.TabbedOut())
 					.expect(product)
 					.toHaveAttribute("aria-expanded", "false")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.click(docs)
 					.expectMount(mountFor("docs"))
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 					.mounted(MountNavigationMenu, NavigationMenuMessage.PressedOutside())
 					.expect(docs)
 					.toHaveAttribute("aria-expanded", "false")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOUND)
 			}),
 		))

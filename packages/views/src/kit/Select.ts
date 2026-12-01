@@ -5,9 +5,11 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import { triggerId } from "../ui/overlay/popup-state"
+import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { isRovingKey, nextIndex } from "../ui/overlay/roving"
 import { alignItemWithTrigger } from "../ui/overlay/select-align"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { SR_ONLY_STYLE } from "../ui/overlay/transition"
 import { cutOutTrigger, htmlOrNull, itemId, listId, listScrolls, scrollArrowsOf } from "../ui/select"
 import {
@@ -33,16 +35,19 @@ import {
 import { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view"
 import { Icon } from "./Icon"
 import {
-	anchoredInPlace,
 	closing,
 	FocusGuard,
 	isPopupMounted,
 	isPopupOpen,
 	opening,
-	PopupFields,
+	painted,
+	PopupPresence,
+	settled,
+	waitForEnter,
+	waitForExit,
 	SR_ONLY_STYLE_TEXT,
 	stateAttributes,
-} from "./listbox-popup"
+} from "./presence"
 import { styleText } from "./style-text"
 
 // Base UI `Select` (Effect UI), drawn as `../ui/select-view` draws it. `Select` is headless: it
@@ -89,7 +94,9 @@ export const SelectProps = Schema.Struct({
 export type SelectProps = typeof SelectProps.Type
 
 export const SelectModel = Schema.Struct({
-	...PopupFields,
+	...PopupPresence,
+	side: Side,
+	align: Align,
 	highlighted: Schema.NullOr(Schema.Finite),
 	isAlignedWithTrigger: Schema.Boolean,
 	/** `SelectScrollUpArrow` / `SelectScrollDownArrow`: shown while the list can scroll that way. */
@@ -121,14 +128,15 @@ const Item = Html.ref("Select.item", "div")
 /**
  * Inert marker, scroll lock, focus on the selected item, and the first placement over the trigger
  * (`alignItemWithTrigger`); later updates keep it there, or anchor below on fallback. The popup
- * stays where it is drawn (see `anchoredInPlace`).
+ * rises to the top layer where it is drawn (`liftToTopLayer`).
  */
 export const MountSelect = Mount.makeStream(
 	"MountSelect",
 	{ args: { id: Schema.String, alignItemWithTrigger: Schema.optional(Schema.Boolean) } },
 	(element: Element, { id, alignItemWithTrigger: alignsItem }): Stream.Stream<SelectMessage> => {
 		const alignment = { isFirst: alignsItem !== false, isAligned: false }
-		return anchoredInPlace(element, {
+		return anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: "[data-slot=select-positioner]",
 			popupSelector: "[data-slot=select-popup]",
 			config: {
@@ -273,11 +281,11 @@ const SelectDef = Html.component({
 const focusItem = (index: number) =>
 	HtmlCommand.focus(Item.at(String(index)), () => SelectMessage.CompletedFocusSelectItem())
 
-const waitForEnter = (generation: number) =>
-	HtmlCommand.waitForPaint(() => SelectMessage.PaintedPopup({ generation }))
+const enter = (generation: number) =>
+	waitForEnter(generation, (generation) => SelectMessage.PaintedPopup({ generation }))
 
-const waitForExit = (generation: number) =>
-	HtmlCommand.waitForAnimations(Popup, () => SelectMessage.SettledPopupExit({ generation }))
+const exit = (generation: number) =>
+	waitForExit(Popup, generation, (generation) => SelectMessage.SettledPopupExit({ generation }))
 
 const initialModel = (props: SelectProps): SelectModel => ({
 	phase: props.initialOpen === true ? "open" : "closed",
@@ -302,19 +310,17 @@ export const Select = SelectDef.make({
 						highlighted,
 						isAlignedWithTrigger: true,
 						scrollArrows: { up: false, down: false },
-					}).run(waitForEnter(fields.generation))
+					}).run(enter(fields.generation))
 		}
 		const close = () => {
 			const fields = closing($.model)
-			return fields === undefined ? $.model : $.evolve(fields).run(waitForExit(fields.generation))
+			return fields === undefined ? $.model : $.evolve(fields).run(exit(fields.generation))
 		}
 		const select = (value: string) => {
 			const fields = closing($.model)
 			return fields === undefined
 				? $.model
-				: $.evolve(fields)
-						.run(waitForExit(fields.generation))
-						.emit(SelectEvents.ChangedValue({ value }))
+				: $.evolve(fields).run(exit(fields.generation)).emit(SelectEvents.ChangedValue({ value }))
 		}
 		const highlight = (index: number) => $.evolve({ highlighted: index }).run(focusItem(index))
 		return SelectMessage.match(message, {
@@ -352,14 +358,8 @@ export const Select = SelectDef.make({
 					? $.model
 					: $.evolve({ scrollArrows: { up, down } }),
 			CompletedFocusSelectItem: () => $.model,
-			PaintedPopup: ({ generation }) =>
-				generation === $.model.generation && $.model.phase === "starting"
-					? $.evolve({ phase: "open" })
-					: $.model,
-			SettledPopupExit: ({ generation }) =>
-				generation === $.model.generation && $.model.phase === "ending"
-					? $.evolve({ phase: "closed" })
-					: $.model,
+			PaintedPopup: ({ generation }) => painted($.model, generation),
+			SettledPopupExit: ({ generation }) => settled($.model, generation),
 		})
 	},
 	parts: (p, model) => {

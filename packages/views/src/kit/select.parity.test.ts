@@ -8,7 +8,7 @@ import { icon } from "../ui/icon"
 import { init, type Message, type Model } from "../ui/select"
 import { type ViewInputs, view } from "../ui/select-view"
 import { Icon } from "./Icon"
-import type { PopupPhase } from "./listbox-popup"
+import type { PopupPhase } from "./presence"
 import {
 	Select,
 	type SelectEntry,

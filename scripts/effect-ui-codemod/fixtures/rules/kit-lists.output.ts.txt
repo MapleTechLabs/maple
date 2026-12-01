@@ -24,5 +24,5 @@ const m = Card(h, "p-4").id("c").children(body)
 const n = DivTableHead(h, { className: "w-24" }).attr("title", "Host").children("Host")
 const o = Heading(h, { level: 2, variant: "section" }).id("x").children("Title")
 const p = radioCard(h, { config, value: "a" }, ["A"])
-// EUI-TODO: radioCard is `ControlCard(h, { inputId, isChecked, tone })` from @maple/views/kit/ControlCard now, with the ported radio as its first child
+// EUI-TODO: radioCard is `RadioCard(h, { config, value, tone }, children)` from @maple/views/kit/ControlCard now; `config` is the kit `RadioGroupConfig` (`value`, `items`, `onSelect`, `onMove`), not the Foldkit submodel's
 

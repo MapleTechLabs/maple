@@ -8,7 +8,7 @@ import { Button } from "./Button"
 import type { ComboboxViewParts } from "./Combobox"
 import { ComboboxChipsInput, ComboboxListPopup } from "./ComboboxView"
 import { Icon } from "./Icon"
-import { isPopupMounted, isPopupOpen } from "./listbox-popup"
+import { isPopupMounted, isPopupOpen } from "./presence"
 import { tooltipTrigger } from "./TooltipTrigger"
 
 // `ComboboxPicker` (Effect UI), drawn as `../ui/combobox-picker` draws it: a button showing the

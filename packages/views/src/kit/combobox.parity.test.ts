@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Array as Arr, Layer, Record as Rec, Schema } from "effect"
+import { Layer, Schema } from "effect"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { componentHtml, effectUiHtml, firstDifference, foldkitHtml } from "../parity/render"
@@ -18,19 +18,7 @@ import {
 } from "../ui/combobox-view"
 import { icon } from "../ui/icon"
 import { AutocompleteField, AutocompleteView } from "./Autocomplete"
-import {
-	Combobox,
-	comboboxInputAttributes,
-	comboboxInputValue,
-	comboboxItemAttributes,
-	comboboxListAttributes,
-	comboboxPickerTriggerAttributes,
-	comboboxPortalAttributes,
-	type ComboboxPartsState,
-	comboboxTriggerAttributes,
-	type ComboboxViewParts,
-	queryOf,
-} from "./Combobox"
+import { Combobox, type ComboboxViewParts } from "./Combobox"
 import { type ComboboxPickerInputs, ComboboxPickerView } from "./ComboboxPicker"
 import {
 	ComboboxChipsInput,
@@ -43,40 +31,8 @@ import {
 	type SingleViewInputs,
 } from "./ComboboxView"
 import { Icon } from "./Icon"
-import type { PopupPhase } from "./listbox-popup"
-
-type Attributes = Readonly<Record<string, string | undefined>>
-
-/** A part that sets what the real one sets, without its handlers, ref or mount (none of them is markup). */
-const standIn =
-	<Tag extends string, Args extends ReadonlyArray<unknown>>(
-		attributes: (...args: Args) => Attributes,
-	): View.Part<Tag, Args> =>
-	(builder, ...args) =>
-		Arr.reduce(
-			Rec.toEntries(attributes(...args)),
-			// An attribute set to `undefined` is not drawn: this only types the start of the chain.
-			builder.attr("data-stand-in", undefined),
-			(element, [name, value]) => element.attr(name, value),
-		)
-
-const standInParts = (state: ComboboxPartsState): ComboboxViewParts => ({
-	...state,
-	query: queryOf(state),
-	input: standIn((options) => ({
-		...comboboxInputAttributes(state, options),
-		value: comboboxInputValue(state, options),
-	})),
-	trigger: standIn(() => comboboxTriggerAttributes(state)),
-	pickerTrigger: standIn(() => comboboxPickerTriggerAttributes(state)),
-	portal: standIn((args) => comboboxPortalAttributes(state, args)),
-	frame: standIn(() => ({})),
-	list: standIn((options) => comboboxListAttributes(state, options)),
-	item: standIn((value, index, slot) => comboboxItemAttributes(state, value, index, slot)),
-	removeChip: standIn((_value: string) => ({})),
-	clearSelection: standIn(() => ({})),
-	clearInput: standIn(() => ({})),
-})
+import type { PopupPhase } from "./presence"
+import { standInParts } from "./testing/combobox-parts"
 
 const ITEMS = ["checkout-svc", "payment-svc", "cart-svc", "search-api"]
 

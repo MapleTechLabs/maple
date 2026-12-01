@@ -36,20 +36,19 @@ needed.
       `@effect/ui-devtools` and `@effect/ui-kit` (not yet added).
     - L1: the design lint rules read Effect UI views. C1: the codemod in `scripts/effect-ui-codemod`.
 - **Kit merged:** form controls (K3), feedback and skeletons (K5), tables, lists, cards and tabs (K6),
-  overlays (K1). Overlays do not portal to `<body>` (Effect UI keeps events and removal on the node
-  it drew): each overlay lifts its portal into the browser top layer in place (`kit/Overlay.ts`,
-  `liftToTopLayer`). Server markup is unchanged.
+  overlays (K1), menus (K2), select and combobox (K4). Overlays do not portal to `<body>` (Effect UI
+  keeps events and removal on the node it drew): every overlay, menu and listbox lifts its portal
+  into the browser top layer in place (`ui/overlay/top-layer.ts`, `liftToTopLayer`), and every popup
+  moves through one phase (`kit/presence.ts`). Server markup is unchanged.
+    - The toast region is pinned above overlays (`pinAboveOverlays`): a manual popover itself, shown
+      again each time an overlay rises, so a toast stays over an open dialog as it did with Foldkit.
+    - Portals record the order they opened in (`trackOpen`); a stray Escape closes the one opened last.
 - **Open:**
-    - Toasts sit under an open native dialog (top layer); with Foldkit they sat above. Decide before
-      the first page with a dialog ports: lift the toast region into the top layer after each overlay
-      opens, or accept it.
-    - The topmost dialog for a stray Escape is judged by document order, not open order.
-    - Codemod kit-map rows for the overlay, menu and select families; full radio and checkbox card
-      parity now that both ports exist.
     - Effect UI's SVG tags have no `<title>`: a labelled `MiniBars` loses its native hover tooltip
       (3 call sites; still named by `aria-label`). Ask upstream for `title` in the SVG vocabulary, or
       draw the label as a kit tooltip trigger.
-    - F2 (session as root-shared state), F6 (lab shell in the app frame), remaining kit families.
+    - Kit: the attributes, filters and logs stream family (K9) is in progress.
+    - F2 (session as root-shared state). F6 (lab shell in the app frame) is merged.
 
 ## Data in native pages
 

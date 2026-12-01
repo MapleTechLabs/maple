@@ -2,10 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
+import { pinAboveOverlays } from "../ui/overlay/top-layer"
 import { measure } from "../ui/toast"
 
-// The toast stack's DOM work (Effect UI): the portal to `<body>` and the measured height, as the
-// Mounts of `../ui/toast`. The stack's state stays in that module's Model until the root swap.
+// The toast stack's DOM work (Effect UI): the portal to `<body>`, kept above overlays, and the
+// measured height, as the Mounts of `../ui/toast`. The stack's state stays in that module's Model.
 
 export {
 	add,
@@ -23,16 +24,22 @@ export {
 	titleId,
 } from "../ui/toast"
 
-/** `Toast.Portal`: the region lives at the end of `<body>` while it is mounted. It reports nothing. */
+/**
+ * `Toast.Portal`: the region lives at the end of `<body>` while it is mounted, kept above overlays
+ * in the top layer. It reports nothing.
+ */
 export const PortalToasts = Mount.makeStream(
 	"PortalToasts",
 	// The portal's `data-slot`, so the free and the anchored region are two mounts a test can name.
 	{ args: { slot: Schema.String } },
 	(node: Element) =>
 		Stream.callback<never>(() =>
-			Effect.acquireRelease(
-				Effect.sync(() => document.body.appendChild(node)),
-				() => Effect.sync(() => node.remove()),
+			Effect.andThen(
+				Effect.acquireRelease(
+					Effect.sync(() => document.body.appendChild(node)),
+					() => Effect.sync(() => node.remove()),
+				),
+				pinAboveOverlays(node),
 			),
 		),
 )

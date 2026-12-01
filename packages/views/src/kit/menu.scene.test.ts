@@ -15,6 +15,7 @@ import {
 	WaitTypeahead,
 } from "./Menu"
 import { type MenuEntry, MenuView } from "./MenuView"
+import { Tooltip } from "./Tooltip"
 
 const ENTRIES: ReadonlyArray<MenuEntry<never>> = [
 	{ _tag: "Item", value: "edit", label: "Edit" },
@@ -62,11 +63,7 @@ const FOCUSED = { found: true }
 
 /** Opens from the keyboard (ArrowDown on the trigger) with the first item highlighted, transition run. */
 const openedByKeyboard = Effect.map(scene, (s) =>
-	s
-		.keydown(trigger, "ArrowDown")
-		.expectMount(MOUNT)
-		.resolve(HtmlCommand.WaitForPaint, undefined)
-		.resolve(HtmlCommand.WaitForAnimations, FOCUSED),
+	s.keydown(trigger, "ArrowDown").expectMount(MOUNT).resolve(HtmlCommand.WaitForPaint, undefined),
 )
 
 describe("menu scene", () => {
@@ -87,7 +84,6 @@ describe("menu scene", () => {
 					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.expect(menu)
 					.toHaveAttribute("data-starting-style", false)
-					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.expect(highlighted)
 					.toBeAbsent()
 					.keydown(menu, "Escape")
@@ -95,7 +91,6 @@ describe("menu scene", () => {
 					.toHaveAttributes({ "aria-expanded": "false", "data-popup-open": false })
 					.expect(menu)
 					.toHaveAttributes({ "data-closed": "", "data-ending-style": "" })
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.expect(menu)
 					.toBeAbsent()
@@ -139,7 +134,6 @@ describe("menu scene", () => {
 				s.keydown(trigger, "ArrowUp")
 					.expectMount(MOUNT)
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.expect(highlighted)
 					.toHaveAttribute("id", "m-item-5")
 			}),
@@ -200,7 +194,6 @@ describe("menu scene", () => {
 					.emitted(MenuEvents.SelectedItem({ value: "delete" }))
 					.expect(menu)
 					.toHaveAttribute("data-ending-style", "")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 			}),
 		))
@@ -227,19 +220,15 @@ describe("menu scene", () => {
 				s.click(trigger)
 					.expectMount(MOUNT)
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.click(row("m-item-2"))
 					.emitted(MenuEvents.SelectedItem({ value: "export" }))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.click(trigger)
 					.expectMount(MOUNT)
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.click(Locator.attr("data-base-ui-inert"))
 					.expect(trigger)
 					.toHaveAttribute("aria-expanded", "false")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 			}),
 		))
@@ -277,7 +266,6 @@ describe("menu scene", () => {
 					.emitted(MenuEvents.SelectedSubmenuItem({ submenu: "move", value: "done" }))
 					.expect(submenu)
 					.toBeAbsent()
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 			}),
 		))
@@ -315,7 +303,6 @@ describe("menu scene", () => {
 					.resolve(HtmlCommand.Focus, FOCUSED)
 					.click(row("m-sub-item-0"))
 					.emitted(MenuEvents.SelectedSubmenuItem({ submenu: "move", value: "inbox" }))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 			}),
 		))
@@ -327,15 +314,65 @@ describe("menu scene", () => {
 				s.click(trigger)
 					.expectMount(MOUNT)
 					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
 					.mounted(MountMenu, MenuMessage.ChangedPlacement({ side: "top", align: "end" }))
 					.expect(menu)
 					.toHaveAttributes({ "data-side": "top", "data-align": "end" })
 					.mounted(MountMenu, MenuMessage.PressedOutside())
 					.expect(trigger)
 					.toHaveAttribute("aria-expanded", "false")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
+			}),
+		))
+})
+
+/** A menu whose last item is off, with a tooltip that says why. */
+const tooltipScene = HtmlScene.make(
+	Menu,
+	{ id: "m", initialOpen: true },
+	{
+		elements: Html,
+		view: (menu, h) =>
+			MenuView(h, menu, {
+				entries: [
+					{ _tag: "Item", value: "edit", label: "Edit" },
+					{
+						_tag: "Item",
+						value: "archive",
+						label: "Archive",
+						isDisabled: true,
+						tooltip: { content: ["Needs admin"] },
+					},
+				],
+				toView: ({ trigger, withTrigger }) =>
+					h.div.children(withTrigger(trigger(h.button.children("Actions")))),
+			}),
+	},
+)
+
+describe("a disabled item's tooltip", () => {
+	const wrapper = Locator.attr("id", "m-item-1-tooltip")
+	const popup = Locator.attr("data-slot", "tooltip-popup")
+	it("the item's Tooltip draws its popup inside the item's wrapper while it is open", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* tooltipScene
+				s.expectMount(MOUNT)
+					.expect(popup)
+					.toBeAbsent()
+					.givenChild(Tooltip, "m-item-1-tooltip", {
+						isOpen: true,
+						isShowing: true,
+						hoverGeneration: 1,
+						triggerId: "m-item-1-tooltip",
+						isPressingTrigger: false,
+						placed: null,
+					})
+					.expect(wrapper)
+					.toHaveAttribute("data-popup-open", "")
+					.expect(Locator.inside(wrapper, popup))
+					.toHaveText("Needs admin")
+					.expect(popup)
+					.toHaveAttribute("id", "m-item-tooltip-popup")
 			}),
 		))
 })

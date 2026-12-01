@@ -75,6 +75,13 @@ The table is in `kit-map.ts`, read from the ports in `packages/views/src/kit` an
   `detailTitleSkeleton`, `gatedControl`, `relativeTime`, `listRelativeTime`, `resourceNotFound`,
   `sectionHeading`.
 
+- `dialogHeader`, `dialogFooter`, `popoverTitle`, `formDialogForm`: `X(h, first, className?).children(...kids)`;
+  `dialogTitle`, `dialogDescription` keep their first two arguments the same way.
+- Overlays, menus, select and combobox, and the form controls whose Foldkit original is a submodel
+  (`Dialog.view`, `MenuView.view`, `Checkbox.view`, `radioCard`, `commandList`...) or whose options
+  changed shape (`menuPopup`, `navigationMenuLink`, `hiddenInput`...) stay as they are, with a
+  TODO naming the port and how to call it (`COMPONENT_PORTS`).
+
 An `attributes: [h.OnClick(m), ...]` option moves to the port's chain (`Button(...).on("click", m)`).
 Ports in `apps/web/src/native/kit` are imported as `@/native/kit/<X>`.
 
