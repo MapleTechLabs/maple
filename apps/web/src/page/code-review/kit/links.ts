@@ -9,7 +9,7 @@ import type { WindowSearch } from "./frame"
 // A person or repository anywhere in Code Review links to its pull requests, in the same window.
 
 /** What a link keeps from the page it is on: the window, and the filter it does not replace. */
-export type LinkScope = WindowSearch & Readonly<{ repo?: VcsRepositoryId; author?: string }>
+export type LinkScope = WindowSearch & Readonly<{ repo?: VcsRepositoryId | undefined; author?: string | undefined }>
 
 const windowOf = (scope: LinkScope): WindowSearch => ({
 	startTime: scope.startTime,

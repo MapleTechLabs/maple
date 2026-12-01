@@ -66,10 +66,10 @@ export const pageDescription = <M>(h: HtmlBuilder<M>, children: Children, classN
 	)
 
 export interface PageHeaderOptions {
-	readonly title?: string
-	readonly titleContent?: Html
-	readonly description?: string
-	readonly className?: string
+	readonly title?: string | undefined
+	readonly titleContent?: Html | undefined
+	readonly description?: string | undefined
+	readonly className?: string | undefined
 }
 
 /** `PageLayout.Header`; renders nothing (`null`) when it has no content. */

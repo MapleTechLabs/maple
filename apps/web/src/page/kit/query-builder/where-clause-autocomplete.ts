@@ -61,7 +61,7 @@ export interface WhereClauseAutocompleteSuggestion {
 	kind: WhereClauseAutocompleteContext
 	label: string
 	insertText: string
-	description?: string
+	description?: string | undefined
 }
 
 export interface WhereClauseAutocompleteResult {
@@ -77,9 +77,9 @@ interface WhereClauseAutocompleteInput {
 	expression: string
 	cursor: number
 	dataSource: QueryBuilderDataSource
-	values?: WhereClauseAutocompleteValues
-	scope?: WhereClauseAutocompleteScope
-	maxSuggestions?: number
+	values?: WhereClauseAutocompleteValues | undefined
+	scope?: WhereClauseAutocompleteScope | undefined
+	maxSuggestions?: number | undefined
 }
 
 interface ApplyWhereClauseSuggestionInput {
