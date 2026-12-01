@@ -51,19 +51,17 @@ const RUN_LABEL = {
 	failed: "Failed",
 } as const satisfies Record<V2AlertFlowRun["status"], string>
 
-const lastRunCell = (h: H, run: V2AlertFlowRun | null | undefined): Html =>
+const lastRunCell = (h: H, run: V2AlertFlow["last_run"]): Html =>
 	tableCell(h, [
-		run === undefined
-			? skeleton(h, "h-3 w-20")
-			: run === null
-				? typography(h, { size: "xs", tone: "subtle" }, ["Never run"])
-				: hstack(h, { gap: "1.5" }, [
-						statusDot(h, { tone: RUN_TONE[run.status] }),
-						typography(h, { size: "xs", tone: "muted" }, [RUN_LABEL[run.status]]),
-					]),
+		run === null
+			? typography(h, { size: "xs", tone: "subtle" }, ["Never run"])
+			: hstack(h, { gap: "1.5" }, [
+					statusDot(h, { tone: RUN_TONE[run.status] }),
+					typography(h, { size: "xs", tone: "muted" }, [RUN_LABEL[run.status]]),
+				]),
 	])
 
-const flowRow = (h: H, model: Model, flow: V2AlertFlow, timeZone: string): Html =>
+const flowRow = (h: H, flow: V2AlertFlow, timeZone: string): Html =>
 	tableRow(
 		h,
 		[
@@ -81,14 +79,14 @@ const flowRow = (h: H, model: Model, flow: V2AlertFlow, timeZone: string): Html 
 					flow.enabled ? "On" : "Off",
 				]),
 			]),
-			lastRunCell(h, model.lastRuns[flow.id]),
+			lastRunCell(h, flow.last_run),
 			tableCell(h, [timestamp(h, { value: flow.updated_at, timeZone })]),
 		],
 		"relative hover:bg-surface-sunken active:bg-surface-sunken",
 		[h.Key(flow.id)],
 	)
 
-const flowsTable = (h: H, model: Model, flows: ReadonlyArray<V2AlertFlow>, timeZone: string): Html =>
+const flowsTable = (h: H, flows: ReadonlyArray<V2AlertFlow>, timeZone: string): Html =>
 	table(h, { ariaLabel: "Alert flows" }, [
 		tableHeader(h, [
 			tableRow(h, [
@@ -102,7 +100,7 @@ const flowsTable = (h: H, model: Model, flows: ReadonlyArray<V2AlertFlow>, timeZ
 		]),
 		tableBody(
 			h,
-			Arr.map(flows, (flow) => flowRow(h, model, flow, timeZone)),
+			Arr.map(flows, (flow) => flowRow(h, flow, timeZone)),
 		),
 	])
 
@@ -161,7 +159,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					? skeleton(h, "h-40 w-full")
 					: flows.length === 0
 						? emptyState(h)
-						: flowsTable(h, model, flows, inputs.context.timeZone),
+						: flowsTable(h, flows, inputs.context.timeZone),
 		],
 	)
 })

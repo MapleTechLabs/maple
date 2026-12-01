@@ -152,6 +152,11 @@ export const FLOW: V2AlertFlow = {
 	warnings: [],
 	created_at: "2026-11-28T09:00:00.000Z",
 	updated_at: "2026-12-01T09:00:00.000Z",
+	last_run: {
+		id: Schema.decodeSync(AlertFlowRunId)("0199a021-0000-7000-8000-000000000001"),
+		status: "incident_open",
+		started_at: "2026-12-01T09:02:00.000Z",
+	},
 }
 
 export const FLOWS: ReadonlyArray<V2AlertFlow> = [
@@ -176,6 +181,7 @@ export const FLOWS: ReadonlyArray<V2AlertFlow> = [
 		}),
 		rule_ids: [rule(ruleId(2))],
 		updated_at: "2026-11-30T16:20:00.000Z",
+		last_run: null,
 	},
 ]
 

@@ -127,14 +127,9 @@ const editorFor = (state: LabState) => {
 const listFor = (state: LabState): ListModel.Model => {
 	const entered = listInit(undefined, CONTEXT).model
 	const flows = state === "empty" ? [] : FLOWS
-	const loaded = listUpdate(
+	return listUpdate(
 		entered,
 		ListModel.Message.CompletedFetchFlows({ result: Result.succeed(flows) }),
-		CONTEXT,
-	).model
-	return listUpdate(
-		loaded,
-		ListModel.Message.CompletedFetchLastRuns({ runs: { [FLOW.id]: RUN, [FLOWS[1]?.id ?? ""]: null } }),
 		CONTEXT,
 	).model
 }
