@@ -36,7 +36,10 @@ export const positionOf = (
 export const placedNodes = (model: Pick<Model, "graph" | "layout">) =>
 	Arr.map(model.graph.nodes, (node, index) => ({ id: node.id, position: positionOf(model, node, index) }))
 
-const sameGraph = Schema.toEquivalence(AlertFlowGraph)
+export const sameGraph = Schema.toEquivalence(AlertFlowGraph)
+
+/** An inspector input's id: the node's id, then the field. */
+export const fieldId = (nodeId: string, field: string): string => `flow-node-${nodeId}-${field}`
 
 /** The graph differs from the saved one: saving sends it and bumps the version. */
 export const isGraphChanged = (model: Pick<Model, "graph" | "saved">): boolean =>

@@ -294,6 +294,66 @@ describe("alert flow canvas editor", () => {
 		expect(edgesOf(next)).not.toContain("route.upstream->tell_payments")
 	})
 
+	test("edits made while a save is out stay on top of the saved flow", () => {
+		const saving = pageUpdate(
+			run(existing(), [Message.ChangedName({ value: "Checkout, v4" })]),
+			Message.ClickedSave(),
+		).model
+		const typedMeanwhile = pageUpdate(saving, Message.ChangedName({ value: "Checkout, v5" })).model
+		const done = pageUpdate(
+			typedMeanwhile,
+			Message.CompletedSave({ result: Result.succeed({ ...FLOW, name: "Checkout, v4" }) }),
+		).model
+		expect(done.name).toBe("Checkout, v5")
+		expect(done.saved?.name).toBe("Checkout, v4")
+		expect(saveBlock(done)).toBeNull()
+	})
+
+	test("a layout that failed keeps the cards where they were", () => {
+		const laid = existing()
+		const after = pageUpdate(laid, Message.CompletedLayout({ positions: {}, fit: false })).model
+		expect(after.layout).toEqual(laid.layout)
+	})
+
+	test("a step rewritten by another control drops what was typed into its boxes", () => {
+		const typedGroups = pageUpdate(
+			pageUpdate(existing(), Message.ClickedNode({ nodeId: "both" })).model,
+			Message.TypedField({
+				id: "flow-node-both-groups",
+				text: "http.route,",
+				outcome: {
+					_tag: "Edit",
+					node: {
+						id: "both",
+						kind: "correlate",
+						mode: "all",
+						within_minutes: 10,
+						match_groups_on: ["http.route"],
+					},
+				},
+			}),
+		).model
+		expect(typedGroups.fieldText).toEqual({ "flow-node-both-groups": "http.route," })
+		const rewritten = pageUpdate(
+			typedGroups,
+			Message.EditedNode({
+				node: { id: "both", kind: "correlate", mode: "any", within_minutes: 10, match_groups_on: [] },
+			}),
+		).model
+		expect(rewritten.fieldText).toEqual({})
+	})
+
+	test("a last run that failed to load says so and reads again on Try again", () => {
+		const failed = pageUpdate(
+			existing(),
+			Message.CompletedFetchLastRun({ result: Result.fail(toLoadFailure(new Error("network"))) }),
+		).model
+		expect(failed.failedLists).toContain("lastRun")
+		const retried = pageUpdate(failed, Message.ClickedRetryList({ list: "lastRun" }))
+		expect(names(retried.commands)).toEqual(["FetchAlertFlowLastRun"])
+		expect(retried.model.failedLists).not.toContain("lastRun")
+	})
+
 	test("a chain list that failed to load says so and reads again on Try again", () => {
 		const failed = run(existing(), [
 			Message.ClickedNode({ nodeId: "page" }),

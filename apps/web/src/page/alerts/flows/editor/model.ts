@@ -87,7 +87,16 @@ export const Model = Schema.Struct({
 	chains: Schema.NullOr(Schema.Array(V2EscalationChain)),
 	statusPages: Schema.NullOr(Schema.Array(StatusPageTarget)),
 	/** Picker lists that failed to load, so they read as a failure with a retry, not as empty. */
-	failedLists: Schema.Array(Schema.Literals(["chains", "statusPages"])),
+	failedLists: Schema.Array(Schema.Literals(["chains", "statusPages", "lastRun"])),
+	/** What the Save in flight sent, so its answer keeps edits made while it was out. */
+	pendingSave: Schema.NullOr(
+		Schema.Struct({
+			name: Schema.String,
+			mode: AlertFlowMode,
+			enabled: Schema.Boolean,
+			graph: AlertFlowGraph,
+		}),
+	),
 	/** Bumped by every graph edit; a validation answer for an older seq is dropped. */
 	validationSeq: Schema.Number,
 	remote: Schema.NullOr(RemoteValidation),
@@ -118,7 +127,7 @@ export const Message = defineMessageUnion({
 	UpdatedDestinations: rows(AlertDestinationRowSchema),
 	CompletedFetchChains: { result: LoadOutcome(Schema.Array(V2EscalationChain)) },
 	CompletedFetchStatusPages: { result: LoadOutcome(Schema.Array(StatusPageTarget)) },
-	ClickedRetryList: { list: Schema.Literals(["chains", "statusPages"]) },
+	ClickedRetryList: { list: Schema.Literals(["chains", "statusPages", "lastRun"]) },
 	/** `fit` frames the flow afterwards: on load, not when a step is added to a flow in view. */
 	CompletedLayout: { positions: Schema.Record(Schema.String, AlertFlowPosition), fit: Schema.Boolean },
 	GotCanvasMessage: { message: Canvas.Message },

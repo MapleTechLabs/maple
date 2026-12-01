@@ -195,19 +195,36 @@ const toolbar = (h: H, model: Model): Html => {
 		]),
 		...(model.overlay === "edit"
 			? []
-			: [
-					typography(h, { size: "xs", tone: "muted", as: "p" }, [
-						model.overlay === "backtest"
-							? backtestLine(model)
-							: model.lastRun === null
-								? model.isLastRunLoaded
-									? "This flow has not run yet"
-									: "Loading the last run…"
-								: !lastRunMatchesGraph(model)
-									? `The last run, ${portLabel(model.lastRun.status)}, ran on version ${model.lastRun.version}; save or revert your edits to see its steps marked here.`
-									: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
+			: model.overlay === "last_run" && Arr.contains(model.failedLists, "lastRun")
+				? [
+						hstack(h, { gap: "2", align: "center" }, [
+							typography(h, { size: "xs", tone: "warning", as: "p" }, [
+								"Couldn't load the last run.",
+							]),
+							button(
+								h,
+								{
+									size: "sm",
+									variant: "outline",
+									attributes: [h.OnClick(Message.ClickedRetryList({ list: "lastRun" }))],
+								},
+								["Try again"],
+							),
+						]),
+					]
+				: [
+						typography(h, { size: "xs", tone: "muted", as: "p" }, [
+							model.overlay === "backtest"
+								? backtestLine(model)
+								: model.lastRun === null
+									? model.isLastRunLoaded
+										? "This flow has not run yet"
+										: "Loading the last run…"
+									: !lastRunMatchesGraph(model)
+										? `The last run, ${portLabel(model.lastRun.status)}, ran on version ${model.lastRun.version}; save or revert your edits to see its steps marked here.`
+										: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
+						]),
 					]),
-				]),
 		...(model.notice === null
 			? []
 			: [typography(h, { size: "xs", tone: "warning", as: "p" }, [model.notice])]),

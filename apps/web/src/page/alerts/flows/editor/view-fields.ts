@@ -13,6 +13,7 @@ import { input } from "@maple/views/ui/input"
 import { label } from "@maple/views/ui/label"
 import { type NativeSelectEntry, nativeOption, nativeSelect } from "@maple/views/ui/native-select"
 import { hstack, vstack } from "@maple/views/ui/stack"
+import { fieldId } from "./derive"
 import { type FieldOutcome, Message, type Model } from "./model"
 
 // The inspector's field pieces: a labelled control, whole-number inputs that refuse bad text,
@@ -20,7 +21,7 @@ import { type FieldOutcome, Message, type Model } from "./model"
 
 type H = HtmlBuilder<Message>
 
-export const fieldId = (nodeId: string, field: string): string => `flow-node-${nodeId}-${field}`
+export { fieldId }
 
 /** A label over its control, with the field's error under it. */
 export const labelled = (

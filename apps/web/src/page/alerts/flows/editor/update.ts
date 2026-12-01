@@ -42,7 +42,7 @@ import {
 	SaveFlow,
 	ValidateGraph,
 } from "./command"
-import { isGraphChanged, pickerKinds, placedNodes, positionOf, saveBlock } from "./derive"
+import { fieldId, isGraphChanged, pickerKinds, placedNodes, positionOf, sameGraph, saveBlock } from "./derive"
 import { Message, type Model } from "./model"
 
 type Return = PageReturn<Model, Message>
@@ -114,6 +114,7 @@ const base = (route: FlowEditorRoute): Model => ({
 	chains: null,
 	statusPages: null,
 	failedLists: [],
+	pendingSave: null,
 	validationSeq: 0,
 	remote: null,
 	overlay: "edit",
@@ -168,6 +169,14 @@ const fromSaved = (model: Model, flow: NonNullable<Model["saved"]>): Model => ({
 	enabled: flow.enabled,
 	graph: flow.graph,
 })
+
+/** The draft is still what the Save in flight sent. */
+const sameDraft = (model: Model, sent: Model["pendingSave"]): boolean =>
+	sent !== null &&
+	model.name === sent.name &&
+	model.mode === sent.mode &&
+	model.enabled === sent.enabled &&
+	sameGraph(model.graph, sent.graph)
 
 const canvasMessage = (model: Model, message: Canvas.Message): Return => {
 	switch (message._tag) {
@@ -420,10 +429,19 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 			}),
 		ClickedRetryList: ({ list }) => ({
 			model: { ...model, failedLists: Arr.filter(model.failedLists, (l) => l !== list) },
-			commands: [list === "chains" ? FetchChains() : FetchStatusPages()],
+			commands:
+				list === "chains"
+					? [FetchChains()]
+					: list === "statusPages"
+						? [FetchStatusPages()]
+						: model.editingId === null
+							? []
+							: [FetchLastRun({ flowId: model.editingId })],
 		}),
 		CompletedLayout: ({ positions, fit }) => {
-			const next: Model = { ...model, layout: positions }
+			// A layout that failed answers nothing: the cards keep the places they had.
+			if (Rec.isEmptyRecord(positions)) return { model }
+			const next: Model = { ...model, layout: { ...model.layout, ...positions } }
 			// A step just added keeps the camera, unless the new layout moved it out of view.
 			if (!fit)
 				return {
@@ -515,16 +533,28 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 		},
 		EditedNode: ({ node }) => {
 			const next = edited(model, replaceNode(model.graph, node))
+			// Another control rewrote the step (a gate's type, an operator): its boxes read it again.
+			const prefix = fieldId(node.id, "")
 			return {
 				...next,
-				model: { ...next.model, fieldErrors: withoutNodeErrors(model.fieldErrors, node.id) },
+				model: {
+					...next.model,
+					fieldErrors: withoutNodeErrors(model.fieldErrors, node.id),
+					fieldText: Rec.filter(model.fieldText, (_, id) => !Str.startsWith(prefix)(id)),
+				},
 			}
 		},
 		TypedField: ({ id, text, outcome }) => {
 			const typed = { ...model, fieldText: { ...model.fieldText, [id]: text } }
 			switch (outcome._tag) {
-				case "Edit":
-					return update(typed, Message.EditedNode({ node: outcome.node }), context)
+				case "Edit": {
+					// The edit drops the step's typed text; this box keeps what was typed into it.
+					const next = update(typed, Message.EditedNode({ node: outcome.node }), context)
+					return {
+						...next,
+						model: { ...next.model, fieldText: { ...next.model.fieldText, [id]: text } },
+					}
+				}
 				case "Invalid":
 					return update(
 						typed,
@@ -583,18 +613,35 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 						// Unanswered, the local checks stand in; save validates again anyway.
 						onFailure: (): Return => ({ model }),
 					}),
-		CompletedFetchLastRun: ({ result }) => ({
-			model: {
-				...model,
-				isLastRunLoaded: true,
-				lastRun: Option.getOrNull(Arr.head(Result.getOrElse(result, () => []))),
-			},
-		}),
+		CompletedFetchLastRun: ({ result }) =>
+			Result.match(result, {
+				onSuccess: (runs): Return => ({
+					model: {
+						...model,
+						isLastRunLoaded: true,
+						lastRun: Option.getOrNull(Arr.head(runs)),
+						failedLists: Arr.filter(model.failedLists, (l) => l !== "lastRun"),
+					},
+				}),
+				onFailure: (): Return => ({
+					model: { ...model, failedLists: withFailed(model.failedLists, "lastRun") },
+				}),
+			}),
 		ClickedSave: () =>
 			saveBlock(model) !== null
 				? { model }
 				: {
-						model: { ...model, isSaving: true, saveFailure: null },
+						model: {
+							...model,
+							isSaving: true,
+							saveFailure: null,
+							pendingSave: {
+								name: model.name,
+								mode: model.mode,
+								enabled: model.enabled,
+								graph: model.graph,
+							},
+						},
 						commands: [
 							SaveFlow({
 								editingId: model.editingId,
@@ -609,7 +656,17 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 		CompletedSave: ({ result }) =>
 			Result.match(result, {
 				onSuccess: (flow): Return => {
-					const next = { ...fromSaved(model, flow), isSaving: false }
+					// Edits made while the save was out stay on top of the saved flow, to save next.
+					const editedSince = !sameDraft(model, model.pendingSave)
+					const next = editedSince
+						? {
+								...model,
+								load: "Ready" as const,
+								saved: flow,
+								isSaving: false,
+								pendingSave: null,
+							}
+						: { ...fromSaved(model, flow), isSaving: false, pendingSave: null }
 					if (model.editingId === null)
 						return {
 							model: next,
@@ -639,7 +696,7 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 					}
 				},
 				onFailure: (failure): Return => ({
-					model: { ...model, isSaving: false, saveFailure: failure },
+					model: { ...model, isSaving: false, pendingSave: null, saveFailure: failure },
 				}),
 			}),
 		ClickedFitView: () => canvasMessage(model, Canvas.Message.ClickedFitView()),

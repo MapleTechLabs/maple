@@ -81,6 +81,13 @@ export interface FlowHandleOptions {
 	readonly ariaLabel?: string
 }
 
+/**
+ * An input accepts a connection dropped on it but starts none, so it takes no pointer events
+ * (`connectionindicator` turns them on): a press there selects the card.
+ */
+const connectableClasses = (type: "source" | "target", isConnectable: boolean): string =>
+	!isConnectable ? "" : type === "source" ? " connectable connectionindicator" : " connectable"
+
 /** `<Handle>`; `className` is the node's own handle classes. Not connectable unless asked. */
 export const flowHandle = <M>(
 	h: HtmlBuilder<M>,
@@ -92,7 +99,7 @@ export const flowHandle = <M>(
 ): Html =>
 	h.div([
 		h.Class(
-			`react-flow__handle react-flow__handle-${side} nodrag nopan ${className} ${type} connectablestart connectableend${options.isConnectable === true ? " connectable connectionindicator" : ""}`,
+			`react-flow__handle react-flow__handle-${side} nodrag nopan ${className} ${type} connectablestart connectableend${connectableClasses(type, options.isConnectable === true)}`,
 		),
 		h.DataAttribute("handlepos", side),
 		h.DataAttribute("id", `${FLOW_ID}-${nodeId}-${options.handleId ?? "null"}-${type}`),

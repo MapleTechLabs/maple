@@ -333,6 +333,7 @@ const gateFields = (h: H, model: Model, node: AlertFlowNodeOf<"gate">): Readonly
 							{
 								id: fieldId(node.id, `c${index}-type`),
 								value: condition.type,
+								ariaLabel: "Condition type",
 								onChange: (raw) =>
 									Option.match(
 										Arr.findFirst(GATE_TYPES, ([type]) => type === raw),
