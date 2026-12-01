@@ -23,6 +23,7 @@ import { metricTypeBadge } from "@maple/views/ui/metric-type"
 import type { MetricRow } from "../shared"
 import { Message } from "./message"
 import type { Model } from "./model"
+import { FOOTER_CLASS } from "./derive"
 import { metricLink } from "./update"
 import { relativeTime } from "../../kit/relative-time"
 import { vstack } from "@maple/views/ui/stack"
@@ -189,7 +190,7 @@ export const metricsTable = (
 				isLoading: isWaiting,
 				onLoadMore: Message.ClickedLoadMoreTable(),
 				align: "start",
-				className: "justify-start p-0 text-sm",
+				className: FOOTER_CLASS,
 			}) ?? h.empty,
 		],
 	)
