@@ -1,0 +1,243 @@
+import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+
+// Lints planted views through the real plugin, in Foldkit syntax and in Effect UI syntax.
+const ROOT = resolve(import.meta.dir, "../..")
+const OXLINT = join(ROOT, "node_modules/.bin/oxlint")
+
+const RULES = [
+	"no-raw-control",
+	"no-raw-heading",
+	"no-raw-link",
+	"no-clickable-div",
+	"prefer-typography",
+	"prefer-stack",
+	"no-kit-styles-in-pages",
+	"kit-class-layout-only",
+	"no-handrolled-kit-look",
+	"no-raw-color",
+	"no-arbitrary-text-size",
+	"no-arbitrary-spacing",
+	"no-faded-text",
+]
+
+const EFFECT_UI = `import type { Html } from "@effect/ui/html"\n`
+
+type Report = { readonly rule: string; readonly message: string }
+
+const lint = (source: string): ReadonlyArray<Report> => {
+	const dir = mkdtempSync(join(tmpdir(), "maple-ui-kit-"))
+	const config = join(dir, "oxlintrc.json")
+	writeFileSync(
+		config,
+		JSON.stringify({
+			jsPlugins: [join(ROOT, "scripts/oxlint-plugins/maple.mjs")],
+			rules: Object.fromEntries(RULES.map((rule) => [`maple/${rule}`, "error"])),
+		}),
+	)
+	writeFileSync(join(dir, "view.ts"), source)
+	const run = spawnSync(OXLINT, ["-c", config, "--format", "unix", join(dir, "view.ts")], {
+		encoding: "utf8",
+		env: { ...process.env, MAPLE_UI_BASELINE: "off" },
+	})
+	rmSync(dir, { recursive: true, force: true })
+	return run.stdout.split("\n").flatMap((line) => {
+		const match = /^[^:]+:\d+:\d+: (.*) \[Error\/maple\(([a-z-]+)\)\]$/.exec(line)
+		return match === null ? [] : [{ rule: match[2], message: match[1] }]
+	})
+}
+
+const effect = (source: string) => lint(`${EFFECT_UI}${source}\n`)
+const foldkit = (source: string) => lint(`${source}\n`)
+const rules = (reports: ReadonlyArray<Report>) => reports.map((report) => report.rule)
+
+describe("no-raw-control", () => {
+	test("a Foldkit raw button names the Foldkit kit", () => {
+		const reports = foldkit(`h.button([h.OnClick(m)], ["Save"])`)
+		expect(rules(reports)).toEqual(["no-raw-control"])
+		expect(reports[0].message).toContain("`button` / `linkButton` (ui/button)")
+	})
+
+	test("an Effect UI button chain is one report naming `Button`", () => {
+		const reports = effect(`h.button.attrs({ type: "button" }).on("click", m).children("Save")`)
+		expect(rules(reports)).toEqual(["no-raw-control"])
+		expect(reports[0].message).toContain("`Button` / `LinkButton` (kit/Button)")
+	})
+
+	test("a bare Effect UI `h.input` child is flagged", () => {
+		const reports = effect(`h.div.children(h.input)`)
+		expect(rules(reports)).toEqual(["no-raw-control"])
+		expect(reports[0].message).toContain("a port of `input` / `field`")
+	})
+
+	test("an Effect UI code chip names `InlineCode`", () => {
+		const reports = effect(`h.code.class("rounded-sm bg-muted px-1").children(key)`)
+		expect(reports[0].message).toContain("`InlineCode` (kit/InlineCode)")
+	})
+
+	test("a plain Effect UI code and the kit's Button pass", () => {
+		expect(effect(`h.code.children(key)\nButton(h, {}, ["Save"]).on("click", m)`)).toEqual([])
+	})
+})
+
+describe("no-raw-heading", () => {
+	test("Foldkit and Effect UI headings name their own kit", () => {
+		expect(foldkit(`h.h2([], ["Title"])`)[0].message).toContain(
+			"`sectionHeading` (page/kit/section-heading)",
+		)
+		const reports = effect(`h.h2("Title")`)
+		expect(rules(reports)).toEqual(["no-raw-heading"])
+		expect(reports[0].message).toContain("`SectionHeading` (native/kit/SectionHeading)")
+	})
+})
+
+describe("no-raw-link", () => {
+	test("an underlined Effect UI link via attrs is flagged", () => {
+		const reports = effect(`h.a.attrs({ href, class: "underline" }).children("Docs")`)
+		expect(rules(reports)).toEqual(["no-raw-link"])
+		expect(reports[0].message).toContain("`LinkButton`")
+	})
+
+	test('a link look set with attr("class") is flagged', () => {
+		expect(rules(effect(`h.a.attr("class", "hover:text-foreground").children("Docs")`))).toEqual([
+			"no-raw-link",
+		])
+	})
+
+	test("an unstyled Effect UI link passes", () => {
+		expect(effect(`h.a.attrs({ href }).children("Docs")`)).toEqual([])
+	})
+})
+
+describe("no-clickable-div", () => {
+	test("a Foldkit div with h.OnClick keeps its message", () => {
+		const reports = foldkit(`h.div([h.OnClick(m)], [])`)
+		expect(rules(reports)).toEqual(["no-clickable-div"])
+		expect(reports[0].message).toContain("`h.div` with `h.OnClick`")
+	})
+
+	test("an Effect UI span with on(click) is flagged", () => {
+		const reports = effect(`h.span.class("cursor-pointer").on("click", m).children("x")`)
+		expect(rules(reports)).toEqual(["no-clickable-div"])
+		expect(reports[0].message).toContain('`h.span` with `.on("click", …)`')
+	})
+
+	test("an Effect UI li listening to another event passes", () => {
+		expect(effect(`h.li.on("pointerenter", m).children("x")`)).toEqual([])
+	})
+})
+
+describe("prefer-typography", () => {
+	test("a Foldkit text run names `typography`", () => {
+		const reports = foldkit(`h.span([h.Class("text-xs text-muted-foreground")], [])`)
+		expect(reports[0].message).toContain(
+			'`h.span([h.Class("text-xs text-muted-foreground")])` is a run of text. Use `typography(h,',
+		)
+	})
+
+	test("an Effect UI text run names `Typography`", () => {
+		const reports = effect(`h.p.class("text-xs leading-relaxed text-muted-foreground").children(note)`)
+		expect(rules(reports)).toEqual(["prefer-typography"])
+		expect(reports[0].message).toContain('`h.p.class("text-xs leading-relaxed text-muted-foreground")`')
+		expect(reports[0].message).toContain("`Typography(h, {")
+	})
+
+	test("a text run with spacing, or a computed class, passes", () => {
+		expect(effect(`h.p.class("mt-2 text-xs").children(note)\nh.span.class(typographyClass(o))`)).toEqual(
+			[],
+		)
+	})
+})
+
+describe("prefer-stack", () => {
+	test("an Effect UI flex column names `VStack`", () => {
+		const reports = effect(`h.div.class("flex flex-col gap-2").children(a, b)`)
+		expect(rules(reports)).toEqual(["prefer-stack"])
+		expect(reports[0].message).toContain("`VStack(h, {")
+	})
+
+	test("class tokens across .class arguments count together", () => {
+		const reports = effect(`h.section.class("flex", "gap-2").children(a)`)
+		expect(reports[0].message).toContain("`HStack(h, {")
+	})
+
+	test("a Foldkit flex row still names `hstack`", () => {
+		expect(foldkit(`h.div([h.Class("flex gap-2")], [])`)[0].message).toContain("`hstack(h, {")
+	})
+
+	test("a toggled display passes", () => {
+		expect(effect(`h.div.class("hidden md:flex").children(a)`)).toEqual([])
+	})
+})
+
+describe("no-kit-styles-in-pages", () => {
+	test("importing a style table is flagged in an Effect UI page", () => {
+		expect(rules(effect(`import { buttonVariants } from "@maple/views/ui/button.styles"`))).toEqual([
+			"no-kit-styles-in-pages",
+		])
+	})
+})
+
+describe("kit-class-layout-only", () => {
+	test("an Effect UI kit restyled through className is flagged", () => {
+		const reports = effect(
+			`import { Badge } from "@maple/views/kit/Display"\nBadge(h, { className: "text-xs" }).children("x")`,
+		)
+		expect(rules(reports)).toEqual(["kit-class-layout-only"])
+		expect(reports[0].message).toContain("the kit's `Badge`")
+	})
+
+	test("a class chained onto a kit builder is flagged", () => {
+		const reports = effect(
+			`import { Panel } from "@maple/views/kit/Panel"\nPanel(h).class("rounded-xl").children(a)`,
+		)
+		expect(rules(reports)).toEqual(["kit-class-layout-only"])
+	})
+
+	test("layout classes on a kit component pass", () => {
+		const source = `import { Button } from "@maple/views/kit/Button"\nButton(h, { className: "w-full" }, ["Go"]).class("mt-2")`
+		expect(effect(source)).toEqual([])
+	})
+})
+
+describe("no-handrolled-kit-look", () => {
+	test("an Effect UI span drawn as a badge names `Badge`", () => {
+		const reports = effect(`h.span.class("rounded px-1.5 text-2xs bg-muted").children("x")`)
+		expect(rules(reports)).toContain("no-handrolled-kit-look")
+		expect(reports.find((report) => report.rule === "no-handrolled-kit-look")?.message).toContain(
+			"`Badge` (kit/Display)",
+		)
+	})
+
+	test("an Effect UI stack drawn as a divided list is flagged", () => {
+		const reports = effect(`VStack(h, { className: "divide-y border rounded-md" }).children(a)`)
+		expect(rules(reports)).toEqual(["no-handrolled-kit-look"])
+	})
+})
+
+describe("class value rules on Effect UI class strings", () => {
+	test("a palette colour in .class is flagged", () => {
+		expect(rules(effect(`h.div.class("bg-red-500").children(a)`))).toEqual(["no-raw-color"])
+	})
+
+	test("an arbitrary text size in attrs({ class }) is flagged", () => {
+		expect(rules(effect(`h.div.attrs({ class: "text-[13px]" }).children(a)`))).toEqual([
+			"no-arbitrary-text-size",
+		])
+	})
+
+	test('an arbitrary space in attr("class") is flagged', () => {
+		expect(rules(effect(`h.div.attr("class", "px-[12px]").children(a)`))).toEqual([
+			"no-arbitrary-spacing",
+		])
+	})
+
+	test("faded text in .class is flagged", () => {
+		expect(rules(effect(`h.div.class("text-muted-foreground/60").children(a)`))).toEqual([
+			"no-faded-text",
+		])
+	})
+})
