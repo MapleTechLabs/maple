@@ -164,6 +164,19 @@ export const SecurityFindingTrackingResponse = Schema.Struct({
 })
 export type SecurityFindingTrackingResponse = typeof SecurityFindingTrackingResponse.Type
 
+/** A member who can own findings. */
+export const SecurityFindingOwnerOption = Schema.Struct({
+	userId: UserId,
+	name: Schema.NullOr(Schema.String),
+	email: Schema.String,
+})
+export type SecurityFindingOwnerOption = typeof SecurityFindingOwnerOption.Type
+
+export const SecurityFindingOwnersResponse = Schema.Struct({
+	owners: Schema.Array(SecurityFindingOwnerOption),
+})
+export type SecurityFindingOwnersResponse = typeof SecurityFindingOwnersResponse.Type
+
 export const SECURITY_DUE_DAYS_MAX = 3650
 const DueDays = Schema.Number.check(
 	Schema.isInt(),
@@ -290,6 +303,16 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 				SecurityFindingsForbiddenError,
 				SecurityFindingTrackingPersistenceError,
 				SecurityFindingOwnerInvalidError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("owners", "/owners", {
+			success: SecurityFindingOwnersResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
 			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)

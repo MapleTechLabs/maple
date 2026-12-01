@@ -40,6 +40,7 @@ export const HttpSecurityFindingsLive = HttpApiBuilder.group(
 						return saved
 					}).pipe(Effect.withSpan("HttpSecurityFindings.setTracking")),
 				)
+				.handle("owners", () => Effect.flatMap(findingsTenant, (tenant) => findings.owners(tenant)))
 				.handle("policy", () => Effect.flatMap(findingsTenant, (tenant) => findings.policy(tenant)))
 				.handle("updatePolicy", ({ payload }) =>
 					Effect.gen(function* () {

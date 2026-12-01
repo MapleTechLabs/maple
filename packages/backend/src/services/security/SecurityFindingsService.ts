@@ -12,6 +12,7 @@ import {
 	type SecurityFindingSourceSummary,
 	type SecurityFindingsListRequest,
 	type SecurityFindingsListResponse,
+	type SecurityFindingOwnersResponse,
 	type SecurityFindingTrackingRequest,
 	type SecurityFindingTrackingResponse,
 	SecurityFindingTrackingPersistenceError,
@@ -25,7 +26,7 @@ import { attackStagesOf } from "@maple/domain/security-telemetry"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, String as Str } from "effect"
 import type { CloudFindingStatus } from "@maple/domain/cloud-security"
-import type { UserId } from "@maple/primitives"
+import { UserId } from "@maple/primitives"
 import {
 	affectedServicesOf,
 	matchCloudTelemetry,
@@ -146,6 +147,13 @@ export interface SecurityFindingsServiceApi {
 		| SecurityPostureDisabledError
 		| SecurityFindingTrackingPersistenceError
 		| SecurityFindingOwnerInvalidError
+	>
+	/** The org's members, who can own findings; none on a deployment without a member directory. */
+	readonly owners: (
+		tenant: TenantContext,
+	) => Effect.Effect<
+		SecurityFindingOwnersResponse,
+		SecurityPostureDisabledError | SecurityFindingTrackingPersistenceError
 	>
 	readonly policy: (
 		tenant: TenantContext,
@@ -629,6 +637,29 @@ export class SecurityFindingsService extends Context.Service<
 			} satisfies SecurityFindingTrackingResponse
 		})
 
+		const owners = Effect.fn("SecurityFindingsService.owners")(function* (tenant: TenantContext) {
+			yield* requirePosture(tenant)
+			const members = yield* orgMembers.listMembers(tenant.orgId).pipe(
+				Effect.catchTags({
+					"@maple/http/errors/AlertMemberDirectoryNotConfiguredError": () => Effect.succeed([]),
+					"@maple/http/errors/AlertMemberDirectoryUnavailableError": (cause) =>
+						Effect.fail(
+							new SecurityFindingTrackingPersistenceError({
+								message: "Could not read the members",
+								cause,
+							}),
+						),
+				}),
+			)
+			return {
+				owners: Arr.map(members, (member) => ({
+					userId: UserId.make(member.userId),
+					name: member.name,
+					email: member.email,
+				})),
+			} satisfies SecurityFindingOwnersResponse
+		})
+
 		const policy = Effect.fn("SecurityFindingsService.policy")(function* (tenant: TenantContext) {
 			yield* requirePosture(tenant)
 			const row = yield* tracking.policy(tenant.orgId)
@@ -663,6 +694,7 @@ export class SecurityFindingsService extends Context.Service<
 			readDevices,
 			list,
 			setTracking,
+			owners,
 			policy,
 			updatePolicy,
 		} satisfies SecurityFindingsServiceApi

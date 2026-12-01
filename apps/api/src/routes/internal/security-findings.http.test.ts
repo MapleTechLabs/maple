@@ -72,6 +72,10 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer") => {
 					Layer.provide(createTestDb(trackedDbs).layer),
 				),
 				Layer.mock(OrgMembersService)({
+					listMembers: () =>
+						Effect.succeed([
+							{ userId: "user_member", email: "ada@acme.test", name: "Ada", imageUrl: null },
+						]),
 					resolveMembers: (_orgId, userIds) =>
 						Effect.succeed(
 							Arr.map(userIds, (userId) => ({
@@ -202,6 +206,16 @@ describe("owners, due dates and the due-date policy", () => {
 				metadata: { ...ref, owner: USER_ID, dueAt: 1_800_000_000_000 },
 			},
 		])
+		await harness.dispose()
+	})
+
+	it("lists the members who can own findings", async () => {
+		const harness = makeHarness(true)
+		const response = await harness.call("GET", "/owners")
+		expect(response.status).toBe(200)
+		expect(response.body).toEqual({
+			owners: [{ userId: "user_member", name: "Ada", email: "ada@acme.test" }],
+		})
 		await harness.dispose()
 	})
 
