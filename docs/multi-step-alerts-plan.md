@@ -250,11 +250,20 @@ one incident. Ack, resolve and escalation work on it as on any incident.
 
 ## How the engine works (as built)
 
-- **Routing.** A rule an enabled flow reads keeps its own evaluation, N-of-M and hysteresis, but
+- **Routing.** A rule a live flow reads keeps its own evaluation, N-of-M and hysteresis, but
   opens no incident. Its breach episode is kept on `alert_rule_states.signal_since` and planned
   as a virtual open incident, so the existing lifecycle decides when an episode starts and ends.
   An episode start inserts one run per flow and group (`alert_flow_runs_active_group_idx`); its
   end wakes those runs. A disabled flow gives the rule its incidents back.
+- **Shadow.** A shadow flow only watches: the rule opens and sends its own incidents as before,
+  and each of its episodes also starts a shadow run that records what it would have sent.
+- **Handover.** When a live flow reads a rule whose own incident is still open (a shadow flow
+  switched to live, or a flow saved mid-breach), the next tick resolves that incident ("Handed to
+  alert flow ...") and starts the flow's runs on the episode from the incident's start, so a wait
+  that already elapsed does not wait again.
+- **Timing.** A tick takes runs due within 15s and decides them at their wake, so a one minute
+  wait wakes on the next tick. A run started by a rule tick is picked up by the next flow tick
+  (the lanes run side by side), so a flow adds at most a minute before its first step.
 - **Runner.** `AlertFlowRunner` rides the escalation lane each minute: claims due runs under a
   90s lease (`attempt` CAS), walks tokens with the pure decisions in `@maple/alerting-core/flows`,
   and writes the run and one `alert_flow_run_steps` row per node back fenced by the attempt.

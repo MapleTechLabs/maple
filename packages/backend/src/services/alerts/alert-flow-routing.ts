@@ -15,6 +15,7 @@ import { Array as Arr, Effect, Option } from "effect"
 export interface RoutingFlow {
 	readonly id: AlertFlowId
 	readonly orgId: OrgId
+	readonly name: string
 	readonly version: number
 	readonly mode: AlertFlowMode
 	readonly graph: AlertFlowGraph
@@ -25,7 +26,7 @@ export const selectRoutingFlows = (db: MapleDb, orgIds: Arr.NonEmptyReadonlyArra
 	db
 		.run(
 			PG.from(AlertFlows)
-				.select("id", "orgId", "version", "mode", "graphJson", "ruleIdsJson")
+				.select("id", "orgId", "name", "version", "mode", "graphJson", "ruleIdsJson")
 				.where(($) => [$.orgId.in_(...orgIds), $.enabled.eq(true)]),
 		)
 		.pipe(
@@ -33,6 +34,7 @@ export const selectRoutingFlows = (db: MapleDb, orgIds: Arr.NonEmptyReadonlyArra
 				Arr.map(rows, (row): RoutingFlow => ({
 					id: row.id,
 					orgId: row.orgId,
+					name: row.name,
 					version: row.version,
 					mode: row.mode,
 					graph: row.graphJson,

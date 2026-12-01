@@ -80,6 +80,11 @@ import { startFlowRun } from "./alert-flow-routing"
 export const FLOW_RUNS_PER_TICK = 100
 /** A claim older than this is abandoned and another tick may take the run. */
 export const FLOW_RUN_LEASE_MS = 90_000
+/**
+ * A wake due this close after the tick is decided now, at its wake time: ticks are a minute apart,
+ * so a one minute wait set by the last tick would otherwise slip to the tick after next.
+ */
+export const FLOW_WAKE_SLACK_MS = 15_000
 /** Bounds one run's work per tick; a longer path continues next tick. */
 const MAX_NODES_PER_ADVANCE = 50
 /** While its incident is open a run looks again this often, for lifecycle events and resolves by hand. */
@@ -194,7 +199,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							.select("id", "attempt")
 							.where(($) => [
 								$.status.in_("running", "incident_open"),
-								$.nextWakeAt.lte(nowMs),
+								$.nextWakeAt.lte(nowMs + FLOW_WAKE_SLACK_MS),
 								$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
 							])
 							.limit(FLOW_RUNS_PER_TICK),
@@ -217,7 +222,17 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								.returning(),
 						),
 					)
-					return { run: Arr.head(rows), nowMs }
+					const run = Arr.head(rows)
+					// Decide at the wake it was picked up for, never earlier than now.
+					const wakeAt = Option.match(run, {
+						onNone: () => null,
+						onSome: (claimed) => claimed.nextWakeAt,
+					})
+					const decideAt =
+						wakeAt === null
+							? nowMs
+							: Math.max(nowMs, Math.min(wakeAt, nowMs + FLOW_WAKE_SLACK_MS))
+					return { run, nowMs: decideAt }
 				})
 
 			const loadFacts = (run: AlertFlowRunRow) =>
@@ -697,8 +712,11 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					severity: "warning" | "critical",
 				) =>
 					Effect.gen(function* () {
-						if (run.mode === "shadow")
+						if (run.mode === "shadow") {
+							// A shadow run that reached an action completed, as a live one would have.
+							acted = true
 							return { outcome: "would_send" as const, detail: "shadow mode: nothing sent" }
+						}
 						const result = yield* alerts.flowAct(
 							{
 								orgId: run.orgId,
