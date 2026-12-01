@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { Effect, Schema, Tracer, Array as Arr, Record as Rec, String as Str, Option, Order } from "effect"
 // A live logs response (2026-10-21) with the project ref, client IPs, geo, ISP and JWT signature
 // fields replaced by placeholders (documentation IPs, "Example City", AS64500).
@@ -31,6 +32,10 @@ const otlp = (raw: ReadonlyArray<unknown>) => logsToOtlp(resource, decodeLogRows
 
 const attributeMap = (attributes: ReadonlyArray<{ key: string; value: { stringValue: string } }>) =>
 	Rec.fromEntries(Arr.map(attributes, (attribute) => [attribute.key, attribute.value.stringValue]))
+const attributeOf = (attributes: ReadonlyArray<{ key: string; value: { stringValue: string } }>, key: string) =>
+	Option.getOrThrow(Arr.findFirst(attributes, (attribute) => attribute.key === key)).value.stringValue
+const logRecordsOf = (payload: ReturnType<typeof otlp>) =>
+	nth(nth(payload.resourceLogs, 0).scopeLogs, 0).logRecords
 
 describe("nextLogsWindow", () => {
 	it("starts five minutes back on a fresh project and stays a minute behind now, on a second", () => {
@@ -84,7 +89,7 @@ describe("parseRowTimestamp", () => {
 
 describe("logsToOtlp", () => {
 	const payload = otlp(sample.result)
-	const records = payload.resourceLogs[0].scopeLogs[0].logRecords
+	const records = logRecordsOf(payload)
 	const byId = new Map(
 		Arr.map(records, (record) => [attributeMap(record.attributes)["log.record.uid"], record]),
 	)
@@ -97,7 +102,7 @@ describe("logsToOtlp", () => {
 		assert.strictEqual(records.length, sample.result.length)
 		assert.deepStrictEqual(
 			Arr.sort(
-				new Set(Arr.map(records, (record) => attributeMap(record.attributes)["supabase.log.source"])),
+				new Set(Arr.map(records, (record) => attributeOf(record.attributes, "supabase.log.source"))),
 				Order.String,
 			),
 			[
@@ -147,7 +152,7 @@ describe("logsToOtlp", () => {
 	})
 
 	it("maps a 5xx edge response to ERROR", () => {
-		const record = otlp([
+		const payload = otlp([
 			{
 				id: "x",
 				timestamp: "2026-10-21T17:00:00.000000",
@@ -155,7 +160,8 @@ describe("logsToOtlp", () => {
 				event_message: "GET | 502 | /rest/v1/",
 				log_attributes: { "response.status_code": "502" },
 			},
-		]).resourceLogs[0].scopeLogs[0].logRecords[0]
+		])
+		const record = nth(logRecordsOf(payload), 0)
 		assert.strictEqual(record.severityText, "ERROR")
 		assert.strictEqual(record.severityNumber, 17)
 	})
@@ -186,7 +192,7 @@ describe("logsToOtlp", () => {
 	})
 
 	it("stamps the project and the connection's source on the resource", () => {
-		assert.deepStrictEqual(attributeMap(payload.resourceLogs[0].resource.attributes), {
+		assert.deepStrictEqual(attributeMap(nth(payload.resourceLogs, 0).resource.attributes), {
 			"service.name": "supabase",
 			"supabase.project.ref": "abcdefghijklmnopqrst",
 			"supabase.project.name": "app",
@@ -197,10 +203,12 @@ describe("logsToOtlp", () => {
 	})
 
 	it("drops rows without an id or a parseable time", () => {
-		const records = otlp([
-			{ timestamp: "2026-10-21T17:00:00", source: "edge_logs", event_message: "no id" },
-			{ id: "y", timestamp: "not a time", source: "edge_logs", event_message: "bad time" },
-		]).resourceLogs[0].scopeLogs[0].logRecords
+		const records = logRecordsOf(
+			otlp([
+				{ timestamp: "2026-10-21T17:00:00", source: "edge_logs", event_message: "no id" },
+				{ id: "y", timestamp: "not a time", source: "edge_logs", event_message: "bad time" },
+			]),
+		)
 		assert.strictEqual(records.length, 0)
 	})
 })

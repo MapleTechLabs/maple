@@ -1,4 +1,5 @@
 import { CF_METRIC } from "@maple/query-engine-integrations/cloudflare"
+import { nth } from "@maple/backend/testing/nth"
 import { assert, describe, it } from "@effect/vitest"
 import { mapHttpGroups, mapWorkersGroups, MAX_HTTP_HOSTS, SCOPE_NAME, statusClass } from "./mapping"
 import {
@@ -117,7 +118,7 @@ describe("mapHttpGroups", () => {
 		)
 		const origin = Arr.filter(gaugeRows, (row) => row.metric_name === CF_METRIC.originDuration)
 		assert.strictEqual(origin.length, 3)
-		assert.strictEqual(origin[0].metric_unit, "ms")
+		assert.strictEqual(nth(origin, 0).metric_unit, "ms")
 	})
 
 	it('keeps the top-N hosts and folds the tail into "other"', () => {
@@ -314,7 +315,7 @@ describe("mapHttpDimensionGroups", () => {
 			],
 		})
 		assert.strictEqual(sumRows.length, 1)
-		const row = sumRows[0]
+		const row = nth(sumRows, 0)
 		assert.strictEqual(row.metric_name, CF_METRIC.requestsByClient)
 		assert.strictEqual(row.timestamp, BUCKET_TS)
 		assert.deepStrictEqual(row.metric_attributes, {
@@ -454,7 +455,7 @@ describe("mapFirewallGroups", () => {
 		})
 		assert.strictEqual(gaugeRows.length, 0)
 		assert.strictEqual(sumRows.length, 1)
-		const row = sumRows[0]
+		const row = nth(sumRows, 0)
 		assert.strictEqual(row.metric_name, CF_METRIC.firewallEvents)
 		assert.strictEqual(row.value, 20)
 		assert.strictEqual(row.service_name, "cloudflare/example.com")
@@ -527,8 +528,8 @@ describe("queue + durable object mappers", () => {
 				},
 			],
 		})
-		assert.strictEqual(consumers.gaugeRows[0].metric_name, CF_METRIC.queueConsumerConcurrency)
-		assert.strictEqual(consumers.gaugeRows[0].value, 3)
+		assert.strictEqual(nth(consumers.gaugeRows, 0).metric_name, CF_METRIC.queueConsumerConcurrency)
+		assert.strictEqual(nth(consumers.gaugeRows, 0).value, 3)
 	})
 
 	it("maps durable objects onto the implementing worker's service and normalizes wallTime µs→ms", () => {

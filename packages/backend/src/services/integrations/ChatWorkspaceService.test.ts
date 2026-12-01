@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { vi } from "vitest"
 import {
 	ConfigProvider,
@@ -512,7 +513,7 @@ describe("ChatWorkspaceService", () => {
 				assert.strictEqual(linked.name, "Acme")
 				const statuses = yield* chat.list(ORG)
 				assert.deepStrictEqual(
-					Arr.map(statuses[0]?.workspaces, (workspace) => workspace.externalWorkspaceId),
+					Arr.map(nth(statuses, 0)?.workspaces, (workspace) => workspace.externalWorkspaceId),
 					["workspace-7"],
 				)
 				// Single-use: the same callback replayed is not a second link.

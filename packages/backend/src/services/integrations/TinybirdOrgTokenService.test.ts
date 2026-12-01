@@ -1,4 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
+import { nth } from "@maple/backend/testing/nth"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
 	Cause,
@@ -71,7 +72,7 @@ const tokenLayer = (
 	)
 
 const decodePayload = (jwt: string) =>
-	JSON.parse(Buffer.from(Str.split(".")(jwt)[1], "base64url").toString("utf8")) as {
+	JSON.parse(Buffer.from(nth(Str.split(".")(jwt), 1), "base64url").toString("utf8")) as {
 		workspace_id: string
 		exp: number
 		name: string

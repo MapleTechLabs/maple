@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -133,7 +134,7 @@ const fakePlanetScale = (options: {
 		const hookMatch = Str.match(/\/databases\/([^/]+)\/webhooks(?:\/([^/]+))?$/)(url.pathname)
 		if (Option.isSome(hookMatch)) {
 			const hook = hookMatch.value
-			const database = decodeURIComponent(hook[1])
+			const database = decodeURIComponent(nth(hook, 1))
 			const list = webhooks.get(database) ?? []
 			webhooks.set(database, list)
 			const id = hook[2]

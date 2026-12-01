@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { ConfigProvider, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
@@ -1285,7 +1286,7 @@ describe("VercelIntegrationService", () => {
 			fake,
 			Effect.gen(function* () {
 				yield* connect()
-				fake.deployments = [{ ...many[0], readyState: "READY" }]
+				fake.deployments = [{ ...nth(many, 0), readyState: "READY" }]
 				yield* poll()
 				const deployments = yield* VercelIntegrationService.use((vercel) =>
 					vercel.deployments(orgId, "prj_web", 50),

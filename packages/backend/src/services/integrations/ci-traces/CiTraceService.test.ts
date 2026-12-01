@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import type { WorkflowJobAnnotation, WorkflowJobJob, WorkflowRunJob } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/domain/http"
 import type { OrgIngestKeyRow } from "@maple/db/tables"
@@ -239,6 +240,11 @@ const stamped = (ms: number, text: string) =>
 
 const spansOf = (call: IngestCall) =>
 	Arr.flatMap(call.body.resourceSpans, (rs) => Arr.flatMap(rs.scopeSpans, (ss) => ss.spans))
+/** A job's spans in the order the sink writes them: the job, its wait for a runner, then its two steps. */
+const jobSpans = (call: IngestCall) => {
+	const spans = spansOf(call)
+	return { jobSpan: nth(spans, 0), queueSpan: nth(spans, 1), installStep: nth(spans, 2), testStep: nth(spans, 3) }
+}
 const attr = (attributes: OtlpRequest["resourceSpans"][number]["resource"]["attributes"], key: string) => {
 	const value = Option.getOrUndefined(
 		Option.map(
@@ -290,13 +296,13 @@ describe("CiTraceService", () => {
 			assert.strictEqual(source!.name, "GitHub octo")
 			const expected = publicSourceId(Schema.decodeSync(SourceId)(source!.id))
 			assert.strictEqual(
-				attr(calls[0].body.resourceSpans[0].resource.attributes, "maple_source_id"),
+				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "maple_source_id"),
 				expected,
 			)
 			assert.strictEqual(
 				Option.getOrThrow(
 					Arr.findFirst(
-						logCalls[0].resourceLogs[0].resource.attributes,
+						nth(nth(logCalls, 0).resourceLogs, 0).resource.attributes,
 						(kv) => kv.key === "maple_source_id",
 					),
 				).value.stringValue,
@@ -325,7 +331,7 @@ describe("CiTraceService", () => {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowRun(orgId, run)
 			assert.lengthOf(calls, 1)
-			assert.isUndefined(attr(calls[0].body.resourceSpans[0].resource.attributes, "maple_source_id"))
+			assert.isUndefined(attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "maple_source_id"))
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -339,12 +345,12 @@ describe("CiTraceService", () => {
 			yield* sink.onWorkflowRun(orgId, run)
 
 			assert.strictEqual(calls.length, 2)
-			assert.strictEqual(calls[0].url, "https://ingest.test/v1/traces")
-			assert.match(calls[0].authorization ?? "", /^Bearer maple_pk_/)
-			assert.strictEqual(calls[0].authorization, calls[1].authorization)
+			assert.strictEqual(nth(calls, 0).url, "https://ingest.test/v1/traces")
+			assert.match(nth(calls, 0).authorization ?? "", /^Bearer maple_pk_/)
+			assert.strictEqual(nth(calls, 0).authorization, nth(calls, 1).authorization)
 
-			const [jobSpan, queueSpan, installStep, testStep] = spansOf(calls[0])
-			const [runSpan] = spansOf(calls[1])
+			const { jobSpan, queueSpan, installStep, testStep } = jobSpans(nth(calls, 0))
+			const runSpan = nth(spansOf(nth(calls, 1)), 0)
 			assert.strictEqual(runSpan.parentSpanId, "")
 			assert.strictEqual(queueSpan.parentSpanId, jobSpan.spanId)
 			assert.strictEqual(jobSpan.traceId, runSpan.traceId)
@@ -366,11 +372,11 @@ describe("CiTraceService", () => {
 			assert.strictEqual(attr(jobSpan.attributes, "maple.cicd.queue_duration_ms"), "30000")
 			assert.strictEqual(attr(runSpan.attributes, "vcs.change.id"), "612")
 			assert.strictEqual(
-				attr(calls[1].body.resourceSpans[0].resource.attributes, "service.name"),
+				attr(nth(nth(calls, 1).body.resourceSpans, 0).resource.attributes, "service.name"),
 				"github-actions",
 			)
 			assert.strictEqual(
-				attr(calls[1].body.resourceSpans[0].resource.attributes, "vcs.repository.name"),
+				attr(nth(nth(calls, 1).body.resourceSpans, 0).resource.attributes, "vcs.repository.name"),
 				"repo",
 			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
@@ -383,8 +389,8 @@ describe("CiTraceService", () => {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowJob(orgId, job, [])
 			yield* sink.onWorkflowRun(orgId, { ...run, conclusion: "cancelled" })
-			const [jobSpan, , installStep, testStep] = spansOf(calls[0])
-			const [runSpan] = spansOf(calls[1])
+			const { jobSpan, installStep, testStep } = jobSpans(nth(calls, 0))
+			const runSpan = nth(spansOf(nth(calls, 1)), 0)
 			assert.deepStrictEqual(
 				[jobSpan.status.code, installStep.status.code, testStep.status.code, runSpan.status.code],
 				[2, 1, 2, 0],
@@ -416,7 +422,7 @@ describe("CiTraceService", () => {
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowJob(orgId, job, annotations)
-			const [jobSpan] = spansOf(calls[0])
+			const jobSpan = nth(spansOf(nth(calls, 0)), 0)
 			assert.strictEqual(jobSpan.status.code, 2)
 			assert.strictEqual(jobSpan.status.message, "src/math.test.ts:12: adds: expected 2 to be 3")
 			assert.strictEqual(
@@ -428,7 +434,7 @@ describe("CiTraceService", () => {
 					attr(event.attributes, "maple.cicd.annotation.message"),
 				),
 				// Failures first, then the rest.
-				[annotations[0].message, annotations[2].message, annotations[1].message],
+				[nth(annotations, 0).message, nth(annotations, 2).message, nth(annotations, 1).message],
 			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
@@ -448,7 +454,7 @@ describe("CiTraceService", () => {
 					startLine: 4,
 				},
 			])
-			assert.strictEqual(spansOf(calls[0])[0].status.message, "src/a.test.ts:4: expected 2 to be 3")
+			assert.strictEqual(nth(spansOf(nth(calls, 0)), 0).status.message, "src/a.test.ts:4: expected 2 to be 3")
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -463,7 +469,7 @@ describe("CiTraceService", () => {
 				url: "https://github.com/octo/actions/actions/runs/9001",
 			})
 			assert.strictEqual(
-				attr(calls[0].body.resourceSpans[0].resource.attributes, "vcs.repository.url.full"),
+				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "vcs.repository.url.full"),
 				"https://github.com/octo/actions",
 			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
@@ -475,8 +481,8 @@ describe("CiTraceService", () => {
 		const pinned = "Run jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca"
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, { ...job, steps: [{ ...job.steps[0], name: pinned }] }, [])
-			const step = spansOf(calls[0]).at(-1)!
+			yield* sink.onWorkflowJob(orgId, { ...job, steps: [{ ...nth(job.steps, 0), name: pinned }] }, [])
+			const step = nth(spansOf(nth(calls, 0)), -1)
 			assert.strictEqual(step.name, "Run jdx/mise-action")
 			assert.strictEqual(attr(step.attributes, "maple.cicd.step.name"), pinned)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
@@ -488,9 +494,9 @@ describe("CiTraceService", () => {
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowJob(orgId, { ...job, queuedAtMs: job.startedAtMs }, [])
-			const spans = spansOf(calls[0])
+			const spans = spansOf(nth(calls, 0))
 			assert.strictEqual(spans.length, 1 + job.steps.length)
-			assert.strictEqual(spans[0].startTimeUnixNano, "1700000040000000000")
+			assert.strictEqual(nth(spans, 0).startTimeUnixNano, "1700000040000000000")
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -501,8 +507,8 @@ describe("CiTraceService", () => {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowJob(orgId, job, [])
 			yield* sink.onWorkflowRun(orgId, run)
-			const [jobSpan, , installStep, testStep] = spansOf(calls[0])
-			const [runSpan] = spansOf(calls[1])
+			const { jobSpan, installStep, testStep } = jobSpans(nth(calls, 0))
+			const runSpan = nth(spansOf(nth(calls, 1)), 0)
 
 			// A run is a SERVER span named `{action} {pipeline}`; tasks are INTERNAL.
 			assert.deepStrictEqual([runSpan.kind, jobSpan.kind, testStep.kind], [2, 1, 1])
@@ -523,7 +529,7 @@ describe("CiTraceService", () => {
 			)
 			assert.strictEqual(attr(jobSpan.attributes, "cicd.pipeline.task.run.id"), "555")
 			assert.strictEqual(
-				attr(calls[0].body.resourceSpans[0].resource.attributes, "vcs.repository.url.full"),
+				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "vcs.repository.url.full"),
 				"https://github.com/octo/repo",
 			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
@@ -540,8 +546,9 @@ describe("CiTraceService", () => {
 				{ ...job, conclusion: "skipped", startedAtMs: job.completedAtMs, steps: [] },
 				[],
 			)
-			const [jobSpan, ...rest] = spansOf(calls[0])
-			assert.lengthOf(rest, 0)
+			const spans = spansOf(nth(calls, 0))
+			assert.lengthOf(spans, 1)
+			const jobSpan = nth(spans, 0)
 			assert.strictEqual(jobSpan.startTimeUnixNano, jobSpan.endTimeUnixNano)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
@@ -553,7 +560,7 @@ describe("CiTraceService", () => {
 			const sink = yield* WorkflowEventSink
 			yield* sink.onWorkflowRun(orgId, run)
 			yield* sink.onWorkflowRun(orgId, { ...run, runAttempt: 2 })
-			assert.notStrictEqual(spansOf(calls[0])[0].traceId, spansOf(calls[1])[0].traceId)
+			assert.notStrictEqual(nth(spansOf(nth(calls, 0)), 0).traceId, nth(spansOf(nth(calls, 1)), 0).traceId)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
@@ -597,7 +604,7 @@ describe("CiTraceService", () => {
 					["IngestSender.send", true],
 				],
 			)
-			assert.strictEqual(ended[0].attributes.get("maple.cicd.outcome"), "ingest_refused")
+			assert.strictEqual(nth(ended, 0).attributes.get("maple.cicd.outcome"), "ingest_refused")
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [402]))))
 	})
 
@@ -639,12 +646,12 @@ describe("CiTraceService", () => {
 			yield* emitJob.pipe(Effect.provide(batch))
 			assert.deepStrictEqual(
 				Arr.map(calls, (call) => call.authorization),
-				[calls[0].authorization, calls[0].authorization, `Bearer ${rotated.publicKey}`],
+				[nth(calls, 0).authorization, nth(calls, 0).authorization, `Bearer ${rotated.publicKey}`],
 			)
 			assert.notStrictEqual(
 				rotated.publicKey,
 				Option.getOrUndefined(
-					Option.map(Option.fromNullishOr(calls[0].authorization), Str.slice("Bearer ".length)),
+					Option.map(Option.fromNullishOr(nth(calls, 0).authorization), Str.slice("Bearer ".length)),
 				),
 			)
 		})
@@ -668,7 +675,7 @@ describe("CiTraceService", () => {
 			yield* emitJob.pipe(Effect.provide(batch))
 			assert.deepStrictEqual(
 				Arr.map(calls, (call) => call.authorization),
-				[calls[0].authorization, `Bearer ${rotated.publicKey}`],
+				[nth(calls, 0).authorization, `Bearer ${rotated.publicKey}`],
 			)
 		})
 	})
@@ -702,9 +709,9 @@ describe("CiTraceService", () => {
 			yield* sink.onWorkflowJob(orgId, job, [])
 			yield* sink.onWorkflowJobLog(orgId, job, Stream.fromIterable(lines))
 
-			const [jobSpan, , installStep, testStep] = spansOf(calls[0])
+			const { jobSpan, installStep, testStep } = jobSpans(nth(calls, 0))
 			const records = recordsOf(logCalls).slice(1)
-			const [beforeSteps] = recordsOf(logCalls)
+			const beforeSteps = nth(recordsOf(logCalls), 0)
 			assert.strictEqual(beforeSteps.spanId, jobSpan.spanId)
 			assert.strictEqual(attr(beforeSteps.attributes, "cicd.pipeline.task.run.id"), job.jobId)
 			assert.deepStrictEqual(
@@ -717,16 +724,16 @@ describe("CiTraceService", () => {
 				],
 			)
 			assert.isTrue(Arr.every(records, (record) => record.traceId === testStep.traceId))
-			assert.strictEqual(records[0].timeUnixNano, `${job.startedAtMs + 123}000000`)
+			assert.strictEqual(nth(records, 0).timeUnixNano, `${job.startedAtMs + 123}000000`)
 			// A line without a stamp takes the one before it.
-			assert.strictEqual(records[2].timeUnixNano, records[1].timeUnixNano)
+			assert.strictEqual(nth(records, 2).timeUnixNano, nth(records, 1).timeUnixNano)
 			assert.strictEqual(
-				attr(records[1].attributes, "cicd.pipeline.task.run.id"),
+				attr(nth(records, 1).attributes, "cicd.pipeline.task.run.id"),
 				attr(testStep.attributes, "cicd.pipeline.task.run.id"),
 			)
-			assert.strictEqual(attr(records[1].attributes, "cicd.pipeline.task.name"), "Test")
+			assert.strictEqual(attr(nth(records, 1).attributes, "cicd.pipeline.task.name"), "Test")
 			assert.strictEqual(
-				attr(logCalls[0].resourceLogs[0].resource.attributes, "service.name"),
+				attr(nth(nth(logCalls, 0).resourceLogs, 0).resource.attributes, "service.name"),
 				"github-actions",
 			)
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [200], logCalls))))
@@ -823,8 +830,8 @@ describe("CiTraceService", () => {
 
 			const records = recordsOf(logCalls)
 			assert.lengthOf(records, kept + 1)
-			assert.match(records.at(-1)!.body.stringValue, /^Log truncated: .*actions\/runs\/9001\/job\/555$/)
-			assert.strictEqual(records.at(-1)!.severityText, "WARN")
+			assert.match(nth(records, -1).body.stringValue, /^Log truncated: .*actions\/runs\/9001\/job\/555$/)
+			assert.strictEqual(nth(records, -1).severityText, "WARN")
 			assert.isTrue(Arr.every(logCalls, (call) => recordsOf([call]).length <= 1000))
 			// Reading stops within a chunk of the cap, not at the end of an endless log.
 			assert.isBelow(pulled, kept * 2)

@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, SupabaseProjectUpdateRequest } from "@maple/domain/http"
@@ -699,7 +700,7 @@ describe("SupabaseConnectionService log drains", () => {
 			const service = yield* SupabaseConnectionService
 			const connected = yield* connect(fake)
 			assert.deepStrictEqual(
-				Arr.map(connected.projects[0]?.logDrains, (drain) => [drain.id, drain.managedByMaple]),
+				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [drain.id, drain.managedByMaple]),
 				[["drain-orphan", true]],
 			)
 			const status = yield* service.updateProject(
@@ -712,7 +713,7 @@ describe("SupabaseConnectionService log drains", () => {
 			assert.strictEqual(stored.length, 1)
 			assert.notStrictEqual(stored[0]?.id, "drain-orphan")
 			assert.deepStrictEqual(
-				Arr.map(status.projects[0]?.logDrains, (drain) => drain.id),
+				Arr.map(nth(status.projects, 0)?.logDrains, (drain) => drain.id),
 				[stored[0]?.id],
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
@@ -735,7 +736,7 @@ describe("SupabaseConnectionService log drains", () => {
 			const service = yield* SupabaseConnectionService
 			const connected = yield* connect(fake)
 			assert.deepStrictEqual(
-				Arr.map(connected.projects[0]?.logDrains, (drain) => [drain.managedByMaple, drain.toMaple]),
+				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [drain.managedByMaple, drain.toMaple]),
 				[[false, false]],
 			)
 			yield* service.updateProject(
@@ -1001,7 +1002,7 @@ describe("SupabaseConnectionService log drains", () => {
 			assert.strictEqual(yield* tokenSourceCount(testDb), 0)
 			assert.isFalse(status.projects[0]?.logDrainEnabled ?? true)
 			assert.deepStrictEqual(
-				Arr.map(status.projects[0]?.logDrains, (drain) => drain.id),
+				Arr.map(nth(status.projects, 0)?.logDrains, (drain) => drain.id),
 				["drain-datadog"],
 			)
 			assert.isNull((yield* drainRow(testDb, REF_A))?.log_drain_id ?? null)

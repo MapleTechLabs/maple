@@ -1,4 +1,5 @@
 import { CloudflareFeatureSettingsRequest, IntegrationsValidationError } from "@maple/domain/http"
+import { nth } from "@maple/backend/testing/nth"
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -908,13 +909,13 @@ describe("CloudflareAnalyticsService", () => {
 			assert.isAbove(Number(attr("maple.cloudflare.rows_ingested")), 0)
 
 			// The first tick runs out of budget with history still owed; later ticks drain it.
-			const [first] = named("CloudflareAnalyticsService.pollConnection")
+			const first = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
 			assert.strictEqual(first.attributes.get("maple.cloudflare.stop_reason"), "budget_exhausted")
 			assert.isAbove(Number(first.attributes.get("maple.cloudflare.pending_items")), 0)
 			yield* service.pollOrg(ORG)
 			const next = recordSpans()
 			yield* service.pollOrg(ORG).pipe(Effect.withTracer(next.tracer))
-			const [poll] = next.named("CloudflareAnalyticsService.pollConnection")
+			const poll = nth(next.named("CloudflareAnalyticsService.pollConnection"), 0)
 			assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "caught_up")
 			assert.strictEqual(poll.attributes.get("maple.cloudflare.pending_items"), 0)
 			// Caught up means the head sits at the safety horizon, 10 min behind now.
@@ -1054,7 +1055,7 @@ describe("CloudflareAnalyticsService", () => {
 				yield* service.pollOrg(ORG)
 				const second = yield* service.listHyperdriveConfigs(ORG)
 				assert.strictEqual(second.length, 1)
-				assert.strictEqual(second[0].name, "maple-mysql-renamed")
+				assert.strictEqual(nth(second, 0).name, "maple-mysql-renamed")
 
 				const database = yield* Database
 				const allRows = yield* database.execute((db) =>
@@ -1177,7 +1178,7 @@ describe("CloudflareAnalyticsService", () => {
 			const service = yield* CloudflareAnalyticsService
 			yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
 
-			const [poll] = named("CloudflareAnalyticsService.pollConnection")
+			const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
 			assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "budget_exhausted")
 			assert.isAbove(Number(poll.attributes.get("maple.cloudflare.pending_items")), 0)
 			assert.strictEqual(poll.attributes.get("maple.cloudflare.budget_used_before"), 0)
@@ -1602,7 +1603,7 @@ describe("CloudflareAnalyticsService", () => {
 							{
 								zoneTag: ZONE_ID,
 								settings: {
-									...settingsData.viewer.zones[0].settings,
+									...nth(settingsData.viewer.zones, 0).settings,
 									firewallEventsAdaptiveGroups: {
 										enabled: true,
 										maxDuration: 3600,
@@ -2444,7 +2445,7 @@ describe("CloudflareAnalyticsService", () => {
 			assert.strictEqual(result.rowsIngested, 0)
 			assert.strictEqual(result.skipped, 1)
 			assert.strictEqual(result.perOrg.length, 1)
-			assert.strictEqual(result.perOrg[0].skipped, "lease held by another tick")
+			assert.strictEqual(nth(result.perOrg, 0).skipped, "lease held by another tick")
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
@@ -2475,7 +2476,7 @@ describe("CloudflareAnalyticsService", () => {
 						.where(($) => [$.orgId.eq(ORG)]),
 				),
 			)
-			assert.isNull(rows[0].revokedAt)
+			assert.isNull(nth(rows, 0).revokedAt)
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
@@ -2901,7 +2902,7 @@ describe("CloudflareAnalyticsService", () => {
 			const service = yield* CloudflareAnalyticsService
 			const summary = yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
 			// The poll span says why it stopped and that the windows are still owed.
-			const [poll] = named("CloudflareAnalyticsService.pollConnection")
+			const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
 			assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "rate_limited")
 			assert.isAbove(Number(poll.attributes.get("maple.cloudflare.pending_items")), 0)
 			assert.include(
@@ -2962,7 +2963,7 @@ describe("CloudflareAnalyticsService", () => {
 
 			// No stored cap yet: the tick runs at the starting cap and halves it.
 			yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
-			const [org] = named("CloudflareAnalyticsService.pollOrg")
+			const org = nth(named("CloudflareAnalyticsService.pollOrg"), 0)
 			assert.strictEqual(org.attributes.get("maple.cloudflare.grant_cap"), 60)
 			assert.strictEqual(org.attributes.get("maple.cloudflare.grant_cap_next"), 30)
 			assert.deepStrictEqual(yield* grantCapsOf, [30])
@@ -3729,7 +3730,7 @@ describe("CloudflareAnalyticsService", () => {
 				assert.deepStrictEqual(requestUrls, [])
 				assert.strictEqual(summary.callsMade, 0)
 				assert.include(summary.skipped ?? "", "backoff")
-				const [poll] = named("CloudflareAnalyticsService.pollConnection")
+				const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
 				assert.strictEqual(poll.attributes.get("maple.cloudflare.poll_outcome"), "backoff")
 				assert.strictEqual(poll.attributes.get("maple.cloudflare.backoff_reason"), "ingest_refused")
 				assert.strictEqual(poll.attributes.get("maple.cloudflare.backoff_streak"), 2)
@@ -3763,7 +3764,7 @@ describe("CloudflareAnalyticsService", () => {
 						backoffReason: "rate_limited",
 					})
 					yield* pollAt(T0).pipe(Effect.withTracer(tracer))
-					const [poll] = named("CloudflareAnalyticsService.pollConnection")
+					const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
 					assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "rate_limited")
 					const anchor = yield* anchorRow
 					assert.isNull(anchor.backoffUntil)
@@ -4054,7 +4055,7 @@ describe("CloudflareAnalyticsService", () => {
 			assert.strictEqual(usage.firewallBlockedEvents, 30)
 
 			assert.strictEqual(usage.services.length, 2)
-			const zone = usage.services[0]
+			const zone = nth(usage.services, 0)
 			assert.strictEqual(zone.kind, "zone")
 			assert.strictEqual(zone.serviceName, "cloudflare/example.com")
 			assert.strictEqual(zone.displayName, "example.com")
@@ -4062,10 +4063,10 @@ describe("CloudflareAnalyticsService", () => {
 			assert.strictEqual(zone.totalDatapoints, 34)
 			assert.strictEqual(zone.lastDataAt, Date.parse("2026-07-02T11:40:00.000Z"))
 			assert.strictEqual(zone.buckets.length, 2)
-			assert.strictEqual(zone.buckets[0]?.bucketStart, Date.parse("2026-07-02T10:00:00.000Z"))
-			assert.strictEqual(zone.buckets[0]?.requests, 100)
+			assert.strictEqual(nth(zone.buckets, 0)?.bucketStart, Date.parse("2026-07-02T10:00:00.000Z"))
+			assert.strictEqual(nth(zone.buckets, 0)?.requests, 100)
 
-			const worker = usage.services[1]
+			const worker = nth(usage.services, 1)
 			assert.strictEqual(worker.kind, "worker")
 			assert.strictEqual(worker.displayName, "my-worker")
 			assert.strictEqual(worker.totalRequests, 42)
@@ -4155,12 +4156,12 @@ describe("CloudflareAnalyticsService", () => {
 			const usage = yield* service.getUsage(ORG)
 
 			assert.strictEqual(usage.services.length, 1)
-			const zone = usage.services[0]
+			const zone = nth(usage.services, 0)
 			assert.strictEqual(zone.totalRequests, 150)
 			assert.strictEqual(zone.totalDatapoints, 34)
 			assert.strictEqual(zone.buckets.length, 2)
-			assert.strictEqual(zone.buckets[0]?.datapoints, 24)
-			assert.strictEqual(zone.buckets[0]?.requests, 100)
+			assert.strictEqual(nth(zone.buckets, 0)?.datapoints, 24)
+			assert.strictEqual(nth(zone.buckets, 0)?.requests, 100)
 			assert.strictEqual(usage.totalRequests, 150)
 		}).pipe(Effect.provide(makeLayer(testDb, captured, {}, {}, queryStub)))
 	})
