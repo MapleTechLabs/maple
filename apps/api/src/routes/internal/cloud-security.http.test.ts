@@ -12,7 +12,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { CloudSecurityReadService } from "@maple/backend/services/cloud-security/CloudSecurityReadService"
@@ -67,7 +67,10 @@ const makeHarness = (enabled: boolean, role = "org:engineer") => {
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const list = async (body: unknown) => {
 		const response = await handler(
 			new Request("http://maple.test/internal/cloud-security/findings", {

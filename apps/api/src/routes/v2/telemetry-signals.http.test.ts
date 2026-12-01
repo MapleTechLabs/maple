@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
@@ -89,7 +89,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi) => {
 		Layer.provideMerge(servicesLive),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (token?: string) => {
@@ -108,7 +111,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi) => {
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "signals-test", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "signals-test",
+					...(scopes === undefined ? {} : { scopes }),
+				})
 			}),
 		)
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
@@ -75,9 +75,12 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 		Layer.provideMerge(HttpRouter.cors(API_CORS_OPTIONS)),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	// Seed runtime for direct service access (bootstrap keys without HTTP).
 	const runtime = ManagedRuntime.make(servicesLive)
 
@@ -102,7 +105,7 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 					...(options.origin !== undefined ? { origin: options.origin } : undefined),
 					...options.headers,
 				},
-				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
 			}),
 			Context.empty() as never,
 		)

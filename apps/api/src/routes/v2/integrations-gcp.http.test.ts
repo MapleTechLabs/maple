@@ -9,7 +9,7 @@ import {
 	Schema,
 	Record as Rec,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
@@ -80,7 +80,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	/** Root-role key (API keys resolve as `root` unless their metadata pins roles). */
@@ -88,7 +91,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "gcp-admin", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "gcp-admin",
+					...(scopes === undefined ? {} : { scopes }),
+				})
 			}),
 		)
 
@@ -111,7 +117,7 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 			}),
 			Context.empty() as never,
 		)

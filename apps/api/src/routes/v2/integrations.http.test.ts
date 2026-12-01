@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	IntegrationsNotConnectedError,
@@ -150,9 +150,12 @@ const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const ORG = Schema.decodeSync(OrgId)("org_integrations_e2e")
 	const USER = Schema.decodeSync(UserId)("user_integrations_e2e")
@@ -162,7 +165,10 @@ const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "integrations-admin", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "integrations-admin",
+					...(scopes === undefined ? {} : { scopes }),
+				})
 			}),
 		)
 

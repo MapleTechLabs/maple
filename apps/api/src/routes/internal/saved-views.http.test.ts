@@ -11,7 +11,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -91,7 +91,10 @@ const makeHarness = (options: { readonly isDirectoryDown?: boolean } = {}) => {
 		Layer.provideMerge(authorization),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	const call = async (as: Session, method: string, path: string, body?: unknown) => {
 		session = as

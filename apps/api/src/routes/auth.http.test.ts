@@ -12,7 +12,7 @@ import {
 	OrgId,
 } from "@maple/domain/http"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { Env } from "@maple/backend/platform/Env"
@@ -73,7 +73,10 @@ const makeHarness = (
 		Layer.provide(Env.layer),
 		Layer.provide(ConfigLive),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes as never, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	const call = async (method: string, path: string, bearer: string) => {
 		// SAFETY: the handler's second argument is the Worker environment context,

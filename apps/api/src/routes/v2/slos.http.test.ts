@@ -9,7 +9,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
@@ -101,7 +101,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (method: string, path: string, token: string, body?: unknown) => {
@@ -112,7 +115,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 			}),
 			Context.empty() as never,
 		)

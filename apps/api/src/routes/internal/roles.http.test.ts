@@ -13,7 +13,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
@@ -114,7 +114,10 @@ const makeHarness = (role: string) => {
 		Layer.provideMerge(authorization),
 		Layer.provide(Layer.mergeAll(service, audit)),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	handlers.push(() => void dispose())
 
 	const send = async (method: string, path: string, body: unknown) => {

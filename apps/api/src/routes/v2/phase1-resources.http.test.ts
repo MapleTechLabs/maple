@@ -12,7 +12,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	ActorDocument,
@@ -710,9 +710,12 @@ const makeHarness = (
 		Layer.provideMerge(servicesLive),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (
@@ -729,7 +732,7 @@ const makeHarness = (
 						: undefined),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
 			}),
 			Context.empty() as never,
 		)

@@ -13,7 +13,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -374,7 +374,10 @@ const makeHarness = (
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const org = Schema.decodeSync(OrgId)("org_telemetry_e2e")
 	const user = Schema.decodeSync(UserId)("user_telemetry_e2e")
@@ -399,7 +402,7 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body ? { "content-type": "application/json" } : undefined),
 				},
-				body: body ? JSON.stringify(body) : undefined,
+				...(body ? { body: JSON.stringify(body) } : {}),
 			}),
 			Context.empty() as never,
 		)

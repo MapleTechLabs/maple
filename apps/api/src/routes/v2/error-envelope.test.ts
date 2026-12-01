@@ -11,7 +11,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { WarehouseQueryError } from "@maple/domain/http"
 import { publicError, V2SchemaErrors, V2UnexpectedErrors } from "@maple/domain/http/v2"
@@ -51,7 +51,9 @@ const makeHarness = () => {
 		Layer.provide(ResponseSchemaHandlersLive),
 		Layer.provide(V2TransportErrorBoundaryLive),
 	)
-	return HttpRouter.toWebHandler(routes, { disableLogger: true })
+	return HttpRouter.toWebHandler(routes.pipe(Layer.provide(HttpServer.layerServices)), {
+		disableLogger: true,
+	})
 }
 
 interface RecordedLog {

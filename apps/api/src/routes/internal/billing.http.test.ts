@@ -4,7 +4,7 @@ import { BillingCustomerResolver } from "@maple/backend/services/billing/Billing
 import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
 import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
 import { ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	EdgeCacheService,
@@ -768,7 +768,10 @@ describe("billing writes over HTTP", () => {
 				} as never),
 			),
 		)
-		const { handler, dispose } = HttpRouter.toWebHandler(routes as never, { disableLogger: true })
+		const { handler, dispose } = HttpRouter.toWebHandler(
+			routes.pipe(Layer.provide(HttpServer.layerServices)),
+			{ disableLogger: true },
+		)
 
 		const send = (method: string) => async (path: string, body?: unknown) => {
 			const response = await handler(
