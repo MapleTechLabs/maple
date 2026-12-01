@@ -30,6 +30,9 @@ const TONE_BAR = {
 	"chart-4": "bg-chart-4",
 } as const satisfies Record<PortNodeTone, string>
 
+/** A tone's fill, for a mark that stands for a node kind outside its card (a palette dot). */
+export const portNodeToneClass = (tone: PortNodeTone): string => TONE_BAR[tone]
+
 export interface PortNodeOutput {
 	readonly id: string
 	/** Shown over its handle when the node has more than one output. */

@@ -227,15 +227,19 @@ const isCloudSecurityRoute = AppRoute.isAnyOf(["SecurityCloud", "SecurityCloudFi
 
 const isLlmEvalsRoute = AppRoute.isAnyOf(["AgentSessionEvals", "AgentSessionEvaluator"])
 
+const isAlertFlowsRoute = AppRoute.isAnyOf(["AlertFlows", "AlertFlowNew", "AlertFlow", "AlertFlowRun"])
+
 /**
  * A route an org outside its rollout cannot open goes home (`/security/cloud` without
- * `cloudSecurity`, `/agent-sessions/evals` without `llmEvals`).
+ * `cloudSecurity`, `/agent-sessions/evals` without `llmEvals`, `/alerts/flows` without `alertFlows`).
  */
 export const flaggedRouteRedirect = (
 	route: AppRoute,
-	flags: Pick<OrganizationFeatureFlags, "cloudSecurity" | "llmEvals">,
+	flags: Pick<OrganizationFeatureFlags, "cloudSecurity" | "llmEvals" | "alertFlows">,
 ): Option.Option<Redirect> =>
-	(!flags.cloudSecurity && isCloudSecurityRoute(route)) || (!flags.llmEvals && isLlmEvalsRoute(route))
+	(!flags.cloudSecurity && isCloudSecurityRoute(route)) ||
+	(!flags.llmEvals && isLlmEvalsRoute(route)) ||
+	(!flags.alertFlows && isAlertFlowsRoute(route))
 		? redirect(AppRoute.Home({ search: {} }), true)
 		: Option.none()
 

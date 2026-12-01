@@ -271,6 +271,12 @@ export const pageContextOf: (model: Model) => Option.Option<PageContext> = lastB
 									clerkOrganizationOf(model),
 									(organization) => organization.flags.llmEvals,
 								),
+							hasAlertFlows:
+								!isClerkAuthEnabled ||
+								Option.exists(
+									clerkOrganizationOf(model),
+									(organization) => organization.flags.alertFlows,
+								),
 							...Option.match(
 								Option.fromNullishOr(
 									isClerkAuthEnabled ? getAiCardGate(customerOf(model.customer)) : null,

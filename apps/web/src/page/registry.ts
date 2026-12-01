@@ -34,6 +34,9 @@ import * as AlertsSloNew from "./alerts/slo-form"
 import * as AlertsSchedule from "./alerts/schedule"
 import * as AlertsScheduleNew from "./alerts/schedule-form"
 import * as AlertsEscalationChain from "./alerts/escalation-chain"
+import * as AlertFlowEditor from "./alerts/flows/editor"
+import * as AlertFlows from "./alerts/flows/list"
+import * as AlertFlowRun from "./alerts/flows/run"
 import * as IngestRuleEditor from "./settings/ingest-rule"
 import * as BillingAiCredits from "./settings/ai-credits"
 import * as RoleEditor from "./settings/role"
@@ -142,6 +145,9 @@ export const pages = [
 	AlertsSchedule.page,
 	AlertsScheduleNew.page,
 	AlertsEscalationChain.page,
+	AlertFlows.page,
+	AlertFlowEditor.page,
+	AlertFlowRun.page,
 	StatusPagesList.page,
 	StatusPageBuilder.page,
 	StatusPageEditor.page,

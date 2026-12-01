@@ -161,6 +161,22 @@ const exploreItem: NavItem = {
 	],
 }
 
+const flowsSubItem: NavSubItem = {
+	title: "Flows",
+	href: "/alerts/flows",
+	icon: "SitemapIcon",
+	paletteTitle: "Alert flows",
+	badge: "Beta",
+}
+
+/** The Alerts row; `alertFlows` adds Flows after Rules. */
+const alertsItemFor = (flags: Pick<NavFlags, "alertFlows">): NavItem => ({
+	...alertsItem,
+	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
+		sub.href === "/alerts/rules" && flags.alertFlows ? [sub, flowsSubItem] : [sub],
+	),
+})
+
 const alertsItem: NavItem = {
 	title: "Alerts",
 	href: "/alerts",
@@ -244,6 +260,8 @@ export type NavFlags = Readonly<{
 	/** Cloud security findings live in the Security hub, so they show its row too. */
 	cloudSecurity: boolean
 	securityAudit: boolean
+	/** Multi-step alert flows: the Flows row under Alerts. */
+	alertFlows: boolean
 }>
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
@@ -317,7 +335,7 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		label: "Triage",
 		items: [
 			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
-			alertsItem,
+			alertsItemFor(flags),
 			{
 				title: "Review & CI",
 				href: "/code-review",

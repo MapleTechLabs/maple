@@ -5,6 +5,7 @@ import { Array as Arr, Option } from "effect"
 const OFF: NavFlags = {
 	cloudSecurity: false,
 	securityAudit: false,
+	alertFlows: false,
 }
 
 const infrastructure = Option.getOrUndefined(
@@ -55,6 +56,7 @@ describe("isNavItemActive", () => {
 		const on = {
 			cloudSecurity: false,
 			securityAudit: true,
+			alertFlows: false,
 		}
 		expect(activeTitles("/security", on)).toEqual(["Security"])
 		expect(activeTitles("/security/code/runs/run_1", on)).toEqual(["Security"])
@@ -117,13 +119,28 @@ describe("navGroups for a role limited to namespaces", () => {
 
 	test("links to the telemetry pages its reads are kept to its namespaces on, and nothing else", () => {
 		expect(hrefs(OFF)).toEqual(["/services", "/traces", "/logs"])
-		expect(hrefs({ cloudSecurity: true, securityAudit: true })).toEqual(hrefs(OFF))
+		expect(hrefs({ cloudSecurity: true, securityAudit: true, alertFlows: true })).toEqual(hrefs(OFF))
 	})
 })
 
 describe("navGroups", () => {
 	const titles = (flags: NavFlags) =>
 		Arr.flatMap(navGroups(flags), (group) => Arr.map(group.items, (item) => item.title))
+
+	test("Alerts lists Flows after Rules only for an org in the alertFlows rollout", () => {
+		const alertsSubs = (flags: NavFlags) =>
+			Arr.map(
+				Option.getOrUndefined(
+					Arr.findFirst(
+						Arr.flatMap(navGroups(flags), (group) => group.items),
+						(item) => item.title === "Alerts",
+					),
+				)?.subItems ?? [],
+				(sub) => sub.title,
+			)
+		expect(alertsSubs(OFF)).not.toContain("Flows")
+		expect(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3)).toEqual(["Inbox", "Rules", "Flows"])
+	})
 
 	test("the Security row shows for an org in the cloudSecurity rollout, even without code audits", () => {
 		expect(titles(OFF)).not.toContain("Security")
