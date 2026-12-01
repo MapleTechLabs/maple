@@ -155,6 +155,7 @@ export const init = (route: IncidentRoute, context: PageContext): Return => {
 	const initial: Return = {
 		model: {
 			incidentId: route.incidentId,
+			hasAlertFlows: context.hasAlertFlows === true,
 			nowMs: null,
 			incidents: null,
 			rules: null,

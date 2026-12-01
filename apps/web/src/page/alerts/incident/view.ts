@@ -647,7 +647,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						now,
 						timeZone,
 						silenceBadges(h, model, view, timeZone),
-						view.flow,
+						model.hasAlertFlows ? view.flow : null,
 					),
 					actions: hstack(h, { gap: "2", wrap: true }, [
 						...Arr.map(
@@ -731,7 +731,7 @@ export const breadcrumbsOf = (model: Model) =>
 		],
 		onSome: ({ incident, rule, flow }) => [
 			{ label: "Alerts", href: "/alerts" },
-			flow === null
+			flow === null || !model.hasAlertFlows
 				? { label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) }
 				: { label: incident.ruleName, href: flowHref(flow.id) },
 			{ label: "Incident" },

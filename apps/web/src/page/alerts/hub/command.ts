@@ -18,6 +18,7 @@ import { readThrough } from "../../../data/read-cache"
 import { toLoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { trackProduct } from "../../../data/analytics"
 import { Command } from "foldkit"
+import { fetchFlowRefs } from "../flows/shared/routed-by"
 import { dismissSheetUrl, pushSheetUrl } from "../../kit/sheet-param"
 import {
 	deleteDestination,
@@ -68,6 +69,11 @@ export const DismissHubSheet = Command.define("DismissAlertsHubSheet", {
 })
 
 export const ReadHubClock = readClock("ReadAlertsHubClock", Message.ReadClock)
+
+export const FetchHubRoutingFlows = Command.define("FetchAlertsHubRoutingFlows", {
+	messages: [Message.CompletedFetchHubRoutingFlows],
+	execute: Effect.map(fetchFlowRefs, (flows) => Message.CompletedFetchHubRoutingFlows({ flows })),
+})
 
 export const FetchHubDeliveries = Command.define("FetchAlertsHubDeliveries", {
 	args: { key: Schema.String },

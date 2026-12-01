@@ -280,6 +280,18 @@ describe("deriveRuleStatus", () => {
 		)
 	})
 
+	it("does not flag a rule a live alert flow routes as notifying nobody", () => {
+		const result = deriveRuleStatus({
+			rule: makeRule({ destinationIds: [] }),
+			states: [makeState()],
+			openIncidents: [],
+			deliveryEvents: [],
+			now: NOW,
+			isFlowRouted: true,
+		})
+		expect(result.attention.noDestinations).toBe(false)
+	})
+
 	it("flags missing destinations and delivery failures as attention", () => {
 		const result = derive({
 			rule: makeRule({ destinationIds: [] }),

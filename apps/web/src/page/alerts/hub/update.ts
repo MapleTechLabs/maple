@@ -54,6 +54,7 @@ import {
 	FetchServiceNamespaces,
 	ToggleMonitor,
 	FetchHubDeliveries,
+	FetchHubRoutingFlows,
 	FetchHubSession,
 	FetchRoutingDeliveries,
 	ReadHubClock,
@@ -359,6 +360,7 @@ export const init = (route: HubRoute, context: PageContext): Return => {
 		confirmDeleteWindowId: null,
 		deleteWindowDialog: Dialog.init(DELETE_WINDOW_DIALOG_ID, "alert-dialog"),
 		windowDialog: WindowDialog.init(WINDOW_DIALOG_ID),
+		routingFlows: null,
 	}
 	const deliveries = requestDeliveries(model, context, "Load")
 	const routing = requestRoutingDeliveries(deliveries.model, context, "Load")
@@ -383,6 +385,7 @@ export const init = (route: HubRoute, context: PageContext): Return => {
 			...silences.commands,
 			...slos.commands,
 			...chains.commands,
+			...(context.hasAlertFlows === true ? [FetchHubRoutingFlows()] : []),
 		],
 	}
 }
@@ -1112,6 +1115,7 @@ const statusToggled = (model: Model, bucket: RuleBucket): Return => ({
 
 export const update = (model: Model, message: Message, context: PageContext): Return =>
 	Message.match<Return>(message, {
+		CompletedFetchHubRoutingFlows: ({ flows }) => ({ model: { ...model, routingFlows: flows } }),
 		ReadClock: ({ nowMs }) => clockRead(model, context, nowMs),
 		// A resend can carry fresh copies of unchanged rows (the live collection rebuilds them):
 		// unchanged rows keep their objects, so derivations and row views keyed on them are reused.

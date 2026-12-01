@@ -49,7 +49,7 @@ import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { flowHref } from "../flows/shared/data"
 import { textLink } from "@maple/views/ui/text-link"
-import { type FlowRef, routingFlowOf } from "../flows/shared/routed-by"
+import { type FlowRef, isRoutingUnknown, routingFlowOf, routingUnknownLine } from "../flows/shared/routed-by"
 
 type H = HtmlBuilder<Message>
 
@@ -405,6 +405,9 @@ export const overviewTab = (h: H, model: Model, rule: AlertRuleDocument, timeZon
 			isAnomaly
 				? anomalyConfiguration(h, rule, destinationsOf(model))
 				: configuration(h, rule, routingFlowOf(model.routingFlows, rule.id)),
+			...(isRoutingUnknown(model.routingFlows)
+				? [routingUnknownLine(h, Message.ClickedRetryRoutingFlows())]
+				: []),
 			Option.match(checksFailureOf(model), {
 				onSome: (failure) =>
 					h.div(

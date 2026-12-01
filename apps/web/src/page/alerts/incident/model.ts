@@ -30,6 +30,8 @@ export const RESOLVE_DIALOG_ID = "alert-incident-resolve"
 
 export const Model = Schema.Struct({
 	incidentId: Schema.String,
+	/** The org has alert flows: a flow's incident links to its flow and run only then. */
+	hasAlertFlows: Schema.Boolean,
 	/** The wall clock to the minute, read when the incident first arrives. */
 	nowMs: Schema.NullOr(Schema.Number),
 	incidents: LiveRows(AlertIncidentRowSchema),

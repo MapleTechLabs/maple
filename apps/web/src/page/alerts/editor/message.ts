@@ -15,7 +15,7 @@ import {
 } from "@maple/web-data/collections/alerts"
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
-import { FlowRef } from "../flows/shared/routed-by"
+import { RoutingFlows } from "../flows/shared/routed-by"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
@@ -82,7 +82,8 @@ export const Message = defineMessageUnion({
 	/** Back on this tab: a chain made from "Create a chain" (a new tab) can now be picked. */
 	ReturnedToTab: {},
 	CompletedFetchEscalationChains: { chains: Schema.NullOr(Schema.Array(V2EscalationChain)) },
-	CompletedFetchRoutingFlows: { flows: Schema.NullOr(Schema.Array(FlowRef)) },
+	CompletedFetchRoutingFlows: { flows: RoutingFlows },
+	ClickedRetryRoutingFlows: {},
 	CompletedFetchTraceFacets: { key: Schema.String, result: Schema.Result(TraceFacets, LoadFailure) },
 	CompletedFetchAutocomplete: {
 		key: Schema.String,

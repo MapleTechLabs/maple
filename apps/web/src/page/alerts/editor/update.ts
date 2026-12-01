@@ -8,7 +8,14 @@ import { Array as Arr, Result } from "effect"
 import type { PageContext } from "../../contract"
 import * as DestinationDialog from "../destination/dialog"
 import { completeSave, completeTest, runTest, save } from "./actions"
-import { FetchEditorChains, FocusRuleCard, FocusSqlCaret, InsertSqlToken, ReloadPage } from "./command"
+import {
+	FetchEditorChains,
+	FetchRoutingFlows,
+	FocusRuleCard,
+	FocusSqlCaret,
+	InsertSqlToken,
+	ReloadPage,
+} from "./command"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../kit/sentence-card"
 import { SQL_TEXTAREA_ID } from "./view-sql"
 import { chatConnectStep, connectorsAnswered, liftDialog, menuStep, removeDestination } from "./dest-steps"
@@ -104,6 +111,10 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		CompletedFetchConnectors: ({ connectors }) => connectorsAnswered(model, connectors),
 		ReturnedToTab: () => ({ model, commands: [FetchEditorChains()] }),
 		CompletedFetchRoutingFlows: ({ flows }) => ({ model: { ...model, routingFlows: flows } }),
+		ClickedRetryRoutingFlows: () => ({
+			model: { ...model, routingFlows: null },
+			commands: [FetchRoutingFlows()],
+		}),
 		CompletedFetchEscalationChains: ({ chains }) => ({
 			model: { ...model, escalationChains: chains, isEscalationChainsFailed: chains === null },
 		}),

@@ -1,3 +1,4 @@
+import { RoutingFlows } from "../flows/shared/routed-by"
 import { UptimeMonitorId } from "@maple/domain"
 import {
 	AlertDeliveryEventDocument,
@@ -50,6 +51,7 @@ export type IncidentStatusFilter = typeof IncidentStatusFilter.Type
 const rows = <S extends Schema.Top>(row: S) => ({ orgId: Schema.String, rows: Schema.Array(row) })
 
 export const Message = defineMessageUnion({
+	CompletedFetchHubRoutingFlows: { flows: RoutingFlows },
 	ReadClock: { nowMs: Schema.Number },
 	UpdatedRules: rows(AlertRuleRowSchema),
 	UpdatedRuleStates: rows(AlertRuleStateRowSchema),

@@ -38,6 +38,13 @@ export const placedNodes = (model: Pick<Model, "graph" | "layout">) =>
 
 export const sameGraph = Schema.toEquivalence(AlertFlowGraph)
 
+/** A step as people read it: its kind's name ("Notify"), not its id. */
+export const stepName = (graph: AlertFlowGraph, nodeId: string): string =>
+	Option.match(
+		Arr.findFirst(graph.nodes, (node) => node.id === nodeId),
+		{ onNone: () => nodeId, onSome: (node) => KIND_META[node.kind].palette },
+	)
+
 /** An inspector input's id: the node's id, then the field. */
 export const fieldId = (nodeId: string, field: string): string => `flow-node-${nodeId}-${field}`
 

@@ -611,7 +611,14 @@ describe("alert flow canvas editor", () => {
 			_tag: "RequestedNavigation",
 			toast: { title: "Alert flow created" },
 		})
-		expect(Arr.map(FLOW.graph.edges, (edge) => parseEdge(edge).to)).toContain("both")
+		// What Save sent is the draft: its signal wired to its end.
+		const sent = saved.model.pendingSave
+		expect(
+			sent === null
+				? []
+				: Arr.map(sent.graph.edges, (edge) => `${parseEdge(edge).from}->${parseEdge(edge).to}`),
+		).toEqual(["signal->end"])
+		expect(done.model).toMatchObject({ saved: FLOW, isSaving: false })
 	})
 
 	test("a saved flow's Save stays off until something changes, and saving a change says so", () => {

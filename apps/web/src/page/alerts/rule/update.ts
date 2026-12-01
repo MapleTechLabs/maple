@@ -564,6 +564,10 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ClickedSilence: () => openSilence(model, context),
 		CompletedFetchSession: ({ grants }) => ({ model: { ...model, grants } }),
 		CompletedFetchRoutingFlows: ({ flows }) => ({ model: { ...model, routingFlows: flows } }),
+		ClickedRetryRoutingFlows: () => ({
+			model: { ...model, routingFlows: null },
+			commands: [FetchRuleRoutingFlows()],
+		}),
 		GotSilenceDialogMessage: ({ message: child }) =>
 			liftSilenceDialog(model, context, SilenceDialog.update(model.silenceDialog, child)),
 		GotChartMessage: ({ message: child }) => {

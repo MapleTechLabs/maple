@@ -13,7 +13,7 @@ import { Array as Arr } from "effect"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { PageViewInputs } from "../../../contract"
-import { dashboardPage } from "../../../kit/dashboard-page"
+import { dashboardPage, type DashboardPageOptions } from "../../../kit/dashboard-page"
 import { detailTitle } from "../../../kit/detail-header"
 import { resourceNotFound } from "../../../kit/resource-not-found"
 import { flowsHref } from "../shared/data"
@@ -125,6 +125,8 @@ const backtestLine = (model: Model): string => {
 	if (model.backtestState === "failed") return "The backtest could not run. Try again in a moment."
 	const replay = model.backtest
 	if (replay === null) return "Pick every rule first: the backtest replays their checks."
+	// The counts belong to the graph that was replayed: after an edit they clear until the new one lands.
+	if (model.backtestSeq !== model.validationSeq) return "The graph changed: replaying it to count again…"
 	const notes = Arr.isReadonlyArrayNonEmpty(replay.notes) ? ` ${Arr.join(replay.notes, " ")}` : ""
 	return `Last ${replay.days} days: ${replay.runs} ${replay.runs === 1 ? "run" : "runs"}, ${replay.incidents_opened} ${replay.incidents_opened === 1 ? "incident" : "incidents"} from this flow against ${replay.rule_incidents} from its rules alone. Counts show runs per step and edge.${notes}`
 }
@@ -240,17 +242,17 @@ const toolbar = (h: H, model: Model): Html => {
 	])
 }
 
-const editor = (h: H, model: Model): Html =>
-	dashboardPage(
+/** One inspector at a time: beside the canvas, or under it below `lg`, so its field ids stay unique. */
+const editor = (h: H, model: Model, isBelowLg: boolean): Html => {
+	const page: DashboardPageOptions = {
+		titleContent: titleOf(h, model),
+		actions: headerActions(h, model),
+		width: "full",
+		fill: true,
+	}
+	return dashboardPage(
 		h,
-		{
-			titleContent: titleOf(h, model),
-			actions: headerActions(h, model),
-			width: "full",
-			fill: true,
-			rightPanel: inspector(h, model, "side"),
-			rightPanelWidth: "w-96",
-		},
+		isBelowLg ? page : { ...page, rightPanel: inspector(h, model, "side"), rightPanelWidth: "w-96" },
 		[
 			vstack(h, { gap: "0", className: "h-full min-h-0" }, [
 				toolbar(h, model),
@@ -264,16 +266,21 @@ const editor = (h: H, model: Model): Html =>
 					],
 					[flowCanvasView(h, model)],
 				),
-				// Below lg the right panel is not shown: the step settings sit under the canvas instead.
-				h.div(
-					[h.Class("max-h-96 shrink-0 overflow-y-auto border-t border-border-subtle lg:hidden")],
-					[inspector(h, model, "below")],
-				),
+				// Below lg there is no right panel: the step settings sit under the canvas instead.
+				...(isBelowLg
+					? [
+							h.div(
+								[h.Class("max-h-96 shrink-0 overflow-y-auto border-t border-border-subtle")],
+								[inspector(h, model, "below")],
+							),
+						]
+					: []),
 			]),
 		],
 	)
+}
 
-export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, _inputs, h) => {
+export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	switch (model.load) {
 		case "Missing":
 			return dashboardPage(h, {}, [
@@ -300,7 +307,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				[skeleton(h, "h-96 w-full")],
 			)
 		case "Ready":
-			return editor(h, model)
+			return editor(h, model, inputs.isBelowLg === true)
 	}
 })
 

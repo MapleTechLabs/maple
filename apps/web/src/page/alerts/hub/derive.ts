@@ -1,3 +1,4 @@
+import { flowRoutedRuleIds } from "../flows/shared/routed-by"
 import {
 	type AlertDestinationDocument,
 	type AlertIncidentDocument,
@@ -26,8 +27,17 @@ type OverviewKey = readonly [
 	Model["nowMs"],
 ]
 
+type FlowsOverviewKey = readonly [...OverviewKey, Model["routingFlows"]]
+
 const overviewFor = lastBy(
-	([rules, states, incidents, deliveries, nowMs]: OverviewKey): Option.Option<AlertsOverviewReady> => {
+	([
+		rules,
+		states,
+		incidents,
+		deliveries,
+		nowMs,
+		routingFlows,
+	]: FlowsOverviewKey): Option.Option<AlertsOverviewReady> => {
 		if (rules === null || incidents === null || nowMs === null) return Option.none()
 		const stateRows = states ?? []
 		const statesByRule = buildRuleStatesByRuleId(stateRows)
@@ -38,6 +48,7 @@ const overviewFor = lastBy(
 				states: stateRows,
 				deliveryEvents: Option.getOrElse(AsyncData.getData(deliveries), () => []),
 				now: nowMs,
+				flowRoutedRuleIds: flowRoutedRuleIds(routingFlows),
 			}),
 		)
 	},
@@ -48,7 +59,14 @@ const overviewFor = lastBy(
  * deliveries degrade to empty while loading or failed. Recomputed only when one of them changes.
  */
 export const overviewOf = (model: Model): Option.Option<AlertsOverviewReady> =>
-	overviewFor([model.rules, model.states, model.incidents, model.deliveries.data, model.nowMs])
+	overviewFor([
+		model.rules,
+		model.states,
+		model.incidents,
+		model.deliveries.data,
+		model.nowMs,
+		model.routingFlows,
+	])
 
 /** An incident is about a service: its labels say so, else its stored "service (env)" label. */
 export const isAboutService = (incident: AlertIncidentDocument, serviceName: string): boolean =>

@@ -12,15 +12,12 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { nodeOf } from "../shared/graph"
 import { KIND_META, portLabel, STEP_GROUPS } from "../shared/kinds"
 import { type InspectorSlot, pickerSearchId } from "./command"
-import { pickerKinds } from "./derive"
+import { pickerKinds, stepName } from "./derive"
 import { Message, type Model, type StepPicker } from "./model"
 
 type H = HtmlBuilder<Message>
 
-const nameOf = (model: Model, nodeId: string): string => {
-	const node = nodeOf(model.graph, nodeId)
-	return node === undefined ? nodeId : KIND_META[node.kind].palette
-}
+const nameOf = (model: Model, nodeId: string): string => stepName(model.graph, nodeId)
 
 /** Where the picked step will go, in a sentence. */
 const anchorLine = (model: Model, picker: StepPicker): string => {

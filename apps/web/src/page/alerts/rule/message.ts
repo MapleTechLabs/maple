@@ -24,7 +24,7 @@ import * as Menu from "@maple/views/ui/menu"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import { PreviewFailure } from "../shared/preview"
 import { CheckStatusFilter, ChecksResponse, SignalSource, StateFilter } from "./model"
-import { FlowRef } from "../flows/shared/routed-by"
+import { RoutingFlows } from "../flows/shared/routed-by"
 
 const rows = <S extends Schema.Top>(row: S) => ({ orgId: Schema.String, rows: Schema.Array(row) })
 
@@ -89,6 +89,7 @@ export const Message = defineMessageUnion({
 	ClickedSilence: {},
 	GotSilenceDialogMessage: { message: SilenceDialog.Message },
 	CompletedFetchSession: { grants: Schema.Array(Policy.PermissionName) },
-	CompletedFetchRoutingFlows: { flows: Schema.NullOr(Schema.Array(FlowRef)) },
+	CompletedFetchRoutingFlows: { flows: RoutingFlows },
+	ClickedRetryRoutingFlows: {},
 })
 export type Message = typeof Message.Type

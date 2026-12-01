@@ -9,13 +9,10 @@ import { AppRoute, hrefOf } from "../../../../route"
 
 // The alert flow reads and writes, as Effects the pages' Commands wrap, and the flow links.
 
-/** An org's flows fit one page; the list never pages. */
-export const FLOW_LIST_LIMIT = 100
-
+/** Every flow the org has, a page at a time. */
 export const listFlows = Effect.gen(function* () {
 	const client = yield* MapleApiV2Client
-	const page = yield* client.alertFlows.list({ query: { limit: FLOW_LIST_LIMIT } })
-	return page.data
+	return yield* readAllPages((cursor) => client.alertFlows.list({ query: { limit: 100, cursor } }))
 }).pipe(Effect.mapError(toLoadFailure))
 
 export const retrieveFlow = (id: AlertFlowId) =>

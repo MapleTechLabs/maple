@@ -2,6 +2,8 @@ import { OrgId } from "@maple/domain"
 import { AlertFlowId } from "@maple/domain/http"
 import { Array as Arr, Schema } from "effect"
 import { expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
+import type { AlertFlowMode } from "@maple/domain/alert-flows"
+import { SHADOW_MODE } from "../flows/shared/kinds"
 import { describe, expect, test } from "vitest"
 import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
 import type { PageContext } from "../../contract"
@@ -31,12 +33,14 @@ const opened = (context: PageContext, messages: ReadonlyArray<Message> = []) => 
 	])
 }
 
-const flowRef = (enabled: boolean) => ({
+const flowRef = (enabled: boolean, mode: AlertFlowMode = "live") => ({
 	id: Schema.decodeSync(AlertFlowId)("0199a020-0000-7000-8000-000000000001"),
 	name: "Checkout outage",
 	enabled,
+	mode,
 	ruleIds: [ruleId(2)],
 })
+const loaded = (...flows: ReadonlyArray<ReturnType<typeof flowRef>>) => ({ _tag: "Loaded" as const, flows })
 
 const sceneOf = (context: PageContext, _model: Model) =>
 	({
@@ -64,7 +68,9 @@ describe("alert rule editor, alert flows", () => {
 	})
 
 	test("a rule an enabled flow reads shows Routed by in place of its notifications", () => {
-		const routed = opened(withFlows, [Message.CompletedFetchRoutingFlows({ flows: [flowRef(true)] })])
+		const routed = opened(withFlows, [
+			Message.CompletedFetchRoutingFlows({ flows: loaded(flowRef(true)) }),
+		])
 		scene(
 			sceneOf(withFlows, routed),
 			given(routed),
@@ -73,13 +79,31 @@ describe("alert rule editor, alert flows", () => {
 			expectView(text("Need to wait, correlate or investigate before notifying?")).not.toExist(),
 		)
 		// A disabled flow routes nothing: the rule keeps its own notifications.
-		const off = opened(withFlows, [Message.CompletedFetchRoutingFlows({ flows: [flowRef(false)] })])
+		const off = opened(withFlows, [Message.CompletedFetchRoutingFlows({ flows: loaded(flowRef(false)) })])
 		scene(
 			sceneOf(withFlows, off),
 			given(off),
 			themeResolved(),
 			expectView(role("link", { name: "Checkout outage" })).not.toExist(),
 			expectView(role("link", { name: "Add steps" })).toExist(),
+		)
+		// A shadow flow only watches: the rule keeps its own notifications.
+		const shadow = opened(withFlows, [
+			Message.CompletedFetchRoutingFlows({ flows: loaded(flowRef(true, SHADOW_MODE)) }),
+		])
+		scene(
+			sceneOf(withFlows, shadow),
+			given(shadow),
+			themeResolved(),
+			expectView(role("link", { name: "Checkout outage" })).not.toExist(),
+		)
+		// Flows that could not be read: not "routed by none", a failure with a retry.
+		const failed = opened(withFlows, [Message.CompletedFetchRoutingFlows({ flows: { _tag: "Failed" } })])
+		scene(
+			sceneOf(withFlows, failed),
+			given(failed),
+			themeResolved(),
+			expectView(text(/Couldn't load alert flows/u)).toExist(),
 		)
 	})
 

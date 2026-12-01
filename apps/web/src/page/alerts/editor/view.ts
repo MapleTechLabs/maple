@@ -11,7 +11,7 @@ import { hstack } from "@maple/views/ui/stack"
 import { textLink } from "@maple/views/ui/text-link"
 import { typography } from "@maple/views/ui/typography"
 import { newFlowHref } from "../flows/shared/data"
-import { routedByLine, routingFlowOf } from "../flows/shared/routed-by"
+import { isRoutingUnknown, routedByLine, routingFlowOf, routingUnknownLine } from "../flows/shared/routed-by"
 import type { PageViewInputs } from "../../contract"
 import { dashboardPage } from "../../kit/dashboard-page"
 import { detailTitle, detailTitleSkeleton } from "../../kit/detail-header"
@@ -245,6 +245,9 @@ const notifyCard = (h: H, model: Model, form: RuleForm, hasFlows: boolean): Card
 			summary: notifySummary(form, notifyNamesOf(model)),
 			bodyClassName: SHORT_FIELDS,
 			body: () => [
+				...(hasFlows && isRoutingUnknown(model.routingFlows)
+					? [routingUnknownLine(h, Message.ClickedRetryRoutingFlows())]
+					: []),
 				notificationsSection(h, model, form),
 				...(hasFlows && model.editingRuleId !== null ? [addStepsAction(h, model.editingRuleId)] : []),
 			],

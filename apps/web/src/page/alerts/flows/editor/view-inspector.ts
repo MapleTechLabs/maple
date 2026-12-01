@@ -17,6 +17,7 @@ import { type FlowProblem, nodeOf } from "../shared/graph"
 import { KIND_META, portLabel } from "../shared/kinds"
 import {
 	clauseOf,
+	lastRunMatchesGraph,
 	OUTCOME_LABEL,
 	type OutlineRow,
 	outlineOf,
@@ -172,8 +173,32 @@ const kindHeader = (h: H, node: AlertFlowNode): Html => {
 
 /** The selected step of the last run: what happened there and when. */
 const runStep = (h: H, model: Model, node: AlertFlowNode): ReadonlyArray<Html> => {
+	if (Arr.contains(model.failedLists, "lastRun"))
+		return [
+			typography(h, { size: "xs", tone: "warning", as: "p" }, ["Couldn't load the last run."]),
+			button(
+				h,
+				{
+					size: "sm",
+					variant: "outline",
+					attributes: [h.OnClick(Message.ClickedRetryList({ list: "lastRun" }))],
+				},
+				["Try again"],
+			),
+		]
 	if (model.lastRun === null)
-		return [typography(h, { size: "xs", tone: "muted", as: "p" }, ["This flow has not run yet"])]
+		return [
+			typography(h, { size: "xs", tone: "muted", as: "p" }, [
+				model.isLastRunLoaded ? "This flow has not run yet" : "Loading the last run…",
+			]),
+		]
+	// The run walked another version: its steps are not this graph's, as the canvas marks say.
+	if (!lastRunMatchesGraph(model))
+		return [
+			typography(h, { size: "xs", tone: "muted", as: "p" }, [
+				`The last run ran on version ${model.lastRun.version}; save or revert your edits to see its steps here.`,
+			]),
+		]
 	const step = runMarks(model.lastRun).steps.get(node.id)
 	if (step === undefined)
 		return [

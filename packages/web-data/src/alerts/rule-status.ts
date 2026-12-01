@@ -110,6 +110,8 @@ export function deriveRuleStatus(input: {
 	openIncidents: ReadonlyArray<AlertIncidentDocument>
 	deliveryEvents: ReadonlyArray<AlertDeliveryEventDocument>
 	now: number
+	/** A live alert flow routes the rule: the flow decides who hears, so no destinations is fine. */
+	isFlowRouted?: boolean
 }): DerivedRuleStatus {
 	const { rule, states, openIncidents, deliveryEvents, now } = input
 
@@ -117,7 +119,8 @@ export function deriveRuleStatus(input: {
 	const attention: RuleAttention = {
 		// A destination or an escalation chain on any tier routes the rule. Anomaly paging is
 		// opt-in: the default anomaly rule starts unrouted and that is normal.
-		noDestinations: rule.enabled && !isRuleRouted(rule) && !isDefaultAnomalyRule(rule),
+		noDestinations:
+			rule.enabled && input.isFlowRouted !== true && !isRuleRouted(rule) && !isDefaultAnomalyRule(rule),
 		recentDeliveryFailure: latestDelivery?.status === "failed",
 		slowedDown: rule.enabled && rule.slowedIntervalMinutes !== null,
 	}

@@ -1,3 +1,4 @@
+import { RoutingFlows } from "../flows/shared/routed-by"
 import * as Policy from "@maple/domain/policy"
 import { UptimeMonitorId } from "@maple/domain"
 import {
@@ -135,5 +136,7 @@ export const Model = Schema.Struct({
 	confirmDeleteWindowId: Schema.NullOr(AlertMaintenanceWindowId),
 	deleteWindowDialog: Dialog.Model,
 	windowDialog: WindowDialog.Model,
+	/** The org's alert flows, so a rule one routes is not flagged as notifying nobody. */
+	routingFlows: Schema.NullOr(RoutingFlows),
 })
 export type Model = typeof Model.Type

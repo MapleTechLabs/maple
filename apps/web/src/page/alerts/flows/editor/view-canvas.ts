@@ -32,6 +32,7 @@ import {
 	lastRunMatchesGraph,
 	runMarks,
 	stepDuration,
+	stepName,
 } from "./derive"
 import { Message, type Model } from "./model"
 
@@ -357,13 +358,13 @@ const edgeLabels = (h: H, edges: ReadonlyArray<DrawnEdge>): ReadonlyArray<Html> 
 	)
 
 /** One "+" per edge while editing: the step picked from it goes between the edge's ends. */
-const edgeInserts = (h: H, edges: ReadonlyArray<DrawnEdge>): ReadonlyArray<Html> =>
+const edgeInserts = (h: H, model: Model, edges: ReadonlyArray<DrawnEdge>): ReadonlyArray<Html> =>
 	Arr.map(edges, (edge) =>
 		edgeAddButton(h, {
 			key: `add:${edge.id}`,
 			x: edge.middle.x,
 			y: edge.middle.y,
-			label: `Add a step between ${edge.source} and ${edge.target}`,
+			label: `Add a step between ${stepName(model.graph, edge.source)} and ${stepName(model.graph, edge.target)}`,
 			onClick: Message.ClickedAddAt({
 				anchor: { nodeId: edge.source, port: edge.port, before: edge.target },
 			}),
@@ -452,7 +453,7 @@ export const flowCanvasView = (h: H, model: Model): Html => {
 				ariaLabel: "Alert flow",
 				edges: edgesView(h, edges),
 				nodes: nodeCards(h, model),
-				edgeLabels: [...edgeLabels(h, edges), ...(isEditing ? edgeInserts(h, edges) : [])],
+				edgeLabels: [...edgeLabels(h, edges), ...(isEditing ? edgeInserts(h, model, edges) : [])],
 				onPaneClick: Message.ClickedPane(),
 				panels: [
 					...(isEmpty ? [] : [controls(h, model.canvas, toCanvas)]),
