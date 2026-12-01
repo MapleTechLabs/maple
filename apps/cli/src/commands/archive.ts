@@ -162,7 +162,8 @@ export const archiveCreate = Command.make("create", {
 			}
 			const rangeDate = yield* validateRangeDate(a.rangeDate)
 			const { dataDir, archiveDir, scratchRoot } = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
-			if (Arr.some(readRetiredDayLedger(dataDir).retiredDays, (day) => day.rangeDate === rangeDate)) {
+			const ledger = yield* readRetiredDayLedger(dataDir)
+			if (Arr.some(ledger.retiredDays, (day) => day.rangeDate === rangeDate)) {
 				return yield* new ArchiveError({
 					message: `refusing archive create: UTC day ${rangeDate} is permanently retired`,
 				})
@@ -535,15 +536,18 @@ export const archiveExpire = Command.make("expire", {
 			if (!a.apply)
 				return yield* new ArchiveError({ message: "refusing archive expiration without --apply" })
 			const roots = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
+			const context = yield* Effect.context()
 			yield* maintenanceOperation({
 				operation: "archive.expire_day",
 				try: () =>
-					expireArchiveDay({
-						dataDir: roots.dataDir,
-						archiveDir: roots.archiveDir,
-						scratchRoot: roots.scratchRoot,
-						rangeDate: a.rangeDate,
-					}),
+					Effect.runPromiseWith(context)(
+						expireArchiveDay({
+							dataDir: roots.dataDir,
+							archiveDir: roots.archiveDir,
+							scratchRoot: roots.scratchRoot,
+							rangeDate: a.rangeDate,
+						}),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})
@@ -570,17 +574,20 @@ export const archiveRetireLive = Command.make("retire-live", {
 			if (!a.apply)
 				return yield* new ArchiveError({ message: "refusing live retirement without --apply" })
 			const roots = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
+			const context = yield* Effect.context()
 			yield* maintenanceOperation({
 				operation: "archive.retire_day",
 				try: () =>
-					retireLiveDay({
-						dataDir: roots.dataDir,
-						archiveDir: roots.archiveDir,
-						scratchRoot: roots.scratchRoot,
-						rangeDate: a.rangeDate,
-						port: a.port,
-						sealingLagHours: a.sealingLagHours,
-					}),
+					Effect.runPromiseWith(context)(
+						retireLiveDay({
+							dataDir: roots.dataDir,
+							archiveDir: roots.archiveDir,
+							scratchRoot: roots.scratchRoot,
+							rangeDate: a.rangeDate,
+							port: a.port,
+							sealingLagHours: a.sealingLagHours,
+						}),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})

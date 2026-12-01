@@ -413,17 +413,19 @@ describe("archive generation promotion", () => {
 			)
 			await preLock
 			await withMaintenanceLock(dataDir, randomUUID(), () =>
-				new RetiredDayAuthority(dataDir).commit({
-					rangeDate: "2026-06-01",
-					retiredAt: "2026-06-03T00:00:00.000Z",
-					signals: Arr.map(ARCHIVE_SIGNALS, (signal) => ({
-						signal: signal.name,
-						generationId: randomUUID(),
-						manifestSha256: Str.repeat(64)("a"),
-						archivedRowCount: 1,
-						contentDigest: "1:2:3:4",
-					})),
-				}),
+				Effect.runPromise(
+					new RetiredDayAuthority(dataDir).commit({
+						rangeDate: "2026-06-01",
+						retiredAt: "2026-06-03T00:00:00.000Z",
+						signals: Arr.map(ARCHIVE_SIGNALS, (signal) => ({
+							signal: signal.name,
+							generationId: randomUUID(),
+							manifestSha256: Str.repeat(64)("a"),
+							archivedRowCount: 1,
+							contentDigest: "1:2:3:4",
+						})),
+					}),
+				),
 			)
 			resumeCreate()
 			await rejects(creating, /permanently retired/)

@@ -421,7 +421,7 @@ export const createArchiveGeneration = async (
 	// This invariant belongs at the mutation boundary, not only in the CLI:
 	// callers must never supersede durable retirement evidence with a new
 	// empty/partial archive generation.
-	const { readRetiredDayLedger } = await import("./retention")
+	const { readRetiredDayLedgerOrThrow: readRetiredDayLedger } = await import("./retention")
 	if (Arr.some(readRetiredDayLedger(dataDir).retiredDays, (day) => day.rangeDate === rangeDate)) {
 		throw new Error(`refusing archive create: UTC day ${rangeDate} is permanently retired`)
 	}

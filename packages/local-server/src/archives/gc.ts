@@ -38,7 +38,7 @@ import {
 import { assertCatalogExact, rebuildCatalog } from "./listing"
 import { withMaintenanceLock } from "../checkpoints"
 import { decodeJsonSync } from "../json"
-import { Effect, Option, Order, Schema, Array as Arr } from "effect"
+import { Effect, Order, Schema, Array as Arr } from "effect"
 import { describeError } from "../store-errors"
 import { ArchiveError } from "./errors"
 

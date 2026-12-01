@@ -13,7 +13,7 @@ import {
 	validateArchiveIdOrThrow,
 	validateRangeDate,
 } from "./paths"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { NonEmptyString, NonNegativeSafeInt, Sha256Lower } from "./schemas"
 import { parseArchiveActivePointer } from "./manifest"
 import { archiveSignal } from "./signals"
@@ -183,6 +183,8 @@ const intentPath = (archiveDir: string, operationId: string): string =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null
 
+const nowIso: Effect.Effect<string> = Effect.map(DateTime.now, DateTime.formatIso)
+
 const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
 	Effect.fail(new ArchiveError({ message }))
 
@@ -264,9 +266,12 @@ export const parseArchiveOperationIntent = (
 		if (!validPhases.has(phase)) {
 			return yield* refuse(`archive operation phase ${phase} is not valid for kind ${kind}`)
 		}
-		const recordedArchiveDir = resolve(yield* requiredString(raw.archiveDir, "archiveDir"))
-		const recordedDataDir = resolve(yield* requiredString(raw.dataDir, "dataDir"))
-		const recordedScratchRoot = resolve(yield* requiredString(raw.scratchRoot, "scratchRoot"))
+		const archiveDirField = yield* requiredString(raw.archiveDir, "archiveDir")
+		const dataDirField = yield* requiredString(raw.dataDir, "dataDir")
+		const scratchRootField = yield* requiredString(raw.scratchRoot, "scratchRoot")
+		const recordedArchiveDir = resolve(archiveDirField)
+		const recordedDataDir = resolve(dataDirField)
+		const recordedScratchRoot = resolve(scratchRootField)
 		if (recordedArchiveDir !== resolve(archiveDir)) {
 			return yield* refuse(
 				`archive operation root mismatch: journal ${recordedArchiveDir}, invocation ${resolve(archiveDir)}`,
@@ -596,7 +601,7 @@ export const writeInitialIntent = (intent: {
 		const dir = yield* io(() => operationDir(intent.archiveDir, intent.operationId))
 		yield* ensurePrivateDirectory(dir, archiveRoot(intent.archiveDir))
 		yield* assertNoSymlink(intent.archiveDir, dir, "archive operation")
-		const now = new Date().toISOString()
+		const now = yield* nowIso
 		const record: CreateOperationIntent = {
 			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
 			kind: "create",
@@ -640,22 +645,21 @@ export const advancePhase = (
 		if (PHASE_ORDER[next] < PHASE_ORDER[current.phase]) {
 			return yield* refuse(`archive operation phase regression: ${current.phase} -> ${next}`)
 		}
-		const updatedAt = new Date().toISOString()
+		const updatedAt = yield* nowIso
+		const nextManifestSha256 =
+			current.kind !== "create" || next === "aborted"
+				? null
+				: (manifestSha256 ?? current.manifestSha256)
+		if (
+			current.kind === "create" &&
+			phaseRequiresManifest(next) &&
+			(nextManifestSha256 === null || !/^[0-9a-f]{64}$/.test(nextManifestSha256))
+		) {
+			return yield* refuse(`archive operation phase ${next} requires a manifest SHA-256`)
+		}
 		const updated: ArchiveOperationIntent =
 			current.kind === "create"
-				? yield* Effect.gen(function* () {
-						const nextManifestSha256 =
-							next === "aborted" ? null : (manifestSha256 ?? current.manifestSha256)
-						if (
-							phaseRequiresManifest(next) &&
-							(nextManifestSha256 === null || !/^[0-9a-f]{64}$/.test(nextManifestSha256))
-						) {
-							return yield* refuse(
-								`archive operation phase ${next} requires a manifest SHA-256`,
-							)
-						}
-						return { ...current, phase: next, manifestSha256: nextManifestSha256, updatedAt }
-					})
+				? { ...current, phase: next, manifestSha256: nextManifestSha256, updatedAt }
 				: { ...current, phase: next, updatedAt }
 		yield* durable(durableJson(intentPath(archiveDir, operationId), updated))
 		yield* durable(syncDirectory(operationDir(archiveDir, operationId)))
@@ -679,7 +683,7 @@ export const writeGcIntent = (intent: {
 		const dir = yield* io(() => operationDir(intent.archiveDir, intent.operationId))
 		yield* ensurePrivateDirectory(dir, archiveRoot(intent.archiveDir))
 		yield* assertNoSymlink(intent.archiveDir, dir, "archive operation")
-		const now = new Date().toISOString()
+		const now = yield* nowIso
 		const record: GcOperationIntent = {
 			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
 			kind: "gc",
@@ -721,7 +725,7 @@ export const persistGcProgress = (
 			...current,
 			completedTargets,
 			phase,
-			updatedAt: new Date().toISOString(),
+			updatedAt: yield* nowIso,
 		}
 		yield* durable(durableJson(intentPath(archiveDir, operationId), updated))
 		yield* durable(syncDirectory(operationDir(archiveDir, operationId)))
