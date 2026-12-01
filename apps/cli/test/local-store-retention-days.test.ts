@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Schema, String as Str } from "effect"
+import { Effect, Schema, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -59,10 +59,10 @@ describeWithChdb("v66 -> v67 RetentionDays on the raw tables", () => {
 		db.close()
 		;({ migration, context } = migrationStep(STEP_ID, sourceDataDir, targetDataDir, nowMs))
 		// Both tests read the migrated store, so either can run alone.
-		const state = await migration.preflight(context)
-		await migration.prepareTarget(context, state)
-		const progress = await migration.apply(context, state, undefined)
-		await migration.verify(context, state, progress)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
 	}, 30_000)
 
 	afterAll(async () => {

@@ -35,6 +35,7 @@ import { spawnSync } from "node:child_process"
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { Schema } from "effect"
 import { fetchPreviewState, hasPrStateCredentials } from "./lib/pr-state.ts"
 import { openHandoff, sealHandoff } from "./lib/preview-handoff.ts"
 
@@ -152,9 +153,19 @@ const resolveBranch = async (
 	if (!response.ok) {
 		fail(`Could not list Tinybird branches (HTTP ${response.status}).`)
 	}
-	const parsed = (await response.json()) as {
-		environments?: { id?: string; name?: string; token?: string }[]
-	}
+	const parsed = Schema.decodeUnknownSync(
+		Schema.Struct({
+			environments: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						id: Schema.optionalKey(Schema.String),
+						name: Schema.optionalKey(Schema.String),
+						token: Schema.optionalKey(Schema.String),
+					}),
+				),
+			),
+		}),
+	)(await response.json())
 	const entry = parsed.environments?.find((candidate) => candidate.name === branchName)
 	const id = entry?.id?.trim()
 	const token = entry?.token?.trim()
@@ -177,9 +188,21 @@ const resolveSigningKey = async (
 	})
 	if (!response.ok)
 		fail(`Could not list Tinybird tokens for branch ${branchName} (HTTP ${response.status}).`)
-	const parsed = (await response.json()) as {
-		tokens?: { name?: string; token?: string; scopes?: { type?: string }[] }[]
-	}
+	const parsed = Schema.decodeUnknownSync(
+		Schema.Struct({
+			tokens: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						name: Schema.optionalKey(Schema.String),
+						token: Schema.optionalKey(Schema.String),
+						scopes: Schema.optionalKey(
+							Schema.Array(Schema.Struct({ type: Schema.optionalKey(Schema.String) })),
+						),
+					}),
+				),
+			),
+		}),
+	)(await response.json())
 	const admin = parsed.tokens?.find(
 		(candidate) =>
 			candidate.name === "workspace admin token" &&
@@ -304,10 +327,9 @@ const sweep = async (): Promise<void> => {
 	}
 	const candidates = [
 		...new Map(
-			[...listed.stdout.matchAll(/\bpr_(\d+)\b/g)].map((match) => [
-				match[0],
-				{ name: match[0], prNumber: match[1] },
-			]),
+			[...listed.stdout.matchAll(/\bpr_(\d+)\b/g)].flatMap(([name, prNumber]) =>
+				prNumber === undefined ? [] : [[name, { name, prNumber }] as const],
+			),
 		).values(),
 	]
 	console.log(

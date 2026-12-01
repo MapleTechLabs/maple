@@ -518,10 +518,7 @@ const runGcLocked = (args: {
 			// Reconcile any prior op first (create or gc) before planning new work.
 			// DRY-RUN must NOT do this — it would mutate (blocker 3).
 			const generation = yield* Effect.promise(() => import("./generation"))
-			yield* Effect.tryPromise({
-				try: () => generation.reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot),
-				catch: toArchiveError,
-			})
+			yield* generation.reconcileArchiveGeneration(dataDir, archiveDir, scratchRoot)
 		}
 		const plan = yield* planArchiveGc(archiveDir, keep)
 		// If an active op is present, a dry-run cannot predict a trustworthy
@@ -921,16 +918,3 @@ export const verifyCompletedGcInvariants = (
 			{ discard: true },
 		)
 	})
-
-// Edge for generation, not yet on Effect; removed when it moves over.
-export const verifyCompleteAndArchiveGcPromise = (
-	...args: Parameters<typeof verifyCompleteAndArchiveGc>
-): Promise<void> => Effect.runPromise(verifyCompleteAndArchiveGc(...args))
-export const resumeFrozenTargetsAndCompleteGcPromise = (
-	...args: Parameters<typeof resumeFrozenTargetsAndCompleteGc>
-): Promise<void> => Effect.runPromise(resumeFrozenTargetsAndCompleteGc(...args))
-export const preflightGcTargetsPromise = (...args: Parameters<typeof preflightGcTargets>): Promise<void> =>
-	Effect.runPromise(preflightGcTargets(...args))
-export const verifyCompletedGcInvariantsPromise = (
-	...args: Parameters<typeof verifyCompletedGcInvariants>
-): Promise<void> => Effect.runPromise(verifyCompletedGcInvariants(...args))

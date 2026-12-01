@@ -41,7 +41,7 @@ export const GET: APIRoute = async () => {
 							entry.data.category,
 							entry.data.quarter,
 							entry.data.shipped_date && `shipped ${entry.data.shipped_date}`,
-						].filter(Boolean),
+						].filter((part): part is string => part !== undefined && part !== ""),
 						" · ",
 					),
 					entry.data.description,

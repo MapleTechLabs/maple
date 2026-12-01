@@ -1040,30 +1040,3 @@ export const assertPointerConsistent = (
 			)
 		}
 	})
-
-// Edge for generation, not yet on Effect; removed when it moves over.
-export const parseArchiveOperationIntentOrThrow = (
-	...args: Parameters<typeof parseArchiveOperationIntent>
-): ArchiveOperationIntent => Effect.runSync(parseArchiveOperationIntent(...args))
-export const migrateV2CreateIntentOrThrow = (
-	...args: Parameters<typeof migrateV2CreateIntent>
-): Record<string, unknown> => Effect.runSync(migrateV2CreateIntent(...args))
-export const inspectActiveOperationOrThrow = (
-	...args: Parameters<typeof inspectActiveOperation>
-): ActiveOperationInspection => Effect.runSync(inspectActiveOperation(...args))
-export const resolveBaseActiveGenerationIdOrThrow = (
-	...args: Parameters<typeof resolveBaseActiveGenerationId>
-): string | null => Effect.runSync(resolveBaseActiveGenerationId(...args))
-export const assertPointerConsistentOrThrow = (...args: Parameters<typeof assertPointerConsistent>): void =>
-	Effect.runSync(assertPointerConsistent(...args))
-export const migrateActiveIntentIfLegacyPromise = (
-	...args: Parameters<typeof migrateActiveIntentIfLegacy>
-): Promise<boolean> => Effect.runPromise(migrateActiveIntentIfLegacy(...args))
-export const writeInitialIntentPromise = (...args: Parameters<typeof writeInitialIntent>): Promise<void> =>
-	Effect.runPromise(writeInitialIntent(...args))
-export const advancePhasePromise = (
-	...args: Parameters<typeof advancePhase>
-): Promise<ArchiveOperationIntent> => Effect.runPromise(advancePhase(...args))
-export const archiveCompletedOperationPromise = (
-	...args: Parameters<typeof archiveCompletedOperation>
-): Promise<void> => Effect.runPromise(archiveCompletedOperation(...args))
