@@ -100,6 +100,8 @@ export type WhereFieldMessage = typeof WhereFieldMessage.Type
 export const WhereFieldEvents = UiSchema.TaggedEnum({
 	/** Typed, or a suggestion applied: the owner sets the field's text. */
 	RequestedExpression: { expression: Schema.String },
+	/** Enter with no list open: an owner whose clause is one line applies it. */
+	PressedEnterWithoutList: {},
 })
 export type WhereFieldEvents = typeof WhereFieldEvents.Type
 
@@ -285,7 +287,9 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 			case "ClickedSuggestion":
 				return apply(message.index)
 			case "PressedEnter":
-				return isOpen() ? apply(caret.activeIndex) : caret
+				return isOpen()
+					? apply(caret.activeIndex)
+					: $.emit(WhereFieldEvents.PressedEnterWithoutList())
 			case "PressedTab":
 				// A key accepts the active row: the caret and keys move, the text does not.
 				return isOpen()
