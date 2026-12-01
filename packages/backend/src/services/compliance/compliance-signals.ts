@@ -65,6 +65,7 @@ export const cloudCoverage = (
 
 export const dependencySignal = (row: {
 	readonly id: string
+	readonly repositoryId: string
 	readonly packageName: string
 	readonly advisoryId: string
 	readonly summary: string | null
@@ -78,7 +79,7 @@ export const dependencySignal = (row: {
 	severity: row.severity === "unknown" ? "medium" : row.severity,
 	securityControlId: null,
 	relatedRequirements: [],
-	link: { _tag: "dependency", findingId: row.id },
+	link: { _tag: "dependency", repositoryId: row.repositoryId },
 })
 
 /** CVSS bands as NVD names them; a known exploited CVE is high at least. */
@@ -145,6 +146,7 @@ const CODE_SEVERITY = {
 export const codeSignal = (row: {
 	readonly id: string
 	readonly targetId: string
+	readonly fingerprint: string
 	readonly title: string
 	readonly severity: keyof typeof CODE_SEVERITY | null
 }): FindingSignal => ({
@@ -155,7 +157,7 @@ export const codeSignal = (row: {
 	severity: row.severity === null ? "medium" : CODE_SEVERITY[row.severity],
 	securityControlId: null,
 	relatedRequirements: [],
-	link: { _tag: "code", targetId: row.targetId, findingId: row.id },
+	link: { _tag: "code", targetId: row.targetId, fingerprint: row.fingerprint },
 })
 
 /** One signal per service and runtime version past end of life. */
