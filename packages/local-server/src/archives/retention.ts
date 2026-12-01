@@ -661,15 +661,7 @@ const reconcileFirst = (options: {
 }): Effect.Effect<void, ArchiveError> =>
 	Effect.promise(() => import("./generation")).pipe(
 		Effect.flatMap((generation) =>
-			Effect.tryPromise({
-				try: () =>
-					generation.reconcileArchiveGeneration(
-						options.dataDir,
-						options.archiveDir,
-						options.scratchRoot,
-					),
-				catch: toArchiveError,
-			}),
+			generation.reconcileArchiveGeneration(options.dataDir, options.archiveDir, options.scratchRoot),
 		),
 		Effect.asVoid,
 	)
@@ -883,7 +875,3 @@ export const retireLiveDay = (options: {
 			),
 		),
 	)
-
-// Edge for generation, not yet on Effect; removed when it moves over.
-export const readRetiredDayLedgerOrThrow = (dataDir: string): RetiredDayLedger =>
-	Effect.runSync(readRetiredDayLedger(dataDir))

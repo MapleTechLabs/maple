@@ -931,12 +931,3 @@ const exportShardPlans = (
 			Effect.ensuring(Effect.suspend(() => removeUnpromoted)),
 		)
 	})
-
-// Edge for archive modules not yet on Effect; removed as each one moves over.
-export const exportSignalShardsOrThrow = (...args: Parameters<typeof exportSignalShards>): WrittenShard[] =>
-	Effect.runSync(exportSignalShards(...args))
-export const captureSourceSchemaOrThrow = (
-	...args: Parameters<typeof captureSourceSchema>
-): ReadonlyArray<SourceColumn> => Effect.runSync(captureSourceSchema(...args))
-export const computeMultisetDigestOrThrow = (...args: Parameters<typeof computeMultisetDigest>): string =>
-	Effect.runSync(computeMultisetDigest(...args))

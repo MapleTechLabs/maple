@@ -55,8 +55,10 @@ import {
 	type PrReviewSeverity,
 	type PrReviewSkipReason,
 	type PrReviewTestSignal,
+	OrgId,
+	SourceId,
+	UserId,
 } from "@maple/domain/http"
-import { OrgId, SourceId, UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	Clock,

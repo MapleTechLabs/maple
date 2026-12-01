@@ -3,14 +3,13 @@
 // Vitest workspace, or by a stray worktree copy, stops the run with one clear message.
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { recordField, stringField } from "./lib/json-shape"
 
 const root = dirname(import.meta.dir)
 
 const runsVitest = (packageJson: string): boolean => {
-	const manifest: { scripts?: { test?: string } } = JSON.parse(
-		readFileSync(join(root, packageJson), "utf8"),
-	)
-	return /\bvitest\b/.test(manifest.scripts?.test ?? "")
+	const manifest: unknown = JSON.parse(readFileSync(join(root, packageJson), "utf8"))
+	return /\bvitest\b/.test(stringField(recordField(manifest, "scripts"), "test") ?? "")
 }
 
 const vitestDirs = Array.from(new Bun.Glob("{apps,packages,lib,examples}/*/package.json").scanSync(root))

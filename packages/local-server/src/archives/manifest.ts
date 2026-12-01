@@ -610,17 +610,3 @@ export const verifyGenerationShards = (
 			return { name: shard.name, bytes, sha256 }
 		}),
 	)
-
-// Edge for archive modules not yet on Effect; removed as each one moves over.
-export const parseArchiveGenerationManifestOrThrow = (
-	...args: Parameters<typeof parseArchiveGenerationManifest>
-): ArchiveGenerationManifest => Effect.runSync(parseArchiveGenerationManifest(...args))
-export const readArchiveGenerationManifestOrThrow = (
-	...args: Parameters<typeof readArchiveGenerationManifest>
-): ArchiveGenerationManifest => Effect.runSync(readArchiveGenerationManifest(...args))
-export const parseArchiveActivePointerOrThrow = (
-	...args: Parameters<typeof parseArchiveActivePointer>
-): ArchiveActivePointer => Effect.runSync(parseArchiveActivePointer(...args))
-export const verifyGenerationShardsOrThrow = (
-	...args: Parameters<typeof verifyGenerationShards>
-): ReadonlyArray<ShardEvidence> => Effect.runSync(verifyGenerationShards(...args))

@@ -77,7 +77,7 @@ export const drawPairs = (
 ): Array<Pair> => {
 	const byKey = Arr.groupBy(events, key)
 	const withinPairs = Arr.flatMap(Object.values(byKey), (group) =>
-		group.length > 1 ? [{ a: group[0], b: group[group.length - 1], why: "within" }] : [],
+		group.length > 1 ? [{ a: group[0], b: Arr.lastNonEmpty(group), why: "within" }] : [],
 	)
 	const byType = Arr.groupBy(
 		events,
@@ -123,8 +123,8 @@ export const drawChangedPairs = (
 ): Array<Pair> => {
 	const pairsOf = (outer: (e: ReplayEvent) => string, inner: (e: ReplayEvent) => string, why: string) =>
 		Arr.flatMap(Object.values(Arr.groupBy(events, outer)), (group) => {
-			const heads = Arr.map(Object.values(Arr.groupBy(group, inner)), (g) => g[0])
-			return Arr.map(heads.slice(1, 4), (b) => ({ a: heads[0], b, why }))
+			const [a, ...others] = Arr.map(Object.values(Arr.groupBy(group, inner)), (g) => g[0])
+			return a === undefined ? [] : Arr.map(others.slice(0, 3), (b) => ({ a, b, why }))
 		})
 	const merges = pairsOf(candidate, current, "merge")
 	const splits = pairsOf(current, candidate, "split")

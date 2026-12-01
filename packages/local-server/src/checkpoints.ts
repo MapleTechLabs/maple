@@ -19,7 +19,7 @@ import { FileSystem } from "effect/FileSystem"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { CHDB_VERSION, MAPLE_VERSION } from "./version"
 import { serverUrl } from "./local-address"
-import { errnoCode, syscallError } from "./store-errors"
+import { errnoCode, syscallError, type StoreSyscallError } from "./store-errors"
 import { isProcessAlive } from "./process-liveness"
 import { MAINTENANCE_TOKEN_HEADER, readMaintenanceToken } from "./maintenance-auth"
 import { Chdb, MERGE_TREE_CONFIG_XML, RAW_TELEMETRY_TTL_COLUMNS, writeIngestConfig } from "./chdb"
@@ -1790,6 +1790,26 @@ export const withMaintenanceLock = async <A>(
 	}
 }
 
+/** {@link withMaintenanceLock} for Effect work: the lock is released however `effect` ends. */
+export const withMaintenanceLockEffect = <A, E, R>(
+	dataDir: string,
+	operationId: string,
+	effect: Effect.Effect<A, E, R>,
+	options: { readonly heartbeatMs?: number } = {},
+): Effect.Effect<A, E | StoreSyscallError, R> =>
+	Effect.acquireUseRelease(
+		Effect.try({ try: () => validateOperationId(operationId), catch: syscallError }).pipe(
+			Effect.flatMap((id) =>
+				Effect.tryPromise({
+					try: () => acquireMaintenance(dataDir, id, options.heartbeatMs),
+					catch: syscallError,
+				}),
+			),
+		),
+		() => effect,
+		(release) => Effect.tryPromise({ try: release, catch: syscallError }),
+	)
+
 /**
  * The Effect boundary for promise-land work that takes the maintenance lock
  * INTERNALLY — archive create/gc/reconcile/catalog, retention, and local-store
@@ -1827,7 +1847,20 @@ export const maintenanceOperation = <A, E>(options: {
 	/** A refusal the caller reports to the user: it leaves the span as a value, so the span closes `Ok`. */
 	readonly expected?: (error: E) => boolean
 }): Effect.Effect<A, E> =>
-	Effect.tryPromise({ try: options.try, catch: options.catch }).pipe(
+	maintenanceEffect({
+		operation: options.operation,
+		effect: Effect.tryPromise({ try: options.try, catch: options.catch }),
+		expected: options.expected,
+	})
+
+/** {@link maintenanceOperation} for work that is already an Effect: it runs to completion once started. */
+export const maintenanceEffect = <A, E>(options: {
+	readonly operation: string
+	readonly effect: Effect.Effect<A, E>
+	/** A refusal the caller reports to the user: it leaves the span as a value, so the span closes `Ok`. */
+	readonly expected?: ((error: E) => boolean) | undefined
+}): Effect.Effect<A, E> =>
+	options.effect.pipe(
 		Effect.uninterruptible,
 		Effect.map((value) => ({ ok: true as const, value })),
 		Effect.catchIf(

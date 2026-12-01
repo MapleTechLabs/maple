@@ -311,6 +311,11 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bunx tsrs -p tsconfig.alchemy.json
 
+                  # Nor the root ops scripts; each package's own scripts are in its typecheck task.
+                  - name: Typecheck root ops scripts
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bunx tsrs -p scripts/tsconfig.json
+
                   - name: Find unused files and dependencies
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip

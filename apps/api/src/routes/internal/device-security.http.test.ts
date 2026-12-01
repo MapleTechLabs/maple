@@ -11,7 +11,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
@@ -63,7 +63,10 @@ const devicesAs = async (role: string) => {
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const response = await handler(
 		new Request("http://maple.test/internal/device-security/devices", {
 			headers: { authorization: "Bearer test-token" },

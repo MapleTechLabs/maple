@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest"
 import { GET as alternativesMd } from "../pages/alternatives/[slug].md"
 import { alternativesPages } from "../lib/alternatives"
 
-type Context = Parameters<typeof alternativesMd>[0]
-
 const render = async (slug: string) => {
 	const page = alternativesPages.find((candidate) => candidate.slug === slug)
 	if (!page) throw new Error(`no alternatives page ${slug}`)
-	const context = { site: new URL("https://maple.dev"), props: { page } } as Context
-	return (await alternativesMd(context)).text()
+	return alternativesMd({ site: new URL("https://maple.dev"), props: { page } }).text()
 }
 
 describe("alternatives markdown twins", () => {

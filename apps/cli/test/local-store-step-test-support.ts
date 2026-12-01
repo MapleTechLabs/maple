@@ -1,6 +1,7 @@
-import { Option, Array as Arr } from "effect"
+import { Effect, Option, Array as Arr } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import type {
+	MigrationDb,
 	MigrationDbOptions,
 	MigrationModuleContext,
 } from "@maple/local-server/local-store-migration-module"
@@ -24,6 +25,24 @@ export const openStore = async <A>(
 	}
 }
 
+/** `openStore` for a migration context: the store closes however `fn` ends. */
+const openStoreEffect = <A, E>(
+	dataDir: string,
+	fn: (db: MigrationDb) => Effect.Effect<A, E>,
+	options: MigrationDbOptions = {},
+) =>
+	Effect.acquireUseRelease(
+		Effect.sync(() =>
+			Chdb.open({
+				dataDir,
+				schemaSql: options.schemaSql ?? "",
+				bootstrapSchema: options.bootstrapSchema ?? false,
+			}),
+		),
+		fn,
+		(db) => Effect.sync(() => db.close()),
+	)
+
 /** The migration step `id` and a context that runs it from `sourceDataDir` into `targetDataDir`. */
 export const migrationStep = (id: string, sourceDataDir: string, targetDataDir: string, nowMs: number) => {
 	const found = Arr.findFirst(localStoreMigrations(), (candidate) => candidate.id === id)
@@ -37,11 +56,11 @@ export const migrationStep = (id: string, sourceDataDir: string, targetDataDir: 
 		target: migration.to,
 		cutoffAt: new Date(nowMs).toISOString(),
 		step: { id, moduleVersion: 1, from: migration.from, to: migration.to, status: "running" },
-		openSource: (fn, options) => openStore(sourceDataDir, fn, options),
-		openTarget: (fn, options) => openStore(targetDataDir, fn, options),
-		closeStores: async () => undefined,
-		ensureCapacity: async () => undefined,
-		saveStep: async () => undefined,
+		openSource: (fn, options) => openStoreEffect(sourceDataDir, fn, options),
+		openTarget: (fn, options) => openStoreEffect(targetDataDir, fn, options),
+		closeStores: Effect.void,
+		ensureCapacity: Effect.void,
+		saveStep: () => Effect.void,
 	}
 	return { migration, context }
 }

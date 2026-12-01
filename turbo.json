@@ -62,6 +62,10 @@
 		"typecheck": {
 			"dependsOn": ["^build"]
 		},
+		// Its e2e fixture imports the package by name, which resolves to its own dist/.
+		"@maple-dev/browser#typecheck": {
+			"dependsOn": ["^build", "build"]
+		},
 		"test": {
 			"dependsOn": ["^build"],
 			"outputs": []

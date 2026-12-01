@@ -158,7 +158,7 @@ const fetchAll = (argv: ReadonlyArray<string>) => {
 				),
 				Str.isNonEmpty,
 			),
-			decodeListedFile,
+			(line) => decodeListedFile(line),
 		)
 		writeFileSync(
 			join(dir, "files.json"),
