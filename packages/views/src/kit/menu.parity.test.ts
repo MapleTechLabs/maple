@@ -11,7 +11,7 @@ import { rowActionsMenu } from "../ui/row-actions-menu"
 import type { MenuModel, MenuParts } from "./Menu"
 import { type MenuEntry, MenuView } from "./MenuView"
 import { RowActionsMenu } from "./RowActionsMenu"
-import { isMounted, type TransitionState } from "./popup-transition"
+import { isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
 
 type FoldkitEntries = ReadonlyArray<FoldkitMenuView.MenuEntry>
 
@@ -124,27 +124,33 @@ const effectEntries = (h: EffectHtml.H<unknown>): ReadonlyArray<MenuEntry<unknow
 	{ _tag: "Item", value: "del", label: "Delete", variant: "destructive" },
 ]
 
+/** Foldkit's animation for a phase: the entry frame, the exit, or idle. */
+const transitionOf = (phase: PopupPhase) =>
+	phase === "starting" ? "EnterStart" : phase === "ending" ? "LeaveAnimating" : "Idle"
+
 type State = Readonly<{
-	isOpen: boolean
-	transition: TransitionState
+	phase: PopupPhase
 	highlighted: number | null
 	submenu: FoldkitMenu.Submenu | null
 }>
 
 const foldkitModel = (state: State): FoldkitMenu.Model => {
-	const base = FoldkitMenu.init("m", { isOpen: state.isOpen })
+	const base = FoldkitMenu.init("m", { isOpen: isPopupOpen(state.phase) })
 	return {
 		...base,
 		highlighted: state.highlighted,
 		submenu: state.submenu,
-		animation: { ...base.animation, isShowing: state.isOpen, transitionState: state.transition },
+		animation: {
+			...base.animation,
+			isShowing: isPopupOpen(state.phase),
+			transitionState: transitionOf(state.phase),
+		},
 	}
 }
 
 const effectModel = (state: State): MenuModel => ({
-	isOpen: state.isOpen,
-	transition: state.transition,
-	transitionGeneration: 0,
+	phase: state.phase,
+	generation: 0,
 	side: "bottom",
 	align: "start",
 	highlighted: state.highlighted,
@@ -155,20 +161,18 @@ const effectModel = (state: State): MenuModel => ({
 })
 
 const STATES: ReadonlyArray<State> = [
-	{ isOpen: false, transition: "Idle", highlighted: null, submenu: null },
-	{ isOpen: true, transition: "Idle", highlighted: null, submenu: null },
-	{ isOpen: true, transition: "EnterStart", highlighted: 0, submenu: null },
-	{ isOpen: true, transition: "Idle", highlighted: 3, submenu: null },
-	{ isOpen: false, transition: "LeaveAnimating", highlighted: null, submenu: null },
+	{ phase: "closed", highlighted: null, submenu: null },
+	{ phase: "open", highlighted: null, submenu: null },
+	{ phase: "starting", highlighted: 0, submenu: null },
+	{ phase: "open", highlighted: 3, submenu: null },
+	{ phase: "ending", highlighted: null, submenu: null },
 	{
-		isOpen: true,
-		transition: "Idle",
+		phase: "open",
 		highlighted: 11,
 		submenu: { index: 11, value: "move", side: "left", align: "end", highlighted: 1 },
 	},
 	{
-		isOpen: true,
-		transition: "Idle",
+		phase: "open",
 		highlighted: 12,
 		submenu: { index: 12, value: "empty", side: "right", align: "start", highlighted: null },
 	},
@@ -202,8 +206,8 @@ const inert = <B extends View.PartTarget<string>>(
 /** The menu's parts at a given Model, without a running instance (`Story.parts` needs one to render). */
 const partsAt = (model: MenuModel): MenuParts => ({
 	id: "m",
-	isOpen: model.isOpen,
-	isVisible: isMounted(model),
+	isOpen: isPopupOpen(model.phase),
+	isVisible: isPopupMounted(model.phase),
 	highlighted: model.highlighted,
 	submenu: model.submenu,
 	model,

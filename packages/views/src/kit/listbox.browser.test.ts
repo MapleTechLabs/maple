@@ -7,8 +7,9 @@ import { Combobox } from "./Combobox"
 import { ComboboxChipsView } from "./ComboboxView"
 import { Select, type SelectEntry, SelectView } from "./Select"
 
-// The listboxes in a real browser: the mounts place the popup in place (no move to `<body>`), the
-// pointer and keys reach the parts, and a pick, a close and a reopen patch without a renderer error.
+// The listboxes in a real browser: the mounts lift the popup to the top layer in place (no move to
+// `<body>`), the pointer and keys reach the parts, and a pick, a close and a reopen patch without a
+// renderer error.
 
 const ENTRIES: ReadonlyArray<SelectEntry> = [
 	{ _tag: "Item", item: { value: "production", label: "Production" } },
@@ -87,7 +88,7 @@ afterEach(() => {
 })
 
 describe("listboxes in the browser", () => {
-	test("the Select opens in place, picks, and closes on a press outside", async () => {
+	test("the Select opens in the top layer, picks, and closes on a press outside", async () => {
 		window.addEventListener("error", onError)
 		const container = document.createElement("div")
 		document.body.append(container)
@@ -99,8 +100,9 @@ describe("listboxes in the browser", () => {
 					press(byId("env-trigger"))
 					yield* settle
 					const portal = byId("env-portal")
-					// Drawn where the view put it, the positioner fixed against the trigger.
+					// Drawn where the view put it and raised above the page, the positioner fixed against the trigger.
 					expect(container.contains(portal)).toBe(true)
+					expect(portal.matches(":popover-open")).toBe(true)
 					const positioner = portal.querySelector<HTMLElement>("[data-slot=select-positioner]")
 					expect(positioner?.style.position).toBe("fixed")
 					expect(byId("env-trigger").getAttribute("aria-expanded")).toBe("true")
@@ -115,6 +117,43 @@ describe("listboxes in the browser", () => {
 					yield* settle
 					expect(document.getElementById("env-portal")).toBeNull()
 					expect(byId("env-trigger").getAttribute("aria-expanded")).toBe("false")
+				}),
+			),
+		)
+		expect(errors).toEqual([])
+	})
+
+	test("a clipping, transformed ancestor clips neither the Select's list nor the combobox's", async () => {
+		window.addEventListener("error", onError)
+		const container = document.createElement("div")
+		// A 1px tall clipping box that is also the containing block of fixed descendants.
+		container.style.cssText = "margin-top: 240px; height: 1px; overflow: hidden; transform: translateZ(0)"
+		document.body.append(container)
+		const isTopmost = (id: string) => {
+			const box = byId(id).getBoundingClientRect()
+			const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+			return hit !== null && byId(id).contains(hit)
+		}
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					yield* BrowserHost.mountEffect(Page, Effect.succeed({}), container)
+					yield* settle
+					press(byId("env-trigger"))
+					yield* settle
+					// The list is aligned on the picked item, so the first one sits above the 1px box.
+					expect(isTopmost("env-item-0")).toBe(true)
+					press(byId("outside"))
+					yield* settle
+					const input = byId("services-input")
+					if (!(input instanceof HTMLInputElement))
+						return expect.fail("the chips input is not an input")
+					input.focus()
+					input.value = "svc"
+					input.dispatchEvent(new InputEvent("input", { bubbles: true }))
+					yield* settle
+					expect(byId("services-portal").matches(":popover-open")).toBe(true)
+					expect(isTopmost("services-input-0")).toBe(true)
 				}),
 			),
 		)
@@ -138,6 +177,7 @@ describe("listboxes in the browser", () => {
 					input.dispatchEvent(new InputEvent("input", { bubbles: true }))
 					yield* settle
 					expect(container.contains(byId("services-portal"))).toBe(true)
+					expect(byId("services-portal").matches(":popover-open")).toBe(true)
 					input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
 					input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
 					yield* settle

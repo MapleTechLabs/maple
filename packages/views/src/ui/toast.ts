@@ -3,6 +3,7 @@ import { Command, Dom, Mount, Render, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { modifyFields } from "foldkit/struct"
 import { portalToBody } from "./overlay/portal"
+import { pinAboveOverlays } from "./overlay/top-layer"
 
 /**
  * The toast manager of `@maple/ui/toast` (Base UI Toast) as a Submodel the app root owns: one
@@ -121,10 +122,14 @@ export const WaitForToastExit = Command.define("WaitForToastExit", {
 		),
 })
 
-/** `Toast.Portal`: each region lives at the end of `<body>`. */
+/** `Toast.Portal`: each region lives at the end of `<body>`, kept above overlays in the top layer. */
 export const PortalToasts = Mount.define("PortalToasts", {
 	messages: [Message.CompletedPortalToasts],
-	execute: ({ element }) => portalToBody(element).pipe(Effect.as(Message.CompletedPortalToasts())),
+	execute: ({ element }) =>
+		portalToBody(element).pipe(
+			Effect.andThen(pinAboveOverlays(element)),
+			Effect.as(Message.CompletedPortalToasts()),
+		),
 })
 
 /** `recalculateHeight`: the natural height (with `height: auto`), again whenever the content resizes. */

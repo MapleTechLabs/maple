@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { type Component, Mount, UiSchema, type View } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import {
 	escapeContained,
@@ -14,17 +14,22 @@ import {
 	Mode,
 	pressesKeepFocus,
 } from "../ui/combobox"
+import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { isRovingKey, nextIndex } from "../ui/overlay/roving"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {
-	anchoredInPlace,
 	closing,
 	isPopupMounted,
 	isPopupOpen,
 	opening,
-	PopupFields,
+	painted,
+	PopupPresence,
+	settled,
+	waitForEnter,
+	waitForExit,
 	type PopupPhase,
-} from "./listbox-popup"
+} from "./presence"
 
 // Base UI `Combobox` (single, or multiple with chips) and `Autocomplete` (Effect UI): an input
 // that filters a listbox, as `../ui/combobox` runs it. Focus stays in the input; the highlighted
@@ -55,7 +60,9 @@ export const ComboboxProps = Schema.Struct({
 export type ComboboxProps = typeof ComboboxProps.Type
 
 export const ComboboxModel = Schema.Struct({
-	...PopupFields,
+	...PopupPresence,
+	side: Side,
+	align: Align,
 	inputValue: Schema.String,
 	highlighted: Schema.NullOr(Schema.Finite),
 })
@@ -118,7 +125,7 @@ const PlacedEvent = Schema.Union([
 ])
 type PlacedEvent = typeof PlacedEvent.Type
 
-/** Inert marking and placement under the anchor (the chips field or the input group), drawn in place. */
+/** Inert marking and placement under the anchor (the chips field or the input group), lifted to the top layer in place. */
 export const MountCombobox = Mount.makeStream(
 	"MountCombobox",
 	{
@@ -133,7 +140,8 @@ export const MountCombobox = Mount.makeStream(
 		},
 	},
 	(element: Element, { slot, anchorSelector, positionSelector, returnFocusId, sideOffset }) =>
-		anchoredInPlace(element, {
+		anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: `[data-slot=${slot}-positioner]`,
 			popupSelector: `[data-slot=${slot}-popup]`,
 			config: {
@@ -317,11 +325,11 @@ const ComboboxDef = Html.component({
 	events: ComboboxEvents,
 })
 
-const waitForEnter = (generation: number) =>
-	HtmlCommand.waitForPaint(() => ComboboxMessage.PaintedPopup({ generation }))
+const enter = (generation: number) =>
+	waitForEnter(generation, (generation) => ComboboxMessage.PaintedPopup({ generation }))
 
-const waitForExit = (generation: number) =>
-	HtmlCommand.waitForAnimations(Frame, () => ComboboxMessage.SettledPopupExit({ generation }))
+const exit = (generation: number) =>
+	waitForExit(Frame, generation, (generation) => ComboboxMessage.SettledPopupExit({ generation }))
 
 const toggle = (selected: ReadonlyArray<string>, value: string): ReadonlyArray<string> =>
 	Arr.contains(selected, value) ? Arr.filter(selected, (item) => item !== value) : [...selected, value]
@@ -346,7 +354,7 @@ export const Combobox = ComboboxDef.make({
 			const next = opening($.model)
 			return next === undefined
 				? $.evolve(fields)
-				: $.evolve({ ...fields, ...next }).run(waitForEnter(next.generation))
+				: $.evolve({ ...fields, ...next }).run(enter(next.generation))
 		}
 		/** Closing a single combobox puts its value back in the input. */
 		const close = (inputValue?: string) => {
@@ -358,7 +366,7 @@ export const Combobox = ComboboxDef.make({
 			}
 			return next === undefined
 				? $.evolve(fields)
-				: $.evolve({ ...fields, ...next }).run(waitForExit(next.generation))
+				: $.evolve({ ...fields, ...next }).run(exit(next.generation))
 		}
 		/** A multiple combobox toggles the value and stays open; a single one or an autocomplete closes. */
 		const pick = (value: string) =>
@@ -413,14 +421,8 @@ export const Combobox = ComboboxDef.make({
 			PressedOutside: () => close(),
 			CompletedMountCombobox: () => $.model,
 			ChangedPlacement: ({ side, align }) => $.evolve({ side, align }),
-			PaintedPopup: ({ generation }) =>
-				generation === $.model.generation && $.model.phase === "starting"
-					? $.evolve({ phase: "open" })
-					: $.model,
-			SettledPopupExit: ({ generation }) =>
-				generation === $.model.generation && $.model.phase === "ending"
-					? $.evolve({ phase: "closed" })
-					: $.model,
+			PaintedPopup: ({ generation }) => painted($.model, generation),
+			SettledPopupExit: ({ generation }) => settled($.model, generation),
 		})
 	},
 	parts: (p, model) => {

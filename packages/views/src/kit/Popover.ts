@@ -18,15 +18,16 @@ import {
 	popoverViewportScrollStyles,
 	popoverViewportStyles,
 } from "../ui/popover.styles"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {
 	FocusGuard,
-	isMounted,
-	liftToTopLayer,
+	isPopupMounted,
+	phaseOf,
 	type Presence,
 	type PresenceEvent,
 	presenceEvents,
-	stateAttrs,
-} from "./Overlay"
+	stateAttributes,
+} from "./presence"
 import { styleText } from "./style-text"
 
 // Base UI `Popover` (Effect UI), as `../ui/popover`: non-modal, placed under the trigger. Headless:
@@ -238,7 +239,7 @@ export const Popover = PopoverDef.make({
 	parts: (p, model) => {
 		const { id, open } = p.props
 		const presence: Presence = { open, isShowing: model.isShowing }
-		const mounted = isMounted(presence)
+		const mounted = isPopupMounted(phaseOf(presence))
 		const isHovering = (p.props.hoverDelayMs ?? 0) > 0
 		const requested = { side: p.props.side ?? "bottom", align: p.props.align ?? "center" }
 		const placed = model.placed ?? requested
@@ -330,7 +331,7 @@ export type PopoverPortalOptions = Readonly<{
  */
 export const PopoverPortal = <M>(h: Html.H<M>, popover: PopoverParts, options: PopoverPortalOptions = {}) => {
 	const { id } = popover
-	const state = stateAttrs(popover.presence)
+	const state = stateAttributes(phaseOf(popover.presence))
 	const placement = { "data-align": popover.align, ...state, "data-side": popover.side }
 	const isBare = options.bare !== undefined
 	const popup = popover.popup(

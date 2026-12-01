@@ -1,6 +1,7 @@
 import { Array, Effect, Option, Queue, type Scope, Stream } from "effect"
 import { anchorPosition, type Placed, type PositionConfig, type Side } from "./position"
 import { lockBodyScroll, manageFocus, markOutside, portalToBody } from "./portal"
+import { openOrder } from "./top-layer"
 
 /**
  * The Mount body every anchored popup shares (popover, hover card, menus, select, combobox):
@@ -98,6 +99,21 @@ const isInsidePortal = (target: EventTarget | null): boolean =>
 	target instanceof Element &&
 	target.closest("[data-base-ui-portal]") !== null
 
+/** Portals a stray Escape can close: every overlay but the toast regions. */
+const DISMISSABLE_PORTAL = '[data-base-ui-portal]:not([data-slot^="toast"])'
+
+/**
+ * The portal opened last: in open order, since a portal lifted in place keeps its spot in the
+ * document. Without one tracked, the last portal in the document.
+ */
+const topmostPortal = (): Element | undefined =>
+	Option.getOrUndefined(
+		Option.orElse(
+			Array.findLast(openOrder(), (element) => element.matches(DISMISSABLE_PORTAL)),
+			() => Array.last(Array.fromIterable(document.querySelectorAll(DISMISSABLE_PORTAL))),
+		),
+	)
+
 /**
  * Escape pressed while focus sits outside every portal (on `<body>` after the focused control
  * re-rendered away): Base UI's dismiss listens on the document, so the topmost `root` still closes.
@@ -109,10 +125,7 @@ export const strayEscapes = (root: EventTarget): Stream.Stream<void> =>
 				const onKeyDown = (event: KeyboardEvent) => {
 					if (event.key !== "Escape" || event.defaultPrevented) return
 					if (isInsidePortal(event.target)) return
-					const portals = document.querySelectorAll(
-						'[data-base-ui-portal]:not([data-slot^="toast"])',
-					)
-					if (portals[portals.length - 1] !== root) return
+					if (topmostPortal() !== root) return
 					event.preventDefault()
 					Queue.offerUnsafe(queue, undefined)
 				}

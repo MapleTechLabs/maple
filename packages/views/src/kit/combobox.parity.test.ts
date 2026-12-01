@@ -43,7 +43,7 @@ import {
 	type SingleViewInputs,
 } from "./ComboboxView"
 import { Icon } from "./Icon"
-import type { PopupPhase } from "./listbox-popup"
+import type { PopupPhase } from "./presence"
 
 type Attributes = Readonly<Record<string, string | undefined>>
 

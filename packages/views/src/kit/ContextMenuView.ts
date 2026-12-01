@@ -19,7 +19,7 @@ import { popupId, portalId } from "../ui/overlay/popup-state"
 import { type ContextMenuKeyEntry, type ContextMenuParts, itemId, subItemId, subPopupId } from "./ContextMenu"
 import { IconTree } from "./Icon"
 import { FocusGuard, type Content } from "./MenuView"
-import { stateAttributes } from "./popup-transition"
+import { stateAttributes } from "./presence"
 import { styleText } from "./style-text"
 
 // The context menu's trigger area and its popup of items, shortcuts and separators (Effect UI),
@@ -161,7 +161,7 @@ const keyEntries = <M>(entries: ReadonlyArray<ContextMenuEntry<M>>): ReadonlyArr
 
 const Portal = <M>(ctx: Ctx<M>, options: ContextMenuViewOptions<M>) => {
 	const { h, menu, id } = ctx
-	const state = stateAttributes(menu.model)
+	const state = stateAttributes(menu.model.phase)
 	const placement = { "data-align": menu.model.align, "data-instant": "click" }
 	return menu
 		.portal(h.div)

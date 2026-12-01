@@ -26,7 +26,7 @@ import {
 } from "./DropdownMenu"
 import { Icon, type IconName } from "./Icon"
 import { itemId, type MenuItemRef, type MenuParts, subItemId, subPopupId, subPortalId } from "./Menu"
-import { stateAttributes } from "./popup-transition"
+import { stateAttributes } from "./presence"
 import { styleText } from "./style-text"
 import { Typography } from "./Typography"
 
@@ -414,7 +414,7 @@ export const FocusGuard = <M>(h: Html.H<M>, type: "inside" | "outside" | undefin
 
 const portal = <M>(ctx: Ctx<M>, options: MenuViewOptions<M>) => {
 	const { h, menu, id } = ctx
-	const state = stateAttributes(menu.model)
+	const state = stateAttributes(menu.model.phase)
 	const placement = { "data-align": menu.model.align, ...state, "data-side": menu.model.side }
 	return menu
 		.portal(h.div)

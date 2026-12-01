@@ -10,7 +10,7 @@ import { Button } from "./Button"
 import type { Dialog } from "./Dialog"
 import { XmarkIcon } from "../ui/control-icons"
 import { IconTree } from "./Icon"
-import { FocusGuard, stateAttrs } from "./Overlay"
+import { FocusGuard, phaseOf, stateAttributes } from "./presence"
 import { ScrollArea, TrackScrollbar } from "./ScrollArea"
 import { styleText } from "./style-text"
 
@@ -66,7 +66,7 @@ export const DialogPortal = <M>(h: Html.H<M>, dialog: DialogParts, options: Dial
 	const slot = SLOT_PREFIX(kind)
 	const nestedDialogs = options.nestedDialogs ?? 0
 	const isNested = options.isNested ?? false
-	const state = stateAttrs(dialog.presence)
+	const state = stateAttributes(phaseOf(dialog.presence))
 	const nesting = {
 		"data-nested": isNested ? "" : undefined,
 		"data-nested-dialog-open": nestedDialogs > 0 ? "" : undefined,

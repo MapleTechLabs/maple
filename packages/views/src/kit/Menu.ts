@@ -5,21 +5,22 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "../ui/menu"
 import { popupId, triggerId } from "../ui/overlay/popup-state"
+import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
+import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { isRovingKey, nextIndex } from "../ui/overlay/roving"
 import {
-	closeTransition,
-	initTransition,
-	isMounted,
-	openTransition,
-	PopupTransition,
-	paintedTransition,
-	settledTransition,
-	startedTransition,
-	waitForPaint,
-	waitForSettle,
-} from "./popup-transition"
-import { anchoredTopLayer } from "./top-layer"
+	closing,
+	initPresence,
+	isPopupMounted,
+	isPopupOpen,
+	opening,
+	painted,
+	PopupPresence,
+	settled,
+	waitForEnter,
+	waitForExit,
+} from "./presence"
 
 // Base UI `Menu` (Effect UI), the behaviour of `../ui/menu`: a headless component whose parts add
 // handlers, refs and mounts (never attributes) to the markup `MenuView` draws. The trigger toggles it; arrows, Home/End and typeahead move the
@@ -46,7 +47,7 @@ export const MenuProps = Schema.Struct({
 export type MenuProps = typeof MenuProps.Type
 
 export const MenuModel = Schema.Struct({
-	...PopupTransition,
+	...PopupPresence,
 	/** Where the positioner placed the popup, after any flip. */
 	side: Side,
 	align: Align,
@@ -170,30 +171,33 @@ const step = (
 
 /** Starts the paint wait when the Model began a transition. */
 const withTransition = (before: MenuModel, next: Step): Step =>
-	startedTransition(before, next.model)
-		? {
+	before.generation === next.model.generation
+		? next
+		: {
 				...next,
 				commands: [
 					...next.commands,
-					waitForPaint(next.model.transitionGeneration, (generation) =>
-						MenuMessage.PaintedPopup({ generation }),
-					),
+					next.model.phase === "starting"
+						? waitForEnter(next.model.generation, (generation) =>
+								MenuMessage.PaintedPopup({ generation }),
+							)
+						: waitForExit(MenuPopupRef, next.model.generation, (generation) =>
+								MenuMessage.SettledPopup({ generation }),
+							),
 				],
 			}
-		: next
 
 const close = (model: MenuModel): Step =>
 	withTransition(
 		model,
-		step(
-			closeTransition({
-				...model,
-				highlighted: null,
-				submenu: null,
-				submenuGeneration: model.submenuGeneration + 1,
-				typeahead: "",
-			}),
-		),
+		step({
+			...model,
+			highlighted: null,
+			submenu: null,
+			submenuGeneration: model.submenuGeneration + 1,
+			typeahead: "",
+			...closing(model),
+		}),
 	)
 
 const closeWith = (model: MenuModel, event: MenuEvents): Step => ({
@@ -234,7 +238,7 @@ const allEnabled = (count: number): ReadonlyArray<boolean> => Arr.makeBy(count, 
 
 /** Opens with a highlight (keyboard) or none (pointer); the Mount focuses the highlighted item. */
 const open = (model: MenuModel, highlighted: number | null): Step =>
-	withTransition(model, step(openTransition({ ...model, highlighted, submenu: null, typeahead: "" })))
+	withTransition(model, step({ ...model, highlighted, submenu: null, typeahead: "", ...opening(model) }))
 
 const pressMenuKey = (model: MenuModel, key: string, items: ReadonlyArray<MenuItemRef>): Step => {
 	if (key === "Escape") return close(model)
@@ -309,21 +313,10 @@ const hoverItem = (model: MenuModel, index: number, item: ItemRef): Step => {
 		: next
 }
 
-const transitionStep = (model: MenuModel, next: MenuModel): Step =>
-	next === model || next.transition === model.transition
-		? step(next)
-		: next.transition === "EnterAnimating" || next.transition === "LeaveAnimating"
-			? step(next, [
-					waitForSettle(MenuPopupRef, next.transitionGeneration, (generation) =>
-						MenuMessage.SettledPopup({ generation }),
-					),
-				])
-			: step(next)
-
 /** The update as plain data, from the Model before a message to the Model and effects after. */
 export const menuStep = (model: MenuModel, message: MenuMessage): Step =>
 	MenuMessage.match(message, {
-		ClickedTrigger: () => (model.isOpen ? close(model) : open(model, null)),
+		ClickedTrigger: () => (isPopupOpen(model.phase) ? close(model) : open(model, null)),
 		PressedTriggerKey: ({ key, count }) =>
 			key === "ArrowDown" ? open(model, 0) : key === "ArrowUp" ? open(model, count - 1) : step(model),
 		PressedOutside: () => close(model),
@@ -332,7 +325,7 @@ export const menuStep = (model: MenuModel, message: MenuMessage): Step =>
 		ClickedItem: ({ index, item }) => activate(model, index, item, false),
 		LeftMenu: () => step(model.submenu === null ? { ...model, highlighted: null } : model),
 		ElapsedSubmenuDelay: ({ generation, index, value }) =>
-			generation === model.submenuGeneration && model.isOpen
+			generation === model.submenuGeneration && isPopupOpen(model.phase)
 				? openSubmenu(model, index, value, false)
 				: step(model),
 		PressedSubmenuKey: ({ key, values }) => pressSubmenuKey(model, key, values),
@@ -351,8 +344,8 @@ export const menuStep = (model: MenuModel, message: MenuMessage): Step =>
 			step(model.submenu === null ? model : { ...model, submenu: { ...model.submenu, side, align } }),
 		ElapsedTypeahead: ({ generation }) =>
 			step(generation === model.typeaheadGeneration ? { ...model, typeahead: "" } : model),
-		PaintedPopup: ({ generation }) => transitionStep(model, paintedTransition(model, generation)),
-		SettledPopup: ({ generation }) => step(settledTransition(model, generation)),
+		PaintedPopup: ({ generation }) => step(painted(model, generation)),
+		SettledPopup: ({ generation }) => step(settled(model, generation)),
 	})
 
 /** The modal backdrop leaves the trigger uncovered, so the trigger keeps its hover state. */
@@ -369,7 +362,8 @@ export const MountMenu = Mount.makeStream(
 	"MountMenu",
 	{ args: { id: Schema.String, side: Side, align: Align, sideOffset: Schema.Finite } },
 	(element: Element, { id, side, align, sideOffset }) =>
-		anchoredTopLayer(element, {
+		anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: ":scope > [data-side]",
 			popupSelector: `#${CSS.escape(popupId(id))}`,
 			config: {
@@ -400,7 +394,8 @@ export const MountSubmenu = Mount.makeStream(
 	"MountSubmenu",
 	{ args: { id: Schema.String, index: Schema.Finite } },
 	(element: Element, { id, index }) =>
-		anchoredTopLayer(element, {
+		anchoredPopup(element, {
+			lift: liftToTopLayer,
 			positionerSelector: ":scope > [data-side]",
 			popupSelector: `#${CSS.escape(subPopupId(id))}`,
 			config: {
@@ -445,7 +440,7 @@ const hasModifier = (payload: KeyModifiers): boolean => payload.alt || payload.c
  */
 export const Menu = MenuDef.make({
 	init: ($) => ({
-		...initTransition($.props.initialOpen ?? false),
+		...initPresence($.props.initialOpen ?? false),
 		// Where the positioner first draws it; the Mount reports the placement it settles on.
 		side: "bottom",
 		align: "start",
@@ -464,9 +459,9 @@ export const Menu = MenuDef.make({
 		const id = p.props.id
 		return {
 			id,
-			isOpen: model.isOpen,
+			isOpen: isPopupOpen(model.phase),
 			/** Rendered: open, or playing its exit. */
-			isVisible: isMounted(model),
+			isVisible: isPopupMounted(model.phase),
 			highlighted: model.highlighted,
 			submenu: model.submenu,
 			model,

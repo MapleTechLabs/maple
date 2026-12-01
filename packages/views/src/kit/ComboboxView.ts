@@ -17,7 +17,7 @@ import {
 } from "../ui/scroll-area.styles"
 import { type ComboboxViewParts, inputId, visibleItems } from "./Combobox"
 import { IconTree } from "./Icon"
-import { FocusGuard, isPopupMounted, isPopupOpen, SR_ONLY_STYLE_TEXT, stateAttributes } from "./listbox-popup"
+import { FocusGuard, isPopupMounted, isPopupOpen, SR_ONLY_STYLE_TEXT, stateAttributes } from "./presence"
 import { styleText } from "./style-text"
 
 // The combobox's DOM (Effect UI), as `../ui/combobox-view` draws it: the input or chips field, the
