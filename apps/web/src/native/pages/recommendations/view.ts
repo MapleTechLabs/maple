@@ -14,6 +14,7 @@ import { DetailRailGroup, DetailRailRow } from "@maple/views/kit/DetailRail"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Panel } from "@maple/views/kit/Panel"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
@@ -214,12 +215,15 @@ export const Sidebar = (h: H, page: Loaded) => {
 				),
 			]),
 			Row(h, "Opened", [
-				RelativeTime(h, {
-					value: issue.opened_at,
-					nowMs: page.nowMs ?? 0,
-					timeZone: page.timeZone,
-					className: typographyClass({ tone: "muted", numeric: true }),
-				}),
+				// Until the clock is read there is no "now" to measure from.
+				page.nowMs === null
+					? Skeleton(h, { as: "span", className: "h-3 w-14" })
+					: RelativeTime(h, {
+							value: issue.opened_at,
+							nowMs: page.nowMs,
+							timeZone: page.timeZone,
+							className: typographyClass({ tone: "muted", numeric: true }),
+						}),
 			]),
 			Row(
 				h,

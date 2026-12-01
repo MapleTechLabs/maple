@@ -14,7 +14,7 @@ import type { Resources } from "../platform/resources"
 import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../shell"
 import { definePage, type PageContext, PageOutMessage, type PageViewInputs } from "../page/contract"
-import { pushIslandProps, registerIsland } from "./island-roots"
+import { beginIsland, pushIslandProps, registerIsland } from "./island-roots"
 import { Outbox } from "./outbox"
 
 type RouteOf<Tags extends RouteTag> = Extract<AppRoute, { readonly _tag: Tags }>
@@ -115,6 +115,7 @@ export const defineNativePage = <
 		execute: ({ element, islandKey, props }) =>
 			Stream.callback<Reported>((queue) =>
 				Effect.gen(function* () {
+					beginIsland(islandKey)
 					const context = yield* Deferred.await(resources)
 					const outbox = Outbox.make({
 						request: (out) => Queue.offerUnsafe(queue, IslandMessage.ReportedRequest({ out })),

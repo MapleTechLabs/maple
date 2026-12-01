@@ -10,8 +10,8 @@ import { Array as Arr, Effect, type Layer, Option, Schema, String as Str } from 
 import { renderToString } from "foldkit/experimental/server"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 
-/** Render bookkeeping each framework adds: comment markers and instance or hydration ids. */
-const MARKERS = [/<!--[^>]*-->/g, / data-ui-[a-z-]+="[^"]*"/g, / data-fk-[a-z-]+="[^"]*"/g]
+/** Render bookkeeping each framework adds: only comment markers (neither adds attributes). */
+const MARKERS = [/<!--[^>]*-->/g]
 
 const START_TAG = /<([a-zA-Z][\w-]*)((?:\s+[^\s=>]+(?:="[^"]*")?)+)(\s*\/?)>/g
 const ATTRIBUTE = /[^\s=>]+(?:="[^"]*")?/g

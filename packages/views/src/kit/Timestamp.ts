@@ -23,7 +23,8 @@ export type TimestampOptions = (FoldkitTimestampOptions extends infer O
 /** A `<time>` with its text, or an empty-value span for an instant that is not a time. */
 export const Timestamp = <M>(h: Html.H<M>, options: TimestampOptions) => {
 	const epochMs = toEpochMs(options.value)
-	if (!Number.isFinite(epochMs))
+	// Finite is not enough: a Date past ±8.64e15 ms is invalid and its ISO string throws.
+	if (!Number.isFinite(epochMs) || Number.isNaN(new Date(epochMs).getTime()))
 		return h.span.class(cn("text-muted-foreground", options.className)).children(EMPTY_VALUE)
 	const text = options.label ?? timestampText(epochMs, { ...options, trigger: undefined })
 	return h.time

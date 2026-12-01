@@ -74,4 +74,17 @@ describe("native page island", () => {
 		await Effect.runPromise(Effect.asVoid(push.effect))
 		expect(received).toEqual([props])
 	})
+
+	it("a push made while the island is still mounting reaches it when it registers", async () => {
+		const props = { recommendationKey: "rec_c", orgId: "org_island", timeZone: "Asia/Tokyo" }
+		await Effect.runPromise(
+			Effect.asVoid(PushProps({ islandKey: "Recommendation|rec_c|org_island", props }).effect),
+		)
+		const received: Array<unknown> = []
+		const release = registerIsland("Recommendation|rec_c|org_island", {
+			setProps: (next: never) => received.push(next),
+		})
+		expect(received).toEqual([props])
+		release()
+	})
 })
