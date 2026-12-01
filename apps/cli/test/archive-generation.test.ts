@@ -57,7 +57,7 @@ import {
 import { assertCatalogExact, rebuildCatalog } from "@maple/local-server/archives/listing"
 import { RetiredDayAuthority } from "@maple/local-server/archives/retention"
 import { ARCHIVE_SIGNALS } from "@maple/local-server/archives/signals"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 // Filesystem-level tests for generation promotion, supersession, and catalog
 // append. These exercise the durable state machine without a restored chDB; the
@@ -218,7 +218,7 @@ const seedPublishedOperation = async (
 	if (options.pointer) {
 		await selectActiveGeneration(archiveDir, "traces", "2026-06-01", generationId, null)
 	}
-	if (options.catalog) await rebuildCatalog(archiveDir, "traces")
+	if (options.catalog) await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
 	if (phase !== "promoted") await advancePhase(archiveDir, operationId, phase)
 	return {
 		archiveDir,
@@ -511,8 +511,10 @@ describe("archive generation promotion", () => {
 			ok(existsSync(generationManifestPath(archiveDir, "traces", "2026-06-01", generationId)))
 			ok(existsSync(join(shardsRoot(archiveDir, "traces", "2026-06-01", generationId), "00.parquet")))
 			// The active pointer selects this generation.
-			const pointer = parseArchiveActivePointer(
-				JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
+			const pointer = Effect.runSync(
+				parseArchiveActivePointer(
+					JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
+				),
 			)
 			strictEqual(pointer.generationId, generationId)
 			// The building dir is gone after promotion.
@@ -543,8 +545,10 @@ describe("archive generation promotion", () => {
 			const superseded = await selectActiveGeneration(archiveDir, "traces", "2026-06-01", next, old, {})
 			strictEqual(superseded, old)
 			// The active pointer now selects the new generation...
-			const pointer = parseArchiveActivePointer(
-				JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
+			const pointer = Effect.runSync(
+				parseArchiveActivePointer(
+					JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
+				),
 			)
 			strictEqual(pointer.generationId, next)
 			// ...but the old generation directory is retained, never deleted.
@@ -719,13 +723,15 @@ describe("archive generation promotion", () => {
 		await withArchive(async (archiveDir) => {
 			const seeded = await seedPublishedOperation(archiveDir, "catalog-complete")
 			await reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot)
-			const pointer = parseArchiveActivePointer(
-				JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
-				"traces",
-				"2026-06-01",
+			const pointer = Effect.runSync(
+				parseArchiveActivePointer(
+					JSON.parse(readFileSync(activePointerPath(archiveDir, "traces", "2026-06-01"), "utf8")),
+					"traces",
+					"2026-06-01",
+				),
 			)
 			strictEqual(pointer.generationId, seeded.generationId)
-			assertCatalogExact(archiveDir, "traces")
+			Effect.runSync(assertCatalogExact(archiveDir, "traces"))
 			strictEqual(listActiveOperationIds(archiveDir).length, 0)
 		})
 	})
@@ -759,7 +765,7 @@ describe("archive generation promotion", () => {
 			})
 			writeFileSync(catalogPath(archiveDir, "traces"), '{"attacker":true}\n')
 			await reconcileArchiveGeneration(seeded.dataDir, archiveDir, seeded.scratchRoot)
-			assertCatalogExact(archiveDir, "traces")
+			Effect.runSync(assertCatalogExact(archiveDir, "traces"))
 			const lines = Str.split("\n")(Str.trim(readFileSync(catalogPath(archiveDir, "traces"), "utf8")))
 			strictEqual(lines.length, 1)
 			strictEqual((JSON.parse(lines[0]) as { generationId: string }).generationId, seeded.generationId)

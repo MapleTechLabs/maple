@@ -21,7 +21,7 @@ import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
 import { rebuildCatalog } from "@maple/local-server/archives/listing"
 import { planArchiveGc, runArchiveGc, verifyCompletedGcInvariants } from "@maple/local-server/archives/gc"
 import { writeInitialIntent, type GcOperationIntent } from "@maple/local-server/archives/journal"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 // Hostile unit tests for archive garbage collection (Gate 3b). These cover the
 // deterministic deletion-set logic, keep-N retention, fail-closed on
@@ -123,7 +123,7 @@ const seedPublishedGeneration = async (
 }
 
 const rebuildSignalCatalog = async (archiveDir: string, signal: string): Promise<void> => {
-	await rebuildCatalog(archiveDir, signal as never)
+	await Effect.runPromise(rebuildCatalog(archiveDir, signal as never))
 }
 
 describe("archive gc planning", () => {
@@ -331,15 +331,17 @@ describe("archive gc execution", () => {
 				"active gen retained",
 			)
 			// The pointer still selects the active generation.
-			const pointer = parseArchiveActivePointer(
-				JSON.parse(
-					require("node:fs").readFileSync(
-						activePointerPath(archiveDir, "traces", "2026-06-01"),
-						"utf8",
+			const pointer = Effect.runSync(
+				parseArchiveActivePointer(
+					JSON.parse(
+						require("node:fs").readFileSync(
+							activePointerPath(archiveDir, "traces", "2026-06-01"),
+							"utf8",
+						),
 					),
+					"traces",
+					"2026-06-01",
 				),
-				"traces",
-				"2026-06-01",
 			)
 			strictEqual(pointer.generationId, active.generationId)
 		})
