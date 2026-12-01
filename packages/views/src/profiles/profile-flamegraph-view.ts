@@ -87,7 +87,7 @@ export const formatProfileValue = (value: number, unit: string): string => {
 	return formatNumber(value)
 }
 
-const sourceOf = (frame: Pick<ProfileNode, "file" | "line">): string =>
+export const sourceOf = (frame: Pick<ProfileNode, "file" | "line">): string =>
 	frame.file === "" ? "" : frame.line > 0 ? `${frame.file}:${frame.line}` : frame.file
 
 /** A source short enough for a table cell: from the package for a dependency, else the last folders. */
@@ -101,7 +101,7 @@ export const shortSource = (frame: Pick<ProfileNode, "file" | "line">): string =
 	return frame.line > 0 ? `${path}:${frame.line}` : path
 }
 
-const share = (part: number, whole: number): string => formatPercent(whole === 0 ? 0 : part / whole)
+export const share = (part: number, whole: number): string => formatPercent(whole === 0 ? 0 : part / whole)
 
 const header = <M>(
 	h: HtmlBuilder<M>,

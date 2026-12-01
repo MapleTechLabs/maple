@@ -1,0 +1,11 @@
+import { depthControls } from "@maple/views/traces/depth-controls"
+import { topFunctionsTable } from "@maple/views/profiles/profile-flamegraph-view"
+import { emptyMessage } from "@maple/views/ui/empty"
+import { dividedList } from "@maple/views/ui/rule"
+import { spanRow } from "@maple/views/traces/waterfall/row"
+
+const a = depthControls(h, controls)
+const b = topFunctionsTable(h, input, { unit: "nanoseconds", limit: 8 })
+const c = emptyMessage(h, { bordered: true, className: "p-8" }, ["No spans found for this trace"])
+const d = dividedList(h, { as: "ul" }, rows)
+const e = spanRow(h, row, ctx)

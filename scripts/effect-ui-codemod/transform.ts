@@ -857,13 +857,20 @@ export const transform = (
 		// h.tag(attrs, children)
 		if (path !== undefined && builders.has(path[0]) && /^[a-z]/.test(path[1]) && !NON_TAGS.has(path[1]))
 			return element(path[1], path[0], args, undefined)
-		if (path !== undefined && builders.has(path[0]) && path[1] === "submodel")
+		if (path !== undefined && builders.has(path[0]) && path[1] === "submodel") {
+			// A kit view embedded as a submodel (`view: PieChart.view`) has its own note.
+			const view = memberPath(propertyValue(args[0], "view"))
+			const module = view === undefined ? undefined : kitNamespaces.get(view[0])
 			return (
 				splice(call) +
 				todo(
-					"h.submodel: the child becomes an Effect UI component, mounted with its props and onEmit",
+					(module === undefined || view === undefined
+						? undefined
+						: lookup(COMPONENT_PORTS, `${module}.${view[1]}`)) ??
+						"h.submodel: the child becomes an Effect UI component, mounted with its props and onEmit",
 				)
 			)
+		}
 		// h.keyed("li")(key, attrs, children)
 		if (callee.type === "CallExpression") {
 			const inner = memberPath(field(callee, "callee"))
@@ -947,6 +954,17 @@ const hasProperty = (node: Node | undefined, key: string): boolean =>
 	node !== undefined &&
 	node.type === "ObjectExpression" &&
 	list(node, "properties").some((property) => nameOf(field(property, "key")) === key)
+
+/** The value of an object literal's `key` property. */
+const propertyValue = (node: Node | undefined, key: string): Node | undefined =>
+	node === undefined || node.type !== "ObjectExpression"
+		? undefined
+		: (() => {
+				const property = list(node, "properties").find(
+					(candidate) => nameOf(field(candidate, "key")) === key,
+				)
+				return property === undefined ? undefined : field(property, "value")
+			})()
 
 /** `true` written out: oxc parses it as a boolean `Literal`. */
 const isLiteralTrue = (node: Node): boolean => node.type === "Literal" && node["value"] === true

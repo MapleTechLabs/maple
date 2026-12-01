@@ -54,7 +54,7 @@ export const buildServiceOpenIssuesQuery = (
 		: undefined),
 })
 
-const actorFromV2 = (actor: V2ErrorIssueActor): ActorDocument =>
+export const actorFromV2 = (actor: V2ErrorIssueActor): ActorDocument =>
 	new ActorDocument({
 		id: actor.id,
 		type: actor.type,

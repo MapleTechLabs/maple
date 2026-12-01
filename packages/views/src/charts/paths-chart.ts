@@ -31,7 +31,8 @@ export interface PathsChartInputs {
 type H = HtmlBuilder<Message>
 
 const TWO_LINE_H = 26
-const HALO = {
+export const PATHS_COLUMN_HEADER_CLASS = "fill-muted-foreground text-2xs font-medium"
+export const PATHS_HALO = {
 	"paint-order": "stroke",
 	stroke: "var(--card)",
 	"stroke-width": "3",
@@ -42,7 +43,7 @@ const CHAR_W = 6.6
 const attrs = (h: H, entries: Readonly<Record<string, string | number>>) =>
 	Arr.map(Rec.toEntries(entries), ([name, value]) => h.Attribute(name, String(value)))
 
-const fillOpacity = (kind: PlacedNode["kind"], lit: boolean, dim: boolean): number =>
+export const fillOpacity = (kind: PlacedNode["kind"], lit: boolean, dim: boolean): number =>
 	dim
 		? 0.05
 		: kind === "event"
@@ -57,28 +58,30 @@ const fillOpacity = (kind: PlacedNode["kind"], lit: boolean, dim: boolean): numb
 					? 0.4
 					: 0.12
 
-type Labels = Readonly<{ truncate: (label: string) => string; showCounts: boolean }>
+export type PathsLabels = Readonly<{ truncate: (label: string) => string; showCounts: boolean }>
+
+/** A column's header: its label and where it sits on the top edge. */
+export const columnHeaderOf = (graph: PathsLayout, column: number, index: number, reverse: boolean) => {
+	const last = index === graph.columns.length - 1
+	const firstId = Option.getOrElse(
+		Arr.findFirst(graph.nodes.keys(), (id) => Str.startsWith(`${column}:`)(id)),
+		() => "",
+	)
+	const x = graph.nodes.get(firstId)?.x ?? 0
+	const label = column === 0 ? "Anchor" : reverse ? `−${column}` : `Step ${column}`
+	const atRightEdge = reverse ? column === 0 : last
+	return { label, x: atRightEdge ? x + NODE_W : x, anchor: atRightEdge ? "end" : "start" }
+}
 
 const columnHeaders = (h: H, graph: PathsLayout, reverse: boolean): ReadonlyArray<Html> =>
 	Arr.map(graph.columns, (column, index) => {
-		const last = index === graph.columns.length - 1
-		const firstId = Option.getOrElse(
-			Arr.findFirst(graph.nodes.keys(), (id) => Str.startsWith(`${column}:`)(id)),
-			() => "",
-		)
-		const x = graph.nodes.get(firstId)?.x ?? 0
-		const label = column === 0 ? "Anchor" : reverse ? `−${column}` : `Step ${column}`
-		const atRightEdge = reverse ? column === 0 : last
+		const header = columnHeaderOf(graph, column, index, reverse)
 		return h.text(
 			[
-				...attrs(h, {
-					x: atRightEdge ? x + NODE_W : x,
-					y: 10,
-					"text-anchor": atRightEdge ? "end" : "start",
-				}),
-				h.Class("fill-muted-foreground text-2xs font-medium"),
+				...attrs(h, { x: header.x, y: 10, "text-anchor": header.anchor }),
+				h.Class(PATHS_COLUMN_HEADER_CLASS),
 			],
-			[label],
+			[header.label],
 		)
 	})
 
@@ -88,14 +91,7 @@ const ribbons = (h: H, graph: PathsLayout, isLit: (link: PathLink) => boolean, h
 		const lit = isLit(link)
 		return h.path([
 			h.Attribute("d", ribbon(link.x0, link.sy, link.x1, link.ty, link.h)),
-			h.Class(
-				cn(
-					"pointer-events-none",
-					kind === "event" && "fill-chart-2",
-					kind === "end" && "fill-foreground",
-					kind === "other" && "fill-foreground",
-				),
-			),
+			h.Class(ribbonClass(kind)),
 			h.Style({
 				"fill-opacity": String(fillOpacity(kind, lit, hover !== null && !lit)),
 				transition: "fill-opacity 140ms ease",
@@ -103,7 +99,8 @@ const ribbons = (h: H, graph: PathsLayout, isLit: (link: PathLink) => boolean, h
 		])
 	})
 
-const nodeGroup = (h: H, node: PlacedNode, reverse: boolean, dim: boolean, labels: Labels): Html => {
+/** Where a node's label sits, what it reads, and the hit box that takes the pointer. */
+export const nodeLabelLayout = (node: PlacedNode, reverse: boolean, labels: PathsLabels) => {
 	const labelLeft = reverse ? node.column !== 0 : node.column === 0
 	const textX = labelLeft ? node.x + NODE_W + 6 : node.x - 6
 	const showText = node.h >= 9 || node.kind !== "event"
@@ -111,6 +108,29 @@ const nodeGroup = (h: H, node: PlacedNode, reverse: boolean, dim: boolean, label
 	const countInline = labels.showCounts && !twoLine
 	const label = labels.truncate(labelOf(node))
 	const hitLabelW = showText ? (label.length + (countInline ? 7 : 0)) * CHAR_W + 6 : 0
+	return {
+		labelLeft,
+		textX,
+		textY: node.y + Math.min(node.h, 12) / 2 + 3.5,
+		showText,
+		twoLine,
+		countInline,
+		label,
+		hit: {
+			x: labelLeft ? node.x - 6 : node.x - 6 - hitLabelW,
+			y: node.y - 2,
+			width: NODE_W + 12 + hitLabelW,
+			height: Math.max(node.h, 12) + 4,
+		},
+	}
+}
+
+const nodeGroup = (h: H, node: PlacedNode, reverse: boolean, dim: boolean, labels: PathsLabels): Html => {
+	const { labelLeft, textX, textY, showText, twoLine, countInline, label, hit } = nodeLabelLayout(
+		node,
+		reverse,
+		labels,
+	)
 	return h.g(
 		[
 			h.OnMouseEnter(Message.EnteredLegendItem({ key: node.id })),
@@ -120,31 +140,16 @@ const nodeGroup = (h: H, node: PlacedNode, reverse: boolean, dim: boolean, label
 		[
 			h.rect([
 				...attrs(h, { x: node.x, y: node.y, width: NODE_W, height: node.h, rx: 2 }),
-				h.Class(
-					cn(
-						node.kind === "event" && "fill-chart-2",
-						node.kind === "end" && "fill-foreground/20",
-						node.kind === "other" && "fill-foreground/35",
-					),
-				),
+				h.Class(nodeFillClass(node.kind)),
 			]),
-			h.rect([
-				...attrs(h, {
-					x: labelLeft ? node.x - 6 : node.x - 6 - hitLabelW,
-					y: node.y - 2,
-					width: NODE_W + 12 + hitLabelW,
-					height: Math.max(node.h, 12) + 4,
-					fill: "transparent",
-				}),
-				h.DataAttribute("slot", "paths-node-hit"),
-			]),
+			h.rect([...attrs(h, { ...hit, fill: "transparent" }), h.DataAttribute("slot", "paths-node-hit")]),
 			...(showText
 				? [
 						h.text(
 							[
 								...attrs(h, {
 									x: textX,
-									y: node.y + Math.min(node.h, 12) / 2 + 3.5,
+									y: textY,
 									"text-anchor": labelLeft ? "start" : "end",
 								}),
 								h.Class(
@@ -153,7 +158,7 @@ const nodeGroup = (h: H, node: PlacedNode, reverse: boolean, dim: boolean, label
 										node.kind === "event" ? "fill-foreground" : "fill-muted-foreground",
 									),
 								),
-								h.Style(HALO),
+								h.Style(PATHS_HALO),
 							],
 							[
 								label,
@@ -179,6 +184,49 @@ const nodeGroup = (h: H, node: PlacedNode, reverse: boolean, dim: boolean, label
 	)
 }
 
+/** How much label fits a column, and whether counts fit beside it. */
+export const pathsLabels = (graph: PathsLayout | undefined, width: number): PathsLabels => {
+	const columnSpan =
+		graph !== undefined && graph.columns.length > 1
+			? (width - NODE_W) / (graph.columns.length - 1)
+			: width
+	const roomChars = Math.floor((columnSpan * 0.7 - 20) / CHAR_W)
+	const showCounts = roomChars >= 14
+	const maxChars = Math.max(6, showCounts ? roomChars - 6 : roomChars)
+	return {
+		showCounts,
+		truncate: (label) => (label.length > maxChars ? `${Str.slice(0, maxChars - 1)(label)}…` : label),
+	}
+}
+
+/** The ribbon classes by the kind of node it flows into. */
+export const ribbonClass = (kind: PlacedNode["kind"]): string =>
+	cn(
+		"pointer-events-none",
+		kind === "event" && "fill-chart-2",
+		kind === "end" && "fill-foreground",
+		kind === "other" && "fill-foreground",
+	)
+
+/** A node's bar fill by kind. */
+export const nodeFillClass = (kind: PlacedNode["kind"]): string =>
+	cn(
+		kind === "event" && "fill-chart-2",
+		kind === "end" && "fill-foreground/20",
+		kind === "other" && "fill-foreground/35",
+	)
+
+/** Whether a node is dimmed: something else is hovered and no lit ribbon touches it. */
+export const isNodeDim = (
+	node: PlacedNode,
+	hover: string | null,
+	links: ReadonlyArray<PathLink>,
+	isLit: (link: PathLink) => boolean,
+): boolean =>
+	hover !== null &&
+	hover !== node.id &&
+	!Arr.some(links, (link) => isLit(link) && (link.source === node.id || link.target === node.id))
+
 export const view = Submodel.defineView<Model, Message, PathsChartInputs>((model, inputs, h) => {
 	const { nodes, links } = toGraph(inputs.data)
 	const { containerWidth: width, containerHeight: height } = model
@@ -189,17 +237,7 @@ export const view = Submodel.defineView<Model, Message, PathsChartInputs>((model
 		return chartNoData(h, { className: inputs.className })
 	}
 	const anchor = foundAnchor.value
-	const columnSpan =
-		graph !== undefined && graph.columns.length > 1
-			? (width - NODE_W) / (graph.columns.length - 1)
-			: width
-	const roomChars = Math.floor((columnSpan * 0.7 - 20) / CHAR_W)
-	const showCounts = roomChars >= 14
-	const maxChars = Math.max(6, showCounts ? roomChars - 6 : roomChars)
-	const labels: Labels = {
-		showCounts,
-		truncate: (label) => (label.length > maxChars ? `${Str.slice(0, maxChars - 1)(label)}…` : label),
-	}
+	const labels = pathsLabels(graph, width)
 	const hover = Option.getOrNull(model.activeKey)
 	const hoveredNode = hover === null ? undefined : graph?.nodes.get(hover)
 	const isLit = (link: PathLink) => hover !== null && (link.source === hover || link.target === hover)
@@ -223,20 +261,7 @@ export const view = Submodel.defineView<Model, Message, PathsChartInputs>((model
 								...columnHeaders(h, graph, reverse),
 								...ribbons(h, graph, isLit, hover),
 								...Arr.map([...graph.nodes.values()], (node) =>
-									nodeGroup(
-										h,
-										node,
-										reverse,
-										hover !== null &&
-											hover !== node.id &&
-											!Arr.some(
-												links,
-												(link) =>
-													isLit(link) &&
-													(link.source === node.id || link.target === node.id),
-											),
-										labels,
-									),
+									nodeGroup(h, node, reverse, isNodeDim(node, hover, links, isLit), labels),
 								),
 							],
 						),

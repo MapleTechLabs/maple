@@ -62,7 +62,8 @@ const streamAt = (from: number, to: number, props: LogsStreamProps = PROPS) =>
 	Effect.map(HtmlScene.make(LogsStream, props), (s) =>
 		s
 			.expectMount(VirtualizeLogStream())
-			.mounted(VirtualizeLogStream, windowOf(from, to, props.rows.length)),
+			.mounted(VirtualizeLogStream, windowOf(from, to, props.rows.length))
+			.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: to })),
 	)
 
 const pressed = (key: "Next" | "Previous" | "Open" | "Expand" | "Collapse" | "Clear") =>
@@ -77,6 +78,7 @@ describe("logs stream: virtual window", () => {
 					.expect(listitems)
 					.toHaveCount(0)
 					.mounted(VirtualizeLogStream, windowOf(0, 24))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 24 }))
 					.expect(listitems)
 					.toHaveCount(25)
 					.expect(role("log"))
@@ -93,6 +95,7 @@ describe("logs stream: virtual window", () => {
 			Effect.gen(function* () {
 				const s = yield* streamAt(0, 24)
 				s.mounted(VirtualizeLogStream, windowOf(30, 59))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 59 }))
 					.expect(listitems)
 					.toHaveCount(30)
 					.expect(within(role("log"), rowOf(0)))
@@ -313,6 +316,7 @@ describe("logs stream: attribute card", () => {
 					.resolve(WaitChipDelay, LogsStreamMessage.CompletedWaitChipDelay({ generation: 1 }))
 					.expectMount(PlaceChipCard({ index: 0, key: "attribute.0" }))
 					.mounted(VirtualizeLogStream, windowOf(30, 59))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 59 }))
 					.expect(attributeHeading)
 					.toBeAbsent()
 			}),
@@ -448,14 +452,17 @@ describe("logs stream: find in page", () => {
 					.toHaveAttribute("hidden", false)
 					// A window the virtualizer measured before the browser scrolled does not end the find.
 					.mounted(VirtualizeLogStream, windowOf(0, 25))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 25 }))
 					.expect(standIn("after", 50))
 					.toHaveAttribute("hidden", false)
 					.mounted(VirtualizeLogStream, windowOf(40, 59))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 59 }))
 					.expect(within(rowOf(50), listitems))
 					.toHaveAttribute("data-focused", "true")
 					.expect(Locator.attr("data-findable-index", "51"))
 					.toBeAbsent()
 					.mounted(VirtualizeLogStream, windowOf(0, 24))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 24 }))
 					.expect(standIn("after", 50))
 					.toHaveAttribute("hidden", "until-found")
 			}),
@@ -467,9 +474,11 @@ describe("logs stream: find in page", () => {
 				const s = yield* streamAt(40, 59)
 				s.mounted(VirtualizeLogStream, found(10, "before"))
 					.mounted(VirtualizeLogStream, windowOf(0, 20))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 20 }))
 					.expect(within(rowOf(10), listitems))
 					.toHaveAttribute("data-focused", "true")
 					.mounted(VirtualizeLogStream, windowOf(40, 59))
+					.emitted(LogsStreamEvents.ChangedWindow({ lastIndex: 59 }))
 					.expect(standIn("before", 10))
 					.toHaveAttribute("hidden", "until-found")
 			}),

@@ -10,6 +10,8 @@ export const CATALOG_LIMIT = 500
 /** The table's rows per Load more, and the backend's cap (one extra row detects more). */
 export const TABLE_PAGE_SIZE = 100
 export const TABLE_MAX_LIMIT = 1000
+/** The grid's and the table's footer: flush left under the list, in body type. */
+export const FOOTER_CLASS = "justify-start p-0 text-sm"
 
 export interface PreviewEntry {
 	readonly metricName: string

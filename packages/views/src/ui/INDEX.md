@@ -239,7 +239,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/connect-flow.ts` `flowColumns`, `stepCard`, `choiceTiles`, `statusRow`, `foundChips`, `flowRail`, `connectionTabItem`, `liveChecklist`, `whereToFind`: The parts every source's connect flow is built from: the step card, its status row, the rail beside it and the Go live checklist.
 - `apps/web/src/page/kit/connection-step.ts` `connectionStep`: A dialog step that works from a connection the org already has: the connection's read, then Back beside the step's primary action.
 - `apps/web/src/page/kit/custom-range-view.ts` `view`: The custom range picker's DOM: a two-month range calendar (en-US, rdp-* classes, Maple's `calendarClassNames`), then the Start/End time fields and the actions.
-- `apps/web/src/page/kit/custom-range.ts` `readToday`, `appliedRange` (stateful: Model, init, update): The custom range picker: a two-month range calendar and two time inputs in the selected zone's wall clock.
+- `apps/web/src/page/kit/custom-range.ts` `readToday`, `addToRange`, `appliedRange`, `shownMonth` (stateful: Model, init, update): The custom range picker: a two-month range calendar and two time inputs in the selected zone's wall clock.
 - `apps/web/src/page/kit/danger-zone.ts` `dangerZone`, `dangerRow`: The one "Danger zone" section: a destructive-edged panel of rows, each a title, what it does, and its action.
 - `apps/web/src/page/kit/dashboard-page.ts` `pageBody`, `filterRail`, `pageContent`, `pageHeader`, `pageScrollArea`, `dashboardPage`: The dashboard page below the shell's top bar: its filter rail, content column, sticky header and scroll area.
 - `apps/web/src/page/kit/data-table.ts` `headSort`, `columnHead`, `dataTable`, `dataTableEmpty`, `skeletonRows`: A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
@@ -266,14 +266,14 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/infra-correlation/correlations.ts` `getActiveInfraCorrelations`: Declarative trace/log -> infrastructure correlation config.
 - `apps/web/src/page/kit/infra-correlation/update.ts` `chartIdOf`, `requestsOf` (stateful: Model, init, update): The infra correlation panel's update: chart reads per slot and the linked cursor.
 - `apps/web/src/page/kit/infra-correlation/view-charts.ts` `correlationCharts`: Each correlation group's charts, drawn as the detail charts.
-- `apps/web/src/page/kit/infra-correlation/view.ts` `view`: The infrastructure panel beside a trace or log: the hosts and workloads it ran on, as charts.
+- `apps/web/src/page/kit/infra-correlation/view.ts` `correlationHref`, `correlationHeader`, `noCorrelation`, `view`: The infrastructure panel beside a trace or log: the hosts and workloads it ran on, as charts.
 - `apps/web/src/page/kit/infra-correlation/window.ts` `anchoredWindow`: The window for a parseable anchor: 15 minutes either side, covering the span, snapped to a 15 s grid before the request is sent.
 - `apps/web/src/page/kit/install-recipe.ts` `fileStep`, `commandStep`, `maskSecret`, `maskedSecret`, `selectedRecipe`, `view` (stateful: Model, init, update): An install as data: per tool, the files to save and the commands that carry the key.
 - `apps/web/src/page/kit/integration-empty.ts` `integrationIconPlate`, `integrationEmptyFeatures`, `integrationEmptyMedia`, `integrationEmptyCard`, `integrationEmptyHint`, `integrationEmptyFooter`, `integrationEmpty`, `integrationConnectCta`: An integration page's empty state: the brand plate, what the page will show, and the way to connect.
 - `apps/web/src/page/kit/integration-status-keys.ts` `integrationStatusKey`: One cache key per integration status read: `/integrations` and the provider pages share each read.
 - `apps/web/src/page/kit/issue-actor.ts` `resolveActorIdentity`, `identityAvatar`, `actorAvatar`, `actorChip`: Actor avatars and chips.
 - `apps/web/src/page/kit/issue-severity.ts` `isIssueSeverity`, `severityDot`, `severityBadge`, `severityIcon`: The severity badge's maps and marks.
-- `apps/web/src/page/kit/issue-workflow.ts` `workflowRingIcon`: An error issue's workflow state: its label and the ring icon that fills as work progresses.
+- `apps/web/src/page/kit/issue-workflow.ts` `workflowRingMarks`, `workflowRingIcon`: An error issue's workflow state: its label and the ring icon that fills as work progresses.
 - `apps/web/src/page/kit/json-block.ts` `prettyJson`, `jsonBlock`: A value as indented JSON text, for `jsonBlock`.
 - `apps/web/src/page/kit/k8s-chart.ts` `k8sChart`: The Kubernetes metric chart and the detail-chart wrappers around it: one metric at a time, 280 tall, series legend, in a chart card.
 - `apps/web/src/page/kit/keyed-step.ts` `keyed`, `keyedSlot`, `applySteps`, `runSteps`, `seriesSteps`, `slotStep`, `chain`, `chainAll`: One request slot's step and the way steps compose: the Model threaded through, the Commands concatenated, the last OutMessage kept.
@@ -319,7 +319,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/query-builder/where.ts` `whereTextareaId`, `whereSpecOf`, `whereStep`: The where editors inside a `QueryPanel`: one `WhereFields` field per query, keyed by query id.
 - `apps/web/src/page/kit/query-panel-bar.ts` `queryPanelBar`: A query panel's header bar on the sunken wash: its collapse toggle, query badge, source and actions.
 - `apps/web/src/page/kit/recommendations.ts` `listRecommendations`, `listAttributeMappings`: Instrumentation recommendations, as the recommendation page and Settings > Ingestion both show them: the reads and the kind and status words.
-- `apps/web/src/page/kit/refresh-controls.ts` `refreshControls`: Reload joined to the auto-refresh cadence menu.
+- `apps/web/src/page/kit/refresh-controls.ts` `formatRefreshInterval`, `refreshControls`: Reload joined to the auto-refresh cadence menu.
 - `apps/web/src/page/kit/refusal.ts` `refusalFailure`: A request the API refused with its own words (a 400 validation or a 403), kept as a LoadFailure so its message shows; those errors are not public bodies, so `settleTo` would rea...
 - `apps/web/src/page/kit/refused-badge.ts` `refusedBadge`: The mark on an audit entry that did not go through: a crossed circle and what happened ("Denied", "Failed").
 - `apps/web/src/page/kit/relative-time.ts` `relativeTime`, `listRelativeTime`: A timestamp as relative text.
@@ -388,6 +388,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/view-tabs.ts` `viewTabStrip`, `pickTimeSearch`, `hostsViewTabs`, `kubernetesViewTabs`, `kubernetesBreadcrumbs`: The infra pages' view tabs (hosts, Kubernetes) on the kit's `linkTabStrip`, carrying the time window.
 - `apps/web/src/page/kit/where-autocomplete-view.ts` `suggestionListbox`, `whereKeyHandler`: The where editor's suggestion list and key handling, generic over the owner's Message.
 - `apps/web/src/page/kit/where-autocomplete.ts` `caretEvents`, `listboxEvents`, `placeCaret`, `initWhereCaret`, `isOpenOf`, `activeKeysAt`, `syncedCaret`, `applied`, `listboxStyle`: The where clause autocomplete and its suggestion list, shared by every where editor (see query-builder/where-clause-autocomplete.ts).
+- `apps/web/src/page/kit/where-field-command.ts` `lookupWhereValues`: The where fields' Commands and Mounts: the active key's values, and each textarea's caret.
 - `apps/web/src/page/kit/where-field-update.ts` `caretOf`, `autocompleteOf`, `isFieldOpen`, `updateWhereFields`: Where-clause autocomplete for any number of fields: the caret, the open list, the active key's values, and an applied suggestion handed back to the owner as the field's new text.
 - `apps/web/src/page/kit/where-field.ts` `initWhereFields`: Any number of where editors with suggestions, by field id: their carets, open lists and active keys' values.
 - `apps/web/src/page/kit/widget-shell.ts` `widgetShell`: A read-only widget shell (the overview and the golden-signal grid): title, hint, hoisted legend chips, headline value, content and footer.

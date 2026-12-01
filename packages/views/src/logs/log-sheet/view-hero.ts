@@ -16,6 +16,7 @@ import { copyStatusOf } from "./update"
 import { hstack } from "@maple/views/ui/stack"
 import { String as Str } from "effect"
 import { stripClass } from "../../ui/rule"
+import { COPYABLE_CLASS } from "../classes"
 
 type H = HtmlBuilder<Message>
 
@@ -45,7 +46,7 @@ export const copyable = (
 			label: "Copy value",
 			onClick: Message.ClickedCopy({ copyId, text: value }),
 			className: cn(
-				"-mx-0.5 cursor-pointer rounded-sm px-0.5 text-left",
+				COPYABLE_CLASS,
 				status === "idle" && "hover:bg-surface-sunken active:bg-surface-sunken",
 				status === "copied" && "bg-severity-info-a3",
 				status === "error" && "bg-severity-error-a3",

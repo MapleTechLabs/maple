@@ -25,7 +25,7 @@ export interface SparklineInputs {
 	readonly animatesEntrance?: boolean
 }
 
-const SPARKLINE_ATTRIBUTE = "data-sparkline"
+export const SPARKLINE_ATTRIBUTE = "data-sparkline"
 
 const SparkData = Schema.Struct({
 	values: Schema.Array(Schema.Number),
@@ -40,7 +40,7 @@ const encodeSparkData = Schema.encodeSync(SparkDataJson)
 const decodeSparkData = Schema.decodeUnknownOption(SparkDataJson)
 
 const SparklineMountMessage = Schema.Union([Message.CompletedMountChart, Message.ChangedChartFocus])
-type SparklineMountMessage = typeof SparklineMountMessage.Type
+export type SparklineMountMessage = typeof SparklineMountMessage.Type
 
 /** The hovered point's index, read from the chart Model the sparkline's hover writes. */
 export const hoveredIndex = (model: Model): Option.Option<number> =>
@@ -76,42 +76,56 @@ export const hoveredPointLabel = (
 /** Draws the element's `data-sparkline` and follows it (a MutationObserver picks up new data). */
 export const MountSparkline = Mount.defineStream("MountSparkline", {
 	messages: [Message.CompletedMountChart, Message.ChangedChartFocus],
-	execute: ({ element }) =>
-		Stream.callback<SparklineMountMessage>((queue) =>
-			Effect.acquireRelease(
-				Effect.promise(() => import("./spark-svg")).pipe(
-					Effect.map(({ createSparkSvg }) => {
-						const read = () => decodeSparkData(element.getAttribute(SPARKLINE_ATTRIBUTE))
-						if (!(element instanceof HTMLElement)) return () => undefined
-						return Option.match(read(), {
-							onNone: () => () => undefined,
-							onSome: (initial) => {
-								const spark = createSparkSvg(element, initial, (index) =>
-									Queue.offerUnsafe(
-										queue,
-										Message.ChangedChartFocus({
-											maybeKey: Option.map(Option.fromNullishOr(index), String),
-										}),
-									),
-								)
-								const observer = new MutationObserver(() => Option.map(read(), spark.update))
-								observer.observe(element, {
-									attributes: true,
-									attributeFilter: [SPARKLINE_ATTRIBUTE],
-								})
-								Queue.offerUnsafe(queue, Message.CompletedMountChart())
-								return () => {
-									observer.disconnect()
-									spark.destroy()
-								}
-							},
-						})
-					}),
-				),
-				(release) => Effect.sync(release),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
+	execute: ({ element }) => sparklineStream(element),
 })
+
+/** The sparkline Mount's body, for either framework's Mount. */
+export const sparklineStream = (element: Element): Stream.Stream<SparklineMountMessage> =>
+	Stream.callback<SparklineMountMessage>((queue) =>
+		Effect.acquireRelease(
+			Effect.promise(() => import("./spark-svg")).pipe(
+				Effect.map(({ createSparkSvg }) => {
+					const read = () => decodeSparkData(element.getAttribute(SPARKLINE_ATTRIBUTE))
+					if (!(element instanceof HTMLElement)) return () => undefined
+					return Option.match(read(), {
+						onNone: () => () => undefined,
+						onSome: (initial) => {
+							const spark = createSparkSvg(element, initial, (index) =>
+								Queue.offerUnsafe(
+									queue,
+									Message.ChangedChartFocus({
+										maybeKey: Option.map(Option.fromNullishOr(index), String),
+									}),
+								),
+							)
+							const observer = new MutationObserver(() => Option.map(read(), spark.update))
+							observer.observe(element, {
+								attributes: true,
+								attributeFilter: [SPARKLINE_ATTRIBUTE],
+							})
+							Queue.offerUnsafe(queue, Message.CompletedMountChart())
+							return () => {
+								observer.disconnect()
+								spark.destroy()
+							}
+						},
+					})
+				}),
+			),
+			(release) => Effect.sync(release),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	)
+
+/** What the Mount draws, as the `data-sparkline` attribute's text. */
+export const sparklineData = (inputs: SparklineInputs): string =>
+	encodeSparkData({
+		values: inputs.values,
+		color: inputs.color,
+		curve: inputs.curve ?? "linear",
+		fillStart: inputs.fillOpacity?.[0] ?? 0.3,
+		fillEnd: inputs.fillOpacity?.[1] ?? 0,
+		animatesEntrance: inputs.animatesEntrance ?? true,
+	})
 
 export const view = Submodel.defineView<Model, Message, SparklineInputs>((_model, inputs, h) =>
 	inputs.values.length === 0 && inputs.isFramedWhenEmpty !== true
@@ -121,17 +135,7 @@ export const view = Submodel.defineView<Model, Message, SparklineInputs>((_model
 					h.Class(cn("relative select-none", inputs.className)),
 					h.Attribute("role", "img"),
 					h.AriaLabel("Trend"),
-					h.Attribute(
-						SPARKLINE_ATTRIBUTE,
-						encodeSparkData({
-							values: inputs.values,
-							color: inputs.color,
-							curve: inputs.curve ?? "linear",
-							fillStart: inputs.fillOpacity?.[0] ?? 0.3,
-							fillEnd: inputs.fillOpacity?.[1] ?? 0,
-							animatesEntrance: inputs.animatesEntrance ?? true,
-						}),
-					),
+					h.Attribute(SPARKLINE_ATTRIBUTE, sparklineData(inputs)),
 					h.OnMount(MountSparkline()),
 				],
 				[],

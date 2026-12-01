@@ -13,7 +13,7 @@ import { Array as Arr } from "effect"
 // cadence does.
 
 /** `formatRefreshInterval`: `0` is off. */
-const formatRefreshInterval = (seconds: number): string =>
+export const formatRefreshInterval = (seconds: number): string =>
 	seconds === 0 ? "Off" : seconds < 60 ? `${seconds}s` : `${seconds / 60}m`
 
 export type RefreshControlsOptions<M> = Readonly<{

@@ -13,6 +13,8 @@ export type HeadingOptions = Readonly<{
 	level: 1 | 2 | 3 | 4
 	variant: HeadingVariant
 	id?: string | undefined
+	/** In the prose face, for a heading over a sentence of explanation. */
+	prose?: boolean | undefined
 	className?: string | undefined
 }>
 
@@ -31,7 +33,11 @@ const element = <M>(h: Html.H<M>, level: HeadingOptions["level"]) => {
 
 export const Heading = <M>(h: Html.H<M>, options: HeadingOptions) =>
 	element(h, options.level).attrs({
-		class: cn(HEADING_VARIANT[options.variant], options.className),
+		class: cn(
+			HEADING_VARIANT[options.variant],
+			options.prose === true && "font-prose",
+			options.className,
+		),
 		"data-slot": "heading",
 		id: options.id,
 	})

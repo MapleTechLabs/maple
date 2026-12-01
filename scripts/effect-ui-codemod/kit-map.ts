@@ -197,7 +197,9 @@ export const KIT = {
 		emptyDescription: entry("EmptyDescription", `${VIEWS}Empty`, "kidsClass"),
 		emptyContent: entry("EmptyContent", `${VIEWS}Empty`, "kidsClass"),
 		emptyMedia: entry("EmptyMedia", `${VIEWS}Empty`, "optsChain"),
+		emptyMessage: entry("EmptyMessage", `${VIEWS}EmptyMessage`, "optsChain"),
 	},
+	"ui/rule": { dividedList: entry("DividedList", `${VIEWS}Rule`, "optsChain") },
 	"ui/error-state": { errorState: entry("ErrorState", `${VIEWS}ErrorState`, "same") },
 	"ui/eyebrow": { eyebrow: entry("Eyebrow", `${VIEWS}Eyebrow`, "optsKidsArg") },
 	"ui/icon": { icon: entry("Icon", `${VIEWS}Icon`, "same") },
@@ -509,6 +511,31 @@ export const KIT = {
 		logMessageView: entry("LogMessageView", `${VIEWS}logs/LogMessage`, "same"),
 	},
 	"ui/logs/severity-badge": { severityBadge: entry("SeverityBadge", `${VIEWS}logs/SeverityBadge`, "same") },
+	"charts/heatmap-legend": {
+		heatmapLegend: entry("HeatmapLegend", `${VIEWS}charts/HeatmapLegend`, "same"),
+	},
+	"charts/linked-cursor": {
+		linkedCursorOverlay: entry("LinkedCursorOverlay", `${VIEWS}charts/LinkedCursor`, "same"),
+	},
+	"charts/fixed-metric-legend": {
+		fixedMetricLegend: entry("FixedMetricLegend", `${VIEWS}charts/FixedMetricLegend`, "same"),
+	},
+	"charts/exemplar-overlay": {
+		exemplarOverlay: entry("ExemplarOverlay", `${VIEWS}charts/ExemplarOverlay`, "same"),
+	},
+	"charts/paths-tooltip": {
+		pathsTooltip: entry("PathsTooltip", `${VIEWS}charts/PathsTooltip`, "same"),
+	},
+	// Trace views and profiles: `@maple/views/traces/<file>` and `@maple/views/profiles/<file>`.
+	"traces/depth-controls": {
+		depthControls: entry("DepthControls", `${VIEWS}traces/DepthControls`, "same"),
+	},
+	"traces/span-panel/error-section": {
+		errorSection: entry("SpanErrorSection", `${VIEWS}traces/SpanPanelParts`, "same"),
+	},
+	"profiles/profile-flamegraph-view": {
+		topFunctionsTable: entry("TopFunctionsTable", `${VIEWS}profiles/ProfileFlamegraph`, "same"),
+	},
 	"page/kit/dashboard-page": {
 		dashboardPage: entry("DashboardPage", `${WEB}DashboardPage`, "optsKidsArg"),
 	},
@@ -644,11 +671,11 @@ export const COMPONENT_PORTS = {
 	controlAttributes:
 		"field controlAttributes has no port: the Field state lives in the page's Model; draw `FieldInput(h, { ids, state })` and chain the control's handlers",
 	copyableValue:
-		"copyableValue is `CopyableValue(h, model, { id, value, label, className }).children(...)` from @maple/views/kit/attributes/AttributeRow, inside the `AttributesPanel` component",
+		"copyableValue is `CopyableValue(h, model, { id, value, label, className }).children(...)` from @maple/views/kit/attributes/AttributeRow, inside the `AttributesPanel` component; the span panel's (traces/span-panel/copy) is `CopyableValue(h, state, events, options, children)` from @maple/views/kit/traces/SpanPanelParts",
 	attributeRow:
 		"attributeRow is `AttributeRow(h, context, key, value, displayKey)` from @maple/views/kit/attributes/AttributeRow, inside the `AttributesPanel` component; mount that component instead",
 	attributesSection:
-		"attributesSection is drawn by the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit })` from @maple/views/kit/attributes/AttributesPanel",
+		"attributesSection is drawn by the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit })` from @maple/views/kit/attributes/AttributesPanel; the span panel's (traces/span-panel/attributes) is `AttributesSection(h, state, events, scope, attributes, title, options)` from @maple/views/kit/traces/SpanPanelParts",
 	"ui/attributes/attributes-view.view":
 		"AttributesView.view is the `AttributesPanel` component now: `AttributesPanel(h, { key, props: { id, logAttributes, resourceAttributes, canFilter }, onEmit: { ChoseAttributeFilter } })` from @maple/views/kit/attributes/AttributesPanel; its model leaves the page",
 	logRow: "logRow is `LogRow(h, events, row, index, start, state)` from @maple/views/kit/logs/LogRow, drawn by the `LogsStream` component: its `RowState` takes `panelId` (not `panel`) and its `RowEvents` take `choseAttributeFilter` (not `gotPanelMessage`); mount `LogsStream` instead",
@@ -660,18 +687,89 @@ export const COMPONENT_PORTS = {
 		"LogsStreamView.view is the `LogsStream` component now: `LogsStream(h, { key, props: { id, rows, wrap, density, pinnedColumns, timeZone, isWaiting, footerText, canFilter, rowsKey, latestKey }, onEmit: { OpenedLog, ChangedInspecting, ChoseAttributeFilter } })` from @maple/views/kit/logs/LogsStream; `replaceRows` is a new `rowsKey`, `jumpToLatest` a new `latestKey`",
 	logsStreamToolbar:
 		"logsStreamToolbar is `LogsStreamToolbar(h, { isColumnsOpen, onRequestOpenColumns, onRequestCloseColumns, ... })` from @maple/views/kit/logs/LogsStreamToolbar: the page keeps the Columns picker's `open`; the tooltip and popover models leave the page",
+	// Charts: the page keeps the chart `Model` and folds the chart `Message`s with `update` (@maple/views/kit/charts/Chart)
+	plotFrame:
+		"plotFrame is `PlotFrame(h, { chartId, spec, ariaLabel, onMessage, tooltipBody, ... })` from @maple/views/kit/charts/PlotFrame now: `onMessage` maps the chart `Message`s, `tooltipBody` is an `Option` of the body (no portal argument)",
+	bucketTooltipBody:
+		"bucketTooltipBody is `BucketTooltipBody(h, tooltip)` from @maple/views/kit/charts/BucketTooltip now: no portal argument, the frame copies the body into the tooltip shell",
+	countTooltipBody:
+		"countTooltipBody is `CountTooltipBody(h, heading, count, color)` from @maple/views/kit/charts/HistogramChart now: no portal argument",
+	legendRow:
+		"legendRow is `LegendRow(h, state, onMessage, className?)` from @maple/views/kit/charts/PlotLegend now: `onMessage` maps the chart `Message`s",
+	legendColumn:
+		"legendColumn is `LegendColumn(h, state, onMessage, className?)` from @maple/views/kit/charts/PlotLegend now",
+	statsLegend:
+		"statsLegend is `StatsLegend(h, state, onMessage)` from @maple/views/kit/charts/PlotLegend now",
+	timeseriesLegend:
+		"timeseriesLegend is `TimeseriesLegend(h, model, inputs, onMessage)` from @maple/views/kit/charts/TimeseriesLegend now; it returns `null` where the Foldkit one returned `h.empty`",
+	titledHeader:
+		"titledHeader is `TitledHeader(h, title, (info) => legend)` from @maple/views/kit/charts/InfraMetricChart now",
+	metricView:
+		"InfraMetricChart.metricView is `MetricChart(h, { model, onMessage, rows, unit, ... })` from @maple/views/kit/charts/InfraMetricChart: the page keeps the chart `Model`, `header` is `(info) => content`",
+	"charts/histogram-chart.view":
+		"HistogramChart.view is `HistogramChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/HistogramChart: the page keeps the chart `Model` and folds its `Message`s with `update` (@maple/views/kit/charts/Chart)",
+	"charts/hbar-chart.view":
+		"HbarChart.view is `HbarChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/HbarChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/pie-chart.view":
+		"PieChart.view is `PieChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/PieChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/heatmap-chart.view":
+		"HeatmapChart.view is `HeatmapChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/HeatmapChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/infra-metric-chart.view":
+		"InfraMetricChart.view is `InfraMetricChart(h, { model, onMessage, spec, header?, overlay?, ... })` from @maple/views/kit/charts/InfraMetricChart: the page keeps the chart `Model`",
+	"charts/plot-box-chart.view":
+		"PlotBoxChart.view is `PlotBoxChart(h, { model, onMessage, chartId, spec, ariaLabel, height })` from @maple/views/kit/charts/PlotBoxChart: the page keeps the chart `Model`",
+	"charts/sparkline.view":
+		"Sparkline.view is `Sparkline(h, { ...inputs, onMessage })` from @maple/views/kit/charts/Sparkline: the hover reaches the page's chart `Model` through `onMessage`",
+	"charts/area-chart.view":
+		"AreaChart.view is `AreaChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/AreaChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/bar-chart.view":
+		"BarChart.view is `BarChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/BarChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/fixed-metric-chart.view":
+		"FixedMetricChart.view is `FixedMetricChart(h, { model, onMessage, chartId, ariaLabel, spec, legend?, overlay?, ... })` from @maple/views/kit/charts/FixedMetricChart: the page keeps the chart `Model`; `legend` and `overlay` are Effect UI content",
+	"charts/funnel-chart.view":
+		"FunnelChart.view is `FunnelChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/FunnelChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/funnel-dropoff-chart.view":
+		"FunnelDropoffChart.view is `FunnelDropoffChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/FunnelDropoffChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/paths-chart.view":
+		"PathsChart.view is `PathsChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/PathsChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	// Trace views and profiles
+	"traces/waterfall.view":
+		"the Waterfall tab is the `Waterfall` component now: `Waterfall(h, { props: { rootSpans, totalDurationMs, traceStartTime, selectedSpanId }, onEmit: { SelectedSpan } })` from @maple/views/kit/traces/Waterfall; `setSelectedSpanId` is the `selectedSpanId` prop",
+	"traces/timeline.view":
+		"the Timeline tab is the `Timeline` component now: `Timeline(h, { props: { trace, traceStartTime, selectedSpanId, colorBy, spanEvents, idPrefix }, onEmit: { SelectedSpan, ChangedColorBy } })` from @maple/views/kit/traces/Timeline; `setSelectedSpanId`, `setColorBy` and `setSpanEvents` are props",
+	"traces/span-panel.view":
+		"the span panel is the `SpanPanel` component now: `SpanPanel(h, { key: span.spanId, props: { span, traceStartTime, totalDurationMs, timeZone, canFilterAttributes, hasInfrastructureTab, refreshKey }, onEmit: { RequestedClose, RequestedSpan, RequestedLog, RequestedAttributeFilter }, slots: { infrastructure } })` from @maple/views/kit/traces/SpanPanel; provide `SpanQueriesLayer` over the app's `TraceSource`; `refresh` is a new `refreshKey`",
+	"profiles/profile-flamegraph-view.view":
+		"the profile flame graph is the `ProfileFlamegraph` component now: `ProfileFlamegraph(h, { key, props: { id, input, unit, scope, maxRows, isCompact, profileKey }, onEmit: { RequestedScope } })` from @maple/views/kit/profiles/ProfileFlamegraph; the caller keeps `scope`, and `reset` is a new `profileKey`",
+	spanRow:
+		"spanRow is `WaterfallRow(h, row, ctx, { clickedToggle, clickedRow })` from @maple/views/kit/traces/WaterfallRow, drawn by the `Waterfall` component",
+	timelineRow:
+		"timelineRow is `TimelineRow(h, bar, state, { clickedRow, doubleClickedRow, enteredRow, leftRow, clickedToggle })` from @maple/views/kit/traces/TimelineRow, drawn by the `Timeline` component",
+	spanEventsSection:
+		"spanEventsSection is `SpanEventsSection(h, state, events, spanEvents)` from @maple/views/kit/traces/SpanPanelParts",
+	selectableValue:
+		"selectableValue is `SelectableValue(h, state, events, options, children)` from @maple/views/kit/traces/SpanPanelParts",
 } as const satisfies Readonly<Record<string, string>>
 
 /**
  * The kit module key of an import source: `@maple/views/ui/button` is `ui/button` (a family's
- * `@maple/views/ui/logs/log-row` is `ui/logs/log-row`), and any path
- * ending in `page/kit/<file>` or a relative `kit/<file>` from a page is `page/kit/<file>`.
+ * `@maple/views/ui/logs/log-row` is `ui/logs/log-row`; `@maple/views/traces/depth-controls` is
+ * `traces/depth-controls`), and any path
+ * ending in `page/kit/<file>` or a relative `kit/<file>` from a page is `page/kit/<file>`, and a chart
+ * module (`@maple/views/charts/pie-chart`, `../charts/pie-chart`) is `charts/pie-chart`.
  */
 export const kitModuleOf = (source: string): string | undefined => {
 	const views = /^@maple\/views\/ui\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
 	if (views !== null) return `ui/${views[1]}`
+	const shared = /^@maple\/views\/(traces|profiles)\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
+	if (shared !== null) return `${shared[1]}/${shared[2]}`
 	const relativeUi = /(?:^|\/)ui\/([\w-]+(?:\/[\w-]+)?)$/.exec(source)
 	if (relativeUi !== null && source.startsWith(".")) return `ui/${relativeUi[1]}`
+	const charts = /^@maple\/views\/charts\/([\w-]+)$/.exec(source)
+	if (charts !== null) return `charts/${charts[1]}`
+	const relativeCharts = /(?:^|\/)charts\/([\w-]+)$/.exec(source)
+	if (relativeCharts !== null && source.startsWith(".") && !source.includes("/kit/"))
+		return `charts/${relativeCharts[1]}`
 	const page = /(?:^|\/)(?:page\/)?kit\/([\w-]+)$/.exec(source)
 	if (page !== null && (source.startsWith(".") || source.startsWith("@/page/")))
 		return `page/kit/${page[1]}`

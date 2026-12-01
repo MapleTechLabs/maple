@@ -9,9 +9,9 @@ import { AppRoute, hrefOf } from "../../../route"
 // shows in place of its AI, and the link that takes a start button's place. The server refuses the
 // same orgs (`aiCardGateOf`), so these only say so before anyone clicks.
 
-const BILLING_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" } }))
+export const BILLING_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" } }))
 
-const COPY = {
+export const AI_CARD_COPY = {
 	trial: {
 		title: "Add a card to turn on Maple AI",
 		body: "Investigations, chat, code review and security audits start once a card is on file. Nothing is charged until your free trial ends.",
@@ -42,9 +42,9 @@ export const aiCardNotice = <M>(
 		},
 		[
 			icon(h, "CreditCardIcon"),
-			alertTitle(h, [COPY[gate].title], "text-foreground"),
-			alertDescription(h, [COPY[gate].body]),
-			alertAction(h, [linkButton(h, { size: "sm", href: BILLING_HREF }, [COPY[gate].action])]),
+			alertTitle(h, [AI_CARD_COPY[gate].title], "text-foreground"),
+			alertDescription(h, [AI_CARD_COPY[gate].body]),
+			alertAction(h, [linkButton(h, { size: "sm", href: BILLING_HREF }, [AI_CARD_COPY[gate].action])]),
 		],
 	)
 
@@ -60,7 +60,7 @@ export const aiCardAction = <M>(
 			size: options.size ?? "sm",
 			variant: "outline",
 			href: BILLING_HREF,
-			attributes: [h.Title(COPY[gate].body)],
+			attributes: [h.Title(AI_CARD_COPY[gate].body)],
 		},
-		[icon(h, "CreditCardIcon"), COPY[gate].short],
+		[icon(h, "CreditCardIcon"), AI_CARD_COPY[gate].short],
 	)

@@ -1,0 +1,17 @@
+import { heatmapLegend } from "@maple/views/charts/heatmap-legend"
+import { linkedCursorOverlay } from "@maple/views/charts/linked-cursor"
+import { plotFrame } from "@maple/views/charts/plot-frame"
+import { legendRow } from "../charts/plot-legend"
+import * as PieChart from "@maple/views/charts/pie-chart"
+import * as AreaChart from "@maple/views/charts/area-chart"
+import { exemplarOverlay } from "../charts/exemplar-overlay"
+import { fixedMetricLegend } from "@maple/views/charts/fixed-metric-legend"
+
+const a = heatmapLegend(h, legend)
+const b = linkedCursorOverlay(h, "latency")
+const c = plotFrame(h, { chartId, spec, ariaLabel, tooltipBody })
+const d = legendRow(h, state, "justify-center")
+const e = h.submodel({ slotId: "pie", view: PieChart.view, model: model.pie, toParentMessage })
+const f = h.submodel({ slotId: "area", view: AreaChart.view, model: model.area, toParentMessage })
+const g = fixedMetricLegend(h, series)
+const i = exemplarOverlay(h, { plot, dots, onSelect })

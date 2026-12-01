@@ -169,13 +169,15 @@ export const frameworkPicker = <M>(
 
 export type InstructionsDocs = Readonly<{ label: string; page: DocsPage }>
 
-const AGENT_MARKS = [
+/** The agent marks "Build with your agent" shows. */
+export const AGENT_MARKS = [
 	{ name: "ClaudeIcon", className: "text-brand-claude" },
 	{ name: "OpenAiIcon", className: "text-foreground" },
 	{ name: "CursorIcon", className: "text-foreground" },
 ] as const satisfies ReadonlyArray<Readonly<{ name: IconName; className: string }>>
 
-const AGENT_LABELS = {
+/** The agent prompt button's label per copy status. */
+export const AGENT_LABELS = {
 	idle: "Build with your agent",
 	copied: "Prompt copied",
 	error: "Could not copy",

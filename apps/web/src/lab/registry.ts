@@ -406,10 +406,34 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/anomaly",
+		title: "Anomaly",
+		description:
+			"The anomaly page (Effect UI) inside the real shell, one state at a time (`?item=`): open, linked, an error spike, resolved, stale, both dialogs, loading, failed and not found, over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/recommendation",
 		title: "Recommendation",
 		description:
 			"The recommendation page, the first Effect UI page, inside the real shell, one state at a time (`?item=`) over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/sign-in",
+		title: "Sign-in",
+		description:
+			"The self-hosted sign-in form (Effect UI) over a fake login that never answers, accepts, rejects or cannot reach the server (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/log",
+		title: "Log",
+		description:
+			"One log's page (Effect UI) inside the real shell: loaded, loading, failed, aged out and an unreadable link (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -544,7 +568,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/users",
 		title: "Users",
 		description:
-			"The `/users` directory and one user's page over a fixture week: an id-only user, a backend-only service account, a very long email, no requests, and the six detail tabs (?view=list|detail|empty|loading&tab=activity|sessions|errors|traces|logs|events).",
+			"The `/users` directory (Effect UI) over a fixture week: an id-only user, a backend-only service account, a very long email, no requests; one state at a time (`?item=list|groups|one-group|filtered|filtered-empty|empty|no-telemetry|loading|failed`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/user",
+		title: "User",
+		description:
+			"One user's page (Effect UI) over the fixture week: each tab, a namespace pick, the solo founder, an unindexed warehouse, not found, loading and failed (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -632,6 +664,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Service profiles",
 		description:
 			"The service page's Profiles tab over one hour of checkout-api: the flame chart and the top functions from 31 hand-written stacks; ?state=empty is a service that sent no profiles, ?state=failed a failed read.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/metrics",
+		title: "Metrics",
+		description:
+			"The `/metrics` explorer (Effect UI) over a fixture catalog: every metric type, a metric on two services, one with no service; `&data=worst` is forty long names on long service names; one state at a time (`?item=grid|grid-paged|table|filtered|empty|never-received|loading|failed`).",
 		kind: "lab",
 		session: "none",
 	},

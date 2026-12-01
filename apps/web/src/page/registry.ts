@@ -24,7 +24,7 @@ import * as AgentSessionEvaluator from "./agent-sessions/evaluator"
 import * as McpServers from "./mcp/hub"
 import * as AlertEditor from "./alerts/editor"
 import * as AlertsHub from "./alerts/hub"
-import * as AnomalyDetail from "./anomalies/detail"
+import * as AnomalyDetail from "../native/pages/anomalies"
 import * as AlertIncident from "./alerts/incident"
 import * as AlertRule from "./alerts/rule"
 import * as AlertsUptimeMonitor from "./alerts/uptime-monitor"
@@ -89,7 +89,7 @@ import * as Integrations from "./integrations"
 import * as InvestigationDetail from "./investigations/detail"
 import * as InvestigationsList from "./investigations/list"
 import * as LogsList from "./logs/list"
-import * as LogPage from "./logs/log"
+import * as LogPage from "../native/pages/logs/log"
 import * as MetricsBrowse from "./metrics/browse"
 import * as Analytics from "./analytics"
 import * as ProductAnalytics from "./product-analytics"
@@ -103,8 +103,7 @@ import * as ServiceDetail from "./services/detail"
 import * as ServiceMap from "./service-map"
 import * as ReplayDetail from "./replays/detail"
 import * as ReplaysList from "./replays/list"
-import * as UsersList from "./users/list"
-import * as UserDetail from "./users/detail"
+import * as Users from "../native/pages/users"
 import * as ServicesList from "./services/list"
 import * as Settings from "./settings"
 import * as Account from "./settings/account"
@@ -221,8 +220,8 @@ export const pages = [
 	Account.page,
 	ReplaysList.page,
 	ReplayDetail.page,
-	UsersList.page,
-	UserDetail.page,
+	Users.listPage,
+	Users.detailPage,
 	Share.page,
 	Analytics.page,
 	ProductAnalytics.page,

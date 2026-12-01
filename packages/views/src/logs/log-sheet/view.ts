@@ -19,6 +19,7 @@ import { contextPanel, errorBanner, showsErrorBanner, traceTimeline } from "./vi
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
+import { LOG_PAGE_GRID_CLASS, SHEET_TAB_PANEL_CLASS } from "../classes"
 
 // The log detail sheet: hero, meta strip and the tabbed panels in a right-hand sheet.
 
@@ -114,7 +115,7 @@ const tabs = (h: H, model: Model, log: LogRecord, inputs: ViewInputs): Html =>
 			labels: Arr.map(model.tabs.values, (value) => TAB_LABELS.get(value) ?? value),
 			className: vstackClass({ grow: true, className: "min-h-0" }),
 			listClassName: "shrink-0 px-4",
-			panelClassName: "flex-1 min-h-0 mt-0",
+			panelClassName: SHEET_TAB_PANEL_CLASS,
 			tabContent: (value, label) => [
 				icon(h, TAB_ICONS.get(value) ?? "CircleInfoIcon", { size: 14 }),
 				` ${label}`,
@@ -206,7 +207,7 @@ export const pageView = Submodel.defineView<Model, Message, MetaInputs>((model, 
 				]),
 			]),
 			h.div(
-				[h.Class("grid gap-3 lg:grid-cols-[1fr_minmax(360px,440px)]")],
+				[h.Class(LOG_PAGE_GRID_CLASS)],
 				[
 					panel(h, {}, [
 						panelHeader(h, { title: "Attributes" }),

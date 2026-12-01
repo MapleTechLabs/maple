@@ -8,6 +8,7 @@ import * as Popover from "../../ui/popover"
 import { Message } from "./message"
 import { typography } from "../../ui/typography"
 import { Array as Arr } from "effect"
+import { SEARCH_HELP_NOTE_CLASS } from "../classes"
 
 type Mode = "text" | "trace" | "header"
 
@@ -69,7 +70,7 @@ const lookupRow = (h: HtmlBuilder<Message>, lookup: (typeof LOOKUPS)[number]): H
 const content = (h: HtmlBuilder<Message>): ReadonlyArray<Html> => [
 	typography(h, { size: "xs", tone: "foreground", weight: "medium", as: "p" }, ["What you can search"]),
 	h.p(
-		[h.Class("mt-1 text-2xs text-muted-foreground leading-relaxed")],
+		[h.Class(SEARCH_HELP_NOTE_CLASS)],
 		["One box. It reads the shape of what you type and picks the lookup."],
 	),
 	h.dl(

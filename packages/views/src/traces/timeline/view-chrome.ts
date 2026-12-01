@@ -1,16 +1,15 @@
-import { colorByFromId, colorByLabel, DEFAULT_COLOR_BY } from "../color-by"
 import { viewportBounds } from "../clamp-viewport"
 import { MINIMAP_HEIGHT, TIME_AXIS_HEIGHT } from "../trace-timeline-types"
-import { countLabel, formatDurationAtStep } from "@maple/ui/lib/format"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { formatDurationAtStep } from "@maple/ui/lib/format"
+import { Option, Array as Arr, String as Str } from "effect"
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html"
 import { bareInput } from "@maple/views/ui/bare-input"
 import { button } from "@maple/views/ui/button"
 import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import * as SelectView from "@maple/views/ui/select-view"
-import type { SpanNodeData } from "@maple/views/traces/trace-data"
 import { depthControls } from "../depth-controls"
+import { colorByEntries, colorByOf, colorBySelectLabel, tickLeft } from "./derive"
 import { collectMinimapSpans } from "./layout"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -71,98 +70,7 @@ export const searchBar = (h: H, model: Model, matchCount: number, totalCount: nu
 		],
 	)
 
-type AttributeKey = Readonly<{ kind: "spanAttribute" | "resourceAttribute"; key: string; count: number }>
-
-const MAX_KEYS_PER_SOURCE = 20
-
-const countKeys = (
-	spans: ReadonlyArray<SpanNodeData>,
-	read: (span: SpanNodeData) => Readonly<Record<string, string>>,
-) => {
-	const counts = new Map<string, number>()
-	// The trace query projects fixed keys as "" when a span lacks them; only real values count.
-	const visit = (span: SpanNodeData): void => {
-		Arr.forEach(Rec.toEntries(read(span)), ([key, value]) => {
-			if (value !== "") counts.set(key, (counts.get(key) ?? 0) + 1)
-		})
-		Arr.forEach(span.children, visit)
-	}
-	Arr.forEach(spans, visit)
-	return [...counts.entries()]
-		.sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : Str.localeCompare(b[0])(a[0])))
-		.slice(0, MAX_KEYS_PER_SOURCE)
-}
-
-/** The trace's commonest span and resource attribute keys, 20 of each. */
-export const attributeKeys = (rootSpans: ReadonlyArray<SpanNodeData>): ReadonlyArray<AttributeKey> => [
-	...Arr.map(
-		countKeys(rootSpans, (span) => span.spanAttributes),
-		([key, count]) => ({
-			kind: "spanAttribute" as const,
-			key,
-			count,
-		}),
-	),
-	...Arr.map(
-		countKeys(rootSpans, (span) => span.resourceAttributes),
-		([key, count]) => ({
-			kind: "resourceAttribute" as const,
-			key,
-			count,
-		}),
-	),
-]
-
-const PRESETS = ["preset:service", "preset:spanKind", "preset:statusCode"] as const
-
-/** The color-by groups: presets, then the trace's span and resource attribute keys. */
-const colorByEntriesCache = new WeakMap<ReadonlyArray<SpanNodeData>, ReadonlyArray<SelectView.SelectEntry>>()
-
-/** The picker's entries, built once per trace: walking every span's attributes on each render is costly. */
-const colorByEntries = (rootSpans: ReadonlyArray<SpanNodeData>): ReadonlyArray<SelectView.SelectEntry> => {
-	const cached = colorByEntriesCache.get(rootSpans)
-	if (cached !== undefined) return cached
-	const entries = buildColorByEntries(rootSpans)
-	colorByEntriesCache.set(rootSpans, entries)
-	return entries
-}
-
-const buildColorByEntries = (
-	rootSpans: ReadonlyArray<SpanNodeData>,
-): ReadonlyArray<SelectView.SelectEntry> => {
-	const keys = attributeKeys(rootSpans)
-	const group = (label: string, kind: AttributeKey["kind"]): ReadonlyArray<SelectView.SelectEntry> => {
-		const items = Arr.filter(keys, (key) => key.kind === kind)
-		return items.length === 0
-			? []
-			: [
-					{ _tag: "Separator" },
-					{
-						_tag: "Group",
-						label,
-						isSelectLabel: true,
-						items: Arr.map(items, (key) => ({
-							value: `${kind === "spanAttribute" ? "span" : "resource"}:${key.key}`,
-							label: key.key,
-							title: countLabel(key.count, "span"),
-						})),
-					},
-				]
-	}
-	return [
-		{
-			_tag: "Group",
-			label: "Presets",
-			isSelectLabel: true,
-			items: Arr.map(PRESETS, (id) => ({
-				value: id,
-				label: colorByLabel(colorByFromId(id) ?? DEFAULT_COLOR_BY),
-			})),
-		},
-		...group("Span attributes", "spanAttribute"),
-		...group("Resource attributes", "resourceAttribute"),
-	]
-}
+export { attributeKeys, tickLeft } from "./derive"
 
 /** A small Select whose trigger reads "Color: Service". */
 const colorByPicker = (h: H, model: Model): Html =>
@@ -176,7 +84,7 @@ const colorByPicker = (h: H, model: Model): Html =>
 			labelledBy: SelectView.selectLabelId(model.colorBySelect.id),
 			className: "h-5 min-w-0 text-3xs gap-1 px-2 py-0 rounded-md",
 			leading: [typography(h, { tone: "muted" }, ["Color:"])],
-			renderValue: (value) => [colorByLabel(colorByFromId(value) ?? DEFAULT_COLOR_BY)],
+			renderValue: (value) => [colorBySelectLabel(value)],
 			renderItem: (option) =>
 				Str.startsWith("span:")(option.value)
 					? [typography(h, { mono: true }, [option.label])]
@@ -293,7 +201,7 @@ const silhouette = (
 		rootSpans,
 		domainStartMs,
 		domainDuration,
-		colorByFromId(colorBy) ?? DEFAULT_COLOR_BY,
+		colorByOf(colorBy),
 	)
 	const pitch = Math.max(1, Math.min(4, Math.floor((MINIMAP_HEIGHT - 4) / (maxDepth + 1))))
 	const rowH = Math.max(1, pitch - 1)
@@ -396,13 +304,6 @@ export const minimap = (h: H, model: Model): Html => {
 			),
 		],
 	)
-}
-
-/** One tick of the ruler or the grid behind the rows, at its viewport percentage. */
-export const tickLeft = (offset: number, model: Model): string => {
-	const visible = model.viewport.endMs - model.viewport.startMs
-	const vp0 = model.viewport.startMs - model.traceStartMs
-	return `${((offset - vp0) / visible) * 100}%`
 }
 
 export const timeAxis = (h: H, model: Model, ticks: ReadonlyArray<number>, intervalMs: number): Html =>

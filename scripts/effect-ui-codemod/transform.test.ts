@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { parse } from "./ast"
+import { kitModuleOf } from "./kit-map"
 import { HEADER, transform } from "./transform"
 
 const fixtures = join(import.meta.dirname, "fixtures")
@@ -18,9 +19,11 @@ const RULE_TODOS = new Map<string, number>([
 	["events", 4],
 	["imports", 0],
 	["kit", 2],
+	["kit-charts", 4],
 	["kit-families", 6],
 	["kit-lists", 2],
 	["kit-overlays", 3],
+	["kit-traces", 1],
 	["option-import", 0],
 	["spreads", 2],
 ])
@@ -35,6 +38,15 @@ describe("rule fixtures", () => {
 			expect(parse(`${name}.out.ts`, result.code).errors).toEqual([])
 		})
 	}
+})
+
+describe("chart modules", () => {
+	it("a chart module is a kit module by package path or relative path, its kit port is not", () => {
+		expect(kitModuleOf("@maple/views/charts/pie-chart")).toBe("charts/pie-chart")
+		expect(kitModuleOf("../../charts/plot-legend")).toBe("charts/plot-legend")
+		expect(kitModuleOf("@maple/views/kit/charts/PieChart")).toBeUndefined()
+		expect(kitModuleOf("../kit/charts/PieChart")).toBeUndefined()
+	})
 })
 
 describe("single rules", () => {
