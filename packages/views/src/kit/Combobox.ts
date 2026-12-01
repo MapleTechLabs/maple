@@ -488,6 +488,19 @@ export const Combobox = ComboboxDef.make({
 					.on("pointermove", ComboboxMessage.HighlightedItem({ index }))
 					.on("click", ComboboxMessage.ClickedItem({ value })),
 			),
+			/**
+			 * A row another view draws (a command palette's): the highlight follows the pointer and a
+			 * click picks `value`, unless `isPickedOnClick` is false (the caller handles the click).
+			 */
+			option: p.part(
+				["div", "a"],
+				(b, value: string, index: number, isPickedOnClick: boolean = true) => {
+					const hovered = b.on("pointermove", ComboboxMessage.HighlightedItem({ index }))
+					return isPickedOnClick
+						? hovered.on("click", ComboboxMessage.ClickedItem({ value }))
+						: hovered
+				},
+			),
 			/** A chip's remove button. */
 			removeChip: p.part("button", (b, value: string) =>
 				b.on("click", ComboboxMessage.RemovedChip({ value })),
@@ -510,6 +523,7 @@ export interface ComboboxViewParts extends ComboboxPartsState {
 	readonly frame: View.Part<"span", []>
 	readonly list: View.Part<"div", [options: Readonly<{ slot: string; hasOwnSearch: boolean }>]>
 	readonly item: View.Part<"div", [value: string, index: number, slot: "combobox" | "autocomplete"]>
+	readonly option: View.Part<"div" | "a", [value: string, index: number, isPickedOnClick?: boolean]>
 	readonly removeChip: View.Part<"button", [value: string]>
 	readonly clearSelection: View.Part<"button", []>
 	readonly clearInput: View.Part<"button", []>

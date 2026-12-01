@@ -5,24 +5,30 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Stream, String as Str } from "effect"
 import * as A from "../ui/autocomplete.styles"
-import { itemId } from "../ui/combobox"
+import { filterItems, itemId, listId } from "../ui/combobox"
 import { trackCommandMotion } from "../ui/command-motion"
 import {
 	commandEmptyStyles,
 	commandFooterStyles,
 	commandHintGroupStyles,
 	commandHintStyles,
+	commandInputStyles,
+	commandInputWrapperStyles,
 	commandItemStyles,
 	commandListStyles,
 	commandShortcutStyles,
 } from "../ui/command.styles"
 import { kbdGroupStyles } from "../ui/kbd.styles"
 import { applyScrollOverflow, trackScrollbar } from "../ui/scroll-area"
+import { AutocompleteField } from "./Autocomplete"
+import type { ComboboxViewParts } from "./Combobox"
+import { ComboboxHiddenInput } from "./ComboboxView"
 import { Kbd } from "./Display"
 import type { Content } from "./MenuView"
+import { ScrollArea } from "./ScrollArea"
 
-// `@maple/ui/command`'s parts (Effect UI), drawn as `../ui/command` draws them: the palette's rows,
-// groups, footer hints and bare listbox parts. The motion (`../ui/command-motion`) is plain DOM and
+// `@maple/ui/command`'s parts (Effect UI), drawn as `../ui/command` draws them: the palette's input,
+// list, rows, groups, footer hints, hidden input and bare listbox parts. The motion (`../ui/command-motion`) is plain DOM and
 // runs as is from `MeasureCommandList`.
 
 /** A row of the palette: what `CommandList` numbers and the input filters. */
@@ -89,6 +95,159 @@ export const CommandLinkItem = <M>(
 		.key(commandValueOf(options.item))
 		.attrs({ ...itemAttributes(options), href: options.href })
 		.children(itemChildren(h, options.item))
+
+/** A palette row; with `href` it is an `<a>` to it. */
+export type CommandEntry<M> = CommandItemData<M> & Readonly<{ href?: string | undefined }>
+
+/** No `label`: the items sit straight in the list (`CommandItem`s outside any `CommandGroup`). */
+export type CommandGroupData<M> = Readonly<{
+	label?: string | undefined
+	/** Before the label text, e.g. the group's icon. */
+	labelLeading?: Content<M> | undefined
+	labelClassName?: string | undefined
+	items: ReadonlyArray<CommandEntry<M>>
+}>
+
+/** The groups' values in list order: the palette Combobox's `items`, which the input filters. */
+export const commandValues = <M>(groups: ReadonlyArray<CommandGroupData<M>>): ReadonlyArray<string> =>
+	Arr.flatMap(groups, (group) => Arr.map(group.items, commandValueOf))
+
+export type CommandInputOptions = Readonly<{
+	placeholder: string
+	/** The input's accessible name ("Search commands and pages"); the placeholder without it. */
+	ariaLabel?: string | undefined
+	hasDismissButton?: boolean | undefined
+}>
+
+/**
+ * `CommandInput`: the large borderless autocomplete input, focused when the dialog opens. `palette`
+ * is an "autocomplete" `Combobox` over `commandValues(groups)`, opened inline (`initialOpen`).
+ */
+export const CommandInput = <M>(h: Html.H<M>, palette: ComboboxViewParts, options: CommandInputOptions) =>
+	h.div.class(commandInputWrapperStyles).children(
+		AutocompleteField(h, palette, {
+			ariaLabel: options.ariaLabel ?? Str.replace(/…$/, "")(options.placeholder),
+			placeholder: options.placeholder,
+			size: "lg",
+			className: commandInputStyles,
+			isInline: true,
+			isListEmpty: true,
+			hasDismissButton: options.hasDismissButton,
+		}),
+	)
+
+export type CommandListOptions<M> = Readonly<{
+	/** `filter={null}`: the groups are already what the query matched. */
+	isUnfiltered?: boolean | undefined
+	/** Replaces the pick an item click reports (a link item navigates on its own). */
+	onClickItem?: ((value: string) => M) | undefined
+	/** Classes on every item. */
+	itemClassName?: string | undefined
+	/** Classes on the list. */
+	listClassName?: string | undefined
+	/** Shown in the list when no group has items. */
+	empty?: Content<M> | undefined
+	/** The scrollbar, sized and shown by `MeasureCommandList` on the returned viewport. */
+	hasMeasuredScrollbar?: boolean | undefined
+}>
+
+/**
+ * `CommandList` in its ScrollArea: the groups whose items match the input, numbered in order. It
+ * returns the ScrollArea's viewport, so a caller chains `.onMount(MeasureCommandList())`.
+ */
+export const CommandList = <M>(
+	h: Html.H<M>,
+	palette: ComboboxViewParts,
+	groups: ReadonlyArray<CommandGroupData<M>>,
+	options: CommandListOptions<M> = {},
+) => {
+	const values = commandValues(groups)
+	const matches = new Set(options.isUnfiltered === true ? values : filterItems(values, palette.inputValue))
+	const visible = Arr.filter(
+		Arr.map(groups, (group) => ({
+			...group,
+			items: Arr.filter(group.items, (item) => matches.has(commandValueOf(item))),
+		})),
+		(group) => group.items.length > 0,
+	)
+	const row = (item: CommandEntry<M>, index: number) => {
+		const value = commandValueOf(item)
+		const rowOptions = {
+			listboxId: palette.id,
+			index,
+			isHighlighted: palette.highlighted === index,
+			item,
+			className: options.itemClassName,
+		}
+		const { onClickItem } = options
+		if (item.href !== undefined) {
+			const link = palette.option(
+				CommandLinkItem(h, { ...rowOptions, href: item.href }),
+				value,
+				index,
+				onClickItem === undefined,
+			)
+			return onClickItem === undefined ? link : link.on("click", onClickItem(value))
+		}
+		const plain = palette.option(CommandItem(h, rowOptions), value, index, onClickItem === undefined)
+		return onClickItem === undefined ? plain : plain.on("click", onClickItem(value))
+	}
+	const rendered = Arr.flatten(
+		Arr.mapAccum(visible, 0, (start, group, groupIndex): [number, ReadonlyArray<Content<M>>] => {
+			const items = Arr.map(group.items, (item, offset) => row(item, start + offset))
+			const next = start + group.items.length
+			if (group.label === undefined) return [next, items]
+			const labelId = `${palette.id}-group-${groupIndex}`
+			return [
+				next,
+				[
+					h.div
+						.key(group.label)
+						.attrs({
+							"aria-labelledby": labelId,
+							class: cn(A.autocompleteGroupStyles),
+							"data-slot": "command-group",
+							role: "group",
+						})
+						.children(
+							h.div
+								.attrs({
+									"aria-hidden": "true",
+									class: cn(A.autocompleteGroupLabelStyles, group.labelClassName),
+									"data-slot": "command-group-label",
+									id: labelId,
+								})
+								.children(group.labelLeading, group.label),
+							items,
+						),
+				],
+			]
+		})[1],
+	)
+	const body = rendered.length === 0 && options.empty !== undefined ? [options.empty] : rendered
+	return ScrollArea(h, {
+		idPrefix: `${palette.id}-scroll`,
+		scrollFade: true,
+		scrollbarGutter: true,
+		hasMeasuredScrollbar: options.hasMeasuredScrollbar === true,
+	}).children(
+		h.div
+			.attrs({
+				"aria-activedescendant":
+					palette.highlighted === null ? undefined : itemId(palette.id, palette.highlighted),
+				class: cn(A.autocompleteListStyles, commandListStyles, options.listClassName),
+				"data-empty": "",
+				"data-slot": "command-list",
+				id: listId(palette.id),
+				role: "listbox",
+				tabindex: "-1",
+			})
+			.children(body),
+	)
+}
+
+/** The autocomplete's hidden input, last in the popup. */
+export const CommandHiddenInput = ComboboxHiddenInput
 
 /** `CommandGroup` and its label, around option rows the caller draws. */
 export const CommandGroup = <M, const C extends View.Children<M>>(
