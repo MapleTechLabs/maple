@@ -87,6 +87,15 @@ export interface SecurityFindingTrackingStoreApi {
 		patch: TrackingPatch,
 		by: UserId | null,
 	) => Effect.Effect<TrackedFinding, SecurityFindingTrackingPersistenceError>
+	/**
+	 * Claims the overdue notice for a finding's current due date. True once per due date,
+	 * even across concurrent runs; a later due date can be claimed again.
+	 */
+	readonly claimOverdueNotice: (
+		orgId: OrgId,
+		ref: FindingRef,
+		dueAt: number,
+	) => Effect.Effect<boolean, SecurityFindingTrackingPersistenceError>
 	/** The caller's actor, if they ever got one; no row means they own nothing. */
 	readonly userActor: (
 		orgId: OrgId,
@@ -257,6 +266,43 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			),
 		)
 
+		const claimOverdueNotice = Effect.fn("SecurityFindingTrackingStore.claimOverdueNotice")(
+			function* (orgId: OrgId, ref: FindingRef, dueAt: number) {
+				const now = yield* Clock.currentTimeMillis
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(SecurityFindingTracking)
+							.values({
+								orgId,
+								source: ref.source,
+								findingKey: ref.findingKey,
+								ownerActorId: null,
+								dueAt: null,
+								overdueNotifiedDueAt: dueAt,
+								ticketProvider: null,
+								ticketExternalId: null,
+								ticketIdentifier: null,
+								ticketUrl: null,
+								ticketState: null,
+								ticketStateCheckedAt: null,
+								createdAt: now,
+								updatedAt: now,
+								updatedBy: null,
+							})
+							.onConflictDoUpdate({
+								target: ["orgId", "source", "findingKey"],
+								set: () => ({ overdueNotifiedDueAt: dueAt }),
+								where: ($) =>
+									PG.or($.overdueNotifiedDueAt.isNull(), $.overdueNotifiedDueAt.neq(dueAt)),
+							})
+							.returning("findingKey"),
+					),
+				)
+				return rows.length > 0
+			},
+			Effect.mapError(persistence("Could not record the overdue notice")),
+		)
+
 		const userActor = Effect.fn("SecurityFindingTrackingStore.userActor")(
 			function* (orgId: OrgId, userId: UserId) {
 				const rows = yield* database.execute((db) =>
@@ -370,6 +416,7 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			listTracked,
 			getTracked,
 			patch,
+			claimOverdueNotice,
 			userActor,
 			policy,
 			putPolicy,
