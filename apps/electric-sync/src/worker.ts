@@ -22,7 +22,7 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("electric-sync", stack),
 		workersDev: true,
 		// Custom domain, not a zone route: routes create no DNS, so pr hosts would NXDOMAIN.
-		domain: domains.sync,
+		...(domains.sync === undefined ? {} : { domain: domains.sync }),
 		env: yield* resolveWorkerEnv("electric-sync", electricSyncConfiguredEnv(stage, region, domains)),
 	}
 })

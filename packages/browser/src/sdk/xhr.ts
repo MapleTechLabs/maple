@@ -40,7 +40,8 @@ interface Pending {
 	sendStartTime?: HrTime
 	status?: number
 	resources?: ReturnType<typeof observeResources>
-	detach?: () => void
+	/** Reset to undefined once the listeners come off. */
+	detach?: (() => void) | undefined
 	settled?: boolean
 	/** When it reached DONE, if that was before the event that settles it. */
 	doneAt?: { readonly performance: HrTime; readonly epochMs: number }

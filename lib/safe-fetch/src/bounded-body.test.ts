@@ -21,7 +21,7 @@ const chunked = (chunks: ReadonlyArray<string>, headers?: Record<string, string>
 	)
 	const response = HttpClientResponse.fromWeb(
 		HttpClientRequest.get("https://api.example.com/x"),
-		new Response(body, { headers }),
+		new Response(body, headers === undefined ? {} : { headers }),
 	)
 	return { response, pulled }
 }

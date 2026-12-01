@@ -169,7 +169,7 @@ export interface ResolvedConfig extends ResolvedSignalOptions {
 	readonly persistVisitorId: boolean
 	readonly persistence: Persistence
 	readonly crossSubdomainCookie: boolean
-	readonly cookieDomain: string | undefined
+	readonly cookieDomain?: string
 	readonly requireConsent: boolean
 	readonly captureUserEmail: boolean
 	readonly respectDoNotTrack: boolean
@@ -232,7 +232,7 @@ export function resolveConfig(config: MapleBrowserConfig): ResolvedConfig {
 		persistVisitorId: config.privacy?.persistVisitorId ?? true,
 		persistence: config.privacy?.persistence ?? "browser",
 		crossSubdomainCookie: config.privacy?.crossSubdomainCookie ?? true,
-		cookieDomain: config.privacy?.cookieDomain,
+		...(config.privacy?.cookieDomain === undefined ? {} : { cookieDomain: config.privacy.cookieDomain }),
 		requireConsent: config.privacy?.requireConsent ?? false,
 		captureUserEmail: config.privacy?.captureUserEmail ?? true,
 		respectDoNotTrack: config.privacy?.respectDoNotTrack ?? false,

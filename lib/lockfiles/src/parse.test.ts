@@ -7,7 +7,7 @@ const parse = (path: string, content: string, manifests?: Record<string, string>
 		parseLockfile({
 			path,
 			content,
-			manifests: manifests === undefined ? undefined : new Map(Rec.toEntries(manifests)),
+			...(manifests === undefined ? {} : { manifests: new Map(Rec.toEntries(manifests)) }),
 		}),
 	)
 

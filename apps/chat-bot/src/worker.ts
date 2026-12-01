@@ -36,7 +36,7 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("chat-bot", stack),
 		// Vendors store this webhook URL, so it must stay stable across deploys (prod only).
 		workersDev: false,
-		domain: domains.chat,
+		...(domains.chat === undefined ? {} : { domain: domains.chat }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "chat-bot"),

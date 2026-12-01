@@ -141,8 +141,11 @@ export const mapleSiteProps = (
 })
 
 /** {@link mapleSiteProps} plus the compatibility date and the `bun dev` block of a Worker module. */
-export const mapleWorkerProps = (app: string, stack: MapleStackContext) => ({
-	...mapleSiteProps(app, stack),
-	compatibility: { date: WORKER_COMPATIBILITY_DATE },
-	...(isDevApp(app) && { dev: stack.workerDev(app) }),
-})
+export const mapleWorkerProps = (app: string, stack: MapleStackContext) => {
+	const dev = isDevApp(app) ? stack.workerDev(app) : undefined
+	return {
+		...mapleSiteProps(app, stack),
+		compatibility: { date: WORKER_COMPATIBILITY_DATE },
+		...(dev === undefined ? {} : { dev }),
+	}
+}

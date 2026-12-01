@@ -392,15 +392,21 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 			}
 		: config.shapeOptions
 
-	const standardConfig = electricCollectionOptions({
-		autoIndex: "eager",
+	// The Effect handlers are replaced by their Promise forms below, never passed through.
+	const { onInsert: _onInsert, onUpdate: _onUpdate, onDelete: _onDelete, schema, ...baseConfig } = config
+	const electricConfig = {
+		autoIndex: "eager" as const,
 		defaultIndexType: BTreeIndex,
-		...config,
+		...baseConfig,
 		shapeOptions: modifiedSyncOptions,
-		onInsert: promiseOnInsert,
-		onUpdate: promiseOnUpdate,
-		onDelete: promiseOnDelete,
-	})
+		...(promiseOnInsert === undefined ? {} : { onInsert: promiseOnInsert }),
+		...(promiseOnUpdate === undefined ? {} : { onUpdate: promiseOnUpdate }),
+		...(promiseOnDelete === undefined ? {} : { onDelete: promiseOnDelete }),
+	}
+	const standardConfig =
+		schema === undefined
+			? electricCollectionOptions(electricConfig)
+			: electricCollectionOptions({ ...electricConfig, schema })
 	const awaitTxIdEffect = (
 		txid: Txid,
 		timeout: number = 30000,
@@ -499,6 +505,8 @@ export function createEffectCollection<A extends Row<unknown>, TRuntime>(
 	} as Parameters<typeof effectElectricCollectionOptions>[0])
 
 	// oxlint-disable-next-line typescript/no-unsafe-argument -- no createCollection overload accepts the generic schema config; the result is typed below
-	const collection = tanstackCreateCollection(options as any)
+	const collection = tanstackCreateCollection<typeof standardSchema, string | number, EffectElectricCollectionUtils>(
+		options as any,
+	)
 	return collection as EffectCollection<A>
 }

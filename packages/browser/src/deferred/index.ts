@@ -65,7 +65,7 @@ export function startDeferred(config: ResolvedConfig): () => Promise<void> {
 		const child: RecordChild<Span> = (parent, name, startMs, endMs, attributes) => {
 			const next = tracer.startSpan(
 				name,
-				{ startTime: startMs, attributes },
+				{ startTime: startMs, ...(attributes === undefined ? {} : { attributes }) },
 				trace.setSpan(context.active(), parent),
 			)
 			next.end(endMs)

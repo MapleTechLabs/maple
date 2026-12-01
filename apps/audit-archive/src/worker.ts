@@ -75,7 +75,10 @@ export default class AuditArchiveWorker extends Cloudflare.Worker<AuditArchiveWo
 		const queue = yield* AuditIntakeQueue
 		yield* Cloudflare.Queues.consumeQueueMessages(
 			queue,
-			{ ...AUDIT_ARCHIVE_CONSUMER, deadLetterQueue: dlq.Props.name },
+			{
+				...AUDIT_ARCHIVE_CONSUMER,
+				...(dlq.Props.name === undefined ? {} : { deadLetterQueue: dlq.Props.name }),
+			},
 			(stream) =>
 				Effect.flatMap(Stream.runCollect(stream), (messages) =>
 					processArchiveBatch(messages, AUDIT_ARCHIVE_CONSUMER.maxRetries, ports),

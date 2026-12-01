@@ -42,7 +42,11 @@ const decodedBody = (response: http.IncomingMessage): Readable => {
 
 const transportError = (request: HttpClientRequest.HttpClientRequest, cause: unknown, description?: string) =>
 	new HttpClientError.HttpClientError({
-		reason: new HttpClientError.TransportError({ request, cause, description }),
+		reason: new HttpClientError.TransportError({
+			request,
+			cause,
+			...(description === undefined ? {} : { description }),
+		}),
 	})
 
 /** The probe only sends text or no body; anything else is refused rather than half-sent. */
@@ -189,7 +193,7 @@ const toWeb = (request: HttpClientRequest.HttpClientRequest, response: http.Inco
 				request,
 				new Response(body === null ? null : Readable.toWeb(body), {
 					status,
-					statusText: response.statusMessage,
+					...(response.statusMessage === undefined ? {} : { statusText: response.statusMessage }),
 					headers,
 				}),
 			)

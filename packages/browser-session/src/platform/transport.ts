@@ -216,7 +216,7 @@ export async function postToIngest(
 			headers,
 			body: body as BodyInit,
 			keepalive: release !== undefined,
-			signal: options.signal,
+			...(options.signal === undefined ? {} : { signal: options.signal }),
 		})
 		// Nothing reads ingest's body; ending it here is what ends the request.
 		await response.body?.cancel().catch(() => {})
