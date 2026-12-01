@@ -134,22 +134,31 @@ const toV2Widgets = (widgets: DashboardDocument["widgets"]) =>
 		),
 	)
 
+const snapshotOf = (
+	dashboard: DashboardDocument,
+	widgets: V2DashboardVersionDetail["snapshot"]["widgets"],
+): V2DashboardVersionDetail["snapshot"] => ({
+	id: dashboard.id,
+	object: "dashboard",
+	name: dashboard.name,
+	description: dashboard.description ?? null,
+	tags: dashboard.tags ?? [],
+	timeRange: dashboard.timeRange,
+	widgets,
+	sections: dashboard.sections ?? [],
+	variables: dashboard.variables ?? [],
+	refreshIntervalSeconds: dashboard.refreshIntervalSeconds ?? null,
+	...(dashboard.importReport === undefined ? undefined : { importReport: dashboard.importReport }),
+	createdAt: dashboard.createdAt,
+	updatedAt: dashboard.updatedAt,
+})
+
 const toV2DashboardSnapshot = (dashboard: DashboardDocument) =>
-	Effect.map(toV2Widgets(dashboard.widgets), (widgets): V2DashboardVersionDetail["snapshot"] => ({
-		id: dashboard.id,
-		object: "dashboard",
-		name: dashboard.name,
-		description: dashboard.description ?? null,
-		tags: dashboard.tags ?? [],
-		timeRange: dashboard.timeRange,
-		widgets,
-		sections: dashboard.sections ?? [],
-		variables: dashboard.variables ?? [],
-		refreshIntervalSeconds: dashboard.refreshIntervalSeconds ?? null,
-		...(dashboard.importReport === undefined ? undefined : { importReport: dashboard.importReport }),
-		createdAt: dashboard.createdAt,
-		updatedAt: dashboard.updatedAt,
-	}))
+	Effect.map(toV2Widgets(dashboard.widgets), (widgets) => snapshotOf(dashboard, widgets))
+
+/** For the audit diff only: a refused widget fails without recording a 500, and the caller drops the diff. */
+const toV2AuditSnapshot = (dashboard: DashboardDocument) =>
+	Effect.map(v2WidgetsFromStored(dashboard.widgets), (widgets) => snapshotOf(dashboard, widgets))
 
 const toV2Dashboard = (stored: StoredDashboard) =>
 	Effect.map(toV2DashboardSnapshot(stored.document), (snapshot): V2Dashboard => ({
@@ -661,10 +670,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						const changes = yield* Option.match(previousDashboard, {
 							onNone: () => Effect.undefined,
 							onSome: (before) =>
-								Effect.all([
-									toV2DashboardSnapshot(before),
-									toV2DashboardSnapshot(dashboard),
-								]).pipe(
+								Effect.all([toV2AuditSnapshot(before), toV2AuditSnapshot(dashboard)]).pipe(
 									Effect.map(([beforeSnapshot, afterSnapshot]) =>
 										dashboardAuditDiff(payload, beforeSnapshot, afterSnapshot),
 									),
