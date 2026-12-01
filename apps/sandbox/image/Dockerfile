@@ -48,6 +48,11 @@ COPY promote.py /usr/local/lib/maple/promote.py
 COPY --from=sandbox /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=scanners /out/gitleaks /out/trivy /usr/local/bin/
+# The scanners' own config (`packages/domain/src/repo-scan-reports.ts` passes these paths), so a
+# scanned repository's .gitleaks.toml, .gitleaksignore, trivy.yaml and .trivyignore are never read.
+RUN mkdir -p /usr/local/share/maple/scan/no-ignore \
+	&& printf '[extend]\nuseDefault = true\n' > /usr/local/share/maple/scan/gitleaks.toml \
+	&& printf 'severity: [UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL]\n' > /usr/local/share/maple/scan/trivy.yaml
 # A restore needs the target's parent to exist, and the seed lands under it.
 RUN mkdir -p /workspace
 # The Durable Object runs everything through `exec()`; the container only has to stay up.

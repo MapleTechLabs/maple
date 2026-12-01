@@ -1,10 +1,11 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { GitCommitSha, VcsRepositoryId } from "@maple/domain/http/vcs"
 import { OrgId, UserId } from "@maple/primitives"
-import { Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Order, Result, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import type { MisconfigurationResult, SecretResult } from "@maple/domain/repo-scan-reports"
+import type { RepoScanSecretStatus } from "@maple/domain/repo-scan"
 import { RepoScanStore, type RepoScanStoreApi } from "./RepoScanStore"
 
 const trackedDbs: TestDb[] = []
@@ -61,6 +62,8 @@ const scan = (
 		readonly misconfigurations?: ReadonlyArray<MisconfigurationResult>
 		readonly complete?: boolean
 		readonly orgId?: OrgId
+		readonly secretStatus?: RepoScanSecretStatus
+		readonly unparsedFiles?: ReadonlyArray<string>
 	},
 ) =>
 	Effect.gen(function* () {
@@ -77,9 +80,11 @@ const scan = (
 			orgId,
 			scanId: started.id,
 			secretMode: "full",
+			secretStatus: results.secretStatus ?? "complete",
 			secrets: results.secrets ?? [],
 			misconfigurations: results.misconfigurations ?? [],
 			misconfigurationsComplete: results.complete ?? true,
+			unparsedFiles: results.unparsedFiles,
 		})
 	})
 
@@ -218,29 +223,97 @@ describe("RepoScanStore", () => {
 		),
 	)
 
-	it.effect("does not let an older scan finishing late undo a newer one", () =>
+	it.effect("refuses a second running scan of a repository", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
-				const slow = yield* store.startScan({
-					orgId: orgA,
-					repositoryId: repo,
-					commitSha: sha("a"),
-					ref: "main",
-					trigger: "push",
-					secretBaseSha: null,
+				const start = (orgId: OrgId, commit: string) =>
+					store.startScan({
+						orgId,
+						repositoryId: repo,
+						commitSha: sha(commit),
+						ref: "main",
+						trigger: "push",
+						secretBaseSha: null,
+					})
+				const running = yield* start(orgA, "a")
+				const second = yield* Effect.result(start(orgA, "b"))
+				assert.isTrue(Result.isFailure(second))
+				if (Result.isFailure(second))
+					assert.strictEqual(second.failure._tag, "@maple/repo-scan/RepoScanAlreadyRunningError")
+				// Once it settles, the next one starts.
+				yield* store.failScan({ orgId: orgA, scanId: running.id, error: "boom" })
+				const next = yield* start(orgA, "b")
+				assert.strictEqual(next.status, "running")
+			}),
+		),
+	)
+
+	it.effect("tells misconfigurations without a resource apart by their line", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const dockerfile = (line: number) =>
+					misconfig("", {
+						ruleId: "DS-0002",
+						filePath: "Dockerfile",
+						resource: null,
+						resourceType: "dockerfile",
+						startLine: line,
+						endLine: line,
+					})
+				yield* scan(store, "a", { misconfigurations: [dockerfile(3), dockerfile(9)] })
+				const rows = yield* list(store, "misconfiguration")
+				assert.deepStrictEqual(
+					Arr.sort(
+						Arr.map(rows, (f) => f.startLine ?? 0),
+						Order.Number,
+					),
+					[3, 9],
+				)
+			}),
+		),
+	)
+
+	it.effect("leaves a file Trivy could not parse open rather than fixed", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				yield* scan(store, "a", {
+					misconfigurations: [
+						misconfig("a"),
+						misconfig("b", { filePath: "infra/broken.tf" }),
+						misconfig("c", { filePath: "infra/gone.tf" }),
+					],
 				})
 				yield* TestClock.adjust("1 second")
-				yield* scan(store, "b", { misconfigurations: [misconfig("a")] })
-				yield* store.completeScan({
-					orgId: orgA,
-					scanId: slow.id,
-					secretMode: "full",
-					secrets: [],
-					misconfigurations: [],
-					misconfigurationsComplete: true,
+				yield* scan(store, "b", {
+					misconfigurations: [misconfig("a")],
+					unparsedFiles: ["infra/broken.tf"],
 				})
-				const [row] = yield* list(store, "misconfiguration")
-				assert.strictEqual(row?.status, "open")
+				const byFile = Arr.map(
+					yield* list(store, "misconfiguration"),
+					(f) => `${f.filePath}:${f.status}`,
+				)
+				assert.deepStrictEqual(Arr.sort(byFile, Str.Order), [
+					"infra/broken.tf:open",
+					"infra/gone.tf:fixed",
+					"infra/main.tf:open",
+				])
+			}),
+		),
+	)
+
+	it.effect("reads the next secret base only from a scan that read its whole range", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const complete = yield* scan(store, "a", {})
+				yield* TestClock.adjust("1 second")
+				const cut = yield* scan(store, "b", { secretStatus: "truncated" })
+				assert.strictEqual(cut.secretStatus, "truncated")
+				const base = yield* store.latestScan({
+					orgId: orgA,
+					repositoryId: repo,
+					secretStatuses: ["complete"],
+				})
+				assert.strictEqual(Option.getOrUndefined(base)?.id, complete.id)
 			}),
 		),
 	)

@@ -35,6 +35,15 @@ export type RepoScanFindingKind = typeof RepoScanFindingKind.Type
 export const RepoScanSecretMode = Schema.Literals(["full", "incremental"])
 export type RepoScanSecretMode = typeof RepoScanSecretMode.Type
 
+/**
+ * How much of the history the secret scan covered. `complete`: all of its range, so the next scan
+ * reads only what comes after. `truncated`: more secrets than a scan keeps. `timed_out`: gitleaks
+ * ran out of time. `skipped`: not run, because the last attempt timed out recently. Only a
+ * `complete` scan moves the start of the next one.
+ */
+export const RepoScanSecretStatus = Schema.Literals(["complete", "truncated", "timed_out", "skipped"])
+export type RepoScanSecretStatus = typeof RepoScanSecretStatus.Type
+
 export const RepoScanSeverity = AdvisorySeverity
 export type RepoScanSeverity = AdvisorySeverity
 

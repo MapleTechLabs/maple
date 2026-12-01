@@ -41,14 +41,28 @@ import {
 	parseSecretReport,
 	TRIVY_SCRIPT,
 } from "@maple/domain/repo-scan-reports"
-import { RepoScanStore } from "./RepoScanStore"
+import { RepoScanStore, type CompleteRepoScanInput } from "./RepoScanStore"
+
+/** What the secret half of a scan settles on the scan row. */
+type SecretScanOutcome = Pick<CompleteRepoScanInput, "secretMode" | "secretStatus" | "secrets"> & {
+	readonly notes: ReadonlyArray<string>
+	readonly total: number
+}
 
 // Scans a repository's tracked branch head in the repository sandbox: gitleaks over the history
 // since the last scanned commit (all of it the first time), then `trivy config` over the tree.
 
-/** How long each scanner may run inside the container; the call allows a little more. */
+/**
+ * How long each scanner may run inside the container; the call allows a little more. A first,
+ * full-history secret scan gets a bigger budget. Together they stay inside one queue invocation.
+ */
 export const GITLEAKS_TIMEOUT_SECONDS = 300
+export const GITLEAKS_FULL_TIMEOUT_SECONDS = 420
 export const TRIVY_TIMEOUT_SECONDS = 180
+/** After a secret scan ran out of time, pushes and schedules skip it this long; Scan now still runs it. */
+export const SECRET_TIMEOUT_BACKOFF_MS = 24 * 60 * 60 * 1000
+/** A manual scan of a head scanned this recently is not run again. */
+export const MANUAL_SCAN_COOLDOWN_MS = 2 * 60 * 1000
 const CALL_SLACK_SECONDS = 30
 /** A scan `running` longer than this died with its worker; the next scan of the repo settles it. */
 export const ABANDONED_AFTER_MS = 30 * 60 * 1000
@@ -68,7 +82,7 @@ export type RepoScanOutcome =
 	| { readonly _tag: "Scanned"; readonly scan: RepoScanRow }
 	/** The org is not in the `securityPosture` rollout. */
 	| { readonly _tag: "Disabled" }
-	/** The head was scanned already, or a scan of it is running. */
+	/** The head was scanned already (or just now, for a manual request), or a scan is running. */
 	| { readonly _tag: "Unchanged" }
 	| { readonly _tag: "EmptyRepository" }
 	| { readonly _tag: "RepositoryUnreachable"; readonly reason: UnreachableReason }
@@ -230,16 +244,43 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 						.pipe(Effect.mapError(scanError("Could not read the last scan")))
 					const running = Option.exists(newest, (row) => row.status === "running")
 					const headScanned = Option.exists(completed, (row) => row.commitSha === commitSha)
+					// Several Scan now clicks queue several jobs; the first scans, the rest find it fresh.
+					const justScanned = Option.exists(
+						completed,
+						(row) => row.commitSha === commitSha && now - row.startedAt < MANUAL_SCAN_COOLDOWN_MS,
+					)
 					// A manual request rescans the head (new rules, new Trivy checks); nothing rescans a running one.
-					if (running || (headScanned && trigger !== "manual")) {
+					if (running || justScanned || (headScanned && trigger !== "manual")) {
 						yield* Effect.annotateCurrentSpan({ "maple.repo_scan.outcome": "unchanged" })
 						return { _tag: "Unchanged" } satisfies RepoScanOutcome
 					}
-					// History up to the last completed scan was read; only what came after needs reading.
-					const base = Option.match(completed, {
+					// History up to the last scan that read its whole range was read; only what came after
+					// needs reading. A cut or timed-out scan leaves its range to be read again.
+					const secretBase = yield* store
+						.latestScan({ orgId, repositoryId: repository.id, secretStatuses: ["complete"] })
+						.pipe(Effect.mapError(scanError("Could not read the last scan")))
+					const base = Option.match(secretBase, {
 						onNone: () => null,
 						onSome: (row) => (row.commitSha === commitSha ? null : row.commitSha),
 					})
+					// A history too large to read in time is not retried on every push.
+					const lastAttempt = yield* store
+						.latestScan({
+							orgId,
+							repositoryId: repository.id,
+							secretStatuses: ["complete", "truncated", "timed_out"],
+						})
+						.pipe(Effect.mapError(scanError("Could not read the last scan")))
+					const skipSecrets =
+						trigger !== "manual" &&
+						Option.exists(
+							lastAttempt,
+							(row) =>
+								row.secretStatus === "timed_out" &&
+								now - row.startedAt < SECRET_TIMEOUT_BACKOFF_MS,
+						)
+					const gitleaksSeconds =
+						base === null ? GITLEAKS_FULL_TIMEOUT_SECONDS : GITLEAKS_TIMEOUT_SECONDS
 					const started = yield* store
 						.startScan({
 							orgId,
@@ -249,33 +290,85 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 							trigger,
 							secretBaseSha: base,
 						})
-						.pipe(Effect.mapError(scanError("Could not start the scan")))
+						.pipe(
+							Effect.map(Option.some),
+							Effect.catchTag("@maple/repo-scan/RepoScanAlreadyRunningError", () =>
+								Effect.succeed(Option.none()),
+							),
+							Effect.mapError(scanError("Could not start the scan")),
+						)
+					if (Option.isNone(started)) {
+						yield* Effect.annotateCurrentSpan({ "maple.repo_scan.outcome": "unchanged" })
+						return { _tag: "Unchanged" } satisfies RepoScanOutcome
+					}
+					const scanId = started.value.id
+
+					const readFailure =
+						(scanner: string, output: SandboxCommandResult) => (error: { message: string }) =>
+							new ScannerFailed({
+								message: output.truncated
+									? `The ${scanner} report was larger than the ${SANDBOX_REPORT_MAX_OUTPUT_BYTES / 1024 / 1024} MiB a scan reads`
+									: error.message,
+								checkoutPending: false,
+							})
+
+					const scanSecrets = skipSecrets
+						? Effect.succeed({
+								secretMode: null,
+								secretStatus: "skipped",
+								secrets: [],
+								notes: [
+									"The secret scan was skipped: the last one ran out of time. Scan now tries again.",
+								],
+								total: 0,
+							} satisfies SecretScanOutcome)
+						: Effect.gen(function* () {
+								const output = yield* runScanner(
+									"gitleaks",
+									repository,
+									commitSha,
+									["-c", GITLEAKS_SCRIPT, "sh", base ?? "", String(gitleaksSeconds)],
+									gitleaksSeconds,
+								)
+								const report = yield* parseSecretReport(output.stdout).pipe(
+									Effect.mapError(readFailure("secret", output)),
+								)
+								const status = !report.finished
+									? "timed_out"
+									: report.total > MAX_FINDINGS_PER_KIND
+										? "truncated"
+										: "complete"
+								const notes = [
+									...(status === "timed_out"
+										? [
+												report.mode === "full"
+													? `The history is too large to scan fully: the secret scan stopped after ${gitleaksSeconds}s`
+													: `The secret scan stopped after ${gitleaksSeconds}s; the next scan reads these commits again`,
+											]
+										: []),
+									...(report.total > MAX_FINDINGS_PER_KIND
+										? [
+												`${report.total - MAX_FINDINGS_PER_KIND} secrets past the ${MAX_FINDINGS_PER_KIND} a scan keeps were left out; the next scan reads these commits again`,
+											]
+										: []),
+								]
+								return {
+									secretMode: report.mode,
+									secretStatus: status,
+									secrets: report.findings,
+									notes,
+									total: report.total,
+								} satisfies SecretScanOutcome
+							})
 
 					const run = Effect.gen(function* () {
-						const secretOutput = yield* runScanner(
-							"gitleaks",
-							repository,
-							commitSha,
-							["-c", GITLEAKS_SCRIPT, "sh", base ?? "", String(GITLEAKS_TIMEOUT_SECONDS)],
-							GITLEAKS_TIMEOUT_SECONDS,
-						)
+						const secrets = yield* scanSecrets
 						const trivyOutput = yield* runScanner(
 							"trivy",
 							repository,
 							commitSha,
 							["-c", TRIVY_SCRIPT, "sh", String(TRIVY_TIMEOUT_SECONDS)],
 							TRIVY_TIMEOUT_SECONDS,
-						)
-						const readFailure =
-							(scanner: string, output: SandboxCommandResult) => (error: { message: string }) =>
-								new ScannerFailed({
-									message: output.truncated
-										? `The ${scanner} report was larger than the ${SANDBOX_REPORT_MAX_OUTPUT_BYTES / 1024 / 1024} MiB a scan reads`
-										: error.message,
-									checkoutPending: false,
-								})
-						const secrets = yield* parseSecretReport(secretOutput.stdout).pipe(
-							Effect.mapError(readFailure("secret", secretOutput)),
 						)
 						const misconfigurations = yield* parseMisconfigurationReport(trivyOutput.stdout).pipe(
 							Effect.mapError(readFailure("misconfiguration", trivyOutput)),
@@ -286,23 +379,24 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 										`${total - MAX_FINDINGS_PER_KIND} ${kind} past the ${MAX_FINDINGS_PER_KIND} a scan keeps were left out`,
 									]
 								: []
-						const notes = [
-							...cut("secrets", secrets.total),
-							...cut("misconfigurations", misconfigurations.total),
-						]
+						const notes = [...secrets.notes, ...cut("misconfigurations", misconfigurations.total)]
 						yield* Effect.annotateCurrentSpan({
-							"maple.repo_scan.secret_mode": secrets.mode,
+							"maple.repo_scan.secret_mode": secrets.secretMode ?? "skipped",
+							"maple.repo_scan.secret_status": secrets.secretStatus,
 							"maple.repo_scan.secrets": secrets.total,
 							"maple.repo_scan.misconfigurations": misconfigurations.total,
+							"maple.repo_scan.unparsed_files": misconfigurations.unparsedFiles.length,
 						})
 						return yield* store
 							.completeScan({
 								orgId,
-								scanId: started.id,
-								secretMode: secrets.mode,
-								secrets: secrets.findings,
+								scanId,
+								secretMode: secrets.secretMode,
+								secretStatus: secrets.secretStatus,
+								secrets: secrets.secrets,
 								misconfigurations: misconfigurations.findings,
 								misconfigurationsComplete: misconfigurations.total <= MAX_FINDINGS_PER_KIND,
+								unparsedFiles: misconfigurations.unparsedFiles,
 								...(notes.length === 0 ? undefined : { note: Arr.join(notes, "; ") }),
 							})
 							.pipe(Effect.mapError(scanError("Could not store the scan")))
@@ -310,7 +404,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 
 					const fail = (message: string) =>
 						store
-							.failScan({ orgId, scanId: started.id, error: message })
+							.failScan({ orgId, scanId, error: message })
 							.pipe(Effect.mapError(scanError("Could not record the failed scan")))
 
 					return yield* run.pipe(

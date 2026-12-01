@@ -9,6 +9,7 @@ import {
 	type RepoScanFindingStatus,
 	type RepoScanFindingTriageStatus,
 	type RepoScanSecretMode,
+	type RepoScanSecretStatus,
 	type RepoScanSeverity,
 	type RepoScanTrigger,
 } from "@maple/domain/repo-scan"
@@ -40,6 +41,12 @@ export class RepoScanNotRunningError extends Schema.TaggedError<RepoScanNotRunni
 	{ message: Schema.String, scanId: RepoScanId },
 ) {}
 
+/** The repository already has a scan running; a second one is not started alongside it. */
+export class RepoScanAlreadyRunningError extends Schema.TaggedError<RepoScanAlreadyRunningError>()(
+	"@maple/repo-scan/RepoScanAlreadyRunningError",
+	{ message: Schema.String, repositoryId: Schema.String },
+) {}
+
 export class RepoScanFindingNotFoundError extends Schema.TaggedError<RepoScanFindingNotFoundError>()(
 	"@maple/repo-scan/RepoScanFindingNotFoundError",
 	{ message: Schema.String, findingId: RepoScanFindingId },
@@ -58,11 +65,15 @@ export interface StartRepoScanInput {
 export interface CompleteRepoScanInput {
 	readonly orgId: OrgId
 	readonly scanId: RepoScanId
-	readonly secretMode: RepoScanSecretMode
+	/** Null when the secret scan was skipped. */
+	readonly secretMode: RepoScanSecretMode | null
+	readonly secretStatus: RepoScanSecretStatus
 	readonly secrets: ReadonlyArray<SecretResult>
 	readonly misconfigurations: ReadonlyArray<MisconfigurationResult>
 	/** False when the misconfiguration list was cut: then nothing is marked fixed. */
 	readonly misconfigurationsComplete: boolean
+	/** Files Trivy could not parse: their open findings are not marked fixed. */
+	readonly unparsedFiles?: ReadonlyArray<string> | undefined
 	/** Why the results are not the whole answer; kept on the scan row. */
 	readonly note?: string | undefined
 }
@@ -84,7 +95,10 @@ export interface RepoScanOpenCount {
 const ABANDONED_SCAN_ERROR = "The scan stopped before it finished"
 
 export interface RepoScanStoreApi {
-	readonly startScan: (input: StartRepoScanInput) => Effect.Effect<RepoScanRow, RepoScanPersistenceError>
+	/** Fails with `RepoScanAlreadyRunningError` while another scan of the repository runs. */
+	readonly startScan: (
+		input: StartRepoScanInput,
+	) => Effect.Effect<RepoScanRow, RepoScanPersistenceError | RepoScanAlreadyRunningError>
 	/** Stores the results and settles the scan in one transaction. */
 	readonly completeScan: (
 		input: CompleteRepoScanInput,
@@ -106,11 +120,15 @@ export interface RepoScanStoreApi {
 		readonly repositoryId: VcsRepositoryId
 		readonly startedBefore: number
 	}) => Effect.Effect<number, RepoScanPersistenceError>
-	/** The repository's newest scan: completed only, or any status. */
+	/**
+	 * The repository's newest scan: completed only, or any status. `secretStatuses` keeps only
+	 * completed scans whose secret scan ended in one of them.
+	 */
 	readonly latestScan: (input: {
 		readonly orgId: OrgId
 		readonly repositoryId: VcsRepositoryId
 		readonly anyStatus?: boolean
+		readonly secretStatuses?: ReadonlyArray<RepoScanSecretStatus>
 	}) => Effect.Effect<Option.Option<RepoScanRow>, RepoScanPersistenceError>
 	/** Each repository's newest scan, any status. */
 	readonly latestScans: (input: {
@@ -172,10 +190,15 @@ const sha256Hex = (text: string) =>
 /**
  * A secret is keyed by gitleaks' fingerprint (commit, file, rule, line): it lives in that commit
  * for good. A misconfiguration by check, file and resource, not line, so an edit above it keeps it.
+ * Without a resource (Dockerfiles, many manifests) the start line tells one failure from another.
  */
 export const secretKey = (secret: SecretResult) => encodeJsonKey(["secret", secret.fingerprint])
 export const misconfigurationKey = (result: MisconfigurationResult) =>
-	encodeJsonKey(["misconfiguration", result.ruleId, result.filePath, result.resource ?? ""])
+	encodeJsonKey(
+		result.resource === null
+			? ["misconfiguration", result.ruleId, result.filePath, "", result.startLine ?? 0]
+			: ["misconfiguration", result.ruleId, result.filePath, result.resource],
+	)
 
 const findingIdOf = (orgId: OrgId, repositoryId: VcsRepositoryId, key: string) =>
 	sha256Hex(encodeJsonKey([orgId, repositoryId, key])).pipe(
@@ -301,14 +324,18 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 									error: null,
 									startedAt: now,
 									finishedAt: null,
+									secretStatus: null,
 								})
+								// The partial unique index on running scans: a second start is no row.
+								.onConflictDoNothing()
 								.returning(),
 						),
 					)
 					const row = rows[0]
 					if (row === undefined)
-						return yield* new RepoScanPersistenceError({
-							message: "Repository scan was not created",
+						return yield* new RepoScanAlreadyRunningError({
+							message: "A scan of this repository is already running",
+							repositoryId: input.repositoryId,
 						})
 					return row
 				},
@@ -417,9 +444,11 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 								// reports is fixed. Secrets stay in history: only triage closes them.
 								if (input.misconfigurationsComplete && newer.length === 0) {
 									const seen = new Set(Arr.map(misconfigRows, (row) => row.id))
+									// A file Trivy could not parse was not checked: what it held is unknown, not fixed.
+									const unparsed = new Set(input.unparsedFiles ?? [])
 									const open = yield* db.run(
 										PG.from(RepoScanFindings)
-											.select("id")
+											.select("id", "filePath")
 											.where(($) => [
 												$.orgId.eq(orgId),
 												$.repositoryId.eq(scan.repositoryId),
@@ -427,9 +456,12 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 												$.status.eq("open"),
 											]),
 									)
-									const fixedIds = Arr.filter(
-										Arr.map(open, (row) => row.id),
-										(id) => !seen.has(id),
+									const fixedIds = Arr.map(
+										Arr.filter(
+											open,
+											(row) => !seen.has(row.id) && !unparsed.has(row.filePath),
+										),
+										(row) => row.id,
 									)
 									yield* Effect.forEach(
 										Arr.chunksOf(fixedIds, WRITE_CHUNK),
@@ -456,6 +488,7 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 										.set({
 											status: "completed",
 											secretMode: input.secretMode,
+											secretStatus: input.secretStatus,
 											secretCount: secretRows.length,
 											misconfigurationCount: misconfigRows.length,
 											error: input.note ?? null,
@@ -521,6 +554,9 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 									$.orgId.eq(input.orgId),
 									$.repositoryId.eq(input.repositoryId),
 									input.anyStatus === true ? undefined : $.status.eq("completed"),
+									input.secretStatuses === undefined
+										? undefined
+										: $.secretStatus.in_(...input.secretStatuses),
 								])
 								.orderBy(($) => [
 									[$.startedAt, "desc"],

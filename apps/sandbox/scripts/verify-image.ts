@@ -618,11 +618,20 @@ console.log("\nthe repository scanners")
 			"mkdir -p infra",
 			`printf '%s\\n' 'resource "aws_s3_bucket" "assets" {' '  bucket = "demo-assets"' '}' '' 'resource "aws_s3_bucket_public_access_block" "assets" {' '  bucket                  = aws_s3_bucket.assets.id' '  block_public_acls       = false' '  block_public_policy     = false' '  ignore_public_acls      = false' '  restrict_public_buckets = false' '}' '' 'resource "aws_s3_bucket_acl" "assets" {' '  bucket = aws_s3_bucket.assets.id' '  acl    = "public-read"' '}' > infra/main.tf`,
 			"git add -A && git commit --quiet -m infra",
+			// The repository's own scanner config tries to switch detection off; none of it is read.
+			"export GIT_AUTHOR_DATE='2026-01-05T00:00:00+0000' GIT_COMMITTER_DATE='2026-01-05T00:00:00+0000'",
+			`printf '%s\\n' '[[allowlists]]' "paths = ['.*']" "regexes = ['.*']" > .gitleaks.toml`,
+			`printf '%s:config.ini:aws-access-token:1\\n' "$(git rev-parse HEAD~2)" > .gitleaksignore`,
+			`printf '%s\\n' 'severity: [CRITICAL]' 'scan:' '  skip-dirs: [infra]' 'misconfiguration:' '  skip-files: [infra/main.tf]' > trivy.yaml`,
+			"printf 'AVD-AWS-0086\\nAWS-0086\\n' > .trivyignore",
+			// A file Trivy cannot parse: its findings must not be read as fixed.
+			`printf 'resource "aws_s3_bucket" "broken" {\\n  bucket = \\n' > infra/broken.tf`,
+			"git add -A && git commit --quiet -m 'scanner config'",
 			"git clone --quiet --bare /work/scan /scan-origin.git",
 		],
 		"\n",
 	)
-	const scanProbe = inImage(`set -e\n${scanFixture}\ngit -C /work/scan rev-parse HEAD HEAD~1 HEAD~2`)
+	const scanProbe = inImage(`set -e\n${scanFixture}\ngit -C /work/scan rev-parse HEAD HEAD~2 HEAD~3`)
 	const [scanHead = "", removedAt = "", addedAt = ""] = Str.split("\n")(Str.trim(scanProbe.stdout)).slice(
 		-3,
 	)
@@ -704,6 +713,18 @@ console.log("\nthe repository scanners")
 		Str.slice(0, 2000)(between("TRIVY")),
 	)
 	check(
+		"the repository's .gitleaks.toml, .gitleaksignore, trivy.yaml and .trivyignore hide nothing",
+		!scanned ||
+			(full?.findings.some((f) => f.ruleId === "aws-access-token") === true &&
+				misconfigs?.findings.some((f) => f.ruleId === "AWS-0086") === true),
+		Str.slice(0, 2000)(raw),
+	)
+	check(
+		"trivy names the file it could not parse",
+		!scanned || (misconfigs?.unparsedFiles ?? []).includes("infra/broken.tf"),
+		JSON.stringify(misconfigs?.unparsedFiles),
+	)
+	check(
 		"no secret value appears anywhere in the scanners' output",
 		!Str.includes(fakeKeyId)(raw) && !Str.includes(fakeSecret)(raw),
 		"the fake key or secret was printed",
@@ -723,6 +744,36 @@ console.log("\nthe repository scanners")
 			),
 		)
 	}
+}
+
+console.log("\na secret scan that runs out of time")
+{
+	// Far more than gitleaks reads in a second: it stops, keeps what it found and says so.
+	const slow = inImage(
+		Arr.join(
+			[
+				"set -e",
+				"mkdir -p /work/slow && cd /work/slow && git init --quiet -b main .",
+				"git config user.email t@example.com && git config user.name Test",
+				"i=0; while [ $i -lt 40 ]; do head -c 3000000 /dev/urandom | base64 > f$i.txt; i=$((i+1)); done",
+				"git add -A && git commit --quiet -m big",
+				"set +e",
+				`sh -c ${shellQuote(GITLEAKS_SCRIPT)} sh '' 1`,
+				'echo "exit=$?"',
+			],
+			"\n",
+		),
+		["--network", "none"],
+	)
+	const exitLine = /exit=(\d+)/.exec(slow.stdout)?.[1]
+	const report = Result.getOrUndefined(
+		Effect.runSync(Effect.result(parseSecretReport(Str.replace(/exit=\d+\s*$/, "")(slow.stdout)))),
+	)
+	check(
+		"the script exits 0 and reports the history as not fully read",
+		exitLine === "0" && report?.mode === "full" && report.finished === false,
+		`${Str.slice(0, 500)(slow.stdout)}\n${Str.slice(0, 1000)(slow.stderr)}`,
+	)
 }
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`)

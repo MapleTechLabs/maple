@@ -7,6 +7,7 @@ import {
 	RepoScanFindingStatus,
 	RepoScanId,
 	RepoScanSecretMode,
+	RepoScanSecretStatus,
 	RepoScanStatus,
 	RepoScanTrigger,
 } from "@maple/domain/repo-scan"
@@ -16,29 +17,41 @@ import { OrgId, UserId } from "@maple/primitives"
 // No FKs (house style): the store enforces the links and always filters by org. No column ever
 // holds a secret value: gitleaks runs with `--redact` and the parser drops `Secret` and `Match`.
 
-/** One scan of a repository's tracked branch head. Its commit is where the next secret scan starts. */
+const repoScanColumns = {
+	id: PG.brand(PG.text, RepoScanId),
+	orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+	repositoryId: PG.column(PG.brand(PG.text, VcsRepositoryId), { name: "repository_id" }),
+	commitSha: PG.column(PG.brand(PG.text, GitCommitSha), { name: "commit_sha" }),
+	ref: PG.nullable(PG.text),
+	trigger: PG.brand(PG.text, RepoScanTrigger),
+	status: PG.column(PG.brand(PG.text, RepoScanStatus), { default: "running" }),
+	/** The last scanned commit this one read history from; null for a full-history read. */
+	secretBaseSha: PG.column(PG.nullable(PG.brand(PG.text, GitCommitSha)), { name: "secret_base_sha" }),
+	secretMode: PG.column(PG.nullable(PG.brand(PG.text, RepoScanSecretMode)), { name: "secret_mode" }),
+	/** Null until the scan completes; only `complete` moves where the next secret scan starts. */
+	secretStatus: PG.column(PG.nullable(PG.brand(PG.text, RepoScanSecretStatus)), { name: "secret_status" }),
+	secretCount: PG.column(PG.int4, { name: "secret_count", default: 0 }),
+	misconfigurationCount: PG.column(PG.int4, { name: "misconfiguration_count", default: 0 }),
+	error: PG.nullable(PG.text),
+	startedAt: PG.column(PG.timestamptzMillis, { name: "started_at" }),
+	finishedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "finished_at" }),
+}
+type RepoScanColumns = PG.ColumnsOf<typeof repoScanColumns>
+
+/**
+ * One scan of a repository's tracked branch head. The newest one whose secret scan read its whole
+ * range is where the next secret scan starts.
+ */
 export const RepoScans = PG.table("repo_scans", {
-	columns: {
-		id: PG.brand(PG.text, RepoScanId),
-		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
-		repositoryId: PG.column(PG.brand(PG.text, VcsRepositoryId), { name: "repository_id" }),
-		commitSha: PG.column(PG.brand(PG.text, GitCommitSha), { name: "commit_sha" }),
-		ref: PG.nullable(PG.text),
-		trigger: PG.brand(PG.text, RepoScanTrigger),
-		status: PG.column(PG.brand(PG.text, RepoScanStatus), { default: "running" }),
-		/** The last scanned commit this one read history from; null for a full-history read. */
-		secretBaseSha: PG.column(PG.nullable(PG.brand(PG.text, GitCommitSha)), { name: "secret_base_sha" }),
-		secretMode: PG.column(PG.nullable(PG.brand(PG.text, RepoScanSecretMode)), { name: "secret_mode" }),
-		secretCount: PG.column(PG.int4, { name: "secret_count", default: 0 }),
-		misconfigurationCount: PG.column(PG.int4, { name: "misconfiguration_count", default: 0 }),
-		error: PG.nullable(PG.text),
-		startedAt: PG.column(PG.timestamptzMillis, { name: "started_at" }),
-		finishedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "finished_at" }),
-	},
+	columns: repoScanColumns,
 	primaryKey: ["id"],
 	indexes: [
 		PG.index("repo_scans_org_started_idx", ["orgId", "startedAt"]),
 		PG.index("repo_scans_repo_started_idx", ["repositoryId", "startedAt"]),
+		// One running scan per repository: a second start is refused, not run alongside.
+		PG.uniqueIndex<RepoScanColumns>("repo_scans_repo_running_idx", ["repositoryId"], {
+			where: ($) => $.status.eq("running"),
+		}),
 	],
 	tenantColumn: "orgId",
 })

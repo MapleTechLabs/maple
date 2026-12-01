@@ -16,11 +16,32 @@ import {
 // Built from pieces so this file holds no key a scanner would flag.
 const FAKE_KEY = Arr.join(["AKIA", "ZQ3DRSTUVWXY7ABC"], "")
 
+// What the scripts' `jq` makes of each raw report (`GITLEAKS_SCRIPT`, `TRIVY_SCRIPT`); the image
+// check runs the real scripts.
+const secretsOut = (header: string, rows: ReadonlyArray<object>, total: number = rows.length) =>
+	`${header}\n${JSON.stringify({ total, findings: rows.slice(0, MAX_FINDINGS_PER_KIND) })}`
+
+interface RawTrivyResult {
+	readonly Target: string
+	readonly Type?: string
+	readonly Misconfigurations?: ReadonlyArray<{ readonly Status?: string }> | null
+}
+const trivyOut = (results: ReadonlyArray<RawTrivyResult>, unparsed: ReadonlyArray<string> = []) => {
+	const all = Arr.flatMap(results, (result) =>
+		Arr.map(
+			Arr.filter(result.Misconfigurations ?? [], (check) => check.Status === "FAIL"),
+			(check) => ({ ...check, Target: result.Target, Type: result.Type ?? null }),
+		),
+	)
+	return JSON.stringify({ total: all.length, findings: all.slice(0, MAX_FINDINGS_PER_KIND), unparsed })
+}
+
 describe("parseSecretReport", () => {
 	it.effect("reads gitleaks findings with where they were committed", () =>
 		Effect.gen(function* () {
-			const report = yield* parseSecretReport(`full\n${JSON.stringify(gitleaksReport)}`)
+			const report = yield* parseSecretReport(secretsOut("full complete", gitleaksReport))
 			expect(report.mode).toBe("full")
+			expect(report.finished).toBe(true)
 			expect(report.total).toBe(2)
 			const aws = Option.getOrUndefined(
 				Arr.findFirst(report.findings, (finding) => finding.ruleId === "aws-access-token"),
@@ -49,7 +70,7 @@ describe("parseSecretReport", () => {
 				Secret: FAKE_KEY,
 				Match: `aws_access_key_id = ${FAKE_KEY}`,
 			}))
-			const report = yield* parseSecretReport(`incremental\n${JSON.stringify(leaked)}`)
+			const report = yield* parseSecretReport(secretsOut("incremental complete", leaked))
 			expect(report.mode).toBe("incremental")
 			expect(JSON.stringify(report)).not.toContain(FAKE_KEY)
 		}),
@@ -57,38 +78,52 @@ describe("parseSecretReport", () => {
 
 	it.effect("reads an empty history as no findings", () =>
 		Effect.gen(function* () {
-			const report = yield* parseSecretReport("incremental\n[]")
-			expect(report).toEqual({ mode: "incremental", findings: [], total: 0 })
+			const report = yield* parseSecretReport(secretsOut("incremental complete", []))
+			expect(report).toEqual({ mode: "incremental", finished: true, findings: [], total: 0 })
 		}),
 	)
 
 	it.effect("refuses output without the mode line", () =>
 		Effect.gen(function* () {
-			const result = yield* Effect.result(parseSecretReport(JSON.stringify(gitleaksReport)))
+			const result = yield* Effect.result(
+				parseSecretReport(JSON.stringify({ total: 2, findings: gitleaksReport })),
+			)
 			expect(Result.isFailure(result)).toBe(true)
 		}),
 	)
 
 	it.effect("refuses a report cut short by the output bound", () =>
 		Effect.gen(function* () {
-			const text = JSON.stringify(gitleaksReport)
-			const result = yield* Effect.result(
-				parseSecretReport(`full\n${Str.slice(0, text.length / 2)(text)}`),
-			)
+			const text = secretsOut("full complete", gitleaksReport)
+			const result = yield* Effect.result(parseSecretReport(Str.slice(0, text.length / 2)(text)))
 			expect(Result.isFailure(result)).toBe(true)
 		}),
 	)
 
-	it.effect("caps the findings it keeps and reports the total", () =>
+	it.effect("keeps the total gitleaks reported when the script kept only the first findings", () =>
 		Effect.gen(function* () {
 			const many = Array.from({ length: MAX_FINDINGS_PER_KIND + 5 }, (_, index) => ({
 				...gitleaksReport[0],
 				StartLine: index + 1,
 				Fingerprint: `x:config.ini:aws-access-token:${index + 1}`,
 			}))
-			const report = yield* parseSecretReport(`full\n${JSON.stringify(many)}`)
+			const report = yield* parseSecretReport(secretsOut("full complete", many))
 			expect(report.total).toBe(MAX_FINDINGS_PER_KIND + 5)
 			expect(report.findings).toHaveLength(MAX_FINDINGS_PER_KIND)
+		}),
+	)
+
+	it.effect("reads a run that ran out of time as unfinished, with what it found", () =>
+		Effect.gen(function* () {
+			const report = yield* parseSecretReport(secretsOut("full timed_out", gitleaksReport))
+			expect([report.finished, report.findings.length]).toEqual([false, 2])
+		}),
+	)
+
+	it.effect("refuses an unknown status", () =>
+		Effect.gen(function* () {
+			const result = yield* Effect.result(parseSecretReport(secretsOut("full partial", [])))
+			expect(Result.isFailure(result)).toBe(true)
 		}),
 	)
 })
@@ -96,7 +131,7 @@ describe("parseSecretReport", () => {
 describe("parseMisconfigurationReport", () => {
 	it.effect("reads Trivy's failed checks with the resource and lines they failed on", () =>
 		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(JSON.stringify(trivyReport))
+			const report = yield* parseMisconfigurationReport(trivyOut(trivyReport.Results))
 			expect(report.total).toBe(8)
 			const publicAcl = Option.getOrUndefined(
 				Arr.findFirst(report.findings, (finding) => finding.ruleId === "AWS-0086"),
@@ -117,15 +152,15 @@ describe("parseMisconfigurationReport", () => {
 
 	it.effect("leaves the source lines Trivy quotes out of what it keeps", () =>
 		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(JSON.stringify(trivyReport))
+			const report = yield* parseMisconfigurationReport(trivyOut(trivyReport.Results))
 			expect(JSON.stringify(report)).not.toContain("block_public_acls")
 		}),
 	)
 
 	it.effect("reads a tree with nothing to check as no findings", () =>
 		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(JSON.stringify({ SchemaVersion: 2 }))
-			expect(report).toEqual({ findings: [], total: 0 })
+			const report = yield* parseMisconfigurationReport(trivyOut([]))
+			expect(report).toEqual({ findings: [], total: 0, unparsedFiles: [] })
 		}),
 	)
 
@@ -133,20 +168,35 @@ describe("parseMisconfigurationReport", () => {
 		Effect.gen(function* () {
 			const report = yield* parseMisconfigurationReport(
 				JSON.stringify({
-					Results: [
+					total: 2,
+					findings: [
 						{
+							ID: "DS-0002",
+							Title: "Image user should not be root",
+							Status: "PASS",
 							Target: "Dockerfile",
-							Type: "dockerfile",
-							Misconfigurations: [
-								{ ID: "DS-0002", Title: "Image user should not be root", Status: "PASS" },
-								{ ID: "DS-0026", Title: "No HEALTHCHECK", Severity: "LOW", Status: "FAIL" },
-							],
+						},
+						{
+							ID: "DS-0026",
+							Title: "No HEALTHCHECK",
+							Severity: "LOW",
+							Status: "FAIL",
+							Target: "Dockerfile",
 						},
 					],
 				}),
 			)
 			expect(Arr.map(report.findings, (finding) => finding.ruleId)).toEqual(["DS-0026"])
 			expect(report.findings[0]?.severity).toBe("low")
+		}),
+	)
+})
+
+describe("parseMisconfigurationReport's unparsed files", () => {
+	it.effect("passes on the files Trivy could not parse", () =>
+		Effect.gen(function* () {
+			const report = yield* parseMisconfigurationReport(trivyOut([], ["infra/broken.tf"]))
+			expect(report.unparsedFiles).toEqual(["infra/broken.tf"])
 		}),
 	)
 })

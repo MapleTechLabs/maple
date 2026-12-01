@@ -19,8 +19,17 @@ import {
 	type ReportOptions,
 	type SandboxCommandResult,
 } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { GITLEAKS_SCRIPT, TRIVY_SCRIPT } from "@maple/domain/repo-scan-reports"
-import { MAX_CHECKOUT_WAITS, RepoScanHeads, RepoScanner, RepoScanSinkLive } from "./RepoScanner"
+import { GITLEAKS_SCRIPT, MAX_FINDINGS_PER_KIND, TRIVY_SCRIPT } from "@maple/domain/repo-scan-reports"
+import {
+	GITLEAKS_FULL_TIMEOUT_SECONDS,
+	GITLEAKS_TIMEOUT_SECONDS,
+	MANUAL_SCAN_COOLDOWN_MS,
+	MAX_CHECKOUT_WAITS,
+	RepoScanHeads,
+	RepoScanner,
+	RepoScanSinkLive,
+	SECRET_TIMEOUT_BACKOFF_MS,
+} from "./RepoScanner"
 import { RepoScanStore } from "./RepoScanStore"
 
 const trackedDbs: TestDb[] = []
@@ -91,8 +100,18 @@ const secretRow = (rule: string, line: number) => ({
 	Date: "2026-12-01T18:10:32Z",
 	Fingerprint: `1a8482839377fe69328e9d260bb288eb33c63267:config.ini:${rule}:${line}`,
 })
-const secretOutput = (mode: "full" | "incremental") =>
-	ok(`${mode}\n${JSON.stringify([secretRow("aws-access-token", 1), secretRow("generic-api-key", 2)])}`)
+// What `GITLEAKS_SCRIPT` prints: the mode and status line, then `{total, findings}`.
+const secretOutput = (
+	mode: "full" | "incremental",
+	status: "complete" | "timed_out" = "complete",
+	total = 2,
+) =>
+	ok(
+		`${mode} ${status}\n${JSON.stringify({
+			total,
+			findings: [secretRow("aws-access-token", 1), secretRow("generic-api-key", 2)],
+		})}`,
+	)
 const misconfiguration = (id: string, resource: string) => ({
 	ID: id,
 	Title: id,
@@ -100,18 +119,18 @@ const misconfiguration = (id: string, resource: string) => ({
 	Status: "FAIL",
 	CauseMetadata: { Resource: resource, StartLine: 7, EndLine: 7 },
 })
+// What `TRIVY_SCRIPT` prints: `{total, findings, unparsed}`, each failed check with its file.
 const trivyOutput = ok(
 	JSON.stringify({
-		Results: [
-			{
-				Target: "infra/main.tf",
-				Type: "terraform",
-				Misconfigurations: [
-					misconfiguration("AWS-0086", "aws_s3_bucket_public_access_block.assets"),
-					misconfiguration("AWS-0087", "aws_s3_bucket_public_access_block.assets"),
-				],
-			},
-		],
+		total: 2,
+		findings: Arr.map(
+			[
+				misconfiguration("AWS-0086", "aws_s3_bucket_public_access_block.assets"),
+				misconfiguration("AWS-0087", "aws_s3_bucket_public_access_block.assets"),
+			],
+			(check) => ({ ...check, Target: "infra/main.tf", Type: "terraform" }),
+		),
+		unparsed: [],
 	}),
 )
 
@@ -135,6 +154,7 @@ const harness = (): Harness => ({
 	sent: [],
 	head: sha("a"),
 	gitleaks: (options) => Effect.succeed(secretOutput(options.args[3] === "" ? "full" : "incremental")),
+
 	trivy: () => Effect.succeed(trivyOutput),
 })
 
@@ -205,7 +225,10 @@ describe("RepoScanner", () => {
 					["trivy", sha("a"), "180"],
 				],
 			)
+			// The first, full-history read gets the bigger budget.
+			assert.strictEqual(h.calls[0]?.args[1], String(GITLEAKS_FULL_TIMEOUT_SECONDS))
 			assert.strictEqual(h.calls[1]?.script, TRIVY_SCRIPT)
+			assert.strictEqual(first.scan.secretStatus, "complete")
 
 			h.head = sha("b")
 			yield* TestClock.adjust("1 minute")
@@ -215,6 +238,7 @@ describe("RepoScanner", () => {
 			assert.strictEqual(second.scan.secretMode, "incremental")
 			assert.strictEqual(second.scan.secretBaseSha, sha("a"))
 			assert.strictEqual(h.calls[2]?.args[0], sha("a"))
+			assert.strictEqual(h.calls[2]?.args[1], String(GITLEAKS_TIMEOUT_SECONDS))
 			assert.strictEqual((yield* findingsOf("secret")).length, 2)
 			assert.strictEqual((yield* findingsOf("misconfiguration")).length, 2)
 		}).pipe(Effect.provide(layerFor(h)))
@@ -228,10 +252,90 @@ describe("RepoScanner", () => {
 			yield* TestClock.adjust("1 minute")
 			const again = yield* scanner.scan(installation, repository, "schedule")
 			assert.strictEqual(again._tag, "Unchanged")
+			// Scan now clicked right after a scan of the same head finds it fresh.
+			const soon = yield* scanner.scan(installation, repository, "manual")
+			assert.strictEqual(soon._tag, "Unchanged")
+			yield* TestClock.adjust(Duration.millis(MANUAL_SCAN_COOLDOWN_MS))
 			const manual = yield* scanner.scan(installation, repository, "manual")
 			assert.strictEqual(manual._tag, "Scanned")
 			// The manual rescan of the same head reads the history again rather than an empty range.
 			assert.strictEqual(h.calls[2]?.args[0], "")
+		}).pipe(Effect.provide(layerFor(h)))
+	})
+
+	it.effect("does not start a second scan while one of the repository runs", () => {
+		const h = harness()
+		return Effect.gen(function* () {
+			const store = yield* RepoScanStore
+			yield* store.startScan({
+				orgId: repository.orgId,
+				repositoryId: repository.id,
+				commitSha: sha("f"),
+				ref: "main",
+				trigger: "push",
+				secretBaseSha: null,
+			})
+			const outcome = yield* (yield* RepoScanner).scan(installation, repository, "manual")
+			assert.strictEqual(outcome._tag, "Unchanged")
+			assert.deepStrictEqual(h.calls, [])
+		}).pipe(Effect.provide(layerFor(h)))
+	})
+
+	it.effect("keeps the secret base when gitleaks found more than a scan keeps, and says so", () => {
+		const h = harness()
+		h.gitleaks = () => Effect.succeed(secretOutput("full", "complete", MAX_FINDINGS_PER_KIND + 40))
+		return Effect.gen(function* () {
+			const scanner = yield* RepoScanner
+			const first = yield* scanner.scan(installation, repository, "push")
+			assert.strictEqual(first._tag, "Scanned")
+			if (first._tag !== "Scanned") return
+			assert.strictEqual(first.scan.secretStatus, "truncated")
+			assert.include(first.scan.error ?? "", "40 secrets past the")
+			// The kept findings are stored; the next scan reads the same history again.
+			assert.strictEqual((yield* findingsOf("secret")).length, 2)
+			h.head = sha("b")
+			yield* TestClock.adjust("1 minute")
+			const second = yield* scanner.scan(installation, repository, "push")
+			assert.strictEqual(second._tag, "Scanned")
+			assert.strictEqual(h.calls[2]?.args[0], "")
+		}).pipe(Effect.provide(layerFor(h)))
+	})
+
+	it.effect("keeps what a timed-out secret scan found, never as a base, and backs off until asked", () => {
+		const h = harness()
+		h.gitleaks = () => Effect.succeed(secretOutput("full", "timed_out"))
+		return Effect.gen(function* () {
+			const scanner = yield* RepoScanner
+			const first = yield* scanner.scan(installation, repository, "push")
+			assert.strictEqual(first._tag, "Scanned")
+			if (first._tag !== "Scanned") return
+			assert.strictEqual(first.scan.secretStatus, "timed_out")
+			assert.include(first.scan.error ?? "", "too large to scan fully")
+			assert.strictEqual((yield* findingsOf("secret")).length, 2)
+
+			// The next push scans misconfigurations only.
+			h.head = sha("b")
+			yield* TestClock.adjust("1 minute")
+			const second = yield* scanner.scan(installation, repository, "push")
+			assert.strictEqual(second._tag, "Scanned")
+			if (second._tag !== "Scanned") return
+			assert.strictEqual(second.scan.secretStatus, "skipped")
+			assert.strictEqual(second.scan.secretMode, null)
+			assert.strictEqual(h.calls.length, 3)
+			assert.strictEqual(h.calls[2]?.script, TRIVY_SCRIPT)
+
+			// Scan now tries the whole history again.
+			h.head = sha("c")
+			yield* TestClock.adjust("1 minute")
+			yield* scanner.scan(installation, repository, "manual")
+			assert.strictEqual(h.calls[3]?.script, GITLEAKS_SCRIPT)
+			assert.strictEqual(h.calls[3]?.args[0], "")
+
+			// So does a push once the backoff has passed.
+			h.head = sha("d")
+			yield* TestClock.adjust(Duration.millis(SECRET_TIMEOUT_BACKOFF_MS))
+			yield* scanner.scan(installation, repository, "push")
+			assert.strictEqual(h.calls[5]?.script, GITLEAKS_SCRIPT)
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 

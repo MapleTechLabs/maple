@@ -21,32 +21,56 @@ export const MAX_FINDINGS_PER_KIND = 2000
 const GITLEAKS_MAX_TARGET_MB = 5
 
 /**
+ * The scanners' own configuration, baked into the sandbox image (`apps/sandbox/image/Dockerfile`).
+ * The scanned repository's `.gitleaks.toml`, `.gitleaksignore`, `trivy.yaml` and `.trivyignore`
+ * are never read, so a repository cannot switch its own detection off. Inline `gitleaks:allow`
+ * and `trivy:ignore` comments are still honored.
+ */
+export const SCANNER_CONFIG_DIR = "/usr/local/share/maple/scan"
+export const GITLEAKS_CONFIG_PATH = `${SCANNER_CONFIG_DIR}/gitleaks.toml`
+/** An empty directory: gitleaks looks for `.gitleaksignore` here instead of in the checkout. */
+export const GITLEAKS_IGNORE_DIR = `${SCANNER_CONFIG_DIR}/no-ignore`
+export const TRIVY_CONFIG_PATH = `${SCANNER_CONFIG_DIR}/trivy.yaml`
+
+/** The exit code the gitleaks script uses when gitleaks ran out of time and found what it could. */
+export const SCAN_TIMED_OUT_EXIT = 124
+
+/**
  * gitleaks over the checkout's history. `$1` is the last scanned commit (empty for none), `$2` the
  * seconds gitleaks may run. History is read from `$1` onward only when that commit is present;
  * otherwise (first scan, or a mirror without it) the whole history of HEAD. The first line names
- * which, the rest is gitleaks' JSON report with `Secret` and `Match` removed before it leaves.
+ * the mode and whether gitleaks finished (`complete`) or ran out of time (`timed_out`, with what it
+ * found so far). The second is `{total, findings}`: the first findings with `Secret` and `Match`
+ * removed before they leave, and how many gitleaks reported.
  */
 export const GITLEAKS_SCRIPT = Arr.join(
 	[
 		`if [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null; then range="$1..HEAD"; mode=incremental; else range=HEAD; mode=full; fi`,
-		`r="$HOME/gitleaks.json"`,
-		`gitleaks git --redact --no-banner --no-color --log-level error --exit-code 0 --timeout "$2" --max-target-megabytes ${GITLEAKS_MAX_TARGET_MB} --report-format json --report-path "$r" --log-opts "$range" . >&2 || exit $?`,
-		`echo "$mode"`,
-		`jq -c 'map(del(.Secret, .Match))' "$r"`,
+		`r="$HOME/gitleaks.json"; l="$HOME/gitleaks.log"; rm -f "$r"`,
+		`gitleaks git --config ${GITLEAKS_CONFIG_PATH} --gitleaks-ignore-path ${GITLEAKS_IGNORE_DIR} --redact --no-banner --no-color --log-level error --exit-code 0 --timeout "$2" --max-target-megabytes ${GITLEAKS_MAX_TARGET_MB} --report-format json --report-path "$r" --log-opts "$range" . 2>"$l"; s=$?`,
+		// gitleaks exits 1 on its timeout, after writing what it found so far.
+		`status=complete`,
+		`if [ "$s" -ne 0 ]; then if [ -f "$r" ] && grep -q "context deadline exceeded" "$l"; then status=timed_out; else cat "$l" >&2; exit "$s"; fi; fi`,
+		`echo "$mode $status"`,
+		`jq -c --argjson max ${MAX_FINDINGS_PER_KIND} '{total: length, findings: (.[:$max] | map(del(.Secret, .Match)))}' "$r"`,
 	],
 	"\n",
 )
 
 /**
  * `trivy config` over the checked-out tree, fully offline: the checks are the ones the pinned
- * binary embeds (`--skip-check-update`), and no version check or telemetry is sent. Prints Trivy's
- * JSON report with passing results and the source lines (`CauseMetadata.Code`) dropped.
+ * binary embeds (`--skip-check-update`), and no version check or telemetry is sent. Prints
+ * `{total, findings, unparsed}`: the first failed checks, each with its file (`Target`) and type,
+ * without the source lines (`CauseMetadata.Code`); how many failed; and the files Trivy could not
+ * parse, read from its log (the JSON report does not list them). A failure prints only the log's
+ * error lines, without the source they quote.
  */
 export const TRIVY_SCRIPT = Arr.join(
 	[
-		`r="$HOME/trivy.json"`,
-		`trivy config --quiet --skip-check-update --skip-version-check --disable-telemetry --cache-dir "$HOME/.cache/trivy" --timeout "$1s" --format json --exit-code 0 --output "$r" . >&2 || exit $?`,
-		`jq -c '.Results |= ((. // []) | map(select((.Misconfigurations // []) | length > 0) | .Misconfigurations |= map(select(.Status == "FAIL") | del(.CauseMetadata.Code))))' "$r"`,
+		`r="$HOME/trivy.json"; l="$HOME/trivy.log"`,
+		`trivy config --config ${TRIVY_CONFIG_PATH} --ignorefile /dev/null --skip-check-update --skip-version-check --disable-telemetry --cache-dir "$HOME/.cache/trivy" --timeout "$1s" --format json --exit-code 0 --output "$r" . 2>"$l"; s=$?`,
+		`if [ "$s" -ne 0 ]; then grep -E "FATAL|ERROR" "$l" | sed -e 's/cause="[^"]*"//g' | tail -n 5 >&2; exit "$s"; fi`,
+		`jq -c --argjson max ${MAX_FINDINGS_PER_KIND} --rawfile log "$l" '[.Results[]? | .Target as $t | .Type as $ty | (.Misconfigurations // [])[] | select(.Status == "FAIL") | del(.CauseMetadata.Code, .References) | . + {Target: $t, Type: $ty}] as $all | {total: ($all | length), findings: $all[:$max], unparsed: ([$log | splits("\\n") | select(test("\\tERROR\\t") and test("pars"; "i")) | capture("file_path=\\"(?<p>[^\\"]*)\\"") | .p] | unique)}' "$r"`,
 	],
 	"\n",
 )
@@ -63,9 +87,11 @@ const GitleaksFinding = Schema.Struct({
 	Date: Schema.optionalKey(Schema.String),
 	Fingerprint: Schema.optionalKey(Schema.String),
 })
-const GitleaksReport = Schema.fromJsonString(Schema.Array(GitleaksFinding))
+const GitleaksReport = Schema.fromJsonString(
+	Schema.Struct({ total: Schema.Int, findings: Schema.Array(GitleaksFinding) }),
+)
 
-// Trivy's JSON report, the misconfiguration part.
+// One failed Trivy check as the script prints it: the check, with its result's file and type.
 const TrivyMisconfiguration = Schema.Struct({
 	ID: Schema.String,
 	AVDID: Schema.optionalKey(Schema.String),
@@ -84,13 +110,17 @@ const TrivyMisconfiguration = Schema.Struct({
 		}),
 	),
 })
-const TrivyResult = Schema.Struct({
+const TrivyFinding = Schema.Struct({
+	...TrivyMisconfiguration.fields,
 	Target: Schema.String,
-	Type: Schema.optionalKey(Schema.String),
-	Misconfigurations: Schema.optionalKey(Schema.NullOr(Schema.Array(TrivyMisconfiguration))),
+	Type: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const TrivyReport = Schema.fromJsonString(
-	Schema.Struct({ Results: Schema.optionalKey(Schema.NullOr(Schema.Array(TrivyResult))) }),
+	Schema.Struct({
+		total: Schema.Int,
+		findings: Schema.Array(TrivyFinding),
+		unparsed: Schema.optionalKey(Schema.Array(Schema.String)),
+	}),
 )
 
 const SHA = /^[0-9a-f]{40}$/u
@@ -124,6 +154,8 @@ export interface MisconfigurationResult {
 
 export interface SecretReport {
 	readonly mode: RepoScanSecretMode
+	/** False when gitleaks ran out of time: the findings are what it read before that. */
+	readonly finished: boolean
 	readonly findings: ReadonlyArray<SecretResult>
 	/** How many gitleaks reported, before the cap. */
 	readonly total: number
@@ -132,6 +164,8 @@ export interface SecretReport {
 export interface MisconfigurationReport {
 	readonly findings: ReadonlyArray<MisconfigurationResult>
 	readonly total: number
+	/** Files Trivy could not parse: their checks did not run, so nothing in them is known fixed. */
+	readonly unparsedFiles: ReadonlyArray<string>
 }
 
 /**
@@ -199,17 +233,16 @@ const parseTime = (value: string | undefined): number | null => {
 
 const reportError = (message: string) => (cause: unknown) => new RepoScanReportError({ message, cause })
 
-/** The gitleaks script's stdout: the mode line, then the report. */
+/** The gitleaks script's stdout: the mode and status line, then the report. */
 export const parseSecretReport = Effect.fn("RepoScan.parseSecretReport")(function* (stdout: string) {
 	const newline = Option.getOrElse(Str.indexOf("\n")(stdout), () => -1)
-	const modeLine = Str.trim(newline < 0 ? stdout : Str.slice(0, newline)(stdout))
-	if (modeLine !== "full" && modeLine !== "incremental")
+	const [mode, status] = Str.split(" ")(Str.trim(newline < 0 ? stdout : Str.slice(0, newline)(stdout)))
+	if ((mode !== "full" && mode !== "incremental") || (status !== "complete" && status !== "timed_out"))
 		return yield* new RepoScanReportError({ message: "The secret scan printed no mode line" })
-	const body = Str.trim(newline < 0 ? "" : Str.slice(newline + 1)(stdout))
-	const rows = yield* Schema.decodeEffect(GitleaksReport)(body === "" ? "[]" : body).pipe(
-		Effect.mapError(reportError("The secret scan report could not be read")),
-	)
-	const findings = Arr.map(rows, (row): SecretResult => ({
+	const report = yield* Schema.decodeEffect(GitleaksReport)(
+		Str.trim(newline < 0 ? "" : Str.slice(newline + 1)(stdout)),
+	).pipe(Effect.mapError(reportError("The secret scan report could not be read")))
+	const findings = Arr.map(report.findings, (row): SecretResult => ({
 		ruleId: row.RuleID,
 		description: nonEmpty(row.Description),
 		severity: secretSeverity(row.RuleID),
@@ -224,42 +257,42 @@ export const parseSecretReport = Effect.fn("RepoScan.parseSecretReport")(functio
 			Arr.join([row.Commit ?? "", row.File, row.RuleID, String(row.StartLine ?? 0)], ":"),
 	}))
 	return {
-		mode: modeLine,
+		mode,
+		finished: status === "complete",
 		findings: findings.slice(0, MAX_FINDINGS_PER_KIND),
-		total: findings.length,
+		total: Math.max(report.total, findings.length),
 	} satisfies SecretReport
 })
 
-/** The Trivy script's stdout: Trivy's report. Only failed checks become findings. */
+/** The Trivy script's stdout. Only failed checks become findings. */
 export const parseMisconfigurationReport = Effect.fn("RepoScan.parseMisconfigurationReport")(function* (
 	stdout: string,
 ) {
 	const report = yield* Schema.decodeEffect(TrivyReport)(Str.trim(stdout)).pipe(
 		Effect.mapError(reportError("The misconfiguration report could not be read")),
 	)
-	const findings = Arr.flatMap(report.Results ?? [], (result) =>
-		Arr.flatMap(result.Misconfigurations ?? [], (check): ReadonlyArray<MisconfigurationResult> => {
-			if (check.Status !== undefined && check.Status !== "FAIL") return []
-			const cause = check.CauseMetadata
-			return [
-				{
-					ruleId: check.ID,
-					title: nonEmpty(check.Title) ?? nonEmpty(check.Message) ?? check.ID,
-					description: nonEmpty(check.Message) ?? nonEmpty(check.Description),
-					severity: trivySeverity(check.Severity),
-					filePath: result.Target,
-					startLine: positiveLine(cause?.StartLine),
-					endLine: positiveLine(cause?.EndLine),
-					resolution: nonEmpty(check.Resolution),
-					resourceType: nonEmpty(result.Type),
-					resource: nonEmpty(cause?.Resource),
-					primaryUrl: nonEmpty(check.PrimaryURL),
-				},
-			]
-		}),
-	)
+	const findings = Arr.flatMap(report.findings, (check): ReadonlyArray<MisconfigurationResult> => {
+		if (check.Status !== undefined && check.Status !== "FAIL") return []
+		const cause = check.CauseMetadata
+		return [
+			{
+				ruleId: check.ID,
+				title: nonEmpty(check.Title) ?? nonEmpty(check.Message) ?? check.ID,
+				description: nonEmpty(check.Message) ?? nonEmpty(check.Description),
+				severity: trivySeverity(check.Severity),
+				filePath: check.Target,
+				startLine: positiveLine(cause?.StartLine),
+				endLine: positiveLine(cause?.EndLine),
+				resolution: nonEmpty(check.Resolution),
+				resourceType: nonEmpty(check.Type ?? undefined),
+				resource: nonEmpty(cause?.Resource),
+				primaryUrl: nonEmpty(check.PrimaryURL),
+			},
+		]
+	})
 	return {
 		findings: findings.slice(0, MAX_FINDINGS_PER_KIND),
-		total: findings.length,
+		total: Math.max(report.total, findings.length),
+		unparsedFiles: report.unparsed ?? [],
 	} satisfies MisconfigurationReport
 })
