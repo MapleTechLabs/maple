@@ -1973,6 +1973,9 @@ struct WalLane {
     /// a full or failing disk would.
     #[cfg(test)]
     torn_write_after: AtomicU64,
+    /// Set: discarding a partial write fails too.
+    #[cfg(test)]
+    fail_truncate: AtomicBool,
 }
 
 /// How a lane makes its written bytes durable.
@@ -2386,7 +2389,18 @@ impl WalLane {
             sync,
             #[cfg(test)]
             torn_write_after: AtomicU64::new(0),
+            #[cfg(test)]
+            fail_truncate: AtomicBool::new(false),
         })
+    }
+
+    /// Cut the active segment back to `len`, dropping a partial write's bytes.
+    fn discard_partial_write(&self, file: &File, len: u64) -> std::io::Result<()> {
+        #[cfg(test)]
+        if self.fail_truncate.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other("injected truncate failure"));
+        }
+        file.set_len(len)
     }
 
     /// Write one frame at the end of the active segment.
@@ -2448,13 +2462,23 @@ impl WalLane {
             // be addressed short of where it sits and replay would stop at the stray
             // bytes, losing acknowledged frames, so they are cut off. If that fails too,
             // the segment is retired: nothing more is written after them.
-            if let Err(truncate) = state.file.set_len(state.len) {
+            if let Err(truncate) = self.discard_partial_write(&state.file, state.len) {
                 error!(
                     shard = self.shard,
                     destination = self.destination.as_str(),
                     %truncate,
                     "Failed to discard a partial WAL write; sealing the segment"
                 );
+                // The stray bytes stay on disk, so they count toward the lane's bytes: the
+                // segment's whole length is deducted when it is reclaimed. Unknown, they
+                // are at most the frame.
+                let on_disk = state
+                    .file
+                    .metadata()
+                    .map_or(state.len + added, |meta| meta.len());
+                let stray = on_disk.saturating_sub(state.len);
+                let live = self.live_bytes.fetch_add(stray, Ordering::Relaxed) + stray;
+                metrics::wal_shard_bytes(self.shard, self.destination.as_str(), live);
                 state.len = state.len.max(self.segment_max_bytes);
             }
             return Err(format!("write WAL: {error}"));
@@ -2710,9 +2734,13 @@ impl WalLane {
 
         self.exported_bytes.fetch_add(bytes, Ordering::Relaxed);
         if reclaimed > 0 {
+            // Saturating: a wrapped count would refuse every later append as a full lane.
             let live = self
                 .live_bytes
-                .fetch_sub(reclaimed, Ordering::Relaxed)
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |live| {
+                    Some(live.saturating_sub(reclaimed))
+                })
+                .unwrap_or_default()
                 .saturating_sub(reclaimed);
             metrics::wal_segments_reclaimed(self.shard, self.destination.as_str(), reclaimed);
             metrics::wal_shard_bytes(self.shard, self.destination.as_str(), live);
@@ -10469,6 +10497,48 @@ mod tests {
         .expect("reopen lane");
         let replayed = replay_lane(0, &reopened).expect("replay");
         assert_eq!(replayed.len(), 2, "both acknowledged frames come back");
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn a_torn_write_that_cannot_be_discarded_still_reclaims_to_an_exact_count() {
+        let (lane, _probe, queue_dir) = slow_sync_lane("wal-torn-untruncated", Duration::ZERO);
+        let ends = Arc::new(Mutex::new(Vec::new()));
+        let recording = || -> Delivery {
+            let ends = Arc::clone(&ends);
+            Box::new(move |seq, _, end| ends.lock().unwrap().push((seq, end)))
+        };
+        let frame = encoded_test_frame(64);
+        lane.append_blocking(&frame, &[], true, recording())
+            .expect("first frame");
+        lane.torn_write_after.store(10, Ordering::SeqCst);
+        lane.fail_truncate.store(true, Ordering::SeqCst);
+        lane.append_blocking(&frame, &[], true, recording())
+            .err()
+            .expect("a torn frame is not acknowledged");
+        // The segment holding the stray bytes is retired; this frame opens the next one.
+        lane.append_blocking(&frame, &[], true, recording())
+            .expect("next frame");
+        let ends = ends.lock().unwrap().clone();
+        assert_eq!(ends.len(), 2);
+        assert_ne!(
+            ends[0].0, ends[1].0,
+            "the frame after the torn one is in a new segment"
+        );
+
+        let (seq, end) = ends[1];
+        lane.mark_exported_blocking(SegmentCursor { seq, offset: end }, 2 * frame.len() as u64)
+            .expect("reclaim");
+        let on_disk: u64 = list_segments(&lane.dir)
+            .unwrap()
+            .iter()
+            .map(|seq| file_len(&segment_path(&lane.dir, *seq)))
+            .sum();
+        assert_eq!(
+            lane.live_bytes.load(Ordering::Relaxed),
+            on_disk,
+            "the lane counts exactly the bytes still on disk"
+        );
         drop(std::fs::remove_dir_all(queue_dir));
     }
 
