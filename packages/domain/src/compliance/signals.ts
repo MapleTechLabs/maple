@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import { SecurityAuditTargetId } from "../security-audit"
 
 // What the evaluator reads: open findings each source reports, checks a source ran and passed,
@@ -203,25 +203,34 @@ export interface ComplianceSignals {
 }
 
 /** The failure counts of a list of findings, for sources small enough to read in full. */
-export const failureCountsOf = (findings: ReadonlyArray<FindingSignal>): ReadonlyArray<FailureCount> => {
-	const counts = new Map<string, FailureCount>()
-	findings.forEach((finding) => {
-		const key = JSON.stringify([
-			finding.source,
-			finding.type,
-			finding.severity,
-			finding.securityControlId,
-			finding.relatedRequirements,
-		])
-		const existing = counts.get(key)
-		counts.set(key, {
-			source: finding.source,
-			type: finding.type,
-			severity: finding.severity,
-			securityControlId: finding.securityControlId,
-			relatedRequirements: finding.relatedRequirements,
-			count: (existing?.count ?? 0) + 1,
-		})
-	})
-	return Array.from(counts.values())
-}
+export const failureCountsOf = (findings: ReadonlyArray<FindingSignal>): ReadonlyArray<FailureCount> =>
+	Arr.flatMap(
+		Rec.values(
+			Arr.groupBy(findings, (finding) =>
+				Arr.join(
+					[
+						finding.source,
+						finding.type,
+						finding.severity,
+						finding.securityControlId ?? "",
+						...finding.relatedRequirements,
+					],
+					"\u0000",
+				),
+			),
+		),
+		(group) =>
+			Arr.match(group, {
+				onEmpty: () => [],
+				onNonEmpty: ([first]) => [
+					{
+						source: first.source,
+						type: first.type,
+						severity: first.severity,
+						securityControlId: first.securityControlId,
+						relatedRequirements: first.relatedRequirements,
+						count: group.length,
+					},
+				],
+			}),
+	)
