@@ -102,9 +102,9 @@ export const ComplianceEvidenceLink = Schema.Union([
 		source: Schema.String,
 		findingId: Schema.String,
 	}),
-	Schema.TaggedStruct("dependency", { findingId: Schema.String }),
+	Schema.TaggedStruct("dependency", { repositoryId: Schema.String }),
 	Schema.TaggedStruct("devices", {}),
-	Schema.TaggedStruct("code", { targetId: Schema.String, findingId: Schema.String }),
+	Schema.TaggedStruct("code", { targetId: Schema.String, fingerprint: Schema.String }),
 	Schema.TaggedStruct("runtimes", { service: Schema.String }),
 	Schema.TaggedStruct("exposure", { category: Schema.String }),
 ])
