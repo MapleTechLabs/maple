@@ -1969,6 +1969,9 @@ struct WalLane {
     /// Makes written bytes durable. `File::sync_data` outside the WAL benchmark,
     /// which injects a device with a fixed fsync latency.
     sync: WalSync,
+    /// Segments holding a partial write that could not be cut off, by sequence: where
+    /// their frames end. A cursor there has consumed the segment, stray bytes and all.
+    torn_ends: Mutex<BTreeMap<u64, u64>>,
     /// Non-zero: the next frame write stops after this many bytes and fails, as
     /// a full or failing disk would.
     #[cfg(test)]
@@ -2387,11 +2390,21 @@ impl WalLane {
             }),
             shipper: OnceLock::new(),
             sync,
+            torn_ends: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
             torn_write_after: AtomicU64::new(0),
             #[cfg(test)]
             fail_truncate: AtomicBool::new(false),
         })
+    }
+
+    /// How far into segment `seq` a cursor must be to have consumed it.
+    fn consumed_len(&self, seq: u64) -> u64 {
+        self.torn_ends
+            .lock()
+            .ok()
+            .and_then(|ends| ends.get(&seq).copied())
+            .unwrap_or_else(|| file_len(&segment_path(&self.dir, seq)))
     }
 
     /// Cut the active segment back to `len`, dropping a partial write's bytes.
@@ -2455,6 +2468,16 @@ impl WalLane {
                 > self.max_bytes
         {
             metrics::wal_shard_full(self.shard, self.destination.as_str());
+            // A torn segment the exporter already finished may be all that fills the
+            // lane, and only an export reclaims it. No export comes while appends are
+            // refused, so reclaim it here, off the append lock.
+            let torn = self.torn_ends.lock().is_ok_and(|ends| !ends.is_empty());
+            drop(state);
+            if torn {
+                if let Err(error) = self.reclaim_consumed() {
+                    warn!(shard = self.shard, %error, "Failed to reclaim a torn WAL segment");
+                }
+            }
             return Err("Telemetry WAL lane is full".to_owned());
         }
         if let Err(error) = self.write_frame(&state.file, head, payload) {
@@ -2479,6 +2502,9 @@ impl WalLane {
                 let stray = on_disk.saturating_sub(state.len);
                 let live = self.live_bytes.fetch_add(stray, Ordering::Relaxed) + stray;
                 metrics::wal_shard_bytes(self.shard, self.destination.as_str(), live);
+                if let Ok(mut ends) = self.torn_ends.lock() {
+                    ends.insert(state.seq, state.len);
+                }
                 state.len = state.len.max(self.segment_max_bytes);
             }
             return Err(format!("write WAL: {error}"));
@@ -2659,7 +2685,7 @@ impl WalLane {
         seq < cursor.seq
             || (seq == cursor.seq
                 && seq < self.active_seq.load(Ordering::Acquire)
-                && cursor.offset >= file_len(&segment_path(&self.dir, seq)))
+                && cursor.offset >= self.consumed_len(seq))
     }
 
     /// Sealed segments this lane still owes, oldest first.
@@ -2680,6 +2706,16 @@ impl WalLane {
         std::fs::read(segment_path(&self.dir, seq)).ok()
     }
 
+    /// Re-apply the export cursor, reclaiming a sealed segment it already finished.
+    fn reclaim_consumed(&self) -> Result<(), String> {
+        let cursor = self
+            .export
+            .lock()
+            .map_err(|_| "WAL lane mutex poisoned".to_owned())?
+            .cursor;
+        self.mark_exported_blocking(cursor, 0)
+    }
+
     /// Advance the export cursor and drop every segment fully behind it.
     /// `bytes` is what the batch actually drained, which is what the backlog is
     /// computed from — a cursor jump across a segment boundary is not a byte
@@ -2696,7 +2732,7 @@ impl WalLane {
         // the S3 tier, its object) is reclaimed now rather than whenever the
         // lane next exports.
         if cursor.seq < self.active_seq.load(Ordering::Acquire)
-            && cursor.offset >= file_len(&segment_path(&self.dir, cursor.seq))
+            && cursor.offset >= self.consumed_len(cursor.seq)
         {
             cursor = SegmentCursor {
                 seq: cursor.seq + 1,
@@ -2728,6 +2764,9 @@ impl WalLane {
                 lane: self.index,
                 seq: state.next_delete,
             });
+            if let Ok(mut ends) = self.torn_ends.lock() {
+                ends.remove(&state.next_delete);
+            }
             state.next_delete += 1;
         }
         drop(state);
@@ -10539,6 +10578,49 @@ mod tests {
             on_disk,
             "the lane counts exactly the bytes still on disk"
         );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn a_full_lane_frees_a_torn_segment_the_exporter_already_finished() {
+        let queue_dir = unique_test_dir("wal-torn-full-lane");
+        let frame = encoded_test_frame(64);
+        let frame_len = frame.len() as u64;
+        // Room for two frames, and segments that seal only when forced.
+        let lane = WalLane::open(
+            0,
+            ExportDestination::Tinybird,
+            &queue_dir,
+            u64::MAX,
+            2 * frame_len,
+            sync_data_wal(),
+        )
+        .expect("open lane");
+        let noop = || -> Delivery { Box::new(|_, _, _| {}) };
+        lane.append_blocking(&frame, &[], true, noop())
+            .expect("first frame");
+        lane.torn_write_after.store(10, Ordering::SeqCst);
+        lane.fail_truncate.store(true, Ordering::SeqCst);
+        lane.append_blocking(&frame, &[], true, noop())
+            .err()
+            .expect("a torn frame is not acknowledged");
+        lane.fail_truncate.store(false, Ordering::SeqCst);
+        // The first frame exports while its segment is still the active one.
+        lane.mark_exported_blocking(
+            SegmentCursor {
+                seq: 0,
+                offset: frame_len,
+            },
+            frame_len,
+        )
+        .expect("export the first frame");
+
+        // The stray bytes leave no room; the refusal reclaims the finished segment.
+        lane.append_blocking(&frame, &[], true, noop())
+            .err()
+            .expect("no room until the torn segment goes");
+        lane.append_blocking(&frame, &[], true, noop())
+            .expect("the retry fits once the torn segment is reclaimed");
         drop(std::fs::remove_dir_all(queue_dir));
     }
 
