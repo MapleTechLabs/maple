@@ -168,7 +168,6 @@ describe("profile read input", () => {
 		["the most spans", { ...TRACE, spanIds: spanIds(PROFILE_SPAN_IDS_MAX) }, true],
 		["no spans", { ...TRACE, spanIds: [] }, false],
 		["one span too many", { ...TRACE, spanIds: spanIds(PROFILE_SPAN_IDS_MAX + 1) }, false],
-		["an undefined environment", { ...SERVICE, deploymentEnv: undefined }, false],
 		["a time that is not one", { ...SERVICE, startTime: "yesterday" }, false],
 	]
 
@@ -196,6 +195,12 @@ describe("profile read input", () => {
 		expect(Option.isSome(Schema.decodeOption(ProfileStacksRequest)(data))).toBe(accepted)
 		expect(await outcome(getProfileStacks({ data }))).toBe(accepted ? "accepted" : DECODE_ERROR)
 		expect(mocks.fetch).toHaveBeenCalledTimes(accepted ? 1 : 0)
+	})
+
+	// The input type cannot hold an explicit undefined; the API still refuses one from an untyped caller.
+	test("the sample types request refuses an undefined environment", () => {
+		const untyped = { ...SERVICE, deploymentEnv: undefined }
+		expect(Option.isSome(Schema.decodeUnknownOption(ProfileSampleTypesRequest)(untyped))).toBe(false)
 	})
 
 	test("a profile of no spans is refused before the sample types are asked for", async () => {
