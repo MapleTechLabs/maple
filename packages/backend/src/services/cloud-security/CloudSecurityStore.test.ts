@@ -739,4 +739,111 @@ describe("CloudSecurityStore", () => {
 			assert.strictEqual(rows.length, 0)
 		}).pipe(Effect.provide(world.layer))
 	})
+
+	describe("passed Security Hub controls", () => {
+		const control = (
+			connection: Parameters<typeof finding>[0],
+			overrides: Partial<AwsFindingWrite> = {},
+		): AwsFindingWrite =>
+			finding(connection, orgId, {
+				source: "securityhub",
+				findingId: "arn:aws:securityhub:us-east-1:111111111111:security-control/IAM.6/finding/1",
+				type: "security-control/IAM.6",
+				title: "Hardware MFA should be enabled for the root user",
+				severity: "critical",
+				status: "resolved",
+				securityControlId: "IAM.6",
+				relatedRequirements: ["CIS AWS Foundations Benchmark v3.0.0/1.6"],
+				complianceStatus: "PASSED",
+				...overrides,
+			})
+
+		it.effect("keeps a control first seen passing as evidence, out of every findings list", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				yield* store.upsertFindings([control(connection)], 10)
+				const page = { limit: 50, offset: 0 }
+				const listed = yield* Effect.forEach(["active", "archived", "resolved"] as const, (status) =>
+					store.listFindings(orgId, { status }, page),
+				)
+				assert.deepStrictEqual(
+					Arr.flatMap(listed, (page) => page.rows),
+					[],
+				)
+				const summary = yield* store.summary(orgId)
+				assert.strictEqual(summary.total, 0)
+				const compliance = yield* store.complianceRows(orgId)
+				assert.deepStrictEqual(compliance.findings, [])
+				assert.deepStrictEqual(compliance.passed, [
+					{
+						securityControlId: "IAM.6",
+						relatedRequirements: ["CIS AWS Foundations Benchmark v3.0.0/1.6"],
+						checks: 1,
+					},
+				])
+				const rows = yield* Effect.promise(() =>
+					queryRows<{ closed_at: unknown; compliance_status: string }>(
+						world.testDb,
+						"SELECT closed_at, compliance_status FROM cloud_security_findings",
+					),
+				)
+				assert.deepStrictEqual(rows, [{ closed_at: null, compliance_status: "PASSED" }])
+			}).pipe(Effect.provide(world.layer))
+		})
+
+		it.effect("lists a failing control as open, and as resolved once it passes", () => {
+			const world = makeWorld()
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connection = yield* connect(orgId, "111111111111")
+				yield* store.upsertFindings(
+					[control(connection, { status: "active", complianceStatus: "FAILED" })],
+					10,
+				)
+				const page = { limit: 50, offset: 0 }
+				const open = yield* store.listFindings(orgId, { status: "active" }, page)
+				assert.deepStrictEqual(
+					Arr.map(open.rows, (row) => [row.securityControlId, row.complianceStatus]),
+					[["IAM.6", "FAILED"]],
+				)
+				const failing = yield* store.complianceRows(orgId)
+				assert.deepStrictEqual(
+					Arr.map(failing.findings, (row) => row.relatedRequirements),
+					[["CIS AWS Foundations Benchmark v3.0.0/1.6"]],
+				)
+				yield* store.upsertFindings([control(connection, { providerUpdatedAt: 2_000 })], 20)
+				const resolved = yield* store.listFindings(orgId, { status: "resolved" }, page)
+				assert.deepStrictEqual(
+					Arr.map(resolved.rows, (row) => [row.closedAt, row.complianceStatus]),
+					[[20, "PASSED"]],
+				)
+				const passing = yield* store.complianceRows(orgId)
+				assert.deepStrictEqual(passing.findings, [])
+				assert.strictEqual(passing.passed.length, 1)
+			}).pipe(Effect.provide(world.layer))
+		})
+
+		it.effect(
+			"keeps evidence hidden while it keeps passing, and prunes it once no read refreshes it",
+			() => {
+				const world = makeWorld()
+				return Effect.gen(function* () {
+					const store = yield* CloudSecurityStore
+					const connection = yield* connect(orgId, "111111111111")
+					yield* store.upsertFindings([control(connection)], 10)
+					yield* store.upsertFindings([control(connection, { providerUpdatedAt: 2_000 })], 20)
+					const listed = yield* store.listFindings(
+						orgId,
+						{ status: "resolved" },
+						{ limit: 50, offset: 0 },
+					)
+					assert.deepStrictEqual(listed.rows, [])
+					assert.strictEqual(yield* store.pruneClosed(orgId, 15), 0)
+					assert.strictEqual(yield* store.pruneClosed(orgId, 25), 1)
+				}).pipe(Effect.provide(world.layer))
+			},
+		)
+	})
 })

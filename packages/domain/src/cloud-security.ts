@@ -57,6 +57,10 @@ export const CLOUD_SECURITY_PUSH_ALIVE_MS = 7 * 24 * 60 * 60 * 1000
 export const CloudFindingStatus = Schema.Literals(["active", "archived", "resolved"])
 export type CloudFindingStatus = typeof CloudFindingStatus.Type
 
+/** A Security Hub control check's result (ASFF `Compliance.Status`). */
+export const CloudComplianceStatus = Schema.Literals(["PASSED", "FAILED", "WARNING", "NOT_AVAILABLE"])
+export type CloudComplianceStatus = typeof CloudComplianceStatus.Type
+
 /**
  * One service in one region, as the last poll found it. `not_enabled`: the service is off there,
  * which is the customer's choice, not a failure. `denied`: the role may not read it (an old stack).

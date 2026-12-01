@@ -45,6 +45,7 @@ import {
 	inspectorStatus,
 	msOf,
 	readFinding,
+	securityHubCompliance,
 	securityHubStatus,
 } from "./finding-read"
 
@@ -492,6 +493,12 @@ export const normalizeSecurityHub = (
 				remediation: finding.Remediation,
 				resources: finding.Resources,
 			},
+			compliance: securityHubCompliance({
+				recordState: finding.RecordState,
+				securityControlId: finding.Compliance?.SecurityControlId,
+				relatedRequirements: finding.Compliance?.RelatedRequirements,
+				status: finding.Compliance?.Status,
+			}),
 		},
 		nowMs,
 	)
@@ -512,14 +519,12 @@ const readSecurityHub = <E>(target: ReadTarget, sink: Sink<FindingRead, E>) =>
 			SecurityHub.describeHub({ region: target.region }),
 			new Set(["InvalidAccessException", "ResourceNotFoundException"]),
 		)
-		// The first read takes what is open and not passing; a passed control would only be stored closed.
+		// The first read takes what is active, passed controls included: those are kept as compliance
+		// evidence, never listed as findings.
 		const filters: SecurityHub.AwsSecurityFindingFilters = {
 			...securityHubScope(target),
 			...(target.cursorAt === null
-				? {
-						RecordState: [{ Value: "ACTIVE", Comparison: "EQUALS" }],
-						ComplianceStatus: [{ Value: "PASSED", Comparison: "NOT_EQUALS" }],
-					}
+				? { RecordState: [{ Value: "ACTIVE", Comparison: "EQUALS" }] }
 				: { UpdatedAt: [{ Start: isoOf(target.cursorAt), End: isoOf(target.nowMs) }] }),
 		}
 		const tracked = yield* trackingNewest(sink)
