@@ -9,7 +9,7 @@ import {
 import { isManagedSignalType } from "@maple/domain/http"
 import type { V2AlertFlowRun } from "@maple/domain/http/v2"
 import { describeNode, parseEdge, summarizeFlow } from "@maple/alerting-core/flows"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import {
 	canPlaceAt,
 	type FlowProblem,
@@ -218,6 +218,30 @@ export const pickerKinds = (picker: StepPicker): ReadonlyArray<AlertFlowNodeKind
 			)
 		}),
 	)
+}
+
+/** How well a step's name answers the query: exact, a prefix, inside it, or only its description. */
+const matchRank = (kind: AlertFlowNodeKind, query: string): number => {
+	const meta = KIND_META[kind]
+	const names = Arr.map([meta.palette, meta.label], Str.toLowerCase)
+	if (Arr.contains(names, query)) return 0
+	if (Arr.some(names, Str.startsWith(query))) return 1
+	if (Arr.some(names, Str.includes(query))) return 2
+	return 3
+}
+
+/** What Enter picks: the best name match ("end" is End, not Notify, whose hint "sends"). */
+export const bestPickerKind = (picker: StepPicker): Option.Option<AlertFlowNodeKind> => {
+	const query = Str.toLowerCase(Str.trim(picker.query))
+	const kinds = pickerKinds(picker)
+	return query === ""
+		? Arr.head(kinds)
+		: Arr.head(
+				Arr.sort(
+					kinds,
+					Order.mapInput(Order.Number, (kind: AlertFlowNodeKind) => matchRank(kind, query)),
+				),
+			)
 }
 
 // ---- Outline -----------------------------------------------------------------------------------

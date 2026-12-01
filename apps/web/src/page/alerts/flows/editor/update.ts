@@ -42,7 +42,15 @@ import {
 	SaveFlow,
 	ValidateGraph,
 } from "./command"
-import { fieldId, isGraphChanged, pickerKinds, placedNodes, positionOf, sameGraph, saveBlock } from "./derive"
+import {
+	bestPickerKind,
+	fieldId,
+	isGraphChanged,
+	placedNodes,
+	positionOf,
+	sameGraph,
+	saveBlock,
+} from "./derive"
 import { Message, type Model } from "./model"
 
 type Return = PageReturn<Model, Message>
@@ -204,13 +212,44 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return => {
 }
 
 /** The middle of the visible pane in flow space, nudged per node so new cards do not stack. */
+const DROP_GAP = 32
+
+/** Rings of card-sized steps out from the centre: the centre first, then the 8 around it, and on. */
+const DROP_OFFSETS: ReadonlyArray<readonly [number, number]> = Arr.flatMap(Arr.range(0, 4), (ring) =>
+	ring === 0
+		? [[0, 0] as const]
+		: Arr.flatMap(Arr.range(-ring, ring), (dy) =>
+				Arr.flatMap(Arr.range(-ring, ring), (dx) =>
+					Math.max(Math.abs(dx), Math.abs(dy)) === ring ? [[dx, dy] as const] : [],
+				),
+			),
+)
+
+/** Where a step added with no anchor lands: the view's centre, or the nearest spot no card covers. */
 const dropPoint = (model: Model) => {
 	const { viewport, pane } = model.canvas
-	const nudge = (model.graph.nodes.length % 5) * 24
-	return {
-		x: Math.round((pane.width / 2 - viewport.x) / viewport.zoom - 112 + nudge),
-		y: Math.round((pane.height / 2 - viewport.y) / viewport.zoom - 52 + nudge),
+	const center = {
+		x: Math.round((pane.width / 2 - viewport.x) / viewport.zoom - CARD_SIZE.width / 2),
+		y: Math.round((pane.height / 2 - viewport.y) / viewport.zoom - CARD_SIZE.height / 2),
 	}
+	const cards = Arr.map(placedNodes(model), ({ id, position }) => ({
+		position,
+		size: model.canvas.measured[id] ?? CARD_SIZE,
+	}))
+	const isFree = (point: { readonly x: number; readonly y: number }) =>
+		!Arr.some(
+			cards,
+			({ position, size }) =>
+				point.x < position.x + size.width + DROP_GAP &&
+				point.x + CARD_SIZE.width + DROP_GAP > position.x &&
+				point.y < position.y + size.height + DROP_GAP &&
+				point.y + CARD_SIZE.height + DROP_GAP > position.y,
+		)
+	const candidates = Arr.map(DROP_OFFSETS, ([dx, dy]) => ({
+		x: center.x + dx * (CARD_SIZE.width + DROP_GAP),
+		y: center.y + dy * (CARD_SIZE.height + DROP_GAP),
+	}))
+	return Option.getOrElse(Arr.findFirst(candidates, isFree), () => center)
 }
 
 const deleted = (model: Model, nodeId: string): Return => {
@@ -471,7 +510,7 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Re
 			model: model.picker === null ? model : { ...model, picker: { ...model.picker, query: value } },
 		}),
 		SubmittedPicker: () =>
-			Option.match(Arr.head(model.picker === null ? [] : pickerKinds(model.picker)), {
+			Option.match(model.picker === null ? Option.none() : bestPickerKind(model.picker), {
 				onNone: (): Return => ({ model }),
 				onSome: (kind) => pickedKind(model, kind),
 			}),

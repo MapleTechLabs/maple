@@ -138,7 +138,7 @@ export const Message = defineMessageUnion({
 	/** The "+" under a free output, or on an edge (`before` is the edge's target). */
 	ClickedAddAt: { anchor: StepAnchor },
 	ChangedPickerQuery: { value: Schema.String },
-	/** Enter in the picker's search: takes the first step listed. */
+	/** Enter in the picker's search: takes the best name match (exact, then prefix). */
 	SubmittedPicker: {},
 	ClosedPicker: {},
 	CompletedFocusPicker: {},

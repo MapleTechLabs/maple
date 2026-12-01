@@ -32,8 +32,8 @@ import {
 	RUN,
 	STATUS_PAGES,
 } from "../shared/test-fixtures"
-import { FetchChains, FocusPicker, ValidateGraph } from "./command"
-import { outlineOf, pickerKinds, saveBlock } from "./derive"
+import { CARD_SIZE, FetchChains, FocusPicker, ValidateGraph } from "./command"
+import { outlineOf, pickerKinds, placedNodes, saveBlock } from "./derive"
 import { UNSET_RULE } from "../shared/graph"
 import { FLOW_TEMPLATES } from "../shared/templates"
 import { Message, type Model } from "./model"
@@ -292,6 +292,34 @@ describe("alert flow canvas editor", () => {
 		).model
 		expect(edgesOf(next)).toContain("route.provider->tell_payments")
 		expect(edgesOf(next)).not.toContain("route.upstream->tell_payments")
+	})
+
+	test("Enter in the picker takes the step named like the query, not one whose description holds it", () => {
+		const searched = run(existing(), [
+			Message.ClickedAddStep(),
+			Message.ChangedPickerQuery({ value: "end" }),
+		])
+		const picked = pageUpdate(searched, Message.SubmittedPicker()).model
+		const added = Arr.findFirst(picked.graph.nodes, (node) => node.id === picked.selectedId)
+		expect(Option.map(added, (node) => node.kind)).toEqual(Option.some("end"))
+	})
+
+	test("a step added with no anchor lands where no card already sits", () => {
+		const before = existing()
+		const added = pageUpdate(before, Message.ClickedAddNode({ kind: "gate" })).model
+		const placed = placedNodes(added)
+		const newcomer = Arr.findFirst(placed, (node) => node.id === added.selectedId)
+		const overlaps = Option.exists(newcomer, ({ id, position }) =>
+			Arr.some(
+				placed,
+				(other) =>
+					other.id !== id &&
+					Math.abs(other.position.x - position.x) < CARD_SIZE.width &&
+					Math.abs(other.position.y - position.y) < CARD_SIZE.height,
+			),
+		)
+		expect(Option.isSome(newcomer)).toBe(true)
+		expect(overlaps).toBe(false)
 	})
 
 	test("edits made while a save is out stay on top of the saved flow", () => {
