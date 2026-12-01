@@ -1,3 +1,5 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
 import { Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -19,9 +21,12 @@ import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
 import { breadcrumbs as hubBreadcrumbs, view as hubView } from "../page/alerts/hub/view"
 import type { HealthIncident as Incident } from "../page/kit/service-health"
-import { alertFiringHero, heroSummaryOf } from "../page/overview/view-hero"
-import { vstack } from "@maple/views/ui/stack"
-import { typography } from "@maple/views/ui/typography"
+import { UiSchema } from "@effect/ui"
+import { Html as EffectHtml } from "@effect/ui/html"
+import { VStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import { nativeLabPage } from "../native/lab"
+import { AlertFiringHero, heroSummaryOf } from "../native/pages/overview/Hero"
 import * as RuleMessage from "../page/alerts/rule/message"
 import * as RuleModel from "../page/alerts/rule/model"
 import * as RuleUpdate from "../page/alerts/rule/update"
@@ -477,17 +482,26 @@ const BANNER_CASES: ReadonlyArray<readonly [string, ReadonlyArray<Incident>]> = 
 	],
 ]
 
-const overviewBanners = (h: HtmlBuilder<Message>): Html =>
-	vstack(
-		h,
-		{ gap: "6", className: "p-6" },
-		Arr.map(BANNER_CASES, ([caption, incidents]) =>
-			vstack(h, { gap: "2" }, [
-				typography(h, { size: "xs", tone: "muted" }, [caption]),
-				...alertFiringHero(h, heroSummaryOf(incidents, BANNER_RULES)),
-			]),
+/** The Overview's alert strip (Effect UI), one captioned case under another. */
+const OverviewBanners = EffectHtml.component({
+	name: "OverviewBannersLab",
+	model: Schema.Struct({}),
+	message: UiSchema.TaggedEnum({ Noop: {} }),
+}).make({
+	init: () => ({}),
+	update: { Noop: ($) => $.model },
+	view: (h) =>
+		VStack(h, { gap: "6", className: "p-6" }).children(
+			Arr.map(BANNER_CASES, ([caption, incidents]) =>
+				VStack(h, { gap: "2" }).children(
+					Typography(h, { size: "xs", tone: "muted" }).children(caption),
+					...AlertFiringHero(h, heroSummaryOf(incidents, BANNER_RULES)),
+				),
+			),
 		),
-	)
+})
+
+const overviewBanners = nativeLabPage("overview-banners", OverviewBanners, {})
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	model.state === "overview-banner"

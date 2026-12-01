@@ -28,7 +28,7 @@ import { Array as Arr, Option } from "effect"
 // The SDK setup guide: the stack picker, then the Install / Instrument / coding-agent tabs filled in
 // with the org's ingest keys.
 
-const FRAMEWORK_ICONS = {
+export const FRAMEWORK_ICONS = {
 	nodejs: "FrameworkNodejsIcon",
 	nextjs: "FrameworkNextjsIcon",
 	browser: "GlobeIcon",
@@ -45,7 +45,7 @@ const FRAMEWORK_ICONS = {
 } as const satisfies { readonly [Id in FrameworkId]: IconName }
 
 /** The guide each snippet's Instrument tab links to. */
-const FRAMEWORK_DOCS = {
+export const FRAMEWORK_DOCS = {
 	nodejs: { label: "Node.js", page: "nodejsGuide" },
 	nextjs: { label: "Next.js", page: "nextjsGuide" },
 	browser: { label: "Browser SDK", page: "browserSdk" },
@@ -101,16 +101,16 @@ export const setupBlocks = (framework: string, keys: SetupKeys): ReadonlyArray<S
 /** The key a server snippet gets. */
 export const serverKey = (keys: SetupKeys): string | null => keyFor({ key: "private" }, keys)
 
-const SETUP_TAB_ICONS = {
+export const SETUP_TAB_ICONS = {
 	install: "DownloadIcon",
 	instrument: "CodeIcon",
 	agent: "SquareTerminalIcon",
 } as const satisfies { readonly [Value in (typeof SETUP_TAB_VALUES)[number]]: IconName }
 
-const isSetupTab = (value: string): value is (typeof SETUP_TAB_VALUES)[number] =>
+export const isSetupTab = (value: string): value is (typeof SETUP_TAB_VALUES)[number] =>
 	Arr.some(SETUP_TAB_VALUES, (tab) => tab === value)
 
-const PACKAGE_MANAGERS = [
+export const PACKAGE_MANAGERS = [
 	{ id: "npm", command: "npm install" },
 	{ id: "yarn", command: "yarn add" },
 	{ id: "pnpm", command: "pnpm add" },
@@ -190,7 +190,7 @@ export const AGENT_LABELS = {
 export const setupAgentPrompt = (keys: SetupKeys): string => agentSetupPrompt(ingestUrl, keys.publicKey ?? "")
 
 /** The copy-state key of the agent tab's Copy prompt button. */
-const AGENT_PROMPT_COPY = "agent-prompt"
+export const AGENT_PROMPT_COPY = "agent-prompt"
 
 /**
  * maple.dev's "Build with your agent": copies one prompt for Claude Code, Codex or Cursor, usually

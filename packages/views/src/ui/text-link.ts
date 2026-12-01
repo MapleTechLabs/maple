@@ -7,7 +7,7 @@ import type { Attribute, ChildAttribute, ClickOptions, Html, HtmlBuilder } from 
 // (a name in a table cell), `foreground` sets full ink on a link inside quieter text. An `href`
 // renders an anchor, an `onClick` a button. A truncating link takes `block truncate` in `className`.
 
-export type TextLinkTone = "primary" | "muted" | "subtle" | "foreground" | "inherit"
+export type TextLinkTone = "primary" | "muted" | "subtle" | "faint" | "foreground" | "inherit"
 export type TextLinkSize = "inherit" | "ui" | "sm" | "xs" | "2xs" | "3xs"
 export type TextLinkWeight = "normal" | "medium"
 
@@ -19,6 +19,8 @@ const TONE = {
 	muted: "text-muted-foreground hover:text-foreground active:text-foreground",
 	/** A hint-row action, one step quieter than `muted`. */
 	subtle: "text-foreground-subtle hover:text-foreground-soft active:text-foreground-soft",
+	/** An icon-only rail action, quieter still: the faint ink that brightens on hover. */
+	faint: "hover:text-foreground active:text-foreground text-foreground-faint",
 	foreground: "text-foreground",
 	inherit: "",
 } as const satisfies Record<TextLinkTone, string>

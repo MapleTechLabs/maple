@@ -1,16 +1,10 @@
 import { OrgId } from "@maple/domain"
-import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Result, Schema, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, test } from "vitest"
 import { AppRoute } from "../route"
 import type { PageContext } from "./contract"
 import { enterRoute, PageMessage, type PageSlot, parkPages, updatePage } from "./registry"
-import { DEFAULT_QUICK_START_STATE } from "./onboarding/quick-start-state"
-import { RulesData } from "./overview/model"
-import { IncidentsData } from "./kit/service-health"
-import * as Setup from "./overview/setup-checklist-update"
-import { Message as OverviewMessage } from "./overview/message"
-import { initWith, revive as reviveOverview } from "./overview/update"
 import { Message } from "./services/list/message"
 import type { ServiceRow } from "./services/list/model"
 
@@ -40,14 +34,6 @@ const row: ServiceRow = {
 
 const stamp = (slot: PageSlot, message: Message): PageMessage => ({
 	_tag: "ServicesList",
-	key: slot.key,
-	orgId: slot.orgId,
-	instance: slot.instance,
-	message,
-})
-
-const stampOverview = (slot: PageSlot, message: OverviewMessage): PageMessage => ({
-	_tag: "Overview",
 	key: slot.key,
 	orgId: slot.orgId,
 	instance: slot.instance,
@@ -132,79 +118,6 @@ describe("reviving a page left earlier", () => {
 			"ResolveServicesWindow",
 			expect.objectContaining({ mode: "Load", preset: "1h" }),
 		])
-	})
-
-	test("the overview comes back with no setup read left waiting, and re-reads its entry", () => {
-		const { model } = initWith(true)({ search: {} }, context)
-		const setup = model.setup === null ? null : { ...model.setup, isOverviewInFlight: true }
-		const back = reviveOverview(
-			{ ...model, setup, isReloading: true, refreshVersion: 2 },
-			{ search: {} },
-			context,
-		)
-		expect(back.model.setup?.isOverviewInFlight).toBe(false)
-		expect([back.model.isReloading, back.model.refreshVersion]).toEqual([false, 0])
-		expect(Arr.map(back.commands ?? [], (command) => command.name)).toContain("ReadOverviewEntry")
-	})
-
-	test("an overview with a dismissed setup card is parked, though its card never read the keys", () => {
-		const entered = enterRoute(null, home, context, 1).slot
-		const overview =
-			entered?._tag === "Overview"
-				? {
-						...entered,
-						model: {
-							...entered.model,
-							incidents: IncidentsData.Success({ data: [] }),
-							rules: RulesData.Success({ data: [] }),
-							presence: AsyncData.Success({ data: {} }),
-							chartRuntime: { _tag: "Ready" as const },
-							setup: {
-								...Setup.init("maple-onboarding-v6-org_acme").model,
-								state: { ...DEFAULT_QUICK_START_STATE, checklistDismissed: true },
-							},
-						},
-					}
-				: null
-		const away = enterRoute(overview, services, context, 2).slot
-		const parked = parkPages([], overview, away)
-		expect(Arr.map(parked, (slot) => slot._tag)).toEqual(["Overview"])
-		expect(enterRoute(away, home, context, 3, parked).slot?.instance).toBe(3)
-	})
-
-	test("the overview asks again for what was dropped while parked: setup keys and a failed chart runtime", () => {
-		const { model } = initWith(true)({ search: {} }, context)
-		const setup =
-			model.setup === null
-				? null
-				: { ...model.setup, state: DEFAULT_QUICK_START_STATE, keys: { _tag: "Pending" as const } }
-		const parkedModel = { ...model, setup, chartRuntime: { _tag: "Failed" as const, reason: "boom" } }
-		const back = reviveOverview(parkedModel, { search: {} }, context)
-		const names = Arr.map(back.commands ?? [], (command) => command.name)
-		expect(names).toContain("FetchSetupChecklistKeys")
-		expect(Arr.some(names, (name) => Str.includes("ChartRuntime")(name))).toBe(true)
-		expect(back.model.chartRuntime._tag).toBe("Loading")
-	})
-
-	test("an overview whose live alert sync failed is parked: failure is an end state", () => {
-		const entered = enterRoute(null, home, context, 1).slot
-		const failed = Arr.reduce<OverviewMessage, PageSlot | null>(
-			[
-				OverviewMessage.FailedLoadIncidents({ orgId }),
-				OverviewMessage.FailedLoadRules({ orgId }),
-				OverviewMessage.CompletedLoadSignalPresence({ result: Result.succeed({}) }),
-				OverviewMessage.CompletedLoadChartRuntime(),
-			],
-			entered,
-			(slot, message) =>
-				slot === null ? null : updatePage(slot, stampOverview(slot, message), context).slot,
-		)
-		expect(
-			Arr.map(
-				parkPages([], failed, enterRoute(failed, services, context, 2).slot),
-				(slot) => slot._tag,
-			),
-		).toEqual(["Overview"])
 	})
 
 	test("a page left mid-load is not parked: coming back builds it fresh", () => {

@@ -2,8 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
+import { stripClass, type StripKind } from "../ui/rule"
 
 // Hairline rules (Effect UI), as `../ui/rule`.
+
+export type { StripKind } from "../ui/rule"
+
+/** A band inside a panel or list, ruled off from its neighbours, as a `div`. The caller adds the children. */
+export const Strip = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ kind: StripKind; className?: string | undefined }>,
+) => h.div.class(stripClass(options.kind, options.className))
 
 export type DividedListOptions = Readonly<{
 	as: "ul" | "ol" | "dl" | "div"

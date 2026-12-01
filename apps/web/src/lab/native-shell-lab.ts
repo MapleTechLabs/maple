@@ -1,6 +1,7 @@
 import { Array as Arr, Option } from "effect"
 import type { PageMessageBase, PageSlotBase } from "../page/contract"
 import type { AppRoute } from "../route"
+import type { ShellClerk } from "../shell"
 import { LabShellFlags, labShellFlags, labShellSubscriptions } from "./app-shell"
 import { defineLabWithFlags, type LabEntry } from "./define"
 import { type LabData, type ShellLabPage, shellLabProgram } from "./native-shell-program"
@@ -23,6 +24,8 @@ export const nativeShellLab = <
 		route: AppRoute
 		orgId: string
 		page: (item: Item, data: LabData) => ShellLabPage<Slot, Wrapped>
+		/** The signed-in viewer the shell and page draw for (an analyst); the lab's default without. */
+		clerk?: ShellClerk | undefined
 	}>,
 ): LabEntry => ({
 	title,
@@ -38,6 +41,7 @@ export const nativeShellLab = <
 			route: options.route,
 			orgId: options.orgId,
 			state: { path: options.path, items: options.items, item, data },
+			clerk: options.clerk,
 		})
 		type Model = typeof program.Model.Type
 		type Message = typeof program.Message.Type

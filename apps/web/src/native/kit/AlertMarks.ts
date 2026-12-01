@@ -1,0 +1,117 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { AlertSeverity, IssueSeverity } from "@maple/domain/http"
+import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
+import { cn } from "@maple/ui/lib/utils"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { Badge } from "@maple/views/kit/Display"
+import { Icon } from "@maple/views/kit/Icon"
+import { InfoHint } from "@maple/views/kit/InfoHint"
+import { Meter } from "@maple/views/kit/Meter"
+import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import type { TypographyTone } from "@maple/views/ui/typography"
+import { Array as Arr } from "effect"
+import { ALERT_SEVERITY_LABEL } from "../../page/alerts/shared/badges"
+import { budgetTone, formatBudget, NO_DATA_HINT } from "../../page/alerts/shared/slo-derive"
+import { SEVERITY_LABEL, SEVERITY_TEXT } from "../../page/kit/issue-severity"
+import { displayStatus, STATUS_TONE, statusLabel, type UptimeMonitor } from "../../page/kit/uptime/derive"
+
+// The alert, SLO, error and uptime marks (Effect UI), as `page/alerts/shared/badges` and
+// `slo-view`, `page/kit/issue-severity` and `page/kit/uptime/view`.
+
+/** An alert's severity as a tinted chip. */
+export const AlertSeverityBadge = <M>(h: Html.H<M>, severity: AlertSeverity, className?: string) =>
+	Badge(h, { variant: severity === "critical" ? "crit" : "warn", className }).children(
+		ALERT_SEVERITY_LABEL[severity],
+	)
+
+/** "No data" with its hint, where a figure would be: the SLO's window counted no events. */
+export const SloNoDataLabel = <M>(h: Html.H<M>, className?: string) =>
+	HStack(h, { gap: "1.5", className }).children(
+		Typography(h, { size: "xs", tone: "muted" }).children("No data"),
+		InfoHint(h, NO_DATA_HINT),
+	)
+
+const toneText = (tone: Tone): TypographyTone | undefined =>
+	tone === "crit" ? "error" : tone === "warn" ? "warning" : undefined
+
+/** Budget left as a short bar and its percent; `null` reads "No data", never a full bar. */
+export const BudgetBar = <M>(
+	h: Html.H<M>,
+	budget: number | null,
+	options: Readonly<{ className?: string; tone?: Tone }> = {},
+) => {
+	const { className } = options
+	if (budget === null) return SloNoDataLabel(h, className)
+	const tone = options.tone ?? budgetTone(budget)
+	return HStack(h, { gap: "2", className }).children(
+		Meter(h, {
+			value: Math.max(0, Math.min(1, budget)),
+			tone,
+			minVisible: 0,
+			label: `${formatBudget(budget)} of the error budget left`,
+			className: "w-16 shrink-0",
+		}),
+		Typography(h, { size: "xs", numeric: true, tone: toneText(tone) }).children(formatBudget(budget)),
+	)
+}
+
+const SEVERITY_BARS = ["M3 16V18", "M11 12V18", "M19 6V18"]
+const UNSET_BLOCKS = ["M3 12H3.01", "M11 12H11.01", "M19 12H19.01"]
+
+/** An error issue's severity: three blocks for unset, one to three bars, the pixel triangle for critical. */
+export const IssueSeverityIcon = <M>(
+	h: Html.H<M>,
+	severity: IssueSeverity | null,
+	size = 16,
+	className?: string,
+) => {
+	const label = severity === null ? "Severity not set" : SEVERITY_LABEL[severity]
+	if (severity === "critical")
+		return Icon(h, "PixelTriangleWarningIcon", {
+			size,
+			className: cn(SEVERITY_TEXT[severity], className),
+			removedAttributes: ["aria-hidden"],
+		}).attrs({ role: "img", "aria-label": label })
+	const svg = (tone: string, paths: ReadonlyArray<View.Content<M>>) =>
+		h.svg
+			.attrs({
+				xmlns: "http://www.w3.org/2000/svg",
+				viewBox: "0 0 24 24",
+				width: String(size),
+				height: String(size),
+				fill: "none",
+				stroke: "currentColor",
+				"stroke-width": "4",
+				"stroke-linecap": "square",
+				role: "img",
+				"aria-label": label,
+				class: cn(tone, className),
+			})
+			.children(paths)
+	if (severity === null)
+		return svg(
+			"text-muted-foreground",
+			Arr.map(UNSET_BLOCKS, (d) => h.path.attr("d", d)),
+		)
+	const filled = severity === "high" ? 3 : severity === "medium" ? 2 : 1
+	return svg(
+		SEVERITY_TEXT[severity],
+		Arr.map(SEVERITY_BARS, (d, index) => h.path.attrs({ d, opacity: index < filled ? "1" : "0.25" })),
+	)
+}
+
+/** A monitor's status badge, sentence case ("Down 6m", "Paused"). */
+export const UptimeStatusChip = <M>(h: Html.H<M>, monitor: UptimeMonitor, nowMs: number) => {
+	const tone = STATUS_TONE[displayStatus(monitor)]
+	return Badge(h, { variant: tone === "neutral" ? "muted" : tone }).children(statusLabel(monitor, nowMs))
+}
+
+/** The small square leading a monitor row; static, never animated. */
+export const UptimeStatusSquare = <M>(h: Html.H<M>, monitor: UptimeMonitor) =>
+	h.span.attrs({
+		"aria-hidden": "true",
+		class: cn("inline-block size-2 shrink-0 rounded-xs", TONE_FILL[STATUS_TONE[displayStatus(monitor)]]),
+	})
