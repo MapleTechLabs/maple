@@ -646,3 +646,138 @@ describe("stopping and repeating flows (review findings)", () => {
 		}).pipe(Effect.provide(setup(state)))
 	})
 })
+
+describe("second review (Devin on the engine PR)", () => {
+	const fanOut = (
+		ruleId: AlertRuleId,
+		destinationId: AlertDestinationId,
+		chainIds: ReadonlyArray<string>,
+	) =>
+		decodeGraph({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: ruleId },
+				{ id: "warn", kind: "notify", destination_ids: [destinationId], severity: "warning" },
+				{ id: "crit", kind: "notify", destination_ids: [destinationId], severity: "critical" },
+				...Arr.map(chainIds, (chain, index) => ({
+					id: `page_${index}`,
+					kind: "page",
+					escalation_chain_id: chain,
+					severity: "critical",
+				})),
+			],
+			edges: [
+				{ from: "errors", to: "warn" },
+				{ from: "errors", to: "crit" },
+				...Arr.map(chainIds, (_, index) => ({ from: "errors", to: `page_${index}` })),
+			],
+		})
+
+	it.effect("two notifies to one destination in the same tick both queue, and two pages both run", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* insertChain(destination.id)
+			const second = "0199c000-0000-7000-8000-000000000002"
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(EscalationChains).values({
+						id: Schema.decodeSync(EscalationChainId)(second),
+						orgId,
+						name: "Platform",
+						description: null,
+						stepsJson: [
+							{
+								targets: [{ type: "destination", destinationId: destination.id }],
+								waitMinutes: 10,
+							},
+						],
+						repeatCount: 0,
+						createdAt: 0,
+						updatedAt: 0,
+						createdBy: userId,
+						updatedBy: userId,
+					}),
+				),
+			)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					name: "Fan out",
+					graph: fanOut(rule.id, destination.id, [CHAIN_ID, second]),
+				}),
+			)
+			yield* minutes(3)
+			const deliveries = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("deliveryKey")
+						.where(($) => [$.orgId.eq(orgId), $.eventType.eq("trigger")]),
+				),
+			)
+			assert.isAtLeast(deliveries.length, 2)
+			const chains = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertEscalationRuns)
+						.select("chainId", "status")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			assert.deepStrictEqual(Arr.map(chains, (run) => run.chainId).sort(), [CHAIN_ID, second].sort())
+		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("a breach that recovers and returns during a wait gets its own run and its own wait", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					name: "Long confirm",
+					graph: decodeGraph({
+						nodes: [
+							{ id: "errors", kind: "signal", rule_id: rule.id },
+							{ id: "confirm", kind: "wait", minutes: 15, recheck: true },
+							{
+								id: "tell",
+								kind: "notify",
+								destination_ids: [destination.id],
+								severity: "critical",
+							},
+						],
+						edges: [
+							{ from: "errors", to: "confirm" },
+							{ from: "confirm.holds", to: "tell" },
+						],
+					}),
+				}),
+			)
+			// Breach, recover, breach again, all inside the first run's 15 minute wait.
+			yield* minutes(3)
+			state.tracesAggregateRows = errorRateRows(0)
+			yield* minutes(3)
+			state.tracesAggregateRows = errorRateRows(10)
+			yield* minutes(12)
+			// The first run's wait ended on a newer episode: it recovered, telling nobody yet.
+			assert.deepStrictEqual((yield* snapshot).incidents, [])
+			yield* minutes(16)
+			const after = yield* snapshot
+			assert.strictEqual(after.incidents.length, 1)
+			assert.deepStrictEqual(Arr.map(after.runs, (run) => run.status).sort(), [
+				"incident_open",
+				"suppressed",
+			])
+		}).pipe(Effect.provide(setup(state)))
+	})
+})

@@ -98,55 +98,65 @@ export const openSignalEpisode = (
 					$.groupKey.eq(episode.groupKey),
 				]),
 		)
-		yield* Effect.forEach(
-			flows,
-			(flow) =>
-				Option.match(Arr.head(signalNodesForRule(flow.graph, episode.ruleId)), {
-					onNone: () => Effect.void,
-					onSome: (node) => {
-						const context: FlowRunContext = {
-							trigger: {
-								signalNodeId: node.id,
-								value: episode.value,
-								severity: episode.severity,
-								groupKey: episode.groupKey,
-								labels: episode.labels,
-							},
-							signals: { [node.id]: { value: episode.value } },
-							gather: {},
-							diagnosis: null,
-						}
-						return db.run(
-							PG.insertInto(AlertFlowRuns)
-								.values({
-									id: makeRunId(),
-									orgId: episode.orgId,
-									flowId: flow.id,
-									version: flow.version,
-									mode: flow.mode,
-									groupKey: episode.groupKey,
-									triggerRuleId: episode.ruleId,
-									triggerNodeId: node.id,
-									status: "running",
-									tokensJson: startTokens(node.id, episode.nowMs),
-									contextJson: { ...context },
-									incidentId: null,
-									investigationId: null,
-									nextWakeAt: episode.nowMs,
-									claimedAt: null,
-									attempt: 0,
-									acted: false,
-									startedAt: episode.nowMs,
-									endedAt: null,
-									updatedAt: episode.nowMs,
-								})
-								// A run already under way for this group (the other signal of a correlation) keeps going.
-								.onConflictDoNothing(),
-						)
-					},
-				}),
-			{ discard: true },
-		)
+		yield* Effect.forEach(flows, (flow) => startFlowRun(db, flow, episode, makeRunId), { discard: true })
+	})
+
+/**
+ * One run of `flow` for an episode, starting at the episode's start. A run already active for the
+ * group (the other signal of a correlation, or an older episode still finishing) keeps the slot.
+ */
+export const startFlowRun = (
+	db: MapleDb,
+	flow: Pick<RoutingFlow, "id" | "version" | "mode" | "graph">,
+	episode: SignalEpisode,
+	makeRunId: () => AlertFlowRunId,
+) =>
+	Option.match(Arr.head(signalNodesForRule(flow.graph, episode.ruleId)), {
+		onNone: () => Effect.void,
+		onSome: (node) => {
+			const context: FlowRunContext = {
+				trigger: {
+					signalNodeId: node.id,
+					value: episode.value,
+					severity: episode.severity,
+					groupKey: episode.groupKey,
+					labels: episode.labels,
+				},
+				signals: { [node.id]: { value: episode.value } },
+				gather: {},
+				diagnosis: null,
+			}
+			return db
+				.run(
+					PG.insertInto(AlertFlowRuns)
+						.values({
+							id: makeRunId(),
+							orgId: episode.orgId,
+							flowId: flow.id,
+							version: flow.version,
+							mode: flow.mode,
+							groupKey: episode.groupKey,
+							triggerRuleId: episode.ruleId,
+							triggerNodeId: node.id,
+							status: "running",
+							tokensJson: startTokens(node.id, episode.nowMs),
+							contextJson: { ...context },
+							incidentId: null,
+							investigationId: null,
+							nextWakeAt: episode.nowMs,
+							claimedAt: null,
+							attempt: 0,
+							failures: 0,
+							acted: false,
+							// The episode's start: a run's recheck holds only while this episode does.
+							startedAt: episode.nowMs,
+							endedAt: null,
+							updatedAt: episode.nowMs,
+						})
+						.onConflictDoNothing(),
+				)
+				.pipe(Effect.asVoid)
+		},
 	})
 
 export const setSignalSeverity = (db: MapleDb, episode: SignalEpisode) =>
@@ -183,3 +193,38 @@ export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode) =>
 				]),
 		),
 	)
+
+/**
+ * A rule edit dropped these groups (or every group): their episodes end, so the flow runs they
+ * started resolve their incidents instead of waiting on groups that are no longer evaluated.
+ */
+export const closeSignalEpisodes = (
+	db: MapleDb,
+	orgId: OrgId,
+	ruleId: AlertRuleId,
+	groupKeys: ReadonlyArray<string> | "all",
+	nowMs: number,
+) =>
+	groupKeys !== "all" && Arr.isReadonlyArrayEmpty(groupKeys)
+		? Effect.void
+		: Effect.andThen(
+				db.run(
+					PG.update(AlertRuleStates)
+						.set({ signalSince: null, signalSeverity: null })
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.ruleId.eq(ruleId),
+							groupKeys === "all" ? undefined : $.groupKey.in_(...groupKeys),
+						]),
+				),
+				db.run(
+					PG.update(AlertFlowRuns)
+						.set({ nextWakeAt: nowMs })
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.triggerRuleId.eq(ruleId),
+							groupKeys === "all" ? undefined : $.groupKey.in_(...groupKeys),
+							$.status.in_("running", "incident_open"),
+						]),
+				),
+			)
