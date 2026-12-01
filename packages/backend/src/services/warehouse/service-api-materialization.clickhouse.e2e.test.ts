@@ -147,8 +147,8 @@ const window = {
 	startTime: chDateTime(WINDOW_START),
 	endTime: chDateTime(Date.now()),
 }
-const read = (query: Parameters<typeof CH.compileUnsafe>[0], params: Record<string, unknown> = window) =>
-	runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(CH.compileUnsafe(query, params).sql))
+const read = (compiled: { readonly sql: string }) =>
+	runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(compiled.sql))
 
 const pick = (row: Record<string, unknown> | undefined, keys: ReadonlyArray<string>) =>
 	Rec.fromEntries(Arr.map(keys, (key): readonly [string, unknown] => [key, row?.[key]]))
@@ -197,12 +197,17 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 		await Promise.all(
 			Arr.map(["count", "avg_duration", "error_rate"] as const, async (metric) => {
 				const rollup = await read(
-					CH.topOperationsRollupQuery({ metric, serviceName: "worker", limit: 50 }),
+					CH.compileUnsafe(
+						CH.topOperationsRollupQuery({ metric, serviceName: "worker", limit: 50 }),
+						window,
+					),
 				)
-				const raw = await read(CH.topOperationsQuery({ metric, limit: 50 }), {
-					...window,
-					serviceName: "worker",
-				})
+				const raw = await read(
+					CH.compileUnsafe(CH.topOperationsQuery({ metric, limit: 50 }), {
+						...window,
+						serviceName: "worker",
+					}),
+				)
 				// Two operations, errors on both, one only in the raw edge minute.
 				assert.lengthOf(rollup, 3, metric)
 				assert.deepStrictEqual(ranked(rollup), ranked(raw), metric)
@@ -221,12 +226,17 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 		await Promise.all(
 			Arr.map(["p50_duration", "p95_duration", "p99_duration"] as const, async (metric) => {
 				const rollup = await read(
-					CH.topOperationsRollupQuery({ metric, serviceName: "worker", limit: 50 }),
+					CH.compileUnsafe(
+						CH.topOperationsRollupQuery({ metric, serviceName: "worker", limit: 50 }),
+						window,
+					),
 				)
-				const raw = await read(CH.topOperationsQuery({ metric, limit: 50 }), {
-					...window,
-					serviceName: "worker",
-				})
+				const raw = await read(
+					CH.compileUnsafe(CH.topOperationsQuery({ metric, limit: 50 }), {
+						...window,
+						serviceName: "worker",
+					}),
+				)
 				assert.closeTo(heartbeat(rollup), 20, 1e-6, metric)
 				assert.closeTo(heartbeat(raw), 20, 1e-6, metric)
 			}),
@@ -302,7 +312,9 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 	})
 
 	it("counts HTTP measures on server spans only, raw edge included", async () => {
-		const [totals] = await read(CH.serviceApiTotalsQuery({ serviceName: "api" }))
+		const [totals] = await read(
+			CH.compileUnsafe(CH.serviceApiTotalsQuery({ serviceName: "api" }), window),
+		)
 		assert.deepStrictEqual(pick(totals, HTTP_KEYS), {
 			spanCount: 7,
 			httpClassifiedSpanCount: 7,
@@ -312,13 +324,17 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 			requestBodyBytes: 450,
 			requestBodyCount: 3,
 		})
-		const [raw] = await read(CH.serviceApiTotalsQuery({ serviceName: "api", tiers: "raw" }))
+		const [raw] = await read(
+			CH.compileUnsafe(CH.serviceApiTotalsQuery({ serviceName: "api", tiers: "raw" }), window),
+		)
 		assert.deepStrictEqual(pick(raw, HTTP_KEYS), pick(totals, HTTP_KEYS))
 		assert.isAbove(Number(totals?.p99DurationMs), 100)
 	})
 
 	it("carries the measures on the per-endpoint rows", async () => {
-		const rows = await read(CH.serviceEndpointsSummaryQuery({ serviceName: "api" }))
+		const rows = await read(
+			CH.compileUnsafe(CH.serviceEndpointsSummaryQuery({ serviceName: "api" }), window),
+		)
 		assert.strictEqual(rows.length, 1)
 		assert.deepStrictEqual(pick(rows[0], ["spanName", ...HTTP_KEYS]), {
 			spanName: "GET /orders",
@@ -336,16 +352,20 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 		const keys = ["spanName", "httpStatusCount", "http4xxCount", "http5xxCount", "requestBodyBytes"]
 		const params = { ...window, bucketSeconds: 3600 }
 		const merged = await read(
-			CH.serviceApiTimeseriesQuery({ serviceName: "api", bucketSeconds: 3600 }),
-			params,
+			CH.compileUnsafe(
+				CH.serviceApiTimeseriesQuery({ serviceName: "api", bucketSeconds: 3600 }),
+				params,
+			),
 		)
 		const perEndpoint = await read(
-			CH.serviceApiTimeseriesQuery({
-				serviceName: "api",
-				bucketSeconds: 3600,
-				spanNames: ["GET /orders"],
-			}),
-			params,
+			CH.compileUnsafe(
+				CH.serviceApiTimeseriesQuery({
+					serviceName: "api",
+					bucketSeconds: 3600,
+					spanNames: ["GET /orders"],
+				}),
+				params,
+			),
 		)
 		const interiorBucket = chDateTime(Math.floor(INTERIOR / HOUR) * HOUR)
 		const at = (rows: ReadonlyArray<Record<string, unknown>>) =>
@@ -362,7 +382,10 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 
 	it("breaks the endpoint down by status code and error.type", async () => {
 		const rows = await read(
-			CH.serviceEndpointStatusBreakdownQuery({ serviceName: "api", spanName: "GET /orders" }),
+			CH.compileUnsafe(
+				CH.serviceEndpointStatusBreakdownQuery({ serviceName: "api", spanName: "GET /orders" }),
+				window,
+			),
 		)
 		assert.deepStrictEqual(
 			Arr.map(rows, (row) => [row.httpStatusCode, row.errorType, row.spanCount]),
@@ -378,7 +401,10 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 
 	it("reads the distributions, user agents and slowest requests", async () => {
 		const [distribution] = await read(
-			CH.serviceEndpointDistributionQuery({ serviceName: "api", spanName: "GET /orders" }),
+			CH.compileUnsafe(
+				CH.serviceEndpointDistributionQuery({ serviceName: "api", spanName: "GET /orders" }),
+				window,
+			),
 		)
 		assert.strictEqual(distribution?.spanCount, 6)
 		assert.strictEqual(distribution?.bodyCount, 3)
@@ -401,7 +427,10 @@ describe.skipIf(!clickhouseE2eEnabled)("service API tab: migration 0048 rollups 
 		assert.deepStrictEqual(distribution?.userAgentCounts, [2, 2])
 
 		const slowest = await read(
-			CH.serviceEndpointSlowestQuery({ serviceName: "api", spanName: "GET /orders" }),
+			CH.compileUnsafe(
+				CH.serviceEndpointSlowestQuery({ serviceName: "api", spanName: "GET /orders" }),
+				window,
+			),
 		)
 		assert.deepStrictEqual(
 			Arr.map(slowest.slice(0, 2), (row) => [

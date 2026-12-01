@@ -35,6 +35,7 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { defined } from "../../testing/defined"
 import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_ai_trace_index_e2e")
@@ -1030,8 +1031,8 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 			await Promise.all(Arr.map(slices, (slice) => readDetails(slice))),
 		)
 		const whole = await readDetails({
-			spansStart: slices[0].spansStart,
-			spansEnd: slices[slices.length - 1].spansEnd,
+			spansStart: defined(slices[0]).spansStart,
+			spansEnd: defined(slices.at(-1)).spansEnd,
 		})
 		const sorted = (list: ReadonlyArray<Integrations.AiSessionDetailsOutput>) =>
 			Arr.map(
@@ -1081,6 +1082,8 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 
 	it("measures each session off the index the way the detail page does", async () => {
 		const [sessionless, session] = await rankPage()
+		assert.isDefined(sessionless)
+		assert.isDefined(session)
 
 		// The gateway's model call: a legacy-scope `doGenerate` with no
 		// operation name.
@@ -1226,10 +1229,12 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 					}),
 					{
 						orgId,
-						fanOutStart: Arr.map(ranked, (row) => row.agentStart).sort()[0],
-						fanOutEnd: Arr.map(ranked, (row) => row.agentEnd)
-							.sort()
-							.at(-1)!,
+						fanOutStart: defined(Arr.map(ranked, (row) => row.agentStart).sort()[0]),
+						fanOutEnd: defined(
+							Arr.map(ranked, (row) => row.agentEnd)
+								.sort()
+								.at(-1),
+						),
 						endTime: window.endTime,
 					},
 				)
@@ -1299,9 +1304,10 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 			const row = Arr.findFirst(rows, (candidate) => candidate.measure === measure)
 			return Option.isNone(row)
 				? undefined
-				: Arr.map(Rec.toEntries(row.value.buckets), ([floor, count]) => [Number(floor), count]).sort(
-						([a], [b]) => a - b,
-					)
+				: Arr.map(
+						Rec.toEntries(row.value.buckets),
+						([floor, count]) => [Number(floor), count] as const,
+					).sort(([a], [b]) => a - b)
 		}
 
 		// The page's figures (see "measures each session off the index"), bucketed:
