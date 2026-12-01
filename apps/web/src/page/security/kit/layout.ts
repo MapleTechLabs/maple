@@ -279,7 +279,9 @@ export const securityLayout = <M>(
 		h,
 		{
 			...securityRailOptions(h, options.source, {
-				hasFindings: options.hasFindings === true || options.source === "findings" ||
+				hasFindings:
+					options.hasFindings === true ||
+					options.source === "findings" ||
 					options.source === "secrets" ||
 					options.source === "iac",
 			}),

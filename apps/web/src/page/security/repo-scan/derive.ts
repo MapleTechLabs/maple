@@ -76,7 +76,10 @@ export const statusFilterOf = (model: Model): StatusFilter =>
 export const repositoryFilterOf = (model: Model): VcsRepositoryId | null =>
 	Option.getOrNull(
 		Option.map(
-			Arr.findFirst(repositoriesOf(model), (repository) => repository.id === model.repositorySelect.value),
+			Arr.findFirst(
+				repositoriesOf(model),
+				(repository) => repository.id === model.repositorySelect.value,
+			),
 			(repository) => repository.id,
 		),
 	)
@@ -113,7 +116,8 @@ export const isScanPending = (model: Model, repositoryId: VcsRepositoryId): bool
 const isSettled = (pending: PendingScan, repositories: ReadonlyArray<RepoScanRepository>): boolean =>
 	Option.exists(
 		Arr.findFirst(repositories, (repository) => repository.id === pending.repositoryId),
-		({ latestScan: scan }) => scan !== null && scan.id !== pending.previousScanId && scan.status !== "running",
+		({ latestScan: scan }) =>
+			scan !== null && scan.id !== pending.previousScanId && scan.status !== "running",
 	)
 
 /** The scans still to poll for, and whether any finished (so the findings are read again). */

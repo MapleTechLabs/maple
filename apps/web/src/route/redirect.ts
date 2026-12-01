@@ -252,6 +252,8 @@ export const flaggedRouteRedirect = (
 		)
 	if (route._tag === "SecurityFindings" && !flags.securityPosture)
 		return redirect(codeFindingsOf(route), true)
+	if ((route._tag === "SecuritySecrets" || route._tag === "SecurityIac") && !flags.securityPosture)
+		return redirect(AppRoute.SecurityCode(), true)
 	return !flags.llmEvals && isLlmEvalsRoute(route)
 		? redirect(AppRoute.Home({ search: {} }), true)
 		: Option.none()

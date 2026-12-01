@@ -31,7 +31,7 @@ import { vstack } from "@maple/views/ui/stack"
 import { Array as Arr, Option, String as Str } from "effect"
 import { listToolbar } from "../../kit/list-toolbar"
 import { relativeTime } from "../../kit/relative-time"
-import { filterSelect, item } from "../dependencies/view-findings"
+import { selectFilter, selectItem } from "../kit/select-filter"
 import { ROOMY_COLUMN, WIDE_COLUMN } from "../kit/layout"
 import { advisorySeverityBadge, repositoryName } from "../kit/parts"
 import {
@@ -80,22 +80,22 @@ const toolbar = (
 	return listToolbar(h, {
 		framed: true,
 		trailing: [
-			filterSelect(
+			selectFilter(
 				h,
 				model.repositorySelect,
 				[
-					item(ALL_REPOSITORIES, "All repositories"),
-					...Arr.map(repositories, (repository) => item(repository.id, repository.fullName)),
+					selectItem(ALL_REPOSITORIES, "All repositories"),
+					...Arr.map(repositories, (repository) => selectItem(repository.id, repository.fullName)),
 				],
 				"Repository",
 				repositoryLabel,
 				(message) => Message.GotRepositorySelectMessage({ message }),
 			),
-			filterSelect(
+			selectFilter(
 				h,
 				model.statusSelect,
 				Arr.map(STATUS_FILTERS, (status) =>
-					item(
+					selectItem(
 						status,
 						`${STATUS_FILTER_LABEL[status]} (${filteredFindings(findings, status, repositoryFilterOf(model)).length})`,
 					),
@@ -114,13 +114,19 @@ const titleCell = (h: H, finding: RepoScanFindingView): Html =>
 		{
 			className:
 				"flex min-w-0 max-w-80 flex-col items-start text-left focus-visible:underline focus-visible:outline-none",
-			attributes: [h.OnClick(Message.ClickedFinding({ findingId: finding.id }), { propagation: "Stop" })],
+			attributes: [
+				h.OnClick(Message.ClickedFinding({ findingId: finding.id }), { propagation: "Stop" }),
+			],
 		},
 		[
-			typography(h, { size: "sm", truncate: true, attributes: [h.Title(finding.title)] }, [finding.title]),
+			typography(h, { size: "sm", truncate: true, attributes: [h.Title(finding.title)] }, [
+				finding.title,
+			]),
 			muted(
 				h,
-				finding.kind === "secret" ? finding.ruleId : `${finding.ruleId} · ${finding.resourceType ?? "config"}`,
+				finding.kind === "secret"
+					? finding.ruleId
+					: `${finding.ruleId} · ${finding.resourceType ?? "config"}`,
 				typographyClass({ mono: true, truncate: true }),
 			),
 		],
@@ -130,9 +136,11 @@ const locationCell = (h: H, finding: RepoScanFindingView, showRepository: boolea
 	vstack(h, { shrink: true, as: "span", className: "max-w-72" }, [
 		...(showRepository
 			? [
-					typography(h, { size: "sm", truncate: true, attributes: [h.Title(finding.repositoryFullName)] }, [
-						repositoryName(h, finding.repositoryFullName),
-					]),
+					typography(
+						h,
+						{ size: "sm", truncate: true, attributes: [h.Title(finding.repositoryFullName)] },
+						[repositoryName(h, finding.repositoryFullName)],
+					),
 				]
 			: []),
 		middleTruncate(h, {
@@ -201,7 +209,11 @@ const findingRow = (
 						nowMs: clock.nowMs,
 						timeZone: clock.timeZone,
 						variant: "orDate",
-						className: typographyClass({ size: "xs", tone: "muted", className: "whitespace-nowrap" }),
+						className: typographyClass({
+							size: "xs",
+							tone: "muted",
+							className: "whitespace-nowrap",
+						}),
 					}),
 				],
 				cn("whitespace-nowrap text-right", ROOMY_COLUMN),
@@ -237,7 +249,8 @@ const findingsTable = (
 const CLEAN = {
 	secret: {
 		title: "No secrets found",
-		description: "The latest scans read every commit of your repositories' tracked branches. New commits are read on every push.",
+		description:
+			"The latest scans read every commit of your repositories' tracked branches. New commits are read on every push.",
 	},
 	misconfiguration: {
 		title: "No misconfigurations found",
@@ -315,6 +328,10 @@ export const findingsSection = (
 			card: true,
 			attributes: [h.AriaLabel(model.kind === "secret" ? "Secrets" : "Misconfigurations")],
 		},
-		[toolbar(h, model, findings, repositories), content, ...(rows.length > 0 && footer !== null ? [footer] : [])],
+		[
+			toolbar(h, model, findings, repositories),
+			content,
+			...(rows.length > 0 && footer !== null ? [footer] : []),
+		],
 	)
 }

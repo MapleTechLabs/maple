@@ -20,8 +20,6 @@ import { icon } from "@maple/views/ui/icon"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { middleTruncate } from "@maple/views/ui/middle-truncate"
 import { pressable } from "@maple/views/ui/pressable"
-import * as Select from "@maple/views/ui/select"
-import * as SelectView from "@maple/views/ui/select-view"
 import {
 	clickableRowClass,
 	laneTableCell,
@@ -47,6 +45,7 @@ import {
 	statusFilterOf,
 } from "./derive"
 import { Message, type Model, type StatusFilter } from "./model"
+import { selectFilter, selectItem } from "../kit/select-filter"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { borderedBox } from "@maple/views/ui/bordered-box"
 import { vstack } from "@maple/views/ui/stack"
@@ -81,33 +80,6 @@ export const versionsLabel = (finding: DependencyFindingView): string =>
 		? finding.packageName
 		: `${finding.packageName}@${Arr.join(finding.versions, ", ")}`
 
-export const item = (value: string, label: string): SelectView.SelectEntry => ({
-	_tag: "Item",
-	item: { value, label },
-})
-
-export const filterSelect = (
-	h: H,
-	select: Select.Model,
-	entries: ReadonlyArray<SelectView.SelectEntry>,
-	label: string,
-	renderValue: (value: string) => string,
-	wrap: (message: Select.Message) => Message,
-): Html =>
-	h.submodel({
-		slotId: select.id,
-		model: select,
-		view: SelectView.view,
-		viewInputs: {
-			entries,
-			size: "sm",
-			className: "h-7 w-auto min-w-28 text-xs",
-			renderValue: (value) => [typography(h, { tone: "muted" }, [`${label} `]), renderValue(value)],
-			toView: (parts) => h.div([h.Class("contents")], parts),
-		},
-		toParentMessage: wrap,
-	})
-
 const toolbar = (h: H, model: Model, findings: ReadonlyArray<DependencyFindingView>): Html => {
 	const statusLabel = (value: string) =>
 		STATUS_FILTER_LABEL[
@@ -119,11 +91,11 @@ const toolbar = (h: H, model: Model, findings: ReadonlyArray<DependencyFindingVi
 	return listToolbar(h, {
 		framed: true,
 		trailing: [
-			filterSelect(
+			selectFilter(
 				h,
 				model.statusSelect,
 				Arr.map(STATUS_FILTERS, (status) =>
-					item(
+					selectItem(
 						status,
 						`${STATUS_FILTER_LABEL[status]} (${filteredFindings(findings, status, repositoryFilterOf(model)).length})`,
 					),

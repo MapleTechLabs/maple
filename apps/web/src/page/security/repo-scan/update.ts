@@ -1,5 +1,9 @@
 import * as Policy from "@maple/domain/policy"
-import type { RepoScanFindingKind, RepoScanFindingStatus, RepoScanFindingTriageStatus } from "@maple/domain/repo-scan"
+import type {
+	RepoScanFindingKind,
+	RepoScanFindingStatus,
+	RepoScanFindingTriageStatus,
+} from "@maple/domain/repo-scan"
 import { Option, Result, Array as Arr, String as Str } from "effect"
 import { Command } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
@@ -70,7 +74,10 @@ export const initialModel = (kind: RepoScanFindingKind, isEnabled: boolean): Mod
 	repositories: Keyed.idle(),
 	findings: Keyed.idle(),
 	statusSelect: Select.init(`security-${kind}-status`, { value: "open", selectedIndex: 0 }),
-	repositorySelect: Select.init(`security-${kind}-repository`, { value: ALL_REPOSITORIES, selectedIndex: 0 }),
+	repositorySelect: Select.init(`security-${kind}-repository`, {
+		value: ALL_REPOSITORIES,
+		selectedIndex: 0,
+	}),
 	shownRows: PAGE_ROWS,
 	requestingScans: [],
 	pendingScans: [],
@@ -150,7 +157,10 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ReadClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
 		CompletedReadGrants: ({ grants }) => ({ model: { ...model, grants } }),
 		CompletedFetchRepositories: ({ key, result }) =>
-			afterRepositories({ ...model, repositories: Keyed.accept(model.repositories, key, result) }, context),
+			afterRepositories(
+				{ ...model, repositories: Keyed.accept(model.repositories, key, result) },
+				context,
+			),
 		CompletedFetchFindings: ({ key, result }) => ({
 			model: { ...model, findings: Keyed.accept(model.findings, key, result) },
 		}),

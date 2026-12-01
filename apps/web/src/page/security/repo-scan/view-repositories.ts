@@ -101,7 +101,9 @@ const repositoryRow = (h: H, model: Model, repository: RepoScanRepository, clock
 								h,
 								{
 									href: repository.htmlUrl,
-									className: "min-w-0 text-sm font-medium",
+									size: "sm",
+									weight: "medium",
+									className: "min-w-0",
 									attributes: [h.Target("_blank"), h.Rel("noopener noreferrer")],
 								},
 								[repositoryName(h, repository.fullName)],
@@ -110,7 +112,9 @@ const repositoryRow = (h: H, model: Model, repository: RepoScanRepository, clock
 								repository.trackedBranch,
 							]),
 						]),
-						scan === null ? muted(h, "Scanned on the next push, or now.") : scanSummary(h, model, scan, clock),
+						scan === null
+							? muted(h, "Scanned on the next push, or now.")
+							: scanSummary(h, model, scan, clock),
 						...(scan?.error === null || scan?.error === undefined
 							? []
 							: [typography(h, { size: "xs", tone: "error", as: "p" }, [scan.error])]),
@@ -142,7 +146,11 @@ export const repositoriesPanel = (
 				tableRow(h, [
 					tableHead(h, ["Repository"]),
 					tableHead(h, ["Open"]),
-					tableHead(h, [typography(h, { className: "sr-only" }, ["Scan"])], cn("text-right", WIDE_COLUMN)),
+					tableHead(
+						h,
+						[typography(h, { className: "sr-only" }, ["Scan"])],
+						cn("text-right", WIDE_COLUMN),
+					),
 				]),
 			]),
 			tableBody(
