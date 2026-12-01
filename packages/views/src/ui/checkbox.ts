@@ -31,7 +31,7 @@ export type CheckboxViewConfig<ParentMessage> = Readonly<{
 	id: string
 	inputId: string
 	isIndeterminate?: boolean
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	className?: string
 	/** `aria-label`, next to the label's `aria-labelledby`. */
 	ariaLabel?: string

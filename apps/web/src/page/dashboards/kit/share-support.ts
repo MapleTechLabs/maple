@@ -20,7 +20,7 @@ export const SHAREABLE_WIDGET_KINDS =
 
 interface WidgetLike {
 	readonly id: string
-	readonly display?: { readonly title?: string }
+	readonly display?: { readonly title?: string | undefined }
 	readonly dataSource?: unknown
 }
 

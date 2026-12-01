@@ -1,5 +1,6 @@
 {
 	"extends": "astro/tsconfigs/strict",
+	"compilerOptions": { "exactOptionalPropertyTypes": true },
 	"include": [".astro/types.d.ts", "**/*"],
 	// Bun ops scripts and tools: typechecked by their own tsconfig.json with Bun's globals.
 	"exclude": ["dist", "scripts", "tools"]

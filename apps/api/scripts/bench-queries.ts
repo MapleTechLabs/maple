@@ -88,8 +88,8 @@ interface FetchOutput {
 		readonly orgId: string
 		readonly startTime: string
 		readonly endTime: string
-		readonly contextFilter?: string
-		readonly profileFilter?: string
+		readonly contextFilter?: string | undefined
+		readonly profileFilter?: string | undefined
 		readonly topN: number
 	}
 	readonly samples: ReadonlyArray<Sample>
@@ -390,6 +390,15 @@ const filterSuite = (suite: Bench.Suite, match: Option.Option<string>) =>
 			: suite.samples,
 	})
 
+// `validateSuite` declares its samples with `| undefined` keys; `sampleId` takes the exact `Sample`.
+type ValidatedSample = Effect.Success<ReturnType<typeof filterSuite>>["samples"][number]
+const exactSample = ({ id, inputs, results, ...rest }: ValidatedSample): Bench.Sample => ({
+	...rest,
+	...(id !== undefined && { id }),
+	...(inputs !== undefined && { inputs }),
+	...(results !== undefined && { results }),
+})
+
 const catalogHandler = Effect.fn("bench.catalog")(function* (config: {
 	readonly match: Option.Option<string>
 	readonly suite: Option.Option<string>
@@ -427,7 +436,7 @@ const catalogHandler = Effect.fn("bench.catalog")(function* (config: {
 	const selected = yield* filterSuite(suite, config.match)
 	const path = Option.getOrElse(config.out, () => defaultOutput("catalog"))
 	yield* writeJsonFile(path, selected)
-	yield* Console.log(selected.samples.map((sample) => Bench.sampleId(sample)).join("\n"))
+	yield* Console.log(selected.samples.map((sample) => Bench.sampleId(exactSample(sample))).join("\n"))
 	yield* Console.log(`\nWrote ${selected.samples.length} cases to ${path}`)
 	if (Option.isNone(config.suite))
 		yield* Console.log(

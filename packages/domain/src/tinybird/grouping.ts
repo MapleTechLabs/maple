@@ -96,8 +96,8 @@ export interface GroupingSample {
 	readonly exceptionType: string
 	readonly exceptionStacktrace: string
 	readonly statusMessage: string
-	readonly customFingerprint?: string
-	readonly span?: { readonly kind: string; readonly name: string }
+	readonly customFingerprint?: string | undefined
+	readonly span?: { readonly kind: string; readonly name: string } | undefined
 	/** The stack mapped through the org's source maps, when the tick could look it up. */
 	readonly symbolicatedStack?: SymbolicatedStack
 }

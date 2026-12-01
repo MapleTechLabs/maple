@@ -16,7 +16,7 @@ export interface EyebrowOptions<Message> {
 	readonly tone?: keyof typeof eyebrowToneStyles
 	readonly size?: keyof typeof eyebrowSizeStyles
 	readonly as?: "span" | "div" | "p" | "ul" | "h2" | "h3" | "h4" | "h5"
-	readonly className?: string
+	readonly className?: string | undefined
 	readonly attributes?: ReadonlyArray<Attribute<Message>>
 	/** A glyph before the label, for a group whose kind reads faster as a picture. */
 	readonly icon?: IconName

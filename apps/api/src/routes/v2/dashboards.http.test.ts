@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -1755,6 +1756,45 @@ describe("v2 raw SQL widgets", () => {
 			widgets: [rawSqlWidget(SQL)],
 		})
 		expect(added.status).toBe(403)
+		await harness.dispose()
+	})
+
+	it("saves an edit that removes a stored widget the v2 shape now rejects", async () => {
+		const harness = makeHarness()
+		const author = await harness.bootstrapKey(["dashboards:write", ...TELEMETRY])
+		const created = await harness.request(
+			"POST",
+			"/v2/dashboards",
+			author.secret,
+			board([rawSqlWidget(SQL)]),
+		)
+		expect(created.status).toBe(200)
+		// A board saved before the write boundary refused SETTINGS clauses.
+		await executeSql(
+			harness.testDb,
+			"update dashboards set payload_json = replace(payload_json::text, 'Timestamp)', 'Timestamp) SETTINGS max_threads = 1')::jsonb where org_id = $1",
+			["org_dashboard_e2e"],
+		)
+
+		// Everything the request logs: a dropped diff warns, it must not record a rendered 500.
+		const logged: Array<string> = []
+		const capture = (...args: ReadonlyArray<unknown>) => {
+			logged.push(Arr.join(Arr.map(args, String), " "))
+		}
+		const spies = [
+			vi.spyOn(console, "log").mockImplementation(capture),
+			vi.spyOn(console, "warn").mockImplementation(capture),
+			vi.spyOn(console, "error").mockImplementation(capture),
+		]
+		const repaired = await harness.request("PATCH", `/v2/dashboards/${created.body.id}`, author.secret, {
+			widgets: [],
+		})
+		for (const spy of spies) spy.mockRestore()
+		expect(repaired.status).toBe(200)
+		expect(Arr.some(logged, Str.includes("Dashboard audit diff skipped"))).toBe(true)
+		expect(Arr.some(logged, Str.includes("failed the v2 widget schema"))).toBe(false)
+		const read = await harness.request("GET", `/v2/dashboards/${created.body.id}`, author.secret)
+		expect(read.body.widgets).toEqual([])
 		await harness.dispose()
 	})
 

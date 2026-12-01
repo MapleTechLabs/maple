@@ -121,7 +121,7 @@ export const avatarFallback = <Message>(
 		/** The initials' size: `xs` 9px, `sm` 10px, `default` 12px, `lg` 14px. */
 		size?: keyof typeof avatarSizeStyles
 		fallbackClassName?: string
-		imageUrl?: string
+		imageUrl?: string | undefined
 		imageLabel?: string
 		imageClassName?: string
 		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute>
