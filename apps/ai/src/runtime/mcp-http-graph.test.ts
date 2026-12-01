@@ -25,7 +25,7 @@ const serve = (fetch: HttpEffect<RuntimeContext>, method: string, path: string, 
 								"content-type": "application/json",
 								accept: "application/json, text/event-stream",
 							},
-							body,
+							...(body === undefined ? undefined : { body }),
 						}),
 					})
 				const response = yield* responseEffect

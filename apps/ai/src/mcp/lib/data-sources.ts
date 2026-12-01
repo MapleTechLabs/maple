@@ -165,13 +165,13 @@ export const toMcpDataSourceError =
 					message: withSuggestions(error.message, error.suggestions),
 					parameter,
 				})
-			case "@maple/data-sources/Validation":
+			case "@maple/data-sources/Validation": {
+				const field = toolParameter(error.field)
 				return new McpInvalidInputError({
 					message: error.message,
-					...(toolParameter(error.field) === undefined
-						? undefined
-						: { parameter: toolParameter(error.field) }),
+					...(field === undefined ? undefined : { parameter: field }),
 				})
+			}
 			case "@maple/data-sources/Limit":
 				return new McpQueryBudgetError({
 					message: error.message,

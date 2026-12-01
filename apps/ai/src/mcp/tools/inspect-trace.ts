@@ -62,7 +62,11 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 			// Every projected attribute stays in the structured output; the rendered tree trims the
 			// HTTP keys the span name already shows.
 			const result = yield* withTenantExecutor(
-				inspectTrace(trace_id, { timestampHint, includeAttributes: true, widenedLookbackHours }),
+				inspectTrace(trace_id, {
+					...(timestampHint === undefined ? undefined : { timestampHint }),
+					includeAttributes: true,
+					widenedLookbackHours,
+				}),
 			).pipe(
 				Effect.catchTags({
 					...warehouseToMcpHandlers("span_hierarchy"),

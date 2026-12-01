@@ -1085,6 +1085,7 @@ export const makeChatSessionActivation = <SE, SR, R>(
 			const chatSessions: ChatSessionNamespace | undefined = Option.getOrUndefined(
 				Option.filter(scope, isChatSessionNamespace),
 			)
+			const sessionsBinding = chatSessions === undefined ? undefined : { chatSessions }
 			return Effect.gen(function* () {
 				yield* Effect.sync(() => addMissingSessionColumns(state.raw.storage.sql))
 				// oxlint-disable-next-line maple/no-effect-or-die -- an object whose schema cannot be brought current cannot serve a single call.
@@ -1093,8 +1094,8 @@ export const makeChatSessionActivation = <SE, SR, R>(
 					new ChatSession(
 						state.raw,
 						env,
-						(input) => ports.apply({ ...input, chatSessions, bindingPorts }),
-						(input) => ports.run({ ...input, workersAi, chatSessions, bindingPorts }),
+						(input) => ports.apply({ ...input, ...sessionsBinding, bindingPorts }),
+						(input) => ports.run({ ...input, workersAi, ...sessionsBinding, bindingPorts }),
 					),
 				)
 			})
