@@ -1,5 +1,6 @@
 import type {
 	AwsFindingSource,
+	CloudComplianceStatus,
 	CloudFindingSeverity,
 	CloudFindingSource,
 	CloudFindingStatus,
@@ -24,9 +25,10 @@ import type {
 	OrgId,
 } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Array as Arr, Context, Effect, Layer, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Record as Rec, Schema, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { securityHubCompliance } from "./finding-read"
 
 // Cloud findings at their latest version (the AWS `security` module's and the GCP connector's
 // Security Command Center's), and the per-location service states the pollers keep their cursors
@@ -84,6 +86,10 @@ export interface CloudFindingBody {
 	/** When Maple first saw it closed; absent on a closed finding means now. */
 	readonly closedAt?: number | null
 	readonly detail: Record<string, unknown> | null
+	/** Security Hub's control id, its standards' requirement ids and the check's result. */
+	readonly securityControlId?: string | null
+	readonly relatedRequirements?: ReadonlyArray<string>
+	readonly complianceStatus?: CloudComplianceStatus | null
 }
 
 /** One service in one location of one connection. */
@@ -182,6 +188,52 @@ const toPersistenceError = makePersistenceErrorMapper(
 	"Cloud security findings are unavailable",
 )
 
+/** An open finding as the Compliance page reads it. */
+export interface CloudComplianceFinding {
+	readonly provider: CloudFindingProvider
+	readonly connectionId: CloudConnectionId
+	readonly region: CloudFindingRow["region"]
+	readonly source: CloudFindingSource
+	readonly findingId: string
+	readonly type: string
+	readonly title: string
+	readonly severity: CloudFindingSeverity
+	readonly securityControlId: string | null
+	readonly relatedRequirements: ReadonlyArray<string>
+}
+
+/** A Security Hub control passing on `checks` active resources. */
+export interface CloudPassedControl {
+	readonly securityControlId: string
+	readonly relatedRequirements: ReadonlyArray<string>
+	readonly checks: number
+}
+
+/** Open findings sharing what compliance rules match on, counted in full. */
+export interface CloudFailureCount {
+	readonly source: CloudFindingSource
+	readonly type: string
+	readonly severity: CloudFindingSeverity
+	readonly securityControlId: string | null
+	readonly relatedRequirements: ReadonlyArray<string>
+	readonly count: number
+}
+
+/** Open findings listed as compliance evidence at most, most severe first; the counts cover all. */
+export const COMPLIANCE_FINDINGS_LIMIT = 5000
+
+/** A Security Hub result kept as compliance evidence even when its finding is closed. */
+const isComplianceEvidence = (status: CloudComplianceStatus | null | undefined): boolean =>
+	status === "PASSED" || status === "FAILED"
+
+/**
+ * What fails a control: a Security Hub check whose result is FAILED, whatever its workflow status
+ * (a check resolved or suppressed by hand still fails), and any other open finding. WARNING and
+ * NOT_AVAILABLE results are no evidence either way.
+ */
+const failsCompliance = ($: PG.ColumnAccessor<typeof CloudSecurityFindings.columns>) =>
+	PG.or($.complianceStatus.eq("FAILED"), PG.and($.complianceStatus.isNull(), $.status.eq("active")))
+
 export interface CloudSecurityStoreApi {
 	readonly upsertFindings: (
 		rows: ReadonlyArray<CloudFindingWrite>,
@@ -235,12 +287,41 @@ export interface CloudSecurityStoreApi {
 		ids: { readonly only: ReadonlyArray<string> } | { readonly except: ReadonlyArray<string> },
 		at: number,
 	) => Effect.Effect<number, IntegrationsPersistenceError>
+	/** Failing findings counted, the most severe listed, and the Security Hub controls passing now. */
+	readonly complianceRows: (orgId: OrgId) => Effect.Effect<
+		{
+			readonly failures: ReadonlyArray<CloudFailureCount>
+			readonly findings: ReadonlyArray<CloudComplianceFinding>
+			readonly passed: ReadonlyArray<CloudPassedControl>
+		},
+		IntegrationsPersistenceError
+	>
 	/** Deletes the org's findings closed (as Maple first saw them closed) before `beforeMs`. */
 	readonly pruneClosed: (
 		orgId: OrgId,
 		beforeMs: number,
 	) => Effect.Effect<number, IntegrationsPersistenceError>
+	/**
+	 * Fills the compliance columns of Security Hub rows stored before they existed from the kept
+	 * detail, a few batches per call; returns the rows filled. Idempotent: a filled row is skipped.
+	 */
+	readonly backfillCompliance: (orgId: OrgId) => Effect.Effect<number, IntegrationsPersistenceError>
 }
+
+/** The ASFF `Compliance` a stored Security Hub detail keeps. */
+const decodeStoredCompliance = Schema.decodeUnknownOption(
+	Schema.Struct({
+		compliance: Schema.Struct({
+			SecurityControlId: Schema.optional(Schema.String),
+			RelatedRequirements: Schema.optional(Schema.Array(Schema.Unknown)),
+			Status: Schema.optional(Schema.String),
+		}),
+	}),
+)
+
+/** Rows one backfill batch reads, and batches per call: a poll does a bounded share of the work. */
+export const COMPLIANCE_BACKFILL_BATCH = 500
+export const COMPLIANCE_BACKFILL_BATCHES = 4
 
 export class CloudSecurityStore extends Context.Service<CloudSecurityStore, CloudSecurityStoreApi>()(
 	"@maple/backend/services/CloudSecurityStore",
@@ -260,7 +341,9 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 
 			/**
 			 * The closed rows among `rows` that are stored already, with when each closed: a finding first
-			 * seen closed is not kept, and one that closes now is stamped with this sync.
+			 * seen closed is not kept, and one that closes now is stamped with this sync. A control result
+			 * never seen open is kept as evidence, with no close time: a pass, or a failed check someone
+			 * resolved or suppressed by hand, which still fails its control.
 			 */
 			const storedClosed = (rows: ReadonlyArray<CloudFindingWrite>, syncedAt: number) => {
 				const closed = Arr.filter(rows, (row) => row.status !== "active")
@@ -300,9 +383,12 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 						)
 						return Arr.flatMap(closed, (row) => {
 							const existing = stored.get(keyOf(row))
-							if (existing === undefined) return []
-							const closedAt =
-								existing.status === "active" ? syncedAt : (existing.closedAt ?? syncedAt)
+							if (existing === undefined)
+								return isComplianceEvidence(row.complianceStatus)
+									? [{ ...row, closedAt: null }]
+									: []
+							// Stored closed with no close time: evidence that was never open, and still is not.
+							const closedAt = existing.status === "active" ? syncedAt : existing.closedAt
 							return [{ ...row, closedAt }]
 						})
 					},
@@ -341,12 +427,14 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 							db.run(
 								PG.insertInto(CloudSecurityFindings)
 									.values(
-										// A closed finding without a close time closed now, as far as Maple knows.
+										// Each kept row has its close time set: null while open or for evidence.
 										Arr.map(chunk, (row) => ({
 											...row,
 											...ownerColumns(row),
-											closedAt:
-												row.closedAt ?? (row.status === "active" ? null : syncedAt),
+											securityControlId: row.securityControlId ?? null,
+											relatedRequirements: row.relatedRequirements ?? [],
+											complianceStatus: row.complianceStatus ?? null,
+											closedAt: row.closedAt,
 											syncedAt,
 										})),
 									)
@@ -372,6 +460,9 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 											lastSeenAt: excluded.lastSeenAt,
 											providerUpdatedAt: excluded.providerUpdatedAt,
 											detail: excluded.detail,
+											securityControlId: excluded.securityControlId,
+											relatedRequirements: excluded.relatedRequirements,
+											complianceStatus: excluded.complianceStatus,
 											syncedAt: excluded.syncedAt,
 											closedAt: PG.caseWhen(
 												[[excluded.status.eq("active"), excluded.closedAt]],
@@ -543,12 +634,122 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.status.neq("active"),
-								$.closedAt.lt(beforeMs),
+								// A control result is refreshed while its check runs, whenever it closed: it
+								// goes once no read has refreshed it for as long. So does evidence never open.
+								PG.or(
+									PG.and(
+										PG.or(
+											$.complianceStatus.isNull(),
+											$.complianceStatus.notIn("PASSED", "FAILED"),
+										),
+										$.closedAt.lt(beforeMs),
+									),
+									PG.and(
+										PG.or(
+											$.complianceStatus.in_("PASSED", "FAILED"),
+											$.closedAt.isNull(),
+										),
+										$.syncedAt.lt(beforeMs),
+									),
+								),
 							])
 							.returning(($) => ({ findingId: $.findingId })),
 					),
 				)
 				return deleted.length
+			})
+
+			const backfillBatch = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const rows = yield* dbExecute((db) =>
+						db.run(
+							PG.from(CloudSecurityFindings)
+								.select(($) => ({
+									findingId: $.findingId,
+									status: $.status,
+									detail: $.detail,
+								}))
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.source.eq("securityhub"),
+									$.securityControlId.isNull(),
+									PG.sql
+										.cond`jsonb_typeof(${$.detail} -> 'compliance' -> 'SecurityControlId') = 'string' and ${$.detail} -> 'compliance' ->> 'SecurityControlId' <> ''`,
+								])
+								.limit(COMPLIANCE_BACKFILL_BATCH),
+						),
+					)
+					// The detail keeps no record or workflow state: a closed row's result is left unset,
+					// and the Security Hub re-read fills it if the check still runs.
+					const filled = Arr.map(rows, (row) => {
+						const compliance = Option.match(decodeStoredCompliance(row.detail), {
+							onNone: () => undefined,
+							onSome: (detail) => detail.compliance,
+						})
+						const read = securityHubCompliance({
+							recordState: row.status === "active" ? "ACTIVE" : "ARCHIVED",
+							securityControlId: compliance?.SecurityControlId,
+							relatedRequirements: compliance?.RelatedRequirements,
+							status: compliance?.Status,
+						})
+						return { findingId: row.findingId, ...read }
+					})
+					const groups = Rec.values(
+						Arr.groupBy(filled, (row) =>
+							Arr.join(
+								[row.securityControlId ?? "", row.status ?? "", ...row.relatedRequirements],
+								"\u0000",
+							),
+						),
+					)
+					yield* Effect.forEach(
+						groups,
+						(group) => {
+							const first = group[0]
+							if (first === undefined || first.securityControlId === null) return Effect.void
+							return dbExecute((db) =>
+								db.run(
+									PG.update(CloudSecurityFindings)
+										.set({
+											securityControlId: first.securityControlId,
+											relatedRequirements: first.relatedRequirements,
+											complianceStatus: first.status,
+										})
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.source.eq("securityhub"),
+											$.securityControlId.isNull(),
+											PG.inList(
+												$.findingId,
+												Arr.map(group, (row) => row.findingId),
+											),
+										]),
+								),
+							)
+						},
+						{ discard: true },
+					)
+					return rows.length
+				})
+
+			const backfillCompliance = Effect.fn("CloudSecurityStore.backfillCompliance")(function* (
+				orgId: OrgId,
+			) {
+				const go = (
+					batch: number,
+					total: number,
+				): Effect.Effect<number, IntegrationsPersistenceError> =>
+					Effect.flatMap(backfillBatch(orgId), (read) =>
+						read === COMPLIANCE_BACKFILL_BATCH && batch + 1 < COMPLIANCE_BACKFILL_BATCHES
+							? go(batch + 1, total + read)
+							: Effect.succeed(total + read),
+					)
+				const filled = yield* go(0, 0)
+				yield* Effect.annotateCurrentSpan({
+					"tenant.orgId": orgId,
+					"maple.cloud_security.backfilled": filled,
+				})
+				return filled
 			})
 
 			const listFindings = Effect.fn("CloudSecurityStore.listFindings")(function* (
@@ -572,6 +773,8 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.status.eq(filters.status),
+								// A closed row with no close time is passed-control evidence, never a finding.
+								PG.or($.status.eq("active"), $.closedAt.isNotNull()),
 								Arr.isReadonlyArrayNonEmpty(severities)
 									? $.severity.in_(...severities)
 									: undefined,
@@ -665,6 +868,110 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				return { total, bySeverity, bySource } satisfies CloudFindingSummary
 			})
 
+			const complianceRows = Effect.fn("CloudSecurityStore.complianceRows")(function* (orgId: OrgId) {
+				yield* Effect.annotateCurrentSpan("tenant.orgId", orgId)
+				const [failures, findings, passed] = yield* Effect.all(
+					[
+						dbExecute((db) =>
+							db.run(
+								PG.from(CloudSecurityFindings)
+									.select(($) => ({
+										source: $.source,
+										type: $.type,
+										severity: $.severity,
+										securityControlId: $.securityControlId,
+										relatedRequirements: $.relatedRequirements,
+										count: PG.count(),
+									}))
+									.where(($) => [$.orgId.eq(orgId), failsCompliance($)])
+									.groupBy(
+										"source",
+										"type",
+										"severity",
+										"securityControlId",
+										"relatedRequirements",
+									),
+							),
+						),
+						dbExecute((db) =>
+							db.run(
+								PG.from(CloudSecurityFindings)
+									.select(($) => ({
+										provider: $.provider,
+										connectionId: $.connectionId,
+										region: $.region,
+										source: $.source,
+										findingId: $.findingId,
+										type: $.type,
+										title: $.title,
+										severity: $.severity,
+										securityControlId: $.securityControlId,
+										relatedRequirements: $.relatedRequirements,
+									}))
+									.where(($) => [$.orgId.eq(orgId), failsCompliance($)])
+									.orderBy(($) => [
+										[
+											PG.caseWhen(
+												[
+													[
+														$.severity.eq("critical"),
+														PG.lit(SEVERITY_RANK.critical),
+													],
+													[$.severity.eq("high"), PG.lit(SEVERITY_RANK.high)],
+													[$.severity.eq("medium"), PG.lit(SEVERITY_RANK.medium)],
+													[$.severity.eq("low"), PG.lit(SEVERITY_RANK.low)],
+												],
+												PG.lit(SEVERITY_RANK.info),
+											),
+											"asc",
+										],
+										[$.lastSeenAt, "desc"],
+									])
+									.limit(COMPLIANCE_FINDINGS_LIMIT),
+							),
+						),
+						// By the check's result alone, so the partial index on PASSED rows serves it.
+						dbExecute((db) =>
+							db.run(
+								PG.from(CloudSecurityFindings)
+									.select(($) => ({
+										securityControlId: $.securityControlId,
+										relatedRequirements: $.relatedRequirements,
+										checks: PG.count(),
+									}))
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.complianceStatus.eq("PASSED"),
+										$.securityControlId.isNotNull(),
+									])
+									.groupBy("securityControlId", "relatedRequirements"),
+							),
+						),
+					],
+					{ concurrency: 3 },
+				)
+				yield* Effect.annotateCurrentSpan({
+					"maple.cloud_security.failure_groups": failures.length,
+					"maple.cloud_security.findings": findings.length,
+					"maple.cloud_security.passed_controls": passed.length,
+				})
+				return {
+					failures: Arr.map(failures, (row) => ({ ...row, count: Number(row.count) })),
+					findings,
+					passed: Arr.flatMap(passed, (row) =>
+						row.securityControlId === null
+							? []
+							: [
+									{
+										securityControlId: row.securityControlId,
+										relatedRequirements: row.relatedRequirements,
+										checks: Number(row.checks),
+									},
+								],
+					),
+				}
+			})
+
 			const orgServiceStates = Effect.fn("CloudSecurityStore.orgServiceStates")(function* (
 				orgId: OrgId,
 			) {
@@ -688,9 +995,11 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				getFinding,
 				summary,
 				orgServiceStates,
+				complianceRows,
 				staleIds,
 				resolve,
 				pruneClosed,
+				backfillCompliance,
 			} satisfies CloudSecurityStoreApi
 		}),
 	},

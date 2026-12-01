@@ -770,6 +770,22 @@ export const DependencyScanJob = Schema.Struct({
 })
 export type DependencyScanJob = typeof DependencyScanJob.Type
 
+/** What started a repository scan (secrets and infrastructure as code). */
+export const RepoScanTrigger = Schema.Literals(["push", "schedule", "manual"])
+export type RepoScanTrigger = typeof RepoScanTrigger.Type
+
+// Scan one repository's tracked branch head for secrets and misconfigurations in the sandbox.
+export const RepoScanJob = Schema.Struct({
+	kind: Schema.Literal("repo-scan"),
+	provider: VcsProviderId,
+	externalInstallationId: Schema.String,
+	externalRepoId: Schema.String,
+	trigger: RepoScanTrigger,
+	/** How many times the job waited for a checkout the sandbox was still cloning. */
+	checkoutWaits: Schema.optionalKey(Schema.Number),
+})
+export type RepoScanJob = typeof RepoScanJob.Type
+
 /**
  * An audit event a provider webhook carried (an org member added, a repository deleted, the app
  * installed). The provider maps it; `VcsSyncService` resolves the org and writes it to the audit trail.
@@ -817,6 +833,7 @@ export const VcsSyncJob = Schema.Union([
 	WorkflowRunJob,
 	WorkflowJobJob,
 	DependencyScanJob,
+	RepoScanJob,
 ])
 export type VcsSyncJob = typeof VcsSyncJob.Type
 

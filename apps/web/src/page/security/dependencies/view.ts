@@ -3,7 +3,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { errorState } from "@maple/views/ui/error-state"
 import { vstack } from "@maple/views/ui/stack"
 import type { PageViewInputs } from "../../contract"
-import { securityLayout } from "../kit/layout"
+import { securityLayout, securityRailFlags } from "../kit/layout"
 import { focusedRepositoryOf, pageStateOf } from "./derive"
 import { Message, type Model } from "./model"
 import { allRepositoriesPane } from "./view-matrix"
@@ -51,6 +51,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	return securityLayout(
 		h,
 		{
+			...securityRailFlags(inputs.context),
 			source: "dependencies",
 			overlay: [findingSheet(h, model, clock)],
 		},

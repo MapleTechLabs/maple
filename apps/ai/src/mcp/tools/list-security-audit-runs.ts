@@ -5,7 +5,7 @@ import { securityAuditLimits } from "@maple/backend/services/security-audit/limi
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
-import { auditAccess, runSummaryOf } from "../lib/security"
+import { auditAccess, runSummaryOf } from "../lib/security-audit-runs"
 import { McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 
 const TOOL = "list_security_audit_runs"

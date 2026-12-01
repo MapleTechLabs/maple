@@ -1,5 +1,6 @@
 import type {
 	DependencyScanJob,
+	RepoScanJob,
 	PullRequestChecklistJob,
 	PullRequestCiApprovedJob,
 	PullRequestCommentJob,
@@ -132,4 +133,20 @@ export interface DependencyScanSinkApi {
 
 export class DependencyScanSink extends Context.Service<DependencyScanSink, DependencyScanSinkApi>()(
 	"@maple/backend/services/integrations/vcs/DependencyScanSink",
+) {}
+
+/**
+ * Where a repository's secret and misconfiguration scan request goes once its repository row is
+ * resolved. Optional in `VcsSyncService`: a root without a repository sandbox neither enqueues nor runs them.
+ */
+export interface RepoScanSinkApi {
+	readonly onScanRequested: (
+		installation: VcsInstallation,
+		repository: VcsRepo,
+		job: RepoScanJob,
+	) => Effect.Effect<void>
+}
+
+export class RepoScanSink extends Context.Service<RepoScanSink, RepoScanSinkApi>()(
+	"@maple/backend/services/integrations/vcs/RepoScanSink",
 ) {}

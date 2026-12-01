@@ -42,6 +42,11 @@ export class VcsBackfillQueueProducer extends Context.Service<VcsBackfillQueuePr
 	"@maple/backend/platform/VcsBackfillQueueProducer",
 ) {}
 
+/** Repository secret and misconfiguration scans: minutes each, so one per consumer invocation. */
+export class RepoScanQueueProducer extends Context.Service<RepoScanQueueProducer, QueueProducer>()(
+	"@maple/backend/platform/RepoScanQueueProducer",
+) {}
+
 /** PlanetScale webhook deliveries, decoupled from the receiving request. */
 export class PlanetScaleWebhookQueueProducer extends Context.Service<
 	PlanetScaleWebhookQueueProducer,

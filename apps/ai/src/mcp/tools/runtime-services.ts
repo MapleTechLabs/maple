@@ -48,8 +48,7 @@ import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQuerySe
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
-import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
-import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
+import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
 import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
@@ -77,7 +76,6 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	AlertsService.layer,
 	AuditLogService.layer,
 	DashboardPersistenceService.layer,
-	DependencyScanReader.layer,
 	ErrorActorsService.layer,
 	ErrorIssueReadModelsService.layer,
 	ErrorIssueWorkflowService.layer,
@@ -98,11 +96,11 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	RepoSandboxService.layer,
 	// The same layer `WarehouseQueryService.layer` provides itself, so both share one horizon cache.
 	RetentionService.layer,
-	RuntimeAdvisoryCatalog.layer,
-	RuntimeReleaseCatalog.layer,
 	ScrapeTargetsService.layer,
 	SearchConsoleService.layer,
 	SecurityAuditStore.layer,
+	// The ai Worker has no `VcsSyncQueueProducer`: dependencies read through the reader alone.
+	SecurityFindingsService.layer.pipe(Layer.provide(DependencyScanReader.layer)),
 	SetupAuditService.layer,
 	SlosService.layer,
 	StatusPageCustomDomainsService.layer,

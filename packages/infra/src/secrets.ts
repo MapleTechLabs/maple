@@ -130,7 +130,7 @@ export class InternalServiceToken extends Secret<InternalServiceToken>()("INTERN
 
 export class SandboxInternalServiceToken extends Secret<SandboxInternalServiceToken>()(
 	"SANDBOX_INTERNAL_SERVICE_TOKEN",
-	{ issuer: "maple", consumers: ["ai", "sandbox"] },
+	{ issuer: "maple", consumers: ["ai", "api", "sandbox"] },
 ) {}
 
 export class ScraperInternalToken extends Secret<ScraperInternalToken>()("SD_INTERNAL_TOKEN", {

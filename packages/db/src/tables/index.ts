@@ -109,7 +109,9 @@ import {
 	SecurityAuditTargets,
 	SecurityAuditUnits,
 } from "./security-audit"
+import { SecurityFindingPolicies, SecurityFindingTracking } from "./security-findings"
 import { DependencyFindings, DependencyScanMatches, DependencyScans } from "./dependency-scan"
+import { RepoScanFindings, RepoScans } from "./repo-scan"
 import { SupabaseConnections, SupabaseProjectInsights, SupabaseProjects } from "./supabase"
 import { OrgSupportChannels } from "./support-channels"
 import {
@@ -147,6 +149,7 @@ export * from "./billing-links"
 export * from "./cancellation-reviews"
 export * from "./cloud-security"
 export * from "./dependency-scan"
+export * from "./repo-scan"
 export * from "./chat-identities"
 export * from "./chat-workspaces"
 export * from "./cli-device-authorizations"
@@ -206,6 +209,7 @@ export * from "./saved-views"
 export * from "./scrape-targets"
 export * from "./search-console-sites"
 export * from "./security-audit"
+export * from "./security-findings"
 export * from "./service-map-world"
 export * from "./source-maps"
 export * from "./sources"
@@ -343,9 +347,13 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	SecurityAuditEvents,
 	SecurityAuditOrgReservations,
 	SecurityAuditOrgSettings,
+	SecurityFindingTracking,
+	SecurityFindingPolicies,
 	DependencyScans,
 	DependencyScanMatches,
 	DependencyFindings,
+	RepoScans,
+	RepoScanFindings,
 	SupabaseConnections,
 	SupabaseProjects,
 	SupabaseProjectInsights,

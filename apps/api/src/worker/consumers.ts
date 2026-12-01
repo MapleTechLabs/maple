@@ -11,6 +11,7 @@ import { AuditEventsDlq, AuditEventsQueue } from "@maple/infra/cloudflare"
 import {
 	CancellationReviewsQueue,
 	PlanetScaleWebhookQueue,
+	RepoScanQueue,
 	VcsBackfillQueue,
 	VcsSyncQueue,
 } from "../resources/queues"
@@ -28,6 +29,14 @@ const VCS_SYNC_CONSUMER = {
 	maxConcurrency: 2,
 	maxRetries: VCS_SYNC_MAX_RETRIES,
 	maxWaitTime: "5 seconds",
+} satisfies Cloudflare.Queues.MessagesProps
+// A repository scan runs gitleaks and Trivy in the sandbox for up to ~12 minutes: one per
+// invocation, so a batch never holds several back to back past the consumer's wall time.
+const REPO_SCAN_CONSUMER = {
+	batchSize: 1,
+	maxConcurrency: 4,
+	maxRetries: VCS_SYNC_MAX_RETRIES,
+	maxWaitTime: "1 second",
 } satisfies Cloudflare.Queues.MessagesProps
 const PLANETSCALE_WEBHOOKS_CONSUMER = VCS_SYNC_CONSUMER
 // A review is up to a minute of upstream reads and one model call: one per
@@ -48,7 +57,7 @@ const AUDIT_EVENTS_CONSUMER = {
 } satisfies Cloudflare.Queues.MessagesProps
 
 /**
- * Attaches the five consumers to the host at plan time and their listeners
+ * Attaches the six consumers to the host at plan time and their listeners
  * at runtime. Needs `Queues.EventSourceLive`.
  */
 export const registerQueueConsumers = (
@@ -67,6 +76,13 @@ export const registerQueueConsumers = (
 		// Same handler, own consumer: a scheduled sync's backlog drains here without holding up webhooks.
 		const vcsBackfillQueue = yield* VcsBackfillQueue
 		yield* Cloudflare.Queues.consumeQueueMessages(vcsBackfillQueue, VCS_SYNC_CONSUMER, (stream) =>
+			Effect.flatMap(Stream.runCollect(stream), (messages) =>
+				consumeVcsSyncBatch(ports, env, vcsSyncCaches, messages),
+			),
+		)
+		// Same handler again, one repository scan per invocation.
+		const repoScanQueue = yield* RepoScanQueue
+		yield* Cloudflare.Queues.consumeQueueMessages(repoScanQueue, REPO_SCAN_CONSUMER, (stream) =>
 			Effect.flatMap(Stream.runCollect(stream), (messages) =>
 				consumeVcsSyncBatch(ports, env, vcsSyncCaches, messages),
 			),

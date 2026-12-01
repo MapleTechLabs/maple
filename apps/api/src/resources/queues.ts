@@ -8,6 +8,9 @@ export const VcsSyncQueue = Cloudflare.Queues.Queue("vcs-sync", stageNamed("vcs-
 /** Bulk VCS refreshes, on their own queue so a scheduled sync never delays a webhook. */
 export const VcsBackfillQueue = Cloudflare.Queues.Queue("vcs-backfill", stageNamed("vcs-backfill"))
 
+/** Repository secret and misconfiguration scans: minutes each, so one per consumer invocation. */
+export const RepoScanQueue = Cloudflare.Queues.Queue("repo-scan", stageNamed("repo-scan"))
+
 /** PlanetScale webhook deliveries, decoupled from the receiving request. */
 export const PlanetScaleWebhookQueue = Cloudflare.Queues.Queue(
 	"planetscale-webhooks",

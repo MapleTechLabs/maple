@@ -10,6 +10,7 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	SandboxWorker,
 } from "@maple/infra/cloudflare"
 import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
@@ -18,7 +19,7 @@ import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
 import * as AlchemyTelemetry from "alchemy/Telemetry"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { makeVcsSyncIsolateCaches } from "@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches"
 import { ApiObservabilityLive } from "./http/api-observability"
 import { apiTelemetryOptions } from "./telemetry-options"
@@ -40,7 +41,12 @@ const props = Effect.gen(function* () {
 	// api keeps the hostname and OAuth, and forwards `/mcp` and chat to maple-ai.
 	const ai = yield* AiWorker
 	// Resolved up front so a misconfigured deploy fails before applying anything.
-	const configuredEnv = yield* resolveWorkerEnv("api", apiConfiguredEnv(stage, region, domains))
+	// Absent on stages without a sandbox; repository scans are then neither queued nor run.
+	const sandbox = yield* Effect.serviceOption(SandboxWorker)
+	const configuredEnv = yield* resolveWorkerEnv(
+		"api",
+		apiConfiguredEnv(stage, region, domains, { sandbox: stack.profile.deploys.sandbox }),
+	)
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("api", stack),
@@ -54,6 +60,7 @@ const props = Effect.gen(function* () {
 		env: {
 			...mapleDbEnv(db, "api"),
 			AI_WORKER: ai,
+			...(Option.isSome(sandbox) ? { SANDBOX: sandbox.value } : undefined),
 			// VCS sync batches hop through it so they run where placement applies.
 			[SELF_BINDING]: Cloudflare.Workers.Self,
 			// Minted once and kept in state; bound to this Worker alone.
