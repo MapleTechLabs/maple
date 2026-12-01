@@ -39,17 +39,17 @@ On resolve -> Post summary to the incident thread
 
 ### Step catalog
 
-| Kind        | Steps                                                                                                                                   | Notes                                                                                   |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Trigger     | signal (any current `AlertSignalType`), error issue opened/regressed, anomaly, deploy event, inbound webhook                            | A flow can have several triggers combined with `all` / `any`.                           |
-| Correlate   | `and` / `or` over other signals, `then within <d>` (sequence), `compare to` (last week, baseline)                                       | Read the existing per-rule check state; no new query per flow.                          |
-| Gate        | `unless` (deploy in progress, maintenance, silence, outside hours), `only if` (env, service tier, group key matches)                    | Gates end the run as `suppressed`, recorded with the reason.                            |
-| Time        | `wait d then recheck`, `wait until acked or d`                                                                                          | Confirms or times out; max 24h per wait.                                                |
-| Enrich      | run a saved query or builder query, attach recent deploys, owner lookup, attach traces/logs sample                                      | Results land in the run context and in notification templates.                          |
-| Investigate | start one investigation (one agent turn ending in `submit_diagnosis`), wait up to `d`                                                   | Its diagnosis is typed output the next branch can read. Never split into planner/lanes. |
-| Branch      | `if <expr>` on severity, values, group labels, enrich results, diagnosis fields; `else`                                                 | Expressions from a small typed grammar, not free JS.                                    |
-| Act         | notify destinations, page a chain, open incident, create Linear issue, post to chat, webhook, status page update, silence related rules | Every side effect is idempotent per (run, step path).                                   |
-| Lifecycle   | `after unacked d`, `on resolve`, `on reopen`, `if fired N times in d`                                                                   | Hang off the incident the flow opened.                                                  |
+| Kind        | Steps                                                                                                                                   | Notes                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Trigger     | signal (any current `AlertSignalType`), error issue opened/regressed, anomaly, deploy event, inbound webhook                            | A flow can have several triggers combined with `all` / `any`.                                  |
+| Correlate   | `and` / `or` over other signals, `then within <d>` (sequence), `compare to` (last week, baseline)                                       | Read the existing per-rule check state; no new query per flow.                                 |
+| Gate        | `unless` (deploy in progress, maintenance, silence, outside hours), `only if` (env, service tier, group key matches)                    | Gates end the run as `suppressed`, recorded with the reason.                                   |
+| Time        | `wait d then recheck`, `wait until acked or d`                                                                                          | Confirms or times out; max 24h per wait.                                                       |
+| Enrich      | run a saved query or builder query, attach recent deploys, owner lookup, attach traces/logs sample                                      | Results land in the run context and in notification templates.                                 |
+| Investigate | start one investigation (one agent turn ending in `submit_diagnosis`), wait up to `d`                                                   | Its diagnosis is typed output the next branch can read. Never split into planner/lanes.        |
+| Branch      | `if <expr>` on severity, values, group labels, enrich results, diagnosis fields; `else`                                                 | Expressions from a small typed grammar, not free JS.                                           |
+| Act         | notify destinations, page a chain, open incident, create Linear issue, post to chat, webhook, status page update, silence related rules | Every side effect is idempotent per (run, step path).                                          |
+| Lifecycle   | `after unacked d`, `on resolve`, `if fired N times in d`                                                                                | Hang off the incident the flow opened. No `on reopen`: a breach that returns starts a new run. |
 
 ### What stays the same
 
@@ -82,7 +82,10 @@ with compare-and-set on its position so each step is sent at most once
   on the group's runs when the trigger's breach episode ends. When the claimed run sees its trigger
   no longer breaching, it resolves the incident in that fenced write. A resolved incident (by the
   trigger or by a person) starts a token on each `on resolve` node; once those finish the run is
-  `completed` and frees its (flow, group key) slot.
+  `completed` and frees its (flow, group key) slot. A run never reopens: a breach that returns
+  after that starts a new run with its own incident, and one that returns while the old run still
+  holds the slot starts its run when the old one ends. `if fired N times in d` is how a path reacts
+  to a flapping signal.
 - **Interpreter**: pure decisions per node in `@maple/alerting-core/flows` (`decideCorrelate`,
   `decideWait`, `decideInvestigate`, `decideBranch`, `firstHoldingGate`) and token moves
   (`takePort`, `sleepToken`). Each due token is decided on its own; the backend writes the run
