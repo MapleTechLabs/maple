@@ -16,7 +16,7 @@ import {
 	type UserTraceItem,
 } from "@maple/domain/http"
 import { Array as Arr, Option, Order, Record, Schema, String as Str } from "effect"
-import type { UserDetail, UserProfile, UserRow } from "../../../page/users/data"
+import type { UserDetail, UserProfile, UserRow } from "./data"
 import { filterUsers, scopeDetail, usersFacets, usersSummary } from "./fixture-filter"
 import { USER_CALENDAR, USER_DETAIL, USER_ROWS, USERS_NOW, USERS_SUMMARY } from "./fixture-week"
 

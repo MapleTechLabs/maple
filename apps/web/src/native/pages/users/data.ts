@@ -2,7 +2,7 @@ import type { UserCalendarDay, UserChannel, WorkflowState } from "@maple/domain/
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
 import { Array as Arr, Order } from "effect"
-import { USER_DETAIL_TABS, type UserDetailTab } from "../../route/search"
+import { USER_DETAIL_TABS, type UserDetailTab } from "../../../route/search"
 
 // What the users pages draw: one row per end user the SDKs identified, and one user's profile.
 // The ids come from `identify()` (session_replays, product_events) and `user.id` / `enduser.id`

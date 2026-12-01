@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { signalLane } from "./view-kit"
+import { signalLane } from "./ViewKit"
 
 describe("signalLane", () => {
 	it("folds every signal past the first two into the +N labels", () => {

@@ -1,4 +1,4 @@
-import { USERS_PRESETS } from "../window"
+import { USERS_PRESETS } from "../../../native/pages/users/window"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Option } from "effect"
@@ -11,7 +11,7 @@ import { dashboardPage } from "../../kit/dashboard-page"
 import { resourceNotFound } from "../../kit/resource-not-found"
 import { timeControls } from "../../kit/time-controls"
 import * as TimeRangePicker from "../../kit/time-range-picker"
-import { type UserCalendar, type UserTab, userLabel } from "../data"
+import { type UserCalendar, type UserTab, userLabel } from "../../../native/pages/users/data"
 import {
 	type UserGroupStats,
 	userDetailBody,

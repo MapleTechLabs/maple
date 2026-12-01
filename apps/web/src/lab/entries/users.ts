@@ -7,7 +7,7 @@ import { button } from "@maple/views/ui/button"
 import { icon } from "@maple/views/ui/icon"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { dashboardPage } from "../../page/kit/dashboard-page"
-import { USER_TABS, type UserDetail, type UserTab, userLabel } from "../../page/users/data"
+import { USER_TABS, type UserDetail, type UserTab, userLabel } from "../../native/pages/users/data"
 import {
 	type UserGroupStats,
 	userDetailBody,

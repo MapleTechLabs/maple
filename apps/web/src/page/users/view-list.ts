@@ -34,7 +34,7 @@ import { pinnedNamespaceNotice } from "@maple/views/ui/filters/pinned-namespace-
 import { listToolbar } from "../kit/list-toolbar"
 import { listRelativeTime } from "../kit/relative-time"
 import { statRail, statRailItem, statRailItemSkeleton } from "../kit/stat-rail"
-import { channelSummary, groupLabel, perUserText, type UserRow } from "./data"
+import { channelSummary, groupLabel, perUserText, type UserRow } from "../../native/pages/users/data"
 import { signalLane, signalTags, userAvatar, userNameBlock } from "./view-kit"
 
 // `/users`: every end user the SDKs identified in the window, most recently seen first.

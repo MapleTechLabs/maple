@@ -15,7 +15,7 @@ import { IdleTtl } from "../../../data/idle-ttl"
 import { readThrough } from "../../../data/read-cache"
 import { TimeWindow } from "../../../data/time-range"
 import { CALENDAR_DAYS } from "../activity-calendar"
-import { resolveUsersWindow } from "../window"
+import { resolveUsersWindow } from "../../../native/pages/users/window"
 import { Message } from "./message"
 import { CalendarData, GroupStatsData, LogsData, OverviewData, TracesData, type Search } from "./model"
 

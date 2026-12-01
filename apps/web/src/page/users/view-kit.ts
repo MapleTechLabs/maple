@@ -7,7 +7,7 @@ import { icon } from "@maple/views/ui/icon"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import { groupLabel, type UserRow, type UserSignal, userLabel } from "./data"
+import { groupLabel, type UserRow, type UserSignal, userLabel } from "../../native/pages/users/data"
 
 // Pieces the users list and detail share: the avatar, the name block and the signal tags.
 

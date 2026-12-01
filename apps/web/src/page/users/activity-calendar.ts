@@ -11,7 +11,7 @@ import { skeletonBlock } from "@maple/views/ui/skeleton"
 import { errorState } from "@maple/views/ui/error-state"
 import { Array as Arr, Order, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type { UserActivityDay, UserCalendar } from "./data"
+import type { UserActivityDay, UserCalendar } from "../../native/pages/users/data"
 
 // The user page's activity calendar: one square per UTC day over the last year, shaded by how much
 // the user did that day, over the habits the days add up to (streaks, busiest weekday). Days are

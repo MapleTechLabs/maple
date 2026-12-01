@@ -1,6 +1,6 @@
 import { Array as Arr, String as Str } from "effect"
-import { resolveWindow, type TimeWindow, type WindowRequest } from "../../data/time-range"
-import { PRESET_VALUES } from "../kit/time-range-picker"
+import { resolveWindow, type TimeWindow, type WindowRequest } from "../../../data/time-range"
+import { PRESET_VALUES } from "../../../page/kit/time-range-picker"
 
 // The users pages read the hourly per-user rollup, so their window starts on a UTC hour: the
 // rollup's totals and the raw Traces and Logs tabs then cover the same span.

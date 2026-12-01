@@ -1,20 +1,12 @@
-// Baselines: the Foldkit users pages' HTML per state, written while they still render.
-import { OrgId } from "@maple/domain"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each state's HTML is held to the baseline the Foldkit users pages drew before they were removed
+// (`__parity__/<state>.html`, written while both pages rendered the same markup).
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Effect, Result, Schema } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Array as Arr, Effect, Result } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
-import type { PageContext } from "../../../page/contract"
-import { Message as ListMessage } from "../../../page/users/list/message"
-import type { Model as ListModel, Search as ListSearch } from "../../../page/users/list/model"
-import { init as listInit, update as listUpdate } from "../../../page/users/list/update"
-import { view as listView } from "../../../page/users/list/view"
-import { Message as DetailMessage } from "../../../page/users/detail/message"
-import type { Model as DetailModel, Search as DetailSearch } from "../../../page/users/detail/model"
-import { init as detailInit, update as detailUpdate } from "../../../page/users/detail/update"
-import { view as detailView } from "../../../page/users/detail/view"
-import { resolveUsersWindow } from "../../../page/users/window"
 import {
 	fixtureFacets,
 	fixtureGroups,
@@ -24,27 +16,19 @@ import {
 	MAYA_ANSWERS,
 	MAYA_CALENDAR,
 } from "./fixture-api"
-import { SOLO_DETAIL, USER_DETAIL, USERS_NOW, USERS_TIME_ZONE } from "./fixture-week"
+import { SOLO_DETAIL, USER_DETAIL, USERS_NOW } from "./fixture-week"
+import type { Search as DetailSearch } from "./detail-search"
+import type { Search as ListSearch } from "./list-search"
+import {
+	userDetailFixtureLayer,
+	userDetailFixtureProps,
+	usersListFixtureLayer,
+	usersListFixtureProps,
+} from "./fixtures"
+import { UserDetailPageNoDeps } from "./UserDetailPage"
+import { UsersListPageNoDeps } from "./UsersListPage"
 
 const failure: LoadFailure = toLoadFailure(new Error("The warehouse is down"))
-
-const contextOf = (pinnedNamespace: string | null = null): PageContext => ({
-	orgId: Schema.decodeSync(OrgId)("org_parity"),
-	pinnedNamespace,
-	timeZone: USERS_TIME_ZONE,
-})
-
-const windowOf = (search: { startTime?: string; endTime?: string; timePreset?: string }) =>
-	resolveUsersWindow(
-		{
-			startTime: search.startTime,
-			endTime: search.endTime,
-			preset: search.timePreset ?? "1w",
-			snap: true,
-			timeZone: USERS_TIME_ZONE,
-		},
-		USERS_NOW,
-	)
 
 type Answer<A> = Result.Result<A, LoadFailure> | null
 const ok = <A>(value: A): Answer<A> => Result.succeed(value)
@@ -62,46 +46,23 @@ type ListAnswers = Readonly<{
 	presence?: typeof PRESENT | typeof NOTHING | null
 }>
 
-/** The list page entered on `search`, its window resolved and each read answered as given. */
-const listModel = (search: ListSearch, answers: ListAnswers, pinned: string | null = null): ListModel => {
-	const context = contextOf(pinned)
-	const step = (model: ListModel, message: ListMessage) => listUpdate(model, message, context).model
-	const resolved = step(
-		listInit({ search }, context).model,
-		ListMessage.CompletedResolveWindow({ window: windowOf(search), nowMs: USERS_NOW, mode: "Load" }),
-	)
-	const users = answers.users ?? null
-	const groups = answers.groups ?? null
-	const facets = answers.facets ?? null
-	const presence = answers.presence ?? null
-	return Arr.reduce(
-		[
-			...(users === null || resolved.list.key === null
-				? []
-				: [
-						ListMessage.CompletedFetchUsers({
-							key: resolved.list.key,
-							result: Result.map(users, (rows) => ({ users: rows })),
-						}),
-					]),
-			...(groups === null || resolved.groups.key === null
-				? []
-				: [ListMessage.CompletedFetchGroups({ key: resolved.groups.key, result: groups })]),
-			...(facets === null || resolved.facets.key === null
-				? []
-				: [ListMessage.CompletedFetchFacets({ key: resolved.facets.key, result: facets })]),
-			...(presence === null
-				? []
-				: [ListMessage.CompletedLoadSignalPresence({ result: Result.succeed(presence) })]),
-		],
-		resolved,
-		step,
-	)
-}
+/** A read answered as given, failed, or still out. */
+const effectOf = <A>(answer: Answer<A> | undefined): Effect.Effect<A, LoadFailure> =>
+	answer === undefined || answer === null ? Effect.never : Effect.fromResult(answer)
 
-const listHtml = (search: ListSearch, answers: ListAnswers, pinned: string | null = null) =>
-	foldkitHtml<ListMessage>((h) =>
-		listView(listModel(search, answers, pinned), { context: contextOf(pinned) }, h),
+const nativeListHtml = (search: ListSearch, answers: ListAnswers, pinned: string | null = null) =>
+	componentHtml(
+		UsersListPageNoDeps,
+		usersListFixtureProps("org_parity", search, pinned),
+		usersListFixtureLayer({
+			users: () => Effect.map(effectOf(answers.users), (users) => ({ users })),
+			groups: () => effectOf(answers.groups),
+			facets: () => effectOf(answers.facets),
+			presence: () =>
+				answers.presence === undefined || answers.presence === null
+					? Effect.never
+					: Effect.succeed(answers.presence),
+		}),
 	)
 
 const usersOf = (search: ListSearch, pinned: string | null = null) => {
@@ -198,83 +159,38 @@ type DetailAnswers = Readonly<{
 
 const DETAIL_ID = USER_DETAIL.profile.userId
 
-const detailModel = (
-	userId: string,
-	search: DetailSearch,
-	answers: DetailAnswers,
-	pinned: string | null,
-): DetailModel => {
-	const context = contextOf(pinned)
-	const step = (model: DetailModel, message: DetailMessage) => detailUpdate(model, message, context).model
-	const resolved = step(
-		detailInit({ userId, search }, context).model,
-		DetailMessage.CompletedResolveWindow({ window: windowOf(search), nowMs: USERS_NOW, mode: "Load" }),
-	)
-	const overview = answers.overview ?? null
-	const overviewStep =
-		overview === null || resolved.profile.key === null
-			? resolved
-			: step(
-					resolved,
-					DetailMessage.CompletedFetchOverview({
-						key: resolved.profile.key,
-						result:
-							overview === "not-found"
-								? Result.succeed({
-										profile: { profile: null },
-										activity: { sessions: [], events: [], mcpSessions: [], activity: [] },
-										issues: { issues: [], attributed: true },
-									})
-								: Result.map(overview, (user) => ({
-										profile: { profile: user.profile },
-										activity: user.activity,
-										issues: user.issues,
-									})),
-					}),
-				)
-	const traces = answers.traces ?? null
-	const logs = answers.logs ?? null
-	const calendar = answers.calendar ?? null
-	const groupStats = answers.groupStats ?? null
-	return Arr.reduce(
-		[
-			...(traces === null || overviewStep.traces.key === null
-				? []
-				: [DetailMessage.CompletedFetchTraces({ key: overviewStep.traces.key, result: traces })]),
-			...(logs === null || overviewStep.logs.key === null
-				? []
-				: [DetailMessage.CompletedFetchLogs({ key: overviewStep.logs.key, result: logs })]),
-			...(calendar === null || overviewStep.calendar.key === null
-				? []
-				: [
-						DetailMessage.CompletedFetchCalendar({
-							key: overviewStep.calendar.key,
-							result: calendar,
-						}),
-					]),
-			...(groupStats === null || overviewStep.groupStats.key === null
-				? []
-				: [
-						DetailMessage.CompletedFetchGroupStats({
-							key: overviewStep.groupStats.key,
-							result: groupStats,
-						}),
-					]),
-		],
-		overviewStep,
-		step,
-	)
+const NOT_FOUND = {
+	profile: null,
+	activity: { sessions: [], events: [], mcpSessions: [], activity: [] },
+	issues: { issues: [], attributed: true },
 }
 
-const detailHtml = (
+const nativeDetailHtml = (
 	userId: string,
 	search: DetailSearch,
 	answers: DetailAnswers,
 	pinned: string | null = null,
-) =>
-	foldkitHtml<DetailMessage>((h) =>
-		detailView(detailModel(userId, search, answers, pinned), { context: contextOf(pinned) }, h),
+) => {
+	const overview = answers.overview
+	return componentHtml(
+		UserDetailPageNoDeps,
+		userDetailFixtureProps("org_parity", userId, search, pinned),
+		userDetailFixtureLayer({
+			overview: () =>
+				overview === "not-found"
+					? Effect.succeed(NOT_FOUND)
+					: Effect.map(effectOf(overview), (user) => ({
+							profile: user.profile,
+							activity: user.activity,
+							issues: user.issues,
+						})),
+			traces: () => effectOf(answers.traces),
+			logs: () => effectOf(answers.logs),
+			calendar: () => effectOf(answers.calendar),
+			groupStats: () => effectOf(answers.groupStats),
+		}),
 	)
+}
 
 const groupOf = (groupId: string | null, pinned: string | null = null) => {
 	const [group] = Arr.filter(
@@ -397,13 +313,15 @@ beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("users list parity", () => {
 	it.each(LIST_STATES)("draws %s", async (name, search, answers, pinned) => {
-		await expect(await listHtml(search, answers, pinned)).toMatchFileSnapshot(`__parity__/${name}.html`)
+		await expect(await nativeListHtml(search, answers, pinned)).toMatchFileSnapshot(
+			`__parity__/${name}.html`,
+		)
 	})
 })
 
 describe("user detail parity", () => {
 	it.each(DETAIL_STATES)("draws %s", async (name, userId, search, answers, pinned) => {
-		await expect(await detailHtml(userId, search, answers, pinned)).toMatchFileSnapshot(
+		await expect(await nativeDetailHtml(userId, search, answers, pinned)).toMatchFileSnapshot(
 			`__parity__/${name}.html`,
 		)
 	})

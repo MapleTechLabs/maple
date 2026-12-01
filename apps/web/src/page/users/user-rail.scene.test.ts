@@ -8,7 +8,7 @@ import {
 	USERS_NOW,
 	USERS_TIME_ZONE,
 } from "../../native/pages/users/fixture-week"
-import type { UserProfile } from "./data"
+import type { UserProfile } from "../../native/pages/users/data"
 import { type UserGroupStats, userRail } from "./view-detail"
 
 // The user page's right rail on its own: the group reads once, and a single namespace is a fact

@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { UserActivityDay } from "./data"
-import { calendarDays, calendarFacts, dayLine, dayRange, dayTooltip, levelsOf } from "./activity-calendar"
+import { calendarDays, calendarFacts, dayLine, dayRange, dayTooltip, levelsOf } from "./calendar"
 
 const NOW = Date.UTC(2026, 10, 22, 13, 30)
 

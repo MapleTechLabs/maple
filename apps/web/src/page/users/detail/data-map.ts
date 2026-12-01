@@ -12,7 +12,7 @@ import type {
 	UserOperation,
 	UserProfile,
 	UserTrace,
-} from "../data"
+} from "../../../native/pages/users/data"
 import type { ActivityData, IssuesData, LogsData, Search, TracesData } from "./model"
 import { windowSearch } from "./update"
 

@@ -9,9 +9,10 @@ import { emptyActions, signalEmptyState as sharedSignalEmptyState } from "@maple
 // The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page
 // and guides it links. Presence comes from the page's Model.
 
-type SignalSetup = Readonly<{ source: string; action: string; setupDocs: DocsPage; guideDocs: DocsPage }>
+export type SignalSetup = Readonly<{ source: string; action: string; setupDocs: DocsPage; guideDocs: DocsPage }>
 
-const SIGNAL_SETUP = {
+/** Where each signal comes from, and the setup page and guide its empty state links. */
+export const SIGNAL_SETUP = {
 	traces: {
 		source: "Send spans from an OpenTelemetry SDK in your app.",
 		action: "Set up tracing",

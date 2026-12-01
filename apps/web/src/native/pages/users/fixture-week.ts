@@ -1,6 +1,6 @@
 import { Array as Arr, String as Str } from "effect"
 import { calendarDays } from "../../../page/users/activity-calendar"
-import type { UserActivityDay, UserDetail, UserRow } from "../../../page/users/data"
+import type { UserActivityDay, UserDetail, UserRow } from "./data"
 import type { UsersSummary } from "../../../page/users/view-list"
 
 // `/lab/users`: a week of identified users for a B2B app, and one of them in full. The rows cover

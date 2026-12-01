@@ -1,0 +1,135 @@
+/**
+ * `/users`' URL search and what it asks the API for: the reads' inputs under the window and the
+ * org pin, the links a row opens, and the edits the rail and toolbar make to the search.
+ */
+import { USERS_SEARCH_MAX_LENGTH } from "@maple/web-data/warehouse/users"
+import { Array as Arr, String as Str } from "effect"
+import type { TimeWindow } from "../../../data/time-range"
+import type { PresetValue } from "../../../page/kit/time-controls"
+import { AppRoute, hrefOf } from "../../../route"
+import type { UsersSearch } from "../../../route/search"
+
+export type Search = typeof UsersSearch.Type
+
+export const DEFAULT_PRESET: PresetValue = "1w"
+/** The window the empty directory offers when the selected one holds no users. */
+export const WIDE_PRESET: PresetValue = "1mo"
+
+/** Users the directory reads in one go. */
+export const USERS_LIMIT = 200
+
+/** The namespaces in effect: the org-global pin wins over the rail's picks (as on traces). */
+export const namespaceScope = (search: Search, pinnedNamespace: string | null): ReadonlyArray<string> =>
+	pinnedNamespace !== null ? [pinnedNamespace] : (search.namespaces ?? [])
+
+/** The facets' and the summary's scope: the org pin only, never the rail's picks. */
+export const pinScope = (pinnedNamespace: string | null): ReadonlyArray<string> =>
+	pinnedNamespace === null ? [] : [pinnedNamespace]
+
+/** The facets' inputs: the window and the pin only, so a rail pick never refetches the facets. */
+export const facetsInputs = (window: TimeWindow, pinnedNamespace: string | null) => ({
+	startTime: window.startTime,
+	endTime: window.endTime,
+	namespaces: pinScope(pinnedNamespace),
+})
+
+/** The typed search as the API takes it: trimmed, cut to its 200-character cap, absent when blank. */
+const searchText = (q: string | undefined): string | undefined => {
+	const text = Str.trim(Str.slice(0, USERS_SEARCH_MAX_LENGTH)(Str.trim(q ?? "")))
+	return text === "" ? undefined : text
+}
+
+/** The most namespace or group picks the API takes; a longer shared URL drops the rest. */
+const USERS_PICKS_MAX = 50
+
+/** The longest group id the API takes; a hand-edited URL's longer pick is dropped, not sent. */
+const GROUP_ID_MAX_LENGTH = 500
+
+const validGroups = (groups: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.take(
+		Arr.filter(groups, (group) => group.length > 0 && group.length <= GROUP_ID_MAX_LENGTH),
+		USERS_PICKS_MAX,
+	)
+
+/** The list's inputs: the window, the namespace scope, the search, the toggles and the group picks. */
+export const listInputs = (search: Search, window: TimeWindow, pinnedNamespace: string | null) => ({
+	startTime: window.startTime,
+	endTime: window.endTime,
+	namespaces: Arr.take(namespaceScope(search, pinnedNamespace), USERS_PICKS_MAX),
+	search: searchText(search.q),
+	hasErrors: search.hasErrors === true ? true : undefined,
+	hasReplay: search.hasReplay === true ? true : undefined,
+	groups: search.groups === undefined ? undefined : validGroups(search.groups),
+	limit: USERS_LIMIT,
+})
+
+/** The group view's inputs: the list's filters, no page size. */
+export const groupsInputs = (search: Search, window: TimeWindow, pinnedNamespace: string | null) => {
+	const { limit: _limit, ...inputs } = listInputs(search, window, pinnedNamespace)
+	return inputs
+}
+
+/** The summary strip's read for one picked group: its whole size, so only the window and scope narrow it. */
+export const groupStatsInputs = (search: Search, window: TimeWindow, pinnedNamespace: string | null) => {
+	const {
+		search: _search,
+		hasErrors: _errors,
+		hasReplay: _replay,
+		...inputs
+	} = groupsInputs(search, window, pinnedNamespace)
+	return inputs
+}
+
+/** Whether the directory shows one row per group instead of per user. */
+export const isGrouped = (search: Search): boolean => search.groupBy === "group"
+
+/** The one group the list is narrowed to, whose numbers the summary strip shows; else `null`. */
+export const pickedGroup = (search: Search): string | null => {
+	const [only, ...rest] = search.groups ?? []
+	return only !== undefined && rest.length === 0 ? only : null
+}
+
+/** The group view reads over the list's filters; a list narrowed to one group reads its whole size. */
+export const groupsReadInputs = (search: Search, window: TimeWindow, pinnedNamespace: string | null) =>
+	isGrouped(search) ? groupsInputs(search, window, pinnedNamespace) : groupStatsInputs(search, window, pinnedNamespace)
+
+export const searchHref = (search: Search): string => hrefOf(AppRoute.Users({ search }))
+
+/** The directory listing one group's users: the group view's filters, that group picked. */
+export const groupUsersHref =
+	(search: Search) =>
+	(groupId: string): string =>
+		searchHref({ ...search, groupBy: undefined, groups: [groupId] })
+
+/** The user page a directory row links to, over the directory's window. */
+export const userHref =
+	(search: Search) =>
+	(userId: string): string =>
+		hrefOf(
+			AppRoute.UserDetail({
+				userId,
+				search: { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset },
+			}),
+		)
+
+/** A typed query as the URL keeps it: trimmed, absent when blank. */
+export const textValue = (text: string): string | undefined => {
+	const trimmed = Str.trim(text)
+	return trimmed === "" ? undefined : trimmed
+}
+
+/** A list param with `name` added or removed; an empty list leaves the URL. */
+export const toggled = (list: ReadonlyArray<string> | undefined, name: string): ReadonlyArray<string> | undefined => {
+	const current = list ?? []
+	const next = Arr.contains(current, name) ? Arr.filter(current, (each) => each !== name) : [...current, name]
+	return next.length === 0 ? undefined : next
+}
+
+/** Clears the rail's toggles and picks; the search and the time range stay. */
+export const clearedFilters = (search: Search): Search => ({
+	...search,
+	hasErrors: undefined,
+	hasReplay: undefined,
+	namespaces: undefined,
+	groups: undefined,
+})
