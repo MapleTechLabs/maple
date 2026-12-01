@@ -17,6 +17,7 @@
 		"@maple/query-engine": "workspace:*",
 		"@maple/ui": "workspace:*",
 		"@maple/views": "workspace:*",
+		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
 		"foldkit": "0.171.0"
 	},
