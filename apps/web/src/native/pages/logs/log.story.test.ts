@@ -47,6 +47,23 @@ describe("log page", () => {
 					description: "",
 				})
 				s.resolve(ShowToast, Component.noop)
+				// The panels name what they copied mid-sentence; the toast title is sentence case.
+				s.send(LogPageMessage.CopiedInPanels({ label: "message", isOk: true })).expectExact(ShowToast)
+				assert.deepStrictEqual(s.pending[0]?.command.args, {
+					type: "success",
+					title: "Message copied",
+					description: "",
+				})
+				s.resolve(ShowToast, Component.noop)
+				s.send(
+					LogPageMessage.CopiedInPanels({ label: "error as an AI prompt", isOk: true }),
+				).expectExact(ShowToast)
+				assert.deepStrictEqual(s.pending[0]?.command.args, {
+					type: "success",
+					title: "Error as an AI prompt copied",
+					description: "",
+				})
+				s.resolve(ShowToast, Component.noop)
 				s.send(LogPageMessage.CopiedInPanels({ label: undefined, isOk: false })).expectExact(
 					ShowToast,
 				)
