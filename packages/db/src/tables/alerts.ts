@@ -2,6 +2,8 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEventId,
 	AlertDestinationId,
+	AlertFlowId,
+	AlertFlowRunId,
 	AlertIncidentEventId,
 	AlertIncidentId,
 	AlertMaintenanceWindowId,
@@ -269,6 +271,9 @@ const alertIncidentsColumns = {
 	 * check after every matching silence ends sends it, then clears this.
 	 */
 	silencedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "silenced_at" }),
+	/** Set when an alert flow opened the incident; `ruleId` is then the signal that started the run. */
+	flowId: PG.column(PG.nullable(PG.brand(PG.text, AlertFlowId)), { name: "flow_id" }),
+	flowRunId: PG.column(PG.nullable(PG.brand(PG.text, AlertFlowRunId)), { name: "flow_run_id" }),
 	createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 }
@@ -292,13 +297,20 @@ export const AlertIncidents = PG.table("alert_incidents", {
 		// an expired claim impossible instead of merely unlikely. NULL groupKey
 		// rows (pre-scheduler history) escape the constraint; the scheduler always
 		// writes a string key.
+		// Flow incidents are keyed by their run instead: several flows can read one rule.
 		PG.uniqueIndex<AlertIncidentsColumns>(
 			"alert_incidents_open_group_idx",
 			["orgId", "ruleId", "groupKey"],
 			{
-				where: ($) => $.status.eq("open"),
+				where: `"status" = 'open' and "flow_id" is null`,
 			},
 		),
+		PG.uniqueIndex<AlertIncidentsColumns>("alert_incidents_flow_run_idx", ["flowRunId"], {
+			where: ($) => $.flowRunId.isNotNull(),
+		}),
+		PG.index<AlertIncidentsColumns>("alert_incidents_org_flow_idx", ["orgId", "flowId"], {
+			where: ($) => $.flowId.isNotNull(),
+		}),
 	],
 	tenantColumn: "orgId",
 })

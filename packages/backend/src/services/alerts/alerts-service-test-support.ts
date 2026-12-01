@@ -1,3 +1,5 @@
+import { AlertFlowsService } from "./AlertFlowsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
@@ -420,12 +422,16 @@ export const makeLayer = (
 	const alertMaintenanceWindowsLive = AlertMaintenanceWindowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
 	)
+	const alertFlowsLive = AlertFlowsService.layer.pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, OrganizationFeatureFlagsService.allEnabled)),
+	)
 	return Layer.mergeAll(
 		alertDestinationsLive,
 		alertReadModelsLive,
 		alertRulesLive,
 		alertSilencesLive,
 		alertMaintenanceWindowsLive,
+		alertFlowsLive,
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetchImpl)))
 }

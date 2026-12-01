@@ -14,6 +14,7 @@ import {
 	isAlertFlowEntryKind,
 	isAlertFlowIncidentKind,
 } from "@maple/domain/alert-flows"
+import type { AlertRuleId } from "@maple/primitives"
 import { Array as Arr, Option, String as Str } from "effect"
 
 // ---- Edges -------------------------------------------------------------------------------------
@@ -599,7 +600,7 @@ export const signalNodesForRule = (
 	Arr.flatMap(graph.nodes, (node) => (node.kind === "signal" && node.rule_id === ruleId ? [node] : []))
 
 /** Rules a flow reads: each is routed (opens no incident of its own) while the flow is enabled. */
-export const flowRuleIds = (graph: AlertFlowGraph): ReadonlyArray<string> =>
+export const flowRuleIds = (graph: AlertFlowGraph): ReadonlyArray<AlertRuleId> =>
 	Arr.dedupe(Arr.flatMap(graph.nodes, (node) => (node.kind === "signal" ? [node.rule_id] : [])))
 
 // ---- Summary -----------------------------------------------------------------------------------

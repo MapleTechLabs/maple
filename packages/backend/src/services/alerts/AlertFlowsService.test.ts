@@ -1,0 +1,261 @@
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
+import {
+	AlertFlowGraph,
+	AlertFlowPatchRequest,
+	AlertFlowUpsertRequest,
+	AlertFlowRunId,
+	type AlertDestinationId,
+	type AlertRuleId,
+} from "@maple/domain/http"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertFlowRuns, AlertFlowVersions } from "@maple/db/tables"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { AlertFlowsService } from "./AlertFlowsService"
+import {
+	adminGrants,
+	alertServices,
+	asOrgId,
+	asUserId,
+	createErrorRateRule,
+	createWebhookDestination,
+	makeLayer,
+	makeWarehouseStub,
+	memberGrants,
+} from "./alerts-service-test-support"
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+
+const orgId = asOrgId("org_flows")
+const otherOrgId = asOrgId("org_flows_other")
+const userId = asUserId("user_flows")
+const decodeGraph = Schema.decodeUnknownSync(AlertFlowGraph)
+
+const layer = () => {
+	const testDb = createTestDb(trackedDbs)
+	return Layer.merge(makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [] })), testDb.layer)
+}
+
+const graphFor = (
+	ruleId: AlertRuleId,
+	destinationId: AlertDestinationId,
+	extra: { readonly waitMinutes?: number } = {},
+) =>
+	decodeGraph({
+		nodes: [
+			{ id: "errors", kind: "signal", rule_id: ruleId },
+			{ id: "confirm", kind: "wait", minutes: extra.waitMinutes ?? 3, recheck: true },
+			{ id: "tell", kind: "notify", destination_ids: [destinationId], severity: "critical" },
+		],
+		edges: [
+			{ from: "errors", to: "confirm" },
+			{ from: "confirm.holds", to: "tell" },
+		],
+	})
+
+const setup = Effect.gen(function* () {
+	const alerts = yield* alertServices
+	const destination = yield* createWebhookDestination(alerts, orgId, userId)
+	const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+	return { rule, destination, flows: yield* AlertFlowsService }
+})
+
+describe("AlertFlowsService", () => {
+	it.effect("creates a flow with its rules, a sentence summary and version 1", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			assert.strictEqual(flow.version, 1)
+			assert.strictEqual(flow.mode, "live")
+			assert.deepStrictEqual(flow.ruleIds, [rule.id])
+			assert.strictEqual(
+				flow.summary,
+				Arr.join(
+					[
+						"errors: Checkout error rate breaches",
+						"  confirm: wait 3m and recheck",
+						"    [holds] tell: notify Primary webhook at critical",
+					],
+					"\n",
+				),
+			)
+			const listed = yield* flows.list(orgId)
+			assert.deepStrictEqual(
+				Arr.map(listed, (f) => f.id),
+				[flow.id],
+			)
+			assert.deepStrictEqual(yield* flows.list(otherOrgId), [])
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("refuses a graph naming a rule another org owns, listing the node to fix", () =>
+		Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const { destination, flows } = yield* setup
+			const otherDestination = yield* createWebhookDestination(alerts, otherOrgId, userId)
+			const foreignRule = yield* createErrorRateRule(alerts, otherOrgId, userId, otherDestination.id)
+			const error = yield* Effect.flip(
+				flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						name: "Stolen",
+						graph: graphFor(foreignRule.id, destination.id),
+					}),
+				),
+			)
+			assert.strictEqual(error._tag, "@maple/http/errors/AlertFlowInvalidError")
+			if (error._tag === "@maple/http/errors/AlertFlowInvalidError")
+				assert.deepStrictEqual(
+					Arr.map(error.issues, (i) => [i.code, i.node_id]),
+					[["unknown_rule", "errors"]],
+				)
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("validate reports structure problems without saving", () =>
+		Effect.gen(function* () {
+			const { rule, flows } = yield* setup
+			const result = yield* flows.validate(
+				orgId,
+				decodeGraph({
+					nodes: [
+						{ id: "errors", kind: "signal", rule_id: rule.id },
+						{ id: "a", kind: "wait", minutes: 1, recheck: false },
+						{ id: "b", kind: "wait", minutes: 1, recheck: false },
+					],
+					edges: [
+						{ from: "errors", to: "a" },
+						{ from: "a", to: "b" },
+						{ from: "b", to: "a" },
+					],
+				}),
+			)
+			assert.isFalse(result.valid)
+			assert.include(
+				Arr.map(result.issues, (i) => i.code),
+				"cycle",
+			)
+			assert.deepStrictEqual(yield* flows.list(orgId), [])
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("a graph change bumps the version and keeps the old one for runs under way", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			const renamed = yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ name: "Renamed" }),
+			)
+			assert.strictEqual(renamed.version, 1)
+			const changed = yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ graph: graphFor(rule.id, destination.id, { waitMinutes: 10 }) }),
+			)
+			assert.strictEqual(changed.version, 2)
+			const database = yield* Database
+			const versions = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowVersions)
+						.select(($) => ({ version: $.version }))
+						.where(($) => [$.flowId.eq(flow.id)])
+						.orderBy(["version", "asc"]),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.map(versions, (v) => v.version),
+				[1, 2],
+			)
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("disabling a flow cancels its active runs", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			const database = yield* Database
+			const runId = "0199b000-0000-7000-8000-000000000001"
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertFlowRuns).values({
+						id: Schema.decodeSync(AlertFlowRunId)(runId),
+						orgId,
+						flowId: flow.id,
+						version: 1,
+						mode: "live",
+						groupKey: "__total__",
+						triggerRuleId: rule.id,
+						triggerNodeId: "errors",
+						status: "running",
+						tokensJson: {
+							tokens: [{ nodeId: "confirm", enteredAtMs: 0, wakeAtMs: 180_000 }],
+							visited: ["errors"],
+						},
+						contextJson: {},
+						incidentId: null,
+						investigationId: null,
+						nextWakeAt: 180_000,
+						claimedAt: null,
+						attempt: 0,
+						acted: false,
+						startedAt: 0,
+						endedAt: null,
+						updatedAt: 0,
+					}),
+				),
+			)
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ enabled: false }),
+			)
+			const runs = yield* flows.listRuns(orgId, flow.id, 10)
+			assert.deepStrictEqual(
+				Arr.map(runs, (r) => r.status),
+				["cancelled"],
+			)
+		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect("writes need alerts:manage", () =>
+		Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const error = yield* Effect.flip(
+				flows.create(
+					orgId,
+					userId,
+					memberGrants,
+					new AlertFlowUpsertRequest({ name: "Nope", graph: graphFor(rule.id, destination.id) }),
+				),
+			)
+			assert.strictEqual(error._tag, "@maple/http/errors/AlertForbiddenError")
+		}).pipe(Effect.provide(layer())),
+	)
+})

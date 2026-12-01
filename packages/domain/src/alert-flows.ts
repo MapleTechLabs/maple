@@ -36,6 +36,12 @@ const ShortText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(
 const IntBetween = (minimum: number, maximum: number) =>
 	Schema.Int.check(Schema.isBetween({ minimum, maximum }))
 
+/** Bounded, non-empty arrays: plain arrays on the wire (generated clients skip tuple `prefixItems`). */
+const NonEmpty = <S extends Schema.Top>(item: S, max: number) =>
+	Schema.Array(item)
+		.pipe(Schema.refine(Arr.isReadonlyArrayNonEmpty, { message: "needs at least one item" }))
+		.check(Schema.isMinLength(1), Schema.isMaxLength(max))
+
 export const AlertFlowPosition = Schema.Struct({ x: Schema.Finite, y: Schema.Finite }).annotate({
 	identifier: "@maple/AlertFlowPosition",
 })
@@ -182,9 +188,7 @@ export const makeAlertFlowSchemas = <R extends AlertFlowRefCodecs>(refs: R) => {
 		Schema.Struct({
 			...base,
 			kind: Schema.Literal("gate"),
-			conditions: Schema.NonEmptyArray(AlertFlowGateCondition).check(
-				Schema.isMaxLength(MAX_FLOW_CONDITIONS),
-			),
+			conditions: NonEmpty(AlertFlowGateCondition, MAX_FLOW_CONDITIONS),
 		}),
 		/** Waits, then (with `recheck`) takes `holds` or `recovered`. */
 		Schema.Struct({ ...base, kind: Schema.Literal("wait"), minutes: Minutes, recheck: Schema.Boolean }),
@@ -192,7 +196,7 @@ export const makeAlertFlowSchemas = <R extends AlertFlowRefCodecs>(refs: R) => {
 		Schema.Struct({
 			...base,
 			kind: Schema.Literal("gather"),
-			items: Schema.NonEmptyArray(AlertFlowGatherItem).check(Schema.isMaxLength(MAX_FLOW_GATHER_ITEMS)),
+			items: NonEmpty(AlertFlowGatherItem, MAX_FLOW_GATHER_ITEMS),
 		}),
 		/** One investigation (one agent turn ending in `submit_diagnosis`), waited on up to the timeout. */
 		Schema.Struct({
@@ -204,9 +208,7 @@ export const makeAlertFlowSchemas = <R extends AlertFlowRefCodecs>(refs: R) => {
 			classify: Schema.optionalKey(
 				Schema.Struct({
 					question: ShortText,
-					choices: Schema.NonEmptyArray(AlertFlowLabel).check(
-						Schema.isMaxLength(MAX_FLOW_CLASSIFY_CHOICES),
-					),
+					choices: NonEmpty(AlertFlowLabel, MAX_FLOW_CLASSIFY_CHOICES),
 				}),
 			),
 		}),
@@ -214,13 +216,13 @@ export const makeAlertFlowSchemas = <R extends AlertFlowRefCodecs>(refs: R) => {
 		Schema.Struct({
 			...base,
 			kind: Schema.Literal("branch"),
-			paths: Schema.NonEmptyArray(AlertFlowBranchPath).check(Schema.isMaxLength(MAX_FLOW_BRANCH_PATHS)),
+			paths: NonEmpty(AlertFlowBranchPath, MAX_FLOW_BRANCH_PATHS),
 		}),
 		/** Sends to destinations (chat, email, webhook, PagerDuty, Linear...). Opens the run's incident. */
 		Schema.Struct({
 			...base,
 			kind: Schema.Literal("notify"),
-			destination_ids: Schema.NonEmptyArray(refs.destination).check(Schema.isMaxLength(10)),
+			destination_ids: NonEmpty(refs.destination, 10),
 			severity: AlertSeverity,
 		}),
 		/** Starts an escalation chain on the run's incident, opening it if needed. */

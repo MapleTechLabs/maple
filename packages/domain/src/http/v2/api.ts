@@ -4,6 +4,7 @@ import { V2AlertDestinationsApiGroup } from "./alert-destinations"
 import { V2AnomaliesApiGroup } from "./anomalies"
 import { V2AlertIncidentsApiGroup } from "./alert-incidents"
 import { V2EscalationChainsApiGroup } from "./escalation-chains"
+import { V2AlertFlowRunsApiGroup, V2AlertFlowsApiGroup } from "./alert-flows"
 import { V2OnCallOverviewApiGroup, V2WidgetOnCallApiGroup } from "./oncall-overview"
 import { V2OnCallSchedulesApiGroup } from "./oncall-schedules"
 import { V2AlertSilencesApiGroup } from "./alert-silences"
@@ -107,6 +108,8 @@ const v2Groups = HttpApi.make("MapleApiV2")
 	.add(V2AlertDestinationsApiGroup)
 	.add(V2AlertIncidentsApiGroup)
 	.add(V2EscalationChainsApiGroup)
+	.add(V2AlertFlowsApiGroup)
+	.add(V2AlertFlowRunsApiGroup)
 	.add(V2OnCallSchedulesApiGroup)
 	.add(V2OnCallOverviewApiGroup)
 	.add(V2AlertSilencesApiGroup)

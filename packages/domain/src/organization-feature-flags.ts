@@ -20,6 +20,8 @@ const DisabledByDefaultFeatureFlag = Schema.Unknown.pipe(
  */
 export const OrganizationFeatureFlags = Schema.Struct({
 	aiAutoTriage: DisabledByDefaultFeatureFlag,
+	/** Gates multi-step alert flows: the Flows pages, the v2 resource, the MCP tools and the runner. */
+	alertFlows: DisabledByDefaultFeatureFlag,
 	/** Gates cloud security findings: the AWS connection's `security` module and the Cloud findings tab. */
 	cloudSecurity: DisabledByDefaultFeatureFlag,
 	/**
@@ -43,6 +45,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 }).pipe(
 	Schema.encodeKeys({
 		aiAutoTriage: "aiautotriage",
+		alertFlows: "alertflows",
 		cloudSecurity: "cloudsecurity",
 		dataSources: "datasources",
 		llmEvals: "llmevals",
@@ -58,6 +61,7 @@ const decodeOrganizationFeatureFlags = Schema.decodeUnknownOption(OrganizationFe
 /** Every rollout off: the value for malformed metadata, and for the pre-load window. */
 export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	aiAutoTriage: false,
+	alertFlows: false,
 	cloudSecurity: false,
 	dataSources: false,
 	llmEvals: false,
@@ -72,6 +76,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
  */
 export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	aiAutoTriage: true,
+	alertFlows: true,
 	cloudSecurity: true,
 	dataSources: true,
 	llmEvals: true,

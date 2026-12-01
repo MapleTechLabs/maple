@@ -4318,6 +4318,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							labelsJson: labels,
 							silenceId: silence?.id ?? null,
 							silencedAt: silence === null ? null : timestamp,
+							flowId: null,
+							flowRunId: null,
 							createdAt: timestamp,
 							updatedAt: timestamp,
 						}
