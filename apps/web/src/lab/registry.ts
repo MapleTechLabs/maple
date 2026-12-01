@@ -406,6 +406,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/recommendation",
+		title: "Recommendation",
+		description:
+			"The recommendation page, the first Effect UI page, one state at a time (`?item=`), over fixtures.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/empty-states",
 		title: "Empty states",
 		description:

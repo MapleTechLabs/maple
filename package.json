@@ -145,7 +145,8 @@
 			"@effect/platform-bun": "4.1.7",
 			"@effect/platform-node": "4.1.7",
 			"@effect/vitest": "4.1.7",
-			"effect": "4.1.7"
+			"effect": "4.1.7",
+			"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82"
 		},
 		"react": {
 			"@types/react": "^19.3.3",

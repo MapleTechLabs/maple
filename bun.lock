@@ -361,6 +361,7 @@
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
         "@effect/platform-browser": "4.1.7",
+        "@effect/ui": "catalog:effect",
         "@foldkit/markdown": "0.15.1",
         "@foldkit/ui": "0.171.0",
         "@fontsource-variable/geist": "^5.3.0",
@@ -1102,6 +1103,7 @@
     "packages/views": {
       "name": "@maple/views",
       "dependencies": {
+        "@effect/ui": "catalog:effect",
         "@floating-ui/dom": "1.8.0",
         "@foldkit/ui": "0.171.0",
         "@maple/chat-platform": "workspace:*",
@@ -1238,6 +1240,7 @@
       "@effect/ai-openrouter": "4.1.7",
       "@effect/platform-bun": "4.1.7",
       "@effect/platform-node": "4.1.7",
+      "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
       "@effect/vitest": "4.1.7",
       "effect": "4.1.7",
     },
@@ -1474,6 +1477,8 @@
     "@effect/tsgo-win32-arm64": ["@effect/tsgo-win32-arm64@0.74.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-m1VYKI3/66qNAhZySqvTfJKp+w710gbG2SSorHn1JzezYYfu0pqYYPJ6O7faHXSlEB6Yj5qx+KwyrOIHZbiApg=="],
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.74.0", "", { "os": "win32", "cpu": "x64" }, "sha512-NmKmpDYheDfAGhnQU9sQoQgEw8DKe1+DPvD0ZkuulfkjewFL/9ciYrjPmrXCeinuv/HotshtqcbtO5U3bklevg=="],
+
+    "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-NWpUOSgnBrGWucyyeeN10r/F8CuUrTZjkt6h518n++mvXsNNBkvVKx79VgTYmpD5DbsN2J5M42Yug7NpJtD5YA=="],
 
     "@effect/vitest": ["@effect/vitest@4.1.7", "", { "peerDependencies": { "effect": "^4.1.7", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-4Rj7db3Zol7HtCkuQ2KZ26KrbIWIKAS2rpvH5s3drB1sMZh93nSaK6zXZ6EOtMtWl2CM/flz7tJ8ADaMCRHUWw=="],
 

@@ -16,9 +16,8 @@ import { init as initErrors } from "../../page/errors/hub/update"
 import { hubEmpty } from "../../page/errors/hub/view-empty"
 import { pagingFooter } from "../../page/errors/hub/view-list"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { init as initRecommendations } from "../../page/recommendations/update"
-import { view as recommendationsView } from "../../page/recommendations/view"
-import { AppRoute } from "../../route"
+import { nativeLabPage } from "../../native/lab"
+import { recommendationFixturePage } from "../../native/pages/recommendations/fixtures"
 import { defineLabWithFlags } from "../define"
 
 // `/lab/empty-states?item=<item>`: one empty, load-more or inline-failure state per item, from
@@ -103,6 +102,14 @@ const sessionView = Submodel.defineView<AgentSession.Model, AgentSessionMessage.
 	),
 )
 
+/** The recommendation page with its list never answering. */
+const recommendationsLoading = nativeLabPage("recommendations-loading", recommendationFixturePage(null), {
+	recommendationKey: "lab",
+	orgId: context.orgId,
+	timeZone: context.timeZone,
+	requiresSession: false,
+})
+
 const itemView = (model: Model, h: HtmlBuilder<Message>): Html => {
 	const { nowMs } = model
 	switch (model.item) {
@@ -132,14 +139,7 @@ const itemView = (model: Model, h: HtmlBuilder<Message>): Html => {
 				toParentMessage: ignore,
 			})
 		case "recommendations-loading":
-			return h.submodel({
-				slotId: "lab-recommendations",
-				model: initRecommendations(AppRoute.Recommendation({ recommendationKey: "lab" }), context)
-					.model,
-				view: recommendationsView,
-				toParentMessage: ignore,
-				viewInputs: { context },
-			})
+			return recommendationsLoading(h)
 		case "not-found":
 			return notFoundContent(h)
 	}

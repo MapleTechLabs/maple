@@ -47,6 +47,7 @@
 		"@tanstack/virtual-core": "3.19.13",
 		"@xyflow/system": "1.0.1",
 		"d3-scale": "^4.0.3",
+		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
 		"foldkit": "0.171.0",
 		"three": "^0.187.0"

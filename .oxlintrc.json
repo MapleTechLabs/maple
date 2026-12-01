@@ -47,7 +47,6 @@
 		"maple/no-effect-die": "error",
 		"maple/no-effect-or-die": "error",
 		"maple/no-ordie-compiled-query": "error",
-		"maple/no-raw-tool-layer": "error",
 		"maple/no-react-use-effect": "error",
 		"maple/no-record-string-any": "error",
 		"maple/no-throw-in-effect": "error",
@@ -78,6 +77,11 @@
 		"require-yield": "off"
 	},
 	"overrides": [
+		// Effect AI toolkits live only in apps/ai; elsewhere `toLayer` is Effect UI's Query and Command services.
+		{
+			"files": ["apps/ai/**"],
+			"rules": { "maple/no-raw-tool-layer": "error" }
+		},
 		// The dashboard's design rules (docs/design-rules.md), on the apps and their kit.
 		{
 			"files": [
@@ -151,7 +155,10 @@
 		{
 			"files": [
 				"packages/views/src/ui/**",
+				"packages/views/src/kit/**",
+				"packages/views/src/parity/**",
 				"apps/web/src/page/kit/**",
+				"apps/web/src/native/kit/**",
 				"apps/local-ui/src/page/kit/**",
 				"apps/web/src/lab/**",
 				"**/*.test.ts"
