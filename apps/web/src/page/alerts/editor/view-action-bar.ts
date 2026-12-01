@@ -10,7 +10,7 @@ import * as Tooltip from "@maple/views/ui/tooltip"
 import { stableSlice } from "../../kit/stable-slice"
 import { alertsHref } from "../../kit/alert-links"
 import type { AlertQueryTiming } from "@maple/domain/http"
-import { describeRuleCondition, isProtectedDefault, saveIssues } from "./derive"
+import { describeRuleCondition, isFlowRouted, isProtectedDefault, saveIssues } from "./derive"
 import { draftTimingOf } from "./derive-rows"
 import type { RuleForm } from "./form"
 import { Message } from "./message"
@@ -23,7 +23,7 @@ type H = HtmlBuilder<Message>
 
 const MAX_VISIBLE_ISSUES = 3
 
-type BarView = Pick<Model, "issuesTooltip" | "isSaving" | "editingRuleId" | "savedForm">
+type BarView = Pick<Model, "issuesTooltip" | "isSaving" | "editingRuleId" | "savedForm" | "routingFlows">
 
 /** The "details" trigger and its tooltip: every issue, one per line. */
 const issuesDetails = (h: H, model: BarView, issues: ReadonlyArray<string>): Html =>
@@ -125,7 +125,7 @@ const bar = (h: H, model: BarView, form: RuleForm, timing: AlertQueryTiming | nu
 	// Unsaved field changes while editing, `null` on a new rule.
 	const changeCount = model.savedForm === null ? null : diffRuleForms(model.savedForm, form).length
 	const isDefault = isProtectedDefault(model)
-	const issues = saveIssues(form, timing, isDefault)
+	const issues = saveIssues(form, timing, isDefault, isFlowRouted(model))
 	const isEditing = model.editingRuleId !== null
 	const summary = describeRuleCondition(form, isDefault)
 	return kitActionBar(h, {
@@ -188,7 +188,7 @@ const bar = (h: H, model: BarView, form: RuleForm, timing: AlertQueryTiming | nu
 
 const slot = createLazy()
 const viewOf = stableSlice((model: Model) =>
-	Struct.pick(model, ["issuesTooltip", "isSaving", "editingRuleId", "savedForm"]),
+	Struct.pick(model, ["issuesTooltip", "isSaving", "editingRuleId", "savedForm", "routingFlows"]),
 )
 
 /** The sticky bar: the rule in one sentence, what is still missing, and Cancel / Save. */

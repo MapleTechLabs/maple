@@ -395,8 +395,9 @@ const attachConnect = (
 	renderer: HTMLElement,
 	emit: (message: MountMessage) => void,
 ) => {
-	const onDown = (event: MouseEvent) => {
-		if (event.button !== 0 || !(event.target instanceof Element)) return
+	// Mouse and touch both start a connection: XYHandle follows either to the drop.
+	const onDown = (event: MouseEvent | TouchEvent) => {
+		if (("button" in event && event.button !== 0) || !(event.target instanceof Element)) return
 		const handle = event.target.closest<HTMLElement>(".react-flow__handle.connectable.source")
 		const nodeId = handle?.getAttribute("data-nodeid")
 		if (handle === null || handle === undefined || nodeId === null || nodeId === undefined) return
@@ -467,7 +468,11 @@ const attachConnect = (
 		})
 	}
 	renderer.addEventListener("mousedown", onDown, { capture: true })
-	return () => renderer.removeEventListener("mousedown", onDown, { capture: true })
+	renderer.addEventListener("touchstart", onDown, { capture: true, passive: true })
+	return () => {
+		renderer.removeEventListener("mousedown", onDown, { capture: true })
+		renderer.removeEventListener("touchstart", onDown, { capture: true })
+	}
 }
 
 /** Pane size from the renderer, which fills the `.react-flow` wrapper. */

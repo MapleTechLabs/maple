@@ -21,7 +21,7 @@ import { detailTitle } from "../../../kit/detail-header"
 import { resourceNotFound } from "../../../kit/resource-not-found"
 import { flowsHref } from "../shared/data"
 import { KIND_META, portLabel, SHADOW_MODE } from "../shared/kinds"
-import { isGraphChanged, problemsOf, type SaveBlock, saveBlock } from "./derive"
+import { isGraphChanged, lastRunMatchesGraph, problemsOf, type SaveBlock, saveBlock } from "./derive"
 import { Message, type Model } from "./model"
 import { flowCanvasView } from "./view-canvas"
 import { inspector, versionBadge } from "./view-inspector"
@@ -197,7 +197,9 @@ const toolbar = (h: H, model: Model): Html => {
 								? model.isLastRunLoaded
 									? "This flow has not run yet"
 									: "Loading the last run…"
-								: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
+								: !lastRunMatchesGraph(model)
+									? `The last run, ${portLabel(model.lastRun.status)}, ran on version ${model.lastRun.version}; save or revert your edits to see its steps marked here.`
+									: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
 					]),
 				]),
 		...(model.notice === null
@@ -230,6 +232,11 @@ const editor = (h: H, model: Model): Html =>
 			vstack(h, { gap: "0", className: "h-full min-h-0" }, [
 				toolbar(h, model),
 				h.div([h.Class("min-h-0 grow")], [flowCanvasView(h, model)]),
+				// Below lg the right panel is not shown: the step settings sit under the canvas instead.
+				h.div(
+					[h.Class("max-h-96 shrink-0 overflow-y-auto border-t border-border-subtle lg:hidden")],
+					[inspector(h, model)],
+				),
 			]),
 		],
 	)

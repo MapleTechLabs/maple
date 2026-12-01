@@ -34,6 +34,21 @@ const sameGraph = Schema.toEquivalence(AlertFlowGraph)
 export const isGraphChanged = (model: Pick<Model, "graph" | "saved">): boolean =>
 	model.saved === null || !sameGraph(model.graph, model.saved.graph)
 
+const withoutPositions = (graph: AlertFlowGraph): AlertFlowGraph => ({
+	nodes: Arr.map(graph.nodes, ({ position: _position, ...node }) => node),
+	edges: graph.edges,
+})
+
+/**
+ * The last run ran on the graph on screen: same version as saved, and no structural edit since
+ * (moving a card is not one). Otherwise its marks would land on edges that did not exist.
+ */
+export const lastRunMatchesGraph = (model: Pick<Model, "graph" | "saved" | "lastRun">): boolean =>
+	model.lastRun !== null &&
+	model.saved !== null &&
+	model.lastRun.version === model.saved.version &&
+	sameGraph(withoutPositions(model.graph), withoutPositions(model.saved.graph))
+
 export const isDirty = (model: Model): boolean =>
 	model.saved === null
 		? model.graph.nodes.length > 0

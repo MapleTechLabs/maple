@@ -11,7 +11,7 @@ import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { AsyncData } from "foldkit"
 import { lookupField } from "../../kit/autocomplete-lookups"
 import { previewIssue, previewPayload, previewStateOf, type PreviewState } from "../shared/preview"
-import { isProtectedDefault, saveIssues } from "./derive"
+import { isFlowRouted, isProtectedDefault, saveIssues } from "./derive"
 import type { RuleForm } from "./form"
 import { revealedInvalidFields } from "./summary"
 import type { Model, TraceFacets } from "./model"
@@ -123,13 +123,19 @@ export const draftPreviewOf = (
 export const invalidFieldsOf = (
 	model: Pick<
 		Model,
-		"preview" | "previewWindow" | "touchedFields" | "hasAttemptedSave" | "editingRuleId" | "savedForm"
+		| "preview"
+		| "previewWindow"
+		| "touchedFields"
+		| "hasAttemptedSave"
+		| "editingRuleId"
+		| "savedForm"
+		| "routingFlows"
 	>,
 	form: RuleForm,
 ): string =>
 	Arr.join(
 		revealedInvalidFields(
-			saveIssues(form, draftTimingOf(model, form), isProtectedDefault(model)),
+			saveIssues(form, draftTimingOf(model, form), isProtectedDefault(model), isFlowRouted(model)),
 			model.touchedFields,
 			model.hasAttemptedSave,
 		),

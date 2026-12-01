@@ -19,6 +19,7 @@ import {
 	problemsOf,
 	problemsOfNode,
 	type RunMarks,
+	lastRunMatchesGraph,
 	runMarks,
 	stepDuration,
 } from "./derive"
@@ -122,7 +123,7 @@ const portCarried = (model: Model, counts: BacktestMarks, nodeId: string, port: 
 	})
 
 const marksOf = (model: Model): Option.Option<RunMarks> =>
-	model.overlay === "last_run" && model.lastRun !== null
+	model.overlay === "last_run" && model.lastRun !== null && lastRunMatchesGraph(model)
 		? Option.some(runMarks(model.lastRun))
 		: Option.none()
 

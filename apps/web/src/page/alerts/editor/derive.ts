@@ -1,6 +1,7 @@
+import { routingFlowOf } from "../flows/shared/routed-by"
 import { encodeJson } from "@maple/views/data/request-key"
 import { breachSideFor } from "@maple/alerting-core/tiers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import type { AlertComparator, AlertDestinationDocument, AlertQueryTiming } from "@maple/domain/http"
 import {
 	buildRuleCreateParamsV2,
@@ -155,9 +156,12 @@ export const saveIssues = (
 	form: RuleForm,
 	timing: AlertQueryTiming | null,
 	isDefault = false,
+	/** An enabled alert flow routes the rule: its notifications are the flow's, not the rule's. */
+	isFlowRouted = false,
 ): ReadonlyArray<string> => {
 	const timingIssue = queryTimingIssue(form, timing)
-	const issues = validationIssues(form, isDefault)
+	const formIssues = validationIssues(form, isDefault)
+	const issues = isFlowRouted ? Arr.filter(formIssues, (issue) => issue !== "Who gets notified") : formIssues
 	return timingIssue === null ? issues : [...issues, timingIssue]
 }
 
@@ -245,3 +249,10 @@ export const destinationTarget = (
 	)
 	return { primary, secondary }
 }
+
+/** Whether an enabled alert flow reads this rule. */
+export const isFlowRouted = (model: {
+	readonly routingFlows: Parameters<typeof routingFlowOf>[0]
+	readonly editingRuleId: string | null
+}): boolean =>
+	Option.isSome(routingFlowOf(model.routingFlows, model.editingRuleId))

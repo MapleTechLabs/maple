@@ -8,7 +8,7 @@ import { PageOutMessage } from "../../contract"
 import { alertsHref } from "../../kit/alert-links"
 import { sentenceCardHeadingId } from "../../kit/sentence-card"
 import { FocusRuleCard, RunRuleTest, SaveRule, TrackRuleCreated } from "./command"
-import { isProtectedDefault, previewIdentityKey, saveIssues } from "./derive"
+import { isFlowRouted, isProtectedDefault, previewIdentityKey, saveIssues } from "./derive"
 import { draftTimingOf } from "./derive-rows"
 import type { Message } from "./message"
 import type { Model } from "./model"
@@ -63,7 +63,7 @@ export const completeTest = (model: Model, message: Extract<Message, { _tag: "Co
 export const save = (model: Model): Return => {
 	const form = model.form
 	if (form === null || model.isSaving) return { model }
-	const issues = saveIssues(form, draftTimingOf(model, form), isProtectedDefault(model))
+	const issues = saveIssues(form, draftTimingOf(model, form), isProtectedDefault(model), isFlowRouted(model))
 	const first = issues[0]
 	// A blocked save shows every field's error and lands on the first thing to fix.
 	if (first !== undefined) {

@@ -141,38 +141,69 @@ export const templateById = (id: string): FlowTemplate | undefined =>
  * A flow doing what `rule` does today: the rule as its signal, wired to a notify node per tier with
  * that tier's destinations at its severity, and a page node for a tier that starts a chain.
  */
+type Tier = AlertRuleDocument["thresholds"][number]
+
+/** A tier's actions: notify its destinations, page its chain. */
+const tierActions = (
+	severity: Tier["severity"],
+	destinationIds: ReadonlyArray<Tier["destinationIds"][number]>,
+	chain: Tier["escalationChainId"],
+): ReadonlyArray<AlertFlowNode> => {
+	const notify: ReadonlyArray<AlertFlowNode> = Arr.isReadonlyArrayNonEmpty(destinationIds)
+		? [{ id: `notify_${severity}`, kind: "notify", destination_ids: destinationIds, severity }]
+		: []
+	const page: ReadonlyArray<AlertFlowNode> =
+		chain === undefined || chain === null
+			? []
+			: [{ id: `page_${severity}`, kind: "page", escalation_chain_id: chain, severity }]
+	return [...notify, ...page]
+}
+
+/**
+ * The rule as a draft flow. A two-tier rule branches on the severity the breach opened at: a
+ * critical one tells both tiers' destinations (as the rule does) and pages critical's chain, or
+ * warning's when critical has none. A flow run keeps the severity it opened at; the person reviews
+ * that before saving.
+ */
 export const graphFromRule = (rule: AlertRuleDocument): AlertFlowGraph => {
-	const tiers = Arr.map(rule.thresholds, (tier) => {
-		const notify: ReadonlyArray<AlertFlowNode> = Arr.isReadonlyArrayNonEmpty(tier.destinationIds)
-			? [
-					{
-						id: `notify_${tier.severity}`,
-						kind: "notify",
-						destination_ids: tier.destinationIds,
-						severity: tier.severity,
-					},
-				]
-			: []
-		const chain = tier.escalationChainId ?? null
-		const page: ReadonlyArray<AlertFlowNode> =
-			chain === null
-				? []
-				: [
-						{
-							id: `page_${tier.severity}`,
-							kind: "page",
-							escalation_chain_id: chain,
-							severity: tier.severity,
-						},
-					]
-		return [...notify, ...page]
-	})
-	const actions = Arr.flatten(tiers)
-	const steps: ReadonlyArray<AlertFlowNode> = Arr.isReadonlyArrayNonEmpty(actions)
-		? actions
-		: [{ id: "notify", kind: "notify", destination_ids: [UNSET_DESTINATION], severity: rule.severity }]
+	const placeholder: ReadonlyArray<AlertFlowNode> = [
+		{ id: "notify", kind: "notify", destination_ids: [UNSET_DESTINATION], severity: rule.severity },
+	]
+	const trigger: AlertFlowNode = { id: "trigger", kind: "signal", rule_id: rule.id }
+	const [warning, critical] = rule.thresholds
+	if (warning === undefined || critical === undefined) {
+		const only = warning ?? rule.thresholds[0]
+		const actions =
+			only === undefined ? [] : tierActions(only.severity, only.destinationIds, only.escalationChainId)
+		const steps = Arr.isReadonlyArrayNonEmpty(actions) ? actions : placeholder
+		return {
+			nodes: [trigger, ...steps],
+			edges: Arr.map(steps, (step) => ({ from: "trigger", to: step.id })),
+		}
+	}
+	const low = tierActions(warning.severity, warning.destinationIds, warning.escalationChainId)
+	const high = tierActions(
+		critical.severity,
+		Arr.dedupe([...warning.destinationIds, ...critical.destinationIds]),
+		critical.escalationChainId ?? warning.escalationChainId ?? null,
+	)
+	const branch: AlertFlowNode = {
+		id: "by_severity",
+		kind: "branch",
+		paths: [
+			{
+				id: "critical",
+				label: "Critical",
+				when: [{ field: "trigger.severity", op: "eq", value: "critical" }],
+			},
+		],
+	}
 	return {
-		nodes: [{ id: "trigger", kind: "signal", rule_id: rule.id }, ...steps],
-		edges: Arr.map(steps, (step) => ({ from: "trigger", to: step.id })),
+		nodes: [trigger, branch, ...high, ...low],
+		edges: [
+			{ from: "trigger", to: "by_severity" },
+			...Arr.map(high, (step) => ({ from: "by_severity.critical", to: step.id })),
+			...Arr.map(low, (step) => ({ from: "by_severity.otherwise", to: step.id })),
+		],
 	}
 }
