@@ -85,13 +85,15 @@ export const nextNodeId = (graph: AlertFlowGraph, kind: AlertFlowNodeKind): stri
 export const nodeOf = (graph: AlertFlowGraph, id: string): AlertFlowNode | undefined =>
 	Option.getOrUndefined(Arr.findFirst(graph.nodes, (node) => node.id === id))
 
+/** A step with no edges; `position` pins it, and without one the layout places it. */
 export const addNode = (
 	graph: AlertFlowGraph,
 	kind: AlertFlowNodeKind,
-	position: AlertFlowPosition,
+	position?: AlertFlowPosition,
 ): { readonly graph: AlertFlowGraph; readonly id: string } => {
 	const id = nextNodeId(graph, kind)
-	return { graph: { ...graph, nodes: Arr.append(graph.nodes, { ...defaultNode(kind, id), position }) }, id }
+	const node = position === undefined ? defaultNode(kind, id) : { ...defaultNode(kind, id), position }
+	return { graph: { ...graph, nodes: Arr.append(graph.nodes, node) }, id }
 }
 
 /** Where a new step goes: after `nodeId`'s `port`, or with `before` on the edge into that node. */

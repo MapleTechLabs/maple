@@ -228,10 +228,14 @@ const DROP_OFFSETS: ReadonlyArray<readonly [number, number]> = Arr.flatMap(Arr.r
 /** Where a step added with no anchor lands: the view's centre, or the nearest spot no card covers. */
 const dropPoint = (model: Model) => {
 	const { viewport, pane } = model.canvas
-	const center = {
+	return freeSpotNear(model, {
 		x: Math.round((pane.width / 2 - viewport.x) / viewport.zoom - CARD_SIZE.width / 2),
 		y: Math.round((pane.height / 2 - viewport.y) / viewport.zoom - CARD_SIZE.height / 2),
-	}
+	})
+}
+
+/** `center`, or the nearest card-sized step out from it that no placed card covers. */
+const freeSpotNear = (model: Model, center: { readonly x: number; readonly y: number }) => {
 	const cards = Arr.map(placedNodes(model), ({ id, position }) => ({
 		position,
 		size: model.canvas.measured[id] ?? CARD_SIZE,
@@ -334,7 +338,8 @@ const addedAt = (model: Model, kind: AlertFlowNodeKind, anchor: StepAnchor): Ret
 		isPlaced && target?.position !== undefined
 			? shiftDownstream(model.graph, target.id, CARD_SIZE.height + ROW_GAP)
 			: model.graph
-	const position = isPlaced ? (target?.position ?? spot) : undefined
+	// Inserted on an edge it takes its target's place (the rest moves down); after an output, free space.
+	const position = isPlaced ? (target?.position ?? freeSpotNear(model, spot)) : undefined
 	const added = addNodeAt(pushed, kind, anchor, position)
 	if (added === undefined) return undefined
 	const next = edited(model, added.graph)
@@ -377,9 +382,25 @@ const pickedKind = (model: Model, kind: AlertFlowNodeKind): Return => {
 	const anchor = model.picker?.anchor ?? null
 	const wiredIn = anchor === null ? undefined : addedAt(model, kind, anchor)
 	if (wiredIn !== undefined) return wiredIn
-	const added = addNode(model.graph, kind, dropPoint(model))
+	const point = dropPoint(model)
+	// Pinned only beside cards that are all pinned: otherwise the layout places it clear of the rest,
+	// and a pinned card it cannot move would land on what the layout lays out.
+	const isAllPinned = Arr.every(model.graph.nodes, (node) => node.position !== undefined)
+	const added = addNode(model.graph, kind, isAllPinned ? point : undefined)
 	const next = edited(model, added.graph)
-	return { ...next, model: { ...next.model, selectedId: added.id, picker: null } }
+	return {
+		...next,
+		model: {
+			...next.model,
+			selectedId: added.id,
+			picker: null,
+			layout: isAllPinned ? next.model.layout : { ...next.model.layout, [added.id]: point },
+		},
+		commands: [
+			...(next.commands ?? []),
+			...(isAllPinned ? [] : [RunLayout({ graph: added.graph, fit: false })]),
+		],
+	}
 }
 
 const withoutNodeErrors = (errors: Model["fieldErrors"], nodeId: string) =>

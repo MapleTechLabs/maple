@@ -306,7 +306,16 @@ describe("alert flow canvas editor", () => {
 
 	test("a step added with no anchor lands where no card already sits", () => {
 		const before = existing()
-		const added = pageUpdate(before, Message.ClickedAddNode({ kind: "gate" })).model
+		const step = pageUpdate(before, Message.ClickedAddNode({ kind: "gate" }))
+		const added = step.model
+		// Beside laid-out cards it is not pinned: the layout places it, clear of the rest.
+		expect(
+			Option.map(
+				Arr.findFirst(added.graph.nodes, (node) => node.id === added.selectedId),
+				(node) => node.position,
+			),
+		).toEqual(Option.some(undefined))
+		expect(names(step.commands)).toContain("LayoutAlertFlowGraph")
 		const placed = placedNodes(added)
 		const newcomer = Arr.findFirst(placed, (node) => node.id === added.selectedId)
 		const overlaps = Option.exists(newcomer, ({ id, position }) =>
