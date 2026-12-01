@@ -52,7 +52,7 @@ export const fixedMetricModel = (
 			rangeMs: inferRangeMs(plotRows),
 			bucketSeconds,
 			domainMs: rowsDomainMs(plotRows),
-			timeZone: timeZone ?? undefined,
+			...(timeZone === null ? {} : { timeZone }),
 		},
 	}
 }

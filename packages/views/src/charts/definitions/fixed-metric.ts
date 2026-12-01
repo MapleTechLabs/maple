@@ -58,13 +58,15 @@ const read = (key: string) => (row: TimeseriesRow) => {
 }
 
 const colorOf = (spec: FixedMetricSpec, key: string): string => spec.colors[key] ?? ""
-/** `margin: yAxisWidth == null ? undefined : { left: yAxisWidth }`, plus an optional right lock. */
+/** `{ margin }` with the spec's left and right locks, or nothing when it sets neither. */
 const marginOf = (spec: FixedMetricSpec) =>
 	spec.marginLeft === undefined && spec.marginRight === undefined
-		? undefined
+		? {}
 		: {
-				...(spec.marginLeft === undefined ? undefined : { left: spec.marginLeft }),
-				...(spec.marginRight === undefined ? undefined : { right: spec.marginRight }),
+				margin: {
+					...(spec.marginLeft === undefined ? undefined : { left: spec.marginLeft }),
+					...(spec.marginRight === undefined ? undefined : { right: spec.marginRight }),
+				},
 			}
 /** The x axis: pinned to the spec's window when it sets one, else over the drawn rows. */
 const xAxisOf = (spec: FixedMetricSpec, model: FixedMetricModel) =>
@@ -145,7 +147,7 @@ const throughputChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, Chart
 			y: valueOf(THROUGHPUT_KEY),
 			stroke: throughputColor,
 			strokeWidth: STROKE_WIDTH,
-			strokeDasharray: partial ? partialDash : undefined,
+			...(partial ? { strokeDasharray: partialDash } : {}),
 		})
 	const errorLine = (slice: ReadonlyArray<TimeseriesRow>, partial: boolean) =>
 		lineY(slice, {
@@ -156,7 +158,7 @@ const throughputChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, Chart
 			stroke: errorColor,
 			strokeWidth: 1.5,
 			strokeDasharray: errorDash,
-			strokeOpacity: partial ? 0.5 : undefined,
+			...(partial ? { strokeOpacity: 0.5 } : {}),
 		})
 	const tracedLine = lineY(rows, {
 		curve,
@@ -170,7 +172,7 @@ const throughputChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, Chart
 	})
 
 	const definition = defineChart({
-		margin: marginOf(spec),
+		...marginOf(spec),
 		gradients: [
 			verticalGradient(fillId, throughputColor),
 			...(hasDashed
@@ -282,11 +284,11 @@ const errorRateChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartV
 			y: value,
 			stroke: color,
 			strokeWidth: STROKE_WIDTH,
-			strokeDasharray: partial ? partialDash : undefined,
+			...(partial ? { strokeDasharray: partialDash } : {}),
 		})
 	const hasDashed = dashed.length > 0
 	const definition = defineChart({
-		margin: marginOf(spec),
+		...marginOf(spec),
 		gradients: [
 			verticalGradient(fillId, color),
 			...(hasDashed ? [verticalGradient(fadedFillId, color, AREA_FILL_PARTIAL, AREA_FILL_END)] : []),
@@ -360,7 +362,7 @@ const latencyChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartVal
 			y: gapValueOf(entry.key),
 			stroke: entry.color,
 			strokeWidth: STROKE_WIDTH,
-			strokeDasharray: dash ? partialDash : undefined,
+			...(dash ? { strokeDasharray: partialDash } : {}),
 		})
 	const runs = Arr.map(series, (entry) => ({ entry, ...seriesRuns(plotRows, gapValueOf(entry.key), at) }))
 	// The in-flight boundary comes from the whole window: a run's own readings can sit buckets apart,
@@ -376,7 +378,7 @@ const latencyChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartVal
 		}),
 	)
 	const definition = defineChart({
-		margin: marginOf(spec),
+		...marginOf(spec),
 		marks: [
 			...Arr.map(runs, ({ entry, silences }) =>
 				silenceBridges(`${entry.key}-silence`, silences, at, gapValueOf(entry.key), entry.color),
@@ -459,11 +461,11 @@ const apdexChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue
 			y: value,
 			stroke: color,
 			strokeWidth: STROKE_WIDTH,
-			strokeDasharray: partial ? partialDash : undefined,
+			...(partial ? { strokeDasharray: partialDash } : {}),
 		})
 	const hasDashed = dashed.length > 0
 	const definition = defineChart({
-		margin: marginOf(spec),
+		...marginOf(spec),
 		gradients: [
 			verticalGradient(fillId, color),
 			...(hasDashed ? [verticalGradient(fadedFillId, color, AREA_FILL_PARTIAL, AREA_FILL_END)] : []),

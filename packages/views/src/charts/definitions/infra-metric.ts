@@ -103,8 +103,8 @@ const tickFormatter = (unit: InfraMetricSpec["unit"], domain: readonly [number, 
 /** Explicit ticks where the precision comes from the step, so a 1s step reads "1s", not "1.0s". */
 const tickValues = (unit: InfraMetricSpec["unit"], domain: readonly [number, number]) =>
 	unit === "milliseconds" || unit === "percent"
-		? axisTickValues(domain, Y_TICK_COUNT, { max: Y_TICK_COUNT })
-		: undefined
+		? { values: axisTickValues(domain, Y_TICK_COUNT, { max: Y_TICK_COUNT }) }
+		: {}
 
 /** Cores and load axes read "0.5, 1, 2"; the zero tick reads "0" on every unit. */
 const valueTickFormatter =
@@ -303,7 +303,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 					ticks: {
 						size: 0,
 						padding: 8,
-						values: tickValues(spec.unit, yDomain),
+						...tickValues(spec.unit, yDomain),
 						format: tickFormatter(spec.unit, yDomain),
 					},
 				},

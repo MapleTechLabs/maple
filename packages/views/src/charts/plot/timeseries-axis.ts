@@ -12,7 +12,7 @@ export interface TimeseriesAxisContext {
 	 * knows them. Lets `timeseriesXAxis` clamp a tick label sitting on a domain
 	 * edge instead of letting it overhang — see the `anchor` there.
 	 */
-	domainMs?: readonly [number, number]
+	domainMs?: readonly [number, number] | undefined
 	/**
 	 * The IANA zone the labels print in and the ticks are chosen in; `undefined`
 	 * is the browser's.
@@ -37,6 +37,9 @@ export interface TimeseriesAxisContext {
 export function timeseriesXAxis(context: TimeseriesAxisContext) {
 	const axisContext = dailyBucketContext(context)
 	const dailyTicks = dailyTickValues(axisContext)
+	const candidates: { spacing: number } | { values: ReadonlyArray<Date> } =
+		dailyTicks === undefined ? { spacing: 104 } : { values: dailyTicks }
+	const anchor = edgeTickAnchor(axisContext)
 	return {
 		scale: zonedTimeScale(axisContext.timeZone),
 		axis: {
@@ -50,7 +53,7 @@ export function timeseriesXAxis(context: TimeseriesAxisContext) {
 				// touching how the labels are chosen — the scale still lands them on
 				// round clock boundaries, evenly spaced.
 				// The chart accepts one candidate policy, so explicit daily ticks replace the spacing.
-				...(dailyTicks === undefined ? { spacing: 104 } : { values: dailyTicks }),
+				...candidates,
 				format: (value: Date) => formatBucketLabel(value.toISOString(), axisContext, "tick"),
 			},
 			// The port's missing `minTickGap={24}`. Thinning is the backstop, not the
@@ -58,7 +61,7 @@ export function timeseriesXAxis(context: TimeseriesAxisContext) {
 			// none — and a thinned time axis reads unevenly (01:00, 02:00, 03:30). A
 			// gap wide enough to be legible, left to fire only where a long label or a
 			// narrow tile still collides.
-			tickLabels: { thin: { minGap: 12 }, anchor: edgeTickAnchor(axisContext) },
+			tickLabels: { thin: { minGap: 12 }, ...(anchor === undefined ? {} : { anchor }) },
 		},
 	}
 }

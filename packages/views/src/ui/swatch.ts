@@ -18,7 +18,7 @@ export const swatch = <M>(
 	h: HtmlBuilder<M>,
 	options: {
 		readonly color?: string
-		readonly dashed?: boolean
+		readonly dashed?: boolean | undefined
 		readonly round?: boolean
 		readonly ariaHidden?: boolean
 		readonly className?: string

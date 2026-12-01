@@ -110,7 +110,7 @@ export const buildToolSeries = (spec: ToolSeriesSpec): BuiltChart<Cell, ChartVal
 						ticks: {
 							size: 0,
 							padding: 8,
-							count: spec.tickCount ?? undefined,
+							...(spec.tickCount === null ? {} : { count: spec.tickCount }),
 							format: (value: number) => (value === 0 ? "0" : formatOf(spec.format)(value)),
 						},
 					},

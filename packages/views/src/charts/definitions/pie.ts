@@ -135,7 +135,7 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 		radialArc(rest, {
 			...arcOptions,
 			outerRadius: (context) => context.radius,
-			fillOpacity: activeName === null ? undefined : REST_OPACITY,
+			...(activeName === null ? {} : { fillOpacity: REST_OPACITY }),
 		}),
 		radialArc(active, { ...arcOptions, outerRadius: (context) => context.radius * HOVER_GROWTH }),
 	] as const
