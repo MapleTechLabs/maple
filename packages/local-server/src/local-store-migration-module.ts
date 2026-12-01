@@ -117,11 +117,15 @@ export interface LocalStoreMigrationModule<State = unknown, Progress = unknown> 
 		state: State,
 		progress: Progress,
 	): Effect.Effect<void, MigrationError>
+	/** An undefined field in the result leaves the journal's value as it was. */
 	recover(
 		context: MigrationModuleContext,
 		state: State | undefined,
 		progress: Progress | undefined,
-	): Effect.Effect<{ readonly state?: State; readonly progress?: Progress }, MigrationError>
+	): Effect.Effect<
+		{ readonly state?: State | undefined; readonly progress?: Progress | undefined },
+		MigrationError
+	>
 }
 
 /** The registry is heterogeneous at runtime; the coordinator erases the

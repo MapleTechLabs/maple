@@ -500,6 +500,10 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// a filter that matches nothing, not the absence of a filter.
 			const environments = nonEmpty(scope.environments)
 			const namespaces = nonEmpty(scope.namespaces)
+			const scopeFilter = {
+				...(environments === undefined ? undefined : { environments }),
+				...(namespaces === undefined ? undefined : { namespaces }),
+			}
 			const window = (startTime: string, endTime: string) => ({ orgId, startTime, endTime })
 			// A weekly background job over two 7-day windows: the aggregation budget.
 			const run = <T>(compiled: CH.CompiledQueryInput<T>, context: string) =>
@@ -533,8 +537,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 							groupBy,
 							limit,
 							rootOnly: true,
-							environments,
-							namespaces,
+							...scopeFilter,
 						}),
 						window(startTime, endTime),
 					),
@@ -546,7 +549,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					[
 						run(
 							CH.compilePeriodCompare(
-								CH.serviceOverviewQuery({ environments, namespaces }),
+								CH.serviceOverviewQuery(scopeFilter),
 								{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 								CH.serviceOverviewRowSchema,
 							),
@@ -562,8 +565,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 									needsSampling: true,
 									groupBy: [],
 									rootOnly: true,
-									environments,
-									namespaces,
+									...scopeFilter,
 								}),
 								{ ...window(currentStart, currentEnd), bucketSeconds: 86_400 },
 							),
@@ -615,11 +617,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				run(
 					CH.compile(
 						CH.errorsByTypeQuery({
-							services: serviceFilter,
+							...(serviceFilter === undefined ? undefined : { services: serviceFilter }),
 							// `error_events` has no `ServiceNamespace` column, so errors scope
 							// by environment only (plus the service membership above).
-							deploymentEnvs: environments,
-							fingerprintHashes,
+							...(environments === undefined ? undefined : { deploymentEnvs: environments }),
+							...(fingerprintHashes === undefined ? undefined : { fingerprintHashes }),
 							limit,
 						}),
 						window(startTime, endTime),
@@ -633,7 +635,9 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 						? Effect.succeed([])
 						: run(
 								CH.compilePeriodCompare(
-									CH.serviceUsageQuery({ serviceNames: serviceFilter }),
+									CH.serviceUsageQuery(
+										serviceFilter === undefined ? {} : { serviceNames: serviceFilter },
+									),
 									{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 									CH.serviceUsageRowSchema,
 								),

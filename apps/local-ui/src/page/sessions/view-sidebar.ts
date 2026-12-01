@@ -37,7 +37,7 @@ const facet = (
 		options,
 		selected: selected ? [selected] : [],
 		isSearchable: extra.isSearchable ?? false,
-		colorOf: extra.colorOf,
+		...(extra.colorOf !== undefined && { colorOf: extra.colorOf }),
 		sections: model.sections,
 		toSectionsMessage: toSections,
 		onToggle: (name) => Message.ToggledFacetOption({ param, name }),
@@ -58,7 +58,7 @@ export const sidebar = (
 			title: "Has errors",
 			isChecked: filters.errorsOnly === true,
 			onToggle: Message.ToggledErrorsOnly(),
-			count: facets?.errorCount,
+			...(facets?.errorCount !== undefined && { count: facets.errorCount }),
 		}),
 		facet(
 			h,

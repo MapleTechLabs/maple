@@ -115,9 +115,13 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 					const runs = yield* executor.compiledQuery(
 						CH.compile(
 							CH.ciRunsQuery({
-								pipeline: params.pipeline,
-								repository: params.repository,
-								branch: params.branch,
+								...(params.pipeline === undefined
+									? undefined
+									: { pipeline: params.pipeline }),
+								...(params.repository === undefined
+									? undefined
+									: { repository: params.repository }),
+								...(params.branch === undefined ? undefined : { branch: params.branch }),
 								limit: SUMMARY_CAP,
 							}),
 							window,

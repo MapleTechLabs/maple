@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Array as Arr } from "effect"
+import { Effect, Option, Schema, Array as Arr } from "effect"
+import { BillingCustomerId } from "@maple/domain/http"
 import { makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import type { AutumnResult } from "@maple/backend/services/billing/autumn-http"
 import { CUSTOMER_CACHE_BUCKET } from "@maple/backend/services/billing/autumn-client"
@@ -11,7 +12,7 @@ import {
 	stripeCustomerIdOf,
 } from "@maple/backend/services/billing/billing-profile"
 
-const ORG = "org_test_123"
+const ORG = Schema.decodeSync(BillingCustomerId)("org_test_123")
 const CUS = "cus_test_123"
 
 const makeCache = () => makeEdgeCacheService(makeMemoryBackend())

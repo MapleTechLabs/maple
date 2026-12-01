@@ -537,12 +537,13 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	if (accessOf(model) === "unknown")
 		return securityLayout(h, { source: "auditLog" }, [placeholderRows(h, 6)])
 	if (isRefused(model)) return securityLayout(h, { source: "auditLog" }, [adminsOnly(h)])
+	const actions = alertControl(h, model)
 	return securityLayout(
 		h,
 		// In the header, beside the title: the toolbar is full at laptop width and would wrap it.
 		{
 			source: "auditLog",
-			actions: alertControl(h, model),
+			...(actions !== undefined && { actions }),
 		},
 		[
 			...Arr.filter([sourcesPanel(h, model, clock)], (part): part is Html => part !== null),

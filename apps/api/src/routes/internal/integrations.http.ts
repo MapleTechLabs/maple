@@ -256,7 +256,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const callbackUrl = yield* trustedCallbackUrl(LINEAR_CALLBACK_PATH)
 						const result = yield* linear.startConnect(tenant.orgId, tenant.userId, {
 							callbackUrl,
-							returnTo: payload.returnTo,
+							...(payload.returnTo === undefined ? undefined : { returnTo: payload.returnTo }),
 						})
 						return new LinearStartConnectResponse(result)
 					}),
@@ -426,14 +426,17 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// Cloudflare applies these before ranking, which is the whole point: the live
 						// lookup can reach keys the stored per-window top-N folded into "other".
 						const filter = {
-							contains:
-								payload.contains === undefined
-									? undefined
-									: Str.slice(0, 200)(payload.contains),
-							hosts: payload.hosts,
-							countries: payload.countries,
-							methods: payload.methods,
-							cacheStatuses: payload.cacheStatuses,
+							...(payload.contains === undefined
+								? undefined
+								: { contains: Str.slice(0, 200)(payload.contains) }),
+							...(payload.hosts === undefined ? undefined : { hosts: payload.hosts }),
+							...(payload.countries === undefined
+								? undefined
+								: { countries: payload.countries }),
+							...(payload.methods === undefined ? undefined : { methods: payload.methods }),
+							...(payload.cacheStatuses === undefined
+								? undefined
+								: { cacheStatuses: payload.cacheStatuses }),
 						}
 						const filterVariables = topTrafficFilterVariables(filter)
 						const isFiltered = Rec.keys(filterVariables).length > 0
@@ -587,7 +590,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const callbackUrl = yield* trustedCallbackUrl(CLOUDFLARE_CALLBACK_PATH)
 						const result = yield* cloudflare.startConnect(tenant.orgId, tenant.userId, {
 							callbackUrl,
-							returnTo: payload.returnTo,
+							...(payload.returnTo === undefined ? undefined : { returnTo: payload.returnTo }),
 						})
 						return new CloudflareStartConnectResponse(result)
 					}),
@@ -721,7 +724,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const callbackUrl = yield* trustedCallbackUrl(SUPABASE_CALLBACK_PATH)
 						const result = yield* supabaseOAuth.startConnect(tenant.orgId, tenant.userId, {
 							callbackUrl,
-							returnTo: payload.returnTo,
+							...(payload.returnTo === undefined ? undefined : { returnTo: payload.returnTo }),
 						})
 						return new SupabaseConnectResponse(result)
 					}),
@@ -885,8 +888,8 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const callbackUrl = yield* trustedCallbackUrl(GITHUB_CALLBACK_PATH)
 						const result = yield* github.startConnect(tenant.orgId, tenant.userId, {
 							callbackUrl,
-							returnTo: payload.returnTo,
-							mode: payload.mode,
+							...(payload.returnTo === undefined ? undefined : { returnTo: payload.returnTo }),
+							...(payload.mode === undefined ? undefined : { mode: payload.mode }),
 						})
 						return new GithubStartConnectResponse(result)
 					}),

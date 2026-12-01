@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "vitest"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import { WarehouseQueryError, type TenantContext } from "@maple/domain/http"
@@ -164,6 +165,7 @@ describe("ingest rule preview errors", () => {
 		orgId: Schema.decodeSync(OrgId)("org_preview_errors"),
 		userId: Schema.decodeSync(UserId)("user_preview_errors"),
 		roles: [],
+		permissions: Policy.grantsOf([]),
 		authMode: "self_hosted",
 	}
 	const spec: IngestRuleSpec = {

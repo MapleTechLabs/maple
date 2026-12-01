@@ -94,23 +94,38 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				withTenantExecutor(
 					searchTraces({
 						timeRange: { startTime: st, endTime: et },
-						service: params.service,
-						spanName: params.span_name,
-						spanNameMatchMode: spanNameMatch,
-						environment: params.environment,
-						hasError: params.has_error,
-						minDurationMs: params.min_duration_ms,
-						maxDurationMs: params.max_duration_ms,
-						httpMethod: params.http_method,
-						traceId: params.trace_id,
-						attributeFilters:
-							params.attribute_key && !resourceKey
-								? [{ key: params.attribute_key, value: params.attribute_value ?? "" }]
-								: undefined,
-						resourceAttributeFilter:
-							params.attribute_key && params.attribute_value !== undefined && resourceKey
-								? { key: params.attribute_key, value: params.attribute_value }
-								: undefined,
+						...(params.service === undefined ? undefined : { service: params.service }),
+						...(params.span_name === undefined ? undefined : { spanName: params.span_name }),
+						...(spanNameMatch === undefined ? undefined : { spanNameMatchMode: spanNameMatch }),
+						...(params.environment === undefined
+							? undefined
+							: { environment: params.environment }),
+						...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
+						...(params.min_duration_ms === undefined
+							? undefined
+							: { minDurationMs: params.min_duration_ms }),
+						...(params.max_duration_ms === undefined
+							? undefined
+							: { maxDurationMs: params.max_duration_ms }),
+						...(params.http_method === undefined
+							? undefined
+							: { httpMethod: params.http_method }),
+						...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
+						...(params.attribute_key && !resourceKey
+							? {
+									attributeFilters: [
+										{ key: params.attribute_key, value: params.attribute_value ?? "" },
+									],
+								}
+							: undefined),
+						...(params.attribute_key && params.attribute_value !== undefined && resourceKey
+							? {
+									resourceAttributeFilter: {
+										key: params.attribute_key,
+										value: params.attribute_value,
+									},
+								}
+							: undefined),
 						rootOnly,
 						limit: params.limit,
 						offset: params.offset,

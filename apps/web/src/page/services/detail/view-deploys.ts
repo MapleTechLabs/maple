@@ -80,7 +80,7 @@ const issueLine = (
 		density: "compact",
 		className: PANEL_ROW_CLASS,
 		href: `/errors/issues/${issue.id}`,
-		leading: hasSeverity ? issueSeverityBadge(h, issue.severity) : undefined,
+		...(hasSeverity && { leading: issueSeverityBadge(h, issue.severity) }),
 		title: truncatedText(h, { text: issue.title, className: "font-normal" }),
 		trailing: h.span(
 			[h.Class("contents")],

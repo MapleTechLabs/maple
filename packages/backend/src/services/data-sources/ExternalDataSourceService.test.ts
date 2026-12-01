@@ -1,3 +1,4 @@
+import { at } from "../../testing/indexed"
 import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { registerDriver, type QueryRequest, type DriverConnection } from "@maple/data-sources"
@@ -393,7 +394,7 @@ describe("ExternalDataSourceService", () => {
 				note: "Amounts in cents",
 				fieldNotes: { status: "paid, failed, refunded" },
 			})
-			world.sqlCatalog = { ...world.sqlCatalog, entries: [world.sqlCatalog.entries[0]] }
+			world.sqlCatalog = { ...world.sqlCatalog, entries: [at(world.sqlCatalog.entries, 0)] }
 			const refreshed = yield* service.refreshCatalog(ORG, created.id)
 			expect(refreshed.catalogEntryCount).toBe(1)
 
@@ -703,7 +704,7 @@ describe("ExternalDataSourceService", () => {
 		const world = makeWorld()
 		world.sqlCatalog = {
 			...world.sqlCatalog,
-			entries: [{ ...world.sqlCatalog.entries[0], note: "Card payments", timeField: "created_at" }],
+			entries: [{ ...at(world.sqlCatalog.entries, 0), note: "Card payments", timeField: "created_at" }],
 		}
 		return Effect.gen(function* () {
 			const service = yield* ExternalDataSourceService

@@ -3,6 +3,7 @@ import { Array as Arr, Effect, Record as Rec, String as Str, Tracer } from "effe
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { PRODUCT_EVENT_NAME_KEY } from "@maple/domain/tinybird/product-event-attributes"
 import { makeProductEvents, toProductEventLine } from "./ProductEventsService"
+import { at } from "../../testing/indexed"
 
 interface Captured {
 	readonly url: string
@@ -77,7 +78,7 @@ describe("ProductEventsService", () => {
 				timestamp: NOW,
 			})
 			assert.strictEqual(captured.length, 1)
-			const request = captured[0]
+			const request = at(captured, 0)
 			assert.strictEqual(request.method, "POST")
 			assert.strictEqual(request.url, "https://ingest.example.test/v1/events")
 			assert.strictEqual(request.headers.authorization, "Bearer maple_sk_test")

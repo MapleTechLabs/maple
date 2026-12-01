@@ -17,7 +17,8 @@ import { String as Str } from "effect"
 function widgets(opts: {
 	metricName: string
 	metricType: QueryBuilderMetricType
-	serviceName?: string
+	/** The template's `service_name` parameter; undefined when it was left blank. */
+	serviceName: string | undefined
 	aggregation?: string
 }): WidgetDef[] {
 	const agg = opts.aggregation ?? "avg"

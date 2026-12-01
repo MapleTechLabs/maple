@@ -6,6 +6,7 @@ import { Effect, Schema, Tracer, Array as Arr, Option } from "effect"
 import { Database, DatabaseError } from "./DatabaseLive"
 import { postgresErrorType, postgresSqlState } from "./postgres-errors"
 import { cleanupTestDbs, createTestDb, type TestDb } from "../testing/test-pglite"
+import { at } from "../testing/indexed"
 
 // effect-orm through Maple's `Database.execute`: one span per call, statement
 // capture, transactions and error absorption.
@@ -55,9 +56,9 @@ describe("effect-orm through Database.execute", () => {
 				.pipe(Effect.withTracer(tracer))
 
 			assert.strictEqual(rows.length, 1)
-			assert.strictEqual(rows[0].createdAt, 1_700_000_000_001)
-			assert.strictEqual(rows[0].kind, "standard")
-			assert.strictEqual(rows[0].revoked, false)
+			assert.strictEqual(at(rows, 0).createdAt, 1_700_000_000_001)
+			assert.strictEqual(at(rows, 0).kind, "standard")
+			assert.strictEqual(at(rows, 0).revoked, false)
 			const span = Option.getOrUndefined(
 				Arr.findFirst(spans, (s) => s.attributes.get("db.system.name") === "postgresql"),
 			)

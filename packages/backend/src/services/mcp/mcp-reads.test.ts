@@ -14,6 +14,7 @@ const seen = (client: string, kind: string, connects: number, sources: number, c
 	client,
 	kind,
 	calls,
+	errors: 0,
 	connects,
 	sources,
 	lastSeen: DateTime.makeUnsafe(Date.UTC(2026, 10, 1, 12, 0)),

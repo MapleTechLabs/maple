@@ -104,11 +104,14 @@ export const init = (route: { readonly search: Search }, context: PageContext): 
 	}
 }
 
-const merge = (result: Return, next: Return): Return => ({
-	model: next.model,
-	commands: [...(result.commands ?? []), ...(next.commands ?? [])],
-	outMessage: next.outMessage ?? result.outMessage,
-})
+const merge = (result: Return, next: Return): Return => {
+	const outMessage = next.outMessage ?? result.outMessage
+	return {
+		model: next.model,
+		commands: [...(result.commands ?? []), ...(next.commands ?? [])],
+		...(outMessage !== undefined && { outMessage }),
+	}
+}
 
 const panelKind = (selectedId: Option.Option<string>) =>
 	Option.map(selectedId, (id) => (Str.startsWith(DB_NODE_PREFIX)(id) ? "database" : "service"))
@@ -139,6 +142,9 @@ const afterMap = (before: Option.Option<ServiceMap.Model>, result: Return, conte
 			? { model: withTabs }
 			: applySteps<Model, Message>(withTabs, databaseSteps(withTabs, context, "Load"))
 	const focusChanged = !sameFocus(map.focus, focusOf(model.search))
+	const outMessage = focusChanged
+		? navigate(model, withFocus(model.search, map.focus), true).outMessage
+		: result.outMessage
 	return {
 		model: database.model,
 		commands: [
@@ -159,9 +165,7 @@ const afterMap = (before: Option.Option<ServiceMap.Model>, result: Return, conte
 					]
 				: []),
 		],
-		outMessage: focusChanged
-			? navigate(model, withFocus(model.search, map.focus), true).outMessage
-			: result.outMessage,
+		...(outMessage !== undefined && { outMessage }),
 	}
 }
 

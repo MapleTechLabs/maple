@@ -479,10 +479,12 @@ const clerkVerifierFor = (env: ClerkEnv): ClerkClient | undefined => {
 	if (Option.isNone(env.CLERK_SECRET_KEY)) return undefined
 	const cached = clerkClients.get(env)
 	if (cached !== undefined) return cached
+	const publishableKey = getOptionalString(env.CLERK_PUBLISHABLE_KEY)
+	const jwtKey = getOptionalSecret(env.CLERK_JWT_KEY)
 	const client = createClerkClient({
 		secretKey: Redacted.value(env.CLERK_SECRET_KEY.value),
-		publishableKey: getOptionalString(env.CLERK_PUBLISHABLE_KEY),
-		jwtKey: getOptionalSecret(env.CLERK_JWT_KEY),
+		...(publishableKey === undefined ? undefined : { publishableKey }),
+		...(jwtKey === undefined ? undefined : { jwtKey }),
 	})
 	clerkClients.set(env, client)
 	return client
@@ -499,7 +501,7 @@ const makeClerkAuthenticateRequest = (env: ClerkEnv): ClerkAuthenticateRequest |
 
 	return (request, options) =>
 		clerkClient.authenticateRequest(request, {
-			jwtKey: options.jwtKey,
+			...(options.jwtKey === undefined ? undefined : { jwtKey: options.jwtKey }),
 			acceptsToken:
 				typeof options.acceptsToken === "string" ? options.acceptsToken : [...options.acceptsToken],
 		})
@@ -832,11 +834,12 @@ const authenticateClerkUser = Effect.fnUntraced(function* (
 	acceptsToken: ClerkAcceptsToken,
 	acceptPendingSession: boolean = false,
 ) {
+	const jwtKey = getOptionalSecret(env.CLERK_JWT_KEY)
 	const requestState = yield* Effect.tryPromise({
 		try: () =>
 			authenticateClerkRequest(toRequest(headers), {
 				acceptsToken,
-				jwtKey: getOptionalSecret(env.CLERK_JWT_KEY),
+				...(jwtKey === undefined ? undefined : { jwtKey }),
 			}),
 		catch: (error) =>
 			unauthorized(

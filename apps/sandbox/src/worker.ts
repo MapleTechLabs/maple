@@ -127,7 +127,10 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 				const argv = [...commandArgv(command, options?.timeout)]
 				const [elapsed, output] = yield* Effect.timed(
 					attempt(`run ${argv[0]}`, () =>
-						container.exec(argv, { env: EXEC_ENV, cwd: options?.cwd }),
+						container.exec(argv, {
+							env: EXEC_ENV,
+							...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
+						}),
 					).pipe(Effect.flatMap((process) => attempt(`run ${argv[0]}`, () => process.output()))),
 				)
 				const duration = Duration.toMillis(elapsed)

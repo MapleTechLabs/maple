@@ -73,9 +73,10 @@ export const crawledPagesCard = (model: Model, crawlers: AiCrawlers): BreakdownC
 				noun: "page",
 				nounPlural: "pages",
 				countLabel: "Fetches",
-				renderIcon: isMultiSite
-					? (h: H, row: { readonly secondary?: string }) => favicon(h, model, row.secondary ?? "")
-					: undefined,
+				...(isMultiSite && {
+					renderIcon: (h: H, row: { readonly secondary?: string }) =>
+						favicon(h, model, row.secondary ?? ""),
+				}),
 			},
 		],
 	}
@@ -239,17 +240,16 @@ const crawlersPanel = (
 	if (data.crawlers.length === 0) return analyticsPanel(h, options, [aiEmpty(h, NO_CRAWLS(h))])
 	return analyticsPanel(h, {
 		...options,
-		aside:
-			failed > 0
-				? h.span(
-						[
-							h.Title(
-								"User agents are easy to spoof: scanners borrow crawler names and mostly get 404s.",
-							),
-						],
-						[formatPercent(failed / Math.max(requests, 1)), " of fetches failed"],
-					)
-				: undefined,
+		...(failed > 0 && {
+			aside: h.span(
+				[
+					h.Title(
+						"User agents are easy to spoof: scanners borrow crawler names and mostly get 404s.",
+					),
+				],
+				[formatPercent(failed / Math.max(requests, 1)), " of fetches failed"],
+			),
+		}),
 		expand: {
 			id: "ai-crawlers",
 			count: plural(data.crawlers.length, "crawler", "crawlers"),

@@ -105,10 +105,10 @@ export function startLogs(
 	const logger = provider.getLogger(SDK_NAME, SDK_VERSION)
 	attachLogSink((record) =>
 		logger.emit({
-			eventName: record.eventName,
+			...(record.eventName === undefined ? undefined : { eventName: record.eventName }),
 			severityNumber: record.severityNumber,
 			severityText: record.severityText,
-			body: record.body,
+			...(record.body === undefined ? undefined : { body: record.body }),
 			attributes: record.attributes,
 			timestamp: record.timestamp,
 			context: record.link ? trace.setSpanContext(ROOT_CONTEXT, record.link) : ROOT_CONTEXT,

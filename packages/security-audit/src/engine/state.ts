@@ -304,7 +304,7 @@ export const makeEngine = (input: AuditRunInput) =>
 			Effect.gen(function* () {
 				const answer = yield* call(role, agentId, prompt)
 				if (answer === undefined) return NO_RESULT
-				const usage = answer.usage
+				const usage = answer.usage === undefined ? undefined : { usage: answer.usage }
 				const decoded = yield* Effect.result(decodeAgentJson(role, schema, answer.text))
 				if (decoded._tag === "Failure") {
 					yield* event({
@@ -314,11 +314,11 @@ export const makeEngine = (input: AuditRunInput) =>
 						outcome: "discarded",
 						// Only where it broke the contract: the decoder's message can quote agent output.
 						message: discardSummary(decoded.failure.issuePaths),
-						usage,
+						...usage,
 					})
 					return discarded(decoded.failure.issuePaths)
 				}
-				yield* event({ _tag: "Agent", role, agentId, outcome: "ok", usage })
+				yield* event({ _tag: "Agent", role, agentId, outcome: "ok", ...usage })
 				return decodedResult<S["Type"]>(decoded.success)
 			})
 
@@ -374,6 +374,7 @@ export const makeEngine = (input: AuditRunInput) =>
 				const answer = yield* call(role, agentId, prompt)
 				if (answer === undefined) return NO_TEXT
 				const unread = answer.toolCalls === 0
+				const usage = answer.usage === undefined ? undefined : { usage: answer.usage }
 				if (Str.trim(answer.text) === "" || unread) {
 					yield* event({
 						_tag: "Agent",
@@ -381,11 +382,11 @@ export const makeEngine = (input: AuditRunInput) =>
 						agentId,
 						outcome: "discarded",
 						message: unread ? "answered without a single tool call" : "empty answer",
-						usage: answer.usage,
+						...usage,
 					})
 					return unread ? UNREAD : NO_TEXT
 				}
-				yield* event({ _tag: "Agent", role, agentId, outcome: "ok", usage: answer.usage })
+				yield* event({ _tag: "Agent", role, agentId, outcome: "ok", ...usage })
 				return answered(answer.text)
 			})
 

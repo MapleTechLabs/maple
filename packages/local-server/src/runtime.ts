@@ -136,7 +136,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 							message: `the local store at ${dataDir} is incompatible with this build's chDB (store: ${blocker.found}; build: ${blocker.current}). Reset it with maple.`,
 						})
 					case "dirty": {
-						const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+						const availability = yield* checkpointAvailability(dataDir)
 						return yield* new LocalStoreDirtyError({
 							dataDir,
 							policy: "fail",
@@ -235,6 +235,8 @@ const acquireLocal = (options: LocalOptions, portChoice: PortChoice) =>
 		yield* refuseUnsafeStore(dataDir, options.onDirtyStore ?? "fail")
 
 		yield* (yield* FileSystem).makeDirectory(dataDir, { recursive: true })
+		const configFile = yield* resolveChdbConfigFile(dataDir, undefined)
+		const assets = yield* resolveUiAssets
 		const { port: boundPort } = yield* startServer({
 			hostname: HOSTNAME,
 			browserHosts: [HOSTNAME],
@@ -242,9 +244,9 @@ const acquireLocal = (options: LocalOptions, portChoice: PortChoice) =>
 			corsOrigin: ui.origin,
 			port,
 			dataDir,
-			configFile: yield* resolveChdbConfigFile(dataDir, undefined),
+			...(configFile === undefined ? undefined : { configFile }),
 			auth: NO_REMOTE_AUTH,
-			assets: yield* resolveUiAssets,
+			...(assets === undefined ? undefined : { assets }),
 		})
 		const endpoint = serverUrl(HOSTNAME, boundPort)
 		// How a second `alchemy dev` of the same stack finds this server (and `maple status` too).

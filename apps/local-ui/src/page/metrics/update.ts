@@ -127,10 +127,7 @@ export const update = (model: Model, message: Message, context: PageContext): Up
 				listUpdatedAtMs: isCurrent ? fetchedAtMs : model.listUpdatedAtMs,
 			}
 			const sparklines = loadSparklines(next, context)
-			return withPresence(
-				{ model: settleRefresh(sparklines.model), commands: sparklines.commands },
-				context,
-			)
+			return withPresence({ ...sparklines, model: settleRefresh(sparklines.model) }, context)
 		},
 		FailedFetchList: ({ key, failure }) => ({
 			model: settleRefresh({ ...model, list: accept(model.list, key, Result.fail(failure)) }),
@@ -208,8 +205,8 @@ export const update = (model: Model, message: Message, context: PageContext): Up
 				)
 			const refetch = load({ ...model, nowMs }, context, true)
 			return {
+				...refetch,
 				model: settleRefresh(refetch.model),
-				commands: refetch.commands,
 				outMessage: PageOutMessage.RefetchedInPlace(),
 			}
 		},

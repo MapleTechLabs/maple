@@ -22,7 +22,9 @@ export const ReplayBlobs = Cloudflare.R2.Bucket(
 	"replay-blobs",
 	stageProps<Cloudflare.R2.BucketProps>("replay-blobs", (name, { region }) => ({
 		name,
-		jurisdiction: REGION_INFRA[region].storageJurisdiction,
+		...(REGION_INFRA[region].storageJurisdiction === undefined
+			? undefined
+			: { jurisdiction: REGION_INFRA[region].storageJurisdiction }),
 		// The period leads the key and the format version follows it (`r30/v1/`), so a format
 		// change stays under its period's rule. No rule may be unprefixed: it would cap every period.
 		lifecycleRules: [

@@ -304,7 +304,9 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 						preview.truncatedToStart !== null,
 						{
 							signalType: ruleRequest.signalType,
-							rawQuerySql: ruleRequest.rawQuerySql,
+							...(ruleRequest.rawQuerySql === undefined
+								? undefined
+								: { rawQuerySql: ruleRequest.rawQuerySql }),
 							minimumSampleCount: ruleRequest.minimumSampleCount ?? 0,
 						},
 					),

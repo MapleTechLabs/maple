@@ -195,7 +195,12 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 			// Without a timestamp the trace is located as far back as the org keeps traces.
 			const lookbackHours = (yield* readHorizonDays("traces")) * 24
 			const result = yield* withTenantExecutor(
-				spanDetail({ traceId: trace_id, spanId: span_id, timestampHint, lookbackHours }),
+				spanDetail({
+					traceId: trace_id,
+					spanId: span_id,
+					...(timestampHint === undefined ? undefined : { timestampHint }),
+					lookbackHours,
+				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("span_detail")))
 
 			// The decoded view needs the whole trace, not this span alone: the

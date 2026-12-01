@@ -29,7 +29,7 @@ export const SPARKLINE_TOKEN = "--chart-throughput"
 /** A `Panel` with a header title, an optional trailing action, and a body. */
 export const sectionCard = (
 	h: H,
-	options: Readonly<{ title: string; action?: Html; className?: string }>,
+	options: Readonly<{ title: string; action?: Html | undefined; className?: string }>,
 	children: ReadonlyArray<Html>,
 ): Html =>
 	panel(h, { className: options.className }, [

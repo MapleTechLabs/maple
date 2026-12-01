@@ -27,7 +27,7 @@ import { sectionHeading } from "../../kit/section-heading"
 import { coveragePreview, type PreviewShift } from "../shared/coverage-preview"
 import { editScheduleHref, formatShiftEdge, oncallTabHref } from "../shared/oncall-schedules"
 import { uncoveredIntervals } from "@maple/alerting-core/oncall"
-import { memberName, memberOf, type OrgMember } from "../shared/org-members"
+import { memberImageOf, memberName } from "../shared/org-members"
 import { departedSentence } from "../shared/schedule-health"
 import { textLink } from "@maple/views/ui/text-link"
 import { Message } from "./message"
@@ -48,9 +48,6 @@ import { canManageOnCall, gatedControl } from "../../kit/session-grants"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
 type H = HtmlBuilder<Message>
-
-const imageOf = (members: ReadonlyArray<OrgMember> | null, userId: string) =>
-	Option.getOrUndefined(Option.map(memberOf(members, userId), (member) => member.imageUrl))
 
 const rangeText = (startMs: number, endMs: number, timeZone: string) =>
 	`${formatShiftEdge(startMs, timeZone)} to ${formatShiftEdge(endMs, timeZone)}`
@@ -201,7 +198,7 @@ const overrideRow = (h: H, model: Model, schedule: V2OnCallSchedule, override: V
 			hstack(h, { gap: "3", justify: "between" }, [
 				personLabel(h, {
 					name,
-					imageUrl: imageOf(model.members, override.user_id),
+					...memberImageOf(model.members, override.user_id),
 					detail: rangeText(
 						toEpochMs(override.starts_at),
 						toEpochMs(override.ends_at),
@@ -514,7 +511,7 @@ const page = (h: H, model: Model, viewerZone: string): Html => {
 										onSome: (now) =>
 											personLabel(h, {
 												name: memberName(model.members, now.user_id),
-												imageUrl: imageOf(model.members, now.user_id),
+												...memberImageOf(model.members, now.user_id),
 												detail: `On call until ${formatShiftEdge(toEpochMs(now.ends_at), schedule.time_zone)}`,
 											}),
 									}),

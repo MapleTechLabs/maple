@@ -18,7 +18,7 @@ const toLiveness = (session: LocalSessionTimes): SessionLiveness => ({
 	status: session.status,
 	lastActivityAt: isoOrNull(session.lastActivityAt),
 	startTime: isoOrNull(session.startTime) ?? "",
-	durationMs: session.durationMs,
+	...(session.durationMs !== undefined && { durationMs: session.durationMs }),
 })
 
 /**

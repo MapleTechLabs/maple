@@ -98,7 +98,14 @@ export function startNavigation(path: string): void {
 	// The document's page load began at navigation start, not when the app's JS got here,
 	// but never before a consent grant: the exporter drops anything that began earlier.
 	const startTime = joinServer ? Math.max(performance.timeOrigin, consentAllowedSince()) : undefined
-	const span = live.startSpan(kind, { startTime, attributes: { "url.path": scrubUrl(path) } }, parent)
+	const span = live.startSpan(
+		kind,
+		{
+			...(startTime === undefined ? undefined : { startTime }),
+			attributes: { "url.path": scrubUrl(path) },
+		},
+		parent,
+	)
 	navigation = { kind, span, startedAt: startTime ?? Date.now() }
 	if (joinServer) {
 		if (pageloadListener) pageloadListener(live, span)

@@ -66,7 +66,7 @@ describe("the map's service node", () => {
 			errorRate: 0,
 			avgLatencyMs: 10,
 			selected: false,
-			runsOn,
+			...(runsOn !== undefined && { runsOn }),
 		})
 
 	test("drops the empty pods cell when it runs on a platform", () => {

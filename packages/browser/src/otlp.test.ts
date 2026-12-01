@@ -67,7 +67,7 @@ beforeEach(() => {
 				init.signal?.addEventListener("abort", () => reject(init.signal?.reason))
 			})
 		}
-		return Promise.resolve(new Response(null, { status: answer }))
+		return Promise.resolve(new Response(null, answer === undefined ? undefined : { status: answer }))
 	})
 })
 

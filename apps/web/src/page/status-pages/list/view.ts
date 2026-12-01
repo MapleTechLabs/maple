@@ -389,7 +389,7 @@ const componentRow = (h: H, component: SummaryComponent): Html => {
 		h,
 		{
 			isSelected: false,
-			href: component.monitorId === null ? undefined : monitorHref(component.monitorId),
+			...(component.monitorId !== null && { href: monitorHref(component.monitorId) }),
 			className: cn(
 				COMPONENT_GRID,
 				"px-4 py-2",
