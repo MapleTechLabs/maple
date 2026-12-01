@@ -15,6 +15,13 @@ const ENTRIES: ReadonlyArray<MenuEntry<HostMessage>> = [
 	{ _tag: "Item", value: "edit", label: "Edit" },
 	{ _tag: "Item", value: "export", label: "Export" },
 	{ _tag: "Item", value: "delete", label: "Delete" },
+	{
+		_tag: "Item",
+		value: "archive",
+		label: "Archive",
+		isDisabled: true,
+		tooltip: { content: ["Needs admin"] },
+	},
 ]
 
 /** A page with one menu, its trigger lower down, and the last pick shown. */
@@ -107,6 +114,32 @@ describe("menu in a browser", () => {
 					press("Escape")
 					yield* waitFor(() => byId("bm-portal") === null, "closed by Escape")
 					expect(document.activeElement).toBe(trigger)
+					container.remove()
+				}),
+			),
+		))
+})
+
+describe("a disabled menu item's tooltip in a browser", () => {
+	test("resting the pointer on the item opens the Tooltip in the top layer; leaving closes it", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const container = document.createElement("div")
+					document.body.append(container)
+					yield* BrowserHost.mountEffect(Host, {}, container)
+					container.querySelector("button")?.click()
+					yield* waitFor(() => byId("bm-item-3-tooltip") !== null, "the menu to open")
+					const wrapper = byId("bm-item-3-tooltip")
+					wrapper?.dispatchEvent(new PointerEvent("pointerenter"))
+					// Base UI's 600 ms rest, then the popup.
+					yield* waitFor(() => byId("bm-item-tooltip-popup") !== null, "the tooltip", 180)
+					expect(byId("bm-item-tooltip-popup")?.textContent).toBe("Needs admin")
+					expect(wrapper?.contains(byId("bm-item-tooltip-portal"))).toBe(true)
+					expect(byId("bm-item-tooltip-portal")?.matches(":popover-open")).toBe(true)
+					expect(wrapper?.hasAttribute("data-popup-open")).toBe(true)
+					wrapper?.dispatchEvent(new PointerEvent("pointerleave"))
+					yield* waitFor(() => byId("bm-item-tooltip-popup") === null, "the tooltip to close")
 					container.remove()
 				}),
 			),

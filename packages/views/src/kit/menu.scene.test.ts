@@ -15,6 +15,7 @@ import {
 	WaitTypeahead,
 } from "./Menu"
 import { type MenuEntry, MenuView } from "./MenuView"
+import { Tooltip } from "./Tooltip"
 
 const ENTRIES: ReadonlyArray<MenuEntry<never>> = [
 	{ _tag: "Item", value: "edit", label: "Edit" },
@@ -320,6 +321,58 @@ describe("menu scene", () => {
 					.expect(trigger)
 					.toHaveAttribute("aria-expanded", "false")
 					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
+			}),
+		))
+})
+
+/** A menu whose last item is off, with a tooltip that says why. */
+const tooltipScene = HtmlScene.make(
+	Menu,
+	{ id: "m", initialOpen: true },
+	{
+		elements: Html,
+		view: (menu, h) =>
+			MenuView(h, menu, {
+				entries: [
+					{ _tag: "Item", value: "edit", label: "Edit" },
+					{
+						_tag: "Item",
+						value: "archive",
+						label: "Archive",
+						isDisabled: true,
+						tooltip: { content: ["Needs admin"] },
+					},
+				],
+				toView: ({ trigger, withTrigger }) =>
+					h.div.children(withTrigger(trigger(h.button.children("Actions")))),
+			}),
+	},
+)
+
+describe("a disabled item's tooltip", () => {
+	const wrapper = Locator.attr("id", "m-item-1-tooltip")
+	const popup = Locator.attr("data-slot", "tooltip-popup")
+	it("the item's Tooltip draws its popup inside the item's wrapper while it is open", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* tooltipScene
+				s.expectMount(MOUNT)
+					.expect(popup)
+					.toBeAbsent()
+					.givenChild(Tooltip, "m-item-1-tooltip", {
+						isOpen: true,
+						isShowing: true,
+						hoverGeneration: 1,
+						triggerId: "m-item-1-tooltip",
+						isPressingTrigger: false,
+						placed: null,
+					})
+					.expect(wrapper)
+					.toHaveAttribute("data-popup-open", "")
+					.expect(Locator.inside(wrapper, popup))
+					.toHaveText("Needs admin")
+					.expect(popup)
+					.toHaveAttribute("id", "m-item-tooltip-popup")
 			}),
 		))
 })

@@ -10,7 +10,7 @@ import {
 	dropdownMenuSubContentStyles,
 } from "../ui/dropdown-menu.styles"
 import type { ItemRef } from "../ui/menu"
-import { itemTooltipTriggerId } from "../ui/menu"
+import { itemTooltipId, itemTooltipTriggerId } from "../ui/menu"
 import { popupId, portalId, triggerId } from "../ui/overlay/popup-state"
 import type { Side } from "../ui/overlay/position"
 import { SR_ONLY_STYLE } from "../ui/overlay/transition"
@@ -28,6 +28,7 @@ import { Icon, type IconName } from "./Icon"
 import { itemId, type MenuItemRef, type MenuParts, subItemId, subPopupId, subPortalId } from "./Menu"
 import { stateAttributes } from "./presence"
 import { styleText } from "./style-text"
+import { Tooltip, TooltipPortal } from "./Tooltip"
 import { Typography } from "./Typography"
 
 // A dropdown menu's entries and its popup (Effect UI), drawn as `../ui/menu-view` draws them,
@@ -57,7 +58,7 @@ export type MenuItemEntry<M> = Readonly<{
 	isCurrent?: boolean | undefined
 	/**
 	 * Why the item is off, on a wrapper `div` around it (`<TooltipTrigger render={<div />}>`) and
-	 * as the item's description. The hover popup waits for the Effect UI Tooltip.
+	 * as the item's description. The `Tooltip` opens on hover, on the left unless `side` says.
 	 */
 	tooltip?: Readonly<{ content: ReadonlyArray<Content<M>>; side?: Side | undefined }> | undefined
 }>
@@ -187,7 +188,10 @@ const itemContent = <M>(h: Html.H<M>, entry: MenuItemEntry<M>): ReadonlyArray<Co
 
 const reasonIdOf = (tooltipTriggerId: string): string => `${tooltipTriggerId}-reason`
 
-/** The item inside its tooltip trigger, as the closed Foldkit Tooltip draws it. */
+/**
+ * The item inside the trigger of its own `Tooltip`, which opens on hover beside the item. All of a
+ * menu's item tooltips share Foldkit's one tooltip id; only the hovered one is ever open.
+ */
 const withItemTooltip = <M>(
 	h: Html.H<M>,
 	id: string,
@@ -196,13 +200,19 @@ const withItemTooltip = <M>(
 	item: Content<M>,
 ) => {
 	const triggerElementId = itemTooltipTriggerId(id, index)
-	return h.div
-		.attrs({ "data-base-ui-tooltip-trigger": "", "data-tooltip": "", id: triggerElementId })
-		.children(
-			item,
-			// The reason as the item's description, for keyboard and screen readers the hover misses.
-			h.span.attrs({ id: reasonIdOf(triggerElementId), class: "sr-only" }).children(tooltip.content),
-		)
+	return Tooltip(h, {
+		key: triggerElementId,
+		props: { id: itemTooltipId(id), side: tooltip.side ?? "left" },
+		view: (itemTooltip) =>
+			itemTooltip.trigger(h.div, triggerElementId).children(
+				item,
+				// The reason as the item's description, for keyboard and screen readers the hover misses.
+				h.span
+					.attrs({ id: reasonIdOf(triggerElementId), class: "sr-only" })
+					.children(tooltip.content),
+				TooltipPortal(h, itemTooltip)?.children(tooltip.content),
+			),
+	})
 }
 
 type Ctx<M> = Readonly<{ h: Html.H<M>; menu: MenuParts; id: string }>
