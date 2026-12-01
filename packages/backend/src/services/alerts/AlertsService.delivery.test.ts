@@ -27,8 +27,8 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { compiledQueryOf } from "@maple/query-engine/execution"
-import { type AlertServices,
+import {
+	type AlertServices,
 	emptyWarehouseRows,
 	tracesRow,
 	makeWarehouseStub,
@@ -43,6 +43,11 @@ import { type AlertServices,
 	insertDeliveryEventRow,
 	alertServices,
 } from "./alerts-service-test-support"
+import {
+	aroundWarehouseQueries,
+	resolveStubCompiled,
+	stubCompiledQuery,
+} from "./alerts-warehouse-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -382,16 +387,7 @@ describe("AlertsService tick isolation", () => {
 			(orgId: string) =>
 			<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
 				orgId === crashingOrg ? Effect.die(new Error("warehouse client bug")) : effect
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (tenant, ...rest) => crashFor(tenant.orgId)(base.sqlQuery(tenant, ...rest)),
-			rawSqlQuery: (tenant, ...rest) => crashFor(tenant.orgId)(base.rawSqlQuery(tenant, ...rest)),
-			compiledQuery: (tenant, ...rest) => crashFor(tenant.orgId)(base.compiledQuery(tenant, ...rest)),
-			compiledQueryWithCapabilities: (tenant, ...rest) =>
-				crashFor(tenant.orgId)(base.compiledQueryWithCapabilities(tenant, ...rest)),
-			compiledQueryFirst: (tenant, ...rest) =>
-				crashFor(tenant.orgId)(base.compiledQueryFirst(tenant, ...rest)),
-		}
+		const stub = aroundWarehouseQueries(base, ({ tenant }, effect) => crashFor(tenant.orgId)(effect))
 
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
@@ -936,10 +932,12 @@ describe("AlertsService held incidents", () => {
 	 * start time: yesterday is a day back, observed ends at the tick, and
 	 * anything else is the onset baseline.
 	 */
-	const makeLivenessStub = (state: {
+	interface LivenessStubState {
 		rows: ReadonlyArray<Record<string, unknown>>
 		liveness: LivenessState
-	}): WarehouseQueryServiceApi => {
+	}
+
+	const makeLivenessStub = (state: LivenessStubState): WarehouseQueryServiceApi => {
 		const evaluationRows = () => Effect.succeed(state.rows)
 		// A `serviceNames` rule evaluates one service-filtered plan per service;
 		// honour that filter so a silent service really sees an empty window.
@@ -953,28 +951,26 @@ describe("AlertsService held incidents", () => {
 		return {
 			...makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
 			warmRoute: () => Effect.void,
-			sqlQuery: evaluationRows,
 			rawSqlQuery: evaluationRows,
-			compiledQuery: (_tenant, compiled) =>
-				Effect.gen(function* () {
-					const query = compiledQueryOf(compiled)
-					// The org-wide pulse (a rule with no service scope): same counts,
-					// union shape.
-					if (Str.includes("service_overview_spans")(query.sql)) {
-						const startMs = probeWindowStartMs(query.sql) ?? state.liveness.nowMs
-						return yield* query.decodeRows([
-							{ signal: "spans", count: probeCount(state.liveness, startMs), lastSeen: "" },
-						])
-					}
-					return yield* query.decodeRows(rowsForQuery(query.sql))
-				}).pipe(Effect.orDie),
+			compiledQuery: stubCompiledQuery((_options, _tenant, readSql) => {
+				const sql = readSql()
+				// The org-wide pulse (a rule with no service scope): same counts,
+				// union shape.
+				if (Str.includes("service_overview_spans")(sql)) {
+					const startMs = probeWindowStartMs(sql) ?? state.liveness.nowMs
+					return Effect.succeed([
+						{ signal: "spans", count: probeCount(state.liveness, startMs), lastSeen: "" },
+					])
+				}
+				return Effect.succeed(rowsForQuery(sql))
+			}),
 			compiledQueryWithCapabilities: (_tenant, compile) => {
 				const query = Effect.runSync(compile(baselineWarehouseCapabilities()))
 				return query.decodeRows(rowsForQuery(query.sql)).pipe(Effect.orDie)
 			},
 			compiledQueryFirst: (_tenant, compiled) =>
 				Effect.gen(function* () {
-					const query = compiledQueryOf(compiled)
+					const query = resolveStubCompiled(compiled)
 					if (!Str.includes("service_operations_minutely")(query.sql)) {
 						return yield* query.decodeFirstRow(state.rows).pipe(Effect.orDie)
 					}
@@ -1279,7 +1275,7 @@ describe("AlertsService held incidents", () => {
 		// checkout stays loud throughout; only payments thins out. The probe must
 		// scope to the quiet service: summed with checkout the ratio is 189/344 and
 		// checkout's traffic would vouch for payments.
-		const state = {
+		const state: LivenessStubState = {
 			rows: [breaching("checkout"), breaching("payments")],
 			liveness: {
 				observed: 19,
