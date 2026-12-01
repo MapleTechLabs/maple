@@ -249,6 +249,7 @@ import {
 import { SLO_BUDGET_GROUP_KEY, SLO_LIVENESS_WINDOW_MINUTES } from "@maple/domain/slo"
 import {
 	openForAlertIncident,
+	type FlowComponentOutcome,
 	openForFlowComponent,
 	resolveForAlertIncident,
 } from "@maple/backend/services/status-pages/auto-incidents"
@@ -747,7 +748,12 @@ export interface AlertsServiceApi {
 		action: AlertFlowAction,
 	) => Effect.Effect<
 		/** `queued` counts deliveries, chains and status page writes; null when the node acted on an earlier attempt. */
-		{ readonly incidentId: AlertIncidentId; readonly queued: number | null },
+		{
+			readonly incidentId: AlertIncidentId
+			readonly queued: number | null
+			/** A status_page node's outcome; null for other actions. */
+			readonly statusPage: FlowComponentOutcome | null
+		},
 		AlertPersistenceError
 	>
 	/** Resolves a flow's incident and its status page incidents; already resolved is fine. */
@@ -7910,7 +7916,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						? yield* dbExecute((db) => loadEscalationChain(db, input.orgId, action.chainId))
 						: null
 				const deliveries = prepared?.deliveries ?? []
-				const queued = yield* dbExecute((db) =>
+				const outcome = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
 							// Locks the run: a tick whose claim lapsed acts on a run another tick now holds
@@ -7972,7 +7978,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 											status: action.status,
 											at: input.nowMs,
 										})
-									: 0
+									: null
 							// The marker the check above reads, in the act's own transaction.
 							yield* db.run(
 								PG.insertInto(AlertFlowRunSteps)
@@ -7992,12 +7998,20 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										set: { port: "out", outcome: "sent", endedAt: input.nowMs },
 									}),
 							)
-							return deliveries.length + (chain === null ? 0 : 1) + shown
+							const wrote = shown === "created" || shown === "attached" ? 1 : 0
+							return {
+								count: deliveries.length + (chain === null ? 0 : 1) + wrote,
+								statusPage: shown,
+							}
 						}),
 					),
 				)
 				if (isNew) yield* Metric.update(AlertingMetrics.incidentsOpenedTotal, 1)
-				return { incidentId: incident.id, queued }
+				return {
+					incidentId: incident.id,
+					queued: outcome === null ? null : outcome.count,
+					statusPage: outcome === null ? null : outcome.statusPage,
+				}
 			}, Effect.mapError(toFlowPersistenceError))
 
 			const flowResolve = Effect.fn("AlertsService.flowResolve")(function* (
