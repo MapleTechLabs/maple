@@ -258,6 +258,17 @@ describe("checkpoint IDs and strict parsers", () => {
 		const wrong = newCheckpointId()
 		ok(wrong !== id)
 		throwsMessage(() => parseCheckpointManifest(manifest(id), wrong), /does not match/)
+		// A pattern-shaped but impossible day would make the retained-days comparison throw later.
+		const withRetainedOn = (countedOn: string) => {
+			const base = manifest(id)
+			return {
+				...base,
+				validation: { ...(base.validation as object), retained: { countedOn, tables: {} } },
+			}
+		}
+		strictEqual(parseCheckpointManifest(withRetainedOn("2026-02-28"), id).checkpointId, id)
+		throws(() => parseCheckpointManifest(withRetainedOn("2026-99-99"), id))
+		throws(() => parseCheckpointManifest(withRetainedOn("2026-02-30"), id))
 		throwsMessage(
 			() => parseCheckpointManifest({ ...manifest(id), backupRelativePath: "../escape" }, id),
 			/backup path/,
@@ -412,7 +423,10 @@ describe("checkpoint state resolution", () => {
 
 			// The registry, and restore of `current`, both still work.
 			strictEqual((await readCheckpointState(dataDir)).previous, stale)
-			deepStrictEqual(await checkpointAvailability(dataDir), { available: true, checkpointId: current })
+			deepStrictEqual(await Effect.runPromise(checkpointAvailability(dataDir)), {
+				available: true,
+				checkpointId: current,
+			})
 			// Restoring the stale one itself is still refused by the build gate.
 			await rejects(resolveCheckpoint(dataDir, "previous"), /checkpoint schema mismatch/)
 			strictEqual(
@@ -427,7 +441,7 @@ describe("checkpoint state resolution", () => {
 			const stale = newCheckpointId()
 			writeSnapshot(dataDir, stale, undefined, OLDER_BUILD_SCHEMA)
 			writeState(dataDir, stale)
-			const availability = await checkpointAvailability(dataDir)
+			const availability = await Effect.runPromise(checkpointAvailability(dataDir))
 			strictEqual(availability.available, false)
 			strictEqual(availability.available === false && availability.reason, "other_build")
 			strictEqual(
@@ -473,22 +487,28 @@ describe("checkpoint state resolution", () => {
 	it("reports checkpoint availability so recovery advice can name a command that works", async () => {
 		await withDataDir(async (dataDir) => {
 			// Never checkpointed: the ordinary state, not a fault.
-			deepStrictEqual(await checkpointAvailability(dataDir), { available: false, reason: "none" })
+			deepStrictEqual(await Effect.runPromise(checkpointAvailability(dataDir)), {
+				available: false,
+				reason: "none",
+			})
 
 			const current = newCheckpointId()
 			writeSnapshot(dataDir, current)
 			writeState(dataDir, current, null)
-			deepStrictEqual(await checkpointAvailability(dataDir), { available: true, checkpointId: current })
+			deepStrictEqual(await Effect.runPromise(checkpointAvailability(dataDir)), {
+				available: true,
+				checkpointId: current,
+			})
 
 			// Present but unreadable state is "unusable", never silently "none".
 			writeFileSync(checkpointStatePath(dataDir), "{bad json")
-			const corrupt = await checkpointAvailability(dataDir)
+			const corrupt = await Effect.runPromise(checkpointAvailability(dataDir))
 			strictEqual(corrupt.available, false)
 			strictEqual(corrupt.available === false ? corrupt.reason : undefined, "unusable")
 
 			// Snapshot data beside a missing state file is a fault too.
 			rmSync(checkpointStatePath(dataDir))
-			const orphaned = await checkpointAvailability(dataDir)
+			const orphaned = await Effect.runPromise(checkpointAvailability(dataDir))
 			strictEqual(orphaned.available === false ? orphaned.reason : undefined, "unusable")
 		})
 	})

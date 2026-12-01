@@ -220,20 +220,19 @@ describe("RetentionService", () => {
 				const retention = yield* RetentionService
 				const debug = yield* source(db, ORG, "nodejs")
 				yield* retention.setOrganization(ORG, ANA, { logs: 730 })
-				const offTheList = yield* Effect.result(retention.setOrganization(ORG, ANA, { logs: 45 }))
-				const fraction = yield* Effect.result(retention.setSource(ORG, ANA, debug, { traces: 1.5 }))
-				// Session replays and product events keep their default for now.
+				// Off-list and fractional periods cannot be typed here; `RetentionOverrides` refuses them
+				// at decode (domain retention.test.ts). Session replays and product events keep their default.
 				const replays = yield* Effect.result(retention.setOrganization(ORG, ANA, { sessions: 90 }))
 				const events = yield* Effect.result(retention.setSource(ORG, ANA, debug, { events: 730 }))
-				for (const refused of [offTheList, fraction, replays, events]) {
-					assert.isTrue(Result.isFailure(refused))
-					if (Result.isFailure(refused)) {
-						assert.strictEqual(
-							refused.failure._tag,
-							"@maple/http/retention/RetentionInvalidError",
-						)
-					}
-				}
+				assert.deepStrictEqual(
+					Arr.map([replays, events], (refused) =>
+						Result.isFailure(refused) ? refused.failure._tag : "stored",
+					),
+					[
+						"@maple/http/retention/RetentionInvalidError",
+						"@maple/http/retention/RetentionInvalidError",
+					],
+				)
 				const policy = yield* retention.get(ORG)
 				assert.deepStrictEqual(policy.overrides, { logs: 730 })
 				assert.deepStrictEqual(policy.sources, [])

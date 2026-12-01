@@ -60,7 +60,7 @@ export interface ScrapeTargetRowLike {
 	readonly scrapeIntervalSeconds: number
 	readonly labelsJson: unknown
 	/** The source the target sends as, stamped as `maple_source_id`. */
-	readonly sourceId: SourceId | null
+	readonly sourceId: SourceId
 }
 
 export interface SubTargetOverride {
@@ -116,7 +116,7 @@ export const toInternalScrapeTarget = (
 					scrapeIntervalSeconds: decodeScrapeIntervalSecondsSync(row.scrapeIntervalSeconds),
 					labels,
 					ingestKey,
-					...(row.sourceId === null ? undefined : { sourceId: publicSourceId(row.sourceId) }),
+					sourceId: publicSourceId(row.sourceId),
 				}),
 			catch: (cause) =>
 				new InvalidScrapeTargetRow({

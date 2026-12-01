@@ -24,6 +24,7 @@ import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
 const rootEnv = readRootEnv()
 
 function readRootEnv() {
+	/** @type {Partial<Record<string, string>>} */
 	const values = {}
 	for (const file of [".env", ".env.local"]) {
 		const filePath = path.resolve(import.meta.dirname, "../..", file)

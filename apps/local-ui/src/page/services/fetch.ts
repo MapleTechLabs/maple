@@ -39,8 +39,8 @@ export const fetchCatalog = (
 				queryRows(
 					CH.compile(
 						CH.serviceCatalogQuery({
-							deploymentEnvironment: env,
-							serviceNamespace: ns,
+							...(env !== undefined && { deploymentEnvironment: env }),
+							...(ns !== undefined && { serviceNamespace: ns }),
 							limit: 200,
 						}),
 						params,

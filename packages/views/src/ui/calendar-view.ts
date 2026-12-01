@@ -10,8 +10,8 @@ import { icon } from "./icon"
 // The single-date calendar's month grid. It keeps react-day-picker's rdp-* classes and ARIA
 // labels; day cells set one `class` attribute (S4).
 
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-const MONTH_NAMES = [
+export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+export const MONTH_NAMES = [
 	"January",
 	"February",
 	"March",
@@ -38,7 +38,7 @@ const longDate = (date: CalendarDate): string => {
 	return `${Calendar.dayOfWeek(date)}, ${monthName(date)} ${ordinal(date.day)}, ${date.year}`
 }
 
-const dayLabel = (date: CalendarDate, isToday: boolean, isSelected: boolean): string =>
+export const dayLabel = (date: CalendarDate, isToday: boolean, isSelected: boolean): string =>
 	`${isToday ? "Today, " : ""}${longDate(date)}${isSelected ? ", selected" : ""}`
 
 export interface CalendarViewInputs {
@@ -69,7 +69,7 @@ const toDayKey = (date: CalendarDate) => (key: string, modifiers: { readonly shi
 		Message.PressedDayKey({ date, key: dayKey, isShift: modifiers.shiftKey }),
 	)
 
-interface DayFlags {
+export interface DayFlags {
 	readonly isOutside: boolean
 	readonly isToday: boolean
 	readonly isSelected: boolean
@@ -77,7 +77,7 @@ interface DayFlags {
 }
 
 /** react-day-picker joins the day class with each active modifier's class, in modifier order. */
-const dayCellClass = (flags: DayFlags): string =>
+export const dayCellClass = (flags: DayFlags): string =>
 	Arr.join(
 		[
 			calendarClassNames.day,

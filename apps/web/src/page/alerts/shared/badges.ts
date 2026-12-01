@@ -49,7 +49,11 @@ export const alertStatusBadge = <M>(
 	const meta = STATUS_TONE.get(state) ?? { tone: "neutral", label: state }
 	return statusLabel(
 		h,
-		{ tone: meta.tone, strong: meta.strong, className: options.className },
+		{
+			tone: meta.tone,
+			...(meta.strong !== undefined && { strong: meta.strong }),
+			className: options.className,
+		},
 		options.label ?? meta.label,
 	)
 }

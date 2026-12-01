@@ -216,7 +216,7 @@ const providerPicker = (h: H, model: Model, grants: ReadonlyArray<Policy.Permiss
 			providerTile(h, model, {
 				key: type,
 				type,
-				label: type === "discord" && isDiscordLinked ? "Discord webhook" : undefined,
+				...(type === "discord" && isDiscordLinked && { label: "Discord webhook" }),
 				isSelected: model.form.type === type,
 				onSelect: Message.ClickedProvider({ type }),
 			}),

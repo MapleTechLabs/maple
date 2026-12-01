@@ -31,7 +31,7 @@ export type CheckboxViewConfig<ParentMessage> = Readonly<{
 	id: string
 	inputId: string
 	isIndeterminate?: boolean
-	isDisabled?: boolean
+	isDisabled?: boolean | undefined
 	className?: string
 	/** `aria-label`, next to the label's `aria-labelledby`. */
 	ariaLabel?: string
@@ -40,7 +40,7 @@ export type CheckboxViewConfig<ParentMessage> = Readonly<{
 /** The id Base UI gives a wrapping `<Label>`, which names the checkbox through `aria-labelledby`. */
 export const labelId = labelIdOf
 
-const indicatorPath = (isIndeterminate: boolean) =>
+export const indicatorPath = (isIndeterminate: boolean) =>
 	isIndeterminate ? "M5.252 12h13.496" : "M5.252 12.7 10.2 18.63 18.748 5.37"
 
 const indicator = <M>(h: HtmlBuilder<M>, stateAttribute: string, isIndeterminate: boolean): Html =>

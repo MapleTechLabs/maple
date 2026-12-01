@@ -64,7 +64,7 @@ export const skeletonList = <M>(h: HtmlBuilder<M>, options: SkeletonListOptions 
 		),
 	)
 
-const BLOCK_HEIGHTS = {
+export const SKELETON_BLOCK_HEIGHTS = {
 	"16": "h-16",
 	"24": "h-24",
 	"32": "h-32",
@@ -76,18 +76,20 @@ const BLOCK_HEIGHTS = {
 /** A full-width rounded block of a fixed height: a card, chart or panel body while it loads. */
 export const skeletonBlock = <M>(
 	h: HtmlBuilder<M>,
-	options: { readonly height: keyof typeof BLOCK_HEIGHTS; readonly className?: string },
-): Html => skeleton(h, cn(BLOCK_HEIGHTS[options.height], "w-full rounded-md", options.className))
+	options: { readonly height: keyof typeof SKELETON_BLOCK_HEIGHTS; readonly className?: string },
+): Html => skeleton(h, cn(SKELETON_BLOCK_HEIGHTS[options.height], "w-full rounded-md", options.className))
 
-const METER_WIDTHS = { full: "w-full", half: "w-1/2" } as const
+export const SKELETON_METER_WIDTHS = { full: "w-full", half: "w-1/2" } as const
 
 /** The classes of a meter track's ghost, for a bar the kit doesn't render. */
-export const skeletonMeterClass = (width: keyof typeof METER_WIDTHS = "full"): string =>
-	cn("h-1.5 rounded-full", METER_WIDTHS[width])
+export const skeletonMeterClass = (width: keyof typeof SKELETON_METER_WIDTHS = "full"): string =>
+	cn("h-1.5 rounded-full", SKELETON_METER_WIDTHS[width])
 
 /** A thin rounded track while a meter or health bar loads. */
-export const skeletonMeter = <M>(h: HtmlBuilder<M>, width: keyof typeof METER_WIDTHS = "full"): Html =>
-	skeleton(h, skeletonMeterClass(width))
+export const skeletonMeter = <M>(
+	h: HtmlBuilder<M>,
+	width: keyof typeof SKELETON_METER_WIDTHS = "full",
+): Html => skeleton(h, skeletonMeterClass(width))
 
 /** The classes of a switch's ghost, for a bar the kit doesn't render. */
 export const skeletonSwitchClass = (): string => "h-5 w-9 rounded-full"
@@ -95,7 +97,7 @@ export const skeletonSwitchClass = (): string => "h-5 w-9 rounded-full"
 /** A switch-shaped pill while a toggle's state loads. */
 export const skeletonSwitch = <M>(h: HtmlBuilder<M>): Html => skeleton(h, skeletonSwitchClass())
 
-const LINE_WIDTHS = {
+export const SKELETON_LINE_WIDTHS = {
 	"20": "w-20",
 	"24": "w-24",
 	"28": "w-28",
@@ -109,7 +111,7 @@ const LINE_WIDTHS = {
 export const skeletonLine = <M>(
 	h: HtmlBuilder<M>,
 	options: {
-		readonly width: keyof typeof LINE_WIDTHS
+		readonly width: keyof typeof SKELETON_LINE_WIDTHS
 		readonly visibleFrom?: "md" | "lg"
 		readonly className?: string
 	},
@@ -118,7 +120,7 @@ export const skeletonLine = <M>(
 		h,
 		cn(
 			"h-3",
-			LINE_WIDTHS[options.width],
+			SKELETON_LINE_WIDTHS[options.width],
 			options.visibleFrom === "md" && "hidden md:block",
 			options.visibleFrom === "lg" && "hidden lg:block",
 			options.className,

@@ -161,7 +161,7 @@ export const quietWindow = <M>(
 		/** Clients that connected in the window without calling a tool, most connects first. */
 		connected?: ReadonlyArray<string>
 		/** Absent at the widest window the page offers. */
-		widen?: Widen<M>
+		widen?: Widen<M> | undefined
 	}>,
 ): Html =>
 	h.div(
@@ -217,7 +217,7 @@ export const noSessionsState = <M>(
 /** A session id with no request from the server in the window. */
 export const sessionNotFound = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ service: string; window: string; widen?: Widen<M> }>,
+	options: Readonly<{ service: string; window: string; widen?: Widen<M> | undefined }>,
 ): Html =>
 	h.div(
 		[h.Class("border-t border-border px-6 py-14")],

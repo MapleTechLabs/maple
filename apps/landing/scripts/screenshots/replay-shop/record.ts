@@ -21,8 +21,9 @@ const build = await Bun.build({
 	target: "browser",
 	define: { __MAPLE__: JSON.stringify({ endpoint, ingestKey }) },
 })
-if (!build.success) throw new Error(build.logs.join("\n"))
-const bundle = await build.outputs[0]!.text()
+const [output] = build.outputs
+if (!build.success || output === undefined) throw new Error(build.logs.map(String).join("\n"))
+const bundle = await output.text()
 const html = await Bun.file(`${here}index.html`).text()
 
 const server = Bun.serve({

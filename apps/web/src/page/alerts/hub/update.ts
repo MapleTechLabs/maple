@@ -507,13 +507,12 @@ const liftDestinationDialog = (model: Model, step: ReturnType<typeof Destination
 	commands: FoldkitCommand.mapMessages(step.commands ?? [], (message) =>
 		Message.GotDestinationDialogMessage({ message }),
 	),
-	outMessage:
-		step.outMessage === undefined
-			? undefined
-			: DestinationDialog.OutMessage.match(step.outMessage, {
-					RequestedToast: ({ type, title, description }) => toast(type, title, description),
-					CreatedDestination: () => toast("success", "Destination created"),
-				}),
+	...(step.outMessage !== undefined && {
+		outMessage: DestinationDialog.OutMessage.match(step.outMessage, {
+			RequestedToast: ({ type, title, description }) => toast(type, title, description),
+			CreatedDestination: () => toast("success", "Destination created"),
+		}),
+	}),
 })
 
 const chainsOf = (model: Model): ReadonlyArray<V2EscalationChain> =>

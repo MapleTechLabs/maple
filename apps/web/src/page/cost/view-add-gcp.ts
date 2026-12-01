@@ -50,7 +50,7 @@ const connectorRow = (h: H, connector: GcpCostConnector, isSelected: boolean, is
 		: listRow(h, {
 				...row,
 				onClick: Message.PickedGcpConnector({ connectorId: connector.id }),
-				trailing: isSelected ? icon(h, "CheckIcon", { size: 14 }) : undefined,
+				...(isSelected && { trailing: icon(h, "CheckIcon", { size: 14 }) }),
 			})
 }
 

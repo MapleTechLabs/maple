@@ -11,7 +11,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { WarehouseQueryError } from "@maple/domain/http"
 import { publicError, V2SchemaErrors, V2UnexpectedErrors } from "@maple/domain/http/v2"
@@ -51,7 +51,9 @@ const makeHarness = () => {
 		Layer.provide(ResponseSchemaHandlersLive),
 		Layer.provide(V2TransportErrorBoundaryLive),
 	)
-	return HttpRouter.toWebHandler(routes, { disableLogger: true })
+	return HttpRouter.toWebHandler(routes.pipe(Layer.provide(HttpServer.layerServices)), {
+		disableLogger: true,
+	})
 }
 
 interface RecordedLog {
@@ -91,7 +93,7 @@ describe("v2 response schema boundary", () => {
 		const { handler, dispose } = makeHarness()
 		const { spans, logs, context } = makeRecordingContext()
 		try {
-			const response = await handler(new Request("http://maple.test/declared"), context as never)
+			const response = await handler(new Request("http://maple.test/declared"), context)
 			expect(response.status).toBe(502)
 
 			const log = Option.getOrUndefined(
@@ -125,10 +127,7 @@ describe("v2 response schema boundary", () => {
 	it("logs response drift and returns a sanitized 500 envelope", async () => {
 		const { handler, dispose } = makeHarness()
 		try {
-			const response = await handler(
-				new Request("http://maple.test/invalid-response"),
-				Context.empty() as never,
-			)
+			const response = await handler(new Request("http://maple.test/invalid-response"), Context.empty())
 			const body = await response.json()
 			expect(response.status).toBe(500)
 			expect(body).toEqual({

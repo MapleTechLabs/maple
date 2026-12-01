@@ -1,0 +1,8 @@
+const a = h.a.attrs({ href: href, title: "Open", target: "_blank", rel: "noopener" }).children("Open")
+const b = h.div.attrs({ role: "listbox", tabindex: "0", "aria-label": "Results", "aria-hidden": "true" })
+const c = h.button.attrs({ type: "button", "aria-expanded": isOpen ? "true" : "false" }).disabled(isBusy).children("Go")
+const d = h.span.attr("data-slot", "badge").attr(`data-${key}`, value)
+const e = h.div.attr("popover", "auto")
+const f = h.div.style({ minWidth: "0", color: tone, "--bar": width })
+const g = h.div.attrs({ hidden: "", inert: isInert ? "" : undefined, spellcheck: "false", "aria-level": String(level) })
+const i = h.input.attrs({ placeholder: "Search", maxlength: "40" }).value(draft)

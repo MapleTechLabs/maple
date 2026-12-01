@@ -42,6 +42,7 @@ import {
 } from "./chart-statistics"
 import { resolveDashboardTimeRange } from "./resolve-dashboard-time-range"
 import { resolveTimeRange } from "./time"
+import { asJson } from "./json"
 import { runRawSql } from "./run-raw-sql"
 import type { DashboardDocument, DashboardWidgetSchema } from "@maple/domain/http"
 import type {
@@ -257,9 +258,15 @@ function statsToData(stats: QueryStats): InspectChartQueryStats {
  * widget-shape validator can reject a breakdown panel that would render one
  * slice, rather than leaving it to post-persist inspection.
  */
+/** The population filters a stored funnel set, without the ones decoded as undefined. */
+const givenFilters = (filters: Readonly<Record<string, string | undefined>>) =>
+	Rec.fromEntries(
+		Arr.filter(Rec.toEntries(filters), (entry): entry is [string, string] => entry[1] !== undefined),
+	)
+
 export function isGroupByRequested(draft: {
-	addOns?: { groupBy?: boolean }
-	groupBy?: readonly string[]
+	addOns?: { groupBy?: boolean | undefined } | undefined
+	groupBy?: readonly string[] | undefined
 }): boolean {
 	if (!draft.addOns?.groupBy) return false
 	return Arr.some(draft.groupBy ?? [], (g) => {
@@ -390,7 +397,7 @@ const checkFunnelWidget = (
 		steps: funnelSteps,
 		keyBy: funnel.keyBy ?? "person",
 		windowSeconds: funnel.windowSeconds ?? 86_400,
-		...(funnel.filters === undefined ? undefined : { filters: funnel.filters }),
+		...(funnel.filters === undefined ? undefined : { filters: givenFilters(funnel.filters) }),
 		startTime: timeRange.startTime,
 		endTime: timeRange.endTime,
 	}).pipe(
@@ -771,7 +778,10 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 						queryId: draft.id,
 						queryName: draft.name,
 						status: "ok",
-						spec: buildResult.query,
+						...Option.match(asJson(buildResult.query), {
+							onNone: () => undefined,
+							onSome: (spec) => ({ spec }),
+						}),
 						stats: statsToData(stats),
 						...(reducedValue !== undefined ? { reducedValue } : undefined),
 						flags,

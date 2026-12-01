@@ -228,8 +228,8 @@ export const HttpV2IngestRulesLive = HttpApiBuilder.group(MapleApiV2, "ingestRul
 					yield* requireRuleWrite(tenant)
 					const created = yield* service.create(tenant.orgId, {
 						name: payload.name,
-						enabled: payload.enabled,
-						position: payload.position,
+						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
+						...(payload.position === undefined ? undefined : { position: payload.position }),
 						spec: {
 							signals: payload.signals,
 							conditions: payload.conditions ?? [],

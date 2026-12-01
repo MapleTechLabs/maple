@@ -67,6 +67,7 @@ export const draftSnapshot = (
 	const shown = simulatePreview(state, {
 		components: Arr.map(listedComponentsOf(model), (saved) => {
 			const component = asEdited(model, saved)
+			const days = daysOf(model.previewHistory, component.monitor_id)
 			return {
 				id: component.id,
 				name: component.name,
@@ -76,7 +77,7 @@ export const draftSnapshot = (
 				manualStatus: component.manual_status,
 				showUptime: component.show_uptime,
 				monitored: component.monitor_id !== null,
-				days: daysOf(model.previewHistory, component.monitor_id),
+				...(days !== undefined && { days }),
 			}
 		}),
 		incidents: Arr.map(

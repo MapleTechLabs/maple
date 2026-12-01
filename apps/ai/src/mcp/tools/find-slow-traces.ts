@@ -33,8 +33,8 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 			const result = yield* withTenantExecutor(
 				findSlowTraces({
 					timeRange: { startTime: st, endTime: et },
-					service: params.service,
-					environment: params.environment,
+					...(params.service === undefined ? undefined : { service: params.service }),
+					...(params.environment === undefined ? undefined : { environment: params.environment }),
 					limit: params.limit,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("find_slow_traces")))

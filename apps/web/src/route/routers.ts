@@ -39,7 +39,10 @@ const settingsUrl = mapBiparser(
 	({ segment, search: { tab, ...rest } }): { readonly search: typeof Search.SettingsSearch.Type } => ({
 		search: { ...rest, tab: segment, legacyTab: tab },
 	}),
-	({ search: { tab, legacyTab, ...rest } }) => ({ segment: tab, search: { ...rest, tab: legacyTab } }),
+	({ search: { tab, legacyTab, ...rest } }) => ({
+		...(tab !== undefined && { segment: tab }),
+		search: { ...rest, tab: legacyTab },
+	}),
 )
 
 /** One biparser per route tag: parses URLs and prints them back (`hrefOf`). */

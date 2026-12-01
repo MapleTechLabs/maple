@@ -294,10 +294,8 @@ const conversationTab = (
 			),
 			knownServices: new Set(model.knownServices ?? []),
 			nowMs: model.nowMs,
-			fallback:
-				report === null || hasDiagnosisTurn
-					? undefined
-					: diagnosisReportCard(h, model, report, trigger),
+			...(report !== null &&
+				!hasDiagnosisTurn && { fallback: diagnosisReportCard(h, model, report, trigger) }),
 			diagnosisCard: (diagnosis) =>
 				diagnosisReportCard(h, model, reportOfDiagnosis(diagnosis), trigger),
 			suggestions: {

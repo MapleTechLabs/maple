@@ -49,10 +49,10 @@ describe("generateDemoRows metrics", () => {
 			namespaces.add(String(row.resource_attributes["service.namespace"]))
 			seen.set(row.service_name, namespaces)
 		}
-		const byService = Arr.map(Arr.fromIterable(seen), ([service, namespaces]) => [
-			service,
-			[...namespaces],
-		])
+		const byService = Arr.map(
+			Arr.fromIterable(seen),
+			([service, namespaces]) => [service, [...namespaces]] as const,
+		)
 		expect(
 			Arr.every(byService, ([, namespaces]) => namespaces.length === 1 && namespaces[0] !== ""),
 		).toBe(true)
@@ -69,9 +69,9 @@ describe("generateDemoRows metrics", () => {
 			byService.set(row.service_name, list)
 		}
 		for (const [service, values] of byService) {
-			for (let i = 1; i < values.length; i++) {
-				expect(values[i], `${service} gc.count at ${i}`).toBeGreaterThanOrEqual(values[i - 1])
-			}
+			Arr.forEach(Arr.zip(Arr.drop(values, 1), values), ([value, previous], i) =>
+				expect(value, `${service} gc.count at ${i + 1}`).toBeGreaterThanOrEqual(previous),
+			)
 		}
 	})
 

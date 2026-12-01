@@ -36,7 +36,7 @@ export type SheetSide = "right" | "left" | "top" | "bottom"
 /** A sheet's dim: `dialog` blurs and darkens the page, `panel` only dims it lightly. */
 export type SheetScrim = "dialog" | "panel"
 
-type Parts = Readonly<{
+export type Parts = Readonly<{
 	backdrop: string
 	viewport: string
 	popup: string
@@ -51,7 +51,7 @@ const proseControls =
 	"[&_[data-slot=button]]:font-prose [&_[data-slot$='-close']]:font-prose [&_[data-slot$='-cancel']]:font-prose [&_[data-slot=label]]:font-prose [&_[data-slot=field-label]]:font-prose"
 
 // The popup, backdrop and viewport classes of each dialog kind.
-const partsOf = (
+export const partsOf = (
 	kind: Kind,
 	side: SheetSide,
 	className: string | undefined,
@@ -303,13 +303,13 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 
 // CONTENT: `DialogHeader`, `DialogTitle`, ... for the kinds with a title (rendered by the parent).
 
-type TitledKind = "dialog" | "alert-dialog" | "sheet"
+export type TitledKind = "dialog" | "alert-dialog" | "sheet"
 
 // Titles and descriptions are prose: the page header's sans faces, not the mono UI face.
 const titleFace = "font-display tracking-tight"
 const descriptionFace = "font-prose"
 
-const contentStyles = {
+export const contentStyles = {
 	dialog: {
 		header: DialogStyles.dialogHeaderStyles,
 		title: cn(DialogStyles.dialogTitleStyles, titleFace),

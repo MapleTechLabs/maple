@@ -293,7 +293,10 @@ const resolveSetupWindow = (result: Return, context: PageContext): Return => {
 	return withSetup(result, (setup) => Setup.windowResolved(setup, window, context.pinnedNamespace))
 }
 
-const navigate = (model: Model, search: Search): Return => ({
+const navigate = (
+	model: Model,
+	search: Search,
+): Return & { readonly outMessage: NonNullable<Return["outMessage"]> } => ({
 	model,
 	outMessage: PageOutMessage.RequestedNavigation({
 		url: hrefOf(AppRoute.Home({ search })),

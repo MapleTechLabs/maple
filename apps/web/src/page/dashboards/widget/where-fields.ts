@@ -25,7 +25,7 @@ export type WhereField = Readonly<{ spec: WhereFieldSpec; edit: (expression: str
 const noValues = () => null
 
 /** Each facet's names under its population field. */
-const facetsOf = (model: Model): WhereClauseAutocompleteValues["productEventFacets"] => {
+const facetsOf = (model: Model): NonNullable<WhereClauseAutocompleteValues["productEventFacets"]> => {
 	const rows = Option.getOrElse(
 		AsyncData.getData(model.suggestions.facets?.data ?? AsyncData.Idle()),
 		() => [],

@@ -153,10 +153,10 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const anchor = params.anchor_json
 			const filters = {
-				host: params.host,
-				country: params.country,
-				utmSource: params.utm_source,
-				deviceType: params.device_type,
+				...(params.host === undefined ? undefined : { host: params.host }),
+				...(params.country === undefined ? undefined : { country: params.country }),
+				...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
+				...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
 			}
 			const givenFilters = Rec.filter(
 				{
@@ -172,7 +172,7 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const sessionNote = sessionRetentionNote(
 				{ startTime: st, endTime: et },
 				nowMs,
-				Arr.some(Rec.values(filters), (value) => value !== undefined),
+				Object.keys(filters).length > 0,
 				sessionsKeptDays,
 			)
 			const direction = params.direction ?? "after"

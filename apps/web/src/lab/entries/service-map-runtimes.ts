@@ -127,11 +127,14 @@ const answersFor = (topology: Topology): ReadonlyArray<Answer> => [
 const answers = (model: PageModel, topology: Topology): ReadonlyArray<PageMessage> =>
 	Arr.flatMap(answersFor(topology), (answer) => answer(model))
 
-const merge = (acc: PageResult, next: PageResult): PageResult => ({
-	model: next.model,
-	commands: [...(acc.commands ?? []), ...(next.commands ?? [])],
-	outMessage: acc.outMessage ?? next.outMessage,
-})
+const merge = (acc: PageResult, next: PageResult): PageResult => {
+	const outMessage = acc.outMessage ?? next.outMessage
+	return {
+		model: next.model,
+		commands: [...(acc.commands ?? []), ...(next.commands ?? [])],
+		...(outMessage !== undefined && { outMessage }),
+	}
+}
 
 const apply = (result: PageResult, messages: ReadonlyArray<PageMessage>): PageResult =>
 	Arr.reduce(messages, result, (acc, message) => merge(acc, MapUpdate.update(acc.model, message, CONTEXT)))

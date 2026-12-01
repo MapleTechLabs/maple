@@ -9,6 +9,7 @@ import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "@mapl
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import { makeQueryRunners } from "./query-runner"
+import { at } from "../testing/indexed"
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_query_runner"),
@@ -69,7 +70,7 @@ describe("makeQueryRunners", () => {
 				startTime: "2024-01-01 00:00:00",
 				endTime: "2024-01-02 00:00:00",
 			})
-			const [row] = yield* runQuery(Queries.errorsByType, tenant, payload)
+			const row = at(yield* runQuery(Queries.errorsByType, tenant, payload), 0)
 			expect(DateTime.isDateTime(row?.firstSeen)).toBe(true)
 			expect(DateTime.formatIso(row.lastSeen)).toBe("2024-01-01T11:30:05.000Z")
 		}),
@@ -109,7 +110,7 @@ describe("makeQueryRunners", () => {
 				startTime: "2024-01-01 00:00:00",
 				endTime: "2024-01-02 00:00:00",
 			})
-			const [row] = yield* runQuery(Queries.listLogs, tenant, payload)
+			const row = at(yield* runQuery(Queries.listLogs, tenant, payload), 0)
 			expect(DateTime.formatIso(row.timestamp)).toBe("2024-01-01T10:00:00.123Z")
 			expect(row.exactTimestamp).toBe("2024-01-01 10:00:00.123456789")
 		}),

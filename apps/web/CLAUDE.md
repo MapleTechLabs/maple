@@ -67,6 +67,11 @@ Outside `packages/views/src/ui`, each app's `src/page/kit`, `src/lab` and tests:
 - `maple/prefer-typography`: an `h.span`/`h.p`/`h.div` whose class is only type is `typography`.
 - `maple/prefer-stack`: an element whose class has a bare `flex`/`inline-flex` is `hstack`/`vstack`.
 
+These rules read Effect UI views too (`apps/web/src/native/**` outside `native/kit`): `h.button.on("click", m)`,
+`h.div.class("flex")`, `.attrs({ class })`, `.attr("class", x)`, a bare `h.input`, and `.on("click", …)` for
+`no-clickable-div`. In a file that imports `@effect/ui` the message names the Effect UI kit (`Button`,
+`Typography`, `HStack` in `packages/views/src/kit` and `native/kit`), or says which Foldkit piece still needs a port.
+
 Everywhere in `src`, `apps/local-ui/src`, `packages/views/src` and `packages/ui/src`: `maple/no-raw-color` (no hex, `rgb()`, `oklch()` in
 class values, no palette utilities like `bg-neutral-900` or `text-white`, no colour literals in
 style objects), `maple/no-arbitrary-text-size` (no `text-[13px]`, `leading-[18px]`,

@@ -11,10 +11,10 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { isoBucket, leftUTF8 } from "@maple/query-engine/ch/format"
 
-/** Narrows a read to one Vercel project, and its requests to one breakdown value. */
+/** Narrows a read to one Vercel project, and its requests to one breakdown value. Undefined means unscoped. */
 export interface VercelProjectScope {
-	readonly projectId?: string
-	readonly filter?: VercelRequestFilter
+	readonly projectId?: string | undefined
+	readonly filter?: VercelRequestFilter | undefined
 }
 
 /** One breakdown value (a path, a region, a cache status...) the requests are narrowed to. */

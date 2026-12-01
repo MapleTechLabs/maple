@@ -34,7 +34,7 @@ export const transitionIssueFrom = Effect.fn("McpTool.transitionIssueFrom")(func
 	actorId: ActorId,
 	issueId: ErrorIssueId,
 	toState: WorkflowState,
-	opts: { readonly note?: string | undefined; readonly snoozeUntil?: string | undefined },
+	opts: MoveOptions,
 ) {
 	// Checked before any write: a claim step would otherwise move the issue and then fail here.
 	if (opts.snoozeUntil !== undefined && !Number.isFinite(parseWarehouseDateTime(opts.snoozeUntil))) {
@@ -53,8 +53,8 @@ export const transitionIssueFrom = Effect.fn("McpTool.transitionIssueFrom")(func
 })
 
 type MoveOptions = {
-	readonly note?: string | undefined
-	readonly snoozeUntil?: string | undefined
+	readonly note?: string
+	readonly snoozeUntil?: string
 	readonly expectedState?: WorkflowState
 }
 
@@ -127,7 +127,10 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 				actorId,
 				params.issue_id,
 				params.to_state,
-				{ note: params.note, snoozeUntil: params.snooze_until },
+				{
+					...(params.note === undefined ? undefined : { note: params.note }),
+					...(params.snooze_until === undefined ? undefined : { snoozeUntil: params.snooze_until }),
+				},
 			).pipe(
 				Effect.catchTags({
 					"@maple/http/errors/ErrorIssueNotFoundError": issueNotFound,

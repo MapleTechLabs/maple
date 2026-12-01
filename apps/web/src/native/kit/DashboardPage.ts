@@ -1,0 +1,189 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { PageDescription, PageHeader, PageHeaderActions, PageTitle } from "@maple/views/kit/PageLayout"
+import {
+	pageBodyStyles,
+	pageContentStyles,
+	pageFillStyles,
+	pageFilterSidebarStyles,
+	pageFilterSidebarWidthStyles,
+	pageRightSidebarStyles,
+	pageRightSidebarWidthStyles,
+	pageScrollAreaStyles,
+	pageStickyAreaScrolledStyles,
+	pageStickyAreaStyles,
+} from "@maple/views/ui/page-layout.styles"
+import {
+	PAGE_GAP,
+	PAGE_WIDTH,
+	type PageGap,
+	type PageWidth,
+	UNPINNED_BODY,
+} from "../../page/kit/dashboard-page"
+
+// The dashboard page below the shell's top bar (Effect UI), as `page/kit/dashboard-page` draws it:
+// its filter rail, content column, sticky header and scroll area.
+
+export type { PageGap, PageWidth } from "../../page/kit/dashboard-page"
+
+export type DashboardPageOptions<M> = Readonly<{
+	filters?: View.Content<M> | undefined
+	filtersWidth?: string | undefined
+	/** What the filter rail holds when it is not filters (a settings nav): names its sheet below `lg`. */
+	filtersLabel?: string | undefined
+	titleContent?: View.Content<M> | undefined
+	/** A plain page title, drawn as the page `<h1>` when there is no `titleContent`. */
+	title?: string | undefined
+	/** One line under the `title`, in the header so it sits tight to the `<h1>`. */
+	description?: View.Content<M> | string | undefined
+	/** The header's right side: `headerActions` and the time controls, already composed. */
+	actions?: View.Content<M> | undefined
+	/** Page tabs pinned under the header. */
+	tabs?: View.Content<M> | undefined
+	scrollClassName?: string | undefined
+	/** The body's column. Defaults to `wide`; `full` is for a page whose content is the canvas. */
+	width?: PageWidth | undefined
+	/** The gap between the body's top-level blocks. */
+	gap?: PageGap | undefined
+	/** Replaces the composed header (a page with its own title block). */
+	header?: View.Content<M> | undefined
+	/** Inline at `lg` and up, a sheet below it (the shell lifts it). */
+	rightPanel?: View.Content<M> | undefined
+	rightPanelWidth?: string | undefined
+	/** Pinned under the header and tabs (a chart, a toolbar, a banner). */
+	sticky?: View.Content<M> | null | undefined
+	/** The body owns its scrolling, with no scroll area. */
+	fill?: boolean | undefined
+	/** A scroller below has left the top: the sticky area raises its shadow. */
+	isScrolled?: boolean | undefined
+	/** Below `md` the header and tabs scroll away with the body, for a header too tall to pin on a phone. */
+	unpinHeaderOnMobile?: boolean | undefined
+}>
+
+/** The header: the title block (an empty one still holds the actions to the right), then the actions. */
+const Header = <M>(
+	h: Html.H<M>,
+	titleContent: View.Content<M> | undefined,
+	actions: View.Content<M> | undefined,
+) =>
+	PageHeader(
+		h,
+		{ titleContent: titleContent ?? h.div },
+		actions === undefined ? [] : [PageHeaderActions(h).children(actions)],
+	)
+
+const StickyArea = <M>(
+	h: Html.H<M>,
+	children: ReadonlyArray<View.Content<M>>,
+	isScrolled: boolean,
+	width: PageWidth,
+) => {
+	const cap = PAGE_WIDTH[width]
+	return h.div
+		.attrs({
+			"data-slot": "page-sticky-area",
+			class: cn(pageStickyAreaStyles, isScrolled && pageStickyAreaScrolledStyles),
+		})
+		.children(
+			// The header caps at the body's width, so the title sits over the column it heads.
+			cap === null ? children : h.div.class(cn("w-full space-y-4", cap)).children(children),
+		)
+}
+
+/** The scroll area; a capped width wraps the children in the `page-column`, the hole either way. */
+const ScrollArea = <M>(h: Html.H<M>, className: string | undefined, width: PageWidth, gap: PageGap) => {
+	const cap = PAGE_WIDTH[width]
+	return cap === null
+		? h.div.attrs({
+				"data-slot": "page-scroll-area",
+				class: cn(pageScrollAreaStyles, PAGE_GAP[gap], className),
+			})
+		: h.div
+				.attrs({ "data-slot": "page-column", class: cn("flex w-full flex-col", cap, PAGE_GAP[gap]) })
+				.forward((column) =>
+					h.div
+						.attrs({
+							"data-slot": "page-scroll-area",
+							class: cn(pageScrollAreaStyles, className),
+						})
+						.children(column),
+				)
+}
+
+/** The common page: optional filter rail, then the content column with header and scroll area. */
+export const DashboardPage = <M, const C extends View.Children<M>>(
+	h: Html.H<M>,
+	options: DashboardPageOptions<M>,
+	children: C,
+) => {
+	const heading =
+		options.title === undefined
+			? undefined
+			: PageTitle(h, { title: options.title, className: "leading-8" }).children(options.title)
+	const titleContent =
+		options.titleContent ??
+		(heading === undefined || options.description === undefined
+			? heading
+			: h.div
+					.class("flex flex-col gap-1")
+					.children(heading, PageDescription(h, "text-sm").children(options.description)))
+	const hasHeader = titleContent !== undefined || options.actions !== undefined
+	// A page that owns its scrolling is a canvas: its header spans the full width with it.
+	const width = options.width ?? (options.fill === true ? "full" : "wide")
+	const header = options.header ?? (hasHeader ? Header(h, titleContent, options.actions) : undefined)
+	// The column scrolls as a whole below `md`; the body grows to its content inside it.
+	const unpin = options.unpinHeaderOnMobile === true
+	const sticky: ReadonlyArray<View.Content<M>> = [
+		...(header === undefined || header === null ? [] : [header]),
+		...(options.tabs === undefined
+			? []
+			: [h.div.attrs({ "data-slot": "page-tabs", class: "min-w-0" }).children(options.tabs)]),
+		...(options.sticky === undefined || options.sticky === null ? [] : [options.sticky]),
+	]
+	return h.div.attrs({ class: pageBodyStyles, "data-slot": "page-body" }).children(
+		options.filters !== undefined &&
+			h.aside
+				.attrs({
+					"data-slot": "page-filter-sidebar",
+					"data-rail-label": options.filtersLabel,
+					class: cn(
+						pageFilterSidebarStyles,
+						options.filtersWidth ?? pageFilterSidebarWidthStyles,
+						"has-[[data-rail-idle]]:hidden",
+					),
+				})
+				.children(options.filters),
+		h.main
+			.attrs({
+				id: "main-content",
+				"data-slot": "page-content",
+				class: cn(pageContentStyles, unpin ? "max-md:overflow-y-auto" : undefined),
+			})
+			.children(
+				sticky.length > 0 && StickyArea(h, sticky, options.isScrolled ?? false, width),
+				options.fill === true
+					? h.div
+							.attrs({
+								"data-slot": "page-fill",
+								class: cn(pageFillStyles, unpin ? UNPINNED_BODY : undefined),
+							})
+							.children(children)
+					: ScrollArea(
+							h,
+							cn(options.scrollClassName, unpin && UNPINNED_BODY),
+							width,
+							options.gap ?? "none",
+						).children(children),
+			),
+		options.rightPanel !== undefined &&
+			h.aside
+				.attrs({
+					"data-slot": "page-right-sidebar",
+					class: cn(pageRightSidebarStyles, options.rightPanelWidth ?? pageRightSidebarWidthStyles),
+				})
+				.children(options.rightPanel),
+	)
+}

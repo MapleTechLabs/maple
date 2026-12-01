@@ -20,7 +20,7 @@ import { textLink } from "@maple/views/ui/text-link"
 import { typography } from "@maple/views/ui/typography"
 import { sectionHeading } from "../../kit/section-heading"
 import { formatShiftEdge, formatUntil, newScheduleHref, scheduleHref } from "../shared/oncall-schedules"
-import { memberName, memberOf } from "../shared/org-members"
+import { memberImageOf, memberName } from "../shared/org-members"
 import { coverageGapsText, departedText } from "../shared/schedule-health"
 import { rowWarning, rowWarnings } from "../../kit/row-warning"
 import { Message } from "./message"
@@ -49,9 +49,7 @@ const onCallPerson = (h: H, model: Model, schedule: V2OnCallSchedule, withZone: 
 		onSome: (now) =>
 			personLabel(h, {
 				name: memberName(model.members, now.user_id),
-				imageUrl: Option.getOrUndefined(
-					Option.map(memberOf(model.members, now.user_id), (member) => member.imageUrl),
-				),
+				...memberImageOf(model.members, now.user_id),
 				detail: `until ${formatShiftEdge(toEpochMs(now.ends_at), schedule.time_zone)}${withZone ? ` ${schedule.time_zone}` : ""}`,
 			}),
 	})
@@ -270,16 +268,15 @@ export const deleteScheduleDialog = (h: H, model: Model): Html => {
 		// A long unbroken name wraps inside the dialog instead of running out of it.
 		title: [typography(h, { className: "wrap-anywhere" }, [`Delete ${name}?`])],
 		description: "Its overrides go with it. This cannot be undone.",
-		children:
-			model.deleteScheduleError === null
-				? undefined
-				: [
-						alert(h, { variant: "crit", size: "sm" }, [
-							icon(h, "CircleXmarkIcon"),
-							alertTitle(h, ["Couldn't delete schedule"]),
-							alertDescription(h, [model.deleteScheduleError]),
-						]),
-					],
+		...(model.deleteScheduleError !== null && {
+			children: [
+				alert(h, { variant: "crit", size: "sm" }, [
+					icon(h, "CircleXmarkIcon"),
+					alertTitle(h, ["Couldn't delete schedule"]),
+					alertDescription(h, [model.deleteScheduleError]),
+				]),
+			],
+		}),
 		confirmLabel: "Delete schedule",
 		isPending: model.deletingScheduleId !== null,
 		onConfirm: Message.ClickedConfirmDeleteSchedule(),

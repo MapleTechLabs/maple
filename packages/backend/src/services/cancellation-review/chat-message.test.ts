@@ -140,7 +140,7 @@ describe("buildCancellationChatBlocks", () => {
 				...base.subject,
 				integrations: [
 					{
-						provider: "github",
+						provider: "github" as const,
 						status: "failing" as const,
 						account: "acme",
 						connectedAt: null,

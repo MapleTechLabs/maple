@@ -153,6 +153,15 @@ export const localToIso = (value: string, timeZone: string): Option.Option<strin
 	const match = LOCAL_DATE_TIME.exec(value)
 	if (match === null) return Option.none()
 	const [year, month, day, hour, minute] = Arr.map(match.slice(1), Number)
+	// The pattern has five groups, so each part is present once it matched.
+	if (
+		year === undefined ||
+		month === undefined ||
+		day === undefined ||
+		hour === undefined ||
+		minute === undefined
+	)
+		return Option.none()
 	return Option.map(
 		DateTime.makeZoned({ year, month, day, hour, minute }, { timeZone, adjustForTimeZone: true }),
 		DateTime.formatIso,

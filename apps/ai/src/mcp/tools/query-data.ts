@@ -470,9 +470,11 @@ const queryContextOf = (params: Params, resolved: ResolvedQuery): Output["queryC
 			params.value_attribute !== undefined && { valueAttribute: params.value_attribute }),
 		...(params.metric_name && { metricName: params.metric_name }),
 		...(params.metric_type && { metricType: params.metric_type }),
-		...((params.apdex_threshold_ms ?? 0) > 0 && { apdexThresholdMs: params.apdex_threshold_ms }),
-		...((params.bucket_seconds ?? 0) > 0 && { bucketSeconds: params.bucket_seconds }),
-		...(params.kind === "breakdown" && { limit: params.limit }),
+		...(params.apdex_threshold_ms !== undefined &&
+			params.apdex_threshold_ms > 0 && { apdexThresholdMs: params.apdex_threshold_ms }),
+		...(params.bucket_seconds !== undefined &&
+			params.bucket_seconds > 0 && { bucketSeconds: params.bucket_seconds }),
+		...(params.kind === "breakdown" && params.limit !== undefined && { limit: params.limit }),
 		...(attributeFilters.length > 0 && { attributeFilters }),
 	}
 }

@@ -103,8 +103,8 @@ const field = (
 ) =>
 	copyableField(h, {
 		id,
-		label: label === "" ? undefined : label,
-		copyLabel,
+		...(label !== "" && { label }),
+		...(copyLabel !== undefined && { copyLabel }),
 		value,
 		copy: copyOf(model.copies, id),
 		toCopyMessage: (message) => Message.GotCopyMessage({ id, message }),

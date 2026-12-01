@@ -8,7 +8,7 @@
 // so there is nothing for an executor-shaped seam to stand in for.
 //
 // Every operation returns the same type in both modes, so commands and
-// renderers never learn which backend answered.
+// renderers never learn which backend answered. Optional inputs are CLI flags: undefined is an unset flag.
 
 import { Clock, DateTime, Effect, Option, References, Schema, Array as Arr, String as Str } from "effect"
 import { CH, computeBucketSecondsForRange } from "@maple/query-engine"
@@ -232,26 +232,29 @@ const withEnvironment =
 					}),
 				)
 
-export const listServices = (p: { range: Range; environment?: string }) =>
+export const listServices = (p: { range: Range; environment?: string | undefined }) =>
 	dispatch(
-		obsListServices({ timeRange: p.range, environment: p.environment }),
+		obsListServices({
+			timeRange: p.range,
+			...(p.environment === undefined ? undefined : { environment: p.environment }),
+		}),
 		({ v2 }) => Remote.listServices(v2, p),
 		"service_overview",
 	)
 
 export const searchTraces = (p: {
 	range: Range
-	service?: string
-	spanName?: string
-	hasError?: boolean
-	minDurationMs?: number
-	maxDurationMs?: number
-	httpMethod?: string
-	traceId?: string
-	rootOnly?: boolean
-	environment?: string
-	limit?: number
-	offset?: number
+	service?: string | undefined
+	spanName?: string | undefined
+	hasError?: boolean | undefined
+	minDurationMs?: number | undefined
+	maxDurationMs?: number | undefined
+	httpMethod?: string | undefined
+	traceId?: string | undefined
+	rootOnly?: boolean | undefined
+	environment?: string | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }) =>
 	Effect.gen(function* () {
 		// Span-level search has no environment filter in either mode.
@@ -264,17 +267,17 @@ export const searchTraces = (p: {
 		return yield* dispatch(
 			obsSearchTraces({
 				timeRange: p.range,
-				service: p.service,
-				spanName: p.spanName,
-				spanNameMatchMode: p.spanName ? "contains" : undefined,
-				hasError: p.hasError,
-				minDurationMs: p.minDurationMs,
-				maxDurationMs: p.maxDurationMs,
-				httpMethod: p.httpMethod,
-				traceId: p.traceId,
-				rootOnly: p.rootOnly,
-				limit: p.limit,
-				offset: p.offset,
+				...(p.service === undefined ? undefined : { service: p.service }),
+				...(p.spanName === undefined ? undefined : { spanName: p.spanName }),
+				...(p.spanName ? { spanNameMatchMode: "contains" as const } : undefined),
+				...(p.hasError === undefined ? undefined : { hasError: p.hasError }),
+				...(p.minDurationMs === undefined ? undefined : { minDurationMs: p.minDurationMs }),
+				...(p.maxDurationMs === undefined ? undefined : { maxDurationMs: p.maxDurationMs }),
+				...(p.httpMethod === undefined ? undefined : { httpMethod: p.httpMethod }),
+				...(p.traceId === undefined ? undefined : { traceId: p.traceId }),
+				...(p.rootOnly === undefined ? undefined : { rootOnly: p.rootOnly }),
+				...(p.limit === undefined ? undefined : { limit: p.limit }),
+				...(p.offset === undefined ? undefined : { offset: p.offset }),
 			}).pipe(withEnvironment(p.environment)),
 			// `/v2/traces/search` matches root spans on an exact name and pages by
 			// cursor. The MCP tool searches spans by substring and takes a numeric
@@ -294,7 +297,7 @@ export const searchTraces = (p: {
  */
 export const TRACE_LOOKBACK_DAYS = MAX_RETENTION_DAYS
 
-export const inspectTrace = (p: { traceId: string; range?: Range }) =>
+export const inspectTrace = (p: { traceId: string; range?: Range | undefined }) =>
 	dispatch(
 		obsInspectTrace(p.traceId, {
 			includeAttributes: true,
@@ -311,13 +314,18 @@ export const inspectTrace = (p: { traceId: string; range?: Range }) =>
  * fingerprints with the same label and message in different services read as
  * duplicates. One fingerprint-keyed lookup names a service for each row.
  */
-const localFindErrors = (p: { range: Range; service?: string; environment?: string; limit?: number }) =>
+const localFindErrors = (p: {
+	range: Range
+	service?: string | undefined
+	environment?: string | undefined
+	limit?: number | undefined
+}) =>
 	Effect.gen(function* () {
 		const rows = yield* obsFindErrors({
 			timeRange: p.range,
-			service: p.service,
-			environment: p.environment,
-			limit: p.limit,
+			...(p.service === undefined ? undefined : { service: p.service }),
+			...(p.environment === undefined ? undefined : { environment: p.environment }),
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
 		})
 		const serviceOf = new Map<string, string>()
 		if (rows.length > 0) {
@@ -339,50 +347,63 @@ const localFindErrors = (p: { range: Range; service?: string; environment?: stri
 		return Arr.map(rows, (r): ErrorRow => ({ ...r, serviceName: serviceOf.get(r.fingerprintHash) ?? "" }))
 	})
 
-export const findErrors = (p: { range: Range; service?: string; environment?: string; limit?: number }) =>
-	dispatch(localFindErrors(p), ({ mcp }) => RemoteMcp.findErrors(mcp, p), "errors_by_type")
+export const findErrors = (p: {
+	range: Range
+	service?: string | undefined
+	environment?: string | undefined
+	limit?: number | undefined
+}) => dispatch(localFindErrors(p), ({ mcp }) => RemoteMcp.findErrors(mcp, p), "errors_by_type")
 
-export const errorDetail = (p: { fingerprintHash: string; range: Range; service?: string; limit?: number }) =>
+export const errorDetail = (p: {
+	fingerprintHash: string
+	range: Range
+	service?: string | undefined
+	limit?: number | undefined
+}) =>
 	dispatch(
 		obsErrorDetail({
 			fingerprintHash: p.fingerprintHash,
 			timeRange: p.range,
-			service: p.service,
+			...(p.service === undefined ? undefined : { service: p.service }),
 			includeTimeseries: true,
-			limit: p.limit,
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
 		}),
 		({ mcp }) => RemoteMcp.errorDetail(mcp, p),
 		"error_detail_traces",
 	)
 
-export const diagnoseService = (p: { serviceName: string; range: Range; environment?: string }) =>
+export const diagnoseService = (p: { serviceName: string; range: Range; environment?: string | undefined }) =>
 	dispatch(
-		obsDiagnoseService({ serviceName: p.serviceName, timeRange: p.range, environment: p.environment }),
+		obsDiagnoseService({
+			serviceName: p.serviceName,
+			timeRange: p.range,
+			...(p.environment === undefined ? undefined : { environment: p.environment }),
+		}),
 		({ mcp }) => RemoteMcp.diagnoseService(mcp, p),
 		"diagnose",
 	)
 
 export const searchLogs = (p: {
 	range: Range
-	service?: string
-	severity?: string
-	search?: string
-	traceId?: string
-	environment?: string
-	limit?: number
-	offset?: number
-	includeAttributes?: boolean
+	service?: string | undefined
+	severity?: string | undefined
+	search?: string | undefined
+	traceId?: string | undefined
+	environment?: string | undefined
+	limit?: number | undefined
+	offset?: number | undefined
+	includeAttributes?: boolean | undefined
 }) =>
 	dispatch(
 		obsSearchLogs({
 			timeRange: p.range,
-			service: p.service,
-			severity: p.severity,
-			search: p.search,
-			traceId: p.traceId,
-			limit: p.limit,
-			offset: p.offset,
-			includeAttributes: p.includeAttributes,
+			...(p.service === undefined ? undefined : { service: p.service }),
+			...(p.severity === undefined ? undefined : { severity: p.severity }),
+			...(p.search === undefined ? undefined : { search: p.search }),
+			...(p.traceId === undefined ? undefined : { traceId: p.traceId }),
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...(p.offset === undefined ? undefined : { offset: p.offset }),
+			...(p.includeAttributes === undefined ? undefined : { includeAttributes: p.includeAttributes }),
 		}).pipe(withEnvironment(p.environment)),
 		// A numeric offset needs the MCP tool, which has no environment filter
 		// and no attributes; v2 then explains why --offset is unavailable.
@@ -395,19 +416,19 @@ export const searchLogs = (p: {
 
 export const mineLogPatterns = (p: {
 	range: Range
-	service?: string
-	severity?: string
-	search?: string
-	environment?: string
-	limit?: number
+	service?: string | undefined
+	severity?: string | undefined
+	search?: string | undefined
+	environment?: string | undefined
+	limit?: number | undefined
 }) =>
 	dispatch(
 		obsMineLogPatterns({
 			timeRange: p.range,
-			service: p.service,
-			severity: p.severity,
-			search: p.search,
-			limit: p.limit,
+			...(p.service === undefined ? undefined : { service: p.service }),
+			...(p.severity === undefined ? undefined : { severity: p.severity }),
+			...(p.search === undefined ? undefined : { search: p.search }),
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
 		}).pipe(withEnvironment(p.environment)),
 		// The MCP tool clusters a 10k-log sample server-side, as local mode does;
 		// it has no environment filter, so --env falls back to v2's 100-log page.
@@ -419,39 +440,66 @@ export const mineLogPatterns = (p: {
 export const compareLogPatterns = (p: {
 	before: Range
 	after: Range
-	service?: string
-	severity?: string
-	search?: string
-	environment?: string
-	limit?: number
-}) => dispatch(obsCompareLogPatterns(p), ({ mcp }) => RemoteMcp.compareLogPatterns(mcp, p), "list_logs")
+	service?: string | undefined
+	severity?: string | undefined
+	search?: string | undefined
+	environment?: string | undefined
+	limit?: number | undefined
+}) =>
+	dispatch(
+		obsCompareLogPatterns({
+			before: p.before,
+			after: p.after,
+			...(p.service === undefined ? undefined : { service: p.service }),
+			...(p.severity === undefined ? undefined : { severity: p.severity }),
+			...(p.search === undefined ? undefined : { search: p.search }),
+			...(p.environment === undefined ? undefined : { environment: p.environment }),
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
+		}),
+		({ mcp }) => RemoteMcp.compareLogPatterns(mcp, p),
+		"list_logs",
+	)
 
-export const findSlowTraces = (p: { range: Range; service?: string; environment?: string; limit?: number }) =>
+export const findSlowTraces = (p: {
+	range: Range
+	service?: string | undefined
+	environment?: string | undefined
+	limit?: number | undefined
+}) =>
 	dispatch(
 		obsFindSlowTraces({
 			timeRange: p.range,
-			service: p.service,
-			environment: p.environment,
-			limit: p.limit,
+			...(p.service === undefined ? undefined : { service: p.service }),
+			...(p.environment === undefined ? undefined : { environment: p.environment }),
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
 		}),
 		({ mcp }) => RemoteMcp.findSlowTraces(mcp, p),
 		"slow_traces",
 	)
 
-const localServiceMap = (p: { range: Range; service?: string; environment?: string }) =>
+const localServiceMap = (p: {
+	range: Range
+	service?: string | undefined
+	environment?: string | undefined
+}) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const params = { orgId: LOCAL_ORG_ID, startTime: p.range.startTime, endTime: p.range.endTime }
 		// With -s, filter inside the query: the org-wide one keeps its top 200 edges first.
 		const edges =
 			p.service === undefined
-				? yield* obsServiceMap({ timeRange: p.range, environment: p.environment })
+				? yield* obsServiceMap({
+						timeRange: p.range,
+						...(p.environment === undefined ? undefined : { environment: p.environment }),
+					})
 				: yield* Effect.map(
 						executor.compiledQuery(
 							CH.compile(
 								CH.serviceDependenciesInvolvingServiceQuery({
 									serviceName: p.service,
-									deploymentEnv: p.environment,
+									...(p.environment === undefined
+										? undefined
+										: { deploymentEnv: p.environment }),
 								}),
 								params,
 							),
@@ -469,11 +517,14 @@ const localServiceMap = (p: { range: Range; service?: string; environment?: stri
 					)
 		const databases = yield* executor.compiledQuery(
 			p.service === undefined
-				? CH.serviceDbEdgesSQL({ deploymentEnv: p.environment }, params)
+				? CH.serviceDbEdgesSQL(
+						p.environment === undefined ? {} : { deploymentEnv: p.environment },
+						params,
+					)
 				: CH.compile(
 						CH.serviceDbEdgesForServiceQuery({
 							serviceName: p.service,
-							deploymentEnv: p.environment,
+							...(p.environment === undefined ? undefined : { deploymentEnv: p.environment }),
 						}),
 						params,
 					),
@@ -481,13 +532,23 @@ const localServiceMap = (p: { range: Range; service?: string; environment?: stri
 		)
 		if (p.service === undefined) return { edges, databases } satisfies ServiceMapResult
 		const external = yield* executor.compiledQuery(
-			CH.serviceExternalEdgesSQL({ serviceName: p.service, deploymentEnv: p.environment }, params),
+			CH.serviceExternalEdgesSQL(
+				{
+					serviceName: p.service,
+					...(p.environment === undefined ? undefined : { deploymentEnv: p.environment }),
+				},
+				params,
+			),
 			{ profile: "aggregation", context: "cli.serviceMapExternal" },
 		)
 		return { edges, databases, external } satisfies ServiceMapResult
 	})
 
-export const serviceMap = (p: { range: Range; service?: string; environment?: string }) =>
+export const serviceMap = (p: {
+	range: Range
+	service?: string | undefined
+	environment?: string | undefined
+}) =>
 	dispatch(
 		localServiceMap(p),
 		({ v2 }) => Effect.map(Remote.serviceMap(v2, p), (edges): ServiceMapResult => ({ edges })),
@@ -496,18 +557,18 @@ export const serviceMap = (p: { range: Range; service?: string; environment?: st
 
 export const attributeKeys = (p: {
 	source: AttrSource
-	scope?: AttrScope
-	service?: string
+	scope?: AttrScope | undefined
+	service?: string | undefined
 	range: Range
-	limit?: number
+	limit?: number | undefined
 }) =>
 	dispatch(
 		obsAttributeKeys({
 			source: p.source,
-			scope: p.scope,
-			service: p.service,
+			...(p.scope === undefined ? undefined : { scope: p.scope }),
+			...(p.service === undefined ? undefined : { service: p.service }),
 			timeRange: p.range,
-			limit: p.limit,
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
 		}),
 		({ mcp }) => RemoteMcp.attributeKeys(mcp, p),
 		"attribute_keys",
@@ -516,19 +577,19 @@ export const attributeKeys = (p: {
 export const attributeValues = (p: {
 	key: string
 	source: AttrSource
-	scope?: AttrScope
-	service?: string
+	scope?: AttrScope | undefined
+	service?: string | undefined
 	range: Range
-	limit?: number
+	limit?: number | undefined
 }) =>
 	dispatch(
 		obsAttributeValues({
 			source: p.source,
-			scope: p.scope,
+			...(p.scope === undefined ? undefined : { scope: p.scope }),
 			key: p.key,
-			service: p.service,
+			...(p.service === undefined ? undefined : { service: p.service }),
 			timeRange: p.range,
-			limit: p.limit,
+			...(p.limit === undefined ? undefined : { limit: p.limit }),
 		}),
 		({ mcp }) => RemoteMcp.attributeValues(mcp, p),
 		"attribute_values",
@@ -541,7 +602,7 @@ export const topOperations = (p: {
 	serviceName: string
 	metric: TracesMetric
 	range: Range
-	limit?: number
+	limit?: number | undefined
 }) =>
 	dispatch(
 		Effect.map(
@@ -549,7 +610,7 @@ export const topOperations = (p: {
 				serviceName: p.serviceName,
 				metric: p.metric,
 				timeRange: p.range,
-				limit: p.limit,
+				...(p.limit === undefined ? undefined : { limit: p.limit }),
 			}),
 			(rows) =>
 				Arr.map(rows, (r): TopOperationRow => ({
@@ -572,7 +633,12 @@ export const topOperations = (p: {
 const asBoolean = (value: unknown): boolean =>
 	value === true || value === 1 || value === "1" || value === "true"
 
-export const listMetrics = (p: { range: Range; service?: string; search?: string; limit?: number }) =>
+export const listMetrics = (p: {
+	range: Range
+	service?: string | undefined
+	search?: string | undefined
+	limit?: number | undefined
+}) =>
 	dispatch(
 		Effect.gen(function* () {
 			const executor = yield* WarehouseExecutor
@@ -737,23 +803,23 @@ const groupByParam = (groupBy?: string): Record<string, string> => {
 
 export const tracesTimeseries = (p: {
 	range: Range
-	service?: string
-	spanName?: string
-	groupBy?: string
-	errorsOnly?: boolean
-	environment?: string
-	bucketSeconds?: number
+	service?: string | undefined
+	spanName?: string | undefined
+	groupBy?: string | undefined
+	errorsOnly?: boolean | undefined
+	environment?: string | undefined
+	bucketSeconds?: number | undefined
 }) =>
 	dispatch(localTracesTimeseries(p), ({ v2 }) => Remote.tracesTimeseries(v2, p), "custom_traces_timeseries")
 
 const localTracesTimeseries = (p: {
 	range: Range
-	service?: string
-	spanName?: string
-	groupBy?: string
-	errorsOnly?: boolean
-	environment?: string
-	bucketSeconds?: number
+	service?: string | undefined
+	spanName?: string | undefined
+	groupBy?: string | undefined
+	errorsOnly?: boolean | undefined
+	environment?: string | undefined
+	bucketSeconds?: number | undefined
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
@@ -774,22 +840,22 @@ const localTracesTimeseries = (p: {
 
 export const tracesBreakdown = (p: {
 	range: Range
-	service?: string
-	spanName?: string
-	groupBy?: string
-	limit?: number
-	errorsOnly?: boolean
-	environment?: string
+	service?: string | undefined
+	spanName?: string | undefined
+	groupBy?: string | undefined
+	limit?: number | undefined
+	errorsOnly?: boolean | undefined
+	environment?: string | undefined
 }) => dispatch(localTracesBreakdown(p), ({ v2 }) => Remote.tracesBreakdown(v2, p), "custom_traces_breakdown")
 
 const localTracesBreakdown = (p: {
 	range: Range
-	service?: string
-	spanName?: string
-	groupBy?: string
-	limit?: number
-	errorsOnly?: boolean
-	environment?: string
+	service?: string | undefined
+	spanName?: string | undefined
+	groupBy?: string | undefined
+	limit?: number | undefined
+	errorsOnly?: boolean | undefined
+	environment?: string | undefined
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
@@ -806,14 +872,22 @@ const localTracesBreakdown = (p: {
 		return result.data
 	})
 
-export const compareServiceOverview = (p: { current: Range; previous: Range; environment?: string }) =>
+export const compareServiceOverview = (p: {
+	current: Range
+	previous: Range
+	environment?: string | undefined
+}) =>
 	dispatch(
 		localCompareServiceOverview(p),
 		({ mcp }) => RemoteMcp.compareServiceOverview(mcp, p),
 		"service_overview_compare",
 	)
 
-const localCompareServiceOverview = (p: { current: Range; previous: Range; environment?: string }) =>
+const localCompareServiceOverview = (p: {
+	current: Range
+	previous: Range
+	environment?: string | undefined
+}) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const result = yield* executor.query<CompareRow>("service_overview_compare", {
@@ -879,8 +953,8 @@ export interface MetricSeriesInput {
 	readonly name: string
 	readonly range: Range
 	readonly bucketSeconds: number
-	readonly service?: string
-	readonly environment?: string
+	readonly service?: string | undefined
+	readonly environment?: string | undefined
 }
 
 /** A found metric's series, or the catalog names that matched the search when it was not found. */
@@ -990,7 +1064,7 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 		const list = yield* Remote.listMetrics(client, {
 			range: p.range,
 			search: p.name,
-			service: p.service,
+			...(p.service === undefined ? undefined : { service: p.service }),
 			limit: 100,
 		})
 		const found = Arr.findFirst(list, (m) => m.metricName === p.name)
@@ -1011,7 +1085,7 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 			metricType,
 			aggregation: rate ? "rate" : "avg",
 			bucketSeconds: p.bucketSeconds,
-			service: p.service,
+			...(p.service === undefined ? undefined : { service: p.service }),
 		})
 		return {
 			_tag: "found",
@@ -1034,10 +1108,10 @@ export interface MetricExemplarsInput {
 	readonly name: string
 	readonly range: Range
 	readonly bucketSeconds: number
-	readonly service?: string
-	readonly environment?: string
-	readonly perBucket?: number
-	readonly limit?: number
+	readonly service?: string | undefined
+	readonly environment?: string | undefined
+	readonly perBucket?: number | undefined
+	readonly limit?: number | undefined
 }
 
 /** The traces behind a metric's highest values: its exemplars, a few per time bucket. */
@@ -1057,7 +1131,12 @@ export const metricExemplars = (p: MetricExemplarsInput) =>
 	)
 
 /** A parsed PromQL query over its evaluation grid (see `core/promql.ts`). */
-export const promqlQuery = (p: { query: string; expr: Expr; window: PromqlWindow; step?: string }) =>
+export const promqlQuery = (p: {
+	query: string
+	expr: Expr
+	window: PromqlWindow
+	step?: string | undefined
+}) =>
 	dispatch(
 		Effect.map(runLocalPromql(p.expr, p.window), (result) => toPromqlOutput(p.query, p.window, result)),
 		({ mcp }) =>

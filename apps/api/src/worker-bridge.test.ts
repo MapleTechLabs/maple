@@ -85,14 +85,15 @@ interface RecordedRequest {
 	readonly body: string | null
 }
 
-const stubFetch = (recorded: Array<RecordedRequest>): typeof globalThis.fetch =>
-	(async (input: string | URL | Request, init?: RequestInit) => {
+const stubFetch =
+	(recorded: Array<RecordedRequest>): typeof globalThis.fetch =>
+	async (input: string | URL | Request, init?: RequestInit) => {
 		recorded.push({
 			url: input instanceof Request ? input.url : String(input),
 			body: typeof init?.body === "string" ? init.body : null,
 		})
 		return new Response("{}", { status: 200 })
-	}) as typeof globalThis.fetch
+	}
 
 const exportedSpans = (recorded: ReadonlyArray<RecordedRequest>): Array<ExportedSpan> => {
 	const traceRequests = Arr.filter(recorded, (request) => Str.endsWith("/v1/traces")(request.url))
@@ -295,7 +296,10 @@ const event = (
 			| undefined = Cloudflare.Workers.makeRequestHandler(fetch)({
 			kind: "Cloudflare.Workers.WorkerEvent",
 			type: "fetch",
-			input: new Request(`http://api.maple.test${path}`, { method, headers }),
+			input: new Request(`http://api.maple.test${path}`, {
+				method,
+				...(headers === undefined ? undefined : { headers }),
+			}),
 		})
 		assert.isDefined(fetchEvent)
 		const response: Response = yield* fetchEvent.pipe(Effect.provide(services), Scope.provide(request))

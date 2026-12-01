@@ -23,6 +23,20 @@ export type MultiSegmentedOption<T extends string> = Readonly<{
 	isDisabled?: boolean
 }>
 
+export const MULTI_SELECTED_ITEM =
+	"border-primary-a4 data-pressed:border-primary-a4 data-pressed:bg-primary-a2 data-pressed:text-foreground hover:bg-primary-a2 active:bg-primary-a2 dark:hover:bg-primary-a2 dark:active:bg-primary-a2"
+
+export const MULTI_ICON_SLOT = "flex size-3.5 shrink-0 items-center justify-center"
+
+export const SEGMENT_LABEL =
+	"inline-flex flex-col after:invisible after:h-0 after:overflow-hidden after:font-medium after:content-[attr(data-label)]"
+
+export const SEGMENT_ITEM =
+	"data-pressed:border-transparent data-pressed:bg-transparent data-pressed:shadow-none dark:data-pressed:bg-transparent"
+
+export const SEGMENT_PILL =
+	"-z-10 absolute inset-0 rounded-md border border-border-raised bg-background shadow-raised dark:bg-input"
+
 /** Standalone outline toggles; a pressed one swaps its icon for a check. */
 export const multiSegmentedSelect = <T extends string, M>(
 	h: HtmlBuilder<M>,
@@ -70,10 +84,7 @@ export const multiSegmentedSelect = <T extends string, M>(
 						toggleVariants({
 							size,
 							variant: "outline",
-							className: cn(
-								isSelected &&
-									"border-primary-a4 data-pressed:border-primary-a4 data-pressed:bg-primary-a2 data-pressed:text-foreground hover:bg-primary-a2 active:bg-primary-a2 dark:hover:bg-primary-a2 dark:active:bg-primary-a2",
-							),
+							className: cn(isSelected && MULTI_SELECTED_ITEM),
 						}),
 					),
 					slot: "toggle",
@@ -90,7 +101,7 @@ export const multiSegmentedSelect = <T extends string, M>(
 					...(option.icon !== undefined || isSelected
 						? [
 								h.span(
-									[h.Class("flex size-3.5 shrink-0 items-center justify-center")],
+									[h.Class(MULTI_ICON_SLOT)],
 									[
 										isSelected
 											? icon(h, "CheckIcon", {
@@ -136,19 +147,11 @@ export type SegmentedSelectConfig<T extends string, M> = Readonly<{
 	isDisabled?: boolean
 }>
 
-const XS_ITEM = "text-2xs sm:text-2xs"
+export const XS_ITEM = "text-2xs sm:text-2xs"
 
 /** The label, as wide as its selected (medium) weight, so picking an option never moves the others. */
 const segmentLabel = <M>(h: HtmlBuilder<M>, label: string): Html =>
-	h.span(
-		[
-			h.DataAttribute("label", label),
-			h.Class(
-				"inline-flex flex-col after:invisible after:h-0 after:overflow-hidden after:font-medium after:content-[attr(data-label)]",
-			),
-		],
-		[label],
-	)
+	h.span([h.DataAttribute("label", label), h.Class(SEGMENT_LABEL)], [label])
 
 export const segmentedSelect = <T extends string, M>(
 	h: HtmlBuilder<M>,
@@ -189,7 +192,7 @@ export const segmentedSelect = <T extends string, M>(
 								"relative isolate",
 								segmentItemHeight[size],
 								size === "xs" && XS_ITEM,
-								"data-pressed:border-transparent data-pressed:bg-transparent data-pressed:shadow-none dark:data-pressed:bg-transparent",
+								SEGMENT_ITEM,
 							),
 						}),
 					),
@@ -205,18 +208,7 @@ export const segmentedSelect = <T extends string, M>(
 				},
 				[
 					...(isSelected
-						? [
-								h.span(
-									[
-										h.AriaHidden(true),
-										h.Class(
-											"-z-10 absolute inset-0 rounded-md border border-border-raised bg-background shadow-raised dark:bg-input",
-										),
-										h.Style({ opacity: "1" }),
-									],
-									[],
-								),
-							]
+						? [h.span([h.AriaHidden(true), h.Class(SEGMENT_PILL), h.Style({ opacity: "1" })], [])]
 						: []),
 					...(option.icon === undefined ? [] : [option.icon]),
 					...(option.label === "" ? [] : [segmentLabel(h, option.label)]),

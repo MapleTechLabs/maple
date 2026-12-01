@@ -5,7 +5,8 @@ import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 // `NavRailRow`: a page's own nav rail row (settings, security, alerts), with the app sidebar row's height,
 // type, radius and flush 2px active lane. An `href` renders a router link, an `onClick` a tab button.
 
-const rowClass = (isActive: boolean) =>
+/** The row's classes, active or not. */
+export const navRailRowClass = (isActive: boolean): string =>
 	cn(
 		ROW_LANE,
 		"group flex h-8 items-center gap-2 rounded-lg px-2 text-ui text-left outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
@@ -36,15 +37,15 @@ export const navRailRow = <M>(
 				...(options.isActive
 					? [
 							h.AriaCurrent("page"),
-							h.Class(`${rowClass(true)} active`),
+							h.Class(`${navRailRowClass(true)} active`),
 							h.DataAttribute("status", "active"),
 						]
-					: [h.Class(rowClass(false))]),
+					: [h.Class(navRailRowClass(false))]),
 			],
 			children,
 		)
 	return h.button(
-		[...extra, h.Class(rowClass(options.isActive)), h.Type("button"), h.OnClick(options.onClick)],
+		[...extra, h.Class(navRailRowClass(options.isActive)), h.Type("button"), h.OnClick(options.onClick)],
 		children,
 	)
 }

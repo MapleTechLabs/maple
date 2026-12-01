@@ -1,0 +1,85 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { Array as Arr } from "effect"
+import type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail"
+import { Icon } from "./Icon"
+import { Pressable } from "./Pressable"
+
+// `AnswerTrail` (Effect UI): every step flow's progress line, as `../ui/answer-trail`. A done step
+// shows its answer as a receipt chip, the current step is underlined in primary. The one place a
+// flow marks `aria-current="step"`.
+
+export type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail"
+
+const CHIP =
+	"inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card py-0.5 pr-2 pl-1.5 text-foreground"
+
+const DoneStep = <M>(h: Html.H<M>, step: AnswerTrailStep<M>) => {
+	const answer = step.answer ?? step.label
+	const check = Icon(h, "CheckIcon", { size: 12, className: "shrink-0 text-severity-info" })
+	const text = h.span.class("truncate").children(answer)
+	const onClick = step.onClick ?? null
+	// The check is decorative, so a static chip says its state in words; a button says it in its name.
+	return onClick === null
+		? h.span.class(CHIP).children(check, text, h.span.class("sr-only").children(" (done)"))
+		: Pressable(h, {
+				label: answer === step.label ? `Go to ${step.label}` : `${answer}, go to ${step.label}`,
+				className: cn(CHIP, "hover:bg-surface-sunken active:bg-surface-sunken"),
+			})
+				.on("click", onClick)
+				.children(check, text)
+}
+
+const StepBody = <M>(h: Html.H<M>, entry: AnswerTrailStep<M>) => {
+	switch (entry.state) {
+		case "done":
+			return DoneStep(h, entry)
+		case "blocked":
+			return h.span
+				.class(
+					"inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-severity-warn underline decoration-severity-warn underline-offset-4",
+				)
+				.children(Icon(h, "AlertWarningIcon", { size: 12 }), entry.label)
+		case "current":
+			return h.span
+				.class(
+					"whitespace-nowrap font-medium text-foreground underline decoration-primary underline-offset-4",
+				)
+				.children(entry.label)
+		case "next":
+			return h.span.class("whitespace-nowrap text-muted-foreground").children(entry.label)
+	}
+}
+
+const Step = <M>(h: Html.H<M>, entry: AnswerTrailStep<M>) =>
+	h.li
+		.key(entry.label)
+		.attrs({
+			class: "inline-flex min-w-0 max-w-full items-center",
+			"aria-current": entry.state === "current" || entry.state === "blocked" ? "step" : undefined,
+		})
+		.children(StepBody(h, entry))
+
+export const AnswerTrail = <M>(h: Html.H<M>, options: AnswerTrailOptions<M>) =>
+	h.ol
+		.attrs({
+			"aria-label": options.label ?? "Steps",
+			class: cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 font-sans text-xs", options.className),
+			"data-slot": "answer-trail",
+		})
+		.children(
+			Arr.flatMap(options.steps, (entry, index) =>
+				index === 0
+					? [Step(h, entry)]
+					: [
+							// An arrow, not a slash: the steps are a flow, not a path back up.
+							h.li
+								.key(`${entry.label}-sep`)
+								.attrs({ "aria-hidden": "true", class: "inline-flex text-foreground-subtle" })
+								.children(Icon(h, "ArrowRightIcon", { size: 12 })),
+							Step(h, entry),
+						],
+			),
+		)

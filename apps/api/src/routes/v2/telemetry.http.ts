@@ -359,21 +359,23 @@ const traceFilters = (filters: V2TraceFilters | undefined, groupByAttributeKey?:
 	}
 }
 
-const logFilters = (filters: V2LogFilters | undefined) =>
-	filters
-		? {
-				serviceName: filters.service_name,
-				severity: filters.severity,
-				minSeverity: filters.minimum_severity,
-				traceId: filters.trace_id,
-				spanId: filters.span_id,
-				search: filters.body_search,
-				environments: filters.deployment_environment ? [filters.deployment_environment] : undefined,
-				namespaces: filters.service_namespace ? [filters.service_namespace] : undefined,
-				attributeFilters: attributeFilters(filters.attributes),
-				resourceAttributeFilters: attributeFilters(filters.resource_attributes),
-			}
-		: undefined
+const logFilters = (filters: V2LogFilters | undefined) => {
+	if (!filters) return undefined
+	const attributes = attributeFilters(filters.attributes)
+	const resourceAttributes = attributeFilters(filters.resource_attributes)
+	return {
+		...(filters.service_name === undefined ? undefined : { serviceName: filters.service_name }),
+		...(filters.severity === undefined ? undefined : { severity: filters.severity }),
+		...(filters.minimum_severity === undefined ? undefined : { minSeverity: filters.minimum_severity }),
+		...(filters.trace_id === undefined ? undefined : { traceId: filters.trace_id }),
+		...(filters.span_id === undefined ? undefined : { spanId: filters.span_id }),
+		...(filters.body_search === undefined ? undefined : { search: filters.body_search }),
+		...(filters.deployment_environment ? { environments: [filters.deployment_environment] } : undefined),
+		...(filters.service_namespace ? { namespaces: [filters.service_namespace] } : undefined),
+		...(attributes === undefined ? undefined : { attributeFilters: attributes }),
+		...(resourceAttributes === undefined ? undefined : { resourceAttributeFilters: resourceAttributes }),
+	}
+}
 
 const metricFilters = (
 	filters: V2MetricFilters,
@@ -469,29 +471,56 @@ export const HttpV2TracesLive = HttpApiBuilder.group(MapleApiV2, "traces", (hand
 					const rows = yield* telemetry.searchTraces(
 						tenant,
 						{
-							serviceName: filters?.service_name,
-							spanName: filters?.span_name,
-							statusCode: filters?.status_code,
-							hasError: filters?.has_error,
-							minDurationMs: filters?.min_duration_ms,
-							maxDurationMs: filters?.max_duration_ms,
-							httpMethod: filters?.http_method,
-							httpRoute: filters?.http_route,
-							httpStatusCode: filters?.http_status_code,
-							deploymentEnv: filters?.deployment_environment,
-							namespace: filters?.service_namespace,
-							spanScope: filters?.span_scope,
-							attributeFilters: internalFilters?.attributeFilters,
-							resourceAttributeFilters: internalFilters?.resourceAttributeFilters,
+							...(filters?.service_name === undefined
+								? undefined
+								: { serviceName: filters?.service_name }),
+							...(filters?.span_name === undefined
+								? undefined
+								: { spanName: filters?.span_name }),
+							...(filters?.status_code === undefined
+								? undefined
+								: { statusCode: filters?.status_code }),
+							...(filters?.has_error === undefined
+								? undefined
+								: { hasError: filters?.has_error }),
+							...(filters?.min_duration_ms === undefined
+								? undefined
+								: { minDurationMs: filters?.min_duration_ms }),
+							...(filters?.max_duration_ms === undefined
+								? undefined
+								: { maxDurationMs: filters?.max_duration_ms }),
+							...(filters?.http_method === undefined
+								? undefined
+								: { httpMethod: filters?.http_method }),
+							...(filters?.http_route === undefined
+								? undefined
+								: { httpRoute: filters?.http_route }),
+							...(filters?.http_status_code === undefined
+								? undefined
+								: { httpStatusCode: filters?.http_status_code }),
+							...(filters?.deployment_environment === undefined
+								? undefined
+								: { deploymentEnv: filters?.deployment_environment }),
+							...(filters?.service_namespace === undefined
+								? undefined
+								: { namespace: filters?.service_namespace }),
+							...(filters?.span_scope === undefined
+								? undefined
+								: { spanScope: filters?.span_scope }),
+							...(internalFilters?.attributeFilters === undefined
+								? undefined
+								: { attributeFilters: internalFilters?.attributeFilters }),
+							...(internalFilters?.resourceAttributeFilters === undefined
+								? undefined
+								: { resourceAttributeFilters: internalFilters?.resourceAttributeFilters }),
 							limit: limit + 1,
-							cursor: cursorParts
+							...(cursorParts
 								? Option.getOrUndefined(
 										Option.map(parseUtc(cursorParts[0]), (at) => ({
-											timestamp: at,
-											traceId: cursorParts[1],
+											cursor: { timestamp: at, traceId: cursorParts[1] },
 										})),
 									)
-								: undefined,
+								: undefined),
 						},
 						window,
 					)
@@ -670,15 +699,17 @@ export const HttpV2LogsLive = HttpApiBuilder.group(MapleApiV2, "logs", (handlers
 						{
 							...logFilters(payload.filters),
 							limit: limit + 1,
-							cursorIdentity: cursorParts
+							...(cursorParts
 								? {
-										timestamp: cursorParts[0],
-										serviceName: cursorParts[1],
-										traceId: cursorParts[2],
-										spanId: cursorParts[3],
-										recordIdentity: cursorParts[4],
+										cursorIdentity: {
+											timestamp: cursorParts[0],
+											serviceName: cursorParts[1],
+											traceId: cursorParts[2],
+											spanId: cursorParts[3],
+											recordIdentity: cursorParts[4],
+										},
 									}
-								: undefined,
+								: undefined),
 						},
 						window,
 					)
@@ -823,9 +854,13 @@ export const HttpV2MetricsLive = HttpApiBuilder.group(MapleApiV2, "metrics", (ha
 							.listMetrics(
 								tenant,
 								{
-									serviceName: query.service_name,
-									metricType: query.metric_type,
-									search: query.search,
+									...(query.service_name === undefined
+										? undefined
+										: { serviceName: query.service_name }),
+									...(query.metric_type === undefined
+										? undefined
+										: { metricType: query.metric_type }),
+									...(query.search === undefined ? undefined : { search: query.search }),
 									limit,
 									offset,
 								},
@@ -1089,14 +1124,22 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 							tenant,
 							parseWarehouseDateTime(query.start_time),
 							{
-								deploymentEnvironment: query.deployment_environment,
-								serviceNamespace: query.service_namespace,
+								...(query.deployment_environment === undefined
+									? undefined
+									: { deploymentEnvironment: query.deployment_environment }),
+								...(query.service_namespace === undefined
+									? undefined
+									: { serviceNamespace: query.service_namespace }),
 							},
 						)
 						const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 							execute(tenant, window, baselines, {
-								deploymentEnvironment: query.deployment_environment,
-								serviceNamespace: query.service_namespace,
+								...(query.deployment_environment === undefined
+									? undefined
+									: { deploymentEnvironment: query.deployment_environment }),
+								...(query.service_namespace === undefined
+									? undefined
+									: { serviceNamespace: query.service_namespace }),
 								limit,
 								offset,
 							}),
@@ -1181,7 +1224,9 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 						// The baseline the dashboard judges latency by: trailing 7 days before the window.
 						const baselines = telemetry
 							.serviceBaselineRows(tenant, parseWarehouseDateTime(window.startTime), {
-								deploymentEnvironment: payload.deployment_environment,
+								...(payload.deployment_environment === undefined
+									? undefined
+									: { deploymentEnvironment: payload.deployment_environment }),
 							})
 							.pipe(Effect.map(baselineByServiceEnvironment))
 
@@ -1476,7 +1521,14 @@ export const HttpV2ServiceMapLive = HttpApiBuilder.group(MapleApiV2, "serviceMap
 				})
 				const rows = yield* telemetry.serviceMap(
 					tenant,
-					{ serviceName: query.service_name, deploymentEnv: query.deployment_environment },
+					{
+						...(query.service_name === undefined
+							? undefined
+							: { serviceName: query.service_name }),
+						...(query.deployment_environment === undefined
+							? undefined
+							: { deploymentEnv: query.deployment_environment }),
+					},
 					window,
 				)
 
