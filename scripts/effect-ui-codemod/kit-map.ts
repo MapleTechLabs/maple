@@ -507,6 +507,15 @@ export const KIT = {
 	"charts/linked-cursor": {
 		linkedCursorOverlay: entry("LinkedCursorOverlay", `${VIEWS}charts/LinkedCursor`, "same"),
 	},
+	"charts/fixed-metric-legend": {
+		fixedMetricLegend: entry("FixedMetricLegend", `${VIEWS}charts/FixedMetricLegend`, "same"),
+	},
+	"charts/exemplar-overlay": {
+		exemplarOverlay: entry("ExemplarOverlay", `${VIEWS}charts/ExemplarOverlay`, "same"),
+	},
+	"charts/paths-tooltip": {
+		pathsTooltip: entry("PathsTooltip", `${VIEWS}charts/PathsTooltip`, "same"),
+	},
 	// Trace views and profiles: `@maple/views/traces/<file>` and `@maple/views/profiles/<file>`.
 	"traces/depth-controls": {
 		depthControls: entry("DepthControls", `${VIEWS}traces/DepthControls`, "same"),
@@ -700,6 +709,18 @@ export const COMPONENT_PORTS = {
 		"PlotBoxChart.view is `PlotBoxChart(h, { model, onMessage, chartId, spec, ariaLabel, height })` from @maple/views/kit/charts/PlotBoxChart: the page keeps the chart `Model`",
 	"charts/sparkline.view":
 		"Sparkline.view is `Sparkline(h, { ...inputs, onMessage })` from @maple/views/kit/charts/Sparkline: the hover reaches the page's chart `Model` through `onMessage`",
+	"charts/area-chart.view":
+		"AreaChart.view is `AreaChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/AreaChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/bar-chart.view":
+		"BarChart.view is `BarChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/BarChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/fixed-metric-chart.view":
+		"FixedMetricChart.view is `FixedMetricChart(h, { model, onMessage, chartId, ariaLabel, spec, legend?, overlay?, ... })` from @maple/views/kit/charts/FixedMetricChart: the page keeps the chart `Model`; `legend` and `overlay` are Effect UI content",
+	"charts/funnel-chart.view":
+		"FunnelChart.view is `FunnelChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/FunnelChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/funnel-dropoff-chart.view":
+		"FunnelDropoffChart.view is `FunnelDropoffChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/FunnelDropoffChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
+	"charts/paths-chart.view":
+		"PathsChart.view is `PathsChart(h, { model, onMessage, ...inputs })` from @maple/views/kit/charts/PathsChart: the page keeps the chart `Model` and folds its `Message`s with `update`",
 	// Trace views and profiles
 	"traces/waterfall.view":
 		"the Waterfall tab is the `Waterfall` component now: `Waterfall(h, { props: { rootSpans, totalDurationMs, traceStartTime, selectedSpanId }, onEmit: { SelectedSpan } })` from @maple/views/kit/traces/Waterfall; `setSelectedSpanId` is the `selectedSpanId` prop",

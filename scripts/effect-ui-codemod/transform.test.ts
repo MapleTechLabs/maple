@@ -19,7 +19,7 @@ const RULE_TODOS = new Map<string, number>([
 	["events", 4],
 	["imports", 0],
 	["kit", 2],
-	["kit-charts", 3],
+	["kit-charts", 4],
 	["kit-families", 2],
 	["kit-lists", 2],
 	["kit-overlays", 3],

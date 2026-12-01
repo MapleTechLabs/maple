@@ -9,7 +9,7 @@ import { bucketTooltipBody } from "./bucket-tooltip"
 import { plotFrame } from "./plot-frame"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
-import { hiddenChartKeys, timeseriesLegend } from "./timeseries-legend"
+import { hiddenChartKeys, type TimeseriesLegendInputs, timeseriesLegend } from "./timeseries-legend"
 
 // The query-builder area chart with a hidden, bottom or right legend.
 // TODO(legend): the hoisted header legend is not ported.
@@ -75,7 +75,8 @@ const areaSpec = specCache(
 		ChartSpec.QueryBuilderArea({ data, ...rest }),
 )
 
-export const view = Submodel.defineView<Model, Message, AreaChartInputs>((model, inputs, h) => {
+/** The series, legend inputs and spec the inputs draw; shared with the Effect UI port. */
+export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 	const { definitions } = seriesDefinitionsOf(inputs.data)
 	const tokens = seriesColorTokens(definitions)
 	const colors = Rec.fromEntries(
@@ -93,7 +94,7 @@ export const view = Submodel.defineView<Model, Message, AreaChartInputs>((model,
 		label: definition.rawKey,
 		color: colors[definition.chartKey] ?? SERIES_FALLBACK_COLOR,
 	}))
-	const legend = timeseriesLegend(h, model, {
+	const legend: TimeseriesLegendInputs = {
 		series,
 		data: inputs.data,
 		definitions,
@@ -102,7 +103,35 @@ export const view = Submodel.defineView<Model, Message, AreaChartInputs>((model,
 		nowMs: inputs.nowMs,
 		legend: inputs.legend,
 		seriesStats: inputs.seriesStats === true,
+	}
+	const spec = areaSpec(inputs.data, {
+		colors,
+		hidden: hiddenChartKeys(model.hiddenKeys, definitions),
+		fallbackColor: SERIES_FALLBACK_COLOR,
+		chrome: {
+			border: resolveColor(inputs.theme, "--border"),
+			background: resolveColor(inputs.theme, "--background"),
+		},
+		unit: inputs.unit ?? null,
+		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
+		timeZone: inputs.timeZone ?? null,
+		nowMs: inputs.nowMs,
+		containerWidth: model.containerWidth,
+		gradientPrefix: `qbArea-${inputs.chartId}`,
+		showTooltip: inputs.showTooltip ?? true,
+		...(inputs.mark === undefined ? undefined : { mark: inputs.mark }),
+		...(inputs.stacked === undefined ? undefined : { stacked: inputs.stacked }),
+		...(inputs.curveType === undefined ? undefined : { curve: inputs.curveType }),
+		...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
+		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
+		...(inputs.seriesLabels === undefined ? undefined : { seriesLabels: inputs.seriesLabels }),
 	})
+	return { legend, spec }
+}
+
+export const view = Submodel.defineView<Model, Message, AreaChartInputs>((model, inputs, h) => {
+	const parts = areaChartParts(model, inputs)
+	const legend = timeseriesLegend(h, model, parts.legend)
 	return h.div(
 		[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
 		[
@@ -110,30 +139,7 @@ export const view = Submodel.defineView<Model, Message, AreaChartInputs>((model,
 				chartId: inputs.chartId,
 				className: "h-full w-full",
 				ariaLabel: "Time series",
-				spec: areaSpec(inputs.data, {
-					colors,
-					hidden: hiddenChartKeys(model.hiddenKeys, definitions),
-					fallbackColor: SERIES_FALLBACK_COLOR,
-					chrome: {
-						border: resolveColor(inputs.theme, "--border"),
-						background: resolveColor(inputs.theme, "--background"),
-					},
-					unit: inputs.unit ?? null,
-					...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
-					timeZone: inputs.timeZone ?? null,
-					nowMs: inputs.nowMs,
-					containerWidth: model.containerWidth,
-					gradientPrefix: `qbArea-${inputs.chartId}`,
-					showTooltip: inputs.showTooltip ?? true,
-					...(inputs.mark === undefined ? undefined : { mark: inputs.mark }),
-					...(inputs.stacked === undefined ? undefined : { stacked: inputs.stacked }),
-					...(inputs.curveType === undefined ? undefined : { curve: inputs.curveType }),
-					...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
-					...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
-					...(inputs.seriesLabels === undefined
-						? undefined
-						: { seriesLabels: inputs.seriesLabels }),
-				}),
+				spec: parts.spec,
 				reportPlot: inputs.reportPlot,
 				// A hoisted legend renders nothing here, but the plot frame still gets an element.
 				legend,
