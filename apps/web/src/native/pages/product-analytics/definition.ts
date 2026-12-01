@@ -16,14 +16,14 @@ import {
 	type ProductEventsPathsWidgetParams,
 } from "@maple/query-model"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { compileFunnelStep } from "../dashboards/widget/funnel-filters"
+import { compileFunnelStep } from "../../../page/dashboards/widget/funnel-filters"
 import {
 	completedSteps,
 	DEFAULT_FUNNEL_KEY_BY,
 	DEFAULT_FUNNEL_WINDOW_SECONDS,
-} from "../dashboards/kit/funnel-definition"
-import type { StepDraft } from "../kit/funnel-steps"
-import type { ProductAnalyticsSearch } from "../../route/search"
+} from "../../../page/dashboards/kit/funnel-definition"
+import type { StepDraft } from "../../../page/kit/funnel-steps"
+import type { ProductAnalyticsSearch } from "../../../route/search"
 
 // What the URL says: the tab, the population filters, and the funnel and paths definitions.
 
