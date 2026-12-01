@@ -47,7 +47,6 @@ import {
 	Clock,
 	Config,
 	Effect,
-	Exit,
 	Option,
 	Predicate,
 	Redacted,
@@ -229,22 +228,11 @@ const execClickHouse = (
 		return text
 	}).pipe(Effect.catchTag("HttpClientError", (error) => Effect.fail(toClickHouseExecError(error))))
 
-/** `expandMigrationToSteps` takes a Promise `exec`, so each call runs back through `execClickHouse`. */
 const planMigrationSteps = (
 	cfg: ChConfig,
 	migration: (typeof clickHouseMigrations)[number],
 ): Effect.Effect<ReadonlyArray<ApplyStep>, ClickHouseExecError, HttpClient.HttpClient> =>
-	Effect.gen(function* () {
-		const context = yield* Effect.context<HttpClient.HttpClient>()
-		const run = Effect.runPromiseWith(context)
-		return yield* Effect.tryPromise({
-			try: (signal) =>
-				expandMigrationToSteps(migration, cfg.database, (sql) =>
-					run(execClickHouse(cfg, sql), { signal }),
-				),
-			catch: toClickHouseExecError,
-		})
-	})
+	expandMigrationToSteps(migration, cfg.database, (sql) => execClickHouse(cfg, sql))
 
 /**
  * The queries are ours and ask for JSONEachRow, so a line that does not decode
@@ -481,30 +469,11 @@ const fencedExec = (fence: RunFence, cfg: ChConfig, patch: RunPatch, sql: string
 export const execPlannedStep = <E, R>(
 	step: Pick<ApplyStep, "sql" | "repair">,
 	exec: (sql: string) => Effect.Effect<string, E, R>,
-): Effect.Effect<string, E | ClickHouseExecError, R> => {
+): Effect.Effect<string, E, R> => {
 	const repair = step.repair
 	if (repair === undefined) return exec(step.sql)
-	return Effect.gen(function* () {
-		const context = yield* Effect.context<R>()
-		const runExit = Effect.runPromiseExitWith(context)
-		// A statement's own failure (a superseded run included) is what the step fails with.
-		let failed: Cause.Cause<E> | undefined
-		const exit = yield* Effect.exit(
-			Effect.tryPromise({
-				try: (signal) =>
-					runZeroKeyRepair(repair, (sql) =>
-						runExit(exec(sql), { signal }).then((result) => {
-							if (Exit.isSuccess(result)) return result.value
-							failed = result.cause
-							return Promise.reject(Cause.squash(result.cause))
-						}),
-					),
-				catch: toClickHouseExecError,
-			}),
-		)
-		if (Exit.isSuccess(exit)) return ""
-		return yield* failed === undefined ? Effect.failCause(exit.cause) : Effect.failCause(failed)
-	})
+	// A statement's own failure (a superseded run included) is what the step fails with.
+	return runZeroKeyRepair(repair, exec).pipe(Effect.as(""))
 }
 
 const parseDesiredTables = (): ReadonlyArray<DesiredTable> => {

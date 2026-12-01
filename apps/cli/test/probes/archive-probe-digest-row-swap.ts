@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // RED-BASELINE probe (round 5): cross-row value reassociation must be detected.
 // Move one row's map value to another row (and vice versa), preserving the row
 // count and the time extrema exactly. A row-commutative digest (sum of per-row
@@ -26,12 +27,14 @@ mkdirSync(h.outDir, { recursive: true })
 const exportOnce = (db: ReturnType<typeof h.openDb>, suffix: string): string => {
 	const dir = join(h.outDir, `shards-${suffix}`)
 	mkdirSync(dir, { recursive: true })
-	const written = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", dir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", dir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
 	rmSync(dir, { recursive: true, force: true })
 	if (written.length !== 1) h.fail(`expected 1 shard for ${suffix}, got ${written.length}`)
 	return Arr.getUnsafe(written, 0).complexDigest

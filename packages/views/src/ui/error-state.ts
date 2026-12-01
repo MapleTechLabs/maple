@@ -39,21 +39,21 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 export type ErrorStateOptions<M> = Readonly<{
 	failure: LoadFailure
-	title?: string
-	onRetry?: M
+	title?: string | undefined
+	onRetry?: M | undefined
 	/** Keep the auto-retry but draw no button: a page-level strip already offers Try again. */
-	hidesRetryButton?: boolean
+	hidesRetryButton?: boolean | undefined
 	/** Replaces the failure's own message, when it names another subject than this one. */
-	message?: string
+	message?: string | undefined
 	/** `quiet`: one muted line (the title) under a page-level error that already explains it. */
-	variant?: "panel" | "row" | "inline" | "quiet"
+	variant?: "panel" | "row" | "inline" | "quiet" | undefined
 	/** Overrides the glyph `failureKind` derives from the failure. */
-	kind?: FailureKind
+	kind?: FailureKind | undefined
 	/** A sentence after the message, e.g. what the failure leaves untouched. */
-	note?: string
+	note?: string | undefined
 	/** A way forward that does not need the load, drawn beside Try again. */
-	secondaryAction?: Readonly<{ label: string; onClick: M }>
-	className?: string
+	secondaryAction?: Readonly<{ label: string; onClick: M }> | undefined
+	className?: string | undefined
 }>
 
 /** What the reader can do about it: wait (`outage`), change the request (`fixable`), or get access. */

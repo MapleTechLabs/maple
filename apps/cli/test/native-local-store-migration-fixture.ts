@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // Build a stopped native source store from the historical raw-table DDL.
 //
 // This intentionally does not use the current Maple server bootstrap path:
@@ -243,7 +244,7 @@ const insertStatements = [
 	"INSERT INTO metrics_exponential_histogram (OrgId, ServiceName, MetricName, StartTimeUnix, TimeUnix, Count, Sum, Scale, ZeroCount, PositiveOffset, PositiveBucketCounts, NegativeOffset, NegativeBucketCounts, AggregationTemporality) SELECT 'native-migration', 'native-migration', 'exp-native', now64(9), now64(9), 1, 1, 0, 0, 0, [1], 0, [], 2",
 ]
 
-await markStoreOpenDurable(dataDir)
+await Effect.runPromise(markStoreOpenDurable(dataDir))
 let db: Chdb | undefined
 let closed = false
 try {
@@ -254,5 +255,5 @@ try {
 	closed = true
 } finally {
 	if (db !== undefined) db.close()
-	if (closed) await markStoreClosedDurable(dataDir)
+	if (closed) await Effect.runPromise(markStoreClosedDurable(dataDir))
 }

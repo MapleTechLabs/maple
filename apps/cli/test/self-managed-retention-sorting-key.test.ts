@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Option, Predicate, Schema, String as Str, pipe } from "effect"
+import { Array as Arr, Effect, Option, Predicate, Schema, String as Str, pipe } from "effect"
 import {
 	expandMigrationToSteps,
 	isDropUnkeyedColumn,
@@ -74,26 +74,35 @@ const keyedColumn = (db: Chdb, table: string) =>
 		),
 	)[0]
 
+/** One statement against chDB, its throw kept as the failure's text. */
+const query = (db: Chdb, sql: string): Effect.Effect<string, string> =>
+	Effect.try({ try: () => db.query(sql), catch: (cause) => String(cause) })
+
 /** Plans and runs the key part as the CLI does, every statement through `exec`. */
-const applyKeyPart = async (db: Chdb, exec: ExecFn = async (sql) => db.query(sql)) => {
-	const steps = await expandMigrationToSteps(sortingKeyPart, "default", async (sql) => db.query(sql))
-	await Arr.reduce(steps, Promise.resolve(), (previous, step) =>
-		previous.then(async () => {
-			await (step.repair === undefined ? exec(step.sql) : runZeroKeyRepair(step.repair, exec))
+const applyKeyPart = (db: Chdb, exec: ExecFn<string> = (sql) => query(db, sql)) =>
+	Effect.runPromise(
+		Effect.gen(function* () {
+			const steps = yield* expandMigrationToSteps(sortingKeyPart, "default", (sql) => query(db, sql))
+			yield* Effect.forEach(
+				steps,
+				(step) => (step.repair === undefined ? exec(step.sql) : runZeroKeyRepair(step.repair, exec)),
+				{ discard: true },
+			)
+			return steps
 		}),
 	)
-	return steps
-}
 
 /** Runs each statement, and fails the apply right after the first one `crashedAfter` matches. */
-const crashingAfter = (db: Chdb, crashedAfter: (sql: string) => boolean): ExecFn => {
+const crashingAfter = (db: Chdb, crashedAfter: (sql: string) => boolean): ExecFn<string> => {
 	let crashed = false
-	return async (sql) => {
-		const out = db.query(sql)
-		if (crashed || !crashedAfter(sql)) return out
-		crashed = true
-		return Promise.reject(new Error(`crashed after ${sql}`))
-	}
+	return (sql) =>
+		query(db, sql).pipe(
+			Effect.flatMap((out) => {
+				if (crashed || !crashedAfter(sql)) return Effect.succeed(out)
+				crashed = true
+				return Effect.fail(`crashed after ${sql}`)
+			}),
+		)
 }
 
 /** What an apply that must fail failed with. */
@@ -231,9 +240,7 @@ describeWithChdb("a self-managed v76 store applies 0077's sorting-key change", (
 		const db = await open("partial-copy", v76Table)
 		failBeforeDefault(db, keyAlter)
 		const partial = crashingAfter(db, isCopy)
-		expect(await failureOf(applyKeyPart(db, async (sql) => partial(shortCopy(sql))))).toContain(
-			"crashed after",
-		)
+		expect(await failureOf(applyKeyPart(db, (sql) => partial(shortCopy(sql))))).toContain("crashed after")
 		await applyKeyPart(db)
 		expectKeyed(db, "2")
 		expectNoStaging(db)
@@ -243,7 +250,7 @@ describeWithChdb("a self-managed v76 store applies 0077's sorting-key change", (
 	test("a short copy fails its check before any 0 row is deleted", async () => {
 		const db = await open("short-copy", v76Table)
 		failBeforeDefault(db, keyAlter)
-		expect(await failureOf(applyKeyPart(db, async (sql) => db.query(shortCopy(sql))))).toContain(
+		expect(await failureOf(applyKeyPart(db, (sql) => query(db, shortCopy(sql))))).toContain(
 			"trace_index_retention_repair does not hold every 0 row of trace_index",
 		)
 		expect(keyedColumn(db, "trace_index")?.days).toBe("[0]")
@@ -257,8 +264,15 @@ describeWithChdb("a self-managed v76 store applies 0077's sorting-key change", (
 	test("0s a merge writes during the run itself are repaired before it ends", async () => {
 		const db = await open("zeros-mid-run", v76Table)
 		// A server restart between the stop and the DEFAULT: merges run, and a row lands as 0.
-		await applyKeyPart(db, async (sql) => {
-			const out = db.query(sql)
+		await applyKeyPart(db, (sql) =>
+			query(db, sql).pipe(Effect.tap(() => Effect.sync(() => restartMergesMidRun(sql)))),
+		)
+		expectKeyed(db, "2")
+		expectNoStaging(db)
+		db.close()
+
+		/** After a column is added, merges run and a row lands as 0 before they stop again. */
+		function restartMergesMidRun(sql: string) {
 			const table = Arr.findFirst(TABLES, (name) =>
 				Str.startsWith(`ALTER TABLE ${name} ADD COLUMN`)(sql),
 			)
@@ -273,11 +287,7 @@ describeWithChdb("a self-managed v76 store applies 0077's sorting-key change", (
 				expect(keyedColumn(db, table.value)?.days, table.value).toBe("[0]")
 				db.exec(`SYSTEM STOP MERGES ${table.value}`)
 			}
-			return out
-		})
-		expectKeyed(db, "2")
-		expectNoStaging(db)
-		db.close()
+		}
 	}, 60_000)
 
 	const localOperations = () => {

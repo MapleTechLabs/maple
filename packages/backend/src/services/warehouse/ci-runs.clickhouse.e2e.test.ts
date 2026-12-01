@@ -12,10 +12,11 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_ci_runs_e2e")
-const ORG_ID = "org_ci_runs_e2e"
-const READS_ORG_ID = "org_ci_reads_e2e"
+const ORG_ID = OrgId.make("org_ci_runs_e2e")
+const READS_ORG_ID = OrgId.make("org_ci_reads_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const BASE_MS = Date.now() - 2 * 3_600_000
@@ -195,8 +196,8 @@ const readWindow = {
 	startTime: chDateTime(BASE_MS - 60_000),
 	endTime: chDateTime(BASE_MS + 60_000),
 }
-const read = (query: Parameters<typeof CH.compileUnsafe>[0], params: Record<string, unknown> = readWindow) =>
-	runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(CH.compileUnsafe(query, params).sql))
+const read = (compiled: { readonly sql: string }) =>
+	runJson(Str.replace(/\s*FORMAT JSON\s*$/, "")(compiled.sql))
 const traceIds = (rows: ReadonlyArray<Record<string, unknown>>) => Arr.map(rows, (row) => row.traceId)
 
 const ciMigration = Arr.filter(migrations, (migration) => migration.version === 47)
@@ -316,9 +317,11 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 	})
 
 	it("counts runs that ran, failures apart from cancellations", async () => {
-		const [totals] = await read(CH.ciRunTotalsQuery({}))
+		const [totals] = await read(CH.compileUnsafe(CH.ciRunTotalsQuery({}), readWindow))
 		assert.deepInclude(totals, { runs: 4, succeeded: 2, failed: 2, cancelled: 0 })
-		const series = await read(CH.ciRunSeriesQuery({}), { ...readWindow, bucketSeconds: 86_400 })
+		const series = await read(
+			CH.compileUnsafe(CH.ciRunSeriesQuery({}), { ...readWindow, bucketSeconds: 86_400 }),
+		)
 		assert.strictEqual(
 			Arr.reduce(series, 0, (sum, row) => sum + Number(row.runs)),
 			4,
@@ -326,7 +329,7 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 	})
 
 	it("keeps each workflow's run counts and latest result", async () => {
-		const rows = await read(CH.ciPipelineStatsQuery({}))
+		const rows = await read(CH.compileUnsafe(CH.ciPipelineStatsQuery({}), readWindow))
 		assert.deepStrictEqual(
 			Arr.map(rows, ({ pipeline, runs, failed, lastResult }) => ({
 				pipeline,
@@ -340,33 +343,41 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 			],
 		)
 		const [ci] = await read(
-			CH.ciPipelineStatsQuery({ owner: "acme", repository: "api", pipeline: "Deploy" }),
+			CH.compileUnsafe(
+				CH.ciPipelineStatsQuery({ owner: "acme", repository: "api", pipeline: "Deploy" }),
+				readWindow,
+			),
 		)
 		assert.strictEqual(ci?.pipeline, "Deploy")
 	})
 
 	it("counts jobs that ran, with reruns and queue time", async () => {
-		const [build, ...others] = await read(CH.ciJobStatsQuery({}))
+		const [build, ...others] = await read(CH.compileUnsafe(CH.ciJobStatsQuery({}), readWindow))
 		assert.deepInclude(build, { job: "build", runs: 3, failed: 2, retried: 1, p50QueueMs: 2000 })
 		assert.deepStrictEqual(others, [])
-		const [queue] = await read(CH.ciQueueTotalsQuery({}))
+		const [queue] = await read(CH.compileUnsafe(CH.ciQueueTotalsQuery({}), readWindow))
 		assert.deepInclude(queue, { jobs: 3, p50QueueMs: 2000 })
 	})
 
 	it("lists runs newest first, pages after a cursor, and filters by pull request", async () => {
-		const all = await read(CH.ciRunsQuery({}))
+		const all = await read(CH.compileUnsafe(CH.ciRunsQuery({}), readWindow))
 		assert.deepStrictEqual(traceIds(all), ["r5", "r4", "r3", "r2", "r1"])
 		assert.deepInclude(all[0], { attempt: 2, pullRequest: 6, durationMs: 120_000 })
 		assert.strictEqual(all[2]?.pullRequest, 0)
 
 		const startedAt = DateTime.makeUnsafe(`${Str.replace(" ", "T")(String(all[1]?.startedAt))}Z`)
-		const after = await read(CH.ciRunsQuery({ before: { startedAt, traceId: "r4" } }), {
-			...readWindow,
-			beforeStartedAt: startedAt,
-			beforeTraceId: "r4",
-		})
+		const after = await read(
+			CH.compileUnsafe(CH.ciRunsQuery({ before: { startedAt, traceId: "r4" } }), {
+				...readWindow,
+				beforeStartedAt: startedAt,
+				beforeTraceId: "r4",
+			}),
+		)
 		assert.deepStrictEqual(traceIds(after), ["r3", "r2", "r1"])
-		assert.deepStrictEqual(traceIds(await read(CH.ciRunsQuery({ pullRequest: 5 }))), ["r2", "r1"])
+		assert.deepStrictEqual(
+			traceIds(await read(CH.compileUnsafe(CH.ciRunsQuery({ pullRequest: 5 }), readWindow))),
+			["r2", "r1"],
+		)
 	})
 
 	it("counts actors against an org with hundreds of repositories", async () => {
@@ -376,7 +387,7 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 			repository: `repo-${i}`,
 			branch: "main",
 		}))
-		const rows = await read(CH.ciActorStatsQuery({ defaultBranches }))
+		const rows = await read(CH.compileUnsafe(CH.ciActorStatsQuery({ defaultBranches }), readWindow))
 		assert.deepStrictEqual(
 			Arr.map(rows, ({ actor, runs, defaultBranchRuns }) => ({ actor, runs, defaultBranchRuns })),
 			[{ actor: "octocat", runs: 3, defaultBranchRuns: 0 }],
@@ -384,7 +395,9 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 	})
 
 	it("finds a workflow's red streak and the failed jobs of its runs", async () => {
-		const ran = await read(CH.ciRunsQuery({ pipeline: "CI", ranOnly: true }))
+		const ran = await read(
+			CH.compileUnsafe(CH.ciRunsQuery({ pipeline: "CI", ranOnly: true }), readWindow),
+		)
 		assert.deepStrictEqual(traceIds(ran), ["r5", "r2", "r1"])
 		const streak = CH.ciRedStreak(
 			Arr.map(ran, (row) => ({ result: String(row.result), revision: String(row.revision) })),
@@ -397,7 +410,9 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 			},
 			{ failedRuns: 2, first: "b", green: "a" },
 		)
-		const failed = await read(CH.ciFailedJobsQuery({ traceIds: ["r2", "r5"] }))
+		const failed = await read(
+			CH.compileUnsafe(CH.ciFailedJobsQuery({ traceIds: ["r2", "r5"] }), readWindow),
+		)
 		assert.deepStrictEqual(
 			Arr.map(failed, ({ traceId, job, reason }) => ({ traceId, job, reason })),
 			[

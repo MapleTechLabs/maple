@@ -53,19 +53,19 @@ export interface SessionTranscriptOutput {
 
 export interface SessionTranscriptOpts {
 	/** Restrict to these event types (navigation/click/input/console/network/error). */
-	types?: readonly string[]
+	types?: readonly string[] | undefined
 	/** Only events that occurred under this trace id. */
-	traceId?: string
+	traceId?: string | undefined
 	/** Only "things that went wrong": error events, console errors, and failed (>=400) requests. */
-	errorsOnly?: boolean
+	errorsOnly?: boolean | undefined
 	/** Optional session time window — prunes daily partitions. Omit to scan all. */
 	startTime?: DateTime.Utc
 	endTime?: DateTime.Utc
 	/** Page from the session's end instead of its start: rows come newest first, for the caller to reverse. */
 	newestFirst?: boolean
 	/** Page size. Transcripts are unbounded otherwise — always cap for agents. */
-	limit?: number
-	offset?: number
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export function sessionTranscriptQuery(opts: SessionTranscriptOpts = {}) {
@@ -120,15 +120,15 @@ export function sessionTranscriptQuery(opts: SessionTranscriptOpts = {}) {
 // together. No limit/offset/format — those belong to the outer list query.
 
 export interface SessionEventMatchOpts {
-	type?: string
-	level?: string
+	type?: string | undefined
+	level?: string | undefined
 	/** Network status >= this (e.g. 500 for server errors). */
-	minStatus?: number
+	minStatus?: number | undefined
 	/** Substring match on the event URL (page or request). */
-	urlSearch?: string
+	urlSearch?: string | undefined
 	/** Substring match on console/error message text. */
-	messageSearch?: string
-	traceId?: string
+	messageSearch?: string | undefined
+	traceId?: string | undefined
 }
 
 export function sessionEventMatchQuery(opts: SessionEventMatchOpts) {

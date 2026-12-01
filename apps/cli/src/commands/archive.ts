@@ -160,15 +160,10 @@ export const archiveCreate = Command.make("create", {
 					)}`,
 				})
 			}
-			const rangeDate = yield* Effect.try({
-				try: () => validateRangeDate(a.rangeDate),
-				catch: (error) =>
-					new ArchiveError({
-						message: error instanceof Error ? error.message : String(error),
-					}),
-			})
+			const rangeDate = yield* validateRangeDate(a.rangeDate)
 			const { dataDir, archiveDir, scratchRoot } = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
-			if (Arr.some(readRetiredDayLedger(dataDir).retiredDays, (day) => day.rangeDate === rangeDate)) {
+			const ledger = yield* readRetiredDayLedger(dataDir)
+			if (Arr.some(ledger.retiredDays, (day) => day.rangeDate === rangeDate)) {
 				return yield* new ArchiveError({
 					message: `refusing archive create: UTC day ${rangeDate} is permanently retired`,
 				})
@@ -181,13 +176,7 @@ export const archiveCreate = Command.make("create", {
 					debugLog(`archive create: ignoring --config ${ignoredConfig}; archive tuning is fixed`),
 				)
 			}
-			const tuning = yield* Effect.try({
-				try: () => resolveArchiveTuning({ archiveDir, scratchRoot }),
-				catch: (error) =>
-					new ArchiveError({
-						message: error instanceof Error ? error.message : String(error),
-					}),
-			})
+			const tuning = yield* resolveArchiveTuning({ archiveDir, scratchRoot })
 			yield* Effect.sync(() =>
 				process.stderr.write(
 					`${amber("⟳")} archiving ${bold(a.signal)} for ${bold(rangeDate)} ` +
@@ -273,15 +262,16 @@ export const archiveList = Command.make("list", {
 						)}`,
 					})
 				}
-				const paths = yield* Effect.try({
-					try: () => activeParquetPaths(archiveDir, signalOpt),
-					catch: (error) =>
-						new ArchiveError({
-							operation: "list paths",
-							message: error instanceof Error ? error.message : String(error),
-							cause: error instanceof Error ? error.stack : undefined,
-						}),
-				})
+				const paths = yield* activeParquetPaths(archiveDir, signalOpt).pipe(
+					Effect.mapError(
+						(error) =>
+							new ArchiveError({
+								operation: "list paths",
+								message: error.message,
+								cause: error.stack,
+							}),
+					),
+				)
 				yield* Effect.sync(() =>
 					process.stdout.write(
 						`${Arr.join(
@@ -292,15 +282,12 @@ export const archiveList = Command.make("list", {
 				)
 				return
 			}
-			const listing = yield* Effect.try({
-				try: () => listActiveGenerations(archiveDir),
-				catch: (error) =>
-					new ArchiveError({
-						operation: "list",
-						message: error instanceof Error ? error.message : String(error),
-						cause: error instanceof Error ? error.stack : undefined,
-					}),
-			})
+			const listing = yield* listActiveGenerations(archiveDir).pipe(
+				Effect.mapError(
+					(error) =>
+						new ArchiveError({ operation: "list", message: error.message, cause: error.stack }),
+				),
+			)
 			if (json) return yield* writeJson(listing)
 			if (listing.errors.length > 0) {
 				const detail = Arr.join(
@@ -355,11 +342,7 @@ export const archiveVerify = Command.make("verify", {
 					)}`,
 				})
 			}
-			const result = yield* Effect.tryPromise({
-				try: () => verifyActiveGenerations(archiveDir, signalOpt),
-				catch: (error) =>
-					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
-			})
+			const result = yield* verifyActiveGenerations(archiveDir, signalOpt)
 			if (jsonFormatRequested()) return yield* writeJson(result)
 			yield* Effect.sync(() =>
 				process.stdout.write(
@@ -390,9 +373,13 @@ export const archiveRebuild = Command.make("rebuild", {
 			const dataDir = resolve(Option.getOrUndefined(a.dataDir) ?? defaultDataDir())
 			const archiveDir = resolve(Option.getOrUndefined(a.archiveDir) ?? defaultArchiveDir())
 			const signalName: ArchiveSignalName = a.signal
+			const context = yield* Effect.context()
 			const entries = yield* maintenanceOperation({
 				operation: "archive.rebuild_catalog",
-				try: () => rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, signalName, randomUUID()),
+				try: () =>
+					Effect.runPromiseWith(context)(
+						rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, signalName, randomUUID()),
+					),
 				catch: (error) =>
 					new ArchiveError({
 						operation: "rebuild catalog",
@@ -487,9 +474,13 @@ export const archiveGc = Command.make("gc", {
 			// Deleting published generations is destructive, so like expire and
 			// retire-live it happens only with --apply; --dry-run always wins.
 			const dryRun = a.dryRun || !a.apply
+			const gcContext = yield* Effect.context()
 			const result = yield* maintenanceOperation({
 				operation: "archive.gc",
-				try: () => runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: a.keep, dryRun }),
+				try: () =>
+					Effect.runPromiseWith(gcContext)(
+						runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: a.keep, dryRun }),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})
@@ -545,15 +536,18 @@ export const archiveExpire = Command.make("expire", {
 			if (!a.apply)
 				return yield* new ArchiveError({ message: "refusing archive expiration without --apply" })
 			const roots = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
+			const context = yield* Effect.context()
 			yield* maintenanceOperation({
 				operation: "archive.expire_day",
 				try: () =>
-					expireArchiveDay({
-						dataDir: roots.dataDir,
-						archiveDir: roots.archiveDir,
-						scratchRoot: roots.scratchRoot,
-						rangeDate: a.rangeDate,
-					}),
+					Effect.runPromiseWith(context)(
+						expireArchiveDay({
+							dataDir: roots.dataDir,
+							archiveDir: roots.archiveDir,
+							scratchRoot: roots.scratchRoot,
+							rangeDate: a.rangeDate,
+						}),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})
@@ -580,17 +574,20 @@ export const archiveRetireLive = Command.make("retire-live", {
 			if (!a.apply)
 				return yield* new ArchiveError({ message: "refusing live retirement without --apply" })
 			const roots = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
+			const context = yield* Effect.context()
 			yield* maintenanceOperation({
 				operation: "archive.retire_day",
 				try: () =>
-					retireLiveDay({
-						dataDir: roots.dataDir,
-						archiveDir: roots.archiveDir,
-						scratchRoot: roots.scratchRoot,
-						rangeDate: a.rangeDate,
-						port: a.port,
-						sealingLagHours: a.sealingLagHours,
-					}),
+					Effect.runPromiseWith(context)(
+						retireLiveDay({
+							dataDir: roots.dataDir,
+							archiveDir: roots.archiveDir,
+							scratchRoot: roots.scratchRoot,
+							rangeDate: a.rangeDate,
+							port: a.port,
+							sealingLagHours: a.sealingLagHours,
+						}),
+					),
 				catch: (error) =>
 					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
 			})

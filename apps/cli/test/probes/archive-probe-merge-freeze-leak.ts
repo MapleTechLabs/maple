@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { ArchiveProbe } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -38,12 +38,14 @@ try {
 
 	let threw = false
 	try {
-		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
-			writerThreads: 1,
-			rowGroupRows: 10_000,
-			maxShardRows: 2,
-			maxShardBytes: 256 * 1024 * 1024,
-		})
+		Effect.runSync(
+			exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
+				writerThreads: 1,
+				rowGroupRows: 10_000,
+				maxShardRows: 2,
+				maxShardBytes: 256 * 1024 * 1024,
+			}),
+		)
 	} catch {
 		threw = true
 	}

@@ -24,8 +24,8 @@ export type ErrorSectionInput = Readonly<{
 	message: string
 	prompt: Readonly<{ serviceName: string; operation: string; attributes: Readonly<Record<string, string>> }>
 	/** A short tag beside the title (the agent popover's `error.type`). */
-	badge?: string
-	className?: string
+	badge?: string | undefined
+	className?: string | undefined
 }>
 
 const BODY_ID = "error-body"

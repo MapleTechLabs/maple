@@ -2,7 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { Array as Arr, Result, Schema, Stream } from "effect"
 import { absurd } from "effect/Function"
-import { Command, Submodel, Subscription } from "foldkit"
+import { Command, Submodel, Subscription, Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import type { Resources } from "../../platform/resources"
 import {
@@ -70,11 +70,13 @@ const update = (model: Model, message: Message, _context: PageContext): Return =
 		},
 		GotMcpMessage: ({ message: inner }) => {
 			const step = Mcp.update(model.mcp, inner)
-			return {
-				model: { ...model, mcp: step.model },
-				commands: Command.mapMessages(step.commands ?? [], toMcp),
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, mcp: step.model },
+					commands: Command.mapMessages(step.commands ?? [], toMcp),
+				},
+				step.outMessage,
+			)
 		},
 	})
 

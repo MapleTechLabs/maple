@@ -155,6 +155,7 @@ const journalChainViolation = (journal: MigrationJournal): string | undefined =>
 		Arr.some(chain, (step) => step.status !== "completed")
 	)
 		return "failed migration journal cannot end before all steps are completed"
+	return undefined
 }
 
 const journalViolation = (journal: MigrationJournal): string | undefined => {

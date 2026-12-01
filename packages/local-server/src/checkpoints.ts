@@ -29,12 +29,12 @@ import { ttlDaysFromDefinition } from "./schema-manifest"
 import { sha256File } from "./checkpoint-digest"
 import {
 	type DurabilityFaults,
-	durableJson,
-	durableRemove,
-	durableRename,
-	ensurePrivateDirectory,
-	syncDirectory,
-	syncTree,
+	durableJsonPromise as durableJson,
+	durableRemovePromise as durableRemove,
+	durableRenamePromise as durableRename,
+	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
+	syncDirectoryPromise as syncDirectory,
+	syncTreePromise as syncTree,
 } from "./durable-files"
 import {
 	eventingControlSnapshotPath,
@@ -47,10 +47,10 @@ import { CURRENT_LOCAL_SCHEMA, SCHEMA_FINGERPRINT } from "./schema-identity"
 import schemaSql from "./schema/local-schema.sql" with { type: "text" }
 import {
 	dataDirSidecarPath,
-	markStoreClosedDurable,
+	markStoreClosedDurablePromise as markStoreClosedDurable,
 	storeMarkerPath,
 	storeOpenMarkerPath,
-	writeStoreMarkerDurable,
+	writeStoreMarkerDurablePromise as writeStoreMarkerDurable,
 } from "./store-version"
 import { decodeJsonEffect, decodeJsonSync, encodeJson } from "./json"
 

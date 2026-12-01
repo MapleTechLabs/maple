@@ -21,9 +21,9 @@ const VARIANT = {
 export type HeadingOptions<M> = Readonly<{
 	level: 1 | 2 | 3 | 4
 	variant: HeadingVariant
-	id?: string
-	className?: string
-	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
+	id?: string | undefined
+	className?: string | undefined
+	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute> | undefined
 }>
 
 export const heading = <M>(

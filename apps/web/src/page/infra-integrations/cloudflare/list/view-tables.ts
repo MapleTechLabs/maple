@@ -56,7 +56,12 @@ const zoneHead = (
 	h: H,
 	label: string,
 	width: string,
-	options: Readonly<{ key?: ZoneSortKey; sort?: Sort<ZoneSortKey>; align?: "right"; hidden?: string }>,
+	options: Readonly<{
+		key?: ZoneSortKey | undefined
+		sort?: Sort<ZoneSortKey> | undefined
+		align?: "right" | undefined
+		hidden?: string | undefined
+	}>,
 ): Html =>
 	columnHead(h, {
 		label,

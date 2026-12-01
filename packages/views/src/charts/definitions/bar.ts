@@ -183,13 +183,13 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 				cell.partial === partialLane ? floored(cell.base + liftBar(cell.value)) : null,
 			z: (cell: BarCell) => cell.key,
 			fill: (cell: BarCell) => cell.color,
-			fillOpacity: partialLane ? PARTIAL_FILL_OPACITY : undefined,
+			...(partialLane ? { fillOpacity: PARTIAL_FILL_OPACITY } : undefined),
 			maxThickness: MAX_BAR_THICKNESS,
 			// Only the column's top is rounded: a bar stands on the baseline, a segment on the one under it.
 			radius: spec.stacked
 				? (cell: BarCell) => (cell.top ? STACK_TOP_RADIUS : 0)
 				: { end: BAR_RADIUS, stack: "each" },
-			layout: spec.stacked ? undefined : group(),
+			...(spec.stacked ? undefined : { layout: group() }),
 			states: [
 				{
 					when: (context: { matches: (match: "x") => boolean }) => !context.matches("x"),

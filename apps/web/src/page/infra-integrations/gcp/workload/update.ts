@@ -4,7 +4,7 @@ import { GCP_INFRA_SERVICE_IDS, type GcpInfraServiceId } from "@maple/domain/gcp
 import { GCP_CLOUD_SQL_INVENTORY_QUERY, gcpResourceQuery } from "../inventory"
 import { gcpMatchStatements, gcpStatements } from "../cloud-sql-signals"
 import { gcpWorkloadKeys } from "../tabs"
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
@@ -369,11 +369,13 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(picker) => Message.GotTimePickerMessage({ message: picker }),
 				(preset) => hrefOfSearch(model, withPreset(model.search, preset)),
 			)
-			return {
-				model: { ...model, timePicker: step.timePicker },
-				commands: step.commands,
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, timePicker: step.timePicker },
+					commands: step.commands,
+				},
+				step.outMessage,
+			)
 		},
 		GotChartMessage: ({ chartId, message: inner }) => {
 			const next = Chart.update(model.charts[chartId] ?? Chart.init(), inner)

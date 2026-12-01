@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { ArchiveProbe, readRows } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { Array as Arr } from "effect"
+import { Effect, Array as Arr } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -44,20 +44,22 @@ try {
 
 	let blocked = 0
 	let leaked = 0
-	const written = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 2,
-		maxShardBytes: 256 * 1024 * 1024,
-		afterShardValidated: (d, signal) => {
-			try {
-				d.exec(`OPTIMIZE TABLE ${signal.name} FINAL`)
-				leaked++
-			} catch {
-				blocked++
-			}
-		},
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 2,
+			maxShardBytes: 256 * 1024 * 1024,
+			afterShardValidated: (d, signal) => {
+				try {
+					d.exec(`OPTIMIZE TABLE ${signal.name} FINAL`)
+					leaked++
+				} catch {
+					blocked++
+				}
+			},
+		}),
+	)
 	if (leaked > 0) h.fail(`OPTIMIZE was NOT blocked ${leaked} time(s)`)
 	const archived: string[] = []
 	for (const s of written) {

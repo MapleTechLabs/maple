@@ -7,7 +7,7 @@ import { dirname, join } from "node:path"
 import { checkpointQuarantineRoot, restoreTransactionPath } from "@maple/local-server/checkpoints"
 import { migrationJournalPath, migrationRootPath } from "@maple/local-server/local-store-migration-journal"
 import { listRetainedLeftovers, pruneRetainedLeftovers } from "@maple/local-server/retained-leftovers"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const withParent = async (run: (dataDir: string) => Promise<void>): Promise<void> => {
 	const parent = mkdtempSync(join(tmpdir(), "maple-retained-"))
@@ -70,7 +70,7 @@ describe("retained leftovers", () => {
 				join(parent, "other"),
 			)
 
-			const inventory = await listRetainedLeftovers(dataDir)
+			const inventory = await Effect.runPromise(listRetainedLeftovers(dataDir))
 
 			deepStrictEqual(Arr.map(inventory.leftovers, (item) => item.kind).sort(), [
 				"checkpoint-quarantine",
@@ -94,7 +94,7 @@ describe("retained leftovers", () => {
 			)
 			strictEqual(inventory.blocker, null)
 
-			const removed = await pruneRetainedLeftovers(dataDir, randomUUID())
+			const removed = await Effect.runPromise(pruneRetainedLeftovers(dataDir, randomUUID()))
 
 			strictEqual(removed.length, 8)
 			for (const path of [...Rec.values(expected), record, abandonedJournal])
@@ -109,9 +109,9 @@ describe("retained leftovers", () => {
 			const replaced = dir(`${dataDir}.quarantine-${randomUUID()}-${randomUUID()}`)
 			writeFileSync(restoreTransactionPath(dataDir), "{}")
 
-			const inventory = await listRetainedLeftovers(dataDir)
+			const inventory = await Effect.runPromise(listRetainedLeftovers(dataDir))
 			ok(inventory.blocker !== null)
-			await rejects(pruneRetainedLeftovers(dataDir, randomUUID()), /unfinished/)
+			await rejects(Effect.runPromise(pruneRetainedLeftovers(dataDir, randomUUID())), /unfinished/)
 			ok(existsSync(replaced))
 		})
 	})

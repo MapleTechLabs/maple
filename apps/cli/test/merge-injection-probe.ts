@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { Chdb } from "@maple/local-server/chdb"
 import { exportSignalShards } from "@maple/local-server/archives/export"
 import { archiveSignal } from "@maple/local-server/archives/signals"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -71,23 +71,25 @@ const shardsDir = join(OUT, "shards")
 mkdirSync(shardsDir, { recursive: true })
 
 try {
-	const written = exportSignalShards(db2, archiveSignal("traces"), "2026-06-29", shardsDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-		afterShardValidated: (d, signal) => {
-			// Inject an OPTIMIZE TABLE FINAL between shards.
-			optimizeFired = true
-			try {
-				d.exec(`OPTIMIZE TABLE ${signal.name} FINAL`)
-				console.log("  OPTIMIZE fired (not blocked by STOP MERGES)")
-			} catch (e) {
-				optimizeError = e instanceof Error ? e.message : String(e)
-				console.log("  OPTIMIZE blocked by STOP MERGES:", Str.slice(0, 80)(optimizeError))
-			}
-		},
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db2, archiveSignal("traces"), "2026-06-29", shardsDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+			afterShardValidated: (d, signal) => {
+				// Inject an OPTIMIZE TABLE FINAL between shards.
+				optimizeFired = true
+				try {
+					d.exec(`OPTIMIZE TABLE ${signal.name} FINAL`)
+					console.log("  OPTIMIZE fired (not blocked by STOP MERGES)")
+				} catch (e) {
+					optimizeError = e instanceof Error ? e.message : String(e)
+					console.log("  OPTIMIZE blocked by STOP MERGES:", Str.slice(0, 80)(optimizeError))
+				}
+			},
+		}),
+	)
 	console.log("shards written:", written.length)
 	console.log("optimize fired:", optimizeFired, "blocked:", optimizeError !== null)
 

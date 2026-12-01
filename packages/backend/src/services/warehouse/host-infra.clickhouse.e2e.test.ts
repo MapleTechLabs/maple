@@ -9,6 +9,7 @@ import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
+import { defined } from "../../testing/defined"
 import {
 	applyRealMigrations,
 	clickhouseE2eEnabled,
@@ -17,7 +18,7 @@ import {
 } from "../../testing/clickhouse-e2e-support"
 
 const database = uniqueDatabase("maple_host_infra_e2e")
-const ORG = "org_hosts"
+const ORG = OrgId.make("org_hosts")
 
 const MINUTE_MS = 60_000
 const BUCKET_MS = 10 * MINUTE_MS
@@ -56,7 +57,7 @@ const usage = (
 	org?: string,
 ): ReadonlyArray<Point> =>
 	Arr.map(["used", "free", "reserved"] as const, (state) => ({
-		org,
+		...(org === undefined ? undefined : { org }),
 		host,
 		metric: "system.filesystem.usage",
 		ms,
@@ -263,7 +264,7 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 
 	const run = async <R>(compiled: {
 		readonly sql: string
-		readonly rowSchema?: Schema.Codec<R, unknown>
+		readonly rowSchema?: Schema.Codec<R, unknown> | undefined
 	}) => {
 		const body = JSON.parse(
 			await clickhouseExec(normalizeSqlForClickHouseClient(compiled.sql), database, {
@@ -278,22 +279,23 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 	it("reads disk % as used / (used + free) of the fullest real mount's latest scrape", async () => {
 		const rows = await run(compileUnsafe(CH.listHostsQuery(), window))
 		const disk = Rec.fromEntries(Arr.map(rows, (row) => [row.hostName, row.diskPct] as const))
-		assert.closeTo(disk["receiver-host"], 60 / 90, 1e-9)
-		assert.closeTo(disk["semconv-host"], 25 / 95, 1e-9)
-		assert.closeTo(disk["utilization-host"], 0.42, 1e-9)
+		assert.closeTo(defined(disk["receiver-host"]), 60 / 90, 1e-9)
+		assert.closeTo(defined(disk["semconv-host"]), 25 / 95, 1e-9)
+		assert.closeTo(defined(disk["utilization-host"]), 0.42, 1e-9)
 
 		const [detail] = await run(
 			compileUnsafe(CH.hostDetailSummaryQuery({ hostName: "receiver-host" }), window),
 		)
+		assert.isDefined(detail)
 		assert.closeTo(detail.diskPct, 60 / 90, 1e-9)
 	})
 
 	it("reads disk % from each host's current mounts and their newest reading", async () => {
 		const rows = await run(compileUnsafe(CH.listHostsQuery(), window))
 		const disk = Rec.fromEntries(Arr.map(rows, (row) => [row.hostName, row.diskPct] as const))
-		assert.closeTo(disk["remount-host"], 0.2, 1e-9)
-		assert.closeTo(disk["mixed-host"], 0.4, 1e-9)
-		assert.closeTo(disk["mac-host"], 0.3, 1e-9)
+		assert.closeTo(defined(disk["remount-host"]), 0.2, 1e-9)
+		assert.closeTo(defined(disk["mixed-host"]), 0.4, 1e-9)
+		assert.closeTo(defined(disk["mac-host"]), 0.3, 1e-9)
 	})
 
 	it("lists a remounted mountpoint once per device", async () => {
@@ -301,14 +303,16 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 		const usedMax = Rec.fromEntries(
 			Arr.map(rows, (row) => [`${row.mountpoint} ${row.device}`, row.usedMax] as const),
 		)
-		assert.closeTo(usedMax["/data /dev/sdc1"], 0.95, 1e-9)
-		assert.closeTo(usedMax["/data /dev/sdd1"], 0.1, 1e-9)
-		assert.closeTo(usedMax["/ /dev/sda1"], 0.2, 1e-9)
+		assert.closeTo(defined(usedMax["/data /dev/sdc1"]), 0.95, 1e-9)
+		assert.closeTo(defined(usedMax["/data /dev/sdd1"]), 0.1, 1e-9)
+		assert.closeTo(defined(usedMax["/ /dev/sda1"]), 0.2, 1e-9)
 	})
 
 	it("reads disk % for every host on the page and only those", async () => {
 		const [first] = await run(compileUnsafe(CH.listHostsQuery({ limit: 1 }), window))
+		assert.isDefined(first)
 		const [second] = await run(compileUnsafe(CH.listHostsQuery({ limit: 1, offset: 1 }), window))
+		assert.isDefined(second)
 		const all = await run(compileUnsafe(CH.listHostsQuery(), window))
 		const diskOf = Rec.fromEntries(Arr.map(all, (row) => [row.hostName, row.diskPct] as const))
 		assert.strictEqual(first.diskPct, diskOf[first.hostName])
@@ -323,8 +327,10 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 			Arr.map(receiver, (row) => [row.mountpoint, row.device]),
 			[["/", "/dev/sda1"]],
 		)
-		assert.closeTo(receiver[0].usedAvg, (40 / 90 + 60 / 90) / 2, 1e-9)
-		assert.closeTo(receiver[0].usedMax, 60 / 90, 1e-9)
+		const [receiverMount] = receiver
+		assert.isDefined(receiverMount)
+		assert.closeTo(receiverMount.usedAvg, (40 / 90 + 60 / 90) / 2, 1e-9)
+		assert.closeTo(receiverMount.usedMax, 60 / 90, 1e-9)
 
 		const semconv = await run(
 			compileUnsafe(CH.hostFilesystemsQuery({ hostName: "semconv-host" }), window),
@@ -333,7 +339,9 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 			Arr.map(semconv, (row) => [row.mountpoint, row.device]),
 			[["/data", "/dev/sdb1"]],
 		)
-		assert.closeTo(semconv[0].usedMax, 25 / 95, 1e-9)
+		const [semconvMount] = semconv
+		assert.isDefined(semconvMount)
+		assert.closeTo(semconvMount.usedMax, 25 / 95, 1e-9)
 	})
 
 	it("charts each mount's used fraction per bucket", async () => {
@@ -347,8 +355,13 @@ describe.skipIf(!clickhouseE2eEnabled)("host infra queries against ClickHouse", 
 			Arr.map(rows, (row) => row.attributeValue),
 			["/", "/"],
 		)
-		assert.closeTo(rows[0].avgValue, 40 / 90, 1e-9)
-		assert.closeTo(rows[1].avgValue, 60 / 90, 1e-9)
+		const [firstBucket, secondBucket] = rows
+		assert.isDefined(firstBucket)
+		assert.isDefined(secondBucket)
+		assert.isNotNull(firstBucket.avgValue)
+		assert.isNotNull(secondBucket.avgValue)
+		assert.closeTo(firstBucket.avgValue, 40 / 90, 1e-9)
+		assert.closeTo(secondBucket.avgValue, 60 / 90, 1e-9)
 	})
 
 	it("charts network I/O as bytes per second, across a counter reset, without loopback", async () => {

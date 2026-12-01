@@ -37,7 +37,7 @@ const removeOwnedDirectory = (
 	path: string,
 	label: string,
 ): Effect.Effect<boolean, ArchiveError> =>
-	Effect.try({ try: () => classifyArchivePathSync(root, path, label), catch: archiveError }).pipe(
+	classifyArchivePathSync(root, path, label).pipe(
 		Effect.flatMap((topology) =>
 			topology === "real-directory"
 				? Effect.tryPromise({

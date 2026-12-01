@@ -12,9 +12,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_error_fingerprint_custom_e2e")
-const ORG_ID = "org_error_fingerprint_custom"
+const ORG_ID = OrgId.make("org_error_fingerprint_custom")
 const KEY = "checkout-payment-declined"
 
 /** Now-relative: the tables enforce a TTL at insert time. */
@@ -169,7 +170,7 @@ const readRows = async (sql: string): Promise<Map<string, Row>> => {
 	const body = await clickhouseExec(`${sql} FORMAT JSONEachRow`, database)
 	const rows = Arr.map(
 		Arr.filter(Str.split("\n")(body), (line) => Str.trim(line).length > 0),
-		decodeRow,
+		(line) => decodeRow(line),
 	)
 	return new Map(Arr.map(rows, (row) => [row.SpanId, row]))
 }
@@ -177,11 +178,12 @@ const readRows = async (sql: string): Promise<Map<string, Row>> => {
 /** cityHash64 over the TS mirror's inputs, evaluated by ClickHouse itself. */
 const mirroredSql = Arr.join(
 	Arr.map(SEEDS, (row) => {
+		const customFingerprint = resolveCustomFingerprint(row.eventKey, row.spanKey)
 		const inputs = computeFingerprintInputs({
 			exceptionType: row.type,
 			exceptionStacktrace: row.stacktrace,
 			statusMessage: row.message,
-			customFingerprint: resolveCustomFingerprint(row.eventKey, row.spanKey),
+			...(customFingerprint === undefined ? undefined : { customFingerprint }),
 		})
 		return `SELECT ${quote(row.spanId)} AS SpanId, toString(cityHash64(${Arr.join(Arr.map([ORG_ID, row.service, ...inputs.hashInputs], quote), ", ")})) AS Hash, ${quote(inputs.topFrame)} AS TopFrame, ${quote(inputs.label)} AS ErrorLabel`
 	}),

@@ -1,6 +1,6 @@
 import type { RequestMode } from "@maple/views/data/keyed"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import { AsyncData, Update } from "foldkit"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
@@ -183,11 +183,13 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 				(picker) => Message.GotTimePickerMessage({ message: picker }),
 				(preset) => searchHref(withPreset(model.search, preset)),
 			)
-			return {
-				model: { ...model, timePicker: step.timePicker },
-				commands: step.commands,
-				outMessage: step.outMessage,
-			}
+			return Update.withOutMessage(
+				{
+					model: { ...model, timePicker: step.timePicker },
+					commands: step.commands,
+				},
+				step.outMessage,
+			)
 		},
 		ChangedSearch: ({ value }) =>
 			navigate(model, { ...model.search, q: value === "" ? undefined : value }),

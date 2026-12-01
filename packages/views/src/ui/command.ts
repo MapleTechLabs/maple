@@ -64,11 +64,11 @@ export const commandInput = <M>(
 	options: Readonly<{
 		placeholder: string
 		/** The input's accessible name ("Search commands and pages"); the placeholder without it. */
-		ariaLabel?: string
+		ariaLabel?: string | undefined
 		groups: ReadonlyArray<CommandGroup>
-		hasDismissButton?: boolean
+		hasDismissButton?: boolean | undefined
 		/** `filter={null}`: the groups are already what the query matched. */
-		isUnfiltered?: boolean
+		isUnfiltered?: boolean | undefined
 	}>,
 	toMessage: (message: Message) => M,
 ): Html =>

@@ -59,33 +59,33 @@ export type MetricsValueAggregation = Exclude<MetricsMetric, "rate" | "increase"
 interface MetricsQueryOpts {
 	metricType: MetricType
 	/** Candidate spellings matched with `MetricName IN (...)`; supersedes the `metricName` param. */
-	metricNames?: readonly string[]
-	serviceName?: string
+	metricNames?: readonly string[] | undefined
+	serviceName?: string | undefined
 	/** Deployment environments to scope to. Empty/undefined means all. */
-	environments?: readonly string[]
-	groupByAttributeKey?: string
+	environments?: readonly string[] | undefined
+	groupByAttributeKey?: string | undefined
 	/** Group by a ResourceAttributes key instead of a datapoint Attributes key. */
-	groupByResourceAttributeKey?: string
+	groupByResourceAttributeKey?: string | undefined
 	/** Several datapoint keys; supersedes `groupByAttributeKey`. */
-	groupByAttributeKeys?: readonly string[]
+	groupByAttributeKeys?: readonly string[] | undefined
 	/** Several resource keys; supersedes `groupByResourceAttributeKey`. */
-	groupByResourceAttributeKeys?: readonly string[]
+	groupByResourceAttributeKeys?: readonly string[] | undefined
 	/** Predicates on the datapoint Attributes map (metric labels). */
-	attributeFilters?: readonly AttributeFilter[]
-	resourceAttributeFilters?: readonly AttributeFilter[]
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	resourceAttributeFilters?: readonly AttributeFilter[] | undefined
 	groupBy?: readonly string[]
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/** How the series of one group combine. Default: `defaultSpaceAggregation(metric)`. */
-	spaceAggregation?: MetricsSpaceAggregation
+	spaceAggregation?: MetricsSpaceAggregation | undefined
 }
 
 export interface MetricsTimeseriesOpts extends MetricsQueryOpts {
 	/** How each series reduces within a bucket. Default: avg. */
 	metric?: MetricsValueAggregation
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 	/** Histograms only: how far before startTime to read each series' previous sample. Default: bucketSeconds. */
-	lookbackSeconds?: number
+	lookbackSeconds?: number | undefined
 }
 
 /** One group's value in one bucket. `groupName` is "" when the query has no group-by. */
@@ -929,8 +929,8 @@ export function histogramDistributionQuery(
 
 export interface MetricExemplarsOpts extends MetricsFilterOpts {
 	/** Kept per time bucket, highest value first, so one busy minute cannot crowd out the rest. */
-	readonly perBucket?: number
-	readonly limit?: number
+	readonly perBucket?: number | undefined
+	readonly limit?: number | undefined
 	/**
 	 * Every bucket keeps its top exemplar whatever the limit, which then caps only the rest, so a
 	 * chart keeps a dot per bucket. Off, the limit keeps the highest values overall.
@@ -1083,32 +1083,32 @@ export interface MetricsRateTimeseriesOpts {
 	/** Per-second rate or the bucket's increase. Default: rate. */
 	metric?: "rate" | "increase"
 	/** How the series of one group combine. Default: sum. */
-	spaceAggregation?: MetricsSpaceAggregation
+	spaceAggregation?: MetricsSpaceAggregation | undefined
 	metricName?: string
 	// Candidate names matched with `MetricName IN (...)`. When provided (and
 	// non-empty) it replaces the scalar `metricName` equality in the WHERE clause,
 	// so a metric with one of a few known spellings resolves in a single query.
-	metricNames?: ReadonlyArray<string>
+	metricNames?: ReadonlyArray<string> | undefined
 	/** Source table: `gauge` reads metrics_gauge (Prometheus counters often land there). Default `sum`. */
 	metricType?: MetricType
 	bucketSeconds?: number
 	/** How far before startTime to read for each series' previous sample. Default: bucketSeconds. */
-	lookbackSeconds?: number
+	lookbackSeconds?: number | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
-	serviceName?: string
+	wholeRange?: boolean | undefined
+	serviceName?: string | undefined
 	/** Deployment environments to scope to. Empty/undefined means all. */
-	environments?: readonly string[]
-	groupByAttributeKey?: string
+	environments?: readonly string[] | undefined
+	groupByAttributeKey?: string | undefined
 	/** Group by a ResourceAttributes key instead of a datapoint Attributes key. */
-	groupByResourceAttributeKey?: string
-	groupByAttributeKeys?: readonly string[]
-	groupByResourceAttributeKeys?: readonly string[]
+	groupByResourceAttributeKey?: string | undefined
+	groupByAttributeKeys?: readonly string[] | undefined
+	groupByResourceAttributeKeys?: readonly string[] | undefined
 	/** Predicates on the datapoint Attributes map (metric labels). */
-	attributeFilters?: readonly AttributeFilter[]
-	resourceAttributeFilters?: readonly AttributeFilter[]
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	resourceAttributeFilters?: readonly AttributeFilter[] | undefined
 	groupBy?: readonly string[]
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 }
 
 // Must stay in sync with the WHERE clause of `span_metrics_calls_hourly_mv`.
@@ -1308,7 +1308,7 @@ export function metricDeltaExpr(args: {
 	readonly startTime: CH.Expr<DateTime.Utc>
 	readonly previousTime: CH.Expr<DateTime.Utc>
 	readonly time: CH.Expr<DateTime.Utc>
-	readonly isDeltaTemporality?: CH.Condition
+	readonly isDeltaTemporality?: CH.Condition | undefined
 }): CH.Expr<number> {
 	const restarted = args.startTime.gt(args.previousTime).and(args.startTime.lt(args.time))
 	const cases: Array<[CH.Condition, CH.Expr<number>]> = []
@@ -1651,13 +1651,13 @@ export function metricsBreakdownQuery(
 }
 
 export interface ListMetricsOpts {
-	serviceName?: string
-	metricType?: string
-	search?: string
+	serviceName?: string | undefined
+	metricType?: string | undefined
+	search?: string | undefined
 	/** One metric by its exact name, whatever else shares its spelling. */
 	exactName?: string
-	limit?: number
-	offset?: number
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface ListMetricsOutput {
@@ -1710,7 +1710,7 @@ export interface MetricsSummaryOutput {
 }
 
 export interface MetricsSummaryOpts {
-	serviceName?: string
+	serviceName?: string | undefined
 }
 
 export function metricsSummaryQuery(opts?: MetricsSummaryOpts) {

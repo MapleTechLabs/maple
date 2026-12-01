@@ -32,8 +32,10 @@ const outgoingGlyph = <M>(h: HtmlBuilder<M>): Html =>
 export const httpSpanLabel = <M>(h: HtmlBuilder<M>, options: HttpSpanLabelOptions): Html => {
 	const info = getHttpInfo({
 		spanName: options.spanName,
-		spanAttributes: options.spanAttributes === undefined ? undefined : { ...options.spanAttributes },
-		spanKind: options.spanKind,
+		...(options.spanAttributes === undefined
+			? undefined
+			: { spanAttributes: { ...options.spanAttributes } }),
+		...(options.spanKind === undefined ? undefined : { spanKind: options.spanKind }),
 	})
 	if (info === null) {
 		return h.span(

@@ -23,40 +23,40 @@ import {
 // scroll area. Below `lg` the shell lifts both rails out of the body into sheets (`@maple/views/ui/page-rails`).
 
 export type DashboardPageOptions = Readonly<{
-	filters?: Html
-	filtersWidth?: string
+	filters?: Html | undefined
+	filtersWidth?: string | undefined
 	/** What the filter rail holds when it is not filters (a settings nav): names its sheet below `lg`. */
-	filtersLabel?: string
+	filtersLabel?: string | undefined
 	titleContent?: Html | undefined
 	/** A plain page title, drawn as the page `<h1>` when there is no `titleContent`. */
-	title?: string
+	title?: string | undefined
 	/** One line under the `title`, in the header so it sits tight to the `<h1>`. */
-	description?: Html | string
+	description?: Html | string | undefined
 	/** The header's right side: `headerActions` and the time controls, already composed. */
-	actions?: Html
+	actions?: Html | undefined
 	/** Page tabs pinned under the header. */
-	tabs?: Html
-	scrollClassName?: string
+	tabs?: Html | undefined
+	scrollClassName?: string | undefined
 	/**
 	 * The body's column (`page-column`). Defaults to `wide`, a 1536px cap; `full` is for a
 	 * page whose content is the canvas (traces, the service map, a dashboard grid).
 	 */
-	width?: PageWidth
+	width?: PageWidth | undefined
 	/** The gap between the body's top-level blocks. */
-	gap?: PageGap
+	gap?: PageGap | undefined
 	/** Replaces the composed header (a page with its own title block). */
-	header?: Html
+	header?: Html | undefined
 	/** Inline at `lg` and up, a sheet below it (the shell lifts it). */
-	rightPanel?: Html
-	rightPanelWidth?: string
+	rightPanel?: Html | undefined
+	rightPanelWidth?: string | undefined
 	/** Pinned under the header and tabs (a chart, a toolbar, a banner). */
-	sticky?: Html
+	sticky?: Html | undefined
 	/** The body owns its scrolling, with no scroll area. */
-	fill?: boolean
+	fill?: boolean | undefined
 	/** A scroller below has left the top: the sticky area raises its shadow. */
-	isScrolled?: boolean
+	isScrolled?: boolean | undefined
 	/** Below `md` the header and tabs scroll away with the body, for a header too tall to pin on a phone. */
-	unpinHeaderOnMobile?: boolean
+	unpinHeaderOnMobile?: boolean | undefined
 }>
 
 export const pageBody = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html>): Html =>
