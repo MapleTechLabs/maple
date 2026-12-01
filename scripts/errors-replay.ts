@@ -130,8 +130,8 @@ if (hashed.length > 0) {
 }
 
 const groupBy = <K>(items: ReadonlyArray<Keyed>, key: (k: Keyed) => K) => {
-	const map = new Map<K, Array<Keyed>>()
-	for (const item of items) map.set(key(item), [...(map.get(key(item)) ?? []), item])
+	const map = new Map<K, Arr.NonEmptyArray<Keyed>>()
+	for (const item of items) map.set(key(item), Arr.append(map.get(key(item)) ?? [], item))
 	return map
 }
 

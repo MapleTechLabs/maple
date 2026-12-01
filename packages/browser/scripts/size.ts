@@ -153,13 +153,12 @@ const chunks = await measure(result.outputs)
  */
 const eagerChunks = (group: Chunk[]): Chunk[] => {
 	const entryChunk = group.find((chunk) => chunk.name.startsWith("index.")) ?? group[0]
+	if (entryChunk === undefined) return []
 	const names = new Set<string>([entryChunk.name])
 	const queue = [entryChunk]
-	while (queue.length > 0) {
-		const chunk = queue.pop()!
-		for (const match of chunk.text.matchAll(/(?:from|import)\s*"\.\/([^"]+)"/g)) {
-			const name = match[1]
-			if (names.has(name)) continue
+	for (let chunk = queue.pop(); chunk !== undefined; chunk = queue.pop()) {
+		for (const [, name] of chunk.text.matchAll(/(?:from|import)\s*"\.\/([^"]+)"/g)) {
+			if (name === undefined || names.has(name)) continue
 			const next = group.find((candidate) => candidate.name === name)
 			if (!next) continue
 			names.add(name)

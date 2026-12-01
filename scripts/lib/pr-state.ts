@@ -3,6 +3,27 @@
  *
  * Auth: GITHUB_REPOSITORY + GITHUB_TOKEN/GH_TOKEN.
  */
+import { Schema } from "effect"
+
+const decodeWorkflowRuns = Schema.decodeUnknownSync(
+	Schema.Struct({
+		workflow_runs: Schema.optionalKey(
+			Schema.Array(
+				Schema.Struct({
+					pull_requests: Schema.optionalKey(
+						Schema.Array(Schema.Struct({ number: Schema.optionalKey(Schema.Number) })),
+					),
+				}),
+			),
+		),
+	}),
+)
+const decodePull = Schema.decodeUnknownSync(
+	Schema.Struct({
+		state: Schema.optionalKey(Schema.String),
+		labels: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.optionalKey(Schema.String) }))),
+	}),
+)
 
 /** `live`: open with a preview label. `retired`: closed, or open without one. */
 export type PreviewState = "live" | "retired" | "unknown"
@@ -51,9 +72,7 @@ export const hasActivePreviewRun = async (prNumber: string): Promise<boolean | "
 				console.log(`⚠ Could not list ${status} preview runs (HTTP ${response.status})`)
 				return "unknown"
 			}
-			const { workflow_runs: runs = [] } = (await response.json()) as {
-				workflow_runs?: ReadonlyArray<{ pull_requests?: ReadonlyArray<{ number?: number }> }>
-			}
+			const { workflow_runs: runs = [] } = decodeWorkflowRuns(await response.json())
 			if (runs.some((run) => run.pull_requests?.some((pull) => String(pull.number) === prNumber))) {
 				return true
 			}
@@ -87,9 +106,7 @@ export const fetchPreviewState = async (prNumber: string): Promise<PreviewState>
 			console.log(`⚠ Could not look up PR #${prNumber} state (HTTP ${response.status})`)
 			return "unknown"
 		}
-		return previewStateOf(
-			(await response.json()) as { state?: string; labels?: ReadonlyArray<{ name?: string }> },
-		)
+		return previewStateOf(decodePull(await response.json()))
 	} catch (error) {
 		console.log(
 			`⚠ Could not look up PR #${prNumber} state (${error instanceof Error ? error.message : String(error)})`,
