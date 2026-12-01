@@ -14,7 +14,7 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json",
 		"typecheck:test": "tsrs --noEmit -p tsconfig.test.json",
 		"osv:capture-fixtures": "bun scripts/capture-osv-fixtures.ts",
 		"osv:compare": "bun scripts/depscan-vs-osv-scanner.ts"

@@ -92,10 +92,10 @@ const compare = (path: string) =>
 				? []
 				: [
 						`  ${key}: ${mine.length} vs ${other.length}; only osv-scanner ${Arr.join(
-							Arr.map(missing, (g) => [...g][0]),
+							Arr.map(missing, (g) => [...g][0] ?? ""),
 							",",
 						)}; only ours ${Arr.join(
-							Arr.map(extra, (n) => [...n][0]),
+							Arr.map(extra, (n) => [...n][0] ?? ""),
 							",",
 						)}`,
 					]
