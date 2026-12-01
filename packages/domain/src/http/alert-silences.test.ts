@@ -88,8 +88,10 @@ describe("alertSilenceMatches", () => {
 
 describe("alertSilenceMatches with incident labels", () => {
 	// The default anomaly rule: no scope, grouped by the anomaly incident id.
-	const anomaly = (labels: AlertSilenceTarget["labels"]) =>
-		rule({ groupKey: "6f1c2d3e-4b5a-4c6d-8e7f-001122334455", ...(labels === undefined ? {} : { labels }) })
+	const anomaly = (labels: AlertSilenceTarget["labels"]) => {
+		const groupKey = "6f1c2d3e-4b5a-4c6d-8e7f-001122334455"
+		return labels === undefined ? rule({ groupKey }) : rule({ groupKey, labels })
+	}
 	const checkoutProduction = { service: "checkout", environment: "production" }
 
 	it.each([

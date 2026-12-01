@@ -32,13 +32,16 @@ import { ERROR_EVENTS_MV_SQL } from "./materializations"
 import { Array as Arr, Option, String as Str } from "effect"
 
 describe("maple.fingerprint override", () => {
-	const nodeError = (fn: string, message: string, customFingerprint?: string) =>
-		computeFingerprintInputs({
+	const nodeError = (fn: string, message: string, customFingerprint?: string) => {
+		const event = {
 			exceptionType: "PaymentError",
 			exceptionStacktrace: `PaymentError: ${message}\n    at ${fn} (/app/src/pay.ts:4:2)`,
 			statusMessage: message,
-			...(customFingerprint === undefined ? {} : { customFingerprint }),
-		})
+		}
+		return computeFingerprintInputs(
+			customFingerprint === undefined ? event : { ...event, customFingerprint },
+		)
+	}
 
 	it("groups different stacks and messages by the user key alone", () => {
 		const a = nodeError("charge", "card 4242 declined", "checkout-payment-declined")
