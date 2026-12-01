@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../../lib/display-text"
-import type { LogMessage } from "../../ui/logs/log-message"
+import { type LogMessage, TRUNCATION_NOTE_CLASS, truncationNoteText } from "../../ui/logs/log-message"
 import { HighlightedCode } from "./HighlightedCode"
 
 // The log detail hero's message (Effect UI), as `../../ui/logs/log-message` draws it: collapsed it
@@ -14,15 +14,9 @@ export { type LogMessage, logMessageOf } from "../../ui/logs/log-message"
 const JSON_PREVIEW_LINES = 6
 const TEXT_PREVIEW_LINES = 4
 
-const CHARS = new Intl.NumberFormat("en-US")
-
-/** Says how much of a capped value a view left out. */
+/** Says how much of a capped value a view left out, in `truncationNote`'s words and look. */
 export const TruncationNote = <M>(h: Html.H<M>, shown: number, total: number) =>
-	h.p
-		.class("my-2 text-3xs text-muted-foreground")
-		.children(
-			`Showing the first ${CHARS.format(shown)} of ${CHARS.format(total)} characters. Copy it to get all of it.`,
-		)
+	h.p.class(TRUNCATION_NOTE_CLASS).children(truncationNoteText(shown, total))
 
 /** Highlighted JSON in a `pre`, capped with a note leading it; drawn as siblings, so a tuple. */
 export const CappedCode = <M>(h: Html.H<M>, code: string, className: string) => {
