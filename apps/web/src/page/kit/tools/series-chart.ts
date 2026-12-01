@@ -159,8 +159,8 @@ export const seriesChart = <M>(
 	const title = toolChartTitle({
 		metric: inputs.metric,
 		percentile: inputs.percentile,
-		tool: inputs.tool,
-		model: inputs.model,
+		...(inputs.tool === undefined ? undefined : { tool: inputs.tool }),
+		...(inputs.model === undefined ? undefined : { model: inputs.model }),
 	})
 	const bucketMs = axis.stepMs ?? null
 	return h.section(

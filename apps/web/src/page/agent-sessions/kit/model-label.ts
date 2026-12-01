@@ -12,11 +12,11 @@ export const modelLabel = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{
 		detected: DetectedModel
-		moreCount?: number
-		size?: number
+		moreCount?: number | undefined
+		size?: number | undefined
 		/** `null` leaves the title off, for a caller that names the model in a tooltip. */
-		title?: string | null
-		className?: string
+		title?: string | null | undefined
+		className?: string | undefined
 	}>,
 ): Html => {
 	const title = options.title === undefined ? modelTitle(options.detected) : options.title

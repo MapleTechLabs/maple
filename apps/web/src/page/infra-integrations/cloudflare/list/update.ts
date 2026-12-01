@@ -235,7 +235,10 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 			if (out === undefined) return lifted
 			if (out._tag === "SelectedRadio") {
 				const account = out.value === ALL_ACCOUNTS ? undefined : out.value
-				return { ...patch(lifted.model, { account, scope: undefined }), commands: lifted.commands }
+				return {
+					...patch(lifted.model, { account, scope: undefined }),
+					commands: lifted.commands ?? [],
+				}
 			}
 			if (out._tag === "SelectedItem" && out.value === MANAGE_ACCOUNTS) {
 				return {

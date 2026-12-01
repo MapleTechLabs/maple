@@ -82,7 +82,10 @@ export const detailTitle = <M>(h: HtmlBuilder<M>, options: DetailTitleOptions<M>
 			renamable: options.renamable,
 			attributes: options.titleAttributes,
 			// Phones have no hover for the tooltip, so the title wraps there instead.
-			className: cn("min-w-0 max-sm:whitespace-normal", adornments.length > 0 && "flex items-center gap-2.5"),
+			className: cn(
+				"min-w-0 max-sm:whitespace-normal",
+				adornments.length > 0 && "flex items-center gap-2.5",
+			),
 		},
 		// Badges stay inside the heading so its accessible name carries the state.
 		adornments.length === 0

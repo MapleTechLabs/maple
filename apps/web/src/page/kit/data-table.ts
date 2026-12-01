@@ -35,7 +35,7 @@ export type ColumnHeadOptions<M> = Readonly<{
 	label: string
 	width: string
 	/** Present on sortable heads: the head is a button (inert in a skeleton, `onSort` absent). */
-	sort?: Readonly<{ isActive: boolean; dir: SortDir; onSort?: M }> | undefined
+	sort?: Readonly<{ isActive: boolean; dir: SortDir; onSort?: M | undefined }> | undefined
 	align?: "left" | "right" | undefined
 	hidden?: string | undefined
 	/** What the column means: a question mark beside the label that explains it on hover (`infoHint`). */
@@ -148,7 +148,11 @@ export const dataTable = <M>(
 export const dataTableEmpty = <M>(
 	h: HtmlBuilder<M>,
 	children: ReadonlyArray<Html | string>,
-	options: Readonly<{ description?: string; onClear?: M; clearLabel?: string }> = {},
+	options: Readonly<{
+		description?: string | undefined
+		onClear?: M | undefined
+		clearLabel?: string | undefined
+	}> = {},
 ): Html =>
 	options.onClear === undefined && options.description === undefined
 		? emptyMessage(h, { className: "py-12" }, children)

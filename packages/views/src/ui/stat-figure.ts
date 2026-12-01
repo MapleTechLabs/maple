@@ -54,7 +54,9 @@ const figure = <M>(h: HtmlBuilder<M>, options: StatFigureOptions, className?: st
 					h.Class(
 						cn(
 							statFigureValueStyles,
-							(options.mono ?? false) ? statFigureValueMonoStyles : statFigureValueDisplayStyles,
+							(options.mono ?? false)
+								? statFigureValueMonoStyles
+								: statFigureValueDisplayStyles,
 							statFigureValueSizeStyles[size],
 							options.valueClassName,
 						),

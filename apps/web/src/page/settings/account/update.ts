@@ -141,7 +141,9 @@ const withoutCancelledToast = (step: Return): Return =>
 	step.outMessage !== undefined &&
 	step.outMessage._tag === "RequestedToast" &&
 	step.outMessage.title === REVERIFICATION_CANCELLED
-		? { ...step, outMessage: undefined }
+		? step.commands === undefined
+			? { model: step.model }
+			: { model: step.model, commands: step.commands }
 		: step
 
 export const update = (model: Model, message: Message, _context: PageContext): Return =>

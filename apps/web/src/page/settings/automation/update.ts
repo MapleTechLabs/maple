@@ -242,7 +242,7 @@ export const update = (model: Model, message: Message): Return =>
 							...draft,
 							[severity]: { ...draft[severity], minConfidence },
 						}))
-						return { ...edited, commands: lifted.commands }
+						return { ...edited, commands: lifted.commands ?? [] }
 					},
 				},
 			)

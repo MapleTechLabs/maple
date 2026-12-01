@@ -130,23 +130,25 @@ export function getActiveInfraCorrelations(
 		Arr.findFirst(CONTAINER_RUNTIME_KEYS, (key) => Option.fromUndefinedOr(attr(resourceAttributes, key))),
 	)
 	if (containerName && !podName && (containerRuntime === undefined || containerRuntime === "docker")) {
+		const hostName = attr(resourceAttributes, HOST_NAME_KEY)
 		out.push({
 			kind: "container",
 			title: "Container",
 			detectAttribute: CONTAINER_NAME_KEY,
 			identifier: containerName,
-			hostName: attr(resourceAttributes, HOST_NAME_KEY),
+			...(hostName === undefined ? undefined : { hostName }),
 			charts: CONTAINER_CHARTS,
 		})
 	}
 
 	if (podName) {
+		const namespace = attr(resourceAttributes, POD_NAMESPACE_KEY)
 		out.push({
 			kind: "pod",
 			title: "Pod",
 			detectAttribute: POD_NAME_KEY,
 			identifier: podName,
-			namespace: attr(resourceAttributes, POD_NAMESPACE_KEY),
+			...(namespace === undefined ? undefined : { namespace }),
 			charts: POD_CHARTS,
 		})
 	}

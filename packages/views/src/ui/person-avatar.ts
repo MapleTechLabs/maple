@@ -35,7 +35,12 @@ export const personAvatar = <M>(
 /** Avatar, name and an optional muted line under it ("until Mon 09:00"), truncating in a row. */
 export const personLabel = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ name: string; imageUrl?: string | undefined; detail?: string | undefined; size?: keyof typeof SIZE | undefined }>,
+	options: Readonly<{
+		name: string
+		imageUrl?: string | undefined
+		detail?: string | undefined
+		size?: keyof typeof SIZE | undefined
+	}>,
 ): Html =>
 	hstack(h, { gap: "2", shrink: true }, [
 		personAvatar(h, { name: options.name, imageUrl: options.imageUrl, size: options.size }),
@@ -50,7 +55,11 @@ export const personLabel = <M>(
 	])
 
 /** Who a person card shows: name, their image and a muted line under it (email or username). */
-export type PersonCardPerson = Readonly<{ name: string; imageUrl?: string; detail?: string }>
+export type PersonCardPerson = Readonly<{
+	name: string
+	imageUrl?: string | undefined
+	detail?: string | undefined
+}>
 
 /** The app tooltip's person card: a larger avatar beside the name and detail. */
 export const personCard = <M>(h: HtmlBuilder<M>, person: PersonCardPerson): Html =>

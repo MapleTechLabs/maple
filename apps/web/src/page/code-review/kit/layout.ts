@@ -11,7 +11,8 @@ import { Array as Arr, Record as Rec, Option } from "effect"
 
 export type CodeReviewTab = "analytics" | "pull-requests" | "ci" | "team" | "issues" | "settings"
 
-export type CarriedSearch = WindowSearch & Readonly<{ repo?: string | undefined; author?: string | undefined }>
+export type CarriedSearch = WindowSearch &
+	Readonly<{ repo?: string | undefined; author?: string | undefined }>
 
 const TABS: ReadonlyArray<{ tab: CodeReviewTab; path: string; label: string; icon: IconName }> = [
 	{ tab: "analytics", path: "/code-review", label: "Analytics", icon: "ChartBarIcon" },

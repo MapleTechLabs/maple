@@ -153,7 +153,7 @@ type Half = Readonly<{
 	label: string
 	name: string
 	payload: TranscriptPayload
-	meta?: string
+	meta?: string | undefined
 	isFailed: boolean
 	clampLines: ClampLines
 	textKey: string

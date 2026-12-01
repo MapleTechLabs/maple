@@ -4,10 +4,10 @@ import { Array as Arr, String as Str } from "effect"
 // PlanetScale list filters. The search fields themselves are in `route/search.ts`.
 
 export interface PlanetScaleFilters {
-	readonly branches?: ReadonlyArray<string>
-	readonly branchStates?: ReadonlyArray<string>
-	readonly branchRoles?: ReadonlyArray<string>
-	readonly branchContains?: string
+	readonly branches?: ReadonlyArray<string> | undefined
+	readonly branchStates?: ReadonlyArray<string> | undefined
+	readonly branchRoles?: ReadonlyArray<string> | undefined
+	readonly branchContains?: string | undefined
 }
 
 export type PlanetScaleFilterKey = keyof PlanetScaleFilters
@@ -30,11 +30,11 @@ export const FILTER_SECTION_LABEL = {
 const LIST_KEYS: ReadonlyArray<ListFilterKey> = ["branches", "branchStates", "branchRoles"]
 
 type FilterSearch = Readonly<{
-	branch?: string
-	branches?: ReadonlyArray<string>
-	branchStates?: ReadonlyArray<string>
-	branchRoles?: ReadonlyArray<string>
-	branchContains?: string
+	branch?: string | undefined
+	branches?: ReadonlyArray<string> | undefined
+	branchStates?: ReadonlyArray<string> | undefined
+	branchRoles?: ReadonlyArray<string> | undefined
+	branchContains?: string | undefined
 }>
 
 const nonEmpty = (values: ReadonlyArray<string> | undefined) =>
