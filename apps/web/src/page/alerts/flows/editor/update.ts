@@ -23,6 +23,7 @@ import {
 	FetchChains,
 	FetchFlow,
 	FetchLastRun,
+	RunBacktest,
 	FetchStatusPages,
 	RunLayout,
 	SaveFlow,
@@ -75,6 +76,9 @@ const base = (route: FlowEditorRoute): Model => ({
 	overlay: "edit",
 	lastRun: null,
 	isLastRunLoaded: false,
+	backtest: null,
+	backtestSeq: null,
+	backtestState: "idle",
 	isSaving: false,
 	saveFailure: null,
 	notice: null,
@@ -266,7 +270,24 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		}),
 		ChangedMode: ({ mode }) => ({ model: { ...model, mode } }),
 		ToggledEnabled: () => ({ model: { ...model, enabled: !model.enabled } }),
-		ChangedOverlay: ({ overlay }) => ({ model: { ...model, overlay } }),
+		ChangedOverlay: ({ overlay }) =>
+			overlay === "backtest" && model.backtestSeq !== model.validationSeq
+				? {
+						model: { ...model, overlay, backtestState: "loading" },
+						commands: [
+							RunBacktest({ seq: model.validationSeq, graph: withoutUnset(model.graph) }),
+						],
+					}
+				: { model: { ...model, overlay } },
+		CompletedBacktest: ({ seq, result }) =>
+			seq !== model.validationSeq
+				? { model }
+				: Result.match(result, {
+						onSuccess: (backtest): Return => ({
+							model: { ...model, backtest, backtestSeq: seq, backtestState: "idle" },
+						}),
+						onFailure: (): Return => ({ model: { ...model, backtestState: "failed" } }),
+					}),
 		CompletedValidate: ({ seq, result }) =>
 			seq !== model.validationSeq
 				? { model }

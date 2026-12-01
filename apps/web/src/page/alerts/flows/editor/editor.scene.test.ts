@@ -21,6 +21,7 @@ import { ORG } from "../../../kit/alert-test-rows"
 import type { PageContext } from "../../../contract"
 import { parseEdge } from "@maple/alerting-core/flows"
 import {
+	BACKTEST,
 	CHAINS,
 	DESTINATIONS,
 	FLOW,
@@ -279,6 +280,29 @@ describe("alert flow canvas editor", () => {
 			expectView(text("passed · 3m")).toExist(),
 			expectView(role("button", { name: "Add Wait" })).not.toExist(),
 		)
+	})
+
+	test("the backtest overlay replays the graph and shows runs per step against the rules alone", () => {
+		const entered = existing()
+		const asked = pageUpdate(entered, Message.ChangedOverlay({ overlay: "backtest" }))
+		expect(names(asked.commands)).toEqual(["BacktestAlertFlowGraph"])
+		const model = run(asked.model, [
+			Message.CompletedBacktest({ seq: entered.validationSeq, result: Result.succeed(BACKTEST) }),
+		])
+		scene(
+			{ update: pageUpdate, view },
+			given(model),
+			paned(),
+			expectView(text(/3 incidents from this flow against 50 from its rules alone/)).toExist(),
+			expectView(text("41 runs")).toExist(),
+			expectView(role("button", { name: "Add Wait" })).not.toExist(),
+		)
+		// A graph edited since the replay is not shown with its old counts.
+		const stale = pageUpdate(
+			model,
+			Message.CompletedBacktest({ seq: model.validationSeq + 1, result: Result.succeed(BACKTEST) }),
+		)
+		expect(stale.model.backtestSeq).toBe(entered.validationSeq)
 	})
 
 	test("saving a new flow creates it and opens it at its own address", () => {

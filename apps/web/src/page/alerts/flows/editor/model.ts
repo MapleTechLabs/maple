@@ -6,7 +6,13 @@ import {
 	AlertFlowPosition,
 } from "@maple/domain/alert-flows"
 import { AlertFlowId } from "@maple/domain/http"
-import { V2AlertFlow, V2AlertFlowRun, V2AlertFlowValidation, V2EscalationChain } from "@maple/domain/http/v2"
+import {
+	V2AlertFlow,
+	V2AlertFlowBacktest,
+	V2AlertFlowRun,
+	V2AlertFlowValidation,
+	V2EscalationChain,
+} from "@maple/domain/http/v2"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { AlertDestinationRowSchema, AlertRuleRowSchema } from "@maple/web-data/collections/alerts"
@@ -19,8 +25,8 @@ import { LiveRows, LoadOutcome } from "../../../kit/load-schemas"
 
 export const NodeKind = Schema.Literals(ALERT_FLOW_NODE_KINDS)
 
-/** What the canvas draws over the graph. A backtest overlay joins this list. */
-export const Overlay = Schema.Literals(["edit", "last_run"])
+/** What the canvas draws over the graph: nothing, the last run, or a replay of the last 7 days. */
+export const Overlay = Schema.Literals(["edit", "last_run", "backtest"])
 export type Overlay = typeof Overlay.Type
 
 export const StatusPageTarget = Schema.Struct({
@@ -66,6 +72,10 @@ export const Model = Schema.Struct({
 	overlay: Overlay,
 	lastRun: Schema.NullOr(V2AlertFlowRun),
 	isLastRunLoaded: Schema.Boolean,
+	/** The replay of the graph as it stood at `backtestSeq`; stale once the graph changes. */
+	backtest: Schema.NullOr(V2AlertFlowBacktest),
+	backtestSeq: Schema.NullOr(Schema.Number),
+	backtestState: Schema.Literals(["idle", "loading", "failed"]),
 	isSaving: Schema.Boolean,
 	saveFailure: Schema.NullOr(LoadFailure),
 	/** A one-line note under the palette: why a connection was refused. */
@@ -105,6 +115,7 @@ export const Message = defineMessageUnion({
 	ChangedOverlay: { overlay: Overlay },
 	CompletedValidate: { seq: Schema.Number, result: LoadOutcome(V2AlertFlowValidation) },
 	CompletedFetchLastRun: { result: LoadOutcome(Schema.Array(V2AlertFlowRun)) },
+	CompletedBacktest: { seq: Schema.Number, result: LoadOutcome(V2AlertFlowBacktest) },
 	ClickedSave: {},
 	CompletedSave: { result: LoadOutcome(V2AlertFlow) },
 	ClickedFitView: {},

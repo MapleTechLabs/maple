@@ -140,6 +140,16 @@ const palette = (h: H): ReadonlyArray<Html> =>
 		),
 	)
 
+/** One line for the replay: what the flow would have done against what its rules did alone. */
+const backtestLine = (model: Model): string => {
+	if (model.backtestState === "loading") return "Replaying the last 7 days of checks…"
+	if (model.backtestState === "failed") return "The backtest could not run. Try again in a moment."
+	const replay = model.backtest
+	if (replay === null) return "Pick every rule first: the backtest replays their checks."
+	const notes = Arr.isReadonlyArrayNonEmpty(replay.notes) ? ` ${Arr.join(replay.notes, " ")}` : ""
+	return `Last ${replay.days} days: ${replay.runs} ${replay.runs === 1 ? "run" : "runs"}, ${replay.incidents_opened} ${replay.incidents_opened === 1 ? "incident" : "incidents"} from this flow against ${replay.rule_incidents} from its rules alone. Counts show runs per step and edge.${notes}`
+}
+
 const toolbar = (h: H, model: Model): Html => {
 	const problems = problemsOf(model)
 	const errors = Arr.filter(problems, (problem) => problem.severity === "error").length
@@ -157,6 +167,7 @@ const toolbar = (h: H, model: Model): Html => {
 						label: "Last run",
 						isDisabled: model.editingId === null,
 					},
+					{ value: "backtest", label: "Backtest 7d" },
 				],
 				onChange: (overlay) => Message.ChangedOverlay({ overlay }),
 			}),
@@ -180,11 +191,13 @@ const toolbar = (h: H, model: Model): Html => {
 			? [hstack(h, { gap: "1.5", wrap: true, attributes: [h.AriaLabel("Add a step")] }, palette(h))]
 			: [
 					typography(h, { size: "xs", tone: "muted", as: "p" }, [
-						model.lastRun === null
-							? model.isLastRunLoaded
-								? "This flow has not run yet"
-								: "Loading the last run…"
-							: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
+						model.overlay === "backtest"
+							? backtestLine(model)
+							: model.lastRun === null
+								? model.isLastRunLoaded
+									? "This flow has not run yet"
+									: "Loading the last run…"
+								: `The last run, ${portLabel(model.lastRun.status)}: the steps it reached and the outputs it took are marked.`,
 					]),
 				]),
 		...(model.notice === null

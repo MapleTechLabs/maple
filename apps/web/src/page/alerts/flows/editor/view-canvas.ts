@@ -84,6 +84,43 @@ const runNote = (marks: RunMarks, nodeId: string): PortNodeCardOptions["note"] =
 		})),
 	)
 
+interface BacktestMarks {
+	readonly reached: ReadonlyMap<string, number>
+	readonly edges: ReadonlyMap<string, number>
+}
+
+/** Counts from the replay, current only while the graph is the one it replayed. */
+const backtestOf = (model: Model): Option.Option<BacktestMarks> =>
+	model.overlay === "backtest" && model.backtest !== null && model.backtestSeq === model.validationSeq
+		? Option.some({
+				reached: new Map(
+					Arr.map(model.backtest.nodes, (node) => [node.node_id, node.reached] as const),
+				),
+				edges: new Map(
+					Arr.map(
+						model.backtest.edges,
+						(edge) => [`${edge.from}->${edge.to}`, edge.count] as const,
+					),
+				),
+			})
+		: Option.none()
+
+const backtestNote = (counts: BacktestMarks, nodeId: string): PortNodeCardOptions["note"] => {
+	const reached = counts.reached.get(nodeId) ?? 0
+	return { text: `${reached} ${reached === 1 ? "run" : "runs"}`, tone: reached > 0 ? "ok" : "muted" }
+}
+
+/** A port is taken in the replay when any of its edges carried a run. */
+const portCarried = (model: Model, counts: BacktestMarks, nodeId: string, port: string): boolean =>
+	Arr.some(model.graph.edges, (edge) => {
+		const parsed = parseEdge(edge)
+		return (
+			parsed.from === nodeId &&
+			parsed.port === port &&
+			(counts.edges.get(`${edge.from}->${edge.to}`) ?? 0) > 0
+		)
+	})
+
 const marksOf = (model: Model): Option.Option<RunMarks> =>
 	model.overlay === "last_run" && model.lastRun !== null
 		? Option.some(runMarks(model.lastRun))
@@ -92,13 +129,17 @@ const marksOf = (model: Model): Option.Option<RunMarks> =>
 const nodeCards = (h: H, model: Model): Html => {
 	const problems = problemsOf(model)
 	const marks = marksOf(model)
+	const counts = backtestOf(model)
 	const positions = placedNodes(model)
 	return nodesLayer(
 		h,
 		Arr.map(model.graph.nodes, (node, index) => {
 			const meta = KIND_META[node.kind]
 			const ports = alertFlowOutputPorts(node)
-			const visited = Option.map(marks, (run) => run.steps.has(node.id))
+			const visited = Option.orElse(
+				Option.map(marks, (run) => run.steps.has(node.id)),
+				() => Option.map(counts, (replay) => (replay.reached.get(node.id) ?? 0) > 0),
+			)
 			const isPlaceholder =
 				(node.kind === "signal" ||
 					node.kind === "notify" ||
@@ -126,7 +167,9 @@ const nodeCards = (h: H, model: Model): Html => {
 					outputs: Arr.map(ports, (port) => ({
 						id: port,
 						label: portLabel(port),
-						isTaken: Option.exists(marks, (run) => run.taken.has(`${node.id}.${port}`)),
+						isTaken:
+							Option.exists(marks, (run) => run.taken.has(`${node.id}.${port}`)) ||
+							Option.exists(counts, (replay) => portCarried(model, replay, node.id, port)),
 					})),
 					isSelected: model.selectedId === node.id,
 					isConnectable: model.overlay === "edit",
@@ -141,7 +184,10 @@ const nodeCards = (h: H, model: Model): Html => {
 						onSome: (problem) => (model.overlay === "edit" ? { problem } : {}),
 					}),
 					...Option.match(
-						Option.flatMap(marks, (run) => Option.fromNullishOr(runNote(run, node.id))),
+						Option.orElse(
+							Option.flatMap(marks, (run) => Option.fromNullishOr(runNote(run, node.id))),
+							() => Option.map(counts, (replay) => backtestNote(replay, node.id)),
+						),
 						{ onNone: () => ({}), onSome: (note) => ({ note }) },
 					),
 				}),
@@ -167,6 +213,9 @@ interface DrawnEdge {
 	readonly state: "default" | "taken" | "cold"
 }
 
+const isMultiPort = (node: Option.Option<AlertFlowNode>): boolean =>
+	Option.exists(node, (found) => alertFlowOutputPorts(found).length > 1)
+
 /** Each edge with its curve, the port label for a multi-output source, and its overlay state. */
 const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 	const placed = new Map(
@@ -176,6 +225,7 @@ const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 		),
 	)
 	const marks = marksOf(model)
+	const counts = backtestOf(model)
 	return Arr.flatMap(model.graph.edges, (edge): ReadonlyArray<DrawnEdge> => {
 		const parsed = parseEdge(edge)
 		const sourceNode = Arr.findFirst(model.graph.nodes, (node) => node.id === parsed.from)
@@ -201,26 +251,38 @@ const drawnEdges = (model: Model): ReadonlyArray<DrawnEdge> => {
 			targetPosition: Position.Top,
 		})
 		const isMulti = Option.exists(sourceNode, (node) => alertFlowOutputPorts(node).length > 1)
+		const carried = Option.map(counts, (replay) => replay.edges.get(`${edge.from}->${edge.to}`) ?? 0)
 		const state = Option.match(marks, {
-			onNone: () => "default" as const,
+			onNone: () =>
+				Option.match(carried, {
+					onNone: () => "default" as const,
+					onSome: (count) => (count > 0 ? ("taken" as const) : ("cold" as const)),
+				}),
 			onSome: (run) =>
 				run.taken.has(`${parsed.from}.${parsed.port}`) && run.steps.has(parsed.to)
 					? ("taken" as const)
 					: ("cold" as const),
 		})
+		const portText = isMultiPort(sourceNode) ? `${portLabel(parsed.port)} ` : ""
 		return [
 			{
 				id: `${edge.from}->${edge.to}`,
 				source: parsed.from,
 				target: parsed.to,
 				path,
-				label: isMulti
+				label: Option.isSome(carried)
 					? Option.some({
-							text: portLabel(parsed.port),
+							text: `${portText}${Option.getOrElse(carried, () => 0)}`,
 							x: (from.x + labelX) / 2,
 							y: (from.y + labelY) / 2,
 						})
-					: Option.none(),
+					: isMulti
+						? Option.some({
+								text: portLabel(parsed.port),
+								x: (from.x + labelX) / 2,
+								y: (from.y + labelY) / 2,
+							})
+						: Option.none(),
 				state,
 			},
 		]

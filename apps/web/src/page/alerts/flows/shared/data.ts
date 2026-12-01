@@ -30,6 +30,12 @@ export const validateFlowGraphRemote = (graph: AlertFlowGraph) =>
 		return yield* client.alertFlows.validate({ payload: { graph } })
 	}).pipe(Effect.mapError(toLoadFailure))
 
+export const backtestFlowGraph = (graph: AlertFlowGraph) =>
+	Effect.gen(function* () {
+		const client = yield* MapleApiV2Client
+		return yield* client.alertFlows.backtest({ payload: { graph, days: 7 } })
+	}).pipe(Effect.mapError(toLoadFailure))
+
 export interface FlowDraft {
 	readonly name: string
 	readonly mode: AlertFlowMode

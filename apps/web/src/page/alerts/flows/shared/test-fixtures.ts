@@ -6,7 +6,12 @@ import {
 	AlertIncidentId,
 	AlertRuleId,
 } from "@maple/domain/http"
-import type { V2AlertFlow, V2AlertFlowRun, V2EscalationChain } from "@maple/domain/http/v2"
+import type {
+	V2AlertFlow,
+	V2AlertFlowBacktest,
+	V2AlertFlowRun,
+	V2EscalationChain,
+} from "@maple/domain/http/v2"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { destinationRow, INCIDENT_ID, ruleId, ruleRow } from "../../../kit/alert-test-rows"
 import { chainOf, chainUuid } from "../../shared/escalation-test-fixtures"
@@ -289,3 +294,45 @@ export const RUN: V2AlertFlowRun = {
 }
 
 export const FIXTURE_DESTINATION = Schema.decodeSync(AlertDestinationId)(DESTINATION_IDS.checkout)
+
+/** A 7-day replay of the outage flow: 41 error-rate breaches, 6 with payments slow too, 3 pages. */
+export const BACKTEST: V2AlertFlowBacktest = {
+	object: "alert_flow_backtest",
+	days: 7,
+	runs: 41,
+	incidents_opened: 3,
+	rule_incidents: 50,
+	nodes: [
+		{ node_id: "errors", reached: 41 },
+		{ node_id: "latency", reached: 9 },
+		{ node_id: "both", reached: 41 },
+		{ node_id: "not_deploying", reached: 6 },
+		{ node_id: "confirm", reached: 4 },
+		{ node_id: "recovered", reached: 1 },
+		{ node_id: "context", reached: 3 },
+		{ node_id: "investigate", reached: 3 },
+		{ node_id: "route", reached: 3 },
+		{ node_id: "tell_payments", reached: 0 },
+		{ node_id: "page", reached: 3 },
+	],
+	edges: [
+		{ from: "errors", to: "both", count: 41 },
+		{ from: "latency", to: "both", count: 9 },
+		{ from: "both.met", to: "not_deploying", count: 6 },
+		{ from: "not_deploying.pass", to: "confirm", count: 4 },
+		{ from: "confirm.holds", to: "context", count: 3 },
+		{ from: "confirm.recovered", to: "recovered", count: 1 },
+		{ from: "context", to: "investigate", count: 3 },
+		{ from: "investigate.diagnosis", to: "route", count: 3 },
+		{ from: "investigate.timeout", to: "page", count: 0 },
+		{ from: "route.upstream", to: "tell_payments", count: 0 },
+		{ from: "route.otherwise", to: "page", count: 3 },
+	],
+	stopped: [
+		{ node_id: "both", port: "not_met", count: 35 },
+		{ node_id: "not_deploying", port: "suppressed", count: 2 },
+	],
+	notes: [
+		"Investigations are not run: runs take their diagnosis output, and branches on diagnosis take otherwise.",
+	],
+}

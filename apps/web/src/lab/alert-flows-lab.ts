@@ -20,6 +20,7 @@ import {
 	BROKEN_GRAPH,
 	CHAINS,
 	DESTINATIONS,
+	BACKTEST,
 	FLOW,
 	FLOW_ID,
 	FLOWS,
@@ -32,7 +33,16 @@ import type { Resources } from "../platform/resources"
 // `/lab/alert-flows`: the alert flow pages over fixtures, no backend. `?state=` picks one:
 // the list empty or populated, the editor, a node selected, a broken graph, the last run, a run.
 
-export const LabState = Schema.Literals(["list", "empty", "editor", "selected", "invalid", "last-run", "run"])
+export const LabState = Schema.Literals([
+	"list",
+	"empty",
+	"editor",
+	"selected",
+	"invalid",
+	"last-run",
+	"backtest",
+	"run",
+])
 export type LabState = typeof LabState.Type
 
 export const Flags = Schema.Struct({ state: LabState })
@@ -87,7 +97,15 @@ const editorFor = (state: LabState) => {
 			? [E.ClickedNode({ nodeId: "investigate" })]
 			: state === "last-run"
 				? [E.ChangedOverlay({ overlay: "last_run" }), E.ClickedNode({ nodeId: "confirm" })]
-				: []
+				: state === "backtest"
+					? [
+							E.ChangedOverlay({ overlay: "backtest" }),
+							E.CompletedBacktest({
+								seq: entered.validationSeq,
+								result: Result.succeed(BACKTEST),
+							}),
+						]
+					: []
 	return Arr.reduce(
 		[
 			E.UpdatedRules({ orgId: ORG, rows: RULES }),

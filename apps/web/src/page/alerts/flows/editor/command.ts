@@ -6,6 +6,7 @@ import { Command } from "foldkit"
 import { listEscalationChains } from "../../shared/escalation-chains"
 import {
 	listFlowRuns,
+	backtestFlowGraph,
 	listStatusPageTargets,
 	retrieveFlow,
 	saveFlow,
@@ -72,6 +73,17 @@ export const ValidateGraph = Command.define("ValidateAlertFlowGraph", {
 			Effect.andThen(validateFlowGraphRemote(graph)),
 			Effect.result,
 			Effect.map((result) => Message.CompletedValidate({ seq, result })),
+		),
+})
+
+/** Replays the last 7 days of the graph's rule checks; `seq` drops an answer for an older graph. */
+export const RunBacktest = Command.define("BacktestAlertFlowGraph", {
+	args: { seq: Schema.Number, graph: AlertFlowGraph },
+	messages: [Message.CompletedBacktest],
+	execute: ({ seq, graph }) =>
+		backtestFlowGraph(graph).pipe(
+			Effect.result,
+			Effect.map((result) => Message.CompletedBacktest({ seq, result })),
 		),
 })
 
