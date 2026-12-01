@@ -328,33 +328,32 @@ describe("alert flow runs", () => {
 		},
 	)
 
-	it.effect(
-		"a live flow taking a rule that has since recovered closes its incident and starts no run",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
-				const flows = yield* AlertFlowsService
-				const flow = yield* createFlow("shadow")
-				yield* minutes(7)
-				state.tracesAggregateRows = errorRateRows(0)
-				yield* flows.update(
-					orgId,
-					userId,
-					adminGrants,
-					flow.id,
-					new AlertFlowPatchRequest({ mode: "live" }),
-				)
-				yield* minutes(3)
-				const after = yield* snapshot
-				assert.deepStrictEqual(
-					Arr.map(after.incidents, (incident) => incident.flowId),
-					[null],
-				)
-				// Only the shadow run from before the switch: the recovered group started none.
-				assert.strictEqual(after.runs.length, 1)
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
+	it.effect("a live flow taking a rule whose own incident already resolved starts no run", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const flows = yield* AlertFlowsService
+			const flow = yield* createFlow("shadow")
+			yield* minutes(7)
+			state.tracesAggregateRows = errorRateRows(0)
+			// The rule resolves its own incident by its hysteresis before the flow goes live.
+			yield* minutes(4)
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ mode: "live" }),
+			)
+			yield* minutes(3)
+			const after = yield* snapshot
+			assert.deepStrictEqual(
+				Arr.map(after.incidents, (incident) => incident.flowId),
+				[null],
+			)
+			// Only the shadow run from before the switch: the recovered group started none.
+			assert.strictEqual(after.runs.length, 1)
+		}).pipe(Effect.provide(setup(state)))
+	})
 
 	it.effect("a run given up on after repeated failures resolves the incident it opened", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
