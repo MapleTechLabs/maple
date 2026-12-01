@@ -259,7 +259,6 @@
       "name": "@maple/local-ui",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
-        "@effect/ui": "catalog:effect",
         "@fontsource-variable/geist": "^5.3.0",
         "@fontsource-variable/geist-mono": "^5.3.0",
         "@maple/domain": "workspace:*",
