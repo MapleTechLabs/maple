@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { QueryEngineExecuteResponse } from "@maple/domain/query-engine"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, String as Str } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
@@ -123,7 +123,7 @@ const warehouseStub = makeWarehouseServiceStub({
 					: [],
 			)
 			.pipe(Effect.orDie),
-	compiledQueryFirst: () => Effect.succeed(Option.none()),
+	compiledQueryFirst: () => Effect.succeedNone,
 	ingest: () => Effect.void,
 })
 
@@ -210,7 +210,7 @@ const makeHarness = (options: {
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "widget-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 				})
 			}),
 		)
@@ -219,7 +219,7 @@ const makeHarness = (options: {
 			new Request(`http://maple.test/v2/widget_summary${query}`, {
 				headers: { authorization: `Bearer ${token}`, ...headers },
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text ? JSON.parse(text) : null }
@@ -354,7 +354,7 @@ describe("GET /v2/widget_summary", () => {
 						)
 						.pipe(Effect.orDie)
 				},
-				compiledQueryFirst: () => Effect.succeed(Option.none()),
+				compiledQueryFirst: () => Effect.succeedNone,
 				ingest: () => Effect.void,
 			}),
 			queryEngine: queryEngineStub((tenant, request) => {

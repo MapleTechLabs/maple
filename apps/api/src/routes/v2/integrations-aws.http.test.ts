@@ -133,7 +133,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, USER, {
 					name: "aws-admin",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 				})
 			}),
 		)
@@ -157,9 +157,9 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }

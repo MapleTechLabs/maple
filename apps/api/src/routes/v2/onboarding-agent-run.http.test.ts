@@ -85,10 +85,7 @@ const makeHarness = () => {
 			headers.set("content-type", "application/json")
 			init.body = JSON.stringify(body)
 		}
-		const response = await handler(
-			new Request(`http://maple.test${path}`, init),
-			Context.empty() as never,
-		)
+		const response = await handler(new Request(`http://maple.test${path}`, init), Context.empty())
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
 	}

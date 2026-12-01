@@ -114,7 +114,7 @@ const makeHarness = (verifiedEmail: string | null) => {
 				headers: { authorization: "Bearer test-token", "content-type": "application/json" },
 				body: JSON.stringify(body),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}

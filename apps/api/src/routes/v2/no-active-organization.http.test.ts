@@ -99,7 +99,7 @@ const makeHarness = () => {
 			new Request("http://maple.test/v2/agent_feedback", {
 				headers: { authorization: `Bearer ${token}` },
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}

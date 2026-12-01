@@ -111,7 +111,7 @@ describe("AutumnClient.updateCustomerBillingControls", () => {
 	it("uses Autumn's canonical customer update route and v2.3 wire shape", async () => {
 		let request: { readonly url: string; readonly init?: RequestInit } | undefined
 		const fetch = (async (input, init) => {
-			request = { url: new Request(input).url, ...(init === undefined ? {} : { init }) }
+			request = { url: new Request(input).url, ...(init === undefined ? undefined : { init }) }
 			return new Response(JSON.stringify({ id: ORG }), { status: 200 })
 		}) as typeof globalThis.fetch
 

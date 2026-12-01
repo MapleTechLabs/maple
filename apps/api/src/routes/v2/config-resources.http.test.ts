@@ -187,9 +187,9 @@ const makeHarness = () => {
 						: undefined),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
@@ -204,7 +204,7 @@ const makeHarness = () => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "config-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 				})
 			}),
 		)

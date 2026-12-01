@@ -378,7 +378,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "alerts-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 					...(permissions === undefined
 						? undefined
 						: {
@@ -416,9 +416,9 @@ const makeHarness = (
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 					...headers,
 				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }

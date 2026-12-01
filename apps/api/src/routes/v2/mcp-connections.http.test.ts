@@ -94,7 +94,7 @@ const makeHarness = () => {
 				method,
 				headers: { authorization: `Bearer ${token}` },
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }

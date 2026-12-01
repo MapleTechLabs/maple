@@ -147,7 +147,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "prometheus-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
@@ -165,9 +165,9 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 						? undefined
 						: { "content-type": "application/x-www-form-urlencoded" }),
 				},
-				...(form === undefined ? {} : { body: form.toString() }),
+				...(form === undefined ? undefined : { body: form.toString() }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}

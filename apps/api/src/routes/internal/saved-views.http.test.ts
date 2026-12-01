@@ -105,7 +105,7 @@ const makeHarness = (options: { readonly isDirectoryDown?: boolean } = {}) => {
 		if (body !== undefined) init.body = JSON.stringify(body)
 		const response = await handler(
 			new Request(`http://maple.test/internal/saved-views${path}`, init),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text === "" ? null : JSON.parse(text) }

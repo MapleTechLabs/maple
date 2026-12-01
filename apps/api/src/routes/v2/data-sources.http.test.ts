@@ -182,9 +182,9 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, text, body: text.length === 0 ? null : JSON.parse(text) }

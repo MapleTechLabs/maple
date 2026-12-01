@@ -153,7 +153,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 				method,
 				headers: options.token !== undefined ? { authorization: `Bearer ${options.token}` } : {},
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
@@ -165,7 +165,7 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "audit-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 				})
 			}),
 		)

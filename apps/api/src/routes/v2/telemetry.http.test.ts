@@ -35,6 +35,9 @@ import {
 } from "@maple/backend/services/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
+import { BucketCacheService } from "@maple/query-engine/caching"
+import { EdgeCacheService } from "@maple/cache"
+import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
 import type {
 	CompiledQueryFirstStub,
 	CompiledQueryStub,
@@ -341,7 +344,8 @@ const queryEngineStub = {
 
 const makeHarness = (
 	warehouseService: WarehouseQueryServiceApi = warehouseStub,
-	queryEngineService: QueryEngineServiceApi = queryEngineStub,
+	/** `"engine"` runs the real query engine over `warehouseService`. */
+	queryEngineService: QueryEngineServiceApi | "engine" = queryEngineStub,
 ) => {
 	const testDb = createTestDb(createdDbs)
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
@@ -355,10 +359,18 @@ const makeHarness = (
 		MobileDevicesService.layer,
 		LiveActivitiesService.layer,
 	).pipe(Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)))
-	const telemetryLive = Layer.mergeAll(
-		Layer.succeed(WarehouseQueryService, warehouseService),
-		Layer.succeed(QueryEngineService, queryEngineService),
-	)
+	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseService)
+	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
+	const queryEngineLive =
+		queryEngineService === "engine"
+			? Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+					Layer.provide(warehouseLive),
+					Layer.provide(edgeCacheLive),
+					Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))),
+					Layer.provide(testConfig()),
+				)
+			: Layer.succeed(QueryEngineService, queryEngineService)
+	const telemetryLive = Layer.mergeAll(warehouseLive, queryEngineLive)
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(
 			MapleApiV2.groups.traces,
@@ -409,7 +421,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "telemetry-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
@@ -424,9 +436,9 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body ? { "content-type": "application/json" } : undefined),
 				},
-				...(body ? { body: JSON.stringify(body) } : {}),
+				...(body ? { body: JSON.stringify(body) } : undefined),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text ? JSON.parse(text) : null }
@@ -956,30 +968,26 @@ describe("v2 telemetry reads over HTTP", () => {
 	})
 
 	it("coerces BYO-ClickHouse numeric strings before encoding aggregation responses", async () => {
-		const queryEngine: QueryEngineServiceApi = {
-			...queryEngineStub,
-			execute: (_tenant, request) =>
-				Effect.succeed(
-					(request.query.kind === "breakdown"
-						? // @effect-diagnostics-next-line schemaClassObjectLiteral:off -- raw BYO numeric strings the class constructor would reject
-							{
-								result: {
-									kind: "breakdown",
-									source: "metrics",
-									data: [{ name: "api", value: "42" }],
-								},
-							}
-						: // @effect-diagnostics-next-line schemaClassObjectLiteral:off -- raw BYO numeric strings the class constructor would reject
-							{
-								result: {
-									kind: "timeseries",
-									source: "metrics",
-									data: [{ bucket: "2026-07-15 12:00:00", series: { all: "42" } }],
-								},
-							}) as QueryEngineExecuteResponse,
-				),
+		// A BYO ClickHouse quotes 64-bit numbers, so every metrics row arrives with string values;
+		// the real engine reads them, so the coercion is tested where the strings enter.
+		const quotedRow = {
+			bucket: "2026-07-15 12:00:00",
+			groupName: "api",
+			value: "42",
+			dataPointCount: "1",
+			seriesCount: "1",
 		}
-		const harness = makeHarness(warehouseStub, queryEngine)
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: (_tenant, compiled) =>
+					compiledQueryOf(compiled)
+						.decodeRows(
+							Str.includes("FROM metrics_")(compiledQueryOf(compiled).sql) ? [quotedRow] : [],
+						)
+						.pipe(Effect.orDie),
+			}),
+			"engine",
+		)
 		const key = await harness.bootstrapKey(["metrics:read"])
 		const filters = { metric_name: "http.server.duration", metric_type: "histogram" }
 		const timeseries = await harness.request("POST", "/v2/metrics/timeseries", key.secret, {

@@ -287,7 +287,7 @@ const makeHarness = () => {
 	/** Route the provider package's HTTP client at the in-process handler. */
 	const providerLayers = (secret: string) => {
 		const fetchToHandler = ((input: RequestInfo | URL, init?: RequestInit) =>
-			handler(new Request(input, init), Context.empty() as never)) as typeof globalThis.fetch
+			handler(new Request(input, init), Context.empty())) as typeof globalThis.fetch
 		const clientLive = Layer.effect(MapleApi, makeMapleApi).pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchToHandler)),

@@ -100,7 +100,7 @@ const makeHarness = () => {
 					...(init.token === undefined ? undefined : { authorization: `Bearer ${init.token}` }),
 					...(init.body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+				...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
 			}),
 			Context.empty(),
 		)

@@ -220,7 +220,7 @@ const makeHarness = (viewer?: Policy.Grants) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "dashboard-test",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
 						: {
@@ -256,9 +256,9 @@ const makeHarness = (viewer?: Policy.Grants) => {
 					...(token === undefined ? undefined : { authorization: `Bearer ${token}` }),
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }

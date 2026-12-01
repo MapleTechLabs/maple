@@ -105,9 +105,9 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 					...(options.origin !== undefined ? { origin: options.origin } : undefined),
 					...options.headers,
 				},
-				...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return {
@@ -130,7 +130,7 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, options.userId ?? USER, {
 					name: scopes === undefined ? "root-key" : `scoped:${Arr.join(scopes, ",")}`,
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 					kind,
 					...(options.metadataJson !== undefined
 						? { metadataJson: options.metadataJson }

@@ -93,7 +93,7 @@ describe("v2 response schema boundary", () => {
 		const { handler, dispose } = makeHarness()
 		const { spans, logs, context } = makeRecordingContext()
 		try {
-			const response = await handler(new Request("http://maple.test/declared"), context as never)
+			const response = await handler(new Request("http://maple.test/declared"), context)
 			expect(response.status).toBe(502)
 
 			const log = Option.getOrUndefined(
@@ -127,10 +127,7 @@ describe("v2 response schema boundary", () => {
 	it("logs response drift and returns a sanitized 500 envelope", async () => {
 		const { handler, dispose } = makeHarness()
 		try {
-			const response = await handler(
-				new Request("http://maple.test/invalid-response"),
-				Context.empty() as never,
-			)
+			const response = await handler(new Request("http://maple.test/invalid-response"), Context.empty())
 			const body = await response.json()
 			expect(response.status).toBe(500)
 			expect(body).toEqual({

@@ -167,7 +167,7 @@ const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "integrations-admin",
-					...(scopes === undefined ? {} : { scopes }),
+					...(scopes === undefined ? undefined : { scopes }),
 				})
 			}),
 		)
@@ -203,7 +203,7 @@ const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 				},
 				...(!(options.body === undefined) ? { body: JSON.stringify(options.body) } : undefined),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }

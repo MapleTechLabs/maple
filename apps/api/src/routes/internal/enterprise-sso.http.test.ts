@@ -88,7 +88,7 @@ const makeHarness = (role: string) => {
 				() =>
 					void audited.push({
 						action: input.action,
-						...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+						...(input.metadata === undefined ? undefined : { metadata: input.metadata }),
 					}),
 			),
 		list: () => Effect.die("unused"),

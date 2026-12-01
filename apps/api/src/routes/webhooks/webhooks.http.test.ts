@@ -99,7 +99,7 @@ const recordingAudit = () => {
 						source: input.source,
 						action: input.action,
 						...(input.affectedUserId === undefined
-							? {}
+							? undefined
 							: { affectedUserId: input.affectedUserId }),
 					}),
 			),

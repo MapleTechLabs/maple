@@ -12,6 +12,8 @@ import { OAuthDiscoveryRouter } from "./oauth-discovery.http"
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
 
+const decodeClient = Schema.decodeUnknownSync(Schema.Struct({ client_id: Schema.String }))
+
 const testConfig = () =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
@@ -154,7 +156,7 @@ describe("MCP OAuth HTTP routes", () => {
 				}),
 				Context.empty(),
 			)
-			const client = (await registered.json()) as { client_id: string }
+			const client = decodeClient(await registered.json())
 			const verifier = "http-route-pkce-verifier-with-more-than-forty-three-characters"
 			const authorizeUrl = new URL("https://api.example.com/oauth/authorize")
 			authorizeUrl.search = new URLSearchParams({
@@ -178,7 +180,7 @@ describe("MCP OAuth HTTP routes", () => {
 			)
 			expect(authorize.status).toBe(400)
 			expect(authorize.headers.get("location")).toBeNull()
-			expect(((await authorize.json()) as { error: string }).error).toBe("invalid_target")
+			expect(await authorize.json()).toMatchObject({ error: "invalid_target" })
 		} finally {
 			await harness.dispose()
 			await harness.runtime.dispose()
@@ -195,7 +197,7 @@ describe("MCP OAuth HTTP routes", () => {
 				}),
 				Context.empty(),
 			)
-			const client = (await registered.json()) as { client_id: string }
+			const client = decodeClient(await registered.json())
 			const authorizeUrl = new URL("https://api.example.com/oauth/authorize")
 			authorizeUrl.search = new URLSearchParams({
 				client_id: client.client_id,
@@ -206,7 +208,7 @@ describe("MCP OAuth HTTP routes", () => {
 			const authorize = await harness.handler(new Request(authorizeUrl), Context.empty())
 			expect(authorize.status).toBe(400)
 			expect(authorize.headers.get("location")).toBeNull()
-			expect(((await authorize.json()) as { error: string }).error).toBe("unsupported_response_type")
+			expect(await authorize.json()).toMatchObject({ error: "unsupported_response_type" })
 		} finally {
 			await harness.dispose()
 			await harness.runtime.dispose()
@@ -256,7 +258,7 @@ describe("MCP OAuth HTTP routes", () => {
 				Context.empty(),
 			)
 			expect(registered.status).toBe(201)
-			const client = (await registered.json()) as { client_id: string }
+			const client = decodeClient(await registered.json())
 
 			const verifier = "http-route-pkce-verifier-with-more-than-forty-three-characters"
 			const challenge = createHash("sha256").update(verifier).digest("base64url")
