@@ -52,6 +52,8 @@ export interface BacktestRulePolicy {
 	readonly consecutiveHealthyRequired: number
 	/** The tier a breach with no recorded level counts at. */
 	readonly severity: AlertSeverity
+	/** The rule's group-by attributes; with exactly one, runs label the group with it, as live. */
+	readonly groupBy?: ReadonlyArray<string> | null
 }
 
 /** One incident the rule would have opened on its own for a group. */
@@ -61,8 +63,13 @@ export interface BreachEpisode {
 	readonly startMs: number
 	/** When the rule recovered; null when it was still breaching at the last check. */
 	readonly endMs: number | null
+	/** Highest tier and value over the whole episode. */
 	readonly severity: AlertSeverity
 	readonly peakValue: number | null
+	/** The opening check's tier and value: what a live run's trigger context holds. */
+	readonly openSeverity: AlertSeverity
+	readonly openValue: number | null
+	readonly labels: Readonly<Record<string, string>>
 }
 
 const SEVERITIES: ReadonlyArray<AlertSeverity> = ["warning", "critical"]
@@ -106,6 +113,8 @@ const groupEpisodes = (
 	policy: BacktestRulePolicy,
 	tiered: TieredHysteresisPolicy,
 ): ReadonlyArray<BreachEpisode> => {
+	const groupBy = policy.groupBy ?? []
+	const label = groupBy.length === 1 ? groupBy[0] : undefined
 	const folded = Arr.reduce(Arr.sort(checks, byTimestamp), EMPTY_FOLD, (fold, check): EpisodeFold => {
 		const tick = tickOf(check, policy.severity)
 		if (tick === null) return fold
@@ -134,6 +143,9 @@ const groupEpisodes = (
 							endMs: null,
 							severity: active,
 							peakValue: check.observedValue,
+							openSeverity: active,
+							openValue: check.observedValue,
+							labels: label === undefined ? {} : { [label]: check.groupKey },
 						}
 					: {
 							...open,
@@ -179,6 +191,8 @@ export interface BacktestInput {
 	readonly episodes: ReadonlyArray<BreachEpisode>
 	/** New service versions in the window; null when they could not be read. */
 	readonly deploys: ReadonlyArray<BacktestDeploy> | null
+	/** The checks cover time up to here; a step due later stays pending. */
+	readonly observedThroughMs: number
 	readonly maxEpisodes?: number
 }
 
@@ -189,6 +203,8 @@ export interface BacktestOutcome {
 	readonly incidentsOpened: number
 	/** Incidents the signal rules would open on their own. */
 	readonly ruleIncidents: number
+	/** Runs with a step still due after the checks end; neither stopped nor counted as acting. */
+	readonly incomplete: number
 	readonly nodes: ReadonlyArray<{ readonly nodeId: string; readonly reached: number }>
 	readonly edges: ReadonlyArray<{ readonly from: string; readonly to: string; readonly count: number }>
 	/** Where runs that never acted stopped: a port leading nowhere, or an end node (its outcome). */
@@ -207,6 +223,10 @@ interface RunTrace {
 	readonly edges: ReadonlyArray<number>
 	readonly stops: ReadonlyArray<{ readonly nodeId: string; readonly port: string }>
 	readonly incidentAtMs: number | null
+	/** A step was still due after the checks end. */
+	readonly incomplete: boolean
+	/** When the run ended and freed its group; infinite while it still has work or an open incident. */
+	readonly endMs: number
 }
 
 const NOTES = {
@@ -219,7 +239,12 @@ const NOTES = {
 	maintenance: "Maintenance windows are not replayed: maintenance gates passed every run.",
 	silence: "Silences are not replayed: silence gates passed every run.",
 	unacknowledged: "Acknowledgements are not replayed, so unacknowledged-incident paths never started.",
+	repeated:
+		"Repeated-incident paths are approximated: each run checks the count once, when it opens its incident, while live runs check again as long as it stays open.",
 } as const
+
+const incompleteNote = (count: number) =>
+	`${count} run${count === 1 ? " was" : "s were"} still under way when the checks end, with a step due later; ${count === 1 ? "it is" : "they are"} counted as incomplete, not as acting or stopping.`
 
 const DIAGNOSIS_FIELD = /^diagnosis\./u
 
@@ -242,54 +267,59 @@ const earliest = (tokens: ReadonlyArray<FlowToken>): FlowToken | undefined =>
 		),
 	)
 
+/** An episode breaching at `atMs`; one that ended at `atMs` has recovered. */
+const activeAt = (episode: BreachEpisode, atMs: number): boolean =>
+	episode.startMs <= atMs && (episode.endMs === null || episode.endMs > atMs)
+
+/**
+ * When a rule's breach began at `atMs`, as the live runner reads `signal_since`: the run's group,
+ * else (unless groups must match) the earliest breaching group of that rule.
+ */
+const breachedSinceAt = (
+	episodes: ReadonlyArray<BreachEpisode>,
+	ruleId: string,
+	groupKey: string,
+	sameGroup: boolean,
+	atMs: number,
+): number | null => {
+	const active = Arr.filter(episodes, (e) => e.ruleId === ruleId && activeAt(e, atMs))
+	const exact = Arr.findFirst(active, (e) => e.groupKey === groupKey)
+	if (Option.isSome(exact)) return exact.value.startMs
+	if (sameGroup || !Arr.isReadonlyArrayNonEmpty(active)) return null
+	return Math.min(...Arr.map(active, (e) => e.startMs))
+}
+
 interface ReplayEnv {
 	readonly graph: AlertFlowGraph
 	readonly episodes: ReadonlyArray<BreachEpisode>
 	readonly deploys: ReadonlyArray<BacktestDeploy> | null
+	readonly cutoffMs: number
 	/** When earlier runs of this flow opened incidents, for `repeated` lifecycle nodes. */
 	readonly incidentTimes: ReadonlyArray<number>
 	readonly note: (note: string) => void
 }
 
-type Decision = { readonly port: string; readonly atMs: number } | { readonly end: string }
+type Decision =
+	| { readonly port: string; readonly atMs: number }
+	| { readonly end: string }
+	| { readonly pending: true }
 
-/** The other signal's episode a correlate would have seen for this run, if any. */
-const correlatedEpisode = (
-	env: ReplayEnv,
-	ruleId: string,
-	trigger: BreachEpisode,
-	windowMs: number,
-	sameGroup: boolean,
-): BreachEpisode | undefined =>
-	Option.getOrUndefined(
-		Arr.head(
-			Arr.sort(
-				Arr.filter(
-					env.episodes,
-					(e) =>
-						e.ruleId === ruleId &&
-						(!sameGroup || e.groupKey === trigger.groupKey) &&
-						e.startMs <= trigger.startMs + windowMs &&
-						(e.endMs === null || e.endMs >= trigger.startMs - windowMs),
-				),
-				Order.mapInput(Order.Number, (e: BreachEpisode) => Math.abs(e.startMs - trigger.startMs)),
-			),
-		),
-	)
+const PENDING: Decision = { pending: true }
 
-/** One run, from the trigger episode to every path's end. */
+/** One run, from the trigger episode to every path's end or the end of the checks. */
 const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode): RunTrace => {
-	const { graph } = env
+	const { graph, cutoffMs } = env
 	let state: FlowTokenState = startTokens(signalNodeId, trigger.startMs)
-	let context: FlowRunContext = {
+	// Live runs snapshot the opening check, not what the episode later peaked at.
+	const context: FlowRunContext = {
 		trigger: {
 			signalNodeId,
-			value: trigger.peakValue,
-			severity: trigger.severity,
+			value: trigger.openValue,
+			severity: trigger.openSeverity,
 			groupKey: trigger.groupKey,
-			labels: {},
+			labels: trigger.labels,
 		},
-		signals: { [signalNodeId]: { value: trigger.peakValue } },
+		signals: { [signalNodeId]: { value: trigger.openValue } },
 		gather: {},
 		diagnosis: null,
 	}
@@ -297,6 +327,8 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 	const edges: Array<number> = []
 	const stops: Array<{ nodeId: string; port: string }> = []
 	let incidentAtMs: number | null = null
+	let lastMs = trigger.startMs
+	let incomplete = false
 	let lifecycleStarted = false
 
 	const decide = (node: AlertFlowNode, token: FlowToken): Decision => {
@@ -306,35 +338,41 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 			case "incident_event":
 				return { port: "out", atMs: at }
 			case "correlate": {
-				const windowMs = node.within_minutes * 60_000
+				const sameGroup = Arr.isReadonlyArrayNonEmpty(node.match_groups_on)
 				const inputs = Arr.flatMap(predecessors(graph, node.id), (id) => {
 					const input = nodeById(graph, id)
 					return input?.kind === "signal" ? [input] : []
 				})
-				const states = Arr.map(inputs, (input): SignalState => {
-					if (input.id === signalNodeId)
-						return { nodeId: input.id, breachedSinceMs: trigger.startMs }
-					const other = correlatedEpisode(
-						env,
-						input.rule_id,
-						trigger,
-						windowMs,
-						Arr.isReadonlyArrayNonEmpty(node.match_groups_on),
-					)
-					if (other !== undefined)
-						context = {
-							...context,
-							signals: { ...context.signals, [input.id]: { value: other.peakValue } },
-						}
-					return { nodeId: input.id, breachedSinceMs: other?.startMs ?? null }
-				})
-				const deadline = trigger.startMs + windowMs
-				const decision = decideCorrelate(node, states, trigger.startMs, deadline)
-				const port = decision.kind === "take" ? decision.port : "not_met"
-				const starts = Arr.flatMap(states, (s) =>
-					s.breachedSinceMs === null ? [] : [s.breachedSinceMs],
+				const ruleIds = new Set<string>(Arr.map(inputs, (input) => input.rule_id))
+				const deadline = trigger.startMs + node.within_minutes * 60_000
+				// Inputs only change at episode boundaries: decide at each one up to the deadline.
+				const boundaries = Arr.flatMap(env.episodes, (e) =>
+					ruleIds.has(e.ruleId) ? (e.endMs === null ? [e.startMs] : [e.startMs, e.endMs]) : [],
 				)
-				return { port, atMs: port === "met" ? Math.max(at, ...starts) : deadline }
+				const times = Arr.sort(
+					Arr.dedupe(
+						Arr.filter(
+							[at, deadline, ...boundaries],
+							(t) => t >= at && t <= Math.max(at, deadline) && t <= cutoffMs,
+						),
+					),
+					Order.Number,
+				)
+				const decisions = Arr.flatMap(times, (t) => {
+					const states = Arr.map(inputs, (input): SignalState => ({
+						nodeId: input.id,
+						breachedSinceMs: breachedSinceAt(
+							env.episodes,
+							input.rule_id,
+							trigger.groupKey,
+							sameGroup,
+							t,
+						),
+					}))
+					const decision = decideCorrelate(node, states, trigger.startMs, t)
+					return decision.kind === "take" ? [{ port: decision.port, atMs: t }] : []
+				})
+				return Option.getOrElse(Arr.head(decisions), (): Decision => PENDING)
 			}
 			case "gate": {
 				for (const condition of node.conditions) {
@@ -363,7 +401,9 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 			}
 			case "wait": {
 				const untilMs = at + node.minutes * 60_000
-				const stillBreaching = trigger.endMs === null || trigger.endMs > untilMs
+				if (untilMs > cutoffMs) return PENDING
+				const stillBreaching =
+					breachedSinceAt(env.episodes, trigger.ruleId, trigger.groupKey, true, untilMs) !== null
 				const decision = decideWait(node, at, untilMs, stillBreaching)
 				return { port: decision.kind === "take" ? decision.port : "out", atMs: untilMs }
 			}
@@ -389,15 +429,24 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 		}
 	}
 
+	/** The incident closes once the trigger recovers (no sooner than it opened); null while it breaches. */
+	const incidentCloseMs = (openedAtMs: number): number | null => {
+		if (trigger.endMs === null) return null
+		const closeMs = Math.max(openedAtMs, trigger.endMs)
+		return closeMs <= cutoffMs ? closeMs : null
+	}
+
 	/** Lifecycle paths hang off the run's incident: resolve and repeats replay, acks do not. */
 	const startLifecycle = (openedAtMs: number) => {
 		for (const node of graph.nodes) {
 			if (node.kind !== "incident_event") continue
 			const event = node.event
 			if (event.type === "unacknowledged") env.note(NOTES.unacknowledged)
-			if (event.type === "resolved" && trigger.endMs !== null)
-				state = startLifecycleToken(state, node.id, trigger.endMs)
+			const closeMs = incidentCloseMs(openedAtMs)
+			if (event.type === "resolved" && closeMs !== null)
+				state = startLifecycleToken(state, node.id, closeMs)
 			if (event.type === "repeated") {
+				env.note(NOTES.repeated)
 				const since = openedAtMs - event.within_minutes * 60_000
 				const earlier = Arr.filter(env.incidentTimes, (t) => t >= since && t <= openedAtMs).length
 				if (earlier + 1 >= event.count) state = startLifecycleToken(state, node.id, openedAtMs)
@@ -415,6 +464,10 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 			startLifecycle(incidentAtMs)
 			continue
 		}
+		if (token.wakeAtMs > cutoffMs) {
+			incomplete = true
+			break
+		}
 		const node = nodeById(graph, token.nodeId)
 		if (node === undefined) {
 			state = { ...state, tokens: Arr.filter(state.tokens, (t) => t !== token) }
@@ -422,18 +475,31 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 		}
 		reached.add(node.id)
 		const decision = decide(node, token)
+		if ("pending" in decision) {
+			incomplete = true
+			break
+		}
 		if ("end" in decision) {
 			stops.push({ nodeId: node.id, port: decision.end })
 			state = takePort(graph, state, node.id, "", token.enteredAtMs)
 			continue
 		}
+		lastMs = Math.max(lastMs, decision.atMs)
 		const outgoing = edgeIndexesFrom(graph, node.id, decision.port)
 		if (Arr.isReadonlyArrayEmpty(outgoing) && !isAlertFlowIncidentKind(node.kind))
 			stops.push({ nodeId: node.id, port: decision.port })
 		edges.push(...outgoing)
 		state = takePort(graph, state, node.id, decision.port, decision.atMs)
 	}
-	return { reached, edges, stops, incidentAtMs }
+	const closeMs = incidentAtMs === null ? lastMs : incidentCloseMs(incidentAtMs)
+	return {
+		reached,
+		edges,
+		stops,
+		incidentAtMs,
+		incomplete,
+		endMs: incomplete || closeMs === null ? Number.POSITIVE_INFINITY : Math.max(lastMs, closeMs),
+	}
 }
 
 const countBy = <A>(items: ReadonlyArray<A>, key: (a: A) => string): ReadonlyMap<string, number> => {
@@ -443,8 +509,8 @@ const countBy = <A>(items: ReadonlyArray<A>, key: (a: A) => string): ReadonlyMap
 }
 
 /**
- * Replays every trigger episode through the flow. A breach on a group that already has a run
- * under way joins that run, as the engine does, instead of starting another.
+ * Replays every trigger episode through the flow. A flow holds one active run per group, as the
+ * engine does: a breach on a group whose run has not ended joins it instead of starting another.
  */
 export const replayFlow = (input: BacktestInput): BacktestOutcome => {
 	const { graph } = input
@@ -462,7 +528,7 @@ export const replayFlow = (input: BacktestInput): BacktestOutcome => {
 			`Replayed the first ${maxEpisodes} of ${sorted.length} breach episodes; later ones were not replayed.`,
 		)
 
-	const active: Array<{ readonly groupKey: string; readonly untilMs: number }> = []
+	const runEnds = new Map<string, number>()
 	const incidentTimes: Array<number> = []
 	const traces: Array<RunTrace> = []
 	for (const episode of Arr.take(sorted, maxEpisodes)) {
@@ -471,21 +537,27 @@ export const replayFlow = (input: BacktestInput): BacktestOutcome => {
 			(node) => node.kind === "signal" && node.rule_id === episode.ruleId,
 		)
 		if (Option.isNone(signal)) continue
-		const joins = Arr.some(
-			active,
-			(run) => run.groupKey === episode.groupKey && episode.startMs <= run.untilMs,
-		)
-		if (joins) continue
-		active.push({ groupKey: episode.groupKey, untilMs: episode.endMs ?? Number.POSITIVE_INFINITY })
+		// A run deciding at the same instant the episode opens still holds the group.
+		if (episode.startMs <= (runEnds.get(episode.groupKey) ?? Number.NEGATIVE_INFINITY)) continue
 		const trace = replayRun(
-			{ graph, episodes: sorted, deploys: input.deploys, incidentTimes, note },
+			{
+				graph,
+				episodes: sorted,
+				deploys: input.deploys,
+				cutoffMs: input.observedThroughMs,
+				incidentTimes,
+				note,
+			},
 			signal.value.id,
 			episode,
 		)
+		runEnds.set(episode.groupKey, trace.endMs)
 		if (trace.incidentAtMs !== null) incidentTimes.push(trace.incidentAtMs)
 		traces.push(trace)
 	}
 
+	const incomplete = Arr.filter(traces, (trace) => trace.incomplete).length
+	if (incomplete > 0) note(incompleteNote(incomplete))
 	const reachedCounts = countBy(
 		Arr.flatMap(traces, (trace) => Array.from(trace.reached)),
 		(id) => id,
@@ -495,13 +567,14 @@ export const replayFlow = (input: BacktestInput): BacktestOutcome => {
 		String,
 	)
 	const stopCounts = countBy(
-		Arr.flatMap(traces, (trace) => (trace.incidentAtMs === null ? trace.stops : [])),
+		Arr.flatMap(traces, (trace) => (trace.incidentAtMs === null && !trace.incomplete ? trace.stops : [])),
 		(stop) => `${stop.nodeId}\u0000${stop.port}`,
 	)
 	return {
 		runs: traces.length,
 		incidentsOpened: incidentTimes.length,
 		ruleIncidents: input.episodes.length,
+		incomplete,
 		nodes: Arr.map(graph.nodes, (node) => ({
 			nodeId: node.id,
 			reached: reachedCounts.get(node.id) ?? 0,
