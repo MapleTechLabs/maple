@@ -34,9 +34,13 @@ export type ErrorSectionOptions<M> = Readonly<{
 				onCopy: M
 				tooltipId?: string | undefined
 				trigger?: TriggerAttributes | undefined
+				/** A live Tooltip's trigger part, applied to the button (`tooltip.trigger(b, id)`). */
+				asTrigger?: ((button: PromptButton<M>) => PromptButton<M>) | undefined
 		  }>
 		| undefined
 }>
+
+type PromptButton<M> = ReturnType<typeof CopyButtonView<M>>
 
 const CHARS = new Intl.NumberFormat("en-US")
 
@@ -80,18 +84,22 @@ export const ErrorSection = <M>(h: Html.H<M>, options: ErrorSectionOptions<M>) =
 					})
 					.children(Icon(h, "BracketsCurlyIcon", { size: 9 }), "json"),
 			prompt !== undefined &&
-				CopyButtonView(h, {
-					status: prompt.status,
-					label: "error as an AI prompt",
-					iconSize: 12,
-					idleIcon: "SparkleIcon",
-					className:
-						"ml-auto size-5 shrink-0 rounded-sm text-severity-error hover:bg-severity-error-a2 active:bg-severity-error-a2 hover:text-severity-error active:text-severity-error sm:size-5",
-					slot:
-						prompt.tooltipId === undefined && prompt.trigger === undefined
-							? undefined
-							: "tooltip-trigger",
-				})
+				(prompt.asTrigger ?? ((button: PromptButton<M>) => button))(
+					CopyButtonView(h, {
+						status: prompt.status,
+						label: "error as an AI prompt",
+						iconSize: 12,
+						idleIcon: "SparkleIcon",
+						className:
+							"ml-auto size-5 shrink-0 rounded-sm text-severity-error hover:bg-severity-error-a2 active:bg-severity-error-a2 hover:text-severity-error active:text-severity-error sm:size-5",
+						slot:
+							prompt.tooltipId === undefined &&
+							prompt.trigger === undefined &&
+							prompt.asTrigger === undefined
+								? undefined
+								: "tooltip-trigger",
+					}),
+				)
 					.attrs(
 						prompt.trigger ??
 							(prompt.tooltipId === undefined
