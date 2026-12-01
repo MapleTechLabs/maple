@@ -1,3 +1,4 @@
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { describe, expect, it } from "vitest"
 import { effectUiHtml, parityDifference } from "../parity/render"
 import { detailRailGroup, detailRailRow } from "../ui/detail-rail"
@@ -130,6 +131,17 @@ describe("timestamp parity", () => {
 		)
 		expect(custom).toContain('data-tooltip="Custom"')
 		expect(custom).not.toContain("data-tooltip-instant")
+	})
+
+	it("draws a finite epoch outside the Date range as the empty value, and keeps the range's last instant", async () => {
+		const outOfRange = await effectUiHtml((h) =>
+			Timestamp(h, { value: 8_640_000_000_000_001, timeZone: "UTC", label: "Invalid", trigger: {} }),
+		)
+		expect(outOfRange).toBe(`<span class="text-muted-foreground">${EMPTY_VALUE}</span>`)
+		const lastInstant = await effectUiHtml((h) =>
+			Timestamp(h, { value: 8_640_000_000_000_000, timeZone: "UTC", label: "Last", trigger: {} }),
+		)
+		expect(lastInstant).toContain('datetime="+275760-09-13T00:00:00.000Z"')
 	})
 })
 
