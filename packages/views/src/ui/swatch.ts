@@ -2,7 +2,11 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 const swatchClass = (
-	options: { readonly dashed?: boolean; readonly round?: boolean; readonly className?: string } = {},
+	options: {
+		readonly dashed?: boolean | undefined
+		readonly round?: boolean | undefined
+		readonly className?: string | undefined
+	} = {},
 ): string =>
 	cn(
 		"size-2 shrink-0",
@@ -18,7 +22,7 @@ export const swatch = <M>(
 	h: HtmlBuilder<M>,
 	options: {
 		readonly color?: string
-		readonly dashed?: boolean
+		readonly dashed?: boolean | undefined
 		readonly round?: boolean
 		readonly ariaHidden?: boolean
 		readonly className?: string

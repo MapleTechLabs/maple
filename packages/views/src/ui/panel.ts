@@ -70,17 +70,17 @@ export const panelTitle = <M>(h: HtmlBuilder<M>, children: Children, className?:
 	h.h3([h.Class(cn(panelTitleStyles, className)), h.DataAttribute("slot", "panel-title")], children)
 
 export interface PanelHeaderOptions {
-	readonly title?: Html | string
+	readonly title?: Html | string | undefined
 	/** A quiet line under the title saying what the panel holds. */
-	readonly description?: Html | string
+	readonly description?: Html | string | undefined
 	/** Marker beside the title saying what the panel is filtered to. */
-	readonly scope?: Html
-	readonly action?: Html
+	readonly scope?: Html | undefined
+	readonly action?: Html | undefined
 	/** Bottom border under the strip; chart panels turn it off. */
-	readonly divided?: boolean
-	readonly className?: string
+	readonly divided?: boolean | undefined
+	readonly className?: string | undefined
 	/** Replaces the title row. */
-	readonly children?: Children
+	readonly children?: Children | undefined
 }
 
 const titleRow = <M>(h: HtmlBuilder<M>, options: PanelHeaderOptions): Html =>

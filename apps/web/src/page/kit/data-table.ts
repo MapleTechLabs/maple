@@ -35,14 +35,14 @@ export type ColumnHeadOptions<M> = Readonly<{
 	label: string
 	width: string
 	/** Present on sortable heads: the head is a button (inert in a skeleton, `onSort` absent). */
-	sort?: Readonly<{ isActive: boolean; dir: SortDir; onSort?: M }>
-	align?: "left" | "right"
-	hidden?: string
+	sort?: Readonly<{ isActive: boolean; dir: SortDir; onSort?: M }> | undefined
+	align?: "left" | "right" | undefined
+	hidden?: string | undefined
 	/** What the column means: a question mark beside the label that explains it on hover (`infoHint`). */
-	tooltip?: string
-	className?: string
+	tooltip?: string | undefined
+	className?: string | undefined
 	/** A head of a `dataTable` marked `isTable`: a column header that announces its sort. */
-	isTable?: boolean
+	isTable?: boolean | undefined
 }>
 
 /** A column head in the kit's table-head type; a sortable one is the kit `sortButton`. */

@@ -198,6 +198,7 @@ export function transformSpansToFlow(
 
 		if (parentId && parentSpan) {
 			const isMissing = primarySpan.isMissing === true || parentSpan.isMissing === true
+			const startOffsetMs = isMissing ? undefined : computeStartOffsetMs(parentSpan, spans)
 			edges.push({
 				id: `${parentId}-${nodeId}`,
 				source: parentId,
@@ -209,7 +210,7 @@ export function transformSpansToFlow(
 					minMs: aggregatedDuration.min,
 					maxMs: aggregatedDuration.max,
 					share: totalDurationMs > 0 ? Math.min(1, aggregatedDuration.total / totalDurationMs) : 0,
-					startOffsetMs: isMissing ? undefined : computeStartOffsetMs(parentSpan, spans),
+					...(startOffsetMs === undefined ? undefined : { startOffsetMs }),
 					isError: hasAnyError(spans),
 					isMissing,
 					accentText: primarySpan.isMissing

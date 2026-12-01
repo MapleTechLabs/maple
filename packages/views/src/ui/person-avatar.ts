@@ -15,7 +15,12 @@ const SIZE = { xs: "size-5", sm: "size-6", md: "size-8" } as const
 /** A member's avatar: their uploaded image, else the warm initials tile seeded by their name. */
 export const personAvatar = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ name: string; imageUrl?: string; size?: keyof typeof SIZE; className?: string }>,
+	options: Readonly<{
+		name: string
+		imageUrl?: string | undefined
+		size?: keyof typeof SIZE | undefined
+		className?: string | undefined
+	}>,
 ): Html =>
 	avatarFallback(
 		h,

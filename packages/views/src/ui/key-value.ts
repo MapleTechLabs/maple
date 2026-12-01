@@ -74,14 +74,14 @@ export interface KeyValueCopy<M> {
 export interface KeyValueOptions<M> {
 	readonly label: string
 	/** A rich label (`label={<Eyebrow>…</Eyebrow>}`); `label` still names the copy button. */
-	readonly labelContent?: Html
-	readonly mono?: boolean
+	readonly labelContent?: Html | undefined
+	readonly mono?: boolean | undefined
 	/** Adds a copy button; the caller's Model owns its status. */
-	readonly copy?: KeyValueCopy<M>
-	readonly wrap?: boolean
-	readonly title?: string
-	readonly className?: string
-	readonly valueClassName?: string
+	readonly copy?: KeyValueCopy<M> | undefined
+	readonly wrap?: boolean | undefined
+	readonly title?: string | undefined
+	readonly className?: string | undefined
+	readonly valueClassName?: string | undefined
 }
 
 export const keyValue = <M>(h: HtmlBuilder<M>, options: KeyValueOptions<M>, children: Children): Html =>

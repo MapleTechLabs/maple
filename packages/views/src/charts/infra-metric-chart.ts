@@ -202,12 +202,17 @@ export type MetricChartInputs = Readonly<
 
 /** `InfraMetricChart` over raw rows: the spec and the header's series info derived here. */
 export const metricView = Submodel.defineView<Model, Message, MetricChartInputs>((model, inputs, h) => {
+	const { header, ...rest } = inputs
 	const { spec, info } = infraMetricModel({
-		...inputs,
+		...rest,
 		unit: asChartUnit(inputs.unit),
 		gradientPrefix: `infra-${inputs.chartId}`,
 	})
-	return chartBody(h, model, { ...inputs, spec, header: inputs.header?.(h, info) })
+	return chartBody(h, model, {
+		...rest,
+		spec,
+		...(header === undefined ? undefined : { header: header(h, info) }),
+	})
 })
 
 type SeriesHeader = (h: HtmlBuilder<Message>, info: InfraSeriesInfo) => Html

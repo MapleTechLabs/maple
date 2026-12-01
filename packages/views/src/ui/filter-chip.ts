@@ -18,14 +18,14 @@ export type FilterChipOptions<Message> = Readonly<{
 	isPressed: boolean
 	/** The parent owns the pressed state. */
 	onClick: Message
-	tone?: Tone
-	size?: "xs" | "sm"
-	hasDot?: boolean
-	count?: string
-	className?: string
+	tone?: Tone | undefined
+	size?: "xs" | "sm" | undefined
+	hasDot?: boolean | undefined
+	count?: string | undefined
+	className?: string | undefined
 	/** `data-slot` when a wrapper renders through it (`TooltipTrigger render={<FilterChip />}`). */
-	slot?: string
-	attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute>
+	slot?: string | undefined
+	attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute> | undefined
 }>
 
 /** An on/off filter toggle with an optional tone dot and trailing count. */

@@ -10,31 +10,31 @@ import {
 
 /** The logs URL params a where clause can set. */
 export interface LogsClauseFields {
-	services?: ReadonlyArray<string>
-	severities?: ReadonlyArray<string>
-	deploymentEnvs?: ReadonlyArray<string>
-	deploymentEnvMatchMode?: "contains"
-	namespaces?: ReadonlyArray<string>
-	namespaceMatchMode?: "contains"
-	excludedServices?: ReadonlyArray<string>
-	excludedSeverities?: ReadonlyArray<string>
-	excludedDeploymentEnvs?: ReadonlyArray<string>
-	excludedNamespaces?: ReadonlyArray<string>
-	search?: string
-	attributeFilters?: ReadonlyArray<AttributeFilterEntry>
-	resourceAttributeFilters?: ReadonlyArray<AttributeFilterEntry>
+	services?: ReadonlyArray<string> | undefined
+	severities?: ReadonlyArray<string> | undefined
+	deploymentEnvs?: ReadonlyArray<string> | undefined
+	deploymentEnvMatchMode?: "contains" | undefined
+	namespaces?: ReadonlyArray<string> | undefined
+	namespaceMatchMode?: "contains" | undefined
+	excludedServices?: ReadonlyArray<string> | undefined
+	excludedSeverities?: ReadonlyArray<string> | undefined
+	excludedDeploymentEnvs?: ReadonlyArray<string> | undefined
+	excludedNamespaces?: ReadonlyArray<string> | undefined
+	search?: string | undefined
+	attributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
+	resourceAttributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
 }
 
-export type LogsSearchLike = LogsClauseFields & { whereClause?: string }
+export type LogsSearchLike = LogsClauseFields & { whereClause?: string | undefined }
 
 interface ParsedLogsClause extends AttributeMaps {
-	service?: string
-	severity?: string
-	deploymentEnv?: string
-	namespace?: string
-	body?: string
-	deploymentEnvMatchMode?: "contains"
-	namespaceMatchMode?: "contains"
+	service?: string | undefined
+	severity?: string | undefined
+	deploymentEnv?: string | undefined
+	namespace?: string | undefined
+	body?: string | undefined
+	deploymentEnvMatchMode?: "contains" | undefined
+	namespaceMatchMode?: "contains" | undefined
 	excludedServices: string[]
 	excludedSeverities: string[]
 	excludedDeploymentEnvs: string[]
