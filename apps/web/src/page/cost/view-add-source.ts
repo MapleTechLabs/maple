@@ -342,10 +342,11 @@ const GITHUB_STATE_NOTE = {
 const githubInstallationRow = (h: H, model: Model, installation: GithubCostInstallation): Html => {
 	const refusal =
 		model.githubRefusal?.installationId === installation.installationId ? model.githubRefusal : undefined
+	const stateNote = GITHUB_STATE_NOTE[installation.state]
 	const row = listRow(h, {
 		leading: providerMark(h, COST_PROVIDERS.github),
 		title: installation.accountLogin,
-		meta: GITHUB_STATE_NOTE[installation.state],
+		...(stateNote !== undefined && { meta: stateNote }),
 		wrapMeta: true,
 		trailing:
 			installation.state === "available"

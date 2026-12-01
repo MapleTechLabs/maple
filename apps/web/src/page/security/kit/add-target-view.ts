@@ -384,7 +384,7 @@ const addTargetDialog = (
 		submitLabel: "Add target",
 		isPending: model.isPending,
 		isSubmitDisabled: !hasRepositories,
-		footerStart: hasRepositories ? startNowToggle(h, model) : undefined,
+		...(hasRepositories && { footerStart: startNowToggle(h, model) }),
 		panelClassName: vstackClass({ gap: "5" }),
 		fields: hasRepositories
 			? [

@@ -408,7 +408,7 @@ const searchTable = <Row extends SearchMetrics>(
 	)
 	const hiddenBelow = (column: Column<Row>) =>
 		isDialog || column.from === undefined ? undefined : FROM[column.from]
-	const nameColumn = columnClass({ min: "0", className: isDialog ? "max-sm:min-w-48" : undefined })
+	const nameColumn = columnClass({ min: "0", ...(isDialog && { className: "max-sm:min-w-48" }) })
 	const sortHead = (key: SearchConsoleSortKey | "name") => ({
 		isActive: sortKey === key,
 		dir: sort.dir,

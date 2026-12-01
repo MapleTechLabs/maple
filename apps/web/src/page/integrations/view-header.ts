@@ -21,7 +21,7 @@ export type HeaderSlots = Readonly<{
 	/** Controls before the Connect button (Cloudflare's). */
 	actions?: ReadonlyArray<Html> | undefined
 	/** The Connect button, shown while the integration is available. */
-	connect?: Html
+	connect?: Html | undefined
 }>
 
 export const integrationHeader = (
@@ -52,10 +52,8 @@ export const integrationHeader = (
 			kind: ["Integration"],
 			leading: entryPlate(h, entry, { size: 18, plateClassName: "size-9 rounded-lg" }),
 			title: [entry.name],
-			adornment:
-				connected === null && status !== null
-					? badge(h, { variant: status.variant }, [status.label])
-					: undefined,
+			...(connected === null &&
+				status !== null && { adornment: badge(h, { variant: status.variant }, [status.label]) }),
 			meta:
 				connected !== null && slots.statusLine !== undefined
 					? [slots.statusLine]

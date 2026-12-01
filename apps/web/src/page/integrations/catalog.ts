@@ -94,7 +94,7 @@ const providerEntry = (provider: Provider): CatalogEntry => ({
 	category: provider.category,
 	...(provider.iconClassName !== undefined && { iconClassName: provider.iconClassName }),
 	...(provider.docsUrl !== undefined && { docsUrl: provider.docsUrl }),
-	isNew: provider.isNew,
+	...(provider.isNew !== undefined && { isNew: provider.isNew }),
 })
 
 /** The hub's order. */

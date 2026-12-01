@@ -279,7 +279,7 @@ const onCallPill = (
 			sidebarMenuButton(
 				h,
 				{
-					className: isOnCall ? undefined : "text-muted-foreground",
+					...(!isOnCall && { className: "text-muted-foreground" }),
 					// A shortcut, not a nav row: a plain anchor, so it never claims `aria-current="page"`.
 					href: oncallTabHref(),
 					hasTooltip: true,
@@ -324,7 +324,7 @@ export const userAvatar = (
 			size: className === undefined ? "sm" : "default",
 			className: className ?? "size-6",
 			fallbackClassName: cn("font-medium", warmAvatarTone(image?.label ?? initials)),
-			imageUrl: image?.url,
+			...(image?.url !== undefined && { imageUrl: image.url }),
 			imageLabel: image?.label,
 		},
 		initials,

@@ -74,7 +74,7 @@ const providerItem = (id: InfraProvider, iconColor?: string): NavSubItem => ({
 	title: PROVIDERS[id].name,
 	href: PROVIDERS[id].infraHref,
 	icon: PROVIDERS[id].icon,
-	iconColor,
+	...(iconColor !== undefined && { iconColor }),
 	surfaces: [id],
 })
 

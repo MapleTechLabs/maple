@@ -62,3 +62,13 @@ export const memberOf = (
 	members: ReadonlyArray<OrgMember> | null,
 	userId: string,
 ): Option.Option<OrgMember> => Arr.findFirst(members ?? [], (member) => member.userId === userId)
+
+/** A member's avatar as a `personLabel` option: no key when the member is unknown. */
+export const memberImageOf = (
+	members: ReadonlyArray<OrgMember> | null,
+	userId: string,
+): { readonly imageUrl?: string } =>
+	Option.match(memberOf(members, userId), {
+		onNone: () => ({}),
+		onSome: (member) => ({ imageUrl: member.imageUrl }),
+	})

@@ -85,9 +85,10 @@ const loadExplorer = (model: Model, context: PageContext, mode: RequestMode = "L
 	liftExplorer(model, LogsExplorer.load(model.explorer, explorerInput(model, context), mode), context)
 
 export const init = (context: PageContext): InitReturn => {
+	const searchText = logsQueryOf(queryOf(context.location)).search
 	const explorer = LogsExplorer.init({
 		id: "local-logs",
-		searchText: logsQueryOf(queryOf(context.location)).search,
+		...(searchText !== undefined && { searchText }),
 	})
 	return {
 		model: {

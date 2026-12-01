@@ -92,7 +92,13 @@ const metricStrip = (
 				eyebrow: metric.label,
 				value: isAvailable && value !== null ? metric.format(value) : EMPTY_VALUE,
 				spark: isAvailable ? Arr.map(metric.series(source), (point) => point.value) : undefined,
-				delta: change === null ? undefined : delta(h, { ratio: change, invert: metric.invertDelta }),
+				delta:
+					change === null
+						? undefined
+						: delta(h, {
+								ratio: change,
+								...(metric.invertDelta !== undefined && { invert: metric.invertDelta }),
+							}),
 				subline: isAvailable ? metric.subline(source) : "No visitor ids",
 				isSelected: metric.key === selected,
 				isDisabled: !isAvailable,

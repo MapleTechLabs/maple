@@ -58,8 +58,8 @@ const groupsOf = <M>(h: HtmlBuilder<M>, entries: ReadonlyArray<PaletteEntry>): R
 			title: entry.title,
 			value: entry.id,
 			leading: glyph(h, entry.glyph),
-			shortcut: entry.shortcut,
-			href: entry.target._tag === "Href" ? entry.target.href : undefined,
+			...(entry.shortcut !== undefined && { shortcut: entry.shortcut }),
+			...(entry.target._tag === "Href" && { href: entry.target.href }),
 		})),
 	}))
 
@@ -106,7 +106,7 @@ export const paletteView = <M>(
 							isUnfiltered: true,
 							itemClassName: hstackClass({ gap: "2" }),
 							onClickItem: (id) => toMessage(Message.ClickedEntry({ id })),
-							empty: shown.isSearch ? empty(h, model.list.inputValue) : undefined,
+							...(shown.isSearch && { empty: empty(h, model.list.inputValue) }),
 							viewportAttributes: [
 								h.OnMount(
 									Mount.mapMessage(MeasureCommandList(), () =>

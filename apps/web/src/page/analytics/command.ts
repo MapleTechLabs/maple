@@ -112,7 +112,7 @@ const SearchOrder = {
 	sortBy: Schema.optionalKey(Schema.Literals(["clicks", "impressions", "ctr", "position"])),
 	sortDir: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
 }
-const SearchList = { ...SearchWindow, ...SearchOrder, limit: N }
+const SearchList = { ...SearchWindow, ...SearchOrder, limit: Schema.optionalKey(Schema.Number) }
 
 export const FetchSearchOverview = define("FetchSearchConsoleOverview", SearchWindow, (data) =>
 	getSearchConsoleOverview({ data }),
@@ -125,7 +125,12 @@ export const FetchSearchQueries = define("FetchSearchConsoleTopQueries", SearchL
 )
 export const FetchSearchLanding = define(
 	"FetchSearchConsoleLandingPages",
-	{ ...SearchWindow, ...SearchOrder, limit: N, conversionEvent: Schema.optional(Schema.String) },
+	{
+		...SearchWindow,
+		...SearchOrder,
+		limit: Schema.optionalKey(Schema.Number),
+		conversionEvent: Schema.optional(Schema.String),
+	},
 	(data) => getSearchConsoleLandingPages({ data }),
 )
 
