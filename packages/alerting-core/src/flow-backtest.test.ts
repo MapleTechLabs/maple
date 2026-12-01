@@ -369,6 +369,30 @@ describe("replayFlow", () => {
 		)
 	})
 
+	test("a breach that comes back during a run's wait gets its own run when that run ends, as live", () => {
+		const waited = decode({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: RULE_A },
+				{ id: "confirm", kind: "wait", minutes: 30, recheck: true },
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN, severity: "critical" },
+			],
+			edges: [
+				{ from: "errors", to: "confirm" },
+				{ from: "confirm.holds", to: "page" },
+			],
+		})
+		const outcome = replayFlow({
+			graph: waited,
+			// Recovers at 5 and comes back at 10, both inside the first run's 30 minute wait.
+			episodes: [episode(RULE_A, 0, 5), episode(RULE_A, 10, null)],
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect(outcome.runs).toBe(2)
+		expect(outcome.incidentsOpened).toBe(1)
+		expect(outcome.stopped).toEqual([{ nodeId: "confirm", port: "recovered", count: 1 }])
+	})
+
 	test("a suppressed run frees its group for a later same-group trigger", () => {
 		const gated = decode({
 			nodes: [

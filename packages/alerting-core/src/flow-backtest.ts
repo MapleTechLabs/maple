@@ -402,8 +402,8 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 			case "wait": {
 				const untilMs = at + node.minutes * 60_000
 				if (untilMs > cutoffMs) return PENDING
-				const stillBreaching =
-					breachedSinceAt(env.episodes, trigger.ruleId, trigger.groupKey, true, untilMs) !== null
+				// The episode that started the run, as live: one that recovered and came back gets its own run.
+				const stillBreaching = activeAt(trigger, untilMs)
 				const decision = decideWait(node, at, untilMs, stillBreaching)
 				return { port: decision.kind === "take" ? decision.port : "out", atMs: untilMs }
 			}
@@ -531,14 +531,8 @@ export const replayFlow = (input: BacktestInput): BacktestOutcome => {
 	const runEnds = new Map<string, number>()
 	const incidentTimes: Array<number> = []
 	const traces: Array<RunTrace> = []
-	for (const episode of Arr.take(sorted, maxEpisodes)) {
-		const signal = Arr.findFirst(
-			graph.nodes,
-			(node) => node.kind === "signal" && node.rule_id === episode.ruleId,
-		)
-		if (Option.isNone(signal)) continue
-		// A run deciding at the same instant the episode opens still holds the group.
-		if (episode.startMs <= (runEnds.get(episode.groupKey) ?? Number.NEGATIVE_INFINITY)) continue
+	const replayed = Arr.take(sorted, maxEpisodes)
+	const run = (episode: BreachEpisode, signalId: string) => {
 		const trace = replayRun(
 			{
 				graph,
@@ -548,12 +542,44 @@ export const replayFlow = (input: BacktestInput): BacktestOutcome => {
 				incidentTimes,
 				note,
 			},
-			signal.value.id,
+			signalId,
 			episode,
 		)
 		runEnds.set(episode.groupKey, trace.endMs)
 		if (trace.incidentAtMs !== null) incidentTimes.push(trace.incidentAtMs)
 		traces.push(trace)
+		return trace
+	}
+	for (const episode of replayed) {
+		const signal = Arr.findFirst(
+			graph.nodes,
+			(node) => node.kind === "signal" && node.rule_id === episode.ruleId,
+		)
+		if (Option.isNone(signal)) continue
+		// A run deciding at the same instant the episode opens still holds the group.
+		if (episode.startMs <= (runEnds.get(episode.groupKey) ?? Number.NEGATIVE_INFINITY)) continue
+		let current = episode
+		let trace = run(episode, signal.value.id)
+		// As live: a newer episode of the trigger, still breaching when the run ends, starts its own run then.
+		for (;;) {
+			const endMs = trace.endMs
+			const from = current
+			const next = Arr.findLast(
+				replayed,
+				(later) =>
+					later.ruleId === from.ruleId &&
+					later.groupKey === from.groupKey &&
+					later.startMs > from.startMs &&
+					later.startMs <= endMs &&
+					(later.endMs === null || later.endMs > endMs),
+			)
+			if (Option.isNone(next)) break
+			note(
+				"A breach that came back while an earlier run of its group was still going is replayed from its own start; live starts it when the earlier run ends.",
+			)
+			current = next.value
+			trace = run(next.value, signal.value.id)
+		}
 	}
 
 	const incomplete = Arr.filter(traces, (trace) => trace.incomplete).length
