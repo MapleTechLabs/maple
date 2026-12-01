@@ -321,6 +321,17 @@ describe("routes", () => {
 		}
 	})
 
+	test("the Secrets and Infrastructure as code pages need securityPosture, else open the code audit", () => {
+		for (const path of ["/security/secrets", "/security/iac"]) {
+			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
+				Option.some({ url: "/security/code", isReplace: true }),
+			)
+			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: true })).toEqual(
+				Option.none(),
+			)
+		}
+	})
+
 	test("every org opens the Cloud findings and their detail, with no rollout flag on", () => {
 		for (const path of ["/security/cloud?severity=critical", "/security/cloud/finding?id=f-1"]) {
 			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
