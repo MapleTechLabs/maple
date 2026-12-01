@@ -390,11 +390,12 @@ const withPlanSeen = (result: UpdateReturn): UpdateReturn => {
 	const next = PricingCards.update(model.pricing, PricingCards.Message.SawPlan({ isReturnUnwaited }))
 	// A finished save leaves with `Finish`'s replace; clearing the marker too would race it back here.
 	const isFinishing = model.state !== null && isQuickStartFinished(model.state)
+	const outMessage = result.outMessage ?? (isFinishing ? undefined : next.outMessage)
 	return {
 		...result,
 		model: { ...model, isCheckoutReturn: false, pricing: next.model },
 		commands: [...(result.commands ?? []), ...Command.mapMessages(next.commands ?? [], toPricing)],
-		outMessage: result.outMessage ?? (isFinishing ? undefined : next.outMessage),
+		...(outMessage !== undefined && { outMessage }),
 	}
 }
 
@@ -414,10 +415,11 @@ const updateSteps = (
 		const settled = entered({ ...known, state: null }, arrived(known, model.state, hasPlan), hasPlan)
 		if (message._tag === "SettledPlan") return settled
 		const next = entered(settled.model, step(settled.model, message, hasPlan, context), hasPlan)
+		const outMessage = next.outMessage ?? settled.outMessage
 		return {
 			...next,
 			commands: [...(settled.commands ?? []), ...(next.commands ?? [])],
-			outMessage: next.outMessage ?? settled.outMessage,
+			...(outMessage !== undefined && { outMessage }),
 		}
 	}
 	return entered(model, step(model, message, hasPlan, context), hasPlan)
@@ -456,7 +458,7 @@ const step = (model: Model, message: Message, hasPlan: boolean, context: PageCon
 			return {
 				model: { ...model, pricing: next.model },
 				commands: Command.mapMessages(next.commands ?? [], toPricing),
-				outMessage: next.outMessage,
+				...(next.outMessage !== undefined && { outMessage: next.outMessage }),
 			}
 		},
 		ClickedSetUp: ({ platform }) => openedDrawer(model, platform, context),

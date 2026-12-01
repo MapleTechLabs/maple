@@ -152,7 +152,8 @@ export const timestampTrigger = <M>(
 	...(options.nowMs === undefined ? [] : [h.DataAttribute("tooltip-now", String(options.nowMs))]),
 ]
 
-const formatText = (epochMs: number, options: TimestampOptions): string => {
+/** The instant's text in `options.format`, before any `label` or `prefix`. */
+export const timestampText = (epochMs: number, options: TimestampOptions): string => {
 	if (options.format === undefined || options.format === "absolute")
 		return formatTimestampInTimezone(epochMs, {
 			timeZone: options.timeZone,
@@ -176,7 +177,7 @@ export const timestamp = <M>(h: HtmlBuilder<M>, options: TimestampOptions): Html
 	const epochMs = toEpochMs(options.value)
 	if (!Number.isFinite(epochMs))
 		return h.span([h.Class(cn("text-muted-foreground", options.className))], [EMPTY_VALUE])
-	const text = options.label ?? formatText(epochMs, options)
+	const text = options.label ?? timestampText(epochMs, options)
 	const label = options.prefix === undefined ? text : `${options.prefix} ${text}`
 	return h.time(
 		[

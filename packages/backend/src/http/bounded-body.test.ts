@@ -7,19 +7,26 @@ const encoder = new TextEncoder()
 
 /** A POST whose body arrives in the given chunks, with no declared length. */
 const chunked = (chunks: ReadonlyArray<Uint8Array>, headers: Record<string, string> = {}) =>
-	HttpServerRequest.fromWeb(
-		new Request("http://api.localhost/hook", {
-			method: "POST",
-			headers,
-			body: new ReadableStream<Uint8Array>({
-				start: (controller) => {
-					for (const chunk of chunks) controller.enqueue(chunk)
-					controller.close()
-				},
-			}),
-			duplex: "half",
+	HttpServerRequest.fromWeb(new Request("http://api.localhost/hook", streamingInit(headers, chunks)))
+
+/**
+ * A streamed POST. Node needs `duplex: "half"` for a stream body, a key the Workers
+ * `RequestInit` type does not declare, so the init is built apart from the call.
+ */
+function streamingInit(headers: HeadersInit, chunks: ReadonlyArray<Uint8Array>) {
+	const init = {
+		method: "POST",
+		headers,
+		body: new ReadableStream<Uint8Array>({
+			start: (controller) => {
+				for (const chunk of chunks) controller.enqueue(chunk)
+				controller.close()
+			},
 		}),
-	)
+		duplex: "half",
+	}
+	return init
+}
 
 describe("readBoundedText", () => {
 	it.effect("decodes multi-byte characters split across chunks", () =>

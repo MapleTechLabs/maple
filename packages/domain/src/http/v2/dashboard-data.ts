@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Schema, SchemaGetter, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	RAW_SQL_ENDPOINT,
 	SORT_DIRECTIONS,
@@ -520,6 +520,15 @@ const dashboardWidgetSchema = Schema.Struct({
 type V2DashboardWidgetSchemaType = typeof dashboardWidgetSchema
 export interface V2DashboardWidgetSchema extends V2DashboardWidgetSchemaType {}
 export const V2DashboardWidget: V2DashboardWidgetSchema = dashboardWidgetSchema
+
+const encodeJsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+const decodeV2WidgetsText = Schema.decodeEffect(
+	Schema.fromJsonString(Schema.toType(Schema.Array(V2DashboardWidget))),
+)
+
+/** Stored widgets as v2 widgets: the JSON pass drops the `undefined` keys the stored schema allows and the wire rejects. */
+export const v2WidgetsFromStored = (widgets: ReadonlyArray<unknown>) =>
+	Effect.flatMap(encodeJsonText(widgets), decodeV2WidgetsText)
 
 const V2DashboardSectionTab = Schema.Struct({ id: Schema.String, title: Schema.String })
 

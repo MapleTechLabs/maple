@@ -3,6 +3,7 @@
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
 		"noImplicitOverride": true,
 		"customConditions": ["bun"],
 		"ignoreDeprecations": "6.0",

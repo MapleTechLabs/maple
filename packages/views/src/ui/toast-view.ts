@@ -30,9 +30,9 @@ import {
 } from "./toast"
 
 // The toast regions, free and anchored, at the bottom right.
-const POSITION = "bottom-right"
+export const POSITION = "bottom-right"
 
-const ICONS = {
+export const ICONS = {
 	error: "CircleXmarkIcon",
 	info: "CircleInfoIcon",
 	loading: "LoaderIcon",
@@ -62,9 +62,9 @@ const toastIcon = (h: HtmlBuilder<Message>, type: ToastType): ReadonlyArray<Html
 			]
 
 /** Base UI's toast metadata: stacking index among live toasts, offset from the heights before it. */
-type Placement = Readonly<{ index: number; visibleIndex: number; offsetY: number; isLimited: boolean }>
+export type Placement = Readonly<{ index: number; visibleIndex: number; offsetY: number; isLimited: boolean }>
 
-const placements = (toasts: ReadonlyArray<Toast>): ReadonlyArray<Placement> =>
+export const placements = (toasts: ReadonlyArray<Toast>): ReadonlyArray<Placement> =>
 	Array.mapAccum(toasts, { visible: 0, offsetY: 0 }, (state, toast, index) => {
 		const isEnding = toast.phase === "Ending"
 		const placement = {
@@ -83,7 +83,7 @@ const placements = (toasts: ReadonlyArray<Toast>): ReadonlyArray<Placement> =>
 	})[1]
 
 /** The root's CSS variables; `--toast-height` only once the toast has been measured. */
-const rootStyle = (toast: Toast, placement: Placement): Record<string, string> => {
+export const rootStyle = (toast: Toast, placement: Placement): Record<string, string> => {
 	const style = {
 		"--toast-swipe-movement-x": "0px",
 		"--toast-swipe-movement-y": "0px",

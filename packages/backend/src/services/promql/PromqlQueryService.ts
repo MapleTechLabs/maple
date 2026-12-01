@@ -7,7 +7,18 @@
 // step; every other selector returns pre-aggregated buckets the evaluator
 // recombines.
 
-import { Context, Effect, Layer, Option, Order, Result, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	Struct,
+} from "effect"
 import {
 	DEFAULT_LIMITS,
 	evaluate,
@@ -651,7 +662,7 @@ const make = Effect.gen(function* () {
 	) {
 		const window = yield* validateWindow(input)
 		if (input.matches.length > 0) {
-			const found = yield* series(tenant, { ...input, limit: undefined })
+			const found = yield* series(tenant, Struct.omit(input, ["limit"]))
 			return limitedUnique(
 				Arr.flatMap(found.data, (labels) => Rec.keys(labels)),
 				input.limit,
@@ -741,7 +752,7 @@ const make = Effect.gen(function* () {
 		const window = yield* validateWindow(input)
 		yield* Effect.annotateCurrentSpan({ "maple.promql.label": input.name })
 		if (input.matches.length > 0) {
-			const found = yield* series(tenant, { ...input, limit: undefined })
+			const found = yield* series(tenant, Struct.omit(input, ["limit"]))
 			return limitedUnique(
 				Arr.flatMap(found.data, (labels) => Option.toArray(Rec.get(labels, input.name))),
 				input.limit,

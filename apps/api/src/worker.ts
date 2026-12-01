@@ -55,7 +55,7 @@ const props = Effect.gen(function* () {
 		// dial of a cold isolate (docs/infra-history.md, "The cold-start regression").
 		build: { output: { strictExecutionOrder: false }, pure: WORKER_PURE_OPTIONS },
 		// Custom domain, not a zone route: routes create no DNS, so pr hosts would NXDOMAIN.
-		domain: domains.api,
+		...(domains.api === undefined ? undefined : { domain: domains.api }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "api"),

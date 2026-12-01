@@ -103,7 +103,7 @@ function recordException(error: unknown, options: CaptureExceptionOptions, recor
 		options.name ?? "exception",
 		{
 			kind: SpanKind.INTERNAL,
-			startTime: record.startTime,
+			...(record.startTime === undefined ? undefined : { startTime: record.startTime }),
 			attributes: {
 				...(typeof location !== "undefined" ? { "url.full": scrubUrl(location.href) } : undefined),
 				...options.attributes,

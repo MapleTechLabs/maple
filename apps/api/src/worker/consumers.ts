@@ -139,7 +139,12 @@ export const registerQueueConsumers = (
 		const auditEventsQueue = yield* AuditEventsQueue
 		yield* Cloudflare.Queues.consumeQueueMessages(
 			auditEventsQueue,
-			{ ...AUDIT_EVENTS_CONSUMER, deadLetterQueue: auditEventsDlq.Props.name },
+			{
+				...AUDIT_EVENTS_CONSUMER,
+				...(auditEventsDlq.Props.name === undefined
+					? undefined
+					: { deadLetterQueue: auditEventsDlq.Props.name }),
+			},
 			(stream) =>
 				Effect.flatMap(auditEventsModule, ({ AuditEventsLive, processAuditEventsBatch }) =>
 					Effect.flatMap(Stream.runCollect(stream), (messages) =>

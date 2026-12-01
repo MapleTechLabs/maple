@@ -8,12 +8,12 @@ export type BareInputOptions<M> = Readonly<{
 	attributes?: ReadonlyArray<Attribute<M>>
 }>
 
-const BASE = "min-w-0 bg-transparent outline-none placeholder:text-foreground-subtle"
+export const BARE_INPUT_BASE = "min-w-0 bg-transparent outline-none placeholder:text-foreground-subtle"
 
 export const bareInput = <M>(h: HtmlBuilder<M>, options: BareInputOptions<M>): Html =>
 	h.input([
 		...(options.id === undefined ? [] : [h.Id(options.id)]),
 		...(options.attributes ?? []),
-		h.Class(cn(BASE, options.className)),
+		h.Class(cn(BARE_INPUT_BASE, options.className)),
 		h.DataAttribute("slot", "bare-input"),
 	])

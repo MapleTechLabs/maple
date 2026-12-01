@@ -56,7 +56,7 @@ export const traces = Command.make("traces", {
 			const service = Option.getOrUndefined(a.service)
 			const result = yield* Ops.searchTraces({
 				range,
-				service,
+				...(service === undefined ? undefined : { service }),
 				environment: Option.getOrUndefined(a.environment),
 				spanName: Option.getOrUndefined(a.spanName),
 				// Only ever `true`: without --errors there is no status filter at all.

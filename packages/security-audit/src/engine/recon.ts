@@ -250,7 +250,13 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 	const reviewRefused = Arr.filter(reviews, ({ review }) => review._tag === "Refused").length
 	const seeds = Arr.flatMap(reviews, ({ seed, review }) =>
 		review._tag === "Admissible"
-			? [seedUnit(review.unit, { scope: input.scopePaths, priorStatus, priority: seed.priority })]
+			? [
+					seedUnit(review.unit, {
+						scope: input.scopePaths,
+						priorStatus,
+						...(seed.priority === undefined ? undefined : { priority: seed.priority }),
+					}),
+				]
 			: [],
 	)
 	// Prior units first: their identity is the stable one across runs. They pass the same scope check.

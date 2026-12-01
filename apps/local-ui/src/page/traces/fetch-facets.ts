@@ -1,8 +1,8 @@
 import { CH } from "@maple/query-engine"
 import type { TimeBounds } from "../../lib/time"
-import { Effect, Option, Array as Arr, Record as Rec } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, Struct } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
-import type { TraceFilters } from "./filters"
+import { durationBoundsOf, spanMatchOf, type TraceFilters } from "./filters"
 import type { DurationStats, FacetOption, TraceFacets } from "./model"
 
 // The trace facets: every section counts under all the other
@@ -20,7 +20,7 @@ const DIMENSIONS: ReadonlyArray<{
 		dimension: "service",
 		facetType: "service",
 		isActive: (f) => !!f.service,
-		without: (opts) => ({ ...opts, serviceName: undefined }),
+		without: (opts) => Struct.omit(opts, ["serviceName"]),
 	},
 	{
 		dimension: "spanName",
@@ -28,48 +28,45 @@ const DIMENSIONS: ReadonlyArray<{
 		isActive: (f) => !!f.span,
 		// Dropping the facet pick falls back to the toolbar search, if any.
 		without: (opts, f) => ({
-			...opts,
-			spanName: f.search,
-			matchModes: f.search ? { spanName: "contains" } : undefined,
+			...Struct.omit(opts, ["spanName", "matchModes"]),
+			...(f.search && { spanName: f.search, matchModes: { spanName: "contains" as const } }),
 		}),
 	},
 	{
 		dimension: "httpMethod",
 		facetType: "httpMethod",
 		isActive: (f) => !!f.method,
-		without: (opts) => ({ ...opts, httpMethod: undefined }),
+		without: (opts) => Struct.omit(opts, ["httpMethod"]),
 	},
 	{
 		dimension: "httpStatus",
 		facetType: "httpStatus",
 		isActive: (f) => !!f.status,
-		without: (opts) => ({ ...opts, httpStatusCode: undefined }),
+		without: (opts) => Struct.omit(opts, ["httpStatusCode"]),
 	},
 	{
 		dimension: "deploymentEnv",
 		facetType: "deploymentEnv",
 		isActive: (f) => !!f.env,
-		without: (opts) => ({ ...opts, deploymentEnv: undefined }),
+		without: (opts) => Struct.omit(opts, ["deploymentEnv"]),
 	},
 	{
 		dimension: "serviceNamespace",
 		facetType: "serviceNamespace",
 		isActive: (f) => !!f.ns,
-		without: (opts) => ({ ...opts, namespace: undefined }),
+		without: (opts) => Struct.omit(opts, ["namespace"]),
 	},
 ]
 
-const facetOpts = (filters: TraceFilters): CH.TracesFacetsOpts => ({
-	serviceName: filters.service,
-	spanName: filters.span ?? filters.search,
-	matchModes: !filters.span && filters.search ? { spanName: "contains" } : undefined,
-	hasError: filters.errorsOnly || undefined,
-	httpMethod: filters.method,
-	httpStatusCode: filters.status,
-	deploymentEnv: filters.env,
-	namespace: filters.ns,
-	minDurationMs: filters.minDurationMs,
-	maxDurationMs: filters.maxDurationMs,
+export const facetOpts = (filters: TraceFilters): CH.TracesFacetsOpts => ({
+	...(filters.service !== undefined && { serviceName: filters.service }),
+	...spanMatchOf(filters),
+	...(filters.errorsOnly && { hasError: true }),
+	...(filters.method !== undefined && { httpMethod: filters.method }),
+	...(filters.status !== undefined && { httpStatusCode: filters.status }),
+	...(filters.env !== undefined && { deploymentEnv: filters.env }),
+	...(filters.ns !== undefined && { namespace: filters.ns }),
+	...durationBoundsOf(filters),
 })
 
 /** An empty window yields a zero/NaN aggregate row; drop the stats instead of bogus hints. */
@@ -97,11 +94,7 @@ export const fetchTraceFacets = (filters: TraceFilters, bounds: TimeBounds, apiB
 				queryRows(CH.compileUnion(CH.tracesFacetsQuery(opts), params), apiBase),
 				queryRows(
 					CH.compile(
-						CH.tracesDurationStatsQuery({
-							...opts,
-							minDurationMs: undefined,
-							maxDurationMs: undefined,
-						}),
+						CH.tracesDurationStatsQuery(Struct.omit(opts, ["minDurationMs", "maxDurationMs"])),
 						params,
 					),
 					apiBase,

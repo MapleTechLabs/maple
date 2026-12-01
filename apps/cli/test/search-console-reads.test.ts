@@ -33,7 +33,12 @@ interface Seed {
 const row = (seed: Seed) =>
 	`('${ORG}', '${seed.site}', '${seed.grain ?? "query"}', '${seed.marker === true ? SEARCH_TYPE_WEB_COMPLETE : SEARCH_TYPE_WEB}', '${seed.day ?? DAY}', 'https://acme.dev/', '${seed.query ?? ""}', '${seed.marker === true ? "" : "usa"}', '${seed.marker === true ? "" : "desktop"}', ${seed.clicks ?? 0}, ${(seed.clicks ?? 0) * 10}, ${(seed.clicks ?? 0) * 20}, '${seed.at}')`
 
-const marker = (site: string, at: string, grain?: "site"): Seed => ({ site, at, grain, marker: true })
+const marker = (site: string, at: string, grain?: "site"): Seed => ({
+	site,
+	at,
+	...(grain === undefined ? undefined : { grain }),
+	marker: true,
+})
 
 const SEEDS: ReadonlyArray<Seed> = [
 	// Written before markers existed: the newest import counts.

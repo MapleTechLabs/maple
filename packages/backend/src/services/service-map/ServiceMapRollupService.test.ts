@@ -11,7 +11,11 @@ import { Env } from "@maple/backend/platform/Env"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	compiledQueryReading,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { ServiceMapRollupService } from "./ServiceMapRollupService"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -109,14 +113,11 @@ describe("ServiceMapRollupService", () => {
 					compiledQueryOf(compiled)
 						.decodeRows([{ orgId: MANAGED_ORG }, { orgId: BYO_ORG }])
 						.pipe(Effect.orDie),
-				compiledQuery: (tenant, compiled, options) =>
-					compiledQueryOf(compiled)
-						.decodeRows(
-							options?.context === "serviceMapRollup"
-								? [edgeRow(tenant.orgId === BYO_ORG ? FOREIGN_ORG : tenant.orgId)]
-								: [],
-						)
-						.pipe(Effect.orDie),
+				compiledQuery: compiledQueryAnswering((_compiled, options, tenant) =>
+					options?.context === "serviceMapRollup"
+						? [edgeRow(tenant.orgId === BYO_ORG ? FOREIGN_ORG : tenant.orgId)]
+						: [],
+				),
 				ingest: (tenant, _datasource, rows) =>
 					Effect.sync(
 						() => void ingested.push({ orgId: tenant.orgId, rowOrgIds: Arr.map(rows, rowOrgId) }),
@@ -171,11 +172,9 @@ describe("ServiceMapRollupService", () => {
 								.decodeRows(Arr.map(orgs, (orgId) => ({ orgId })))
 								.pipe(Effect.orDie),
 						),
-					compiledQuery: (tenant, compiled) =>
-						Effect.andThen(
-							resolveConfig(tenant.orgId),
-							compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-						),
+					compiledQuery: compiledQueryReading((_compiled, _options, tenant) =>
+						Effect.as(resolveConfig(tenant.orgId), []),
+					),
 				}),
 			)
 

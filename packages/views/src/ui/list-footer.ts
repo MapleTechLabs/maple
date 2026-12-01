@@ -32,7 +32,13 @@ export type ListFooterOptions<M> = Readonly<{
 
 const count = (value: number) => value.toLocaleString("en-US")
 
-const countText = <M>(options: ListFooterOptions<M>): string | null => {
+/** The count line, or `null` without a count or noun. */
+export const countText = (
+	options: Pick<
+		ListFooterOptions<unknown>,
+		"shown" | "total" | "noun" | "singular" | "isCapped" | "hasMore"
+	>,
+): string | null => {
 	const { shown, total, noun } = options
 	if (shown === undefined || noun === undefined || noun === "") return null
 	const one =

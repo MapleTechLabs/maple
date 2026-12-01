@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -94,13 +94,13 @@ describeWithChdb("v39 -> v40 service-map span tables re-sort", () => {
 		expect(Arr.every(ttlsBefore, (ttl) => ttl !== undefined)).toBe(true)
 		expect(before).toEqual({ spans: "10", children: "5", durationSum: "4510", edges: "5" })
 
-		const state = await migration.preflight(context)
-		await migration.prepareTarget(context, state)
-		const progress = await migration.apply(context, state, undefined)
-		await migration.verify(context, state, progress)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
 		// A crash after the swap re-runs apply on the already re-sorted target.
-		const resumed = await migration.apply(context, state, progress)
-		await migration.verify(context, state, resumed)
+		const resumed = await Effect.runPromise(migration.apply(context, state, progress))
+		await Effect.runPromise(migration.verify(context, state, resumed))
 		expect(resumed).toEqual({ rekeyedServiceMapSpans: "10", rekeyedServiceMapChildren: "5" })
 
 		const after = await openStore(targetDataDir, (db) => ({

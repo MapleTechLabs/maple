@@ -12,8 +12,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
@@ -111,7 +110,7 @@ const seriesRow = (bucket: string, count: number, errorRate: number) => ({
  * Anything unlisted answers with no rows. Both windows of a summary or
  * namespace breakdown share one context, so they share one fixture.
  */
-type WarehouseFixture = Readonly<Record<string, ReadonlyArray<unknown>>>
+type WarehouseFixture = Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>
 
 type SeenQuery = { context: string; sql: string }
 
@@ -129,21 +128,19 @@ const makeWarehouseStub = (
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) =>
-				Effect.suspend(() => {
-					const compiled = compiledQueryOf(input)
-					const context = options?.context ?? ""
-					seen?.push({ context, sql: compiled.sql })
-					if (failing.has(context)) {
-						return Effect.fail(
-							new WarehouseQueryError({
-								message: `stubbed failure for ${context}`,
-								pipeName: context,
-							}),
-						)
-					}
-					return compiled.decodeRows(fixture[context] ?? []).pipe(Effect.orDie)
-				}),
+			compiledQuery: compiledQueryReading((compiled, options) => {
+				const context = options?.context ?? ""
+				seen?.push({ context, sql: compiled.sql })
+				if (failing.has(context)) {
+					return Effect.fail(
+						new WarehouseQueryError({
+							message: `stubbed failure for ${context}`,
+							pipeName: context,
+						}),
+					)
+				}
+				return Effect.succeed(fixture[context] ?? [])
+			}),
 		}),
 	)
 

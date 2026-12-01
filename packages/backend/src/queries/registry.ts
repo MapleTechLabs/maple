@@ -992,7 +992,9 @@ const hostInfraGaugeTimeseries = defineQuery({
 					CH.hostGaugeTimeseriesQuery({
 						hostName: payload.hostName,
 						metricName: spec.metricName,
-						groupByAttributeKey: spec.groupByAttributeKey,
+						...(spec.groupByAttributeKey === undefined
+							? undefined
+							: { groupByAttributeKey: spec.groupByAttributeKey }),
 					}),
 					params,
 				)
@@ -1012,11 +1014,13 @@ const containerInfraSumTimeseries = defineQuery({
 		return CH.compile(
 			CH.containerSumTimeseriesQuery({
 				containerName: payload.containerName,
-				hostName: payload.hostName,
+				...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
 				metricNames: spec.metricNames,
-				metricLabels: spec.metricLabels,
-				groupByAttributeKey: spec.groupByAttributeKey,
-				average: spec.average,
+				...(spec.metricLabels === undefined ? undefined : { metricLabels: spec.metricLabels }),
+				...(spec.groupByAttributeKey === undefined
+					? undefined
+					: { groupByAttributeKey: spec.groupByAttributeKey }),
+				...(spec.average === undefined ? undefined : { average: spec.average }),
 			}),
 			{
 				...windowParams(payload, orgId),
@@ -1035,9 +1039,9 @@ const containerInfraGaugeTimeseries = defineQuery({
 		return CH.compile(
 			CH.containerGaugeTimeseriesQuery({
 				containerName: payload.containerName,
-				hostName: payload.hostName,
+				...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
 				metricName: Arr.headNonEmpty(spec.metricNames),
-				divideBy: spec.divideBy,
+				...(spec.divideBy === undefined ? undefined : { divideBy: spec.divideBy }),
 			}),
 			{
 				...windowParams(payload, orgId),
@@ -1140,7 +1144,12 @@ export const Queries = {
 		cache: 15,
 		compile: (payload: GetLogRequest, orgId: OrgId) => {
 			const { startTime, endTime } = partitionWindowAround(payload.timestamp)
-			return CH.compile(CH.getLogByKeyQuery(payload), {
+			const key = {
+				serviceName: payload.serviceName,
+				...(payload.traceId === undefined ? undefined : { traceId: payload.traceId }),
+				...(payload.spanId === undefined ? undefined : { spanId: payload.spanId }),
+			}
+			return CH.compile(CH.getLogByKeyQuery(key), {
 				orgId,
 				startTime,
 				endTime,
@@ -1221,7 +1230,7 @@ export const Queries = {
 			CH.compile(
 				CH.podGaugeTimeseriesQuery({
 					podName: payload.podName,
-					namespace: payload.namespace,
+					...(payload.namespace === undefined ? undefined : { namespace: payload.namespace }),
 					metricName: podMetricSpec(payload.metric).metricName,
 				}),
 				{
@@ -1257,9 +1266,9 @@ export const Queries = {
 				CH.workloadGaugeTimeseriesQuery({
 					kind: payload.kind,
 					workloadName: payload.workloadName,
-					namespace: payload.namespace,
+					...(payload.namespace === undefined ? undefined : { namespace: payload.namespace }),
 					metricName: workloadMetricSpec(payload.metric).metricName,
-					groupByPod: payload.groupByPod,
+					...(payload.groupByPod === undefined ? undefined : { groupByPod: payload.groupByPod }),
 				}),
 				{
 					...windowParams(payload, orgId),

@@ -20,7 +20,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { runArchiveReconciliation } from "@maple/local-server/archives/generation"
 import type { ReconciliationDecision } from "@maple/local-server/archives/reconcile"
-import { Array as Arr } from "effect"
+import { Effect, Array as Arr } from "effect"
 
 const withRoots = async (
 	run: (archiveDir: string, dataDir: string, scratchRoot: string) => Promise<void> | void,
@@ -105,7 +105,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const { operationId, record } = validV2(archiveDir, dataDir, scratchRoot)
 			writeActiveIntent(archiveDir, operationId, record)
-			const d = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true })
+			const d = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+			)
 			strictEqual(d.kind, "CreateAbortPrepublication")
 			if (d.kind === "CreateAbortPrepublication") strictEqual(d.migrationRequired, true)
 		})
@@ -120,7 +122,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			})
 			ok(
 				isFailClosed(
-					await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 				),
 			)
 		})
@@ -130,7 +134,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			mkdirSync(join(archiveDir, "operations", "active", "junk-debris"), { recursive: true })
 			ok(
 				isFailClosed(
-					await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 				),
 			)
 		})
@@ -143,7 +149,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			writeActiveIntent(archiveDir, b.operationId, b.record)
 			ok(
 				isFailClosed(
-					await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 				),
 			)
 		})
@@ -153,7 +161,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			writeActiveIntent(archiveDir, randomUUID(), { formatVersion: 2 })
 			ok(
 				isFailClosed(
-					await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 				),
 			)
 		})
@@ -170,7 +180,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			const before = sha(intentPath)
 			ok(
 				isFailClosed(
-					await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 				),
 			)
 			strictEqual(sha(intentPath), before, "dry-run must not rewrite mismatched v2")
@@ -188,7 +200,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 				"intent.json",
 			)
 			const before = sha(intentPath)
-			await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true })
+			await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+			)
 			strictEqual(sha(intentPath), before, "dry-run mutated v2")
 			strictEqual(JSON.parse(readFileSync(intentPath, "utf8")).formatVersion, 2)
 		})
@@ -197,7 +211,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			mkdirSync(join(archiveDir, "operations", "active", "junk-debris"), { recursive: true })
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/unsafe|FailClosed|debris|ambiguous/i,
 			)
 			ok(existsSync(join(archiveDir, "operations", "active", "junk-debris")))
@@ -206,7 +222,11 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 	it("apply with no active operation returns NoOp", async () => {
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			strictEqual(
-				(await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false })).kind,
+				(
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+					)
+				).kind,
 				"NoOp",
 			)
 		})
@@ -222,7 +242,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			const intentPath = join(archiveDir, "operations", "active", `archive-${dirId}`, "intent.json")
 			const before = sha(intentPath)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/unsafe|identity mismatch/i,
 			)
 			strictEqual(sha(intentPath), before)
@@ -244,7 +266,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			symlinkSync(join(outside, "intent.json"), join(dirOp, "intent.json"))
 			ok(
 				isFailClosed(
-					await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					await Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 				),
 			)
 			strictEqual(readFileSync(join(outside, "SENTINEL"), "utf8"), "preserve")
@@ -265,7 +289,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			mkdirSync(dirOp, { recursive: true })
 			symlinkSync(join(outside, "intent.json"), join(dirOp, "intent.json"))
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/unsafe|unreadable|symlink/i,
 			)
 			strictEqual(readFileSync(join(outside, "SENTINEL"), "utf8"), "preserve")
@@ -278,7 +304,9 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			writeActiveIntent(archiveDir, record.operationId, record)
 			await withMaintenanceLock(dataDir, randomUUID(), async () => {
 				await rejects(
-					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					Effect.runPromise(
+						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: true }),
+					),
 					/active|lock/i,
 				)
 			})
@@ -394,16 +422,20 @@ describe("dry-run/apply parity — hostile preflight fixtures", () => {
 				}),
 			)
 			// Dry-run: should return FailClosed (pointer CAS fails).
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(
 				isFailClosed(dryDecision),
 				`dry-run should be FailClosed for conflicting pointer, got ${dryDecision.kind}`,
 			)
 			// Apply: should throw (nonzero).
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/pointer|clobber|CAS|unsafe/i,
 			)
 			// State preserved (generation + journal still present).
@@ -569,15 +601,19 @@ describe("dry-run/apply parity — GC multi-target hostile preflight", () => {
 				1,
 			)
 			const before = durableStateSnapshot(archiveDir, dataDir)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(
 				isFailClosed(dryDecision),
 				`dry-run should be FailClosed for cursor-ahead, got ${dryDecision.kind}`,
 			)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/completed target still has source|unsafe/i,
 			)
 			const after = durableStateSnapshot(archiveDir, dataDir)
@@ -633,15 +669,19 @@ describe("dry-run/apply parity — GC multi-target hostile preflight", () => {
 			// Replace tombstone dir with a symlink to /tmp (uncertain).
 			rmSync(tombDir, { recursive: true, force: true })
 			symlinkSync("/tmp", tombDir)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(
 				isFailClosed(dryDecision),
 				`dry-run should be FailClosed for symlinked tombstone, got ${dryDecision.kind}`,
 			)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|tombstone|unsafe/i,
 			)
 		})
@@ -687,15 +727,19 @@ describe("dry-run/apply parity — dangling symlinks and impossible suffix (r9)"
 			rmSync(genDir, { recursive: true, force: true })
 			symlinkSync(join(archiveDir, "nonexistent-target"), genDir)
 			const before = durableStateSnapshot(archiveDir, dataDir)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(
 				isFailClosed(dryDecision),
 				`dry-run should be FailClosed for dangling source symlink, got ${dryDecision.kind}`,
 			)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|unsafe|source/i,
 			)
 			strictEqual(
@@ -733,15 +777,19 @@ describe("dry-run/apply parity — dangling symlinks and impossible suffix (r9)"
 			mkdirSync(dirname(tombDir), { recursive: true })
 			symlinkSync(join(archiveDir, "nonexistent-tomb"), tombDir)
 			const before = durableStateSnapshot(archiveDir, dataDir)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(
 				isFailClosed(dryDecision),
 				`dry-run should be FailClosed for dangling tombstone symlink, got ${dryDecision.kind}`,
 			)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|tombstone|unsafe/i,
 			)
 			strictEqual(
@@ -800,15 +848,19 @@ describe("dry-run/apply parity — dangling symlinks and impossible suffix (r9)"
 				force: true,
 			})
 			const before = durableStateSnapshot(archiveDir, dataDir)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(
 				isFailClosed(dryDecision),
 				`dry-run should be FailClosed for impossible suffix, got ${dryDecision.kind}`,
 			)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/suffix.*absent|impossible|unsafe/i,
 			)
 			strictEqual(
@@ -864,12 +916,16 @@ describe("dry-run/apply parity — root-aware topology (r10)", () => {
 			symlinkSync(outside, generations)
 
 			const before = durableStateSnapshot(archiveDir, dataDir, outside)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(isFailClosed(dryDecision), `expected FailClosed, got ${dryDecision.kind}`)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|source|unsafe/i,
 			)
 			strictEqual(durableStateSnapshot(archiveDir, dataDir, outside), before)
@@ -907,12 +963,16 @@ describe("dry-run/apply parity — root-aware topology (r10)", () => {
 			symlinkSync(outside, join(opDir, "tombstones"))
 
 			const before = durableStateSnapshot(archiveDir, dataDir, outside)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(isFailClosed(dryDecision), `expected FailClosed, got ${dryDecision.kind}`)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|tombstone|unsafe/i,
 			)
 			strictEqual(durableStateSnapshot(archiveDir, dataDir, outside), before)
@@ -944,12 +1004,16 @@ describe("dry-run/apply parity — root-aware topology (r10)", () => {
 			symlinkSync(join(dirname(archiveDir), "missing-completed-target"), completed)
 
 			const before = durableStateSnapshot(archiveDir, dataDir)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(isFailClosed(dryDecision), `expected FailClosed, got ${dryDecision.kind}`)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|completed|unsafe/i,
 			)
 			strictEqual(durableStateSnapshot(archiveDir, dataDir), before)
@@ -996,12 +1060,16 @@ describe("dry-run/apply parity — root-aware topology (r10)", () => {
 			symlinkSync(outside, join(archiveDir, "quarantine"))
 
 			const before = durableStateSnapshot(archiveDir, dataDir, outside)
-			const dryDecision = await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
-				dryRun: true,
-			})
+			const dryDecision = await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, {
+					dryRun: true,
+				}),
+			)
 			ok(isFailClosed(dryDecision), `expected FailClosed, got ${dryDecision.kind}`)
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/symlink|quarantine|unsafe/i,
 			)
 			strictEqual(durableStateSnapshot(archiveDir, dataDir, outside), before)
@@ -1222,7 +1290,9 @@ describe("durably aborted operation recovery", () => {
 				pinPresent: true,
 				scratchPresent: true,
 			})
-			await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false })
+			await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+			)
 			strictEqual(existsSync(seeded.opDir), false, "aborted journal archived out of active/")
 			ok(
 				existsSync(join(archiveDir, "operations", "completed", `archive-${seeded.opId}`)),
@@ -1243,7 +1313,9 @@ describe("durably aborted operation recovery", () => {
 				pinPresent: false,
 				scratchPresent: false,
 			})
-			await runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false })
+			await Effect.runPromise(
+				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+			)
 			strictEqual(existsSync(seeded.opDir), false, "aborted journal archived out of active/")
 		})
 	})
@@ -1258,7 +1330,9 @@ describe("durably aborted operation recovery", () => {
 				phase: "shards-written",
 			})
 			await rejects(
-				runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				Effect.runPromise(
+					runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: false }),
+				),
 				/pin is missing before release was authorized/,
 			)
 		})

@@ -87,9 +87,9 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 			const result = yield* withTenantExecutor(
 				metricExemplars({
 					metricName: params.metric_name,
-					metricType: params.metric_type,
-					service: params.service,
-					environment: params.environment,
+					...(params.metric_type === undefined ? undefined : { metricType: params.metric_type }),
+					...(params.service === undefined ? undefined : { service: params.service }),
+					...(params.environment === undefined ? undefined : { environment: params.environment }),
 					attributeFilters,
 					timeRange: { startTime: st, endTime: et },
 					bucketSeconds,

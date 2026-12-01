@@ -75,7 +75,7 @@ const incidentRow = <M>(h: HtmlBuilder<M>, incident: ErrorIncidentDocument, cloc
 				},
 				[
 					statusDot(h, { tone: isOpen ? "crit" : "neutral" }),
-					eyebrow(h, { variant: "label", tone: isOpen ? "error" : undefined }, [
+					eyebrow(h, { variant: "label", ...(isOpen && { tone: "error" as const }) }, [
 						Str.capitalize(incident.status),
 					]),
 				],

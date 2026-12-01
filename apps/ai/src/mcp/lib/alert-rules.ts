@@ -225,10 +225,11 @@ export const ruleServiceMatch = (
 const decodeAlertRuleId = Schema.decodeUnknownOption(AlertRuleId)
 
 /** The scope an agent tried to give the default rule, carried over to the rule it should create. */
+/** Forwarded from a rule request: undefined, like empty, is unscoped. */
 export interface DefaultRuleScope {
-	readonly services?: ReadonlyArray<string>
-	readonly environments?: ReadonlyArray<string>
-	readonly anomalySignals?: ReadonlyArray<string>
+	readonly services?: ReadonlyArray<string> | undefined
+	readonly environments?: ReadonlyArray<string> | undefined
+	readonly anomalySignals?: ReadonlyArray<string> | undefined
 }
 
 const nonEmpty = (values: ReadonlyArray<string> | undefined) =>

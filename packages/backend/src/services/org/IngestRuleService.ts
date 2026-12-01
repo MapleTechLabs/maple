@@ -67,11 +67,12 @@ const addCounts = (left: IngestRuleCounts, right: IngestRuleCounts): IngestRuleC
 
 export const HOURLY_MAX_MS = 7 * 24 * 60 * 60 * 1000
 
+/** An undefined field leaves the rule's value as it is. */
 export interface IngestRulePatch {
-	readonly name?: string
-	readonly enabled?: boolean
-	readonly position?: number
-	readonly spec?: IngestRuleSpec
+	readonly name?: string | undefined
+	readonly enabled?: boolean | undefined
+	readonly position?: number | undefined
+	readonly spec?: IngestRuleSpec | undefined
 }
 
 const toPersistenceError = (error: DatabaseError) =>
@@ -90,8 +91,8 @@ const rowToRule = (row: OrgIngestRuleRow): IngestRule => ({
 
 /** What the HTTP schema checks, again here so MCP and other callers cannot skip it. */
 const fieldProblems = (fields: {
-	readonly name?: string
-	readonly position?: number
+	readonly name?: string | undefined
+	readonly position?: number | undefined
 }): ReadonlyArray<string> => [
 	...(fields.name !== undefined &&
 	(Str.trim(fields.name).length === 0 || Str.trim(fields.name).length > INGEST_RULE_LIMITS.nameLength)
@@ -106,8 +107,8 @@ const fieldProblems = (fields: {
 ]
 
 const validateFields = Effect.fnUntraced(function* (fields: {
-	readonly name?: string
-	readonly position?: number
+	readonly name?: string | undefined
+	readonly position?: number | undefined
 }) {
 	const problems = fieldProblems(fields)
 	if (problems.length > 0) {

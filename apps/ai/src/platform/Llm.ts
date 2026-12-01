@@ -339,14 +339,13 @@ const openRouterConfig = (effort: ReasoningEffort | undefined, tags: LlmCallTags
 		? undefined
 		: {
 				user: tags.orgId,
-				...(tags.sessionId === undefined ? undefined : { session_id: sessionIdFor(tags) }),
+				...(tags.sessionId === undefined ? undefined : { session_id: sessionIdOf(tags.sessionId) }),
 				trace: { trace_name: tags.surface },
 			}),
 })
 
 /** The session as OpenRouter accepts it. The span carries the same value, so the two never diverge. */
-const sessionIdFor = (tags: LlmCallTags): string | undefined =>
-	tags.sessionId === undefined ? undefined : Str.slice(0, 256)(tags.sessionId)
+const sessionIdOf = (sessionId: string): string => Str.slice(0, 256)(sessionId)
 
 /**
  * The agent-session identity as span attributes: the session, the turn and the workflow.
@@ -362,7 +361,7 @@ const sessionIdFor = (tags: LlmCallTags): string | undefined =>
 export const agentSessionSpanAttributes = (
 	tags: LlmCallTags | undefined,
 ): Readonly<Record<string, string>> => {
-	const sessionId = tags === undefined ? undefined : sessionIdFor(tags)
+	const sessionId = tags?.sessionId === undefined ? undefined : sessionIdOf(tags.sessionId)
 	if (tags === undefined || sessionId === undefined) return {}
 	return {
 		[MAPLE_NATIVE_SESSION_ID_ATTR]: sessionId,
@@ -537,7 +536,7 @@ const openRouterModel = (
 				: { coalesceDeltas: false },
 		),
 		limits,
-		tags,
+		...(tags === undefined ? undefined : { tags }),
 		content,
 	}
 }
@@ -555,7 +554,7 @@ const workersAiModel = (
 		content,
 	}),
 	limits: limitsFor(name),
-	tags,
+	...(tags === undefined ? undefined : { tags }),
 	content,
 })
 

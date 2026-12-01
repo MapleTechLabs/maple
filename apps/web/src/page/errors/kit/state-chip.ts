@@ -23,7 +23,12 @@ const INVESTIGATION_DESCRIPTION = {
 export const investigationChip = <M>(
 	h: HtmlBuilder<M>,
 	investigation: InvestigationSummary,
-	options: Readonly<{ withConfidence?: boolean; compact?: boolean; className?: string; onOpen: M }>,
+	options: Readonly<{
+		withConfidence?: boolean | undefined
+		compact?: boolean
+		className?: string | undefined
+		onOpen: M
+	}>,
 ): Html => {
 	const look = INVESTIGATION_STATUS[investigation.status]
 	const label = look.label

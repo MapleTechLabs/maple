@@ -1,5 +1,7 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
+import type { Effect } from "effect"
 import type { Chdb } from "./chdb"
+import type { MigrationError } from "./local-store-migrations/errors"
 import type { LocalSchemaIdentity } from "./schema-identity"
 import type { MigrationPhase, MigrationStepJournalSchema } from "./local-store-migrations/journal-schema"
 
@@ -68,18 +70,18 @@ export interface MigrationModuleContext {
 	readonly cutoffAt: string
 	readonly step: MigrationStepJournal
 	readonly openSource: <A>(
-		fn: (db: MigrationDb) => A | Promise<A>,
+		fn: (db: MigrationDb) => Effect.Effect<A, MigrationError>,
 		options?: MigrationDbOptions,
-	) => Promise<A>
+	) => Effect.Effect<A, MigrationError>
 	readonly openTarget: <A>(
-		fn: (db: MigrationDb) => A | Promise<A>,
+		fn: (db: MigrationDb) => Effect.Effect<A, MigrationError>,
 		options?: MigrationDbOptions,
-	) => Promise<A>
+	) => Effect.Effect<A, MigrationError>
 	/** Close the coordinator-owned chDB session before a module performs a
 	 * filesystem-level clone of a clean, stopped store. */
-	readonly closeStores: () => Promise<void>
-	readonly ensureCapacity: () => Promise<void>
-	readonly saveStep: (update: MigrationStepUpdate) => Promise<void>
+	readonly closeStores: Effect.Effect<void, MigrationError>
+	readonly ensureCapacity: Effect.Effect<void, MigrationError>
+	readonly saveStep: (update: MigrationStepUpdate) => Effect.Effect<void, MigrationError>
 }
 
 /**
@@ -103,15 +105,27 @@ export interface LocalStoreMigrationModule<State = unknown, Progress = unknown> 
 	 * state rather than manufacturing defaults. */
 	decodeState(value: unknown): State
 	decodeProgress(value: unknown): Progress | undefined
-	preflight(context: MigrationModuleContext): Promise<State>
-	prepareTarget(context: MigrationModuleContext, state: State): Promise<State>
-	apply(context: MigrationModuleContext, state: State, progress: Progress | undefined): Promise<Progress>
-	verify(context: MigrationModuleContext, state: State, progress: Progress): Promise<void>
+	preflight(context: MigrationModuleContext): Effect.Effect<State, MigrationError>
+	prepareTarget(context: MigrationModuleContext, state: State): Effect.Effect<State, MigrationError>
+	apply(
+		context: MigrationModuleContext,
+		state: State,
+		progress: Progress | undefined,
+	): Effect.Effect<Progress, MigrationError>
+	verify(
+		context: MigrationModuleContext,
+		state: State,
+		progress: Progress,
+	): Effect.Effect<void, MigrationError>
+	/** An undefined field in the result leaves the journal's value as it was. */
 	recover(
 		context: MigrationModuleContext,
 		state: State | undefined,
 		progress: Progress | undefined,
-	): Promise<{ readonly state?: State; readonly progress?: Progress }>
+	): Effect.Effect<
+		{ readonly state?: State | undefined; readonly progress?: Progress | undefined },
+		MigrationError
+	>
 }
 
 /** The registry is heterogeneous at runtime; the coordinator erases the

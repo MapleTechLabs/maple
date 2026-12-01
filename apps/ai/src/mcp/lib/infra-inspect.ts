@@ -153,7 +153,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				} satisfies InspectResult
 			}
 			case "pod": {
-				const pod = { podName: target.name, namespace: target.namespace }
+				const pod = {
+					podName: target.name,
+					...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
+				}
 				const podSeries = (metricName: string) =>
 					series(
 						CH.compile(CH.podGaugeTimeseriesQuery({ ...pod, metricName }), seriesParams),
@@ -168,7 +171,12 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						podSeries("k8s.pod.memory.working_set"),
 						series(
 							CH.compile(
-								CH.podRestartsQuery({ podNames: [target.name], namespace: target.namespace }),
+								CH.podRestartsQuery({
+									podNames: [target.name],
+									...(target.namespace === undefined
+										? undefined
+										: { namespace: target.namespace }),
+								}),
 								params,
 							),
 							"podRestarts",
@@ -319,7 +327,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 			case "workload":
 				return yield* inspectWorkload(target, window)
 			case "container": {
-				const container = { containerName: target.name, hostName: target.host }
+				const container = {
+					containerName: target.name,
+					...(target.host === undefined ? undefined : { hostName: target.host }),
+				}
 				const [summary, counters, cpu, memory] = yield* Effect.all(
 					[
 						first(
@@ -408,7 +419,9 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 							CH.workloadDetailSummaryQuery({
 								kind,
 								workloadName: target.name,
-								namespace: target.namespace,
+								...(target.namespace === undefined
+									? undefined
+									: { namespace: target.namespace }),
 							}),
 							params,
 						),
@@ -420,7 +433,11 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 		const match = matches.flat().sort((a, b) => b.row.podCount - a.row.podCount)[0]
 		if (match === undefined) return NOT_FOUND
 		const { kind, row } = match
-		const workload = { kind, workloadName: target.name, namespace: target.namespace }
+		const workload = {
+			kind,
+			workloadName: target.name,
+			...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
+		}
 		const seriesParams = { ...params, bucketSeconds: bucketSecondsFor(window) }
 		const workloadSeries = (metricName: string) =>
 			executor.compiledQuery(

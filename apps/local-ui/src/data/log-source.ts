@@ -19,11 +19,13 @@ const fetchLogs = (request: LogsRequest, apiBase: string) => {
 	const widest = boundsForRange(WIDEST_RANGE)
 	const query = CH.logsListQuery({
 		limit: request.limit,
-		serviceNames: request.services,
-		namespaces: request.namespaces,
-		traceId: request.traceId,
-		order: request.order,
-		resourceAttributeFilters: request.resourceAttributeFilters,
+		...(request.services !== undefined && { serviceNames: request.services }),
+		...(request.namespaces !== undefined && { namespaces: request.namespaces }),
+		...(request.traceId !== undefined && { traceId: request.traceId }),
+		...(request.order !== undefined && { order: request.order }),
+		...(request.resourceAttributeFilters !== undefined && {
+			resourceAttributeFilters: request.resourceAttributeFilters,
+		}),
 	})
 	const bounds = {
 		startTime: request.startTime ?? widest.startTime,

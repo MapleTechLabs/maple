@@ -28,7 +28,7 @@ export class QueueSendError extends Schema.TaggedError<QueueSendError>()(
  */
 export interface QueueProducer {
 	readonly sendBatch: (
-		messages: ReadonlyArray<{ readonly body: unknown; readonly delaySeconds?: number | undefined }>,
+		messages: ReadonlyArray<{ readonly body: unknown; readonly delaySeconds?: number }>,
 	) => Effect.Effect<void, QueueSendError>
 }
 

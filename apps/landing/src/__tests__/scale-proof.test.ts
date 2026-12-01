@@ -4,32 +4,31 @@ import { GET as pricingMd } from "../pages/pricing.md"
 import { GET as compareMd } from "../pages/compare/[slug].md"
 import { competitors } from "../lib/competitors"
 
-type Context = Parameters<typeof pricingMd>[0]
+type Page = readonly [path: string, body: () => Promise<string>]
 
-const render = async (route: typeof pricingMd, props: Context["props"] = {}) => {
-	const context = { site: new URL("https://maple.dev"), props } as Context
-	const response = await route(context)
-	return response.text()
-}
+const site = new URL("https://maple.dev")
+const text = async (response: Response | Promise<Response>) => (await response).text()
 
-const comparePages = competitors.map(
-	(competitor) => [`/compare/${competitor.slug}.md`, () => render(compareMd, { competitor })] as const,
-)
+const llmsPage: Page = ["/llms.txt", () => text(llmsTxt({ site }))]
+const pricingPage: Page = ["/pricing.md", () => text(pricingMd({ site }))]
+const comparePages = competitors.map((competitor): Page => [
+	`/compare/${competitor.slug}.md`,
+	() => text(compareMd({ site, props: { competitor } })),
+])
 
 describe("the scale claim in the agent-readable pages", () => {
-	it.each([
-		["/llms.txt", () => render(llmsTxt)],
-		["/pricing.md", () => render(pricingMd)],
-		...comparePages,
-	])("%s states the production scale and links the story absolutely", async (_, body) => {
-		const text = await body()
-		expect(text).toMatch(/\*\*In production:\*\* Superwall sends Maple .+ about 18 TB/)
-		expect(text).toContain("](https://maple.dev/customers/superwall)")
-	})
+	it.each([llmsPage, pricingPage, ...comparePages])(
+		"%s states the production scale and links the story absolutely",
+		async (_, body) => {
+			const text = await body()
+			expect(text).toMatch(/\*\*In production:\*\* Superwall sends Maple .+ about 18 TB/)
+			expect(text).toContain("](https://maple.dev/customers/superwall)")
+		},
+	)
 })
 
 describe("the Enterprise offer in the agent-readable pages", () => {
-	it.each([["/llms.txt", () => render(llmsTxt)], ...comparePages])(
+	it.each([llmsPage, ...comparePages])(
 		"%s lists SSO, SCIM and Bring Your Own Cloud and links pricing absolutely",
 		async (_, body) => {
 			const text = await body()
@@ -41,6 +40,6 @@ describe("the Enterprise offer in the agent-readable pages", () => {
 	)
 
 	it("/pricing.md puts SSO and SCIM on the Enterprise plan", async () => {
-		expect(await render(pricingMd)).toMatch(/Enterprise[\s\S]+SSO \(SAML\/OIDC\) with SCIM/)
+		expect(await text(pricingMd({ site }))).toMatch(/Enterprise[\s\S]+SSO \(SAML\/OIDC\) with SCIM/)
 	})
 })

@@ -11,14 +11,14 @@ import {
 } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr, String as Str } from "effect"
 
-/** The lab's stand-in for the URL: the toolbar's filters and the scope chips. */
+/** The lab's stand-in for the URL: the toolbar's filters and the scope chips; a URL key may be undefined. */
 export type ToolAnalyticsSearch = Readonly<{
-	q?: string
-	service?: string
-	env?: string
-	failing?: boolean
-	tool?: string
-	model?: string
+	q?: string | undefined
+	service?: string | undefined
+	env?: string | undefined
+	failing?: boolean | undefined
+	tool?: string | undefined
+	model?: string | undefined
 }>
 
 /** `AgentToolsViewData`: what the page's reads return, derived from the cells. */

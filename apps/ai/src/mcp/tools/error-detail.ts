@@ -325,8 +325,8 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 			const result = yield* errorDetail({
 				fingerprintHash: target.fingerprint,
 				timeRange: { startTime: st, endTime: et },
-				anchorWithin,
-				service: params.service,
+				...(anchorWithin === undefined ? undefined : { anchorWithin }),
+				...(params.service === undefined ? undefined : { service: params.service }),
 				includeTimeseries: params.include_timeseries ?? false,
 				limit: params.limit,
 			}).pipe(

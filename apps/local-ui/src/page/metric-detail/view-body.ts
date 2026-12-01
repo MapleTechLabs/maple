@@ -82,7 +82,7 @@ const chartSection = (
 						fill: counter ? "zero" : "sparse",
 						isPending: isAwaitingFirstData(model.timeseries),
 						heightClassName: "h-64",
-						unit: chartUnit,
+						...(chartUnit !== undefined && { unit: chartUnit }),
 						fitYAxisToData: !counter,
 						chart: model.chart,
 						toChartMessage: (message) => Message.GotChartMessage({ message }),

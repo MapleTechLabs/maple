@@ -256,8 +256,8 @@ export const update = (model: Model, message: Message, context: PageContext): Up
 				)
 			const refetch = load({ ...model, nowMs }, context, true)
 			return {
+				...refetch,
 				model: settleRefresh(refetch.model),
-				commands: refetch.commands,
 				outMessage: PageOutMessage.RefetchedInPlace(),
 			}
 		},

@@ -1,14 +1,36 @@
-import { assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
-import { OrgId, UserDetailRequest, UserId, type TenantContext } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import * as Policy from "@maple/domain/policy"
+import {
+	OrgId,
+	RoleName,
+	ServiceNamespace,
+	UserDetailRequest,
+	UserId,
+	type TenantContext,
+} from "@maple/domain/http"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { readUserActivity, readUserProfile } from "./users-reads"
+
+const createdDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(createdDbs))
 
 const ORG = Schema.decodeSync(OrgId)("org_user_activity")
 const USER = Schema.decodeSync(UserId)("user_member")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: ["org:admin"], authMode: "self_hosted" }
+const asNamespace = Schema.decodeSync(ServiceNamespace)
+const ADMIN = Schema.decodeSync(RoleName)("org:admin")
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [ADMIN],
+	permissions: Policy.grantsOf([ADMIN]),
+	authMode: "self_hosted",
+}
 
 const minuteRow = (minute: string, calls: number, errors: number, tools: ReadonlyArray<string>) => ({
 	service: "docs-mcp",
@@ -26,7 +48,7 @@ const minuteRow = (minute: string, calls: number, errors: number, tools: Readonl
 })
 
 /** Query context to wire rows; an MCP row answers only when its server is in the query's list. */
-const fixture = new Map<string, ReadonlyArray<unknown>>([
+const fixture = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 	[
 		"usersServiceNamespaces",
 		[
@@ -72,45 +94,50 @@ const fixture = new Map<string, ReadonlyArray<unknown>>([
 ])
 
 /** A warehouse answering each query from `rows` by context (or `context:service`). */
-const warehouseOf = (rows: ReadonlyMap<string, ReadonlyArray<unknown>>, seen: Array<string>) =>
+const warehouseOf = (
+	rows: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>,
+	seen: Array<string>,
+) => Layer.merge(createTestDb(createdDbs).layer, warehouseStubOf(rows, seen))
+
+const warehouseStubOf = (
+	rows: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>,
+	seen: Array<string>,
+) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) => {
-				const compiled = compiledQueryOf(input)
+			compiledQuery: compiledQueryAnswering((compiled, options) => {
 				const context = options?.context ?? ""
 				seen.push(context)
 				const service = /ServiceName = '([^']+)'/.exec(compiled.sql)?.[1] ?? ""
-				const found = rows.get(`${context}:${service}`) ?? rows.get(context) ?? []
-				return compiled.decodeRows(found).pipe(Effect.orDie)
-			},
+				return rows.get(`${context}:${service}`) ?? rows.get(context) ?? []
+			}),
 		}),
 	)
 
 const run = (payload: UserDetailRequest, seen: Array<string>, sqls: Array<string> = []) =>
 	readUserActivity(tenant, payload).pipe(
 		Effect.provide(
-			Layer.succeed(
-				WarehouseQueryService,
-				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, input, options) => {
-						const compiled = compiledQueryOf(input)
-						const context = options?.context ?? ""
-						seen.push(context)
-						sqls.push(compiled.sql)
-						const servers = /ServiceName IN \(([^)]*)\)/.exec(compiled.sql)?.[1]
-						const rows = Arr.filter(
-							fixture.get(context) ?? [],
-							(row) =>
-								servers === undefined ||
-								typeof row !== "object" ||
-								row === null ||
-								!("service" in row) ||
-								Str.includes(`'${String(row.service)}'`)(servers),
-						)
-						return compiled.decodeRows(rows).pipe(Effect.orDie)
-					},
-				}),
+			Layer.merge(
+				createTestDb(createdDbs).layer,
+				Layer.succeed(
+					WarehouseQueryService,
+					makeWarehouseServiceStub({
+						compiledQuery: compiledQueryAnswering((compiled, options) => {
+							const context = options?.context ?? ""
+							seen.push(context)
+							sqls.push(compiled.sql)
+							const servers = /ServiceName IN \(([^)]*)\)/.exec(compiled.sql)?.[1]
+							return Arr.filter(
+								fixture.get(context) ?? [],
+								(row) =>
+									servers === undefined ||
+									!("service" in row) ||
+									Str.includes(`'${String(row.service)}'`)(servers),
+							)
+						}),
+					}),
+				),
 			),
 		),
 	)
@@ -120,7 +147,9 @@ const request = (namespaces?: ReadonlyArray<string>) =>
 		startTime: "2026-11-01 00:00:00",
 		endTime: "2026-11-02 00:00:00",
 		userId: "user_42",
-		...(namespaces !== undefined && { namespaces }),
+		...(namespaces !== undefined && {
+			namespaces: Arr.map(namespaces, (namespace) => asNamespace(namespace)),
+		}),
 	})
 
 describe("readUserActivity", () => {
@@ -179,7 +208,7 @@ describe("readUserActivity", () => {
 })
 
 describe("readUserProfile", () => {
-	const sources = new Map<string, ReadonlyArray<unknown>>([
+	const sources = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 		["usersServiceNamespaces", [{ service: "web", namespace: "storefront", spans: "5" }]],
 		["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
 	])

@@ -1,0 +1,24 @@
+import { table, tableBody, tableCell, tableGroupRow, tableHead, tableHeader, tableRow, ariaSort, sortButton, laneTableCell, divTableHead } from "@maple/views/ui/table"
+import { listRow } from "@maple/views/ui/list-row"
+import { textLink } from "@maple/views/ui/text-link"
+import { collapsibleTrigger } from "@maple/views/ui/collapsible"
+import { itemDescription, mediaCard } from "@maple/views/ui/item"
+import { card } from "@maple/views/ui/card"
+import { heading } from "@maple/views/ui/heading"
+import { radioCard } from "@maple/views/ui/control-card"
+
+const a = table(h, { variant: "card" }, [tableHeader(h, [tableRow(h, [tableHead(h, ["Name"], "w-24", [...ariaSort(h, true, "asc")])])], { sticky: true }), tableBody(h, rows)])
+const b = tableRow(h, [tableCell(h, ["a"], undefined, [h.Title("A")]), laneTableCell(h, isSelected, ["b"], "pl-2", [h.Key("x")])], "group", [h.Key(row.id)])
+const c = tableGroupRow(h, { colSpan: 3, key: "today" }, ["Today"])
+const d = sortButton(h, { isActive: true, direction: "asc", onClick: Message.Sorted() }, ["Latency"])
+const e = listRow(h, { title: "a", onClick: Message.Opened() }, [h.Key("r")])
+const f = listRow(h, { title: "a", href: "/a" })
+const g = textLink(h, { href: "/x", tone: "muted" }, ["Open"])
+const i = textLink(h, { onClick: Message.Cleared(), tone: "muted", clickOptions: { stopPropagation: true } }, ["Clear"])
+const j = collapsibleTrigger(h, { isOpen, onToggle: Message.Toggled() }, ["Details"])
+const k = itemDescription(h, ["D"], undefined, "Full")
+const l = mediaCard(h, logo, [body])
+const m = card(h, [body], "p-4", [h.Id("c")])
+const n = divTableHead(h, { className: "w-24", attributes: [h.Title("Host")] }, ["Host"])
+const o = heading(h, { level: 2, variant: "section", attributes: [h.Id("x")] }, ["Title"])
+const p = radioCard(h, { config, value: "a" }, ["A"])

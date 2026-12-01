@@ -12,13 +12,14 @@ import { bagKeys, capText, defineEntry, isPropertyBag, readEntry } from "../even
 /** Trait values a host app may pass. Coerced to strings before they leave. */
 export type TraitValue = string | number | boolean | null | undefined
 
+/** Host apps often pass a field they do not have as undefined; it reads as unset. */
 export interface MapleIdentity {
-	readonly id?: string
-	readonly email?: string
-	readonly username?: string
+	readonly id?: string | undefined
+	readonly email?: string | undefined
+	readonly username?: string | undefined
 	/** Company / team / tenant — the grouping dimension in the sessions UI. */
-	readonly groupId?: string
-	readonly groupName?: string
+	readonly groupId?: string | undefined
+	readonly groupName?: string | undefined
 	/** Open-ended attributes (plan, role, …). Capped; see `MAX_TRAITS`. */
 	readonly traits?: Readonly<Record<string, TraitValue>>
 }
@@ -126,12 +127,17 @@ export function normalizeIdentity(input: IdentifyInput): ResolvedIdentity | unde
 		const id = field(input)
 		return id ? { id, traits: {} } : undefined
 	}
+	const id = readEntry(input, "id", field)
+	const email = readEntry(input, "email", field)
+	const username = readEntry(input, "username", field)
+	const groupId = readEntry(input, "groupId", field)
+	const groupName = readEntry(input, "groupName", field)
 	const resolved: ResolvedIdentity = {
-		id: readEntry(input, "id", field),
-		email: readEntry(input, "email", field),
-		username: readEntry(input, "username", field),
-		groupId: readEntry(input, "groupId", field),
-		groupName: readEntry(input, "groupName", field),
+		...(id === undefined ? undefined : { id }),
+		...(email === undefined ? undefined : { email }),
+		...(username === undefined ? undefined : { username }),
+		...(groupId === undefined ? undefined : { groupId }),
+		...(groupName === undefined ? undefined : { groupName }),
 		traits: readEntry(input, "traits", normalizeTraits) ?? {},
 	}
 	// An object with nothing usable in it reads as "clear the identity" — the

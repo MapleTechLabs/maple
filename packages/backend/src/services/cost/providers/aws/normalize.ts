@@ -1,25 +1,26 @@
 /**
  * Pure shaping of Cost Explorer answers into cost rows. No Effect services and no SDK import: the
- * shapes below are the parts of a `GetCostAndUsage` answer a pull reads.
+ * shapes below are the parts of a `GetCostAndUsage` answer a pull reads; like the SDK's, their
+ * optional fields may hold undefined.
  */
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, Result, String as Str } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 
 export interface CostExplorerMetric {
-	readonly Amount?: string
-	readonly Unit?: string
+	readonly Amount?: string | undefined
+	readonly Unit?: string | undefined
 }
 
 export interface CostExplorerGroup {
-	readonly Keys?: ReadonlyArray<string>
-	readonly Metrics?: Readonly<Record<string, CostExplorerMetric | undefined>>
+	readonly Keys?: ReadonlyArray<string> | undefined
+	readonly Metrics?: Readonly<Record<string, CostExplorerMetric | undefined>> | undefined
 }
 
 export interface CostExplorerResult {
-	readonly TimePeriod?: { readonly Start: string; readonly End: string }
-	readonly Groups?: ReadonlyArray<CostExplorerGroup>
-	readonly Estimated?: boolean
+	readonly TimePeriod?: { readonly Start: string; readonly End: string } | undefined
+	readonly Groups?: ReadonlyArray<CostExplorerGroup> | undefined
+	readonly Estimated?: boolean | undefined
 }
 
 /** One group of one day with its amounts parsed. `key` is the second GroupBy key. */

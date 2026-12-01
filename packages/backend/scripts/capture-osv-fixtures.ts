@@ -17,20 +17,48 @@ const queries = [
 	{ package: { ecosystem: "crates.io", name: "h2" }, version: "0.3.16" },
 ]
 
-interface BatchResult {
-	readonly vulns?: ReadonlyArray<{ readonly id: string }>
-}
+// Only the fields this script reads; every other field passes through untouched.
+const decodeBatch = Schema.decodeUnknownSync(
+	Schema.Struct({
+		results: Schema.Array(
+			Schema.Struct({ vulns: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Schema.String }))) }),
+		),
+	}),
+)
+const decodeVuln = Schema.decodeUnknownSync(
+	Schema.Struct({
+		id: Schema.optionalKey(Schema.Unknown),
+		aliases: Schema.optionalKey(Schema.Unknown),
+		summary: Schema.optionalKey(Schema.Unknown),
+		published: Schema.optionalKey(Schema.Unknown),
+		withdrawn: Schema.optionalKey(Schema.Unknown),
+		severity: Schema.optionalKey(Schema.Unknown),
+		database_specific: Schema.optionalKey(
+			Schema.Struct({ severity: Schema.optionalKey(Schema.Unknown) }),
+		),
+		affected: Schema.optionalKey(
+			Schema.Array(
+				Schema.Struct({ package: Schema.Unknown, ranges: Schema.optionalKey(Schema.Unknown) }),
+			),
+		),
+	}),
+)
 
-const batch: { results: ReadonlyArray<BatchResult> } = await fetch("https://api.osv.dev/v1/querybatch", {
+const batchJson: unknown = await fetch("https://api.osv.dev/v1/querybatch", {
 	method: "POST",
 	body: encodeJson({ queries }),
 }).then((response) => response.json())
+const batch = decodeBatch(batchJson)
 
 const ids = [
 	...new Set(Arr.flatMap(batch.results, (result) => Arr.map(result.vulns ?? [], (vuln) => vuln.id))),
 ]
 const vulns = await Promise.all(
-	Arr.map(ids, (id) => fetch(`https://api.osv.dev/v1/vulns/${id}`).then((response) => response.json())),
+	Arr.map(ids, (id) =>
+		fetch(`https://api.osv.dev/v1/vulns/${id}`)
+			.then((response) => response.json())
+			.then(decodeVuln),
+	),
 )
 const trimmed = Arr.map(vulns, (vuln) => ({
 	id: vuln.id,
@@ -43,10 +71,10 @@ const trimmed = Arr.map(vulns, (vuln) => ({
 		vuln.database_specific?.severity === undefined
 			? undefined
 			: { severity: vuln.database_specific.severity },
-	affected: (vuln.affected ?? []).map((affected: { package: unknown; ranges?: unknown }) => ({
+	affected: (vuln.affected ?? []).map((affected) => ({
 		package: affected.package,
 		ranges: affected.ranges,
 	})),
 }))
-await Bun.write(OUT, `${encodeJsonPretty({ queries, batch, vulns: trimmed })}\n`)
+await Bun.write(OUT, `${encodeJsonPretty({ queries, batch: batchJson, vulns: trimmed })}\n`)
 console.log(`${queries.length} queries, ${ids.length} vulnerabilities -> ${OUT.pathname}`)

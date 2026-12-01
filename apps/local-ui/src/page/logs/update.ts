@@ -63,36 +63,32 @@ const liftExplorer = (model: Model, step: LogsExplorer.Return, context: PageCont
 	const isNewlyEmpty =
 		!LogsExplorer.isEmpty(model.explorer, query) && LogsExplorer.isEmpty(step.model, query)
 	if (out === undefined)
-		return {
-			model: next,
-			commands,
-			outMessage: isNewlyEmpty ? PageOutMessage.RequestedSignalPresence() : undefined,
-		}
-	return {
-		model: next,
-		commands,
-		outMessage: LogsExplorer.OutMessage.match<PageOutMessage | undefined>(out, {
-			ChangedQuery: ({ query: changed, isReplace }) =>
-				PageOutMessage.RequestedNavigation({
-					hash: withParams(context.location, paramsOf(changed)),
-					isReplace,
-				}),
-			// Local's windows are presets around the clock, so its volume strip offers no drag.
-			ChoseTimeRange: () => undefined,
-			Copied: () => undefined,
-			ClickedClearNamespacePin: () => undefined,
-			OpenedLog: () => undefined,
-		}),
-	}
+		return isNewlyEmpty
+			? { model: next, commands, outMessage: PageOutMessage.RequestedSignalPresence() }
+			: { model: next, commands }
+	const outMessage = LogsExplorer.OutMessage.match<PageOutMessage | undefined>(out, {
+		ChangedQuery: ({ query: changed, isReplace }) =>
+			PageOutMessage.RequestedNavigation({
+				hash: withParams(context.location, paramsOf(changed)),
+				isReplace,
+			}),
+		// Local's windows are presets around the clock, so its volume strip offers no drag.
+		ChoseTimeRange: () => undefined,
+		Copied: () => undefined,
+		ClickedClearNamespacePin: () => undefined,
+		OpenedLog: () => undefined,
+	})
+	return outMessage === undefined ? { model: next, commands } : { model: next, commands, outMessage }
 }
 
 const loadExplorer = (model: Model, context: PageContext, mode: RequestMode = "Load"): UpdateReturn =>
 	liftExplorer(model, LogsExplorer.load(model.explorer, explorerInput(model, context), mode), context)
 
 export const init = (context: PageContext): InitReturn => {
+	const searchText = logsQueryOf(queryOf(context.location)).search
 	const explorer = LogsExplorer.init({
 		id: "local-logs",
-		searchText: logsQueryOf(queryOf(context.location)).search,
+		...(searchText !== undefined && { searchText }),
 	})
 	return {
 		model: {

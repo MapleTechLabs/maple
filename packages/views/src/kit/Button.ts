@@ -1,0 +1,81 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import type { VariantProps } from "@maple/ui/lib/variants"
+import { buttonLoadingIndicatorStyles, buttonVariants } from "../ui/button.styles"
+import { LoaderIcon } from "../ui/control-icons"
+import { spinnerStyles } from "../ui/spinner.styles"
+import { IconTree } from "./Icon"
+
+// `Button` and `LinkButton` (Effect UI): `../ui/button`'s look. The builder comes back, so the
+// caller chains its handler: `Button(h, { variant: "outline" }, [label]).on("click", Clicked())`.
+
+export type ButtonOptions = VariantProps<typeof buttonVariants> &
+	Readonly<{
+		className?: string | undefined
+		type?: "button" | "submit" | undefined
+		isLoading?: boolean | undefined
+		isDisabled?: boolean | undefined
+		/** `data-slot`; wrappers (IconButton, TooltipTrigger) override Button's own. */
+		slot?: string | undefined
+	}>
+
+// Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
+const STATE_CLASSES = "disabled:opacity-64 data-loading:disabled:opacity-100"
+
+const buttonClasses = (
+	options: VariantProps<typeof buttonVariants> & Readonly<{ className?: string | undefined }>,
+) =>
+	cn(
+		buttonVariants({
+			size: options.size,
+			variant: options.variant,
+			mono: options.mono,
+			shape: options.shape,
+		}),
+		STATE_CLASSES,
+		options.className,
+	)
+
+/** The Button: variant and size classes and a loading spinner after the children. */
+export const Button = <M, const C extends View.Children<M>>(
+	h: Html.H<M>,
+	options: ButtonOptions,
+	children: C,
+) => {
+	const isLoading = options.isLoading ?? false
+	return h.button
+		.attrs({
+			type: options.type ?? "button",
+			class: buttonClasses(options),
+			"aria-busy": isLoading ? "true" : undefined,
+			"aria-disabled": isLoading ? "true" : undefined,
+			"data-loading": isLoading ? "" : undefined,
+			"data-slot": options.slot ?? "button",
+		})
+		.disabled(isLoading || (options.isDisabled ?? false))
+		.children(
+			children,
+			isLoading &&
+				IconTree(h, LoaderIcon, "LoaderIcon", {
+					// The loader's graded spokes vanish on a solid fill; draw every spoke in the button's foreground.
+					className: cn(
+						spinnerStyles,
+						buttonLoadingIndicatorStyles,
+						"opacity-100 [&_[opacity]]:opacity-100",
+					),
+				}).attrs({ "aria-hidden": "true", "data-slot": "button-loading-indicator" }),
+		)
+}
+
+/** The button classes on an anchor, which the router follows. */
+export const LinkButton = <M, const C extends View.Children<M>>(
+	h: Html.H<M>,
+	options: Omit<ButtonOptions, "type" | "isLoading" | "isDisabled"> & Readonly<{ href: string }>,
+	children: C,
+) =>
+	h.a
+		.attrs({ class: buttonClasses(options), "data-slot": options.slot ?? "button", href: options.href })
+		.children(children)

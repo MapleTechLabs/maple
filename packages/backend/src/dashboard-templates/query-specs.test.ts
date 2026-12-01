@@ -1,3 +1,4 @@
+import { paramKey } from "./helpers"
 import { describe, expect, it } from "@effect/vitest"
 import { Predicate, Schema, Array as Arr, Option, String as Str } from "effect"
 import { QueryBuilderQueryDraftSchema } from "@maple/domain/http"
@@ -148,7 +149,7 @@ describe("dashboard template query specs", () => {
 		for (const template of DASHBOARD_TEMPLATES) {
 			for (const widget of template.build(allParams(template)).widgets) {
 				if (widget.display.unit !== "percent") continue
-				const formulas = widget.dataSource.params?.formulas
+				const formulas = widget.dataSource.kind === "query" ? widget.dataSource.formulas : undefined
 				if (!Arr.isArray(formulas)) continue
 				for (const formula of formulas) {
 					const expression =
@@ -169,7 +170,7 @@ describe("dashboard template query specs", () => {
 			Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "planetscale"),
 		)
 		expect(template).toBeDefined()
-		const encoded = JSON.stringify(template?.build({ database: "shop" }))
+		const encoded = JSON.stringify(template?.build({ [paramKey("database")]: "shop" }))
 		expect(encoded).toContain("attr.planetscale_database_name")
 		expect(encoded).toContain("attr.planetscale_branch_name")
 		expect(encoded).not.toContain('"attr.planetscale_database"')

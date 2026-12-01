@@ -29,13 +29,13 @@ export type ActionBarOptions<M> = Readonly<{
 // The `after` strip covers the bar's offset and its shadow the scroll padding below, so rows
 // scrolling past never show under the bar; a shadow adds no scroll height. A surface that is not
 // `background` sets `--action-bar-backdrop`.
-const BAR =
+export const ACTION_BAR_CARD =
 	"sticky bottom-4 z-10 mt-auto rounded-lg border bg-popover py-2 pr-2 pl-4 text-popover-foreground shadow-popup after:pointer-events-none after:absolute after:-inset-x-px after:top-full after:h-4 after:bg-(--action-bar-backdrop,var(--color-background)) after:shadow-backdrop-below"
 
 // Narrow and centred, so it never lines up with the cards and reads as one more of them. It lifts
 // a step in dark (the popover barely clears the page) and takes a deeper shade, so rows scrolling
 // under it stay behind it without a backdrop strip. It rises in once; reduced motion just shows it.
-const PILL =
+export const ACTION_BAR_PILL =
 	"sticky bottom-4 z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pr-1 pl-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-in fade-in-0 slide-in-from-bottom-3 zoom-in-97 duration-300 ease-out motion-reduce:animate-none sm:bottom-6"
 
 const cardRow = <M>(h: HtmlBuilder<M>, options: ActionBarOptions<M>): Html =>
@@ -71,7 +71,11 @@ export const actionBar = <M>(h: HtmlBuilder<M>, options: ActionBarOptions<M>): H
 			: [vstack(h, { gap: "2", className: "pt-1" }, [...options.notice, row])]
 	return vstack(
 		h,
-		{ as: options.as ?? "section", className: cn(isPill ? PILL : BAR, options.className), attributes },
+		{
+			as: options.as ?? "section",
+			className: cn(isPill ? ACTION_BAR_PILL : ACTION_BAR_CARD, options.className),
+			attributes,
+		},
 		children,
 	)
 }
