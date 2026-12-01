@@ -1758,6 +1758,32 @@ describe("v2 raw SQL widgets", () => {
 		await harness.dispose()
 	})
 
+	it("saves an edit that removes a stored widget the v2 shape now rejects", async () => {
+		const harness = makeHarness()
+		const author = await harness.bootstrapKey(["dashboards:write", ...TELEMETRY])
+		const created = await harness.request(
+			"POST",
+			"/v2/dashboards",
+			author.secret,
+			board([rawSqlWidget(SQL)]),
+		)
+		expect(created.status).toBe(200)
+		// A board saved before the write boundary refused SETTINGS clauses.
+		await executeSql(
+			harness.testDb,
+			"update dashboards set payload_json = replace(payload_json::text, 'Timestamp)', 'Timestamp) SETTINGS max_threads = 1')::jsonb where org_id = $1",
+			["org_dashboard_e2e"],
+		)
+
+		const repaired = await harness.request("PATCH", `/v2/dashboards/${created.body.id}`, author.secret, {
+			widgets: [],
+		})
+		expect(repaired.status).toBe(200)
+		const read = await harness.request("GET", `/v2/dashboards/${created.body.id}`, author.secret)
+		expect(read.body.widgets).toEqual([])
+		await harness.dispose()
+	})
+
 	it("refuses to share a board that holds raw SQL to a caller without query:sql", async () => {
 		const harness = makeHarness()
 		const author = await harness.bootstrapKey(["dashboards:write", ...TELEMETRY])

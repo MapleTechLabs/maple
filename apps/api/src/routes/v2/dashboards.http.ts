@@ -661,13 +661,24 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						const changes = yield* Option.match(previousDashboard, {
 							onNone: () => Effect.undefined,
 							onSome: (before) =>
-								Effect.map(
-									Effect.all([
-										toV2DashboardSnapshot(before),
-										toV2DashboardSnapshot(dashboard),
-									]),
-									([beforeSnapshot, afterSnapshot]) =>
+								Effect.all([
+									toV2DashboardSnapshot(before),
+									toV2DashboardSnapshot(dashboard),
+								]).pipe(
+									Effect.map(([beforeSnapshot, afterSnapshot]) =>
 										dashboardAuditDiff(payload, beforeSnapshot, afterSnapshot),
+									),
+									// The write has committed: a stored widget the v2 shape rejects drops the diff,
+									// never the audit row or the response.
+									Effect.tapError((error) =>
+										Effect.logWarning("Dashboard audit diff skipped").pipe(
+											Effect.annotateLogs({
+												"error.type": error._tag,
+												dashboardId: dashboard.id,
+											}),
+										),
+									),
+									Effect.orElseSucceed(() => undefined),
 								),
 						})
 						yield* recordHttpAudit("dashboard.updated", {
