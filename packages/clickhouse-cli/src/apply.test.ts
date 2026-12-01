@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { Effect } from "effect"
 import { expandMigrationToSteps, migrations } from "@maple/domain/clickhouse"
 import { applyMigrationSteps, applySchemaFeatures, reconcileSchemaFeatures } from "./apply"
 
@@ -145,7 +146,9 @@ describe("applyMigrationSteps", () => {
 
 	it("restores the DEFAULT, then restarts merges, when 0077's key ALTER fails; the ALTER's error stands", async () => {
 		if (retentionStorage === undefined) throw new Error("migration 77 is not bundled")
-		const steps = await expandMigrationToSteps(retentionStorage, "maple", async () => "")
+		const steps = await Effect.runPromise(
+			expandMigrationToSteps(retentionStorage, "maple", () => Effect.succeed("")),
+		)
 		const { executed, execute } = cluster("ALTER TABLE trace_index ADD COLUMN", "30")
 
 		await expect(applyMigrationSteps(steps, execute)).rejects.toThrow(/^BAD_ARGUMENTS$/)
@@ -159,7 +162,9 @@ describe("applyMigrationSteps", () => {
 
 	it("leaves merges stopped when the DEFAULT cannot be restored, and says what to run", async () => {
 		if (retentionStorage === undefined) throw new Error("migration 77 is not bundled")
-		const steps = await expandMigrationToSteps(retentionStorage, "maple", async () => "")
+		const steps = await Effect.runPromise(
+			expandMigrationToSteps(retentionStorage, "maple", () => Effect.succeed("")),
+		)
 		const { executed, execute } = cluster("ALTER TABLE trace_index MODIFY COLUMN", "")
 
 		const failure = applyMigrationSteps(steps, execute)

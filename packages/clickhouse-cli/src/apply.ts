@@ -27,7 +27,15 @@ import {
 	type ApplyStep,
 	type RestoreDefault,
 } from "@maple/domain/clickhouse"
+import { Effect } from "effect"
 import { exec, type ClickHouseConfig } from "./client"
+
+/** The planner takes an Effect `exec`; this keeps the original rejection as the failure. */
+const planExec =
+	(execute: (sql: string) => Promise<string>) =>
+	(sql: string): Effect.Effect<string, unknown> =>
+		// oxlint-disable-next-line effecttsgo/unknown-in-effect-catch -- rethrown unchanged by runPromise
+		Effect.tryPromise({ try: () => execute(sql), catch: (error) => error })
 
 interface AppliedRow {
 	readonly version: number
@@ -170,7 +178,9 @@ export async function applyMigrationSteps(
 ): Promise<void> {
 	for (const step of steps) {
 		try {
-			await (step.repair === undefined ? execute(step.sql) : runZeroKeyRepair(step.repair, execute))
+			await (step.repair === undefined
+				? execute(step.sql)
+				: Effect.runPromise(runZeroKeyRepair(step.repair, planExec(execute))))
 		} catch (error) {
 			if (step.onFailure === undefined) throw error
 			const restore = step.restoreBeforeRestart
@@ -227,7 +237,13 @@ export async function applyMigrations(config: ClickHouseConfig): Promise<ApplyRe
 			// Expand backfills into day-window chunks so a single huge INSERT…SELECT
 			// never holds one connection for minutes (which also trips port-forward /
 			// proxy idle timeouts). Structural DDL stays 1:1.
-			const steps = await expandMigrationToSteps(migration, config.database, (sql) => exec(config, sql))
+			const steps = await Effect.runPromise(
+				expandMigrationToSteps(
+					migration,
+					config.database,
+					planExec((sql) => exec(config, sql)),
+				),
+			)
 			await applyMigrationSteps(steps, (sql) => exec(config, sql))
 			await recordMigration(config, migration.version, migration.description)
 			applied.push({ version: migration.version, description: migration.description })

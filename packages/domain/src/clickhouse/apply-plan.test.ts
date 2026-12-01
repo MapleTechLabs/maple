@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest"
 import type { BackfillSpec } from "./backfill"
-import {
-	defaultRestored,
-	expandBackfill,
-	expandMigrationToSteps,
-	runZeroKeyRepair,
-	type ExecFn,
-} from "./apply-plan"
+import * as ApplyPlan from "./apply-plan"
+import { defaultRestored, type ExecFn, type ZeroKeyRepair } from "./apply-plan"
 import type { ClickHouseMigration } from "./migrations"
 import { migration_0077_retention_storage } from "./migrations/0077_retention_storage"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
+
+const expandBackfill = (backfill: BackfillSpec, database: string, exec: ExecFn) =>
+	Effect.runPromise(ApplyPlan.expandBackfill(backfill, database, exec))
+const expandMigrationToSteps = (migration: ClickHouseMigration, database: string, exec: ExecFn) =>
+	Effect.runPromise(ApplyPlan.expandMigrationToSteps(migration, database, exec))
+const runZeroKeyRepair = (repair: ZeroKeyRepair, exec: ExecFn) =>
+	Effect.runPromise(ApplyPlan.runZeroKeyRepair(repair, exec))
 
 const spec: BackfillSpec = {
 	kind: "backfill",
@@ -27,10 +29,10 @@ const HI = Math.floor(Date.UTC(2026, 0, 3, 9, 0, 0) / 1000)
 
 const boundsExec =
 	(lo: number, hi: number): ExecFn =>
-	async (sql) => {
-		if (Str.includes("min(")(sql) && Str.includes("max(")(sql)) return `{"lo":${lo},"hi":${hi}}\n`
-		return ""
-	}
+	(sql) =>
+		Effect.succeed(
+			Str.includes("min(")(sql) && Str.includes("max(")(sql) ? `{"lo":${lo},"hi":${hi}}\n` : "",
+		)
 
 describe("expandBackfill", () => {
 	it("splits into day-aligned half-open windows covering [min, max]", async () => {
@@ -86,7 +88,7 @@ describe("migration 0077's plan against the cluster", () => {
 		ready?: ReadonlyArray<string>,
 	) => {
 		const executed: string[] = []
-		const exec: ExecFn = async (sql) => {
+		const respond = (sql: string): string => {
 			executed.push(sql)
 			const names = (tables: ReadonlyArray<string>) =>
 				Arr.some(tables, (table) => Str.includes(`table = '${table}'`)(sql))
@@ -104,6 +106,7 @@ describe("migration 0077's plan against the cluster", () => {
 				)
 			return ""
 		}
+		const exec: ExecFn = (sql) => Effect.sync(() => respond(sql))
 		return { executed, exec }
 	}
 	const sqlOf = (steps: ReadonlyArray<{ readonly sql: string }>) => Arr.map(steps, (step) => step.sql)
