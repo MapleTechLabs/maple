@@ -10,6 +10,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Option,
 	Order,
 	Schema,
@@ -104,9 +105,17 @@ const IsoDateTime = Schema.String.check(
 	}),
 )
 const NonNegativeInt = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
+/** A real UTC calendar day: "2026-99-99" matches the pattern but would break the date math. */
+const isCalendarDay = (value: string): boolean => {
+	const ms = Date.parse(`${value}T00:00:00Z`)
+	return Number.isFinite(ms) && Str.slice(0, 10)(new Date(ms).toISOString()) === value
+}
 /** Rows per UTC day for each raw table, with the table's TTL in days, measured on `countedOn`. */
 const RetainedDaysSchema = Schema.Struct({
-	countedOn: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+	countedOn: Schema.String.check(
+		Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
+		Schema.makeFilter(isCalendarDay, { title: "countedOn", expected: "a real UTC calendar day" }),
+	),
 	tables: Schema.Record(
 		Schema.String,
 		Schema.Struct({
@@ -1347,10 +1356,11 @@ const restoreResolvedInto = (
 				freezeBackgroundMerges(db)
 			})
 			if (resolvedCheckpoint.manifest.formatVersion === MANIFEST_FORMAT_VERSION) {
+				// Uninterruptible: its write is a Promise that would outlive an interrupt and race the scratch release.
 				yield* restoreControlSnapshot(
 					join(resolvedCheckpoint.snapshotDir, "control.sqlite"),
 					targetDataDir,
-				).pipe(Effect.mapError(asCheckpointFailure))
+				).pipe(Effect.uninterruptible, Effect.mapError(asCheckpointFailure))
 			} else {
 				// A legacy checkpoint has no control snapshot: open and close to create an empty store.
 				yield* Effect.scoped(Effect.asVoid(openControlStore(targetDataDir))).pipe(
@@ -1434,12 +1444,15 @@ export const withRestoredCheckpointEffect = <A, E>(
 		)
 			return yield* stateError(`invalid scratch subdirectory: ${scratchParentName}`)
 		const scratchParent = join(scratchRoot, scratchParentName)
-		yield* fsCall(() => mkdir(scratchParent, { mode: 0o700 }))
 		const scratchDataDir = join(scratchParent, "data")
 		// The restored connection, once open; the release closes it whoever owns it then.
 		const opened: OpenedStore = { db: undefined }
 		return yield* Effect.acquireUseRelease(
-			Effect.succeed(opened),
+			// Created in the acquisition, so an interrupt cannot leave a dir the release does not own.
+			Effect.as(
+				fsCall(() => mkdir(scratchParent, { mode: 0o700 })),
+				opened,
+			),
 			(holder) =>
 				Effect.gen(function* () {
 					// The owned scratch dir now exists. Give the caller (archive journal) a
@@ -1714,11 +1727,18 @@ const withMaintenance = <A, E, R>(
 	onLockError: (error: CheckpointFailure) => E,
 	use: () => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
+	// The outcome is held as an Exit so a failed release replaces it, as `finally` did: a lock
+	// left behind is reported even when the operation itself was refused.
 	Effect.acquireUseRelease(
 		Effect.mapError(acquireMaintenance(dataDir, operationId), onLockError),
-		use,
+		() => Effect.exit(use()),
 		(lock) => Effect.mapError(lock.release, onLockError),
-	).pipe(Effect.uninterruptible)
+	).pipe(
+		Effect.flatMap((exit) =>
+			Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause),
+		),
+		Effect.uninterruptible,
+	)
 
 /** Advance a published operation through its pointer and retention phases. */
 const rotateAfterPublish = Effect.fnUntraced(function* (

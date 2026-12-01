@@ -258,6 +258,17 @@ describe("checkpoint IDs and strict parsers", () => {
 		const wrong = newCheckpointId()
 		ok(wrong !== id)
 		throwsMessage(() => parseCheckpointManifest(manifest(id), wrong), /does not match/)
+		// A pattern-shaped but impossible day would make the retained-days comparison throw later.
+		const withRetainedOn = (countedOn: string) => {
+			const base = manifest(id)
+			return {
+				...base,
+				validation: { ...(base.validation as object), retained: { countedOn, tables: {} } },
+			}
+		}
+		strictEqual(parseCheckpointManifest(withRetainedOn("2026-02-28"), id).checkpointId, id)
+		throws(() => parseCheckpointManifest(withRetainedOn("2026-99-99"), id))
+		throws(() => parseCheckpointManifest(withRetainedOn("2026-02-30"), id))
 		throwsMessage(
 			() => parseCheckpointManifest({ ...manifest(id), backupRelativePath: "../escape" }, id),
 			/backup path/,
