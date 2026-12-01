@@ -118,8 +118,6 @@ export const KEEP_ALIVE_MS = 30 * 1000
 /** The heavy half, loaded on first use (see `run`); a parameter so a test can stand in for it. */
 export type ConnectorRelayRuntime = Pick<typeof import("./run.ts"), "runInboundEvent" | "settleInboundTurn">
 
-const loadRuntime = (): Promise<ConnectorRelayRuntime> => import("./run.ts")
-
 /** How long a workspace that nobody has linked goes unmentioned in this conversation. */
 const UNLINKED_NOTICE_INTERVAL_MS = 60 * 60 * 1000
 
@@ -129,7 +127,7 @@ export class ConnectorRelayStorageError extends Schema.TaggedError<ConnectorRela
 	{ operation: Schema.String, message: Schema.String, cause: Schema.Defect() },
 ) {}
 
-/** The heavy half could not be loaded, or rejected outside its own Effect runtime. */
+/** The heavy half could not be loaded. */
 class ConnectorRelayRunFailed extends Schema.TaggedError<ConnectorRelayRunFailed>()(
 	"@maple/chat-bot/ConnectorRelayRunFailed",
 	{ operation: Schema.String, message: Schema.String, cause: Schema.Defect() },
@@ -154,13 +152,16 @@ const logStorageFailure = (error: ConnectorRelayStorageError) =>
 		Effect.annotateLogs({ "error.type": error._tag, "maple.chat.storage_operation": error.operation }),
 	)
 
-/** The heavy half's import, as an Effect that fails typed rather than as a defect. */
-const loadHeavyHalf = (operation: string, load: () => Promise<ConnectorRelayRuntime>) =>
-	Effect.tryPromise({
-		try: load,
-		catch: (cause) =>
-			new ConnectorRelayRunFailed({ operation, message: `The relayed ${operation} failed`, cause }),
-	})
+/** The heavy half, imported on first use. `import()` is the one Promise here; it fails typed. */
+const loadRuntime: Effect.Effect<ConnectorRelayRuntime, ConnectorRelayRunFailed> = Effect.tryPromise({
+	try: () => import("./run.ts"),
+	catch: (cause) =>
+		new ConnectorRelayRunFailed({
+			operation: "load",
+			message: "The relay's run module failed to load",
+			cause,
+		}),
+})
 
 /** Drop lapsed `opened:` markers; stamp legacy `true` ones now so they lapse a TTL from here. */
 const sweepOpened = (storage: ConnectorRelayState["storage"]): Effect.Effect<void> =>
@@ -202,7 +203,7 @@ export class ConnectorRelay {
 		private readonly ctx: ConnectorRelayState,
 		private readonly env: Record<string, unknown>,
 		private readonly ledger: ConnectorRelayLedger,
-		private readonly runtime: () => Promise<ConnectorRelayRuntime> = loadRuntime,
+		private readonly runtime: Effect.Effect<ConnectorRelayRuntime, ConnectorRelayRunFailed> = loadRuntime,
 		/** maple-ai's `ChatSession` namespace, which the Worker binds cross-script. */
 		private readonly chatSessions?: ChatSessionNamespace,
 	) {}
@@ -385,7 +386,7 @@ export class ConnectorRelay {
 				if (recorded === key) recorded = undefined
 				this.relaying.delete(key)
 			})
-		return loadHeavyHalf("event", this.runtime).pipe(
+		return this.runtime.pipe(
 			Effect.flatMap(({ runInboundEvent }) =>
 				runInboundEvent(
 					{
@@ -414,7 +415,7 @@ export class ConnectorRelay {
 
 	/** Kept only while the session is still running the turn; cleared however else it ends. */
 	private settle(key: string, checkpoint: unknown): Effect.Effect<void, ConnectorRelayStorageError> {
-		return loadHeavyHalf("settle", this.runtime).pipe(
+		return this.runtime.pipe(
 			Effect.flatMap(({ settleInboundTurn }) =>
 				settleInboundTurn(
 					{
