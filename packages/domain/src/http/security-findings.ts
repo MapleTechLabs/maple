@@ -7,6 +7,7 @@ import {
 	SecurityServiceRef,
 	SecuritySeverityLiteral,
 } from "../mcp-outputs/security"
+import { ActorId, AlertDestinationId, UserId } from "@maple/primitives"
 import { SecurityAuditTargetId } from "../security-audit"
 import { AuditedRead } from "./audit-log"
 import { SessionAuthorization } from "./current-tenant"
@@ -45,6 +46,31 @@ export const SecurityFindingLink = Schema.Union([
 ])
 export type SecurityFindingLink = typeof SecurityFindingLink.Type
 
+/** Who owns a finding. `userId` is null for an agent owner. */
+export const SecurityFindingOwner = Schema.Struct({
+	actorId: ActorId,
+	userId: Schema.NullOr(UserId),
+})
+export type SecurityFindingOwner = typeof SecurityFindingOwner.Type
+
+export const SECURITY_DUE_SOURCES = ["policy", "manual"] as const
+/** When a finding is due: from first seen and the org's policy, or set by hand. */
+export const SecurityFindingDue = Schema.Struct({
+	/** Epoch ms. */
+	at: Schema.Finite,
+	source: Schema.Literals(SECURITY_DUE_SOURCES),
+})
+export type SecurityFindingDue = typeof SecurityFindingDue.Type
+
+/** The finding's issue in a tracker. `state` is the issue's workflow state, as last read. */
+export const SecurityFindingTicket = Schema.Struct({
+	provider: Schema.Literal("linear"),
+	identifier: Schema.String,
+	url: Schema.String,
+	state: Schema.NullOr(Schema.String),
+})
+export type SecurityFindingTicket = typeof SecurityFindingTicket.Type
+
 export const SecurityFindingEntry = Schema.Struct({
 	source: SecurityAreaLiteral,
 	/** Unique per org and source, and the same across syncs: what owners, due dates and tickets key on. */
@@ -62,6 +88,12 @@ export const SecurityFindingEntry = Schema.Struct({
 	firstSeenAt: Schema.NullOr(Schema.Finite),
 	lastSeenAt: Schema.NullOr(Schema.Finite),
 	link: SecurityFindingLink,
+	owner: Schema.NullOr(SecurityFindingOwner),
+	/** Null when neither the policy (no first sighting, or a severity without a deadline) nor a person set one. */
+	due: Schema.NullOr(SecurityFindingDue),
+	/** Open and past its due date. */
+	overdue: Schema.Boolean,
+	ticket: Schema.NullOr(SecurityFindingTicket),
 })
 export type SecurityFindingEntry = typeof SecurityFindingEntry.Type
 
@@ -87,6 +119,10 @@ export const SecurityFindingsListRequest = Schema.Struct({
 	status: Schema.optionalKey(Schema.Literals([...SECURITY_FINDING_STATUSES, "all"])),
 	/** Matched against the title, resource and key. */
 	search: Schema.optionalKey(SearchText),
+	/** `mine` is the caller; a user id is that member. Absent: anyone. */
+	owner: Schema.optionalKey(Schema.Union([Schema.Literals(["mine", "unassigned"]), UserId])),
+	/** True: only findings past their due date. */
+	overdue: Schema.optionalKey(Schema.Boolean),
 	limit: Schema.optionalKey(
 		Schema.Number.check(
 			Schema.isInt(),
@@ -110,6 +146,190 @@ export const SecurityFindingsListResponse = Schema.Struct({
 	window: Schema.Struct({ startTime: Schema.Finite, endTime: Schema.Finite }),
 })
 export type SecurityFindingsListResponse = typeof SecurityFindingsListResponse.Type
+
+/** A finding's stable identity: what owners, due dates and tickets key on. */
+export const SecurityFindingKey = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
+
+/** Epoch ms between 2000 and 2100. */
+const DueAt = Schema.Number.check(
+	Schema.isInt(),
+	Schema.isBetween({ minimum: 946_684_800_000, maximum: 4_102_444_800_000 }),
+)
+
+/** Absent fields stay as they are. `owner: null` unassigns; `dueAt: null` goes back to the policy. */
+export const SecurityFindingTrackingRequest = Schema.Struct({
+	source: SecurityAreaLiteral,
+	findingKey: SecurityFindingKey,
+	owner: Schema.optionalKey(Schema.NullOr(UserId)),
+	dueAt: Schema.optionalKey(Schema.NullOr(DueAt)),
+})
+export type SecurityFindingTrackingRequest = typeof SecurityFindingTrackingRequest.Type
+
+/** What is stored for a finding after a write. `dueAt` is the hand-set date, null on the policy. */
+export const SecurityFindingTrackingResponse = Schema.Struct({
+	source: SecurityAreaLiteral,
+	findingKey: Schema.String,
+	owner: Schema.NullOr(SecurityFindingOwner),
+	dueAt: Schema.NullOr(Schema.Finite),
+})
+export type SecurityFindingTrackingResponse = typeof SecurityFindingTrackingResponse.Type
+
+/** A member who can own findings. */
+export const SecurityFindingOwnerOption = Schema.Struct({
+	userId: UserId,
+	name: Schema.NullOr(Schema.String),
+	email: Schema.String,
+})
+export type SecurityFindingOwnerOption = typeof SecurityFindingOwnerOption.Type
+
+export const SecurityFindingOwnersResponse = Schema.Struct({
+	owners: Schema.Array(SecurityFindingOwnerOption),
+})
+export type SecurityFindingOwnersResponse = typeof SecurityFindingOwnersResponse.Type
+
+/** Linear for Security findings: whether it is connected, its teams, and the team last used. */
+export const SecurityFindingLinearResponse = Schema.Struct({
+	connected: Schema.Boolean,
+	teams: Schema.Array(Schema.Struct({ id: Schema.String, key: Schema.String, name: Schema.String })),
+	defaultTeamId: Schema.NullOr(Schema.String),
+})
+export type SecurityFindingLinearResponse = typeof SecurityFindingLinearResponse.Type
+
+export const SecurityFindingLinearIssueRequest = Schema.Struct({
+	source: SecurityAreaLiteral,
+	findingKey: SecurityFindingKey,
+	teamId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+})
+export type SecurityFindingLinearIssueRequest = typeof SecurityFindingLinearIssueRequest.Type
+
+/** Detaches the finding's issue, so a new one can be filed; the issue itself is left alone. */
+export const SecurityFindingTicketUnlinkRequest = Schema.Struct({
+	source: SecurityAreaLiteral,
+	findingKey: SecurityFindingKey,
+})
+export type SecurityFindingTicketUnlinkRequest = typeof SecurityFindingTicketUnlinkRequest.Type
+
+/** `unlinked` is false when the finding had no issue. */
+export const SecurityFindingTicketUnlinkResponse = Schema.Struct({ unlinked: Schema.Boolean })
+export type SecurityFindingTicketUnlinkResponse = typeof SecurityFindingTicketUnlinkResponse.Type
+
+export const SECURITY_DUE_DAYS_MAX = 3650
+const DueDays = Schema.Number.check(
+	Schema.isInt(),
+	Schema.isBetween({ minimum: 1, maximum: SECURITY_DUE_DAYS_MAX }),
+)
+
+/** Days from first seen until a finding of each severity is due. Informational and unknown have none. */
+export const SecurityFindingDueDays = Schema.Struct({
+	critical: DueDays,
+	high: DueDays,
+	medium: DueDays,
+	low: DueDays,
+})
+export type SecurityFindingDueDays = typeof SecurityFindingDueDays.Type
+
+export const DEFAULT_SECURITY_DUE_DAYS: SecurityFindingDueDays = {
+	critical: 7,
+	high: 30,
+	medium: 90,
+	low: 180,
+}
+
+export const SECURITY_OVERDUE_DESTINATIONS_MAX = 10
+
+export const SecurityFindingPolicy = Schema.Struct({
+	dueDays: SecurityFindingDueDays,
+	/** Alert destinations told once when a finding becomes overdue; empty sends nothing. */
+	overdueDestinationIds: Schema.Array(AlertDestinationId).check(
+		Schema.isMaxLength(SECURITY_OVERDUE_DESTINATIONS_MAX),
+	),
+})
+export type SecurityFindingPolicy = typeof SecurityFindingPolicy.Type
+
+/** The finding store could not be read or written. */
+export class SecurityFindingTrackingPersistenceError extends HttpTaggedError<SecurityFindingTrackingPersistenceError>()(
+	"@maple/http/errors/SecurityFindingTrackingPersistenceError",
+	{ message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
+	{
+		status: 503,
+		code: "security_finding_tracking_unavailable",
+		title: "Security findings are temporarily unavailable",
+		message: "Security findings are temporarily unavailable. Retry in a few seconds.",
+		retry: "backoff",
+		recovery: "retry",
+		exposure: "redacted",
+	},
+) {}
+
+/** A destination in the policy is not one of the org's. */
+export class SecurityFindingPolicyInvalidError extends HttpTaggedError<SecurityFindingPolicyInvalidError>()(
+	"@maple/http/errors/SecurityFindingPolicyInvalidError",
+	{ message: Schema.String },
+	{
+		status: 400,
+		code: "security_finding_policy_invalid",
+		title: "Invalid due-date policy",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
+/** The owner picked for a finding is not a member of the org. */
+export class SecurityFindingOwnerInvalidError extends HttpTaggedError<SecurityFindingOwnerInvalidError>()(
+	"@maple/http/errors/SecurityFindingOwnerInvalidError",
+	{ message: Schema.String },
+	{
+		status: 400,
+		code: "security_finding_owner_invalid",
+		title: "Invalid finding owner",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
+/** Linear is not connected, or its grant was revoked; connect it on /integrations. */
+export class SecurityFindingLinearNotConnectedError extends HttpTaggedError<SecurityFindingLinearNotConnectedError>()(
+	"@maple/http/errors/SecurityFindingLinearNotConnectedError",
+	{ message: Schema.String },
+	{
+		status: 409,
+		code: "security_finding_linear_not_connected",
+		title: "Linear is not connected",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
+
+/** Linear refused or failed the issue. */
+export class SecurityFindingTicketError extends HttpTaggedError<SecurityFindingTicketError>()(
+	"@maple/http/errors/SecurityFindingTicketError",
+	{ message: Schema.String },
+	{
+		status: 502,
+		code: "security_finding_ticket_failed",
+		title: "Linear could not create the issue",
+		retry: "backoff",
+		recovery: "retry",
+		exposure: "public_message",
+	},
+) {}
+
+/** No finding with that source and key is in the list. */
+export class SecurityFindingNotFoundError extends HttpTaggedError<SecurityFindingNotFoundError>()(
+	"@maple/http/errors/SecurityFindingNotFoundError",
+	{ message: Schema.String },
+	{
+		status: 404,
+		code: "security_finding_not_found",
+		title: "Finding not found",
+		retry: "never",
+		recovery: "fix_request",
+		exposure: "public_message",
+	},
+) {}
 
 /** The org is not in the `securityPosture` rollout. */
 export class SecurityPostureDisabledError extends HttpTaggedError<SecurityPostureDisabledError>()(
@@ -145,7 +365,92 @@ export class SecurityFindingsApiGroup extends HttpApiGroup.make("securityFinding
 		HttpApiEndpoint.post("list", "/list", {
 			payload: SecurityFindingsListRequest,
 			success: SecurityFindingsListResponse,
-			error: [SecurityPostureDisabledError, SecurityFindingsForbiddenError],
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.post("setTracking", "/tracking", {
+			payload: SecurityFindingTrackingRequest,
+			success: SecurityFindingTrackingResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+				SecurityFindingOwnerInvalidError,
+				SecurityFindingNotFoundError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("owners", "/owners", {
+			success: SecurityFindingOwnersResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("linear", "/linear", {
+			success: SecurityFindingLinearResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+				SecurityFindingTicketError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.post("createLinearIssue", "/tickets/linear", {
+			payload: SecurityFindingLinearIssueRequest,
+			success: SecurityFindingTicket,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+				SecurityFindingLinearNotConnectedError,
+				SecurityFindingTicketError,
+				SecurityFindingNotFoundError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.post("unlinkTicket", "/tickets/unlink", {
+			payload: SecurityFindingTicketUnlinkRequest,
+			success: SecurityFindingTicketUnlinkResponse,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("policy", "/policy", {
+			success: SecurityFindingPolicy,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+			],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.put("updatePolicy", "/policy", {
+			payload: SecurityFindingPolicy,
+			success: SecurityFindingPolicy,
+			error: [
+				SecurityPostureDisabledError,
+				SecurityFindingsForbiddenError,
+				SecurityFindingTrackingPersistenceError,
+				SecurityFindingPolicyInvalidError,
+			],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)
 	.prefix("/internal/security-findings")

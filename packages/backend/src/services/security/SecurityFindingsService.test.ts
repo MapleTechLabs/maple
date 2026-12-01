@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit, Layer, Schema, String as Str } from "effect"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import {
@@ -11,23 +11,41 @@ import {
 	DevicesResponse,
 	DeviceSource,
 	DeviceVulnerabilityFinding,
+	AlertMemberDirectoryNotConfiguredError,
+	DependencyScanPersistenceError,
+	AlertRecipientSelectionError,
 	IntegrationsPersistenceError,
 	RoleName,
 	type SecurityFindingsListRequest,
 	type TenantContext,
 } from "@maple/domain/http"
-import { AwsAccountId, AwsConnectionId, AwsRegion, OrgId, UserId } from "@maple/primitives"
+import {
+	AlertDestinationId,
+	AwsAccountId,
+	AwsConnectionId,
+	AwsRegion,
+	OrgId,
+	UserId,
+} from "@maple/primitives"
+import { TestClock } from "effect/testing"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudSecurityStore } from "../cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "../dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "../device-security/DeviceSecurityService"
+import { ErrorActorsService } from "../errors/ErrorActorsService"
 import { OrganizationFeatureFlagsService } from "../org/OrganizationFeatureFlagsService"
+import { OrgMembersService } from "../org/OrgMembersService"
 import { SecurityAuditStore } from "../security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "../warehouse/WarehouseQueryService"
 import { RuntimeAdvisoryCatalog } from "./RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "./RuntimeReleaseCatalog"
 import { SecurityFindingsService } from "./SecurityFindingsService"
+import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
 
 const orgId = Schema.decodeSync(OrgId)("org_findings")
 const tenant: TenantContext = {
@@ -142,23 +160,34 @@ const devices = (failing: number) =>
 		moreVulnerabilities: 0,
 	})
 
+const teammate = Schema.decodeSync(UserId)("user_2")
+const MEMBERS: ReadonlySet<string> = new Set([tenant.userId, teammate])
+
 interface World {
 	readonly flags?: OrganizationFeatureFlags
 	readonly cloud?: ReadonlyArray<CloudSecurityFindingRow>
 	readonly failingDevices?: number
 	readonly cloudFails?: boolean
+	/** A deployment without a member directory (self-hosted without Clerk). */
+	readonly noDirectory?: boolean
 }
 
 const serviceOf = (world: World) =>
 	Layer.effect(SecurityFindingsService, SecurityFindingsService.make).pipe(
-		Layer.provide(
+		// The store stays readable to the test, on the same database.
+		Layer.provideMerge(
 			Layer.mergeAll(
 				OrganizationFeatureFlagsService.fixed(world.flags ?? ENABLED_ORGANIZATION_FEATURE_FLAGS),
 				// Code, dependencies and telemetry are covered where their worlds are seeded (apps/ai security tools).
 				Layer.mock(SecurityAuditStore)({}),
-				Layer.mock(DependencyScanReader)({}),
-				Layer.mock(RuntimeReleaseCatalog)({}),
-				Layer.mock(RuntimeAdvisoryCatalog)({}),
+				Layer.mock(DependencyScanReader)({
+					listRepositories: () =>
+						Effect.fail(new DependencyScanPersistenceError({ message: "not seeded" })),
+				}),
+				Layer.mock(RuntimeReleaseCatalog)({ releases: () => Effect.succeed({}) }),
+				Layer.mock(RuntimeAdvisoryCatalog)({
+					advisories: () => Effect.succeed({ advisories: {}, skipped: [] }),
+				}),
 				Layer.succeed(
 					WarehouseQueryService,
 					makeWarehouseServiceStub({
@@ -171,7 +200,8 @@ const serviceOf = (world: World) =>
 										requests: "120",
 									},
 								])
-								.pipe(Effect.orDie),
+								// Scanner and runtime queries do not fit this row: they read as empty.
+								.pipe(Effect.orElseSucceed(() => [])),
 					}),
 				),
 				Layer.mock(CloudSecurityStore)({
@@ -189,6 +219,33 @@ const serviceOf = (world: World) =>
 				}),
 				Layer.mock(DeviceSecurityService)({
 					devices: () => Effect.succeed(devices(world.failingDevices ?? 6)),
+				}),
+				Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
+					Layer.provide(createTestDb(trackedDbs).layer),
+				),
+				Layer.mock(OrgMembersService)({
+					resolveMembers: (_orgId, userIds) => {
+						if (world.noDirectory === true)
+							return Effect.fail(
+								new AlertMemberDirectoryNotConfiguredError({ message: "none" }),
+							)
+						const unknownUserIds = Arr.filter(userIds, (id) => !MEMBERS.has(id))
+						return Arr.isReadonlyArrayNonEmpty(unknownUserIds)
+							? Effect.fail(
+									new AlertRecipientSelectionError({
+										message: "not members",
+										unknownUserIds,
+									}),
+								)
+							: Effect.succeed(
+									Arr.map(userIds, (userId) => ({
+										userId,
+										email: `${userId}@acme.test`,
+										name: null,
+										imageUrl: null,
+									})),
+								)
+					},
 				}),
 			),
 		),
@@ -335,5 +392,197 @@ describe("SecurityFindingsService.list", () => {
 				["unavailable", "findings"],
 			)
 		}),
+	)
+})
+
+const DAY = 24 * 60 * 60 * 1000
+const CVE_KEY = "cve:fleet:fleet-1:CVE-2024-1111"
+const cloudKey = `${connectionId}:us-east-1:guardduty:f-1`
+
+/** One service and database for a whole test, so writes show up in later reads. */
+const withService = <A, E>(
+	world: World,
+	body: Effect.Effect<A, E, SecurityFindingsService | SecurityFindingTrackingStore>,
+) => body.pipe(Effect.provide(serviceOf(world)))
+
+describe("SecurityFindingsService triage", () => {
+	it.effect("assigns owners, filters by mine and unassigned, and refuses a non-member", () =>
+		withService(
+			{ cloud: [cloudRow()] },
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const saved = yield* service.setTracking(tenant, {
+					source: "devices",
+					findingKey: CVE_KEY,
+					owner: tenant.userId,
+				})
+				assert.strictEqual(saved.owner?.userId, tenant.userId)
+				yield* service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, owner: teammate })
+
+				const mine = yield* service.list(tenant, { ...STORED, owner: "mine" })
+				assert.deepStrictEqual(
+					Arr.map(mine.findings, (row) => row.findingKey),
+					[CVE_KEY],
+				)
+				const theirs = yield* service.list(tenant, { ...STORED, owner: teammate })
+				assert.deepStrictEqual(
+					Arr.map(theirs.findings, (row) => row.findingKey),
+					[cloudKey],
+				)
+				const unassigned = yield* service.list(tenant, { ...STORED, owner: "unassigned" })
+				assert.strictEqual(unassigned.total, 2)
+				assert.isTrue(Arr.every(unassigned.findings, (row) => row.owner === null))
+
+				const stranger = Schema.decodeSync(UserId)("user_outside")
+				const exit = yield* Effect.exit(
+					service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, owner: stranger }),
+				)
+				assert.include(JSON.stringify(exit), "SecurityFindingOwnerInvalidError")
+			}),
+		),
+	)
+
+	it.effect(
+		"dates findings from first seen and the policy, lets a hand-set date win, and filters overdue",
+		() =>
+			withService(
+				{ cloud: [cloudRow()] },
+				Effect.gen(function* () {
+					const service = yield* SecurityFindingsService
+					yield* TestClock.setTime(10 * DAY)
+					const read = yield* service.list(tenant, STORED)
+					const byKey = new Map(Arr.map(read.findings, (row) => [row.findingKey, row] as const))
+					assert.deepStrictEqual(byKey.get(CVE_KEY)?.due, { at: 4_000 + 7 * DAY, source: "policy" })
+					assert.isTrue(byKey.get(CVE_KEY)?.overdue)
+					assert.deepStrictEqual(byKey.get(cloudKey)?.due, {
+						at: 1_000 + 30 * DAY,
+						source: "policy",
+					})
+					assert.isFalse(byKey.get(cloudKey)?.overdue)
+
+					yield* service.setTracking(tenant, {
+						source: "cloud",
+						findingKey: cloudKey,
+						dueAt: 5 * DAY,
+					})
+					const overdue = yield* service.list(tenant, { ...STORED, overdue: true })
+					assert.deepStrictEqual(
+						Arr.map(overdue.findings, (row) => [row.findingKey, row.due?.source]),
+						[
+							[CVE_KEY, "policy"],
+							[cloudKey, "manual"],
+						],
+					)
+
+					yield* service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, dueAt: null })
+					yield* service.updatePolicy(tenant, {
+						dueDays: { critical: 30, high: 30, medium: 90, low: 180 },
+						overdueDestinationIds: [],
+					})
+					const relaxed = yield* service.list(tenant, { ...STORED, overdue: true })
+					assert.strictEqual(relaxed.total, 0)
+				}),
+			),
+	)
+
+	it.effect("refuses a policy naming another org's destination", () =>
+		withService(
+			{},
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const exit = yield* Effect.exit(
+					service.updatePolicy(tenant, {
+						dueDays: { critical: 7, high: 30, medium: 90, low: 180 },
+						overdueDestinationIds: [
+							Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000001"),
+						],
+					}),
+				)
+				assert.include(JSON.stringify(exit), "SecurityFindingPolicyInvalidError")
+				assert.deepStrictEqual((yield* service.policy(tenant)).overdueDestinationIds, [])
+			}),
+		),
+	)
+
+	it.effect("finds a finding by its exact key, never by a key that only contains it", () =>
+		withService(
+			{
+				cloud: [cloudRow({ findingId: "f-10" }), cloudRow({ findingId: "f-1", status: "resolved" })],
+			},
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const found = yield* service.findingOf(tenant, { source: "cloud", findingKey: cloudKey })
+				assert.strictEqual(found.findingKey, cloudKey)
+				assert.strictEqual(found.status, "fixed")
+				const missing = yield* Effect.exit(
+					service.findingOf(tenant, { source: "cloud", findingKey: `${connectionId}:us-east-1` }),
+				)
+				assert.include(JSON.stringify(missing), "SecurityFindingNotFoundError")
+			}),
+		),
+	)
+
+	it.effect("refuses to track a finding that does not exist", () =>
+		withService(
+			{ cloud: [cloudRow()] },
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const exit = yield* Effect.exit(
+					service.setTracking(tenant, { source: "cloud", findingKey: "junk", dueAt: 5 * DAY }),
+				)
+				assert.include(JSON.stringify(exit), "SecurityFindingNotFoundError")
+				const store = yield* SecurityFindingTrackingStore
+				assert.strictEqual((yield* store.listTracked(orgId)).size, 0)
+			}),
+		),
+	)
+
+	it.effect("without a member directory, only the caller or a known actor can own a finding", () =>
+		withService(
+			{ cloud: [cloudRow()], noDirectory: true },
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				const stranger = Schema.decodeSync(UserId)("user_outside")
+				const exit = yield* Effect.exit(
+					service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, owner: stranger }),
+				)
+				assert.include(JSON.stringify(exit), "SecurityFindingOwnerInvalidError")
+				const mine = yield* service.setTracking(tenant, {
+					source: "cloud",
+					findingKey: cloudKey,
+					owner: tenant.userId,
+				})
+				assert.strictEqual(mine.owner?.userId, tenant.userId)
+			}),
+		),
+	)
+
+	it.effect("leaves findings already noticed for their due date out of the overdue read", () =>
+		withService(
+			{ cloud: [cloudRow()], flags: { ...ENABLED_ORGANIZATION_FEATURE_FLAGS, securityAudit: false } },
+			Effect.gen(function* () {
+				const service = yield* SecurityFindingsService
+				yield* TestClock.setTime(40 * DAY)
+				const before = yield* service.overdueToNotify(tenant, 10)
+				assert.deepStrictEqual(
+					Arr.map(before, (row) => row.findingKey),
+					[CVE_KEY, cloudKey, "policy:fleet:fleet-1:7"],
+				)
+				assert.strictEqual((yield* service.overdueToNotify(tenant, 1)).length, 1)
+				const store = yield* SecurityFindingTrackingStore
+				const first = before[0]
+				if (first?.due == null) return assert.fail("expected a due date")
+				yield* store.claimOverdueNotice(
+					orgId,
+					{ source: first.source, findingKey: first.findingKey },
+					first.due.at,
+				)
+				const after = yield* service.overdueToNotify(tenant, 10)
+				assert.deepStrictEqual(
+					Arr.map(after, (row) => row.findingKey),
+					[cloudKey, "policy:fleet:fleet-1:7"],
+				)
+			}),
+		),
 	)
 })

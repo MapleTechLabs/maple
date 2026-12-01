@@ -207,6 +207,9 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"SecurityAuditUnits",
 	"SecurityAuditRuns",
 	"SecurityAuditTargets",
+	// Who owns each security finding, its due date and ticket, and the due-date policy.
+	"SecurityFindingTracking",
+	"SecurityFindingPolicies",
 	// The team's hand-built service map world: a recreated org starts from an empty map.
 	"ServiceMapWorldEntities",
 	// Which of the org's dependencies are vulnerable, per repository and commit.

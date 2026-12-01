@@ -2,7 +2,7 @@
  * One Linear issue per alert thread (rule and group), commented on after that; reminders are skipped.
  * Every id Maple sends derives from the delivery, so a retry finds what its first attempt made.
  */
-import { createHash } from "node:crypto"
+import { linearEntityId } from "@maple/backend/services/integrations/linear/LinearIssues"
 import {
 	type AlertDeliveryFailure,
 	AlertDeliveryTargetMissingError,
@@ -35,12 +35,7 @@ const RESOLVED_BEFORE_OPEN = "**Resolved.** The incident resolved before Maple r
 /** Under the 30s delivery lease; a token refresh in flight can still overrun it, and re-sends are idempotent. */
 const SEND_TIMEOUT = "25 seconds"
 
-/** A UUID v4-shaped id (Linear requires v4) derived from `parts`, so the same event always maps to it. */
-export const linearEntityId = (...parts: ReadonlyArray<string>): string => {
-	const hex = createHash("sha256").update(Arr.join(parts, "\u0000")).digest("hex")
-	const variant = ((Number.parseInt(Str.slice(16, 17)(hex), 16) & 0x3) | 0x8).toString(16)
-	return `${Str.slice(0, 8)(hex)}-${Str.slice(8, 12)(hex)}-4${Str.slice(13, 16)(hex)}-${variant}${Str.slice(17, 20)(hex)}-${Str.slice(20, 32)(hex)}`
-}
+export { linearEntityId }
 
 const linearThreadKey = (input: Input): string => `${input.context.ruleId}:${input.context.groupKey ?? ""}`
 

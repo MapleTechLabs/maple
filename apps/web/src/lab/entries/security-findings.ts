@@ -1,5 +1,7 @@
 import {
+	DEFAULT_SECURITY_DUE_DAYS,
 	IntegrationsPersistenceError,
+	SecurityFindingOwnersResponse,
 	SecurityFindingsForbiddenError,
 	SecurityPostureDisabledError,
 } from "@maple/domain/http"
@@ -12,7 +14,12 @@ import * as Findings from "../../page/security/findings/update"
 import { view } from "../../page/security/findings/view"
 import { AppRoute } from "../../route"
 import { context, isLocalCommand } from "../security-lab/scenarios"
-import { clearFindings, partialFindings, populatedFindings } from "../security-findings-fixture"
+import {
+	clearFindings,
+	findingOwners,
+	partialFindings,
+	populatedFindings,
+} from "../security-findings-fixture"
 import { defineShellLab } from "../shell-lab"
 
 // `/lab/security-findings?state=<state>`: All findings in each state over fixtures, in the real
@@ -78,7 +85,7 @@ export const lab = defineShellLab("Security findings", {
 		const started = Findings.init(AppRoute.SecurityFindings({ search }), context)
 		const result = resultOf(state, nowMs)
 		const clocked = Findings.update(started.model, Message.ReadClock({ nowMs }), context).model
-		const model =
+		const answered =
 			result === null
 				? clocked
 				: Findings.update(
@@ -86,6 +93,28 @@ export const lab = defineShellLab("Security findings", {
 						Message.CompletedFetchFirstPage({ key: clocked.firstPage.key ?? "", result }),
 						context,
 					).model
+		// Members, the default due-date policy and a connected Linear, as their reads would answer.
+		const model = Arr.reduce(
+			[
+				Message.CompletedFetchOwners({
+					result: Result.succeed(
+						Schema.decodeSync(SecurityFindingOwnersResponse)({ owners: findingOwners }),
+					),
+				}),
+				Message.CompletedFetchPolicy({
+					result: Result.succeed({ dueDays: DEFAULT_SECURITY_DUE_DAYS, overdueDestinationIds: [] }),
+				}),
+				Message.CompletedFetchLinear({
+					result: Result.succeed({
+						connected: true,
+						teams: [{ id: "team_sec", key: "SEC", name: "Security" }],
+						defaultTeamId: "team_sec",
+					}),
+				}),
+			],
+			answered,
+			(current, message) => Findings.update(current, message, context).model,
+		)
 		return { model, commands: Arr.filter(started.commands ?? [], isLocalCommand) }
 	},
 	update: (model, message) => {
