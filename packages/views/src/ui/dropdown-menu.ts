@@ -37,7 +37,7 @@ export const menuTriggerAttributes = <Message>(
 ]
 
 /** The positioner's inline style before and after the first measurement (`useAnchorPositioning`). */
-const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> =>
+export const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> =>
 	Option.match(maybePosition, {
 		onNone: () => ({
 			position: "fixed",
@@ -64,7 +64,7 @@ const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Record<st
 	})
 
 /** The modal backdrop: covers the page except the trigger, so the trigger keeps its hover state. */
-const backdropStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> => {
+export const backdropStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> => {
 	const base = { position: "fixed", inset: "0px", "user-select": "none" }
 	return Option.match(maybePosition, {
 		onNone: () => base,

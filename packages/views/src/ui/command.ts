@@ -94,7 +94,7 @@ export const commandInput = <M>(
 		],
 	)
 
-const commandItem = <M>(
+export const commandItem = <M>(
 	h: HtmlBuilder<M>,
 	model: Model,
 	item: CommandItem,
