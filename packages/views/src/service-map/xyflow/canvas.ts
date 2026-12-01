@@ -26,6 +26,15 @@ export type FitRequest = typeof FitRequest.Type
 /** The fit floor for card canvases: 12px card text stays at about 8px or larger. */
 export const READABLE_FIT_ZOOM = 0.7
 
+/** A connection being dragged from an output handle: where it starts and where the pointer is, in flow space. */
+export const ConnectionLine = Schema.Struct({
+	source: Schema.String,
+	sourceHandle: Schema.NullOr(Schema.String),
+	from: Point,
+	to: Point,
+})
+export type ConnectionLine = typeof ConnectionLine.Type
+
 export const Model = Schema.Struct({
 	viewport: Viewport,
 	pane: Schema.Struct({ width: Schema.Number, height: Schema.Number }),
@@ -46,6 +55,8 @@ export const Model = Schema.Struct({
 	animation: Schema.Option(
 		Schema.Struct({ seq: Schema.Number, target: Viewport, duration: Schema.Number }),
 	),
+	/** The connection a handle drag is drawing (`connection.inProgress`); none at rest. */
+	connection: Schema.Option(ConnectionLine),
 })
 export type Model = typeof Model.Type
 
@@ -72,6 +83,7 @@ export const init = (config: {
 	fitsApplied: 0,
 	measureEpoch: 0,
 	animation: Option.none(),
+	connection: Option.none(),
 })
 
 export const Message = defineMessageUnion({
@@ -94,6 +106,20 @@ export const Message = defineMessageUnion({
 	EndedNodeDrag: { id: Schema.String, position: Point },
 	/** A pan or zoom gesture ended (`onMoveEnd`). */
 	EndedViewportMove: {},
+	/** A drag from a connectable handle moved (`updateConnection`); `to` follows the pointer. */
+	MovedConnection: { connection: ConnectionLine },
+	/** The handle drag ended, connected or not. */
+	EndedConnection: {},
+	/**
+	 * A handle drag was dropped on another node's handle or body (`onConnect`). The parent owns the
+	 * edges and decides whether the connection is allowed.
+	 */
+	ConnectedNodes: {
+		source: Schema.String,
+		sourceHandle: Schema.NullOr(Schema.String),
+		target: Schema.String,
+		targetHandle: Schema.NullOr(Schema.String),
+	},
 })
 export type Message = typeof Message.Type
 
@@ -188,4 +214,8 @@ export const update = (
 		DraggedNode: () => model,
 		EndedNodeDrag: () => model,
 		EndedViewportMove: () => model,
+		MovedConnection: ({ connection }) =>
+			modifyFields(model, { connection: () => Option.some(connection) }),
+		EndedConnection: () => modifyFields(model, { connection: () => Option.none() }),
+		ConnectedNodes: () => model,
 	})

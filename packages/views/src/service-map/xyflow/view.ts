@@ -14,7 +14,9 @@ import {
 	VIEWPORT_ATTRIBUTE,
 	viewportAttribute,
 } from "./attach"
-import type { Message, Model } from "./canvas"
+import type { ConnectionLine, Message, Model } from "./canvas"
+import { FLOW_ID } from "./connect"
+import { getBezierPath, Position } from "@xyflow/system"
 import type { XY } from "./geometry"
 import { viewportTransform } from "./viewport"
 
@@ -69,22 +71,64 @@ export const flowNode = <M>(h: HtmlBuilder<M>, node: FlowNodeView<M>): Html =>
 		node.children,
 	)
 
-/** `<Handle isConnectable={false}>`; `className` is the node's own handle classes. */
+export interface FlowHandleOptions {
+	/** `<Handle id>`: one of several handles on the node (an output port). */
+	readonly handleId?: string
+	/** `isConnectable`: a source handle starts a connection on drag, a target handle accepts one. */
+	readonly isConnectable?: boolean
+	/** Placement along the side, e.g. `{ left: "25%" }` for one of several bottom handles. */
+	readonly style?: Readonly<Record<string, string>>
+	readonly ariaLabel?: string
+}
+
+/** `<Handle>`; `className` is the node's own handle classes. Not connectable unless asked. */
 export const flowHandle = <M>(
 	h: HtmlBuilder<M>,
 	nodeId: string,
 	type: "source" | "target",
 	side: "top" | "right" | "bottom" | "left",
 	className: string,
+	options: FlowHandleOptions = {},
 ): Html =>
 	h.div([
 		h.Class(
-			`react-flow__handle react-flow__handle-${side} nodrag nopan ${className} ${type} connectablestart connectableend`,
+			`react-flow__handle react-flow__handle-${side} nodrag nopan ${className} ${type} connectablestart connectableend${options.isConnectable === true ? " connectable connectionindicator" : ""}`,
 		),
 		h.DataAttribute("handlepos", side),
-		h.DataAttribute("id", `1-${nodeId}-null-${type}`),
+		h.DataAttribute("id", `${FLOW_ID}-${nodeId}-${options.handleId ?? "null"}-${type}`),
 		h.DataAttribute("nodeid", nodeId),
+		...(options.handleId === undefined ? [] : [h.DataAttribute("handleid", options.handleId)]),
+		...(options.style === undefined ? [] : [h.Style(options.style)]),
+		...(options.ariaLabel === undefined ? [] : [h.AriaLabel(options.ariaLabel)]),
 	])
+
+/** `<ConnectionLine>`: the curve a handle drag draws from its handle to the pointer. */
+const connectionLine = <M>(h: HtmlBuilder<M>, connection: ConnectionLine): Html => {
+	const [path] = getBezierPath({
+		sourceX: connection.from.x,
+		sourceY: connection.from.y,
+		sourcePosition: Position.Bottom,
+		targetX: connection.to.x,
+		targetY: connection.to.y,
+		targetPosition: Position.Top,
+	})
+	return h.svg(
+		[h.Class("react-flow__connectionline react-flow__container")],
+		[
+			h.g(
+				[h.Class("react-flow__connection")],
+				[
+					h.path([
+						h.Class("react-flow__connection-path"),
+						h.Attribute("d", path),
+						h.Attribute("stroke-dasharray", "5 4"),
+						h.Style({ stroke: "var(--primary)", "stroke-width": "1.5" }),
+					]),
+				],
+			),
+		],
+	)
+}
 
 export interface FlowEdgeView {
 	readonly id: string
@@ -145,12 +189,7 @@ export const flowCanvas = <M>(h: HtmlBuilder<M>, canvas: FlowCanvasView<M>): Htm
 					h.Style(FILL),
 					h.Attribute(MEASURE_EPOCH_ATTRIBUTE, String(canvas.model.measureEpoch)),
 					h.Attribute(LIMITS_ATTRIBUTE, limitsAttribute(limitsOf(canvas))),
-					h.OnMount(
-						Mount.mapMessage(
-							AttachFlowCanvas(limitsOf(canvas)),
-							canvas.toMessage,
-						),
-					),
+					h.OnMount(Mount.mapMessage(AttachFlowCanvas(limitsOf(canvas)), canvas.toMessage)),
 				],
 				[
 					h.div(
@@ -167,7 +206,15 @@ export const flowCanvas = <M>(h: HtmlBuilder<M>, canvas: FlowCanvasView<M>): Htm
 								],
 								[
 									canvas.edges,
-									h.div([h.Class("react-flow__edgelabel-renderer")], canvas.edgeLabels ?? []),
+									...Option.toArray(
+										Option.map(canvas.model.connection, (line) =>
+											connectionLine(h, line),
+										),
+									),
+									h.div(
+										[h.Class("react-flow__edgelabel-renderer")],
+										canvas.edgeLabels ?? [],
+									),
 									canvas.nodes,
 									h.div([
 										h.Class("react-flow__viewport-portal"),
