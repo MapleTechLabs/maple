@@ -20,7 +20,8 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	if (gate !== null)
 		return securityLayout(
 			h,
-			{ hasCloud: inputs.context.hasCloudSecurity === true, source: "code", codeTab: model.tab },
+			{ hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true, source: "code", codeTab: model.tab },
 			[gateState(h, gate)],
 		)
 	const overlay: ReadonlyArray<Html> = [
@@ -45,6 +46,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true,
 					source: "code",
 					...aiGate,
 					codeTab: "overview",
@@ -58,6 +60,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true,
 					source: "code",
 					...aiGate,
 					codeTab: "findings",
@@ -71,6 +74,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 				h,
 				{
 					hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true,
 					source: "code",
 					...aiGate,
 					codeTab: "runs",

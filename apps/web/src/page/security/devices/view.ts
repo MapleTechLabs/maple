@@ -735,7 +735,11 @@ const connectedBody = (h: H, model: Model, devices: Devices, clock: Clock): Read
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const clock = { nowMs: model.nowMs, timeZone: inputs.context.timeZone }
 	const frame = (children: ReadonlyArray<Html>) =>
-		securityLayout(h, { source: "devices", hasCloud: inputs.context.hasCloudSecurity === true }, children)
+		securityLayout(h, {
+				source: "devices",
+				hasCloud: inputs.context.hasCloudSecurity === true,
+				hasPosture: inputs.context.hasSecurityPosture === true,
+			}, children)
 	const screen = screenOf(model)
 	switch (screen._tag) {
 		case "Loading":

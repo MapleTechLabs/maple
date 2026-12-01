@@ -11,12 +11,14 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	model.tab === "exposure"
 		? securityLayout(
 				h,
-				{ hasCloud: inputs.context.hasCloudSecurity === true, source: "exposure" },
+				{ hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true, source: "exposure" },
 				exposureBody(h, model, inputs.context.timeZone),
 			)
 		: securityLayout(
 				h,
-				{ hasCloud: inputs.context.hasCloudSecurity === true, source: "runtimes" },
+				{ hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true, source: "runtimes" },
 				runtimesBody(h, model, inputs.context.timeZone),
 			),
 )

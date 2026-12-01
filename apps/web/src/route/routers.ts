@@ -233,6 +233,8 @@ const routers = {
 	),
 	SecurityExposure: pipe(path("security", "exposure"), Route.mapTo(AppRoute.SecurityExposure)),
 	SecurityRuntimes: pipe(path("security", "runtimes"), Route.mapTo(AppRoute.SecurityRuntimes)),
+	SecuritySecrets: pipe(path("security", "secrets"), Route.mapTo(AppRoute.SecuritySecrets)),
+	SecurityIac: pipe(path("security", "iac"), Route.mapTo(AppRoute.SecurityIac)),
 	SecurityDependencies: pipe(
 		path("security", "dependencies"),
 		search(Search.SecurityDependenciesSearch),

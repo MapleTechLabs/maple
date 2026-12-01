@@ -458,7 +458,11 @@ const overviewFailure = (h: H, model: Model): Html | null =>
 export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const clock = { nowMs: model.nowMs, timeZone: inputs.context.timeZone }
 	const frame = (children: ReadonlyArray<Html>) =>
-		securityLayout(h, { source: "cloud", hasCloud: true }, children)
+		securityLayout(
+			h,
+			{ source: "cloud", hasCloud: true, hasPosture: inputs.context.hasSecurityPosture === true },
+			children,
+		)
 	const failure = overviewFailure(h, model)
 	if (failure !== null) return frame([failure])
 	const overview = overviewOf(model)

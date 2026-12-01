@@ -315,19 +315,22 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 	if (accessOf(model) === "unknown")
 		return securityLayout(
 			h,
-			{ hasCloud: inputs.context.hasCloudSecurity === true, source: "detections" },
+			{ hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true, source: "detections" },
 			[placeholderRows(h, 4)],
 		)
 	if (isRefused(model))
 		return securityLayout(
 			h,
-			{ hasCloud: inputs.context.hasCloudSecurity === true, source: "detections" },
+			{ hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true, source: "detections" },
 			[adminsOnly(h)],
 		)
 	return securityLayout(
 		h,
 		{
 			hasCloud: inputs.context.hasCloudSecurity === true,
+			hasPosture: inputs.context.hasSecurityPosture === true,
 			source: "detections",
 			actions: newDetectionButton(h),
 			overlay: [deleteDialog(h, model)],

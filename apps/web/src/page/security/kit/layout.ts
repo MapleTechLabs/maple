@@ -15,6 +15,8 @@ import { vstack } from "@maple/views/ui/stack"
 export type SecuritySource =
 	| "code"
 	| "dependencies"
+	| "secrets"
+	| "iac"
 	| "runtimes"
 	| "exposure"
 	| "cloud"
@@ -26,6 +28,8 @@ export type CodeTab = "overview" | "findings" | "runs"
 const SOURCE_LABEL = {
 	code: "Code security audit",
 	dependencies: "Dependencies",
+	secrets: "Secrets",
+	iac: "Infrastructure as code",
 	runtimes: "Runtimes",
 	exposure: "Exposure",
 	cloud: "Cloud",
@@ -43,7 +47,25 @@ const CLOUD_ITEM: NavShellSection<never>["items"][number] = {
 	href: hrefOf(AppRoute.SecurityCloud({ search: {} })),
 }
 
-const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> => [
+/** Repository scans for secrets and misconfigurations, for an org in the `securityPosture` rollout. */
+const POSTURE_ITEMS: ReadonlyArray<NavShellSection<never>["items"][number]> = [
+	{
+		kind: "link",
+		id: "secrets",
+		label: SOURCE_LABEL.secrets,
+		icon: "KeyIcon",
+		href: hrefOf(AppRoute.SecuritySecrets()),
+	},
+	{
+		kind: "link",
+		id: "iac",
+		label: SOURCE_LABEL.iac,
+		icon: "FileCodeIcon",
+		href: hrefOf(AppRoute.SecurityIac()),
+	},
+]
+
+const sectionsOf = (hasCloud: boolean, hasPosture: boolean): ReadonlyArray<NavShellSection<never>> => [
 	{
 		id: "sources",
 		title: "Sources",
@@ -62,6 +84,7 @@ const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> =>
 				icon: "CubeIcon",
 				href: hrefOf(AppRoute.SecurityDependencies({ search: {} })),
 			},
+			...(hasPosture ? POSTURE_ITEMS : []),
 			{
 				kind: "link",
 				id: "runtimes",
@@ -109,16 +132,21 @@ const sectionsOf = (hasCloud: boolean): ReadonlyArray<NavShellSection<never>> =>
 ]
 
 /** The rail's rows are all links, so no row sends a message. */
-const securityRail = <M>(h: HtmlBuilder<M>, active: SecuritySource, hasCloud: boolean): Html =>
-	navShell<M, never>(h, sectionsOf(hasCloud), active, (tab) => tab, "Security sources")
+const securityRail = <M>(
+	h: HtmlBuilder<M>,
+	active: SecuritySource,
+	hasCloud: boolean,
+	hasPosture: boolean,
+): Html => navShell<M, never>(h, sectionsOf(hasCloud, hasPosture), active, (tab) => tab, "Security sources")
 
 /** The rail in `dashboardPage`'s side slot, which folds into a sheet below `lg`. */
 const securityRailOptions = <M>(
 	h: HtmlBuilder<M>,
 	active: SecuritySource,
 	hasCloud: boolean,
+	hasPosture: boolean,
 ): Pick<DashboardPageOptions, "filters" | "filtersLabel" | "filtersWidth"> => ({
-	filters: securityRail(h, active, hasCloud),
+	filters: securityRail(h, active, hasCloud, hasPosture),
 	filtersLabel: "Security",
 	filtersWidth: "w-56",
 })
@@ -192,6 +220,9 @@ const DESCRIPTION = {
 		"The language runtime each service reports, checked for known vulnerabilities and end-of-life dates.",
 	dependencies:
 		"Known vulnerable packages in your connected repositories' lockfiles, rescanned on every push.",
+	secrets:
+		"Credentials committed to your connected repositories, anywhere in their history. Rescanned on every push.",
+	iac: "Misconfigurations in Terraform, CloudFormation, Kubernetes, Helm and Dockerfiles in your connected repositories.",
 	auditLog:
 		"Who changed what, and what was refused, in Maple and your connected platforms. Visible to roles that read the audit log.",
 	detections:
@@ -206,6 +237,8 @@ type SecurityLayoutOptions = Readonly<{
 	source: SecuritySource
 	/** The org is in the `cloudSecurity` rollout: the rail lists Cloud. */
 	hasCloud?: boolean
+	/** The org is in the `securityPosture` rollout: the rail lists Secrets and Infrastructure as code. */
+	hasPosture?: boolean
 	/** The code audit's tab; its tab strip shows only on `code`. */
 	codeTab?: CodeTab
 	actions?: Html
@@ -227,6 +260,7 @@ export const securityLayout = <M>(
 				h,
 				options.source,
 				options.hasCloud === true || options.source === "cloud",
+				options.hasPosture === true || options.source === "secrets" || options.source === "iac",
 			),
 			title: SOURCE_LABEL[options.source],
 			description: DESCRIPTION[options.source],

@@ -246,6 +246,8 @@ const isSecurityRoute = AppRoute.isAnyOf([
 	"SecurityCodeRuns",
 	"SecurityExposure",
 	"SecurityRuntimes",
+	"SecuritySecrets",
+	"SecurityIac",
 	"SecurityDependencies",
 	"SecurityAuditLog",
 	"SecurityCloud",
