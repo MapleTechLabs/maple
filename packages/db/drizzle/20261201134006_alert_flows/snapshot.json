@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "cd34728617e423e18d1fb835db10aa90adc48668b1bf3d7d3cc98ae3b70c3de9",
+	"id": "dba2cb382628aaad2079d7385d5e1459317f6125c5bf7ac2ddadabf853b22af4",
 	"prevIds": [
-		"1172a8aecaefd354801051987dc89c6050ceeb428e46aa29a6c32432d4c7c42b"
+		"d2b5ce09a2efed0f67fe39565b19c989f7effae98eab5b3ab18bf3a977b7c1a7"
 	],
 	"entities": [
 		{
@@ -794,6 +794,19 @@
 		},
 		{
 			"kind": "table",
+			"name": "ingest_storage_ledger",
+			"primaryKey": {
+				"name": "ingest_storage_ledger_pkey",
+				"columns": [
+					"org_id",
+					"signal",
+					"day",
+					"retention_days"
+				]
+			}
+		},
+		{
+			"kind": "table",
 			"name": "investigations",
 			"primaryKey": {
 				"name": "investigations_pkey",
@@ -1501,6 +1514,17 @@
 				"name": "status_pages_pkey",
 				"columns": [
 					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "storage_billing_runs",
+			"primaryKey": {
+				"name": "storage_billing_runs_pkey",
+				"columns": [
+					"org_id",
+					"day"
 				]
 			}
 		},
@@ -12237,6 +12261,56 @@
 		},
 		{
 			"kind": "column",
+			"table": "ingest_storage_ledger",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "ingest_storage_ledger",
+			"name": "signal",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "ingest_storage_ledger",
+			"name": "day",
+			"position": 2,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "ingest_storage_ledger",
+			"name": "retention_days",
+			"position": 3,
+			"type": "integer",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "ingest_storage_ledger",
+			"name": "bytes",
+			"position": 4,
+			"type": "bigint",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "investigations",
 			"name": "id",
 			"position": 0,
@@ -20877,6 +20951,46 @@
 		},
 		{
 			"kind": "column",
+			"table": "storage_billing_runs",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "storage_billing_runs",
+			"name": "day",
+			"position": 1,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "storage_billing_runs",
+			"name": "gb_months",
+			"position": 2,
+			"type": "double precision",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "storage_billing_runs",
+			"name": "billed_at",
+			"position": 3,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": "now()",
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "supabase_connections",
 			"name": "id",
 			"position": 0,
@@ -24804,6 +24918,17 @@
 		},
 		{
 			"kind": "index",
+			"table": "ingest_storage_ledger",
+			"name": "ingest_storage_ledger_day_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"day\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
 			"table": "investigations",
 			"name": "investigations_incident_idx",
 			"unique": true,
@@ -26074,6 +26199,17 @@
 				"\"published_revision\""
 			],
 			"where": "revision > published_revision"
+		},
+		{
+			"kind": "index",
+			"table": "storage_billing_runs",
+			"name": "storage_billing_runs_day_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"day\""
+			],
+			"where": null
 		},
 		{
 			"kind": "index",
