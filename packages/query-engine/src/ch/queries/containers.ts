@@ -70,26 +70,26 @@ const CONTAINER_SORT_TIEBREAK: ReadonlyArray<[ContainerSortKey | "cpuPctPeak", S
 ]
 
 export interface ListContainersOpts {
-	search?: string
-	containerNames?: ReadonlyArray<string>
-	hostNames?: ReadonlyArray<string>
-	images?: ReadonlyArray<string>
-	composeProjects?: ReadonlyArray<string>
-	composeServices?: ReadonlyArray<string>
-	environments?: ReadonlyArray<string>
-	excludedContainerNames?: ReadonlyArray<string>
-	excludedHostNames?: ReadonlyArray<string>
-	excludedImages?: ReadonlyArray<string>
-	excludedComposeProjects?: ReadonlyArray<string>
-	excludedComposeServices?: ReadonlyArray<string>
-	excludedEnvironments?: ReadonlyArray<string>
+	search?: string | undefined
+	containerNames?: ReadonlyArray<string> | undefined
+	hostNames?: ReadonlyArray<string> | undefined
+	images?: ReadonlyArray<string> | undefined
+	composeProjects?: ReadonlyArray<string> | undefined
+	composeServices?: ReadonlyArray<string> | undefined
+	environments?: ReadonlyArray<string> | undefined
+	excludedContainerNames?: ReadonlyArray<string> | undefined
+	excludedHostNames?: ReadonlyArray<string> | undefined
+	excludedImages?: ReadonlyArray<string> | undefined
+	excludedComposeProjects?: ReadonlyArray<string> | undefined
+	excludedComposeServices?: ReadonlyArray<string> | undefined
+	excludedEnvironments?: ReadonlyArray<string> | undefined
 	/** Defaults to `saturation` — see ContainerSortKey. */
-	sortBy?: ContainerSortKey
-	sortDir?: SortDirection
+	sortBy?: ContainerSortKey | undefined
+	sortDir?: SortDirection | undefined
 	/** One-click fleet scope from the summary band. */
-	scope?: ContainerScope
-	limit?: number
-	offset?: number
+	scope?: ContainerScope | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface ListContainersOutput {
@@ -291,7 +291,7 @@ export function listContainersSummaryQuery(opts: ListContainersOpts = {}) {
 export interface ContainerDetailSummaryOpts {
 	containerName: string
 	/** Optional narrowing — container names collide across hosts. */
-	hostName?: string
+	hostName?: string | undefined
 }
 
 export interface ContainerDetailSummaryOutput {
@@ -347,7 +347,7 @@ export function containerDetailSummaryQuery(opts: ContainerDetailSummaryOpts) {
 
 export interface ContainerCountersSummaryOpts {
 	containerName: string
-	hostName?: string
+	hostName?: string | undefined
 }
 
 export interface ContainerCountersSummaryOutput {

@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
 import { Array, Effect, Option, Result, Schema, Record as Rec } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import { settleTo } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import * as Select from "@maple/views/ui/select"
@@ -64,13 +64,16 @@ const EvaluateEscalationPolicy = Command.define("EvaluateEscalationPolicy", {
 const liftGroupingRules = (
 	model: Model,
 	step: PageReturn<GroupingRules.Model, GroupingRules.Message>,
-): Return => ({
-	model: { ...model, groupingRules: step.model },
-	commands: Command.mapMessages(step.commands ?? [], (message) =>
-		Message.GotGroupingRulesMessage({ message }),
-	),
-	outMessage: step.outMessage,
-})
+): Return =>
+	Update.withOutMessage(
+		{
+			model: { ...model, groupingRules: step.model },
+			commands: Command.mapMessages(step.commands ?? [], (message) =>
+				Message.GotGroupingRulesMessage({ message }),
+			),
+		},
+		step.outMessage,
+	)
 
 export const init = (grants: ReadonlyArray<Policy.Permission>): Return => {
 	const groupingRules = GroupingRules.init()
@@ -239,7 +242,7 @@ export const update = (model: Model, message: Message): Return =>
 							...draft,
 							[severity]: { ...draft[severity], minConfidence },
 						}))
-						return { ...edited, commands: lifted.commands }
+						return { ...edited, commands: lifted.commands ?? [] }
 					},
 				},
 			)

@@ -399,7 +399,7 @@ const checkoutReturnCommands = (wait: CheckoutReturn.Step) =>
 const checkoutReturnStep = (model: Model, wait: CheckoutReturn.Step): Step => ({
 	step: { model: { ...model, checkoutReturn: wait.model }, commands: checkoutReturnCommands(wait) },
 	isCustomerStale: wait.outcome === "Polled",
-	checkout: wait.outcome ?? undefined,
+	...(wait.outcome === null ? undefined : { checkout: wait.outcome }),
 })
 const staleCustomer = (step: Return): Step => ({ step, isCustomerStale: true })
 
@@ -737,7 +737,7 @@ export const update = (
 		ClickedEditDetails: () => same(openDetails(model)),
 		GotDetailsMessage: ({ message: child }) => {
 			const { step, isProfileStale } = Details.update(model.details, child)
-			return same({
+			const base: Return = {
 				model: {
 					...model,
 					details: step.model,
@@ -749,8 +749,8 @@ export const update = (
 					),
 					...(isProfileStale ? [FetchProfile()] : []),
 				],
-				outMessage: step.outMessage,
-			})
+			}
+			return same(step.outMessage === undefined ? base : { ...base, outMessage: step.outMessage })
 		},
 		CompletedFetchAccount: ({ result }) =>
 			Result.match(result, {

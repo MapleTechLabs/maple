@@ -552,14 +552,15 @@ export const githubAuditEvent = (input: {
 }
 
 /** A failed rule suite as GitHub's rule insights list it: a push a repository's rulesets refused. */
+/** A rule suite as GitHub reports it: the optional fields may be absent from its response. */
 export interface GithubRefusedRuleSuite {
 	readonly id: number
-	readonly actorId?: number | null
-	readonly actorName?: string | null
+	readonly actorId?: number | null | undefined
+	readonly actorName?: string | null | undefined
 	readonly ref: string
 	readonly pushedAt: string
-	readonly beforeSha?: string
-	readonly afterSha?: string
+	readonly beforeSha?: string | undefined
+	readonly afterSha?: string | undefined
 }
 
 /**

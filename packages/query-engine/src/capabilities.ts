@@ -95,7 +95,7 @@ const hasColumn = (columns: ReadonlySet<string>, table: string, name: string): b
 	columns.has(columnKey(table, name))
 
 export const deriveWarehouseCapabilities = (input: {
-	readonly serverVersion?: string
+	readonly serverVersion?: string | undefined
 	readonly indexes: ReadonlyArray<WarehouseIndexMetadataRow>
 	readonly columns: ReadonlyArray<WarehouseColumnMetadataRow>
 	readonly settings?: ReadonlyArray<WarehouseSettingMetadataRow>

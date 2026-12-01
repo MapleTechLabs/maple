@@ -59,7 +59,7 @@ const SERVICE_MAP_EXCLUDED_SERVICES: ReadonlyArray<string> = [UPTIME_SERVICE_NAM
 const PROXY_SERVICES: ReadonlyArray<string> = ["vercel.edge-network"]
 
 export interface ServiceDependenciesOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 }
 
 const ServiceDependenciesOutputSchema = Schema.Struct({
@@ -130,8 +130,8 @@ const sampleWeightExpr = (traceState: CH.Expr<string>) =>
 function serviceMapEdgeJoinSource(opts: {
 	rangeStart: CH.Expr<DateTime.Utc>
 	rangeEnd: CH.Expr<DateTime.Utc>
-	deploymentEnv?: string
-	parentServiceName?: string
+	deploymentEnv?: string | undefined
+	parentServiceName?: string | undefined
 	/**
 	 * Restrict both sides to the two PARTIAL hours at the ends of the range —
 	 * the read path's live branch, complementing whatever the hourly rollup
@@ -222,8 +222,8 @@ function serviceMapEdgeJoinSource(opts: {
 export function serviceMapEdgeJoinQuery(opts: {
 	rangeStart: CH.Expr<DateTime.Utc>
 	rangeEnd: CH.Expr<DateTime.Utc>
-	deploymentEnv?: string
-	parentServiceName?: string
+	deploymentEnv?: string | undefined
+	parentServiceName?: string | undefined
 }) {
 	return serviceMapEdgeJoinSource(opts)
 		.select(($) => ({
@@ -278,7 +278,7 @@ export function serviceDependenciesSQL(
 
 export interface ServiceDependenciesForServiceOpts {
 	serviceName: string
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 }
 
 /**
@@ -313,10 +313,10 @@ export interface ServiceDependenciesForServiceOpts {
  * single hour has an empty interior and is served entirely by the raw branch.
  */
 export function serviceDependenciesQueryBase(opts: {
-	serviceName?: string
+	serviceName?: string | undefined
 	/** Edges with this service on either end; applied before the limit, unlike a caller-side filter. */
-	involvingService?: string
-	deploymentEnv?: string
+	involvingService?: string | undefined
+	deploymentEnv?: string | undefined
 }) {
 	const involving = opts.involvingService
 	const envFilterMv = (deploymentEnv: CH.Expr<string>) =>
@@ -433,7 +433,7 @@ export function serviceDependenciesInvolvingServiceQuery(opts: ServiceDependenci
 // `serviceDependenciesSQL` for `service_map_edges_hourly`.
 
 export interface ServiceDbEdgesOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	/**
 	 * Read the partial hours from `service_map_db_edges_minutely` (default). Pass
 	 * `false` for a cluster that has not applied migration 0049: the partial hours
@@ -546,9 +546,9 @@ const dbNamespaceExpr = ($: { SpanAttributes: CH.ColumnRef<"SpanAttributes", Str
  * unsampled — degraded but safe).
  */
 function serviceDbEdgesQueryBase(opts: {
-	serviceName?: string
-	deploymentEnv?: string
-	minuteTier?: boolean
+	serviceName?: string | undefined
+	deploymentEnv?: string | undefined
+	minuteTier?: boolean | undefined
 }) {
 	const minuteTier = opts.minuteTier ?? true
 
@@ -691,7 +691,7 @@ function serviceDbEdgesQueryBase(opts: {
 
 export interface ServiceDbEdgesForServiceOpts {
 	serviceName: string
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	/** See {@link ServiceDbEdgesOpts.minuteTier}. */
 	minuteTier?: boolean
 }
@@ -723,13 +723,13 @@ export interface ServiceDbQuerySummaryParams {
 	 * (all databases of the system); `""` = the legacy/unknown node (spans that
 	 * carry no identifying attribute + pre-migration rollup rows).
 	 */
-	readonly dbNamespace?: string
+	readonly dbNamespace?: string | undefined
 	readonly startTime: string
 	readonly endTime: string
-	readonly sourceService?: string
-	readonly deploymentEnv?: string
-	readonly bucketSeconds?: number
-	readonly topN?: number
+	readonly sourceService?: string | undefined
+	readonly deploymentEnv?: string | undefined
+	readonly bucketSeconds?: number | undefined
+	readonly topN?: number | undefined
 }
 
 const ServiceDbQuerySummaryOutputSchema = Schema.Struct({
@@ -1141,7 +1141,7 @@ export function serviceDbQuerySpansQuery(params: {
 // already appear under "Services" via `serviceDependenciesSQL`.
 
 export interface ServiceExternalEdgesOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	serviceName: string
 }
 
@@ -1335,7 +1335,7 @@ export function serviceExternalEdgesSQL(
 // `k8s.cluster.name` can leak onto in-transit spans via the otel-gateway.
 
 export interface ServicePlatformsOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	/** False for a cluster without migration 0074: the identity inputs read as empty. */
 	identity?: boolean
 }

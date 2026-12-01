@@ -1986,7 +1986,7 @@ const make: Effect.Effect<
 							orgId,
 							incidentKind: "anomaly",
 							incidentId,
-							issueId: errorIssueId ?? undefined,
+							...(errorIssueId == null ? undefined : { issueId: errorIssueId }),
 							context: {
 								signalType: evaluation.signalType,
 								serviceName: evaluation.serviceName,

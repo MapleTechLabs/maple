@@ -304,7 +304,7 @@ export function listWarehouseTables(): ReadonlyArray<TableSummary> {
 		const timeColumn = timeColumnOf(Rec.keys(ds._schema))
 		return {
 			name: ds._name,
-			description: ds.options.description,
+			...(ds.options.description === undefined ? undefined : { description: ds.options.description }),
 			columnCount: Rec.keys(ds._schema).length,
 			...(timeColumn === undefined ? undefined : { timeColumn }),
 		}
@@ -392,12 +392,12 @@ export function describeWarehouseTable(name: string): TableInfo | null {
 
 	return {
 		name: ds._name,
-		description: ds.options.description,
+		...(ds.options.description === undefined ? undefined : { description: ds.options.description }),
 		columnCount: columns.length,
 		...(timeColumn === undefined ? undefined : { timeColumn }),
 		columns,
-		notes: notes.length > 0 ? notes : undefined,
-		sortingKey: keys?.sortingKey,
-		partitionKey: keys?.partitionKey,
+		...(notes.length > 0 ? { notes } : undefined),
+		...(keys?.sortingKey === undefined ? undefined : { sortingKey: keys.sortingKey }),
+		...(keys?.partitionKey === undefined ? undefined : { partitionKey: keys.partitionKey }),
 	}
 }

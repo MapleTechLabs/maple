@@ -443,6 +443,7 @@ describe("InvestigationService", () => {
 			yield* service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("why is checkout slow"))
 			assert.lengthOf(events(), 1)
 			const [event] = events()
+			assert.isDefined(event)
 			assert.strictEqual(event.attributes.get("maple.product_event.group_id"), ORG)
 			assert.strictEqual(event.attributes.get("maple.product_event.prop.subject_type"), "freeform")
 			yield* service.createAndStartInvestigation(ORG, NOBODY, criticalIncidentRequest("err_once"))
@@ -543,7 +544,9 @@ describe("InvestigationService", () => {
 			)
 			assert.strictEqual(started.status, "investigating")
 			assert.lengthOf(chat.beginTurns, 1)
-			assert.include(chat.beginTurns[0].text, "err_incident")
+			const [turn] = chat.beginTurns
+			assert.isDefined(turn)
+			assert.include(turn.text, "err_incident")
 
 			const rows = yield* database.execute((db) =>
 				db.run(
@@ -930,9 +933,11 @@ describe("InvestigationService", () => {
 			// Labelled sections, not a bare JSON blob. The two facts the prompt opens
 			// by demanding — the interval and the identifiers — were being buried in
 			// one, and the model routinely skipped both.
-			assert.include(chat.beginTurns[0].text, "## Interval")
-			assert.include(chat.beginTurns[0].text, "err_autonomous_start")
-			assert.include(chat.beginTurns[0].text, '"snapshot"')
+			const [turn] = chat.beginTurns
+			assert.isDefined(turn)
+			assert.include(turn.text, "## Interval")
+			assert.include(turn.text, "err_autonomous_start")
+			assert.include(turn.text, '"snapshot"')
 
 			const database = yield* Database
 			const databaseRows = yield* database.execute((db) =>

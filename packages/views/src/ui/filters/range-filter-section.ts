@@ -21,16 +21,16 @@ export type RangePreset = Readonly<{ key: string; label: string; value?: string;
 export type RangeFilterSectionConfig<M> = Readonly<{
 	title: string
 	/** Meaning the label can't carry: the info mark beside the title, this text in its tooltip. */
-	description?: string
+	description?: string | undefined
 	unit: RangeUnit
 	/** The distribution above the inputs (drawn when it has more than one bucket). */
-	histogram?: ReadonlyArray<RangeBucket>
-	histogramUnitLabel?: string
+	histogram?: ReadonlyArray<RangeBucket> | undefined
+	histogramUnitLabel?: string | undefined
 	/** The bar under the pointer (the readout names it), and the histogram's pointer Messages. */
 	histogramHover?: number | undefined
 	/** The bar a held press went down on, for the drag preview. */
 	histogramDrag?: number | undefined
-	onHistogram?: (message: HistogramMessage) => M
+	onHistogram?: ((message: HistogramMessage) => M) | undefined
 	minValue: number | undefined
 	maxValue: number | undefined
 	draft: Readonly<{ min: string; max: string }>

@@ -21,6 +21,7 @@ import { AnomalyDetectionService } from "./AnomalyDetectionService"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const ORG = Schema.decodeSync(OrgId)("org_anomaly_window")
 const HOUR_MS = 60 * 60_000
@@ -99,8 +100,11 @@ const run = (scenario: Scenario) =>
 		)
 		const elapsed = (nowMs - hourStart) / HOUR_MS
 		const warehouse = makeWarehouseServiceStub({
-			crossOrgQuery: () => Effect.succeed([{ orgId: ORG }]),
-			compiledQuery: (_tenant, compiled, options) => {
+			crossOrgQuery: (_tenant, compiled) =>
+				compiledQueryOf(compiled)
+					.decodeRows([{ orgId: ORG }])
+					.pipe(Effect.orDie),
+			compiledQuery: stubCompiledQuery((options) => {
 				const context = options?.context ?? ""
 				contexts.push(context)
 				if (context === "anomalyTraceSignalsCurrent" && scenario.withoutMinutely) {
@@ -128,8 +132,8 @@ const run = (scenario: Scenario) =>
 										),
 									])
 								: []
-				return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-			},
+				return Effect.succeed(rows)
+			}),
 		})
 		const layer = makeLayer(testDb, warehouse)
 		if (scenario.viaSettingsUpdate !== true) {
@@ -243,30 +247,29 @@ describe("AnomalyDetectionService incident chart", () => {
 				),
 			)
 			const warehouse = makeWarehouseServiceStub({
-				compiledQuery: (_tenant, compiled, options) =>
-					compiledQueryOf(compiled)
-						.decodeRows(
-							options?.context === "anomalyTraceSignalTimeseries"
-								? [
-										{
-											hour: formatWarehouseDateTime(hourStart - HOUR_MS),
-											requestCount: 6000,
-											errorCount: 0,
-											p95Ms: 100,
-										},
-										// The in-progress hour's partial row; the chart must not show it as the current value.
-										{
-											hour: formatWarehouseDateTime(hourStart),
-											requestCount: 7,
-											errorCount: 0,
-											p95Ms: 100,
-										},
-									]
-								: options?.context === "anomalyTraceSignalsCurrent"
-									? [row("production", hourStart, 3000, 0)]
-									: [],
-						)
-						.pipe(Effect.orDie),
+				compiledQuery: stubCompiledQuery((options) =>
+					Effect.succeed(
+						options?.context === "anomalyTraceSignalTimeseries"
+							? [
+									{
+										hour: formatWarehouseDateTime(hourStart - HOUR_MS),
+										requestCount: 6000,
+										errorCount: 0,
+										p95Ms: 100,
+									},
+									// The in-progress hour's partial row; the chart must not show it as the current value.
+									{
+										hour: formatWarehouseDateTime(hourStart),
+										requestCount: 7,
+										errorCount: 0,
+										p95Ms: 100,
+									},
+								]
+							: options?.context === "anomalyTraceSignalsCurrent"
+								? [row("production", hourStart, 3000, 0)]
+								: [],
+					),
+				),
 			})
 			const series = yield* AnomalyDetectionService.use((service) =>
 				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),
@@ -299,21 +302,20 @@ describe("AnomalyDetectionService incident chart", () => {
 				),
 			)
 			const warehouse = makeWarehouseServiceStub({
-				compiledQuery: (_tenant, compiled, options) =>
-					compiledQueryOf(compiled)
-						.decodeRows(
-							options?.context === "anomalyTraceSignalTimeseries"
-								? [
-										{
-											hour: formatWarehouseDateTime(hourStart - HOUR_MS),
-											requestCount: 6000,
-											errorCount: 0,
-											p95Ms: 100,
-										},
-									]
-								: [],
-						)
-						.pipe(Effect.orDie),
+				compiledQuery: stubCompiledQuery((options) =>
+					Effect.succeed(
+						options?.context === "anomalyTraceSignalTimeseries"
+							? [
+									{
+										hour: formatWarehouseDateTime(hourStart - HOUR_MS),
+										requestCount: 6000,
+										errorCount: 0,
+										p95Ms: 100,
+									},
+								]
+							: [],
+					),
+				),
 			})
 			const series = yield* AnomalyDetectionService.use((service) =>
 				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),
@@ -346,16 +348,15 @@ describe("AnomalyDetectionService incident chart", () => {
 				),
 			)
 			const warehouse = makeWarehouseServiceStub({
-				compiledQuery: (_tenant, compiled, options) =>
-					compiledQueryOf(compiled)
-						.decodeRows(
-							// Like the real query, the 09:00 row comes back only when the range starts by 09:00.
-							options?.context === "anomalyLogVolumeTimeseries" &&
-								queryStartMs(compiledQueryOf(compiled).sql) <= hourStart - HOUR_MS
-								? [{ hour: formatWarehouseDateTime(hourStart - HOUR_MS), errorLogCount: 60 }]
-								: [],
-						)
-						.pipe(Effect.orDie),
+				compiledQuery: stubCompiledQuery((options, _tenant, sql) =>
+					Effect.succeed(
+						// Like the real query, the 09:00 row comes back only when the range starts by 09:00.
+						options?.context === "anomalyLogVolumeTimeseries" &&
+							queryStartMs(sql()) <= hourStart - HOUR_MS
+							? [{ hour: formatWarehouseDateTime(hourStart - HOUR_MS), errorLogCount: 60 }]
+							: [],
+					),
+				),
 			})
 			const series = yield* AnomalyDetectionService.use((service) =>
 				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),

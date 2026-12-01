@@ -73,17 +73,17 @@ export type ToolPercentile = ToolAnalytics.ToolPercentile
 
 /** The search fields every tools page reads (`ToolAnalyticsSearchFields`). */
 export type ToolSearch = Readonly<{
-	metric?: ToolMetric
-	percentile?: ToolPercentile
-	tool?: string
-	model?: string
-	q?: string
-	service?: string
-	env?: string
-	failing?: boolean
-	startTime?: string
-	endTime?: string
-	timePreset?: string
+	metric?: ToolMetric | undefined
+	percentile?: ToolPercentile | undefined
+	tool?: string | undefined
+	model?: string | undefined
+	q?: string | undefined
+	service?: string | undefined
+	env?: string | undefined
+	failing?: boolean | undefined
+	startTime?: string | undefined
+	endTime?: string | undefined
+	timePreset?: string | undefined
 }>
 
 export const DEFAULT_TOOL_PRESET: PresetValue = "1w"

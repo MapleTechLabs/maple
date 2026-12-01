@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Effect, Fiber, Array as Arr } from "effect"
+import { DateTime, Effect, Fiber, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import type { OrgId, TenantContext } from "@maple/domain/http"
+import { AlertRuleId, OrgId, type TenantContext } from "@maple/domain/http"
 import {
 	AlertChartSeriesUnavailableError,
 	chartWindow,
@@ -10,12 +10,12 @@ import {
 	type ChartSeriesWarehouse,
 } from "./alert-chart-series"
 
-const ORG_ID = "org_1" as OrgId
+const ORG_ID = Schema.decodeSync(OrgId)("org_1")
 const tenant = { orgId: ORG_ID } as TenantContext
 
 const baseOptions = {
 	orgId: ORG_ID,
-	ruleId: "rule_1",
+	ruleId: Schema.decodeSync(AlertRuleId)("00000000-0000-4000-8000-000000000001"),
 	groupKey: null,
 	comparator: "gt" as const,
 	threshold: 2,

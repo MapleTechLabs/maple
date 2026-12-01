@@ -62,9 +62,9 @@ export interface ProductEventsPathsOpts {
 	readonly keyBy: FunnelKeyBy
 	/** How far from the anchor a hop may be, in seconds. */
 	readonly windowSeconds: number
-	readonly include?: PathsInclude
+	readonly include?: PathsInclude | undefined
 	/** Names (event names / page paths) dropped before sequencing — heartbeats, "/". */
-	readonly exclude?: ReadonlyArray<string>
+	readonly exclude?: ReadonlyArray<string> | undefined
 	readonly filters?: ProductEventsFilters
 	/** User and account property filters, as a funnel takes them (`personPropertyConditions`). */
 	readonly userPropertyFilters?: ReadonlyArray<AttributeFilter>

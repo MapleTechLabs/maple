@@ -54,10 +54,10 @@ export const row = (
 	h: H,
 	options: Readonly<{
 		depth: number
-		avatar?: Html
-		isHang?: boolean
-		isFlush?: boolean
-		className?: string
+		avatar?: Html | undefined
+		isHang?: boolean | undefined
+		isFlush?: boolean | undefined
+		className?: string | undefined
 	}>,
 	children: ReadonlyArray<Html>,
 ): Html => {

@@ -19,9 +19,8 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
 import { DELETED_RULE_IN_FLIGHT_DELAY_MS } from "./delivery/deleted-rule-resolve"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	alertServices,
@@ -65,16 +64,16 @@ const recordingFetch = (requests: Array<string>) =>
 const requestBodyText = (body: RequestInit["body"]): string =>
 	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
 
-const tick = (alerts: AlertsServiceApi, minutes = 1) =>
+const tick = (alerts: AlertServices, minutes = 1) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(minutes))
 		yield* alerts.runSchedulerTick()
 	})
 
-const ticks = (alerts: AlertsServiceApi, minutes: number) =>
+const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
 
-const webhook = (alerts: AlertsServiceApi, orgId: OrgId, userId: UserId, name: string) =>
+const webhook = (alerts: AlertServices, orgId: OrgId, userId: UserId, name: string) =>
 	alerts.createDestination(
 		orgId,
 		userId,

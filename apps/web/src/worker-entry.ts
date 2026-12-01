@@ -6,13 +6,14 @@
  * implementation the Worker class used to carry as its third argument: a vite
  * source owns the entry, and that argument has nowhere to go.
  *
- * Nothing was lost in the move. The handler was already a plain async function
- * in `./handler`, and the Effect wrapper around it only unwrapped the request,
- * read three bindings off the environment and converted the response back.
+ * `fetch` is the one place an Effect runs: the handler is an Effect end to end,
+ * and the isolate's runtime carries the tracer and the OG renderer.
  */
 import * as MapleCloudflareSDK from "@maple-dev/effect-sdk/cloudflare"
-import { ManagedRuntime } from "effect"
+import { Layer, ManagedRuntime } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { handleRequest } from "./handler"
+import { OgRenderer } from "./og/render"
 import type { WebWorkerEnv } from "./worker-env"
 
 const telemetry = MapleCloudflareSDK.make({
@@ -20,8 +21,8 @@ const telemetry = MapleCloudflareSDK.make({
 	serviceNamespace: "core",
 	repositoryUrl: "https://github.com/MapleTechLabs/maple",
 })
-// One per isolate, so the tracer is not rebuilt for every request.
-const runtime = ManagedRuntime.make(telemetry.layer)
+// One per isolate, so neither the tracer nor the wasm renderer is rebuilt for every request.
+const runtime = ManagedRuntime.make(Layer.mergeAll(telemetry.layer, OgRenderer.layer, FetchHttpClient.layer))
 
 interface ExecutionContext {
 	readonly waitUntil: (promise: Promise<unknown>) => void
@@ -29,7 +30,5 @@ interface ExecutionContext {
 
 export default {
 	fetch: (request: Request, env: WebWorkerEnv, ctx: ExecutionContext): Promise<Response> =>
-		handleRequest(request, env, (effect) =>
-			runtime.runPromise(effect).finally(() => ctx.waitUntil(telemetry.flush(env))),
-		),
+		runtime.runPromise(handleRequest(request, env)).finally(() => ctx.waitUntil(telemetry.flush(env))),
 }

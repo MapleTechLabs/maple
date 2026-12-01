@@ -79,31 +79,31 @@ export type FilterSectionConfig<M> = Readonly<{
 	options: ReadonlyArray<FilterOption>
 	selected: ReadonlyArray<string>
 	/** Values filtered out; with `onExclude` the section is tri-state and rows get Only / Exclude. */
-	excluded?: ReadonlyArray<string>
-	isSearchable?: boolean
-	maxVisible?: number
-	defaultOpen?: boolean
+	excluded?: ReadonlyArray<string> | undefined
+	isSearchable?: boolean | undefined
+	maxVisible?: number | undefined
+	defaultOpen?: boolean | undefined
 	sections: SectionsModel
 	toSectionsMessage: (message: SectionsMessage) => M
 	/** The checkbox was toggled: include it, or drop it from both lists. */
 	onToggle: (name: string) => M
-	onOnly?: (name: string) => M
-	onExclude?: (name: string) => M
+	onOnly?: ((name: string) => M) | undefined
+	onExclude?: ((name: string) => M) | undefined
 	/** A swatch before the label (the service colour for services). */
-	colorOf?: (name: string) => string | undefined
+	colorOf?: ((name: string) => string | undefined) | undefined
 	/** `getOptionIcon`: a mark before the label (browser, device, vendor), tinted by `getOptionIconColor`. */
-	getOptionIcon?: (name: string) => IconName | undefined
-	getOptionIconColor?: (name: string) => string | undefined
+	getOptionIcon?: ((name: string) => IconName | undefined) | undefined
+	getOptionIconColor?: ((name: string) => string | undefined) | undefined
 	/** `renderOptionIcon`: an already-built node in the same slot (a tag dot, a favicon). */
-	renderOptionIcon?: (name: string) => Html | undefined
-	getOptionLabel?: (name: string) => string
+	renderOptionIcon?: ((name: string) => Html | undefined) | undefined
+	getOptionLabel?: ((name: string) => string) | undefined
 	/** The label's `title` when it is more than the label. */
-	getOptionDescription?: (name: string) => string | undefined
-	showCounts?: boolean
+	getOptionDescription?: ((name: string) => string | undefined) | undefined
+	showCounts?: boolean | undefined
 	/** How a row's count reads (an amount of money); a compact number when absent. */
-	formatCount?: (count: number) => string
+	formatCount?: ((count: number) => string) | undefined
 	/** The info mark beside the title, this text in its tooltip. */
-	description?: string
+	description?: string | undefined
 }>
 
 /** The `tag` badge as a button, transparent until the row is hovered. */
