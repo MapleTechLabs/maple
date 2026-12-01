@@ -73,13 +73,13 @@ const settleRefresh = (model: Model): Model => {
 /** A settled answer can change the chart window or the top operations, which re-key the charts. */
 const settle = (model: Model, context: PageContext): UpdateReturn => {
 	const next = load(model, context)
-	return { model: settleRefresh(next.model), commands: next.commands }
+	return { ...next, model: settleRefresh(next.model) }
 }
 
 /** A cached slot is on screen: re-key the charts it decides, and fetch it unless it is fresh. */
 const settleCached = (model: Model, context: PageContext, slot: SlotName, isFresh: boolean): UpdateReturn => {
 	const next = load(model, context, [], isFresh ? [] : [slot])
-	return { model: settleRefresh(next.model), commands: next.commands }
+	return { ...next, model: settleRefresh(next.model) }
 }
 
 const setRange = (model: Model, context: PageContext, range: string): UpdateReturn => ({
@@ -221,8 +221,8 @@ const updateMessage = (model: Model, message: Message, context: PageContext): Up
 				)
 			const refetch = load({ ...model, nowMs }, context, ALL_SLOTS)
 			return {
+				...refetch,
 				model: settleRefresh(refetch.model),
-				commands: refetch.commands,
 				outMessage: PageOutMessage.RefetchedInPlace(),
 			}
 		},
