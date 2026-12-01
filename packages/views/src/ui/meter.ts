@@ -87,9 +87,9 @@ export const meter = <M>(h: HtmlBuilder<M>, options: MeterOptions): Html => {
 export interface BarSegment {
 	readonly key: string
 	readonly value: number
-	readonly className?: string
-	readonly color?: string
-	readonly title?: string
+	readonly className?: string | undefined
+	readonly color?: string | undefined
+	readonly title?: string | undefined
 }
 
 const segmentStyle = (segment: BarSegment, sum: number, minVisible: number): Record<string, string> => {

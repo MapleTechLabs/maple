@@ -26,7 +26,7 @@
 //     cannot coincide.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { SLO_LATENCY_THRESHOLDS_MS } from "@maple/primitives"
+import { SLO_LATENCY_THRESHOLDS_MS, type SloLatencyThresholdMs } from "@maple/primitives"
 import { SLO_LATENCY_COVERAGE_COLUMN, sloLatencyColumnName } from "@maple/domain/tinybird/datasources"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
@@ -37,9 +37,10 @@ import {
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_service_overview_parity_e2e")
-const ORG_ID = "org_service_overview_parity"
+const ORG_ID = OrgId.make("org_service_overview_parity")
 
 /**
  * The seed window is anchored to *now*, not to a fixed calendar date.
@@ -241,7 +242,7 @@ const splicedSql = (bucketSeconds: number, groupByService: boolean): string =>
 			needsSampling: true,
 			rootOnly: true,
 			bucketSeconds,
-			groupBy: groupByService ? ["service"] : undefined,
+			...(groupByService ? { groupBy: ["service"] } : undefined),
 		}),
 		{ ...window, bucketSeconds },
 	).sql
@@ -299,7 +300,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 
 	it("counts the SLO latency ladder in both rollups exactly as a raw scan does", async () => {
 		// Per rung: sampling-weighted entry-point spans strictly under the threshold, any status.
-		const ladder = (column: (ms: number) => string) =>
+		const ladder = (column: (ms: SloLatencyThresholdMs) => string) =>
 			Arr.join(
 				Arr.map(SLO_LATENCY_THRESHOLDS_MS, (ms) => `toFloat64(${column(ms)}) AS r${ms}`),
 				", ",
@@ -409,22 +410,22 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 						...METRIC_FIELDS[metric],
 					])
 					const fields = new Set(Rec.values(METRIC_FIELDS).flat())
-					for (let i = 0; i < selected.length; i++) {
+					for (const [selectedRow, allRow] of Arr.zip(selected, all)) {
 						for (const field of used) {
-							const expected = num(all[i][field])
+							const expected = num(allRow[field])
 							const tolerance = /^p\d+Duration$/.test(field)
 								? Math.max(Math.abs(expected) * 0.01, 1e-6)
 								: 1e-12
 							assert.closeTo(
-								num(selected[i][field]),
+								num(selectedRow[field]),
 								expected,
 								tolerance,
-								`${field} @ ${key(selected[i])}`,
+								`${field} @ ${key(selectedRow)}`,
 							)
 						}
 						for (const field of fields) {
 							if (!used.has(field))
-								assert.strictEqual(num(selected[i][field]), 0, `unused ${field}`)
+								assert.strictEqual(num(selectedRow[field]), 0, `unused ${field}`)
 						}
 					}
 					assert.isAbove(

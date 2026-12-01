@@ -22,13 +22,13 @@ const COLUMNS_CLASS = new Map<StatRailColumns, string>([
 export const statRail = <M>(
 	h: HtmlBuilder<M>,
 	options: Readonly<{
-		columns?: StatRailColumns
-		className?: string
-		isBusy?: boolean
+		columns?: StatRailColumns | undefined
+		className?: string | undefined
+		isBusy?: boolean | undefined
 		/** Edge to edge under a page header: square, ruled below only, like the hub's metric strip. */
-		isFlush?: boolean
+		isFlush?: boolean | undefined
 		/** Tiles pad to `--page-gutter`, so their text lines up with the page header above. */
-		isOnPageGutter?: boolean
+		isOnPageGutter?: boolean | undefined
 	}>,
 	children: ReadonlyArray<Html>,
 ): Html =>

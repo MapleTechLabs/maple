@@ -90,15 +90,15 @@ export type FilterSectionConfig<M> = Readonly<{
 	onOnly?: ((name: string) => M) | undefined
 	onExclude?: ((name: string) => M) | undefined
 	/** A swatch before the label (the service colour for services). */
-	colorOf?: (name: string) => string | undefined
+	colorOf?: ((name: string) => string | undefined) | undefined
 	/** `getOptionIcon`: a mark before the label (browser, device, vendor), tinted by `getOptionIconColor`. */
-	getOptionIcon?: (name: string) => IconName | undefined
-	getOptionIconColor?: (name: string) => string | undefined
+	getOptionIcon?: ((name: string) => IconName | undefined) | undefined
+	getOptionIconColor?: ((name: string) => string | undefined) | undefined
 	/** `renderOptionIcon`: an already-built node in the same slot (a tag dot, a favicon). */
-	renderOptionIcon?: (name: string) => Html | undefined
+	renderOptionIcon?: ((name: string) => Html | undefined) | undefined
 	getOptionLabel?: ((name: string) => string) | undefined
 	/** The label's `title` when it is more than the label. */
-	getOptionDescription?: (name: string) => string | undefined
+	getOptionDescription?: ((name: string) => string | undefined) | undefined
 	showCounts?: boolean | undefined
 	/** How a row's count reads (an amount of money); a compact number when absent. */
 	formatCount?: ((count: number) => string) | undefined

@@ -17,9 +17,9 @@ export type SetupStepState = "current" | "pending" | "waiting" | "done"
 export type SetupStepOptions = Readonly<{
 	title: Children
 	/** One line under the title: what to know before doing it. */
-	hint?: Children
+	hint?: Children | undefined
 	/** A tracked step: a marker on a rail to the next step. Leave it out on every step of a plain list. */
-	state?: SetupStepState
+	state?: SetupStepState | undefined
 }>
 
 /** The steps of one setup, in order: give every step a `state`, or none. */

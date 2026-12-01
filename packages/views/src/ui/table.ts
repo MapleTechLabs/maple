@@ -262,9 +262,9 @@ export const sortButton = <M>(
 		readonly isActive: boolean
 		readonly direction: SortDirection
 		readonly onClick: M
-		readonly align?: "left" | "right"
-		readonly className?: string
-		readonly attributes?: ReadonlyArray<Attribute<M>>
+		readonly align?: "left" | "right" | undefined
+		readonly className?: string | undefined
+		readonly attributes?: ReadonlyArray<Attribute<M>> | undefined
 	},
 	children: Children,
 ): Html =>

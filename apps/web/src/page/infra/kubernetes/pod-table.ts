@@ -131,13 +131,13 @@ export type PodTableInputs<M> = Readonly<{
 	sortBy: PodSortKey
 	sortDir: SortDir
 	/** Absent for embedded lists: the heads show the server's order but do nothing. */
-	onSort?: (key: PodSortKey) => M
+	onSort?: ((key: PodSortKey) => M) | undefined
 	/** The empty table's way out when filters excluded every pod. */
-	onClearFilters?: M
+	onClearFilters?: M | undefined
 	/** The row open in the peek sheet, by `podKey`; rows peek through `MountPodPeek`. */
-	activeKey?: string
+	activeKey?: string | undefined
 	/** Rows carry `data-peek-key` and plain clicks peek instead of navigating. */
-	canPeek?: boolean
+	canPeek?: boolean | undefined
 	timeSearch: TimeSearch
 	isWaiting: boolean
 	referenceTime: string

@@ -78,9 +78,9 @@ const providerCard = (
 		value: Provider
 		selected: Provider
 		title: string
-		badge?: Html
+		badge?: Html | undefined
 		description: string
-		children?: ReadonlyArray<Html>
+		children?: ReadonlyArray<Html> | undefined
 	}>,
 ): Html => {
 	const isSelected = options.value === options.selected

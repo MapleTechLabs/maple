@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
 import { type GitCommitSha, OrgId } from "@maple/domain/http"
 import {
 	Cause,
@@ -48,10 +49,8 @@ const repository = {
 } as const
 
 const makeLayer = (providerCalls: string[], connected: { value: boolean } = { value: true }) => {
-	const provider = {
-		id: "github",
-		reviewerMention: "@maple-review-bot",
-		webhookSignatureHeader: "x-hub-signature-256",
+	const provider: VcsProviderClient = {
+		...unusedVcsProvider,
 		searchCode: (_installation, repo, query) =>
 			Effect.sync(() => {
 				providerCalls.push(`search:${repo.owner}/${repo.name}:${query}`)
@@ -94,7 +93,7 @@ const makeLayer = (providerCalls: string[], connected: { value: boolean } = { va
 					content: "checkout",
 				})
 			}),
-	} as VcsProviderClient
+	}
 
 	const repoLayer = Layer.succeed(VcsRepository, {
 		listInstallationsByOrg: (orgId: OrgId) => Effect.succeed(orgId === ORG ? [installation] : []),

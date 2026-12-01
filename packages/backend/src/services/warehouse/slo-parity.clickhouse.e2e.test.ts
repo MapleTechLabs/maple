@@ -17,10 +17,11 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_slo_parity_e2e")
-const ORG_ID = "org_slo_parity"
-const LEGACY_ORG_ID = "org_slo_parity_pre_ladder"
+const ORG_ID = OrgId.make("org_slo_parity")
+const LEGACY_ORG_ID = OrgId.make("org_slo_parity_pre_ladder")
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
@@ -142,7 +143,7 @@ const SEED_SPANS: ReadonlyArray<SeedSpan> = [
 ]
 
 /** A ClickHouse string literal: backslashes and quotes escaped in one pass. */
-const quote = (value: string): string => `'${Str.replace(/[\\']/g, (char: string) => `\\${char}`)(value)}'`
+const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
 const seed = async (): Promise<void> => {
 	const rows = Arr.join(

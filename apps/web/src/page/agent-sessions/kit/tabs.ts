@@ -25,7 +25,7 @@ export const agentSessionsTabs = <M>(
 	options: Readonly<{
 		active: AgentSessionsTab
 		search?: TimeRangeSearch
-		counts?: Readonly<{ sessions?: number; tools?: number }>
+		counts?: Readonly<{ sessions?: number | undefined; tools?: number | undefined }> | undefined
 		/** `false` off the agent sessions routes (a lab): the router marks no link active. */
 		isOnRoute?: boolean
 		/** The org is in the `llmEvals` rollout: the Evals tab shows. */

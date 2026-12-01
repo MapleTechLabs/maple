@@ -1,7 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { WarehouseUpstreamError } from "@maple/domain/http"
 import type { AuditDetectionFilters } from "@maple/domain/audit-trail"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Array as Arr, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -21,6 +20,7 @@ import {
 	createWebhookDestination,
 	makeLayer,
 } from "./alerts-service-test-support"
+import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -48,21 +48,19 @@ const harness = (trail: Trail) => {
 		return new Response("ok", { status: 200 })
 	}
 	const warehouse = makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) =>
+		compiledQuery: stubCompiledQuery((options, _tenant, sql) =>
 			Effect.gen(function* () {
-				const query = compiledQueryOf(compiled)
-				if (options?.context !== "auditTrailCount") {
-					return yield* query.decodeRows([]).pipe(Effect.orDie)
-				}
+				if (options?.context !== "auditTrailCount") return []
 				if (trail.down === true) {
 					return yield* new WarehouseUpstreamError({
 						message: "warehouse down",
 						pipeName: "auditTrailCount",
 					})
 				}
-				counted.push(query.sql)
-				return yield* query.decodeRows([{ events: trail.matchingEvents }]).pipe(Effect.orDie)
+				counted.push(sql())
+				return [{ events: trail.matchingEvents }]
 			}),
+		),
 	})
 	const detections = Layer.effect(AuditDetectionsService, AuditDetectionsService.make).pipe(
 		Layer.provide(testDb.layer),

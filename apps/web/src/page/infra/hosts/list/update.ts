@@ -105,7 +105,10 @@ const updateFrame = (model: Model, message: Frame.Message, context: PageContext)
 	const out = next.outMessage
 	if (out === undefined) return lifted
 	if (out._tag === "ChangedTimeSearch")
-		return { ...navigate(lifted.model, { ...model.search, ...out.search }), commands: lifted.commands }
+		return {
+			...navigate(lifted.model, { ...model.search, ...out.search }),
+			commands: lifted.commands ?? [],
+		}
 	const requested = requestAll(lifted.model, context, out.mode)
 	return { ...requested, commands: [...(lifted.commands ?? []), ...(requested.commands ?? [])] }
 }

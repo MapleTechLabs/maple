@@ -39,9 +39,9 @@ export type TimeControlsOptions<M> = Readonly<{
 	onReload: M
 	isReloading: boolean
 	/** Replaces the plain Reload button (a refresh control with a cadence). */
-	reloadControls?: Html
+	reloadControls?: Html | undefined
 	/** Drops Reload while the page's failure card offers Try again, so there is one retry. */
-	isReloadHidden?: boolean
+	isReloadHidden?: boolean | undefined
 }>
 
 /** The header's time cluster. */

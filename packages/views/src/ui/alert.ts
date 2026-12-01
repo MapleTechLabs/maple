@@ -15,9 +15,9 @@ const roleOf = (options: AlertOptions): string | null =>
 	options.role === undefined ? roleOfVariant(options.variant) : options.role
 
 export type AlertOptions = VariantProps<typeof alertVariants> & {
-	readonly className?: string
+	readonly className?: string | undefined
 	/** Defaults: crit `"alert"`, warn `"status"`, others none; `null` for no role. */
-	readonly role?: string | null
+	readonly role?: string | null | undefined
 }
 
 export const alert = <M>(h: HtmlBuilder<M>, options: AlertOptions, children: Children): Html => {

@@ -30,7 +30,7 @@ import {
 
 const enabled = clickhouseE2eEnabled
 const database = uniqueDatabase("maple_raw_sql_e2e")
-const orgId = "org_raw_sql_e2e"
+const orgId = OrgId.make("org_raw_sql_e2e")
 
 const assertSearchSchemaApplied = async (): Promise<void> => {
 	const migrationRevision = Str.trim(

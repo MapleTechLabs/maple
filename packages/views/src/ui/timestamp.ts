@@ -33,15 +33,15 @@ export type TimestampOptions = TimestampClock &
 		/** The page's selected zone: absolute text and the card's first row read in it. */
 		timeZone: string
 		/** Text that replaces the formatted one (a page's own date style); the card still shows. */
-		label?: string
+		label?: string | undefined
 		/** Text before the time: `last seen 3m ago`. */
-		prefix?: string
-		withYear?: boolean
-		withMilliseconds?: boolean
-		mono?: boolean
+		prefix?: string | undefined
+		withYear?: boolean | undefined
+		withMilliseconds?: boolean | undefined
+		mono?: boolean | undefined
 		/** A page's own tooltip trigger, which replaces the timezone card. */
-		trigger?: ReadonlyArray<ChildAttribute>
-		className?: string
+		trigger?: ReadonlyArray<ChildAttribute> | undefined
+		className?: string | undefined
 	}>
 
 const UTC = "UTC"

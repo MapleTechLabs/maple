@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import { PLOT_HEIGHT, PLOT_PAD, PLOT_WIDTH, type ChartPoint } from "@maple/widgets/chart/static-chart"
 import type { Node } from "@takumi-rs/helpers"
 import { chartCard, rankedCard, CHART_CARD_WIDTH, legendRows, xAxisRow, yAxisGutter } from "./chart-card"
-import { chartRequestFromPath } from "./chart-image"
+import { CHART_KINDS, chartRequestFromPath, renderChartImage } from "./chart-image"
+import { OgRenderer } from "./render"
 import { ogIdFromPath } from "./share-links"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Array as Arr, String as Str } from "effect"
+import { FetchHttpClient } from "effect/http"
 
 const at = (i: number): number => Date.UTC(2026, 8, 11, 10, 0) + i * 60_000
 const series = (name: string, values: ReadonlyArray<number>) => ({
@@ -198,5 +200,33 @@ describe("rankedCard", () => {
 
 		expect(three.height).toBeGreaterThan(one.height)
 		expect(one.width).toBe(CHART_CARD_WIDTH)
+	})
+})
+
+describe("renderChartImage", () => {
+	const chartAt = (answer: () => Promise<Response>) =>
+		Effect.runPromise(
+			renderChartImage(
+				{ baseUrl: "https://api.maple.test", fetch: answer },
+				{ kind: CHART_KINDS[0]!, chartId: "eyJ.sig" },
+				{ fetch: async () => new Response(null, { status: 404 }) },
+			).pipe(Effect.provide(Layer.merge(OgRenderer.layer, FetchHttpClient.layer))),
+		)
+
+	it("answers 404 with no body for a refused id, a broken body, an empty chart or a dead API", async () => {
+		const responses = await Promise.all([
+			chartAt(async () => new Response(null, { status: 404 })),
+			chartAt(async () => Response.json({ kind: "nonsense" })),
+			chartAt(async () =>
+				Response.json({ kind: "ranked", title: "errors", unit: "number", points: [] }),
+			),
+			chartAt(async () => Promise.reject(new TypeError("network down"))),
+		])
+		expect(Arr.map(responses, (response) => [response.status, response.body])).toEqual([
+			[404, null],
+			[404, null],
+			[404, null],
+			[404, null],
+		])
 	})
 })

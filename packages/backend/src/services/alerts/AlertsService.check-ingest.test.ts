@@ -1,7 +1,7 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import { WarehouseUpstreamError } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, HashMap, Option, Ref } from "effect"
+import { Array as Arr, Duration, Effect, Fiber, HashMap, Option, Ref } from "effect"
 import { TestClock } from "effect/testing"
 import type { OrgId } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -97,7 +97,7 @@ describe("AlertsService alert_checks ingest", () => {
 						),
 					),
 				)
-				const { rule, destination } = rules[0]
+				const { rule, destination } = Option.getOrThrow(Arr.head(rules))
 				yield* Effect.promise(() =>
 					insertDeliveryEventRow(testDb, {
 						id: "00000000-0000-4000-8000-000000000901",

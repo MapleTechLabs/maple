@@ -180,10 +180,12 @@ export class TinybirdOrgTokenService extends Context.Service<
 						ttlSeconds: JWT_TTL_SECONDS,
 						use,
 						// The ceiling is for SQL a customer wrote; Maple's own reads are not capped by it.
-						rpsLimit:
-							use === "raw-sql"
-								? Option.getOrUndefined(env.TINYBIRD_RAW_SQL_JWT_RPS_LIMIT)
-								: undefined,
+						...(use === "raw-sql"
+							? Option.match(env.TINYBIRD_RAW_SQL_JWT_RPS_LIMIT, {
+									onNone: () => undefined,
+									onSome: (rpsLimit) => ({ rpsLimit }),
+								})
+							: undefined),
 					}),
 				catch: (cause) =>
 					new TinybirdOrgTokenMintError({

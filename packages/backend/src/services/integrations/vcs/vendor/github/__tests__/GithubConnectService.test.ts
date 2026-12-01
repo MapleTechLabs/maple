@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import {
 	IntegrationsValidationError,
 	PrReviewOrgSettings,
@@ -152,14 +153,15 @@ describe("connecting an existing GitHub installation", () => {
 				const connected = yield* service.getStatus(INITIATOR.orgId)
 				assert.strictEqual(connected.connected, true)
 				assert.strictEqual(connected.repositoryDiscovery?._tag, "Pending")
-				assert.isString(connected.repositoryDiscovery?.requestId)
+				const requestId = connected.repositoryDiscovery?.requestId
+				assert.exists(requestId)
 				assert.deepStrictEqual(sent, [
 					{
 						kind: "installation-sync",
 						provider: "github",
 						externalInstallationId: "42",
 						reason: "created",
-						requestId: connected.repositoryDiscovery?.requestId,
+						requestId,
 						eventAt: 0,
 					},
 				])
@@ -371,15 +373,23 @@ describe("connecting an existing GitHub installation", () => {
 				const started = yield* startAuthorize(service)
 				const selection = yield* service.discoverInstallations(TEST_CODE, started.state, INITIATOR)
 				if (refusal === "expired") yield* TestClock.adjust("11 minutes")
-				const attempt =
+				const error =
 					refusal === "install-state"
-						? service.completeConnect("42", selection.state, undefined, INITIATOR)
-						: service.selectInstallation(
-								refusal === "unlisted" ? "999" : "42",
-								selection.state,
-								INITIATOR,
+						? findError(
+								yield* Effect.exit(
+									service.completeConnect("42", selection.state, undefined, INITIATOR),
+								),
 							)
-				assert.ok(Schema.is(IntegrationsValidationError)(findError(yield* attempt.pipe(Effect.exit))))
+						: findError(
+								yield* Effect.exit(
+									service.selectInstallation(
+										refusal === "unlisted" ? "999" : "42",
+										selection.state,
+										INITIATOR,
+									),
+								),
+							)
+				assert.ok(Schema.is(IntegrationsValidationError)(error))
 				assert.strictEqual((yield* service.getStatus(INITIATOR.orgId)).connected, false)
 				assert.strictEqual(sent.length, 0)
 			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
@@ -560,7 +570,7 @@ describe("GithubConnectService", () => {
 			assert.strictEqual(found.value.status, "active")
 
 			assert.strictEqual(sent.length, 1)
-			const job = sent[0]
+			const job = nth(sent, 0)
 			assert.strictEqual(job.kind, "installation-sync")
 			if (job.kind !== "installation-sync") return
 			assert.strictEqual(job.provider, "github")
@@ -938,7 +948,6 @@ describe("GithubConnectService", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-					branch: "main",
 				},
 			])
 
@@ -1106,7 +1115,6 @@ describe("GithubConnectService", () => {
 							authoredAt: null,
 							committedAt: 1,
 							htmlUrl: `https://github.com/octo/r/commit/${sha}`,
-							branch: "main",
 						},
 					])
 				yield* seedCommit("7", SHA_7)
@@ -1177,7 +1185,6 @@ describe("GithubConnectService", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-					branch: "main",
 				},
 			])
 
@@ -1483,7 +1490,10 @@ describe("GithubConnectService", () => {
 				assert.strictEqual((yield* repoFor(repo, orgId, "7")).trackedBranch, "release")
 				const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 				assert.strictEqual(backfills.length, 1)
-				assert.strictEqual(backfills[0].kind === "sync-commits" ? backfills[0].branch : "", "release")
+				assert.strictEqual(
+					nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+					"release",
+				)
 			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 		},
 	)

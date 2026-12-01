@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import {
 	WarehouseQueryService,
@@ -143,17 +144,23 @@ const testConfig = () =>
 const unexpected = () => Effect.die(new Error("unexpected warehouse call"))
 
 /** A warehouse whose every occurrence read fails, as a quarantined or broken org's does. */
-const failingWarehouse: WarehouseQueryServiceApi = {
+const failingWarehouse: WarehouseQueryServiceApi = makeWarehouseServiceStub({
 	query: unexpected,
 	rawSqlQuery: unexpected,
 	crossOrgQuery: unexpected,
-	compiledQuery: () => Effect.fail(new WarehouseQueryError({ message: "warehouse unavailable" })),
+	compiledQuery: () =>
+		Effect.fail(
+			new WarehouseQueryError({
+				message: "warehouse unavailable",
+				pipeName: "fixVerificationOccurrences",
+			}),
+		),
 	compiledQueryFirst: unexpected,
 	ingest: () => Effect.void,
 	asExecutor: () => {
 		throw new Error("asExecutor is not supported by this test stub")
 	},
-}
+})
 
 const makeTickLayer = () => {
 	const databaseLive = createTestDb(createdDbs).layer

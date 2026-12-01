@@ -1,4 +1,4 @@
-import { Command } from "foldkit"
+import { Command, Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
 import type { TimeWindow } from "../../../data/time-range"
@@ -161,11 +161,10 @@ const liftSheet = (model: Model, result: SheetReturn): Return => {
 
 const combine = (first: Return, second: (model: Model) => Return): Return => {
 	const next = second(first.model)
-	return {
-		...next,
-		commands: [...(first.commands ?? []), ...(next.commands ?? [])],
-		outMessage: next.outMessage ?? first.outMessage,
-	}
+	return Update.withOutMessage(
+		{ model: next.model, commands: [...(first.commands ?? []), ...(next.commands ?? [])] },
+		next.outMessage ?? first.outMessage,
+	)
 }
 
 export const init = (

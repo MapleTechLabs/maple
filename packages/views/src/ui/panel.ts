@@ -25,16 +25,16 @@ export type PanelTone = keyof typeof panelToneStyles
 export const panel = <M>(
 	h: HtmlBuilder<M>,
 	options: {
-		readonly padded?: boolean | "sm"
-		readonly tone?: PanelTone
-		readonly edge?: keyof typeof panelEdgeStyles
+		readonly padded?: boolean | "sm" | undefined
+		readonly tone?: PanelTone | undefined
+		readonly edge?: keyof typeof panelEdgeStyles | undefined
 		/** Hairlines between the panel's rows. */
-		readonly divided?: boolean
-		readonly className?: string
+		readonly divided?: boolean | undefined
+		readonly className?: string | undefined
 		/** Props spread after the panel's own (a `ref` target marker, an id). */
-		readonly attributes?: ReadonlyArray<Attribute<M>>
+		readonly attributes?: ReadonlyArray<Attribute<M>> | undefined
 		/** `render={<figure />}` or `render={<pre />}`; a `section` by default. */
-		readonly as?: "figure" | "pre"
+		readonly as?: "figure" | "pre" | undefined
 	},
 	children: Children,
 ): Html => {

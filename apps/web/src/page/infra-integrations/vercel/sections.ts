@@ -781,8 +781,8 @@ const topTable = <M>(
 		countLabel: string
 		rows: ReadonlyArray<VercelWebAnalyticsTop>
 		/** The dimension a click narrows by; custom events have none. */
-		by?: VisitsDimension
-		pick?: SectionPick<VisitsDimension, M>
+		by?: VisitsDimension | undefined
+		pick?: SectionPick<VisitsDimension, M> | undefined
 	}>,
 ): Html =>
 	h.section(

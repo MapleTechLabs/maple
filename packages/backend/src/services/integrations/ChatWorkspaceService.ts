@@ -893,9 +893,8 @@ const make: Effect.Effect<
 						return new IntegrationsNotConnectedError({
 							message: `The Maple bot is no longer in this workspace. Reinstall ${name} from Integrations to add it back.`,
 						})
-					case "rejected":
-					case "rate_limited":
-					case undefined:
+					// `rejected`, `rate_limited`, or no reason: the platform failed this read.
+					default:
 						return new IntegrationsUpstreamError({
 							message: error.message,
 							...(error.status === undefined ? undefined : { status: error.status }),

@@ -71,20 +71,20 @@ export const MeasureClamp = Mount.defineStream("MeasureAgentSessionClamp", {
 
 export type ClampedTextOptions<M> = Readonly<{
 	text: string
-	rendering?: ClampedRendering
-	isMono?: boolean
-	clampLines?: ClampLines
-	toneClass?: string
-	proseClassName?: string
+	rendering?: ClampedRendering | undefined
+	isMono?: boolean | undefined
+	clampLines?: ClampLines | undefined
+	toneClass?: string | undefined
+	proseClassName?: string | undefined
 	isExpanded: boolean
 	onToggleExpanded: M
 	/** The parse of a markdown body, `null` while it is loading or when the text was rejected. */
-	markdown?: (text: string) => MarkdownDocument | null
+	markdown?: ((text: string) => MarkdownDocument | null) | undefined
 	/** A measured overflow, reported back by `MeasureClamp`. */
 	isMeasuredClamped: boolean
 	onMeasured: (isClamped: boolean) => M
 	/** A markdown body's code blocks: what their Copy and Download buttons send. */
-	codeActions?: CodeActions<M>
+	codeActions?: CodeActions<M> | undefined
 }>
 
 export const clampedText = <M>(h: HtmlBuilder<M>, options: ClampedTextOptions<M>): Html => {

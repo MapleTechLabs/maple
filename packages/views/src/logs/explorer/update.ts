@@ -84,7 +84,7 @@ export type InitOptions = Readonly<{
 	/** The app's path for one log's page, before its key; without it, no full-page link or permalink. */
 	logPagePath?: string
 	/** The URL's search, so the box shows it on entry. */
-	searchText?: string
+	searchText?: string | undefined
 }>
 
 const NO_BRUSH = { left: null, right: null, isSelecting: false }

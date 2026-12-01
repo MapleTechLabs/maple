@@ -7,7 +7,7 @@ import {
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { AsyncData, Command, Update } from "foldkit"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
 import type { TimeWindow } from "../../../data/time-range"
@@ -210,19 +210,27 @@ const follow =
 			context.hasLlmEvals === true && isDrained
 				? scoresStep(context, model, spans, startMs, endMs)
 				: Option.none()
-		return {
-			model: {
-				...withTotals,
-				detections,
-				...Option.match(scores, { onNone: () => ({}), onSome: (step) => ({ scores: step.scores }) }),
+		return Update.withOutMessage(
+			{
+				model: {
+					...withTotals,
+					detections,
+					...Option.match(scores, {
+						onNone: () => ({}),
+						onSome: (step) => ({ scores: step.scores }),
+					}),
+				},
+				commands: [
+					...(result.commands ?? []),
+					...Option.match(totalsStep, { onNone: () => [], onSome: ({ command }) => [command] }),
+					...Option.match(detectKey, {
+						onNone: () => [],
+						onSome: (key) => [DetectModels({ key })],
+					}),
+					...Option.match(scores, { onNone: () => [], onSome: ({ command }) => [command] }),
+				],
 			},
-			commands: [
-				...(result.commands ?? []),
-				...Option.match(totalsStep, { onNone: () => [], onSome: ({ command }) => [command] }),
-				...Option.match(detectKey, { onNone: () => [], onSome: (key) => [DetectModels({ key })] }),
-				...Option.match(scores, { onNone: () => [], onSome: ({ command }) => [command] }),
-			],
-			outMessage: canStamp
+			canStamp
 				? PageOutMessage.RequestedNavigation({
 						url: hrefOf(
 							AppRoute.AgentSession({
@@ -237,7 +245,7 @@ const follow =
 						isReplace: true,
 					})
 				: result.outMessage,
-		}
+		)
 	}
 
 const navigate = (model: Model, search: Search, isReplace: boolean): Return => ({

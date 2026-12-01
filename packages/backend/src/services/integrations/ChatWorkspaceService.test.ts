@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { vi } from "vitest"
 import {
 	ConfigProvider,
@@ -86,7 +87,7 @@ const testConnector: ChatConnector = {
 		id: TEST_CONNECTOR,
 		name: "Test Chat",
 		description: "A connector that exists only in this test.",
-		icon: { viewBox: "0 0 24 24", paths: ["M0 0h24v24H0z"] },
+		icon: { viewBox: "0 0 24 24", paths: [{ d: "M0 0h24v24H0z" }] },
 		accent: "#000000",
 		settingsFields: [{ key: "approver", label: "Approver", help: "Who may approve.", kind: "text" }],
 	},
@@ -512,7 +513,7 @@ describe("ChatWorkspaceService", () => {
 				assert.strictEqual(linked.name, "Acme")
 				const statuses = yield* chat.list(ORG)
 				assert.deepStrictEqual(
-					Arr.map(statuses[0]?.workspaces, (workspace) => workspace.externalWorkspaceId),
+					Arr.map(nth(statuses, 0)?.workspaces, (workspace) => workspace.externalWorkspaceId),
 					["workspace-7"],
 				)
 				// Single-use: the same callback replayed is not a second link.
