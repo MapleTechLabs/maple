@@ -183,7 +183,6 @@ export const context: PageContext = {
 	orgId: Schema.decodeSync(OrgId)("org_lab"),
 	pinnedNamespace: null,
 	timeZone: "UTC",
-	hasCloudSecurity: true,
 	...labAiCardGate(),
 }
 

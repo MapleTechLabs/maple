@@ -27,8 +27,6 @@ export interface PageContext {
 	readonly audience?: NavAudience
 	/** The org is in the `profiling` rollout, so a service page shows its Profiles tab; absent means it is not. */
 	readonly hasProfiling?: boolean
-	/** The org is in the `cloudSecurity` rollout, so the Security rail lists Cloud; absent means it is not. */
-	readonly hasCloudSecurity?: boolean
 	/** The org is in the `llmEvals` rollout, so Agent sessions shows its Evals tab and session scores; absent means it is not. */
 	readonly hasLlmEvals?: boolean
 	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */

@@ -185,20 +185,6 @@ export const CloudSecurityOverviewResponse = Schema.Struct({
 })
 export type CloudSecurityOverviewResponse = typeof CloudSecurityOverviewResponse.Type
 
-/** The org is not in the `cloudSecurity` rollout. */
-export class CloudSecurityDisabledError extends HttpTaggedError<CloudSecurityDisabledError>()(
-	"@maple/http/errors/CloudSecurityDisabledError",
-	{ message: Schema.String },
-	{
-		status: 403,
-		code: "cloud_security_disabled",
-		title: "Cloud security is not enabled",
-		retry: "never",
-		recovery: "contact_support",
-		exposure: "public_message",
-	},
-) {}
-
 /** The caller lacks `security:manage`: findings and their raw records are for engineers and admins. */
 export class CloudSecurityForbiddenError extends HttpTaggedError<CloudSecurityForbiddenError>()(
 	"@maple/http/errors/CloudSecurityForbiddenError",
@@ -246,7 +232,7 @@ export class CloudSecurityApiGroup extends HttpApiGroup.make("cloudSecurity")
 	.add(
 		HttpApiEndpoint.get("overview", "/overview", {
 			success: CloudSecurityOverviewResponse,
-			error: [CloudSecurityDisabledError, CloudSecurityForbiddenError, CloudSecurityPersistenceError],
+			error: [CloudSecurityForbiddenError, CloudSecurityPersistenceError],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)
 	.add(
@@ -254,19 +240,14 @@ export class CloudSecurityApiGroup extends HttpApiGroup.make("cloudSecurity")
 		HttpApiEndpoint.post("listFindings", "/findings", {
 			payload: CloudFindingsListRequest,
 			success: CloudFindingsListResponse,
-			error: [CloudSecurityDisabledError, CloudSecurityForbiddenError, CloudSecurityPersistenceError],
+			error: [CloudSecurityForbiddenError, CloudSecurityPersistenceError],
 		}),
 	)
 	.add(
 		HttpApiEndpoint.get("finding", "/finding", {
 			query: CloudFindingDetailQuery,
 			success: CloudFindingDetailResponse,
-			error: [
-				CloudSecurityDisabledError,
-				CloudSecurityForbiddenError,
-				CloudSecurityPersistenceError,
-				CloudFindingNotFoundError,
-			],
+			error: [CloudSecurityForbiddenError, CloudSecurityPersistenceError, CloudFindingNotFoundError],
 		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)
 	.prefix("/internal/cloud-security")

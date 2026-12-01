@@ -14,27 +14,24 @@ import {
 	type CloudFindingsListRequest,
 	type CloudFindingsListResponse,
 	type CloudSecurityConnectionModule,
-	CloudSecurityDisabledError,
 	type CloudSecurityOverviewResponse,
 	CloudSecurityPersistenceError,
 	type IntegrationsPersistenceError,
 	type TenantContext,
 } from "@maple/domain/http"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
-import type { OrgId } from "@maple/primitives"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
 
 import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
 import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { CloudSecurityStore } from "./CloudSecurityStore"
 
 const isFindingSource = Schema.is(CloudFindingSource)
 
 // The Security hub's Cloud tab: the store's findings, each matched to the services whose telemetry
-// carried its resource, behind the `cloudSecurity` rollout.
+// carried its resource.
 
 const DEFAULT_PAGE_LIMIT = 50
 /** How far back the telemetry match looks. */
@@ -113,21 +110,15 @@ const toFinding = (
 export interface CloudSecurityReadServiceApi {
 	readonly overview: (
 		tenant: TenantContext,
-	) => Effect.Effect<
-		CloudSecurityOverviewResponse,
-		CloudSecurityDisabledError | CloudSecurityPersistenceError
-	>
+	) => Effect.Effect<CloudSecurityOverviewResponse, CloudSecurityPersistenceError>
 	readonly listFindings: (
 		tenant: TenantContext,
 		request: CloudFindingsListRequest,
-	) => Effect.Effect<CloudFindingsListResponse, CloudSecurityDisabledError | CloudSecurityPersistenceError>
+	) => Effect.Effect<CloudFindingsListResponse, CloudSecurityPersistenceError>
 	readonly finding: (
 		tenant: TenantContext,
 		query: CloudFindingDetailQuery,
-	) => Effect.Effect<
-		CloudFindingDetailResponse,
-		CloudSecurityDisabledError | CloudSecurityPersistenceError | CloudFindingNotFoundError
-	>
+	) => Effect.Effect<CloudFindingDetailResponse, CloudSecurityPersistenceError | CloudFindingNotFoundError>
 }
 
 export class CloudSecurityReadService extends Context.Service<
@@ -138,17 +129,7 @@ export class CloudSecurityReadService extends Context.Service<
 		const store = yield* CloudSecurityStore
 		const connections = yield* AwsConnectionService
 		const gcpConnectors = yield* GcpConnectorService
-		const featureFlags = yield* OrganizationFeatureFlagsService
 		const warehouse = yield* WarehouseQueryService
-
-		const requireRollout = Effect.fn("CloudSecurityReadService.requireRollout")(function* (orgId: OrgId) {
-			const flags = yield* featureFlags.flags(orgId)
-			if (!flags.cloudSecurity) {
-				return yield* new CloudSecurityDisabledError({
-					message: "Cloud security is not enabled for this organization.",
-				})
-			}
-		})
 
 		/** The services carrying each resource; none, flagged unmatched, when the warehouse fails. */
 		const matchTelemetry = Effect.fn("CloudSecurityReadService.matchTelemetry")(function* (
@@ -197,7 +178,6 @@ export class CloudSecurityReadService extends Context.Service<
 		})
 
 		const overview = Effect.fn("CloudSecurityReadService.overview")(function* (tenant: TenantContext) {
-			yield* requireRollout(tenant.orgId)
 			const [status, gcpStatus, summary, states] = yield* Effect.all(
 				[
 					connections.status(tenant.orgId),
@@ -279,7 +259,6 @@ export class CloudSecurityReadService extends Context.Service<
 			tenant: TenantContext,
 			request: CloudFindingsListRequest,
 		) {
-			yield* requireRollout(tenant.orgId)
 			const limit = request.limit ?? DEFAULT_PAGE_LIMIT
 			const offset = request.offset ?? 0
 			const page = yield* store
@@ -309,7 +288,6 @@ export class CloudSecurityReadService extends Context.Service<
 			tenant: TenantContext,
 			query: CloudFindingDetailQuery,
 		) {
-			yield* requireRollout(tenant.orgId)
 			const row = yield* store.getFinding(tenant.orgId, query).pipe(
 				Effect.mapError(toPersistenceError),
 				Effect.flatMap(
@@ -335,7 +313,6 @@ export class CloudSecurityReadService extends Context.Service<
 			CloudSecurityStore.layer,
 			AwsConnectionService.layer,
 			GcpConnectorService.layer,
-			OrganizationFeatureFlagsService.layer,
 			WarehouseQueryService.layer,
 		]),
 	)

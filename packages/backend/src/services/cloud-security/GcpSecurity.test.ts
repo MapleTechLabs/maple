@@ -11,7 +11,6 @@ import {
 	insertTestSource,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { GooglePushTokens, PushTokenRejected } from "../integrations/gcp/security-push"
 import { CloudSecurityStore } from "./CloudSecurityStore"
 import { GcpSecurityEventsService } from "./GcpSecurityEventsService"
@@ -157,7 +156,6 @@ const world = (testDb: TestDb, fetch: typeof globalThis.fetch) =>
 		Layer.provideMerge(CloudSecurityStore.layer),
 		Layer.provide(Layer.mergeAll(fakeTokens, FetchHttpClient.layer)),
 		Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
-		Layer.provide(OrganizationFeatureFlagsService.allEnabled),
 		Layer.provide(testDb.layer),
 		Layer.provide(EnvTestLive),
 		Layer.provide(
