@@ -507,7 +507,7 @@ const ensureInitialCheckpoint = (
 	hadLiveData: boolean,
 ): Effect.Effect<Option.Option<number>> =>
 	Effect.gen(function* () {
-		const availability = yield* Effect.promise(() => checkpointAvailability(target.dataDir))
+		const availability = yield* checkpointAvailability(target.dataDir)
 		if (!needsInitialCheckpoint(availability, hadLiveData)) return Option.none<number>()
 
 		yield* Effect.sync(() =>
@@ -1159,9 +1159,7 @@ export const start = Command.make("start", {
 												: ""),
 									})
 								case "dirty": {
-									const availability = yield* Effect.promise(() =>
-										checkpointAvailability(dataDir),
-									)
+									const availability = yield* checkpointAvailability(dataDir)
 									return yield* new LocalStoreDirtyError({
 										dataDir,
 										policy: "fail",
@@ -1194,7 +1192,7 @@ export const start = Command.make("start", {
 					const blocker = yield* storeBlocker(dataDir)
 					if (blocker?.kind === "dirty" && onDirtyStore !== "fail") {
 						if (onDirtyStore === "restore-checkpoint") {
-							const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+							const availability = yield* checkpointAvailability(dataDir)
 							if (!availability.available) {
 								return yield* new LocalStoreDirtyError({
 									dataDir,
@@ -1668,7 +1666,7 @@ export const restore = Command.make("restore", {
 					yield* reconcileCheckpointRecovery(dataDir)
 
 					// Fail fast, and legibly, when there is nothing to restore.
-					const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+					const availability = yield* checkpointAvailability(dataDir)
 					if (!availability.available) {
 						return yield* new CheckpointUnavailableError({
 							dataDir,
