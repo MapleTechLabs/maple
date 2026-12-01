@@ -1,7 +1,7 @@
 import { Array as Arr, String as Str } from "effect"
-import { calendarDays } from "../../../page/users/activity-calendar"
+import { calendarDays } from "./calendar"
 import type { UserActivityDay, UserDetail, UserRow } from "./data"
-import type { UsersSummary } from "../../../page/users/view-list"
+import type { UsersSummary } from "./ListView"
 
 // `/lab/users`: a week of identified users for a B2B app, and one of them in full. The rows cover
 // the shapes the directory must draw: a named user, an id-only user, a backend-only service

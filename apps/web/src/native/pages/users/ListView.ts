@@ -394,10 +394,7 @@ const ChannelCell = <M>(h: Html.H<M>, row: UserRow) => {
 }
 
 /** The first signal tags, then `+N` naming the rest on hover, so five signals fit the lane. */
-const SignalCell = <M>(
-	h: Html.H<M>,
-	signals: ReadonlyArray<UserRow["signals"][number]>,
-) => {
+const SignalCell = <M>(h: Html.H<M>, signals: ReadonlyArray<UserRow["signals"][number]>) => {
 	const lane = signalLane(signals)
 	return [
 		...SignalTags(h, lane.shown),

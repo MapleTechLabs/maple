@@ -8,7 +8,6 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { TimeWindow } from "../../../data/time-range"
 import { UserDetailSearch } from "../../../route/search"
 import type { BreadcrumbEntry } from "../../../shell"
 import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
@@ -24,20 +23,20 @@ import {
 	GetUserLogs,
 	GetUserOverview,
 	GetUserTraces,
+	type ResolvedWindow,
 	ResolveUsersWindow,
 } from "../../queries/users"
 import { type UserCalendar, type UserTab, userLabel } from "./data"
 import { CompleteUserReloadSpin, UserDetailMessage } from "./detail-messages"
 import {
 	activeNamespace,
-	calendarWindow,
 	DEFAULT_PRESET,
-	detailInputs,
 	groupUsersHref,
 	type Search,
 	tabOf,
 	toUserDetail,
 	userDetailHref,
+	userReads,
 } from "./detail-search"
 import {
 	UserDetailBody,
@@ -54,11 +53,22 @@ import { USERS_PRESETS, usersSearch } from "./window"
 export const UserDetailProps = nativePageProps({ userId: EndUserId, search: UserDetailSearch })
 type UserDetailProps = typeof UserDetailProps.Type
 
-/** Every read's args: the org, the user, the window and the namespace scope. */
-const userArgs = (props: UserDetailProps, window: TimeWindow) => ({
-	orgId: props.context.orgId,
-	...detailInputs(props.userId, usersSearch(props.search), window, props.context.pinnedNamespace),
-})
+/** The user's reads once the window resolved; none before. */
+const readsOf = (
+	props: UserDetailProps,
+	window: AsyncResult.AsyncResult<ResolvedWindow>,
+	groupId: string | null,
+) =>
+	AsyncResult.isSuccess(window)
+		? userReads(
+				props.userId,
+				usersSearch(props.search),
+				window.value,
+				props.context.orgId,
+				props.context.pinnedNamespace,
+				groupId,
+			)
+		: undefined
 
 const UserDetailDef = Html.component({
 	name: "UserDetailPage",
@@ -83,54 +93,29 @@ const UserDetailDef = Html.component({
 				}
 			},
 		},
-		// The profile, the activity and the issues in one read; the Traces and Logs tabs' reads only
-		// while their tab is open, so a page view never scans rows it does not show.
 		overview: {
 			query: GetUserOverview,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window) ? userArgs(props, queries.window.value.window) : undefined,
+			args: ({ props, queries }) => readsOf(props, queries.window, null)?.overview,
 		},
 		traces: {
 			query: GetUserTraces,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window) && tabOf(props.search) === "traces"
-					? userArgs(props, queries.window.value.window)
-					: undefined,
+			args: ({ props, queries }) => readsOf(props, queries.window, null)?.traces,
 		},
 		logs: {
 			query: GetUserLogs,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window) && tabOf(props.search) === "logs"
-					? userArgs(props, queries.window.value.window)
-					: undefined,
+			args: ({ props, queries }) => readsOf(props, queries.window, null)?.logs,
 		},
-		// The calendar covers the last year whatever the page's range, so only the scope keys it.
 		calendar: {
 			query: GetUserCalendar,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window) && tabOf(props.search) === "activity"
-					? { ...userArgs(props, queries.window.value.window), ...calendarWindow(queries.window.value.nowMs) }
-					: undefined,
+			args: ({ props, queries }) => readsOf(props, queries.window, null)?.calendar,
 		},
-		// The group card, once the overview names the user's group: org-wide under the pin, not the
-		// page's namespace pick, since a group spans namespaces.
 		groupStats: {
 			query: GetUserGroupStats,
-			args: ({ props, queries }) => {
-				if (!AsyncResult.isSuccess(queries.window) || !AsyncResult.isSuccess(queries.overview)) return undefined
-				const groupId = queries.overview.value.profile?.groupId ?? null
-				const window = queries.window.value.window
-				const pin = props.context.pinnedNamespace
-				return groupId === null
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							groupId,
-							startTime: window.startTime,
-							endTime: window.endTime,
-							namespaces: pin === null ? [] : [pin],
-						}
-			},
+			args: ({ props, queries }) =>
+				AsyncResult.isSuccess(queries.overview)
+					? readsOf(props, queries.window, queries.overview.value.profile?.groupId ?? null)
+							?.groupStats
+					: undefined,
 		},
 	},
 })
@@ -186,19 +171,26 @@ const TabState = (h: H, queries: Queries, tab: UserTab) => {
 
 /** The calendar's read: its days once in, else loading or failed. */
 const calendarOf = (queries: Queries): UserCalendar =>
-	matchRead<typeof queries.calendar extends AsyncResult.AsyncResult<infer A, LoadFailure> ? A : never, UserCalendar>(
-		queries.calendar,
-		{ onEmpty: () => "loading", onFailure: (failure) => ({ failure }), onData: (data) => data },
-	)
+	matchRead<
+		typeof queries.calendar extends AsyncResult.AsyncResult<infer A, LoadFailure> ? A : never,
+		UserCalendar
+	>(queries.calendar, {
+		onEmpty: () => "loading",
+		onFailure: (failure) => ({ failure }),
+		onData: (data) => data,
+	})
 
 /**
  * The rail's group numbers: none until the overview names a group, then the read's state. Numbers
  * for another group (a window change moved the user) read as loading until the right ones land.
  */
-export const groupStatsOf = (queries: Queries, groupId: string | null): UserGroupStats<UserDetailMessage> =>
+export const groupStatsOf = (
+	result: Queries["groupStats"],
+	groupId: string | null,
+): UserGroupStats<UserDetailMessage> =>
 	groupId === null
 		? null
-		: matchRead(queries.groupStats, {
+		: matchRead(result, {
 				onEmpty: (): UserGroupStats<UserDetailMessage> => "loading",
 				onFailure: (failure): UserGroupStats<UserDetailMessage> => ({
 					failure,
@@ -224,13 +216,15 @@ const Actions = (h: H, props: UserDetailProps, model: Model, queries: Queries) =
 				props: {
 					id: "user-time-range",
 					label,
-					selectedPreset: search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
+					selectedPreset:
+						search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
 					presets: USERS_PRESETS,
 				},
 				onEmit: (event) =>
 					TimeRangePickerEvents.match(event, {
 						PickedRange: ({ patch }) => UserDetailMessage.PickedTimeRange({ patch }),
-						RejectedRange: ({ maxRangeSeconds }) => UserDetailMessage.RejectedTimeRange({ maxRangeSeconds }),
+						RejectedRange: ({ maxRangeSeconds }) =>
+							UserDetailMessage.RejectedTimeRange({ maxRangeSeconds }),
 					}),
 			}),
 	})
@@ -281,7 +275,7 @@ const UserPage = (h: H, props: UserDetailProps, model: Model, queries: Queries, 
 				clock,
 				namespace,
 				detail.profile.groupId === null ? null : groupUsersHref(detail.profile.groupId, search),
-				groupStatsOf(queries, detail.profile.groupId),
+				groupStatsOf(queries.groupStats, detail.profile.groupId),
 			),
 			rightPanelWidth: "w-80",
 			scrollClassName: "p-0",
@@ -325,19 +319,29 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 				}),
 			),
 		ClickedRetry: ($) => $.run(RefreshUsers.make({})),
-		ClickedTab: ($, { tab }) => $.run(navigateTo($.props.userId, { ...usersSearch($.props.search), tab })),
+		ClickedTab: ($, { tab }) =>
+			$.run(navigateTo($.props.userId, { ...usersSearch($.props.search), tab })),
 		// The pin wins while it is on, so a pick waits for it to be cleared.
 		ClickedNamespace: ($, { namespace }) =>
 			$.props.context.pinnedNamespace !== null
 				? $.model
 				: $.run(
-						navigateTo($.props.userId, { ...usersSearch($.props.search), namespace: namespace ?? undefined }),
+						navigateTo($.props.userId, {
+							...usersSearch($.props.search),
+							namespace: namespace ?? undefined,
+						}),
 					),
 		ClickedClearNamespacePin: ($) => $.run(PinNamespace.make({ maybeNamespace: Option.none() })),
 		PickedTimeRange: ($, { patch }) =>
 			$.run(navigateTo($.props.userId, { ...usersSearch($.props.search), ...patch })),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
+			$.run(
+				ShowToast.make({
+					type: "error",
+					title: rejectedRangeTitle(maxRangeSeconds),
+					description: "",
+				}),
+			),
 	},
 	subscriptions: ($) => [reportBreadcrumbs(breadcrumbsOf($.props.userId, $.queries))],
 	view: (h, model) => {
@@ -347,7 +351,11 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 			onEmpty: () =>
 				DashboardPage(
 					h,
-					{ title: props.userId, actions: Actions(h, props, model, queries), scrollClassName: "p-0" },
+					{
+						title: props.userId,
+						actions: Actions(h, props, model, queries),
+						scrollClassName: "p-0",
+					},
 					[UserDetailLoading(h)],
 				),
 			onFailure: (failure) =>

@@ -70,7 +70,10 @@ export class ResolveUsersWindow extends Query.Service<ResolveUsersWindow>()("map
 }) {
 	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
-			window: resolveUsersWindow({ startTime, endTime, preset, snap: refreshVersion === 0, timeZone }, nowMs),
+			window: resolveUsersWindow(
+				{ startTime, endTime, preset, snap: refreshVersion === 0, timeZone },
+				nowMs,
+			),
 			nowMs,
 		})),
 	)
@@ -109,7 +112,11 @@ export const usersRead = cachedRead({
 	orgId: (args: ListUsersArgs) => args.orgId,
 	input: (args: ListUsersArgs) => ({ data: dataOf(args) }),
 	load: (args: ListUsersArgs) =>
-		warehouseRead(Effect.map(listUsers({ data: dataOf(args) }), (response): UsersPage => ({ users: response.users }))),
+		warehouseRead(
+			Effect.map(listUsers({ data: dataOf(args) }), (response): UsersPage => ({
+				users: response.users,
+			})),
+		),
 })
 
 export class ListUsers extends Query.Service<ListUsers>()("maple/ListUsers", {
@@ -132,7 +139,10 @@ export const ListUserGroupsArgs = Schema.Struct({
 export type ListUserGroupsArgs = typeof ListUserGroupsArgs.Type
 
 /** One `listUserGroups` answer: the window's groups under the filters, the largest first. */
-export const UsersGroupsPage = Schema.Struct({ groups: Schema.Array(UsersGroupItem), truncated: Schema.Boolean })
+export const UsersGroupsPage = Schema.Struct({
+	groups: Schema.Array(UsersGroupItem),
+	truncated: Schema.Boolean,
+})
 export type UsersGroupsPage = typeof UsersGroupsPage.Type
 
 export const userGroupsRead = cachedRead({
@@ -143,10 +153,10 @@ export const userGroupsRead = cachedRead({
 	input: (args: ListUserGroupsArgs) => ({ data: dataOf(args) }),
 	load: (args: ListUserGroupsArgs) =>
 		warehouseRead(
-			Effect.map(
-				listUserGroups({ data: dataOf(args) }),
-				(response): UsersGroupsPage => ({ groups: response.groups, truncated: response.truncated }),
-			),
+			Effect.map(listUserGroups({ data: dataOf(args) }), (response): UsersGroupsPage => ({
+				groups: response.groups,
+				truncated: response.truncated,
+			})),
 		),
 })
 
@@ -185,18 +195,15 @@ export const usersFacetsRead = cachedRead({
 	input: (args: FacetsArgs) => ({ data: dataOf(args) }),
 	load: (args: FacetsArgs) =>
 		warehouseRead(
-			Effect.map(
-				getUsersFacets({ data: dataOf(args) }),
-				(response): UsersFacetsData => ({
-					namespaces: response.namespaces,
-					groups: response.groups,
-					withErrors: response.withErrors,
-					withReplay: response.withReplay,
-					identified: response.identified,
-					activeToday: response.activeToday,
-					anonymousVisitors: response.anonymousVisitors,
-				}),
-			),
+			Effect.map(getUsersFacets({ data: dataOf(args) }), (response): UsersFacetsData => ({
+				namespaces: response.namespaces,
+				groups: response.groups,
+				withErrors: response.withErrors,
+				withReplay: response.withReplay,
+				identified: response.identified,
+				activeToday: response.activeToday,
+				anonymousVisitors: response.anonymousVisitors,
+			})),
 		),
 })
 
@@ -217,7 +224,9 @@ export class ReadSignalPresence extends Query.Service<ReadSignalPresence>()("map
 	error: LoadFailure,
 	staleTime: "30 seconds",
 }) {
-	static readonly layer = this.toLayer(({ orgId }) => Effect.flatMap(loadSignalPresences(orgId), Effect.fromResult))
+	static readonly layer = this.toLayer(({ orgId }) =>
+		Effect.flatMap(loadSignalPresences(orgId), Effect.fromResult),
+	)
 }
 
 // --- one user -----------------------------------------------------------------------------------
@@ -239,7 +248,12 @@ export const UserOverview = Schema.Struct({
 export type UserOverview = typeof UserOverview.Type
 
 /** The Foldkit page's key input: the user, the window and the scope, in its order. */
-const userData = ({ userId, startTime, endTime, namespaces }: UserArgs) => ({ userId, startTime, endTime, namespaces })
+const userData = ({ userId, startTime, endTime, namespaces }: UserArgs) => ({
+	userId,
+	startTime,
+	endTime,
+	namespaces,
+})
 
 export const userOverviewRead = cachedRead({
 	operation: "getUserOverview",
@@ -249,16 +263,19 @@ export const userOverviewRead = cachedRead({
 	input: (args: UserArgs) => ({ data: userData(args) }),
 	load: (args: UserArgs) =>
 		warehouseRead(
-			Effect.map(getUserOverview({ data: userData(args) }), ({ profile, activity, issues }): UserOverview => ({
-				profile,
-				issues: { issues: issues.issues, attributed: issues.attributed },
-				activity: {
-					sessions: activity.sessions,
-					events: activity.events,
-					mcpSessions: activity.mcpSessions,
-					activity: activity.activity,
-				},
-			})),
+			Effect.map(
+				getUserOverview({ data: userData(args) }),
+				({ profile, activity, issues }): UserOverview => ({
+					profile,
+					issues: { issues: issues.issues, attributed: issues.attributed },
+					activity: {
+						sessions: activity.sessions,
+						events: activity.events,
+						mcpSessions: activity.mcpSessions,
+						activity: activity.activity,
+					},
+				}),
+			),
 		),
 })
 
@@ -274,7 +291,10 @@ export class GetUserOverview extends Query.Service<GetUserOverview>()("maple/Get
 }
 
 /** `getUserTraces`: the Traces tab's requests, read only while the tab is open. */
-export const UserTraces = Schema.Struct({ traces: Schema.Array(UserTraceItem), operations: Schema.Array(UserOperationItem) })
+export const UserTraces = Schema.Struct({
+	traces: Schema.Array(UserTraceItem),
+	operations: Schema.Array(UserOperationItem),
+})
 export type UserTraces = typeof UserTraces.Type
 
 export const userTracesRead = cachedRead({
@@ -313,7 +333,11 @@ export const userLogsRead = cachedRead({
 	orgId: (args: UserArgs) => args.orgId,
 	input: (args: UserArgs) => ({ data: userData(args) }),
 	load: (args: UserArgs) =>
-		warehouseRead(Effect.map(getUserLogs({ data: userData(args) }), (response): UserLogs => ({ logs: response.logs }))),
+		warehouseRead(
+			Effect.map(getUserLogs({ data: userData(args) }), (response): UserLogs => ({
+				logs: response.logs,
+			})),
+		),
 })
 
 export class GetUserLogs extends Query.Service<GetUserLogs>()("maple/GetUserLogs", {
@@ -327,7 +351,10 @@ export class GetUserLogs extends Query.Service<GetUserLogs>()("maple/GetUserLogs
 }
 
 /** `getUserCalendar`: the user's active days over the last year, read while Activity is open. */
-export const UserCalendarData = Schema.Struct({ days: Schema.Array(UserCalendarDay), indexed: Schema.Boolean })
+export const UserCalendarData = Schema.Struct({
+	days: Schema.Array(UserCalendarDay),
+	indexed: Schema.Boolean,
+})
 export type UserCalendarData = typeof UserCalendarData.Type
 
 export const userCalendarRead = cachedRead({
@@ -381,7 +408,9 @@ export const groupStatsRead = cachedRead({
 			Effect.map(
 				listUserGroups({ data: { startTime, endTime, namespaces, groups: [groupId] } }),
 				(response): GroupStats => ({
-					group: Option.getOrNull(Arr.findFirst(response.groups, (group) => group.groupId === groupId)),
+					group: Option.getOrNull(
+						Arr.findFirst(response.groups, (group) => group.groupId === groupId),
+					),
 				}),
 			),
 		),

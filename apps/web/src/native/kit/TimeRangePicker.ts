@@ -106,7 +106,6 @@ export const TimeRangePickerEvents = UiSchema.TaggedEnum({
 	/** Wider than the page allows: the page shows the error toast. */
 	RejectedRange: { maxRangeSeconds: Schema.Number },
 })
-export type TimeRangePickerEvent = typeof TimeRangePickerEvents.Type
 
 /** The refused range's toast title: "This page supports a maximum range of N days". */
 export const rejectedRangeTitle = (maxRangeSeconds: number): string =>

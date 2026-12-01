@@ -10,6 +10,8 @@ import { UsersTag } from "../../queries/users"
 
 export const UsersListMessage = UiSchema.TaggedEnum({
 	ChangedQuery: { value: Schema.String },
+	/** The URL's `q` now (Back, a shared link): the typed draft follows it unless it already says it. */
+	ReadUrlQuery: { q: Schema.String },
 	CompletedQueryDebounce: { generation: Schema.Number },
 	ClickedClearQuery: {},
 	/** `null` lists users, `group` one row per group. */

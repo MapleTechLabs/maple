@@ -127,6 +127,39 @@ export const operationTracesHref = (
 		}),
 	)
 
+/**
+ * One user's reads under `window`: the overview always; the Traces and Logs tabs' reads only while
+ * their tab is open; the calendar (the last year, whatever the range) on Activity; the group card
+ * once the overview names a group, org-wide under the pin. `undefined` reads nothing.
+ */
+export const userReads = (
+	userId: string,
+	search: Search,
+	resolved: Readonly<{ window: TimeWindow; nowMs: number }>,
+	orgId: string,
+	pinnedNamespace: string | null,
+	groupId: string | null,
+) => {
+	const args = { orgId, ...detailInputs(userId, search, resolved.window, pinnedNamespace) }
+	const tab = tabOf(search)
+	return {
+		overview: args,
+		traces: tab === "traces" ? args : undefined,
+		logs: tab === "logs" ? args : undefined,
+		calendar: tab === "activity" ? { ...args, ...calendarWindow(resolved.nowMs) } : undefined,
+		groupStats:
+			groupId === null
+				? undefined
+				: {
+						orgId,
+						groupId,
+						startTime: resolved.window.startTime,
+						endTime: resolved.window.endTime,
+						namespaces: pinnedNamespace === null ? [] : [pinnedNamespace],
+					},
+	}
+}
+
 const decodeIssueId = Schema.decodeSync(ErrorIssueId)
 
 const EMPTY_ACTIVITY: ActivityData = { sessions: [], events: [], mcpSessions: [], activity: [] }

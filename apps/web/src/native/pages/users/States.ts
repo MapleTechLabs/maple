@@ -52,8 +52,11 @@ const unescape = (text: string): string =>
 const RUN = /<span style="([^"]*)">([^<]*)<\/span>|([^<]+)/g
 
 /** `highlightCode`'s token spans as runs: their style and text, bare text between them unstyled. */
-const highlightedRuns = (code: string, lang: string): ReadonlyArray<Readonly<{ style: string | null; text: string }>> =>
-	Arr.map(Arr.fromIterable(highlightCode(code, lang).matchAll(RUN)), (match) => ({
+const highlightedRuns = (
+	code: string,
+	lang: string,
+): ReadonlyArray<Readonly<{ style: string | null; text: string }>> =>
+	Arr.map(Arr.fromIterable(Str.matchAll(RUN)(highlightCode(code, lang))), (match) => ({
 		style: Option.getOrNull(Option.fromNullishOr(match[1])),
 		text: unescape(match[2] ?? match[3] ?? ""),
 	}))
@@ -73,7 +76,9 @@ const IdentifyExample = <M>(h: Html.H<M>) =>
 			h.code.children(
 				isHighlighterReady()
 					? Arr.map(highlightedRuns(IDENTIFY_EXAMPLE, "ts"), (run) =>
-							run.style === null ? run.text : h.span.attr("style", run.style).children(run.text),
+							run.style === null
+								? run.text
+								: h.span.attr("style", run.style).children(run.text),
 						)
 					: IDENTIFY_EXAMPLE,
 			),

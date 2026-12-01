@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/users`: the end users the SDKs identified. One instance per org; search changes arrive as props. */
-import { Component } from "@effect/ui"
+import { Component, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { type PresenceState, presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
@@ -13,7 +13,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AsyncData } from "foldkit"
 import { docsUrl } from "../../../page/kit/docs"
@@ -30,6 +30,7 @@ import {
 	ListUsers,
 	LoadHighlighter,
 	ReadSignalPresence,
+	type ResolvedWindow,
 	ResolveUsersWindow,
 	type UsersFacetsData,
 } from "../../queries/users"
@@ -43,11 +44,9 @@ import {
 import {
 	clearedFilters,
 	DEFAULT_PRESET,
-	facetsInputs,
-	groupsReadInputs,
+	directoryReads,
 	groupUsersHref,
 	isGrouped,
-	listInputs,
 	pickedGroup,
 	pinScope,
 	type Search,
@@ -89,6 +88,17 @@ const UsersListModel = Schema.Struct({
 })
 type Model = typeof UsersListModel.Type
 
+/** The directory's reads once the window resolved; none before. */
+const readsOf = (props: UsersListProps, window: AsyncResult.AsyncResult<ResolvedWindow>) =>
+	AsyncResult.isSuccess(window)
+		? directoryReads(
+				usersSearch(props.search),
+				window.value.window,
+				props.context.orgId,
+				props.context.pinnedNamespace,
+			)
+		: undefined
+
 const UsersListDef = Html.component({
 	name: "UsersListPage",
 	props: UsersListProps,
@@ -108,41 +118,14 @@ const UsersListDef = Html.component({
 				}
 			},
 		},
-		// Only the view on screen reads; a list narrowed to one group reads the group view too, as
-		// that one row is the strip's numbers.
-		list: {
-			query: ListUsers,
-			args: ({ props, queries }) => {
-				const search = usersSearch(props.search)
-				return AsyncResult.isSuccess(queries.window) && !isGrouped(search)
-					? {
-							orgId: props.context.orgId,
-							...listInputs(search, queries.window.value.window, props.context.pinnedNamespace),
-						}
-					: undefined
-			},
-		},
+		list: { query: ListUsers, args: ({ props, queries }) => readsOf(props, queries.window)?.list },
 		groups: {
 			query: ListUserGroups,
-			args: ({ props, queries }) => {
-				const search = usersSearch(props.search)
-				return AsyncResult.isSuccess(queries.window) && (isGrouped(search) || pickedGroup(search) !== null)
-					? {
-							orgId: props.context.orgId,
-							...groupsReadInputs(search, queries.window.value.window, props.context.pinnedNamespace),
-						}
-					: undefined
-			},
+			args: ({ props, queries }) => readsOf(props, queries.window)?.groups,
 		},
 		facets: {
 			query: GetUsersFacets,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window)
-					? {
-							orgId: props.context.orgId,
-							...facetsInputs(queries.window.value.window, props.context.pinnedNamespace),
-						}
-					: undefined,
+			args: ({ props, queries }) => readsOf(props, queries.window)?.facets,
 		},
 		presence: { query: ReadSignalPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// The empty directory's code sample is coloured once the highlighter loads.
@@ -312,14 +295,20 @@ const EmptyBody = (h: H, state: BodyState) =>
 			? SignalEmpty(h, state)
 			: NoUsersState(h, {
 					docsHref: docsUrl("identifyingUsers"),
-					onWidenRange: isWidestWindow(state.search) ? undefined : UsersListMessage.ClickedWidenRange(),
+					onWidenRange: isWidestWindow(state.search)
+						? undefined
+						: UsersListMessage.ClickedWidenRange(),
 				})
 
 const GroupsBody = (h: H, state: BodyState) =>
 	matchRead(state.queries.groups, {
 		onEmpty: () => UsersLoading(h),
 		onFailure: (failure) =>
-			ErrorState(h, { failure, title: "Couldn't load groups", onRetry: UsersListMessage.ClickedRetry() }),
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load groups",
+				onRetry: UsersListMessage.ClickedRetry(),
+			}),
 		onData: (page) =>
 			page.groups.length === 0
 				? EmptyBody(h, state)
@@ -337,7 +326,11 @@ const ListBody = (h: H, state: BodyState) =>
 	matchRead(state.queries.list, {
 		onEmpty: () => UsersLoading(h),
 		onFailure: (failure) =>
-			ErrorState(h, { failure, title: "Couldn't load users", onRetry: UsersListMessage.ClickedRetry() }),
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load users",
+				onRetry: UsersListMessage.ClickedRetry(),
+			}),
 		onData: (page) =>
 			page.users.length === 0
 				? EmptyBody(h, state)
@@ -357,7 +350,10 @@ const navigateTo = (search: Search, query: string) =>
 /** A new debounce run for the typed query: an earlier one that lands later commits nothing. */
 const typed = ($: { readonly model: Model }, query: string) => {
 	const queryGeneration = $.model.queryGeneration + 1
-	return { fields: { query, queryGeneration }, debounce: DebounceUsersQuery.make({ generation: queryGeneration }) }
+	return {
+		fields: { query, queryGeneration },
+		debounce: DebounceUsersQuery.make({ generation: queryGeneration }),
+	}
 }
 
 export const UsersListPageNoDeps = UsersListDef.make({
@@ -378,6 +374,8 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			const next = typed($, "")
 			return $.evolve(next.fields).run(next.debounce)
 		},
+		ReadUrlQuery: ($, { q }) =>
+			textValue($.model.query) === textValue(q) ? $.model : $.evolve({ query: q }),
 		CompletedQueryDebounce: ($, { generation }) => {
 			if (generation !== $.model.queryGeneration) return $.model
 			const search = usersSearch($.props.search)
@@ -385,28 +383,39 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			return q === search.q ? $.model : $.run(navigateTo(search, $.model.query))
 		},
 		ClickedGroupBy: ($, { groupBy }) =>
-			$.run(navigateTo({ ...usersSearch($.props.search), groupBy: groupBy ?? undefined }, $.model.query)),
+			$.run(
+				navigateTo({ ...usersSearch($.props.search), groupBy: groupBy ?? undefined }, $.model.query),
+			),
 		ToggledErrors: ($) => {
 			const search = usersSearch($.props.search)
 			return $.run(
-				navigateTo({ ...search, hasErrors: search.hasErrors === true ? undefined : true }, $.model.query),
+				navigateTo(
+					{ ...search, hasErrors: search.hasErrors === true ? undefined : true },
+					$.model.query,
+				),
 			)
 		},
 		ToggledReplay: ($) => {
 			const search = usersSearch($.props.search)
 			return $.run(
-				navigateTo({ ...search, hasReplay: search.hasReplay === true ? undefined : true }, $.model.query),
+				navigateTo(
+					{ ...search, hasReplay: search.hasReplay === true ? undefined : true },
+					$.model.query,
+				),
 			)
 		},
 		ToggledNamespace: ($, { name }) => {
 			const search = usersSearch($.props.search)
-			return $.run(navigateTo({ ...search, namespaces: toggled(search.namespaces, name) }, $.model.query))
+			return $.run(
+				navigateTo({ ...search, namespaces: toggled(search.namespaces, name) }, $.model.query),
+			)
 		},
 		ToggledGroup: ($, { name }) => {
 			const search = usersSearch($.props.search)
 			return $.run(navigateTo({ ...search, groups: toggled(search.groups, name) }, $.model.query))
 		},
-		ClickedClearFilters: ($) => $.run(navigateTo(clearedFilters(usersSearch($.props.search)), $.model.query)),
+		ClickedClearFilters: ($) =>
+			$.run(navigateTo(clearedFilters(usersSearch($.props.search)), $.model.query)),
 		ClickedClearSearchAndFilters: ($) =>
 			$.evolve({ query: "", queryGeneration: $.model.queryGeneration + 1 }).run(
 				navigateTo(clearedFilters(usersSearch($.props.search)), ""),
@@ -427,7 +436,12 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		ClickedWidenRange: ($) =>
 			$.run(
 				navigateTo(
-					{ ...usersSearch($.props.search), startTime: undefined, endTime: undefined, timePreset: WIDE_PRESET },
+					{
+						...usersSearch($.props.search),
+						startTime: undefined,
+						endTime: undefined,
+						timePreset: WIDE_PRESET,
+					},
 					$.model.query,
 				),
 			),
@@ -444,7 +458,13 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		PickedTimeRange: ($, { patch }) =>
 			$.run(navigateTo({ ...usersSearch($.props.search), ...patch }, $.model.query)),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
+			$.run(
+				ShowToast.make({
+					type: "error",
+					title: rejectedRangeTitle(maxRangeSeconds),
+					description: "",
+				}),
+			),
 		GotFilterSections: ($, { message }) => {
 			const next = updateFilterSections($.model.filterSections, message)
 			return $.evolve({ filterSections: next.model }).run(...next.commands)
@@ -452,6 +472,11 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 	},
+	subscriptions: ($) => [
+		Subscription.make("users-url-query", $.props.search.q ?? "", (q) =>
+			Stream.make(UsersListMessage.ReadUrlQuery({ q })),
+		),
+	],
 	view: (h, model) => {
 		const props = h.props
 		const search = usersSearch(props.search)
@@ -497,7 +522,8 @@ export const UsersListPageNoDeps = UsersListDef.make({
 								id: "users-time-range",
 								label,
 								selectedPreset:
-									search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
+									search.timePreset ??
+									(search.startTime === undefined ? DEFAULT_PRESET : undefined),
 								presets: USERS_PRESETS,
 							},
 							onEmit: (event) =>

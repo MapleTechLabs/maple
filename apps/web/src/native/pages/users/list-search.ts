@@ -91,7 +91,27 @@ export const pickedGroup = (search: Search): string | null => {
 
 /** The group view reads over the list's filters; a list narrowed to one group reads its whole size. */
 export const groupsReadInputs = (search: Search, window: TimeWindow, pinnedNamespace: string | null) =>
-	isGrouped(search) ? groupsInputs(search, window, pinnedNamespace) : groupStatsInputs(search, window, pinnedNamespace)
+	isGrouped(search)
+		? groupsInputs(search, window, pinnedNamespace)
+		: groupStatsInputs(search, window, pinnedNamespace)
+
+/**
+ * The directory's reads under `window`: only the view on screen reads, and a list narrowed to one
+ * group reads the group view too, as that one row is the strip's numbers. `undefined` reads nothing.
+ */
+export const directoryReads = (
+	search: Search,
+	window: TimeWindow,
+	orgId: string,
+	pinnedNamespace: string | null,
+) => ({
+	list: isGrouped(search) ? undefined : { orgId, ...listInputs(search, window, pinnedNamespace) },
+	groups:
+		isGrouped(search) || pickedGroup(search) !== null
+			? { orgId, ...groupsReadInputs(search, window, pinnedNamespace) }
+			: undefined,
+	facets: { orgId, ...facetsInputs(window, pinnedNamespace) },
+})
 
 export const searchHref = (search: Search): string => hrefOf(AppRoute.Users({ search }))
 
@@ -108,7 +128,11 @@ export const userHref =
 		hrefOf(
 			AppRoute.UserDetail({
 				userId,
-				search: { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset },
+				search: {
+					startTime: search.startTime,
+					endTime: search.endTime,
+					timePreset: search.timePreset,
+				},
 			}),
 		)
 
@@ -119,9 +143,14 @@ export const textValue = (text: string): string | undefined => {
 }
 
 /** A list param with `name` added or removed; an empty list leaves the URL. */
-export const toggled = (list: ReadonlyArray<string> | undefined, name: string): ReadonlyArray<string> | undefined => {
+export const toggled = (
+	list: ReadonlyArray<string> | undefined,
+	name: string,
+): ReadonlyArray<string> | undefined => {
 	const current = list ?? []
-	const next = Arr.contains(current, name) ? Arr.filter(current, (each) => each !== name) : [...current, name]
+	const next = Arr.contains(current, name)
+		? Arr.filter(current, (each) => each !== name)
+		: [...current, name]
 	return next.length === 0 ? undefined : next
 }
 

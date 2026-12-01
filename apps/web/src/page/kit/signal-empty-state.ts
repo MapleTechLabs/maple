@@ -9,7 +9,12 @@ import { emptyActions, signalEmptyState as sharedSignalEmptyState } from "@maple
 // The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page
 // and guides it links. Presence comes from the page's Model.
 
-export type SignalSetup = Readonly<{ source: string; action: string; setupDocs: DocsPage; guideDocs: DocsPage }>
+export type SignalSetup = Readonly<{
+	source: string
+	action: string
+	setupDocs: DocsPage
+	guideDocs: DocsPage
+}>
 
 /** Where each signal comes from, and the setup page and guide its empty state links. */
 export const SIGNAL_SETUP = {

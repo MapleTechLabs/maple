@@ -42,7 +42,10 @@ import { resolveUsersWindow } from "./window"
 type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
 
 /** Never answers: the page stays loading. */
-export const pending = <Args, A>(): Answer<Args, A> => () => Effect.never
+export const pending =
+	<Args, A>(): Answer<Args, A> =>
+	() =>
+		Effect.never
 
 /** The window every fixture page resolves: the URL's range against the fixture week's clock. */
 const fixtureWindow = ResolveUsersWindow.toLayer(({ startTime, endTime, preset, timeZone }) =>
@@ -80,13 +83,19 @@ const silentRequests = Layer.mergeAll(
 )
 
 /** Every service the list page needs, app requests dropped. */
-export const usersListFixtureLayer = (answers: UsersListAnswers) => Layer.mergeAll(listData(answers), silentRequests)
+export const usersListFixtureLayer = (answers: UsersListAnswers) =>
+	Layer.mergeAll(listData(answers), silentRequests)
 
 /** The directory's reads with the real app requests, for the shell lab's island. */
-export const usersListIslandLayers = (answers: UsersListAnswers) => [listData(answers), ...appRequestsLayer] as const
+export const usersListIslandLayers = (answers: UsersListAnswers) =>
+	[listData(answers), ...appRequestsLayer] as const
 
 /** The list page's props on `search`, in `orgId` at the fixture week's zone, on a desktop viewport. */
-export const usersListFixtureProps = (orgId: string, search: Search, pinnedNamespace: string | null = null) => ({
+export const usersListFixtureProps = (
+	orgId: string,
+	search: Search,
+	pinnedNamespace: string | null = null,
+) => ({
 	search,
 	context: { ...fixtureNativeContext({ orgId, timeZone: USERS_TIME_ZONE }), pinnedNamespace },
 	media: DESKTOP_MEDIA,
@@ -101,7 +110,9 @@ export type UserDetailAnswers = Readonly<{
 }>
 
 /** One user's whole answer set as the detail reads take it. */
-export const userAnswers = (user: FixtureUserAnswers): Pick<UserDetailAnswers, "overview" | "traces" | "logs"> => ({
+export const userAnswers = (
+	user: FixtureUserAnswers,
+): Pick<UserDetailAnswers, "overview" | "traces" | "logs"> => ({
 	overview: () => Effect.succeed({ profile: user.profile, activity: user.activity, issues: user.issues }),
 	traces: () => Effect.succeed(user.traces),
 	logs: () => Effect.succeed(user.logs),
@@ -123,7 +134,8 @@ export const userDetailFixtureLayer = (answers: UserDetailAnswers) =>
 	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The detail reads with the real app requests, for the shell lab's island. */
-export const userDetailIslandLayers = (answers: UserDetailAnswers) => [detailData(answers), ...appRequestsLayer] as const
+export const userDetailIslandLayers = (answers: UserDetailAnswers) =>
+	[detailData(answers), ...appRequestsLayer] as const
 
 /** The detail page's props for `userId` on `search`. */
 export const userDetailFixtureProps = (

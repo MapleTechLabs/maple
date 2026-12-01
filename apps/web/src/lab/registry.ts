@@ -544,7 +544,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/users",
 		title: "Users",
 		description:
-			"The `/users` directory and one user's page over a fixture week: an id-only user, a backend-only service account, a very long email, no requests, and the six detail tabs (?view=list|detail|empty|loading&tab=activity|sessions|errors|traces|logs|events).",
+			"The `/users` directory (Effect UI) over a fixture week: an id-only user, a backend-only service account, a very long email, no requests; one state at a time (`?item=list|groups|one-group|filtered|filtered-empty|empty|no-telemetry|loading|failed`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/user",
+		title: "User",
+		description:
+			"One user's page (Effect UI) over the fixture week: each tab, a namespace pick, the solo founder, an unindexed warehouse, not found, loading and failed (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { USER_DETAIL } from "../../native/pages/users/fixture-week"
-import { indexedTabState, tabCount } from "./view-detail"
+import { USER_DETAIL } from "./fixture-week"
+import { indexedTabState, tabCount } from "./DetailView"
 
 describe("indexedTabState", () => {
 	it("tells a warehouse without the per-user rollup apart from a user with no rows", () => {
