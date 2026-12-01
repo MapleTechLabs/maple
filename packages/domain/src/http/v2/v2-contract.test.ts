@@ -772,6 +772,15 @@ describe("scopes", () => {
 			family: "api_keys",
 			access: "write",
 		})
+		// Validating an alert flow saves nothing: a read key may; saving one needs write.
+		expect(requiredScopeForRoute("POST", "/v2/alerts/flows/validate")).toEqual({
+			family: "alerts",
+			access: "read",
+		})
+		expect(requiredScopeForRoute("POST", "/v2/alerts/flows")).toEqual({
+			family: "alerts",
+			access: "write",
+		})
 		// Namespaced groups share one family: the first path segment under /v2.
 		expect(requiredScopeForRoute("GET", "/v2/alerts/rules")).toEqual({
 			family: "alerts",
