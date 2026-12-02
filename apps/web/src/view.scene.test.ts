@@ -53,8 +53,7 @@ const signedIn = (): Model => ({
 const tracesPage = (): Model => settle(signedIn()).model
 
 /** A page still drawn by Foldkit, whose own state the memoized view must keep showing. */
-const cloudflarePage = (): Model =>
-	settle({ ...signedIn(), route: AppRoute.InfraCloudflare({ search: {} }) }).model
+const foldkitPage = (): Model => settle({ ...signedIn(), route: AppRoute.InfraGcp({ search: {} }) }).model
 
 describe("root view", () => {
 	test("a shell route whose page is not up yet shows a page skeleton, never its route tag", () => {
@@ -73,7 +72,7 @@ describe("root view", () => {
 	test("the memoized page still shows its own state: the time range picker opens", () => {
 		scene(
 			{ update, view: body },
-			given(cloudflarePage()),
+			given(foldkitPage()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
@@ -100,16 +99,17 @@ describe("root view", () => {
 
 describe("navigation", () => {
 	test("a link draws the page entered at once, before its reads land", () => {
-		const url = Option.getOrThrow(urlFromString("http://localhost/infra/aws"))
-		const toAws = update(cloudflarePage(), AppMessage.ChangedUrl({ url }))
+		const url = Option.getOrThrow(urlFromString("http://localhost/infra/vercel"))
+		const toVercel = update(foldkitPage(), AppMessage.ChangedUrl({ url }))
 		scene(
 			{ update, view: body },
-			given(toAws.model),
+			given(toVercel.model),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-			expectView(role("heading", { name: "AWS" })).toExist(),
-			expectView(role("heading", { name: "Cloudflare" })).not.toExist(),
+			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
+			expectView(role("heading", { name: "Vercel" })).toExist(),
+			expectView(role("heading", { name: "Google Cloud" })).not.toExist(),
 		)
 	})
 })

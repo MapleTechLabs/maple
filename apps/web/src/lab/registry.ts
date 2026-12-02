@@ -158,10 +158,26 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/cloudflare-list",
+		title: "Cloudflare list",
+		description:
+			"The Cloudflare list (Effect UI) inside the real shell over a copy of production data, one state per `?item=`: zones, Workers and queues, scopes and searches, three accounts (all and one), each ingest phase, the connect on-ramp, missing scopes, loading and a failed status.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/cloudflare-worker",
+		title: "Cloudflare Worker",
+		description:
+			"One Cloudflare Worker (Effect UI) inside the real shell over a copy of production data, one state per `?item=`: traced and untraced, the trace gap, Durable Objects, two accounts, an unknown Worker, loading, a failed detail and charts still loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/cloudflare",
 		title: "Cloudflare",
 		description:
-			"The Cloudflare zone and Worker lists and the zone page, whole, over a copy of production data.",
+			"The Cloudflare zone page, whole, over a copy of production data. The list and the Worker page are on /lab/cloudflare-list and /lab/cloudflare-worker.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1101,10 +1117,18 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/aws-resource",
+		title: "AWS resource",
+		description:
+			"One AWS resource (Effect UI) inside the real shell over fixture series, one state per `?item=`: every kind, traced, untraced and a failed traced read, the console link with and without an account, no region, no data, an unknown kind, loading, failing and charts still loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/aws",
 		title: "AWS infrastructure",
 		description:
-			"The AWS list over one account: four ECS services (two idle), two EC2 instances and two load balancers, none traced. Pick a tab with ?tab=ec2 or ?tab=loadBalancers.",
+			"The AWS list (Effect UI) inside the real shell over fixture accounts and resources, one state per `?item=`: every kind tab, a band scope, a region, a search, untraced rows, a failed kind, loading and failing reads, and each connection empty state (no account, unavailable, metrics off, waiting).",
 		kind: "lab",
 		session: "none",
 	},
