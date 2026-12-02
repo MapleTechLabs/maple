@@ -1,10 +1,10 @@
 // The service page's states its parity baselines draw: the route, the context and every read's answer.
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import type { ServiceRuntime } from "../../../page/kit/service-runtimes"
-import type { Commit } from "../../../page/kit/service-metrics/points"
-import type { UptimeMonitor } from "../../../page/kit/uptime/derive"
-import { downMonitor, httpMonitor } from "../../../page/kit/uptime/test-monitors"
+import type { ServiceRuntime } from "../../model/kit/service-runtimes"
+import type { Commit } from "../../model/kit/service-metrics/points"
+import type { UptimeMonitor } from "../../model/kit/uptime/derive"
+import { downMonitor, httpMonitor } from "../../model/kit/uptime/test-monitors"
 import type { ServiceSearch } from "../../../route/search"
 import {
 	LAB_API_OVERVIEW,

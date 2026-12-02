@@ -15,8 +15,8 @@ import type {
 	ZoneFacets,
 	ZoneRow,
 	ZoneSecurity,
-} from "../../../../page/infra-integrations/cloudflare/data"
-import { ingestPhaseOf } from "../../../../page/infra-integrations/cloudflare/ingest"
+} from "../../../model/infra-integrations/cloudflare/data"
+import { ingestPhaseOf } from "../../../model/infra-integrations/cloudflare/ingest"
 import type { InfraWindow } from "../../../queries/infra"
 import { FrameControls } from "../../infra/kit/Frame"
 import { failureOf, valueOf } from "../../infra/kit/results"

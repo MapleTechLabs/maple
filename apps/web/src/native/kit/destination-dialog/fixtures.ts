@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The destination dialog on fixture reads, for its parity and behaviour tests and the lab: no API, no writes. */
 import { Array as Arr, Effect, Layer, Option } from "effect"
-import * as ChatConnect from "../../../page/alerts/shared/chat-connect"
+import * as ChatConnect from "../../model/alerts/shared/chat-connect"
 import { ListOrgMembers } from "../../queries/oncall"
 import {
 	ListChatChannels,

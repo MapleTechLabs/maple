@@ -1,7 +1,7 @@
 /** The services list's fixture data: rows, series, facets, health inputs and commits, for its tests and lab. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
-import type { HealthIncident } from "../../../page/kit/service-health"
+import type { HealthIncident } from "../../model/kit/service-health"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 
 /** The fixture clock (2026-10-01 12:00 UTC) and the window a URL without its own range resolves to. */

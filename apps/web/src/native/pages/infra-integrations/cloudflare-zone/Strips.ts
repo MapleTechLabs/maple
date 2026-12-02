@@ -18,8 +18,8 @@ import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Order } from "effect"
-import type { ZoneDetail, ZoneRow } from "../../../../page/infra-integrations/cloudflare/data"
-import { CLIENT_ERROR_NOTABLE } from "../../../../page/infra-integrations/cloudflare/list-model"
+import type { ZoneDetail, ZoneRow } from "../../../model/infra-integrations/cloudflare/data"
+import { CLIENT_ERROR_NOTABLE } from "../../../model/infra-integrations/cloudflare/list-model"
 import {
 	cacheHitRows,
 	errorShareRows,
@@ -27,7 +27,7 @@ import {
 	requestRows,
 	type ZoneSignalTotals,
 	zoneSignalTotals,
-} from "../../../../page/infra-integrations/cloudflare/zone-signals"
+} from "../../../model/infra-integrations/cloudflare/zone-signals"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
 
 const summary = <M>(

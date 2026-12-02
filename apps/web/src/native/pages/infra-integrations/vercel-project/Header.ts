@@ -9,13 +9,13 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { deployLabel } from "../../../../page/infra-integrations/vercel/deploy-signals"
+import { deployLabel } from "../../../model/infra-integrations/vercel/deploy-signals"
 import {
 	type VercelProjectRow,
 	vercelProjectTracesWhere,
-} from "../../../../page/infra-integrations/vercel/list-model"
-import type { Clock } from "../../../../page/infra-integrations/vercel/view-parts"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+} from "../../../model/infra-integrations/vercel/list-model"
+import type { Clock } from "../../../model/infra-integrations/vercel/view-parts"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { VercelProjectTab } from "../../../../route/search"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"

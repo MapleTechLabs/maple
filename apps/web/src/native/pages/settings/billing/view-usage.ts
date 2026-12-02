@@ -20,12 +20,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, Schema } from "effect"
-import {
-	formatCount,
-	formatCredits,
-	formatUsage,
-	formatUsageAgainst,
-} from "../../../../page/kit/billing/usage"
+import { formatCount, formatCredits, formatUsage, formatUsageAgainst } from "../../../model/kit/billing/usage"
 import { capApplies, parseCapInput, spendLimitFor } from "./controls"
 import {
 	FEATURE_COLORS,

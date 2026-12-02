@@ -8,7 +8,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { deleteSlo, setSloAlerting } from "../../../../page/alerts/shared/slo-commands"
+import { deleteSlo, setSloAlerting } from "../../../model/alerts/shared/slo-commands"
 import { RetrieveSlo, SlosTag } from "../../../queries/alerts"
 
 export const SloMessage = UiSchema.TaggedEnum({

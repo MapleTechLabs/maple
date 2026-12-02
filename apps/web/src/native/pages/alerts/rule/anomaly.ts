@@ -18,8 +18,8 @@ import { HStack } from "@maple/views/kit/Stack"
 import { RowLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Order } from "effect"
-import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
-import { incidentHref } from "../../../../page/kit/alert-links"
+import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
+import { incidentHref } from "../../../model/kit/alert-links"
 import { AlertSeverityBadge, AlertStatusBadge } from "../../../kit/AlertMarks"
 
 const INCIDENT_LIMIT = 20

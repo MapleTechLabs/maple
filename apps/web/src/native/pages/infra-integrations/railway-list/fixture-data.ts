@@ -3,7 +3,7 @@ import { OrgId } from "@maple/domain"
 import { RailwayEnvironmentStatus, RailwayIntegrationStatus } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
-import type { RailwayServiceRow } from "../../../../page/infra-integrations/railway/model"
+import type { RailwayServiceRow } from "../../../model/infra-integrations/railway/model"
 import type { InfraRailwaySearch } from "../../../../route/search"
 
 export type RailwaySearch = typeof InfraRailwaySearch.Type

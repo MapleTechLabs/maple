@@ -1,7 +1,7 @@
 // `/product-analytics`' rows: what each read answers, decoded with these schemas.
 import { Schema } from "effect"
 
-export { Breakdowns } from "../../../page/kit/analytics-filter-rail"
+export { Breakdowns } from "../../model/kit/analytics-filter-rail"
 
 /** `ProductEventName`: one event name in the window, how often and by how many. */
 export const EventRow = Schema.Struct({

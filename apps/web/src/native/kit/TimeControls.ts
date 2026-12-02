@@ -6,7 +6,7 @@ import { presetLabel } from "@maple/ui/lib/time-preset"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
-import { type PresetValue, searchPreset, type TimeSearch } from "../../page/kit/time-controls"
+import { type PresetValue, searchPreset, type TimeSearch } from "../model/kit/time-controls"
 
 // The header's time cluster (Effect UI), as `page/kit/time-controls`: the picker trigger, the reset
 // for a custom range, and Reload.

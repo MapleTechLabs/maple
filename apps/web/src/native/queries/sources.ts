@@ -12,7 +12,7 @@ import {
 	SOURCES_LIST_IDLE_TTL_MS,
 	SOURCES_LIST_INPUT,
 	SourceList,
-} from "../../page/sources/kit/data"
+} from "../model/sources/kit/data"
 import { cachedRead } from "./define"
 
 /** Every query of the sources list; a write to a source invalidates it. */

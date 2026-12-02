@@ -23,15 +23,15 @@ import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../route"
-import { type HeroFieldChipOptions, heroFieldChipClass } from "../../page/infra/kit/hero-chip"
+import { type HeroFieldChipOptions, heroFieldChipClass } from "../model/infra/kit/hero-chip"
 import {
 	type SparkPoint,
 	sparkPath,
 	sparkSegments,
 	type SparkWindow,
-} from "../../page/infra-integrations/kit/window-sparkline"
-import { type DocsPage, docsUrl } from "../../page/kit/docs"
-import type { IntegrationBrand, IntegrationFeature } from "../../page/kit/integration-empty"
+} from "../model/infra-integrations/kit/window-sparkline"
+import { type DocsPage, docsUrl } from "../model/kit/docs"
+import type { IntegrationBrand, IntegrationFeature } from "../model/kit/integration-empty"
 import {
 	IntegrationEmpty,
 	IntegrationEmptyCard,

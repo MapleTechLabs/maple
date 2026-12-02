@@ -26,10 +26,10 @@ import {
 	decodeCreateRequest,
 	normalizeAccountId,
 	offeredModule,
-} from "../../../../page/infra-integrations/aws/integration/aws"
-import { METRICS_SPEC, moduleSpec } from "../../../../page/infra-integrations/aws/integration/view-aws"
-import { catalogEntry } from "../../../../page/integrations/catalog"
-import { isoMs } from "../../../../page/integrations/derive"
+} from "../../../model/infra-integrations/aws/integration/aws"
+import { METRICS_SPEC, moduleSpec } from "../../../model/infra-integrations/aws/integration/view-aws"
+import { catalogEntry } from "../../../model/integrations/catalog"
+import { isoMs } from "../../../model/integrations/derive"
 import {
 	CHANGE_LATER_NOTE,
 	FlowColumns,

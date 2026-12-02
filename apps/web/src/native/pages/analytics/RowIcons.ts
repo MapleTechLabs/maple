@@ -3,7 +3,7 @@
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
 import { cn } from "@maple/ui/lib/utils"
 import { browserIconFor, deviceIconFor } from "../../kit/SessionMarks"
-import { isHostLike } from "../../../page/kit/analytics-filter-rail"
+import { isHostLike } from "../../model/kit/analytics-filter-rail"
 import { Favicon } from "../../kit/AnalyticsFilterRail"
 import { AnalyticsMessage as Message, type FilterKey } from "./messages"
 import type { Model } from "./Parts"

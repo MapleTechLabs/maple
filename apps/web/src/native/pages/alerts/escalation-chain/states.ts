@@ -10,16 +10,16 @@ import {
 	chainOf,
 	chainScheduleUuid,
 	populatedChains,
-} from "../../../../page/alerts/shared/escalation-test-fixtures"
-import { CHAIN_NOT_FOUND_CODE } from "../../../../page/alerts/shared/escalation-chains"
+} from "../../../model/alerts/shared/escalation-test-fixtures"
+import { CHAIN_NOT_FOUND_CODE } from "../../../model/alerts/shared/escalation-chains"
 import {
 	memberId,
 	membersWithAnalysts,
 	oncallMembers,
 	populatedSchedules,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import type { OrgMember } from "../../../../page/alerts/shared/org-members"
-import { ruleId, ruleRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import type { OrgMember } from "../../../model/alerts/shared/org-members"
+import { ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined
 

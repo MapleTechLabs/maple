@@ -22,8 +22,8 @@ import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { CAPABILITY_LABEL, type CatalogEntry, type HubFilter } from "../../../page/integrations/catalog"
-import { type AvailableOverview, HEALTH_TONE, lastSyncText } from "../../../page/integrations/derive"
+import { CAPABILITY_LABEL, type CatalogEntry, type HubFilter } from "../../model/integrations/catalog"
+import { type AvailableOverview, HEALTH_TONE, lastSyncText } from "../../model/integrations/derive"
 import {
 	activeFilter,
 	type ConnectedRow,
@@ -32,10 +32,10 @@ import {
 	hubRowsOf,
 	matchesFilter,
 	offeredFilters,
-} from "../../../page/integrations/hub-rows"
-import type { Statuses } from "../../../page/integrations/model"
-import { statusNamesOf } from "../../../page/integrations/update-status"
-import { DATA_SOURCE_KIND_ENTRY, type DataSourceKindEntry } from "../../../page/kit/providers"
+} from "../../model/integrations/hub-rows"
+import type { Statuses } from "../../model/integrations/model"
+import { statusNamesOf } from "../../model/integrations/update-status"
+import { DATA_SOURCE_KIND_ENTRY, type DataSourceKindEntry } from "../../model/kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationIconPlate } from "../../kit/IntegrationEmpty"
 import { EntryPlate } from "../../kit/IntegrationEntry"

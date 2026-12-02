@@ -12,7 +12,7 @@ import type {
 	WorkerRow,
 	ZoneBucket,
 	ZoneRow,
-} from "../../../../page/infra-integrations/cloudflare/data"
+} from "../../../model/infra-integrations/cloudflare/data"
 import type { InfraCloudflareSearch } from "../../../../route/search"
 import {
 	DEMO_ACCOUNT_STATUSES,

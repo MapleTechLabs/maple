@@ -36,13 +36,13 @@ import {
 	gcpChartMetric,
 	gcpClassRows,
 	gcpLineRows,
-} from "../../../../page/infra-integrations/gcp/charts"
-import type { BucketPoint } from "../../../../page/infra-integrations/gcp/data"
+} from "../../../model/infra-integrations/gcp/charts"
+import type { BucketPoint } from "../../../model/infra-integrations/gcp/data"
 import {
 	type GcpStripSummary,
 	gcpStripDomain,
 	gcpWorkloadStrips,
-} from "../../../../page/infra-integrations/gcp/workload-signals"
+} from "../../../model/infra-integrations/gcp/workload-signals"
 import { AppRoute, hrefOf } from "../../../../route"
 import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../../kit/ChartCard"
 import { SeriesLegend } from "../../../kit/SeriesLegend"

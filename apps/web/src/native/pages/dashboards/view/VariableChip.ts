@@ -21,7 +21,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Result, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
+import { WidgetFailure } from "../../../model/dashboards/kit/widget-data"
 import { ReadVariableOptions } from "../../../queries/dashboard-view"
 
 const Window = Schema.Struct({ startTime: Schema.String, endTime: Schema.String })

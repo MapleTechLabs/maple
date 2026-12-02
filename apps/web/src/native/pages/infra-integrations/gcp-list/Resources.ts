@@ -16,13 +16,9 @@ import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/ui/column"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import type { Resources } from "../../../../page/infra-integrations/gcp/data"
-import { gcpResourceWorkload } from "../../../../page/infra-integrations/gcp/inventory"
-import {
-	gcpAssetTypeLabel,
-	gcpResourceName,
-	gcpStateLabel,
-} from "../../../../page/infra-integrations/gcp/tabs"
+import type { Resources } from "../../../model/infra-integrations/gcp/data"
+import { gcpResourceWorkload } from "../../../model/infra-integrations/gcp/inventory"
+import { gcpAssetTypeLabel, gcpResourceName, gcpStateLabel } from "../../../model/infra-integrations/gcp/tabs"
 import { ColumnHead, DataTable, DataTableEmpty, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import { GcpMessage } from "../gcp-kit/GcpMessage"

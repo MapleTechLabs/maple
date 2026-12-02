@@ -18,9 +18,9 @@ import {
 	type CoveragePreviewData,
 	type PreviewNote,
 	type RangeDays,
-} from "../../page/alerts/shared/coverage-preview"
-import { formatShiftEdge } from "../../page/alerts/shared/oncall-schedules"
-import { gapRangeText, gapSummary, isUncovered } from "../../page/alerts/shared/schedule-coverage"
+} from "../model/alerts/shared/coverage-preview"
+import { formatShiftEdge } from "../model/alerts/shared/oncall-schedules"
+import { gapRangeText, gapSummary, isUncovered } from "../model/alerts/shared/schedule-coverage"
 
 // The coverage timeline (Effect UI), as `page/alerts/shared/coverage-preview`: a lane per layer, the
 // final lane with its "No one" gaps, the range and week controls, and the gap summary that links them.

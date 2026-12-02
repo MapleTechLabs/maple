@@ -10,7 +10,7 @@ import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Array as Arr, Order, Record as Rec } from "effect"
-import { bucketIso } from "../../../../page/code-review/kit/code-review-format"
+import { bucketIso } from "../../../model/code-review/kit/code-review-format"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AnalyticsPanel, ChartFrame } from "../kit/AnalyticsPanel"
 import {

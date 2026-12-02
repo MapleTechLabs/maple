@@ -3,8 +3,8 @@
 import type { Html } from "@effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { ManifestGlyph } from "@maple/views/kit/ManifestGlyph"
-import type { CatalogEntry } from "../../page/integrations/catalog"
-import type { IntegrationBrand } from "../../page/kit/integration-empty"
+import type { CatalogEntry } from "../model/integrations/catalog"
+import type { IntegrationBrand } from "../model/kit/integration-empty"
 import { IntegrationIconPlate } from "./IntegrationEmpty"
 
 // A catalog entry's mark (Effect UI), as `page/integrations/view-entry`: a generated icon, or a chat

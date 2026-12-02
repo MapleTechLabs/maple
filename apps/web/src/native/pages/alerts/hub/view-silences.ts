@@ -5,7 +5,7 @@ import { ListEmpty } from "../../../kit/ListEmpty"
 import type { AlertMaintenanceWindowId } from "@maple/domain/http"
 import type { V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/http/v2"
 import { Option, Array as Arr } from "effect"
-import { windowIdOfParam } from "../../../../page/alerts/shared/maintenance-windows"
+import { windowIdOfParam } from "../../../model/alerts/shared/maintenance-windows"
 import {
 	endsAtMs,
 	formatSilenceRange,
@@ -14,7 +14,7 @@ import {
 	silenceScopeParts,
 	silenceStatusAt,
 	startsAtMs,
-} from "../../../../page/alerts/shared/silences"
+} from "../../../model/alerts/shared/silences"
 import { HubMessage as Message } from "./messages"
 import { type HubState as Model, listOf } from "./state"
 import type { View } from "@effect/ui"

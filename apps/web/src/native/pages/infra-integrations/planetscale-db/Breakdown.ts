@@ -15,15 +15,15 @@ import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
-import { formatWholePercent } from "../../../../page/infra/kit/format"
-import type { BranchCandidate } from "../../../../page/infra-integrations/planetscale/branch-selection"
+import { formatWholePercent } from "../../../model/infra/kit/format"
+import type { BranchCandidate } from "../../../model/infra-integrations/planetscale/branch-selection"
 import {
 	BRANCH_STATE_LABEL,
 	type BranchState,
 	branchStateOf,
-} from "../../../../page/infra-integrations/planetscale/filters"
-import { lagClass, MISSING, utilizationClass } from "../../../../page/infra-integrations/planetscale/metrics"
-import { type Sort, sortRowsByField } from "../../../../page/kit/table-sort"
+} from "../../../model/infra-integrations/planetscale/filters"
+import { lagClass, MISSING, utilizationClass } from "../../../model/infra-integrations/planetscale/metrics"
+import { type Sort, sortRowsByField } from "../../../model/kit/table-sort"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../../kit/DataTable"
 import type { BreakdownSortKey, Measure } from "./model"
 

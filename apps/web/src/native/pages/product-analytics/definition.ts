@@ -21,8 +21,8 @@ import {
 	completedSteps,
 	DEFAULT_FUNNEL_KEY_BY,
 	DEFAULT_FUNNEL_WINDOW_SECONDS,
-} from "../../../page/dashboards/kit/funnel-definition"
-import type { StepDraft } from "../../../page/kit/funnel-steps"
+} from "../../model/dashboards/kit/funnel-definition"
+import type { StepDraft } from "../../model/kit/funnel-steps"
 import type { ProductAnalyticsSearch } from "../../../route/search"
 
 // What the URL says: the tab, the population filters, and the funnel and paths definitions.

@@ -30,8 +30,8 @@ import {
 	type Model as RulesModel,
 	modeGroupLabel,
 	rulesOutcome,
-} from "../../../page/sources/kit/rules"
-import { MODE_LABELS, SIGNALS } from "../../../page/sources/kit/shared"
+} from "../../model/sources/kit/rules"
+import { MODE_LABELS, SIGNALS } from "../../model/sources/kit/shared"
 import { RelativeTime } from "../../kit/RelativeTime"
 
 export type RulesEditorOptions<M> = Readonly<{

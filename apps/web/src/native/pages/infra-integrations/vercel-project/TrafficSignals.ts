@@ -31,11 +31,11 @@ import {
 	deployedAt,
 	deployLabel,
 	type DeployRegression,
-} from "../../../../page/infra-integrations/vercel/deploy-signals"
+} from "../../../model/infra-integrations/vercel/deploy-signals"
 import {
 	requestClassRows,
 	vercelProjectTracesWhere,
-} from "../../../../page/infra-integrations/vercel/list-model"
+} from "../../../model/infra-integrations/vercel/list-model"
 import {
 	cacheHitRows,
 	coldStartRows,
@@ -43,7 +43,7 @@ import {
 	latencyRows,
 	projectTotals,
 	serverErrorRateRows,
-} from "../../../../page/infra-integrations/vercel/project-signals"
+} from "../../../model/infra-integrations/vercel/project-signals"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { VercelBreakdownBy } from "../../../../route/search"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"

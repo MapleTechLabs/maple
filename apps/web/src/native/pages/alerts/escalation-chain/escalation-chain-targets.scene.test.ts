@@ -8,14 +8,14 @@ import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { chainDestinationUuid } from "../../../../page/alerts/shared/escalation-test-fixtures"
+import { chainDestinationUuid } from "../../../model/alerts/shared/escalation-test-fixtures"
 import {
 	memberId,
 	membersWithAnalysts,
 	mixedTargetChain,
 	oncallMembers,
 	populatedSchedules,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
 import { ENTRY_MODEL, menuIdOf } from "./def"
 import { emptyForm } from "./form"
 import { EscalationChainMessage as Msg, FocusChainElement, SaveChain } from "./messages"

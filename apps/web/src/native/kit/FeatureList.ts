@@ -13,7 +13,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Array as Arr } from "effect"
-import type { FeatureNote } from "../../page/kit/feature-list"
+import type { FeatureNote } from "../model/kit/feature-list"
 
 // `SwitchRow`, `FeatureList` and `FeaturePanel` (Effect UI), as `page/kit/switch-row` and
 // `page/kit/feature-list`: an integration's features as one list of switches.

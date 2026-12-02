@@ -15,12 +15,12 @@ import { Button } from "@maple/views/kit/Button"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { shownSwitches } from "../../../../page/integrations/feature-switches"
-import { savedPlanetscaleFeatures } from "../../../../page/infra-integrations/planetscale/integration/planetscale"
+import { shownSwitches } from "../../../model/integrations/feature-switches"
+import { savedPlanetscaleFeatures } from "../../../model/infra-integrations/planetscale/integration/planetscale"
 import {
 	derivePlanetScaleSetup,
 	metricsAuthOf,
-} from "../../../../page/infra-integrations/planetscale/setup-steps"
+} from "../../../model/infra-integrations/planetscale/setup-steps"
 import {
 	CHANGE_LATER_NOTE,
 	connectionTabItem,

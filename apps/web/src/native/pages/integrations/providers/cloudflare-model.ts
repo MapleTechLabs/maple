@@ -20,8 +20,8 @@ import {
 	CloudflareFeatureFlag,
 	ZoneChoice,
 	ZoneSortKey,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare"
-import { FeatureSwitchesModel, initFeatureSwitches } from "../../../../page/integrations/feature-switches"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare"
+import { FeatureSwitchesModel, initFeatureSwitches } from "../../../model/integrations/feature-switches"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { LoadChartRuntime } from "../../../queries/chart-env"
 import { CloudflareStatus } from "../../../queries/integrations"

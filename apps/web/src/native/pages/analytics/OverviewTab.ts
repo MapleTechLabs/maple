@@ -6,7 +6,7 @@ import {
 	languageLabel,
 	referrerLabel,
 	utmLabel,
-} from "../../../page/analytics/labels"
+} from "../../model/analytics/labels"
 import {
 	ANALYTICS_METRICS,
 	type AnalyticsMetricDescriptor,
@@ -21,7 +21,7 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { isSameFailure } from "@maple/views/data/load-failure"
 import { DocsLink } from "@maple/views/kit/DocsLink"
-import { docsUrl } from "../../../page/kit/docs"
+import { docsUrl } from "../../model/kit/docs"
 import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
 import { AnalyticsMessage as Message } from "./messages"
 import type { Summary } from "./rows"

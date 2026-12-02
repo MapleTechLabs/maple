@@ -5,7 +5,7 @@ import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { autocompleteLookup, LookupNames } from "../../page/kit/autocomplete-lookups"
+import { autocompleteLookup, LookupNames } from "../model/kit/autocomplete-lookups"
 import { warehouseRead } from "./warehouse"
 
 export const LogsWindowArgs = {

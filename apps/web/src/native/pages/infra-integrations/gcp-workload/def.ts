@@ -12,7 +12,7 @@ import { AsyncResult } from "effect/reactivity"
 import {
 	GCP_CLOUD_SQL_INVENTORY_QUERY,
 	gcpResourceQuery,
-} from "../../../../page/infra-integrations/gcp/inventory"
+} from "../../../model/infra-integrations/gcp/inventory"
 import { InfraGcpResourceSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"

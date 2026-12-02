@@ -3,8 +3,8 @@ import { MAX_ONCALL_OVERRIDE_MS, UserId } from "@maple/domain/http"
 import type { V2OnCallOverrideCreateParams, V2OnCallSchedule } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Option, Schema } from "effect"
-import { localInputMs } from "../../../../page/alerts/shared/schedule-draft"
-import { msIso } from "../../../../page/kit/alert-time"
+import { localInputMs } from "../../../model/alerts/shared/schedule-draft"
+import { msIso } from "../../../model/kit/alert-time"
 import type { LocalCalendarFeed, OverrideDraft } from "./def"
 
 const decodeUserId = Schema.decodeUnknownOption(UserId)

@@ -22,7 +22,7 @@ import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { TimeWindow } from "../../data/time-range"
 import { AgentSessionsTag } from "./agent-evals"
-import { parseMarkdownTexts } from "../../page/kit/markdown"
+import { parseMarkdownTexts } from "../model/kit/markdown"
 import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 

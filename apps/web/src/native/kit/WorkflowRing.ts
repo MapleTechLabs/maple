@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { WorkflowState } from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
-import { WORKFLOW_LABEL, workflowRingMarks } from "../../page/kit/issue-workflow"
+import { WORKFLOW_LABEL, workflowRingMarks } from "../model/kit/issue-workflow"
 import { Array as Arr } from "effect"
 
 // An issue's workflow state as a ring that fills as the work progresses (Effect UI), as

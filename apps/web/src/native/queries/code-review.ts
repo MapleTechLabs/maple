@@ -39,7 +39,7 @@ import {
 	listCiRuns,
 	listFindings,
 	listReviews,
-} from "../../page/code-review/kit/api"
+} from "../model/code-review/kit/api"
 import { cachedRead } from "./define"
 
 /** Every Code Review read; Try again invalidates it. */

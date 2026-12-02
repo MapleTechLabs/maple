@@ -14,7 +14,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Record as Rec } from "effect"
-import { everyMinutes } from "../../../../page/kit/alert-time"
+import { everyMinutes } from "../../../model/kit/alert-time"
 
 const BAR_CAP = 60
 

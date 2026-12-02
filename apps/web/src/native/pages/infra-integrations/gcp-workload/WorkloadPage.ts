@@ -5,12 +5,12 @@ import { Component } from "@effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { AsyncResult } from "effect/reactivity"
-import { gcpConsoleLinks } from "../../../../page/infra-integrations/gcp/inventory"
+import { gcpConsoleLinks } from "../../../model/infra-integrations/gcp/inventory"
 import {
 	gcpWorkloadLocation,
 	gcpWorkloadName,
 	gcpWorkloadProject,
-} from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"

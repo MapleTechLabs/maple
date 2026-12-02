@@ -30,12 +30,12 @@ import { outsideSharedBatch } from "@maple/web-data/warehouse/warehouse-services
 import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema, Stream } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { retrieveSetupKeys } from "../../data/ingest-keys"
-import { QuickStartState, readQuickStartState } from "../../page/onboarding/quick-start-state"
+import { QuickStartState, readQuickStartState } from "../model/onboarding/quick-start-state"
 import { liveQueryStream } from "../../data/live-query"
-import { collectionLoadFailed } from "../../page/kit/collection-load"
+import { collectionLoadFailed } from "../model/kit/collection-load"
 import { SERVICES_FACETS, ServicesFacetsResponse } from "../../data/services-facets-probe"
 import { MapleApiV2Client } from "../../platform/api-clients"
-import { loadSignalPresences } from "../../page/kit/signal-presence"
+import { loadSignalPresences } from "../model/kit/signal-presence"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import {
 	SetupServiceRow,

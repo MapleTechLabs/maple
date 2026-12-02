@@ -24,7 +24,7 @@ import {
 	IncidentForm,
 	SettingsForm,
 	UpdateForm,
-} from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/form"
 import { PreviewHistory, PreviewScheme, PreviewState, PreviewWidth } from "../preview-model"
 import { emptyPicker, Picker } from "../shared/picker"
 

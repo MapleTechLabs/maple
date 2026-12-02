@@ -41,7 +41,7 @@ import { ListDataSources } from "../../../queries/settings-data-sources"
 import { IngestionTab, ingestionTabLayers } from "../ingestion/IngestionTab"
 import { DataPlatformTab, dataPlatformTabLayers } from "../data-platform/DataPlatformTab"
 import { SsoTab, ssoTabLayers } from "../sso/SsoTab"
-import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
+import { withoutCheckoutReturn } from "../../../model/kit/billing/checkout-return"
 import {
 	activeTabOf,
 	deniedRequestOf,

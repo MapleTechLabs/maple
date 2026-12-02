@@ -4,7 +4,7 @@
 import { Component } from "@effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
-import { NOW } from "../../../../page/kit/alert-test-rows"
+import { NOW } from "../../../model/kit/alert-test-rows"
 import { appRequestsLayer, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"

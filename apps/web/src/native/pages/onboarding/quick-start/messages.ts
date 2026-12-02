@@ -7,21 +7,21 @@ import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Option, Schema } from "effect"
 import { load } from "foldkit/navigation"
 import { trackProduct } from "../../../../data/analytics"
-import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../../page/onboarding/onboarding-stack"
+import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../model/onboarding/onboarding-stack"
 import {
 	QuickStartState,
 	readQuickStartState,
 	StepIdSchema,
 	writeQuickStartState,
-} from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/quick-start-state"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import { loadTeam, runTeamOperation } from "../../../../page/onboarding/quick-start-team"
+import { loadTeam, runTeamOperation } from "../../../model/onboarding/quick-start-team"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"
-import { loadSignalPresences } from "../../../../page/kit/signal-presence"
-import { loadConnected, sendTestTrace } from "../../../../page/onboarding/quick-start-connect"
+import { loadSignalPresences } from "../../../model/kit/signal-presence"
+import { loadConnected, sendTestTrace } from "../../../model/onboarding/quick-start-connect"
 import { pendingOAuthPlatform } from "./oauth-return"
-import { LiveFindings, readLiveFindings } from "../../../../page/onboarding/quick-start-live"
+import { LiveFindings, readLiveFindings } from "../../../model/onboarding/quick-start-live"
 import { clerkTry, currentClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../../platform/region"
 import type { Resources } from "../../../../platform/resources"

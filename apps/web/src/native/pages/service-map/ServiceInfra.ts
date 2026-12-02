@@ -8,8 +8,8 @@ import {
 	runtimeLink,
 	type ServiceRuntime,
 	workloadLink,
-} from "../../../page/kit/service-runtimes"
-import type { TimeSearch } from "../../../page/kit/time-controls"
+} from "../../model/kit/service-runtimes"
+import type { TimeSearch } from "../../model/kit/time-controls"
 import { PageDocsLink } from "../../kit/SignalEmptyState"
 import { CodeBlock } from "../../kit/CodeBlock"
 import { hstackClass } from "@maple/views/ui/stack"

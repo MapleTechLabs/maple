@@ -6,7 +6,7 @@ import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { IdleTtl } from "../../data/idle-ttl"
-import { listAttributeMappings, listRecommendations } from "../../page/kit/recommendations"
+import { listAttributeMappings, listRecommendations } from "../model/kit/recommendations"
 import { cachedRead } from "./define"
 
 /** Every query of recommendations; a triage write invalidates it. */

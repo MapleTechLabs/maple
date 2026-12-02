@@ -2,8 +2,8 @@ import { baselineDifference } from "@maple/views/parity/baseline"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { type CoveragePreviewData, type PreviewShift } from "../../page/alerts/shared/coverage-preview"
-import { memberId, ONCALL_NOW } from "../../page/alerts/shared/oncall-test-fixtures"
+import { type CoveragePreviewData, type PreviewShift } from "../model/alerts/shared/coverage-preview"
+import { memberId, ONCALL_NOW } from "../model/alerts/shared/oncall-test-fixtures"
 import { CoveragePreview } from "./CoveragePreview"
 
 const HOUR = 3_600_000

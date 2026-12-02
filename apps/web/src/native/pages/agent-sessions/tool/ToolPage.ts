@@ -11,7 +11,7 @@ import { Array as Arr, Effect, Option, Record as Rec, Schema, Stream } from "eff
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../../data/time-range"
-import { nextSort } from "../../../../page/kit/table-sort"
+import { nextSort } from "../../../model/kit/table-sort"
 import { DEFAULT_TOOL_PRESET, toolSelection } from "../../../kit/tools/model"
 import type { Selection } from "../../../kit/tools/reads"
 import { errorTrendBucket } from "../../../kit/tools/tool-error-display"

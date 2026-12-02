@@ -10,7 +10,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import type { HostSortKey } from "./derive"
-import type { SortDir, SortState } from "../../../../page/kit/table-sort"
+import type { SortDir, SortState } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	ColumnHead,

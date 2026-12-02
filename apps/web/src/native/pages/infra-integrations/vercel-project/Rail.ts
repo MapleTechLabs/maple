@@ -23,15 +23,15 @@ import { type ToneBar, ToneBars } from "@maple/views/kit/ToneBars"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { deployLabel } from "../../../../page/infra-integrations/vercel/deploy-signals"
-import { percentOf } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import { deployLabel } from "../../../model/infra-integrations/vercel/deploy-signals"
+import { percentOf } from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import {
 	type BuildOutcome,
 	buildTimes,
 	slowestFunctions,
 	topDependencies,
-} from "../../../../page/infra-integrations/vercel/project-rail"
-import type { Clock } from "../../../../page/infra-integrations/vercel/view-parts"
+} from "../../../model/infra-integrations/vercel/project-rail"
+import type { Clock } from "../../../model/infra-integrations/vercel/view-parts"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { failureOf, valueOf } from "../../infra/kit/results"
 

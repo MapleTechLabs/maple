@@ -3,7 +3,7 @@
 /** The rail's writes: which are in flight, their toasts, and what a severity pick asks first. */
 import { allowedTransitionsForAll, type IssueSeverity, type WorkflowState } from "@maple/domain/http"
 import { Array as Arr, Option } from "effect"
-import { WORKFLOW_LABEL } from "../../../page/kit/issue-workflow"
+import { WORKFLOW_LABEL } from "../../model/kit/issue-workflow"
 import type { Busy, IssueModel, IssueWrite } from "./messages"
 
 export const BUSY = {

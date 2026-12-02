@@ -2,7 +2,7 @@ import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { describe, expect, it } from "vitest"
 import { memberOptionsOf, visibleMemberIds } from "./email"
 import { isFormReady } from "./form"
-import { oncallMembers } from "../../../page/alerts/shared/oncall-test-fixtures"
+import { oncallMembers } from "../../model/alerts/shared/oncall-test-fixtures"
 
 describe("Google Chat destination form", () => {
 	const form = (webhookUrl: string) => ({ ...defaultDestinationForm("google-chat"), webhookUrl })

@@ -27,12 +27,12 @@ import {
 	type ConnectedAccountEntry,
 	toRowUsage,
 	workerServicesOf,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare-derive"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare-derive"
 import {
 	type CloudflareIngestPhase,
 	describeCloudflareIngestPhase,
-} from "../../../../page/infra-integrations/cloudflare/ingest-phase"
-import { PROVIDERS } from "../../../../page/kit/providers"
+} from "../../../model/infra-integrations/cloudflare/ingest-phase"
+import { PROVIDERS } from "../../../model/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { CloudflareCardMessage as Msg } from "./cloudflare-model"

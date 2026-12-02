@@ -8,7 +8,7 @@ import type {
 	PlanetscaleStatus,
 	QueryInsights,
 	TimeseriesRow,
-} from "../../../../page/infra-integrations/planetscale/data"
+} from "../../../model/infra-integrations/planetscale/data"
 import type { InfraPlanetscaleDatabaseSearch } from "../../../../route/search"
 import { database, inventory, NOW, orgId, status } from "../planetscale-list/fixture-data"
 

@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { describe, expect, test } from "vitest"
-import { incidentRow, NOW, ruleRow } from "../../../../page/kit/alert-test-rows"
+import { incidentRow, NOW, ruleRow } from "../../../model/kit/alert-test-rows"
 import { overviewOf } from "./derive"
 
 const inputs = {

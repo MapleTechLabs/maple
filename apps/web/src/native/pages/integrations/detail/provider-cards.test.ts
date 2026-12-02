@@ -4,8 +4,8 @@
 // provider or chat connector added without its card fails here, not on a blank detail page.
 import { Array as Arr, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
-import { CATALOG, type IntegrationId } from "../../../../page/integrations/catalog"
-import { PROVIDERS } from "../../../../page/kit/providers"
+import { CATALOG, type IntegrationId } from "../../../model/integrations/catalog"
+import { PROVIDERS } from "../../../model/kit/providers"
 import { isPorted } from "./provider-cards"
 
 const unported = (ids: ReadonlyArray<IntegrationId>) => Arr.filter(ids, (id) => !isPorted(id))

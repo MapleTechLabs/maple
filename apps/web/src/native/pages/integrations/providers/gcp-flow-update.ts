@@ -9,12 +9,12 @@ import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option } from "effect"
-import { gcpCollectLock, gcpCreateRequest } from "../../../../page/infra-integrations/gcp/connector-state"
+import { gcpCollectLock, gcpCreateRequest } from "../../../model/infra-integrations/gcp/connector-state"
 import {
 	CAPABILITIES,
 	SCOPE_TYPES,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import type { Capability } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import type { Capability } from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
 import { canManageOf, ProviderCardEvents } from "../detail/provider-card"
 import { type Impl, metricsAvailableOf, nowOf, type Step } from "./gcp-def"
 import { type GcpConfigure, type GcpDraft, GcpCardMessage as Msg } from "./gcp-model"

@@ -9,8 +9,8 @@ import type { RailwayIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { catalogEntry } from "../../../../page/integrations/catalog"
-import { unsyncedEnvironments } from "../../../../page/infra-integrations/railway/integration/railway"
+import { catalogEntry } from "../../../model/integrations/catalog"
+import { unsyncedEnvironments } from "../../../model/infra-integrations/railway/integration/railway"
 import {
 	connectionTabItem,
 	FlowColumns,

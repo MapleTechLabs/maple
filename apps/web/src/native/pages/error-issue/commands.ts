@@ -21,7 +21,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing"
 import { afterCopyStatusHold } from "@maple/views/ui/copy-button"
 import { Effect, Schema } from "effect"
-import { refusalFailure } from "../../../page/kit/refusal"
+import { refusalFailure } from "../../model/kit/refusal"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../platform/api-clients"
 import {
 	ErrorIssueGroupingTag,

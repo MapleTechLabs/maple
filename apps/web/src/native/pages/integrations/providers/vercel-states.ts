@@ -2,7 +2,7 @@
 import type * as Policy from "@maple/domain/policy"
 import { VercelDiscoverResponse, VercelIntegrationStatus, VercelTeam } from "@maple/domain/http"
 import { Array as Arr, Schema, String as Str } from "effect"
-import type { VercelDraft } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import type { VercelDraft } from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 

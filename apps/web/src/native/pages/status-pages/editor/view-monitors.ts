@@ -11,13 +11,13 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { denialReason } from "../../../../page/kit/session-grants"
-import { groupedOrder } from "../../../../page/status-pages/shared/component-order"
+import { denialReason } from "../../../model/kit/session-grants"
+import { groupedOrder } from "../../../model/status-pages/shared/component-order"
 import {
 	COMPONENT_STATUS_TONE,
 	componentStatus,
 	statusReason,
-} from "../../../../page/status-pages/shared/derive"
+} from "../../../model/status-pages/shared/derive"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SaveBar } from "../../../kit/SaveBar"
 import { AdminOnlyNote, SettingsSection } from "../../../kit/SettingsSection"

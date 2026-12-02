@@ -20,7 +20,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
-import type { ZoneChoice } from "../../../../page/infra-integrations/cloudflare/integration/cloudflare"
+import type { ZoneChoice } from "../../../model/infra-integrations/cloudflare/integration/cloudflare"
 import { type CloudflareCardModel, CloudflareCardMessage as Msg } from "./cloudflare-model"
 
 type H = Html.H<Msg>

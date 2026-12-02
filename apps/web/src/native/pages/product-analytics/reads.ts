@@ -1,6 +1,6 @@
 // The reads `/product-analytics` makes for a search and a window: the rail's options always, then
 // the tab's own. A read left `undefined` is off (its panel is not on this tab, or has nothing to ask).
-import { previousWindow } from "../../../page/analytics/previous-window"
+import { previousWindow } from "../../model/analytics/previous-window"
 import type { TimeWindow } from "../../../data/time-range"
 import type {
 	AttributeKeysArgs,

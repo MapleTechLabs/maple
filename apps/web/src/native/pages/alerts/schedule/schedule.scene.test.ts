@@ -10,7 +10,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Cause, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import { editScheduleHref, formatShiftEdge } from "../../../../page/alerts/shared/oncall-schedules"
+import { editScheduleHref, formatShiftEdge } from "../../../model/alerts/shared/oncall-schedules"
 import {
 	checkoutSchedule,
 	checkoutShifts,
@@ -20,9 +20,9 @@ import {
 	ONCALL_NOW,
 	oncallMembers,
 	scheduleUuid,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { memberName } from "../../../../page/alerts/shared/org-members"
-import { msIso } from "../../../../page/kit/alert-time"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { memberName } from "../../../model/alerts/shared/org-members"
+import { msIso } from "../../../model/kit/alert-time"
 import { ShowToast } from "../../../app-requests"
 import {
 	RefreshAfterOverrideWrite,

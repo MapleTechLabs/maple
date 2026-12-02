@@ -23,13 +23,8 @@ import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../route"
-import type { DocsPage } from "../../page/kit/docs"
-import {
-	type HostsView,
-	type KubernetesView,
-	pickTimeSearch,
-	type TimeSearch,
-} from "../../page/kit/view-tabs"
+import type { DocsPage } from "../model/kit/docs"
+import { type HostsView, type KubernetesView, pickTimeSearch, type TimeSearch } from "../model/kit/view-tabs"
 import { borderedBoxClass } from "@maple/views/ui/bordered-box"
 import { LinkTabStrip } from "./LinkTabStrip"
 import { ListToolbar, ToolbarCount } from "./ListToolbar"

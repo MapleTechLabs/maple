@@ -18,8 +18,8 @@ import { SidePanelSheet } from "@maple/views/kit/Sheet"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { splitList } from "../../../../page/alerts/shared/matcher-fields"
-import { formatSilenceTime } from "../../../../page/alerts/shared/silences"
+import { splitList } from "../../../model/alerts/shared/matcher-fields"
+import { formatSilenceTime } from "../../../model/alerts/shared/silences"
 import { DialogHelp, DialogLabel, DialogTextField } from "../../../kit/DialogFields"
 import {
 	endZoneLabel,

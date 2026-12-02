@@ -8,8 +8,8 @@ import {
 	checkoutShifts,
 	memberId,
 	ONCALL_NOW,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { localInputOf } from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { localInputOf } from "../../../model/alerts/shared/schedule-draft"
 import { appRequestsLayer, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"

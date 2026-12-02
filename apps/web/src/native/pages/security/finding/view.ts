@@ -25,7 +25,7 @@ import {
 	shortId,
 	VERDICT_LABEL,
 } from "../kit/format"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { RelativeTime } from "../../../kit/RelativeTime"

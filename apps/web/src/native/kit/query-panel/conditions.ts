@@ -27,9 +27,9 @@ import {
 	operatorsOf,
 	sharesLabel,
 	valueSuggestionsOf,
-} from "../../../page/kit/query-builder/condition-fields"
-import { type ConditionRow, isUnspellable, isValueless } from "../../../page/kit/query-builder/condition-rows"
-import type { QueryDraft } from "../../../page/kit/query-builder/draft"
+} from "../../model/kit/query-builder/condition-fields"
+import { type ConditionRow, isUnspellable, isValueless } from "../../model/kit/query-builder/condition-rows"
+import type { QueryDraft } from "../../model/kit/query-builder/draft"
 import { type QueryPanelModel, QueryPanelMessage as Msg, type QueryPanelProps } from "./messages"
 import { PanelSelectView } from "./select"
 import { holdsManyValues } from "./update"

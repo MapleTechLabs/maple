@@ -9,7 +9,7 @@ import { badgeVariants } from "@maple/views/ui/badge.styles"
 import { copyableBadgeStyles } from "@maple/views/ui/copyable-badge.styles"
 import { Effect, Option, Predicate, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { CommitDetail, CommitFailure, commitDetailKey, readCommitDetail } from "../../page/kit/commit-card"
+import { CommitDetail, CommitFailure, commitDetailKey, readCommitDetail } from "../model/kit/commit-card"
 import { RelativeTime } from "./RelativeTime"
 
 // The commit SHA hover card's body (Effect UI), as `page/kit/commit-card` draws it: the commit

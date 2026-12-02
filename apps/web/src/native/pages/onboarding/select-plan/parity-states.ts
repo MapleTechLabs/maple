@@ -10,8 +10,8 @@ import {
 	CatalogPlansResponse,
 } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import * as Foldkit from "../../../../page/onboarding/select-plan"
-import { init as initPricing, PlansData } from "../../../../page/onboarding/pricing-cards"
+import * as Foldkit from "../../../model/onboarding/select-plan"
+import { init as initPricing, PlansData } from "../../../model/onboarding/pricing-cards"
 
 const item = (featureId: string, included: number, amount: number, secondaryText: string) =>
 	new CatalogPlanItem({

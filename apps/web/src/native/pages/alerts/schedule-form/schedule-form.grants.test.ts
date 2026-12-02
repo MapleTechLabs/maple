@@ -4,7 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { checkoutSchedule, ONCALL_NOW } from "../../../../page/alerts/shared/oncall-test-fixtures"
+import { checkoutSchedule, ONCALL_NOW } from "../../../model/alerts/shared/oncall-test-fixtures"
 import { button, given, run, text } from "./scene"
 
 // Saving a schedule needs `oncall:manage`; the form follows the session's grants.

@@ -9,14 +9,14 @@ import { Array as Arr, Option, Order, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
-import { type HealthIncident, serviceHealthCauses } from "../../../page/kit/service-health"
+import { type HealthIncident, serviceHealthCauses } from "../../model/kit/service-health"
 import {
 	deriveServiceHealthFromCauses,
 	healthRank,
 	type ServiceHealth,
 	type ServiceHealthCause,
-} from "../../../page/kit/service-health-rollup"
-import { isPresetValue, type PresetValue } from "../../../page/kit/time-controls"
+} from "../../model/kit/service-health-rollup"
+import { isPresetValue, type PresetValue } from "../../model/kit/time-controls"
 import type { HomeSearch } from "../../../route/search"
 import { environmentEntries } from "../../kit/EnvironmentSwitcher"
 import type { FacetsHint, HealthSnapshot, OverviewFacets } from "./data"

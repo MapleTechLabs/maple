@@ -4,7 +4,7 @@
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer } from "effect"
-import { type ChatCardModel, initChatCard, savedChatFeatures } from "../../../../page/integrations/chat"
+import { type ChatCardModel, initChatCard, savedChatFeatures } from "../../../model/integrations/chat"
 import { ChatConnectors } from "../../../queries/integrations"
 import { TrackIntegration } from "../detail/detail-commands"
 import type { ProviderCardProps } from "../detail/provider-card"

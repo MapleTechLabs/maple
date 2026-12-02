@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import type { FleetRead } from "../../../../page/infra-integrations/aws/data"
+import type { FleetRead } from "../../../model/infra-integrations/aws/data"
 import { findingHref } from "./links"
 import { summarizeAws } from "./summarize-aws"
 import { Array as Arr } from "effect"

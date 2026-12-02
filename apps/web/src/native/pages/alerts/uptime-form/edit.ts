@@ -1,7 +1,7 @@
 /** The uptime form's edits as pure steps on the draft, shared by the page's update and its tests. */
 import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr } from "effect"
-import { defaultName, wireConfig } from "../../../../page/kit/uptime/form-derive"
+import { defaultName, wireConfig } from "../../../model/kit/uptime/form-derive"
 import {
 	ASSERTION_OPS,
 	type AssertionDraft,
@@ -9,7 +9,7 @@ import {
 	type Form,
 	MonitorKind,
 	type TextField,
-} from "../../../../page/kit/uptime/form"
+} from "../../../model/kit/uptime/form"
 
 const isKind = (value: string): value is Form["kind"] =>
 	Arr.some(MonitorKind.literals, (kind) => kind === value)

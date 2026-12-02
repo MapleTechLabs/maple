@@ -14,7 +14,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
+import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
 import {
 	alertText,
 	budgetFormHref,
@@ -25,8 +25,8 @@ import {
 	scopeText,
 	spentText,
 } from "../shared/budget-format"
-import { BELOW_LAPTOP, LAPTOP_COLUMN } from "../../../../page/kit/laptop-column"
-import { canManageSlos, type Grants } from "../../../../page/kit/session-grants"
+import { BELOW_LAPTOP, LAPTOP_COLUMN } from "../../../model/kit/laptop-column"
+import { canManageSlos, type Grants } from "../../../model/kit/session-grants"
 import { AlertSeverityBadge, AlertStatusBadge } from "../../../kit/AlertMarks"
 import { RowWarning } from "../../../kit/ChainConnector"
 import { GatedControl, GatedLinkButton, GatedSwitch } from "../../../kit/GatedControl"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "@effect/ui"
 import { Effect, Option, Queue, Stream } from "effect"
-import * as Scene3d from "../../../page/service-map/scene3d"
-import * as Tiles from "../../../page/service-map/tiles/update"
+import * as Scene3d from "../../model/service-map/scene3d"
+import * as Tiles from "../../model/service-map/tiles/update"
 
 // The 3D and tile scenes' Mounts (Effect UI), as `page/service-map/scene3d` and `tiles/update`
 // define them for Foldkit: each `import()`s its scene chunk, starts it on the canvas and feeds it
@@ -56,7 +56,7 @@ const sceneStream = <Msg, Start>(
 export const MountScene3d = Mount.makeStream("MountServiceMapScene", {}, (canvas: HTMLElement) =>
 	sceneStream<Scene3d.SceneMessage, Scene3d.StartScene>(
 		canvas,
-		() => import("../../../page/service-map/three/scene").then((loaded) => loaded.startScene),
+		() => import("../../model/service-map/three/scene").then((loaded) => loaded.startScene),
 		(element, start, emit) => Scene3d.attach(element, start, emit),
 		Scene3d.Message.FailedScene(),
 		"3D scene",
@@ -88,7 +88,7 @@ export const WatchSceneTheme = Mount.makeStream("WatchServiceMapSceneTheme", {},
 export const MountTilesScene = Mount.makeStream("MountServiceMapTiles", {}, (canvas: HTMLElement) =>
 	sceneStream<Tiles.SceneMessage, Tiles.StartScene>(
 		canvas,
-		() => import("../../../page/service-map/tiles/scene").then((loaded) => loaded.startScene),
+		() => import("../../model/service-map/tiles/scene").then((loaded) => loaded.startScene),
 		(element, start, emit) => Tiles.attach(element, start, emit),
 		Tiles.Message.FailedScene(),
 		"landscape scene",

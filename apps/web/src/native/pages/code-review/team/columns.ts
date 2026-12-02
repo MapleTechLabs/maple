@@ -2,7 +2,7 @@
 import type { CodeReviewTeamMember } from "@maple/domain/http"
 import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { formatExactCount } from "@maple/views/lib/locale"
-import { formatSpan } from "../../../../page/code-review/kit/code-review-format"
+import { formatSpan } from "../../../model/code-review/kit/code-review-format"
 import type { Metric, TeamScores } from "./derive"
 
 export const rateOf = (rate: number | null) => (rate === null ? EMPTY_VALUE : formatPercent(rate))

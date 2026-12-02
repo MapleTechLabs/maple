@@ -27,7 +27,7 @@ import {
 } from "@maple/web-data/warehouse/infra"
 import { Clock, Effect, Schema } from "effect"
 import { retrieveIngestKeys } from "../../data/ingest-keys"
-import { SeriesData } from "../../page/kit/series"
+import { SeriesData } from "../model/kit/series"
 import { SessionTenant } from "../../data/session-tenant"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { MapleApiV2Client } from "../../platform/api-clients"

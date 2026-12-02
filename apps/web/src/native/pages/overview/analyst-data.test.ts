@@ -3,7 +3,7 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildErrorsLabFixture } from "../../../lab/errors-fixture"
-import { NOW } from "../../../page/kit/alert-test-rows"
+import { NOW } from "../../model/kit/alert-test-rows"
 import { topErrorsOf } from "./analyst-data"
 
 describe("topErrorsOf", () => {

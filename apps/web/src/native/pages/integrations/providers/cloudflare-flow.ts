@@ -23,16 +23,16 @@ import {
 	type ConnectedAccountEntry,
 	connectedAccountsOf,
 	workerServicesOf,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare-derive"
-import { savedCloudflareFeatures } from "../../../../page/infra-integrations/cloudflare/integration/update-cloudflare"
-import { ingestPhaseOf } from "../../../../page/infra-integrations/cloudflare/ingest"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare-derive"
+import { savedCloudflareFeatures } from "../../../model/infra-integrations/cloudflare/integration/update-cloudflare"
+import { ingestPhaseOf } from "../../../model/infra-integrations/cloudflare/ingest"
 import {
 	type CloudflareIngestPhase,
 	describeCloudflareIngestPhase,
 	FIRST_DATA_MINUTES,
-} from "../../../../page/infra-integrations/cloudflare/ingest-phase"
-import { catalogEntry } from "../../../../page/integrations/catalog"
-import { shownSwitches } from "../../../../page/integrations/feature-switches"
+} from "../../../model/infra-integrations/cloudflare/ingest-phase"
+import { catalogEntry } from "../../../model/integrations/catalog"
+import { shownSwitches } from "../../../model/integrations/feature-switches"
 import {
 	CHANGE_LATER_NOTE,
 	connectionTabItem,

@@ -18,7 +18,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import type { GcpManualStep, GcpStepField } from "../../../../page/infra-integrations/gcp/setup-steps"
+import type { GcpManualStep, GcpStepField } from "../../../model/infra-integrations/gcp/setup-steps"
 import { ExternalLink, SMALL } from "./gcp-parts"
 import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
 

@@ -11,8 +11,8 @@ import {
 	memberId,
 	ONCALL_NOW,
 	scheduleUuid,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { formFromSchedule, payloadOf } from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { formFromSchedule, payloadOf } from "../../../model/alerts/shared/schedule-draft"
 import { Navigate } from "../../../app-requests"
 import { RefreshOnCallSchedule } from "../../../queries/oncall"
 import { addRestriction } from "./edit"

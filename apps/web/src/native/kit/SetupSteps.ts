@@ -8,7 +8,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import type { SetupStepState } from "../../page/kit/setup-steps"
+import type { SetupStepState } from "../model/kit/setup-steps"
 
 // Setup as plain steps (Effect UI), as `page/kit/setup-steps`: a short heading per thing to do, a line
 // of detail, then its snippets and notes. A flow that tracks progress marks each step's state.

@@ -5,7 +5,7 @@ import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
 import { SIGNAL_LABEL } from "@maple/web-data/anomalies/format"
 import { Array as Arr } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { alertsHref } from "../../../page/kit/alert-links"
+import { alertsHref } from "../../model/kit/alert-links"
 
 const NOT_FOUND_TAG = "@maple/http/anomalies/AnomalyIncidentNotFoundError"
 

@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { RailwayIntegrationStatus } from "@maple/domain/http"
-import type { ProviderId } from "../../../../page/kit/providers"
+import type { ProviderId } from "../../../model/kit/providers"
 import { ABSENT, INTEGRATIONS_NOW, LINEAR_CONNECTED } from "../fixture-data"
 import type { StatusAnswers } from "../hub-states"
 

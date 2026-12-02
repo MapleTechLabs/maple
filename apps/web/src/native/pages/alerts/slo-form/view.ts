@@ -15,7 +15,7 @@ import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
-import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
+import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
 import {
 	factorOf,
 	formatFactor,
@@ -24,7 +24,7 @@ import {
 	formatWindow,
 	isCapped,
 	maxBurnLine,
-} from "../../../../page/alerts/shared/slo-derive"
+} from "../../../model/alerts/shared/slo-derive"
 import { budgetDowntime, MAX_TARGET, targetOf } from "./derive"
 import { type Form, TARGET_PRESETS, type TextField, THRESHOLDS, type Tier, WINDOW_DAYS } from "./form"
 import { FormSection } from "../../../kit/FormSection"

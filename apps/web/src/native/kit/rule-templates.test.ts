@@ -8,7 +8,7 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Dialog, DialogEvents } from "@maple/views/kit/Dialog"
 import { Array as Arr, Effect, Layer, Schema, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { ALERT_TEMPLATES } from "../../page/alerts/shared/templates"
+import { ALERT_TEMPLATES } from "../model/alerts/shared/templates"
 import { RULE_TEMPLATES_ID, RuleTemplates } from "./RuleTemplates"
 
 const Msg = UiSchema.TaggedEnum({

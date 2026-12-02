@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as AsyncData from "@maple/views/data/async-data"
-import { monitorHref, newMonitorHref, uptimeTabHref } from "../../../page/kit/uptime/commands"
-import { displayStatus, formatShare, targetLine, uptimeShare } from "../../../page/kit/uptime/derive"
+import { monitorHref, newMonitorHref, uptimeTabHref } from "../../model/kit/uptime/commands"
+import { displayStatus, formatShare, targetLine, uptimeShare } from "../../model/kit/uptime/derive"
 import { RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "../../kit/UptimeParts"
 import type { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"

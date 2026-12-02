@@ -14,7 +14,7 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { CopyStatus } from "@maple/views/ui/copy-button"
 import { Array as Arr, Schema } from "effect"
-import { AGENT_LABELS, AGENT_MARKS } from "../../page/kit/guided-setup"
+import { AGENT_LABELS, AGENT_MARKS } from "../model/kit/guided-setup"
 
 // maple.dev's "Build with your agent" (Effect UI), as `page/kit/guided-setup`'s
 // `agentPromptButton`: copies one prompt for Claude Code, Codex or Cursor, and owns its copy status.

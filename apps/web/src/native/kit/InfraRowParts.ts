@@ -17,14 +17,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass, vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
 import { deriveHostStatus, type HostStatus, severityLevel } from "../pages/infra/kit/format"
-import { type PlatformKind, platformMark } from "../../page/kit/platform-label"
-import {
-	BAR_FILL,
-	BAR_VALUE_TONE,
-	STATUS_DOT,
-	STATUS_RING,
-	statusLabel,
-} from "../../page/kit/severity-tokens"
+import { type PlatformKind, platformMark } from "../model/kit/platform-label"
+import { BAR_FILL, BAR_VALUE_TONE, STATUS_DOT, STATUS_RING, statusLabel } from "../model/kit/severity-tokens"
 
 export const SeverityDot = <M>(
 	h: Html.H<M>,

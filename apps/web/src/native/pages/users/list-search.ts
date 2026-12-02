@@ -5,7 +5,7 @@
 import { USERS_SEARCH_MAX_LENGTH } from "@maple/web-data/warehouse/users"
 import { Array as Arr, String as Str } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
-import type { PresetValue } from "../../../page/kit/time-controls"
+import type { PresetValue } from "../../model/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../route"
 import type { UsersSearch } from "../../../route/search"
 

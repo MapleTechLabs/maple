@@ -20,8 +20,8 @@ import {
 	settingsPayload,
 	type SettingsTextField,
 	type ThemeForm,
-} from "../../../../page/status-pages/shared/form"
-import { SLUG_TAKEN } from "../../../../page/status-pages/shared/slug"
+} from "../../../model/status-pages/shared/form"
+import { SLUG_TAKEN } from "../../../model/status-pages/shared/slug"
 import { Navigate } from "../../../app-requests"
 import { statusPageHref, statusPagesHref } from "../api"
 import { PickBrandingImage, ReadBrandingImage } from "./commands-local"

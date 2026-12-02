@@ -7,8 +7,8 @@ import {
 	type WorkflowState,
 } from "@maple/domain/http"
 import { Array as Arr } from "effect"
-import { SEVERITY_LABEL, SEVERITY_ORDER } from "../../page/kit/issue-severity"
-import { WORKFLOW_LABEL } from "../../page/kit/issue-workflow"
+import { SEVERITY_LABEL, SEVERITY_ORDER } from "../model/kit/issue-severity"
+import { WORKFLOW_LABEL } from "../model/kit/issue-workflow"
 import type { QuickPickItem } from "./QuickPick"
 
 // The severity and status pickers' rows, as `page/errors/kit/pickers` lists them.

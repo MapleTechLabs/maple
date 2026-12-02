@@ -2,9 +2,9 @@ import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Array as Arr } from "effect"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { checkoutSlo, searchSlo, sloStatus, sloUuid } from "../../../page/alerts/shared/slo-test-fixtures"
-import { incidentRow, NOW, ruleId } from "../../../page/kit/alert-test-rows"
-import { downMonitor, httpMonitor, monitorId } from "../../../page/kit/uptime/test-monitors"
+import { checkoutSlo, searchSlo, sloStatus, sloUuid } from "../../model/alerts/shared/slo-test-fixtures"
+import { incidentRow, NOW, ruleId } from "../../model/kit/alert-test-rows"
+import { downMonitor, httpMonitor, monitorId } from "../../model/kit/uptime/test-monitors"
 import { type SloRow, type TopError, topErrorsOf } from "./analyst-data"
 import { buildErrorsLabFixture } from "../../../lab/errors-fixture"
 
@@ -12,7 +12,6 @@ import { buildErrorsLabFixture } from "../../../lab/errors-fixture"
 
 export const STATES = ["clear", "attention", "no-data", "empty", "loading", "failed"] as const
 export type AnalystHomeState = (typeof STATES)[number]
-
 
 const MINUTE = 60_000
 const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()

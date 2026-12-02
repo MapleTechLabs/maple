@@ -9,7 +9,7 @@ import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table"
 import { typographyClass } from "@maple/views/ui/typography"
-import { newSloHref, sloHref } from "../../../../page/alerts/shared/slo-commands"
+import { newSloHref, sloHref } from "../../../model/alerts/shared/slo-commands"
 import {
 	budgetLeft,
 	budgetToneOf,
@@ -26,7 +26,7 @@ import {
 	scopeLine,
 	sliLabel,
 	sliTone,
-} from "../../../../page/alerts/shared/slo-derive"
+} from "../../../model/alerts/shared/slo-derive"
 import { BudgetBar, SloAlertingState, toneText } from "../../../kit/AlertMarks"
 import { HubMessage as Message } from "./messages"
 import type { SloListRow } from "../../../queries/alerts-hub"

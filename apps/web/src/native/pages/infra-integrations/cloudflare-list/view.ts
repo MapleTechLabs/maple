@@ -10,8 +10,8 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Array as Arr, Option, String as Str } from "effect"
-import type { ZoneRow } from "../../../../page/infra-integrations/cloudflare/data"
-import type { CloudflareIngestPhase } from "../../../../page/infra-integrations/cloudflare/ingest-phase"
+import type { ZoneRow } from "../../../model/infra-integrations/cloudflare/data"
+import type { CloudflareIngestPhase } from "../../../model/infra-integrations/cloudflare/ingest-phase"
 import {
 	CPU_HEAVY_P99_MS,
 	MIN_RATED_REQUESTS,
@@ -23,10 +23,10 @@ import {
 	type ZoneScope,
 	zoneHealth,
 	zoneInScope,
-} from "../../../../page/infra-integrations/cloudflare/list-model"
+} from "../../../model/infra-integrations/cloudflare/list-model"
 import type { QueueSortKey, ZoneSortKey } from "./def"
-import { docsUrl } from "../../../../page/kit/docs"
-import type { Sort } from "../../../../page/kit/table-sort"
+import { docsUrl } from "../../../model/kit/docs"
+import type { Sort } from "../../../model/kit/table-sort"
 import { WORKER_SCOPES, ZONE_SCOPES } from "../../../../route/search"
 import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading, SearchToolbar } from "../../../kit/InfraListParts"
 import { AccountHealthLine, AccountsStrip } from "./Accounts"

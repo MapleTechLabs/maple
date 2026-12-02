@@ -20,9 +20,9 @@ import {
 	podKey,
 	type PodRestartSummary,
 	restartTone,
-} from "../../../../page/infra/kubernetes/pod-restarts"
-import type { SortDir } from "../../../../page/kit/table-sort"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+} from "../../../model/infra/kubernetes/pod-restarts"
+import type { SortDir } from "../../../model/kit/table-sort"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	ColumnHead,

@@ -7,7 +7,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import type { HealthIncident } from "../../../page/kit/service-health"
+import type { HealthIncident } from "../../model/kit/service-health"
 import type { ServicesSearch } from "../../../route/search"
 import type { ServiceRow, ServicesFacets } from "./list-data"
 import {

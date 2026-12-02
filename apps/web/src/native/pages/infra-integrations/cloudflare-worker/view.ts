@@ -23,8 +23,8 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
-import type { WorkerDetail } from "../../../../page/infra-integrations/cloudflare/data"
-import { WORKER_HEALTH_TONE, workerHealth } from "../../../../page/infra-integrations/cloudflare/list-model"
+import type { WorkerDetail } from "../../../model/infra-integrations/cloudflare/data"
+import { WORKER_HEALTH_TONE, workerHealth } from "../../../model/infra-integrations/cloudflare/list-model"
 import {
 	DURABLE_OBJECT_COLORS,
 	durableObjectRows,
@@ -34,7 +34,7 @@ import {
 	outcomeLabel,
 	percentileRows,
 	workerOutcomeTotals,
-} from "../../../../page/infra-integrations/cloudflare/worker-signals"
+} from "../../../model/infra-integrations/cloudflare/worker-signals"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { StripSeries } from "../../../kit/CorrelationStrips"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"

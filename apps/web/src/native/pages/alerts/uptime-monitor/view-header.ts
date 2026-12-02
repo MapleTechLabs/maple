@@ -14,9 +14,9 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { formatAlertTime } from "@maple/web-data/alerts/form-utils"
 import { Array as Arr, Option } from "effect"
-import { incidentHref } from "../../../../page/kit/alert-links"
-import { formatSpan } from "../../../../page/kit/alert-time"
-import { editMonitorHref, traceHref } from "../../../../page/kit/uptime/commands"
+import { incidentHref } from "../../../model/kit/alert-links"
+import { formatSpan } from "../../../model/kit/alert-time"
+import { editMonitorHref, traceHref } from "../../../model/kit/uptime/commands"
 import {
 	displayStatus,
 	formatEvery,
@@ -27,7 +27,7 @@ import {
 	STATUS_TONE,
 	type UptimeMonitor,
 	uptimeShare,
-} from "../../../../page/kit/uptime/derive"
+} from "../../../model/kit/uptime/derive"
 import { GatedControl } from "../../../kit/GatedControl"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"

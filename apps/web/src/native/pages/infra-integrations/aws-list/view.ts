@@ -13,7 +13,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { FleetRead, SparkRead } from "../../../../page/infra-integrations/aws/data"
+import type { FleetRead, SparkRead } from "../../../model/infra-integrations/aws/data"
 import {
 	BAND_CELLS,
 	filterViews,
@@ -23,9 +23,9 @@ import {
 	resourceViews,
 	sparkIndex,
 	summaryOf,
-} from "../../../../page/infra-integrations/aws/derive"
-import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
-import { providerBrand } from "../../../../page/kit/providers"
+} from "../../../model/infra-integrations/aws/derive"
+import type { TracedService } from "../../../model/infra-integrations/kit/traced"
+import { providerBrand } from "../../../model/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route"
 import { DataTableEmpty } from "../../../kit/DataTable"
 import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
-import { liveTopology } from "../../../page/service-map/three/live-topology"
-import { mapPalette, paperBackground } from "../../../page/service-map/three/palette"
+import { liveTopology } from "../../model/service-map/three/live-topology"
+import { mapPalette, paperBackground } from "../../model/service-map/three/palette"
 import {
 	connectedIds,
 	type District,
@@ -10,8 +10,8 @@ import {
 	formatRate,
 	HEALTH_COLOR,
 	HEALTH_LABEL,
-} from "../../../page/service-map/three/spatial-layout"
-import type { Edge3D, Topology3D } from "../../../page/service-map/three/types"
+} from "../../model/service-map/three/spatial-layout"
+import type { Edge3D, Topology3D } from "../../model/service-map/three/types"
 import type { WorldEntity } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { Mount } from "@effect/ui"
@@ -21,7 +21,7 @@ import * as ToggleGroupModel from "@maple/views/ui/toggle-group"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { Layer } from "@maple/views/kit/Layer"
 import { styleText } from "@maple/views/kit/style-text"
-import { machineBadge } from "../../../page/service-map/badge"
+import { machineBadge } from "../../model/service-map/badge"
 import {
 	COMMAND_ATTRIBUTE,
 	Message,
@@ -29,7 +29,7 @@ import {
 	STATE_ATTRIBUTE,
 	TOPOLOGY_ATTRIBUTE,
 	WORLD_ATTRIBUTE,
-} from "../../../page/service-map/scene3d"
+} from "../../model/service-map/scene3d"
 import { MountScene3d, WatchSceneTheme } from "./SceneMounts"
 import {
 	type CustomLayout,
@@ -37,8 +37,8 @@ import {
 	type LinkLabel,
 	linkLabels,
 	topologyKeyOf,
-} from "../../../page/service-map/scene-layout"
-import { optimisticEntities } from "../../../page/service-map/factory/edits"
+} from "../../model/service-map/scene-layout"
+import { optimisticEntities } from "../../model/service-map/factory/edits"
 import { CustomizeControls, EditPanel } from "./Customize"
 import { stripClass } from "@maple/views/ui/rule"
 import type { View } from "@effect/ui"

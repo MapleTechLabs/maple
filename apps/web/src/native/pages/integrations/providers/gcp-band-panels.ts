@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The usage band's two panels, as `view-gcp-workloads`: workloads by health, resources by type. */
-import { EMPTY_LINE } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { EMPTY_LINE } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import { GCP_INFRA_SERVICES } from "@maple/domain/gcp-infra"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
@@ -21,8 +21,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, Order, String as Str } from "effect"
-import { gcpTitles } from "../../../../page/infra-integrations/gcp/integration/view-gcp-band"
-import { valueClass } from "../../../../page/infra-integrations/gcp/value-class"
+import { gcpTitles } from "../../../model/infra-integrations/gcp/integration/view-gcp-band"
+import { valueClass } from "../../../model/infra-integrations/gcp/value-class"
 import {
 	formatGcpValue,
 	GCP_INFRA_COLUMNS,
@@ -34,7 +34,7 @@ import {
 	gcpWorkloadProject,
 	gcpWorkloadSearch,
 	gcpWorkloadTone,
-} from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { Inventory, Loaded } from "./gcp-band"
 import { GcpCardMessage as Msg } from "./gcp-model"

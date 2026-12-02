@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { severityLevel } from "../infra/kit/format"
-import { BAR_FILL, BAR_VALUE_TONE } from "../../../page/kit/severity-tokens"
+import { BAR_FILL, BAR_VALUE_TONE } from "../../model/kit/severity-tokens"
 import {
 	countLabel,
 	EMPTY_VALUE,
@@ -14,8 +14,8 @@ import { cn } from "@maple/ui/lib/utils"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { type IconName } from "@maple/views/ui/icon"
-import { pickTimeSearch } from "../../../page/kit/view-tabs"
-import { type RuntimeLink, runtimeLink, workloadLink } from "../../../page/kit/service-runtimes"
+import { pickTimeSearch } from "../../model/kit/view-tabs"
+import { type RuntimeLink, runtimeLink, workloadLink } from "../../model/kit/service-runtimes"
 import { type DependencyKind, type StripTarget, stripTargets } from "./derive-panels"
 import { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"

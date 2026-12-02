@@ -6,13 +6,13 @@ import { V2OnCallCalendarFeed, V2OnCallOverrideCreateParams, V2OnCallSchedule } 
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
-import { RangeDays } from "../../../../page/alerts/shared/coverage-preview"
+import { RangeDays } from "../../../model/alerts/shared/coverage-preview"
 import {
 	createCalendarFeed,
 	createOverride,
 	deleteCalendarFeed,
 	deleteOverride,
-} from "../../../../page/alerts/shared/oncall-schedules"
+} from "../../../model/alerts/shared/oncall-schedules"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { OnCallOverridesTag, RetrieveOnCallSchedule } from "../../../queries/oncall"
 

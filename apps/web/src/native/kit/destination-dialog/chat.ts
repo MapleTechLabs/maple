@@ -14,12 +14,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	channelLabel,
-	channelPickerView,
-	resolveSearchQuery,
-} from "../../../page/alerts/shared/channel-search"
-import { destinationProvider } from "../../../page/alerts/shared/providers"
+import { channelLabel, channelPickerView, resolveSearchQuery } from "../../model/alerts/shared/channel-search"
+import { destinationProvider } from "../../model/alerts/shared/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import type { DestinationForm } from "./form"
 import { DestinationDialogMessage as Msg } from "./messages"

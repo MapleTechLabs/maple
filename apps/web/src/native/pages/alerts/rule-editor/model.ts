@@ -6,7 +6,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { Schema } from "effect"
 import { RuleCard, RuleForm, Tier } from "./form"
 import { DryRun, Notice, Status } from "./form"
-import * as ChatConnect from "../../../../page/alerts/shared/chat-connect"
+import * as ChatConnect from "../../../model/alerts/shared/chat-connect"
 import { DestinationForm } from "../../../kit/destination-dialog/form"
 
 /** Preview lookback the form opens on: a week shows how often the rule would really fire. */

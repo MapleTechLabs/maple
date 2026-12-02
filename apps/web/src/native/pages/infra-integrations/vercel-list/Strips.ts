@@ -23,14 +23,14 @@ import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Typography, type TypographyTone } from "@maple/views/kit/Typography"
 import { Array as Arr, Order } from "effect"
-import { requestClassRows } from "../../../../page/infra-integrations/vercel/list-model"
+import { requestClassRows } from "../../../model/infra-integrations/vercel/list-model"
 import {
 	cacheHitRows,
 	functionLatencyRows,
 	functionLatencySummary,
 	peakServerErrorRate,
 	serverErrorRateRows,
-} from "../../../../page/infra-integrations/vercel/overview-model"
+} from "../../../model/infra-integrations/vercel/overview-model"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
 import type { Overview } from "./derive"
 

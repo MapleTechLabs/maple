@@ -2,7 +2,7 @@
 import { V2DashboardTemplate, V2DashboardTemplatePreview } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
-import { NOW } from "../../../page/kit/alert-test-rows"
+import { NOW } from "../../model/kit/alert-test-rows"
 import { ENGINEER, READER } from "./list-states"
 
 export const TEMPLATES_NOW = NOW

@@ -6,7 +6,7 @@ import { ChatWorkspaceId } from "@maple/primitives"
 import { Command, Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
-import { listChatConnectors } from "../../../page/alerts/shared/commands"
+import { listChatConnectors } from "../../model/alerts/shared/commands"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../platform/api-clients"
 
 /** Every read of the chat connectors; a connect attempt re-reads it. */

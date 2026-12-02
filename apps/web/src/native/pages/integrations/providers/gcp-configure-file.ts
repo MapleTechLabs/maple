@@ -16,7 +16,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { String as Str } from "effect"
-import { REPLAY_BLOCK_CLASS } from "../../../../page/kit/replay-privacy"
+import { REPLAY_BLOCK_CLASS } from "../../../model/kit/replay-privacy"
 import { LINK_BUTTON_CLASS, LoadFailureRow, type ScriptFailure } from "./gcp-parts"
 import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
 

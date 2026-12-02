@@ -12,7 +12,7 @@ import {
 	type PortableDashboard,
 	parsePortable,
 	toPortable,
-} from "../../../../page/dashboards/kit/portable"
+} from "../../../model/dashboards/kit/portable"
 import {
 	awaitTxid,
 	DashboardConflictError,
@@ -21,7 +21,7 @@ import {
 	errorMessageOf,
 	mutateDashboard,
 	readDocument,
-} from "../../../../page/dashboards/kit/store"
+} from "../../../model/dashboards/kit/store"
 import type { OrgCollections } from "../../../../data/collections/org-collections"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { type CreatedDashboard, ListMessage, type WriteFailure } from "./messages"

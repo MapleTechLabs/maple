@@ -2,16 +2,16 @@
 import type { V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import type { GcpResourcesResponse } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import type { FleetRead } from "../../../../page/infra-integrations/gcp/data"
+import type { FleetRead } from "../../../model/infra-integrations/gcp/data"
 import type {
 	GcpFlags,
 	LogFilterDraft,
 	SetupMethod,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
 import type {
 	LogVolume,
 	RemovedConnector,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-schema"
 import { FAILURE } from "../detail/piece-states"
 import {
 	GCP_CHANGES_PENDING,

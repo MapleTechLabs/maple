@@ -15,7 +15,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { COMPONENT_STATUS_LABEL, COMPONENT_STATUS_OPTIONS } from "../../../../page/status-pages/shared/derive"
+import { COMPONENT_STATUS_LABEL, COMPONENT_STATUS_OPTIONS } from "../../../model/status-pages/shared/derive"
 import { checkedRows, monitorTarget, type Picker, PickerMessage, type PickerRow, rowIssue } from "./picker"
 
 // The checklist view (Effect UI), as `page/status-pages/shared/picker-view` draws it: checked rows

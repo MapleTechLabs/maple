@@ -6,7 +6,7 @@ import { Html } from "@effect/ui/html"
 import { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import { Array as Arr, DateTime, Effect, Option, Schema, Stream, String as Str } from "effect"
-import { readToday } from "../../../../page/kit/custom-range"
+import { readToday } from "../../../model/kit/custom-range"
 import {
 	AUDIT_RANGE_PRESETS,
 	type AuditDateRange,

@@ -24,15 +24,15 @@ import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../../data/time-range"
-import { seriesInput } from "../../../../page/infra-integrations/vercel/data"
-import { fillBuckets, zeroRequestBucket } from "../../../../page/infra-integrations/vercel/list-model"
+import { seriesInput } from "../../../model/infra-integrations/vercel/data"
+import { fillBuckets, zeroRequestBucket } from "../../../model/infra-integrations/vercel/list-model"
 import {
 	projectDeployCommits,
 	projectDeploySignals,
 	zeroFunctionBucket,
-} from "../../../../page/infra-integrations/vercel/project-signals"
-import { type Clock, fillAiSeries } from "../../../../page/infra-integrations/vercel/view-parts"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+} from "../../../model/infra-integrations/vercel/project-signals"
+import { type Clock, fillAiSeries } from "../../../model/infra-integrations/vercel/view-parts"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import type { InfraVercelProjectSearch, VercelBreakdownBy } from "../../../../route/search"
 import { failureOf, valueOf } from "../../infra/kit/results"
 import { AiGatewayEmpty, AiGatewayLoading, AiGatewayPanel } from "../vercel-kit/AiGateway"

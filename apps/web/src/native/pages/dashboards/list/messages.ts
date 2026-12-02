@@ -7,7 +7,7 @@ import { readLocale } from "@maple/views/lib/locale"
 import { SelectionCause } from "@maple/views/kit/Combobox"
 import { Command, UiSchema } from "@effect/ui"
 import { Clock, Effect, Option, Schema } from "effect"
-import { WriteSync } from "../../../../page/dashboards/kit/store"
+import { WriteSync } from "../../../model/dashboards/kit/store"
 import {
 	DASHBOARD_FAVORITES_EVENT,
 	DASHBOARD_FAVORITES_KEY,

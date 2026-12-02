@@ -4,7 +4,7 @@
 // (`__parity__/<state>.html`, written by that page's own init and update from the same answers).
 import { componentHtml } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
-import { ORG } from "../../../../page/kit/alert-test-rows"
+import { ORG } from "../../../model/kit/alert-test-rows"
 import { incidentFixtureLayer, incidentFixtureProps, incidentSeed, seededIncidentPage } from "./fixtures"
 import { INCIDENT_STATES } from "./states"
 

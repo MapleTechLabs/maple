@@ -11,7 +11,7 @@ import { columnClass } from "@maple/views/ui/column"
 import { stripClass } from "@maple/views/ui/rule"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import type { QueueRow } from "../../../../page/infra-integrations/cloudflare/data"
+import type { QueueRow } from "../../../model/infra-integrations/cloudflare/data"
 import {
 	CPU_HEAVY_P99_MS,
 	SLOW_P99_MS,
@@ -19,9 +19,9 @@ import {
 	workerHealth,
 	type WorkerListRow,
 	workerRowKey,
-} from "../../../../page/infra-integrations/cloudflare/list-model"
+} from "../../../model/infra-integrations/cloudflare/list-model"
 import type { QueueSortKey } from "./def"
-import { type Sort, sortRowsByField } from "../../../../page/kit/table-sort"
+import { type Sort, sortRowsByField } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, NUMERIC_CELL, ROW_LINK_CLASS } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"

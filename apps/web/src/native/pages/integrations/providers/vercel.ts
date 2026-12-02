@@ -11,17 +11,17 @@ import { VercelConnectRequest, VercelDiscoverRequest, VercelSettingsRequest } fr
 import * as Field from "@maple/views/kit/Field"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { Array as Arr, Clock, Option, Schema, Stream } from "effect"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
 import {
 	isVercelSettling,
 	VERCEL_SETTLING_REFRESH_MS,
-} from "../../../../page/infra-integrations/vercel/integration/vercel"
+} from "../../../model/infra-integrations/vercel/integration/vercel"
 import {
 	DEFAULT_VERCEL_DRAFT,
 	draftOf,
 	draftProblem,
 	VERCEL_SAMPLING_RATES,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+} from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import { ShowToast } from "../../../app-requests"
 import { VercelStatus } from "../../../queries/integrations"
 import {

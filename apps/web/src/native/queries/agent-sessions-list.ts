@@ -16,7 +16,7 @@ import {
 import { Array as Arr, Clock, Effect, Option, Order, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { DetectedModel } from "../../page/agent-sessions/kit/detected-models"
+import { DetectedModel } from "../model/agent-sessions/kit/detected-models"
 import {
 	countedFilters,
 	filterInputs,

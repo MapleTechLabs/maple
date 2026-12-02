@@ -7,7 +7,7 @@ import { Locator, Story } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import type { BucketPoint } from "../../../../page/infra-integrations/aws/data"
+import type { BucketPoint } from "../../../model/infra-integrations/aws/data"
 import { RefreshAwsInfra, RetryAwsSeries } from "../../../queries/aws-infra"
 import {
 	AwsResourceMessage as Msg,

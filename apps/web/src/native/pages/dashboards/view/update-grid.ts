@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Grid steps: pointer and keyboard moves, and the layout write a drop sends. */
 import { Result } from "effect"
-import { behindToastContent } from "../../../../page/dashboards/kit/store"
+import { behindToastContent } from "../../../model/dashboards/kit/store"
 import { ShowToast } from "../../../app-requests"
 import { documentOf, type ViewDef, writeGateOf } from "./def"
 import {

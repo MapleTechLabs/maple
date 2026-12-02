@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The alerts hub's write outcomes: the toasts, and the dialogs a landed write closes. */
 import { Array as Arr, Option } from "effect"
-import { CHAIN_IN_USE_CODE } from "../../../../page/alerts/shared/escalation-chains"
-import { testSendFailureMessage } from "../../../../page/alerts/shared/delivery-failure"
-import { SCHEDULE_IN_USE_CODE } from "../../../../page/alerts/shared/oncall-schedules"
-import { isCancelledSilence } from "../../../../page/alerts/shared/silences"
+import { CHAIN_IN_USE_CODE } from "../../../model/alerts/shared/escalation-chains"
+import { testSendFailureMessage } from "../../../model/alerts/shared/delivery-failure"
+import { SCHEDULE_IN_USE_CODE } from "../../../model/alerts/shared/oncall-schedules"
+import { isCancelledSilence } from "../../../model/alerts/shared/silences"
 import { toast, withoutId } from "./actions"
 import { scheduleInUseMessage } from "./chains"
 import { SILENCE_SHEET } from "./def"

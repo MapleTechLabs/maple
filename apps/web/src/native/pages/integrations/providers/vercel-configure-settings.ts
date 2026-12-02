@@ -20,11 +20,11 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, String as Str } from "effect"
-import type { VercelPickableProject } from "../../../../page/infra-integrations/vercel/integration/vercel-schema"
+import type { VercelPickableProject } from "../../../model/infra-integrations/vercel/integration/vercel-schema"
 import {
 	samplingLabel,
 	VERCEL_SAMPLING_RATES,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+} from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import { FeatureList } from "../../../kit/FeatureList"
 import {
 	CostNote,

@@ -3,9 +3,9 @@
 import { rowToAlertIncidentDocument } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { anomalyIncidentRow, anomalyWire } from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { budgetIncidentRow } from "../../../../page/alerts/shared/slo-test-fixtures"
-import { incidentRow, INCIDENT_ID, NOW, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
+import { anomalyIncidentRow, anomalyWire } from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { budgetIncidentRow } from "../../../model/alerts/shared/slo-test-fixtures"
+import { incidentRow, INCIDENT_ID, NOW, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
 import { incidentAnswer } from "./fixture-wire"
 import { incidentViewOf, investigationPayload, patchedRows, silenceScopeOf } from "./derive"
 

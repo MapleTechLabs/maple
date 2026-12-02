@@ -10,13 +10,10 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Order, String as Str } from "effect"
-import { deployLabel } from "../../../../page/infra-integrations/vercel/deploy-signals"
-import {
-	drainState,
-	VERCEL_DRAINS,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
-import { buildDurationMs } from "../../../../page/infra-integrations/vercel/list-model"
-import type { Clock } from "../../../../page/infra-integrations/vercel/view-parts"
+import { deployLabel } from "../../../model/infra-integrations/vercel/deploy-signals"
+import { drainState, VERCEL_DRAINS } from "../../../model/infra-integrations/vercel/integration/vercel-model"
+import { buildDurationMs } from "../../../model/infra-integrations/vercel/list-model"
+import type { Clock } from "../../../model/infra-integrations/vercel/view-parts"
 import { AppRoute, hrefOf } from "../../../../route"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import type { Overview } from "./derive"

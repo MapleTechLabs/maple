@@ -4,7 +4,7 @@
  * Google Cloud's card view, as `view-gcp`: removed connections still holding resources, the usage
  * band, the connections worst first, and the removal dialogs and configure wizard beside them.
  */
-import { CLEANUP_PANEL, SMALL } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { CLEANUP_PANEL, SMALL } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector, V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import type { Keyed } from "@maple/views/data/keyed"
@@ -15,7 +15,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Order } from "effect"
-import { GCP_STATE_ORDER, gcpConnectionState } from "../../../../page/infra-integrations/gcp/connector-state"
+import { GCP_STATE_ORDER, gcpConnectionState } from "../../../model/infra-integrations/gcp/connector-state"
 import { AppRoute, hrefOf } from "../../../../route"
 import { IntegrationNotice } from "../../../kit/ConnectFlowParts"
 import { GatedLinkButton } from "../../../kit/GatedControl"

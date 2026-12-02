@@ -32,7 +32,7 @@ import {
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
-import { formatCredits } from "../../../../page/kit/billing/usage"
+import { formatCredits } from "../../../model/kit/billing/usage"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 

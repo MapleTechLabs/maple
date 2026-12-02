@@ -2,7 +2,7 @@ import { FunnelKeyBy } from "@maple/query-model"
 import { Option, Schema, String as Str } from "effect"
 import type { EditorState } from "./editor-state"
 import { applyProductEdit } from "./product-apply"
-import { stepEditOf, type StepScope } from "../../../../page/kit/funnel-steps"
+import { stepEditOf, type StepScope } from "../../../model/kit/funnel-steps"
 import { ProductEdit } from "./product-edit"
 
 // The selects of the list, funnel and paths panels, by id: what a picked value edits.

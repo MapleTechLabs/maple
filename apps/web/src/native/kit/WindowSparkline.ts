@@ -8,7 +8,7 @@ import {
 	type SparkWindow,
 	sparkSegments,
 	type WindowSparklineOptions,
-} from "../../page/infra-integrations/kit/window-sparkline"
+} from "../model/infra-integrations/kit/window-sparkline"
 
 // A thin line sparkline placed on the time window (Effect UI), as
 // `page/infra-integrations/kit/window-sparkline`: a missing bucket breaks the line.

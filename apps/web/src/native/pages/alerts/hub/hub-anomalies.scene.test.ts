@@ -10,8 +10,8 @@ import {
 	anomalyIncidentRow,
 	defaultAnomalyRuleRow,
 	scopedAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { type HubAt, incidentRow, ruleId, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { type HubAt, incidentRow, ruleId, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
 import { ruleMenuId } from "./def"
 import { HubMessage as Msg } from "./messages"

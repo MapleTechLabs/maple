@@ -17,10 +17,10 @@ import {
 	ClipboardOutcome,
 	handoffPrompt,
 	readArm,
-} from "../../../../page/kit/agent-handoff"
+} from "../../../model/kit/agent-handoff"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
-type Outcome = typeof ClipboardOutcome.Type
+type Outcome = ClipboardOutcome
 
 export const AgentModel = Schema.Struct({
 	/** The copy button's status, and the copy it belongs to. */

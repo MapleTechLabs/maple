@@ -7,7 +7,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { Array as Arr } from "effect"
-import type { GcpCloudSqlInstance } from "../../../../page/infra-integrations/gcp/inventory"
+import type { GcpCloudSqlInstance } from "../../../model/infra-integrations/gcp/inventory"
 import {
 	GCP_DATABASE_RULES,
 	GCP_SERVICE_RULES,
@@ -21,12 +21,12 @@ import {
 	gcpProjectCounts,
 	gcpProjectShares,
 	gcpViewFailed,
-} from "../../../../page/infra-integrations/gcp/list-model"
+} from "../../../model/infra-integrations/gcp/list-model"
 import {
 	GCP_RESOURCES_TAB,
 	GCP_VIEW_SERVICES,
 	type GcpView,
-} from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/tabs"
 import { HeroFieldChip } from "../../../kit/InfraIntegrationParts"
 import { ViewTabStrip } from "../../../kit/InfraListParts"
 import {

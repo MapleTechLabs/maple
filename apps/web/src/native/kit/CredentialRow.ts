@@ -13,7 +13,7 @@ import { Pressable } from "@maple/views/kit/Pressable"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Schema, String as Str } from "effect"
-import { REPLAY_BLOCK_CLASS } from "../../page/kit/replay-privacy"
+import { REPLAY_BLOCK_CLASS } from "../model/kit/replay-privacy"
 
 // A credential row (Effect UI), as `page/settings/ingestion/view-keys`' `credentialRow`: a label, a
 // badge, the value (masked until revealed) and its buttons. It owns the copy status, so the inline

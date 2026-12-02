@@ -22,8 +22,8 @@ import {
 	type DisconnectProvider,
 	disconnectSpec,
 	disconnectTitle,
-} from "../../../../page/integrations/disconnect"
-import type { IntegrationBrand } from "../../../../page/kit/integration-empty"
+} from "../../../model/integrations/disconnect"
+import type { IntegrationBrand } from "../../../model/kit/integration-empty"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 
 type Content<M> = View.Content<M>

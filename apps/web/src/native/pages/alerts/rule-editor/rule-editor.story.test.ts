@@ -9,9 +9,9 @@ import { describe, expect, it } from "vitest"
 import {
 	defaultAnomalyRuleRow,
 	scopedAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { chainDestinations, populatedChains } from "../../../../page/alerts/shared/escalation-test-fixtures"
-import { DESTINATION_ID, destinationRow, ruleId, ruleRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { chainDestinations, populatedChains } from "../../../model/alerts/shared/escalation-test-fixtures"
+import { DESTINATION_ID, destinationRow, ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { sentenceCardHeadingId } from "../../../kit/SentenceCard"
 import { fixtureInputs } from "./fixtures"

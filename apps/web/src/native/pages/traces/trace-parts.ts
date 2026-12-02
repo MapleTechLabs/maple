@@ -31,7 +31,7 @@ import { collectTraceErrors, spanHttpStatus, type TraceErrors } from "@maple/vie
 import { type SpanNodeData, toSpanNode, type TraceData } from "@maple/views/traces/trace-data"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { docsUrl } from "../../../page/kit/docs"
+import { docsUrl } from "../../model/kit/docs"
 import { AppRoute, hrefOf } from "../../../route"
 import { DetailTitle } from "../../kit/DetailHeader"
 import { RelativeTime } from "../../kit/RelativeTime"

@@ -16,8 +16,8 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { SUPABASE_BRAND, SUPABASE_NOT_CONFIGURED } from "../../../../page/infra-integrations/supabase/connect"
-import { pillOf, type ProjectHealth } from "../../../../page/infra-integrations/supabase/health"
+import { SUPABASE_BRAND, SUPABASE_NOT_CONFIGURED } from "../../../model/infra-integrations/supabase/connect"
+import { pillOf, type ProjectHealth } from "../../../model/infra-integrations/supabase/health"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	IntegrationConnectCta,

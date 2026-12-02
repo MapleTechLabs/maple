@@ -17,7 +17,7 @@ import {
 import { Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { Facets } from "../pages/agent-sessions/list/schemas"
-import { loadSignalPresences } from "../../page/kit/signal-presence"
+import { loadSignalPresences } from "../model/kit/signal-presence"
 import { ToolBreakdownRow, ToolSeries, TotalsResult } from "../kit/tools/model"
 import { Selection, toInput } from "../kit/tools/reads"
 import { AgentSessionsTag } from "./agent-evals"

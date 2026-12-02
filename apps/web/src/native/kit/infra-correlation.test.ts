@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { getActiveInfraCorrelations } from "../../page/kit/infra-correlation/correlations"
+import { getActiveInfraCorrelations } from "../model/kit/infra-correlation/correlations"
 import { InfraCorrelationEmpty, InfraCorrelationHeader, InfraCorrelationSection } from "./InfraCorrelation"
 
 const POD = {

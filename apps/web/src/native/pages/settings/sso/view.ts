@@ -38,7 +38,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import { CopyKeyValue } from "../../../kit/CopyKeyValue"
 import { AdminOnlyNote, SectionNote, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { StatusBadge } from "../../../kit/StatusBadge"

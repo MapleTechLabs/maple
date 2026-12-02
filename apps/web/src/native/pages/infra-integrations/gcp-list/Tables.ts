@@ -27,7 +27,7 @@ import {
 	gcpQueryInsightsConsoleUrl,
 	gcpSqlEngine,
 	gcpSqlSize,
-} from "../../../../page/infra-integrations/gcp/cloud-sql-signals"
+} from "../../../model/infra-integrations/gcp/cloud-sql-signals"
 import {
 	GCP_DATABASE_RULES,
 	GCP_FILLING_FRACTION,
@@ -48,10 +48,10 @@ import {
 	type GcpSubscriptionRow,
 	type GcpWorkloadRow,
 	type GcpWorkloadScope,
-} from "../../../../page/infra-integrations/gcp/list-model"
-import { formatGcpValue, GCP_INFRA_COLUMNS } from "../../../../page/infra-integrations/gcp/tabs"
-import { valueClass } from "../../../../page/infra-integrations/gcp/value-class"
-import { BAR_VALUE_TONE } from "../../../../page/kit/severity-tokens"
+} from "../../../model/infra-integrations/gcp/list-model"
+import { formatGcpValue, GCP_INFRA_COLUMNS } from "../../../model/infra-integrations/gcp/tabs"
+import { valueClass } from "../../../model/infra-integrations/gcp/value-class"
+import { BAR_VALUE_TONE } from "../../../model/kit/severity-tokens"
 import {
 	ColumnHead,
 	DataTable,

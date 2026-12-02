@@ -25,8 +25,8 @@ import {
 	COMPONENT_STATUS_TONE,
 	hasUnpublishedChanges,
 	pageStatus,
-} from "../../../../page/status-pages/shared/derive"
-import { denialReason } from "../../../../page/kit/session-grants"
+} from "../../../model/status-pages/shared/derive"
+import { denialReason } from "../../../model/kit/session-grants"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailActions, DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"

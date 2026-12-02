@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { activeFilterChips, FILTER_SECTION_LABEL } from "../../../page/analytics/filters"
+import { activeFilterChips, FILTER_SECTION_LABEL } from "../../model/analytics/filters"
 import { Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { presenceOf } from "@maple/views/data/signal-presence"

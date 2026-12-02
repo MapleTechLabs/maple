@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { AI_CARD_COPY, BILLING_HREF } from "../../page/kit/billing/ai-card-gate"
+import { AI_CARD_COPY, BILLING_HREF } from "../model/kit/billing/ai-card-gate"
 
 // `AiCardAction` and `AiCardNotice` (Effect UI), as `page/kit/billing/ai-card-gate`'s `aiCardAction`
 // and `aiCardNotice`.

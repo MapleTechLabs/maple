@@ -11,8 +11,8 @@ import {
 	gcpMetricsState,
 	gcpScriptNeeded,
 	gcpSetupRunning,
-} from "../../../../page/infra-integrations/gcp/connector-state"
-import { gcpInfraHref, gcpLogsHref } from "../../../../page/infra-integrations/gcp/integration/update-gcp"
+} from "../../../model/infra-integrations/gcp/connector-state"
+import { gcpInfraHref, gcpLogsHref } from "../../../model/infra-integrations/gcp/integration/update-gcp"
 import { connectionTabItem, FlowColumns, FlowRail, StepCard } from "../../../kit/ConnectFlow"
 import { type CheckRow, LiveChecklist } from "../../../kit/LiveChecklist"
 import { RelativeTime } from "../../../kit/RelativeTime"

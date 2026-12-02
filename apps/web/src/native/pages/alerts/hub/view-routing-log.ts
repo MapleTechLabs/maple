@@ -16,7 +16,7 @@ import {
 	formatAlertTime,
 	groupDeliveryEventsByDay,
 } from "@maple/web-data/alerts/form-utils"
-import { createHref } from "../../../../page/kit/alert-links"
+import { createHref } from "../../../model/kit/alert-links"
 import { HubMessage as Message } from "./messages"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { type HubState as Model } from "./state"

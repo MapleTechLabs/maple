@@ -27,8 +27,8 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../../route"
-import { docsUrl } from "../../../../page/kit/docs"
-import { providerBrand } from "../../../../page/kit/providers"
+import { docsUrl } from "../../../model/kit/docs"
+import { providerBrand } from "../../../model/kit/providers"
 import { GatedControl, GatedMenuEntries, GatedSwitch } from "../../../kit/GatedControl"
 import {
 	IntegrationEmpty,

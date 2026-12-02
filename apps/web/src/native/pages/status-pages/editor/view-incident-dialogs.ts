@@ -26,7 +26,7 @@ import {
 	IMPACT_TONE,
 	statusChanges,
 	STATUSES_OF_KIND,
-} from "../../../../page/status-pages/shared/derive"
+} from "../../../model/status-pages/shared/derive"
 import {
 	editableTimes,
 	endedIssue,
@@ -36,7 +36,7 @@ import {
 	updateBodyLengthIssue,
 	type UpdateForm,
 	updateStatusIssue,
-} from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/form"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { WindowLine } from "../marks"
 import { SelectField, TextareaField, TextField } from "../shared/Fields"

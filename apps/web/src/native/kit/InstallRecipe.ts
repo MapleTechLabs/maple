@@ -20,8 +20,8 @@ import {
 	type RecipeKey,
 	type RecipeStep,
 	selectedRecipe,
-} from "../../page/kit/install-recipe"
-import { ToolId } from "../../page/kit/tool-marks"
+} from "../model/kit/install-recipe"
+import { ToolId } from "../model/kit/tool-marks"
 import { CodeBlock } from "./CodeBlock"
 import { MethodPicker } from "./MethodPicker"
 import { SetupStep, SetupSteps } from "./SetupSteps"

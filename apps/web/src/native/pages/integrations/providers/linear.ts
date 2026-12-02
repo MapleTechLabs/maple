@@ -20,14 +20,14 @@ import {
 	initFeatureSwitches,
 	shownSwitches,
 	toggledSwitches,
-} from "../../../../page/integrations/feature-switches"
+} from "../../../model/integrations/feature-switches"
 import {
 	LinearFeatureFlag,
 	LinearFeatureSwitches,
 	savedLinearFeatures,
-} from "../../../../page/integrations/linear"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
-import { providerBrand } from "../../../../page/kit/providers"
+} from "../../../model/integrations/linear"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
+import { providerBrand } from "../../../model/kit/providers"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { GatedControl } from "../../../kit/GatedControl"

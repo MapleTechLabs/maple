@@ -12,8 +12,8 @@ import { MiniBars } from "@maple/views/kit/MiniBars"
 import { HStack } from "@maple/views/kit/Stack"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
-import { densifySpark, type ErrorSignal, surgeRatio } from "../../../page/errors/kit/error-signal"
-import { SEVERITY_TOKEN } from "../../../page/kit/issue-severity"
+import { densifySpark, type ErrorSignal, surgeRatio } from "../../model/errors/kit/error-signal"
+import { SEVERITY_TOKEN } from "../../model/kit/issue-severity"
 import { InvestigationChip } from "../../kit/IssueTriage"
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000

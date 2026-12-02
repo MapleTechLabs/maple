@@ -10,7 +10,7 @@ import { Schema } from "effect"
 import type {
 	SupabaseFleetInsights,
 	SupabaseProjectRow,
-} from "../../../../page/infra-integrations/supabase/model"
+} from "../../../model/infra-integrations/supabase/model"
 import type { InfraSupabaseSearch } from "../../../../route/search"
 
 export type SupabaseSearch = typeof InfraSupabaseSearch.Type

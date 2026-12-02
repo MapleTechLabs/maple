@@ -12,11 +12,8 @@ import type {
 	AlertRuleRow,
 	AlertRuleStateRow,
 } from "@maple/web-data/collections/alerts"
-import {
-	anomalyIncidentRow,
-	scopedAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { destinationRow, incidentRow, NOW, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
+import { anomalyIncidentRow, scopedAnomalyRuleRow } from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { destinationRow, incidentRow, NOW, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
 import type { AlertRuleSearch } from "../../../../route/search"
 import {
 	bareRulePage,

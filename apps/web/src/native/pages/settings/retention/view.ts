@@ -21,7 +21,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { docsUrl } from "../../../../page/kit/docs"
+import { docsUrl } from "../../../model/kit/docs"
 import {
 	changeSentence,
 	FIXED_PERIOD_NOTE,
@@ -31,8 +31,8 @@ import {
 	READ_ONLY_NOTE,
 	SIGNAL_DESCRIPTIONS,
 	SIGNAL_LABELS,
-} from "../../../../page/kit/retention"
-import { sourceHrefById } from "../../../../page/sources/kit/shared"
+} from "../../../model/kit/retention"
+import { sourceHrefById } from "../../../model/sources/kit/shared"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SaveBar } from "../../../kit/SaveBar"

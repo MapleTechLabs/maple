@@ -21,9 +21,9 @@ import type {
 	BreakdownDimension,
 	TopTraffic,
 	ZoneBreakdown,
-} from "../../../../page/infra-integrations/cloudflare/data"
-import type { CloudflareFilters } from "../../../../page/infra-integrations/cloudflare/filters"
-import type { Sort } from "../../../../page/kit/table-sort"
+} from "../../../model/infra-integrations/cloudflare/data"
+import type { CloudflareFilters } from "../../../model/infra-integrations/cloudflare/filters"
+import type { Sort } from "../../../model/kit/table-sort"
 import { BreakdownTable, Toolbar } from "./BreakdownTable"
 import {
 	type BreakdownSortKey,

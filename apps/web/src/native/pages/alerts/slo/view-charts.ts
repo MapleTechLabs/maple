@@ -32,7 +32,7 @@ import {
 	overspentText,
 	type Slo,
 	sliTone,
-} from "../../../../page/alerts/shared/slo-derive"
+} from "../../../model/alerts/shared/slo-derive"
 import { ChartCard } from "../../../kit/ChartCard"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import type { SloModel } from "./def"

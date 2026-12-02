@@ -19,19 +19,19 @@ import {
 	anomalyIncidentRow,
 	defaultAnomalyRuleRow,
 	scopedAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { chainDestinations, populatedChains } from "../../../../page/alerts/shared/escalation-test-fixtures"
+} from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { chainDestinations, populatedChains } from "../../../model/alerts/shared/escalation-test-fixtures"
 import {
 	populatedWindows,
 	silenceOf,
 	silencesWithWindows,
 	weeklyWindow,
-} from "../../../../page/alerts/shared/maintenance-test-fixtures"
-import { windowPublicId } from "../../../../page/alerts/shared/maintenance-windows"
-import { oncallMembers, populatedSchedules } from "../../../../page/alerts/shared/oncall-test-fixtures"
-import type { OrgMember } from "../../../../page/alerts/shared/org-members"
-import type { SloListRow } from "../../../../page/alerts/shared/slo-commands"
-import { checkoutSlo, searchSlo, sloStatus } from "../../../../page/alerts/shared/slo-test-fixtures"
+} from "../../../model/alerts/shared/maintenance-test-fixtures"
+import { windowPublicId } from "../../../model/alerts/shared/maintenance-windows"
+import { oncallMembers, populatedSchedules } from "../../../model/alerts/shared/oncall-test-fixtures"
+import type { OrgMember } from "../../../model/alerts/shared/org-members"
+import type { SloListRow } from "../../../model/alerts/shared/slo-commands"
+import { checkoutSlo, searchSlo, sloStatus } from "../../../model/alerts/shared/slo-test-fixtures"
 import {
 	destinationRow,
 	type HubAt,
@@ -39,8 +39,8 @@ import {
 	NOW,
 	ruleRow,
 	stateRow,
-} from "../../../../page/kit/alert-test-rows"
-import { downMonitor, httpMonitor, pausedMonitor } from "../../../../page/kit/uptime/test-monitors"
+} from "../../../model/kit/alert-test-rows"
+import { downMonitor, httpMonitor, pausedMonitor } from "../../../model/kit/uptime/test-monitors"
 import type { ServiceNamespaces } from "./uptime-groups"
 
 /** A read that answered, failed (its message), or has not answered yet (`undefined`). */

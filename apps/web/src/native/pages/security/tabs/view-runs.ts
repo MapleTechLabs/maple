@@ -39,7 +39,7 @@ import {
 	shortId,
 } from "../kit/format"
 import { stopSummaryOf } from "../kit/outcome"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"
 import { GatedControl } from "../../../kit/GatedControl"

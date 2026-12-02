@@ -19,7 +19,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import { absurd } from "effect/Function"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import {
 	hasAppearanceIssues,
 	hasPageFieldIssues,
@@ -27,8 +27,8 @@ import {
 	type SettingsForm,
 	settingsFormOf,
 	settingsIssues,
-} from "../../../../page/status-pages/shared/form"
-import { SLUG_TAKEN_MESSAGE } from "../../../../page/status-pages/shared/slug"
+} from "../../../model/status-pages/shared/form"
+import { SLUG_TAKEN_MESSAGE } from "../../../model/status-pages/shared/slug"
 import { DangerRow, DangerZone } from "../../../kit/DangerZone"
 import { GatedControl } from "../../../kit/GatedControl"
 import { NavShell } from "../../../kit/NavShell"

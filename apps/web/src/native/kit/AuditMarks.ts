@@ -5,12 +5,12 @@ import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
-import { type DayClock, dayLabel } from "../../page/kit/day-label"
+import { type DayClock, dayLabel } from "../model/kit/day-label"
 
 // `ExpandChevron`, `RefusedBadge`, `JsonBlock` and `DayEyebrow` (Effect UI), as `page/kit/expand-chevron`,
 // `page/kit/refused-badge`, `page/kit/json-block` and `page/kit/day-label`.
 
-export { prettyJson } from "../../page/kit/json-block"
+export { prettyJson } from "../model/kit/json-block"
 
 /** The chevron at the start of a row that opens in place: right when closed, down when open. */
 export const ExpandChevron = <M>(h: Html.H<M>, isExpanded: boolean) =>

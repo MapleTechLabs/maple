@@ -13,19 +13,19 @@ import type {
 import * as Policy from "@maple/domain/policy"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { AlertIncidentRow, AlertRuleRow, AlertRuleStateRow } from "@maple/web-data/collections/alerts"
-import type { CheckSummary } from "../../../../page/alerts/shared/check-summary"
+import type { CheckSummary } from "../../../model/alerts/shared/check-summary"
 import {
 	anomalyAlertIncidentId,
 	anomalyIncidentRow,
 	anomalyTimeseriesWire,
 	anomalyWire,
 	defaultAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { runOf } from "../../../../page/alerts/shared/escalation-test-fixtures"
-import { pagedEvents } from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { budgetIncidentRow, checkoutSlo } from "../../../../page/alerts/shared/slo-test-fixtures"
-import { incidentRow, INCIDENT_ID, NOW, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
-import { httpMonitor, MONITOR_RULE } from "../../../../page/kit/uptime/test-monitors"
+} from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { runOf } from "../../../model/alerts/shared/escalation-test-fixtures"
+import { pagedEvents } from "../../../model/alerts/shared/oncall-test-fixtures"
+import { budgetIncidentRow, checkoutSlo } from "../../../model/alerts/shared/slo-test-fixtures"
+import { incidentRow, INCIDENT_ID, NOW, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
+import { httpMonitor, MONITOR_RULE } from "../../../model/kit/uptime/test-monitors"
 import { incidentChecks, incidentInvestigation, incidentPreview, incidentSilence } from "./fixture-wire"
 
 /** A read that answered, failed, or has not answered yet (`undefined`). */

@@ -10,12 +10,9 @@ import { commitAvatar, firstLine, isResolvableSha } from "../commit-card"
 import { relativeTime } from "../relative-time"
 import type { MarkerCommit } from "./marker-layout"
 import type { CommitData } from "./points"
+import { MARKER_CARD_COMMITS } from "../../../native/model/kit/service-metrics/marker-card"
 
-// The card a commit marker opens on hover: every commit first seen in that bucket,
-// the representative first.
-
-/** A marker card lists at most this many commits; the rest are counted. */
-export const MARKER_CARD_COMMITS = 8
+export * from "../../../native/model/kit/service-metrics/marker-card"
 
 /** One card per page, shared by every marker on every chart. */
 export const initMarkerCard = (id: string): HoverCard.Model =>

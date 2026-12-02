@@ -13,7 +13,7 @@ import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
-import { savedView } from "../../../page/kit/saved-views/test-views"
+import { savedView } from "../../model/kit/saved-views/test-views"
 import type { TracesSearch } from "../../../route/search"
 import {
 	EMPTY_PAGE,

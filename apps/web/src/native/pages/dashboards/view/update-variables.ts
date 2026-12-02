@@ -6,8 +6,8 @@
  */
 import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Result } from "effect"
-import type { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
-import { optionsSourceOf } from "../../../../page/dashboards/kit/variables"
+import type { WidgetFailure } from "../../../model/dashboards/kit/widget-data"
+import { optionsSourceOf } from "../../../model/dashboards/kit/variables"
 import { AppRoute, hrefOf } from "../../../../route"
 import { pickDashboardControlParams, variableValuesFromSearch } from "../../../../route/dashboard-controls"
 import { Navigate } from "../../../app-requests"

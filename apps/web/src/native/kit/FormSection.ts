@@ -14,7 +14,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { denialReason } from "../../page/kit/session-grants"
+import { denialReason } from "../model/kit/session-grants"
 import { DashboardPage } from "./DashboardPage"
 
 // The form page pieces of `page/kit/form-section` (Effect UI), same markup: a row of a form card,

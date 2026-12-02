@@ -6,8 +6,8 @@
  */
 import { Clock, Duration, Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "@/route/url"
-import { getActivePlan, hasSelectedPlan } from "../../page/kit/billing/plan-gating"
-import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../../page/onboarding/plan-gate"
+import { getActivePlan, hasSelectedPlan } from "../model/kit/billing/plan-gating"
+import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { ClerkSnapshot } from "../../platform/clerk"
 import { identityOf, isSameIdentity, type SessionIdentity } from "../../platform/session-identity"

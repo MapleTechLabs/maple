@@ -19,8 +19,8 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, Option, String as Str } from "effect"
-import { incidentHref } from "../../../../page/kit/alert-links"
-import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
+import { incidentHref } from "../../../model/kit/alert-links"
+import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
 import {
 	burnOf,
 	burnTone,
@@ -37,8 +37,8 @@ import {
 	sloIncidents,
 	type TierReading,
 	tierStates,
-} from "../../../../page/alerts/shared/slo-derive"
-import { toneText } from "../../../../page/alerts/shared/slo-view"
+} from "../../../model/alerts/shared/slo-derive"
+import { toneText } from "../../../model/alerts/shared/slo-view"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { GatedSwitch } from "../../../kit/GatedControl"
 import { RelativeTime } from "../../../kit/RelativeTime"

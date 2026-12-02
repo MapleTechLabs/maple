@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { isEmptyError, type WidgetDataState } from "../../../../page/dashboards/kit/data-state"
-import { NARROW_RANGE_LABEL } from "../../../../page/dashboards/kit/widget-data"
+import { isEmptyError, type WidgetDataState } from "../../../model/dashboards/kit/data-state"
+import { NARROW_RANGE_LABEL } from "../../../model/dashboards/kit/widget-data"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import type { View } from "@effect/ui"

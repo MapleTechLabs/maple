@@ -10,7 +10,7 @@ import {
 	incident,
 	incidentId,
 	statusPage,
-} from "../../../../page/status-pages/shared/test-pages"
+} from "../../../model/status-pages/shared/test-pages"
 import { statusPageHref } from "../api"
 import { selectionOf } from "../preview-model"
 import { groupGripId } from "./components"

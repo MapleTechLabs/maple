@@ -7,11 +7,11 @@ import {
 	type StatusBadgeOptions,
 	type StatusMeaning,
 	type StatusPreset,
-} from "../../page/kit/status-badge"
+} from "../model/kit/status-badge"
 
 // `StatusBadge` (Effect UI), as `page/kit/status-badge`: a record's state as one word and colour.
 
-export type { StatusBadgeOptions, StatusMeaning, StatusPreset } from "../../page/kit/status-badge"
+export type { StatusBadgeOptions, StatusMeaning, StatusPreset } from "../model/kit/status-badge"
 
 const VARIANT = {
 	positive: "ok",

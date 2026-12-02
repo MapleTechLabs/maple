@@ -6,7 +6,7 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { sloHref } from "../../../../page/alerts/shared/slo-commands"
+import { sloHref } from "../../../model/alerts/shared/slo-commands"
 import {
 	budgetIncidentRow,
 	burnIncidentRow,
@@ -15,8 +15,8 @@ import {
 	searchSlo,
 	sloStatus,
 	sloUuid,
-} from "../../../../page/alerts/shared/slo-test-fixtures"
-import { incidentRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/slo-test-fixtures"
+import { incidentRow } from "../../../model/kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
 import type { SloListRow } from "../../../queries/alerts-hub"
 import { RefreshHubReads } from "../../../queries/alerts-hub"

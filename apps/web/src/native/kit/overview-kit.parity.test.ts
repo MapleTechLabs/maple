@@ -7,14 +7,9 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Effect, pipe, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import type { FixedMetricSeries } from "@maple/views/charts/fixed-metric-series"
-import { NO_KEYS, PACKAGE_TAB_VALUES, SETUP_TAB_VALUES } from "../../page/kit/guided-setup"
-import { sdkSnippets } from "../../page/kit/sdk-snippets"
-import {
-	downMonitor,
-	heartbeatMonitor,
-	httpMonitor,
-	pausedMonitor,
-} from "../../page/kit/uptime/test-monitors"
+import { NO_KEYS, PACKAGE_TAB_VALUES, SETUP_TAB_VALUES } from "../model/kit/guided-setup"
+import { sdkSnippets } from "../model/kit/sdk-snippets"
+import { downMonitor, heartbeatMonitor, httpMonitor, pausedMonitor } from "../model/kit/uptime/test-monitors"
 import {
 	AlertSeverityBadge,
 	BudgetBar,

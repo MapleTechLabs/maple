@@ -4,7 +4,7 @@ import type { IssueSeverity } from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
-import { SEVERITY_LABEL, SEVERITY_TONE } from "../../page/kit/issue-severity"
+import { SEVERITY_LABEL, SEVERITY_TONE } from "../model/kit/issue-severity"
 
 // An issue's severity badge (Effect UI), as `page/kit/issue-severity`'s `severityBadge`.
 

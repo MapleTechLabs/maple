@@ -21,7 +21,7 @@ import {
 	type SentenceCardStatus,
 	sentenceCardHeadingId,
 	sentenceCardSummaryId,
-} from "../../page/kit/sentence-card"
+} from "../model/kit/sentence-card"
 
 export { sentenceCardHeadingId, sentenceCardSummaryId }
 

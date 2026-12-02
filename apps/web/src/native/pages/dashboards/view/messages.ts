@@ -5,8 +5,8 @@ import { DashboardVariableSchema } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
-import { WriteSync } from "../../../../page/dashboards/kit/store"
-import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
+import { WriteSync } from "../../../model/dashboards/kit/store"
+import { WidgetFailure } from "../../../model/dashboards/kit/widget-data"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 
 export const ViewMessage = UiSchema.TaggedEnum({

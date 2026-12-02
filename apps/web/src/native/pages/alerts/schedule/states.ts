@@ -3,8 +3,8 @@ import type { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
-import type { RangeDays } from "../../../../page/alerts/shared/coverage-preview"
-import type { OrgMember } from "../../../../page/alerts/shared/org-members"
+import type { RangeDays } from "../../../model/alerts/shared/coverage-preview"
+import type { OrgMember } from "../../../model/alerts/shared/org-members"
 import {
 	checkoutOverrides,
 	checkoutSchedule,
@@ -15,8 +15,8 @@ import {
 	oncallMembers,
 	populatedSchedules,
 	schedulePublicId,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { msIso } from "../../../../page/kit/alert-time"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { msIso } from "../../../model/kit/alert-time"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined
 

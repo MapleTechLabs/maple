@@ -41,7 +41,7 @@ import {
 	ProjectInput,
 	SeriesInput,
 	WindowInput,
-} from "../../page/infra-integrations/vercel/data"
+} from "../model/infra-integrations/vercel/data"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead } from "./warehouse"

@@ -5,7 +5,7 @@ import type { RailwayServiceRow } from "@maple/web-data/warehouse/railway-infra"
 import type { PlanetScaleDatabaseStat } from "@maple/web-data/warehouse/service-map"
 import type { VercelInfraProject } from "@maple/domain/http"
 
-import { gcpFleet } from "../../../../page/infra-integrations/gcp/tabs"
+import { gcpFleet } from "../../../model/infra-integrations/gcp/tabs"
 import type { ListHostsResponse } from "@maple/domain/http"
 import {
 	summarizeCloudflare,

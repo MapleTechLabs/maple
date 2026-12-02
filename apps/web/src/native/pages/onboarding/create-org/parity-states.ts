@@ -3,7 +3,7 @@ import { OrgId } from "@maple/domain"
 import type { MapleRegion } from "@maple/domain/organization-regions"
 import { Option } from "effect"
 import type { ClerkOrganization, UserInvitation } from "../../../../platform/clerk"
-import * as Foldkit from "../../../../page/onboarding/create-org"
+import * as Foldkit from "../../../model/onboarding/create-org"
 
 export const EMAIL = "david@acme.dev"
 

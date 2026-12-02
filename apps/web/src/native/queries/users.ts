@@ -36,7 +36,7 @@ import {
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { TimeWindow } from "../../data/time-range"
-import { loadSignalPresences } from "../../page/kit/signal-presence"
+import { loadSignalPresences } from "../model/kit/signal-presence"
 import { resolveUsersWindow } from "../pages/users/window"
 import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"

@@ -14,7 +14,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
-import { editSloHref, SLO_NOT_FOUND_CODE, slosTabHref } from "../../../../page/alerts/shared/slo-commands"
+import { editSloHref, SLO_NOT_FOUND_CODE, slosTabHref } from "../../../model/alerts/shared/slo-commands"
 import {
 	formatTarget,
 	formatWindow,
@@ -22,7 +22,7 @@ import {
 	type Slo,
 	sliDescription,
 	sliLabel,
-} from "../../../../page/alerts/shared/slo-derive"
+} from "../../../model/alerts/shared/slo-derive"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"

@@ -23,8 +23,8 @@ import {
 	CANNOT_RESPOND_REASON,
 	routingTabHref,
 	unableToRespond,
-} from "../../../../page/alerts/shared/escalation-chains"
-import { memberName, memberOf, type OrgMember } from "../../../../page/alerts/shared/org-members"
+} from "../../../model/alerts/shared/escalation-chains"
+import { memberName, memberOf, type OrgMember } from "../../../model/alerts/shared/org-members"
 import type { PickedChip } from "../../../kit/PickChips"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import type { EscalationChainModel } from "./def"

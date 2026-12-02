@@ -19,15 +19,15 @@ import type {
 	DatabaseList,
 	DatabaseStat,
 	PlanetscaleStatus as Status,
-} from "../../../../page/infra-integrations/planetscale/data"
+} from "../../../model/infra-integrations/planetscale/data"
 import { SortKey } from "./sort"
-import { lagTone, utilizationTone } from "../../../../page/infra-integrations/planetscale/metrics"
+import { lagTone, utilizationTone } from "../../../model/infra-integrations/planetscale/metrics"
 import {
 	derivePlanetScaleSetup,
 	metricsCollectionFailing,
 	metricsNeverCollected,
-} from "../../../../page/infra-integrations/planetscale/setup-steps"
-import { nextSort, type Sort, sortStateOf } from "../../../../page/kit/table-sort"
+} from "../../../model/infra-integrations/planetscale/setup-steps"
+import { nextSort, type Sort, sortStateOf } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraPlanetscaleSearch } from "../../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"

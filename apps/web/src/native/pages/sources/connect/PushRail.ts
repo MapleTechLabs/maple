@@ -3,8 +3,8 @@
 /** The push flow's rail (Effect UI), as `page/sources/new/view-push-rail`: where the source's data shows up. */
 import type { Html } from "@effect/ui/html"
 import type { PushSourcePlatform } from "@maple/primitives"
-import { type DocsPage, docsUrl } from "../../../../page/kit/docs"
-import { platformMeta } from "../../../../page/sources/kit/platforms"
+import { type DocsPage, docsUrl } from "../../../model/kit/docs"
+import { platformMeta } from "../../../model/sources/kit/platforms"
 import { FlowRail, type RailItem } from "../../../kit/ConnectFlow"
 
 const DOCS_PAGE = {

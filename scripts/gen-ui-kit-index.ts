@@ -9,7 +9,12 @@ import { join, relative } from "node:path"
 
 const root = join(import.meta.dir, "..")
 const indexFile = join(root, "packages/views/src/ui/INDEX.md")
-const KIT_ROOTS = ["packages/views/src/ui", "apps/web/src/page/kit", "apps/local-ui/src/page/kit"]
+const KIT_ROOTS = [
+	"packages/views/src/ui",
+	"apps/web/src/page/kit",
+	"apps/web/src/native/model/kit",
+	"apps/local-ui/src/page/kit",
+]
 
 // TEA plumbing every stateful component exports; listed once as "stateful", not per name.
 const PLUMBING = new Set(["init", "update", "subscriptions"])

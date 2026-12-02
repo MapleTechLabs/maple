@@ -24,7 +24,7 @@ import { EmptyValue } from "@maple/views/kit/Values"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { usageRows, usageTotals } from "./derive"
-import { platformMeta } from "../../../../page/sources/kit/platforms"
+import { platformMeta } from "../../../model/sources/kit/platforms"
 import {
 	hasToken,
 	integrationPlatformOf,
@@ -33,9 +33,9 @@ import {
 	signalsSummary,
 	sourceHref,
 	viaLabel,
-} from "../../../../page/sources/kit/shared"
-import { sourceStatusLabel } from "../../../../page/sources/kit/status"
-import { volumeSize } from "../../../../page/sources/kit/volume"
+} from "../../../model/sources/kit/shared"
+import { sourceStatusLabel } from "../../../model/sources/kit/status"
+import { volumeSize } from "../../../model/sources/kit/volume"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { SourceDetailMessage as Msg } from "./messages"

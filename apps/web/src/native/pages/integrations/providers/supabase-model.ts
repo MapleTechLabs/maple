@@ -9,7 +9,7 @@ import { Schema } from "effect"
 import {
 	PendingSupabaseSwitch,
 	SupabaseSwitchKind,
-} from "../../../../page/infra-integrations/supabase/integration/supabase"
+} from "../../../model/infra-integrations/supabase/integration/supabase"
 
 export const SupabaseCardModel = Schema.Struct({
 	isSyncing: Schema.Boolean,

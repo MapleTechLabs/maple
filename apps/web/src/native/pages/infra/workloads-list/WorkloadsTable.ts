@@ -12,8 +12,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Schema } from "effect"
-import { restartTone } from "../../../../page/infra/kubernetes/pod-restarts"
-import type { SortDir, SortState } from "../../../../page/kit/table-sort"
+import { restartTone } from "../../../model/infra/kubernetes/pod-restarts"
+import type { SortDir, SortState } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	ColumnHead,

@@ -26,7 +26,7 @@ import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effe
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { TracesSearch } from "../../route/search"
-import { autocompleteLookup, LookupNames } from "../../page/kit/autocomplete-lookups"
+import { autocompleteLookup, LookupNames } from "../model/kit/autocomplete-lookups"
 import { cachedRead } from "./define"
 import { LogsWindowArgs, ResolvedLogsWindow } from "./logs-list"
 import { warehouseRead } from "./warehouse"

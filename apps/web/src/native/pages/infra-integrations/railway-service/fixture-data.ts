@@ -2,11 +2,11 @@
 import { OrgId } from "@maple/domain"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
-import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
+import type { TracedService } from "../../../model/infra-integrations/kit/traced"
 import type {
 	RailwayServiceRow,
 	RailwayServiceTimeseriesRow,
-} from "../../../../page/infra-integrations/railway/model"
+} from "../../../model/infra-integrations/railway/model"
 import type { InfraRailwayServiceSearch } from "../../../../route/search"
 
 export type ServiceSearch = typeof InfraRailwayServiceSearch.Type

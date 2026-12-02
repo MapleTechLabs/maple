@@ -10,9 +10,9 @@ import { Array as Arr, Option } from "effect"
 import {
 	tokenizeWhereClause,
 	WHERE_CLAUSE_TOKEN_COLOR,
-} from "../../page/kit/query-builder/where-clause-highlight"
-import type { WhereClauseAutocompleteSuggestion } from "../../page/kit/query-builder/where-clause-autocomplete"
-import { type AnchorRect, listboxStyle } from "../../page/kit/where-autocomplete"
+} from "../model/kit/query-builder/where-clause-highlight"
+import type { WhereClauseAutocompleteSuggestion } from "../model/kit/query-builder/where-clause-autocomplete"
+import { type AnchorRect, listboxStyle } from "../model/kit/where-autocomplete"
 
 // The where-clause editor (Effect UI), as `page/kit/query-builder/where-editor`: the highlighted
 // textarea, and the suggestion list of `page/kit/where-autocomplete-view`. `WhereEditor` is the

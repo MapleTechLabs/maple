@@ -7,8 +7,8 @@ import * as FoldkitChart from "@maple/views/charts/chart"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { buildCommitMarkers } from "../../page/kit/service-metrics/marker-layout"
-import { markerLayout } from "../../page/kit/service-metrics/markers"
+import { buildCommitMarkers } from "../model/kit/service-metrics/marker-layout"
+import { markerLayout } from "../model/kit/service-metrics/markers"
 import { CorrelationStrips, type StripSeries, stripChartId } from "./CorrelationStrips"
 
 const START = Date.parse("2026-10-24T14:00:00Z")

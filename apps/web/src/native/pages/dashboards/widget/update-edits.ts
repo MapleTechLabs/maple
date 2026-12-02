@@ -28,8 +28,8 @@ import {
 	breakdownPicked,
 	productSelectEdit,
 } from "./product-selects"
-import { applyQueryChange, type QueryChange } from "../../../../page/kit/query-builder/change"
-import { pickedMetric } from "../../../../page/kit/query-builder/metric-options"
+import { applyQueryChange, type QueryChange } from "../../../model/kit/query-builder/change"
+import { pickedMetric } from "../../../model/kit/query-builder/metric-options"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { isPromqlSource, isSqlSource, timeRangeOfPatch } from "./data"
 import { runSourcePreview } from "./update-source"

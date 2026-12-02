@@ -29,8 +29,8 @@ import {
 	IntegrationEmptyHint,
 	IntegrationEmptyMedia,
 } from "../../kit/IntegrationEmpty"
-import { providerBrand } from "../../../page/kit/providers"
-import { sortRows } from "../../../page/kit/table-sort"
+import { providerBrand } from "../../model/kit/providers"
+import { sortRows } from "../../model/kit/table-sort"
 import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
 import { AnalyticsMessage as Message } from "./messages"
 import { SearchTable } from "./rows"

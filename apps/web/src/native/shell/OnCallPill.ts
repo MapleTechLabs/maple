@@ -7,7 +7,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { SidebarMenuButton, SidebarMenuItem } from "@maple/views/kit/Sidebar"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { oncallTabHref } from "../../page/alerts/shared/oncall-schedules"
+import { oncallTabHref } from "../model/alerts/shared/oncall-schedules"
 import { isPillShown, onCallDetail, onCallLabel, type OnCallStatus } from "../root/shell/oncall"
 
 // The sidebar's on-call pill (Effect UI), as `shell/view-sidebar`'s `onCallPill`: one 32px footer row,

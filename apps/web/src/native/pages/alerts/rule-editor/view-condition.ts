@@ -29,8 +29,8 @@ import {
 	intervalSelectValue,
 } from "./interval"
 import type { TextField } from "./form"
-import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
-import { everyMinutes } from "../../../../page/kit/alert-time"
+import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
+import { everyMinutes } from "../../../model/kit/alert-time"
 import { SentenceClause, SentencePhrase, SentenceRow, SentenceSection } from "../../../kit/SentenceCard"
 import { FormSelect, type FormSelectOptions } from "./form-select"
 import { RuleEditorMessage as Msg } from "./messages"

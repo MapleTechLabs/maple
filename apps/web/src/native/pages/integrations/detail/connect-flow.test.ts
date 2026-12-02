@@ -1,7 +1,7 @@
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
-import type { OAuthReturnOutcome } from "../../../../page/integrations/oauth-return"
+import type { OAuthReturnOutcome } from "../../../model/integrations/oauth-return"
 import * as Flow from "./connect-flow"
 
 const started = (integration: "linear" | "cloudflare" | "planetscale" | "github" = "linear") =>

@@ -14,8 +14,8 @@ import { MenuView, type MenuItemEntry } from "@maple/views/kit/MenuView"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { deleteConsequences } from "../../../../page/sources/kit/integration"
-import { integrationPlatformOf } from "../../../../page/sources/kit/shared"
+import { deleteConsequences } from "../../../model/sources/kit/integration"
+import { integrationPlatformOf } from "../../../model/sources/kit/shared"
 import { SourceDetailMessage as Msg } from "./messages"
 import type { BusyAction } from "./settings-model"
 
@@ -56,23 +56,21 @@ const PauseMenu = (h: H, state: ActionsState, source: V2Source) =>
 				entries: [
 					{
 						_tag: "Content",
-						content: h.div
-							.class("space-y-1 px-2 pt-1.5 pb-2")
-							.children(
-								Typography(h, { size: "xs", weight: "medium", as: "p" }).children(
-									"Pause ingestion",
-								),
-								Typography(h, {
-									size: "xs",
-									tone: "muted",
-									as: "p",
-									className: "leading-relaxed",
-								}).children(
-									isIntegration(source)
-										? "Maple keeps collecting, but what it collects is dropped, not stored or billed."
-										: "Senders keep getting 200 OK. Data is dropped, not stored or billed.",
-								),
+						content: h.div.class("space-y-1 px-2 pt-1.5 pb-2").children(
+							Typography(h, { size: "xs", weight: "medium", as: "p" }).children(
+								"Pause ingestion",
 							),
+							Typography(h, {
+								size: "xs",
+								tone: "muted",
+								as: "p",
+								className: "leading-relaxed",
+							}).children(
+								isIntegration(source)
+									? "Maple keeps collecting, but what it collects is dropped, not stored or billed."
+									: "Senders keep getting 200 OK. Data is dropped, not stored or billed.",
+							),
+						),
 					},
 					{ _tag: "Separator" },
 					{

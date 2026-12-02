@@ -7,7 +7,7 @@ import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
-import { type DocsPage, docsUrl } from "../../page/kit/docs"
+import { type DocsPage, docsUrl } from "../model/kit/docs"
 
 // A list's first-run empty (Effect UI), as `page/kit/list-empty`: icon, title, what the thing is,
 // the create action and its docs, one padding everywhere.

@@ -12,7 +12,7 @@ import {
 	lowTargetSlo,
 	sloHistory,
 	sloStatus,
-} from "../../../../page/alerts/shared/slo-test-fixtures"
+} from "../../../model/alerts/shared/slo-test-fixtures"
 import { callout, given, inside, region, run, text } from "./scene"
 
 const burnPanel = region("Burn rate")

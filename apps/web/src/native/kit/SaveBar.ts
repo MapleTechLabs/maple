@@ -6,12 +6,12 @@ import { ActionBar } from "@maple/views/kit/ActionBar"
 import { Button } from "@maple/views/kit/Button"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { SAVE_SHORTCUT_ATTRIBUTE, type SaveBarOptions } from "../../page/kit/save-bar"
+import { SAVE_SHORTCUT_ATTRIBUTE, type SaveBarOptions } from "../model/kit/save-bar"
 
 // `SaveBar` (Effect UI), as `page/kit/save-bar`: floats while a settings tab has unsaved edits;
 // Mod+S presses its Save.
 
-export type { SaveBarOptions } from "../../page/kit/save-bar"
+export type { SaveBarOptions } from "../model/kit/save-bar"
 
 const PILL_BUTTON = "rounded-full before:rounded-full"
 

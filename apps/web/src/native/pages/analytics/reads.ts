@@ -5,8 +5,8 @@ import { completeThrough, pacificToday } from "@maple/domain/search-console"
 import { presenceOf, type SignalPresenceData } from "@maple/views/data/signal-presence"
 import { chartBucketSeconds } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr, Option, Struct } from "effect"
-import { type AnalyticsFilters, filtersFromSearch, hasActiveFilters } from "../../../page/analytics/filters"
-import { previousWindow } from "../../../page/analytics/previous-window"
+import { type AnalyticsFilters, filtersFromSearch, hasActiveFilters } from "../../model/analytics/filters"
+import { previousWindow } from "../../model/analytics/previous-window"
 import type { AnalyticsSearch } from "../../../route/search"
 import type {
 	AnalyticsWindow,

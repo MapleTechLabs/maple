@@ -16,14 +16,14 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
-import { FLEET_INSIGHTS_LIMIT } from "../../../../page/infra-integrations/supabase/data"
-import { ERROR_RATE_LIMIT } from "../../../../page/infra-integrations/supabase/health"
+import { FLEET_INSIGHTS_LIMIT } from "../../../model/infra-integrations/supabase/data"
+import { ERROR_RATE_LIMIT } from "../../../model/infra-integrations/supabase/health"
 import { fleetSummary, type ProjectView, projectViews } from "./derive"
 import type {
 	SupabaseFleetInsights,
 	SupabaseProjectRow,
-} from "../../../../page/infra-integrations/supabase/model"
-import { MANAGE_HREF } from "../../../../page/infra-integrations/supabase/panel"
+} from "../../../model/infra-integrations/supabase/model"
+import { MANAGE_HREF } from "../../../model/infra-integrations/supabase/panel"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraSupabaseSearch } from "../../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"

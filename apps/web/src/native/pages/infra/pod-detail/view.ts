@@ -17,7 +17,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { severityLevel } from "../kit/format"
-import { restartTone, summarizePodRestarts } from "../../../../page/infra/kubernetes/pod-restarts"
+import { restartTone, summarizePodRestarts } from "../../../model/infra/kubernetes/pod-restarts"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
 import {

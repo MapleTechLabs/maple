@@ -3,11 +3,8 @@
 import type * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-	anomalyIncidentRow,
-	scopedAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
+import { anomalyIncidentRow, scopedAnomalyRuleRow } from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
 import { button, given, link, run, text } from "./scene"
 import { ANALYST, LOADED, MEMBER } from "./states"
 

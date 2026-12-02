@@ -4,15 +4,15 @@ import * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
-import { destinationRow, incidentRow, NOW } from "../../../../page/kit/alert-test-rows"
-import type { UptimeMonitor } from "../../../../page/kit/uptime/derive"
+import { destinationRow, incidentRow, NOW } from "../../../model/kit/alert-test-rows"
+import type { UptimeMonitor } from "../../../model/kit/uptime/derive"
 import {
 	downMonitor,
 	heartbeatMonitor,
 	httpMonitor,
 	MONITOR_RULE,
 	pausedMonitor,
-} from "../../../../page/kit/uptime/test-monitors"
+} from "../../../model/kit/uptime/test-monitors"
 import type { CheckStats, ChecksFilter, UptimeWindow } from "./stats"
 import { checkStatsFixture } from "./stats-fixture"
 

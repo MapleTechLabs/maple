@@ -9,7 +9,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
-import { denialReason } from "../../page/kit/session-grants"
+import { denialReason } from "../model/kit/session-grants"
 import { SettingsSections } from "./SettingsSection"
 
 // What a settings or account section shows while its Clerk resource loads, the "No organization"

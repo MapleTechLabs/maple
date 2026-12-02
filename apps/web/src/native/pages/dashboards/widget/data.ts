@@ -17,13 +17,13 @@ import {
 	DEFAULT_WIDGET_WIDTH_PX,
 	maxDataPointsForWidth,
 	toPanelType,
-} from "../../../../page/dashboards/kit/chart-registry"
+} from "../../../model/dashboards/kit/chart-registry"
 import {
 	type OptionsSlots,
 	planOptionRequests,
 	planVariablesOf,
-} from "../../../../page/dashboards/kit/variables"
-import { planWidget, type WidgetFailure, type WidgetGate } from "../../../../page/dashboards/kit/widget-data"
+} from "../../../model/dashboards/kit/variables"
+import { planWidget, type WidgetFailure, type WidgetGate } from "../../../model/dashboards/kit/widget-data"
 import { variableValuesFromSearch } from "../../../../route/dashboard-controls"
 import type { EditorState } from "./editor-state"
 import {

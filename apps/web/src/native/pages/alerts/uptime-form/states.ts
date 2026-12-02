@@ -1,7 +1,7 @@
 /** Data the uptime form's tests and lab draw: test runs, monitors to edit, the org's balance. */
 import type { V2UptimeMonitorTestResult } from "@maple/domain/http/v2"
-import type { MonitorAllowance } from "../../../../page/kit/billing/uptime-allowance"
-import { httpMonitor, monitorId } from "../../../../page/kit/uptime/test-monitors"
+import type { MonitorAllowance } from "../../../model/kit/billing/uptime-allowance"
+import { httpMonitor, monitorId } from "../../../model/kit/uptime/test-monitors"
 
 export const ZONES: ReadonlyArray<string> = ["UTC", "Europe/Paris", "America/New_York"]
 

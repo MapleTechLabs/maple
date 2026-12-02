@@ -12,7 +12,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 
-export { SQL_MACRO_HINTS } from "../../page/kit/query-builder/sql-panel"
+export { SQL_MACRO_HINTS } from "../model/kit/query-builder/sql-panel"
 
 export const SqlPanelHeader = <M>(
 	h: Html.H<M>,

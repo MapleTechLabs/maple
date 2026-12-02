@@ -23,15 +23,9 @@ import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	HOT,
-	type Judgement,
-	judge,
-	perMinute,
-	tracedAs,
-} from "../../../../page/infra-integrations/aws/derive"
+import { HOT, type Judgement, judge, perMinute, tracedAs } from "../../../model/infra-integrations/aws/derive"
 import { type BucketRow, CHARTS, type Figure, figureOf } from "./charts"
-import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
+import type { TracedService } from "../../../model/infra-integrations/kit/traced"
 import { AppRoute, hrefOf } from "../../../../route"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 import { MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"

@@ -10,7 +10,7 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
-import { hasLapsedPlan } from "../../../../page/kit/billing/plan-gating"
+import { hasLapsedPlan } from "../../../model/kit/billing/plan-gating"
 import { ListBillingPlans } from "../../../queries/settings-billing"
 import {
 	AttachOnboardingPlan,

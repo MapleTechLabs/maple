@@ -4,7 +4,7 @@ import { AlertRuleId } from "@maple/domain/http"
 import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, test } from "vitest"
-import { incidentRow, NOW, ruleId, ruleRow } from "../../../../page/kit/alert-test-rows"
+import { incidentRow, NOW, ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import { breadcrumbsOf, stateOf } from "./state"
 
 const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()

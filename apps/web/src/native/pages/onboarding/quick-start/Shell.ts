@@ -15,7 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Layer } from "@maple/views/kit/Layer"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
-import type { QuickStartState, StepId } from "../../../../page/onboarding/quick-start-state"
+import type { QuickStartState, StepId } from "../../../model/onboarding/quick-start-state"
 import {
 	DitherBackdrop,
 	HEADER_BAND_CLASS,

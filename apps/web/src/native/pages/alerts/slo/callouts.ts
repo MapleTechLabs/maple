@@ -9,7 +9,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/k
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Array as Arr, Option } from "effect"
-import { incidentHref } from "../../../../page/kit/alert-links"
+import { incidentHref } from "../../../model/kit/alert-links"
 import {
 	budgetNotice,
 	burnOf,
@@ -27,7 +27,7 @@ import {
 	openBurnIncident,
 	scopeLine,
 	type Slo,
-} from "../../../../page/alerts/shared/slo-derive"
+} from "../../../model/alerts/shared/slo-derive"
 import type { H } from "./view-charts"
 
 const IncidentAction = (h: H, incident: Option.Option<AlertIncidentRow>, label: string) =>

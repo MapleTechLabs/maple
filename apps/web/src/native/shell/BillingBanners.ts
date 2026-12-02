@@ -22,7 +22,7 @@ import {
 	hasEndedNoCardTrial,
 	hasLapsedPlan,
 	type TrialNotice,
-} from "../../page/kit/billing/plan-gating"
+} from "../model/kit/billing/plan-gating"
 import { AppRoute, hrefOf } from "../../route"
 
 // The Clerk-mode billing banners above the page body (Effect UI), as `shell/billing-banners`:

@@ -11,7 +11,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { describe, it } from "vitest"
-import type { WidgetDataState } from "../../../../page/dashboards/kit/data-state"
+import type { WidgetDataState } from "../../../model/dashboards/kit/data-state"
 import { type TileContext, type TileWidget, widgetTile } from "./tiles"
 
 type Fixture = Readonly<{ state: WidgetDataState; widget: TileWidget }>

@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
-import { applyQueryChange } from "../../../../page/kit/query-builder/change"
-import { type MetricOption, pickedMetric } from "../../../../page/kit/query-builder/metric-options"
+import { applyQueryChange } from "../../../model/kit/query-builder/change"
+import { type MetricOption, pickedMetric } from "../../../model/kit/query-builder/metric-options"
 import type { EditorState } from "./editor-state"
 
 /** The first page's first metric fills any metrics query that has none yet (once). */

@@ -16,8 +16,8 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { v2CheckToDocument } from "@maple/web-data/alerts/form-utils"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { CheckSummary, fetchCheckSummary } from "../../page/alerts/shared/check-summary"
-import { listDeliveries } from "../../page/alerts/shared/commands"
+import { CheckSummary, fetchCheckSummary } from "../model/alerts/shared/check-summary"
+import { listDeliveries } from "../model/alerts/shared/commands"
 import { MapleApiV2Client } from "../../platform/api-clients"
 
 /** Every read Reload refreshes on the rule page (its checks, preview and deliveries). */

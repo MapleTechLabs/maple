@@ -11,15 +11,15 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { formatDaysUptime } from "../../../../page/kit/uptime/derive"
-import { monitorHref } from "../../../../page/kit/uptime/commands"
+import { formatDaysUptime } from "../../../model/kit/uptime/derive"
+import { monitorHref } from "../../../model/kit/uptime/commands"
 import {
 	COMPONENT_STATUS_LABEL,
 	COMPONENT_STATUS_TONE,
 	SUMMARY_UPTIME_DAYS,
 	type StatusPageSummary,
 	type SummaryComponent,
-} from "../../../../page/status-pages/shared/derive"
+} from "../../../model/status-pages/shared/derive"
 import { UptimeDaysStrip } from "../../../kit/UptimeParts"
 import { statusPageHref } from "../api"
 import type { ListMessage } from "./messages"

@@ -10,14 +10,14 @@ import {
 	toQueryBuilderDataSource,
 } from "@maple/query-model"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { QueryChange } from "../../../page/kit/query-builder/change"
+import { QueryChange } from "../../model/kit/query-builder/change"
 import {
 	canMatchAnyOf,
 	fieldOf,
 	fieldPickerItems,
 	fieldsOf,
 	operatorsOf,
-} from "../../../page/kit/query-builder/condition-fields"
+} from "../../model/kit/query-builder/condition-fields"
 import {
 	type ConditionRow,
 	isAnyOf,
@@ -28,8 +28,8 @@ import {
 	parseConditionRows,
 	printConditionRowsOver,
 	sameConditions,
-} from "../../../page/kit/query-builder/condition-rows"
-import type { QueryDraft } from "../../../page/kit/query-builder/draft"
+} from "../../model/kit/query-builder/condition-rows"
+import type { QueryDraft } from "../../model/kit/query-builder/draft"
 import { type PanelSelect, type QueryPanelModel, type QueryPanelProps, type WhereMode } from "./messages"
 
 /** The editor a query shows; only a Builder click leaves Text once the text editor was used. */
