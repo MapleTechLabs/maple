@@ -62,7 +62,8 @@ const githubStatus = (c: GithubCase): StatusAnswers =>
 		? {}
 		: { github: c.status === "failed" ? { failed: FAILURE } : { ok: GITHUB_STATUSES[c.status] } }
 
-const aws = (name: string): DetailLabItem => {
+/** AWS's card in one of its parity states (`aws-states.ts`). */
+export const awsLabItem = (name: string): DetailLabItem => {
 	const c = caseOf(AWS_STATES, name)
 	return {
 		integration: "aws",
@@ -173,7 +174,7 @@ export const DETAIL_LAB_ITEMS = {
 	warpstream: prometheus("list-warpstream"),
 	planetscale: planetscale("live"),
 	gcp: gcp("several"),
-	aws: aws("receiving"),
+	aws: awsLabItem("receiving"),
 	railway: railway("connected"),
 	supabase: supabase("projects"),
 	vercel: vercel("connected"),
@@ -182,7 +183,7 @@ export const DETAIL_LAB_ITEMS = {
 	"search-console": searchConsole("connected"),
 	fleet: fleet("connected"),
 	chat: chat("connected"),
-	"aws-failed": aws("failed"),
+	"aws-failed": awsLabItem("failed"),
 	"gcp-failing": gcp("failing"),
 	"cloudflare-revoked": cloudflare("revoked"),
 	"planetscale-webhooks-failing": planetscale("webhooks-failing"),
