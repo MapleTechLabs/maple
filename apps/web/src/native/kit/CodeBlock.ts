@@ -17,6 +17,8 @@ import { String as Str } from "effect"
 export type CodeBlockOptions = Readonly<{
 	code: string
 	language?: string | undefined
+	/** The scrolling body's layout, such as a height cap (`max-h-72`). */
+	bodyClassName?: string | undefined
 	/** A file name in the header (with a file icon) in place of the language eyebrow. */
 	fileName?: string | undefined
 	/** The language to highlight as, when the eyebrow is a label (`docker run`). */
@@ -68,7 +70,7 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions) => {
 					)
 				: null,
 			h.div
-				.class("overflow-x-auto bg-card py-3")
+				.class(cn("overflow-x-auto bg-card py-3", options.bodyClassName))
 				.children(
 					h.pre
 						.class(cn("px-3 text-xs leading-relaxed", !isWrapped && "w-max min-w-full"))
