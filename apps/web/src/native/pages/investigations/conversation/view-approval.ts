@@ -398,7 +398,7 @@ const reorderWidgets = <M>(h: Html.H<M>, obj: Input) => {
 			: [
 					HStack(h, { gap: "1", align: "stretch", wrap: true }).children(
 						Arr.map(preview, (id) =>
-							InlineCode(h, { tone: "muted", className: "px-1.5 py-0.5 text-3xs" }).children(
+							InlineCode(h, { size: "3xs", tone: "muted", className: "px-1.5 py-0.5" }).children(
 								id,
 							),
 						),
