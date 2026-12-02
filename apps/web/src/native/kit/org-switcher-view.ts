@@ -28,6 +28,8 @@ export const OrgSwitcherModel = Schema.Struct({
 	region: MapleRegion,
 	isCreating: Schema.Boolean,
 	errorMessage: Schema.NullOr(Schema.String),
+	/** The namespace submenu's search (sidebar only); emptied each time the menu opens. */
+	namespaceQuery: Schema.String,
 })
 export type OrgSwitcherModel = typeof OrgSwitcherModel.Type
 
@@ -37,6 +39,7 @@ export const initialOrgSwitcher: OrgSwitcherModel = {
 	region: currentRegion,
 	isCreating: false,
 	errorMessage: null,
+	namespaceQuery: "",
 }
 
 type H = Html.H<OrgSwitcherMessage>

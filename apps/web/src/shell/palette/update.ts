@@ -59,21 +59,15 @@ const rankedIds = (entries: ReadonlyArray<PaletteEntry>, query: string): Readonl
 }
 
 /** Browse mode for an empty query; otherwise the fuzzy top matches, ranked in render as cmdk does. */
-const computeShownEntries = (
-	model: Model,
-	context: Context,
-	visibleFlagged: ReadonlyArray<string>,
-	audience: NavAudience,
-): Shown => {
-	const all = entriesFor(entriesOf(model, context), audience)
+const computeShownEntries = (inputs: ShownInputs): Shown => {
+	const all = entriesFor(paletteEntries(inputs), inputs.audience)
 	const entries = Arr.filter(
 		all,
-		(entry) => entry.flaggedBy === undefined || visibleFlagged.includes(entry.flaggedBy),
+		(entry) => entry.flaggedBy === undefined || inputs.visibleFlagged.includes(entry.flaggedBy),
 	)
-	const query = Str.trim(model.list.inputValue)
+	const query = Str.trim(inputs.query)
 	if (query === "") return { entries: browseEntries(entries), isSearch: false }
 	const byId = new Map(Arr.map(entries, (entry) => [entry.id, entry] as const))
-	// Ranked among what is shown: a hidden flagged row's better match must not push out the rest.
 	const ranked = Arr.flatMap(rankedIds(entries, query), (id) => Arr.fromNullishOr(byId.get(id))).slice(
 		0,
 		MAX_RESULTS,
@@ -84,7 +78,7 @@ const computeShownEntries = (
 const sameItems = <A>(a: ReadonlyArray<A>, b: ReadonlyArray<A>) =>
 	a === b || (a.length === b.length && Arr.every(a, (item, index) => item === b[index]))
 
-type ShownInputs = Readonly<{ query: string; serviceNames: ReadonlyArray<string> }> &
+export type ShownInputs = Readonly<{ query: string; serviceNames: ReadonlyArray<string> }> &
 	Context &
 	Readonly<{ visibleFlagged: ReadonlyArray<string>; audience: NavAudience }>
 
@@ -113,8 +107,13 @@ export const shownEntries = (
 		visibleFlagged,
 		audience,
 	}
+	return shownFor(inputs)
+}
+
+/** The entries shown for a query and what the shell passes, kept while those inputs stay the same. */
+export const shownFor = (inputs: ShownInputs): Shown => {
 	if (lastShown !== null && sameInputs(lastShown.inputs, inputs)) return lastShown.shown
-	const shown = computeShownEntries(model, context, visibleFlagged, audience)
+	const shown = computeShownEntries(inputs)
 	lastShown = { inputs, shown }
 	return shown
 }

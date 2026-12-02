@@ -30,6 +30,8 @@ export type ButtonOptions = VariantProps<typeof buttonVariants> &
 		isProminent?: boolean | undefined
 		/** A popover trigger that keeps the strong fill while its popup is open. */
 		isOpenFilled?: boolean | undefined
+		/** An outline button drawn in the primary border, for a call that is ready (a claim). */
+		isAccented?: boolean | undefined
 	}>
 
 // Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
@@ -44,6 +46,7 @@ const buttonClasses = (
 			textSize?: "2xs" | undefined
 			isProminent?: boolean | undefined
 			isOpenFilled?: boolean | undefined
+			isAccented?: boolean | undefined
 		}>,
 ) =>
 	cn(
@@ -56,6 +59,7 @@ const buttonClasses = (
 		STATE_CLASSES,
 		options.isOpenFilled === true && "data-[popup-open]:bg-surface-strong",
 		options.className,
+		options.isAccented === true && "border-primary",
 		options.isProminent === true && "text-title font-semibold",
 		options.weight === "normal" && "font-normal",
 		options.isFloating === true && "bg-background shadow-raised",
