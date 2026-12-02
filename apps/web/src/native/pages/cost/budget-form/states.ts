@@ -4,7 +4,7 @@ import type * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { budgetDestinationsOf, budgetFormOptions } from "../../../../lab/cost-budgets-fixture"
-import type { FormOptions } from "../../../../page/cost/budget-form/model"
+import type { BudgetFormOptions as FormOptions } from "../../../queries/cost"
 import type { CostBudgetNewSearch } from "../../../../route/search"
 import { BUDGETS, BUDGETS_NOW, ENGINEER, failure, MEMBER } from "../budgets/states"
 

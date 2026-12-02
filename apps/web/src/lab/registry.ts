@@ -336,7 +336,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/cost-budget-form",
 		title: "Cloud cost budget form",
 		description:
-			"The budget editor over fixture budgets: new, prefilled from a slice of spend, editing, invalid, options that failed and a member without the right (`?state=`).",
+			"The budget editor (Effect UI) inside the real shell over fixture budgets: new, prefilled from a slice of spend, editing, invalid, one currency, waiting for and failing to read the options, saving, a refused save, a member without the right, and the edit's loading, failed and missing reads (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
