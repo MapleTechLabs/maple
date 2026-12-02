@@ -1,0 +1,79 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
+import { ReconnectOrgCollections } from "../../../app-requests"
+import { documentOf, type TileSlot, type ViewDef, type ViewModel, writeGateOf } from "./def"
+import { cancelStaleMoves } from "./gestures"
+import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
+import { slotOf } from "./plan"
+import { gridUpdate } from "./update-grid"
+import { historyUpdate } from "./update-history"
+import { sectionUpdate } from "./update-sections"
+import { shareUpdate } from "./update-share"
+import { variableUpdate } from "./update-variables"
+import { pickerUpdate, writeUpdate } from "./update-writes"
+
+type Impl = Parameters<typeof ViewDef.make>[0]
+type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
+export type $ = Parameters<Update["ReadClock"]>[0]
+
+const withSlot = (model: ViewModel, widgetId: string, patch: Partial<TileSlot>): ViewModel["tiles"] => ({
+	...model.tiles,
+	[widgetId]: { ...slotOf(model, widgetId), ...patch },
+})
+
+/** A new clock and the Reload spinner; a Reload also unsnaps the window, a tick keeps it snapped. */
+const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
+	const refreshVersion = $.model.refreshVersion + 1
+	return $.evolve({ refreshVersion, clockRead, isReloading: true }).run(
+		ReadViewClock.make({}),
+		CompleteViewReloadSpin.make({ version: refreshVersion }),
+	)
+}
+
+export const update: Impl["update"] = {
+	TimedOutLiveBoard: ($) => $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
+	// A fresh bounded wait on the live board; the org's collections reconnect meanwhile.
+	ClickedRetrySync: ($) =>
+		$.evolve({ syncAttempt: $.model.syncAttempt + 1, isSnapshotRequested: false }).run(
+			ReconnectOrgCollections.make({}),
+		),
+	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
+	// A new width may change the tier: a move begun on the old one ends where it began.
+	MeasuredGrid: ($, { width }) =>
+		width === $.model.gridWidth
+			? $.model
+			: $.evolve({
+					...cancelStaleMoves($.model, {
+						document: documentOf($.model, $.queries),
+						gridWidth: width,
+						isEditing: writeGateOf($.props, $.model, $.queries).isEditing,
+					}).state,
+					gridWidth: width,
+				}),
+	MeasuredTile: ($, { widgetId, widthPx }) =>
+		slotOf($.model, widgetId).widthPx === widthPx
+			? $.model
+			: $.evolve({ tiles: withSlot($.model, widgetId, { widthPx }) }),
+	RevealedTile: ($, { widgetId }) =>
+		slotOf($.model, widgetId).isRevealed
+			? $.model
+			: $.evolve({ tiles: withSlot($.model, widgetId, { isRevealed: true }) }),
+	ClickedNarrowRange: ($, { widgetId }) =>
+		$.evolve({ tiles: withSlot($.model, widgetId, { isNarrowed: true }) }),
+	ClickedReload: ($) => reload($, "Reload"),
+	TickedAutoRefresh: ($) => reload($, "AutoRefresh"),
+	CompletedReloadSpin: ($, { version }) =>
+		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+	ClickedReloadPage: ($) => $.run(ReloadViewPage.make({})),
+	CameBackOnline: ($) => $.evolve({ persistenceError: null }),
+	...writeUpdate,
+	...variableUpdate,
+	...sectionUpdate,
+	...shareUpdate,
+	...pickerUpdate,
+	...historyUpdate,
+	// The variables manager arrives with its slice.
+	ClickedManageVariables: ($) => $.model,
+	...gridUpdate,
+}
