@@ -426,6 +426,12 @@ export const update = (
 			return stay(model, [run("DeliverTopbarEvent", publishToPage(message.islandKey, message.event))])
 		case "ChangedPaletteOpen":
 			return stay({ ...model, isPaletteOpen: message.isOpen })
+		case "PickedPaletteLink":
+			return update(
+				{ ...model, isPaletteOpen: false },
+				RootMessage.ClickedInternalLink({ href: message.href }),
+				entries,
+			)
 		case "ClosedShortcuts":
 			return stay({ ...model, isShortcutsOpen: false })
 		case "ChangedConnectOpen":

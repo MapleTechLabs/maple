@@ -340,7 +340,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 						case "Closed":
 							return RootMessage.ChangedPaletteOpen({ isOpen: false })
 						case "Navigated":
-							return RootMessage.ClickedInternalLink({ href: event.href })
+							return RootMessage.PickedPaletteLink({ href: event.href })
 						case "RanAction":
 							return toShell(
 								event.action === "ToggleTheme"

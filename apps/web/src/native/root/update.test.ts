@@ -328,3 +328,15 @@ describe("native root: page revive", () => {
 		)
 	})
 })
+
+describe("native root: the palette", () => {
+	test("a picked page closes the palette and opens the page", () => {
+		const step = update(
+			{ ...base, isPaletteOpen: true },
+			RootMessage.PickedPaletteLink({ href: "/recommendations/drop-debug-logs" }),
+			entries,
+		)
+		expect(step.model.isPaletteOpen).toBe(false)
+		expect(namesOf(step.commands)).toContain("NavigateInternal")
+	})
+})

@@ -124,6 +124,8 @@ export const RootMessage = UiSchema.TaggedEnum({
 	/** The open page's top bar actions emitted an event for the page. */
 	EmittedTopbar: { islandKey: Schema.String, event: IslandEvent },
 	ChangedPaletteOpen: { isOpen: Schema.Boolean },
+	/** A palette pick that opens a page: the palette closes, then the root navigates. */
+	PickedPaletteLink: { href: Schema.String },
 	ClosedShortcuts: {},
 	ChangedConnectOpen: { isOpen: Schema.Boolean },
 	ClosedSupportChannel: {},
