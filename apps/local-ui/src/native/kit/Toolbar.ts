@@ -47,18 +47,17 @@ export const ToolbarStat = <M>(
 		className: cn(typographyClass({ size: "sm" }), "whitespace-nowrap"),
 	}).children(
 		options.hasDot === true && StatusDot(h, { tone: "ok" }),
-		h.span
-			.class(
-				cn(
-					"font-medium tabular-nums",
-					options.tone && TONE_TEXT[options.tone],
-					options.isDanger === true &&
-						typeof options.value === "number" &&
-						options.value > 0 &&
-						TONE_TEXT.crit,
-				),
-			)
-			.children(typeof options.value === "number" ? formatNumber(options.value) : options.value),
+		Typography(h, {
+			weight: "medium",
+			numeric: true,
+			className: cn(
+				options.tone && TONE_TEXT[options.tone],
+				options.isDanger === true &&
+					typeof options.value === "number" &&
+					options.value > 0 &&
+					TONE_TEXT.crit,
+			),
+		}).children(typeof options.value === "number" ? formatNumber(options.value) : options.value),
 		Typography(h, { tone: "muted" }).children(options.label),
 	)
 
