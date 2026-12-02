@@ -3,7 +3,6 @@
 /** The trace page's pieces: header, anatomy strip, error callout, product events and the states. */
 import type { Html } from "@effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
-import { getServiceColor } from "@maple/ui/lib/colors"
 import { countLabel, formatDuration, formatPercent } from "@maple/ui/lib/format"
 import { getHttpInfo, httpStatusTextClass } from "@maple/ui/lib/http"
 import { shortId } from "@maple/ui/lib/ids"
@@ -24,11 +23,10 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
-import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
 import { Typography } from "@maple/views/kit/Typography"
-import { styleText } from "@maple/views/kit/style-text"
-import { computeServiceShares, type ServiceShare } from "@maple/views/traces/service-shares"
+import { ServiceSpectrumBar } from "@maple/views/kit/traces/ServiceSpectrumBar"
+import { computeServiceShares } from "@maple/views/traces/service-shares"
 import { collectTraceErrors, spanHttpStatus, type TraceErrors } from "@maple/views/traces/trace-errors"
 import { type SpanNodeData, toSpanNode, type TraceData } from "@maple/views/traces/trace-data"
 import { typographyClass } from "@maple/views/ui/typography"
@@ -110,31 +108,6 @@ export const ReplayLink = <M>(h: Html.H<M>, sessionId: string | null) =>
 			)
 
 // --- the anatomy strip ---------------------------------------------------------------------------
-
-/** One segment per service, as wide as its share, each naming its service, time and share on hover. */
-const ServiceSpectrumBar = <M>(h: Html.H<M>, shares: ReadonlyArray<ServiceShare>) =>
-	shares.length === 0
-		? null
-		: HStack(h, {
-				align: "stretch",
-				className: "h-1.5 w-full gap-px overflow-hidden rounded-full",
-			}).children(
-				Arr.map(shares, (share) =>
-					h.span.attrs({
-						class: "h-full",
-						"data-base-ui-tooltip-trigger": "",
-						"data-slot": "tooltip-trigger",
-						...tooltipTrigger(
-							`${share.serviceName} · ${formatDuration(share.durationMs)} · ${formatPercent(share.percent / 100)}`,
-						),
-						style: styleText({
-							width: `${share.percent}%`,
-							"min-width": "4px",
-							"background-color": getServiceColor(share.serviceName),
-						}),
-					}),
-				),
-			)
 
 /** The absolute start in the viewer's zone, with its age. */
 const StartedAt = <M>(h: Html.H<M>, startTime: string, timeZone: string, nowMs: number) => {
