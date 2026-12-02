@@ -43,6 +43,10 @@ const navigate = (url: string) => Navigate.make({ url, isReplace: false })
 const exited = ($: Step) =>
 	$.props.host === "drawer" ? $.emit(ConnectEvents.Exited()) : $.run(navigate(SOURCES_NEW))
 
+/** An event only onboarding's drawer listens for: the page sends it nowhere. */
+const forDrawer = (props: ConnectProps, event: ConnectEvents): ReadonlyArray<ConnectEvents> =>
+	props.host === "drawer" ? [event] : []
+
 const rules = ($: Step, edit: (model: Rules.Model) => Rules.Model) => $.evolve({ rules: edit($.model.rules) })
 
 const submit = ($: Step) => {
@@ -123,7 +127,7 @@ export const connectImpl = {
 					)
 				: $.evolve({ isSaving: false, created })
 						.run(ScrollFlowToTop.make({}))
-						.emit(ConnectEvents.Created()),
+						.emit(...forDrawer($.props, ConnectEvents.Created())),
 		ClickedBack: exited,
 		ClickedDone: exited,
 		ClickedContinue: ($) => {
@@ -143,7 +147,9 @@ export const connectImpl = {
 			const wasConnected = ($.model.spec?.connected ?? null) !== null
 			const next = $.evolve({ spec })
 			return !wasConnected && spec.connected !== null
-				? next.run(RetrySources.make({ usage: false })).emit(ConnectEvents.Connected())
+				? next
+						.run(RetrySources.make({ usage: false }))
+						.emit(...forDrawer($.props, ConnectEvents.Connected()))
 				: next
 		},
 		WroteSource: ($, { added }) =>

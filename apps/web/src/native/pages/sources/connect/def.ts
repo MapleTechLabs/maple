@@ -30,6 +30,7 @@ export type ConnectProps = typeof ConnectProps.Type
  * made (its one-time token is on screen) and an integration connected.
  */
 export const ConnectEvents = UiSchema.TaggedEnum({ Exited: {}, Created: {}, Connected: {} })
+export type ConnectEvents = typeof ConnectEvents.Type
 
 type Args = { readonly props: ConnectProps; readonly model: ConnectModel }
 
