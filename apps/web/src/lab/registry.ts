@@ -86,6 +86,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/share-page",
+		title: "Share page",
+		description:
+			"The public share page (Effect UI) over the fixtures its parity test holds to the Foldkit baselines: resolving, the six refusal cards, tiles loading, answered and failed, groups and a picked tab, the refresh cadence, a range, a single chart, embeds, an unembeddable framed link and the dark theme (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/dashboards-list",
 		title: "Dashboards list",
 		description:
