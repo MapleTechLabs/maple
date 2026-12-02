@@ -169,14 +169,16 @@ describe("a CI run's trace link", () => {
 	const viewTrace = HtmlLocator.role("link", { name: "View trace" })
 
 	it("opens the trace while traces still keep it, and is gone after", () =>
-		run(
-			Effect.gen(function* () {
-				const kept = yield* pageWithRun(NOW - 29 * DAY_MS)
-				kept.expect(viewTrace).toExist()
-				const expired = yield* pageWithRun(NOW - 60 * DAY_MS)
-				expired.expect(viewTrace).toBeAbsent()
-			}),
-		))
+		expect(
+			run(
+				Effect.gen(function* () {
+					const kept = yield* pageWithRun(NOW - 29 * DAY_MS)
+					kept.expect(viewTrace).toExist()
+					const expired = yield* pageWithRun(NOW - 60 * DAY_MS)
+					expired.expect(viewTrace).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
 })
 
 describe("traceKept", () => {

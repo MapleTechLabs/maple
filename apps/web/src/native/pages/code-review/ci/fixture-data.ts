@@ -166,7 +166,7 @@ export const NEXT_CI_RUNS = decodeRuns({
 export const NO_CI_RUNS = decodeRuns({ runs: [], nextCursor: null })
 
 /** GitHub connected with CI traces off: an unfiltered empty window shows the on-ramp. */
-export const GITHUB_NO_CI = Schema.decodeUnknownSync(GithubIntegrationStatus)({
+export const GITHUB_NO_CI = Schema.decodeSync(GithubIntegrationStatus)({
 	...Schema.encodeSync(GithubIntegrationStatus)(GITHUB),
 	ciTracesEnabled: false,
 })
