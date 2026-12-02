@@ -44,7 +44,7 @@ import {
 	monitorNamespace,
 	NO_NAMESPACE,
 	type ServiceNamespaces,
-} from "./uptime-groups"
+} from "../../../native/pages/alerts/hub/uptime-groups"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { borderedBox } from "@maple/views/ui/bordered-box"

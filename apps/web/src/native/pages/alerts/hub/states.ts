@@ -40,7 +40,7 @@ import {
 	stateRow,
 } from "../../../../page/kit/alert-test-rows"
 import { downMonitor, httpMonitor, pausedMonitor } from "../../../../page/kit/uptime/test-monitors"
-import type { ServiceNamespaces } from "../../../../page/alerts/hub/uptime-groups"
+import type { ServiceNamespaces } from "./uptime-groups"
 
 /** A read that answered, failed (its message), or has not answered yet (`undefined`). */
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: string }> | undefined

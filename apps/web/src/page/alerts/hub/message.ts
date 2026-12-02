@@ -32,7 +32,7 @@ import { OrgMember } from "../shared/org-members"
 import * as WindowDialog from "../maintenance-dialog/dialog"
 import * as SilenceDialog from "../silence-dialog/dialog"
 import { SloListRow, TestOutcome, UptimeKindFilter, UptimeStatusFilter } from "./model"
-import { ServiceNamespaces } from "./uptime-groups"
+import { ServiceNamespaces } from "../../../native/pages/alerts/hub/uptime-groups"
 import { LoadOutcome } from "../../kit/load-schemas"
 import { SessionGrants } from "../../kit/session-grants"
 

@@ -41,7 +41,7 @@ import {
 	updateMaintenanceWindow,
 } from "../shared/maintenance-windows"
 import { Message } from "./message"
-import { ServiceNamespaces, serviceNamespaces } from "./uptime-groups"
+import { ServiceNamespaces, serviceNamespaces } from "../../../native/pages/alerts/hub/uptime-groups"
 import { fetchSessionGrants } from "../../kit/session-grants"
 
 const sheetArgs = { href: Schema.String, id: Schema.String }
