@@ -46,6 +46,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-railway-service",
+		title: "Infra Railway service",
+		description:
+			"One Railway service (Effect UI) inside the real shell over fixture rows and buckets: loaded, untraced, traces loading, no row yet, no limits, unnamed, no buckets, the series failing, a custom range, charts loading and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-hosts",
 		title: "Infra hosts",
 		description:
