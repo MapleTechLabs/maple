@@ -16,9 +16,9 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import { COMPARATOR_WORDS, comparatorWords, recoveryLabel } from "../../../../page/alerts/editor/derive"
-import type { RuleForm } from "../../../../page/alerts/editor/form"
-import { BREACH_MODE_SELECT_ID } from "../../../../page/alerts/editor/form-steps"
+import { COMPARATOR_WORDS, comparatorWords, recoveryLabel } from "./derive"
+import type { RuleForm } from "./form"
+import { BREACH_MODE_SELECT_ID } from "./form-steps"
 import {
 	AUTO_INTERVAL,
 	autoIntervalMinutes,
@@ -27,8 +27,8 @@ import {
 	type IntervalOption,
 	intervalOptions,
 	intervalSelectValue,
-} from "../../../../page/alerts/editor/interval"
-import type { TextField } from "../../../../page/alerts/editor/message"
+} from "./interval"
+import type { TextField } from "./form"
 import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
 import { everyMinutes } from "../../../../page/kit/alert-time"
 import { SentenceClause, SentencePhrase, SentenceRow, SentenceSection } from "../../../kit/SentenceCard"

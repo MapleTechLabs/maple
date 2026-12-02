@@ -9,9 +9,9 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Array as Arr, Option, String as Str } from "effect"
-import { destinationTarget } from "../../../../page/alerts/editor/derive"
-import type { RuleCard, RuleForm } from "../../../../page/alerts/editor/form"
-import type { Notice } from "../../../../page/alerts/editor/model"
+import { destinationTarget } from "./derive"
+import type { RuleCard, RuleForm } from "./form"
+import type { Notice } from "./form"
 import {
 	cardIssues,
 	conditionSummary,
@@ -21,7 +21,7 @@ import {
 	type NotifyNames,
 	notifySummary,
 	watchSummary,
-} from "../../../../page/alerts/editor/summary"
+} from "./summary"
 import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DestinationDialog } from "../../../kit/destination-dialog/DestinationDialog"

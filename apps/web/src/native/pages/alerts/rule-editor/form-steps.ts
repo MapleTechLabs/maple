@@ -7,10 +7,10 @@ import type {
 } from "@maple/domain/http"
 import { ANOMALY_SIGNALS } from "@maple/web-data/alerts/anomaly-rule"
 import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
-import { ALERT_TEMPLATES } from "../shared/templates"
+import { ALERT_TEMPLATES } from "../../../../page/alerts/shared/templates"
 import { suggestCriticalThreshold } from "./derive"
 import { asFormState, fromFormState, type RuleForm } from "./form"
-import type { SignalKind, TextField, Tier } from "./message"
+import type { SignalKind, TextField, Tier } from "./form"
 import { Array as Arr, String as Str, Option } from "effect"
 
 export const setText = (form: RuleForm, field: TextField, value: string): RuleForm => ({

@@ -16,15 +16,17 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
-import { destinationTarget } from "../../../../page/alerts/editor/derive"
-import { menuIdOf } from "../../../../page/alerts/editor/dest-steps"
-import type { Tier } from "../../../../page/alerts/editor/form"
+import { destinationTarget } from "./derive"
+import type { Tier } from "./form"
 import { waitingFor } from "../../../../page/alerts/shared/chat-connect"
 import { destinationProvider, destinationTypesFor } from "../../../../page/alerts/shared/providers"
 import { denialReason } from "../../../../page/kit/session-grants"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { RuleEditorMessage as Msg } from "./messages"
 import type { EditorView, H } from "./view-state"
+
+/** A tier's Add destination menu. */
+export const menuIdOf = (tier: Tier): string => `alert-rule-add-destination-${tier}`
 
 /** A destination's mark, the monogram once its image failed. */
 const Logo = (

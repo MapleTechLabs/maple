@@ -18,12 +18,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Record as Rec } from "effect"
-import type { RuleForm } from "../../../../page/alerts/editor/form"
-import {
-	formIntervalMinutes,
-	intervalWindowIssue,
-	shortestFittingInterval,
-} from "../../../../page/alerts/editor/interval"
+import type { RuleForm } from "./form"
+import { formIntervalMinutes, intervalWindowIssue, shortestFittingInterval } from "./interval"
 import { everyMinutes } from "../../../../page/kit/alert-time"
 import { MacroChipButton } from "../../../kit/QuietButtons"
 import { SQL_MACRO_HINTS, SqlPanelHeader } from "../../../kit/SqlPanelHeader"

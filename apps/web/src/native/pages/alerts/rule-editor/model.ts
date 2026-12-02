@@ -4,8 +4,8 @@
 import { AlertDestinationId, AlertRuleId } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
 import { Schema } from "effect"
-import { RuleCard, RuleForm, Tier } from "../../../../page/alerts/editor/form"
-import { DryRun, Notice, Status } from "../../../../page/alerts/editor/model"
+import { RuleCard, RuleForm, Tier } from "./form"
+import { DryRun, Notice, Status } from "./form"
 import * as ChatConnect from "../../../../page/alerts/shared/chat-connect"
 import { DestinationForm } from "../../../kit/destination-dialog/form"
 

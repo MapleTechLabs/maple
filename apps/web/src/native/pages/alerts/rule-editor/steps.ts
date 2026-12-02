@@ -19,23 +19,19 @@ import {
 } from "@maple/web-data/alerts/form-utils"
 import { triggerId } from "@maple/views/ui/overlay/popup-state"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import {
-	isProtectedDefault,
-	previewIdentityKey,
-	saveIssues,
-	suggestedName,
-} from "../../../../page/alerts/editor/derive"
-import type { RuleForm, Tier } from "../../../../page/alerts/editor/form"
-import * as F from "../../../../page/alerts/editor/form-steps"
-import { AUTO_INTERVAL, INTERVAL_SELECT_ID } from "../../../../page/alerts/editor/interval"
-import { SignalKind } from "../../../../page/alerts/editor/message"
-import { cardOfIssue, issueFieldId } from "../../../../page/alerts/editor/summary"
+import { isProtectedDefault, previewIdentityKey, saveIssues, suggestedName } from "./derive"
+import type { RuleForm, Tier } from "./form"
+import * as F from "./form-steps"
+import { AUTO_INTERVAL, INTERVAL_SELECT_ID } from "./interval"
+import { SignalKind } from "./form"
+import { cardOfIssue, issueFieldId } from "./summary"
 import * as ChatConnect from "../../../../page/alerts/shared/chat-connect"
 import type { DestinationForm } from "../../../kit/destination-dialog/form"
 import { sentenceCardHeadingId } from "../../../kit/SentenceCard"
 import type { RuleEditorModel as Model } from "./model"
 import { editForm, switchKind, touched } from "./state"
 import { REDUCER_SELECT_ID } from "./view-sql"
+import { menuIdOf } from "./view-notify"
 import { COMPARATOR_SELECT_ID } from "./view-condition"
 
 const decodeComparator = Schema.decodeUnknownOption(AlertComparator)
@@ -238,7 +234,7 @@ export const pickDestinationEntry = (
 			: {
 					...model,
 					chatConnect: ChatConnect.start(model.chatConnect, connector.value),
-					chatConnectMenuId: `alert-rule-add-destination-${tier}`,
+					chatConnectMenuId: menuIdOf(tier),
 				}
 	}
 	return model

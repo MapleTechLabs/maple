@@ -18,13 +18,13 @@ import {
 } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option, String as Str } from "effect"
 import { resolveWindow, type TimeWindow } from "../../../../data/time-range"
-import { isProtectedDefault, previewIdentityKey } from "../../../../page/alerts/editor/derive"
-import { baseForm, decodeChartParam } from "../../../../page/alerts/editor/draft"
-import { fromFormState, type RuleForm } from "../../../../page/alerts/editor/form"
-import * as F from "../../../../page/alerts/editor/form-steps"
-import type { SignalKind } from "../../../../page/alerts/editor/message"
-import type { Notice } from "../../../../page/alerts/editor/model"
-import { missingCards, RULE_CARDS } from "../../../../page/alerts/editor/summary"
+import { isProtectedDefault, previewIdentityKey } from "./derive"
+import { baseForm, decodeChartParam } from "./form"
+import { fromFormState, type RuleForm } from "./form"
+import * as F from "./form-steps"
+import type { SignalKind } from "./form"
+import type { Notice } from "./form"
+import { missingCards, RULE_CARDS } from "./summary"
 import {
 	createWidgetAlertPrefill,
 	resolveWidgetAlertPrefill,
@@ -309,3 +309,9 @@ export const previewWindowOf = (model: Model, timeZone: string): TimeWindow | nu
 /** The 24 hours the scope pickers and the where editor suggest from. */
 export const lookupWindowOf = (model: Model, timeZone: string): TimeWindow | null =>
 	windowOf(AUTOCOMPLETE_PRESET, model.nowMs, timeZone)
+
+/** Whether the saved rule evaluates differently from the draft. */
+export const isEvaluationChanged = (model: Pick<Model, "savedForm" | "form">): boolean =>
+	model.savedForm !== null &&
+	model.form !== null &&
+	previewIdentityKey(model.savedForm) !== previewIdentityKey(model.form)

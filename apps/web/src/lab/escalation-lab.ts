@@ -4,33 +4,21 @@ import { Effect, Option, Result, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import * as Select from "@maple/views/ui/select"
-import * as EditorMessage from "../page/alerts/editor/message"
-import * as EditorModel from "../page/alerts/editor/model"
-import { init as editorInit } from "../page/alerts/editor/init"
-import { update as editorUpdate } from "../page/alerts/editor/update"
-import { breadcrumbsOf as editorBreadcrumbs, view as editorView } from "../page/alerts/editor/view"
-import { chainSelectIdOf } from "../page/alerts/editor/form-steps"
 import * as HubMessage from "../page/alerts/hub/message"
 import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
 import { breadcrumbs as hubBreadcrumbs, view as hubView } from "../page/alerts/hub/view"
-import {
-	chainDestinations,
-	chainOf,
-	chainUuid,
-	populatedChains,
-} from "../page/alerts/shared/escalation-test-fixtures"
+import { chainDestinations, chainOf, populatedChains } from "../page/alerts/shared/escalation-test-fixtures"
 import { memberId, membersWithAnalysts } from "../page/alerts/shared/oncall-test-fixtures"
 import { hubAt, NOW, ORG, ruleId, ruleRow } from "../page/kit/alert-test-rows"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 import { keepLocal } from "./local-commands"
 
-// `/lab/escalation`: escalation chains in the Routing tab, a rule tier's chain picker
-// over fixtures (the incident rail is in `/lab/incident`). `?state=` picks one.
+// `/lab/escalation`: escalation chains in the Routing tab over fixtures (the incident rail is in
+// `/lab/incident`, a rule tier's chain picker in `/lab/rule-editor?item=edit-open`). `?state=` picks one.
 
-export const LabState = Schema.Literals(["chains-empty", "chains", "rule-picker"])
+export const LabState = Schema.Literals(["chains-empty", "chains"])
 export type LabState = typeof LabState.Type
 
 export const Flags = Schema.Struct({ state: LabState })
@@ -46,13 +34,11 @@ export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
 export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
-	editor: EditorModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
-	GotEditorMessage: { message: EditorMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -112,53 +98,11 @@ const hubFor = (state: LabState): Step<HubModel.Model, HubMessage.Message> => {
 	return fold({ model: entered }, base, hubStep)
 }
 
-const editorStep = (model: EditorModel.Model, message: EditorMessage.Message) =>
-	editorUpdate(model, message, CONTEXT)
-
-const editorFor = (): Step<EditorModel.Model, EditorMessage.Message> => {
-	const start = editorInit({ _tag: "AlertsCreate", search: { template: "high_error_rate" } }, CONTEXT)
-	const pick = (tier: "warning" | "critical", value: string) =>
-		EditorMessage.Message.GotSelectMessage({
-			id: chainSelectIdOf(tier),
-			message: Select.Message.SelectedItem({ index: 1, value }),
-		})
-	return fold(
-		start,
-		[
-			EditorMessage.Message.GeneratedDraftId({ id: "6f1c2e3a-0000-4000-8000-000000000001" }),
-			EditorMessage.Message.CompletedReadClock({ nowMs: NOW }),
-			EditorMessage.Message.CompletedReadGrants({ grants: GRANTS }),
-			EditorMessage.Message.UpdatedDestinations({ orgId: ORG, rows: chainDestinations }),
-			EditorMessage.Message.UpdatedRules({ orgId: ORG, rows: RULES }),
-			EditorMessage.Message.CompletedFetchConnectors({ connectors: [] }),
-			EditorMessage.Message.CompletedFetchEscalationChains({
-				chains: populatedChains([ruleId(1), ruleId(2), ruleId(3)]),
-			}),
-			EditorMessage.Message.ChangedField({ field: "name", value: "Checkout error rate" }),
-			EditorMessage.Message.ClickedAddCriticalTier(),
-			pick("warning", chainUuid(1)),
-		],
-		editorStep,
-	)
-}
-
-const isHub = (state: LabState) => state === "chains" || state === "chains-empty"
-
 export const init = (flags: Flags): Return => {
 	const hub = hubFor(flags.state)
-	const editor = editorFor()
 	return {
-		model: { state: flags.state, hub: hub.model, editor: editor.model },
-		commands: [
-			...(isHub(flags.state)
-				? Command.mapMessages(hub.commands ?? [], (message) => Message.GotHubMessage({ message }))
-				: []),
-			...(flags.state === "rule-picker"
-				? Command.mapMessages(editor.commands ?? [], (message) =>
-						Message.GotEditorMessage({ message }),
-					)
-				: []),
-		],
+		model: { state: flags.state, hub: hub.model },
+		commands: Command.mapMessages(hub.commands ?? [], (message) => Message.GotHubMessage({ message })),
 	}
 }
 
@@ -173,33 +117,15 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotEditorMessage: ({ message: child }) => {
-			const next = editorUpdate(model.editor, child, CONTEXT)
-			return {
-				model: { ...model, editor: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotEditorMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
-export const breadcrumbs = (model: Model) =>
-	isHub(model.state) ? hubBreadcrumbs(model.hub) : editorBreadcrumbs(model.editor)
+export const breadcrumbs = (model: Model) => hubBreadcrumbs(model.hub)
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	isHub(model.state)
-		? h.submodel({
-				slotId: "lab-escalation-hub",
-				model: model.hub,
-				view: hubView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
-			})
-		: h.submodel({
-				slotId: "lab-escalation-editor",
-				model: model.editor,
-				view: editorView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: EditorMessage.Message) => Message.GotEditorMessage({ message }),
-			})
+	h.submodel({
+		slotId: "lab-escalation-hub",
+		model: model.hub,
+		view: hubView,
+		viewInputs: { context: CONTEXT },
+		toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
+	})

@@ -13,7 +13,7 @@ import {
 	thresholdUnitLabel,
 } from "@maple/web-data/alerts/form-utils"
 import { anomalyScopeSummary, isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
-import { destinationProvider } from "../shared/providers"
+import { destinationProvider } from "../../../../page/alerts/shared/providers"
 import type { RuleForm } from "./form"
 import { intervalWindowIssue, queryTimingIssue } from "./interval"
 import { nonZeroOr } from "@maple/ui/lib/number"

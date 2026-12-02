@@ -15,7 +15,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { isEvaluationChanged } from "../../../../page/alerts/editor/plan"
+import { isEvaluationChanged } from "./state"
 import { draftPreviewOf, type EditorView, type H, savedPreviewOf } from "./view-state"
 
 const Figure = (h: H, before: string, after: string, caption: string, tone: "good" | "warn" | "neutral") =>

@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { decodeChartParam } from "./draft"
+import { decodeChartParam } from "./form"
 
 // Minted by the previous `btoa(unescape(encodeURIComponent(json)))` encoder: links already shared
 // with teammates carry this format, so the decoder must keep reading it.
