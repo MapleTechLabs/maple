@@ -980,6 +980,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/status-page-new",
+		title: "New status page",
+		description:
+			"The new status page builder (Effect UI) in the real shell, one state at a time (?item=choose|choose-member|agent|loading|failed|seeded|many|no-monitors|member|named|bad-slug|bad-domain|row-open|add-sheet|publishing|slug-taken).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/status-page-view",
 		title: "Status page preview",
 		description:
