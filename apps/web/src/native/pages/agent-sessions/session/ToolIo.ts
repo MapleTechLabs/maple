@@ -36,8 +36,17 @@ const sizeLine = (payload: TranscriptPayload): string => {
 }
 
 /** The collapsed card's stand-in: both sizes, in gutter order. */
-export const ToolIoSummary = (h: H, args: TranscriptPayload | undefined, result: TranscriptPayload | undefined) =>
-	HStack(h, { gap: "1", align: "center", as: "span", className: "shrink-0 font-mono text-2xs text-muted-foreground" }).children(
+export const ToolIoSummary = (
+	h: H,
+	args: TranscriptPayload | undefined,
+	result: TranscriptPayload | undefined,
+) =>
+	HStack(h, {
+		gap: "1",
+		align: "center",
+		as: "span",
+		className: "shrink-0 font-mono text-2xs text-muted-foreground",
+	}).children(
 		Icon(h, "ArrowDownIcon", { size: 10, className: "text-foreground-subtle" }),
 		args === undefined ? "not captured" : formatBytes(args.byteLength),
 		Icon(h, "ArrowUpIcon", { size: 10, className: "ml-2 text-chart-4" }),
@@ -142,24 +151,29 @@ const IoHalf = (h: H, host: BodyHost, half: Half) =>
 				.class(GUTTER)
 				.children(
 					Marker(h, half.direction, half.isFailed),
-					half.direction === "in" && h.span.attrs({ "aria-hidden": "true", class: "w-px grow bg-input" }),
+					half.direction === "in" &&
+						h.span.attrs({ "aria-hidden": "true", class: "w-px grow bg-input" }),
 				),
 			VStack(h, { gap: "2", shrink: true, className: "grow pt-2.5 pr-3 pb-3" }).children(
 				HStack(h, { gap: "2", wrap: true }).children(
-					Eyebrow(h, { variant: "mono", tone: half.isFailed ? "error" : "foreground" }, [half.label]),
-					h.span
-						.class(META)
-						.children(
-							Arr.join(
-								Arr.filter(
-									[half.name, half.meta, sizeLine(half.payload)],
-									(part): part is string => part !== undefined && part !== "",
-								),
-								" · ",
+					Eyebrow(h, { variant: "mono", tone: half.isFailed ? "error" : "foreground" }, [
+						half.label,
+					]),
+					h.span.class(META).children(
+						Arr.join(
+							Arr.filter(
+								[half.name, half.meta, sizeLine(half.payload)],
+								(part): part is string => part !== undefined && part !== "",
 							),
+							" · ",
 						),
+					),
 					half.payload.truncatedByEmitter && TruncatedBadge(h),
-					...PayloadActions(h, host, { payload: half.payload, textKey: half.textKey, label: half.name }),
+					...PayloadActions(h, host, {
+						payload: half.payload,
+						textKey: half.textKey,
+						label: half.name,
+					}),
 				),
 				...PayloadBody(h, host, {
 					payload: half.payload,
@@ -209,7 +223,12 @@ export const ToolIo = (
 				align: "center",
 				className: "border-input border-t border-dashed bg-surface-faint px-3 py-2.5",
 			}).children(
-				HStack(h, { gap: "0.5", align: "center", as: "span", className: "shrink-0 text-foreground-subtle" })
+				HStack(h, {
+					gap: "0.5",
+					align: "center",
+					as: "span",
+					className: "shrink-0 text-foreground-subtle",
+				})
 					.attr("aria-hidden", "true")
 					.children(Icon(h, "ArrowDownIcon", { size: 10 }), Icon(h, "ArrowUpIcon", { size: 10 })),
 				Typography(h, { size: "xs", tone: "muted", className: "min-w-0" }).children(

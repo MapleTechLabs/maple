@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit page drew (`__parity__/<state>.html`).
 import { componentHtml } from "@maple/views/parity/render"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { agentFixtureContext } from "../fixtures"
 import { sessionFixtureLayer } from "./fixture-answers"
@@ -20,7 +20,18 @@ const HELD = new Set([
 	"overview-clean",
 	"overview-capture-off",
 	"trace",
+	"trace-span",
 ])
+
+/**
+ * Intended difference: a `?span=` link mounts the native span dialog open, so it shows at once (the kit
+ * Dialog's `defaultOpen`); the Foldkit dialog opened after mounting and still carried its entry marker.
+ */
+const ENTRY_MARKED = new Set(["trace-span"])
+const withEntryMarker = Str.replace(
+	/(data-open="" data-slot="dialog-(?:backdrop|viewport|popup)")/g,
+	'$1 data-starting-style=""',
+)
 
 describe("agent session parity", () => {
 	it.each(Arr.filter(SESSION_STATES, ([name]) => HELD.has(name)))("draws %s", async (name, answers) => {
@@ -35,6 +46,8 @@ describe("agent session parity", () => {
 			},
 			sessionFixtureLayer(answers),
 		)
-		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
+		await expect(ENTRY_MARKED.has(name) ? withEntryMarker(html) : html).toMatchFileSnapshot(
+			`__parity__/${name}.html`,
+		)
 	})
 })

@@ -53,6 +53,19 @@ import { landingOf } from "./Panels"
 import { SessionPageView } from "./SessionView"
 import { waterfallRowsOf } from "./waterfall-rows"
 import { emptyWindow } from "../../../../page/agent-sessions/kit/virtualize"
+import { SpanId, TraceId } from "@maple/domain"
+import {
+	LOG_LIMIT,
+	SpanDetailQuery,
+	SpanLogsQuery,
+	SpanQueriesLayer,
+} from "@maple/views/kit/traces/SpanQueries"
+import { ParseSessionMarkdown } from "../../../queries/agent-session"
+import { bodyUpdate, forSpan } from "./popover-update"
+import { activeTab, popoverKeyOf, popoverSpanOf } from "./SpanPopover"
+import { popoverMarkdown } from "./SpanPopoverMessages"
+import { freshSpanPanel } from "./messages"
+import { spanMessages } from "@maple/agent-sessions"
 
 const argsOf = (props: SessionProps): SessionArgs => ({
 	orgId: props.context.orgId,
@@ -93,6 +106,30 @@ const scoresArgsOf = (
 		traceIds,
 		attempt,
 	}
+}
+
+const decodeTraceId = Schema.decodeUnknownOption(TraceId)
+const decodeSpanId = Schema.decodeUnknownOption(SpanId)
+
+/** The popover's span and the tab it shows, once the session is in and a view that draws it has `?span=`. */
+const popoverOf = (props: SessionProps, model: SessionModel, queries: FirstQueries) => {
+	const data = dataOf(queries, model)
+	const found = data === undefined ? undefined : popoverSpanOf(props.search, data)
+	if (data === undefined || found === undefined) return undefined
+	const tab = activeTab(model.spanTab, found.span, data.toolResults)
+	const ids = Option.all({
+		traceId: decodeTraceId(found.span.traceId),
+		spanId: decodeSpanId(found.span.spanId),
+	})
+	return { span: found.span, tab, ids: Option.getOrUndefined(ids) }
+}
+
+/** Every markdown body on the page now, for the parse queries. */
+const markdownTexts = (props: SessionProps, model: SessionModel, queries: FirstQueries) => {
+	const open = popoverOf(props, model, queries)
+	return open === undefined || open.tab !== "messages"
+		? []
+		: popoverMarkdown(model.openRows, spanMessages(open.span), popoverKeyOf(open.span.spanId))
 }
 
 export const SessionDef = Html.component({
@@ -156,6 +193,44 @@ export const SessionDef = Html.component({
 				const { startMs, endMs } = boundsOf(data, totalsOf(queries))
 				return scoresArgsOf(props, data, startMs, endMs, model.scoresAttempt)
 			},
+		},
+		/** The open span's full attributes, once its Details tab shows. */
+		spanDetail: {
+			query: SpanDetailQuery,
+			args: ({ props, model, queries }) => {
+				const open = popoverOf(props, model, queries)
+				if (open === undefined || open.tab !== "details" || open.ids === undefined) return undefined
+				return {
+					...open.ids,
+					timestamp: open.span.timestamp,
+					readsCache: false,
+					refreshKey: String(
+						model.spanPanel.spanId === open.span.spanId ? model.spanPanel.detailAttempt : 0,
+					),
+				}
+			},
+		},
+		/** The open span's logs, once its Logs tab shows. */
+		spanLogs: {
+			query: SpanLogsQuery,
+			args: ({ props, model, queries }) => {
+				const open = popoverOf(props, model, queries)
+				if (open === undefined || open.tab !== "logs" || open.ids === undefined) return undefined
+				return {
+					...open.ids,
+					startTime: open.span.timestamp,
+					durationMs: open.span.durationMs,
+					limit: LOG_LIMIT,
+					readsCache: false,
+					refreshKey: "",
+				}
+			},
+		},
+		/** The markdown bodies on the page, each parsed once. */
+		markdown: {
+			queryMany: ParseSessionMarkdown,
+			args: ({ props, model, queries }) =>
+				Arr.map(Arr.dedupe(markdownTexts(props, model, queries)), (text) => ({ text })),
 		},
 		/** The catalog's answer for the session's models, for the views that draw model marks. */
 		detect: {
@@ -276,7 +351,7 @@ const navigate = ($: Current, search: Search, isReplace: boolean) =>
 
 /** Opening a span is a step Back may undo; moving the popover or closing it is not. */
 const selectSpan = ($: Current, spanId: string | undefined, patch: Partial<SessionModel> = {}) =>
-	$.evolve({ revealedSpanId: null, ...patch }).run(
+	$.evolve({ revealedSpanId: null, ...forSpan($.model, spanId), ...patch }).run(
 		navigate($, { ...$.props.search, span: spanId }, $.props.search.span !== undefined),
 	)
 
@@ -357,6 +432,11 @@ export const makeSessionPage = () =>
 				more: { key: "", firstCursor: null, requests: [], status: "loading" },
 				scoresAttempt: 0,
 				stamped: null,
+				clampedBodies: [],
+				payloadCopy: { key: null, status: "idle", generation: 0 },
+				codeCopy: { code: null, generation: 0 },
+				spanTab: null,
+				spanPanel: freshSpanPanel($.props.search.span ?? null),
 				lists: listsOf(
 					{
 						view: "",
@@ -425,6 +505,14 @@ export const makeSessionPage = () =>
 				return landing === undefined || landing.spanId !== spanId
 					? $.model
 					: $.evolve({ lists: landed(listsHere($), landing, view === "trace") })
+			},
+			...bodyUpdate,
+			ClickedCloseSpan: ($) => selectSpan($, undefined),
+			ClickedOpenInTraceView: ($) => {
+				const search = { ...$.props.search, span: undefined }
+				return $.evolve({ revealedSpanId: $.props.search.span ?? null }).run(
+					navigate($, { ...search, view: "trace" }, false),
+				)
 			},
 			ElapsedCopyHold: ($, { generation }) =>
 				generation === $.model.copy.generation
@@ -510,6 +598,8 @@ export const sessionLayers = [
 	GetAgentSessionTotals.layer,
 	GetAgentSessionScores.layer,
 	DetectAgentModels.layer,
+	SpanQueriesLayer,
+	ParseSessionMarkdown.layer,
 	...appRequestsLayer,
 ] as const
 

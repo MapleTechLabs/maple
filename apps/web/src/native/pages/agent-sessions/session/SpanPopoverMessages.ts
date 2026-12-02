@@ -42,6 +42,7 @@ const ROLE_TEXT = new Map([
 	["user", "text-primary"],
 	["assistant", "text-chart-2"],
 	["tool", "text-chart-4"],
+	["reasoning", "text-chart-5"],
 ])
 
 const roleColor = (role: string): string => ROLE_TEXT.get(Str.toLowerCase(role)) ?? "text-muted-foreground"
@@ -54,7 +55,9 @@ const collapsedText = (parts: ReadonlyArray<SpanMessagePart>): string =>
 				Arr.map(parts, (part) => {
 					if (part.kind === "text") return part.text
 					if (part.kind === "reasoning")
-						return part.text === undefined ? "[thinking, no text captured]" : `THINKING\n${part.text}`
+						return part.text === undefined
+							? "[thinking, no text captured]"
+							: `THINKING\n${part.text}`
 					return ""
 				}),
 				(text) => text !== "",
@@ -63,7 +66,11 @@ const collapsedText = (parts: ReadonlyArray<SpanMessagePart>): string =>
 		),
 	)
 
-const PanelBody = (h: H, host: BodyHost, options: Readonly<{ text: string; key: string; isRaw: boolean }>) => {
+const PanelBody = (
+	h: H,
+	host: BodyHost,
+	options: Readonly<{ text: string; key: string; isRaw: boolean }>,
+) => {
 	const body = messageBody(options.text)
 	return ClampedBody(h, host, {
 		text: options.isRaw ? options.text : body.formatted,
@@ -120,27 +127,40 @@ export const PayloadCard = (
 			h.span.attrs({ "aria-hidden": "true", class: "size-1.5 shrink-0 rounded-xs bg-chart-4" }),
 			h.span.class("shrink-0 font-medium font-mono text-chart-4 text-xs").children(options.label),
 			options.name !== undefined &&
-				Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true, className: "min-w-0" }).children(
-					options.name,
-				),
+				Typography(h, {
+					size: "xs",
+					tone: "foreground",
+					mono: true,
+					truncate: true,
+					className: "min-w-0",
+				}).children(options.name),
 			options.meta !== undefined &&
-				h.span.class("ml-auto min-w-0 truncate font-mono text-2xs text-foreground-subtle").children(options.meta),
+				h.span
+					.class("ml-auto min-w-0 truncate font-mono text-2xs text-foreground-subtle")
+					.children(options.meta),
 		),
 		options.body !== undefined && PayloadBody(h, host, options.body, options.label, options.key),
 	)
 
 /** Reasoning is the model thinking, set apart from the reply it precedes. */
-const ReasoningPart = (h: H, host: BodyHost, part: Extract<SpanMessagePart, { kind: "reasoning" }>, key: string) =>
-	h.div.class("min-w-0 border-chart-5/50 border-l-2 pl-2.5").children(
-		Eyebrow(h, { variant: "mono", className: "text-chart-5" }, ["Reasoning"]),
-		part.redacted || part.text === undefined
-			? Typography(h, { size: "xs", tone: "muted", as: "p", className: "italic" }).children(
-					part.redacted
-						? "Redacted by the provider. The reasoning was returned sealed."
-						: "No reasoning text was captured",
-				)
-			: ClampedBody(h, host, { text: part.text, textKey: `${key}:text`, clampLines: PANEL_CLAMP }),
-	)
+const ReasoningPart = (
+	h: H,
+	host: BodyHost,
+	part: Extract<SpanMessagePart, { kind: "reasoning" }>,
+	key: string,
+) =>
+	h.div
+		.class("min-w-0 border-chart-5/50 border-l-2 pl-2.5")
+		.children(
+			Eyebrow(h, { variant: "mono", className: roleColor("reasoning") }, ["Reasoning"]),
+			part.redacted || part.text === undefined
+				? Typography(h, { size: "xs", tone: "muted", as: "p", className: "italic" }).children(
+						part.redacted
+							? "Redacted by the provider. The reasoning was returned sealed."
+							: "No reasoning text was captured",
+					)
+				: ClampedBody(h, host, { text: part.text, textKey: `${key}:text`, clampLines: PANEL_CLAMP }),
+		)
 
 const MessagePart = (h: H, host: BodyHost, part: SpanMessagePart, isRaw: boolean, key: string) => {
 	switch (part.kind) {
@@ -164,16 +184,25 @@ const MessagePart = (h: H, host: BodyHost, part: SpanMessagePart, isRaw: boolean
 const MessageBlock = (h: H, host: BodyHost, message: SpanMessage, span: AiSessionSpan, key: string) => {
 	const isRaw = disclosed(host.openRows, `${key}:raw`, false)
 	const hasText = Arr.some(message.parts, (part) => part.kind === "text")
-	const rendered = Arr.some(message.parts, (part) => part.kind === "text" && Option.isNone(tryParseJson(part.text)))
+	const rendered = Arr.some(
+		message.parts,
+		(part) => part.kind === "text" && Option.isNone(tryParseJson(part.text)),
+	)
 		? "md"
 		: "json"
 	return VStack(h, { gap: "1.5", shrink: true }).children(
 		HStack(h, { gap: "2.5" }).children(
-			Eyebrow(h, { variant: "mono", className: cn("shrink-0", roleColor(message.role)) }, [message.role]),
+			Eyebrow(h, { variant: "mono", className: cn("shrink-0", roleColor(message.role)) }, [
+				message.role,
+			]),
 			message.origin === "output" &&
-				Typography(h, { size: "2xs", tone: "subtle", mono: true, truncate: true, className: "min-w-0" }).children(
-					callMetaLine(span),
-				),
+				Typography(h, {
+					size: "2xs",
+					tone: "subtle",
+					mono: true,
+					truncate: true,
+					className: "min-w-0",
+				}).children(callMetaLine(span)),
 			SubtleSeparator(h, "horizontal", "min-w-4 flex-1"),
 			hasText && ViewSwitch(h, { rendered, isRaw, rawKey: `${key}:raw` }),
 		),
@@ -192,7 +221,9 @@ export const popoverMarkdown = (
 	Arr.flatMap(messages, (message, index) => {
 		const key = `${keyPrefix}:msg${index}`
 		if (Str.toLowerCase(message.role) === "system")
-			return disclosed(openRows, key, false) ? shownMarkdown(openRows, key, collapsedText(message.parts)) : []
+			return disclosed(openRows, key, false)
+				? shownMarkdown(openRows, key, collapsedText(message.parts))
+				: []
 		if (disclosed(openRows, `${key}:raw`, false)) return []
 		return Arr.flatMap(message.parts, (part, partIndex) => {
 			if (part.kind !== "text" || messageBody(part.text).rendered !== "md") return []
@@ -217,12 +248,22 @@ const SystemMessageRow = (h: H, host: BodyHost, message: SpanMessage, key: strin
 				}),
 				Eyebrow(h, { variant: "mono", className: "shrink-0" }, [message.role]),
 				!isOpen &&
-					Typography(h, { size: "xs", tone: "muted", truncate: true, className: "min-w-0" }).children(firstLine(text)),
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						truncate: true,
+						className: "min-w-0",
+					}).children(firstLine(text)),
 			),
 		isOpen &&
 			HStack(h, { gap: "1.5", align: "start", className: "px-2.5 pb-2.5 pl-8" }).children(
 				h.div.class("min-w-0 grow").children(PanelBody(h, host, { text, key, isRaw })),
-				ViewSwitch(h, { rendered: messageBody(text).rendered, isRaw, rawKey: `${key}:raw`, className: "self-start" }),
+				ViewSwitch(h, {
+					rendered: messageBody(text).rendered,
+					isRaw,
+					rawKey: `${key}:raw`,
+					className: "self-start",
+				}),
 				PayloadCopyButton(h, host, {
 					key: `${key}:copy`,
 					value: text,

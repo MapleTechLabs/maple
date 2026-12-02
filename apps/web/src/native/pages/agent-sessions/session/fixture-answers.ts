@@ -1,12 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The session page on fixture data: its reads answered from a state's answers, app requests dropped. */
-import { Effect, Layer } from "effect"
+import { SpanDetailQuery, SpanLogsQuery } from "@maple/views/kit/traces/SpanQueries"
+import { Effect, Layer, Stream } from "effect"
 import {
 	GetAgentSessionFirstPage,
 	GetAgentSessionMorePage,
 	GetAgentSessionScores,
 	GetAgentSessionTotals,
+	ParseSessionMarkdown,
 	ResolveAgentSessionClock,
 	type SpansPage,
 } from "../../../queries/agent-session"
@@ -43,6 +45,10 @@ export const sessionData = (answers: SessionAnswers) =>
 					? Effect.fail(failure)
 					: Effect.succeed(SCORES),
 		),
+		// The popover's lazy reads stay in flight; markdown parses for real.
+		SpanDetailQuery.toLayer(() => Stream.never),
+		SpanLogsQuery.toLayer(() => Stream.never),
+		ParseSessionMarkdown.layer,
 	)
 
 /** Every service the session page needs, app requests dropped. */

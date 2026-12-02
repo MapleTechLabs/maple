@@ -4,6 +4,7 @@
 import type { Html } from "@effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { INITIAL_LOCALE } from "@maple/views/lib/locale"
+import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectLookup } from "../../../../page/agent-sessions/kit/detected-models"
 import type { SessionMessage as Msg, SessionView } from "./messages"
@@ -12,6 +13,44 @@ import { Overview } from "./Overview"
 import { Waterfall } from "./Waterfall"
 import { waterfallRowsOf } from "./waterfall-rows"
 import type { SessionCtx } from "./SessionView"
+import { type BodyHost, hostOf } from "./Bodies"
+import { panelOf } from "./popover-update"
+import { popoverSpanOf, SpanPopover, turnOrdinal } from "./SpanPopover"
+
+/** The markdown parses in hand, by text. */
+const markdownOf = (ctx: SessionCtx) => {
+	const parsed = new Map(
+		Arr.flatMap(ctx.queries.markdown, (entry) =>
+			AsyncResult.isSuccess(entry.result) ? [[entry.args.text, entry.result.value] as const] : [],
+		),
+	)
+	return (text: string) => parsed.get(text) ?? null
+}
+
+export const bodyHostOf = (ctx: SessionCtx): BodyHost => hostOf(ctx.model, markdownOf(ctx))
+
+/** The overlay of the Overview, Traces and Flow views; only the Flow names the span's turn. */
+const Popover = (h: Html.H<Msg>, ctx: SessionCtx, view: SessionView) => {
+	const found = popoverSpanOf(ctx.props.search, ctx.data)
+	return SpanPopover(
+		h,
+		bodyHostOf(ctx),
+		found === undefined
+			? undefined
+			: {
+					span: found.span,
+					toolResults: ctx.data.toolResults,
+					turnOrdinal: view === "flow" ? turnOrdinal(found.turn) : undefined,
+					isTraceDoor: view !== "trace",
+					timeZone: ctx.props.context.timeZone,
+					nowMs: AsyncResult.isSuccess(ctx.queries.clock) ? ctx.queries.clock.value.nowMs : 0,
+					spanTab: ctx.model.spanTab,
+					panel: panelOf(ctx.model, found.span.spanId),
+					detail: ctx.queries.spanDetail,
+					logs: ctx.queries.spanLogs,
+				},
+	)
+}
 
 /** The scores read as the Overview draws it: a failure, or the scores in hand (none yet is none). */
 const scoresOf = (ctx: SessionCtx) =>
@@ -38,6 +77,7 @@ export const ViewPanel = (h: Html.H<Msg>, ctx: SessionCtx, view: SessionView) =>
 					scores: scoresOf(ctx),
 					detect: detectOf(ctx),
 				}),
+				Popover(h, ctx, view),
 			]
 		case "trace":
 			return [
@@ -51,6 +91,7 @@ export const ViewPanel = (h: Html.H<Msg>, ctx: SessionCtx, view: SessionView) =>
 						? ctx.queries.clock.value.locale
 						: INITIAL_LOCALE,
 				}),
+				Popover(h, ctx, view),
 			]
 		default:
 			return [h.div.attr("data-session-view", view)]

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The span popover's Details, Logs and Tool calls tabs and its meta strip, over the trace span panel's parts. */
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { AiSessionSpan } from "@maple/domain/http"
 import {
@@ -35,6 +36,9 @@ import { matchRead } from "@maple/views/kit/traces/SpanQueries"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import type { LogEntry, SpanDetail } from "@maple/views/traces/trace-source"
 import { typographyClass } from "@maple/views/ui/typography"
+import { hstackClass } from "@maple/views/ui/stack"
+import { cn } from "@maple/ui/lib/utils"
+import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../../page/kit/docs"
@@ -95,7 +99,9 @@ const ToolCallCard = (
 				}),
 		),
 		call.description !== undefined &&
-			h.p.class("border-border-subtle border-t px-2.5 py-1.5 text-muted-foreground text-xs").children(call.description),
+			h.p
+				.class("border-border-subtle border-t px-2.5 py-1.5 text-muted-foreground text-xs")
+				.children(call.description),
 		...ToolIo(h, host, {
 			args: payload(call.argumentsText),
 			result: payload(call.resultText),
@@ -111,26 +117,28 @@ const FailureBanner = (h: H, span: AiSessionSpan) => {
 	const errorType = span.genAi.errorType
 	const responseStatus = span.genAi.responseStatus
 	const hasErrorType = errorType !== undefined && errorType !== ""
-	const pill = (text: string) => Badge(h, { pill: true, size: "xs", mono: true, variant: "crit" }).children(text)
-	return h.div
-		.class("flex flex-col gap-1.5 rounded-md border border-severity-error-a4 bg-severity-error-a1 p-3")
-		.children(
-			HStack(h, { gap: "2", wrap: true }).children(
-				Icon(h, "CircleWarningIcon", { size: 14, className: "shrink-0 text-severity-error" }),
-				h.span.class("font-medium text-ui text-severity-error").children("This call failed"),
-				span.statusCode === "Error" && pill("span status Error"),
-				hasErrorType && pill(`error.type ${errorType}`),
-				span.statusCode !== "Error" &&
-					!hasErrorType &&
-					responseStatus !== undefined &&
-					pill(`response.status ${responseStatus}`),
+	const pill = (text: string) =>
+		Badge(h, { pill: true, size: "xs", mono: true, variant: "crit" }).children(text)
+	return VStack(h, {
+		gap: "1.5",
+		className: "rounded-md border border-severity-error-a4 bg-severity-error-a1 p-3",
+	}).children(
+		HStack(h, { gap: "2", wrap: true }).children(
+			Icon(h, "CircleWarningIcon", { size: 14, className: "shrink-0 text-severity-error" }),
+			h.span.class("font-medium text-ui text-severity-error").children("This call failed"),
+			span.statusCode === "Error" && pill("span status Error"),
+			hasErrorType && pill(`error.type ${errorType}`),
+			span.statusCode !== "Error" &&
+				!hasErrorType &&
+				responseStatus !== undefined &&
+				pill(`response.status ${responseStatus}`),
+		),
+		h.p
+			.class(typographyClass({ size: "xs", tone: "muted", className: "leading-relaxed" }))
+			.children(
+				"The pills here are the attributes the failure was read from; the span carries no status message.",
 			),
-			h.p
-				.class(typographyClass({ size: "xs", tone: "muted", className: "leading-relaxed" }))
-				.children(
-					"The pills here are the attributes the failure was read from; the span carries no status message.",
-				),
-		)
+	)
 }
 
 /** A failed span leads with its failure: the status message, or the attributes it was read from. */
@@ -155,7 +163,10 @@ const IdentityRows = (h: H, { span, state, timeZone }: PanelInputs) => {
 		["Started", formatTimestampInTimezone(span.timestamp, { timeZone, withMilliseconds: true })],
 		["Duration", formatDuration(span.durationMs)],
 		["Time to first token", ttftMs === undefined ? undefined : formatDuration(ttftMs)],
-		["Status", span.statusMessage === "" ? span.statusCode : `${span.statusCode} · ${span.statusMessage}`],
+		[
+			"Status",
+			span.statusMessage === "" ? span.statusCode : `${span.statusCode} · ${span.statusMessage}`,
+		],
 		["Kind", span.spanKind],
 		["Service", span.serviceName],
 		["Span ID", span.spanId],
@@ -172,9 +183,13 @@ const IdentityRows = (h: H, { span, state, timeZone }: PanelInputs) => {
 				? []
 				: [
 						KeyValue(h, { label, mono: true }, [
-							CopyableValue(h, state, PANEL_EVENTS, { id: `identity:${label}`, value, className: "min-w-0" }, [
-								h.span.class("block truncate").children(value),
-							]),
+							CopyableValue(
+								h,
+								state,
+								PANEL_EVENTS,
+								{ id: `identity:${label}`, value, className: "min-w-0" },
+								[Typography(h, { truncate: true, className: "block" }).children(value)],
+							),
 						]),
 					],
 		),
@@ -185,7 +200,7 @@ const IdentityRows = (h: H, { span, state, timeZone }: PanelInputs) => {
 export const MetaStrip = (h: H, { span, state, timeZone, nowMs }: PanelInputs) => {
 	const ttftMs = spanTtftMs(span)
 	const cost = span.genAi.mapleCost
-	const pairs: ReadonlyArray<readonly [string, ReturnType<typeof Timestamp> | string | number | undefined]> = [
+	const pairs: ReadonlyArray<readonly [string, View.Content<Msg> | string | number | undefined]> = [
 		["provider", span.genAi.providerName],
 		["started", Timestamp(h, { value: span.timestamp, timeZone, nowMs, withMilliseconds: true })],
 		["ttft", ttftMs === undefined ? undefined : formatDuration(ttftMs)],
@@ -194,34 +209,53 @@ export const MetaStrip = (h: H, { span, state, timeZone, nowMs }: PanelInputs) =
 			span.genAi.requestMaxTokens === undefined ? undefined : formatNumber(span.genAi.requestMaxTokens),
 		],
 		["temperature", span.genAi.requestTemperature],
-		["cost", cost === undefined ? undefined : h.span.class("text-primary").children(formatCost(cost))],
+		[
+			"cost",
+			cost === undefined ? undefined : Typography(h, { tone: "primary" }).children(formatCost(cost)),
+		],
 	]
-	return h.div.class("flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5").children(
+	return HStack(h, { className: "flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5" }).children(
 		...Arr.flatMap(pairs, ([label, value]) =>
 			value === undefined
 				? []
 				: [
-						h.span.class("flex items-baseline gap-1.5").children(
+						HStack(h, { as: "span", align: "baseline", gap: "1.5" }).children(
 							h.span.class(typographyClass({ size: "2xs", tone: "muted" })).children(label),
 							h.span
-								.class("font-mono text-foreground text-xs")
+								.class(typographyClass({ className: "font-mono text-foreground text-xs" }))
 								.children(typeof value === "number" ? String(value) : value),
 						),
 					],
 		),
-		h.span.class("ml-auto flex items-baseline gap-1.5 font-mono text-2xs text-foreground-subtle").children(
-			CopyableValue(h, state, PANEL_EVENTS, { id: "meta:span", value: span.spanId, label: "Span ID" }, [
-				"span ",
-				span.spanId,
-			]),
-			h.span.attr("aria-hidden", "true").children("·"),
-			CopyableValue(h, state, PANEL_EVENTS, { id: "meta:trace", value: span.traceId, label: "Trace ID" }, [
-				"trace ",
-				shortId(span.traceId, "trace"),
-				"…",
-				Str.slice(-4)(span.traceId),
-			]),
-		),
+		h.span
+			.class(
+				// The meta strip's ids sit right, `ml-auto` leading as the trace panel draws them.
+				cn(
+					"ml-auto",
+					hstackClass({
+						align: "baseline",
+						gap: "1.5",
+						className: "font-mono text-2xs text-foreground-subtle",
+					}),
+				),
+			)
+			.children(
+				CopyableValue(
+					h,
+					state,
+					PANEL_EVENTS,
+					{ id: "meta:span", value: span.spanId, label: "Span ID" },
+					["span ", span.spanId],
+				),
+				h.span.attr("aria-hidden", "true").children("·"),
+				CopyableValue(
+					h,
+					state,
+					PANEL_EVENTS,
+					{ id: "meta:trace", value: span.traceId, label: "Trace ID" },
+					["trace ", shortId(span.traceId, "trace"), "…", Str.slice(-4)(span.traceId)],
+				),
+			),
 	)
 }
 
@@ -277,9 +311,17 @@ export const DetailsSection = (
 					onRetry: Msg.ClickedRetrySpanDetail(),
 				}),
 			onData: (found) =>
-				AttributesSection(h, state, PANEL_EVENTS, "span", detailOf(found).spanAttributes, "Span attributes", {
-					isFilterable: false,
-				}),
+				AttributesSection(
+					h,
+					state,
+					PANEL_EVENTS,
+					"span",
+					detailOf(found).spanAttributes,
+					"Span attributes",
+					{
+						isFilterable: false,
+					},
+				),
 		}),
 		matchRead(detail, {
 			onEmpty: () => null,

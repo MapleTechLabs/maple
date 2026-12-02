@@ -89,7 +89,11 @@ export const messageBody = (text: string): Readonly<{ rendered: "md" | "json"; f
 }
 
 /** The markdown a body under `key` lays out: none when raw, JSON, or past the render limit. */
-export const shownMarkdown = (openRows: ReadonlyArray<string>, key: string, text: string): ReadonlyArray<string> => {
+export const shownMarkdown = (
+	openRows: ReadonlyArray<string>,
+	key: string,
+	text: string,
+): ReadonlyArray<string> => {
 	if (disclosed(openRows, `${key}:raw`, false) || messageBody(text).rendered !== "md") return []
 	const shown = disclosed(openRows, `${key}:text`, false) ? text : previewOf(text)
 	return shown.length > RENDER_LIMIT_CHARS ? [] : [shown]
@@ -141,13 +145,16 @@ export const ClampedBody = (h: H, host: BodyHost, options: ClampedBodyOptions) =
 			? [
 					MessageResponse(h, host.markdown(shown), shown, proseClassName, {
 						onCopy: (code) => Msg.ClickedCodeAction({ action: "copy", code, language: "" }),
-						onDownload: (code, language) => Msg.ClickedCodeAction({ action: "download", code, language }),
+						onDownload: (code, language) =>
+							Msg.ClickedCodeAction({ action: "download", code, language }),
 						copiedCode: host.codeCopy.code,
 					}),
 				]
 			: effective === "json"
 				? Arr.map(highlightPieces(highlightCode(shown, "json")), (piece) =>
-						piece.attributes === undefined ? piece.text : h.span.attrs(piece.attributes).children(piece.text),
+						piece.attributes === undefined
+							? piece.text
+							: h.span.attrs(piece.attributes).children(piece.text),
 					)
 				: [shown]
 	const frame = h.div.class(
@@ -168,7 +175,11 @@ export const ClampedBody = (h: H, host: BodyHost, options: ClampedBodyOptions) =
 	return h.div.class("min-w-0").children(
 		(isExpanded || isKnownClamped
 			? frame
-			: frame.onMount(MeasureClamp().pipe(Mount.map((isOver) => Msg.MeasuredClamp({ key: textKey, isClamped: isOver }))))
+			: frame.onMount(
+					MeasureClamp().pipe(
+						Mount.map((isOver) => Msg.MeasuredClamp({ key: textKey, isClamped: isOver })),
+					),
+				)
 		).children(body),
 		(isClamped || isExpanded) &&
 			TextLinkButton(h, { tone: "muted", size: "xs", weight: "medium", className: "mt-1" })
@@ -218,7 +229,8 @@ export type PayloadCopyOptions = Readonly<{
 export const PayloadCopyButton = (h: H, host: BodyHost, options: PayloadCopyOptions) => {
 	const status = host.payloadCopy.key === options.key ? host.payloadCopy.status : "idle"
 	const hasTooltip = options.hasTooltip !== false
-	const tooltip = status === "copied" ? "Copied" : status === "error" ? "Couldn't copy" : `Copy ${options.label}`
+	const tooltip =
+		status === "copied" ? "Copied" : status === "error" ? "Couldn't copy" : `Copy ${options.label}`
 	return CopyButtonView(h, {
 		status,
 		label: options.label,

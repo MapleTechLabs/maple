@@ -123,7 +123,11 @@ export const SessionModel = Schema.Struct({
 	/** Bodies measured as overrunning their clamp. */
 	clampedBodies: Schema.Array(Schema.String),
 	/** The payload copies share one status, for the payload last copied. */
-	payloadCopy: Schema.Struct({ key: Schema.NullOr(Schema.String), status: CopyStatus, generation: Schema.Number }),
+	payloadCopy: Schema.Struct({
+		key: Schema.NullOr(Schema.String),
+		status: CopyStatus,
+		generation: Schema.Number,
+	}),
 	/** The code block whose Copy shows its check (held 2s), and the hold's generation. */
 	codeCopy: Schema.Struct({ code: Schema.NullOr(Schema.String), generation: Schema.Number }),
 	/** The reader's span tab, held across spans and views; `null` picks by content. */
