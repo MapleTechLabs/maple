@@ -51,7 +51,11 @@ export type IngestRuleAnswers = Readonly<{
 }>
 
 const read = <A>(answer: Answer<A>) =>
-	answer === undefined ? Effect.never : "ok" in answer ? Effect.succeed(answer.ok) : Effect.fail(answer.failed)
+	answer === undefined
+		? Effect.never
+		: "ok" in answer
+			? Effect.succeed(answer.ok)
+			: Effect.fail(answer.failed)
 
 const fixtureData = (answers: IngestRuleAnswers) =>
 	Layer.mergeAll(
@@ -97,12 +101,9 @@ export const ingestRuleSeed = (answers: IngestRuleAnswers): Partial<IngestRuleMo
 	const rule = answers.rule
 	const start = currentDraft({
 		model: INGEST_RULE_ENTRY,
-		props: ingestRuleFixtureProps("", answers),
+		props: ingestRuleFixtureProps("org_seed", answers),
 		queries: {
-			rule:
-				rule !== undefined && "ok" in rule
-					? AsyncResult.success(rule.ok)
-					: AsyncResult.initial(),
+			rule: rule !== undefined && "ok" in rule ? AsyncResult.success(rule.ok) : AsyncResult.initial(),
 		},
 	})
 	return answers.seed(start)
