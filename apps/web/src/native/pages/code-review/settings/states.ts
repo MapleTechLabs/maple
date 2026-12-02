@@ -18,7 +18,7 @@ export type SettingsAnswers = Readonly<{
 	/** The GitHub status read; absent keeps it loading. */
 	github?: Answer<GithubIntegrationStatus> | undefined
 	/** The viewer's grants; every permission when absent (self-hosted). */
-	grants?: ReadonlyArray<Policy.PermissionName> | undefined
+	grants?: ReadonlyArray<Policy.Permission> | undefined
 	/** A model was picked and its save has not answered. */
 	isSavingModel?: boolean | undefined
 	/** Edits to the default rules' text fields. */

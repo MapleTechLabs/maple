@@ -3,7 +3,7 @@ import { Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { Command, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import * as Select from "@maple/views/ui/select"
-import { ALL_CATEGORIES, configFromState, FormState, Mode, sameState, stateFromConfig } from "./state"
+import { ALL_CATEGORIES, configFromState, FormState, Mode, sameState, stateFromConfig } from "../../../native/pages/code-review/rules-form/state"
 
 // The rules form as a Submodel: the edited state,
 // what was last saved, and the save in flight. The page performs the save (`OutMessage.Saved`)

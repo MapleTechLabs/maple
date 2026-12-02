@@ -21,9 +21,9 @@ import {
 	SEVERITY_LABELS,
 	sameState,
 	validate,
-} from "./state"
+} from "../../../native/pages/code-review/rules-form/state"
 import { idsOf, lenses, numberField, textareaField, valueState } from "./view-fields"
-import { RULES_COPY } from "./copy"
+import { RULES_COPY } from "../../../native/pages/code-review/rules-form/copy"
 import { typography } from "@maple/views/ui/typography"
 import { Array as Arr, Record as Rec } from "effect"
 import { hstack } from "@maple/views/ui/stack"
