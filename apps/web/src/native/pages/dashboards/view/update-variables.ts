@@ -4,7 +4,7 @@
  * Variable steps. A picked or typed value rides `var-<name>` in the URL (replace), so a view is
  * shareable; the tiles re-plan from the new props. A query variable's options land in the Model.
  */
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Result } from "effect"
 import type { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
 import { optionsSourceOf } from "../../../../page/dashboards/kit/variables"

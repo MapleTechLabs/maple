@@ -6,7 +6,7 @@
 import { Html } from "@effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import { QuickStartState, resolveQuickStartStep } from "../../../../page/onboarding/quick-start-state"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"

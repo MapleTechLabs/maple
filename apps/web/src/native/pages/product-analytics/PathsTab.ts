@@ -29,7 +29,7 @@ import {
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, HashSet, Option, Order, Record as Rec, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { StepBuilder } from "../../kit/FunnelSteps"
 import { anchorNameOf, pathsOf, pathsParamsOf } from "./definition"
 import { ProductAnalyticsMessage } from "./messages"

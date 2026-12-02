@@ -14,7 +14,7 @@ import {
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { lagClass, utilizationClass } from "../../../page/infra-integrations/planetscale/metrics"
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
 import type { LoadFailure } from "@maple/views/data/load-failure"

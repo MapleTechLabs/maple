@@ -34,7 +34,7 @@ import {
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { countryLabel } from "../../../page/analytics/labels"
 import {
 	FUNNEL_KEY_BY_OPTIONS,

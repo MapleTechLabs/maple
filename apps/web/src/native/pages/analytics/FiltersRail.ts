@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { activeFilterChips, FILTER_SECTION_LABEL } from "../../../page/analytics/filters"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { AnalyticsFilterRail } from "../../kit/AnalyticsFilterRail"
 import { AnalyticsMessage as Message } from "./messages"

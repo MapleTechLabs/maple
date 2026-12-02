@@ -25,7 +25,7 @@ import {
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Order, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../../page/kit/docs"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
 import { ProductAnalyticsMessage } from "./messages"

@@ -14,7 +14,7 @@ import {
 } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { toggleFilterValue, toggleTraffic } from "../../../page/analytics/filters"
 import { nextSort } from "../../../page/kit/table-sort"
 import { pollTicks } from "../../../data/poll"

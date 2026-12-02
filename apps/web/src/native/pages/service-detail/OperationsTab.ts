@@ -3,7 +3,7 @@
 import { formatRate } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { callsPerSecond, windowSeconds } from "./derive"

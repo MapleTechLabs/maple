@@ -11,7 +11,7 @@ import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { HStack } from "@maple/views/kit/Stack"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { DisconnectDialog, type DisconnectState } from "../detail/IntegrationCard"
 
 /** How many accounts the grant covers; 1 while the status is not in. */

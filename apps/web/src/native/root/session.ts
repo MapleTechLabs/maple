@@ -10,7 +10,7 @@ import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-f
 import * as Policy from "@maple/domain/policy"
 import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Option, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { rendersShell } from "../../page/chrome"
 import { getAiCardGate } from "../../page/kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../../page/onboarding/inputs"

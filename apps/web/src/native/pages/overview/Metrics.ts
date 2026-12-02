@@ -36,7 +36,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { mergeExactThroughput } from "@maple/web-data/warehouse/custom-charts"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { WidgetShell } from "../../kit/WidgetShell"
 import type { OverviewPoint, RefinementPoint } from "./data"
 

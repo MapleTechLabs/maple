@@ -5,7 +5,7 @@
 import { Html } from "@effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Option, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import type { ShellClerk } from "../../shell/model"
 import { shellNavGroups, surfacesOf } from "../../shell/view-nav"

@@ -6,7 +6,7 @@
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { componentHtml, effectUiHtml } from "@maple/views/parity/render"
 import { CHART_SPEC_ATTRIBUTE, decodeChartSpec } from "@maple/views/charts/chart-spec"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"

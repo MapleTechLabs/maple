@@ -15,7 +15,7 @@ import {
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../../page/kit/docs"
 import { UsersSearch } from "../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"

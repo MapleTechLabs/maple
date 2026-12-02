@@ -2,7 +2,7 @@
 import { baselineDifference } from "@maple/views/parity/baseline"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import type { AnalyticsFilters } from "../../page/analytics/filters"
 import { type Breakdowns } from "../../page/kit/analytics-filter-rail"

@@ -9,7 +9,7 @@ import { V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { PopupPosition } from "@maple/views/ui/anchor"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	type InfraSurfaces,
 	PENDING_INTEGRATIONS,

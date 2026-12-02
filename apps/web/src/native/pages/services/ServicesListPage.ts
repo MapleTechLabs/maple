@@ -23,7 +23,7 @@ import { type AlertIncidentRowSchema, rowsToAlertIncidentDocuments } from "@mapl
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Order, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { emptyOnFailure } from "../../../data/enrichment"
 import { commitDetailsKey } from "../../../page/kit/commit-card"
 import { ENRICHMENT_LOAD_TIMEOUT_MS } from "../../../page/kit/collection-load"

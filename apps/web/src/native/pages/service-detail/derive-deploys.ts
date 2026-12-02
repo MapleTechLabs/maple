@@ -1,6 +1,6 @@
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Option, Order } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { TimeWindow } from "../../../data/time-range"
 import type { DeployRow, ServiceDeploys } from "./data"
