@@ -1,7 +1,7 @@
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { Effect, Option, Record, Schema } from "effect"
 import { Command, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // The UI state of a filter rail's `FilterSection`s: open/closed (remembered across pages like
 // `useSectionCollapse`), "Show N more" and the search text. What is selected lives in the page's URL

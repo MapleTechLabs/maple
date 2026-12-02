@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Runtime } from "foldkit"
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { describe, expect, test } from "vitest"
 
 // A cached subtree that moves between two parents in one render (a page rail going from its sheet

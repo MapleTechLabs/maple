@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import {
 	FAILURE_SENTENCE,
 	failureMessage,

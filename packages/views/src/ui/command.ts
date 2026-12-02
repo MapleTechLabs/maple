@@ -14,7 +14,7 @@ import {
 import { Array, Effect, Queue, Stream, String as Str } from "effect"
 import { Mount } from "foldkit"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { autocompleteField } from "./autocomplete"
 import { kbd } from "./display"
 import { kbdGroupStyles } from "./kbd.styles"

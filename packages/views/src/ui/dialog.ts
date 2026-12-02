@@ -1,7 +1,7 @@
 import * as Animation from "@foldkit/ui/animation"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Dom, Mount, Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "foldkit/struct"
 import { outsidePresses, strayEscapes } from "./overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, portalToBody, trapFocus } from "./overlay/portal"

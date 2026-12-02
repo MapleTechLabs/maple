@@ -1,7 +1,7 @@
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { Command, Mount, type Update } from "foldkit"
 import * as Dom from "foldkit/dom"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // Base UI Tabs, horizontal, manual activation: arrow keys and Home/End move the focused tab
 // (Base UI's highlight), click/Enter/Space select it. The indicator rect is measured like Base

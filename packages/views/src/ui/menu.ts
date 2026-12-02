@@ -1,7 +1,7 @@
 import * as Animation from "@foldkit/ui/animation"
 import { Array, Duration, Effect, Number, Option, Schema, Stream } from "effect"
 import { Command, Dom, Mount, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { anchoredPopup } from "./overlay/anchored"
 import { initPopup, makeTransition, PopupState, popupId, triggerId } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"

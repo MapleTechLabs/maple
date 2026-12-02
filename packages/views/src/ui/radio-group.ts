@@ -3,7 +3,7 @@ import { radioGroupStyles, radioIndicatorStyles, radioStyles } from "./radio-gro
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { Command, Dom, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "foldkit/struct"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
 

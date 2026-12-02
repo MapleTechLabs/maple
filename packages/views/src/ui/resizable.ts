@@ -8,7 +8,7 @@ import {
 import { Array, Effect, Number, Option, Queue, Schema, Stream } from "effect"
 import { Mount, Submodel, type Update } from "foldkit"
 import type { Html } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 /**
  * `Resizable`: panels split by drag handles, sizes in percent of the group. Dragging a handle moves

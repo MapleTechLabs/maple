@@ -3,7 +3,7 @@ import { toggleVariants } from "./toggle.styles"
 import { Schema } from "effect"
 import type { Update } from "foldkit"
 import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import type { VariantProps } from "@maple/ui/lib/variants"
 
 // `Toggle`: a two-state pressed button, alone or as a segment.

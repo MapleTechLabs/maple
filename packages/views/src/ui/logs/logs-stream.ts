@@ -1,6 +1,6 @@
 import { Array, Duration, Effect, Option, Record, Schema, Stream } from "effect"
 import { Command, Dom, Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "foldkit/struct"
 import { Found, foundAfterWindow, foundOf } from "../../lib/findable"
 import * as AttributesPanel from "../attributes/attributes-panel"

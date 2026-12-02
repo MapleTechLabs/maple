@@ -1,6 +1,6 @@
 import { Effect, Option, Record, Schema } from "effect"
 import { Command, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "foldkit/struct"
 import { afterCopyStatusHold, CopyStatus } from "../copy-button"
 import { writeClipboard } from "@maple/ui/lib/clipboard"

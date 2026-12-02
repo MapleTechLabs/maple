@@ -1,6 +1,6 @@
 import { expect as expectView, given, role, scene, text, within } from "foldkit/scene"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { describe, test } from "vitest"
 import { shiftTimeline } from "./shift-timeline"
 

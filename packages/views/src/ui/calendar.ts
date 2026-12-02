@@ -2,7 +2,7 @@ import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
 import * as Calendar from "foldkit/calendar"
 import * as Dom from "foldkit/dom"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // A single-date month calendar as a Submodel: the focused day, the selected day and keyboard moves.
 // The view is `calendar-view.ts`; the date math is foldkit/calendar.

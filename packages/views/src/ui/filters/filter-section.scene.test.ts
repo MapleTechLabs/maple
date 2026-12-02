@@ -1,6 +1,6 @@
 import { expect as expectView, given, placeholder, scene, text } from "foldkit/scene"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { Schema } from "effect"
 import { describe, test } from "vitest"
 import { filterSection } from "./filter-section"
