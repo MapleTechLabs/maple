@@ -228,7 +228,7 @@ const view: Impl["view"] = (h, model) => {
 		],
 		onSubmit: Msg.ClickedSaveTags(),
 		submitLabel: "Save tags",
-		panelClassName: "flex flex-col gap-3 space-y-0",
+		panelLayout: "stack",
 		fields: [
 			TagInput(h, model.input),
 			Field(h, { className: "items-stretch gap-1.5", state: IDLE }).children(

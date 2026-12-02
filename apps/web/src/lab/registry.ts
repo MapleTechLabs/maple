@@ -70,10 +70,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/list-keys",
-		title: "List keys",
+		path: "/lab/dashboards-list",
+		title: "Dashboards list",
 		description:
-			"The dashboards list over fixture rows, taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (the investigations list is `/lab/investigations`, the alerts Inbox `/lab/alerts-hub`, the services table `/lab/services`, the metrics table `/lab/metrics?item=table`).",
+			"The dashboards list (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: rows, a reader, read-only, the snapshot and failure states, search, tags, favorites, sorts, the focused row and each dialog (`?item=`). Its row keys work: J / K / arrows move the focus, Enter opens, Escape clears.",
 		kind: "lab",
 		session: "none",
 	},
