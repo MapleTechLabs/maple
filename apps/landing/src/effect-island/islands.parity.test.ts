@@ -17,7 +17,7 @@ import { LiveProductFunnel } from "../components/live/LiveProductFunnel"
 import { LiveProductPaths } from "../components/live/LiveProductPaths"
 import { LiveTraceWaterfall } from "../components/live/LiveTraceWaterfall"
 import { LiveWebAnalytics } from "../components/live/LiveWebAnalytics"
-import { foldkitIslandHtml, islandHtml } from "./parity"
+import { islandHtml } from "./parity"
 
 /**
  * Every island's server markup, per props an `.astro` file passes, held to what the Foldkit island
@@ -38,7 +38,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 		html: () => islandHtml(PricingCalculator, { competitor: "dash0", compact: true }),
 	},
 	{ name: "pricing-comparison-calculator", html: () => islandHtml(PricingComparisonCalculator, {}) },
-	{ name: "trace-visualization", html: () => foldkitIslandHtml(TraceVisualization, {}) },
+	{ name: "trace-visualization", html: () => islandHtml(TraceVisualization, {}) },
 	{ name: "docs-search", html: () => islandHtml(DocsSearch, {}) },
 	{ name: "lightbox", html: () => islandHtml(Lightbox, {}) },
 	{ name: "live-cost-budgets", html: () => islandHtml(LiveCostBudgets, {}) },
