@@ -1,14 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The alerts area's reads: live destinations, SLOs and the services an alert can watch. */
-import { SloId } from "@maple/domain"
-import { V2Slo } from "@maple/domain/http/v2"
+/** The alerts area's reads: live destinations, SLOs, uptime monitors and the services an alert can watch. */
+import { SloId, UptimeMonitorId } from "@maple/domain"
+import { V2Slo, V2UptimeMonitor } from "@maple/domain/http/v2"
 import { AlertDestinationRowSchema } from "@maple/web-data/collections/alerts"
 import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { readRecentServiceNames } from "../../page/alerts/shared/services"
 import { retrieveSlo } from "../../page/alerts/shared/slo-commands"
+import { BillingCustomerCache } from "../../data/billing-customer"
+import { monitorAllowanceOf, MonitorAllowance } from "../../page/kit/billing/uptime-allowance"
+import { retrieveMonitor } from "../../page/kit/uptime/commands"
+import { readSupportedTimeZones } from "../../platform/time-zone"
 import { liveRows, orgLiveQuery } from "./live"
 
 /** Every query of SLOs; an SLO write invalidates it. */
@@ -49,4 +53,50 @@ export class RecentServiceNames extends Query.Service<RecentServiceNames>()("map
 	static readonly layer = this.toLayer(() =>
 		readRecentServiceNames.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])),
 	)
+}
+
+/** Every query of uptime monitors; a monitor write invalidates it. */
+export const UptimeMonitorsTag = Query.Tag("uptimeMonitors")
+
+/** One uptime monitor. */
+export class RetrieveUptimeMonitor extends Query.Service<RetrieveUptimeMonitor>()(
+	"maple/RetrieveUptimeMonitor",
+	{
+		args: { orgId: Schema.String, monitorId: UptimeMonitorId },
+		success: V2UptimeMonitor,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [UptimeMonitorsTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ monitorId }) => retrieveMonitor(monitorId))
+}
+
+/** The org's monitor balance, read fresh (every create and delete moves it); `null` when billing fails. */
+export class ReadMonitorAllowance extends Query.Service<ReadMonitorAllowance>()(
+	"maple/ReadMonitorAllowance",
+	{
+		args: { orgId: Schema.String },
+		success: Schema.NullOr(MonitorAllowance),
+		staleTime: "0 seconds",
+		tags: [UptimeMonitorsTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ orgId }) =>
+		Effect.flatMap(Effect.service(BillingCustomerCache), (cache) =>
+			cache.get({ orgId, refresh: true }),
+		).pipe(
+			Effect.map(monitorAllowanceOf),
+			Effect.orElseSucceed(() => null),
+		),
+	)
+}
+
+/** The time zones this browser supports, for a cron schedule's zone. */
+export class SupportedTimeZones extends Query.Service<SupportedTimeZones>()("maple/SupportedTimeZones", {
+	args: {},
+	success: Schema.Array(Schema.String),
+	staleTime: "1 hour",
+}) {
+	static readonly layer = this.toLayer(() => readSupportedTimeZones)
 }
