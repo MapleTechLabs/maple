@@ -68,3 +68,7 @@ export const IconTree = <M>(h: Html.H<M>, tree: IconNode, name: IconName, option
 /** A generated icon by name. The `<svg>` builder comes back, so the caller can add attributes. */
 export const Icon = <M>(h: Html.H<M>, name: IconName, options: IconOptions = {}) =>
 	IconTree(h, ICON_TREES[name], name, { ...options, size: options.size ?? ICON_DEFAULT_SIZES[name] ?? 24 })
+
+/** A row's leading icon (Effect UI), as `../ui/icon`'s `rowIcon`: 16px, muted, aligned to the first line. */
+export const RowIcon = <M>(h: Html.H<M>, name: IconName) =>
+	Icon(h, name, { size: 16, className: "mt-0.5 shrink-0 text-muted-foreground" })

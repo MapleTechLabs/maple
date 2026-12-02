@@ -2,7 +2,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { labRoot } from "../toasts"
 import { Message, type Model } from "./model"
 import { errorsSection } from "./view-errors"
-import { miscSection, tablesSection } from "./view-misc"
+import { miscSection } from "./view-misc"
 import { formattersSection, infraSection, modeToggle } from "./view-parts"
 import { legendSection, traceSection, verdictSection } from "./view-sections"
 
@@ -17,7 +17,6 @@ const page = (model: Model, h: HtmlBuilder<Message>): Html =>
 			legendSection(h, model),
 			verdictSection(h, model),
 			errorsSection(h, model),
-			tablesSection(h, model),
 			miscSection(h, model),
 			modeToggle(h, model),
 		],

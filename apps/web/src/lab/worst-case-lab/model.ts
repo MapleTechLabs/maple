@@ -1,7 +1,5 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
-import { Message as HubMessage } from "../../page/alerts/hub/message"
-import { Model as HubModel } from "../../page/alerts/hub/model"
 import { HostSortKey } from "../../page/infra/hosts/list/message"
 import { SortState } from "../../page/kit/table-sort"
 import * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
@@ -35,8 +33,6 @@ export const Model = Schema.Struct({
 	hostSort: SortState,
 	/** The legend section's hidden series, shared by its three legends and kept across modes. */
 	hiddenSeries: Schema.Array(Schema.String),
-	/** The alerts hub's local UI behind the rules tab: the rules search, show-all and row menus. */
-	hub: HubModel,
 	logs: LogsStream.Model,
 	attributes: AttributesPanel.Model,
 	/** The open tool rows, by `tool:<toolCallId>`. */
@@ -54,7 +50,6 @@ export const Message = defineMessageUnion({
 	GotTimelineBoxMessage: { message: TraceBox.Message },
 	ToggledLegendSeries: { key: Schema.String },
 	ClickedHostSort: { key: HostSortKey },
-	GotRulesMessage: { message: HubMessage },
 	GotLogsMessage: { message: LogsStream.Message },
 	GotAttributesMessage: { message: AttributesPanel.Message },
 	ToggledTool: { id: Schema.String },

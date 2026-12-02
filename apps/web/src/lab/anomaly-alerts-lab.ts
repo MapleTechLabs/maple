@@ -1,14 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { OrgId } from "@maple/domain"
-import { Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { Command, type Update } from "foldkit"
+import { Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import type { Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import * as HubMessage from "../page/alerts/hub/message"
-import * as HubModel from "../page/alerts/hub/model"
-import * as HubUpdate from "../page/alerts/hub/update"
-import { breadcrumbs as hubBreadcrumbs, view as hubView } from "../page/alerts/hub/view"
 import type { HealthIncident as Incident } from "../page/kit/service-health"
 import { UiSchema } from "@effect/ui"
 import { Html as EffectHtml } from "@effect/ui/html"
@@ -16,172 +11,31 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { nativeLabPage } from "../native/lab"
 import { AlertFiringHero, heroSummaryOf } from "../native/pages/overview/Hero"
-import {
-	anomalyIncidentRow,
-	defaultAnomalyRuleRow,
-	scopedAnomalyRuleRow,
-} from "../page/alerts/shared/anomaly-test-fixtures"
-import {
-	destinationRow,
-	hubAt,
-	type HubAt,
-	incidentRow,
-	NOW,
-	ORG,
-	ruleRow,
-	stateRow,
-} from "../page/kit/alert-test-rows"
-import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
-import { labGrants, LabRole, readLabRole } from "./viewer-role"
 
-// `/lab/anomaly-alerts`: anomalies paging through alert rules, over fixtures. `?state=` picks one:
-// hub-anomalies, hub-anomalies-resolved, hub-anomalies-empty, hub-rules, overview-banner.
-// `?role=member|analyst` reads the hub as that viewer. An anomaly rule's incident is in `/lab/incident`,
-// its rule page in `/lab/alert-rule?item=anomaly`, anomaly rules in the editor in
-// `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`.
+// `/lab/anomaly-alerts`: the Overview's alert banner with open anomalies. The Inbox's Anomalies view is
+// `/lab/alerts-hub?item=inbox-anomalies|inbox-anomalies-resolved|inbox-anomalies-service|rules-anomaly`,
+// an anomaly rule's incident `/lab/incident`, its rule page `/lab/alert-rule?item=anomaly`, anomaly
+// rules in the editor `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`.
 
-export const LabState = Schema.Literals([
-	"hub-anomalies",
-	"hub-anomalies-resolved",
-	"hub-anomalies-empty",
-	"hub-rules",
-	"overview-banner",
-])
-export type LabState = typeof LabState.Type
-
-export const Flags = Schema.Struct({ state: LabState, role: LabRole })
+export const Flags = Schema.Struct({})
 export type Flags = typeof Flags.Type
 
-export const flags: Effect.Effect<Flags> = Effect.map(readLabRole, (role) => ({
-	state: Option.getOrElse(
-		Schema.decodeUnknownOption(LabState)(new URLSearchParams(window.location.search).get("state")),
-		(): LabState => "hub-anomalies",
-	),
-	role,
-}))
+export const flags: Effect.Effect<Flags> = Effect.succeed({})
 
-export const Model = Schema.Struct({
-	state: LabState,
-	hub: HubModel.Model,
-})
+export const Model = Schema.Struct({})
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({
-	GotHubMessage: { message: HubMessage.Message },
-})
+export const Message = defineMessageUnion({ Noop: {} })
 export type Message = typeof Message.Type
 
 type Return = Update.Return<Model, Message, Resources>
 
-const CONTEXT: PageContext = { orgId: Schema.decodeSync(OrgId)(ORG), pinnedNamespace: null, timeZone: "UTC" }
+export const init = (): Return => ({ model: {} })
 
-/** The pages' reads and writes are dropped: the fixture is all the data there is. */
-const keepLocal = <M>(commands: ReadonlyArray<Command.Command<M, never, Resources>> | undefined) =>
-	Arr.filter(
-		commands ?? [],
-		(command) => !/^(Fetch|Toggle|Delete|Save|Read|Generate|Run|Set|Create)/.test(command.name),
-	)
+export const update = (model: Model): Return => ({ model })
 
-const fold = <PM, PS>(
-	model: PM,
-	messages: ReadonlyArray<PS>,
-	step: (model: PM, message: PS) => { readonly model: PM },
-) => Arr.reduce(messages, model, (current, message) => step(current, message).model)
-
-const RULES = [
-	ruleRow(2, { name: "Payment p95 latency", tags_json: ["team:payments"] }),
-	defaultAnomalyRuleRow(),
-	scopedAnomalyRuleRow(),
-]
-
-const OPEN = [
-	anomalyIncidentRow({
-		n: 1,
-		ruleN: 8,
-		severity: "critical",
-		service: "checkout",
-		environment: "production",
-	}),
-	anomalyIncidentRow({ n: 2, ruleN: 7, severity: "warning", service: "search", environment: "production" }),
-	anomalyIncidentRow(
-		{ n: 5, ruleN: 7, severity: "critical", service: "payments-worker", environment: "production" },
-		{ acknowledged_at: new Date(NOW - 20 * 60_000).toISOString(), acknowledged_by_name: "Ada Lovelace" },
-	),
-]
-const RESOLVED = [
-	anomalyIncidentRow({
-		n: 3,
-		ruleN: 8,
-		severity: "warning",
-		service: "checkout",
-		environment: "staging",
-		status: "resolved",
-	}),
-	anomalyIncidentRow({
-		n: 6,
-		ruleN: 7,
-		severity: "critical",
-		service: "search",
-		environment: "production",
-		status: "resolved",
-	}),
-]
-
-const hubFor = (state: LabState, role: LabRole) => {
-	const search: HubAt =
-		state === "hub-rules"
-			? { tab: "rules" }
-			: state === "hub-anomalies-resolved"
-				? { signal: "anomaly", anomalyStatus: "all" }
-				: { signal: "anomaly" }
-	const incidents =
-		state === "hub-anomalies-empty"
-			? [incidentRow({ rule_name: "Payment p95 latency" })]
-			: [incidentRow({ rule_name: "Payment p95 latency" }), ...OPEN, ...RESOLVED]
-	return fold(
-		HubUpdate.init(hubAt(search), CONTEXT).model,
-		[
-			HubMessage.Message.ReadClock({ nowMs: NOW }),
-			HubMessage.Message.UpdatedRules({ orgId: ORG, rows: RULES }),
-			HubMessage.Message.UpdatedRuleStates({
-				orgId: ORG,
-				rows: [
-					stateRow(2, { last_status: "breached", last_value: 1840 }),
-					stateRow(7, { last_value: 2 }),
-					stateRow(8, { last_value: 0 }),
-				],
-			}),
-			HubMessage.Message.UpdatedIncidents({ orgId: ORG, rows: incidents }),
-			HubMessage.Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }),
-			HubMessage.Message.CompletedFetchSession({ orgId: ORG, grants: labGrants(role) }),
-		],
-		(model, message) => HubUpdate.update(model, message, CONTEXT),
-	)
-}
-
-export const init = (flags: Flags): Return => ({
-	model: {
-		state: flags.state,
-		hub: hubFor(flags.state, flags.role),
-	},
-	commands: [],
-})
-
-export const update = (model: Model, message: Message): Return =>
-	Message.match<Return>(message, {
-		GotHubMessage: ({ message: child }) => {
-			const next = HubUpdate.update(model.hub, child, CONTEXT)
-			return {
-				model: { ...model, hub: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotHubMessage({ message: inner }),
-				),
-			}
-		},
-	})
-
-export const breadcrumbs = (model: Model) => hubBreadcrumbs(model.hub)
+export const breadcrumbs = () => [{ label: "Anomaly alerts" }]
 
 // Rule ids are real UUIDs so each name links to its rule page.
 const RULE_IDS = {
@@ -257,13 +111,4 @@ const OverviewBanners = EffectHtml.component({
 
 const overviewBanners = nativeLabPage("overview-banners", OverviewBanners, {})
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	model.state === "overview-banner"
-		? overviewBanners(h)
-		: h.submodel({
-				slotId: "lab-anomaly-hub",
-				model: model.hub,
-				view: hubView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
-			})
+export const view = (_model: Model, h: HtmlBuilder<Message>): Html => overviewBanners(h)
