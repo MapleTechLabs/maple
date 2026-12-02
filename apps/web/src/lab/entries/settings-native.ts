@@ -87,6 +87,15 @@ const stateOf = (item: Item): readonly [SettingsTab, SettingsAnswers, SettingsSe
 	}
 }
 
+/** Hosted (Clerk) mode whatever the dev build's auth mode: the session decides the tabs, as in prod. */
+const CLERK_SPEC: typeof settingsPageSpec = {
+	...settingsPageSpec,
+	props: (route, envelope) => ({
+		...settingsPageSpec.props(route, envelope),
+		context: { ...envelope.context, requiresSession: true },
+	}),
+}
+
 /** The page on one tab's states: `route` is fixed per entry, so each tab gets its own lab path. */
 export const settingsNativeLab = <const I extends Item>(
 	tab: SettingsTab,
@@ -100,7 +109,7 @@ export const settingsNativeLab = <const I extends Item>(
 		orgId: "org_lab_settings",
 		page: (item) => {
 			const [, data, seeds] = stateOf(item)
-			return defineNativePage("SettingsPage", settingsIslandFixturePage(data, seeds), settingsPageSpec)
+			return defineNativePage("SettingsPage", settingsIslandFixturePage(data, seeds), CLERK_SPEC)
 		},
 	})
 
