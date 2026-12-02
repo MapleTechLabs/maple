@@ -16,10 +16,14 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { LevelRamp } from "@maple/views/ui/meter"
 import { Array as Arr } from "effect"
 import { modelLabel } from "../../../../page/security/kit/format"
-import { type ModelStage, modelIdsFor, STAGE_LABEL } from "../../../../page/security/kit/model-picker"
-import { SECURITY_AUDIT_MODELS, SECURITY_AUDIT_INTELLIGENCE_SOURCE } from "@maple/domain/security-audit"
+import { SECURITY_AUDIT_INTELLIGENCE_SOURCE, SECURITY_AUDIT_MODELS } from "@maple/domain/security-audit"
 
-export { type ModelStage, modelIdsFor, STAGE_LABEL }
+export type ModelStage = "discovery" | "validation"
+
+export const STAGE_LABEL = {
+	discovery: "Hunts for bugs",
+	validation: "Verifies findings",
+} satisfies Record<ModelStage, string>
 
 const ratingTitle = (model: (typeof SECURITY_AUDIT_MODELS)[number]): string =>
 	`Intelligence ${model.intelligenceIndex} (${SECURITY_AUDIT_INTELLIGENCE_SOURCE}) · ` +

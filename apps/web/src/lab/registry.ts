@@ -984,7 +984,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security",
 		title: "Security Center",
 		description:
-			"Every Security Center page over fixtures: overview, empty, not enabled, Add target and its errors, findings, runs, a live, incomplete, failed and cancelled run, a finding and its triage, the admins-only states, and the telemetry tabs (exposure, exposure-empty, runtimes). Pick one with ?state=.",
+			"Security Center pages still on Foldkit over fixtures: a live, incomplete, failed and cancelled run, a finding and its triage, the admins-only states, and the telemetry tabs (exposure, exposure-empty, runtimes). Pick one with ?state=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-code",
+		title: "Security code audit",
+		description:
+			"Security > Code security audit (Effect UI) inside the real shell: Overview, Findings and Runs over the answers their parity baselines are drawn from, Add target and its errors, Spend & models, not enabled, empty and an engineer's refused findings (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
