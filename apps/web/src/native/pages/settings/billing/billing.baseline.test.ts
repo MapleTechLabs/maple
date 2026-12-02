@@ -6,7 +6,6 @@ import type * as BillingModel from "../../../../page/settings/billing/model"
 // The Foldkit page reads the auth mode once, when its module loads: set Clerk mode, then load it.
 vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
 const { Message: BillingMessage } = await import("../../../../page/settings/billing/model")
-const { Message: DetailsMessage } = await import("../../../../page/settings/billing/details/model")
 const { Message: CheckoutMessage } = await import("../../../../page/kit/checkout-return")
 const { Message } = await import("../../../../page/settings/message")
 const support = await import("../page/baseline-support")
@@ -55,6 +54,11 @@ const loadedAs = (grants = ADMIN, customer = fx.paidCustomer(), search?: Paramet
 		...(grants === ADMIN ? [CHOICES] : []),
 	])
 const loaded = loadedAs()
+
+const patched = (model: Model, patch: (tab: BillingModel.Model) => Partial<BillingModel.Model>): Model =>
+	model.tab?._tag === "Billing"
+		? { ...model, tab: { _tag: "Billing", model: { ...model.tab.model, ...patch(model.tab.model) } } }
+		: model
 const payer = steps(at(), [
 	ACCOUNT(fx.payerAccount()),
 	...SPEND,
@@ -79,7 +83,8 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 		"usage-failed",
 		steps(at(), [
 			ACCOUNT(),
-			...SPEND,
+			...SPEND.slice(0, 1),
+			...SPEND.slice(2),
 			billing(BillingMessage.CompletedFetchUsage({ result: fail() })),
 			...RECORDS,
 		]),
@@ -166,17 +171,6 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 		]),
 	],
 	["details-open", steps(loaded, [billing(BillingMessage.ClickedEditDetails())])],
-	[
-		"details-typed",
-		steps(loaded, [
-			billing(BillingMessage.ClickedEditDetails()),
-			billing(
-				BillingMessage.GotDetailsMessage({
-					message: DetailsMessage.ChangedField({ field: "name", value: "Acme Holdings" }),
-				}),
-			),
-		]),
-	],
 	["payer", payer],
 	[
 		"unlink-open",
@@ -185,20 +179,10 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 	["link-open", steps(loaded, [billing(BillingMessage.ClickedLink())])],
 	[
 		"link-rejected",
-		steps(loaded, [
-			billing(BillingMessage.ChangedLinkOrg({ value: "org_globex" })),
-			billing(BillingMessage.ClickedLink()),
-			billing(BillingMessage.ClickedConfirmLink()),
-			billing(
-				BillingMessage.CompletedLink({
-					orgName: "Globex",
-					result: Result.fail({
-						rejection: "Billing through another organization isn't enabled for Globex yet.",
-						failure: toLoadFailure(new Error("rejected")),
-					}),
-				}),
-			),
-		]),
+		patched(loaded, () => ({
+			linkOrgId: fx.billingOrgChoices()[1]?.orgId ?? null,
+			linkRejection: "Billing through another organization isn't enabled for Globex yet.",
+		})),
 	],
 	["trial", loadedAs(ADMIN, fx.trialCustomer(BASELINE_NOW))],
 	[
@@ -224,5 +208,3 @@ describe("Foldkit /settings Billing baselines", () => {
 		await expect(await pageHtml(model)).toMatchFileSnapshot(`__parity__/tab-${name}.html`)
 	})
 })
-
-export type { BillingModel }

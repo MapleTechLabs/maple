@@ -8,7 +8,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import type { RoleListResponse } from "@maple/domain/http"
 import type { SettingsSearch } from "../../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { ListMcpConnections, ListMcpTools } from "../../../queries/mcp-settings"
@@ -74,6 +74,46 @@ import {
 } from "../domains/commands"
 import { seededDomainsTab } from "../domains/DomainsTab"
 import type { DomainsTabModel } from "../domains/model"
+import type {
+	AiCreditUsageResponse,
+	BillingAccount,
+	BillingAccountUsageResponse,
+	BillingInvoice,
+	BillingProfile,
+	BillingUsage,
+	CatalogPlan,
+	DailySpendResponse,
+} from "@maple/domain/http"
+import type { V2IngestRuleStats } from "@maple/domain/http/v2"
+import { ReadAiCreditUsage } from "../../../queries/ai-credits"
+import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
+import {
+	ListBillingInvoices,
+	ListBillingOrgChoices,
+	ListBillingPlans,
+	type OrgChoice,
+	type ProfileFailure,
+	ReadBillingAccount,
+	ReadBillingAccountUsage,
+	ReadBillingProfile,
+	ReadBillingRuleStats,
+	ReadBillingUsage,
+	ReadDailySpend,
+} from "../../../queries/settings-billing"
+import {
+	AttachBillingPlan,
+	LinkBillingOrg,
+	OpenBillingPortal,
+	RedirectToBilling,
+	RefreshBilling,
+	SaveBillingCap,
+	ScrollToBillingUsage,
+	TrackBillingProduct,
+	UnlinkBillingOrg,
+} from "../billing/commands"
+import { seededBillingTab } from "../billing/BillingTab"
+import type { BillingTabModel } from "../billing/model"
+import { AddBillingTaxId, RemoveBillingTaxId, SaveBillingDetails } from "../billing/DetailsDialog"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
 
@@ -94,6 +134,21 @@ export type SettingsAnswers = Readonly<{
 	/** Who holds the role on the delete dialog; never answers unless given. */
 	holders?: Answer<RoleMembersResponse> | undefined
 	domains?: Answer<ReadonlyArray<DomainRow>> | undefined
+	/** The Billing tab's reads; each never answers unless given. */
+	billing?: BillingAnswers | undefined
+}>
+
+export type BillingAnswers = Readonly<{
+	plans?: Answer<ReadonlyArray<CatalogPlan>> | undefined
+	usage?: Answer<BillingUsage> | undefined
+	daily?: Answer<DailySpendResponse> | undefined
+	aiUsage?: Answer<AiCreditUsageResponse> | undefined
+	account?: Answer<BillingAccount> | undefined
+	invoices?: Answer<ReadonlyArray<BillingInvoice>> | undefined
+	profile?: Effect.Effect<BillingProfile, ProfileFailure> | null | undefined
+	accountUsage?: Answer<BillingAccountUsageResponse> | undefined
+	orgChoices?: Answer<ReadonlyArray<OrgChoice>> | undefined
+	ruleStats?: Answer<V2IngestRuleStats> | undefined
 }>
 
 /** A Clerk list as the fixtures serve it: the rows, and the total Clerk reports. */
@@ -167,6 +222,30 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RemoveDomain.toLayer(() => Effect.never),
 		RetryDomains.toLayer(() => Effect.void),
 		RollApiKey.toLayer(() => Effect.never),
+		ListBillingPlans.toLayer(() => answers.billing?.plans ?? Effect.never),
+		ReadBillingUsage.toLayer(() => answers.billing?.usage ?? Effect.never),
+		ReadDailySpend.toLayer(() => answers.billing?.daily ?? Effect.never),
+		ReadAiCreditUsage.toLayer(() => answers.billing?.aiUsage ?? Effect.never),
+		ReadBillingAccount.toLayer(() => answers.billing?.account ?? Effect.never),
+		ListBillingInvoices.toLayer(() => answers.billing?.invoices ?? Effect.never),
+		ReadBillingProfile.toLayer(() => answers.billing?.profile ?? Effect.never),
+		ReadBillingAccountUsage.toLayer(() => answers.billing?.accountUsage ?? Effect.never),
+		ListBillingOrgChoices.toLayer(() => answers.billing?.orgChoices ?? Effect.never),
+		ReadBillingRuleStats.toLayer(() => answers.billing?.ruleStats ?? Effect.never),
+		ReadThemeColors.toLayer(() => Stream.make({})),
+		LoadChartRuntime.toLayer(() => Effect.never),
+		RefreshBilling.toLayer(() => Effect.void),
+		OpenBillingPortal.toLayer(() => Effect.never),
+		RedirectToBilling.toLayer(() => Effect.void),
+		SaveBillingCap.toLayer(() => Effect.never),
+		AttachBillingPlan.toLayer(() => Effect.never),
+		TrackBillingProduct.toLayer(() => Effect.void),
+		ScrollToBillingUsage.toLayer(() => Effect.void),
+		LinkBillingOrg.toLayer(() => Effect.never),
+		UnlinkBillingOrg.toLayer(() => Effect.never),
+		SaveBillingDetails.toLayer(() => Effect.never),
+		AddBillingTaxId.toLayer(() => Effect.never),
+		RemoveBillingTaxId.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -176,6 +255,7 @@ export const settingsFixtureLayer = (answers: SettingsAnswers) =>
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
 		CloseRailSheet.toLayer(() => Effect.void),
+		RefreshCustomer.toLayer(() => Effect.void),
 		Outbox.silent,
 	)
 
@@ -197,6 +277,7 @@ export type SettingsSeeds = Readonly<{
 	members?: Partial<MembersTabModel> | undefined
 	roles?: Partial<RolesTabModel> | undefined
 	domains?: Partial<DomainsTabModel> | undefined
+	billing?: Partial<BillingTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -209,6 +290,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			domains: seededDomainsTab(seeds.domains ?? {}),
 			keys: seededKeysTab(seeds.keys ?? {}),
 			mcp: McpTab,
+			billing: seededBillingTab(seeds.billing ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

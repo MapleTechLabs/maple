@@ -14,6 +14,7 @@ import type { View } from "@effect/ui"
 import { MEMBERS_DESCRIPTION } from "../members/view"
 import { KEYS_DESCRIPTION } from "../keys/view"
 import type { McpTab } from "../mcp/McpTab"
+import type { BillingTab } from "../billing/BillingTab"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
 
@@ -25,6 +26,7 @@ export type SettingsTabs = Readonly<{
 	domains: typeof DomainsTab
 	keys: typeof KeysTab
 	mcp: typeof McpTab
+	billing: typeof BillingTab
 }>
 
 export type TabContext = Readonly<{

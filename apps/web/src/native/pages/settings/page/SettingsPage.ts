@@ -28,6 +28,8 @@ import { MembersTab, membersTabLayers } from "../members/MembersTab"
 import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
+import { BillingTab, billingTabLayers } from "../billing/BillingTab"
+import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
 	deniedRequestOf,
@@ -87,6 +89,8 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ClosedRolesCreate: {},
 	ClickedAddDomain: {},
 	ClosedDomainsAdd: {},
+	/** The Billing tab's checkout return settled: drop `checkout=complete` from the URL. */
+	SettledCheckout: { isConfirmed: Schema.Boolean },
 })
 export type SettingsPageMessage = typeof SettingsPageMessage.Type
 
@@ -185,6 +189,15 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			ClosedRolesCreate: ($) => $.evolve({ isRolesCreateOpen: false }),
 			ClickedAddDomain: ($) => $.evolve({ isDomainsAddOpen: true }),
 			ClosedDomainsAdd: ($) => $.evolve({ isDomainsAddOpen: false }),
+			// A confirmed plan also has the root re-read the app's customer (plan gate, quota banners).
+			SettledCheckout: ($, { isConfirmed }) =>
+				$.run(
+					Navigate.make({
+						url: hrefOf(AppRoute.Settings({ search: withoutCheckoutReturn($.props.search) })),
+						isReplace: true,
+						refreshesCustomer: isConfirmed,
+					}),
+				),
 		},
 		subscriptions: ($) => {
 			const reads = readsOf($)
@@ -282,6 +295,25 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "billing":
+						return h.keepAlive((s) =>
+							tabs.billing(s, {
+								key: "billing",
+								props: {
+									orgId,
+									grants,
+									isKnownMember: isKnownMember(reads),
+									isClerk: h.props.context.requiresSession,
+									nowMs: model.nowMs,
+									timeZone,
+									isReturning: h.props.search.checkout === "complete",
+								},
+								onEmit: {
+									SettledCheckout: ({ isConfirmed }) =>
+										SettingsPageMessage.SettledCheckout({ isConfirmed }),
+								},
+							}),
+						)
 					default:
 						// Not yet on Effect UI: the page is registered only once every tab is.
 						return undefined
@@ -343,6 +375,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	domains: DomainsTab,
 	keys: KeysTab,
 	mcp: McpTab,
+	billing: BillingTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -358,6 +391,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		ReadClerkOrganization.layer,
 		...keysTabLayers,
 		...mcpTabLayers,
+		...billingTabLayers,
 		...appRequestsLayer,
 	]),
 )
