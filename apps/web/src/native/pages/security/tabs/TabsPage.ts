@@ -208,8 +208,15 @@ export type DialogSeeds = Readonly<{
 	spend?: Partial<SpendSettingsModel> | undefined
 }>
 
-/** The page entered with `seed` over a fresh model, its dialogs over `dialogs`, for tests and labs. */
-export const makeTabsPage = (seed: Partial<TabsModel> = {}, dialogs: DialogSeeds = {}) => {
+/**
+ * The page entered with `seed` over a fresh model, its dialogs over `dialogs`, for tests and labs.
+ * `isClockFixed` keeps the seeded clock, so a lab over fixed-time fixtures reads as its baselines.
+ */
+export const makeTabsPage = (
+	seed: Partial<TabsModel> = {},
+	dialogs: DialogSeeds = {},
+	isClockFixed = false,
+) => {
 	const AddTargetDialog =
 		dialogs.addTarget === undefined ? DefaultAddTargetDialog : makeAddTargetDialog(dialogs.addTarget)
 	const SpendSettingsDialog =
@@ -228,7 +235,7 @@ export const makeTabsPage = (seed: Partial<TabsModel> = {}, dialogs: DialogSeeds
 				collapsed: $.props.findingsSearch.rejected === true ? [] : ["rejected"],
 				liveRunIds: [],
 				...seed,
-			}).run(ReadSecurityClock.make({})),
+			}).run(...(isClockFixed ? [] : [ReadSecurityClock.make({})])),
 		update: {
 			ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 			TickedPoll: ($) => $.run(PollRuns.make({})),
@@ -378,13 +385,14 @@ export const makeTabsPage = (seed: Partial<TabsModel> = {}, dialogs: DialogSeeds
 			return [
 				reportBreadcrumbs(breadcrumbsOf("code", $.props.tab)),
 				reportRails(SECURITY_RAIL),
-				Subscription.make("clock", true, () =>
-					pollTicks(CLOCK).pipe(
-						Stream.mapEffect(() =>
-							Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.ReadClock({ nowMs })),
+				!isClockFixed &&
+					Subscription.make("clock", true, () =>
+						pollTicks(CLOCK).pipe(
+							Stream.mapEffect(() =>
+								Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.ReadClock({ nowMs })),
+							),
 						),
 					),
-				),
 				live.length > 0 &&
 					Subscription.make("poll", true, () =>
 						pollTicks(POLL).pipe(Stream.map(() => Msg.TickedPoll())),

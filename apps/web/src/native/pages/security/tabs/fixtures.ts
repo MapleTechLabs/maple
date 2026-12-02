@@ -126,9 +126,17 @@ export const tabsFixturePage = (fixture: TabsFixture) =>
 		{ addTarget: fixture.addTarget },
 	)
 
-/** The page on fixtures with the real app requests, for the shell lab's island. */
+/** The page on fixtures with the real app requests and the fixtures' clock, for the shell lab's island. */
 export const tabsIslandFixturePage = (fixture: TabsFixture) =>
-	tabsFixturePage(fixture).pipe(Component.provide([fixtureData(fixture.answers), ...appRequestsLayer]))
+	makeTabsPage(
+		{
+			nowMs: now,
+			isAddTargetOpen: fixture.addTarget !== undefined,
+			isSpendOpen: fixture.isSpendOpen === true,
+		},
+		{ addTarget: fixture.addTarget },
+		true,
+	).pipe(Component.provide([fixtureData(fixture.answers), ...appRequestsLayer]))
 
 export const tabsFixtureProps = (
 	fixture: TabsFixture,
