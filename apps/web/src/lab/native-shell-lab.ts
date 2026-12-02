@@ -21,7 +21,8 @@ export const nativeShellLab = <
 		path: string
 		/** The states `?item=` picks from; the first is the default. */
 		items: readonly [Item, ...ReadonlyArray<Item>]
-		route: AppRoute
+		/** The route the page is entered on; per item for a state the URL carries (an open dialog). */
+		route: AppRoute | ((item: Item) => AppRoute)
 		orgId: string
 		page: (item: Item, data: LabData) => ShellLabPage<Slot, Wrapped>
 		/** The signed-in viewer the shell and page draw for (an analyst); the lab's default without. */
@@ -38,7 +39,7 @@ export const nativeShellLab = <
 		)
 		const data: LabData = search.get("data") === "worst" ? "worst" : "demo"
 		const program = shellLabProgram(options.page(item, data), {
-			route: options.route,
+			route: typeof options.route === "function" ? options.route(item) : options.route,
 			orgId: options.orgId,
 			state: { path: options.path, items: options.items, item, data },
 			clerk: options.clerk,

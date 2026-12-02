@@ -20,6 +20,8 @@ export type ButtonOptions = VariantProps<typeof buttonVariants> &
 		isDisabled?: boolean | undefined
 		/** `data-slot`; wrappers (IconButton, TooltipTrigger) override Button's own. */
 		slot?: string | undefined
+		/** `2xs`: a small button whose label sits on the 2xs step at every breakpoint. */
+		textSize?: "2xs" | undefined
 		/** `normal` for a picker trigger whose label reads as a value, not an action. */
 		weight?: "normal" | undefined
 		/** Floats over content (the chat's jump button): the page background and the raised shadow. */
@@ -35,6 +37,7 @@ const buttonClasses = (
 			className?: string | undefined
 			weight?: "normal" | undefined
 			isFloating?: boolean | undefined
+			textSize?: "2xs" | undefined
 		}>,
 ) =>
 	cn(
@@ -48,6 +51,7 @@ const buttonClasses = (
 		options.className,
 		options.weight === "normal" && "font-normal",
 		options.isFloating === true && "bg-background shadow-raised",
+		options.textSize === "2xs" && "text-2xs sm:text-2xs",
 	)
 
 /** The Button: variant and size classes and a loading spinner after the children. */
