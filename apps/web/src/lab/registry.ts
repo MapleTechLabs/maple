@@ -425,7 +425,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/gcp-connect",
 		title: "Google Cloud connect",
 		description:
-			"Every step and run state of the Google Cloud connect dialog over fixture connectors, no API needed.",
+			"Google Cloud's card with its connect dialog and setup wizard (Effect UI) in every parity state (`?item=`): choose with the log filter field, method, apply, waiting, removal, over fixture connectors.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1256,7 +1256,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/kit/buttons",
 		title: "Kit: buttons",
 		description:
-			"Every @maple/ui button variant and size, icon buttons, toggles, toggle groups, copy and refresh buttons, filter chips, badges, status dots, kbd and inline code.",
+			"Every Effect UI kit button variant and size, icon buttons, text links, card buttons, toggles, toggle groups, copy and refresh buttons, filter chips, badges, status dots, kbd, inline code and action bars.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1264,7 +1264,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/kit/forms",
 		title: "Kit: forms",
 		description:
-			"Inputs in every size and state, textarea, input group, field with description and error, checkbox, radio, switch, native select, closed pickers and the OTP field.",
+			"Effect UI kit inputs in every size and state, textarea, input group, field with description and error, checkbox, radio, switch, native select, select, color picker, segmented selects, compact search, choice cards and a locked control.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1272,7 +1272,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/kit/display",
 		title: "Kit: display",
 		description:
-			"Cards, panels, alerts, empty states, items, list rows, key values, meters, stat figures, skeletons, tables, tabs and separators.",
+			"Effect UI kit cards, panels, alerts, empty states, items, list rows, key values, meters, stat figures, skeletons, tables, typography, error states and separators.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1280,7 +1280,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/kit/content",
 		title: "Kit: content",
 		description:
-			"Page header, eyebrow, breadcrumb, avatar, spinner, marker, message, bubble, trace, truncation, setting rows, scroll area and calendar.",
+			"Effect UI kit page header, eyebrow, breadcrumb, avatar, spinner, marker, bubbles, trace lines, truncation and setting rows.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1296,7 +1296,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/shell",
 		title: "Shell states",
 		description:
-			"The real sidebar with foldable groups and the on-call pill's three states, and a right sheet held in ?sheet= with a demo form.",
+			"The real native shell (fold the sidebar groups, open the side panel) around the on-call pill in each state, open and on the collapsed rail.",
 		kind: "lab",
 		session: "none",
 	},
