@@ -11,7 +11,6 @@ import type {
 	SecurityAuditTarget,
 } from "@maple/domain/http"
 import type {
-	SecurityAuditFindingsResponse as FindingsResponseSchema,
 	SecurityAuditRunsResponse as RunsResponseSchema,
 	SecurityAuditTargetsResponse as TargetsResponseSchema,
 } from "@maple/domain/http"
@@ -19,19 +18,13 @@ import type { SecurityAuditFindingStatus } from "@maple/domain/security-audit"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	bucketOf,
-	type BucketCounts,
-	countsFromRun,
-	isUnverified,
-	SEVERITY_BUCKETS,
-} from "../../../../page/security/kit/findings"
+import { bucketOf, type BucketCounts, countsFromRun, isUnverified, SEVERITY_BUCKETS } from "../kit/findings"
 import { type Gate, gateOf, isLive, isSameMonth, locationOf } from "../../../../page/security/kit/format"
 import type { SecurityFindingsSearch, SecurityRunsSearch } from "../../../../route/search"
+import type { AllSecurityFindings } from "../../../queries/security-code"
 
 type SecurityAuditTargetsResponse = typeof TargetsResponseSchema.Type
 type SecurityAuditRunsResponse = typeof RunsResponseSchema.Type
-type SecurityAuditFindingsResponse = typeof FindingsResponseSchema.Type
 
 export type Slot<A> = AsyncResult.AsyncResult<A, LoadFailure>
 
@@ -44,8 +37,8 @@ export type TabsData = Readonly<{
 	runs: Slot<SecurityAuditRunsResponse>
 	/** Each target's own runs, by target id: its latest run and this month's spend. */
 	targetRuns: Slot<Readonly<Record<string, SecurityAuditRunsResponse>>>
-	/** Each target's findings, by target id. */
-	findings: Slot<Readonly<Record<string, SecurityAuditFindingsResponse>>>
+	/** Each target's findings, and each target whose read failed, by target id. */
+	findings: Slot<AllSecurityFindings>
 	/** Each target's latest run with its coverage counts, by run id. */
 	latestRuns: Slot<Readonly<Record<string, SecurityAuditRunDetail>>>
 	githubStatus: Slot<GithubIntegrationStatus>
@@ -102,31 +95,67 @@ export type FindingsState =
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
 	| Readonly<{ _tag: "Ready"; findings: ReadonlyArray<SecurityAuditFinding>; isRefreshing: boolean }>
 
+/**
+ * The targets' failed findings reads, in target order: a 403 on any of them first, as it gates the
+ * whole list, else the first failure.
+ */
+const findingsFailureOf = (
+	targets: ReadonlyArray<SecurityAuditTarget>,
+	failed: Readonly<Record<string, LoadFailure>>,
+): LoadFailure | null => {
+	const failures = Arr.flatMap(targets, (target) =>
+		Option.toArray(Option.fromUndefinedOr(failed[target.id])),
+	)
+	return Option.getOrNull(
+		Option.orElse(
+			Arr.findFirst(failures, (failure) => gateOf(failure) !== null),
+			() => Arr.head(failures),
+		),
+	)
+}
+
 /** Every target's findings as one list; a 403 on any of them gates the whole list. */
 export const findingsStateOf = (data: TabsData): FindingsState => {
+	const failedState = (failure: LoadFailure): FindingsState => {
+		const gate = gateOf(failure)
+		return gate === null ? { _tag: "Failed", failure } : { _tag: "Gated", gate }
+	}
 	const targetsFailure = failureOf(data.targets)
-	if (targetsFailure !== null) {
-		const gate = gateOf(targetsFailure)
-		return gate === null ? { _tag: "Failed", failure: targetsFailure } : { _tag: "Gated", gate }
-	}
+	if (targetsFailure !== null) return failedState(targetsFailure)
 	const findingsFailure = failureOf(data.findings)
-	if (findingsFailure !== null) {
-		const gate = gateOf(findingsFailure)
-		return gate === null ? { _tag: "Failed", failure: findingsFailure } : { _tag: "Gated", gate }
-	}
+	if (findingsFailure !== null) return failedState(findingsFailure)
 	return Option.match(Option.all([dataOf(data.targets), dataOf(data.findings)]), {
 		onNone: (): FindingsState => ({ _tag: "Loading" }),
-		onSome: ([targets, byTarget]): FindingsState =>
-			Arr.every(targets.targets, (target) => byTarget[target.id] !== undefined)
+		onSome: ([{ targets }, { byTarget, failed }]): FindingsState => {
+			const failure = findingsFailureOf(targets, failed)
+			if (failure !== null) return failedState(failure)
+			return Arr.every(targets, (target) => byTarget[target.id] !== undefined)
 				? {
 						_tag: "Ready",
-						findings: Arr.flatMap(
-							targets.targets,
-							(target) => byTarget[target.id]?.findings ?? [],
-						),
+						findings: Arr.flatMap(targets, (target) => byTarget[target.id]?.findings ?? []),
 						isRefreshing: data.findings.waiting,
 					}
-				: { _tag: "Loading" },
+				: { _tag: "Loading" }
+		},
+	})
+}
+
+/**
+ * One target's findings for its row: the list, its gate, or `null` while unread or after a plain
+ * failure. Another target's failure leaves this row's counts in place.
+ */
+export const findingsOfTarget = (
+	data: TabsData,
+	targetId: string,
+): ReadonlyArray<SecurityAuditFinding> | Gate | null => {
+	const failure = failureOf(data.findings)
+	if (failure !== null) return gateOf(failure)
+	return Option.match(dataOf(data.findings), {
+		onNone: () => null,
+		onSome: ({ byTarget, failed }) => {
+			const own = failed[targetId]
+			return own === undefined ? (byTarget[targetId]?.findings ?? null) : gateOf(own)
+		},
 	})
 }
 

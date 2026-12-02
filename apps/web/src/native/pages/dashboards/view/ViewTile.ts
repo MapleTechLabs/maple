@@ -1,0 +1,364 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * One tile of the open board: it reads its own planned request (and a stat's sparkline series),
+ * and keeps its chart's interaction state, its table sort and its error details. The page plans
+ * the request and hears what its menu picks.
+ */
+import { DashboardSectionSchema, DashboardWidgetSchema } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as Chart from "@maple/views/charts/chart"
+import { ChartRuntime } from "@maple/views/charts/chart-runtime"
+import { ThemeColors } from "@maple/views/charts/theme-colors"
+import { Button } from "@maple/views/kit/Button"
+import { Icon } from "@maple/views/kit/Icon"
+import { Menu, type MenuEvents } from "@maple/views/kit/Menu"
+import { type MenuEntry, type MenuItemEntry, MenuView } from "@maple/views/kit/MenuView"
+import { AsyncData } from "foldkit"
+import { Array as Arr, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { dataStateOf, type RequestSlots } from "../../../../page/dashboards/kit/data-state"
+import { isShareSupported } from "../../../../page/dashboards/kit/share-support"
+import { PlannedRequest, WidgetGate } from "../../../../page/dashboards/kit/widget-data"
+import { moveValue } from "./lib/move-target"
+import { isAlertable } from "./lib/widget-actions"
+import { GatedMenuEntries } from "../../../kit/GatedControl"
+import { ReadTemplateTile } from "../../../queries/dashboard-templates"
+import { ErrorDetails } from "../kit/ErrorDetails"
+import { TableSort, widgetTile } from "../kit/tiles"
+
+const ResolvedVariable = Schema.Struct({
+	value: Schema.String,
+	isAll: Schema.Boolean,
+	options: Schema.mutable(Schema.Array(Schema.String)),
+})
+
+export const ViewTileProps = Schema.Struct({
+	widget: DashboardWidgetSchema,
+	/** What the tile asked for; `null` until it is revealed. */
+	gate: Schema.NullOr(WidgetGate),
+	sparkGate: Schema.NullOr(WidgetGate),
+	/** The Reload generation: an explicit Reload reads a window again even when its key is unchanged. */
+	generation: Schema.Number,
+	isEdit: Schema.Boolean,
+	grants: Schema.Array(Policy.PermissionName),
+	/** The "Move to" targets, while editing. */
+	sections: Schema.Array(DashboardSectionSchema),
+	/** The board's share links are read: "Embed chart" joins the menu. */
+	isSharesLoaded: Schema.Boolean,
+	nowMs: Schema.NullOr(Schema.Number),
+	timeZone: Schema.String,
+	themeColors: Schema.NullOr(ThemeColors),
+	chartRuntime: ChartRuntime,
+	variables: Schema.Record(Schema.String, Schema.UndefinedOr(ResolvedVariable)),
+	/** The menu starts open (a lab or parity state). */
+	isMenuInitiallyOpen: Schema.Boolean,
+})
+export type ViewTileProps = typeof ViewTileProps.Type
+
+export const ViewTileModel = Schema.Struct({
+	chart: Chart.Model,
+	sparklineChart: Chart.Model,
+	tableSort: TableSort,
+	isDetailsOpen: Schema.Boolean,
+	/** The widget menu is open: the header stays visible while it is. */
+	isMenuOpen: Schema.Boolean,
+	/** The requests whose answers the tile last settled on: a re-plan under the same key keeps them. */
+	answered: Schema.Struct({ data: Schema.NullOr(PlannedRequest), spark: Schema.NullOr(PlannedRequest) }),
+})
+
+export const ViewTileMessage = UiSchema.TaggedEnum({
+	GotChartMessage: { message: Chart.Message },
+	GotSparklineChartMessage: { message: Chart.Message },
+	ClickedSortColumn: { field: Schema.String, isText: Schema.Boolean },
+	ChangedDetailsOpen: { open: Schema.Boolean },
+	ChangedMenuOpen: { open: Schema.Boolean },
+	/** A menu pick (edit, clone, alert, embed, delete, or a "Move to" value). */
+	PickedAction: { value: Schema.String },
+	ClickedNarrowRange: {},
+	ClickedReloadPage: {},
+	/** A query settled on the current request. */
+	SettledQuery: { query: Schema.Literals(["data", "spark"]) },
+})
+type Msg = typeof ViewTileMessage.Type
+
+/** What the tile tells the page: a menu pick, a narrowing, a reload. */
+export const ViewTileEvents = UiSchema.TaggedEnum({
+	PickedAction: { value: Schema.String },
+	NarrowedRange: {},
+	RequestedReloadPage: {},
+})
+export type ViewTileEvents = typeof ViewTileEvents.Type
+
+type Answered = typeof ViewTileModel.Type.answered
+
+/**
+ * The gate's request at this generation; one under the key already answered reads as answered, so a
+ * width that keeps the key reads nothing new. While it reads, the query keeps the last answer.
+ */
+const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered], generation: number) => {
+	if (gate?._tag !== "Request") return undefined
+	const request = answered !== null && answered.key === gate.request.key ? answered : gate.request
+	return { ...request, generation }
+}
+
+const settledOn = (query: "data" | "spark") => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+	AsyncResult.isSuccess(result) && !result.waiting ? ViewTileMessage.SettledQuery({ query }) : undefined
+
+type QueryArgs = { readonly props: ViewTileProps; readonly model: typeof ViewTileModel.Type }
+
+const ViewTileDef = Html.component({
+	name: "DashboardViewTile",
+	props: ViewTileProps,
+	model: ViewTileModel,
+	message: ViewTileMessage,
+	events: ViewTileEvents,
+	queries: {
+		data: {
+			query: ReadTemplateTile,
+			args: ({ props, model }: QueryArgs) => argsOf(props.gate, model.answered.data, props.generation),
+			onChange: settledOn("data"),
+		},
+		spark: {
+			query: ReadTemplateTile,
+			args: ({ props, model }: QueryArgs) =>
+				argsOf(props.sparkGate, model.answered.spark, props.generation),
+			onChange: settledOn("spark"),
+		},
+	},
+})
+
+type Impl = Parameters<typeof ViewTileDef.make>[0]
+type H = Parameters<Impl["view"]>[0]
+type Queries = H["queries"]
+type Widget = ViewTileProps["widget"]
+
+const DEFECT = { title: null, message: "The widget's data could not be read", kind: "runtime" } as const
+
+/**
+ * One query's answer as the request slot the shared `dataStateOf` reads. A last answer kept while
+ * a different query loads is not shown: the tile loads afresh, as only a new window keeps its data.
+ */
+const slotsOf = (
+	gate: ViewTileProps["gate"],
+	answered: Answered[keyof Answered],
+	result: Queries["data"],
+): RequestSlots => {
+	if (gate?._tag !== "Request") return {}
+	const key = gate.request.key
+	const isOtherQuery =
+		AsyncResult.isSuccess(result) &&
+		result.waiting &&
+		answered !== null &&
+		answered.shape !== gate.request.shape
+	const data: Queries["data"] = isOtherQuery ? AsyncResult.initial(true) : result
+	return {
+		[key]: {
+			key,
+			data: AsyncResult.matchWithError(data, {
+				onInitial: () => AsyncData.Loading(),
+				onError: (error) => AsyncData.Failure({ error }),
+				onDefect: () => AsyncData.Failure({ error: DEFECT }),
+				onSuccess: ({ value }) => AsyncData.Success({ data: value }),
+			}),
+		},
+	}
+}
+
+/** A column header click: a new column sorts by its natural direction, the same one flips then clears. */
+const nextSort = (current: TableSort, field: string, isText: boolean): TableSort =>
+	current.key === field
+		? current.dir === "asc"
+			? { key: null, dir: current.dir }
+			: { key: field, dir: "asc" }
+		: { key: field, dir: isText ? "asc" : "desc" }
+
+/** "Embed chart"; a widget a shared view cannot render keeps it, disabled, with the reason. */
+const embedEntry = (widget: Widget): MenuItemEntry<Msg> =>
+	isShareSupported(widget.dataSource)
+		? { _tag: "Item", value: "embed", label: "Embed chart", icon: "CodeIcon" }
+		: {
+				_tag: "Item",
+				value: "embed",
+				label: "Embed chart",
+				icon: "CodeIcon",
+				isDisabled: true,
+				tooltip: { content: ["This widget can't be shown in shared views"], side: "left" },
+			}
+
+/** Ungrouped, then every `Group · Tab`; where it lives now is disabled. */
+const moveToEntry = (sections: ViewTileProps["sections"], widget: Widget): MenuEntry<Msg> => ({
+	_tag: "Submenu",
+	value: "move",
+	label: "Move to",
+	icon: "LayersIcon",
+	separatorAfter: 0,
+	entries: [
+		{
+			_tag: "Item",
+			value: moveValue(null),
+			label: "Ungrouped",
+			isDisabled: widget.sectionId === undefined || widget.tabId === undefined,
+		},
+		...Arr.flatMap(sections, (section) =>
+			Arr.map(section.tabs, (tab): MenuItemEntry<Msg> => ({
+				_tag: "Item",
+				value: moveValue({ sectionId: section.id, tabId: tab.id }),
+				label: section.tabs.length === 1 ? section.title : `${section.title} · ${tab.title}`,
+				isDisabled: widget.sectionId === section.id && widget.tabId === tab.id,
+			})),
+		),
+	],
+})
+
+export const menuEntriesOf = (props: ViewTileProps): ReadonlyArray<MenuEntry<Msg>> => {
+	const { isEdit, widget, sections } = props
+	return [
+		...(isEdit
+			? [
+					{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" } as const,
+					{ _tag: "Item", value: "clone", label: "Clone", icon: "CopyIcon" } as const,
+				]
+			: []),
+		...(isEdit && sections.length > 0 ? [moveToEntry(sections, widget)] : []),
+		...(isAlertable(widget)
+			? [{ _tag: "Item", value: "alert", label: "Create alert", icon: "BellIcon" } as const]
+			: []),
+		...(props.isSharesLoaded ? GatedMenuEntries(props, "dashboards:share", [embedEntry(widget)]) : []),
+		...(isEdit
+			? [
+					{ _tag: "Separator" } as const,
+					{
+						_tag: "Item",
+						value: "delete",
+						label: "Delete",
+						icon: "TrashIcon",
+						variant: "destructive",
+					} as const,
+				]
+			: []),
+	]
+}
+
+const menuEventOf = (event: MenuEvents): Msg | undefined =>
+	event._tag === "SelectedItem" || event._tag === "SelectedSubmenuItem"
+		? ViewTileMessage.PickedAction({ value: event.value })
+		: event._tag === "ChangedOpen"
+			? ViewTileMessage.ChangedMenuOpen({ open: event.open })
+			: undefined
+
+/** The tile's "Widget actions" kebab. */
+const WidgetMenu = (h: H, props: ViewTileProps) => {
+	const entries = menuEntriesOf(props)
+	if (entries.length === 0) return null
+	return Menu(h, {
+		key: `widget-menu-${props.widget.id}`,
+		props: {
+			id: `dashboard-widget-menu-${props.widget.id}`,
+			align: "end",
+			initialOpen: props.isMenuInitiallyOpen,
+			reportsOpen: true,
+		},
+		onEmit: menuEventOf,
+		view: (menu) =>
+			MenuView(h, menu, {
+				entries,
+				className: "w-max",
+				toView: ({ trigger, withTrigger }) =>
+					h.div
+						.class("contents")
+						.children(
+							withTrigger(
+								trigger(
+									Button(h, { variant: "ghost", size: "icon-xs" }, [
+										Icon(h, "DotsVerticalIcon"),
+									]),
+								).attr("aria-label", "Widget actions"),
+							),
+						),
+			}),
+	})
+}
+
+export const ViewTile = ViewTileDef.make({
+	init: ($) =>
+		$.set({
+			chart: Chart.init(),
+			sparklineChart: Chart.init(),
+			tableSort: { key: null, dir: "desc" },
+			isDetailsOpen: false,
+			isMenuOpen: $.props.isMenuInitiallyOpen,
+			answered: { data: null, spark: null },
+		}),
+	update: {
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotSparklineChartMessage: ($, { message }) =>
+			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message).model }),
+		ClickedSortColumn: ($, { field, isText }) =>
+			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
+		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
+		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
+		SettledQuery: ($, { query }) => {
+			const gate = query === "data" ? $.props.gate : $.props.sparkGate
+			return gate?._tag === "Request"
+				? $.evolve({ answered: { ...$.model.answered, [query]: gate.request } })
+				: $.model
+		},
+		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
+		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
+		ClickedReloadPage: ($) => $.emit(ViewTileEvents.RequestedReloadPage()),
+	},
+	view: (h, model) => {
+		const props = h.props
+		const widget = props.widget
+		const sparkSource = widget.display.sparkline?.dataSource
+		const sparkline =
+			props.sparkGate === null || sparkSource === undefined
+				? null
+				: dataStateOf(
+						slotsOf(props.sparkGate, model.answered.spark, h.queries.spark),
+						{ ...widget, dataSource: sparkSource },
+						props.sparkGate,
+					)
+		return widgetTile(
+			h,
+			{
+				h,
+				state: dataStateOf(
+					slotsOf(props.gate, model.answered.data, h.queries.data),
+					widget,
+					props.gate,
+				),
+				isEdit: props.isEdit,
+				menu: WidgetMenu(h, props),
+				isMenuOpen: model.isMenuOpen,
+				hasGrip: true,
+				configure: props.isEdit ? ViewTileMessage.PickedAction({ value: "edit" }) : null,
+				chart: model.chart,
+				themeColors: props.themeColors,
+				chartRuntime: props.chartRuntime,
+				nowMs: props.nowMs,
+				timeZone: props.timeZone,
+				tableSort: model.tableSort,
+				onChart: (message): Msg => ViewTileMessage.GotChartMessage({ message }),
+				onSort: (field, isText): Msg => ViewTileMessage.ClickedSortColumn({ field, isText }),
+				sparkline,
+				reloadPage: ViewTileMessage.ClickedReloadPage(),
+				narrowRange: props.gate?._tag === "Range" ? ViewTileMessage.ClickedNarrowRange() : null,
+				variables: props.variables,
+				sparklineChart: model.sparklineChart,
+				onSparklineChart: (message): Msg => ViewTileMessage.GotSparklineChartMessage({ message }),
+				errorDetails: (message) =>
+					ErrorDetails(h, {
+						id: `dashboard-error-details-${widget.id}`,
+						message,
+						open: model.isDetailsOpen,
+						onOpenChange: (open) => ViewTileMessage.ChangedDetailsOpen({ open }),
+					}),
+			},
+			widget,
+		)
+	},
+})

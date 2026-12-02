@@ -58,7 +58,8 @@ export const sparkSegments = (
 	)
 }
 
-const pathOf = (runs: ReturnType<typeof sparkSegments>): string =>
+/** The `d` of the runs: lines, and a lone point as a dot. */
+export const sparkPath = (runs: ReturnType<typeof sparkSegments>): string =>
 	Arr.join(
 		Arr.map(runs, (run) =>
 			// A lone point draws as a dot through the round cap.
@@ -95,7 +96,7 @@ export const windowSparkline = <M>(h: HtmlBuilder<M>, options: WindowSparklineOp
 		],
 		[
 			h.path([
-				h.Attribute("d", pathOf(sparkSegments(options.points, options.window, options.floor))),
+				h.Attribute("d", sparkPath(sparkSegments(options.points, options.window, options.floor))),
 				h.Attribute("stroke", options.color),
 				h.Attribute("stroke-width", "1.5"),
 				h.Attribute("stroke-linecap", "round"),

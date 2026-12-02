@@ -8,8 +8,8 @@ import { coerceLogRow } from "@maple/query-engine"
 import { countLabel, formatBytes, formatPercent, formatUptime } from "@maple/ui/lib/format"
 import { formatClock } from "@maple/ui/lib/replay-format"
 
-import type { ListHostsResponse, ListPodsResponse } from "@maple/domain/http"
-import type { Finding } from "../page/infra/overview/summaries"
+import type { ListHostsResponse } from "@maple/domain/http"
+import type { Finding } from "../native/pages/infra/overview/summaries"
 import type { Log } from "@maple/web-data/warehouse/logs"
 import { domainThresholdToForm, formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import { formatUsage } from "../page/kit/billing/usage"
@@ -17,7 +17,6 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 // Relative and domain-typed imports keep this fixture loadable from apps/web.
 type HostRow = ListHostsResponse["data"][number]
-type PodRow = ListPodsResponse["data"][number]
 
 export type WorstCaseMode = "demo" | "worst"
 
@@ -124,42 +123,6 @@ export function hosts(mode: WorstCaseMode): ReadonlyArray<HostRow> {
 		host(LONG_HOST, 0.97, 0.99, 1),
 		host("ip-10-142-87-204.eu-central-1.compute.internal", 0, 0, 0),
 		{ ...host("db", 1.42, 0.5, 0.2), osType: "", hostArch: "", cloudProvider: "" },
-	]
-}
-
-const pod = (podName: string, deploymentName: string, cpu: number, mem: number): PodRow => ({
-	podName,
-	namespace: "payments",
-	nodeName: LONG_HOST,
-	clusterName: "prod-eu-central-1",
-	environment: "production",
-	deploymentName,
-	statefulsetName: "",
-	daemonsetName: "",
-	jobName: "",
-	qosClass: "Burstable",
-	podUid: `uid-${podName}`,
-	computeType: "",
-	lastSeen: ago(6_000),
-	cpuUsage: cpu * 2,
-	cpuLimitPct: cpu,
-	memoryLimitPct: mem,
-	cpuRequestPct: cpu * 1.4,
-	memoryRequestPct: mem * 1.2,
-	cpuUsagePeak: cpu * 2.4,
-	cpuLimitPctPeak: Math.min(1.5, cpu * 1.2),
-	memoryLimitPctPeak: mem,
-	saturation: Math.max(cpu, mem),
-})
-
-export function pods(mode: WorstCaseMode): ReadonlyArray<PodRow> {
-	if (mode === "demo")
-		return [pod("api-7f9c-x2k9p", "api", 0.3, 0.4), pod("web-5b4a-q8m3z", "web", 0.1, 0.2)]
-	const deploy = "checkout-service-payments-reconciliation-worker"
-	return [
-		pod(`${deploy}-7f9c8d6b5-x2k9p`, deploy, 0.97, 0.99),
-		pod(`${deploy}-7f9c8d6b5-q8m3z`, deploy, 0.94, 1.31),
-		pod("a", "", 0, 0),
 	]
 }
 

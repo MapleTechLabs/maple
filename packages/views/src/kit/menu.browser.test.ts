@@ -36,7 +36,8 @@ const Host = Html.component({
 		h.div.attr("style", "padding: 120px 40px").children(
 			Menu(h, {
 				props: { id: "bm" },
-				onEmit: (event) => HostMessage.Picked({ value: event.value }),
+				onEmit: (event) =>
+					event._tag === "ChangedOpen" ? undefined : HostMessage.Picked({ value: event.value }),
 				view: (menu) =>
 					MenuView(h, menu, {
 						entries: ENTRIES,

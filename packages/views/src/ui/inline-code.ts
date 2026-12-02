@@ -18,6 +18,8 @@ export const INLINE_CODE_TONE = {
 	foreground: "text-foreground",
 	muted: "text-muted-foreground",
 	primary: "text-primary",
+	/** The surrounding text's colour, for code inside a toned sentence. */
+	parent: "text-inherit",
 } as const
 
 /** `InlineCode`: inline monospace for identifiers and commands inside prose. */

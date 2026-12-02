@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards`: the org's dashboards, starred first, with search, tags, scope and sort in the URL. */
+import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { Component, Subscription } from "@effect/ui"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { VStack } from "@maple/views/kit/Stack"
@@ -43,14 +44,7 @@ import {
 	othersHeaderClass,
 	TAG_EDITOR_ID,
 } from "./view-body"
-import {
-	Actions,
-	HeaderSummary,
-	ListLoadError,
-	PersistenceBanner,
-	readOnlyReason,
-	SnapshotBanner,
-} from "./view-header"
+import { Actions, HeaderSummary, ListLoadError, PersistenceBanner, readOnlyReason } from "./view-header"
 import { ListSectionHeader } from "../kit/list-parts"
 import { DashboardRow, ListSkeleton, type RowContext } from "./view-rows"
 import { rowMenuEntries, Toolbar } from "./view-toolbar"
@@ -186,7 +180,7 @@ const view: Impl["view"] = (h, model) => {
 		isFailed
 			? [ListLoadError(h, reason !== null)]
 			: [
-					isDegraded(model, queries) && SnapshotBanner(h),
+					isDegraded(model, queries) && SnapshotBanner(h, "this", ListMessage.ClickedRetrySync()),
 					isReady ? ListBody(h, model, listed, nowMs) : ListSkeleton(h),
 				],
 	)

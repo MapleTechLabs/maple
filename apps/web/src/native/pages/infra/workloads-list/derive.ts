@@ -1,6 +1,6 @@
 /** The workloads list's kinds, scopes and filters: pure, shared by the page, its parts and tests. */
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
-import { deriveHostStatus, severityLevel } from "../../../../page/infra/kit/format"
+import { deriveHostStatus, severityLevel } from "../kit/format"
 import type { InfraKubernetesWorkloadsSearch } from "../../../../route/search"
 import type { NativeInfraSurfaces } from "../../../context"
 import type { WorkloadKind, WorkloadRow } from "../../../queries/kubernetes"

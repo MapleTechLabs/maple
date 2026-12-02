@@ -12,4 +12,6 @@ export type PageViewInputs = Readonly<{
 	clockMs: number
 	/** `useNewDataSince(sinceMs)`: telemetry arrived after a list loaded. */
 	hasNewDataSince: (sinceMs: number) => boolean
+	/** When the server last took telemetry, if it said: `hasNewDataSince` as data, for native pages. */
+	lastIngestAtMs?: number | null
 }>

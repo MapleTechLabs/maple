@@ -15,7 +15,6 @@ import type {
 	PageStep,
 	PageViewInputs,
 } from "./contract"
-import * as AgentSession from "./agent-sessions/session"
 import * as AgentSessionsNative from "../native/pages/agent-sessions"
 import * as McpNative from "../native/pages/mcp"
 import * as AlertEditor from "../native/pages/alerts/rule-editor"
@@ -35,8 +34,8 @@ import * as BillingAiCredits from "../native/pages/settings/ai-credits"
 import * as RoleEditor from "../native/pages/settings/role"
 import * as DashboardsList from "../native/pages/dashboards/list"
 import * as DashboardTemplates from "../native/pages/dashboards/templates"
-import * as DashboardView from "./dashboards/view"
-import * as DashboardWidget from "./dashboards/widget"
+import * as DashboardView from "../native/pages/dashboards/view"
+import * as DashboardWidget from "../native/pages/dashboards/widget"
 import * as CodeReviewAnalytics from "../native/pages/code-review/analytics"
 import * as CodeReviewCi from "../native/pages/code-review/ci"
 import * as CodeReviewIssues from "../native/pages/code-review/issues"
@@ -53,10 +52,9 @@ import * as SecurityTabs from "../native/pages/security/tabs"
 import * as SecurityTelemetry from "../native/pages/security/telemetry"
 import * as SecurityCloud from "../native/pages/security/cloud"
 import * as SecurityDevices from "../native/pages/security/devices"
-import * as SecurityFindings from "./security/findings"
+import * as SecurityFindings from "../native/pages/security/findings"
 import * as SecurityCompliance from "../native/pages/security/compliance"
-import * as SecurityIac from "./security/repo-scan/iac"
-import * as SecuritySecrets from "./security/repo-scan/secrets"
+import * as SecurityRepoScan from "../native/pages/security/repo-scan"
 import * as ErrorsHub from "../native/pages/errors"
 import * as ErrorIssue from "../native/pages/error-issue"
 import * as InfraContainer from "../native/pages/infra/container-detail"
@@ -67,15 +65,15 @@ import * as InfraKubernetesNode from "../native/pages/infra/node-detail"
 import * as InfraKubernetesNodes from "../native/pages/infra/nodes-list"
 import * as InfraKubernetesPod from "../native/pages/infra/pod-detail"
 import * as InfraKubernetesPods from "../native/pages/infra/pods-list"
+import * as InfraKubernetesService from "../native/pages/infra/service-lens"
+import * as InfraOverview from "../native/pages/infra/overview"
 import * as InfraKubernetesWorkload from "../native/pages/infra/workload-detail"
 import * as InfraKubernetesWorkloads from "../native/pages/infra/workloads-list"
-import * as InfraKubernetesService from "./infra/kubernetes/service"
-import * as InfraOverview from "./infra/overview"
-import * as InfraCloudflare from "./infra-integrations/cloudflare/list"
-import * as InfraCloudflareWorker from "./infra-integrations/cloudflare/worker"
+import * as InfraCloudflare from "../native/pages/infra-integrations/cloudflare-list"
+import * as InfraCloudflareWorker from "../native/pages/infra-integrations/cloudflare-worker"
 import * as InfraCloudflareZone from "./infra-integrations/cloudflare/zone"
-import * as InfraAws from "./infra-integrations/aws/list"
-import * as InfraAwsResource from "./infra-integrations/aws/resource"
+import * as InfraAws from "../native/pages/infra-integrations/aws-list"
+import * as InfraAwsResource from "../native/pages/infra-integrations/aws-resource"
 import * as InfraGcp from "./infra-integrations/gcp/list"
 import * as InfraGcpWorkload from "./infra-integrations/gcp/workload"
 import * as InfraPlanetscaleDatabase from "../native/pages/infra-integrations/planetscale-db"
@@ -194,8 +192,8 @@ export const pages = [
 	SecurityFindings.page,
 	SecurityCompliance.page,
 	SecurityDependencies.page,
-	SecuritySecrets.page,
-	SecurityIac.page,
+	SecurityRepoScan.secretsPage,
+	SecurityRepoScan.iacPage,
 	SecurityAuditLog.page,
 	SecurityDetections.page,
 	SecurityDetectionNew.page,
@@ -211,7 +209,7 @@ export const pages = [
 	McpNative.sessionsPage,
 	McpNative.sessionPage,
 	AgentSessionsNative.toolPage,
-	AgentSession.page,
+	AgentSessionsNative.sessionPage,
 	Integrations.page,
 	Recommendation.page,
 	AnomalyDetail.page,

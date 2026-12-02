@@ -19,7 +19,7 @@ import {
 	formatBytesOfAllocatable,
 	formatCoresOfAllocatable,
 	severityLevel,
-} from "../../../../page/infra/kit/format"
+} from "../kit/format"
 import type { TimeSearch } from "../../../../page/kit/view-tabs"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
 import {

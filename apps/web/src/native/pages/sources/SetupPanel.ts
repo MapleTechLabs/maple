@@ -80,7 +80,7 @@ const Reference = <M>(h: Html.H<M>, props: Props, shown: string) =>
 		),
 	)
 
-export const setupPanelImpl: Parameters<typeof SetupPanelDef.make>[0] = {
+export const setupPanelImpl = {
 	init: ($) => $.set({ snippet: null, recipe: initRecipe() }),
 	update: {
 		SelectedSnippet: ($, { value }) => $.evolve({ snippet: value }),
@@ -141,6 +141,6 @@ export const setupPanelImpl: Parameters<typeof SetupPanelDef.make>[0] = {
 				: null,
 		)
 	},
-}
+} satisfies Parameters<typeof SetupPanelDef.make>[0]
 
 export const SetupPanel = SetupPanelDef.make(setupPanelImpl)

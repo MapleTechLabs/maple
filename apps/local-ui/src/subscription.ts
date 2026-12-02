@@ -1,4 +1,3 @@
-import * as LogsExplorer from "@maple/views/logs/explorer"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { Option, Schema, Stream } from "effect"
@@ -8,12 +7,9 @@ import { MOBILE_QUERY } from "./env"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { PageMessage } from "./page/registry"
-import { queryOf } from "./route"
-import * as LogsPage from "./page/logs"
-import { logsQueryOf } from "./page/logs/query"
 import * as ServiceMapPage from "./page/service-map"
 
-// The OS theme, the sidebar's ⌘B / Ctrl+B shortcut (`SidebarProvider`) and the logs list's keys.
+// The OS theme and the sidebar's ⌘B / Ctrl+B shortcut (`SidebarProvider`); the logs stream binds its own keys.
 
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
@@ -58,13 +54,6 @@ const mapReducedMotion: Stream.Stream<Message> = Stream.map(ServiceMap.reducedMo
 		message: PageMessage.GotServiceMapMessage({
 			message: ServiceMapPage.Message.GotMapMessage({ message }),
 		}),
-	}),
-)
-
-/** The logs stream's j/k/↑/↓, Enter, Escape and →/← keys. */
-const logsNavigationKeys: Stream.Stream<Message> = Stream.map(LogsExplorer.navigationKeys, (message) =>
-	Message.GotPageMessage({
-		message: PageMessage.GotLogsMessage({ message: LogsPage.Message.GotExplorerMessage({ message }) }),
 	}),
 )
 
@@ -119,19 +108,6 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
 				hasMap: model.page._tag === "ServiceMapPage" && Option.isSome(model.page.maybeMap),
 			}),
 			dependenciesToStream: ({ hasMap }) => (hasMap ? mapReducedMotion : Stream.empty),
-		},
-	),
-	/** While the logs list shows rows. */
-	logsNavigationKeys: entry(
-		{ hasLogRows: Schema.Boolean },
-		{
-			modelToDependencies: (model) => ({
-				hasLogRows:
-					model.page._tag === "LogsPage" &&
-					LogsExplorer.hasRows(model.page.explorer) &&
-					!LogsExplorer.isPatternsShown(model.page.explorer, logsQueryOf(queryOf(model.location))),
-			}),
-			dependenciesToStream: ({ hasLogRows }) => (hasLogRows ? logsNavigationKeys : Stream.empty),
 		},
 	),
 	sidebarShortcut: entry(

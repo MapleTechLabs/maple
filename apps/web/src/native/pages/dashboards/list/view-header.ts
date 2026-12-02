@@ -120,26 +120,6 @@ export const PersistenceBanner = (h: H, error: string | null, isListFailed: bool
 	)
 }
 
-/** What is shown is a frozen HTTP snapshot and writes are off. */
-export const SnapshotBanner = (h: H) =>
-	HStack(h, {
-		gap: "2",
-		align: "start",
-		className:
-			"mb-3 rounded-md border border-border bg-surface-sunken p-2.5 text-xs text-muted-foreground",
-	}).children(
-		Icon(h, "CircleWarningIcon", { size: 14, className: "mt-0.5 shrink-0" }),
-		h.span
-			.class("flex-1")
-			.children(
-				"Live sync is unavailable, so this is a snapshot loaded over HTTP. It won't update on its own and editing is disabled.",
-			),
-		Button(h, { size: "xs", variant: "ghost", className: "-my-1 shrink-0" }, ["Sync again"]).on(
-			"click",
-			ListMessage.ClickedRetrySync(),
-		),
-	)
-
 /** The sync stream and the HTTP fallback both failed. */
 const LIST_LOAD_FAILURE: LoadFailure = {
 	_tag: "@maple/web/dashboards/ListLoadFailed",

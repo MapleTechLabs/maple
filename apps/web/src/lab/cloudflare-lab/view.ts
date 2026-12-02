@@ -1,87 +1,26 @@
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
-import type * as List from "../../page/infra-integrations/cloudflare/list/model"
-import { listScopeOf } from "../../page/infra-integrations/cloudflare/list/derive"
-import { listBody, THEME_TOKENS, titleRow } from "../../page/infra-integrations/cloudflare/list/view"
-import type * as Worker from "../../page/infra-integrations/cloudflare/worker/model"
-import { workerPage } from "../../page/infra-integrations/cloudflare/worker/view"
 import type * as Zone from "../../page/infra-integrations/cloudflare/zone/model"
 import { zonePage } from "../../page/infra-integrations/cloudflare/zone/view"
-import { dashboardPage } from "../../page/kit/dashboard-page"
 import type * as Shell from "../../shell"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
-import { listFrame } from "./fixture"
 import { LAB_PAGES, Message, type Model, PAGE_LABEL } from "./model"
 import { Array as Arr } from "effect"
 
 type H = HtmlBuilder<Message>
 
-/** The route's title row and time controls around the Cloudflare list page. */
-const listView = Submodel.defineView<List.Model, List.Message, Readonly<{ multiAccount: boolean }>>(
-	(model, inputs, h) => {
-		const frame = listFrame(inputs.multiAccount)
-		const scope = listScopeOf(model, frame.data, frame.accounts)
-		return h.div(
-			[h.Class("contents"), h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS }))],
-			[
-				dashboardPage(
-					h,
-					{
-						scrollClassName: "gap-6",
-						...titleRow(h, model, frame.singleAccountName, scope, frame.inPlaceViews === true),
-					},
-					[
-						listBody(
-							h,
-							model,
-							frame,
-							{ theme: model.themeColors, isChartReady: model.chartRuntime._tag === "Ready" },
-							false,
-						),
-					],
-				),
-			],
-		)
-	},
-)
-
 const zoneView = Submodel.defineView<Zone.Model, Zone.Message, Readonly<{ timeZone: string }>>(
 	(model, inputs, h) => zonePage(h, model, inputs.timeZone, { isTimed: false, hasFilters: false }),
 )
 
-const workerView = Submodel.defineView<Worker.Model, Worker.Message, Readonly<{ timeZone: string }>>(
-	(model, inputs, h) => workerPage(h, model, inputs.timeZone, false),
-)
-
-export const view = (model: Model, h: H): Html => {
-	switch (model.page) {
-		case "zone":
-			return h.submodel({
-				slotId: "cloudflare-lab-zone",
-				model: model.zone,
-				view: zoneView,
-				viewInputs: { timeZone: model.timeZone },
-				toParentMessage: (message) => Message.GotZoneMessage({ message }),
-			})
-		case "worker":
-			return h.submodel({
-				slotId: "cloudflare-lab-worker",
-				model: model.worker,
-				view: workerView,
-				viewInputs: { timeZone: model.timeZone },
-				toParentMessage: (message) => Message.GotWorkerMessage({ message }),
-			})
-		default:
-			return h.submodel({
-				slotId: "cloudflare-lab-list",
-				model: model.list,
-				view: listView,
-				viewInputs: { multiAccount: model.page === "accounts" },
-				toParentMessage: (message) => Message.GotListMessage({ message }),
-			})
-	}
-}
+export const view = (model: Model, h: H): Html =>
+	h.submodel({
+		slotId: "cloudflare-lab-zone",
+		model: model.zone,
+		view: zoneView,
+		viewInputs: { timeZone: model.timeZone },
+		toParentMessage: (message) => Message.GotZoneMessage({ message }),
+	})
 
 /** The floating "Lab page" pivot, before the shell in `#app`. */
 export const toolbar = (model: Model, h: H): Html =>
@@ -103,12 +42,8 @@ export const toolbar = (model: Model, h: H): Html =>
 		],
 	)
 
-export const breadcrumbs = (model: Model): ReadonlyArray<Shell.BreadcrumbEntry> => [
+export const breadcrumbs = (_model: Model): ReadonlyArray<Shell.BreadcrumbEntry> => [
 	{ label: "Infrastructure" },
 	{ label: "Cloudflare" },
-	...(model.page === "zone"
-		? [{ label: "maple.dev" }]
-		: model.page === "worker"
-			? [{ label: "maple-api" }]
-			: []),
+	{ label: "maple.dev" },
 ]

@@ -14,7 +14,7 @@ import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
-import { formatCores, formatWholePercent } from "../../../../page/infra/kit/format"
+import { formatCores, formatWholePercent } from "./format"
 import {
 	formatRestarts,
 	podKey,

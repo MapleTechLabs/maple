@@ -9,7 +9,8 @@ import { Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { labAgentRun } from "../../../../lab/onboarding-agent-fixture"
 import type { PageContext } from "../../../../page/contract"
-import { openDrawer } from "../../../../page/onboarding/quick-start-drawer"
+import * as Dialog from "@maple/views/ui/dialog"
+import { type ConnectDrawer, DRAWER_ID, openDrawer } from "../../../../page/onboarding/quick-start-drawer"
 import { PlansData } from "../../../../page/onboarding/pricing-cards"
 import * as Foldkit from "../../../../page/onboarding/quick-start"
 import {
@@ -57,6 +58,11 @@ const state = (
 	isCustomerLoading: inputs.isCustomerLoading ?? false,
 	offer: inputs.offer ?? "Trial",
 	orgName: inputs.orgName ?? "Acme",
+})
+
+const settledOpen = (drawer: ConnectDrawer): ConnectDrawer => ({
+	...drawer,
+	dialog: Dialog.init(DRAWER_ID, "sheet", { isOpen: true }),
 })
 
 const CONTEXT: PageContext = {
@@ -128,7 +134,8 @@ export const STATES: ReadonlyArray<State> = [
 	state("connect-drawer-open", {
 		state: at("connect", { stack: PICKED }),
 		connect: { ...BASE.connect, keys: READY_KEYS, isActive: true },
-		drawer: openDrawer(null, "cloudflare", CONTEXT).drawer,
+		// Settled open (`defaultOpen`): the native sheet draws no entry frame in a static render.
+		drawer: settledOpen(openDrawer(null, "cloudflare", CONTEXT).drawer),
 	}),
 	state("live-waiting", { state: at("live", { stack: PICKED }), live: AsyncData.Loading() }),
 	state("live-findings", {

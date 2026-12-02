@@ -1,13 +1,8 @@
-import { buildInfraLabFixture, type InfraLabFixture } from "../infra-fixture"
 import * as BarChart from "@maple/views/charts/bar-chart"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { pageHero } from "../../page/infra/kit/page-parts"
-import type { Finding } from "../../page/infra/overview/model"
-import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
-import { sourceRow } from "../../page/infra/overview/view-sources"
 import * as VercelList from "../../page/infra-integrations/vercel/list/model"
 import { overviewOf } from "../../page/infra-integrations/vercel/list/derive"
 import { listBody } from "../../page/infra-integrations/vercel/list/view"
@@ -24,7 +19,6 @@ import {
 	webAnalyticsSection,
 } from "../../page/infra-integrations/vercel/sections"
 import { pickTimeSearch } from "../../page/kit/view-tabs"
-import { sectionHeading } from "../../page/kit/section-heading"
 import { cn } from "@maple/ui/lib/utils"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { pageRightSidebarWidthStyles } from "@maple/views/ui/page-layout.styles"
@@ -42,11 +36,9 @@ import {
 	VERCEL_WEB_ANALYTICS,
 } from "../vercel-infra-fixtures"
 import { Message, type Model } from "./update"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr } from "effect"
 
 type H = HtmlBuilder<Message>
-
-const RANK = { crit: 0, warn: 1, stale: 2 } as const
 
 /** One surface under its route label. */
 const frame = (h: H, label: string, children: ReadonlyArray<Html>): Html =>
@@ -54,41 +46,6 @@ const frame = (h: H, label: string, children: ReadonlyArray<Html>): Html =>
 		[h.Class("space-y-6 border-b pb-16"), h.DataAttribute("lab-frame", label)],
 		[eyebrow(h, { as: "div" }, [label]), ...children],
 	)
-
-const overview = (h: H, fixture: InfraLabFixture): Html => {
-	const findings: ReadonlyArray<Finding> = Arr.sort(
-		Arr.flatMap(fixture.summaries, ([, summary]) => summary.findings),
-		Order.mapInput(Order.Number, (finding: Finding) => RANK[finding.tone]),
-	)
-	return frame(h, "/infra overview", [
-		pageHero(h, {
-			title: "Infrastructure",
-			description: "7 sources reporting. What needs a look comes first.",
-		}),
-		h.div(
-			[h.Class("space-y-3")],
-			[
-				sectionHeading(h, { title: "Needs attention", hint: "across every source, worst first" }),
-				h.div(
-					[h.Class(FINDINGS_LIST_CLASS)],
-					Arr.map(findings, (finding) => findingRow(h, finding, {})),
-				),
-			],
-		),
-		h.div(
-			[h.Class("space-y-3")],
-			[
-				sectionHeading(h, { title: "Sources", hint: "one row per source reporting to this org" }),
-				h.div(
-					[h.Class("divide-y overflow-hidden rounded-lg border")],
-					Arr.map(fixture.summaries, ([id, summary]) =>
-						sourceRow(h, id, { status: "ready", summary }, {}),
-					),
-				),
-			],
-		),
-	])
-}
 
 type VercelInputs = Readonly<{ timeZone: string }>
 
@@ -224,13 +181,11 @@ const vercel = (h: H, model: Model): ReadonlyArray<Html> => [
 
 const THEME_TOKENS = [...INFRA_CHART_TOKENS, "--chart-2", ...BarChart.BAR_CHART_TOKENS]
 
-export const view = (model: Model, h: H): Html => {
-	const fixture = buildInfraLabFixture(model.nowMs)
-	return h.div(
+export const view = (model: Model, h: H): Html =>
+	h.div(
 		[
 			h.Class("mx-auto max-w-7xl space-y-16 p-8"),
 			h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS })),
 		],
-		[overview(h, fixture), ...vercel(h, model)],
+		vercel(h, model),
 	)
-}

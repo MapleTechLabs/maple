@@ -32,7 +32,7 @@ import {
 	String as Str,
 	type Types,
 } from "effect"
-import { createTarget, INVALID_REQUEST_CODE, startRun } from "../../../../page/security/kit/api"
+import { createTarget, INVALID_REQUEST_CODE, startRun } from "./api"
 import { MapleAiClient } from "../../../../platform/api-clients"
 import { SecurityRunsTag, SecuritySettingsTag, SecurityTargetsTag } from "../../../queries/security-code"
 

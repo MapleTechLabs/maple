@@ -8,7 +8,7 @@ import { Component } from "@effect/ui"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Record as Rec, type Scope, Struct } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str, Struct } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	findingsOf,
@@ -40,7 +40,10 @@ const NOW = SECURITY_NOW_MS
 const TARGETS = targetsOf(NOW)
 const RUNS = runsOf(NOW)
 const TARGET_IDS = Arr.map(TARGETS.targets, (target) => target.id)
-const FINDINGS = Rec.fromEntries(Arr.map(TARGET_IDS, (id) => [id, findingsOf(NOW, id)] as const))
+const FINDINGS = {
+	byTarget: Rec.fromEntries(Arr.map(TARGET_IDS, (id) => [id, findingsOf(NOW, id)] as const)),
+	failed: {},
+}
 const TARGET_RUNS = Rec.fromEntries(
 	Arr.map(TARGET_IDS, (id) => [id, { runs: Arr.filter(RUNS.runs, (run) => run.targetId === id) }] as const),
 )
@@ -143,7 +146,9 @@ describe("security code tabs: reads", () => {
 				Effect.gen(function* () {
 					const s = yield* entered()
 					assert.deepStrictEqual(
-						Rec.keys(s.queries.findings._tag === "Success" ? s.queries.findings.value : {}),
+						Rec.keys(
+							s.queries.findings._tag === "Success" ? s.queries.findings.value.byTarget : {},
+						),
 						TARGET_IDS,
 					)
 					assert.strictEqual(s.queries.latestRuns._tag, "Success")
@@ -408,6 +413,51 @@ describe("security code tabs: what each tab shows", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("one target's failed findings read leaves the other targets' counts; a 403 on one gates the list", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const [failing] = TARGET_IDS
+					const kept = Rec.filter(FINDINGS.byTarget, (_, id) => id !== failing)
+					const withFailure = (failure: ReturnType<typeof toLoadFailure>) => ({
+						byTarget: kept,
+						failed: failing === undefined ? {} : { [failing]: failure },
+					})
+					const plain = toLoadFailure(new Error("upstream timed out"))
+					const overview = yield* drawn("overview", { ...ALL, findings: withFailure(plain) })
+					// The other targets still count their open leads; the failing one's cell stays blank.
+					const leadsOf = (repository: string) =>
+						Locator.inside(
+							Locator.make(`row of ${repository}`, (root) =>
+								Arr.filter(Locator.all(root, Locator.tag("tr")), (row) =>
+									Str.includes(repository)(Locator.textOf(row)),
+								),
+							),
+							Locator.attr("title", /^\d+ critical/),
+						)
+					// Every target's row as it reads with all findings in, the failing one's emptied.
+					const answered = yield* drawn("overview", ALL)
+					const expectLeads = (s: typeof overview) => {
+						Arr.forEach(TARGETS.targets, (target) => {
+							const all = answered.all(leadsOf(target.repository)).length
+							s.expect(leadsOf(target.repository)).toHaveCount(target.id === failing ? 0 : all)
+						})
+					}
+					assert.isAbove(answered.all(leadsOf(TARGETS.targets[0]?.repository ?? "")).length, 0)
+					expectLeads(overview)
+					overview.expect(Locator.text("Couldn't load findings")).toExist()
+					const findings = yield* drawn("findings", { ...ALL, findings: withFailure(plain) })
+					findings.expect(Locator.text("Couldn't load findings")).toExist()
+					findings.expect(HtmlLocator.role("button", { name: "Try again" })).toExist()
+					const refused = toLoadFailure(new SecurityAuditForbiddenError({ message: "Admins only" }))
+					const gated = yield* drawn("overview", { ...ALL, findings: withFailure(refused) })
+					gated.expect(Locator.text("Needs a role that opens Security")).toExist()
+					gated.expect(Locator.text("Your role can't open Security")).toExist()
+					expectLeads(gated)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("coverage reads as unknown, not unmapped, until the latest runs are in; then it sums them", () =>
 		expect(
 			run(
@@ -494,7 +544,7 @@ describe("security code tabs: what each tab shows", () => {
 						...without("latestRuns"),
 						targets: { targets: [] },
 						runs: { runs: [] },
-						findings: {},
+						findings: { byTarget: {}, failed: {} },
 						targetRuns: {},
 					}
 					const findings = yield* drawn("findings", empty)

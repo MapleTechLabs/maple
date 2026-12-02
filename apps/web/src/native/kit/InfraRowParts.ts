@@ -16,7 +16,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass, vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import { deriveHostStatus, type HostStatus, severityLevel } from "../../page/infra/kit/format"
+import { deriveHostStatus, type HostStatus, severityLevel } from "../pages/infra/kit/format"
 import { type PlatformKind, platformMark } from "../../page/kit/platform-label"
 import {
 	BAR_FILL,

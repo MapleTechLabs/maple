@@ -10,11 +10,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Schema } from "effect"
-import {
-	capacityFraction,
-	formatBytesOfAllocatable,
-	formatCoresOfAllocatable,
-} from "../../../../page/infra/kit/format"
+import { capacityFraction, formatBytesOfAllocatable, formatCoresOfAllocatable } from "../kit/format"
 import type { SortDir, SortState } from "../../../../page/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import {

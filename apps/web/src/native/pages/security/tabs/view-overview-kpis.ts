@@ -15,12 +15,10 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import { bucketOf, countByBucket, isUnverified } from "../../../../page/security/kit/findings"
+import { bucketOf, countByBucket, isUnverified } from "../kit/findings"
 import {
 	formatElapsed,
 	formatUsd,
-	type Gate,
-	gateOf,
 	isLive,
 	modelLabel,
 	refLabel,
@@ -29,7 +27,7 @@ import {
 	SECURITY_SEVERITY_LABEL,
 	targetParts,
 } from "../../../../page/security/kit/format"
-import { leadsLine, stopSummaryOf } from "../../../../page/security/kit/outcome"
+import { leadsLine, stopSummaryOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SeverityDot } from "../../../kit/IssueTriage"
@@ -42,6 +40,7 @@ import {
 	coverageOf,
 	coverageSettled,
 	failureOf,
+	findingsOfTarget,
 	findingsStateOf,
 	latestDetailOf,
 	latestRunFor,
@@ -63,16 +62,6 @@ const targetRunsHref = (target: SecurityAuditTarget) =>
 	hrefOf(AppRoute.SecurityCodeRuns({ search: { target: target.id } }))
 
 /** One target's findings, its gate, or null while unknown. */
-const findingsOfTarget = (
-	view: TabsView,
-	targetId: string,
-): ReadonlyArray<SecurityAuditFinding> | Gate | null => {
-	const failure = failureOf(view.data.findings)
-	if (failure !== null) return gateOf(failure)
-	const slot = view.data.findings
-	return slot._tag === "Success" ? (slot.value[targetId]?.findings ?? null) : null
-}
-
 /** What the spend covers, and plainly when it is not all of it. */
 const spendNote = (spend: Spend): string =>
 	Arr.join(
@@ -368,7 +357,7 @@ const targetModelOf = (view: TabsView, target: SecurityAuditTarget): string | nu
 
 export const TargetRow = (h: H, view: TabsView, target: SecurityAuditTarget) => {
 	const run = latestRunFor(view.data, target.id)
-	const findings = findingsOfTarget(view, target.id)
+	const findings = findingsOfTarget(view.data, target.id)
 	const href = run === undefined ? targetRunsHref(target) : runHref(run)
 	// Model first so a long scope path is what truncates.
 	const parts = Arr.filter([targetModelOf(view, target), ...targetParts(target)], (part) => part !== null)

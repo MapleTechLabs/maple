@@ -338,3 +338,8 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 
 /** `WhereFieldNoDeps` with its values query. */
 export const WhereField = WhereFieldNoDeps.pipe(Component.provide([ReadWhereKeyValues.layer]))
+
+/** `WhereFieldNoDeps` for a field whose `lookups` are both `null`: no key's values are ever read. */
+export const WhereFieldWithoutLookups = WhereFieldNoDeps.pipe(
+	Component.provide([ReadWhereKeyValues.toLayer(() => Effect.succeed([]))]),
+)

@@ -33,7 +33,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/infra",
 		title: "Infrastructure",
 		description:
-			"The infra overview and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+			"The Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed. The overview is `/lab/infra-overview`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -74,6 +74,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Infra PlanetScale database",
 		description:
 			"One PlanetScale database (Effect UI) inside the real shell over fixture reads: loaded, one or two branches picked, filtered, an unknown or quiet branch, never collected, revoked, metrics failing, the reads failing, Query Insights off, quiet, an unknown database, a custom range, charts or reads loading, not connected and loading (`?item=`); `data=worst` gives it a dozen long branch names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-overview",
+		title: "Infra overview",
+		description:
+			"The `/infra` overview (Effect UI) inside the real shell: a seven-source fleet, loaded, loading, partly loaded, all clear, one source failing or unreadable, every source failing for one reason, nothing reporting, the probe pending or failing, a custom range and the install modal (`?item=`); `data=worst` adds a long host finding.",
 		kind: "lab",
 		session: "none",
 	},
@@ -134,6 +142,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-k8s-services",
+		title: "Infra Kubernetes services",
+		description:
+			"The Kubernetes service lens (Effect UI) inside the real shell: a picked service with its verdict, strips, pods and node spread; nothing picked, no linked services, no workload, the service series, pods or CPU failing, no pods, the top of many, one node, the rail failing, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-containers",
 		title: "Infra containers",
 		description:
@@ -158,10 +174,26 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/cloudflare-list",
+		title: "Cloudflare list",
+		description:
+			"The Cloudflare list (Effect UI) inside the real shell over a copy of production data, one state per `?item=`: zones, Workers and queues, scopes and searches, three accounts (all and one), each ingest phase, the connect on-ramp, missing scopes, loading and a failed status.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/cloudflare-worker",
+		title: "Cloudflare Worker",
+		description:
+			"One Cloudflare Worker (Effect UI) inside the real shell over a copy of production data, one state per `?item=`: traced and untraced, the trace gap, Durable Objects, two accounts, an unknown Worker, loading, a failed detail and charts still loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/cloudflare",
 		title: "Cloudflare",
 		description:
-			"The Cloudflare zone and Worker lists and the zone page, whole, over a copy of production data.",
+			"The Cloudflare zone page, whole, over a copy of production data. The list and the Worker page are on /lab/cloudflare-list and /lab/cloudflare-worker.",
 		kind: "lab",
 		session: "none",
 	},
@@ -194,6 +226,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Dashboard templates",
 		description:
 			"The template gallery (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: loading, failed, readiness, a reader, the filters and search, a selection with its preview loading, answered and failed, the parameter form, creating, and the sheet below lg (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/dashboard-widget",
+		title: "Dashboard widget editor",
+		description:
+			"The widget editor (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: loading, missing, a chart for an editor and a reader, its preview answered and failed, dirty, the leave dialog, saving, Raw SQL, PromQL, and every display type (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -470,10 +510,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/dashboard-share",
-		title: "Dashboard share",
+		path: "/lab/dashboard-view",
+		title: "Dashboard view",
 		description:
-			"The dashboard's Share dialog, open: not shared, shared with no expiry, a link that expires and one that already has (`?state=`).",
+			"One dashboard (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: loading, the snapshot and failure states, a blank board, tiles loading, answered and failed, groups and tabs, edit mode, variables, the import notice, each menu and dialog (Share, tags, picker) and a reader's view (`?item=`). Grips, keys and menus work; writes land nowhere.",
 		kind: "lab",
 		session: "none",
 	},
@@ -498,14 +538,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Trial banners",
 		description:
 			"The no-card trial's banners over fixtures: signals at their cap, the last days, a cap coming up, and the trial ended.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/dashboard-import-notice",
-		title: "Dashboard import notice",
-		description:
-			'The "Imported from Grafana: N items need attention" notice on an imported board, collapsed or expanded (`?state=collapsed|expanded`).',
 		kind: "lab",
 		session: "none",
 	},
@@ -704,7 +736,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/agent-session",
 		title: "Agent session detail",
 		description:
-			"The session detail page's Overview, Trace and Flow views over a fourteen-turn fixture that ends in a context-window failure.",
+			"The session detail page (Effect UI) in the real shell over a fourteen-turn fixture that ends in a context-window failure: every view, the open span popover, the clean and capture-off sessions, and the loading, failed, too-large and not-found frames. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -865,14 +897,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Agent evaluator",
 		description:
 			"The faithfulness evaluator's page (Effect UI) in the real shell: regressing with eval errors, its failing scores, no scores in the window, loading and failed. Pick one with ?item=.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/agent-session-scores",
-		title: "Agent session scores",
-		description:
-			"A session's Scores group over the evals fixture: a failing judge, a passing one and a label-only human review.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1101,10 +1125,18 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/aws-resource",
+		title: "AWS resource",
+		description:
+			"One AWS resource (Effect UI) inside the real shell over fixture series, one state per `?item=`: every kind, traced, untraced and a failed traced read, the console link with and without an account, no region, no data, an unknown kind, loading, failing and charts still loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/aws",
 		title: "AWS infrastructure",
 		description:
-			"The AWS list over one account: four ECS services (two idle), two EC2 instances and two load balancers, none traced. Pick a tab with ?tab=ec2 or ?tab=loadBalancers.",
+			"The AWS list (Effect UI) inside the real shell over fixture accounts and resources, one state per `?item=`: every kind tab, a band scope, a region, a search, untraced rows, a failed kind, loading and failing reads, and each connection empty state (no account, unavailable, metrics off, waiting).",
 		kind: "lab",
 		session: "none",
 	},
@@ -1192,7 +1224,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-findings",
 		title: "Security findings",
 		description:
-			"Security > All findings over fixtures: every source ranked together, a partial read (Cloud unavailable, Devices not connected), all clear, a filter that matches nothing, not enabled, forbidden, error and loading. Pick one with ?state=.",
+			"Security > All findings (Effect UI) over fixtures: every source ranked together, a partial read (Cloud unavailable, Devices not connected), all clear, a filter that matches nothing, not enabled, forbidden, error and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1208,7 +1240,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-repo-scan",
 		title: "Security repository scans",
 		description:
-			"Security > Secrets and Infrastructure as code over fixtures: populated, all clean, never scanned and a failed scan, not connected, not enabled, forbidden, error and loading. Pick the page with ?kind=secret|misconfiguration and one with ?state=.",
+			"Security > Secrets and Infrastructure as code (Effect UI) over fixtures: populated, all clean, partial history, no sandbox, never scanned and a failed scan, not connected, not enabled, forbidden, error and loading. Pick one with ?item=<secret|misconfiguration>-<state>.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1460,14 +1492,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Overview charts",
 		description:
 			"Service-detail chart bench pinned to cursor sync: the cross-browser gate's overview scenario.",
-		kind: "bench",
-		session: "none",
-	},
-	{
-		path: "/lab/bench/dashboard-grid",
-		title: "Dashboard grid",
-		description:
-			"A `?n=`-widget dashboard (default 50) in edit mode for drag, resize and mount timing via window.__dashboardGridBench.",
 		kind: "bench",
 		session: "none",
 	},

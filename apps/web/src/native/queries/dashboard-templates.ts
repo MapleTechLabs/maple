@@ -103,6 +103,8 @@ export class ReadTemplateTile extends Query.Service<ReadTemplateTile>()("maple/R
 		key: Schema.String,
 		endpoint: Schema.String,
 		params: Schema.Record(Schema.String, Schema.Unknown),
+		/** A refresh generation: a newer one reads the same request again. */
+		generation: Schema.optionalKey(Schema.Number),
 	},
 	success: Schema.Unknown,
 	error: WidgetFailure,

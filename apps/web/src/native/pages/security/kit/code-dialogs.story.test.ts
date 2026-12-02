@@ -14,7 +14,7 @@ import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { githubStatusOf, runsOf, settingsOf, targetsOf } from "../../../../lab/security-fixture"
-import { toCreateFailure } from "../../../../page/security/kit/api"
+import { toCreateFailure } from "./api"
 import { SECURITY_NOW_MS } from "../fixtures"
 import { AddTargetDialog, makeAddTargetDialog } from "./AddTargetDialog"
 import {

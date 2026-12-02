@@ -11,9 +11,9 @@ import * as Recipe from "../../kit/install-recipe"
 // Kubernetes (Helm, Alchemy or Terraform), Docker and Host install snippets carrying the org's private ingest key, masked until
 // revealed. Mounted closed on every collector-fed infra page, so the key is fetched on entry.
 
-export const InstallTab = Schema.Literals(["kubernetes", "docker", "hosts"])
-export type InstallTab = typeof InstallTab.Type
-export const INSTALL_TABS: ReadonlyArray<InstallTab> = ["kubernetes", "docker", "hosts"]
+import { INSTALL_TABS, InstallTab } from "../../../native/pages/infra/kit/install-tabs"
+
+export { INSTALL_TABS, InstallTab } from "../../../native/pages/infra/kit/install-tabs"
 
 export const IngestKeyData = AsyncData.Schema(Schema.String, LoadFailure)
 

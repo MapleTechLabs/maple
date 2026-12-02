@@ -12,8 +12,8 @@ import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { ParsedMarkdown, parseMarkdownTexts } from "../../../../page/kit/markdown"
-import { SeverityBucket } from "../../../../page/security/kit/findings"
-import { cancelRun, listRunEvents, startRun } from "../../../../page/security/kit/api"
+import { SeverityBucket } from "../kit/findings"
+import { cancelRun, listRunEvents, startRun } from "../kit/api"
 import { MapleAiClient, MapleInternalApiClient } from "../../../../platform/api-clients"
 import {
 	SecurityFindingsTag,

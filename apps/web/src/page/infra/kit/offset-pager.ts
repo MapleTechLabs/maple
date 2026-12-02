@@ -2,16 +2,9 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { hstack } from "@maple/views/ui/stack"
-
-// Counts use `toLocaleString()` (en-US).
+import { pageRangeLabel } from "../../../native/kit/InfraCells"
 
 const count = (value: number) => value.toLocaleString("en-US")
-
-/** "51-100 of 1,234 pods" for the toolbar of a page past the first. */
-export const pageRangeLabel = (offset: number, shown: number, total: number, noun: string): string =>
-	shown === 0
-		? `0 of ${count(total)} ${noun}`
-		: `${count(offset + 1)}-${count(offset + shown)} of ${count(total)} ${noun}`
 
 export const offsetPager = <M>(
 	h: HtmlBuilder<M>,

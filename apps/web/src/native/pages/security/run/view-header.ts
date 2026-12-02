@@ -30,7 +30,7 @@ import {
 	runTotalUsd,
 	scopeLabel,
 } from "../../../../page/security/kit/format"
-import { leadsLine, type StopAction, stopNoteOf } from "../../../../page/security/kit/outcome"
+import { leadsLine, type StopAction, stopNoteOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"
 import { DetailTitle } from "../../../kit/DetailHeader"

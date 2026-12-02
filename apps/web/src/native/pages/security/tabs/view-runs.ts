@@ -23,7 +23,7 @@ import { vstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { BUCKET_LABEL, type BucketCounts, SCORED_BUCKETS } from "../../../../page/security/kit/findings"
+import { BUCKET_LABEL, type BucketCounts, SCORED_BUCKETS } from "../kit/findings"
 import {
 	formatElapsed,
 	formatUsd,
@@ -38,7 +38,7 @@ import {
 	scopeLabel,
 	shortId,
 } from "../../../../page/security/kit/format"
-import { stopSummaryOf } from "../../../../page/security/kit/outcome"
+import { stopSummaryOf } from "../kit/outcome"
 import { denialReason } from "../../../../page/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"

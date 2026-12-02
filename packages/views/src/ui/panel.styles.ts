@@ -19,6 +19,12 @@ export const panelEdgeStyles = {
 	crit: "border-severity-error-a3",
 	warn: "border-severity-warn-a3",
 	live: "border-primary-a3",
+	/** The stronger failure edge, for a card that is itself the failure (a failed tool call). */
+	critStrong: "border-severity-error-a4",
+	/** The hairline named outright, over a hover or state that would tint it. */
+	hairline: "border-border",
+	/** No visible edge, the frame kept so the card does not shift when one appears. */
+	none: "border-transparent",
 } as const
 
 /** Rows split by the quieter hairline. */

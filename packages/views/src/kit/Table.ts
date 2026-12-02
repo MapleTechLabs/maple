@@ -105,8 +105,8 @@ export const TableHead = <M>(
 	h: Html.H<M>,
 	children: ReadonlyArray<View.Content<M> | string>,
 	className?: string,
-	/** `xs`: a compact head for a dense table (the chat's). */
-	size?: "xs",
+	/** `xs`: a compact head for a dense table (the chat's); `4xs`: a thumbnail's (the widget picker's). */
+	size?: "xs" | "4xs",
 	/** The head of a column pinned to the start while the table scrolls sideways, on the card colour. */
 	isStickyStart?: boolean,
 ) =>
@@ -117,6 +117,7 @@ export const TableHead = <M>(
 				className,
 				isStickyStart === true && "sticky left-0 z-10 bg-card",
 				size === "xs" && "text-xs",
+				size === "4xs" && "text-4xs",
 			),
 			"data-slot": "table-head",
 		})

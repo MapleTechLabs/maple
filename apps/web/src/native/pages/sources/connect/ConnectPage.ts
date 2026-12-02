@@ -12,6 +12,7 @@ import * as Rules from "../../../../page/sources/kit/rules"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
+import { Outbox } from "../../../outbox"
 import { ReadIntegrationsClock } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
@@ -29,6 +30,7 @@ import {
 	ScrollFlowToTop,
 } from "./messages"
 import { integrationMeta } from "./PickerView"
+import { DrawerView } from "./DrawerView"
 import { ConnectView } from "./view"
 
 type Impl = Parameters<typeof ConnectDef.make>[0]
@@ -40,6 +42,10 @@ const navigate = (url: string) => Navigate.make({ url, isReplace: false })
 /** Leaving the flow: the page goes back to the picker, the drawer's host closes it. */
 const exited = ($: Step) =>
 	$.props.host === "drawer" ? $.emit(ConnectEvents.Exited()) : $.run(navigate(SOURCES_NEW))
+
+/** An event only onboarding's drawer listens for: the page sends it nowhere. */
+const forDrawer = (props: ConnectProps, event: ConnectEvents): ReadonlyArray<ConnectEvents> =>
+	props.host === "drawer" ? [event] : []
 
 const rules = ($: Step, edit: (model: Rules.Model) => Rules.Model) => $.evolve({ rules: edit($.model.rules) })
 
@@ -76,7 +82,7 @@ export const breadcrumbsOf = (props: ConnectProps) => {
 	]
 }
 
-export const connectImpl: Impl = {
+export const connectImpl = {
 	init: ($) => {
 		const platform = platformOf($.props)
 		return $.set({
@@ -119,7 +125,9 @@ export const connectImpl: Impl = {
 							description: failure?.message ?? "",
 						}),
 					)
-				: $.evolve({ isSaving: false, created }).run(ScrollFlowToTop.make({})),
+				: $.evolve({ isSaving: false, created })
+						.run(ScrollFlowToTop.make({}))
+						.emit(...forDrawer($.props, ConnectEvents.Created())),
 		ClickedBack: exited,
 		ClickedDone: exited,
 		ClickedContinue: ($) => {
@@ -139,7 +147,9 @@ export const connectImpl: Impl = {
 			const wasConnected = ($.model.spec?.connected ?? null) !== null
 			const next = $.evolve({ spec })
 			return !wasConnected && spec.connected !== null
-				? next.run(RetrySources.make({ usage: false }))
+				? next
+						.run(RetrySources.make({ usage: false }))
+						.emit(...forDrawer($.props, ConnectEvents.Connected()))
 				: next
 		},
 		WroteSource: ($, { added }) =>
@@ -151,7 +161,8 @@ export const connectImpl: Impl = {
 	subscriptions: ($) => {
 		const isPolling = $.model.created !== null && !isReceiving($.model, $.queries)
 		return [
-			reportBreadcrumbs(breadcrumbsOf($.props)),
+			// The drawer sits over onboarding, outside the shell: no trail to report.
+			$.props.host !== "drawer" && reportBreadcrumbs(breadcrumbsOf($.props)),
 			// Polls on while nothing has arrived, success or failure.
 			Subscription.make("first-data-poll", isPolling, (active) =>
 				active
@@ -163,8 +174,11 @@ export const connectImpl: Impl = {
 			),
 		]
 	},
-	view: (h, model) => ConnectView(h, h.props, model, h.queries),
-}
+	view: (h, model) =>
+		h.props.host === "drawer"
+			? DrawerView(h, h.props, model, h.queries)
+			: ConnectView(h, h.props, model, h.queries),
+} satisfies Impl
 
 export const ConnectPageNoDeps = ConnectDef.make(connectImpl)
 
@@ -179,5 +193,11 @@ export const connectLayers = [
 	RetrySources.layer,
 	...connectCardLayers,
 ] as const
+
+/**
+ * The flow for onboarding's drawer: its reads and writes come from the host (the root, a lab, a test),
+ * and it reports nothing to a shell, which onboarding has none of.
+ */
+export const ConnectDrawerFlow = ConnectPageNoDeps.pipe(Component.provide([Outbox.silent]))
 
 export const ConnectPage = ConnectPageNoDeps.pipe(Component.provide([...connectLayers, ...appRequestsLayer]))

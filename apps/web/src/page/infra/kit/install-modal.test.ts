@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import * as Recipe from "../../kit/install-recipe"
 import { init, Message, type Model, update } from "./install-modal"
 import { keyOf } from "./install-modal-view"
-import { KUBERNETES_RECIPES } from "./install-snippets"
+import { KUBERNETES_RECIPES } from "../../../native/pages/infra/kit/install-snippets"
 
 const send = (model: Model, message: Message): Model => update(model, message).model
 const recipe = (model: Model, message: Recipe.Message): Model =>

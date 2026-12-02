@@ -8,12 +8,10 @@ import { skeleton, skeletonMeter } from "@maple/views/ui/skeleton"
 import { statFigure } from "@maple/views/ui/stat-figure"
 import { statRailItem } from "../../kit/stat-rail"
 import { typography } from "@maple/views/ui/typography"
-import { borderedBoxClass } from "@maple/views/ui/bordered-box"
 import { Array as Arr, String as Str } from "effect"
 import { vstack } from "@maple/views/ui/stack"
 
-/** A band standing alone on a page body rather than flush under a shell's header. */
-export const FLEET_BAND_BOXED = borderedBoxClass({ overflow: "hidden" })
+export { FLEET_BAND_BOXED } from "../../../native/kit/InfraListParts"
 
 export type FleetBandSegment = Readonly<{ key: string; count: number; className: string }>
 

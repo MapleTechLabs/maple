@@ -20,7 +20,7 @@ import { StackPreview, StackStep } from "./StackStep"
 type H = Html.H<QuickStartMessage>
 type Content<R = never> = View.Input<QuickStartMessage, R>
 
-export type ScreenInputs<R = never, RA = never> = Readonly<{
+export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	state: QuickStartState
 	step: ScreenStep
 	region: RegionChoice
@@ -41,12 +41,12 @@ export type ScreenInputs<R = never, RA = never> = Readonly<{
 	teamStep: Content<R>
 	teamPreview: Content
 	/** The connect drawer, over any step (an OAuth return lands on the current one). */
-	drawer: Content<R>
+	drawer: Content<RD>
 }>
 
-export const QuickStartScreen = <R, RA>(h: H, inputs: ScreenInputs<R, RA>) => {
+export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD>) => {
 	const shell = (aside: Content | null, step: Content<R | RA>) =>
-		Shell<R | RA>(
+		Shell<R | RA | RD>(
 			h,
 			{
 				state: inputs.state,
