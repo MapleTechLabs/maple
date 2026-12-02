@@ -1016,7 +1016,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/aws",
 		title: "AWS infrastructure",
 		description:
-			"The AWS list over one account: four ECS services (two idle), two EC2 instances and two load balancers, none traced. Pick a tab with ?tab=ec2 or ?tab=loadBalancers.",
+			"The AWS list (Effect UI) inside the real shell over fixture accounts and resources, one state per `?item=`: every kind tab, a band scope, a region, a search, untraced rows, a failed kind, loading and failing reads, and each connection empty state (no account, unavailable, metrics off, waiting).",
 		kind: "lab",
 		session: "none",
 	},

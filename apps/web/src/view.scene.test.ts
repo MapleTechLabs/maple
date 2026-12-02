@@ -100,15 +100,15 @@ describe("root view", () => {
 
 describe("navigation", () => {
 	test("a link draws the page entered at once, before its reads land", () => {
-		const url = Option.getOrThrow(urlFromString("http://localhost/infra/aws"))
-		const toAws = update(cloudflarePage(), AppMessage.ChangedUrl({ url }))
+		const url = Option.getOrThrow(urlFromString("http://localhost/infra"))
+		const toInfra = update(cloudflarePage(), AppMessage.ChangedUrl({ url }))
 		scene(
 			{ update, view: body },
-			given(toAws.model),
+			given(toInfra.model),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-			expectView(role("heading", { name: "AWS" })).toExist(),
+			expectView(role("heading", { name: "Infrastructure" })).toExist(),
 			expectView(role("heading", { name: "Cloudflare" })).not.toExist(),
 		)
 	})

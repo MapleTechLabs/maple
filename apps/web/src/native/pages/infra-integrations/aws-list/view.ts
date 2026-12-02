@@ -77,7 +77,7 @@ const RegionButtons = (h: H, search: AwsSearch, regions: ReadonlyArray<string>) 
 				Button(h, { size: "sm", variant: search.region === region ? "secondary" : "outline" }, [
 					region ?? "All regions",
 				])
-					.attr("aria-pressed", String(search.region === region))
+					.attr("aria-pressed", search.region === region ? "true" : "false")
 					.on("click", Msg.ClickedRegion({ region })),
 			)
 
