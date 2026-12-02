@@ -1,7 +1,7 @@
 import type { V2ChatConnector } from "@maple/domain/http/v2"
 import { ChatConnectorId, type ChatWorkspaceId } from "@maple/primitives"
 import { Option, Schema, Array as Arr } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // Chat workspace connect: link a chat workspace in a
 // popup so the half-written form underneath survives. Polling the connector list notices the new

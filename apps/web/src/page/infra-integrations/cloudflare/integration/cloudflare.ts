@@ -8,7 +8,7 @@ import {
 import { Effect, Schema, Array as Arr } from "effect"
 import { Command } from "foldkit"
 import * as AsyncData from "@maple/views/data/async-data"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { ChartRuntimeMessages } from "@maple/views/charts/chart-env"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"

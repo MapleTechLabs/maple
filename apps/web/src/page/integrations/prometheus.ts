@@ -7,7 +7,7 @@ import {
 import { Effect, Schema } from "effect"
 import { Command } from "foldkit"
 import * as AsyncData from "@maple/views/data/async-data"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

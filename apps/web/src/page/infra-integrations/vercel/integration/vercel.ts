@@ -9,7 +9,7 @@ import {
 import { displayError, isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Array as Arr, Effect, Schema } from "effect"
 import { Command } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import * as Dialog from "@maple/views/ui/dialog"

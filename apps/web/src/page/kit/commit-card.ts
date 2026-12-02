@@ -6,7 +6,7 @@ import { Duration, Effect, Predicate, type Result, Schema, String as Str, Option
 import { Command } from "foldkit"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type { CallableTaggedStruct } from "foldkit/schema"
+import type { CallableTaggedStruct } from "@maple/views/data/tagged-union"
 import * as HoverCard from "@maple/views/ui/hover-card"
 import {
 	IntegrationsNotConnectedError,

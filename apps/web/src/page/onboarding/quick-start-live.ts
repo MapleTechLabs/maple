@@ -2,7 +2,7 @@ import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Effect, Schema, Array as Arr } from "effect"
 import { Command } from "foldkit"
 import * as AsyncData from "@maple/views/data/async-data"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { currentWindow } from "../../data/time-range"
 

@@ -8,7 +8,7 @@ import { getCustomChartTimeSeries } from "@maple/web-data/warehouse/custom-chart
 import { Effect, Option, Schema } from "effect"
 import { Command } from "foldkit"
 import * as AsyncData from "@maple/views/data/async-data"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure, toLoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { TimeWindow } from "../../../../data/time-range"
