@@ -5,7 +5,7 @@
  * `page/integrations/view-search-console` and `update-search-console`: the Google grant, and the
  * properties it imports picked from Google's live list.
  */
-import { Command, UiSchema, type View } from "@effect/ui"
+import { Command, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import {
 	searchConsoleSiteLabel,
@@ -23,7 +23,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { permissionLabel, savedSelection } from "../../../model/integrations/search-console"
 import { successOf } from "../../../model/infra-integrations/kit/success-of"
@@ -76,6 +76,8 @@ export const SearchConsoleCardMessage = UiSchema.TaggedEnum({
 	ClickedSave: {},
 	CompletedSave: { failure: Schema.NullOr(LoadFailure) },
 	CompletedPrime: {},
+	/** The page saw this provider's connect land (`connectedVersion`). */
+	Connected: { version: Schema.Number },
 	ClickedRetrySites: {},
 	ClickedConnect: {},
 	ClickedDisconnect: {},
@@ -256,6 +258,9 @@ const update: Impl["update"] = {
 					}),
 					PrimeSearchConsole.make({}).pipe(Command.map(() => Msg.CompletedPrime())),
 				),
+	// A reconnect as the same account keeps its properties: import now, so they drop the old grant's
+	// error instead of showing it until the next cron tick.
+	Connected: ($) => $.run(PrimeSearchConsole.make({}).pipe(Command.map(() => Msg.CompletedPrime()))),
 	// The first import ran (or gave up); re-read the status so the rows show what it imported.
 	CompletedPrime: ($) => $.run(RetryStatuses.make({ names: ["searchConsole"] })),
 	ClickedRetrySites: ($) => $.run(RetrySearchConsoleSites.make({})),
@@ -526,7 +531,19 @@ const view: Impl["view"] = (h, model) => {
 	})
 }
 
-export const searchConsoleCardImpl: Impl = { init: ($) => $.set(initSearchConsoleCard()), update, view }
+/** Each connect the page sees (a version above 0) asks for an import once. */
+const subscriptions: Impl["subscriptions"] = ($) => [
+	Subscription.make("search-console-connected", $.props.connectedVersion, (version) =>
+		version > 0 ? Stream.make(Msg.Connected({ version })) : Stream.empty,
+	),
+]
+
+export const searchConsoleCardImpl: Impl = {
+	init: ($) => $.set(initSearchConsoleCard()),
+	update,
+	view,
+	subscriptions,
+}
 
 export const SearchConsoleCard = SearchConsoleCardDef.make(searchConsoleCardImpl)
 

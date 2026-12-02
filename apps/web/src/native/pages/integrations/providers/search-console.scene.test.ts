@@ -5,7 +5,7 @@ import { Component } from "@effect/ui"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
 import { SearchConsoleIntegrationStatus } from "@maple/domain/http"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, String as Str, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { FAILURE, MEMBER } from "../detail/piece-states"
@@ -206,7 +206,7 @@ describe("Search Console card", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a reconnect as the same Google account reads its properties again", async () => {
+	it("a reconnect as the same Google account reads its properties again and primes an import", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -214,6 +214,14 @@ describe("Search Console card", () => {
 					s.props((props) => ({ ...props, connectedVersion: 1 }))
 					expect(sitesArgs(s)).toMatchObject({ grant: "seo@acme.dev|live", connects: 1 })
 					s.keepPending("sites")
+					// The kept properties import now, so they drop the old grant's error before the cron tick.
+					expect(
+						Arr.filter(s.subscriptions, (key) => Str.startsWith("search-console-connected:")(key)),
+					).toEqual(["search-console-connected:1"])
+					s.send(Msg.Connected({ version: 1 })).expectExact(PrimeSearchConsole)
+					s.resolve(PrimeSearchConsole, undefined)
+					expect(s.pending[0]?.command.args).toEqual({ names: ["searchConsole"] })
+					s.resolve(RetryStatuses, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
