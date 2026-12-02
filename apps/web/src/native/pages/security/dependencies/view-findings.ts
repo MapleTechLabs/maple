@@ -24,7 +24,7 @@ import {
 import { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
 import { typographyClass } from "@maple/views/ui/typography"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

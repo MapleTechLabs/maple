@@ -140,7 +140,7 @@ export const scanButton = (h: H, model: Model, repository: DependencyScanReposit
 	).on("click", Message.ClickedScanNow({ repositoryId: repository.id }))
 }
 
-export const scanState = (h: H, scan: DependencyScanSummary | null): View.Content<Message> =>
+export const scanState = (h: H, scan: DependencyScanSummary | null): View.Content<Message> | null =>
 	scan === null
 		? Badge(h, { variant: "muted" }).children("Not scanned yet")
 		: scan.status === "failed"

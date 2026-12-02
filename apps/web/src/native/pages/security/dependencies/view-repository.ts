@@ -20,7 +20,7 @@ import { Array as Arr } from "effect"
 import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { EmptyMessage } from "@maple/views/kit/EmptyMessage"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
@@ -123,7 +123,7 @@ const stepAdvisories = (h: H, step: UpgradeStep) =>
 				.attr("colspan", "6")
 				.children(
 					VStack(h, { gap: "0.5", as: "ul", className: "w-0 min-w-full py-1 pl-28" }).children(
-						Arr.map([...step.fixes, ...step.unfixed], (finding) =>
+						...Arr.map([...step.fixes, ...step.unfixed], (finding) =>
 							h.li.key(finding.id).children(
 								Pressable(h, {
 									className:
@@ -181,8 +181,8 @@ const stepRow = (h: H, step: UpgradeStep, notRunning: string, isExpanded: boolea
 							className: typographyClass({ size: "xs", tone: "muted" }),
 						}),
 						step.lockfiles.length > 1
-							? [muted(h, `+${countLabel(step.lockfiles.length - 1, "lockfile")}`)]
-							: [],
+							? muted(h, `+${countLabel(step.lockfiles.length - 1, "lockfile")}`)
+							: null,
 					),
 			),
 		)
@@ -214,7 +214,7 @@ const planPanel = (
 	notRunning: string,
 ) =>
 	Panel(h, { className: "overflow-hidden" }).children(
-		plan.length === 0
+		...(plan.length === 0
 			? [EmptyMessage(h).children(emptyPlanLine(repository))]
 			: [
 					Typography(h, {
@@ -238,7 +238,7 @@ const planPanel = (
 							),
 						),
 						TableBody(h).children(
-							Arr.flatMap(plan, (step) => {
+							...Arr.flatMap(plan, (step) => {
 								const isExpanded = model.expandedPackages.includes(step.key)
 								return [
 									stepRow(h, step, notRunning, isExpanded),
@@ -247,7 +247,7 @@ const planPanel = (
 							}),
 						),
 					),
-				],
+				]),
 	)
 
 /** Beside the switcher: the tracked branch, the GitHub link and Scan now. */
@@ -285,7 +285,7 @@ const scanDetail = (h: H, repository: DependencyScanRepository, clock: Clock) =>
 			? []
 			: [
 					VStack(h, { gap: "1", as: "ul" }).children(
-						Arr.map(issues, (lockfile) => lockfileIssue(h, lockfile)),
+						...Arr.map(issues, (lockfile) => lockfileIssue(h, lockfile)),
 					),
 				]),
 	)

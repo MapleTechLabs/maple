@@ -4,7 +4,6 @@ import type { DependencyRelation } from "@maple/domain/dependency-scan"
 import {
 	DEPENDENCY_FINDING_REASON_MAX_LENGTH,
 	type DependencyFindingView,
-	type DependencyProductionCoverage,
 	type DependencyScanRepository,
 	type VcsRepositoryId,
 } from "@maple/domain/http"

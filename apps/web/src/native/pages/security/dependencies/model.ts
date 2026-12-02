@@ -66,7 +66,7 @@ export type DependenciesModel = typeof DependenciesModel.Type
 export type ViewState = DependenciesModel &
 	Readonly<{
 		nowMs: number
-		grants: ReadonlyArray<Policy.PermissionName>
+		grants: ReadonlyArray<Policy.Permission>
 		repositories: ReadonlyArray<DependencyScanRepository>
 		findings: ReadonlyArray<DependencyFindingView>
 		/** The repository the URL scopes the page to; "all" for every one. */
