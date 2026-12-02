@@ -3,7 +3,15 @@
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
 import { Array as Arr, Option } from "effect"
 import { ReconnectOrgCollections } from "../../../app-requests"
-import { documentOf, shownDocumentOf, type TileSlot, type ViewDef, type ViewModel, writeGateOf } from "./def"
+import {
+	boardOf,
+	documentOf,
+	shownDocumentOf,
+	type TileSlot,
+	type ViewDef,
+	type ViewModel,
+	writeGateOf,
+} from "./def"
 import { cancelStaleMoves } from "./gestures"
 import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
 import { planContextOf, slotOf, tilePlanOf, timeRangeOf } from "./plan"
@@ -57,11 +65,16 @@ const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
 
 export const update: Impl["update"] = {
 	TimedOutLiveBoard: ($) => $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
-	// A fresh bounded wait on the live board; the org's collections reconnect meanwhile.
-	ClickedRetrySync: ($) =>
-		$.evolve({ syncAttempt: $.model.syncAttempt + 1, isSnapshotRequested: false }).run(
-			ReconnectOrgCollections.make({}),
-		),
+	// A shown snapshot stays up while the collections reconnect (the live board takes over when it
+	// answers); otherwise a fresh bounded wait on the live board.
+	ClickedRetrySync: ($) => {
+		const board = boardOf($.model, $.queries)
+		return board._tag === "Ready" && board.isSnapshot
+			? $.run(ReconnectOrgCollections.make({}))
+			: $.evolve({ syncAttempt: $.model.syncAttempt + 1, isSnapshotRequested: false }).run(
+					ReconnectOrgCollections.make({}),
+				)
+	},
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	// A new width may change the tier: a move begun on the old one ends where it began.
 	MeasuredGrid: ($, { width }) =>

@@ -452,7 +452,10 @@ const view: Impl["view"] = (h, model) => {
 /** Paused in edit mode and before the board is in; paused while hidden or offline. */
 const autoRefreshSecondsOf = (props: ViewProps, model: ViewModel, queries: Queries): number => {
 	const board = boardOf(model, queries)
-	return board._tag !== "Ready" || writeGateOf(props, model, queries).isEditing
+	// Paused in edit mode and while a version is previewed, as the Foldkit view did.
+	return board._tag !== "Ready" ||
+		writeGateOf(props, model, queries).isEditing ||
+		model.previewedVersionId !== null
 		? 0
 		: resolveRefreshIntervalSeconds(props.search.refresh, board.document.refreshIntervalSeconds)
 }

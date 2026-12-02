@@ -7,6 +7,7 @@ import { Locator, Story } from "@effect/ui/testing"
 import {
 	DashboardDocument,
 	DashboardId,
+	DashboardNotFoundError,
 	DashboardPersistenceError,
 	DashboardStoredConfigInvalidError,
 	publicHttpErrorBody,
@@ -30,6 +31,9 @@ const LIVE = Schema.decodeSync(DashboardDocument)({
 })
 
 const dashboardId = Schema.decodeSync(DashboardId)("00000000-0000-4000-8000-000000000001")
+const notFound = publicHttpErrorBody(
+	new DashboardNotFoundError({ dashboardId, message: "No such dashboard." }),
+)
 const outage = publicHttpErrorBody(new DashboardPersistenceError({ message: "Database unavailable" }))
 /** A 500 Maple does not retry on its own. */
 const unreadable = publicHttpErrorBody(
@@ -115,6 +119,30 @@ describe("dashboard view: board load fallback", () => {
 				s.loaded("snapshot", BOARD)
 				assert.match(breadcrumbOf(s) ?? "", /Live name/)
 				assert.isTrue(isEditing(s))
+			}),
+		))
+
+	it("a board the API does not know lands on not found", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* timedOut
+				s.loadFailed("snapshot", notFound)
+				assert.match(breadcrumbOf(s) ?? "", /Not found/)
+			}),
+		))
+
+	it("Sync again on a shown snapshot reconnects without reading it again", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* snapshotShown
+				const snapshotArgs = argsOf(s, "snapshot")
+				s.send(ViewMessage.ClickedRetrySync()).expectExact(ReconnectOrgCollections)
+				s.resolve(ReconnectOrgCollections, Component.noop)
+				assert.deepStrictEqual(argsOf(s, "snapshot"), snapshotArgs)
+				assert.match(breadcrumbOf(s) ?? "", /Platform overview/)
+				// The live board answering takes over from the snapshot.
+				s.loaded("board", { _tag: "Document", document: LIVE })
+				assert.match(breadcrumbOf(s) ?? "", /Live name/)
 			}),
 		))
 

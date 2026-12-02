@@ -297,7 +297,9 @@ export const boardOf = (model: ViewModel, queries: Queries): BoardState => {
 	return AsyncResult.matchWithError(queries.snapshot, {
 		onInitial: (): BoardState => ({ _tag: "Loading" }),
 		onSuccess: ({ value }): BoardState => ({ _tag: "Ready", document: value, isSnapshot: true }),
-		onError: (failure): BoardState => ({ _tag: "Failed", failure }),
+		// A board the API does not know is not found, as the live board's missing row is.
+		onError: (failure): BoardState =>
+			failure.code === "dashboard_not_found" ? { _tag: "Missing" } : { _tag: "Failed", failure },
 		onDefect: (): BoardState => ({ _tag: "Failed", failure: SNAPSHOT_DEFECT }),
 	})
 }

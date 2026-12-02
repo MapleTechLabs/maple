@@ -288,7 +288,7 @@ export const writeUpdate = {
 					: $.evolve({ persistenceError: null }),
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>
-		error === null ? $.model : $.run(errorToast("Couldn't export dashboard", error)),
+		error === null ? $.model : $.run(errorToast("Couldn't export the dashboard", error)),
 }
 
 /**

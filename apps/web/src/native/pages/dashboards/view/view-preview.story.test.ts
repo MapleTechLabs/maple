@@ -155,7 +155,7 @@ describe("dashboard view: previewing a version", () => {
 				s.expectExact(ShowToast)
 				assert.deepStrictEqual(s.pending[0]?.command.args, {
 					type: "error",
-					title: "Couldn't export dashboard",
+					title: "Couldn't export the dashboard",
 					description: "Disk full",
 				})
 				s.resolve(ShowToast, Component.noop)
@@ -193,6 +193,19 @@ describe("dashboard view: a preview is read-only", () => {
 				s.expectExact(RemoveBoardWidget, ShowToast)
 				s.resolve(RemoveBoardWidget, ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }))
 				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("auto-refresh pauses while a version is previewed", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* listed({})
+				s.props((props) => ({ ...props, search: { refresh: 60 } }))
+				assert.include(s.subscriptions, "dashboard-auto-refresh:60")
+				previewed(s)
+				assert.notInclude(s.subscriptions, "dashboard-auto-refresh:60")
+				s.send(ViewMessage.ClickedCancelPreview())
+				assert.include(s.subscriptions, "dashboard-auto-refresh:60")
 			}),
 		))
 
