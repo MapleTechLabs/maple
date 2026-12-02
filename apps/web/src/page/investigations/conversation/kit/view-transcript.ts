@@ -20,7 +20,7 @@ import {
 import { message as messageRow, messageContent, messageFooter } from "@maple/views/ui/message"
 import { dotLoader } from "./dot-loader"
 import { type MinimapState, turnMinimap } from "./turn-minimap"
-import { richTextSegments, transcriptMarkdown } from "./rich-text"
+import { richTextSegments, transcriptMarkdown } from "../../../../native/pages/investigations/conversation/rich-text"
 import {
 	buildTranscriptRows,
 	isMachineTurn,
@@ -29,8 +29,8 @@ import {
 	rendersOwnCard,
 	showsThinkingRow,
 	toolPartsOf,
-} from "./transcript-rows"
-import type { ToolPart, UIMessage, UIMessagePart } from "./ui-message"
+} from "../../../../native/pages/investigations/conversation/transcript-rows"
+import type { ToolPart, UIMessage, UIMessagePart } from "../../../../native/pages/investigations/conversation/ui-message"
 import { type PanelHost, runningClock, toolNodes, toolStandalone } from "./view-tool"
 import { hstack, hstackClass, vstack, vstackClass } from "@maple/views/ui/stack"
 import { timestamp } from "@maple/views/ui/timestamp"

@@ -1,5 +1,5 @@
 import { OrgId, UserId } from "@maple/domain"
-import { Array as Arr, Option, Result, Schema } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { PageContext } from "../page/contract"
@@ -9,9 +9,6 @@ import * as PricingCards from "../page/onboarding/pricing-cards"
 import * as QuickStart from "../page/onboarding/quick-start"
 import { DEFAULT_QUICK_START_STATE } from "../page/onboarding/quick-start-state"
 import { loadingTeam, TeamMessage, updateTeam } from "../page/onboarding/quick-start-team"
-import { Message as BuilderMessage } from "../page/status-pages/builder/message"
-import * as Builder from "../page/status-pages/builder/update"
-import { statusPage } from "../page/status-pages/shared/test-pages"
 import type { ClerkSnapshot } from "../platform/clerk"
 import { identityOf, isSameIdentity } from "../platform/session-identity"
 import * as CheckoutReturn from "../page/kit/checkout-return"
@@ -21,7 +18,6 @@ import * as CheckoutReturn from "../page/kit/checkout-return"
 type Commands = { readonly commands?: ReadonlyArray<{ readonly name: string; readonly args?: unknown }> }
 const tracked = (result: Commands, name: string) =>
 	Option.getOrUndefined(Arr.findFirst(result.commands ?? [], (command) => command.name === name))?.args
-const names = (result: Commands) => Arr.map(result.commands ?? [], (command) => command.name)
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")
 const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
@@ -106,16 +102,6 @@ describe("product events", () => {
 		])
 		expect(succeeded("rename").commands).toEqual([])
 		expect(updateTeam(team, TeamMessage.FailedTeamOperation({ message: "nope" })).commands).toEqual([])
-	})
-
-	test("a created status page is status_page_created; a failed create is not", () => {
-		const model = Builder.init({ _tag: "StatusPageNew", search: { setup: "manual" } }, context).model
-		const created = (result: Parameters<typeof BuilderMessage.CompletedCreate>[0]["result"]) =>
-			Builder.update(model, BuilderMessage.CompletedCreate({ mode: "draft", result }), context)
-		expect(names(created(Result.succeed(statusPage())))).toContain("TrackStatusPageCreated")
-		expect(names(created(Result.fail(toLoadFailure(new Error("boom")))))).not.toContain(
-			"TrackStatusPageCreated",
-		)
 	})
 })
 

@@ -40,7 +40,11 @@ export type PanelOptions = Readonly<{
 	joined?: "top" | "bottom" | undefined
 	/** Edge to edge on the media backdrop, for a figure taken fullscreen. */
 	bleed?: boolean | undefined
+	/** The panel's own type: mono (a chart figure), or small and muted (a raw payload in a `pre`). */
+	text?: "mono" | "xs-muted" | undefined
 }>
+
+const TEXT_STYLES = { mono: "font-mono", "xs-muted": "text-xs text-muted-foreground" } as const
 
 const JOINED_STYLES = { top: "rounded-t-none border-t-0", bottom: "rounded-b-none shadow-none" } as const
 
@@ -68,6 +72,7 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					? panelPaddingStyles.md
 					: null,
 			options.className,
+			options.text === undefined ? null : TEXT_STYLES[options.text],
 			options.raised === true && "shadow-raised",
 			options.joined === undefined ? null : JOINED_STYLES[options.joined],
 			options.bleed === true && "rounded-none border-0 bg-media-backdrop",

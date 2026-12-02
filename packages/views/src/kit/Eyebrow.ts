@@ -61,6 +61,8 @@ export const Eyebrow = <M>(
 				options.icon !== undefined && (isInline ? "inline-flex" : "flex"),
 				options.icon !== undefined && "items-center gap-1.5",
 				options.className,
+				options.leading === "tight" && "leading-tight",
+				options.tracking === "overline" && "tracking-overline",
 			),
 			"data-slot": "eyebrow",
 		})

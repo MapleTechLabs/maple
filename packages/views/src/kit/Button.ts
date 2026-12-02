@@ -22,6 +22,8 @@ export type ButtonOptions = VariantProps<typeof buttonVariants> &
 		slot?: string | undefined
 		/** `normal` for a picker trigger whose label reads as a value, not an action. */
 		weight?: "normal" | undefined
+		/** Floats over content (the chat's jump button): the page background and the raised shadow. */
+		isFloating?: boolean | undefined
 	}>
 
 // Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
@@ -29,7 +31,11 @@ const STATE_CLASSES = "disabled:opacity-64 data-loading:disabled:opacity-100"
 
 const buttonClasses = (
 	options: VariantProps<typeof buttonVariants> &
-		Readonly<{ className?: string | undefined; weight?: "normal" | undefined }>,
+		Readonly<{
+			className?: string | undefined
+			weight?: "normal" | undefined
+			isFloating?: boolean | undefined
+		}>,
 ) =>
 	cn(
 		buttonVariants({
@@ -41,6 +47,7 @@ const buttonClasses = (
 		STATE_CLASSES,
 		options.className,
 		options.weight === "normal" && "font-normal",
+		options.isFloating === true && "bg-background shadow-raised",
 	)
 
 /** The Button: variant and size classes and a loading spinner after the children. */

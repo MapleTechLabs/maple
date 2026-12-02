@@ -8,7 +8,7 @@ import type { Attribute, ChildAttribute, ClickOptions, Html, HtmlBuilder } from 
 // renders an anchor, an `onClick` a button. A truncating link takes `block truncate` in `className`.
 
 export type TextLinkTone = "primary" | "muted" | "subtle" | "faint" | "foreground" | "inherit"
-export type TextLinkSize = "inherit" | "ui" | "sm" | "xs" | "2xs" | "3xs"
+export type TextLinkSize = "inherit" | "ui" | "sm" | "xs" | "2xs" | "3xs" | "caption"
 export type TextLinkWeight = "normal" | "medium"
 
 const BASE =
@@ -32,6 +32,8 @@ const SIZE = {
 	xs: "text-xs",
 	"2xs": "text-2xs",
 	"3xs": "text-3xs",
+	/** The canvas's caption links: the smallest type on the caption tracking. */
+	caption: "text-4xs tracking-caption",
 } as const satisfies Record<TextLinkSize, string>
 
 const WEIGHT = { normal: "font-normal", medium: "font-medium" } as const satisfies Record<
