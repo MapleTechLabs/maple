@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The share page's Commands and mounts: the clock and frame reads, the batched tile fetch, the sign-in hop. */
-import { Command, Component, Mount } from "@effect/ui"
+import { Command, type Component, Mount } from "@effect/ui"
 import { Array as Arr, Clock, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
 import { dataSourceTransform, toReadyData } from "../../../page/dashboards/kit/widget-data"
 import { MapleApiV2Client } from "../../../platform/api-clients"
@@ -128,7 +128,7 @@ export const GoToSignIn = Command.make("share/GoToSignIn", {}, () =>
 		const redirect = encodeURIComponent(window.location.pathname + window.location.search)
 		window.location.href = `/sign-in?redirect_url=${redirect}`
 	}),
-).pipe(Command.asNoop)
+)
 
 /** The grid's width, now and on every resize: it picks the layout tier. */
 export const MeasureGrid = Mount.makeStream("share/MeasureGrid", {}, (element: HTMLElement) =>
