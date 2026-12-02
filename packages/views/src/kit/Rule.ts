@@ -43,3 +43,7 @@ export const DividedList = <M>(h: Html.H<M>, options: DividedListOptions) =>
 			options.className,
 		),
 	)
+
+/** A decorative hairline that fills the rest of a row, after a label or a heading (`../ui/rule`'s `fillRule`). */
+export const FillRule = <M>(h: Html.H<M>) =>
+	h.span.attrs({ "aria-hidden": "true", class: "h-px grow bg-border" })

@@ -14,7 +14,11 @@ export type IconButtonOptions = Omit<FoldkitIconButtonOptions<never>, "attribute
 	Readonly<{
 		/** Opens a popover: the muted fill while it is open (`data-popup-open`). */
 		opensPopup?: boolean | undefined
+		/** The glyph's colour: `primary` for a toggle that is on (a star), `faint` for one that is off. */
+		tone?: "primary" | "faint" | undefined
 	}>
+
+const TONE_CLASS = { primary: "text-primary", faint: "text-foreground-faint" } as const
 
 export const IconButton = <M, const C extends View.Children<M>>(
 	h: Html.H<M>,
@@ -28,7 +32,11 @@ export const IconButton = <M, const C extends View.Children<M>>(
 			variant: options.variant ?? "ghost",
 			shape: options.shape,
 			isDisabled: options.isDisabled ?? false,
-			className: cn(options.className, options.opensPopup === true && "data-[popup-open]:bg-muted"),
+			className: cn(
+				options.className,
+				options.tone === undefined ? undefined : TONE_CLASS[options.tone],
+				options.opensPopup === true && "data-[popup-open]:bg-muted",
+			),
 			slot: "icon-button",
 		},
 		children,

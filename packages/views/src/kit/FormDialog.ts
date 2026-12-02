@@ -46,6 +46,8 @@ export type FormDialogOptions<M, R = never> = Readonly<{
 	footerStart?: View.Content<M, R> | undefined
 	className?: string | undefined
 	panelClassName?: string | undefined
+	/** `stack`: the fields in one column, 12px apart, instead of the panel's own spacing. */
+	panelLayout?: "stack" | undefined
 	fields: View.Children<M, R>
 }>
 
@@ -54,6 +56,8 @@ export const FormDialogForm = <M>(h: Html.H<M>, onSubmit: M | undefined) => {
 	const form = h.form.class(formDialogFormStyles)
 	return onSubmit === undefined ? form : form.on("submit", onSubmit)
 }
+
+const STACKED_PANEL = "flex flex-col gap-3 space-y-0"
 
 export const FormDialog = <M, R = never>(h: Html.H<M>, options: FormDialogOptions<M, R>) => {
 	const isPending = options.isPending ?? false
@@ -86,7 +90,11 @@ export const FormDialog = <M, R = never>(h: Html.H<M>, options: FormDialogOption
 					),
 					options.fields.length > 0 &&
 						DialogPanel(h, "dialog", id, {
-							className: cn(formDialogPanelStyles, options.panelClassName),
+							className: cn(
+								formDialogPanelStyles,
+								options.panelLayout === "stack" && STACKED_PANEL,
+								options.panelClassName,
+							),
 						}).children(options.fields),
 					DialogFooter(h, "dialog").children(
 						options.footerStart !== undefined &&

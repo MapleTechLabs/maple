@@ -1,0 +1,273 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { TONE_TEXT } from "@maple/ui/lib/tone"
+import { cn } from "@maple/ui/lib/utils"
+import { isEmptyError, type WidgetDataState } from "../../../../page/dashboards/kit/data-state"
+import { NARROW_RANGE_LABEL } from "../../../../page/dashboards/kit/widget-data"
+import { typographyClass } from "@maple/views/ui/typography"
+import { Array as Arr } from "effect"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { Button } from "@maple/views/kit/Button"
+import { Card, CardAction, CardHeader, CardPanel } from "@maple/views/kit/Card"
+import { ChartEmpty } from "@maple/views/kit/ChartState"
+import { Badge } from "@maple/views/kit/Display"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { Icon } from "@maple/views/kit/Icon"
+import { InfoHint } from "@maple/views/kit/InfoHint"
+import { Pressable } from "@maple/views/kit/Pressable"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { Swatch } from "@maple/views/kit/Swatch"
+import { Typography } from "@maple/views/kit/Typography"
+
+/** The grid's hidden rearranging instructions, which every grip describes itself by. */
+export const GRID_INSTRUCTIONS_ID = "dashboard-grid-instructions"
+
+export type ShellOptions<M> = Readonly<{
+	widgetId: string
+	/** The drag grip (edit mode); the grid watches presses on it. */
+	hasGrip: boolean
+	title: string
+	isEdit: boolean
+	/** The actions menu (trigger and portal), or `null` when the tile offers none. */
+	menu: View.Content<M> | null
+	/** The menu is open: the action stays visible though the pointer left the card. */
+	isMenuOpen: boolean
+	contentClassName: string | undefined
+	footer?: string | undefined
+	/** The series a chart with a hidden legend hoists into the header. */
+	legendItems?: ReadonlyArray<LegendItem> | undefined
+	/** The tile follows its own window, not the board's. */
+	timeRangeLabel?: string | undefined
+	/** What the answer warned about (PromQL hints), behind a warning icon in the header. */
+	warnings?: ReadonlyArray<string> | undefined
+}>
+
+export type LegendItem = Readonly<{ key: string; label: string; color: string; dashed?: boolean }>
+
+const MAX_HEADER_ITEMS = 5
+
+/** The header legend: a few chips, then "+N" with the full list on hover. */
+const headerLegend = <M>(h: Html.H<M>, items: ReadonlyArray<LegendItem>) => {
+	const visible = items.slice(0, MAX_HEADER_ITEMS)
+	const overflow = items.length - visible.length
+	return h.div
+		.class(
+			"ml-auto hidden min-w-0 flex-1 items-center justify-end gap-x-3 overflow-hidden @min-[380px]/widget:flex",
+		)
+		.children(
+			Arr.map(visible, (item) =>
+				HStack(h, {
+					gap: "1.5",
+					align: "center",
+					shrink: true,
+					as: "span",
+					className: "shrink text-3xs text-muted-foreground",
+				}).children(
+					Swatch(h, { color: item.color, dashed: item.dashed }),
+					Typography(h, { truncate: true }).children(item.label),
+				),
+			),
+			overflow > 0
+				? [
+						Typography(h, { size: "3xs", tone: "muted", className: "shrink-0" })
+							.attr(
+								"title",
+								Arr.join(
+									Arr.map(items, (i) => i.label),
+									", ",
+								),
+							)
+							.children(`+${overflow}`),
+					]
+				: [],
+		)
+}
+
+const timeRangeChip = <M>(h: Html.H<M>, label: string) =>
+	Badge(h, { variant: "muted", size: "xs", className: "px-1.5" })
+		.attr("title", `This widget uses its own time range (${label}) instead of the dashboard's`)
+		.children(Icon(h, "ClockIcon", { size: 10 }), label)
+
+/** The grip a tile is dragged by (edit mode); the press starts the grid gesture. */
+const grip = <M>(h: Html.H<M>, title: string) =>
+	Pressable(h, {
+		label: `Move ${title}`,
+		className:
+			"widget-drag-handle cursor-grab touch-none rounded-sm text-muted-foreground outline-none group-[.is-layout-locked]/canvas:hidden hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing",
+	})
+		.attrs({ "data-grid-label": title, "aria-describedby": GRID_INSTRUCTIONS_ID })
+		.children(Icon(h, "GripDotsIcon", { size: 14 }))
+
+export const widgetShell = <M>(
+	h: Html.H<M>,
+	options: ShellOptions<M>,
+	children: ReadonlyArray<View.Content<M>>,
+) =>
+	Card(h, "group/card @container/widget h-full flex flex-col").children(
+		CardHeader(h, "py-2.5").children(
+			HStack(h, { gap: "2", shrink: true }).children(
+				options.isEdit && options.hasGrip ? [grip(h, options.title)] : [],
+				Eyebrow(h, { variant: "label", as: "div", className: "min-w-0 truncate" }, [
+					options.title,
+				]).attr("title", options.title),
+				options.timeRangeLabel === undefined ? [] : [timeRangeChip(h, options.timeRangeLabel)],
+				options.warnings === undefined || options.warnings.length === 0
+					? []
+					: [InfoHint(h, Arr.join(options.warnings, "\n"), { variant: "warning" })],
+				options.legendItems !== undefined && options.legendItems.length >= 2
+					? [headerLegend(h, options.legendItems)]
+					: [],
+			),
+			options.menu === null
+				? []
+				: [
+						CardAction(
+							h,
+							cn(
+								!options.isEdit &&
+									"opacity-0 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100",
+								!options.isEdit && options.isMenuOpen && "opacity-100",
+							),
+						).children(options.menu),
+					],
+		),
+		CardPanel(h, cn("overflow-hidden", options.contentClassName ?? "flex-1 min-h-0 p-2")).children(
+			children,
+		),
+		options.footer === undefined
+			? []
+			: [h.div.class("shrink-0 px-3 pb-2.5 text-2xs text-muted-foreground").children(options.footer)],
+	)
+
+/** The query ran and returned nothing; `hints` say why when the backend knows (PromQL names). */
+export const widgetEmptyState = <M>(h: Html.H<M>, hints: ReadonlyArray<string> = []) =>
+	ChartEmpty(
+		h,
+		{
+			hint:
+				hints.length === 0
+					? "Widen the time range or check the query's filters."
+					: Arr.join(hints, " "),
+		},
+		["No data in this window"],
+	)
+
+const mutedError = <M>(
+	h: Html.H<M>,
+	state: Extract<WidgetDataState, { _tag: "Error" }>,
+	configure: M | null,
+	narrowRange: M | null,
+) =>
+	VStack(h, { gap: "1.5", align: "center", justify: "center", className: "h-full px-3" }).children(
+		Typography(h, { size: "xs", tone: "muted", weight: "medium" }).children(
+			state.title ?? (state.kind === "range" ? "Range too wide" : "Not configured"),
+		),
+		state.message === null
+			? []
+			: [
+					h.span
+						.class("text-3xs text-foreground-subtle max-w-full text-center line-clamp-3")
+						.children(state.message),
+				],
+		state.kind === "range" && narrowRange !== null
+			? [
+					Button(h, { variant: "outline", size: "2xs", className: "mt-1 gap-1" }, [
+						Icon(h, "ClockIcon"),
+						NARROW_RANGE_LABEL,
+					]).on("click", narrowRange),
+				]
+			: [],
+		state.kind === "config" && configure !== null
+			? [
+					Button(h, { variant: "outline", size: "2xs", className: "mt-1 gap-1" }, [
+						Icon(h, "PencilIcon"),
+						"Edit",
+					]).on("click", configure),
+				]
+			: [],
+	)
+
+/** The red block and its "Details" popover. */
+const failedState = <M>(
+	h: Html.H<M>,
+	state: Extract<WidgetDataState, { _tag: "Error" }>,
+	options: Pick<FrameOptions<M>, "errorDetails">,
+) =>
+	VStack(h, { gap: "1.5", align: "center", justify: "center", className: "h-full px-3" }).children(
+		h.span
+			.class(cn(typographyClass({ size: "xs", weight: "medium" }), TONE_TEXT.crit))
+			.children(state.title ?? "Unable to load"),
+		state.message === null
+			? []
+			: [
+					h.span
+						.class(
+							cn(
+								"text-3xs opacity-70 max-w-full text-center line-clamp-2 break-words",
+								TONE_TEXT.crit,
+							),
+						)
+						.attr("title", state.message)
+						.children(state.message),
+				],
+		state.message === null ||
+			state.message === "" ||
+			options.errorDetails === undefined ||
+			options.errorDetails === null
+			? []
+			: [options.errorDetails(state.message)],
+	)
+
+/** The chart code failed to load: canvas charts cannot draw until the page reloads. */
+export const chartRuntimeFailedState = <M>(h: Html.H<M>, reloadPage: M | null) =>
+	VStack(h, { gap: "1.5", align: "center", justify: "center", className: "h-full px-3" }).children(
+		h.span
+			.class(cn(typographyClass({ size: "xs", weight: "medium" }), TONE_TEXT.crit))
+			.children("Charts couldn't load"),
+		reloadPage === null
+			? []
+			: [
+					Button(h, { variant: "outline", size: "2xs", className: "mt-1" }, ["Reload page"]).on(
+						"click",
+						reloadPage,
+					),
+				],
+	)
+
+export type FrameOptions<M> = ShellOptions<M> &
+	Readonly<{
+		state: WidgetDataState
+		loadingSkeleton: View.Content<M>
+		configure: M | null
+		narrowRange?: M | null | undefined
+		errorDetails?: ((message: string) => View.Content<M>) | null | undefined
+	}>
+
+/** Loading, the three error shapes, or the tile's own content. */
+export const widgetFrame = <M>(
+	h: Html.H<M>,
+	options: FrameOptions<M>,
+	content: () => ReadonlyArray<View.Content<M>>,
+) => {
+	const state = options.state
+	const body: ReadonlyArray<View.Content<M>> =
+		state._tag === "Loading"
+			? [options.loadingSkeleton]
+			: state._tag === "Error"
+				? isEmptyError(state)
+					? [widgetEmptyState(h, state.warnings)]
+					: state.kind === "range" || state.kind === "config"
+						? [mutedError(h, state, options.configure, options.narrowRange ?? null)]
+						: [failedState(h, state, options)]
+				: content()
+	return widgetShell(
+		h,
+		{
+			...options,
+			footer: state._tag === "Ready" ? options.footer : undefined,
+			warnings: state._tag === "Ready" ? state.warnings : undefined,
+		},
+		body,
+	)
+}
