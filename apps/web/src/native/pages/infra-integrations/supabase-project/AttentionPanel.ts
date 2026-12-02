@@ -13,12 +13,8 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	type AttentionItem,
-	MAX_ATTENTION_ITEMS,
-	needsAttention,
-} from "../../../../page/infra-integrations/supabase/project/attention"
-import type { HealthStrip } from "../../../../page/infra-integrations/supabase/project/derive"
+import { type AttentionItem, MAX_ATTENTION_ITEMS, needsAttention } from "./attention"
+import type { HealthStrip } from "./derive"
 import { valueOf } from "../../infra/kit/results"
 import { PanelEmpty, PanelError, PanelMeta, RowsLoading } from "../supabase-kit/parts"
 

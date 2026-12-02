@@ -85,7 +85,7 @@ import * as InfraRailwayService from "../native/pages/infra-integrations/railway
 import * as InfraVercel from "./infra-integrations/vercel/list"
 import * as InfraVercelProject from "./infra-integrations/vercel/project"
 import * as InfraSupabase from "../native/pages/infra-integrations/supabase-list"
-import * as InfraSupabaseProject from "./infra-integrations/supabase/project"
+import * as InfraSupabaseProject from "../native/pages/infra-integrations/supabase-project"
 import * as Integrations from "../native/pages/integrations"
 import * as InvestigationDetail from "../native/pages/investigations/detail"
 import * as InvestigationsList from "../native/pages/investigations/list"

@@ -16,11 +16,8 @@ import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { type MetricChart, metricChartRows } from "../../../../page/infra-integrations/kit/metric-charts"
 import type { SupabaseProjectTimeseriesRow } from "../../../../page/infra-integrations/supabase/model"
-import {
-	CONNECTIONS_CHART,
-	TRANSACTIONS_CHART,
-} from "../../../../page/infra-integrations/supabase/project/charts"
-import { queryShares, rollbackShare } from "../../../../page/infra-integrations/supabase/project/derive"
+import { CONNECTIONS_CHART, TRANSACTIONS_CHART } from "./charts"
+import { queryShares, rollbackShare } from "./derive"
 import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../../kit/ChartCard"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { valueOf } from "../../infra/kit/results"

@@ -1,6 +1,6 @@
 import type { SupabaseApiTrafficBucket, SupabaseCallerMix, SupabaseTopQuery } from "@maple/domain/http"
 import { formatPercent } from "@maple/ui/lib/format"
-import type { SupabaseProjectTimeseriesRow } from "../model"
+import type { SupabaseProjectTimeseriesRow } from "../../../../page/infra-integrations/supabase/model"
 import { Array as Arr, Record as Rec, Order } from "effect"
 
 type Row = SupabaseProjectTimeseriesRow

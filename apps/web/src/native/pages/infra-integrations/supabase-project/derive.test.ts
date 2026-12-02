@@ -1,9 +1,9 @@
 import { SupabaseApiTrafficBucket, SupabaseCallerMix } from "@maple/domain/http"
 import { describe, expect, test } from "vitest"
-import type { SupabaseProjectTimeseriesRow } from "../model"
+import type { SupabaseProjectTimeseriesRow } from "../../../../page/infra-integrations/supabase/model"
 import { CONNECTIONS_CHART, TRANSACTIONS_CHART } from "./charts"
 import { callerMixText, healthStrip, rollbackShare, trafficShares } from "./derive"
-import { metricChartRows } from "../../kit/metric-charts"
+import { metricChartRows } from "../../../../page/infra-integrations/kit/metric-charts"
 import { Array as Arr } from "effect"
 
 const mix = (overrides: Partial<SupabaseCallerMix>) =>

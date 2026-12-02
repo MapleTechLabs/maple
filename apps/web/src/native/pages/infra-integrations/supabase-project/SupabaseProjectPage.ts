@@ -20,10 +20,7 @@ import type {
 	SupabaseProjectRow,
 	SupabaseProjectTimeseriesRow,
 } from "../../../../page/infra-integrations/supabase/model"
-import {
-	type HealthStrip as Strip,
-	healthStrip,
-} from "../../../../page/infra-integrations/supabase/project/derive"
+import { type HealthStrip as Strip, healthStrip } from "./derive"
 import { projectHealth } from "../../../../page/infra-integrations/supabase/health"
 import { supabaseDashboardHref, supabaseLogsHref } from "../../../../page/infra-integrations/supabase/links"
 import { PROVIDERS } from "../../../../page/kit/providers"

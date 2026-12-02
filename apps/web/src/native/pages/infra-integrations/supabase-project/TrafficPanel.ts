@@ -20,11 +20,7 @@ import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { ERROR_RATE_LIMIT } from "../../../../page/infra-integrations/supabase/health"
 import { MANAGE_HREF } from "../../../../page/infra-integrations/supabase/panel"
-import {
-	STATUS_CLASSES,
-	trafficRows,
-	trafficShares,
-} from "../../../../page/infra-integrations/supabase/project/derive"
+import { STATUS_CLASSES, trafficRows, trafficShares } from "./derive"
 import { PanelEmpty, PanelLink, ResultBody } from "../supabase-kit/parts"
 
 const PLOT_HEIGHT = 220

@@ -15,7 +15,7 @@ import { SATURATION } from "../../../../page/infra-integrations/supabase/health"
 import { PROVIDERS } from "../../../../page/kit/providers"
 import { VALUE_TONE } from "../../../../page/kit/severity-tokens"
 import { type SparkPoint, type SparkWindow, WindowSparkline } from "../../../kit/WindowSparkline"
-import type { HealthStrip as Strip } from "../../../../page/infra-integrations/supabase/project/derive"
+import type { HealthStrip as Strip } from "./derive"
 
 const ofTotal = (fraction: number, total: number): string | undefined =>
 	total > 0 ? `${formatBytes(fraction * total)} of ${formatBytes(total)}` : undefined

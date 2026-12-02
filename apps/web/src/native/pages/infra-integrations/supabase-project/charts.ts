@@ -1,5 +1,5 @@
-import type { MetricChart } from "../../kit/metric-charts"
-import type { SupabaseProjectTimeseriesRow } from "../model"
+import type { MetricChart } from "../../../../page/infra-integrations/kit/metric-charts"
+import type { SupabaseProjectTimeseriesRow } from "../../../../page/infra-integrations/supabase/model"
 
 // The Postgres row's two charts; the API requests bars are the page's third chart model.
 
