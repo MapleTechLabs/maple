@@ -3,7 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as Select from "@maple/views/ui/select"
-import { Array as Arr, Result } from "effect"
+import { Array as Arr, Record as Rec, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { PageContext } from "../../../../page/contract"
 import * as RulesForm from "../../../../page/code-review/rules-form/form"
@@ -58,7 +58,7 @@ const stepsOf = (answers: SettingsAnswers): ReadonlyArray<Step> => [
 				]
 			: [],
 	() =>
-		Arr.map(Object.entries(answers.defaultsEdit ?? {}), ([field, value]) =>
+		Arr.map(Rec.toEntries(answers.defaultsEdit ?? {}), ([field, value]) =>
 			form(
 				RulesForm.Message.ChangedText({
 					field: field === "dailyLimit" ? "dailyLimit" : "instructions",

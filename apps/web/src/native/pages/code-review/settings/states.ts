@@ -47,7 +47,7 @@ export const EMPTY_SETTINGS = Schema.decodeSync(GithubPrReviewSettingsResponse)(
 
 /** `githubStatusOf` with the given repositories made public. */
 const withPublic = (status: GithubIntegrationStatus, publicIndexes: ReadonlyArray<number>) =>
-	Schema.decodeUnknownSync(GithubIntegrationStatus)({
+	Schema.decodeSync(GithubIntegrationStatus)({
 		...Schema.encodeSync(GithubIntegrationStatus)(status),
 		repositories: Arr.map(
 			Schema.encodeSync(GithubIntegrationStatus)(status).repositories,
@@ -78,7 +78,7 @@ export const MANY = githubStatusOf(
 	),
 )
 
-const NOT_CONNECTED = Schema.decodeUnknownSync(GithubIntegrationStatus)({
+const NOT_CONNECTED = Schema.decodeSync(GithubIntegrationStatus)({
 	...Schema.encodeSync(GithubIntegrationStatus)(githubStatusOf([])),
 	connected: false,
 	state: "not_connected",
