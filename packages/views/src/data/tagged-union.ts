@@ -19,6 +19,10 @@ export type CallableTaggedStruct<
 
 type CasesByTag = Record<string, Schema.Struct.Fields>
 
+type BaseTaggedUnion<Cases extends CasesByTag> = Schema.TaggedUnion<{
+	readonly [Tag in keyof Cases & string]: Schema.TaggedStruct<Tag, Cases[Tag]>
+}>
+
 type VariantNameCollision<Name extends PropertyKey> = Readonly<{
 	"Variant names must not conflict with union properties": Name
 }>
@@ -30,13 +34,66 @@ type ValidateVariantNames<Cases extends CasesByTag> =
 			: VariantNameCollision<Name & PropertyKey>
 		: never
 
-export type TaggedUnion<Cases extends CasesByTag> = Schema.TaggedUnion<{
-	readonly [Tag in keyof Cases & string]: Schema.TaggedStruct<Tag, Cases[Tag]>
-}> & {
+type UnionType<Cases extends CasesByTag> = BaseTaggedUnion<Cases>["Type"]
+
+type MatchCases<Cases extends CasesByTag, Input extends UnionType<Cases>, Output> = {
+	readonly [Tag in keyof Cases & string]: (value: Extract<Input, { readonly _tag: Tag }>) => Output
+}
+
+type CaseReturns<Handlers> = {
+	[Tag in keyof Handlers]-?: NonNullable<Handlers[Tag]> extends (...args: never) => infer Output
+		? Output
+		: never
+}[keyof Handlers]
+
+type ValidateHandlers<Cases extends CasesByTag, Handlers> = {
+	readonly [Tag in Exclude<keyof Handlers, keyof Cases & string>]: never
+}
+
+/** `match(value, handlers)` or `match(handlers)`, with an optional explicit `Output` type argument. */
+type TaggedUnionMatch<Cases extends CasesByTag> = {
+	<Input extends UnionType<Cases>, const Handlers extends MatchCases<Cases, Input, unknown>>(
+		value: Input,
+		cases: Handlers & ValidateHandlers<Cases, Handlers>,
+	): CaseReturns<Handlers>
+	<const Handlers extends MatchCases<Cases, UnionType<Cases>, unknown>>(
+		cases: Handlers & ValidateHandlers<Cases, Handlers>,
+	): (value: UnionType<Cases>) => CaseReturns<Handlers>
+	<Output, Input extends UnionType<Cases> = UnionType<Cases>>(
+		cases: MatchCases<Cases, Input, Output>,
+	): (value: Input) => Output
+	<Output, Input extends UnionType<Cases> = UnionType<Cases>>(
+		value: Input,
+		cases: MatchCases<Cases, Input, Output>,
+	): Output
+}
+
+interface UnionSchema<Cases extends CasesByTag> extends Schema.BottomLazy<
+	BaseTaggedUnion<Cases>["ast"],
+	UnionSchema<Cases>
+> {
+	readonly Type: BaseTaggedUnion<Cases>["Type"]
+	readonly Encoded: BaseTaggedUnion<Cases>["Encoded"]
+	readonly DecodingServices: BaseTaggedUnion<Cases>["DecodingServices"]
+	readonly EncodingServices: BaseTaggedUnion<Cases>["EncodingServices"]
+	readonly "~type.make.in": BaseTaggedUnion<Cases>["~type.make.in"]
+	readonly "~type.make": BaseTaggedUnion<Cases>["~type.make"]
+	readonly Iso: BaseTaggedUnion<Cases>["Iso"]
+	readonly match: TaggedUnionMatch<Cases>
+}
+
+type Variants<Cases extends CasesByTag> = {
 	readonly [Tag in keyof Cases & string]: CallableTaggedStruct<Tag, Cases[Tag]>
 }
 
-export type MessageUnion<Cases extends CasesByTag> = TaggedUnion<Cases>
+/** A message union: its Schema, `match`, and one callable constructor per variant. */
+export type MessageUnion<Cases extends CasesByTag> = UnionSchema<Cases> & Variants<Cases>
+
+/** A message union plus `guards` and `isAnyOf`. */
+export type TaggedUnion<Cases extends CasesByTag> = UnionSchema<Cases> & {
+	readonly guards: BaseTaggedUnion<Cases>["guards"]
+	readonly isAnyOf: BaseTaggedUnion<Cases>["isAnyOf"]
+} & Variants<Cases>
 
 type PlainRecord = Record<PropertyKey, unknown>
 
