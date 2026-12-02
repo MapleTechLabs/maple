@@ -12,7 +12,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { Tooltip, TooltipPortal } from "@maple/views/kit/Tooltip"
 import type { RailwayIntegrationStatus } from "@maple/domain/http"
-import { Duration, Schema, Stream } from "effect"
+import { Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
 import {
@@ -123,7 +123,7 @@ type ListState = Readonly<{ search: Search; model: Model; status: RailwayIntegra
 
 /** The row tooltip's body for the trigger it is anchored to. */
 const TooltipContent = (h: H, services: ReadonlyArray<RailwayServiceRow>, triggerId: string) =>
-	services.flatMap((row) => {
+	Arr.flatMap(services, (row) => {
 		const ids = triggerIds(row)
 		if (triggerId === ids.memory)
 			return [
