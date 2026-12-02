@@ -9,7 +9,7 @@
 // classes come in another order (same rules), as on the source page.
 import { componentHtml } from "@maple/views/parity/render"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { titleId } from "@maple/views/ui/dialog"
+import { titleId } from "@maple/views/ui/dialog.helpers"
 import { Array as Arr, Effect } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import {

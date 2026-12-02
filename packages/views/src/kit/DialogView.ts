@@ -3,7 +3,7 @@
 import type { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { descriptionId, popupId, titleId } from "../ui/dialog"
+import { descriptionId, popupId, titleId } from "../ui/dialog.helpers"
 import {
 	contentStyles,
 	partsOf,

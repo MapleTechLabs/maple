@@ -16,7 +16,7 @@ import type { MenuEntry, MenuItemEntry } from "@maple/views/kit/MenuView"
 import { PersonAvatar } from "@maple/views/kit/PersonAvatar"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import type { FieldIds, FieldState } from "@maple/views/ui/field"
+import type { FieldIds, FieldState } from "@maple/views/ui/field.helpers"
 import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import {

@@ -10,9 +10,10 @@ import {
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { Command, Dom, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "@maple/views/data/struct"
 import { segmentItemHeight, togglePrimitive } from "./toggle"
+import { arrowTarget, Message } from "./toggle-group.helpers"
+export { arrowTarget, Message } from "./toggle-group.helpers"
 
 /**
  * Base UI `ToggleGroup`: the pressed values and the roving tab stop (the composite's highlighted
@@ -37,13 +38,6 @@ export const init = (config: {
 	values: config.values,
 	highlightedIndex: 0,
 })
-
-export const Message = /* @__PURE__ */ defineMessageUnion({
-	ClickedItem: { value: Schema.String, index: Schema.Finite },
-	PressedArrowKey: { index: Schema.Finite },
-	CompletedFocusItem: {},
-})
-export type Message = typeof Message.Type
 
 const itemSelector = (label: string, index: number) =>
 	`[data-slot="toggle-group"][aria-label="${label}"] > :nth-child(${index + 1})`
@@ -96,14 +90,6 @@ export type ToggleGroupViewConfig<ParentMessage> = Readonly<{
 	itemClassName?: string
 	className?: string
 }>
-
-export const arrowTarget = (key: string, index: number, count: number): Option.Option<number> => {
-	if (key === "ArrowRight" || key === "ArrowDown") return Option.some((index + 1) % count)
-	if (key === "ArrowLeft" || key === "ArrowUp") return Option.some((index - 1 + count) % count)
-	if (key === "Home") return Option.some(0)
-	if (key === "End") return Option.some(count - 1)
-	return Option.none()
-}
 
 /** The toggle group and its items, horizontal. */
 export const view = <ParentMessage>(

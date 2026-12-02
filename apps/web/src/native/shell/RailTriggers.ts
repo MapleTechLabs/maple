@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { triggerId } from "@maple/views/ui/dialog"
+import { triggerId } from "@maple/views/ui/dialog.helpers"
 import { filterRailTitle } from "@maple/views/ui/page-rails.helpers"
 import { Option, String as Str } from "effect"
 import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../root/shell/state"

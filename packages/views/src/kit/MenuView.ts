@@ -9,8 +9,8 @@ import {
 	dropdownMenuPositionerStyles,
 	dropdownMenuSubContentStyles,
 } from "../ui/dropdown-menu.styles"
-import type { ItemRef } from "../ui/menu"
-import { itemTooltipId, itemTooltipTriggerId } from "../ui/menu"
+import type { ItemRef } from "../ui/menu.helpers"
+import { itemTooltipId, itemTooltipTriggerId } from "../ui/menu.helpers"
 import { popupId, portalId, triggerId } from "../ui/overlay/popup-state.helpers"
 import type { Side } from "../ui/overlay/position"
 import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"

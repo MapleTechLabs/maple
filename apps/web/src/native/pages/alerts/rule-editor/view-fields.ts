@@ -4,7 +4,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Typography } from "@maple/views/kit/Typography"
-import type { FieldIds } from "@maple/views/ui/field"
+import type { FieldIds } from "@maple/views/ui/field.helpers"
 import type { FieldState } from "@maple/views/ui/input.helpers"
 import { Array as Arr } from "effect"
 import { RuleEditorMessage as Msg } from "./messages"

@@ -3,7 +3,7 @@
 import { Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Option, Schema, Stream } from "effect"
-import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog"
+import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog.helpers"
 import { outsidePresses, unclaimedEscapes } from "../ui/overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "../ui/overlay/portal"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
@@ -14,7 +14,7 @@ import { isPopupMounted, phaseOf, type Presence, type PresenceEvent, presenceEve
 // draws the popup with `DialogPortal` (`./DialogView`) from the parts. The Dialog keeps only the
 // transition, so the exit plays before the portal leaves.
 
-export { descriptionId, Kind, popupId, titleId, triggerId } from "../ui/dialog"
+export { descriptionId, Kind, popupId, titleId, triggerId } from "../ui/dialog.helpers"
 
 export const DialogProps = Schema.Struct({
 	id: Schema.String,

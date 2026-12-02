@@ -4,7 +4,7 @@ import { Command } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Effect, Record as Rec, Schema } from "effect"
-import { init } from "../../ui/attributes/attributes-panel"
+import { init } from "../../ui/attributes/attributes-panel.helpers"
 import { afterCopyStatusHold } from "../../ui/copy-button.helpers"
 import {
 	AttributesPanelEvents,

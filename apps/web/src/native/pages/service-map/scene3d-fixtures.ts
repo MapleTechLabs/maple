@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The 3D viewport's fixtures, for its model and scene tests: two services, their world records. */
 import { IsoDateTimeString, serviceBuildingId, WorldDocument, WorldEntityRecord } from "@maple/domain/http"
-import * as ToggleGroup from "@maple/views/ui/toggle-group"
+import * as ToggleGroup from "@maple/views/ui/toggle-group.helpers"
 import { Array as Arr, Option, Result, Schema } from "effect"
 import { MoveBuilding } from "../../../page/service-map/factory/edits"
 import * as Scene3d from "../../../page/service-map/scene3d"
