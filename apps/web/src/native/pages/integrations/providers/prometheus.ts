@@ -21,7 +21,7 @@ import { RetryStatuses } from "../hub-messages"
 import { keyedOf } from "../statuses"
 import {
 	DeleteScrapeTarget,
-	emptyForm,
+	formOfTarget,
 	initPrometheusCard,
 	payloadOf,
 	PrometheusCardMessage as Msg,
@@ -88,7 +88,7 @@ const probe = (id: ScrapeTargetId) =>
 		}),
 	)
 
-type Step = Parameters<Impl["update"]["ClickedEditTarget"]>[0]
+type Step = Parameters<Extract<Impl["update"], { readonly ClickedEditTarget: unknown }>["ClickedEditTarget"]>[0]
 
 /** Opens the edit dialog on the target's saved values (its credentials stay blank). */
 const editTarget = ($: Step, id: ScrapeTargetId) => {
@@ -97,14 +97,7 @@ const editTarget = ($: Step, id: ScrapeTargetId) => {
 	return $.evolve({
 		isFormOpen: true,
 		editingId: id,
-		form: {
-			...emptyForm(),
-			name: Field.init(target.name),
-			serviceName: Field.init(target.service_name ?? ""),
-			url: Field.init(target.url),
-			interval: Field.init(String(target.scrape_interval_seconds)),
-			authType: target.auth_type === "bearer" || target.auth_type === "basic" ? target.auth_type : "none",
-		},
+		form: formOfTarget(target),
 	})
 }
 

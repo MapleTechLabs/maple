@@ -8,6 +8,7 @@
 import { Command, Query, UiSchema } from "@effect/ui"
 import { ScrapeTargetId } from "@maple/domain/http"
 import {
+	type V2ScrapeTarget,
 	V2ScrapeTargetCheck,
 	V2ScrapeTargetCreateParams,
 	V2ScrapeTargetUpdateParams,
@@ -46,6 +47,16 @@ export const emptyForm = (): ScrapeForm => ({
 	token: Field.init(),
 	username: Field.init(),
 	password: Field.init(),
+})
+
+/** The edit dialog's form on a target's saved values (its credentials stay blank). */
+export const formOfTarget = (target: V2ScrapeTarget): ScrapeForm => ({
+	...emptyForm(),
+	name: Field.init(target.name),
+	serviceName: Field.init(target.service_name ?? ""),
+	url: Field.init(target.url),
+	interval: Field.init(String(target.scrape_interval_seconds)),
+	authType: target.auth_type === "bearer" || target.auth_type === "basic" ? target.auth_type : "none",
 })
 
 /** A probe's answer in this visit: `error` is the scrape's failure, or the call's own. */
