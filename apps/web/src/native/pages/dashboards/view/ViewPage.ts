@@ -12,7 +12,12 @@ import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { DashboardBoardSnapshot, LiveDashboardBoard, ReadDashboardShares } from "../../../queries/dashboard-view"
+import {
+	DashboardBoardSnapshot,
+	LiveDashboardBoard,
+	LiveOrgDashboardTags,
+	ReadDashboardShares,
+} from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadVariableOptions } from "../../../queries/dashboard-view"
@@ -42,6 +47,7 @@ import {
 	SnapshotBanner,
 	ViewSkeleton,
 } from "./view-body"
+import { TagEditor, TagEditorEvents } from "../kit/TagEditor"
 import { type CanvasContext, DashboardCanvas, DashboardGrid } from "./view-grid"
 import type { CanvasGrid } from "./grid"
 import { SectionDialogs, SectionView } from "./view-sections"
@@ -263,6 +269,22 @@ const view: Impl["view"] = (h, model) => {
 					},
 			body,
 		),
+		document !== null &&
+			TagEditor(h, {
+				key: `dashboard-view-tag-editor-${model.tagEditorOpening}`,
+				props: {
+					id: "dashboard-view-tags-dialog",
+					open: model.isTagEditorOpen,
+					name: document.name,
+					tags: document.tags ?? [],
+					allTags: AsyncResult.isSuccess(queries.orgTags) ? queries.orgTags.value : [],
+				},
+				onEmit: (event) =>
+					TagEditorEvents.match(event, {
+						Saved: ({ tags }) => ViewMessage.SavedTags({ tags }),
+						Closed: () => ViewMessage.ClosedTagEditor(),
+					}),
+			}),
 		...(document === null
 			? []
 			: SectionDialogs(h, {
@@ -318,6 +340,7 @@ export const viewPageLayers = [
 	LiveDashboardBoard.layer,
 	DashboardBoardSnapshot.layer,
 	ReadDashboardShares.layer,
+	LiveOrgDashboardTags.layer,
 	ReadSessionGrants.layer,
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,

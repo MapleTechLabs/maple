@@ -14,7 +14,12 @@ import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-token
 import { DashboardSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { DashboardBoardSnapshot, LiveDashboardBoard, ReadDashboardShares } from "../../../queries/dashboard-view"
+import {
+	DashboardBoardSnapshot,
+	LiveDashboardBoard,
+	LiveOrgDashboardTags,
+	ReadDashboardShares,
+} from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ViewMessage } from "./messages"
 
@@ -71,6 +76,9 @@ export const ViewModel = Schema.Struct({
 	isSectionDialogOpen: Schema.Boolean,
 	pendingTabDelete: Schema.NullOr(SectionTarget),
 	isTabDialogOpen: Schema.Boolean,
+	/** The tag editor; each opening keys a fresh editor. */
+	isTagEditorOpen: Schema.Boolean,
+	tagEditorOpening: Schema.Number,
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -98,6 +106,8 @@ export const entryModel: ViewModel = {
 	isSectionDialogOpen: false,
 	pendingTabDelete: null,
 	isTabDialogOpen: false,
+	isTagEditorOpen: false,
+	tagEditorOpening: 0,
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }
@@ -138,6 +148,11 @@ export const ViewDef = Html.component({
 		shares: {
 			query: ReadDashboardShares,
 			args: ({ props, model }: Args) => ({ dashboardId: props.dashboardId, generation: model.sharesGeneration }),
+		},
+		// The tag editor's suggestions: every tag on the org's boards.
+		orgTags: {
+			query: LiveOrgDashboardTags,
+			args: ({ props, model }: Args) => (model.isTagEditorOpen ? { orgId: props.context.orgId } : undefined),
 		},
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: WIDGET_CHART_TOKENS }) },
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },

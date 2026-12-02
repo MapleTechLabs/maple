@@ -11,7 +11,6 @@ import { seededViewPage } from "./ViewPage"
 /** States whose pieces are not ported yet; each slice moves its states into the held list. */
 const PENDING = new Set([
 	"picker",
-	"tag-editor",
 	"share",
 ])
 

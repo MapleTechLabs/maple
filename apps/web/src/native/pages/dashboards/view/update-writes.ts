@@ -20,6 +20,7 @@ import {
 	RemoveBoardWidget,
 	RenameBoard,
 	SaveBoardRefreshInterval,
+	SaveBoardTags,
 	SaveBoardTimeRange,
 } from "./writes"
 import { EditBoardSections, ExportBoard } from "./writes-more"
@@ -101,6 +102,10 @@ const moreAction = ($: $, value: string) => {
 			return isEditing ? $.run(EditBoardSections.make({ ...targetOf($), edit: { _tag: "AddSection" } })) : $.model
 		case "auto-layout":
 			return isEditing ? $.run(AutoLayoutBoard.make(targetOf($))) : $.model
+		case "tags":
+			return isEditing && documentOf($.model, $.queries) !== null
+				? $.evolve({ isTagEditorOpen: true, tagEditorOpening: $.model.tagEditorOpening + 1 })
+				: $.model
 		case "export":
 			return $.run(ExportBoard.make({ ...targetOf($), snapshot: null }))
 		default:
@@ -212,6 +217,11 @@ export const writeUpdate = {
 			: closed.run(RenameBoard.make({ ...targetOf($), name }))
 	},
 	CancelledTitle: ($: $) => $.evolve({ titleDraft: null }),
+	SavedTags: ($: $, { tags }: { readonly tags: ReadonlyArray<string> }) => {
+		const closed = $.evolve({ isTagEditorOpen: false })
+		return gateOf($).isEditing ? closed.run(SaveBoardTags.make({ ...targetOf($), tags })) : closed
+	},
+	ClosedTagEditor: ($: $) => $.evolve({ isTagEditorOpen: false }),
 	ToggledImportReport: ($: $) => $.evolve({ isImportReportOpen: !$.model.isImportReportOpen }),
 	ClickedDismissImportReport: ($: $) =>
 		gateOf($).isWriteBlocked

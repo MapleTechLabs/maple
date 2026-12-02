@@ -66,6 +66,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClosedTabDialog: {},
 	ConfirmedDeleteSection: { action: Schema.Literals(["ungroup", "delete"]) },
 	ConfirmedDeleteTab: { action: Schema.Literals(["move", "delete"]) },
+	SavedTags: { tags: Schema.Array(Schema.String) },
+	ClosedTagEditor: {},
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
 	/** Export JSON's download: `error` is why it could not be written. */
 	CompletedExport: { error: Schema.NullOr(Schema.String) },

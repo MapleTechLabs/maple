@@ -19,6 +19,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	DashboardBoardSnapshot,
 	LiveDashboardBoard,
+	LiveOrgDashboardTags,
 	type LiveBoard,
 	ReadDashboardShares,
 	ReadVariableOptions,
@@ -98,6 +99,7 @@ const fixtureData = (c: ViewCase) =>
 		ReadSessionGrants.toLayer(() => Effect.succeed<ReadonlyArray<Policy.Permission>>(c.grants ?? EDITOR)),
 		// An answered board has read its share links too: widget menus gain "Embed chart".
 		ReadDashboardShares.toLayer(() => (c.answered === true ? Effect.succeed([]) : Effect.never)),
+		LiveOrgDashboardTags.toLayer(() => Stream.make([])),
 		ReadThemeColors.toLayer(() => Stream.never),
 		LoadChartRuntime.toLayer(() => Effect.never),
 		tileLayer(c),
@@ -150,6 +152,7 @@ export const seedOf = (c: ViewCase): Partial<ViewModel> => ({
 	isImportReportOpen: c.isImportReportOpen === true,
 	initialWidgetMenu: c.widgetMenu ?? null,
 	isMoreMenuInitiallyOpen: c.isMoreMenuOpen === true,
+	isTagEditorOpen: c.isTagEditorOpen === true,
 })
 
 /** The page seeded as `c`, with the real app requests, for the shell lab's island. */
