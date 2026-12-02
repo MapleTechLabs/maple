@@ -21,7 +21,7 @@ import * as AgentSessionTool from "./agent-sessions/tool"
 import * as AgentSessionTools from "./agent-sessions/tools"
 import * as AgentSessionEvals from "./agent-sessions/evals"
 import * as AgentSessionEvaluator from "./agent-sessions/evaluator"
-import * as McpServers from "./mcp/hub"
+import * as McpNative from "../native/pages/mcp"
 import * as AlertEditor from "./alerts/editor"
 import * as AlertsHub from "./alerts/hub"
 import * as AnomalyDetail from "../native/pages/anomalies"
@@ -56,7 +56,7 @@ import * as SecurityFindings from "./security/findings"
 import * as SecurityCompliance from "./security/compliance"
 import * as SecurityIac from "./security/repo-scan/iac"
 import * as SecuritySecrets from "./security/repo-scan/secrets"
-import * as ErrorsHub from "./errors/hub"
+import * as ErrorsHub from "../native/pages/errors"
 import * as ErrorIssue from "./errors/issue"
 import * as InfraContainer from "./infra/containers/detail"
 import * as InfraContainers from "./infra/containers/list"
@@ -91,6 +91,8 @@ import * as InvestigationsList from "./investigations/list"
 import * as LogsList from "../native/pages/logs/list"
 import * as LogPage from "../native/pages/logs/log"
 import * as Metrics from "../native/pages/metrics"
+import * as TraceDetail from "../native/pages/traces/trace"
+import * as TracesList from "../native/pages/traces/list"
 import * as Analytics from "./analytics"
 import * as ProductAnalytics from "../native/pages/product-analytics"
 import * as Cost from "./cost"
@@ -103,7 +105,7 @@ import * as ServiceMap from "./service-map"
 import * as ReplayDetail from "./replays/detail"
 import * as ReplaysList from "./replays/list"
 import * as Users from "../native/pages/users"
-import * as ServicesList from "./services/list"
+import * as ServicesList from "../native/pages/services"
 import * as Settings from "./settings"
 import * as Account from "./settings/account"
 import * as McpPage from "./settings/mcp-page"
@@ -115,19 +117,17 @@ import * as StatusPageBuilder from "./status-pages/builder"
 import * as StatusPageEditor from "./status-pages/editor"
 import * as StatusPagesList from "./status-pages/list"
 import * as StatusPageViewer from "./status-pages/viewer"
-import * as TraceDetail from "./traces/detail"
-import * as TracesList from "./traces/list"
 
 /**
  * Every page, registered once. Adding a page: import its module and append `X.page` below;
  * that is the only shared file a page touches. Shell routes without a page render the placeholder.
  */
 export const pages = [
-	ServicesList.page,
+	ServicesList.listPage,
 	Overview.page,
 	Metrics.browsePage,
 	Metrics.metricPage,
-	ErrorsHub.page,
+	ErrorsHub.hubPage,
 	ErrorIssue.page,
 	TracesList.page,
 	TraceDetail.page,
@@ -200,7 +200,11 @@ export const pages = [
 	AgentSessionTools.page,
 	AgentSessionEvals.page,
 	AgentSessionEvaluator.page,
-	McpServers.page,
+	McpNative.serversPage,
+	McpNative.serverPage,
+	McpNative.toolPage,
+	McpNative.sessionsPage,
+	McpNative.sessionPage,
 	AgentSessionTool.page,
 	AgentSession.page,
 	Integrations.page,

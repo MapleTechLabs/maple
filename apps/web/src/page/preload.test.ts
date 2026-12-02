@@ -1,10 +1,11 @@
-import { OrgId } from "@maple/domain"
+import { OrgId, TraceId } from "@maple/domain"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { describe, expect, test } from "vitest"
 import type { PageContext } from "./contract"
 import * as Preload from "./preload"
 import { pageIdentity, pageSlotId, preloadRoute } from "./registry"
 import { AppRoute } from "../route"
+import { spanHierarchyRead } from "../native/queries/traces"
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")
 const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
@@ -32,8 +33,15 @@ describe("intent preload", () => {
 		expect(Preload.held(entered.model, holder, preloaded()).model).toBe(entered.model)
 	})
 
-	test("the trace page preloads its span hierarchy only", () => {
-		expect(Arr.map(preloaded(), (command) => command.name)).toEqual(["FetchSpanHierarchy"])
+	test("the trace page preloads its span hierarchy only, under the key the page reads", () => {
+		expect(Arr.map(preloaded(), (command) => command.name)).toEqual(["PreloadNativeRead"])
+		expect(keyOf()).toBe(
+			spanHierarchyRead.keyOf({
+				orgId,
+				traceId: Schema.decodeSync(TraceId)(TRACE),
+				timestamp: undefined,
+			}),
+		)
 	})
 
 	test("a page instance holds every key it asks for, and a new one releases the rest", () => {

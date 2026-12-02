@@ -117,6 +117,8 @@ const SAMPLE_PATHS = [
 	"/mcp-servers",
 	"/mcp-servers/maple-ai",
 	"/mcp-servers/maple-ai/tools/run_sql",
+	"/mcp-servers/maple-ai/sessions",
+	"/mcp-servers/maple-ai/sessions/sess_1",
 	"/integrations",
 	"/recommendations/rec_1",
 	"/anomalies/00000000-0000-4000-8000-000000000004",

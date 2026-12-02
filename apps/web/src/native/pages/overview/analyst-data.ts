@@ -15,7 +15,7 @@ import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Schema } from "effect"
 import { budgetLeft, hasNoData, isBurning, isSpent } from "../../../page/alerts/shared/slo-derive"
 import { sortIncidents } from "../../../page/alerts/shared/sort"
-import { GENERIC_TYPES } from "../../../page/errors/hub/view-signal"
+import { GENERIC_TYPES } from "../errors/hub-signal"
 import { buildErrorSignals, type ErrorSignal } from "../../../page/errors/kit/error-signal"
 import { displayStatus, type UptimeMonitor } from "../../../page/kit/uptime/derive"
 

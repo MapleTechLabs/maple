@@ -4,7 +4,7 @@ import { BillingCustomer } from "@maple/domain/http"
 import { Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 import { UrlRequest } from "foldkit/navigation"
 import { fromString as urlFromString } from "foldkit/url"
-import { describe, expect, test, vi } from "vitest"
+import { assert, describe, expect, test, vi } from "vitest"
 
 // The shell's favorites listener targets `window` at import; the root update never touches it here.
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
@@ -12,8 +12,7 @@ import { Message } from "./message"
 import { ClerkPhase, type Model, Session } from "./model"
 import { CustomerData, initCustomer } from "./page/onboarding/plan-gate"
 import * as Preload from "./page/preload"
-import { enterRoute, pageIdentity } from "./page/registry"
-import { Message as ServicesMessage } from "./page/services/list/message"
+import { enterRoute, PageMessage, pageIdentity } from "./page/registry"
 import { PageOutMessage } from "./page/contract"
 import { behindToastContent } from "./page/dashboards/kit/store"
 import * as SignIn from "./page/sign-in"
@@ -304,19 +303,16 @@ describe("re-render on change only", () => {
 			pageInstances: 1,
 			preload: { ...Preload.init(), holder: pageIdentity(slot) },
 		}
-		const otherOrg = Schema.decodeSync(OrgId)("org_other")
-		const ignored = update(
-			model,
-			Message.GotPageMessage({
-				message: {
-					_tag: "ServicesList",
-					key: slot.key,
-					orgId: slot.orgId,
-					instance: slot.instance,
-					message: ServicesMessage.UpdatedIncidents({ orgId: otherOrg, incidents: [] }),
-				},
-			}),
-		)
+		// The services island keeps its Model for a read it warmed (`PreloadedRead`).
+		const message = {
+			_tag: "ServicesList",
+			key: slot.key,
+			orgId: slot.orgId,
+			instance: slot.instance,
+			message: { _tag: "PreloadedRead" },
+		}
+		assert(Schema.is(PageMessage)(message))
+		const ignored = update(model, Message.GotPageMessage({ message }))
 		expect(ignored.model).toBe(model)
 		expect(ignored.commands ?? []).toEqual([])
 	})

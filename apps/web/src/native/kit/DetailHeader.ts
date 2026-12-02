@@ -15,7 +15,7 @@ import { Array as Arr } from "effect"
 type Segment<M> = View.Content<M> | string
 
 /** The kind segments joined by a quiet dot; `null` when none is left. */
-const DetailEyebrow = <M>(h: Html.H<M>, segments: ReadonlyArray<Segment<M> | null>) => {
+export const DetailEyebrow = <M>(h: Html.H<M>, segments: ReadonlyArray<Segment<M> | null>) => {
 	const shown = Arr.filter(segments, (segment): segment is Segment<M> => segment !== null && segment !== "")
 	return shown.length === 0
 		? null

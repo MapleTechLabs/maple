@@ -1,0 +1,179 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** An error signal row's pieces: its spark, its activity marks and when it was last seen. */
+import { zonedDateParts } from "@maple/query-engine/datetime"
+import { countLabel } from "@maple/ui/lib/format"
+import { formatRelativeShortFrom, toEpochMs } from "@maple/ui/lib/time-format"
+import type { Tone } from "@maple/ui/lib/tone"
+import { cn } from "@maple/ui/lib/utils"
+import type { Html } from "@effect/ui/html"
+import { Icon } from "@maple/views/kit/Icon"
+import { MiniBars } from "@maple/views/kit/MiniBars"
+import { HStack } from "@maple/views/kit/Stack"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
+import { Typography } from "@maple/views/kit/Typography"
+import { densifySpark, type ErrorSignal, surgeRatio } from "../../../page/errors/kit/error-signal"
+import { SEVERITY_TOKEN } from "../../../page/kit/issue-severity"
+import { InvestigationChip } from "../../kit/IssueTriage"
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+/** A burst this far above the window's own average tail is worth calling out. */
+export const SURGE_THRESHOLD = 2.5
+/** Type names that say nothing on their own; the message makes a better row title. */
+export const GENERIC_TYPES = new Set(["Error", "Exception", "TypeError", "RuntimeError", "Unknown error"])
+
+export type SparkWindow = Readonly<{ startMs: number; endMs: number; bucketMs: number }>
+
+/** Relative inside a week, a date beyond it; clock skew reads as "now". */
+export const formatLastSeen = (iso: string, timeZone: string, nowMs: number): string => {
+	const ms = toEpochMs(iso)
+	if (Number.isNaN(ms)) return iso
+	if (ms > nowMs) return "now"
+	if (nowMs - ms < WEEK_MS) return formatRelativeShortFrom(ms, nowMs)
+	const sameYear = zonedDateParts(ms, timeZone).year === zonedDateParts(nowMs, timeZone).year
+	return new Date(ms).toLocaleDateString("en-US", {
+		timeZone,
+		month: "short",
+		day: "numeric",
+		year: sameYear ? undefined : "numeric",
+	})
+}
+
+/** The dense trend, whether it surges, and the spark's accessible name. */
+export const sparkOf = (signal: ErrorSignal, window: SparkWindow) => {
+	const dense = densifySpark(signal.spark, window)
+	const surge = surgeRatio(dense)
+	const isSurging = surge !== null && surge >= SURGE_THRESHOLD
+	const occurrences = countLabel(signal.windowCount ?? 0, "occurrence")
+	const label = isSurging
+		? `Surging: ${occurrences} in the last 24 hours, concentrated at the end`
+		: `${occurrences} in the last 24 hours`
+	return { dense, isSurging, label }
+}
+
+/** The trend in one static svg, coloured by severity (or surge). */
+export const SignalSpark = <M>(
+	h: Html.H<M>,
+	values: ReadonlyArray<number>,
+	signal: ErrorSignal,
+	surging: boolean,
+	label: string,
+) => {
+	if (values.length === 0)
+		return h.span.attrs({
+			class: "block h-5 w-full",
+			"aria-hidden": "true",
+			title: "No occurrences in this window",
+		})
+	// Bars are marks, so they take the tone itself, not the ink a `text-severity-*` class gives.
+	const color = surging
+		? "var(--severity-error)"
+		: signal.severity === null
+			? "var(--muted-foreground)"
+			: `var(${SEVERITY_TOKEN[signal.severity]})`
+	return MiniBars(h, {
+		values,
+		floor: Math.max(...values) > 0 ? 5 : 0,
+		minHeight: 12.5,
+		gap: 100 / (values.length * 3 - 1),
+		tail: 0.2,
+		className: "h-5 w-full overflow-visible",
+		color,
+		label,
+	})
+}
+
+/** Fixed slots of the activity lane, so each kind of mark sits in the same column on every row. */
+export const ACTIVITY_SLOT = {
+	investigation: "w-3 shrink-0 min-w-0 @5xl/page:w-24",
+	comments: "w-8 shrink-0",
+	prs: "w-8 shrink-0",
+} as const
+
+const CountMark = <M>(
+	h: Html.H<M>,
+	iconName: "ChatBubbleIcon" | "PullRequestIcon",
+	count: number,
+	tooltip: Readonly<{ title: string; description: string; tone: Tone }>,
+	isStrong: boolean,
+) =>
+	HStack(h, {
+		gap: "1",
+		align: "center",
+		as: "span",
+		className: cn("text-2xs tabular-nums", isStrong ? "text-foreground-soft" : "text-muted-foreground"),
+	})
+		.attrs(
+			tooltipTrigger(tooltip.description, { title: tooltip.title, icon: iconName, tone: tooltip.tone }),
+		)
+		.children(
+			Icon(h, iconName, { size: 12 }),
+			// The tooltip is not announced: a screen reader gets the title in place of the bare count.
+			h.span.attr("aria-hidden", "true").children(String(count)),
+			Typography(h, { as: "span", className: "sr-only" }).children(tooltip.title),
+		)
+
+/** Whether the row has any investigation, comment or PR mark to show. */
+export const hasActivity = (signal: ErrorSignal): boolean =>
+	signal.investigation !== null ||
+	signal.commentCount > 0 ||
+	signal.openPullRequestCount + signal.mergedPullRequestCount > 0
+
+/** The investigation, comment and PR slots; an empty slot keeps its width. */
+export const SignalActivity = <M>(
+	h: Html.H<M>,
+	signal: ErrorSignal,
+	className: string,
+	onOpenInvestigation: (id: string) => M,
+) => {
+	const prCount = signal.openPullRequestCount + signal.mergedPullRequestCount
+	const merged = signal.mergedPullRequestCount
+	return h.span.class(className).children(
+		h.span.class(ACTIVITY_SLOT.investigation).children(
+			signal.investigation === null
+				? null
+				: InvestigationChip(h, signal.investigation, {
+						withConfidence: false,
+						// The dot alone until the page is wide enough for the label.
+						compact: true,
+						onOpen: onOpenInvestigation(signal.investigation.id),
+					}),
+		),
+		h.span.class(ACTIVITY_SLOT.comments).children(
+			signal.commentCount > 0
+				? CountMark(
+						h,
+						"ChatBubbleIcon",
+						signal.commentCount,
+						{
+							title: countLabel(signal.commentCount, "comment"),
+							description: "Notes from your team on this issue's timeline.",
+							tone: "info",
+						},
+						false,
+					)
+				: null,
+		),
+		h.span.class(ACTIVITY_SLOT.prs).children(
+			prCount > 0
+				? CountMark(
+						h,
+						"PullRequestIcon",
+						prCount,
+						{
+							title:
+								merged > 0
+									? `${countLabel(prCount, "pull request")} · ${merged} merged`
+									: countLabel(prCount, "open pull request"),
+							description:
+								merged > 0
+									? "Pull requests linked to this issue as fixes. A merged one should ship the fix."
+									: "Pull requests linked to this issue as fixes, still open.",
+							tone: merged > 0 ? "done" : "live",
+						},
+						merged > 0,
+					)
+				: null,
+		),
+	)
+}

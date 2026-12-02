@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The services, investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=services|investigations|dashboards|alerts`; the metrics table is `/lab/metrics?item=table`).",
+			"The investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=investigations|dashboards|alerts`; the services table is `/lab/services`, the metrics table `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -105,7 +105,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/traces",
 		title: "Traces",
 		description:
-			"The traces list over fixtures: the span name search, the filter rail and its chips, each re-reading the fixtures (`?q=` starts a search).",
+			"The `/traces` page (Effect UI) inside the real shell: loaded, loading, empty, never received, failed, filtered, the peek sheet and the advanced filter (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/trace",
+		title: "Trace",
+		description:
+			"One trace's page (Effect UI) inside the real shell: the Timeline, Waterfall and Flow tabs, a selected span's panel, loading, failed, not found and an invalid id (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -621,10 +629,42 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/mcp",
-		title: "MCP hub",
+		path: "/lab/mcp-servers",
+		title: "MCP servers",
 		description:
-			"The MCP hub over maple-ai's spec spans from Nov 1, 2026: the server list, a server's overview, the run_sql tool page, the service page's MCP tab, and the empty, loading, error and quiet states (?view=list|server|tool|service|empty|loading|error|quiet).",
+			"The MCP server list (Effect UI) in the real shell: two servers, none yet (the on-ramp), loading and failed. Pick one with ?item=, and ?data=worst for a long list of long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/mcp-server",
+		title: "MCP server",
+		description:
+			"One MCP server's tools page (Effect UI) in the real shell: each chart metric, the clientInfo view, filtered to nothing, a quiet window, loading and failed. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/mcp-sessions",
+		title: "MCP sessions",
+		description:
+			"One MCP server's sessions (Effect UI) in the real shell: listed, a server that names no user, a quiet window, loading and failed. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/mcp-session",
+		title: "MCP session",
+		description:
+			"One MCP session (Effect UI) in the real shell: an issued session, a user session read in part, one not found in the window, loading and failed. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/mcp-tool",
+		title: "MCP tool",
+		description:
+			"One MCP tool's page (Effect UI) in the real shell: the slowest and failed calls, a tool with no failures, loading and an error. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -680,6 +720,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Service profiles",
 		description:
 			"The service page's Profiles tab over one hour of checkout-api: the flame chart and the top functions from 31 hand-written stacks; ?state=empty is a service that sent no profiles, ?state=failed a failed read.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/services",
+		title: "Services",
+		description:
+			"The `/services` list (Effect UI) over fixture services: namespaces, deploys mid-rollout and with errors since, sampling, an unnamed service, alert and anomaly health; `&data=worst` is long names in many environments; one state at a time (`?item=list|releases|by-environment|unhealthy|health-gap|pinned|empty|never-received|loading|failed`). Its rows take the list keys.",
 		kind: "lab",
 		session: "none",
 	},
@@ -783,7 +831,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/errors",
 		title: "Errors list",
 		description:
-			"The `/errors` list over a fixture holding every row state at once: surging critical with an open incident, live and diagnosed investigations, a truncating message, a fingerprint gone quiet, an unset severity. As a member or an analyst, who gets no checkbox, picker or bulk bar (?role=member|analyst).",
+			"The `/errors` list (Effect UI) in the real shell, one state at a time: loaded rows with a surging critical, an open incident, a diagnosed investigation, comments and PRs; loading, failed, empty, no traces yet, filtered and search empties, load more and its failure, a selection with the bulk bar, and a row's status picker open (`?item=`, `&data=worst` for long names and huge counts).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/errors-analyst",
+		title: "Errors list (analyst)",
+		description:
+			"The `/errors` list as an analyst reads it, in the analyst's shell: no checkbox, picker or bulk bar (`?item=` as on /lab/errors).",
 		kind: "lab",
 		session: "none",
 	},

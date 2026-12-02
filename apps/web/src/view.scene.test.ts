@@ -18,10 +18,8 @@ import * as Shell from "./shell"
 import { MeasureSidebarOverflow } from "./shell/mounts"
 import { Message as ShellMessage } from "./shell/message"
 import * as Toast from "@maple/views/ui/toast"
-import * as Dialog from "@maple/views/ui/dialog"
-import { MountSuggestions, MountWhereEditor } from "./page/traces/list/command"
-import { Message as TracesMessage } from "./page/traces/list/message"
-import * as LogsExplorer from "@maple/views/logs/explorer"
+import * as Popover from "@maple/views/ui/popover"
+import { Message as TimePickerMessage, MountUtcOffset } from "./page/kit/time-range-picker"
 import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
 import { settle, update } from "./update"
 import { titleOf, view } from "./view"
@@ -54,6 +52,9 @@ const signedIn = (): Model => ({
 
 const tracesPage = (): Model => settle(signedIn()).model
 
+/** A page still drawn by Foldkit, whose own state the memoized view must keep showing. */
+const replaysPage = (): Model => settle({ ...signedIn(), route: AppRoute.Replays({ search: {} }) }).model
+
 describe("root view", () => {
 	test("a shell route whose page is not up yet shows a page skeleton, never its route tag", () => {
 		scene(
@@ -68,16 +69,15 @@ describe("root view", () => {
 		)
 	})
 
-	test("the memoized page still shows its own state: Advanced filter opens its dialog", () => {
+	test("the memoized page still shows its own state: the time range picker opens", () => {
 		scene(
 			{ update, view: body },
-			given(tracesPage()),
+			given(replaysPage()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-			expectView(role("dialog")).not.toExist(),
-			click(role("button", { name: /Advanced filter/ })),
-			expectView(role("dialog")).toExist(),
+			expectView(role("button", { name: "Custom range…" })).not.toExist(),
+			click(role("button", { name: /^Last / })),
 			Command.resolve(
 				Animation.WaitForPaint,
 				Animation.Message.CompletedWaitForPaint({ generation: 1 }),
@@ -86,27 +86,29 @@ describe("root view", () => {
 				Animation.WaitForAnimationSettled,
 				Animation.Message.EndedAnimation({ generation: 1 }),
 			),
-			Mount.resolve(Dialog.MountDialog, Dialog.Message.CompletedMountDialog()),
-			Mount.resolve(MountWhereEditor, TracesMessage.FocusedAdvanced({ cursor: 0 })),
-			Mount.resolve(MountSuggestions, TracesMessage.CompletedPlaceAdvancedCursor()),
+			Mount.resolve(Popover.MountPopover, Popover.Message.CompletedMountPopover()),
+			Mount.resolve(
+				MountUtcOffset,
+				TimePickerMessage.ResolvedUtcOffset({ timeZone: "UTC", label: "UTC" }),
+			),
+			expectView(role("button", { name: "Custom range…" })).toExist(),
 		)
 	})
 })
 
 describe("navigation", () => {
 	test("a link draws the page entered at once, before its reads land", () => {
-		const url = Option.getOrThrow(urlFromString("http://localhost/logs"))
-		const toLogs = update(tracesPage(), AppMessage.ChangedUrl({ url }))
+		const url = Option.getOrThrow(urlFromString("http://localhost/service-map"))
+		const toServiceMap = update(replaysPage(), AppMessage.ChangedUrl({ url }))
 		scene(
 			{ update, view: body },
-			given(toLogs.model),
+			given(toServiceMap.model),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
 			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			Mount.resolve(LogsExplorer.Commands.MountFilterRail, LogsExplorer.Message.MountedFilterRail()),
-			expectView(role("heading", { name: "Logs" })).toExist(),
-			expectView(role("heading", { name: "Traces" })).not.toExist(),
+			expectView(role("heading", { name: "Service map" })).toExist(),
+			expectView(role("heading", { name: "Replays" })).not.toExist(),
 		)
 	})
 })
