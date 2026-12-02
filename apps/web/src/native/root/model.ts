@@ -79,6 +79,8 @@ export const RootModel = Schema.Struct({
 	toastActions: Schema.Record(Schema.String, PageToastAction),
 	toastRootActions: Schema.Record(Schema.String, RootToastAction),
 	page: Schema.NullOr(OpenPage),
+	/** Revivable pages left recently, newest first: going back finds one as it was left. */
+	parked: Schema.Array(OpenPage),
 	/** Bumped on entering `/sign-in`: the form remounts empty. */
 	signInVisit: Schema.Number,
 	/** The command palette, the shortcuts dialog, Connect and the Support channel, open or not. */

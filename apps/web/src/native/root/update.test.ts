@@ -13,6 +13,7 @@ import { initCustomer } from "../../page/onboarding/plan-gate"
 import { AppRoute } from "../../route"
 import { NO_RAILS } from "../outbox"
 import { recommendationPageSpec } from "../pages/recommendations"
+import { listPage as servicesListPage } from "../pages/services"
 import { RecommendationPage } from "../pages/recommendations/RecommendationPage"
 import { defineNativePage } from "../island"
 import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
@@ -42,6 +43,7 @@ const base: RootModel = {
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,
 	isShortcutsOpen: false,
@@ -288,5 +290,41 @@ describe("native root: link intent preloads", () => {
 		const ran = update(first.model, RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }), entries)
 		expect(namesOf(ran.commands)).toContain("Preload")
 		expect(ran.model.preload.intents[href]).toBeUndefined()
+	})
+})
+
+describe("native root: page revive", () => {
+	const withServices = [...entries, servicesListPage.native]
+	const go = (model: RootModel, path: string) =>
+		update(model, RootMessage.ChangedUrl({ href: `http://app.test${path}` }), withServices)
+
+	test("a revivable page left is parked with its chrome; going back revives it and tells it so", () => {
+		const onServices = go(base, "/services").model
+		const servicesKey = onServices.page?.islandKey ?? ""
+		const reported = update(
+			onServices,
+			RootMessage.PageReported({
+				islandKey: servicesKey,
+				report: { _tag: "Breadcrumbs", entries: [{ label: "Services (2)" }] },
+			}),
+			withServices,
+		).model
+		const away = go(reported, "/recommendations/drop-debug-logs")
+		expect(Arr.map(away.model.parked, (page) => page.islandKey)).toContain(servicesKey)
+		const back = go(away.model, "/services")
+		expect(back.model.page?.islandKey).toBe(servicesKey)
+		expect(back.model.page?.breadcrumbs).toEqual([{ label: "Services (2)" }])
+		expect(namesOf(back.commands)).toContain("PublishRevived")
+		expect(Arr.map(back.model.parked, (page) => page.islandKey)).not.toContain(servicesKey)
+	})
+
+	test("a page that does not revive is not parked", () => {
+		const away = go(go(base, "/recommendations/drop-debug-logs").model, "/services")
+		expect(Arr.map(away.model.parked, (page) => page.islandKey)).not.toContain(
+			`Recommendation|drop-debug-logs|${ORG}`,
+		)
+		expect(namesOf(go(away.model, "/recommendations/drop-debug-logs").commands)).not.toContain(
+			"PublishRevived",
+		)
 	})
 })

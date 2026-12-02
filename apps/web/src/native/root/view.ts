@@ -5,6 +5,7 @@
  * first, then the boot splash, an onboarding or auth screen, the self-hosted sign-in, or the
  * shell around the open page.
  */
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { AppTooltip } from "@maple/views/kit/AppTooltip"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -19,6 +20,7 @@ import { BootSplash } from "../kit/BootSplash"
 import { DashboardPage } from "../kit/DashboardPage"
 import { ResourceNotFound } from "../kit/ResourceNotFound"
 import { SignInPage } from "../pages/sign-in/SignInPage"
+import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { OnboardingScreen } from "./onboarding-view"
 import type { NativePageEntry } from "./pages"
@@ -34,6 +36,17 @@ import {
 import { ShellView } from "./shell-view"
 
 type H = Html.H<RootMessage>
+
+/**
+ * The registered pages, and the root view's keep-alive block (`h.keepAlive` with `isLivePage`): a
+ * page written with its `s` lives while it is open or parked.
+ */
+export interface Pages {
+	readonly entries: ReadonlyArray<NativePageEntry>
+	readonly keep: (
+		content: (s: H) => View.Content<RootMessage, RootServices>,
+	) => View.Content<RootMessage, RootServices>
+}
 
 const toToast = (message: Toast.Message) => RootMessage.GotToastMessage({ message })
 /** A route without its page up yet. */
@@ -54,21 +67,30 @@ const NotFound = (h: H) =>
 		}),
 	])
 
-/** The open page, the not-found body for an unknown path, or a skeleton while the page loads. */
-const PageBody = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) => {
-	const page = model.page
-	const entry = page === null ? undefined : Arr.findFirst(entries, (candidate) => candidate.id === page.id)
-	const context = pageContextOf(model)
-	if (page !== null && entry !== undefined && Option.isSome(entry) && Option.isSome(context))
-		return (
-			entry.value.view(h, page.islandKey, model.route, {
-				context: context.value,
-				media: mediaOf(model),
-				...openRailOf(model),
-			}) ?? PageLoading(h)
-		)
-	return model.route._tag === "NotFound" ? NotFound(h) : PageLoading(h)
-}
+/** Whether the page instance `key` stays alive: the open one, or one parked to revive. */
+export const isLivePage = (model: RootModel, key: string): boolean =>
+	model.page?.islandKey === key || Arr.some(model.parked, (parked) => parked.islandKey === key)
+
+/**
+ * The open page, the not-found body for an unknown path, or a skeleton while the page loads. A
+ * revivable page is written kept alive: left, it keeps its Model, queries and DOM while parked.
+ */
+const PageBody = (h: H, model: RootModel, pages: Pages) =>
+	pages.keep((s) => {
+		const page = model.page
+		const entry =
+			page === null ? undefined : Arr.findFirst(pages.entries, (candidate) => candidate.id === page.id)
+		const context = pageContextOf(model)
+		if (page !== null && entry !== undefined && Option.isSome(entry) && Option.isSome(context))
+			return (
+				entry.value.view(entry.value.isRevivable ? s : h, page.islandKey, model.route, {
+					context: context.value,
+					media: mediaOf(model),
+					...openRailOf(model),
+				}) ?? PageLoading(h)
+			)
+		return model.route._tag === "NotFound" ? NotFound(h) : PageLoading(h)
+	})
 
 const openRailOf = (model: RootModel): { readonly openRail?: "filters" | "right" } => {
 	const shell = model.shell
@@ -76,12 +98,12 @@ const openRailOf = (model: RootModel): { readonly openRail?: "filters" | "right"
 }
 
 /** The open page's top bar actions, when it has reported them. */
-const PageActions = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) => {
+const PageActions = (h: H, model: RootModel, pages: Pages) => {
 	const page = model.page
 	if (page === null || page.topbar === null) return null
 	const json = page.topbar
 	return Option.match(
-		Arr.findFirst(entries, (candidate) => candidate.id === page.id),
+		Arr.findFirst(pages.entries, (candidate) => candidate.id === page.id),
 		{
 			onNone: () => null,
 			onSome: (entry) =>
@@ -99,7 +121,7 @@ const Onboarding = (h: H, model: RootModel) =>
 			OnboardingScreen(h, model.route, key, inputs, Option.getOrNull(pageContextOf(model))),
 	})
 
-const ShellRoute = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) =>
+const ShellRoute = (h: H, model: RootModel, pages: Pages) =>
 	Option.match(pageContextOf(model), {
 		onNone: () => [PageLoading(h)],
 		onSome: (context) =>
@@ -108,12 +130,12 @@ const ShellRoute = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEnt
 				clerk: shellClerkOf(model),
 				currentPath: Arr.headNonEmpty(Str.split(hrefOf(model.route), "?")),
 				orgId: context.orgId,
-				page: PageBody(h, model, entries),
-				pageActions: PageActions(h, model, entries),
+				page: PageBody(h, model, pages),
+				pageActions: PageActions(h, model, pages),
 			}),
 	})
 
-const RouteView = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) => {
+const RouteView = (h: H, model: RootModel, pages: Pages) => {
 	if (model.route._tag === "SignIn" && !isClerkAuthEnabled)
 		return [
 			SignInPage(h, {
@@ -123,18 +145,18 @@ const RouteView = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntr
 		]
 	const screen = Onboarding(h, model)
 	if (screen !== null) return [screen]
-	if (rendersShell(model.route)) return ShellRoute(h, model, entries)
-	if (isBarePageRoute(model.route) && model.page !== null) return [PageBody(h, model, entries)]
+	if (rendersShell(model.route)) return ShellRoute(h, model, pages)
+	if (isBarePageRoute(model.route) && model.page !== null) return [PageBody(h, model, pages)]
 	return [PageLoading(h)]
 }
 
-const Content = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) => {
+const Content = (h: H, model: RootModel, pages: Pages) => {
 	switch (model.session._tag) {
 		case "Resolving":
 			return [BootSplash(h)]
 		// A protected route renders nothing while the redirect to `/sign-in` is in flight.
 		case "SignedOut":
-			return isPublicRoute(model.route) ? RouteView(h, model, entries) : []
+			return isPublicRoute(model.route) ? RouteView(h, model, pages) : []
 		case "SignedIn": {
 			const gate = planGateOf(model)
 			if (Option.exists(gate, (found) => found.isSplash)) return [BootSplash(h)]
@@ -143,17 +165,17 @@ const Content = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>
 				const screen = Onboarding(h, model)
 				return screen === null ? [] : [screen]
 			}
-			return RouteView(h, model, entries)
+			return RouteView(h, model, pages)
 		}
 	}
 }
 
-export const rootView = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) => [
+export const rootView = (h: H, model: RootModel, pages: Pages) => [
 	// The regions go first: they move themselves to <body>.
 	...ToastRegions(h, model.toasts, toToast),
 	// The app's one tooltip: every `tooltipTrigger` opens it.
 	AppTooltip(h, { key: "app-tooltip" }),
-	...Content(h, model, entries),
+	...Content(h, model, pages),
 ]
 
 /** The tab names the open page; a route with no page up yet is just "Maple". */

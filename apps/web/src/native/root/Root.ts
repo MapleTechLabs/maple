@@ -28,7 +28,7 @@ import { readShellFlags } from "./shell/storage"
 import { settle } from "./steps"
 import { rootSubscriptions } from "./subscriptions"
 import { update } from "./update"
-import { rootView, titleOf } from "./view"
+import { isLivePage, rootView, titleOf } from "./view"
 
 /** The first Model, read before the first render (the Foldkit root's `flags` and `init`). */
 export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* () {
@@ -53,6 +53,7 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 		toastActions: {},
 		toastRootActions: {},
 		page: null,
+		parked: [],
 		signInVisit: 0,
 		isPaletteOpen: false,
 		isShortcutsOpen: false,
@@ -90,9 +91,14 @@ export const makeRoot = (
 		head: ($) => [Head.title(titleOf($.model))],
 		// One box-less root: the toast regions, the tooltip and the content sit in it as they sat in `#app`.
 		view: (h, model) =>
-			h.div
-				.attrs({ class: "contents", "data-slot": "maple-root" })
-				.children(...rootView(h, model, entries), trailing(h)),
+			h.div.attrs({ class: "contents", "data-slot": "maple-root" }).children(
+				...rootView(h, model, {
+					entries,
+					keep: (content) =>
+						h.keepAlive(({ key, model: current }) => isLivePage(current, key), content),
+				}),
+				trailing(h),
+			),
 	})
 	return Component.provide(Made, [RunRootWork.layer])
 }

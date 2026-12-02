@@ -70,6 +70,7 @@ const signedIn = (route: AppRoute, shell: Partial<ShellState> = {}): RootModel =
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,
 	isShortcutsOpen: false,

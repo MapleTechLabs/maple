@@ -234,7 +234,35 @@ const loadShell = (model: RootModel): Step =>
 				: applyShell(model, enterOrg(orgId)(model.shell)),
 	})
 
-/** The route's page: kept while its instance key and org hold, else a new instance. */
+/** How many left pages are kept to revive. */
+const PARKED_PAGES_MAX = 4
+
+const orgOfKey = (islandKey: string): string => Arr.lastNonEmpty(Str.split(islandKey, "|"))
+
+/**
+ * The parked pages after leaving the open page for `enteredKey` (none: a route with no page): the
+ * left one first when its page revives, the entered one taken out, only the entered org's kept.
+ */
+const parkedAfter = (
+	model: RootModel,
+	entries: ReadonlyArray<NativePageEntry>,
+	enteredKey: string | null,
+): RootModel["parked"] => {
+	const left = model.page
+	const isParking =
+		left !== null &&
+		left.islandKey !== enteredKey &&
+		Arr.some(entries, (entry) => entry.id === left.id && entry.isRevivable)
+	const kept = Arr.filter(
+		[...(isParking && left !== null ? [{ ...left, isBlocking: false }] : []), ...model.parked],
+		(parked) =>
+			enteredKey === null ||
+			(parked.islandKey !== enteredKey && orgOfKey(parked.islandKey) === orgOfKey(enteredKey)),
+	)
+	return Arr.dedupeWith(kept, (a, b) => a.islandKey === b.islandKey).slice(0, PARKED_PAGES_MAX)
+}
+
+/** The route's page: kept while its instance key and org hold, revived when parked, else a new instance. */
 const loadPage =
 	(entries: ReadonlyArray<NativePageEntry>) =>
 	(model: RootModel): Step => {
@@ -247,11 +275,15 @@ const loadPage =
 			})),
 		)
 		return Option.match(opened, {
-			onNone: () => (model.page === null ? stay(model) : stay({ ...model, page: null })),
+			onNone: () =>
+				model.page === null
+					? stay(model)
+					: stay({ ...model, page: null, parked: parkedAfter(model, entries, null) }),
 			onSome: ({ entry, islandKey, orgId }) => {
 				if (model.page?.islandKey === islandKey) return stay(model)
 				const isNewOrg = model.page === null || !Str.endsWith(`|${orgId}`)(model.page.islandKey)
-				const page = {
+				const revived = Arr.findFirst(model.parked, (parked) => parked.islandKey === islandKey)
+				const page = Option.getOrElse(revived, () => ({
 					id: entry.id,
 					islandKey,
 					breadcrumbs: entry.breadcrumbs,
@@ -259,13 +291,19 @@ const loadPage =
 					source: null,
 					topbar: null,
 					rails: NO_RAILS,
-				}
+				}))
+				const next: RootModel = { ...model, page, parked: parkedAfter(model, entries, islandKey) }
 				const sourced: Step =
 					entry.hasSource && model.shell.sources._tag === "Idle"
-						? foldShell({ ...model, page }, ShellMessage.RequestedSources({ isRefresh: false }))
-						: stay({ ...model, page })
-				return andThen(sourced, (next) =>
-					stay(next, isNewOrg ? [run("ReleaseReads", scopeReadsTo(orgId))] : []),
+						? foldShell(next, ShellMessage.RequestedSources({ isRefresh: false }))
+						: stay(next)
+				return andThen(sourced, (after) =>
+					stay(after, [
+						...(isNewOrg ? [run("ReleaseReads", scopeReadsTo(orgId))] : []),
+						...(Option.isSome(revived)
+							? [run("PublishRevived", publishToPage(islandKey, { _tag: "Revived" }))]
+							: []),
+					]),
 				)
 			},
 		})
