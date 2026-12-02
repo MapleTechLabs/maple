@@ -20,8 +20,15 @@ import {
 	probeCategoryOf,
 } from "@maple/domain/security-telemetry"
 import { toEpochMs } from "@maple/ui/lib/time-format"
+import { SecurityExposureResponse, SecurityRuntimesResponse } from "@maple/domain/http"
 import { Array as Arr, String as Str, Option } from "effect"
-import type { Exposure, Runtimes } from "./model"
+
+/** The Exposure tab's read: probe signatures, answered paths, sources and the week's timeline. */
+export const Exposure = SecurityExposureResponse.fields.data
+export type Exposure = typeof Exposure.Type
+/** The Runtimes tab's read: each service's runtime and SDK versions. */
+export const Runtimes = SecurityRuntimesResponse.fields.data
+export type Runtimes = typeof Runtimes.Type
 
 // Pure readings of the two responses: the Exposure tab's totals and categories, the Runtimes
 // tab's postures in the order the table shows them.

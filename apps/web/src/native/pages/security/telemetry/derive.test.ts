@@ -1,7 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Arbitrary, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
-import { catchAllServices, criticalUpgrades, runtimeEntries, runtimeTotals } from "./derive"
-import type { Exposure, Runtimes } from "./model"
+import {
+	catchAllServices,
+	criticalUpgrades,
+	type Exposure,
+	runtimeEntries,
+	type Runtimes,
+	runtimeTotals,
+} from "./derive"
 
 // Fuzzes the Runtimes tab over random fleets: services that upgraded, rolled back, run mixed
 // versions or stopped reporting. Small value pools make collisions (same service, same hour) common.
