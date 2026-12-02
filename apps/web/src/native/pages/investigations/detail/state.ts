@@ -61,7 +61,7 @@ export const CHAT_CHART_TOKENS: ReadonlyArray<string> = Arr.dedupe([
 export const decodeId = Schema.decodeUnknownOption(InvestigationId)
 
 type Search = typeof InvestigationSearch.Type
-type SyncRead = AsyncResult.AsyncResult<Sync, never>
+type SyncRead = AsyncResult.AsyncResult<Sync>
 
 /** The page's state: loading, missing (an id that is no investigation's), stalled, or ready. */
 export type PageSync = Readonly<{ _tag: "Loading" }> | Sync

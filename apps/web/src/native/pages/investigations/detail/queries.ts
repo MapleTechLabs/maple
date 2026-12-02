@@ -174,24 +174,25 @@ export class InvestigationEscalation extends Query.Service<InvestigationEscalati
 			(client) =>
 				({ issueId, investigationId }) =>
 					client.errors.listIssueEscalations({ params: { issueId } }).pipe(
-						Effect.map((response) =>
-							Option.getOrNull(
-								Option.map(
-									Arr.findFirst(
-										response.attempts,
-										(candidate) => candidate.investigationId === investigationId,
+						Effect.mapBoth({
+							onFailure: toLoadFailure,
+							onSuccess: (response) =>
+								Option.getOrNull(
+									Option.map(
+										Arr.findFirst(
+											response.attempts,
+											(candidate) => candidate.investigationId === investigationId,
+										),
+										(attempt) => ({
+											status: attempt.status,
+											destinations: Arr.map(attempt.deliveries, (delivery) => ({
+												name: delivery.destinationName ?? delivery.destinationId,
+												status: delivery.status,
+											})),
+										}),
 									),
-									(attempt) => ({
-										status: attempt.status,
-										destinations: Arr.map(attempt.deliveries, (delivery) => ({
-											name: delivery.destinationName ?? delivery.destinationId,
-											status: delivery.status,
-										})),
-									}),
 								),
-							),
-						),
-						Effect.mapError(toLoadFailure),
+						}),
 					),
 		),
 	)

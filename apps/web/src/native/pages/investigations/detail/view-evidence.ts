@@ -45,8 +45,9 @@ export const EvidenceChips = <M>(h: Html.H<M>, item: EvidenceItem, place: ChipPl
 							.children(
 								InlineCode(h, {
 									size: "2xs",
-									className:
-										"px-1.5 py-0.5 text-primary hover:bg-surface-strong active:bg-surface-strong",
+									tone: "primary",
+									surface: "strong-on-press",
+									className: "px-1.5 py-0.5",
 								}).children(shortId(traceId, "generic", { ellipsis: true })),
 							),
 						traceTipId(place, traceId),
@@ -56,7 +57,8 @@ export const EvidenceChips = <M>(h: Html.H<M>, item: EvidenceItem, place: ChipPl
 					InlineCode(h, {
 						size: "2xs",
 						tone: "muted",
-						className: "bg-surface-strong px-1.5 py-0.5",
+						surface: "strong",
+						className: "px-1.5 py-0.5",
 					}).children(pattern),
 				),
 			)
@@ -253,9 +255,8 @@ export const EvidenceTab = <M>(h: Html.H<M>, investigation: V2Investigation, tri
 			}),
 			h.ol.class("flex flex-col border-t").children(
 				Arr.map(evidence, (item, index) =>
-					h.li
+					HStack(h, { as: "li", gap: "4", align: "start", className: "border-b px-1 py-4" })
 						.key(`${index}:${item.note}`)
-						.class("flex items-start gap-4 border-b px-1 py-4")
 						.children(
 							h.span
 								.class(

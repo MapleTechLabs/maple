@@ -8,6 +8,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { investigationKindKey, type InvestigationKindKey } from "@maple/web-data/investigations/display"
 import { BareInput } from "@maple/views/kit/BareInput"
 import { Button } from "@maple/views/kit/Button"
+import { Card } from "@maple/views/kit/Card"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
@@ -168,3 +169,6 @@ export const InvestigateBar = <M>(h: Html.H<M>, options: InvestigateBarOptions<M
 				["Investigate"],
 			),
 		)
+
+/** The AI diagnosis card's surface: a card on the primary hairline, leading a thread. */
+export const ReportCardShell = <M>(h: Html.H<M>) => Card(h, "gap-4 border-primary-a3 bg-card p-5")

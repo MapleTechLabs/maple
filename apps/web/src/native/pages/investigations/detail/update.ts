@@ -9,7 +9,7 @@ import {
 	handoffPrompt,
 	isAgentTarget,
 } from "@maple/web-data/investigations/agent-handoff"
-import { Clock, Duration, Effect, Option, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
 import { Navigate, ShowToast } from "../../../app-requests"
@@ -60,7 +60,7 @@ const foldChat = ($: Step, step: ChatStep | null, canvas = $.model.canvas) =>
 	step === null
 		? $.evolve({ canvas })
 		: $.evolve({ chat: step.model, canvas }).run(
-				...step.commands.map((command) =>
+				...Arr.map(step.commands, (command) =>
 					Command.map(command, (message) => Msg.GotChatMessage({ message })),
 				),
 				...step.silent,
@@ -193,7 +193,7 @@ export const investigationSubscriptions: Impl["subscriptions"] = ($) => {
 		Subscription.make("investigation-clock", isRunning, (running) => (running ? clock : Stream.empty)),
 		Subscription.make(
 			"investigation-route",
-			`${tabOf($.props.search)}|${String($.props.search.action ?? "")}`,
+			`${tabOf($.props.search)}|${openActionIndexOf($.props.search) ?? ""}`,
 			() => Stream.make(Msg.ChangedRoute()),
 		),
 		chatTail($.model.chat, (message) => Msg.GotChatMessage({ message })),

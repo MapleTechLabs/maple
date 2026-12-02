@@ -206,11 +206,16 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 			.attr("aria-hidden", "true")
 			.children(
 				Arr.map(bars, (bar) =>
-					h.span
+					VStack(h, {
+						as: "span",
+						justify: "end",
+						shrink: true,
+						grow: true,
+						className: "overflow-hidden rounded-2xs",
+					})
 						.key(bar.bucket)
 						.attrs({
 							title: `${formatNumber(bar.total)} lines${bar.errors > 0 ? ` · ${formatNumber(bar.errors)} errors` : ""}`,
-							class: "flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-2xs",
 							style: styleText({
 								height: `${bar.total === 0 ? 0 : Math.max(6, (bar.total / peak) * 100)}%`,
 							}),

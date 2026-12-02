@@ -11,7 +11,6 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { classifyAction } from "@maple/web-data/investigations/action-target"
 import type { ActionNodeData } from "@maple/web-data/investigations/provenance-graph"
-import { Card } from "@maple/views/kit/Card"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
@@ -19,7 +18,7 @@ import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { CONFIDENCE_TONE } from "../../../kit/InvestigationMarks"
+import { CONFIDENCE_TONE, ReportCardShell } from "../../../kit/InvestigationMarks"
 import { ACTION_GLYPH } from "./view-canvas"
 import type { TipTrigger } from "./view-evidence"
 import { ActionSheet, EvidenceTile, REPORT_SHEET_ID, shownEvidence } from "./view-sheets"
@@ -102,7 +101,7 @@ export const DiagnosisReportCard = <M>(h: Html.H<M>, report: Report, options: Re
 	const open = Option.getOrNull(
 		Arr.findFirst(actions, (candidate) => candidate.index === options.openIndex),
 	)
-	return Card(h, "gap-4 border-primary-a3 bg-card p-5").children(
+	return ReportCardShell(h).children(
 		h.header
 			.class("space-y-1.5")
 			.children(
@@ -114,9 +113,7 @@ export const DiagnosisReportCard = <M>(h: Html.H<M>, report: Report, options: Re
 						.class(`text-2xs font-medium capitalize ${CONFIDENCE_TONE[report.confidence] ?? ""}`)
 						.children(report.confidence, " confidence"),
 				),
-				Heading(h, { level: 3, variant: "title", className: "leading-snug" }).children(
-					report.suspectedCause,
-				),
+				Heading(h, { level: 3, variant: "title", leading: "snug" }).children(report.suspectedCause),
 				Typography(h, { size: "sm", tone: "muted", as: "p", className: "leading-relaxed" }).children(
 					report.summary,
 				),
