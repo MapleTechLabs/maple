@@ -99,14 +99,17 @@ export const ReviewSheetDef = Html.component({
 	message: ReviewSheetMessage,
 	events: ReviewSheetEvents,
 	queries: {
+		// Another review's answer never shows while the next one loads.
 		detail: {
 			query: GetCodeReviewDetail,
+			dropPrevious: true,
 			args: ({ props }) =>
 				props.reviewId === null ? undefined : { orgId: props.orgId, reviewId: props.reviewId },
 		},
 		// Read once the review is in, as the Foldkit sheet read its clock on the answer.
 		clock: {
 			query: ReadCodeReviewSheetClock,
+			dropPrevious: true,
 			args: ({ props, queries }) =>
 				detailOf(props.reviewId, queries.detail) === null || props.reviewId === null
 					? undefined
@@ -114,6 +117,7 @@ export const ReviewSheetDef = Html.component({
 		},
 		ciRuns: {
 			query: ListCodeReviewCiRuns,
+			dropPrevious: true,
 			args: ({ props, queries }) => {
 				const detail = detailOf(props.reviewId, queries.detail)
 				return detail === null || !AsyncResult.isSuccess(queries.clock)

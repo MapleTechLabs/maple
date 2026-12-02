@@ -73,21 +73,19 @@ const Header = (h: H, id: string, detail: CodeReviewDetail, window: WindowSearch
 	})
 }
 
-/** A settled failure; a read in flight (another review, Try again) shows the skeleton instead. */
+/** The read's failure, kept up while Try again reads it again. */
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
-	result.waiting
-		? null
-		: AsyncResult.matchWithError(result, {
-				onInitial: () => null,
-				onError: (failure): LoadFailure | null => failure,
-				onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
-				onSuccess: () => null,
-			})
+	AsyncResult.matchWithError(result, {
+		onInitial: () => null,
+		onError: (failure): LoadFailure | null => failure,
+		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
+		onSuccess: () => null,
+	})
 
 const runsOf = (queries: Queries): RunsState => {
 	const failure = failureOf(queries.ciRuns)
 	if (failure !== null) return { _tag: "Failed", failure }
-	return AsyncResult.isSuccess(queries.ciRuns) && !queries.ciRuns.waiting
+	return AsyncResult.isSuccess(queries.ciRuns)
 		? { _tag: "Loaded", response: queries.ciRuns.value }
 		: { _tag: "Loading" }
 }
