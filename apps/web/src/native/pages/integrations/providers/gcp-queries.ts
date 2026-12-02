@@ -105,8 +105,10 @@ export class DeleteGcpConnector extends Command.Service<DeleteGcpConnector>()(
 			const client = yield* MapleApiV2Client
 			return ({ id }) =>
 				client.gcpIntegration.deleteConnector({ params: { id } }).pipe(
-					Effect.map((response) => response.cleanup_script),
-					Effect.mapError(toLoadFailure),
+					Effect.mapBoth({
+						onSuccess: (response) => response.cleanup_script,
+						onFailure: toLoadFailure,
+					}),
 				)
 		}),
 	)
