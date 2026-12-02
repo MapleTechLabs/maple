@@ -17,6 +17,9 @@ import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
 import { mountPlanetscaleCard } from "../providers/planetscale"
 import { planetscaleCardLayers } from "../providers/planetscale-model"
 import { mountPrometheusCard } from "../providers/prometheus"
+import { mountVercelCard } from "../providers/vercel"
+import { SyncVercel, vercelHeaderSlots } from "../providers/vercel-header"
+import { vercelCardLayers } from "../providers/vercel-model"
 import { prometheusCardLayers } from "../providers/prometheus-model"
 import {
 	mountSearchConsoleCard,
@@ -25,6 +28,12 @@ import {
 	SaveSearchConsoleSites,
 } from "../providers/search-console"
 import { SearchConsoleSites } from "../../../queries/integrations"
+import type { Statuses } from "../../../../page/integrations/model"
+import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+import type * as Policy from "@maple/domain/policy"
+import type { ShowToast } from "../../../app-requests"
+import type { RetryStatuses } from "../hub-messages"
+import type { HeaderSlots } from "./IntegrationHeader"
 import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
 export const PROVIDER_CARDS = {
@@ -37,6 +46,7 @@ export const PROVIDER_CARDS = {
 	prometheus: mountPrometheusCard,
 	warpstream: mountPrometheusCard,
 	planetscale: mountPlanetscaleCard,
+	vercel: mountVercelCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -52,6 +62,8 @@ export const providerCardLayers = [
 	...supabaseCardLayers,
 	...prometheusCardLayers,
 	...planetscaleCardLayers,
+	...vercelCardLayers,
+	SyncVercel.layer,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
@@ -74,3 +86,23 @@ export const mountProviderCard = <M>(
 
 /** Whether the integration's card is ported. */
 export const isPorted = (integration: IntegrationId): boolean => Option.isSome(mountOf(integration))
+
+/** What the ported providers' header slots need provided (Vercel's Sync now). */
+export type ProviderHeaderServices = SyncVercel | ShowToast | RetryStatuses
+
+export type HeaderSlotInputs = Readonly<{
+	statuses: Statuses
+	nowMs: number
+	timeZone: string
+	grants: ReadonlyArray<Policy.Permission>
+}>
+
+/** A ported provider's own header slots (a status line, actions beside Connect); none for the rest. */
+export const providerHeaderSlots = <M>(
+	h: Html.H<M>,
+	integration: IntegrationId,
+	inputs: HeaderSlotInputs,
+): HeaderSlots<M, ProviderHeaderServices> =>
+	integration === "vercel"
+		? vercelHeaderSlots(h, { ...inputs, status: successOf(inputs.statuses.vercel.data) ?? null })
+		: {}

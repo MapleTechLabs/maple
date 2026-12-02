@@ -51,9 +51,10 @@ export const PageTitle = <M>(h: Html.H<M>, options: PageTitleOptions = {}) =>
 export const PageDescription = <M>(h: Html.H<M>, className?: string) =>
 	h.p.attrs({ "data-slot": "page-description", class: cn(pageDescriptionStyles, className) })
 
-export type PageHeaderOptions<M> = Readonly<{
+/** `R`: what the title content and the actions need provided. */
+export type PageHeaderOptions<M, R = never> = Readonly<{
 	title?: string | undefined
-	titleContent?: View.Content<M> | undefined
+	titleContent?: View.Content<M, R> | undefined
 	description?: string | undefined
 	className?: string | undefined
 }>
@@ -61,7 +62,7 @@ export type PageHeaderOptions<M> = Readonly<{
 /** `PageLayout.Header`; `null` when it has no content. `children` follow the text block (the actions). */
 export const PageHeader = <M, R = never>(
 	h: Html.H<M>,
-	options: PageHeaderOptions<M>,
+	options: PageHeaderOptions<M, R>,
 	children: ReadonlyArray<View.Content<M, R>> = [],
 ) => {
 	const title = options.title ?? ""
