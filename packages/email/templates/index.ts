@@ -1,11 +1,12 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 /**
  * The three emails. Each is a page, with `[[token]]` values and `[[#slot]]`
  * holes, plus the fragments the runtime splices into those holes. Fragment
  * names are what `src/*.ts` looks up in the generated `FRAGMENTS`.
  */
-import type { Html } from "foldkit/html"
 import * as C from "./components"
-import { cellsSlot, type Child, type Context, type H, rowsSlot, type Unit } from "./render"
+import { cellsSlot, type Child, type H, rowsSlot, type Unit } from "./render"
 
 export interface Template {
 	/** Generated module under `src/generated/`. */
@@ -14,16 +15,10 @@ export interface Template {
 	readonly fragments: Readonly<Record<string, Unit>>
 }
 
-const single =
-	(context: Context) =>
-	(view: (h: H) => Html): Unit => ({ context, view: (h) => [view(h)] })
-
-/** Root `<tr>`s render inside a tbody, root `<td>`s inside a row. */
-const row = single("tbody")
-const cell = single("tr")
-const flow = single("flow")
-/** A fragment that is a run of sibling blocks rather than one element. */
-const flowRun = (view: (h: H) => ReadonlyArray<Child>): Unit => ({ context: "flow", view })
+/** A fragment that is one element; a run of sibling blocks is a {@link Unit} as it is. */
+const one =
+	(view: (h: H) => Child): Unit =>
+	(h) => [view(h)]
 
 const weeklyDigest: Template = {
 	output: "weekly-digest.ts",
@@ -39,38 +34,37 @@ const weeklyDigest: Template = {
 			"[[#errorsSection]]",
 			C.section(h, "px-6 pt-5", [
 				C.sectionLabel(h, ["[[ingestionHeading]]"], "mb-3"),
-				h.table(
-					[h.Class("w-full border-collapse")],
-					[h.tbody([], [h.tr([], [cellsSlot(h, "ingestionCells")])])],
-				),
+				h.table
+					.class("w-full border-collapse")
+					.children(h.tbody(h.tr(cellsSlot(h, "ingestionCells")))),
 			]),
 			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[dashboardUrl]]", "Open dashboard →")]),
 			C.digestFooter(h, "You subscribed to weekly digests."),
 		]),
 	fragments: {
-		affectedServices: flow(C.affectedServices),
-		breakdownRow: row(C.breakdownRow),
-		breakdownTable: flow(C.breakdownTable),
-		barErr: flow(C.barErr),
-		barOk: flow(C.barOk),
-		biggestMover: flow(C.biggestMover),
-		deltaPill: flow(C.deltaPill),
-		envGroupHeader: row(C.envGroupHeader),
-		errorRow: flow(C.errorRow),
-		errorsSection: flow(C.errorsSection),
-		ingestionCell: cell(C.ingestionCell),
-		ingestionDelta: flow(C.ingestionDelta),
-		newBadge: flow(C.newBadge),
-		scopeChip: flow(C.scopeChip),
-		scopeLine: flow(C.scopeLine),
-		serviceRequestsDelta: flow(C.serviceDelta),
-		serviceRow: row(C.serviceRow),
-		servicesSection: flow(C.servicesSection),
-		sparkBar: cell(C.sparkBar),
-		sparkLabel: cell(C.sparkLabel),
-		sparklineSection: flow(C.sparklineSection),
-		statusBanner: flow(C.statusBanner),
-		summaryCard: cell(C.summaryCard),
+		affectedServices: one(C.affectedServices),
+		breakdownRow: one(C.breakdownRow),
+		breakdownTable: one(C.breakdownTable),
+		barErr: one(C.barErr),
+		barOk: one(C.barOk),
+		biggestMover: one(C.biggestMover),
+		deltaPill: one(C.deltaPill),
+		envGroupHeader: one(C.envGroupHeader),
+		errorRow: one(C.errorRow),
+		errorsSection: one(C.errorsSection),
+		ingestionCell: one(C.ingestionCell),
+		ingestionDelta: one(C.ingestionDelta),
+		newBadge: one(C.newBadge),
+		scopeChip: one(C.scopeChip),
+		scopeLine: one(C.scopeLine),
+		serviceRequestsDelta: one(C.serviceDelta),
+		serviceRow: one(C.serviceRow),
+		servicesSection: one(C.servicesSection),
+		sparkBar: one(C.sparkBar),
+		sparkLabel: one(C.sparkLabel),
+		sparklineSection: one(C.sparklineSection),
+		statusBanner: one(C.statusBanner),
+		summaryCard: one(C.summaryCard),
 	},
 }
 
@@ -89,18 +83,18 @@ const webAnalyticsDigest: Template = {
 			C.digestFooter(h, "You get this because your team uses Maple web analytics."),
 		]),
 	fragments: {
-		aiColumn: cell(C.aiColumn),
-		aiSection: flowRun(C.aiSection),
-		biggestMover: flow(C.biggestMover),
-		compactRow: row(C.compactRow),
-		deltaPill: flow(C.deltaPill),
-		highlightBanner: flow(C.statusBanner),
-		quietLine: flow(C.quietLine),
-		rankRow: row(C.rankRow),
-		rankTable: flow(C.rankTable),
-		rowIcon: cell(C.rowIcon),
-		sectionHead: flowRun(C.sectionHead),
-		statCard: cell(C.statCard),
+		aiColumn: one(C.aiColumn),
+		aiSection: C.aiSection,
+		biggestMover: one(C.biggestMover),
+		compactRow: one(C.compactRow),
+		deltaPill: one(C.deltaPill),
+		highlightBanner: one(C.statusBanner),
+		quietLine: one(C.quietLine),
+		rankRow: one(C.rankRow),
+		rankTable: one(C.rankTable),
+		rowIcon: one(C.rowIcon),
+		sectionHead: C.sectionHead,
+		statCard: one(C.statCard),
 	},
 }
 
@@ -111,41 +105,31 @@ const alertNotification: Template = {
 			C.header(h, "Maple Alerts", ["Alert notification"]),
 			C.divider(h, "[[accentColor]]"),
 			C.section(h, "px-5 pt-5", [
-				h.div(
-					[
-						h.Attribute(
-							"style",
-							"border-left:3px solid [[accentColor]];background-color:#262320;border-top-right-radius:8px;border-bottom-right-radius:8px;padding:14px 16px",
-						),
-					],
-					[
-						h.span(
-							[
-								h.Attribute(
-									"style",
-									"display:inline-block;background-color:[[accentColor]];color:#ffffff;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase",
-								),
-							],
-							["[[eventLabel]]"],
-						),
-						h.p(
-							[
-								h.Class(
-									"m-0 mt-2.5 font-mono text-[15px] font-semibold leading-snug text-maple-fg",
-								),
-							],
-							["[[eventEmoji]] [[ruleName]]"],
-						),
-						h.p(
-							[h.Class("m-0 mt-1 font-mono text-[12px] leading-snug text-maple-fg-muted")],
-							["[[observedSummary]]"],
-						),
-					],
-				),
+				h.div
+					.attr(
+						"style",
+						"border-left:3px solid [[accentColor]];background-color:#262320;border-top-right-radius:8px;border-bottom-right-radius:8px;padding:14px 16px",
+					)
+					.children(
+						h.span
+							.attr(
+								"style",
+								"display:inline-block;background-color:[[accentColor]];color:#ffffff;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase",
+							)
+							.children("[[eventLabel]]"),
+						h.p
+							.class(
+								"m-0 mt-2.5 font-mono text-[15px] font-semibold leading-snug text-maple-fg",
+							)
+							.children("[[eventEmoji]] [[ruleName]]"),
+						h.p
+							.class("m-0 mt-1 font-mono text-[12px] leading-snug text-maple-fg-muted")
+							.children("[[observedSummary]]"),
+					),
 			]),
 			C.section(h, "px-6 pt-5", [
 				C.panel(h, [
-					h.table([h.Class("w-full border-collapse")], [h.tbody([], [rowsSlot(h, "detailRows")])]),
+					h.table.class("w-full border-collapse").children(h.tbody(rowsSlot(h, "detailRows"))),
 				]),
 			]),
 			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[linkUrl]]", "Open in Maple →")]),
@@ -153,7 +137,7 @@ const alertNotification: Template = {
 				"🍁 Maple Alerts · You are receiving this because this address is an alert destination for your organization.",
 			]),
 		]),
-	fragments: { detailRow: row(C.detailRow) },
+	fragments: { detailRow: one(C.detailRow) },
 }
 
 export const TEMPLATES: ReadonlyArray<Template> = [weeklyDigest, webAnalyticsDigest, alertNotification]
