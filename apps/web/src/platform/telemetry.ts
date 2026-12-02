@@ -1,9 +1,8 @@
 import { MapleEffectUi } from "@maple-dev/effect-sdk/effect-ui"
-import { MapleFoldkit } from "@maple-dev/effect-sdk/foldkit"
 import { ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/domain/anticipated-errors"
 import { selfIngestUrl } from "./ingest-url"
 import { WEB_SERVICE_NAME } from "./service-identity"
-import { Option } from "effect"
+import { Layer, Option } from "effect"
 import { fromString } from "@/route/url"
 import { urlToAppRoute } from "../route"
 import { sanitizeSelfTelemetryUrl } from "./telemetry-url"
@@ -29,7 +28,7 @@ const sharedConfig = {
 	serviceVersion: import.meta.env.VITE_COMMIT_SHA,
 	attributes: {
 		"service.namespace": "core",
-		"maple.web.app": "foldkit",
+		"maple.web.app": "effect-ui",
 		"vcs.repository.url.full": "https://github.com/MapleTechLabs/maple",
 		...(import.meta.env.VITE_COMMIT_SHA
 			? { "vcs.ref.head.revision": import.meta.env.VITE_COMMIT_SHA }
@@ -60,22 +59,18 @@ const sharedConfig = {
 	},
 }
 
-const maple = MapleFoldkit.make({
-	...sharedConfig,
-	// One frame: a view or patch over 16ms drops a frame, which the SDK's 50ms default does not report.
-	slowPhases: { View: 16, Patch: 16 },
-})
-
-export const instrument = maple.instrument
-
 /**
- * The same telemetry for Effect UI pages inside the Foldkit root (`native/island.ts`): Command and
- * query spans, failed instances and slow phases, on the tracer the Foldkit resources carry.
+ * Effect UI telemetry for a lab mount (no root, no navigations): Command and query spans, failed
+ * instances and slow phases, its exceptions sent through its own client. Built on first use.
  */
-export const nativeTelemetry = MapleEffectUi.observe({
-	captureException: maple.captureException,
-	// One frame, as for Foldkit's view and patch above.
-	slowPhases: { View: 16, Flush: 16 },
+export const nativeTelemetry = Layer.suspend(() => {
+	const { routeName: _routeName, ...labConfig } = sharedConfig
+	const client = MapleEffectUi.make(labConfig)
+	return MapleEffectUi.observe({
+		captureException: client.captureException,
+		// One frame: a view or flush over 16ms drops a frame, which the SDK's 50ms default does not report.
+		slowPhases: { View: 16, Flush: 16 },
+	})
 })
 
 /**
@@ -86,7 +81,6 @@ export const nativeTelemetry = MapleEffectUi.observe({
 export const makeNativeRootTelemetry = () =>
 	MapleEffectUi.make({
 		...sharedConfig,
-		attributes: { ...sharedConfig.attributes, "maple.web.app": "effect-ui" },
-		// One frame, as for Foldkit's view and patch.
+		// One frame, as for the labs above.
 		slowPhases: { View: 16, Flush: 16 },
 	})

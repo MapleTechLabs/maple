@@ -1,9 +1,9 @@
-import { Option } from "effect"
+import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import { parseMarkdown } from "./markdown-parse"
 
 const tags = (source: string) =>
-	Option.map(parseMarkdown(source), (document) => document.blocks.map((block) => block._tag))
+	Option.map(parseMarkdown(source), (document) => Arr.map(document.blocks, (block) => block._tag))
 
 describe("parseMarkdown", () => {
 	test("reads headings, lists, tables, code and quotes as their blocks", () => {

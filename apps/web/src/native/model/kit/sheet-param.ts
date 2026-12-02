@@ -35,12 +35,11 @@ export const dismissalOf = (historyState: unknown, href: string, id: string): Sh
 		? { _tag: "Back" }
 		: { _tag: "Replace", url: withSheetParam(href, undefined) }
 
-/** Opens the sheet: a marked history entry, announced the way foldkit's `pushUrl` does. */
+/** Opens the sheet: a marked history entry. */
 export const pushSheetUrl = (href: string, id: string): Effect.Effect<void> =>
 	Effect.sync(() => {
 		const state: typeof SheetHistoryState.Type = { mapleSheet: id }
 		window.history.pushState(state, "", withSheetParam(href, id))
-		window.dispatchEvent(new CustomEvent("foldkit:urlchange"))
 	})
 
 /** Dismisses it (Escape, backdrop, close, Cancel): see `dismissalOf`. */
@@ -50,6 +49,5 @@ export const dismissSheetUrl = (href: string, id: string): Effect.Effect<void> =
 		if (dismissal._tag === "Back") return Effect.sync(() => window.history.back())
 		return Effect.sync(() => {
 			window.history.replaceState({}, "", dismissal.url)
-			window.dispatchEvent(new CustomEvent("foldkit:urlchange"))
 		})
 	})
