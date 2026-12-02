@@ -1,5 +1,5 @@
 /** Service map rows for the Local service map's tests and baselines. */
-import type { LocalServiceMapData } from "../../../page/service-map/data"
+import type { LocalServiceMapData } from "./data"
 
 const edge = (sourceService: string, targetService: string, callCount = 30, errorCount = 0) => ({
 	sourceService,

@@ -10,8 +10,8 @@ import {
 import { Effect, Schema } from "effect"
 import { Command } from "foldkit"
 import { withCache } from "../../data/cached"
-import { mapFromCached } from "./data"
-import { fetchServiceMap } from "./fetch"
+import { mapFromCached } from "../../native/pages/service-map/data"
+import { fetchServiceMap } from "../../native/pages/service-map/fetch"
 import { Message } from "./message"
 
 // The map query, the clock reads and the map's per-browser storage.

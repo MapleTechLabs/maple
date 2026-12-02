@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { describe, expect, test } from "vitest"
-import { asCacheValue, hashKey, parseSaved, serialize } from "../../data/cache-store"
+import { asCacheValue, hashKey, parseSaved, serialize } from "../../../data/cache-store"
 import { type LocalServiceMapData, mapFromCached } from "./data"
 
 const data: LocalServiceMapData = {

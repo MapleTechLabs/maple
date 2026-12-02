@@ -6,7 +6,7 @@ import type {
 	ServicePlatform,
 } from "@maple/views/service-map/graph/service-map-types"
 import { Schema, Array as Arr } from "effect"
-import { cachedAs } from "../../data/cached"
+import { cachedAs } from "../../../data/cached"
 
 // The service map's data as Schemas, so the map
 // goes through the result cache like the other pages. Each mirrors the shared row type it decodes.

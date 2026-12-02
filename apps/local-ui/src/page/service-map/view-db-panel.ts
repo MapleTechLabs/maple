@@ -20,7 +20,7 @@ import { hstack, vstack } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
 import { errorRateValue, latencyValue } from "@maple/views/ui/values"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type { LocalServiceMapData } from "./data"
+import type { LocalServiceMapData } from "../../native/pages/service-map/data"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 

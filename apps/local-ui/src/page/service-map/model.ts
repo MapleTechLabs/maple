@@ -4,7 +4,7 @@ import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Copies } from "../kit/copies"
-import { LocalServiceMapData } from "./data"
+import { LocalServiceMapData } from "../../native/pages/service-map/data"
 
 // The service map page.
 

@@ -4,7 +4,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 import { CachedOf } from "../../data/cached"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { LocalServiceMapData } from "./data"
+import { LocalServiceMapData } from "../../native/pages/service-map/data"
 import { Stored } from "@maple/views/service-map/map/state"
 
 export const Message = defineMessageUnion({

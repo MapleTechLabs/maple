@@ -1,8 +1,8 @@
 import { CH, coerceServiceOverviewRows } from "@maple/query-engine"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
-import type { TimeBounds } from "../../lib/time"
+import type { TimeBounds } from "../../../lib/time"
 import { Effect, Array as Arr } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
+import { localParams, queryRows } from "../../../data/local-query"
 import type { LocalServiceMapData } from "./data"
 import { aggregateEdges, classifyPlatform, toDbEdge } from "./rows"
 

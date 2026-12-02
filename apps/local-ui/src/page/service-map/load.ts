@@ -7,7 +7,7 @@ import { requestKeepingFailure } from "@maple/views/data/keyed"
 import { keyOf } from "../../data/local-query"
 import { type PageContext, rangeOf } from "../contract"
 import { FetchServiceMap } from "./command"
-import { graphRowsOf, type LocalServiceMapData } from "./data"
+import { graphRowsOf, type LocalServiceMapData } from "../../native/pages/service-map/data"
 import type { Message } from "./message"
 import type { Model } from "./model"
 
