@@ -1,4 +1,5 @@
 // Baselines: the Foldkit Railway list's HTML per state, written while it still renders.
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { foldkitHtml } from "@maple/views/parity/render"
 import { Array as Arr, Result } from "effect"
 import { describe, expect, it } from "vitest"
@@ -14,8 +15,9 @@ const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
 
 type Step = (model: Model) => ReadonlyArray<Message>
 
-const resultOf = <A>(answer: { readonly ok: A } | { readonly failed: unknown }) =>
-	"ok" in answer ? Result.succeed(answer.ok) : Result.fail(answer.failed)
+const resultOf = <A>(
+	answer: { readonly ok: A } | { readonly failed: LoadFailure },
+): Result.Result<A, LoadFailure> => ("ok" in answer ? Result.succeed(answer.ok) : Result.fail(answer.failed))
 
 const stepsOf = (answers: RailwayAnswers): ReadonlyArray<Step> => {
 	const search = answers.search ?? {}
