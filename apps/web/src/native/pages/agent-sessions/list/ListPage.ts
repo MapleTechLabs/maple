@@ -231,7 +231,9 @@ const committedRange = (model: ListModel, search: Search, range: ListModelRange,
 	const current = rangeOf(search, range)
 	const next: Partial<ListModel> = {
 		rangeDraftVersion: model.rangeDraftVersion + 1,
-		...(canonical ? { rangeDrafts: { ...model.rangeDrafts, [range]: draftOf(range, min, max) } } : {}),
+		rangeDrafts: canonical
+			? { ...model.rangeDrafts, [range]: draftOf(range, min, max) }
+			: model.rangeDrafts,
 	}
 	return {
 		next,

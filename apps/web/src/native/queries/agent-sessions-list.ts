@@ -55,14 +55,14 @@ export class ResolveAgentSessionsWindow extends Query.Service<ResolveAgentSessio
 	)
 }
 
-export const SessionsArgs = Schema.Struct({
+export const SessionsListArgs = Schema.Struct({
 	orgId: Schema.String,
 	search: AgentSessionsSearch,
 	window: TimeWindow,
 })
-export type SessionsArgs = typeof SessionsArgs.Type
+export type SessionsListArgs = typeof SessionsListArgs.Type
 
-const pageOf = ({ search, window }: SessionsArgs, offset: number) =>
+const pageOf = ({ search, window }: SessionsListArgs, offset: number) =>
 	warehouseRead(
 		Effect.map(
 			listAiSessions({
@@ -76,11 +76,11 @@ export const firstSessionsPageRead = cachedRead({
 	operation: "listAiSessions",
 	idleTtlMs: IdleTtl.agentSessions,
 	schema: SessionsPage,
-	orgId: (args: SessionsArgs) => args.orgId,
-	input: ({ search, window }: SessionsArgs) => ({
+	orgId: (args: SessionsListArgs) => args.orgId,
+	input: ({ search, window }: SessionsListArgs) => ({
 		data: { ...filterInputs(search, window), limit: PAGE_SIZE, offset: 0 },
 	}),
-	load: (args: SessionsArgs) => pageOf(args, 0),
+	load: (args: SessionsListArgs) => pageOf(args, 0),
 })
 
 /** The next offset: what the server ranked so far; none once a page ranked short. */
@@ -94,7 +94,7 @@ export const nextSessionsOffset = (
 
 /** The window's sessions, `PAGE_SIZE` at a time on the server's ranked offset. */
 export class ListAiSessions extends Query.InfiniteService<ListAiSessions>()("maple/ListAiSessions", {
-	args: SessionsArgs,
+	args: SessionsListArgs,
 	page: SessionsPage,
 	items: (page: SessionsPage) => page.data,
 	key: (row) => row.sessionId,
@@ -107,7 +107,7 @@ export class ListAiSessions extends Query.InfiniteService<ListAiSessions>()("map
 	static readonly layer = this.toLayer(
 		Effect.map(
 			firstSessionsPageRead.fetcher,
-			(first) => (args: SessionsArgs, offset: Option.Option<number>) =>
+			(first) => (args: SessionsListArgs, offset: Option.Option<number>) =>
 				Option.match(offset, { onNone: () => first(args), onSome: (at) => pageOf(args, at) }),
 		),
 	)

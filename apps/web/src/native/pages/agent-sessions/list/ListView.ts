@@ -120,22 +120,22 @@ const presenceState = (presence: Read<SignalPresences>) =>
 const ERRORS_LABEL_ID = "agent-sessions-errors-label"
 
 /** "6 sessions", or "6 of 1.7K sessions" when the total is known and larger. */
-const Count = (h: H, value: number, total: number | undefined) =>
-	h.span
-		.attrs({
-			class: "hidden sm:block",
-			// Only a partial count has more to load.
-			...(total !== undefined && total > value
-				? trigger("Loaded so far; more load as you scroll", "agent-sessions-count")
-				: {}),
-		})
-		.children(
-			ToolbarCount(h).children(
-				total !== undefined && total > value
-					? `${formatNumber(value)} of ${formatNumber(total)} sessions`
-					: countLabel(value, "session"),
-			),
-		)
+const Count = (h: H, value: number, total: number | undefined) => {
+	const count = h.span.class("hidden sm:block")
+	// Only a partial count has more to load.
+	const isPartial = total !== undefined && total > value
+	return (
+		isPartial
+			? count.attrs(trigger("Loaded so far; more load as you scroll", "agent-sessions-count"))
+			: count
+	).children(
+		ToolbarCount(h).children(
+			total !== undefined && total > value
+				? `${formatNumber(value)} of ${formatNumber(total)} sessions`
+				: countLabel(value, "session"),
+		),
+	)
+}
 
 type ToolbarState = Readonly<{
 	sessionCount: number | undefined

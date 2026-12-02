@@ -77,10 +77,15 @@ export const ErrorChip = <M>(
 		trigger?: TriggerAttributes | undefined
 	}>,
 ) =>
-	ErrorCountPill(h, {
-		...(options.iconName === undefined ? {} : { iconName: options.iconName }),
-		count: options.count,
-		noun: options.noun,
-		tone: options.tone,
-		isAligned: true,
-	}).attrs(options.trigger ?? {})
+	ErrorCountPill(
+		h,
+		options.iconName === undefined
+			? { count: options.count, noun: options.noun, tone: options.tone, isAligned: true }
+			: {
+					iconName: options.iconName,
+					count: options.count,
+					noun: options.noun,
+					tone: options.tone,
+					isAligned: true,
+				},
+	).attrs(options.trigger ?? {})
