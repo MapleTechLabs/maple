@@ -89,7 +89,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/ingest-rules",
 		title: "Ingest rules",
 		description:
-			"The ingest rule editor: a saved rule's Impact panel (drop, sampling, redact, idle, a week) and a new rule's 24 hour estimate (`?state=`). The Ingestion tab's rule list is in /lab/settings-native-ingestion.",
+			"The ingest rule editor (Effect UI) inside the real shell: a saved rule's Impact panel (drop, sampling, redact, idle, a week) and a new rule's 24 hour estimate (`?item=`). The Ingestion tab's rule list is in /lab/settings-native-ingestion.",
 		kind: "lab",
 		session: "none",
 	},
@@ -177,7 +177,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/ingest-rule",
 		title: "Ingest rule editor",
 		description:
-			"The ingest rule editor building a parse rule over fixture logs: JSON with severity, grok on access logs, and several steps (`?state=`).",
+			"The ingest rule editor (Effect UI) inside the real shell building a parse rule over fixture logs: JSON with severity, grok on access logs, and several steps (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
