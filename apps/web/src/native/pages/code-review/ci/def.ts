@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/ci`: props, Model, messages, reads, and the Commands that answer. */
-import type { CodeReviewCiQuery, CodeReviewCiRunsQuery } from "@maple/domain/http"
+import { CodeReviewCiQuery, CodeReviewCiRunsQuery } from "@maple/domain/http"
 import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -44,9 +44,9 @@ export const ChartName = Schema.Literals(["runs", "duration"])
 export type ChartName = typeof ChartName.Type
 
 export const CiMessage = UiSchema.TaggedEnum({
-	ClickedRetry: {},
-	ClickedRetryRuns: {},
-	ClickedRetryPage: { cursor: Schema.String },
+	/** Try again on the analytics, or on one runs page: the read it names. */
+	ClickedRetry: { query: CodeReviewCiQuery },
+	ClickedRetryRuns: { query: CodeReviewCiRunsQuery },
 	ClickedMoreRuns: { cursor: Schema.String },
 	ClickedClearFilters: {},
 	ClickedClearRunFilters: {},
