@@ -20,8 +20,8 @@ import {
 	roleHref,
 	tickedPermissions,
 } from "../roles/roles"
-import { entriesOf } from "../roles/update"
-import { canManageRoles } from "../roles/model"
+import { entriesOf } from "./roles-data"
+import { canManageRoles } from "./roles-data"
 import { FetchNamespaces, FetchRoleMembers, FetchRoles, FetchSession, SaveRole } from "./command"
 import { Message } from "./message"
 import type { EditorTab, Model } from "./model"

@@ -1,13 +1,8 @@
 import { OrgId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
-import {
-	V2IngestRule,
-	V2IngestRulePreview,
-	V2IngestRuleStats,
-	V2IngestRuleSuggestions,
-} from "@maple/domain/http/v2"
+import { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Option, Record as Rec, Result, Schema } from "effect"
-import { Command, Submodel, type Update } from "foldkit"
+import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import type { PageContext } from "../page/contract"
@@ -16,25 +11,20 @@ import * as EditorMessage from "../page/settings/ingest-rule/message"
 import * as EditorModel from "../page/settings/ingest-rule/model"
 import * as EditorUpdate from "../page/settings/ingest-rule/update"
 import * as EditorView from "../page/settings/ingest-rule/view"
-import * as Rules from "../page/settings/ingestion/ingest-rules"
-import * as IngestionMessage from "../page/settings/ingestion/message"
-import { deleteRuleDialog, ingestRulesSection } from "../page/settings/ingestion/view-ingest-rules"
 import type { Resources } from "../platform/resources"
 import { keepLocal } from "./local-commands"
 
-// `/lab/ingest-rules`: the ingestion tab's rule list and a saved rule's editor over fixtures, with
-// the counts the gateway reports for each rule. `?state=` picks a start.
+// `/lab/ingest-rules`: a saved rule's editor and a new rule's estimate over fixtures, with the counts
+// the gateway reports for each rule. `?state=` picks a start. The Ingestion tab's rule list is in
+// `/lab/settings-native-ingestion`.
 
 export const LabState = Schema.Literals([
-	"list",
-	"list-loading",
 	"rule",
 	"rule-sampled",
 	"rule-redact",
 	"rule-empty",
 	"new-drop",
 	"new-sampled",
-	"list-empty",
 	"rule-week",
 ])
 export type LabState = typeof LabState.Type
@@ -45,19 +35,17 @@ export type Flags = typeof Flags.Type
 export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
 	state: Option.getOrElse(
 		Schema.decodeUnknownOption(LabState)(new URLSearchParams(window.location.search).get("state")),
-		(): LabState => "list",
+		(): LabState => "rule",
 	),
 }))
 
 export const Model = Schema.Struct({
 	state: LabState,
-	rules: Rules.Model,
 	editor: EditorModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	GotIngestionMessage: { message: IngestionMessage.Message },
 	GotEditorMessage: { message: EditorMessage.Message },
 })
 export type Message = typeof Message.Type
@@ -132,7 +120,6 @@ const DROP_LEGACY = rule(
 	{ type: "drop", keep_percent: 0 },
 	[{ field: "service_name", op: "eq", value: "legacy-cron" }],
 )
-const RULES = [DROP_DEBUG, SAMPLE_HEALTH, REDACT_EMAILS, DROP_LEGACY]
 
 /** A day shape: quiet nights, a busy afternoon, deterministic per rule. */
 const dayLoad = (hour: number, seed: number) =>
@@ -248,51 +235,6 @@ const LOG_SAMPLES = [
 	log("api", "DEBUG", 5, "pool size 12, idle 9"),
 ]
 
-/** What the last 24 hours suggest. */
-const SUGGESTIONS = Schema.decodeSync(V2IngestRuleSuggestions)({
-	object: "ingest_rule_suggestions",
-	start_time: new Date(END_MS - 24 * HOUR).toISOString(),
-	end_time: new Date(END_MS).toISOString(),
-	data: [
-		{
-			signal: "logs",
-			service_name: "payments",
-			level: "debug",
-			span_name: null,
-			reason: "debug_logs",
-			keep_percent: 0,
-			records: 2_840_000,
-			bytes: 812_000_000,
-			saved_bytes: 812_000_000,
-			share: 0.24,
-		},
-		{
-			signal: "logs",
-			service_name: "api",
-			level: "info",
-			span_name: null,
-			reason: "info_logs",
-			keep_percent: 10,
-			records: 1_920_000,
-			bytes: 576_000_000,
-			saved_bytes: 518_400_000,
-			share: 0.31,
-		},
-		{
-			signal: "traces",
-			service_name: "gateway",
-			level: null,
-			span_name: "GET /healthz",
-			reason: "health_checks",
-			keep_percent: 0,
-			records: 864_000,
-			bytes: 172_800_000,
-			saved_bytes: 172_800_000,
-			share: 0.09,
-		},
-	],
-})
-
 /** What the API would count for a draft over the last 24 hours. */
 const ESTIMATE = (keepPercent: number) => {
 	const stored = 8_412_000
@@ -369,21 +311,6 @@ const liftEditor = (commands: ReadonlyArray<Command.Command<EditorMessage.Messag
 	Command.mapMessages(keepLocal(commands), (message) => Message.GotEditorMessage({ message }))
 
 export const init = (flags: Flags): Return => {
-	const listed = Rules.update(
-		Rules.init(),
-		Rules.Message.CompletedFetch({ result: Result.succeed(flags.state === "list-empty" ? [] : RULES) }),
-	).model
-	const rules =
-		flags.state === "list-loading"
-			? listed
-			: Arr.reduce(
-					[
-						Rules.Message.CompletedFetchStats({ result: Result.succeed(statsFor(24)) }),
-						Rules.Message.CompletedFetchSuggestions({ result: Result.succeed(SUGGESTIONS) }),
-					],
-					listed,
-					(model, message) => Rules.update(model, message).model,
-				)
 	const target = ruleFor(flags.state)
 	const isNew = flags.state === "new-drop" || flags.state === "new-sampled"
 	const opened = isNew
@@ -402,23 +329,11 @@ export const init = (flags: Flags): Return => {
 		return answerEditor(step.model, step.commands ?? [])
 	})
 	const editor = answerEditor(filled, opened.commands ?? [])
-	return { model: { state: flags.state, rules, editor } }
+	return { model: { state: flags.state, editor } }
 }
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
-		GotIngestionMessage: ({ message: child }) => {
-			if (child._tag !== "GotIngestRulesMessage") return { model }
-			const step = Rules.update(model.rules, child.message)
-			return {
-				model: { ...model, rules: step.model },
-				commands: Command.mapMessages(keepLocal(step.commands), (inner) =>
-					Message.GotIngestionMessage({
-						message: IngestionMessage.Message.GotIngestRulesMessage({ message: inner }),
-					}),
-				),
-			}
-		},
 		GotEditorMessage: ({ message: child }) => {
 			const step = EditorUpdate.update(model.editor, child, context)
 			return {
@@ -430,31 +345,11 @@ export const update = (model: Model, message: Message): Return =>
 
 export const breadcrumbs = [{ label: "Lab", href: "/lab" }, { label: "Ingest rules" }] as const
 
-const listView = Submodel.defineView<
-	Rules.Model,
-	IngestionMessage.Message,
-	Readonly<{ readonly none?: never }>
->((rules, _inputs, h) => h.div([], [ingestRulesSection(h, rules, true), deleteRuleDialog(h, rules)]))
-
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	model.state === "list" || model.state === "list-loading" || model.state === "list-empty"
-		? h.div(
-				[h.Class("mx-auto w-full max-w-5xl p-6")],
-				[
-					h.submodel({
-						slotId: "lab-ingest-rules-list",
-						model: model.rules,
-						view: listView,
-						viewInputs: {},
-						toParentMessage: (message: IngestionMessage.Message) =>
-							Message.GotIngestionMessage({ message }),
-					}),
-				],
-			)
-		: h.submodel({
-				slotId: "lab-ingest-rule-editor",
-				model: model.editor,
-				view: EditorView.view,
-				viewInputs: { context },
-				toParentMessage: (message: EditorMessage.Message) => Message.GotEditorMessage({ message }),
-			})
+	h.submodel({
+		slotId: "lab-ingest-rule-editor",
+		model: model.editor,
+		view: EditorView.view,
+		viewInputs: { context },
+		toParentMessage: (message: EditorMessage.Message) => Message.GotEditorMessage({ message }),
+	})

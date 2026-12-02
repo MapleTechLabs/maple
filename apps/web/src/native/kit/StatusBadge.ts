@@ -9,7 +9,9 @@ import {
 	type StatusPreset,
 } from "../../page/kit/status-badge"
 
-// A record's state as a badge (Effect UI), as `page/kit/status-badge`: one word and colour per state.
+// `StatusBadge` (Effect UI), as `page/kit/status-badge`: a record's state as one word and colour.
+
+export type { StatusBadgeOptions, StatusMeaning, StatusPreset } from "../../page/kit/status-badge"
 
 const VARIANT = {
 	positive: "ok",
@@ -28,3 +30,11 @@ export const StatusBadge = <M>(h: Html.H<M>, status: StatusPreset, options: Stat
 		className: options.className,
 	}).children(options.label ?? preset.label)
 }
+
+/** A label outside the presets on the variant its meaning picks. */
+export const MeaningBadge = <M>(
+	h: Html.H<M>,
+	meaning: StatusMeaning,
+	label: string,
+	options: Omit<StatusBadgeOptions, "label"> = {},
+) => Badge(h, { variant: VARIANT[meaning], size: options.size, className: options.className }).children(label)

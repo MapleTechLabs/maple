@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The org's instrumentation recommendations and attribute mappings, as queries keyed by org. */
-import { V2Recommendation } from "@maple/domain/http/v2"
+import { V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
 import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { IdleTtl } from "../../data/idle-ttl"
-import { listRecommendations } from "../../page/kit/recommendations"
+import { listAttributeMappings, listRecommendations } from "../../page/kit/recommendations"
 import { cachedRead } from "./define"
 
 /** Every query of recommendations; a triage write invalidates it. */
@@ -35,4 +35,18 @@ export class ListRecommendations extends Query.Service<ListRecommendations>()("m
 	tags: [RecommendationsTag],
 }) {
 	static readonly layer = this.toLayer(recommendationsRead.fetcher)
+}
+
+/** Every page of the org's attribute mappings. */
+export class ListAttributeMappings extends Query.Service<ListAttributeMappings>()(
+	"maple/ListAttributeMappings",
+	{
+		args: { orgId: Schema.String },
+		success: Schema.Array(V2AttributeMapping),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [AttributeMappingsTag],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.mapError(listAttributeMappings, toLoadFailure))
 }

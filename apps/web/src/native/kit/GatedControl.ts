@@ -4,6 +4,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Button, LinkButton } from "@maple/views/kit/Button"
+import { Icon } from "@maple/views/kit/Icon"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { Array as Arr } from "effect"
 import { denialReason, denialTooltip, type Grants } from "../../page/kit/session-grants"
@@ -28,6 +29,24 @@ export const GatedControl = <M>(
 				...options,
 				tooltip: denialTooltip(permission),
 			})
+
+/** A page header's "+ Label" button behind `permission`, locked with the denial for a viewer without it. */
+export const GatedButton = <M>(
+	h: Html.H<M>,
+	options: Readonly<{
+		grants: ReadonlyArray<Policy.Permission>
+		permission: Policy.Permission
+		label: string
+		onClick: M
+	}>,
+): View.Content<M> =>
+	GatedControl(h, options, options.permission, (isDisabled) => {
+		const button = Button(h, { size: "sm", isDisabled }, [
+			Icon(h, "PlusIcon").attr("data-icon", "inline-start"),
+			options.label,
+		])
+		return isDisabled ? button : button.on("click", options.onClick)
+	})
 
 /**
  * A `SwitchControl`'s parts behind `permission`, as `page/kit/gated-controls`' `gatedSwitch`: for a

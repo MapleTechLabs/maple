@@ -9,10 +9,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { trackProduct } from "../../../../data/analytics"
-import {
-	type ApiKeyCreateOptions,
-	buildApiKeyCreatePayload,
-} from "../../../../page/settings/kit/api-key-create-payload"
+import { type ApiKeyCreateOptions, buildApiKeyCreatePayload } from "./api-key-create-payload"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
 export const EXPIRATION_OPTIONS = [

@@ -4,7 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option, Order } from "effect"
 import { AsyncData } from "foldkit"
 import { isDataIntegration } from "../../route/data-integrations"
-import { ENVIRONMENT_LABEL } from "../settings/data-sources/view-parts"
+import { ENVIRONMENT_LABEL } from "../../native/pages/settings/data-sources/schemas"
 import {
 	type AvailableOverview,
 	type ConnectedOverview,

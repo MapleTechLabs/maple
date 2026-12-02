@@ -14,7 +14,7 @@ import { entryOfSearch, HubFilter, integrationOfSearch } from "../../../page/int
 import { settingsNavVisibility } from "../../../page/integrations/derive"
 import type { HubState } from "../../../page/integrations/hub-rows"
 import { hrefOfSearch } from "../../../page/integrations/update"
-import { visibleSections } from "../../../page/settings/nav"
+import { visibleSections } from "../settings/page/nav"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"

@@ -52,10 +52,10 @@ import {
 	namespacesLabel,
 	type RoleEntry,
 } from "../roles/roles"
-import { entriesOf } from "../roles/update"
+import { entriesOf } from "./roles-data"
 import { holderLabel, namespaceLimitBadge, roleTextField, roleTypeBadge } from "../roles/view-parts"
 import { Message } from "./message"
-import { canManageRoles } from "../roles/model"
+import { canManageRoles } from "./roles-data"
 import type { Model, PermissionFilter } from "./model"
 import { isEditable, isValidDraft, namespaceChoices, requiredBy, roleOf, unsavedChanges } from "./update"
 

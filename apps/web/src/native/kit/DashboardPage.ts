@@ -117,8 +117,8 @@ export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readon
 	title?: string | undefined
 	/** One line under the `title`, in the header so it sits tight to the `<h1>`. */
 	description?: View.Content<M> | string | undefined
-	/** The header's right side: `headerActions` and the time controls, already composed. */
-	actions?: View.Content<M, RA> | undefined
+	/** The header's right side: `headerActions` and the time controls, already composed; `null` keeps an empty slot. */
+	actions?: View.Content<M, RA> | null | undefined
 	/** Page tabs pinned under the header. */
 	tabs?: View.Content<M> | undefined
 	scrollClassName?: string | undefined
@@ -147,7 +147,7 @@ export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readon
 const Header = <M, R>(
 	h: Html.H<M>,
 	titleContent: View.Content<M> | undefined,
-	actions: View.Content<M, R> | undefined,
+	actions: View.Content<M, R> | null | undefined,
 ) =>
 	PageHeader(
 		h,
