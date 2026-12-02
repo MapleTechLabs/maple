@@ -98,12 +98,12 @@ import * as CostBudgetNew from "./cost/budget-form"
 import * as CostBudgets from "./cost/budgets"
 import * as Overview from "../native/pages/overview"
 import * as Recommendation from "../native/pages/recommendations"
-import * as ServiceDetail from "./services/detail"
 import * as ServiceMap from "./service-map"
 import * as ReplayDetail from "./replays/detail"
 import * as ReplaysList from "./replays/list"
 import * as Users from "../native/pages/users"
 import * as ServicesList from "../native/pages/services"
+import * as ServiceDetail from "../native/pages/service-detail"
 import * as Settings from "./settings"
 import * as Account from "./settings/account"
 import * as McpPage from "./settings/mcp-page"
@@ -133,7 +133,7 @@ export const pages = [
 	TraceDetail.page,
 	LogsList.page,
 	LogPage.page,
-	ServiceDetail.page,
+	ServiceDetail.detailPage,
 	AlertsHub.page,
 	AlertIncident.page,
 	AlertRule.page,

@@ -663,7 +663,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/service-api",
 		title: "Service API tab",
 		description:
-			"The service page's API tab over 12 hours of the ingest service: KPI strip, responses by status, the non-2xx breakdown, the endpoint table and its drawer (?endpoint=POST%20/v1/traces); ?failed=1 fails the first endpoints read.",
+			"The service page's API tab (Effect UI) over 12 hours of the ingest service: KPI strip, responses by status, the non-2xx breakdown and the endpoint table; one state at a time (`?item=table|endpoint|failed`): `endpoint` opens the POST /v1/traces drawer, `failed` fails the endpoints read.",
 		kind: "lab",
 		session: "none",
 	},
@@ -671,7 +671,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/service-runtimes",
 		title: "Service runtimes",
 		description:
-			"The service page for fleet-api, a Google Cloud Run service with no Kubernetes workloads, over one hour, with a deploy that raised errors; ?tab=operations or ?tab=dependencies opens that tab, ?deploy=9b2f0d1e47c6a3b90f2d8e15c4a7b6d3e09f1c28 its deploy drawer.",
+			"The service page (Effect UI) for fleet-api, a Google Cloud Run service with no Kubernetes workloads, over one hour, with a deploy that raised errors; one state at a time (`?item=overview|operations|dependencies|deploy`): `deploy` opens that deploy's drawer.",
 		kind: "lab",
 		session: "none",
 	},
@@ -679,7 +679,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/service-profiles",
 		title: "Service profiles",
 		description:
-			"The service page's Profiles tab over one hour of checkout-api: the flame chart and the top functions from 31 hand-written stacks; ?state=empty is a service that sent no profiles, ?state=failed a failed read.",
+			"The service page's Profiles tab (Effect UI) over one hour of checkout-api: the flame chart and the top functions from 31 hand-written stacks; one state at a time (`?item=loaded|empty|failed`): `empty` is a service that sent no profiles, `failed` a failed read.",
 		kind: "lab",
 		session: "none",
 	},

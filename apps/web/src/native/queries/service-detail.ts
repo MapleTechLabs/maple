@@ -71,8 +71,6 @@ export const RetryTags = {
 	EndpointPeek: Query.Tag("service-detail-endpoint-peek"),
 } as const
 
-export type RetryTarget = keyof typeof RetryTags
-
 export const DetailWindow = Schema.Struct({
 	window: Schema.Struct({ startTime: Schema.String, endTime: Schema.String }),
 	nowMs: Schema.Number,

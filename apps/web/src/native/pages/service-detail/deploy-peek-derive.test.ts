@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest"
 import { Array as Arr } from "effect"
-import type { Operation } from "../model-tabs"
-import { operationChanges } from "./derive"
-import { afterSeconds, sidesOf } from "./update"
+import type { Operation } from "./data"
+import { operationChanges } from "./deploy-peek-derive"
+import { afterSeconds, sidesOf } from "./deploy-peek-derive"
 
 const op = (spanName: string, spanCount: number, errorRate: number, p95DurationMs: number): Operation => ({
 	spanName,

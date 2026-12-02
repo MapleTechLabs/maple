@@ -10,7 +10,7 @@ import {
 	slowestEndpoint,
 	statusCodeSummaries,
 } from "./derive-api"
-import type { ApiBucket, ApiTotals, Endpoint, StatusRow } from "./model-tabs"
+import type { ApiBucket, ApiTotals, Endpoint, StatusRow } from "./data"
 import { Array as Arr, String as Str, Option } from "effect"
 
 const endpoint = (spanName: string, patch: Partial<Endpoint> = {}): Endpoint => ({

@@ -22,11 +22,7 @@ import { isResolvableSha } from "../../../page/kit/commit-card"
 import { commitMarkers, markerShas } from "../../../page/kit/service-metrics/markers"
 import type { CommitData, DetailPoint } from "../../../page/kit/service-metrics/points"
 import { mergeExactThroughput } from "@maple/web-data/warehouse/custom-charts"
-import {
-	latestRelease,
-	type ServiceSourceMaps,
-	SERVICE_SOURCE_MAPS_LIMIT,
-} from "../../../page/kit/source-maps"
+import { latestRelease, type ServiceSourceMaps } from "../../../page/kit/source-maps"
 import { SortState } from "../../../page/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { ServiceSearch } from "../../../route/search"
@@ -183,8 +179,6 @@ export const apiOverviewInput = (serviceName: string, search: Search, window: Ti
 	...previousWindow(window),
 	bucketSeconds: apiBucketSeconds(window),
 })
-
-export const sourceMapsLimit = SERVICE_SOURCE_MAPS_LIMIT
 
 /** Sampling is on in the loaded overview: the refinement then reads the exact volume. */
 export const samplingActive = (overview: AsyncData.AsyncData<OverviewData, LoadFailure>): boolean =>
@@ -377,10 +371,6 @@ export const detailOf = (
 		profileScope: model.profileScope,
 	}
 }
-
-/** The deploys, judged; empty until they load. */
-export const deploysOf = (detail: Pick<Detail, "nowMs" | "window" | "deploys">): ReadonlyArray<DeployCheck> =>
-	deployChecksOf(detail)
 
 /** Every sha the Overview resolves: the marker labels, the deploy rows on screen and the source maps' release. */
 export const overviewShas = (

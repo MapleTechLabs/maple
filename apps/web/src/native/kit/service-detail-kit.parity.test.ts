@@ -4,7 +4,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { parityDifference } from "@maple/views/parity/render"
 import * as HoverCard from "@maple/views/ui/hover-card"
 
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
 import { severityBadge } from "../../page/kit/issue-severity"
@@ -17,6 +17,19 @@ import type { CommitData } from "../../page/kit/service-metrics/points"
 import { downMonitor, httpMonitor, pausedMonitor, recentChecks } from "../../page/kit/uptime/test-monitors"
 import { recentChecksStrip, uptimePanelBody, uptimeStatusChip } from "../../page/kit/uptime/view"
 import { SeverityBadge } from "./IssueSeverity"
+import { cn } from "@maple/ui/lib/utils"
+import { button } from "@maple/views/ui/button"
+import { codeBlock } from "../../page/kit/code-block"
+import { dataTableEmpty } from "../../page/kit/data-table"
+import { sheetDetailHeader } from "../../page/kit/sheet-detail-header"
+import { statRailLoading } from "../../page/kit/stat-rail"
+import { underlineTabClass, underlineTabLabel, underlineTabStrip } from "../../page/kit/underline-tabs"
+import { CodeBlock } from "./CodeBlock"
+import { DataTableEmpty } from "./DataTableEmpty"
+import { UnderlineTabNav } from "./LinkTabStrip"
+import { MoreChipsButton } from "./MoreChipsButton"
+import { SheetDetailHeader } from "./SheetDetailHeader"
+import { StatRailLoading } from "./StatRail"
 import { MarkerCardBody, MarkersOverlay, ServiceMetricsGrid } from "./ServiceMetricsGrid"
 import { RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "./UptimeParts"
 import { MountLinkedZoom } from "@maple/views/charts/linked-cursor"
@@ -254,6 +267,123 @@ describe("issue severity badge parity", () => {
 			await parityDifference(
 				(h) => severityBadge(h, severity, "w-[60px] justify-center"),
 				(h) => SeverityBadge(h, severity, "w-[60px] justify-center"),
+			),
+		).toBeNull()
+	})
+})
+
+describe("service page kit parity", () => {
+	it.each([
+		["plain", {}],
+		["with a description and Clear", { description: "Try another filter", onClear: "clear" }],
+	] as const)("the data table empty row: %s", async (_, options) => {
+		expect(
+			await parityDifference(
+				(h) => dataTableEmpty(h, ["No endpoints match these filters"], options),
+				(h) => DataTableEmpty(h, ["No endpoints match these filters"], options),
+			),
+		).toBeNull()
+	})
+
+	it("a sheet's detail header with kind, adornment and meta", async () => {
+		expect(
+			await parityDifference(
+				(h) =>
+					sheetDetailHeader(h, {
+						dialogId: "peek",
+						kind: ["GET", "Endpoint"],
+						title: ["/v1/traces"],
+						adornment: h.span([], ["Clean"]),
+						description: "ingest · production",
+						meta: [h.span([], ["meta"])],
+						mono: false,
+						className: "border-b pb-4",
+					}),
+				(h) =>
+					SheetDetailHeader(h, {
+						dialogId: "peek",
+						kind: ["GET", "Endpoint"],
+						title: ["/v1/traces"],
+						adornment: h.span.children("Clean"),
+						description: "ingest · production",
+						meta: [h.span.children("meta")],
+						mono: false,
+						className: "border-b pb-4",
+					}),
+			),
+		).toBeNull()
+	})
+
+	it("a code block under a file name", async () => {
+		const code =
+			'import { Maple } from "@maple-dev/effect-sdk/server"\n\nMaple.layer({ profiling: true })'
+		expect(
+			await parityDifference(
+				(h) => codeBlock(h, { code, fileName: "telemetry.ts", lang: "ts", className: "w-full" }),
+				(h) => CodeBlock(h, { code, fileName: "telemetry.ts", lang: "ts", className: "w-full" }),
+			),
+		).toBeNull()
+	})
+
+	it("a loading stat rail", async () => {
+		expect(
+			await parityDifference(
+				(h) => statRailLoading(h, 5, 5, "w-full overflow-hidden"),
+				(h) => StatRailLoading(h, 5, 5, "w-full overflow-hidden"),
+			),
+		).toBeNull()
+	})
+
+	it("the dashed more-chips button", async () => {
+		expect(
+			await parityDifference(
+				(h) =>
+					button(
+						h,
+						{
+							variant: "dashed",
+							size: "xs",
+							className: "h-auto py-0.5 text-xs font-normal sm:h-auto",
+						},
+						["+3 more"],
+					),
+				(h) => MoreChipsButton(h, 3),
+			),
+		).toBeNull()
+	})
+
+	it("an underlined tab nav of route links", async () => {
+		const tabs = [
+			{ key: "overview", href: "/services/a", label: "Overview", isCurrent: false, isLinkActive: true },
+			{ key: "api", href: "/services/a?tab=api", label: "API", isCurrent: true, isLinkActive: true },
+		]
+		expect(
+			await parityDifference(
+				(h) =>
+					underlineTabStrip(
+						h,
+						{ label: "Service sections", navigation: true },
+						Arr.map(tabs, (tab) =>
+							h.a(
+								[
+									h.Key(tab.key),
+									...(tab.isCurrent ? [h.AriaCurrent("page")] : []),
+									h.Class(
+										cn(underlineTabClass(tab.isCurrent), tab.isLinkActive && "active"),
+									),
+									...(tab.isLinkActive ? [h.DataAttribute("status", "active")] : []),
+									h.Href(tab.href),
+								],
+								[underlineTabLabel(h, tab.label)],
+							),
+						),
+					),
+				(h) =>
+					UnderlineTabNav(
+						h,
+						"Service sections",
+						Arr.map(tabs, (tab) => ({ ...tab, onClick: "tab" })),
+					),
 			),
 		).toBeNull()
 	})

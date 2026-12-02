@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import type { DetailPoint } from "../../kit/service-metrics/points"
+import type { DetailPoint } from "../../../page/kit/service-metrics/points"
 import { deriveHealth } from "./derive-health"
 
 const START = Date.parse("2026-11-15T11:00:00Z")

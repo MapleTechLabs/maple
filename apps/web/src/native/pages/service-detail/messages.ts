@@ -86,7 +86,9 @@ export class RefreshServiceDetail extends Command.Service<RefreshServiceDetail>(
 /** A Try again: the one read that failed asks again. */
 export class RetryServiceDetail extends Command.Service<RetryServiceDetail>()("service-detail/Retry", {
 	args: { target: RetryTarget },
-	invalidates: ({ target }) => [RetryTags[target]],
+	// The drawer's charts may read the tab's series: its retry asks that read again too.
+	invalidates: ({ target }) =>
+		target === "EndpointPeek" ? [RetryTags.EndpointPeek, RetryTags.EndpointSeries] : [RetryTags[target]],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
