@@ -4,11 +4,11 @@
  * The Local query console's Model, messages and reads (`LocalQueryPage.ts` draws it): read-only
  * SQL over the local chDB tables, the SQL kept in the hash, a sidebar of tables and examples.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { executeLocalQuery } from "@maple/query-engine/local"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Duration, Effect, Option, Schema } from "effect"
+import { Clock, Duration, Effect, Option, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { cachedAs, readCached, recordCached } from "../../../data/cached"
 import { localFailure } from "../../../data/local-query"
@@ -75,12 +75,10 @@ export class ReadQueryTables extends Query.Service<ReadQueryTables>()("local/Rea
 				Effect.gen(function* () {
 					const cached = yield* readCached(TABLES_KEY, cachedAs(Schema.Array(LocalTable)))
 					if (Option.isSome(cached) && cached.value.isFresh) return cached.value.data
-					const tables = parseTables(yield* executeLocalQuery(TABLES_SQL, apiBase))
-					yield* recordCached(
-						TABLES_KEY,
-						tables,
-						yield* Effect.clockWith((clock) => clock.currentTimeMillis),
-					)
+					const rows = yield* executeLocalQuery(TABLES_SQL, apiBase)
+					const tables = parseTables(rows)
+					const fetchedAtMs = yield* Clock.currentTimeMillis
+					yield* recordCached(TABLES_KEY, tables, fetchedAtMs)
 					return tables
 				}).pipe(
 					Effect.mapError((error) => localFailure({ message: describeQueryError(error).detail })),
@@ -107,10 +105,12 @@ export class RunLocalQuery extends Query.Service<RunLocalQuery>()("local/RunLoca
 				({ sql, apiBase }: { readonly sql: string; readonly apiBase: string }) =>
 					executeLocalQuery(sql, apiBase).pipe(
 						Effect.timed,
-						Effect.map(([elapsed, rows]) => ({ rows, elapsedMs: Duration.toMillis(elapsed) })),
-						Effect.mapError((error) => {
-							const { title, detail } = describeQueryError(error)
-							return new QueryRunFailed({ message: detail, title, detail })
+						Effect.mapBoth({
+							onSuccess: ([elapsed, rows]) => ({ rows, elapsedMs: Duration.toMillis(elapsed) }),
+							onFailure: (error) => {
+								const { title, detail } = describeQueryError(error)
+								return new QueryRunFailed({ message: detail, title, detail })
+							},
 						}),
 						Effect.provideService(HttpClient.HttpClient, http),
 					),
@@ -146,6 +146,7 @@ export const DownloadRows = Command.make(
 			anchor.download = filename
 			anchor.click()
 			URL.revokeObjectURL(url)
+			return Component.noop
 		}),
 )
 
