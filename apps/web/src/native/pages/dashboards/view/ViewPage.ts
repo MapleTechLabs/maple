@@ -38,6 +38,7 @@ import {
 } from "./def"
 import { ReadViewClock, ReloadViewPage, ViewMessage } from "./messages"
 import { ShareDialog } from "./view-share"
+import { EmbedDialog } from "./view-embed"
 import { HistoryPanel, PreviewBanner, type VersionsState } from "./view-history"
 import type { VersionRow } from "../../../../page/dashboards/view/history"
 import { WidgetPicker } from "./view-picker"
@@ -364,6 +365,33 @@ const view: Impl["view"] = (h, model) => {
 				error: model.shareError,
 				link: { range: viewerTimeRangeOf(props, gate.isEditing), timeZone: props.context.timeZone },
 				nowMs: model.nowMs,
+			}),
+		document !== null &&
+			EmbedDialog(h, {
+				open: model.isEmbedOpen,
+				isReplaceOpen: model.isReplaceOpen && model.isEmbedOpen,
+				widgetId: model.embedWidgetId ?? "",
+				shares: AsyncResult.isSuccess(queries.shares) ? queries.shares.value : [],
+				listError: AsyncResult.matchWithError(queries.shares, {
+					onInitial: () => null,
+					onSuccess: () => null,
+					onError: (failure) => failure.message,
+					onDefect: () => null,
+				}),
+				error: model.shareError,
+				isBusy: model.isShareBusy,
+				origin: model.shareOrigin,
+				link: { range: viewerTimeRangeOf(props, gate.isEditing), timeZone: props.context.timeZone },
+				tab: model.embedTab,
+				nowMs: model.embedNowMs,
+				variables: document.variables ?? [],
+				values: variablesOf(props, model, document, gate).values,
+				optionsByName: optionsByNameOf(
+					props.context.orgId,
+					document.variables ?? [],
+					model.variableOptions,
+					windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
+				),
 			}),
 		...(document === null
 			? []
