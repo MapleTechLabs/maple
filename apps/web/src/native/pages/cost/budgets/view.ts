@@ -24,7 +24,7 @@ import {
 	reachedSeverity,
 	scopeText,
 	spentText,
-} from "../../../../page/cost/kit/budget-format"
+} from "../shared/budget-format"
 import { BELOW_LAPTOP, LAPTOP_COLUMN } from "../../../../page/kit/laptop-column"
 import { canManageSlos, type Grants } from "../../../../page/kit/session-grants"
 import { AlertSeverityBadge, AlertStatusBadge } from "../../../kit/AlertMarks"

@@ -3,7 +3,7 @@ import { CostBudgetBasis, CostBudgetPeriod } from "@maple/domain/cost-budget"
 import { AlertDestinationId, AlertSeverity } from "@maple/domain/http"
 import { Schema } from "effect"
 import { COST_GROUP_BYS } from "../../../../route/search"
-import { perDimension } from "../../../../page/cost/derive"
+import { perDimension } from "../shared/derive"
 
 /** The typed inputs, addressed by name from one Message. */
 export const TextField = Schema.Literals(["name", "amount"])

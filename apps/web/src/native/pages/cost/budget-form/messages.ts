@@ -14,7 +14,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { TextField } from "./form"
-import { createBudget, updateBudget } from "../../../../page/cost/kit/budget-api"
+import { createBudget, updateBudget } from "../shared/budget-api"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { GetCostBudget, ListCostBudgets } from "../../../queries/cost"
 

@@ -7,9 +7,9 @@ import { getCostBreakdown, getCostTotals } from "@maple/web-data/warehouse/cost"
 import { Command, Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
-import { perDimension } from "../../page/cost/derive"
-import { getBudget, listBudgets, readCostSources } from "../../page/cost/kit/budget-api"
-import { CostFacets } from "../../page/cost/message"
+import { perDimension } from "../pages/cost/shared/derive"
+import { getBudget, listBudgets, readCostSources } from "../pages/cost/shared/budget-api"
+import { CostFacets } from "../pages/cost/shared/derive"
 
 /** Every budget of the org with where it stands, newest first (the API caps an org at 50). */
 export class ListCostBudgets extends Query.Service<ListCostBudgets>()("maple/ListCostBudgets", {
