@@ -3,7 +3,7 @@
 // The correlation strips against their Foldkit original (`page/infra/kit/correlation-strips`), which
 // stays while Foldkit infra-integration pages use it.
 import { baselineDifference } from "@maple/views/parity/baseline"
-import * as FoldkitChart from "@maple/views/charts/chart"
+import * as ChartState from "@maple/views/charts/chart"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
@@ -15,7 +15,7 @@ const START = Date.parse("2026-10-24T14:00:00Z")
 const bucket = (minute: number) => new Date(START + minute * 60_000).toISOString()
 const BUCKETS = Array.from({ length: 30 }, (_, minute) => bucket(minute))
 
-const PLOT: FoldkitChart.PlotGeometry = {
+const PLOT: ChartState.PlotGeometry = {
 	x: 48,
 	y: 8,
 	width: 600,
@@ -89,7 +89,7 @@ describe("correlation strips parity", () => {
 		const charts = Rec.fromEntries(
 			Arr.map(STRIPS, (s) => [
 				stripChartId(s),
-				{ ...FoldkitChart.init(), plot: c.plot === true ? Option.some(PLOT) : Option.none() },
+				{ ...ChartState.init(), plot: c.plot === true ? Option.some(PLOT) : Option.none() },
 			]),
 		)
 		expect(
@@ -113,7 +113,7 @@ describe("correlation strips parity", () => {
 
 	it("draws the deploy labels once, above the strips, and a dash through each plotted strip", async () => {
 		const charts = Rec.fromEntries(
-			Arr.map(STRIPS, (s) => [stripChartId(s), { ...FoldkitChart.init(), plot: Option.some(PLOT) }]),
+			Arr.map(STRIPS, (s) => [stripChartId(s), { ...ChartState.init(), plot: Option.some(PLOT) }]),
 		)
 		const html = await effectUiHtml((h) =>
 			CorrelationStrips(h, {

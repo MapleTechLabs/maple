@@ -1,4 +1,4 @@
-// The framework-free part of `./heading`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Heading`: an `h1`-`h4` on the dashboard's heading ramp. `display` is a flow's hero (sign-in,
 // onboarding, connect), `title` a flow step or sheet title, `card` a card's title in a grid of

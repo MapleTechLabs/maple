@@ -1,4 +1,4 @@
-// The framework-free part of `./choice`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Shared by checkbox, radio, switch, select and combobox: the parts Base UI renders the same way.
 

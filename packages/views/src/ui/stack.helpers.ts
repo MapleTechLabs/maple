@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./stack`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `HStack` and `VStack`: a flex row (items centred by default) or column with its gap on the
 // spacing scale, instead of a hand-written `flex items-center gap-2` string. `className` adds

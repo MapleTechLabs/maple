@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
 
-// The framework-free part of `./scroll-area`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /** What Base UI measured for a vertically overflowing viewport (scrolled to the top). */
 export type ScrollAreaOverflowY = Readonly<{ endPx: number; thumbHeightPx: number }>

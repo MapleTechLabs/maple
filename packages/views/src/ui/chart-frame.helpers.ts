@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./chart-frame`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 const FRAMES = {
 	fill: "h-full w-full aspect-auto",

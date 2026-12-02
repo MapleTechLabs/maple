@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { AlertOptions as FoldkitAlertOptions } from "../ui/alert.helpers"
+import type { AlertOptions as AlertBaseOptions } from "../ui/alert.helpers"
 import {
 	alertActionStyles,
 	alertDescriptionStyles,
@@ -13,7 +13,7 @@ import {
 // The Alert callout (Effect UI): a toned box with an icon, title, description and an action, as
 // `../ui/alert` draws it. Each part returns its builder: the caller adds the children.
 
-export type AlertOptions = Omit<FoldkitAlertOptions, "role"> &
+export type AlertOptions = Omit<AlertBaseOptions, "role"> &
 	Readonly<{
 		/** Defaults: crit `"alert"`, warn `"status"`, others none; `null` for no role. */
 		role?: Html.AriaRole | null | undefined

@@ -1,4 +1,4 @@
-// The framework-free part of `./refresh-button`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `RefreshButton`: a refresh button whose icon spins and which disables while the reload is pending.
 

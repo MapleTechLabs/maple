@@ -6,7 +6,7 @@ import { describe, it } from "vitest"
 import { RICH_TRACE, spanIdOf } from "../../fixtures/trace-fixture"
 import { DEFAULT_GESTURES } from "../../service-map/xyflow/attach"
 import { Message as CanvasMessage } from "../../service-map/xyflow/canvas"
-import * as FoldkitFlow from "../../service-map/trace-flow/trace-flow"
+import * as FlowState from "../../service-map/trace-flow/trace-flow"
 import { viewportTransform } from "../../service-map/xyflow/viewport"
 import { AttachFlowCanvas } from "./FlowCanvas"
 import { flowGraphOf, TraceFlow, TraceFlowEvents, type TraceFlowProps } from "./TraceFlow"
@@ -77,13 +77,13 @@ describe("trace flow", () => {
 		expectSteps(
 			Effect.gen(function* () {
 				const graph = flowGraphOf(PROPS)
-				const fold = (model: FoldkitFlow.Model, message: FoldkitFlow.Message) =>
-					FoldkitFlow.update(graph)(model, message)
-				const canvas = (message: CanvasMessage) => FoldkitFlow.Message.GotCanvasMessage({ message })
-				const settled = Arr.reduce([canvas(RESIZED), canvas(MEASURED)], FoldkitFlow.init(), fold)
+				const fold = (model: FlowState.Model, message: FlowState.Message) =>
+					FlowState.update(graph)(model, message)
+				const canvas = (message: CanvasMessage) => FlowState.Message.GotCanvasMessage({ message })
+				const settled = Arr.reduce([canvas(RESIZED), canvas(MEASURED)], FlowState.init(), fold)
 				const zoomed = fold(settled, canvas(CanvasMessage.ClickedZoomIn()))
-				const fitted = fold(zoomed, FoldkitFlow.Message.ClickedFitView())
-				const transform = (model: FoldkitFlow.Model) =>
+				const fitted = fold(zoomed, FlowState.Message.ClickedFitView())
+				const transform = (model: FlowState.Model) =>
 					`transform: ${viewportTransform(model.canvas.viewport)}`
 				const camera = Locator.attr("class", /xyflow__viewport/)
 				const s = yield* HtmlScene.make(TraceFlow, PROPS)

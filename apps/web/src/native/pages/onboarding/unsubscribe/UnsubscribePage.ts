@@ -2,9 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * `/unsubscribe`: the digest email's footer link. Public: the signed token is the credential, and
- * unsubscribing waits for a click (mail scanners prefetch). Not an island yet: the Foldkit root draws
- * `page/onboarding/unsubscribe` outside the shell; the root swap mounts this component, keyed by token
- * (see `docs/effect-ui-migration.md`, "Onboarding").
+ * unsubscribing waits for a click (mail scanners prefetch). The root draws it outside the shell,
+ * keyed by token.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"

@@ -1,7 +1,7 @@
 import { Effect, Queue, Schema, Stream } from "effect"
 import { Align, Side } from "./position"
 
-// The framework-free part of `./popup-state`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const popupId = (id: string): string => `${id}-popup`
 export const triggerId = (id: string): string => `${id}-trigger`

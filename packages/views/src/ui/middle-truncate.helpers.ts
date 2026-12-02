@@ -1,4 +1,4 @@
-// The framework-free part of `./middle-truncate`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Keeps the last `tail` characters visible and ellipsizes the middle. Pure CSS; the full
 // value is always in `title`.

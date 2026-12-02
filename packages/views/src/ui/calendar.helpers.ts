@@ -1,7 +1,7 @@
 import { Option, Schema, Array as Arr, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 
-// The framework-free part of `./calendar`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A single-date month calendar as a Submodel: the focused day, the selected day and keyboard moves.
 // The view is `calendar-view.ts`; the date math is foldkit/calendar.

@@ -1,6 +1,6 @@
 import { Option } from "effect"
 
-// The framework-free part of `./page-rails`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * The island element's markers for an Effect UI page's rails below `lg`: the filter rail's label

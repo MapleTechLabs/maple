@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import type { PopupPosition } from "./anchor"
 
-// The framework-free part of `./dropdown-menu`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /** The positioner's inline style before and after the first measurement (`useAnchorPositioning`). */
 export const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Record<string, string> =>

@@ -1,4 +1,4 @@
-// The framework-free part of `./crossfade`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * `crossfade`: a few states stacked in one grid cell, the shown one faded in and the rest out, so

@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./skeleton`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const SKELETON_BLOCK_HEIGHTS = {
 	"16": "h-16",

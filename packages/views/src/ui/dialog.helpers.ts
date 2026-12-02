@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { AnimationState, initAnimation } from "./overlay/popup-state.helpers"
 
-// The framework-free part of `./dialog`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * Base UI `Dialog` / `AlertDialog` as one Submodel: open state, the enter/exit transition, and a

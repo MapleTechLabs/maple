@@ -14,7 +14,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import * as TimeRangePickerFoldkit from "../../../model/kit/time-range-picker"
+import * as TimeRangePickerModel from "../../../model/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -181,7 +181,7 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 			options: Arr.map(valueOf(queries.authors)?.authors ?? [], (row) => row.author),
 			selected: search.author,
 			defaultPreset: DEFAULT_PRESET,
-			presets: TimeRangePickerFoldkit.LONG_RANGE_PRESET_VALUES,
+			presets: TimeRangePickerModel.LONG_RANGE_PRESET_VALUES,
 			window: window?.window ?? null,
 			isReloading: model.isReloading,
 			isFailed: failureOf(queries.analytics) !== null,

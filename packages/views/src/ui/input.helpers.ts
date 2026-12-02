@@ -1,7 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { inputLgStyles, inputSearchStyles, inputSmStyles, inputStyles } from "./input.styles"
 
-// The framework-free part of `./input`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Input`: the single-line text input, in the kit's sizes, carrying its field's state as data attributes.
 

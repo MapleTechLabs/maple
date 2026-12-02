@@ -2,7 +2,7 @@ import { cn } from "@maple/ui/lib/utils"
 import type { StackFrame } from "@maple/domain/errors/js-stack"
 import { Array as Arr, Option } from "effect"
 
-// The framework-free part of `./stack-frames`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A symbolicated stack trace as a frame list: library runs fold, in-app frames open on their code.
 

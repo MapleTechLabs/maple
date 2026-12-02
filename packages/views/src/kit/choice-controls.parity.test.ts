@@ -2,8 +2,8 @@
 import { baselineDifference } from "../parity/baseline"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitOtp from "../ui/otp-field.helpers"
-import * as FoldkitRadio from "../ui/radio-group.helpers"
+import * as OtpState from "../ui/otp-field.helpers"
+import * as RadioState from "../ui/radio-group.helpers"
 import { Checkbox } from "./Checkbox"
 import { CheckboxCard, RadioCard } from "./ControlCard"
 import { Icon } from "./Icon"
@@ -89,7 +89,7 @@ describe("switch parity", () => {
 })
 
 describe("radio group parity", () => {
-	const items: ReadonlyArray<FoldkitRadio.RadioItem> = [
+	const items: ReadonlyArray<RadioState.RadioItem> = [
 		{ value: "p50", id: "r-p50", inputId: "r-p50-input" },
 		{ value: "p95", id: "r-p95", inputId: "r-p95-input" },
 		{ value: "max", id: "r-max", inputId: "r-max-input", isDisabled: true },
@@ -287,15 +287,15 @@ describe("segmented select parity", () => {
 
 describe("otp field parity", () => {
 	for (const [name, model, look] of [
-		["empty, labelled", FoldkitOtp.init({ id: "otp", length: 6 }), { label: "Verification code" }],
+		["empty, labelled", OtpState.init({ id: "otp", length: 6 }), { label: "Verification code" }],
 		[
 			"part filled, labelled by a label, invalid, large",
-			FoldkitOtp.init({ id: "otp", length: 6, value: "12" }),
+			OtpState.init({ id: "otp", length: 6, value: "12" }),
 			{ labelledBy: "otp-label", isInvalid: true, size: "lg", className: "justify-center" },
 		],
 		[
 			"complete, alphanumeric",
-			FoldkitOtp.init({
+			OtpState.init({
 				id: "cli",
 				length: 6,
 				value: "AB12CD",
@@ -331,7 +331,7 @@ describe("otp field parity", () => {
 })
 
 describe("control card parity", () => {
-	const items: ReadonlyArray<FoldkitRadio.RadioItem> = [
+	const items: ReadonlyArray<RadioState.RadioItem> = [
 		{ value: "viewer", id: "role-viewer", inputId: "role-viewer-input" },
 		{ value: "admin", id: "role-admin", inputId: "role-admin-input", isDisabled: true },
 	]

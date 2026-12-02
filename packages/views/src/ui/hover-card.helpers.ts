@@ -1,7 +1,7 @@
 import { Duration } from "effect"
 import { Align, Side } from "./overlay/position"
 
-// The framework-free part of `./hover-card`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const OPEN_DELAY = Duration.millis(600)
 

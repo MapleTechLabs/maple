@@ -1,7 +1,7 @@
 import { type Tone } from "@maple/ui/lib/tone"
 import { type IconName } from "./icon.helpers"
 
-// The framework-free part of `./tone-glyph`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ToneGlyph`: a glyph on a small tile tinted in one tone, naming a row's kind at a glance.
 

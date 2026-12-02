@@ -3,7 +3,7 @@ import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { type Hsv, hexToHsv, hsvToHex, normalizeHex } from "./color-hsv"
 import { anchorPosition, positionDefaults } from "./overlay/position"
 
-// The framework-free part of `./color-picker`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ColorPicker`: a swatch that opens a picker for a `#rrggbb` colour. The popup is a native
 // `popover`, so the browser owns open, close, Escape and presses outside; the Mount owns the

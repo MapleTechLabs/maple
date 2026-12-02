@@ -3,7 +3,7 @@ import { Side } from "./overlay/position"
 import { ICON_TREES, type IconName } from "./icons.generated"
 import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
 
-// The framework-free part of `./tooltip-host`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * The app's one tooltip: any element carrying `tooltipTrigger` opens it, through events delegated

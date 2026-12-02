@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./spaced`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Spaced`: a block whose children stack with `space-y-*` margins (not a flex column), usually a
 // row's text column that fills the free width and lets its lines truncate.

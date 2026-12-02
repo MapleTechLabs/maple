@@ -1,7 +1,7 @@
 import { alertVariants } from "./alert.styles"
 import type { VariantProps } from "@maple/ui/lib/variants"
 
-// The framework-free part of `./alert`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export type AlertOptions = VariantProps<typeof alertVariants> & {
 	readonly className?: string | undefined

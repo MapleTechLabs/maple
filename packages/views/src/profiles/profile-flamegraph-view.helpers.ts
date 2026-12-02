@@ -2,7 +2,7 @@ import { formatBytes, formatDuration, formatNumber, formatPercent } from "@maple
 import { Array as Arr, Option, String as Str } from "effect"
 import { type ProfileNode } from "./profile-tree"
 
-// The framework-free part of `./profile-flamegraph-view`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /** A profile value in its unit: CPU or wall time, bytes, or a plain count. */
 /** What `profileSummary` reads of a profile. */

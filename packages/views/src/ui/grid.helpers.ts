@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./grid`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Grid`: a CSS grid of equal columns with its gap on the spacing scale, two columns side by side
 // at every width or from a breakpoint up, instead of a hand-written `grid gap-4 lg:grid-cols-2`.

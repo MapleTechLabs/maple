@@ -1,4 +1,4 @@
-// The framework-free part of `./toggle`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * A segment's height inside the recessed track (1px border + 2px padding a side), so the whole

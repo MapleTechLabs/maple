@@ -1,7 +1,7 @@
 import { Effect, Queue, Schema, Stream } from "effect"
 import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 
-// The framework-free part of `./select`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const listId = (id: string): string => `${id}-list`
 export const itemId = (id: string, index: number): string => `${id}-item-${index}`

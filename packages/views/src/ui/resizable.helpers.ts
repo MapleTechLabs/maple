@@ -1,7 +1,7 @@
 import { Array, Effect, Number, Option, Queue, Schema, Stream } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
-// The framework-free part of `./resizable`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * `Resizable`: panels split by drag handles, sizes in percent of the group. Dragging a handle moves

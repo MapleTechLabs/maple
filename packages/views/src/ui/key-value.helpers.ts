@@ -5,7 +5,7 @@ import {
 	keyValueListStackedStyles,
 } from "./key-value.styles"
 
-// The framework-free part of `./key-value`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export type KeyValueLayout = "split" | "grid" | "stacked" | "inline"
 

@@ -1,4 +1,4 @@
-// The framework-free part of `./native-select`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `NativeSelect`: the browser's own select in the kit's frame, for long or plain option lists.
 

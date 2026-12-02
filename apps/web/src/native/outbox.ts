@@ -1,10 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The two channels between a native page and the Foldkit root it is mounted in. The `Outbox`
- * carries what the page reports (its requests, the `PageRequest`s a Foldkit page returns, and
- * its chrome); the `Inbox` carries what the root tells the page (a held navigation, a toast's
- * button, a revive). Island phase only: after the root swap the root's providers take both.
+ * The two channels between a page and the root. The `Outbox` carries what the page reports (its
+ * requests, its `PageRequest`s and its chrome); the `Inbox` carries what the root tells the page
+ * (a held navigation, a toast's button, a revive).
  */
 import { PullSourcePlatform } from "@maple/primitives"
 import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
@@ -49,7 +48,7 @@ export type NativeToast = typeof NativeToast.Type
 
 /** What a page reports to the root. */
 export const IslandReport = Schema.Union([
-	/** A request the root answers as it answers a Foldkit page's `PageRequest`. */
+	/** A `PageRequest` for the root to answer. */
 	Schema.TaggedStruct("Request", { out: PageRequest }),
 	Schema.TaggedStruct("Toast", { toast: NativeToast }),
 	/** A navigation the page already confirmed: the root lets it past the page's guard. */

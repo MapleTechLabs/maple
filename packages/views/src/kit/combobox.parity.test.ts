@@ -39,7 +39,7 @@ type State = Readonly<{
 }>
 
 /** The Foldkit Model in the same state: the phase as its open flag and Animation status. */
-const foldkitModel = (state: State): Model => {
+const modelOf = (state: State): Model => {
 	const phase = state.phase ?? "closed"
 	const isOpen = phase === "starting" || phase === "open"
 	const base = init(state.id ?? "services", state.mode, { selected: state.selected ?? [], isOpen })
@@ -58,7 +58,7 @@ const foldkitModel = (state: State): Model => {
 }
 
 const effectUiParts = (state: State): ComboboxViewParts => {
-	const base = foldkitModel(state)
+	const base = modelOf(state)
 	return standInParts({
 		id: base.id,
 		mode: state.mode,

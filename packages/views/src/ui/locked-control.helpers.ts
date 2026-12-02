@@ -1,4 +1,4 @@
-// The framework-free part of `./locked-control`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /** The wrapper's classes: greyed, no pointer on the control, a focus ring on the wrapper. */
 export const lockedControlClass = (className?: string): string =>

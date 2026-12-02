@@ -1,4 +1,4 @@
-// The framework-free part of `./pressable`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Pressable`: a click target that draws its own look (a timeline lane, a chart bar, a colour
 // swatch, a bespoke row). The kit owns the element, its type, focus ring, disabled state and

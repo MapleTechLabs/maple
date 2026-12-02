@@ -1,6 +1,6 @@
 import { type IconName } from "./icon.helpers"
 
-// The framework-free part of `./error-count-pill`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ErrorCountPill`: a failure count as a toned pill, led by a dot or its kind's glyph.
 

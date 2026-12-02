@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./typography`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Typography`: a run of text on the type scale and the text tones, instead of a hand-written
 // `text-xs text-muted-foreground` string. Every option maps to one token; omit one to inherit it.

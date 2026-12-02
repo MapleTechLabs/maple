@@ -1,4 +1,4 @@
-// The framework-free part of `./sheet`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // SIDE PANEL SHEET
 

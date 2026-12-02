@@ -1,6 +1,6 @@
 import { type Tone } from "@maple/ui/lib/tone"
 
-// The framework-free part of `./status-label`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `StatusLabel`: a state as a tone dot and its word in the tone's ink, for a status in a row or header.
 

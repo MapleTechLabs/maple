@@ -1,7 +1,7 @@
 import { parseErrorBody } from "@maple/ui/lib/error-body"
 import { memoizeByText } from "../lib/display-text"
 
-// The framework-free part of `./error-section`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ErrorSection`: the error banner, its highlighted body that copies itself, the "Copy as
 // prompt" control and the Show more toggle.

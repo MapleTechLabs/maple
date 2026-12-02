@@ -49,7 +49,7 @@ export const sheetFixtureLayer = Layer.mergeAll(
 )
 
 /** The stored Foldkit sheet, opened on a tab. */
-const foldkitSheet = () => baselineHtml()
+const storedSheet = () => baselineHtml()
 
 const props = (log: LogRecord, overrides: Partial<LogSheetProps> = {}): LogSheetProps => ({
 	id: "log-detail",
@@ -73,7 +73,7 @@ beforeAll(() => Effect.runPromise(awaitHighlighter))
 describe("log sheet parity", () => {
 	it("draws the open sheet on its Attributes tab like the Foldkit sheet", async () => {
 		for (const log of [FIXTURE_ERROR_LOG, fixtureLog(1)]) {
-			const want = await foldkitSheet()
+			const want = await storedSheet()
 			const got = await componentHtml(LogSheet, props(log), sheetFixtureLayer)
 			expect(firstDifference(want, got)).toBeNull()
 		}
@@ -115,7 +115,7 @@ const SheetProbe = Html.component({
 describe("log sheet tabs parity", () => {
 	it("draws the Trace, Context and Raw tabs like the Foldkit sheet", async () => {
 		for (const tab of ["trace", "context", "raw"] as const) {
-			const want = await foldkitSheet()
+			const want = await storedSheet()
 			const model = { ...initialSheetModel, tab, tabSession: "s1" }
 			const got = await componentHtml(SheetProbe, { model }, Layer.empty)
 			expect(firstDifference(want, got)).toBeNull()

@@ -9,7 +9,7 @@ import {
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "@maple/ui/lib/timezone"
 
-// The framework-free part of `./timestamp`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Timestamp`: one instant as the page shows it (relative or absolute), with a hover card that
 // gives the exact time in the page's zone, the viewer's local zone and UTC.

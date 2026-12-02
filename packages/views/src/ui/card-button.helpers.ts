@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./card-button`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `CardButton`: a whole card as one click target (template tiles, source and destination pickers,
 // metric cards). The card owns surface, border, hover, selection and focus; the caller's

@@ -81,7 +81,7 @@ describe("command parity", () => {
 type Palette = Readonly<{ inputValue?: string; highlighted?: number | null; isUnfiltered?: boolean }>
 
 /** The palette's Foldkit Model: an inline autocomplete, always open. */
-const foldkitPalette = (state: Palette): Combobox.Model => ({
+const paletteModel = (state: Palette): Combobox.Model => ({
 	...Combobox.init("palette", "autocomplete", { isOpen: true }),
 	inputValue: state.inputValue ?? "",
 	highlighted: state.highlighted ?? null,
@@ -89,7 +89,7 @@ const foldkitPalette = (state: Palette): Combobox.Model => ({
 
 /** The same palette as a combobox's parts, over the groups' values. */
 const effectPalette = (state: Palette, groups: ReadonlyArray<CommandGroupData<unknown>>) => {
-	const model = foldkitPalette(state)
+	const model = paletteModel(state)
 	return standInParts({
 		id: model.id,
 		mode: "autocomplete",

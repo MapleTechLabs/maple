@@ -2,9 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * `/org-required`: a signed-in user with no organization names their first one (the name guessed from
- * their email), picks its region, or joins an organization that already invited them. Not an island:
- * the Foldkit root draws `page/onboarding/create-org` outside the shell; the root swap mounts this
- * component on entry (see `docs/effect-ui-migration.md`, "Onboarding screens").
+ * their email), picks its region, or joins an organization that already invited them. The root draws
+ * it outside the shell.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"

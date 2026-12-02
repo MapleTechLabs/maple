@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./bordered-box`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `BorderedBox`: a rounded bordered box around a list, table or band, without a panel's header or
 // padding.

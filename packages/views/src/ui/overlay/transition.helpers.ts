@@ -1,4 +1,4 @@
-// The framework-free part of `./transition`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const SR_ONLY_STYLE = {
 	clipPath: "inset(50%)",

@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitTooltip from "../ui/tooltip.helpers"
+import * as TooltipState from "../ui/tooltip.helpers"
 import {
 	CheckTooltipFocusVisible,
 	MountTooltip,
@@ -21,9 +21,9 @@ const ID = "refreshed"
 const LABEL = "Last refreshed 2 minutes ago"
 
 /** Foldkit's init options; the port takes the same as props, `isOpen` as its `initialOpen` seed. */
-type Case = Readonly<{ init: FoldkitTooltip.InitOptions; options?: TooltipPortalOptions }>
+type Case = Readonly<{ init: TooltipState.InitOptions; options?: TooltipPortalOptions }>
 
-const propsOf = ({ isOpen, ...placement }: FoldkitTooltip.InitOptions): TooltipProps => ({
+const propsOf = ({ isOpen, ...placement }: TooltipState.InitOptions): TooltipProps => ({
 	id: ID,
 	...placement,
 	initialOpen: isOpen,

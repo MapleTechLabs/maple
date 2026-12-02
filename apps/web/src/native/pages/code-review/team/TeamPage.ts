@@ -12,7 +12,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import * as TimeRangePickerFoldkit from "../../../model/kit/time-range-picker"
+import * as TimeRangePickerModel from "../../../model/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -177,7 +177,7 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 			options: [],
 			selected: undefined,
 			defaultPreset: DEFAULT_PRESET,
-			presets: TimeRangePickerFoldkit.LONG_RANGE_PRESET_VALUES,
+			presets: TimeRangePickerModel.LONG_RANGE_PRESET_VALUES,
 			window: valueOf(queries.window)?.window ?? null,
 			isReloading: model.isReloading,
 			isFailed: failureOf(queries.team) !== null,

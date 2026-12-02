@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 import { Align, Side } from "./overlay/position"
 
-// The framework-free part of `./popover`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const titleId = (id: string): string => `${id}-title`
 export const descriptionId = (id: string): string => `${id}-description`

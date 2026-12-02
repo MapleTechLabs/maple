@@ -1,9 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * `/cli-login`: approve a terminal's device code. Not an island yet: the Foldkit root draws
- * `page/onboarding/cli-login` outside the shell for a signed-in session with an org; the root swap
- * mounts this component on entry (see `docs/effect-ui-migration.md`, "Onboarding screens").
+ * `/cli-login`: approve a terminal's device code. The root draws it outside the shell for a
+ * signed-in session with an org.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"

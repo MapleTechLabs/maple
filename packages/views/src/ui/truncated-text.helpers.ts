@@ -1,4 +1,4 @@
-// The framework-free part of `./truncated-text`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // One line of text cut with an ellipsis, the full text as its tooltip.
 

@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import type { LogRecord } from "./log-row-view"
 
-// The framework-free part of `./log-row-expanded`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 

@@ -13,7 +13,7 @@ import {
 	init as initFlow,
 	isNodeSelected,
 	MAX_FLOW_NODES,
-	Message as FoldkitFlowMessage,
+	Message as FlowMessage,
 	Model as FlowModel,
 	update as updateFlow,
 } from "../../service-map/trace-flow/trace-flow"
@@ -58,7 +58,7 @@ export const TraceFlowProps = Schema.Struct({
 })
 export type TraceFlowProps = typeof TraceFlowProps.Type
 
-/** The Foldkit flow's Model; its `selectedSpanId` stays unset, the props hold the selection. */
+/** The shared flow Model; its `selectedSpanId` stays unset, the props hold the selection. */
 export const TraceFlowModel = FlowModel
 export type TraceFlowModel = typeof TraceFlowModel.Type
 
@@ -92,14 +92,14 @@ export const flowGraphOf = (props: TraceFlowProps): FlowGraph => {
 	return graph
 }
 
-/** The Foldkit flow's message for one of ours: the same fold runs the camera, fit and hover. */
-const foldkitMessage = (message: TraceFlowMessage): FoldkitFlowMessage =>
+/** The shared flow's message for one of ours: the same fold runs the camera, fit and hover. */
+const flowMessage = (message: TraceFlowMessage): FlowMessage =>
 	TraceFlowMessage.match(message, {
-		GotCanvasMessage: ({ message: inner }) => FoldkitFlowMessage.GotCanvasMessage({ message: inner }),
-		ClickedSpanNode: ({ nodeId }) => FoldkitFlowMessage.ClickedSpanNode({ nodeId }),
-		HoveredEdge: ({ edgeId }) => FoldkitFlowMessage.HoveredEdge({ edgeId }),
-		LeftEdge: ({ edgeId }) => FoldkitFlowMessage.LeftEdge({ edgeId }),
-		ClickedFitView: () => FoldkitFlowMessage.ClickedFitView(),
+		GotCanvasMessage: ({ message: inner }) => FlowMessage.GotCanvasMessage({ message: inner }),
+		ClickedSpanNode: ({ nodeId }) => FlowMessage.ClickedSpanNode({ nodeId }),
+		HoveredEdge: ({ edgeId }) => FlowMessage.HoveredEdge({ edgeId }),
+		LeftEdge: ({ edgeId }) => FlowMessage.LeftEdge({ edgeId }),
+		ClickedFitView: () => FlowMessage.ClickedFitView(),
 	})
 
 const TraceFlowDef = Html.component({
@@ -238,7 +238,7 @@ export const TraceFlow = TraceFlowDef.make({
 				? $.model
 				: $.emit(TraceFlowEvents.SelectedSpan({ spanId: span.spanId }))
 		}
-		return updateFlow(flowGraphOf($.props))($.model, foldkitMessage(message))
+		return updateFlow(flowGraphOf($.props))($.model, flowMessage(message))
 	},
 	view: (h, model) => TraceFlowView(h, model, h.props),
 })

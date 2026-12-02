@@ -1,6 +1,6 @@
 import type { Tone } from "@maple/ui/lib/tone"
 
-// The framework-free part of `./accent-card`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A card-filled box with a 2px leading rule in a tone: a quoted message, or a post as it will read.
 

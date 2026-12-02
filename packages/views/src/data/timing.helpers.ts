@@ -1,6 +1,6 @@
 import { Duration } from "effect"
 
-// The framework-free part of `./timing`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The page timings every page shares, and the Commands built on them, so a page names its
 // Command and its result Message and nothing else.

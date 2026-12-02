@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./column`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Column`: a cell's width in a row of flex cells (a div table's head and rows): a flexible
 // column that takes the free width over a floor (`min`), or a fixed lane (`width`).

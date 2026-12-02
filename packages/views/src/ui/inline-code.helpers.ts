@@ -1,7 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { inlineCodeChipStyles, inlineCodePlainStyles, inlineCodeStyles } from "./inline-code.styles"
 
-// The framework-free part of `./inline-code`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `InlineCode`: inline monospace for identifiers and commands inside prose, as a chip or plain.
 

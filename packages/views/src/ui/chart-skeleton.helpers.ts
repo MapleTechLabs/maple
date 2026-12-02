@@ -1,4 +1,4 @@
-// The framework-free part of `./chart-skeleton`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The chart loading skeleton, in every ghost shape. `chartLoading` is in `chart-state.ts`; the
 // newer ghosts are in `chart-skeleton-shapes.ts`.

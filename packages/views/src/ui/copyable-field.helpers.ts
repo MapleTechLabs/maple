@@ -1,6 +1,6 @@
 import { String as Str } from "effect"
 
-// The framework-free part of `./copyable-field`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A read-only value with a copy button, optionally masked. The parent owns the copy status and, for `masked`, whether the value is revealed.
 

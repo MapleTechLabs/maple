@@ -1,6 +1,6 @@
 import { LATENCY_TEXT_TONE } from "@maple/ui/lib/latency-tone"
 
-// The framework-free part of `./values`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Small value components: latency, error rate and the service dot.
 

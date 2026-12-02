@@ -15,7 +15,7 @@ import {
 	type RetryBudget,
 } from "./auto-retry-budget"
 
-// The framework-free part of `./error-state`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The error state: a failure's glyph, sentence and retry. The failure is already the
 // `displayError` body (`data/load-failure.ts`).

@@ -2,7 +2,7 @@ import { Array, Effect, Option, Queue, Schema, Stream, String as Str } from "eff
 import { containEscape, keepFocusOnPress } from "./overlay/portal"
 import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 
-// The framework-free part of `./combobox`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * Base UI `Combobox` (multiple, with chips) and `Autocomplete` (`@maple/ui/combobox`,

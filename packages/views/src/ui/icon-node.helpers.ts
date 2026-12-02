@@ -1,4 +1,4 @@
-// The framework-free part of `./icon-node`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // One icon tree drawn as an `<svg>`, with no import of the icon registry: a bundle that draws a
 // few named trees (the landing nav, a button's spinner) never carries every icon. `icon` (./icon)

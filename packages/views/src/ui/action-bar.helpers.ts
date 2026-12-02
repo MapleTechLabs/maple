@@ -1,4 +1,4 @@
-// The framework-free part of `./action-bar`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The `after` strip covers the bar's offset and its shadow the scroll padding below, so rows
 // scrolling past never show under the bar; a shadow adds no scroll height. A surface that is not

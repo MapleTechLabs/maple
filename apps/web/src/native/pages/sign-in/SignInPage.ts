@@ -1,9 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * `/sign-in` in self-hosted mode: the root password form. Not an island yet: the Foldkit root
- * draws `page/sign-in` and owns the session; the root swap mounts this component and handles
- * `SignedIn` (see `docs/effect-ui-migration.md`, "Sign-in").
+ * `/sign-in` in self-hosted mode: the root password form. The root owns the session and handles
+ * `SignedIn`.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"

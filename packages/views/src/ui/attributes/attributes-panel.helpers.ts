@@ -1,7 +1,7 @@
 import { Option, Record, Schema } from "effect"
 import { CopyStatus } from "../copy-button.helpers"
 
-// The framework-free part of `./attributes-panel`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The log attributes panel's state: the attribute
 // search, which collapsibles (namespace groups, JSON values, "Maple internal") are open, and the

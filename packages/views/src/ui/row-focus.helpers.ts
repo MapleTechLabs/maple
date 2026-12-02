@@ -1,4 +1,4 @@
-// The framework-free part of `./row-focus`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * The keyboard-focused row: the `data-focused` marker a row kit sets and the look it draws for it.

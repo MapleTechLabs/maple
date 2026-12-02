@@ -5,7 +5,7 @@ import type { View } from "@effect/ui"
 import { Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { componentHtml, firstDifference } from "../parity/render"
-import * as FoldkitMenu from "../ui/menu.helpers"
+import * as MenuState from "../ui/menu.helpers"
 import type { MenuModel, MenuParts } from "./Menu"
 import { type MenuEntry, MenuView } from "./MenuView"
 import { RowActionsMenu } from "./RowActionsMenu"
@@ -68,7 +68,7 @@ const effectEntries = (h: EffectHtml.H<unknown>): ReadonlyArray<MenuEntry<unknow
 type State = Readonly<{
 	phase: PopupPhase
 	highlighted: number | null
-	submenu: FoldkitMenu.Submenu | null
+	submenu: MenuState.Submenu | null
 }>
 
 const effectModel = (state: State): MenuModel => ({

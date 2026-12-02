@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local service map's Model, messages and reads (`LocalServiceMapPage.ts` draws it): the
- * window's services, their calls and databases, laid out as the shared map, whose Foldkit Model
- * the page keeps and folds; its drags and declutter prefs persist in this browser.
+ * window's services, their calls and databases, laid out as the shared map, whose Model the page
+ * keeps and folds; its drags and declutter prefs persist in this browser.
  */
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"

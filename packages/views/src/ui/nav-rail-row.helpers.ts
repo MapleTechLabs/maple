@@ -1,7 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { ROW_LANE } from "./list-row.styles"
 
-// The framework-free part of `./nav-rail-row`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `NavRailRow`: a page's own nav rail row (settings, security, alerts), with the app sidebar row's height,
 // type, radius and flush 2px active lane. An `href` renders a router link, an `onClick` a tab button.

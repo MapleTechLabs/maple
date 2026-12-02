@@ -1,7 +1,7 @@
 import { ROW_LANE } from "./list-row.styles"
 import { Array as Arr, String as Str } from "effect"
 
-// The framework-free part of `./sidebar`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The app sidebar: desktop and mobile frames, header, footer, groups and menu parts.
 

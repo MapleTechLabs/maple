@@ -2,7 +2,7 @@ import { Array, Effect, Option, Queue, Stream } from "effect"
 import { tabbables } from "./overlay/portal"
 import { popupId } from "./overlay/popup-state.helpers"
 
-// The framework-free part of `./navigation-menu`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const triggerIdOf = (id: string, value: string): string => `${id}-trigger-${value}`
 export const viewportId = (id: string): string => `${id}-viewport`

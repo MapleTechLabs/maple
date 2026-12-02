@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./choice-card`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ChoiceCard`: a whole card that picks an option, over a visually hidden native radio or checkbox
 // (the onboarding and connect pickers). The card owns frame, hover, checked tint and focus ring;

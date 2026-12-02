@@ -1,9 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * `/mcp-authorize`: OAuth consent for an MCP client. Not an island yet: the Foldkit root draws
- * `page/onboarding/mcp-authorize` outside the shell for a signed-in session with an org; the root swap
- * mounts this component on entry (see `docs/effect-ui-migration.md`, "Onboarding screens").
+ * `/mcp-authorize`: OAuth consent for an MCP client. The root draws it outside the shell for a
+ * signed-in session with an org.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"

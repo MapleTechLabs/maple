@@ -2,7 +2,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { type TriggerOptions } from "./tooltip-host.helpers"
 import { Array as Arr, String as Str } from "effect"
 
-// The framework-free part of `./contribution-calendar`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A year of daily activity as a heatmap grid, one cell per day, a column per week. Levels use the
 // amber heatmap ramp.

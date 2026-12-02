@@ -1,7 +1,7 @@
 import { Array as Arr, Option, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
-// The framework-free part of `./toggle-group`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedItem: { value: Schema.String, index: Schema.Finite },

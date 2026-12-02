@@ -2,8 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * Clerk-mode `/sign-in`: Clerk's card, and on PR previews the access-key form that buys a sign-in
- * ticket for the shared reviewer. Not mounted yet: the Foldkit root draws `page/onboarding/clerk-sign-in`
- * until the root swap mounts this for a signed-out visitor (see `docs/effect-ui-migration.md`).
+ * ticket for the shared reviewer. The root draws it for a signed-out visitor.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"

@@ -5,7 +5,7 @@ import { HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitHoverCard from "../ui/hover-card.helpers"
+import * as HoverCardState from "../ui/hover-card.helpers"
 import {
 	HoverCard,
 	HoverCardMessage,
@@ -18,7 +18,7 @@ import {
 const ID = "commit"
 
 /** Foldkit's init options as the port's props, `isOpen` as its `initialOpen` seed. */
-const propsOf = ({ isOpen, ...rest }: FoldkitHoverCard.InitOptions): HoverCardProps => ({
+const propsOf = ({ isOpen, ...rest }: HoverCardState.InitOptions): HoverCardProps => ({
 	id: ID,
 	...rest,
 	initialOpen: isOpen,
@@ -27,7 +27,7 @@ const propsOf = ({ isOpen, ...rest }: FoldkitHoverCard.InitOptions): HoverCardPr
 describe("hover card parity", () => {
 	it("closed, open, placed, a readout and with a class", async () => {
 		// An empty class merges to nothing in both.
-		const cases: ReadonlyArray<Readonly<{ init: FoldkitHoverCard.InitOptions; className: string }>> = [
+		const cases: ReadonlyArray<Readonly<{ init: HoverCardState.InitOptions; className: string }>> = [
 			{ init: {}, className: "" },
 			{ init: { isOpen: true }, className: "" },
 			{ init: { isOpen: true, side: "left", align: "end" }, className: "w-96" },

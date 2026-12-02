@@ -1,4 +1,4 @@
-// The framework-free part of `./answer-trail`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `AnswerTrail`: every step flow's progress line (connect pages, setup dialogs, onboarding). A done
 // step shows the answer it was given as a receipt chip, the current step is underlined in primary.

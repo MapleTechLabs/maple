@@ -1,6 +1,6 @@
 import { Array as Arr, String as Str } from "effect"
 
-// The framework-free part of `./code-editor`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `CodeEditor`: a textarea with syntax colouring drawn under it and an optional suggestion list
 // (the where-clause and query editors).

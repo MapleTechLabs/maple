@@ -16,7 +16,7 @@ import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Array as Arr, Order, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { CI_RESULT_LABELS } from "../../../model/code-review/kit/ci-format"
-import * as TimeRangePickerFoldkit from "../../../model/kit/time-range-picker"
+import * as TimeRangePickerModel from "../../../model/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -266,7 +266,7 @@ export const ciImpl: Impl = {
 			options: pipelinesOf(valueOf(queries.pipelines)),
 			selected: search.pipeline,
 			defaultPreset: DEFAULT_PRESET,
-			presets: TimeRangePickerFoldkit.LONG_RANGE_PRESET_VALUES,
+			presets: TimeRangePickerModel.LONG_RANGE_PRESET_VALUES,
 			window: valueOf(queries.window)?.window ?? null,
 			isReloading: model.isReloading,
 			isFailed: failureOf(queries.analytics) !== null,

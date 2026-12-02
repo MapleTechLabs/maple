@@ -1,7 +1,7 @@
 import { elementScroll, observeElementOffset, observeElementRect, Virtualizer } from "@tanstack/virtual-core"
 import { Effect, Queue, Stream, Array as Arr, String as Str } from "effect"
 
-// The framework-free part of `./virtualizer`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The Foldkit mount of @tanstack/virtual-core every virtualized list shares (replays, traces, the
 // waterfall, agent sessions, logs): the element carries the inputs as attributes, the virtualizer

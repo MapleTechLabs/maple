@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * Lab entries with no Foldkit: `nativeLab` mounts one Effect UI component (its fixture Layers already
+ * Lab mounts: `nativeLab` mounts one Effect UI component (its fixture Layers already
  * provided) on the lab's page, and `labShellPage` turns a component into a page `nativeShellLab` draws
  * inside the real native shell.
  */

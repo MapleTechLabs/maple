@@ -1,4 +1,4 @@
-// The framework-free part of `./icon-button`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // An icon-only Button that always carries a name and, by default, a tooltip.
 

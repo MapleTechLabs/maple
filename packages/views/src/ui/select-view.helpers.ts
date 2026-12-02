@@ -1,6 +1,6 @@
 import { Array, Option } from "effect"
 
-// The framework-free part of `./select-view`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The Select's trigger and its popup list of options, groups and labels.
 

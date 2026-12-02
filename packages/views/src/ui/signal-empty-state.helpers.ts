@@ -1,7 +1,7 @@
 import { type IconName } from "./icon.helpers"
 import type { TelemetrySignalKind } from "../data/signal-presence"
 
-// The framework-free part of `./signal-empty-state`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const SIGNAL_COPY = {
 	traces: {

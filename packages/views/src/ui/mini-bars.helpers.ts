@@ -1,4 +1,4 @@
-// The framework-free part of `./mini-bars`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export interface MiniBarsOptions {
 	/** Bucket values, oldest first. Negative and non-finite values draw as zero. */

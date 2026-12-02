@@ -2,7 +2,7 @@ import { Duration, Schema } from "effect"
 import { initPopup, PopupState, triggerId } from "./overlay/popup-state.helpers"
 import { Align, Side } from "./overlay/position"
 
-// The framework-free part of `./tooltip`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const OPEN_DELAY = Duration.millis(600)
 

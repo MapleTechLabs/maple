@@ -1,7 +1,7 @@
 import { type TypographySize, type TypographyTone, type TypographyWeight } from "./typography.helpers"
 import { type ServiceDotSize } from "./values.helpers"
 
-// The framework-free part of `./service-label`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Every page names a service the same way: its colour dot, then its name in the surrounding
 // face. A name too long for its lane truncates and keeps the whole name in `title`.

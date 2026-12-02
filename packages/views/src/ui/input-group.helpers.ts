@@ -1,3 +1,3 @@
-// The framework-free part of `./input-group`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export type InputGroupAlign = "inline-start" | "inline-end" | "block-start" | "block-end"

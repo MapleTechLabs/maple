@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./text-link`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `TextLink`: an inline action that reads as a link inside running text or a card footer, with no
 // button box. `primary` is a call to action ("View all →"), `muted` a quiet secondary action

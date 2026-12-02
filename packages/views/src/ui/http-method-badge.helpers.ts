@@ -1,4 +1,4 @@
-// The framework-free part of `./http-method-badge`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // An HTTP method (GET, POST, ...) as a small solid chip in that method's `--color-http-*` token.
 

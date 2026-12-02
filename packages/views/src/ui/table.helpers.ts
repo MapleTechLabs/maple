@@ -1,7 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { tableRowLinkLiftStyles } from "./table.styles"
 
-// The framework-free part of `./table`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export type TableVariant = "default" | "card" | "bare"
 export type TableSize = "default" | "sm" | "xs"

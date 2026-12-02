@@ -4,7 +4,7 @@ import { Array as Arr, Layer, Option, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
 import { chain, RICH_TRACE, spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
 import { componentHtml, effectUiHtml, firstDifference } from "../../parity/render"
-import * as FoldkitFlow from "../../service-map/trace-flow/trace-flow"
+import * as FlowState from "../../service-map/trace-flow/trace-flow"
 import { describeSpan } from "../../service-map/trace-flow/span-category"
 import type { MeasuredNode } from "../../service-map/xyflow/geometry"
 import type { TraceData } from "../../traces/trace-data"
@@ -55,7 +55,7 @@ const difference = async (props: TraceFlowProps, model: TraceFlowModel): Promise
 	return firstDifference(want, got)
 }
 
-const initial = FoldkitFlow.init()
+const initial = FlowState.init()
 const RICH = propsOf(RICH_TRACE)
 
 describe("trace flow parity", () => {
@@ -97,8 +97,8 @@ describe("trace flow parity", () => {
 	})
 
 	it("a trace past the node limit says so instead", async () => {
-		const props = propsOf(traceOf([chain("c", 0, FoldkitFlow.MAX_FLOW_NODES + 1)]))
-		expect(flowGraphOf(props).nodeCount).toBeGreaterThan(FoldkitFlow.MAX_FLOW_NODES)
+		const props = propsOf(traceOf([chain("c", 0, FlowState.MAX_FLOW_NODES + 1)]))
+		expect(flowGraphOf(props).nodeCount).toBeGreaterThan(FlowState.MAX_FLOW_NODES)
 		expect(await difference(props, initial)).toBeNull()
 	})
 

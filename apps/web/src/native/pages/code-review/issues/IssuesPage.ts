@@ -24,7 +24,7 @@ import {
 	SEVERITY_LABELS,
 } from "../../../model/code-review/kit/code-review-format"
 import { draftQuery, syncedDraft } from "../kit/search"
-import * as TimeRangePickerFoldkit from "../../../model/kit/time-range-picker"
+import * as TimeRangePickerModel from "../../../model/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -258,7 +258,7 @@ export const issuesImpl: Impl = {
 			options: Arr.map(valueOf(queries.authors)?.authors ?? [], (row) => row.author),
 			selected: search.author,
 			defaultPreset: DEFAULT_PRESET,
-			presets: TimeRangePickerFoldkit.LONG_RANGE_PRESET_VALUES,
+			presets: TimeRangePickerModel.LONG_RANGE_PRESET_VALUES,
 			window: window?.window ?? null,
 			isReloading: model.isReloading,
 			isFailed: failureOf(queries.findings) !== null,

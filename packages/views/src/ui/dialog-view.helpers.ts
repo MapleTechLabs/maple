@@ -6,7 +6,7 @@ import * as SheetStyles from "./sheet.styles"
 import { Option } from "effect"
 import { type Kind } from "./dialog.helpers"
 
-// The framework-free part of `./dialog-view`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The dialog and sheet DOM: the popup, scrim and portal, plus header, title, description, panel
 // and footer parts.

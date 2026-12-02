@@ -235,7 +235,7 @@ describe("agent prompt button parity", () => {
 const PICKER_ID = "users-time-range"
 const PRESETS = ["15m", "1h", "24h", "1w", "1mo", "3mo"]
 
-const foldkitPicker = () => baselineHtml()
+const storedPicker = () => baselineHtml()
 
 const effectUiPicker = (
 	search: { startTime?: string; endTime?: string; timePreset?: string },
@@ -276,7 +276,7 @@ describe("time controls and range picker parity", () => {
 			for (const isOpen of [false, true]) {
 				for (const hasHotkey of [undefined, false]) {
 					const [want, got] = await Promise.all([
-						foldkitPicker(),
+						storedPicker(),
 						effectUiPicker(search, isOpen, hasHotkey),
 					])
 					expect(firstDifference(want, got)).toBeNull()

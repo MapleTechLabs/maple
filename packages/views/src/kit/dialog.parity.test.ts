@@ -2,7 +2,7 @@
 import { baselineDifference } from "../parity/baseline"
 import type { Html } from "@effect/ui/html"
 import { describe, expect, it } from "vitest"
-import * as FoldkitDialog from "../ui/dialog.helpers"
+import * as DialogState from "../ui/dialog.helpers"
 import { Dialog, type DialogProps } from "./Dialog"
 import {
 	DialogDescription,
@@ -18,7 +18,7 @@ import {
 const ID = "rename"
 
 type Case = Readonly<{
-	kind: FoldkitDialog.Kind
+	kind: DialogState.Kind
 	isOpen: boolean
 	options?: DialogPortalOptions
 }>
@@ -51,11 +51,11 @@ const expectParity = async (c: Case) =>
 
 describe("dialog parity", () => {
 	it("each kind closed draws only the trigger", async () => {
-		for (const kind of FoldkitDialog.Kind.literals) await expectParity({ kind, isOpen: false })
+		for (const kind of DialogState.Kind.literals) await expectParity({ kind, isOpen: false })
 	})
 
 	it("each kind open draws the portal, scrim, popup and parts", async () => {
-		for (const kind of FoldkitDialog.Kind.literals) await expectParity({ kind, isOpen: true })
+		for (const kind of DialogState.Kind.literals) await expectParity({ kind, isOpen: true })
 	})
 
 	it("the popup options", async () => {

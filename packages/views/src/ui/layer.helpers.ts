@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./layer`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /** The layer's classes, shared with the Effect UI port (`../kit/Layer`). */
 export const layerClass = (

@@ -2,9 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * `/select-plan`: the trial pitch, or for a returning subscriber whose plan lapsed, the reactivation
- * framing, over the pricing cards. Not an island: the Foldkit root draws `page/onboarding/select-plan`
- * outside the shell (its splash until the customer is known); the root swap mounts this component on
- * entry (see `docs/effect-ui-migration.md`, "Onboarding screens").
+ * framing, over the pricing cards. The root draws it outside the shell (its splash until the customer
+ * is known).
  */
 import { Component, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"

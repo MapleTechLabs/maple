@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect"
 
-// The framework-free part of `./radio-group`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export type RadioItem = Readonly<{ value: string; id: string; inputId: string; isDisabled?: boolean }>
 

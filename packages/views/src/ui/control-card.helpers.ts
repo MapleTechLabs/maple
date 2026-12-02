@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 
-// The framework-free part of `./control-card`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ControlCard`: a bordered option card with a visible kit radio or checkbox, the whole card its
 // click target. Unlike `choiceCard`, the control stays drawn (the create-role, add-target and

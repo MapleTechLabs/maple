@@ -2,9 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start`: the region gate, then plan, stack, connect, live and team, one step at a time,
- * resumed from localStorage, then the app. Not an island: the Foldkit root draws
- * `page/onboarding/quick-start` outside the shell; the root swap mounts this component (see
- * `docs/effect-ui-migration.md`, "Onboarding screens"). The root fills the `account` slot.
+ * resumed from localStorage, then the app. The root draws it outside the shell and fills the
+ * `account` slot.
  */
 import { Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"

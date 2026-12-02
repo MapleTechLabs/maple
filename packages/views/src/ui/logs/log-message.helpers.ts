@@ -2,7 +2,7 @@ import { stripAnsi } from "@maple/ui/lib/strip-ansi"
 import { Option, String as Str } from "effect"
 import { memoizeByText, prettyJson } from "../../lib/display-text"
 
-// The framework-free part of `./log-message`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The log detail hero's message, shared by the dashboard and Maple Local. Collapsed it builds only
 // the preview lines; expanded it scrolls inside a capped box, so a huge body never takes the sheet.

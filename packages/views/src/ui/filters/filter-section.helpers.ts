@@ -1,6 +1,6 @@
 import { Array as Arr, Order, String as Str } from "effect"
 
-// The framework-free part of `./filter-section`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A filter rail section of checkbox values, searchable when long. Alt+click on a label toggles the
 // exclusion: `OnClick` carries no modifiers, so the root's `altClickExclude` Subscription reads it

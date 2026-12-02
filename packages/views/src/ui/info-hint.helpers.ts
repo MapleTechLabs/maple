@@ -1,4 +1,4 @@
-// The framework-free part of `./info-hint`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `InfoHint`: a small question mark beside a label that explains it in the app's tooltip, on hover
 // or keyboard focus. The label itself stays plain text; the cursor stays the default.

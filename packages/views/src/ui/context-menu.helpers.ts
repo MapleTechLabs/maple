@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-// The framework-free part of `./context-menu`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * Base UI `ContextMenu` (`@maple/ui/context-menu`): a right-click on the trigger opens a menu at

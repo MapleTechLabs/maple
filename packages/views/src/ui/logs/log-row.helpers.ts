@@ -1,4 +1,4 @@
-// The framework-free part of `./log-row`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * A compact, unwrapped, collapsed row's height: its 22px message lane, `py-[calc(--spacing(2)-1px)]`

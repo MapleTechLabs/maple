@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect"
 import type { Instance } from "./virtualizer.helpers"
 
-// The framework-free part of `./findable`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Find in page (Cmd+F) for a virtualized list, after ui-sdk.dev's `findable`: rows outside the
 // window get `hidden="until-found"` stand-ins before and after it, in list order. On `beforematch`

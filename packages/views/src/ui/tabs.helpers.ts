@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
-// The framework-free part of `./tabs`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Base UI Tabs, horizontal, manual activation: arrow keys and Home/End move the focused tab
 // (Base UI's highlight), click/Enter/Space select it. The indicator rect is measured like Base

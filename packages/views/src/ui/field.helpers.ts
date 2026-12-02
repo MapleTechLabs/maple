@@ -3,7 +3,7 @@ import { eyebrowVariants } from "./eyebrow.styles"
 import { Schema } from "effect"
 import { type FieldState } from "./input.helpers"
 
-// The framework-free part of `./field`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `Field`: a form control with its label, description and error, and the Base UI field state they share.
 

@@ -1,4 +1,4 @@
-// The framework-free part of `./compact-search-input`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const COMPACT_SEARCH_FRAME =
 	"flex h-6 items-center gap-1.5 rounded-sm border border-border-subtle bg-surface-well px-2 focus-within:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24"

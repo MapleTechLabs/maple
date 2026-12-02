@@ -1,6 +1,6 @@
 import type { ChipTone } from "@maple/ui/lib/log-attributes"
 
-// The framework-free part of `./styles`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /** An attribute chip's look per tone. */
 export const CHIP_TONE_CLASSES = {

@@ -2,7 +2,7 @@ import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-engine/datetim
 import { Array as Arr, Option, Result } from "effect"
 import { toneBoxClass } from "./tone-box"
 
-// The framework-free part of `./shift-timeline`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // `ShiftTimeline`: rows of time bars over a day-ruled axis in one time zone, with a now line (an
 // on-call schedule's layers and its final row). Days follow the zone's wall clock, so a DST day is

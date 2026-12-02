@@ -3,7 +3,7 @@ import { Array as Arr } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 import { type CalendarDate } from "./calendar.helpers"
 
-// The framework-free part of `./calendar-view`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // The single-date calendar's month grid. It keeps react-day-picker's rdp-* classes and ARIA
 // labels; day cells set one `class` attribute (S4).

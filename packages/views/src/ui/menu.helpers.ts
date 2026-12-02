@@ -3,7 +3,7 @@ import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 import { init as initTooltip, Model as TooltipModel } from "./tooltip.helpers"
 import { Align, Side } from "./overlay/position"
 
-// The framework-free part of `./menu`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * Base UI `Menu` (`@maple/ui/dropdown-menu`): the trigger toggles it; arrows move the highlight,

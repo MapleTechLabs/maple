@@ -1,3 +1,3 @@
-// The framework-free part of `./combobox-picker`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const triggerIdOf = (id: string): string => `${id}-trigger`

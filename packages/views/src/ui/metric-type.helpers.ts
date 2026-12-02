@@ -1,4 +1,4 @@
-// The framework-free part of `./metric-type`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // A metric type's label, badge and colour, wherever a metric is listed.
 

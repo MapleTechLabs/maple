@@ -1,6 +1,6 @@
 import { String as Str } from "effect"
 
-// The framework-free part of `./list-footer`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 const count = (value: number) => value.toLocaleString("en-US")
 

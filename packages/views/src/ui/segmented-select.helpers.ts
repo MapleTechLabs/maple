@@ -1,4 +1,4 @@
-// The framework-free part of `./segmented-select`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const MULTI_SELECTED_ITEM =
 	"border-primary-a4 data-pressed:border-primary-a4 data-pressed:bg-primary-a2 data-pressed:text-foreground hover:bg-primary-a2 active:bg-primary-a2 dark:hover:bg-primary-a2 dark:active:bg-primary-a2"

@@ -7,7 +7,7 @@ import {
 	meterCornerStyles,
 } from "./meter.styles"
 
-// The framework-free part of `./meter`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Horizontal bars for a share of a whole: a single `meter`, a `segmentedBar` of parts, a
 // `backdropBar` behind a row, and a stepped `levelMeter`.

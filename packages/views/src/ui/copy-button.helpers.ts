@@ -1,7 +1,7 @@
 import { Duration, Effect, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
-// The framework-free part of `./copy-button`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * Copy writes the clipboard, holds `copied`/`error` for the timeout,

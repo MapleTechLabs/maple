@@ -1,6 +1,6 @@
 import { Schema, Array as Arr, String as Str } from "effect"
 
-// The framework-free part of `./otp-field`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * Base UI `OTPField`: one digit per slot. Typing fills from the slot and moves focus on,

@@ -6,7 +6,7 @@ import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Chart from "../../charts/chart"
 import { ChartTooltip } from "../../charts/chart-spec"
-import * as FoldkitInfra from "../../charts/infra-metric-chart"
+import * as InfraChart from "../../charts/infra-metric-chart"
 import { type PlotLegendState } from "../../charts/plot-legend"
 import {
 	hbarSampleData,
@@ -308,7 +308,7 @@ describe("infra metric parity", () => {
 		{ bucket: bucket(index), attributeValue: "system", value: 0.1 },
 	])
 	const options = { rows, unit: "percent", theme: {}, timeZone: "UTC" } as const
-	const spec = FoldkitInfra.infraMetricSpec({ ...options, gradientPrefix: "cpu" })
+	const spec = InfraChart.infraMetricSpec({ ...options, gradientPrefix: "cpu" })
 	const bucketTip = tooltip(
 		ChartTooltip.Bucket({
 			heading: "12:01",
@@ -370,7 +370,7 @@ describe("infra metric parity", () => {
 
 describe("plot box, sparkline and linked cursor overlay parity", () => {
 	it("the plot box with and without a bucket tooltip", async () => {
-		const spec = FoldkitInfra.infraMetricSpec({
+		const spec = InfraChart.infraMetricSpec({
 			rows: [{ bucket: "2026-12-01T12:00:00Z", attributeValue: "", value: 1 }],
 			unit: "count",
 			theme: {},

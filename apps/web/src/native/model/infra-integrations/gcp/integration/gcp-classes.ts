@@ -1,6 +1,5 @@
 /**
- * The Google Cloud card's repeated class strings, shared by its Foldkit views and their Effect UI
- * ports while both exist, so each look is written once.
+ * The Google Cloud card's repeated class strings, shared by its views so each look is written once.
  */
 
 /** A muted note under a control, in the small prose type. */

@@ -1,4 +1,4 @@
-// The framework-free part of `./virtualize`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 /**
  * The stream's scroller carries its virtualizer inputs as attributes, so the Mount sees every

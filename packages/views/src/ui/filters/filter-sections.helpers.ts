@@ -1,6 +1,6 @@
 import { Option, Record, Schema } from "effect"
 
-// The framework-free part of `./filter-sections`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 export const Remembered = Schema.Record(Schema.String, Schema.Boolean)
 

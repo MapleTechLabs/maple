@@ -1,4 +1,4 @@
-// The framework-free part of `./delta`: what Effect UI code takes from it.
+// Framework-free state, ids and helpers the Effect UI kit reads.
 
 // Change against a previous window.
 
