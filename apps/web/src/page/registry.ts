@@ -19,8 +19,7 @@ import * as AgentSessionsList from "./agent-sessions/list"
 import * as AgentSession from "./agent-sessions/session"
 import * as AgentSessionTool from "./agent-sessions/tool"
 import * as AgentSessionTools from "./agent-sessions/tools"
-import * as AgentSessionEvals from "./agent-sessions/evals"
-import * as AgentSessionEvaluator from "./agent-sessions/evaluator"
+import * as AgentSessionsNative from "../native/pages/agent-sessions"
 import * as McpNative from "../native/pages/mcp"
 import * as AlertEditor from "../native/pages/alerts/rule-editor"
 import * as AlertsHub from "../native/pages/alerts/hub"
@@ -207,8 +206,8 @@ export const pages = [
 	SecurityFinding.page,
 	AgentSessionsList.page,
 	AgentSessionTools.page,
-	AgentSessionEvals.page,
-	AgentSessionEvaluator.page,
+	AgentSessionsNative.evalsPage,
+	AgentSessionsNative.evaluatorPage,
 	McpNative.serversPage,
 	McpNative.serverPage,
 	McpNative.toolPage,

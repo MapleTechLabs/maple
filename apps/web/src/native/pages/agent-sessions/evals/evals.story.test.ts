@@ -91,7 +91,11 @@ describe("agent evals reads", () => {
 				Effect.gen(function* () {
 					const s = yield* Story.make(EvalsPageNoDeps, props({ timePreset: "1d" }))
 					s.loaded("window", WINDOW).keepPending("evaluators")
-					s.send(EvalsMessage.PickedTimeRange({ patch: { timePreset: "6h" } }))
+					s.send(
+						EvalsMessage.PickedTimeRange({
+							patch: { startTime: undefined, endTime: undefined, timePreset: "6h" },
+						}),
+					)
 					assert.strictEqual(navigated(s), "/agent-sessions/evals?timePreset=6h")
 					s.send(EvalsMessage.ClickedResetTimeRange())
 					assert.strictEqual(navigated(s), "/agent-sessions/evals?timePreset=1w")

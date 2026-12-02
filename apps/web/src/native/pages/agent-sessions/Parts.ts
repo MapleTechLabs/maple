@@ -20,6 +20,11 @@ import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { AgentSessionsTag } from "../../queries/agent-evals"
 
+/** The trail's first crumb on every agent sessions page. */
+export const AGENT_SESSIONS_CRUMB = { label: "Agent sessions", href: "/agent-sessions" }
+/** The Evals tab, above an evaluator. */
+export const EVALS_CRUMB = { label: "Evals", href: "/agent-sessions/evals" }
+
 /** The window every agent sessions page opens on. */
 export const DEFAULT_AGENT_PRESET = DEFAULT_TOOL_PRESET
 

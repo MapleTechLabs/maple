@@ -1,7 +1,7 @@
 /** The evaluator page's states, as answers both page versions are drawn from. */
 import { Array as Arr } from "effect"
 import { EVALS_WINDOW, FAITHFULNESS_DETAIL, FAITHFULNESS_FAILING } from "../../../../lab/agent-evals-fixture"
-import type { EvaluatorDetail } from "../../../../page/agent-sessions/evaluator/model"
+import type { EvaluatorDetail } from "../../../queries/agent-evals"
 import type { AgentSessionEvaluatorSearch } from "../../../../route/search"
 import { type Answer, failure } from "../evals/states"
 

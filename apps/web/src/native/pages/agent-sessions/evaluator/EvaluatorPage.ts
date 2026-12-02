@@ -12,6 +12,7 @@ import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AgentSessionEvaluatorSearch } from "../../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { ToolToolbar } from "../../../kit/ToolToolbar"
@@ -24,7 +25,9 @@ import {
 } from "../../../queries/agent-evals"
 import { scoresWindow } from "../evals-data"
 import {
+	AGENT_SESSIONS_CRUMB,
 	DEFAULT_AGENT_PRESET,
+	EVALS_CRUMB,
 	EvalsEmptyState,
 	isRefreshing,
 	matchRead,
@@ -136,6 +139,7 @@ export const EvaluatorPageNoDeps = EvaluatorDef.make({
 		PickedTimeRange: ($, { patch }) => $.run(navigate($.props.name, { ...$.props.search, ...patch })),
 		RejectedTimeRange: ($) => $.model,
 	},
+	subscriptions: ($) => [reportBreadcrumbs([AGENT_SESSIONS_CRUMB, EVALS_CRUMB, { label: $.props.name }])],
 	view: (h, model) => {
 		const { name, search, context } = h.props
 		const { detail } = h.queries
