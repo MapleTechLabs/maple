@@ -1,6 +1,6 @@
 import { ServiceName } from "@maple/domain/http"
 import { Option, Schema } from "effect"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { describe, expect, test } from "vitest"
 import { urlToAppRoute } from "../../route"
 import { runtimeLink, type ServiceRuntime, workloadLink } from "./service-runtimes"

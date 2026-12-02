@@ -4,7 +4,7 @@ import { ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/domain/anticipated-errors"
 import { selfIngestUrl } from "./ingest-url"
 import { WEB_SERVICE_NAME } from "./service-identity"
 import { Option } from "effect"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { urlToAppRoute } from "../route"
 import { sanitizeSelfTelemetryUrl } from "./telemetry-url"
 

@@ -4,7 +4,7 @@ import { ErrorIssueId } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { describe, expect, it } from "vitest"
 import { AppRoute, urlToAppRoute } from "../../../route"
 import {

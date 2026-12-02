@@ -6,7 +6,7 @@ import {
 } from "@maple/query-engine/datetime"
 import { Effect, Option, Schema, String as Str } from "effect"
 import type { Update } from "foldkit"
-import * as Calendar from "foldkit/calendar"
+import * as Calendar from "@maple/views/data/calendar-date"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // The custom range picker: a two-month range calendar and two time inputs in the selected zone's

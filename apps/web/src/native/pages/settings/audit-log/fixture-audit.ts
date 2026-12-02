@@ -1,7 +1,7 @@
 /** The audit log's fixtures: the lab's morning of entries, and the settings search an entry's link opens. */
 import type { V2AuditLogEntry } from "@maple/domain/http/v2"
 import { Option } from "effect"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { entryHref } from "./entry-href"
 import { urlToAppRoute } from "../../../../route"
 import type { SettingsSearch } from "../../../../route/search"

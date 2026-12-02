@@ -5,7 +5,7 @@
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.
  */
 import { Clock, Duration, Effect, Option, Schema } from "effect"
-import { fromString as urlFromString } from "foldkit/url"
+import { fromString as urlFromString } from "@/route/url"
 import { getActivePlan, hasSelectedPlan } from "../../page/kit/billing/plan-gating"
 import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../../page/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
