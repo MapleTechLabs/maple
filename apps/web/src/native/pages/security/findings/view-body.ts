@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** All findings' screens and list body (Effect UI), as `page/security/findings/view`. */
 import type { SecurityFindingEntry, SecurityFindingSourceSummary, SecurityFindingsListResponse } from "@maple/domain/http"
-import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
@@ -104,7 +103,7 @@ export const LoadedBody = (
 	view: FindingsView,
 	page: SecurityFindingsListResponse,
 	list: ListState,
-): ReadonlyArray<View.Content<Msg>> => {
+) => {
 	const notSetUp = notSetUpOf(page.sources)
 	return [
 		...Arr.map(unreadOf(page.sources), (source) => UnreadNotice(h, source)),
@@ -117,5 +116,5 @@ export const LoadedBody = (
 			: Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					`Not set up yet: ${sourceNames(notSetUp)}. Their findings join this list once they are.`,
 				),
-	]
+	] as const
 }
