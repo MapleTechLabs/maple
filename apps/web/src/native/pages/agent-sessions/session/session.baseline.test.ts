@@ -10,6 +10,8 @@ import type { Model } from "../../../../page/agent-sessions/session/model"
 import { init, update } from "../../../../page/agent-sessions/session/update"
 import { view } from "../../../../page/agent-sessions/session/view"
 import { sessionScores } from "../../../../page/agent-sessions/session/view-checks"
+import { sessionData } from "../../../../page/agent-sessions/session/derive"
+import { sessionHeader } from "../../../../page/agent-sessions/session/view-header"
 import { detectAnswer } from "../list/states"
 import {
 	failure,
@@ -138,5 +140,15 @@ describe("agent session scores baseline", () => {
 			h.div([h.Class("max-w-3xl")], sessionScores(h, SCORES, undefined)),
 		)
 		await expect(html).toMatchFileSnapshot("__parity__/scores.html")
+	})
+})
+
+describe("agent session header baseline", () => {
+	it("draws the header over the findings fixture", async () => {
+		const model = await sessionFoldkitModel({ spans: "findings" })
+		const html = await foldkitHtml<Message>((h) =>
+			sessionHeader(h, model, sessionData(model).summary, "UTC"),
+		)
+		await expect(html).toMatchFileSnapshot("__parity__/header.html")
 	})
 })

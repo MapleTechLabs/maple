@@ -6,6 +6,7 @@ import {
 	buildCleanFixture,
 } from "@maple/agent-sessions/testing"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Option } from "effect"
 import { EVALS_NOW_MS, SESSION_SCORES } from "../../../../lab/agent-evals-fixture"
 import { toWire } from "../../../../lab/session-lab"
 import type { AgentSessionSearch } from "../../../../route/search"
@@ -35,7 +36,9 @@ export const spansOf = (fixture: SessionFixture): ReadonlyArray<AiSessionSpan> =
 	toWire(FIXTURES[fixture](), SESSION_ID)
 
 /** A tool span of the findings fixture, opened by `?span=`. */
-export const OPEN_SPAN = spansOf("findings").find((span) => span.genAi.toolName !== undefined)?.spanId
+export const OPEN_SPAN = Option.getOrUndefined(
+	Arr.findFirst(spansOf("findings"), (span) => span.genAi.toolName !== undefined),
+)?.spanId
 
 /** The fixture's trace ids are not the warehouse's 32-hex ones, so the page reads no scores for them;
  *  the Scores group is held on its own (`scores.parity.test.ts`). */
