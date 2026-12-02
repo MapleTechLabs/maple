@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-// Lints planted views through the real plugin, in Foldkit syntax and in Effect UI syntax.
+// Lints planted Effect UI views through the real plugin.
 const ROOT = resolve(import.meta.dir, "../..")
 const OXLINT = join(ROOT, "node_modules/.bin/oxlint")
 
@@ -53,14 +53,18 @@ const lint = (source: string): ReadonlyArray<Report> => {
 }
 
 const effect = (source: string) => lint(`${EFFECT_UI}${source}\n`)
-const foldkit = (source: string) => lint(`${source}\n`)
+const plain = (source: string) => lint(`${source}\n`)
 const rules = (reports: ReadonlyArray<Report>) => reports.map((report) => report.rule)
 
 describe("no-raw-control", () => {
-	test("a Foldkit raw button names the Foldkit kit", () => {
-		const reports = foldkit(`h.button([h.OnClick(m)], ["Save"])`)
+	test("a called button in a file without an @effect/ui import still names the kit", () => {
+		const reports = plain(`h.button("Save")`)
 		expect(rules(reports)).toEqual(["no-raw-control"])
-		expect(reports[0]?.message).toContain("`button` / `linkButton` (ui/button)")
+		expect(reports[0]?.message).toContain("`Button` / `LinkButton` (kit/Button)")
+	})
+
+	test("a bare `h.input` member outside an Effect UI file is not read as an element", () => {
+		expect(plain(`const field = h.input`)).toEqual([])
 	})
 
 	test("an Effect UI button chain is one report naming `Button`", () => {
@@ -72,7 +76,7 @@ describe("no-raw-control", () => {
 	test("a bare Effect UI `h.input` child is flagged", () => {
 		const reports = effect(`h.div.children(h.input)`)
 		expect(rules(reports)).toEqual(["no-raw-control"])
-		expect(reports[0]?.message).toContain("a port of `input` / `field`")
+		expect(reports[0]?.message).toContain("`Input` (kit/Input)")
 	})
 
 	test("an Effect UI code chip names `InlineCode`", () => {
@@ -86,10 +90,7 @@ describe("no-raw-control", () => {
 })
 
 describe("no-raw-heading", () => {
-	test("Foldkit and Effect UI headings name their own kit", () => {
-		expect(foldkit(`h.h2([], ["Title"])`)[0]?.message).toContain(
-			"`sectionHeading` (page/kit/section-heading)",
-		)
+	test("a heading names the kit headings", () => {
 		const reports = effect(`h.h2("Title")`)
 		expect(rules(reports)).toEqual(["no-raw-heading"])
 		expect(reports[0]?.message).toContain("`SectionHeading` (native/kit/SectionHeading)")
@@ -115,12 +116,6 @@ describe("no-raw-link", () => {
 })
 
 describe("no-clickable-div", () => {
-	test("a Foldkit div with h.OnClick keeps its message", () => {
-		const reports = foldkit(`h.div([h.OnClick(m)], [])`)
-		expect(rules(reports)).toEqual(["no-clickable-div"])
-		expect(reports[0]?.message).toContain("`h.div` with `h.OnClick`")
-	})
-
 	test("an Effect UI span with on(click) is flagged", () => {
 		const reports = effect(`h.span.class("cursor-pointer").on("click", m).children("x")`)
 		expect(rules(reports)).toEqual(["no-clickable-div"])
@@ -133,13 +128,6 @@ describe("no-clickable-div", () => {
 })
 
 describe("prefer-typography", () => {
-	test("a Foldkit text run names `typography`", () => {
-		const reports = foldkit(`h.span([h.Class("text-xs text-muted-foreground")], [])`)
-		expect(reports[0]?.message).toContain(
-			'`h.span([h.Class("text-xs text-muted-foreground")])` is a run of text. Use `typography(h,',
-		)
-	})
-
 	test("an Effect UI text run names `Typography`", () => {
 		const reports = effect(`h.p.class("text-xs leading-relaxed text-muted-foreground").children(note)`)
 		expect(rules(reports)).toEqual(["prefer-typography"])
@@ -164,10 +152,6 @@ describe("prefer-stack", () => {
 	test("class tokens across .class arguments count together", () => {
 		const reports = effect(`h.section.class("flex", "gap-2").children(a)`)
 		expect(reports[0]?.message).toContain("`HStack(h, {")
-	})
-
-	test("a Foldkit flex row still names `hstack`", () => {
-		expect(foldkit(`h.div([h.Class("flex gap-2")], [])`)[0]?.message).toContain("`hstack(h, {")
 	})
 
 	test("a toggled display passes", () => {
