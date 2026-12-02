@@ -14,7 +14,8 @@ import type { Message } from "../../../../page/integrations/message"
 import type { Model } from "../../../../page/integrations/model"
 import { flowView } from "../../../../page/integrations/view-flow"
 import { foldkitModelOf } from "../../integrations/detail/foldkit-model"
-import { FLOW_STATES, type FlowCase, type ScrapeSeed } from "./flow-states"
+import { PS_ORGANIZATIONS } from "../../integrations/providers/planetscale-states"
+import { FLOW_STATES, type FlowCase, type PlanetscaleSeed, type ScrapeSeed } from "./flow-states"
 
 const idOf = Schema.decodeSync(ScrapeTargetId)
 
@@ -54,9 +55,34 @@ const seededScrape = (model: Model, seed: ScrapeSeed): Model => {
 	}
 }
 
+const seededPlanetscale = (model: Model, seed: PlanetscaleSeed): Model => {
+	const card = model.planetscaleCard
+	return {
+		...model,
+		connect: { ...model.connect, isStarting: seed.isStarting === true },
+		planetscaleCard: {
+			...card,
+			metricsMethod: seed.metricsMethod ?? null,
+			tokenId: Field.init(seed.token?.id ?? ""),
+			tokenSecret: Field.init(seed.token?.secret ?? ""),
+			isSavingToken: seed.isSavingToken === true,
+			tokenError: seed.tokenError ?? null,
+			isReplacingToken: seed.isReplacingToken === true,
+			organizations:
+				seed.organizations === true
+					? { key: "organizations", data: AsyncData.Success({ data: PS_ORGANIZATIONS }) }
+					: card.organizations,
+			selectedOrg: seed.selectedOrg ?? card.selectedOrg,
+			includeBranches: seed.include === undefined ? card.includeBranches : Field.init(seed.include),
+			isSelecting: seed.isSelecting === true,
+		},
+	}
+}
+
 export const foldkitFlowModel = (c: FlowCase): Model => {
 	const model = foldkitModelOf({ integration: c.integration, statuses: c.statuses })
-	return c.scrape === undefined ? model : seededScrape(model, c.scrape)
+	const scraped = c.scrape === undefined ? model : seededScrape(model, c.scrape)
+	return c.planetscale === undefined ? scraped : seededPlanetscale(scraped, c.planetscale)
 }
 
 const context = (c: FlowCase) => ({ hasAddedTarget: c.hasAddedTarget === true })

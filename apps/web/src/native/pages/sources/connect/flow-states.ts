@@ -3,11 +3,19 @@
  * second page): states the page cannot be seeded into, because they live in the provider card's own
  * model. The Foldkit baselines draw `page/integrations`' flow view at each, the parity test the card.
  */
-import type { V2ScrapeTargetCheck } from "@maple/domain/http/v2"
+import type { V2PlanetScaleIntegration, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"
 import type { FlowStage } from "../../../../page/integrations/flow"
 import type { DataIntegration } from "../../../../route/data-integrations"
 import { ALL_ABSENT, type StatusAnswers } from "../../integrations/hub-states"
+import {
+	PS_DATABASES,
+	PS_DEGRADED,
+	PS_LIVE,
+	PS_PENDING_ORG,
+	PS_REVOKED,
+	PS_SERVICE_TOKEN,
+} from "../../integrations/providers/planetscale-states"
 import { CHECKS, TARGET_DOWN, TARGET_UP, TARGETS } from "../../integrations/providers/prometheus-states"
 
 /** Prometheus and WarpStream's card: the form typed, a target selected, a probe or a save out. */
@@ -22,12 +30,30 @@ export type ScrapeSeed = Readonly<{
 	checks?: ReadonlyArray<V2ScrapeTargetCheck>
 }>
 
+/** PlanetScale's card: the metrics token typed or out, the picker's organization and globs, a save out. */
+export type PlanetscaleSeed = Readonly<{
+	/** The page's connect start is out (the popup). */
+	isStarting?: boolean
+	metricsMethod?: "api" | "service_token"
+	token?: Readonly<{ id: string; secret: string }>
+	isSavingToken?: boolean
+	tokenError?: string
+	isReplacingToken?: boolean
+	/** The organizations read answered (absent: still loading). */
+	organizations?: boolean
+	/** A pick that differs from what the status seeded. */
+	selectedOrg?: string
+	include?: string
+	isSelecting?: boolean
+}>
+
 export type FlowCase = Readonly<{
 	integration: DataIntegration
 	stage: FlowStage
 	statuses: StatusAnswers
 	hasAddedTarget?: boolean
 	scrape?: ScrapeSeed
+	planetscale?: PlanetscaleSeed
 }>
 
 const scrapeTargets = { ...ALL_ABSENT, scrapeTargets: { ok: TARGETS } }
@@ -140,7 +166,73 @@ const scrapeStates = (
 	]
 }
 
+const ps = (status: V2PlanetScaleIntegration) => ({
+	...ALL_ABSENT,
+	planetscale: { ok: status },
+	planetscaleDatabases: { ok: PS_DATABASES },
+})
+
+const psCase = (
+	stage: FlowStage,
+	status: V2PlanetScaleIntegration | null,
+	planetscale: PlanetscaleSeed,
+): FlowCase => ({
+	integration: "planetscale",
+	stage,
+	statuses: status === null ? ALL_ABSENT : ps(status),
+	planetscale,
+})
+
+const PLANETSCALE_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
+	["planetscale-starting", psCase("connect", null, { isStarting: true })],
+	["planetscale-pending-org", psCase("connect", PS_PENDING_ORG, {})],
+	["planetscale-revoked", psCase("connect", PS_REVOKED, {})],
+	["planetscale-token-form", psCase("connect", PS_LIVE, { metricsMethod: "service_token" })],
+	[
+		"planetscale-token-typed",
+		psCase("connect", PS_LIVE, {
+			metricsMethod: "service_token",
+			token: { id: "tok_7kq2", secret: "pscale_tkn_abc" },
+		}),
+	],
+	[
+		"planetscale-token-saving",
+		psCase("connect", PS_LIVE, {
+			metricsMethod: "service_token",
+			token: { id: "tok_7kq2", secret: "pscale_tkn_abc" },
+			isSavingToken: true,
+		}),
+	],
+	[
+		"planetscale-token-error",
+		psCase("connect", PS_LIVE, {
+			metricsMethod: "service_token",
+			token: { id: "tok_7kq2", secret: "pscale_tkn_abc" },
+			tokenError: "The token is missing read_metrics_endpoints.",
+		}),
+	],
+	["planetscale-token-attached", psCase("connect", PS_SERVICE_TOKEN, {})],
+	["planetscale-token-replacing", psCase("connect", PS_SERVICE_TOKEN, { isReplacingToken: true })],
+	["planetscale-choose-orgs", psCase("choose", PS_LIVE, { organizations: true })],
+	[
+		"planetscale-choose-unsaved",
+		psCase("choose", PS_LIVE, { organizations: true, selectedOrg: "acme-labs", include: "main" }),
+	],
+	[
+		"planetscale-choose-selecting",
+		psCase("choose", PS_LIVE, { organizations: true, selectedOrg: "acme-labs", isSelecting: true }),
+	],
+	["planetscale-choose-pending", psCase("choose", PS_PENDING_ORG, { organizations: true })],
+	[
+		"planetscale-choose-pending-picked",
+		psCase("choose", PS_PENDING_ORG, { organizations: true, selectedOrg: "acme" }),
+	],
+	["planetscale-live-revoked", psCase("live", PS_REVOKED, {})],
+	["planetscale-live-degraded", psCase("live", PS_DEGRADED, {})],
+]
+
 export const FLOW_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
 	...scrapeStates("prometheus"),
 	...scrapeStates("warpstream"),
+	...PLANETSCALE_STATES,
 ]
