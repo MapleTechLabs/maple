@@ -3,10 +3,11 @@
 import { UiSchema } from "@effect/ui"
 import { Html as EffectHtml } from "@effect/ui/html"
 import { Array as Arr, Schema } from "effect"
-import { nativeLabPage } from "../../native/lab"
 import { DashboardPage } from "../../native/kit/DashboardPage"
 import { VerdictCard } from "../../native/pages/investigations/detail/view-verdict"
-import { defineStaticShellLab } from "../static-shell-lab"
+import { AppRoute } from "../../route"
+import { labShellPage } from "../native-lab"
+import { nativeShellLab } from "../native-shell-lab"
 import { VERDICT_LAB_CASES } from "../verdict-fixture"
 
 // `/lab/verdict`: the verdict card and run-progress feed (Effect UI) in every state an
@@ -44,10 +45,11 @@ const Verdicts = EffectHtml.component({
 })
 
 // The running cases count from the moment the lab opened.
-const verdicts = nativeLabPage("verdict", Verdicts, { nowMs: Date.now() })
-
-export const lab = defineStaticShellLab("Verdict", {
-	currentPath: "/lab/verdict",
-	breadcrumbs: [{ label: "Verdict Lab" }],
-	page: (h) => verdicts(h),
+export const lab = nativeShellLab("Verdict", {
+	path: "/lab/verdict",
+	items: ["all"],
+	route: AppRoute.NotFound({ path: "/lab/verdict" }),
+	orgId: "org_lab_verdict",
+	stateBar: false,
+	page: () => labShellPage("LabVerdict", Verdicts, { nowMs: Date.now() }, [{ label: "Verdict Lab" }]),
 })

@@ -5,18 +5,13 @@ import { Html as EffectHtml } from "@effect/ui/html"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { nativeLabPage } from "../../native/lab"
 import { widgetFrame } from "../../native/pages/dashboards/kit/tile-shell"
 import type { WidgetDataState } from "../../page/dashboards/kit/data-state"
-import { defineLab } from "../define"
+import { labMount, nativeLab } from "../native-lab"
 
 // `/lab/promql-hints`: PromQL warnings on dashboard tiles (Effect UI): an empty tile with the
 // nearest-name hint, a tile with data and a header warning. A metric's PromQL names and example
 // query are on its page: `/lab/metric-exemplars`.
-
-const Model = Schema.Struct({})
-type Model = typeof Model.Type
 
 const HINT = 'no metric named "http_request_total" in the query window; did you mean "http_requests_total"?'
 
@@ -84,11 +79,4 @@ const PromqlHints = EffectHtml.component({
 			),
 })
 
-const page = nativeLabPage("promql-hints", PromqlHints, {})
-
-export const lab = defineLab("PromQL hints", {
-	Model,
-	init: () => ({ model: {} }),
-	update: (model: Model, _message: never) => ({ model }),
-	view: (_model: Model, h: HtmlBuilder<never>): Html => page(h),
-})
+export const lab = nativeLab("PromQL hints", () => labMount("promql-hints", PromqlHints, {}))

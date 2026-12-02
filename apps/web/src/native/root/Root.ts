@@ -133,7 +133,7 @@ export interface NativeLabOptions {
 	readonly orgId: string
 	/** The signed-in viewer the shell and page draw for; `null` is the self-hosted root. */
 	readonly clerk: ShellClerk | null
-	readonly stateBar: (h: Html.H<RootMessage>) => View.Content<RootMessage>
+	readonly stateBar?: ((h: Html.H<RootMessage>) => View.Content<RootMessage>) | undefined
 }
 
 /** A lab page in the real native shell: the root signed in to `orgId` on `route`, its one page mounted. */

@@ -67,6 +67,8 @@ export const nativeShellLab = <const Item extends string>(
 		page: (item: Item, data: LabData) => NativeShellLabPage
 		/** The signed-in viewer the shell and page draw for (an analyst); the lab's default without. */
 		clerk?: ShellClerk | undefined
+		/** `false` hides the Demo data / Worst case bar (a lab with one state and no fixture switch). */
+		stateBar?: boolean | undefined
 	}>,
 ): LabEntry => ({
 	title,
@@ -84,7 +86,7 @@ export const nativeShellLab = <const Item extends string>(
 				route: typeof options.route === "function" ? options.route(item) : options.route,
 				orgId: options.orgId,
 				clerk: options.clerk ?? null,
-				stateBar: (h) => StateBar(h, state),
+				stateBar: options.stateBar === false ? undefined : (h) => StateBar(h, state),
 			})
 		})
 	},
