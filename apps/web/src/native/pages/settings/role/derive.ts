@@ -29,7 +29,9 @@ export const roleOf = (ctx: Pick<Ctx, "model" | "props" | "queries">): Option.Op
 	findRole(entriesOf(ctx.model, ctx.queries), ctx.props.roleId)
 
 /** The drafts as a role holds them. */
-export const draftOf = (role: Pick<RoleEntry, "name" | "description" | "permissions" | "namespaces">): Draft => ({
+export const draftOf = (
+	role: Pick<RoleEntry, "name" | "description" | "permissions" | "namespaces">,
+): Draft => ({
 	name: role.name,
 	description: role.description,
 	permissions: tickedPermissions(role.permissions),
@@ -143,7 +145,9 @@ export const toggledLimit = (draft: Draft): Draft => {
 		...draft,
 		isLimited: false,
 		permissions,
-		autoTicked: Arr.filter(Arr.union(draft.autoTicked, back.autoTicked), (held) => permissions.includes(held)),
+		autoTicked: Arr.filter(Arr.union(draft.autoTicked, back.autoTicked), (held) =>
+			permissions.includes(held),
+		),
 		setAside: null,
 	}
 }

@@ -25,7 +25,8 @@ export class SaveRole extends Command.Service<SaveRole>()("role/SaveRole", {
 						Effect.provideService(MapleInternalApiClient, client),
 						Effect.match({
 							onSuccess: (role) => Msg.SucceededSave({ role }),
-							onFailure: (error) => Msg.FailedSave({ error: failureMessage(toLoadFailure(error)) }),
+							onFailure: (error) =>
+								Msg.FailedSave({ error: failureMessage(toLoadFailure(error)) }),
 						}),
 					),
 		),
@@ -47,7 +48,8 @@ export class DuplicateRole extends Command.Service<DuplicateRole>()("role/Duplic
 					Effect.match({
 						onSuccess: (role) => Msg.SucceededCreate({ key: role.id, name: role.name }),
 						// A taken name or the role limit: said in the dialog, which stays open to fix it.
-						onFailure: (error) => Msg.FailedCreate({ error: failureMessage(toLoadFailure(error)) }),
+						onFailure: (error) =>
+							Msg.FailedCreate({ error: failureMessage(toLoadFailure(error)) }),
 					}),
 				),
 		),

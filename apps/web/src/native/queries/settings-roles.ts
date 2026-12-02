@@ -79,12 +79,15 @@ export class ListRoleMembers extends Query.Service<ListRoleMembers>()("maple/Lis
 const NAMESPACE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
 /** The namespaces the organization reported under in the last week, for a role's namespace limit. */
-export class ListRecentNamespaces extends Query.Service<ListRecentNamespaces>()("maple/ListRecentNamespaces", {
-	args: { orgId: Schema.String },
-	success: Schema.Array(Schema.String),
-	error: LoadFailure,
-	staleTime: "5 minutes",
-}) {
+export class ListRecentNamespaces extends Query.Service<ListRecentNamespaces>()(
+	"maple/ListRecentNamespaces",
+	{
+		args: { orgId: Schema.String },
+		success: Schema.Array(Schema.String),
+		error: LoadFailure,
+		staleTime: "5 minutes",
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			overviewFacetsRead.fetcher,

@@ -1,0 +1,225 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/settings/roles/:roleId`: one role's name, description, permissions and holders. */
+import { RoleKey } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { Component } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { reportBreadcrumbs } from "../../../chrome"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListOrgRoles, ListRecentNamespaces, ListRoleMembers } from "../../../queries/settings-roles"
+import { settingsTabLabels } from "../page/nav"
+import { canSubmitCreate, copyName, startingNamespaces, startingPermissions } from "../roles/model"
+import { isTickable, roleHref, rolesHref } from "../roles/roles"
+import { DuplicateRole, RetryRole, SaveRole } from "./commands"
+import {
+	type Ctx,
+	currentDraft,
+	isEditable,
+	isValidDraft,
+	roleOf,
+	savePayload,
+	toggled,
+	toggledLimit,
+	unsavedChanges,
+} from "./derive"
+import {
+	canManageRoles,
+	CLOSED_CREATE,
+	type Draft,
+	EditorTab,
+	entriesOf,
+	grantsOf,
+	listOf,
+	ROLE_EDITOR_ENTRY,
+	RoleEditorMessage as Msg,
+	RoleEditorModel,
+	RoleEditorProps,
+} from "./model"
+import { roleEditorView } from "./view"
+
+export const roleEditorBreadcrumbs = [
+	{ label: "Settings", href: "/settings" },
+	{ label: settingsTabLabels.roles, href: rolesHref() },
+]
+
+const decodeRoleKey = Schema.decodeUnknownOption(RoleKey)
+const isEditorTab = Schema.is(EditorTab)
+
+export const RoleEditorDef = Html.component({
+	name: "RoleEditorPage",
+	props: RoleEditorProps,
+	model: RoleEditorModel,
+	message: Msg,
+	queries: {
+		list: { query: ListOrgRoles, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		// A key that names no role has no holders to read.
+		members: {
+			query: ListRoleMembers,
+			args: ({ props }) =>
+				Option.match(decodeRoleKey(props.roleId), {
+					onNone: () => undefined,
+					onSome: (roleId) => ({ roleId }),
+				}),
+		},
+		namespaces: { query: ListRecentNamespaces, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		grants: { query: ReadSessionGrants, args: ({ props }) => ({ orgId: props.context.orgId }) },
+	},
+})
+
+type Impl = Parameters<typeof RoleEditorDef.make>[0]
+type Dollar = Parameters<Extract<Impl["update"], { readonly ClickedRetry: unknown }>["ClickedRetry"]>[0]
+
+const ctxOf = ($: Dollar): Ctx => ({ model: $.model, props: $.props, queries: $.queries })
+
+const toast = (type: "success" | "error", title: string, description = "") =>
+	ShowToast.make({ type, title, description })
+
+/** An edit to the drafts, only for a viewer who may change this custom role. */
+const editDraft = ($: Dollar, edit: (draft: Draft) => Draft) => {
+	const ctx = ctxOf($)
+	return isEditable(ctx) ? $.evolve({ draft: edit(currentDraft(ctx)) }) : $.model
+}
+
+const withCreate = ($: Dollar, fields: Partial<RoleEditorModel["create"]>) =>
+	$.evolve({ create: { ...$.model.create, ...fields } })
+
+const update: Impl["update"] = {
+	ClickedRetry: ($) => $.run(RetryRole.make({})),
+	ChangedName: ($, { value }) => editDraft($, (draft) => ({ ...draft, name: value })),
+	ChangedDescription: ($, { value }) => editDraft($, (draft) => ({ ...draft, description: value })),
+	ToggledPermission: ($, { permission }) =>
+		editDraft($, (draft) =>
+			isTickable(permission) && (!draft.isLimited || Policy.holdableWhenScoped(permission))
+				? toggled(draft, permission)
+				: draft,
+		),
+	ToggledLimit: ($) => editDraft($, toggledLimit),
+	ChangedNamespaces: ($, { selected }) => editDraft($, (draft) => ({ ...draft, namespaces: selected })),
+	TypedNamespace: ($, { value }) => $.evolve({ typedNamespace: value }),
+	ToggledGroup: ($, { group }) =>
+		$.evolve({
+			collapsedGroups: $.model.collapsedGroups.includes(group)
+				? Arr.filter($.model.collapsedGroups, (id) => id !== group)
+				: [...$.model.collapsedGroups, group],
+		}),
+	ChangedFilter: ($, { value }) => $.evolve({ filter: value }),
+	ClearedFilter: ($) => $.evolve({ filter: "" }),
+	ChangedShow: ($, { show }) => $.evolve({ show }),
+	PickedCompare: ($, { value }) => $.evolve({ compare: value }),
+	PickedTab: ($, { value }) => (isEditorTab(value) ? $.evolve({ tab: value }) : $.model),
+	// The drafts read from the role again.
+	ClickedDiscard: ($) => ($.model.isSaving ? $.model : $.evolve({ draft: null })),
+	ClickedSave: ($) => {
+		const ctx = ctxOf($)
+		const role = roleOf(ctx)
+		const draft = currentDraft(ctx)
+		if (
+			!isEditable(ctx) ||
+			$.model.isSaving ||
+			unsavedChanges(ctx) === 0 ||
+			!isValidDraft(draft) ||
+			Option.isNone(role) ||
+			role.value.ref._tag !== "Custom"
+		)
+			return $.model
+		const roleId = role.value.ref.id
+		const loaded = Arr.findFirst(
+			listOf($.model, $.queries)?.custom ?? [],
+			(custom) => custom.id === roleId,
+		)
+		return Option.match(loaded, {
+			onNone: () => $.model,
+			onSome: (custom) =>
+				$.evolve({ isSaving: true }).run(
+					SaveRole.make({
+						roleId,
+						payload: savePayload(draft),
+						expectedUpdatedAt: custom.updatedAt,
+					}),
+				),
+		})
+	},
+	// The saved role stands in for the listed one, so the drafts read from it at once.
+	SucceededSave: ($, { role }) =>
+		$.evolve({ isSaving: false, saved: role, draft: null }).run(toast("success", `${role.name} saved`)),
+	FailedSave: ($, { error }) =>
+		$.evolve({ isSaving: false }).run(toast("error", "Couldn't save the role", error)),
+	ClickedDuplicate: ($) => {
+		if (!canManageRoles(grantsOf($.queries))) return $.model
+		const source = roleOf(ctxOf($))
+		return $.evolve({
+			create: {
+				...CLOSED_CREATE,
+				isOpen: true,
+				name: Option.match(source, { onNone: () => "", onSome: (role) => copyName(role.name) }),
+				description: Option.match(source, {
+					onNone: () => "",
+					onSome: (role) => Str.slice(0, Policy.CUSTOM_ROLE_DESCRIPTION_MAX)(role.description),
+				}),
+				template: Option.match(source, {
+					onNone: () => CLOSED_CREATE.template,
+					onSome: (role) => role.key,
+				}),
+			},
+		})
+	},
+	// Held open while the role is being created, so its answer lands in the dialog that sent it.
+	ClosedCreate: ($) => ($.model.create.isCreating ? $.model : withCreate($, { isOpen: false })),
+	ChangedCreateName: ($, { value }) => withCreate($, { name: value, error: null }),
+	ChangedCreateDescription: ($, { value }) => withCreate($, { description: value }),
+	ChangedTemplate: ($, { value }) => withCreate($, { template: value }),
+	SubmittedCreate: ($) => {
+		const { create } = $.model
+		const entries = entriesOf($.model, $.queries)
+		return create.isCreating || !canSubmitCreate(create) || !canManageRoles(grantsOf($.queries))
+			? $.model
+			: withCreate($, { isCreating: true, error: null }).run(
+					DuplicateRole.make({
+						name: Str.trim(create.name),
+						description: Str.trim(create.description),
+						permissions: startingPermissions(create, entries),
+						namespaces: startingNamespaces(create, entries),
+					}),
+				)
+	},
+	// Created, the role opens in its editor to choose its permissions.
+	SucceededCreate: ($, { key, name }) =>
+		$.evolve({ create: CLOSED_CREATE }).run(
+			Navigate.make({
+				url: roleHref(key),
+				isReplace: false,
+				toast: { type: "success", title: `${name} created`, description: "" },
+			}),
+		),
+	FailedCreate: ($, { error }) => withCreate($, { isCreating: false, error }),
+}
+
+/** The page's init, update, subscriptions and view; tests make it again over a seeded Model. */
+export const roleEditorImpl: Impl = {
+	init: ($) => $.set(ROLE_EDITOR_ENTRY),
+	update,
+	subscriptions: () => [reportBreadcrumbs(roleEditorBreadcrumbs)],
+	view: (h, model) => roleEditorView(h, { model, props: h.props, queries: h.queries }),
+}
+
+/** The editor entered with `seed` over its entry Model, as if those messages had already arrived. */
+export const seededRoleEditor = (seed: Partial<RoleEditorModel>) =>
+	RoleEditorDef.make({ ...roleEditorImpl, init: ($) => $.set({ ...ROLE_EDITOR_ENTRY, ...seed }) })
+
+export const roleEditorLayers = [
+	ListOrgRoles.layer,
+	ListRoleMembers.layer,
+	ListRecentNamespaces.layer,
+	ReadSessionGrants.layer,
+	SaveRole.layer,
+	DuplicateRole.layer,
+	RetryRole.layer,
+	...appRequestsLayer,
+] as const
+
+export const RoleEditorPage = RoleEditorDef.make(roleEditorImpl).pipe(
+	Component.provide([...roleEditorLayers]),
+)

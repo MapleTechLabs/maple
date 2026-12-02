@@ -10,12 +10,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { PersonLabel } from "@maple/views/kit/PersonAvatar"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import {
-	hasNamespaceLimit,
-	PERMISSION_TOTAL,
-	permissionCountLabel,
-	type RoleEntry,
-} from "./roles"
+import { hasNamespaceLimit, PERMISSION_TOTAL, permissionCountLabel, type RoleEntry } from "./roles"
 
 /** "Built-in" with a lock, or "Custom": the same quiet chip, since neither is a status. */
 export const RoleTypeBadge = <M>(h: Html.H<M>, isBuiltIn: boolean) =>
@@ -58,6 +53,7 @@ export const RoleTextField = <M>(
 		description?: string | undefined
 		placeholder?: string | undefined
 		isInvalid?: boolean | undefined
+		isDisabled?: boolean | undefined
 		maxLength?: number | undefined
 	}>,
 ) => {
@@ -73,7 +69,7 @@ export const RoleTextField = <M>(
 		options.description === undefined ? base : { ...base, description: `${options.id}-description` }
 	return Field(h, { state }).children(
 		FieldLabel(h, { ids, state }).children(options.label),
-		FieldInput(h, { ids, state })
+		FieldInput(h, { ids, state, isDisabled: options.isDisabled })
 			.attrs({
 				placeholder: options.placeholder,
 				maxlength: options.maxLength === undefined ? undefined : String(options.maxLength),
