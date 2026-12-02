@@ -10,7 +10,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import {
 	type AnalyticsSlot,

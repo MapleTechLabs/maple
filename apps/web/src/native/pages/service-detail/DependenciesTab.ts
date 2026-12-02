@@ -6,7 +6,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { type IconName } from "@maple/views/ui/icon"
 import {
 	type DependencyRow,

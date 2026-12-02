@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect"
 import { Mount, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { flameChartStream } from "./flame-chart-binding"
 import { FrameScope } from "./profile-tree"
 

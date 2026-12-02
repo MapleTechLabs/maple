@@ -11,7 +11,7 @@ import {
 import { Duration, Effect, Option, Schema, Stream } from "effect"
 import { Command, Mount, Submodel, type Update } from "foldkit"
 import { type ChildAttribute, childAttributes, type Html, type HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { anchoredPopup } from "./overlay/anchored"
 import { fitPositionerToPopup } from "./overlay/auto-resize"
 import { initPopup, makeTransition, PopupState, popupId, portalId, triggerId } from "./overlay/popup-state"

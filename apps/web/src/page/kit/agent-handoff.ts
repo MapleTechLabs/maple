@@ -6,7 +6,7 @@ import {
 } from "@maple/domain/onboarding-agent-run"
 import { Effect, Option, Schema } from "effect"
 import { Command } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { openPendingClipboardWrite } from "@maple/ui/lib/clipboard"
 import { trackProduct } from "../../data/analytics"

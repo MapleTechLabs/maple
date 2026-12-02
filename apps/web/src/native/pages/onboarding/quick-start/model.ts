@@ -11,7 +11,7 @@ import {
 } from "../../../../page/onboarding/quick-start-state"
 import { Option } from "effect"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { TestTrace } from "../../../../page/onboarding/quick-start-connect"
 import { LiveData } from "../../../../page/onboarding/quick-start-live"
 import { Team } from "../../../../page/onboarding/quick-start-team"

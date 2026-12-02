@@ -1,7 +1,7 @@
 import { makeOnboardingTeamActions } from "./team-actions"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Command } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { trackProduct } from "../../data/analytics"
 import { clerkTeamOrganization, clerkTry } from "../../platform/clerk"
 

@@ -9,7 +9,7 @@ import { Input } from "@maple/views/kit/Input"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "@maple/views/ui/calendar.styles"
 import { fieldLabelStyles, fieldStyles } from "@maple/views/ui/field.styles"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import * as Calendar from "foldkit/calendar"
+import * as Calendar from "@maple/views/data/calendar-date"
 import {
 	addToRange,
 	appliedRange,

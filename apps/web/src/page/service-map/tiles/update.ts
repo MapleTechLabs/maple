@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
 import type { Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { Topology } from "../scene3d"
 import type { Topology3D } from "../three/types"
 import { autoLayout, dealOrder, linksOf, type Placements, placeTile, prospect } from "./board"

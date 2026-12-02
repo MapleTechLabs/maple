@@ -15,7 +15,7 @@ import { columnClass } from "@maple/views/ui/column"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	isReadPending,
 	lifecycleOf,

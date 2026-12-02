@@ -4,7 +4,7 @@ import { hoverCardContentStyles, hoverCardPositionerStyles } from "./hover-card.
 import { Duration, Effect, Number, Option, Schema, Stream, Array as Arr } from "effect"
 import { Command, Mount, Submodel, type Update } from "foldkit"
 import { type ChildAttribute, childAttributes, type Html } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { anchoredPopup } from "./overlay/anchored"
 import {
 	containTriggerEscape,

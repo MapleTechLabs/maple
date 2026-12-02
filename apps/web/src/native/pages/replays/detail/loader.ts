@@ -1,7 +1,7 @@
 import { normalizeEvents } from "../recording/replay-events"
 import { deriveRangeMeta, firstEventMs } from "../recording/replay-meta"
 import { Option, Array as Arr, Record as Rec, Order } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	chunkAtOffset,
 	chunkStartMs,

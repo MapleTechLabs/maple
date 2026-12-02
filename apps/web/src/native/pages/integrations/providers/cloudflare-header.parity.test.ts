@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The header's Cloudflare actions held to the Foldkit baselines (`__parity__/cloudflare-header-<state>.html`).
 import { effectUiHtml } from "@maple/views/parity/render"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import { CloudflareHeaderActions } from "./cloudflare-header"
 import { CLOUDFLARE_HEADER_STATES } from "./cloudflare-states"

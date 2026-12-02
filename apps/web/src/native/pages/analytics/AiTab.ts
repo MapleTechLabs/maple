@@ -11,7 +11,7 @@ import {
 import { DEFAULT_TRAFFIC, hasActiveFilters } from "../../../page/analytics/filters"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../../page/kit/docs"
 import { StatRail, StatRailItem } from "../../kit/StatRail"

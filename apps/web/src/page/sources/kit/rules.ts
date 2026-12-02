@@ -4,7 +4,7 @@ import { V2Source, type V2SourceUpdateParams } from "@maple/domain/http/v2"
 import { SourceAttributeMode, SourceSignal } from "@maple/primitives"
 import { Schema, Array as Arr, String as Str, Option } from "effect"
 import { Command, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import { SIGNALS } from "./shared"
 

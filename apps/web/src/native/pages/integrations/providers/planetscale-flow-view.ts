@@ -14,7 +14,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { shownSwitches } from "../../../../page/integrations/feature-switches"
 import { savedPlanetscaleFeatures } from "../../../../page/infra-integrations/planetscale/integration/planetscale"
 import {

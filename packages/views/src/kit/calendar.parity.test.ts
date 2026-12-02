@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineHtml } from "../parity/baseline"
 import { Layer } from "effect"
-import * as Dates from "foldkit/calendar"
+import * as Dates from "@maple/views/data/calendar-date"
 import { describe, expect, it } from "vitest"
 import { componentHtml, firstDifference } from "../parity/render"
 import { Calendar } from "./Calendar"

@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 import { formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"

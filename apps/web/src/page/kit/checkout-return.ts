@@ -1,6 +1,6 @@
 import { Duration, Effect, Schema } from "effect"
 import { Command } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { trackProduct } from "../../data/analytics"
 import { CHECKOUT_CONFIRM_POLL_MS, CHECKOUT_CONFIRM_TIMEOUT_MS } from "./billing/checkout-return"
 

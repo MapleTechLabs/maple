@@ -17,7 +17,7 @@ import { ItemActions, ItemContent, MediaCard } from "@maple/views/kit/Item"
 import { SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	type DisconnectProvider,
 	disconnectSpec,

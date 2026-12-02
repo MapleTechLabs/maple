@@ -1,5 +1,5 @@
 import type { V2AwsConnection, V2AwsSetup } from "@maple/domain/http/v2"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { errorState } from "@maple/views/ui/error-state"

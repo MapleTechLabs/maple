@@ -7,7 +7,8 @@ import {
 	type VercelProjectScope,
 } from "@maple/domain/http"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
-import { AsyncData, Command as FoldkitCommand } from "foldkit"
+import { Command as FoldkitCommand } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	DEFAULT_VERCEL_DRAFT,
 	draftOf,

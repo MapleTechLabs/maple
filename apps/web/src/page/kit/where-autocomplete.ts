@@ -6,7 +6,7 @@ import {
 import type { QueryBuilderDataSource } from "@maple/query-model"
 import { Effect, Option, Schema, Stream, String as Str } from "effect"
 import { Dom } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // The where clause autocomplete and its suggestion list, shared by every where editor
 // (see query-builder/where-clause-autocomplete.ts).

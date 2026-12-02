@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The provider's lookups per source, the metric list's services and the board's variable names, for the
 // query panels' where editors.
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Record as Rec } from "effect"
 import type { QueryDraft } from "../../../../page/kit/query-builder/draft"
 import type { WhereClauseAutocompleteValues } from "../../../../page/kit/query-builder/where-clause-autocomplete"

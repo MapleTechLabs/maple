@@ -9,7 +9,7 @@ import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboa
 import { Clock, Effect, Option, Schema, type Stream, Array as Arr, String as Str } from "effect"
 import { Command, Dom, Mount, Submodel, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { button } from "@maple/views/ui/button"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { icon } from "@maple/views/ui/icon"

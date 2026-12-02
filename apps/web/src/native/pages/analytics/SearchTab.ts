@@ -13,7 +13,7 @@ import { completeThrough, pacificToday, searchConsoleCoverage } from "@maple/dom
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, Order, Record as Rec, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 
 import { nativeOption } from "@maple/views/ui/native-select"

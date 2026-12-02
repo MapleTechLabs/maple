@@ -2,7 +2,7 @@ import { FleetConnectRequest, type FleetIntegrationStatus, fleetServerName } fro
 import { displayError, isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Effect, Option, Schema, String as Str } from "effect"
 import { Command } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Field from "@maple/views/ui/field"
 import { MapleInternalApiClient } from "../../../platform/api-clients"

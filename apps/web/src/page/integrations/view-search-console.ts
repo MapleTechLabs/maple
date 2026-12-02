@@ -4,7 +4,7 @@ import {
 	SearchConsoleSiteChoice,
 	type SearchConsoleSiteStatus,
 } from "@maple/domain/http"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Option, Array as Arr } from "effect"
 import { heading } from "@maple/views/ui/heading"

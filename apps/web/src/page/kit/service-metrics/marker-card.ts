@@ -1,5 +1,5 @@
 import { shortId } from "@maple/ui/lib/ids"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as HoverCard from "@maple/views/ui/hover-card"
 import { skeleton } from "@maple/views/ui/skeleton"

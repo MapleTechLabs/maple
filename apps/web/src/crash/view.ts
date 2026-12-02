@@ -1,6 +1,6 @@
 import { Effect, Option, Predicate, Stream, Array as Arr } from "effect"
 import { Mount } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 import type { CrashContext } from "foldkit/runtime"
 import type { MountAction } from "foldkit/mount"

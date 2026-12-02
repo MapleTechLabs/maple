@@ -17,8 +17,8 @@ import {
 import { Duration, Effect, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { modifyFields } from "foldkit/struct"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
+import { modifyFields } from "@maple/views/data/struct"
 import { button } from "./button"
 import { icon, type IconName } from "./icon"
 

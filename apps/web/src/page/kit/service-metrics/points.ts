@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 
 // What the golden-signal grid and its commit markers read, for a service or a release.
 

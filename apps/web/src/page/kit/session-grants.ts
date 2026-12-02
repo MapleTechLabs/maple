@@ -4,7 +4,7 @@ import { Command } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { lockedControl } from "@maple/views/ui/locked-control"
 import { typography } from "@maple/views/ui/typography"
-import type { CallableTaggedStruct } from "foldkit/schema"
+import type { CallableTaggedStruct } from "@maple/views/data/tagged-union"
 import { readSessionGrants } from "../../data/session-tenant"
 
 // A page's read of the viewer's permissions: the answer carries the org it was asked for, so a

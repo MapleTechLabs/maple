@@ -3,7 +3,7 @@
 import { shortId } from "@maple/ui/lib/ids"
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { isResolvableSha } from "../../../page/kit/commit-card"
 import type { Commit } from "../../../page/kit/service-metrics/points"
 import { latestRelease } from "../../../page/kit/source-maps"

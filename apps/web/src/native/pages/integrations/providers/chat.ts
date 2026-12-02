@@ -13,7 +13,7 @@ import type { ChatWorkspaceId } from "@maple/primitives"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { chatManifestOf } from "../../../../page/integrations/catalog"
 import {
 	type ChatCardModel,

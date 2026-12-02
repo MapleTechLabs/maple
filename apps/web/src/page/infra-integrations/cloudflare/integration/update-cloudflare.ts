@@ -1,6 +1,7 @@
 import { CloudflareFeatureSwitches, type CloudflareIntegrationStatus } from "@maple/domain/http"
 import { Option, Array as Arr, String as Str } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { Command } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { LoadChartRuntime } from "@maple/views/charts/foldkit/chart-runtime"
 import * as Dialog from "@maple/views/ui/dialog"

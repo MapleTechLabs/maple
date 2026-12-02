@@ -9,7 +9,7 @@ import { Button } from "@maple/views/kit/Button"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import type { AsyncData } from "foldkit"
+import type * as AsyncData from "@maple/views/data/async-data"
 import {
 	isSavingMetricsOf,
 	isSelectionSaved,

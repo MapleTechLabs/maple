@@ -3,7 +3,7 @@
 // Where each OAuth provider's flow stands for its status (Cloudflare, Supabase, GitHub, Railway): what
 // unlocks Continue on each step and how Go live reads. Ported from `page/sources/new/*-flow.scene.test.ts`.
 import * as Policy from "@maple/domain/policy"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import { canContinue } from "./flow"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"

@@ -2,7 +2,7 @@
 import { baselineDifference, baselineHtml } from "@maple/views/parity/baseline"
 import { componentHtml, effectUiHtml, firstDifference } from "@maple/views/parity/render"
 import { Array as Arr, Layer, pipe, String as Str } from "effect"
-import * as Dates from "foldkit/calendar"
+import * as Dates from "@maple/views/data/calendar-date"
 import { describe, expect, it } from "vitest"
 import { AgentPromptButton } from "./AgentPromptButton"
 import { CustomRange } from "./CustomRange"

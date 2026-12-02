@@ -5,7 +5,7 @@ import {
 } from "../../native/pages/settings/audit-log/audit-log-filters"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { Option } from "effect"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { urlToAppRoute } from "../../route"
 import { auditEntryHref } from "./audit-entry-link"
 

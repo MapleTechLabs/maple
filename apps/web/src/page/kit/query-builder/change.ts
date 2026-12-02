@@ -10,7 +10,7 @@ import {
 	QUERY_BUILDER_SPACE_AGGREGATIONS,
 } from "@maple/query-model"
 import { Schema, String as Str } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import type { QueryDraft } from "./draft"
 
 // One edit a `QueryPanel` makes to its draft, as data the host applies.

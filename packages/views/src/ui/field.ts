@@ -4,8 +4,8 @@ import { eyebrowVariants } from "./eyebrow.styles"
 import { Schema, Array as Arr } from "effect"
 import type { Update } from "foldkit"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { modifyFields } from "foldkit/struct"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
+import { modifyFields } from "@maple/views/data/struct"
 import { type FieldState, fieldStateAttributes, input as inputControl } from "./input"
 
 // `Field`: a form control with its label, description and error, and the Base UI field state they share.

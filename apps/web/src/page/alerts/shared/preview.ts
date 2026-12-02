@@ -11,7 +11,7 @@ import { mapBuilderChartFailure } from "@maple/web-data/alerts/preview-failure"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { Effect, Option, Schema, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 

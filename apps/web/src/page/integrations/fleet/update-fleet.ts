@@ -1,6 +1,7 @@
 import type { FleetIntegrationStatus } from "@maple/domain/http"
 import { Option } from "effect"
-import { AsyncData, Command as FoldkitCommand } from "foldkit"
+import { Command as FoldkitCommand } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Field from "@maple/views/ui/field"
 import { HubRequest, type ProviderEnv, type ProviderReturn } from "../provider"

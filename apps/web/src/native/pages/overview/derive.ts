@@ -7,7 +7,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SelectEntry } from "@maple/views/kit/Select"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
 import { type HealthIncident, serviceHealthCauses } from "../../../page/kit/service-health"
 import {

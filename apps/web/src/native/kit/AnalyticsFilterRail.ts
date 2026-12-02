@@ -23,7 +23,7 @@ import {
 } from "@maple/views/kit/filters/FilterSidebar"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Array as Arr, Record as Rec } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	type AnalyticsFilterKey,
 	type AnalyticsFilters,
