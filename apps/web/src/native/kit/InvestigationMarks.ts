@@ -19,7 +19,7 @@ import { Array as Arr, String as Str } from "effect"
 import { INVESTIGATION_STATUS, type InvestigationStatus } from "../../page/kit/investigation-status"
 
 // An investigation's marks (Effect UI): its state badge, kind, confidence and the investigate bar,
-// as `page/investigations/kit`.
+// as the Foldkit investigations kit drew them.
 
 type Confidence = NonNullable<V2Investigation["confidence"]>
 

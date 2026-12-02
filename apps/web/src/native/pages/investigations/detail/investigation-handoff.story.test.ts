@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2Investigation } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { agentDeepLink, type AgentTarget } from "@maple/web-data/investigations/agent-handoff"
 import { Array as Arr, Effect, Option } from "effect"
@@ -102,7 +101,7 @@ describe("fix in your coding agent", () => {
 					href: linkFor("cursor", rowInvestigation()),
 					target: "cursor",
 				})
-				s.resolve(SaveHandoffTarget, Component.noop).resolve(OpenHandoff, Component.noop)
+				s.resolve(SaveHandoffTarget, undefined).resolve(OpenHandoff, undefined)
 				expectToast(s, {
 					type: "success",
 					title: "Opening Cursor",

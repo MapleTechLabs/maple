@@ -22,7 +22,7 @@ const argsOf = (found: ChatStep, name: string) =>
 	Option.getOrUndefined(
 		Option.map(
 			Arr.findFirst(found.commands, (command) => command.name === name),
-			(command) => command.args,
+			(command) => ("args" in command ? command.args : undefined),
 		),
 	)
 
@@ -286,9 +286,9 @@ describe("chat conversation", () => {
 		expect(failed.error).toBeNull()
 		expect(step(failed, Message.ClickedSuggestion({ text: "Hi" })).commands).toEqual([])
 		const retried = step(failed, Message.ClickedRetryHistory())
-		expect(Arr.map(retried.commands, (command) => command.args)).toEqual([
-			{ sessionId: SESSION, generation: 2 },
-		])
+		expect(
+			Arr.map(retried.commands, (command) => ("args" in command ? command.args : undefined)),
+		).toEqual([{ sessionId: SESSION, generation: 2 }])
 		const loaded = step(retried.model, history(2, 3, false, [earlier])).model
 		expect(loaded.historyError).toBeNull()
 		expect(names(step(loaded, Message.ClickedSuggestion({ text: "Hi" })).commands)).toContain(

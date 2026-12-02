@@ -109,5 +109,5 @@ export const contentSections = <M>(h: HtmlBuilder<M>, inputs: ContentInputs<M>):
 	settingRowSection(h),
 	scrollAreaSection(h),
 	kitSection(h, "Calendar", [inputs.calendar]),
-	codeSection(h, inputs.codeCopy, inputs.toCodeCopy, inputs.onCopy),
+	codeSection(h, inputs.codeCopy, inputs.toCodeCopy),
 ]
