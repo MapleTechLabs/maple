@@ -55,12 +55,14 @@ export type Fixture = Readonly<{
 	withoutKey?: boolean
 }>
 
-export const propsOf = (fixture: Fixture) =>
-	editorFixtureProps(ORG, {
-		...(fixture.tab === undefined ? {} : { view: fixture.tab }),
-		...(fixture.section === undefined ? {} : { section: fixture.section }),
-		...(fixture.rawPageId === undefined ? {} : { rawPageId: fixture.rawPageId }),
-	})
+export const propsOf = (fixture: Fixture) => {
+	const props = editorFixtureProps(ORG, {})
+	return {
+		...props,
+		pageId: fixture.rawPageId ?? props.pageId,
+		search: { view: fixture.tab, section: fixture.section },
+	}
+}
 
 const isAdvanced = (fixture: Fixture) => fixture.tab === "settings" && fixture.section === "advanced"
 
@@ -127,6 +129,17 @@ export const navigationsOf = (s: Cursor): ReadonlyArray<object> =>
 			: [],
 	)
 
+/** The reads a scene starts from, by query name. */
+type GivenReads = {
+	page: V2StatusPage
+	incidents: ReadonlyArray<V2StatusPageIncident>
+	customDomain: V2StatusPageCustomDomain
+	grants: ReadonlyArray<Policy.Permission>
+	components?: ReadonlyArray<V2StatusPageComponent>
+	monitors?: typeof EDITOR_MONITORS
+	config?: StatusPageConfig
+}
+
 /** A scene of `model` over `fixture`'s reads, to read what the page draws. */
 export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 	Effect.gen(function* () {
@@ -138,17 +151,17 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 			s.given(model, { grants: fixture.grants ?? ADMIN })
 			return s
 		}
-		s.given(model, {
+		const given: GivenReads = {
 			page,
-			...(fixture.componentsFail === true ? {} : { components }),
 			incidents: fixture.incidents ?? [],
-			...(fixture.monitorsFail === true ? {} : { monitors: EDITOR_MONITORS }),
 			customDomain: fixture.customDomain ?? customDomain(),
 			grants: fixture.grants ?? ADMIN,
-			...(isAdvanced(fixture) && fixture.configFail !== true
-				? { config: fixture.config ?? statusPageConfig(page, components) }
-				: {}),
-		})
+		}
+		if (fixture.componentsFail !== true) given.components = components
+		if (fixture.monitorsFail !== true) given.monitors = EDITOR_MONITORS
+		if (isAdvanced(fixture) && fixture.configFail !== true)
+			given.config = fixture.config ?? statusPageConfig(page, components)
+		s.given(model, given)
 		if (fixture.componentsFail === true)
 			s.loadFailed("components", toLoadFailure(new Error("components unavailable")))
 		if (fixture.monitorsFail === true)
