@@ -1,25 +1,28 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * The fleet split by busiest resource (Effect UI), as `page/infra/hosts/list/view-band`, with
+ * Saturated, Elevated and Stopped reporting as scope buttons.
+ */
+import type { Html } from "@effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { fleetBand } from "../../kit/fleet-band"
-import { countHostScopes } from "./derive"
-import type { HostScope } from "./message"
-import type { HostRow } from "./model"
-
-// The fleet split by busiest resource, with Saturated, Elevated and Stopped reporting as scope buttons.
+import { countHostScopes, type HostScope } from "./derive"
+import type { HostRow } from "../../../queries/infra"
+import { FleetBand } from "../../../kit/InfraListParts"
 
 export type HostSummaryBandOptions<M> = Readonly<{
 	hosts: ReadonlyArray<HostRow>
 	referenceTime: string
 	activeScope: HostScope | undefined
 	onScopeChange: (scope: HostScope | undefined) => M
-	isWaiting?: boolean
-	className?: string
+	isWaiting?: boolean | undefined
+	className?: string | undefined
 }>
 
-export const hostSummaryBand = <M>(h: HtmlBuilder<M>, options: HostSummaryBandOptions<M>): Html => {
+export const HostSummaryBand = <M>(h: Html.H<M>, options: HostSummaryBandOptions<M>) => {
 	const counts = countHostScopes(options.hosts, options.referenceTime)
 	const healthy = Math.max(counts.total - counts.saturated - counts.elevated, 0)
-	return fleetBand(h, {
+	return FleetBand(h, {
 		total: counts.total,
 		noun: "host",
 		caption: "share of the fleet by its busiest of CPU, memory and disk",

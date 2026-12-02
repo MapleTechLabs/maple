@@ -1,7 +1,13 @@
-import { deriveHostStatus, severityLevel } from "../../kit/format"
-import type { HostScope } from "./message"
-import type { HostRow } from "./model"
-import { Array as Arr, String as Str } from "effect"
+/** The hosts list's scopes, sort keys and filter: pure, shared by the page, its band and its tests. */
+import { Array as Arr, Schema, String as Str } from "effect"
+import { deriveHostStatus, severityLevel } from "../../../../page/infra/kit/format"
+import type { HostRow } from "../../../queries/infra"
+
+export const HostScope = Schema.Literals(["saturated", "elevated", "stale"])
+export type HostScope = typeof HostScope.Type
+
+export const HostSortKey = Schema.Literals(["hostName", "load15", "lastSeen"])
+export type HostSortKey = typeof HostSortKey.Type
 
 export const hostPeak = (host: HostRow): number => Math.max(host.cpuPct, host.memoryPct, host.diskPct)
 

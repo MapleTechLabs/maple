@@ -1,7 +1,6 @@
 import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import { replaceUrl } from "foldkit/navigation"
-import { nextSort } from "../../page/kit/table-sort"
 import type { Resources } from "../../platform/resources"
 import * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
 import * as LogsStream from "@maple/views/ui/logs/logs-stream"
@@ -66,7 +65,6 @@ export const init = (flags: Flags): Return => {
 			nowMs: flags.nowMs,
 			timeZone: flags.timeZone,
 			...traceBoxes,
-			hostSort: { key: "cpuPct", dir: "desc" },
 			hiddenSeries: [],
 			logs: LogsStream.init("wc-logs", logRows(flags.mode, flags.timeZone)),
 			attributes: AttributesPanel.init("wc-attributes"),
@@ -133,9 +131,6 @@ export const update = (model: Model, message: Message): Return =>
 			),
 		ToggledLegendSeries: ({ key }) => ({
 			model: { ...model, hiddenSeries: toggled(model.hiddenSeries, key) },
-		}),
-		ClickedHostSort: ({ key }) => ({
-			model: { ...model, hostSort: nextSort(model.hostSort, key, { stringKeys: ["hostName"] }) },
 		}),
 		// A log click does nothing and the attribute card has no filters, so out-messages are dropped.
 		GotLogsMessage: ({ message: inner }) => {

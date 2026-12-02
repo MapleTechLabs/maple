@@ -6,8 +6,6 @@ import { defineMessageUnion } from "foldkit/message"
 import { ChartRuntime, LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { PageContext } from "../../page/contract"
-import * as HostsList from "../../page/infra/hosts/list/message"
-import { SortState, nextSort } from "../../page/kit/table-sort"
 import * as RailwayList from "../../page/infra-integrations/railway/list/message"
 import { Model as RailwayModel } from "../../page/infra-integrations/railway/list/model"
 import * as RailwayUpdate from "../../page/infra-integrations/railway/list/update"
@@ -35,7 +33,7 @@ import {
 	VERCEL_WEB_ANALYTICS,
 } from "../vercel-infra-fixtures"
 
-// `/lab/infra`: the infra overview, hosts list, Railway list and the Vercel pages
+// `/lab/infra`: the infra overview, Railway list and the Vercel pages
 // over fixture rows. Each list's own Model hosts its table's sort, tooltips and charts.
 
 const LAB_CONTEXT: PageContext = {
@@ -48,10 +46,6 @@ export const Model = Schema.Struct({
 	/** `const NOW = Date.now()` at module load: the fixture is built from it. */
 	nowMs: Schema.Number,
 	timeZone: Schema.String,
-	hostQuery: Schema.String,
-	hostScope: Schema.optional(HostsList.HostScope),
-	/** The host table's sort: CPU, descending. */
-	hostSort: SortState,
 	railway: RailwayModel,
 	/** The Vercel overview and one project's page, their reads answered. */
 	vercelOverview: VercelList.Model,
@@ -60,9 +54,6 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	ChangedHostQuery: { value: Schema.String },
-	ChangedHostScope: { scope: Schema.optional(HostsList.HostScope) },
-	ClickedHostSort: { key: HostsList.HostSortKey },
 	GotRailwayMessage: { message: RailwayList.Message },
 	GotVercelListMessage: { message: VercelList.Message },
 	/** A retry in the Vercel sections frame: the fixtures have nothing to ask again. */
@@ -128,8 +119,6 @@ const vercelProject = (flags: Flags): VercelProject.Model => ({
 export const init = (flags: Flags): Return => ({
 	model: {
 		...flags,
-		hostQuery: "",
-		hostSort: { key: "cpuPct", dir: "desc" },
 		railway: RailwayUpdate.init({ search: {} }, LAB_CONTEXT).model,
 		vercelOverview: vercelList(flags),
 		vercelProject: vercelProject(flags),
@@ -161,11 +150,6 @@ const LOCAL_VERCEL_MESSAGES: ReadonlySet<string> = new Set(["GotChartMessage"])
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
-		ChangedHostQuery: ({ value }) => ({ model: { ...model, hostQuery: value } }),
-		ChangedHostScope: ({ scope }) => ({ model: { ...model, hostScope: scope } }),
-		ClickedHostSort: ({ key }) => ({
-			model: { ...model, hostSort: nextSort(model.hostSort, key, { stringKeys: ["hostName"] }) },
-		}),
 		GotVercelListMessage: ({ message: inner }) => {
 			if (!LOCAL_VERCEL_MESSAGES.has(inner._tag)) return { model }
 			const next = VercelListUpdate.update(model.vercelOverview, inner, LAB_CONTEXT)

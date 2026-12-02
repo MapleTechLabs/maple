@@ -27,7 +27,8 @@ const CLOUD = new Map<string, Known>([
 	["azure", { icon: "AzureIcon", label: "Azure" }],
 ])
 
-const resolve = (kind: PlatformKind, value: string): Known => {
+/** A platform value's mark and label, shared with the Effect UI `PlatformLabel`. */
+export const platformMark = (kind: PlatformKind, value: string): Known => {
 	const key = Str.toLowerCase(value)
 	if (kind === "arch") return { icon: "MicrochipIcon", label: key }
 	return (kind === "os" ? OS : CLOUD).get(key) ?? { label: value }
@@ -38,7 +39,7 @@ export const osName = (value: string): string | undefined => OS.get(Str.toLowerC
 
 /** An operating system, CPU architecture or cloud as its mark beside its name; just the value when it has no mark. */
 export const platformLabel = <M>(h: HtmlBuilder<M>, kind: PlatformKind, value: string): Html => {
-	const known = resolve(kind, value)
+	const known = platformMark(kind, value)
 	return h.span(
 		[h.Class(cn(hstackClass({ gap: "1", inline: true })))],
 		[

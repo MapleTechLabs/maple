@@ -35,14 +35,10 @@ describe("worst-case lab", () => {
 		]).toEqual(["timeline", null, 1])
 	})
 
-	test("legend rows hide and show a series; host heads sort", () => {
+	test("legend rows hide and show a series", () => {
 		const opened = init(FLAGS).model
 		const hidden = step(opened, Message.ToggledLegendSeries({ key: "s2" }))
 		expect(hidden.hiddenSeries).toEqual(["s2"])
 		expect(step(hidden, Message.ToggledLegendSeries({ key: "s2" })).hiddenSeries).toEqual([])
-		expect(step(opened, Message.ClickedHostSort({ key: "hostName" })).hostSort).toEqual({
-			key: "hostName",
-			dir: "asc",
-		})
 	})
 })

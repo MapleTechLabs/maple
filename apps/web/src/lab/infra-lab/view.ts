@@ -5,12 +5,7 @@ import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { RailwayIntegrationStatus } from "@maple/domain/http"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { FLEET_BAND_BOXED } from "../../page/infra/kit/fleet-band"
-import { pageHero, searchToolbar } from "../../page/infra/kit/page-parts"
-import { filterHosts } from "../../page/infra/hosts/list/derive"
-import { HOST_SORT_ACCESSORS } from "../../page/infra/hosts/list/view"
-import { hostSummaryBand } from "../../page/infra/hosts/list/view-band"
-import { hostTable } from "../../page/infra/hosts/list/view-table"
+import { pageHero } from "../../page/infra/kit/page-parts"
 import type { Finding } from "../../page/infra/overview/model"
 import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
 import { sourceRow } from "../../page/infra/overview/view-sources"
@@ -34,7 +29,6 @@ import {
 } from "../../page/infra-integrations/vercel/sections"
 import { pickTimeSearch } from "../../page/kit/view-tabs"
 import { sectionHeading } from "../../page/kit/section-heading"
-import { sortRowsBy } from "../../page/kit/table-sort"
 import { cn } from "@maple/ui/lib/utils"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { pageRightSidebarWidthStyles } from "@maple/views/ui/page-layout.styles"
@@ -95,44 +89,6 @@ const overview = (h: H, fixture: InfraLabFixture): Html => {
 						sourceRow(h, id, { status: "ready", summary }, {}),
 					),
 				),
-			],
-		),
-	])
-}
-
-const hosts = (h: H, model: Model, fixture: InfraLabFixture): Html => {
-	const shown = filterHosts(fixture.hosts, model.hostScope, model.hostQuery, fixture.end)
-	return frame(h, "/infra/hosts", [
-		pageHero(h, {
-			title: "Hosts",
-			description: "Every machine sending CPU, memory, disk and network metrics, busiest first.",
-		}),
-		h.div(
-			[h.Class("space-y-4")],
-			[
-				hostSummaryBand(h, {
-					hosts: fixture.hosts,
-					referenceTime: fixture.end,
-					activeScope: model.hostScope,
-					onScopeChange: (scope) => Message.ChangedHostScope({ scope }),
-					className: FLEET_BAND_BOXED,
-				}),
-				searchToolbar(h, {
-					id: "lab-hosts-search",
-					value: model.hostQuery,
-					onInput: (value) => Message.ChangedHostQuery({ value }),
-					onClear: Message.ChangedHostQuery({ value: "" }),
-					placeholder: "Search hosts…",
-					trailing: `${shown.length} of ${fixture.hosts.length} hosts`,
-				}),
-				// The host table keeps its own sort: CPU, descending, until a head is pressed.
-				hostTable(h, sortRowsBy(shown, model.hostSort, HOST_SORT_ACCESSORS), {
-					nowMs: model.nowMs,
-					timeZone: model.timeZone,
-					isWaiting: false,
-					sort: model.hostSort,
-					onSort: (key) => Message.ClickedHostSort({ key }),
-				}),
 			],
 		),
 	])
@@ -320,6 +276,6 @@ export const view = (model: Model, h: H): Html => {
 			h.Class("mx-auto max-w-7xl space-y-16 p-8"),
 			h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS })),
 		],
-		[overview(h, fixture), hosts(h, model, fixture), railway(h, model, fixture), ...vercel(h, model)],
+		[overview(h, fixture), railway(h, model, fixture), ...vercel(h, model)],
 	)
 }

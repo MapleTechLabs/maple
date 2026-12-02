@@ -1,12 +1,9 @@
-import { containerImage, finding, formatterCases, hosts, pods } from "../worst-case-fixture"
+import { containerImage, finding, formatterCases, pods } from "../worst-case-fixture"
 import { Option, Array as Arr } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { HOST_SORT_ACCESSORS } from "../../page/infra/hosts/list/view"
-import { hostTable } from "../../page/infra/hosts/list/view-table"
 import { heroChip } from "../../page/infra/kit/hero-chip"
 import { podTable } from "../../page/infra/kubernetes/pod-table"
 import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
-import { sortRowsBy } from "../../page/kit/table-sort"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { Message, type Model } from "./model"
 
@@ -100,9 +97,9 @@ export const formattersSection = (h: H, model: Model): Html =>
 		),
 	])
 
-/** The pod and host tables, one finding and the image chips. */
+/** The pod table, one finding and the image chips. */
 export const infraSection = (h: H, model: Model): Html =>
-	wcSection(h, "wc-infra", "Infra: pods, hosts, findings, image chip", [
+	wcSection(h, "wc-infra", "Infra: pods, findings, image chip", [
 		podTable(h, pods(model.mode), {
 			sortBy: "saturation",
 			sortDir: "desc",
@@ -113,13 +110,6 @@ export const infraSection = (h: H, model: Model): Html =>
 			nowMs: model.nowMs,
 			timeZone: model.timeZone,
 			restarts: Option.none(),
-		}),
-		hostTable(h, sortRowsBy(hosts(model.mode), model.hostSort, HOST_SORT_ACCESSORS), {
-			nowMs: model.nowMs,
-			timeZone: model.timeZone,
-			isWaiting: false,
-			sort: model.hostSort,
-			onSort: (key) => Message.ClickedHostSort({ key }),
 		}),
 		h.div([h.Class(FINDINGS_LIST_CLASS)], [findingRow(h, finding(model.mode), {})]),
 		narrow(h, [

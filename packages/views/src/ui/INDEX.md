@@ -294,7 +294,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/pick-chips.ts` `pickChips`: `PickList` for a sentence, where the picks sit inline on the sentence's own line.
 - `apps/web/src/page/kit/pick-list.ts` `pickList`: What a form has picked (destinations, people, schedules), each removable and, in an ordered list, movable, then an "Add" menu of the rest.
 - `apps/web/src/page/kit/picker-card.ts` `pickerCard`: A provider in a picker grid (`/sources/new`, the Cost page's add dialog): its tile, name and what it brings in, as one card that acts in place or navigates.
-- `apps/web/src/page/kit/platform-label.ts` `osName`, `platformLabel`: `platformLabel`: an OS, CPU architecture or cloud name with its mark, as hosts and devices list it.
+- `apps/web/src/page/kit/platform-label.ts` `platformMark`, `osName`, `platformLabel`: `platformLabel`: an OS, CPU architecture or cloud name with its mark, as hosts and devices list it.
 - `apps/web/src/page/kit/providers.ts` `providerBrand`: The integration providers: each one's name, mark, accent, catalog copy, docs and infra page.
 - `apps/web/src/page/kit/query-badge.ts` `queryBadge`: A query's letter chip (A, B, ...), solid in the query's series colour, as builders and widget editors draw it.
 - `apps/web/src/page/kit/query-builder/change.ts` `withRootOnly`, `switchDataSource`, `applyQueryChange`: One edit a `QueryPanel` makes to its draft, as data the host applies.
