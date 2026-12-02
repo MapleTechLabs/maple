@@ -14,6 +14,8 @@ import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
 import { mountSupabaseCard, supabaseCardLayers } from "../providers/supabase"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
+import { mountPrometheusCard } from "../providers/prometheus"
+import { prometheusCardLayers } from "../providers/prometheus-model"
 import {
 	mountSearchConsoleCard,
 	PrimeSearchConsole,
@@ -30,6 +32,8 @@ export const PROVIDER_CARDS = {
 	fleet: mountFleetCard,
 	"google-search-console": mountSearchConsoleCard,
 	supabase: mountSupabaseCard,
+	prometheus: mountPrometheusCard,
+	warpstream: mountPrometheusCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -43,6 +47,7 @@ export const providerCardLayers = [
 	...chatCardLayers,
 	...railwayCardLayers,
 	...supabaseCardLayers,
+	...prometheusCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */

@@ -47,12 +47,16 @@ export const statusFromChecks = (
 	if (isLoading) return { label: "Checking", detail: "", tone: "neutral" }
 	if (isUnavailable) return { label: "Unavailable", detail: "", tone: "neutral" }
 	if (latest === null) return { label: "No checks", detail: "", tone: "warn" }
-	return latest.success ? { label: "Up", detail: "", tone: "ok" } : { label: "Down", detail: "", tone: "crit" }
+	return latest.success
+		? { label: "Up", detail: "", tone: "ok" }
+		: { label: "Down", detail: "", tone: "crit" }
 }
 
 export const toneBadge = (tone: Tone) => (tone === "neutral" ? "outline" : tone)
 
-const decodeLabels = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
+const decodeLabels = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+)
 const isString = Schema.is(Schema.String)
 
 /** The string labels of `labels_json`, an empty list when it does not parse. */
@@ -61,6 +65,8 @@ export const labelEntries = (labelsJson: string | null): ReadonlyArray<readonly 
 	return Option.match(decodeLabels(labelsJson), {
 		onNone: () => [],
 		onSome: (parsed) =>
-			Arr.flatMap(Rec.toEntries(parsed), ([key, value]) => (isString(value) ? [[key, value] as const] : [])),
+			Arr.flatMap(Rec.toEntries(parsed), ([key, value]) =>
+				isString(value) ? [[key, value] as const] : [],
+			),
 	})
 }

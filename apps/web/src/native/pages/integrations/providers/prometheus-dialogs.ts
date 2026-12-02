@@ -69,13 +69,20 @@ const textField = (h: H, model: PrometheusCardModel, options: TextFieldOptions) 
 	return Field.Field(h, { state }).children(
 		Field.FieldLabel(h, { ids, state }).children(options.label),
 		Field.FieldInput(h, { ids, state })
-			.attrs({ type: options.type, placeholder: options.placeholder, min: options.min, max: options.max })
+			.attrs({
+				type: options.type,
+				placeholder: options.placeholder,
+				min: options.min,
+				max: options.max,
+			})
 			.value(fieldModel.value)
 			.on("input", ({ value }) => Msg.ChangedField({ field, value }))
 			.on("focus", Msg.FocusedField({ field }))
 			.on("blur", Msg.BlurredField({ field })),
-		options.description !== undefined && Field.FieldDescription(h, { ids, state }).children(options.description),
-		options.error !== undefined && Field.FieldError(h, { ids, state }).attr("role", "alert").children(options.error),
+		options.description !== undefined &&
+			Field.FieldDescription(h, { ids, state }).children(options.description),
+		options.error !== undefined &&
+			Field.FieldError(h, { ids, state }).attr("role", "alert").children(options.error),
 	)
 }
 
@@ -105,7 +112,13 @@ const authField = (h: H, model: PrometheusCardModel) => {
 			view: (select) =>
 				h.div
 					.class("contents")
-					.children(SelectView(h, select, { entries: AUTH_ENTRIES, ariaLabel: "Authentication", className: "w-full" })),
+					.children(
+						SelectView(h, select, {
+							entries: AUTH_ENTRIES,
+							ariaLabel: "Authentication",
+							className: "w-full",
+						}),
+					),
 		}),
 	)
 }
@@ -140,7 +153,12 @@ const credentialFields = (h: H, model: PrometheusCardModel, targets: ReadonlyArr
 ]
 
 const formFields = (h: H, model: PrometheusCardModel, targets: ReadonlyArray<V2ScrapeTarget>) => [
-	textField(h, model, { field: "name", id: "scrape-name", label: "Name", placeholder: "e.g. Node Exporter" }),
+	textField(h, model, {
+		field: "name",
+		id: "scrape-name",
+		label: "Name",
+		placeholder: "e.g. Node Exporter",
+	}),
 	textField(h, model, {
 		field: "serviceName",
 		id: "scrape-service-name",
@@ -182,21 +200,31 @@ const formDialog = (h: H, model: PrometheusCardModel, targets: ReadonlyArray<V2S
 			DialogPortal(h, dialog, { hasDescription: true })?.children(
 				FormDialogForm(h, Msg.SubmittedTargetForm()).children(
 					DialogHeader(h, "dialog").children(
-						DialogTitle(h, "dialog", FORM_ID).children(isEditing ? "Edit scrape target" : "Add scrape target"),
+						DialogTitle(h, "dialog", FORM_ID).children(
+							isEditing ? "Edit scrape target" : "Add scrape target",
+						),
 						DialogDescription(h, "dialog", FORM_ID).children(
 							isEditing
 								? "Update the scrape target configuration."
 								: "Enter the URL of a Prometheus exporter endpoint. Maple will periodically scrape this endpoint for metrics.",
 						),
 					),
-					DialogPanel(h, "dialog", FORM_ID, { className: "space-y-4" }).children(formFields(h, model, targets)),
+					DialogPanel(h, "dialog", FORM_ID, { className: "space-y-4" }).children(
+						formFields(h, model, targets),
+					),
 					DialogFooter(h, "dialog").children(
 						((cancel) => (isPending ? cancel : dialog.close(cancel)))(
-							Button(h, { variant: "outline", isDisabled: isPending, slot: "dialog-close" }, ["Cancel"]),
+							Button(h, { variant: "outline", isDisabled: isPending, slot: "dialog-close" }, [
+								"Cancel",
+							]),
 						),
 						Button(
 							h,
-							{ type: "submit", isLoading: isPending, isDisabled: isPending || !isFormValid(model.form) },
+							{
+								type: "submit",
+								isLoading: isPending,
+								isDisabled: isPending || !isFormValid(model.form),
+							},
 							[isEditing ? "Save changes" : "Add target"],
 						),
 					),

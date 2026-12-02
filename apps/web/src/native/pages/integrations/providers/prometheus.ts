@@ -65,7 +65,10 @@ export type PrometheusQueries = Parameters<Parameters<typeof PrometheusCardDef.v
 
 /** The prometheus targets, as the list read answered them. */
 export const targetsOf = (queries: PrometheusQueries): ReadonlyArray<V2ScrapeTarget> =>
-	Arr.filter(successOf(keyedOf(queries.targets).data) ?? [], (target) => target.target_type === "prometheus")
+	Arr.filter(
+		successOf(keyedOf(queries.targets).data) ?? [],
+		(target) => target.target_type === "prometheus",
+	)
 
 const targetOf = (queries: PrometheusQueries, id: ScrapeTargetId) =>
 	Option.getOrUndefined(Arr.findFirst(targetsOf(queries), (target) => target.id === id))
@@ -88,7 +91,9 @@ const probe = (id: ScrapeTargetId) =>
 		}),
 	)
 
-type Step = Parameters<Extract<Impl["update"], { readonly ClickedEditTarget: unknown }>["ClickedEditTarget"]>[0]
+type Step = Parameters<
+	Extract<Impl["update"], { readonly ClickedEditTarget: unknown }>["ClickedEditTarget"]
+>[0]
 
 /** Opens the edit dialog on the target's saved values (its credentials stay blank). */
 const editTarget = ($: Step, id: ScrapeTargetId) => {
@@ -125,7 +130,9 @@ const update: Impl["update"] = {
 		if (failure !== null) return settled.run(toast("error", "Couldn't test connection", failure.message))
 		return settled.run(
 			reread,
-			success ? toast("success", "Connection successful") : toast("error", "Connection failed", error ?? ""),
+			success
+				? toast("success", "Connection successful")
+				: toast("error", "Connection failed", error ?? ""),
 		)
 	},
 	ClickedToggleTarget: ($, { id }) => {
@@ -178,7 +185,8 @@ const update: Impl["update"] = {
 			SaveScrapeTarget.make({ editingId, payload }).pipe(
 				Command.match({
 					onSuccess: (id) => Msg.CompletedSave({ isEdit: editingId !== null, id, failure: null }),
-					onFailure: (failure) => Msg.CompletedSave({ isEdit: editingId !== null, id: null, failure }),
+					onFailure: (failure) =>
+						Msg.CompletedSave({ isEdit: editingId !== null, id: null, failure }),
 				}),
 			),
 		)
@@ -220,7 +228,9 @@ const update: Impl["update"] = {
 	},
 	CompletedTargetDelete: ($, { id, failure }) =>
 		failure !== null
-			? $.evolve({ isDeleting: false }).run(toast("error", "Couldn't delete scrape target", failure.message))
+			? $.evolve({ isDeleting: false }).run(
+					toast("error", "Couldn't delete scrape target", failure.message),
+				)
 			: $.evolve({
 					isDeleting: false,
 					isDeleteOpen: false,

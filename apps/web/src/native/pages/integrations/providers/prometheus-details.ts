@@ -127,22 +127,30 @@ const action = (
 		return isDisabled ? button : button.on("click", message)
 	})
 
-const header = (h: H, props: Props, model: PrometheusCardModel, target: V2ScrapeTarget, status: ReturnType<typeof statusFromChecks>) => {
+const header = (
+	h: H,
+	props: Props,
+	model: PrometheusCardModel,
+	target: V2ScrapeTarget,
+	status: ReturnType<typeof statusFromChecks>,
+) => {
 	const isManaged = target.managed_by !== null
 	return h.div.class("space-y-3 border-b p-4").children(
 		HStack(h, { gap: "3", align: "start", justify: "between" }).children(
-			h.div.class("min-w-0").children(
-				HStack(h, { gap: "2" }).children(
-					StatusDot(h, { tone: status.tone, size: "lg" }),
-					Heading(h, { level: 3, variant: "section", className: "truncate" })
-						.attr("title", target.name)
-						.children(target.name),
+			h.div
+				.class("min-w-0")
+				.children(
+					HStack(h, { gap: "2" }).children(
+						StatusDot(h, { tone: status.tone, size: "lg" }),
+						Heading(h, { level: 3, variant: "section", className: "truncate" })
+							.attr("title", target.name)
+							.children(target.name),
+					),
+					h.p
+						.class("text-muted-foreground mt-1 line-clamp-2 break-all font-mono text-xs")
+						.attr("title", target.url)
+						.children(target.url),
 				),
-				h.p
-					.class("text-muted-foreground mt-1 line-clamp-2 break-all font-mono text-xs")
-					.attr("title", target.url)
-					.children(target.url),
-			),
 			Badge(h, { variant: toneBadge(status.tone) }).children(status.label),
 		),
 		// Every write here, a test probe included, needs `scrape_targets:manage`.
@@ -188,13 +196,21 @@ const diagnosisAlert = (h: H, failureMessage: string | null, target: V2ScrapeTar
 			AlertTitle(h).children(diagnosis.title),
 			AlertDescription(h).children(
 				h.p.children(diagnosis.summary),
-				h.div.class("space-y-1").children(
-					Typography(h, { tone: "foreground", weight: "medium", as: "p" }).children("How to fix"),
-					h.ul.class("list-disc space-y-0.5 pl-4").children(Arr.map(diagnosis.fixes, (fix) => h.li.children(fix))),
-				),
+				h.div
+					.class("space-y-1")
+					.children(
+						Typography(h, { tone: "foreground", weight: "medium", as: "p" }).children(
+							"How to fix",
+						),
+						h.ul
+							.class("list-disc space-y-0.5 pl-4")
+							.children(Arr.map(diagnosis.fixes, (fix) => h.li.children(fix))),
+					),
 				failureMessage !== null &&
 					failureMessage !== "" &&
-					Typography(h, { size: "2xs", tone: "subtle", mono: true, as: "p" }).children(failureMessage),
+					Typography(h, { size: "2xs", tone: "subtle", mono: true, as: "p" }).children(
+						failureMessage,
+					),
 			),
 		)
 	)
@@ -203,25 +219,27 @@ const diagnosisAlert = (h: H, failureMessage: string | null, target: V2ScrapeTar
 const targetFacts = (h: H, props: Props, target: V2ScrapeTarget) => {
 	const date = (value: string) => Timestamp(h, { value, timeZone: props.timeZone, nowMs: props.nowMs })
 	const labels = labelEntries(target.labels_json)
-	return h.section.class("space-y-2").children(
-		sectionTitle(h, "ExternalLinkIcon", "Target"),
-		KeyValueList(h, { divided: true, className: "rounded-md border bg-surface-well px-3" }).children(
-			KeyValue(h, { label: "Service" }, [target.service_name ?? target.name]),
-			KeyValue(h, { label: "Instance" }, [hostnameOf(target.url)]),
-			KeyValue(h, { label: "Auth" }, [AUTH_TYPE_LABELS[target.auth_type]]),
-			KeyValue(h, { label: "Target ID", mono: true }, [target.id]),
-			KeyValue(h, { label: "Created" }, [date(target.created_at)]),
-			KeyValue(h, { label: "Updated" }, [date(target.updated_at)]),
-		),
-		labels.length > 0 &&
-			HStack(h, { gap: "1.5", align: "stretch", wrap: true, className: "pt-1" }).children(
-				Arr.map(labels, ([key, value]) =>
-					Badge(h, { variant: "outline", className: "max-w-full" }).children(
-						Typography(h, { mono: true, truncate: true }).children(key, "=", value),
+	return h.section
+		.class("space-y-2")
+		.children(
+			sectionTitle(h, "ExternalLinkIcon", "Target"),
+			KeyValueList(h, { divided: true, className: "rounded-md border bg-surface-well px-3" }).children(
+				KeyValue(h, { label: "Service" }, [target.service_name ?? target.name]),
+				KeyValue(h, { label: "Instance" }, [hostnameOf(target.url)]),
+				KeyValue(h, { label: "Auth" }, [AUTH_TYPE_LABELS[target.auth_type]]),
+				KeyValue(h, { label: "Target ID", mono: true }, [target.id]),
+				KeyValue(h, { label: "Created" }, [date(target.created_at)]),
+				KeyValue(h, { label: "Updated" }, [date(target.updated_at)]),
+			),
+			labels.length > 0 &&
+				HStack(h, { gap: "1.5", align: "stretch", wrap: true, className: "pt-1" }).children(
+					Arr.map(labels, ([key, value]) =>
+						Badge(h, { variant: "outline", className: "max-w-full" }).children(
+							Typography(h, { mono: true, truncate: true }).children(key, "=", value),
+						),
 					),
 				),
-			),
-	)
+		)
 }
 
 /** The selected target's header, diagnosis, scheduled scrape, target and history. */
@@ -246,19 +264,33 @@ export const targetDetails = (
 		header(h, props, model, target, status),
 		h.div.class("space-y-5 p-4").children(
 			diagnosisAlert(h, failureMessage, target),
-			h.section.class("space-y-2").children(
-				sectionTitle(h, "PulseIcon", "Scheduled scrape"),
-				h.div.class("grid grid-cols-2 gap-2 text-xs").children(
-					metricBox(h, "Interval", `${target.scrape_interval_seconds}s`),
-					metricBox(h, "Duration", latest === null ? EMPTY_VALUE : durationOf(latest.duration_seconds)),
-					metricBox(h, "Samples", latest === null ? EMPTY_VALUE : countOf(latest.samples_scraped)),
-					metricBox(
-						h,
-						"Post relabel",
-						latest === null ? EMPTY_VALUE : countOf(latest.samples_post_metric_relabeling),
-					),
+			h.section
+				.class("space-y-2")
+				.children(
+					sectionTitle(h, "PulseIcon", "Scheduled scrape"),
+					h.div
+						.class("grid grid-cols-2 gap-2 text-xs")
+						.children(
+							metricBox(h, "Interval", `${target.scrape_interval_seconds}s`),
+							metricBox(
+								h,
+								"Duration",
+								latest === null ? EMPTY_VALUE : durationOf(latest.duration_seconds),
+							),
+							metricBox(
+								h,
+								"Samples",
+								latest === null ? EMPTY_VALUE : countOf(latest.samples_scraped),
+							),
+							metricBox(
+								h,
+								"Post relabel",
+								latest === null
+									? EMPTY_VALUE
+									: countOf(latest.samples_post_metric_relabeling),
+							),
+						),
 				),
-			),
 			targetFacts(h, props, target),
 			h.section.class("space-y-2").children(
 				HStack(h, { gap: "3", justify: "between" }).children(

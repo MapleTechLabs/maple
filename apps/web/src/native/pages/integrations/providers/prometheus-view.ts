@@ -4,6 +4,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -145,7 +146,10 @@ const rowSummary = (h: H, props: Props, target: V2ScrapeTarget) => {
 	const status = statusFromRollup(target)
 	return h.span.class("block min-w-0 flex-1").children(
 		HStack(h, { gap: "2", shrink: true, as: "span" }).children(
-			h.span.class("min-w-16 truncate text-sm font-medium").attr("title", target.name).children(target.name),
+			h.span
+				.class("min-w-16 truncate text-sm font-medium")
+				.attr("title", target.name)
+				.children(target.name),
 			Badge(h, { variant: toneBadge(status.tone), className: "shrink-0" }).children(status.label),
 			target.service_name !== null &&
 				target.service_name !== "" &&
@@ -153,12 +157,19 @@ const rowSummary = (h: H, props: Props, target: V2ScrapeTarget) => {
 					.attr("title", target.service_name)
 					.children(ServiceLabel(h, { serviceName: target.service_name, dot: "sm" })),
 			target.auth_type !== "none" &&
-				Badge(h, { variant: "outline", className: "shrink-0" }).children(AUTH_TYPE_LABELS[target.auth_type]),
+				Badge(h, { variant: "outline", className: "shrink-0" }).children(
+					AUTH_TYPE_LABELS[target.auth_type],
+				),
 		),
 		rowDetail(h, props, target),
 		target.last_scrape_error !== null &&
 			target.last_scrape_error !== "" &&
-			HStack(h, { gap: "1.5", align: "center", as: "span", className: "mt-1.5 text-xs text-muted-foreground" })
+			HStack(h, {
+				gap: "1.5",
+				align: "center",
+				as: "span",
+				className: "mt-1.5 text-xs text-muted-foreground",
+			})
 				.attrs({
 					"data-base-ui-tooltip-trigger": "",
 					"data-slot": "tooltip-trigger",
@@ -185,9 +196,15 @@ const targetRow = (h: H, props: Props, model: PrometheusCardModel, target: V2Scr
 		)
 		.children(
 			// The target's name and status select it; the controls beside it stay their own buttons.
-			Pressable(h, { isSelected, className: "flex min-w-0 flex-1 items-center gap-3 py-3 pl-3 text-left" })
+			Pressable(h, {
+				isSelected,
+				className: "flex min-w-0 flex-1 items-center gap-3 py-3 pl-3 text-left",
+			})
 				.on("click", Msg.ClickedTarget({ id: target.id }))
-				.children(StatusDot(h, { tone: statusFromRollup(target).tone, size: "lg" }), rowSummary(h, props, target)),
+				.children(
+					StatusDot(h, { tone: statusFromRollup(target).tone, size: "lg" }),
+					rowSummary(h, props, target),
+				),
 			h.div.children(
 				GatedSwitch(
 					h,
@@ -205,7 +222,12 @@ const targetRow = (h: H, props: Props, model: PrometheusCardModel, target: V2Scr
 			GatedControl(h, props, "scrape_targets:manage", (isLocked) => {
 				const button = Button(
 					h,
-					{ variant: "outline", size: "sm", isDisabled: isLocked, isLoading: model.probing.includes(target.id) },
+					{
+						variant: "outline",
+						size: "sm",
+						isDisabled: isLocked,
+						isLoading: model.probing.includes(target.id),
+					},
 					[Icon(h, "ArrowRotateClockwiseIcon"), "Sync now"],
 				)
 				return isLocked ? button : button.on("click", Msg.ClickedProbe({ id: target.id }))
@@ -215,9 +237,19 @@ const targetRow = (h: H, props: Props, model: PrometheusCardModel, target: V2Scr
 					key: menuId,
 					id: menuId,
 					label: `Actions for ${target.name}`,
-					className: typographyClass({ tone: "muted", hoverTone: "foreground", className: "shrink-0" }),
+					className: typographyClass({
+						tone: "muted",
+						hoverTone: "foreground",
+						className: "shrink-0",
+					}),
 					entries: GatedMenuEntries(props, "scrape_targets:manage", [
-						{ _tag: "Item", value: "edit", label: "Edit data", icon: "PencilIcon", isDisabled: isManaged },
+						{
+							_tag: "Item",
+							value: "edit",
+							label: "Edit data",
+							icon: "PencilIcon",
+							isDisabled: isManaged,
+						},
 						{ _tag: "Separator" },
 						{
 							_tag: "Item",
@@ -237,7 +269,7 @@ const targetRow = (h: H, props: Props, model: PrometheusCardModel, target: V2Scr
 		)
 }
 
-export const canManageTargets = (props: Props) => props.grants.includes("scrape_targets:manage")
+export const canManageTargets = (props: Props) => Policy.can(props.grants, "scrape_targets:manage")
 
 const emptyState = (h: H, page: ScrapeIntegration) =>
 	IntegrationEmpty(h).children(
@@ -288,34 +320,38 @@ export const prometheusCardView = (
 		targets.length === 0
 			? props.focusId === null
 				? emptyState(h, page)
-				: Typography(h, { size: "sm", tone: "muted", as: "p" }).children("This scrape target no longer exists.")
-			: h.div
-					.class("grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]")
-					.children(
-						Panel(h, { className: "divide-y" }).children(
-							Arr.map(targets, (target) => targetRow(h, props, model, target)),
-						),
-						Option.match(selected, {
-							onNone: () => placeholder(h),
-							onSome: (target) => targetDetails(h, props, model, target, queries),
-						}),
+				: Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+						"This scrape target no longer exists.",
 					)
+			: h.div.class("grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]").children(
+					Panel(h, { className: "divide-y" }).children(
+						Arr.map(targets, (target) => targetRow(h, props, model, target)),
+					),
+					Option.match(selected, {
+						onNone: () => placeholder(h),
+						onSome: (target) => targetDetails(h, props, model, target, queries),
+					}),
+				)
 	const body =
 		failure !== null
 			? ErrorState(h, { failure, title: "Couldn't load scrape targets", onRetry: Msg.ClickedRetry() })
 			: isLoaded
 				? list()
 				: skeleton(h)
-	return h.div.class("contents").children(
-		props.focusId === null && scrapeIntro(h, page),
-		h.div.class("space-y-4").children(
-			!isEmpty &&
-				HStack(h, { gap: "3", justify: "between" }).children(
-					Typography(h, { size: "sm", tone: "muted", as: "p" }).children(COPY.description),
-					addButton(h, page, "shrink-0"),
+	return h.div
+		.class("contents")
+		.children(
+			props.focusId === null && scrapeIntro(h, page),
+			h.div
+				.class("space-y-4")
+				.children(
+					!isEmpty &&
+						HStack(h, { gap: "3", justify: "between" }).children(
+							Typography(h, { size: "sm", tone: "muted", as: "p" }).children(COPY.description),
+							addButton(h, page, "shrink-0"),
+						),
+					body,
 				),
-			body,
-		),
-		targetDialogs(h, props, model, all),
-	)
+			targetDialogs(h, props, model, all),
+		)
 }

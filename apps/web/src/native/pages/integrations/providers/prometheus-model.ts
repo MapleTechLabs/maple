@@ -141,10 +141,11 @@ export class ScrapeTargetChecks extends Query.Service<ScrapeTargetChecks>()(
 		Effect.gen(function* () {
 			const client = yield* MapleApiV2Client
 			return ({ id }) =>
-				client.scrapeTargets.listChecks({ params: { id }, query: { limit: 20 } }).pipe(
-					Effect.map((response) => response.data),
-					Effect.mapError(toLoadFailure),
-				)
+				client.scrapeTargets
+					.listChecks({ params: { id }, query: { limit: 20 } })
+					.pipe(
+						Effect.mapBoth({ onSuccess: (response) => response.data, onFailure: toLoadFailure }),
+					)
 		}),
 	)
 }
@@ -158,18 +159,23 @@ export class RefreshScrapeChecks extends Command.Service<RefreshScrapeChecks>()(
 }
 
 /** A scrape now: the scrape's own verdict, or the call's failure. */
-export class ProbeScrapeTarget extends Command.Service<ProbeScrapeTarget>()("integrations/ProbeScrapeTarget", {
-	args: { id: ScrapeTargetId },
-	success: ProbeOutcome,
-	error: LoadFailure,
-}) {
+export class ProbeScrapeTarget extends Command.Service<ProbeScrapeTarget>()(
+	"integrations/ProbeScrapeTarget",
+	{
+		args: { id: ScrapeTargetId },
+		success: ProbeOutcome,
+		error: LoadFailure,
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const client = yield* MapleApiV2Client
 			return ({ id }) =>
 				client.scrapeTargets.probe({ params: { id } }).pipe(
-					Effect.map((result) => ({ success: result.success, error: result.last_scrape_error })),
-					Effect.mapError(toLoadFailure),
+					Effect.mapBoth({
+						onSuccess: (result) => ({ success: result.success, error: result.last_scrape_error }),
+						onFailure: toLoadFailure,
+					}),
 				)
 		}),
 	)
@@ -200,7 +206,9 @@ export class DeleteScrapeTarget extends Command.Service<DeleteScrapeTarget>()(
 		Effect.gen(function* () {
 			const client = yield* MapleApiV2Client
 			return ({ id }) =>
-				client.scrapeTargets.delete({ params: { id } }).pipe(Effect.asVoid, Effect.mapError(toLoadFailure))
+				client.scrapeTargets
+					.delete({ params: { id } })
+					.pipe(Effect.asVoid, Effect.mapError(toLoadFailure))
 		}),
 	)
 }
@@ -221,7 +229,10 @@ export class SaveScrapeTarget extends Command.Service<SaveScrapeTarget>()("integ
 					editingId !== null
 						? Schema.decodeEffect(V2ScrapeTargetUpdateParams)(raw).pipe(
 								Effect.flatMap((update) =>
-									client.scrapeTargets.update({ params: { id: editingId }, payload: update }),
+									client.scrapeTargets.update({
+										params: { id: editingId },
+										payload: update,
+									}),
 								),
 								Effect.as(editingId),
 							)
