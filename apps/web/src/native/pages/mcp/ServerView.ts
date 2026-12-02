@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { stripClass } from "@maple/views/ui/rule"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
@@ -474,7 +475,7 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number) =>
 	HStack(h, {
 		gap: "3",
 		align: "center",
-		className: "border-b border-border-subtle py-2.5 last:border-0",
+		className: stripClass("insetRow"),
 	}).children(
 		h.div.class("min-w-0 flex-1").children(
 			HStack(h, { gap: "2", wrap: true, className: typographyClass({ size: "xs" }) }).children(

@@ -13,6 +13,7 @@ export type StripKind =
 	| "foot"
 	| "block"
 	| "row"
+	| "insetRow"
 	| "hoverRow"
 	| "skeletonRow"
 	| "dashed"
@@ -31,6 +32,8 @@ const STRIP = {
 	block: "border-t border-border-subtle p-4",
 	/** A list row on the subtle hairline, the last one unruled. */
 	row: "border-b border-border-subtle px-4 py-2.5 last:border-0",
+	/** A `row` in a list that pads its own sides. */
+	insetRow: "border-b border-border-subtle py-2.5 last:border-0",
 	/** A taller `row` that tints on hover and press. */
 	hoverRow:
 		"border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-surface-sunken active:bg-surface-sunken",

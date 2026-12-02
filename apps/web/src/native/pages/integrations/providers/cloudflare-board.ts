@@ -289,7 +289,7 @@ const WorkerRow = (h: H, service: CloudflareServiceUsage) =>
 		gap: "3",
 		align: "center",
 		justify: "between",
-		className: "border-b border-border-subtle py-2.5 last:border-0",
+		className: stripClass("insetRow"),
 	}).children(
 		HStack(h, { gap: "2.5", shrink: true, as: "span" }).children(
 			StatusDot(h, { tone: service.totalRequests > 0 ? "ok" : "neutral" }),

@@ -99,7 +99,7 @@ const Connected = (h: H, inputs: CloudflareViewInputs, status: CloudflareIntegra
 		? [
 				usageFailed ? null : StatCards(h, usage),
 				zones.length === 0 && banner !== null ? banner : null,
-				h.div.class("flex flex-col gap-4 lg:flex-row lg:items-start").children(
+				VStack(h, { gap: "4", className: "lg:flex-row lg:items-start" }).children(
 					zones.length > 0
 						? ZoneBoard(h, board, {
 								zones,
