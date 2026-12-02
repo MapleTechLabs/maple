@@ -120,6 +120,11 @@ export const Message = defineMessageUnion({
 	ClickedFocusSelected: {},
 	ElapsedCameraWrite: { version: Schema.Number },
 	PaintedBridge: { signature: Schema.String },
+	/** The Effect UI toolbar's picks; the Foldkit toolbar sends its submodels' messages instead. */
+	PickedFocusService: { serviceId: Schema.String },
+	PickedTrafficThreshold: { value: Schema.String },
+	PickedColorMode: { value: Schema.String },
+	PickedFocusDepth: { value: Schema.String },
 	GotFocusComboboxMessage: { message: Combobox.Message },
 	GotTrafficSelectMessage: { message: Select.Message },
 	GotColorSelectMessage: { message: Select.Message },
@@ -662,6 +667,19 @@ const step = (model: Model, message: Message): Return =>
 							})),
 						},
 					},
+		PickedFocusService: ({ serviceId }) =>
+			serviceId.length === 0
+				? { model }
+				: withFocus(model, Option.some({ serviceId, hops: 1, mode: "dim" })),
+		PickedTrafficThreshold: ({ value }) => redeclutter({ ...model, minTrafficPct: Number(value) }),
+		PickedColorMode: ({ value }) => ({
+			model: isColorMode(value) ? { ...model, colorMode: value } : model,
+		}),
+		PickedFocusDepth: ({ value }) =>
+			withFocus(
+				model,
+				Option.map(model.focus, (focus) => ({ ...focus, hops: Number(value) === 2 ? 2 : 1 })),
+			),
 		GotFocusComboboxMessage: ({ message: inner }) => {
 			const next = Combobox.update(model.toolbar.focusCombobox, inner)
 			const withCombobox = { ...model, toolbar: { ...model.toolbar, focusCombobox: next.model } }
