@@ -220,6 +220,6 @@ export const roleEditorLayers = [
 	...appRequestsLayer,
 ] as const
 
-export const RoleEditorPage = RoleEditorDef.make(roleEditorImpl).pipe(
-	Component.provide([...roleEditorLayers]),
-)
+export const RoleEditorPageNoDeps = RoleEditorDef.make(roleEditorImpl)
+
+export const RoleEditorPage = RoleEditorPageNoDeps.pipe(Component.provide([...roleEditorLayers]))
