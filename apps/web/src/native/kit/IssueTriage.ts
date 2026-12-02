@@ -11,7 +11,6 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import type { InvestigationSummary } from "../../page/errors/kit/error-signal"
-import { INVESTIGATION_DESCRIPTION } from "../../page/errors/kit/state-chip"
 import { INVESTIGATION_STATUS } from "../../page/kit/investigation-status"
 import { SEVERITY_FILL, SEVERITY_LABEL } from "../../page/kit/issue-severity"
 import { WORKFLOW_LABEL } from "../../page/kit/issue-workflow"
@@ -20,7 +19,7 @@ import { WorkflowRingIcon } from "./WorkflowRing"
 
 // An error issue's triage marks (Effect UI): the severity and status picker triggers and their
 // read-only forms, as `page/errors/kit/pickers`; the severity dot, as `page/kit/issue-severity`;
-// the investigation chip, as `page/errors/kit/state-chip`.
+// the investigation chip, as the Foldkit `page/errors/kit/state-chip` drew it.
 
 /** A filled dot, or a hollow ring for "not set". */
 export const SeverityDot = <M>(h: Html.H<M>, severity: IssueSeverity | null, className?: string) =>
@@ -114,6 +113,15 @@ export const StateReadout = <M>(h: Html.H<M>, current: WorkflowState) =>
 			WorkflowRingIcon(h, current, 12, "shrink-0"),
 			Typography(h, { truncate: true }).children(WORKFLOW_LABEL[current]),
 		)
+
+/** What each investigation state means, for the chip's tooltip. */
+export const INVESTIGATION_DESCRIPTION = {
+	investigating: "Maple's agent is looking into this error now.",
+	diagnosed: "Maple's agent found a likely root cause.",
+	inconclusive: "Maple's agent looked into this error but couldn't pin down a cause.",
+	failed: "The investigation stopped before it reached an answer.",
+	resolved: "The investigation is closed.",
+} satisfies Record<InvestigationSummary["status"], string>
 
 /** "Investigating" / "Diagnosed": a button that opens the investigation, never the row it sits in. */
 export const InvestigationChip = <M>(

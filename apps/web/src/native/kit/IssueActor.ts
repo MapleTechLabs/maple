@@ -7,6 +7,8 @@ import { cn } from "@maple/ui/lib/utils"
 import { warmAvatarTone } from "@maple/views/ui/avatar-tone"
 import { AvatarFallback } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
+import { Typography } from "@maple/views/kit/Typography"
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { type ActorIdentity, resolveActorIdentity } from "../../page/kit/issue-actor"
 
 // Actor avatars (Effect UI), as `page/kit/issue-actor`'s `identityAvatar` and `actorAvatar`.
@@ -49,3 +51,21 @@ export const IdentityAvatar = <M>(
 
 export const ActorAvatar = <M>(h: Html.H<M>, actor: ActorDocument, size: keyof typeof SIZE_CLASS = "sm") =>
 	IdentityAvatar(h, resolveActorIdentity(actor), size)
+
+/** Avatar and name, as `page/kit/issue-actor`'s `actorChip`; a dash for nobody. */
+export const ActorChip = <M>(h: Html.H<M>, actor: ActorDocument | null, className?: string) => {
+	if (actor === null) return Typography(h, { size: "xs", tone: "muted" }).children(EMPTY_VALUE)
+	const identity = resolveActorIdentity(actor)
+	return h.span
+		.class(
+			cn(
+				"inline-flex max-w-full items-center gap-1.5 align-middle text-xs",
+				identity.kind === "agent" ? AGENT_ACCENT.text : "text-muted-foreground",
+				className,
+			),
+		)
+		.children(
+			IdentityAvatar(h, identity),
+			Typography(h, { weight: "medium", truncate: true }).children(identity.name),
+		)
+}
