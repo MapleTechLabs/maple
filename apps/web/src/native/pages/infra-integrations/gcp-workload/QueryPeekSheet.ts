@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One Query Insights statement, its callers and its slowest traced calls (Effect UI), as the Foldkit `gcp/workload/view-sql-peek`. */
-import type { View } from "@effect/ui"
+import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { EMPTY_VALUE, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { LATENCY_BAR_TONE, latencyLevel, latencyToneClass } from "@maple/ui/lib/latency-tone"
@@ -37,7 +37,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { gcpAppWait } from "../../../../page/infra-integrations/gcp/cloud-sql-signals"
 import type { StatementSpan } from "../../../../page/infra-integrations/gcp/data"
-import { type QueryPeek, statementTracesHref } from "../../../../page/infra-integrations/gcp/workload/peek"
+import { type QueryPeek, statementTracesHref } from "./peek"
 import { AppRoute, hrefOf } from "../../../../route"
 import { HeroChip } from "../../../kit/InfraDetailParts"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -119,39 +119,63 @@ const Stats = (h: H, peek: QueryPeek): ReadonlyArray<View.Content<Msg>> => {
 	const db = statement.p95LatencyMillis
 	const app = traced?.appP95Ms
 	const rowsPerCall = statement.calls > 0 ? statement.rows / statement.calls : undefined
-	const wait = gcpAppWait([statement], traced === undefined ? new Map() : new Map([[statement.queryHash, traced]]))
+	const wait = gcpAppWait(
+		[statement],
+		traced === undefined ? new Map() : new Map([[statement.queryHash, traced]]),
+	)
 	const item = (eyebrow: string, value: string, className?: string) =>
-		StatRailItem(h, { eyebrow, value, compact: true, className: "px-4 py-3", valueClassName: cn("text-xl", className) })
+		StatRailItem(h, {
+			eyebrow,
+			value,
+			compact: true,
+			className: "px-4 py-3",
+			valueClassName: cn("text-xl", className),
+		})
 	return [
 		StatRail(h).children(
 			item("Calls", formatNumber(statement.calls)),
-			item("DB p95", db === null ? EMPTY_VALUE : formatLatency(db), db === null ? undefined : latencyToneClass(db)),
+			item(
+				"DB p95",
+				db === null ? EMPTY_VALUE : formatLatency(db),
+				db === null ? undefined : latencyToneClass(db),
+			),
 			item("App p95", app === undefined ? EMPTY_VALUE : formatLatency(app), appP95Tone(db, app)),
 			item("Lock wait", formatPercent(statement.lockShare), lockTone(statement.lockShare)),
 		),
-		h.div.class(cn(SUB, "flex flex-wrap gap-x-4 gap-y-1 font-mono")).children(
-			rowsPerCall === undefined
-				? null
-				: h.span(
-						`${formatNumber(Math.round(rowsPerCall))} ${Math.round(rowsPerCall) === 1 ? "row" : "rows"} per call`,
-					),
-			h.span(`I/O wait ${formatPercent(statement.ioShare)}`),
-			statement.p50LatencyMillis === null ? null : h.span(`DB p50 ${formatLatency(statement.p50LatencyMillis)}`),
-			h.span(`${formatPercent(statement.executionShare)} of instance DB time`),
-		),
+		h.div
+			.class(cn(SUB, "flex flex-wrap gap-x-4 gap-y-1 font-mono"))
+			.children(
+				rowsPerCall === undefined
+					? null
+					: h.span(
+							`${formatNumber(Math.round(rowsPerCall))} ${Math.round(rowsPerCall) === 1 ? "row" : "rows"} per call`,
+						),
+				h.span(`I/O wait ${formatPercent(statement.ioShare)}`),
+				statement.p50LatencyMillis === null
+					? null
+					: h.span(`DB p50 ${formatLatency(statement.p50LatencyMillis)}`),
+				h.span(`${formatPercent(statement.executionShare)} of instance DB time`),
+			),
 		...(wait === null
 			? []
 			: [
-					h.div.class("space-y-1 rounded-md border border-severity-error-a4 p-3").children(
-						Typography(h, { size: "xs", tone: "foreground", weight: "medium", as: "p" }).children(
-							`${wait.service} waits ${formatLatency(wait.appP95Ms)} for a query the database runs in ${formatLatency(wait.dbP95Ms)}`,
-						),
-						h.p
-							.class(SUB)
-							.children(
-								"The time is spent outside the database: the network, or waiting on the connection pool.",
+					h.div
+						.class("space-y-1 rounded-md border border-severity-error-a4 p-3")
+						.children(
+							Typography(h, {
+								size: "xs",
+								tone: "foreground",
+								weight: "medium",
+								as: "p",
+							}).children(
+								`${wait.service} waits ${formatLatency(wait.appP95Ms)} for a query the database runs in ${formatLatency(wait.dbP95Ms)}`,
 							),
-					),
+							h.p
+								.class(SUB)
+								.children(
+									"The time is spent outside the database: the network, or waiting on the connection pool.",
+								),
+						),
 				]),
 	]
 }
@@ -171,7 +195,12 @@ const Callers = (h: H, peek: QueryPeek, timeSearch: TimeSearch) => {
 				})
 					.key(service)
 					.children(
-						ServiceLabel(h, { serviceName: service, size: "xs", tone: "foreground", className: "flex-1" }),
+						ServiceLabel(h, {
+							serviceName: service,
+							size: "xs",
+							tone: "foreground",
+							className: "flex-1",
+						}),
 						Typography(h, { tone: "muted" }).children(Icon(h, "ChevronRightIcon", { size: 14 })),
 					),
 			),
@@ -179,9 +208,16 @@ const Callers = (h: H, peek: QueryPeek, timeSearch: TimeSearch) => {
 	)
 }
 
-const SpanRow = (h: H, span: StatementSpan, slowestMs: number, clock: Readonly<{ timeZone: string; nowMs: number }>) =>
+const SpanRow = (
+	h: H,
+	span: StatementSpan,
+	slowestMs: number,
+	clock: Readonly<{ timeZone: string; nowMs: number }>,
+) =>
 	SelectableRow(h, {
-		href: hrefOf(AppRoute.Trace({ traceId: span.traceId, search: { spanId: span.spanId, t: span.timestamp } })),
+		href: hrefOf(
+			AppRoute.Trace({ traceId: span.traceId, search: { spanId: span.spanId, t: span.timestamp } }),
+		),
 		isSelected: false,
 		className: PEEK_ROW,
 	})
@@ -196,7 +232,12 @@ const SpanRow = (h: H, span: StatementSpan, slowestMs: number, clock: Readonly<{
 				mono: true,
 				className: typographyClass({ size: "2xs", tone: "muted", className: "w-16 shrink-0" }),
 			}),
-			ServiceLabel(h, { serviceName: span.serviceName, size: "xs", tone: "foreground", className: "w-28 shrink-0" }),
+			ServiceLabel(h, {
+				serviceName: span.serviceName,
+				size: "xs",
+				tone: "foreground",
+				className: "w-28 shrink-0",
+			}),
 			Meter(h, {
 				value: span.durationMs,
 				max: slowestMs,
@@ -220,7 +261,9 @@ const SlowestCalls = (h: H, inputs: QueryPeekInputs) => {
 					)
 				: h.div
 						.class(cn("border-y border-border-subtle", refreshingClass(inputs.spans.isWaiting)))
-						.children(...Arr.map(spans, (span) => SpanRow(h, span, spans[0]?.durationMs ?? 0, inputs)))
+						.children(
+							...Arr.map(spans, (span) => SpanRow(h, span, spans[0]?.durationMs ?? 0, inputs)),
+						)
 			: inputs.spans.failure !== null
 				? ErrorState(h, {
 						failure: inputs.spans.failure,
@@ -230,7 +273,11 @@ const SlowestCalls = (h: H, inputs: QueryPeekInputs) => {
 					})
 				: h.div
 						.attrs({ class: "space-y-2 py-2", "aria-busy": "true" })
-						.children(...Arr.makeBy(SPAN_ROWS, () => Skeleton(h, { className: "h-5 w-full rounded-sm" })))
+						.children(
+							...Arr.makeBy(SPAN_ROWS, () =>
+								Skeleton(h, { className: "h-5 w-full rounded-sm" }),
+							),
+						)
 	return h.section
 		.class("space-y-2")
 		.children(SectionHead(h, "Slowest calls", "open one to see its whole trace"), body)
@@ -263,12 +310,22 @@ const Untraced = (h: H, inputs: QueryPeekInputs) =>
 	inputs.traceSide.value !== null
 		? NotTraced(h)
 		: inputs.traceSide.failure !== null
-			? ErrorState(h, { failure: inputs.traceSide.failure, title: "Couldn't load what the traces saw", variant: "inline" })
+			? ErrorState(h, {
+					failure: inputs.traceSide.failure,
+					title: "Couldn't load what the traces saw",
+					variant: "inline",
+				})
 			: SkeletonBlock(h, { height: "40" })
 
 const Footer = (h: H, peek: QueryPeek, timeSearch: TimeSearch) =>
-	DialogFooter(h, "sheet", "flex-row items-center justify-between gap-3 border-t py-3 sm:justify-between").children(
-		Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(`${peek.index + 1} of ${peek.count} statements`),
+	DialogFooter(
+		h,
+		"sheet",
+		"flex-row items-center justify-between gap-3 border-t py-3 sm:justify-between",
+	).children(
+		Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
+			`${peek.index + 1} of ${peek.count} statements`,
+		),
 		peek.traced === undefined
 			? null
 			: LinkButton(h, { size: "sm", href: statementTracesHref(peek, timeSearch) }, [
@@ -298,6 +355,6 @@ export const QueryPeekSheet = (h: H, inputs: QueryPeekInputs) => {
 							),
 							Footer(h, peek, inputs.timeSearch),
 						]),
-			) ?? null,
+			) ?? View.text(""),
 	})
 }

@@ -34,7 +34,7 @@ import {
 	ResolveWindow,
 } from "./command"
 import { Message, type Model } from "./model"
-import { type QueryPeek, resolveQueryPeek, statementSpansInput } from "./peek"
+import { type QueryPeek, resolveQueryPeek, statementSpansInput } from "../../../../native/pages/infra-integrations/gcp-workload/peek"
 import { Option, Array as Arr } from "effect"
 import { successOf } from "../../kit/success-of"
 

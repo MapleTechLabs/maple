@@ -195,7 +195,7 @@ export const TopQueries = (h: H, inputs: TopQueriesInputs) => {
 		)
 }
 
-export const Figure = (h: H, value: string, caption: string, className?: string) =>
+export const Figure = <M>(h: Html.H<M>, value: string, caption: string, className?: string) =>
 	VStack(h, { align: "start", className: "@2xl:items-end" }).children(
 		h.span
 			.class(
