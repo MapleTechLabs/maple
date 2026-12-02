@@ -15,6 +15,7 @@ import type { HubAnswers } from "./hub-states"
 import { initDetail } from "./detail/connect-flow"
 import { ConnectWindow } from "./detail/connect-window"
 import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail/detail-commands"
+import { ConnectFleet } from "./providers/fleet"
 import { SaveLinearFeatures } from "./providers/linear"
 import { IntegrationsHubDef, integrationsHubImpl } from "./IntegrationsHubPage"
 
@@ -55,6 +56,7 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		DisconnectIntegration.toLayer(({ integration }) => Effect.succeed(integration)),
 		TrackIntegration.toLayer(() => Effect.void),
 		SaveLinearFeatures.toLayer(() => Effect.void),
+		ConnectFleet.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */

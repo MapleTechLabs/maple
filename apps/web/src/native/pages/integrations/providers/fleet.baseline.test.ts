@@ -2,7 +2,9 @@
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as Field from "@maple/views/ui/field"
 import { Array as Arr } from "effect"
-import { describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import { Effect } from "effect"
+import { beforeAll, describe, expect, it } from "vitest"
 import { FleetMessage } from "../../../../page/integrations/fleet/fleet"
 import { Message } from "../../../../page/integrations/message"
 import { cardView } from "../../../../page/integrations/view"
@@ -41,6 +43,10 @@ const modelOf = (c: FleetCase) =>
 		}),
 		c.dialog === undefined ? {} : { dialog: c.dialog },
 	)
+
+// The setup command is highlighted once the highlighter loads; both renders wait for it, so a
+// state never depends on how far its lazy load got.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("Fleet card baselines", () => {
 	it.each(FLEET_STATES)("draws %s", async (name, c) => {

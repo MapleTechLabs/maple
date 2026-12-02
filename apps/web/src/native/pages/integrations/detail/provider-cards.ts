@@ -8,15 +8,17 @@
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
+import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
 import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
 export const PROVIDER_CARDS = {
 	linear: mountLinearCard,
+	fleet: mountFleetCard,
 }
 
 /** Every layer the ported cards' own writes need. */
-export const providerCardLayers = [SaveLinearFeatures.layer] as const
+export const providerCardLayers = [SaveLinearFeatures.layer, ConnectFleet.layer] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
 export const moduleIdOf = (integration: IntegrationId): string =>
