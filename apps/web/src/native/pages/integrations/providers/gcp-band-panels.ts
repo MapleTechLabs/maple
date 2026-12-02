@@ -90,23 +90,25 @@ export const GcpWorkloadsPanel = (
 	return Panel(h, { edge: "subtle", className: cn("@container", className) }).children(
 		PanelHeader(h, {
 			className: "gap-2 border-border-subtle pr-2.5",
-			content: HStack(h, { gap: "3", align: "baseline", shrink: true, grow: true }).children(
-				PanelTitle(h).children("Workloads"),
-				Typography(h, { size: "2xs", tone: "muted", truncate: true }).children("last 24h"),
-			),
-			action:
+			content: [
+				HStack(h, { gap: "3", align: "baseline", shrink: true, grow: true }).children(
+					PanelTitle(h).children("Workloads"),
+					Typography(h, { size: "2xs", tone: "muted", truncate: true }).children("last 24h"),
+				),
 				services.length > 1 &&
-				ToggleGroup(h, {
-					label: FILTER_LABEL,
-					values: [service],
-					highlightedIndex: selected,
-					onClick: (value) => Msg.ChangedWorkloadFilter({ value }),
-					onArrow: (index) => Msg.ChangedWorkloadFilter({ value: items[index]?.value ?? "all" }),
-					isConnected: false,
-					size: "xs",
-					className: "gap-1.5",
-					items,
-				}),
+					ToggleGroup(h, {
+						label: FILTER_LABEL,
+						values: [service],
+						highlightedIndex: selected,
+						onClick: (value) => Msg.ChangedWorkloadFilter({ value }),
+						onArrow: (index) =>
+							Msg.ChangedWorkloadFilter({ value: items[index]?.value ?? "all" }),
+						isConnected: false,
+						size: "xs",
+						className: "gap-1.5",
+						items,
+					}),
+			],
 		}),
 		unread.length > 0 &&
 			h.p

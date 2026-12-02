@@ -25,10 +25,11 @@ import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
 type H = Html.H<Msg>
 
 /** An exact name in mono with its copy button, or a setting in words. */
-export const GcpValue = (h: H, value: GcpStepField["value"], copy = true): View.Content<Msg> => {
+/** `key` tells its copy button apart from another of the same value. */
+export const GcpValue = (h: H, key: string, value: GcpStepField["value"], copy = true): View.Content<Msg> => {
 	if (typeof value !== "string")
 		return HStack(h, { align: "stretch", wrap: true, as: "span", className: "gap-x-2 gap-y-1" }).children(
-			...Arr.map(value, (one) => GcpValue(h, one, copy)),
+			...Arr.map(value, (one, index) => GcpValue(h, `${key}-${index}`, one, copy)),
 		)
 	if (!copy) return Typography(h, { tone: "foreground" }).children(value)
 	return HStack(h, {
@@ -40,7 +41,7 @@ export const GcpValue = (h: H, value: GcpStepField["value"], copy = true): View.
 	}).children(
 		InlineCode(h, { size: "xs", className: "min-w-0 break-all" }).children(value),
 		CopyButton(h, {
-			key: `value-${value}`,
+			key: `value-${key}`,
 			props: { value, label: "value", iconSize: 12, className: "size-6 shrink-0" },
 		}),
 	)
@@ -53,7 +54,7 @@ export const RemovalItem = (h: H, item: Readonly<{ what: string; name: string; c
 		.children(
 			Typography(h, { tone: "muted" }).children(item.what),
 			" ",
-			GcpValue(h, item.name),
+			GcpValue(h, `removal-${item.what}`, item.name),
 			" ",
 			ExternalLink(h, item.consoleUrl, "Open in console"),
 		)
@@ -78,7 +79,11 @@ const StepBody = (h: H, step: GcpManualStep) =>
 						.class("contents")
 						.children(
 							h.dt.class("text-muted-foreground").children(field.label),
-							h.dd.class("min-w-0").children(GcpValue(h, field.value, field.copy)),
+							h.dd
+								.class("min-w-0")
+								.children(
+									GcpValue(h, `${step.title}-${field.label}`, field.value, field.copy),
+								),
 						),
 				),
 			),

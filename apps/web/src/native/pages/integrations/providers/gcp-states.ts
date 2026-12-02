@@ -62,7 +62,8 @@ export type GcpCase = Readonly<{
 		fleet?: GcpAnswer<ReadonlyArray<FleetRead>>
 		inventory?: GcpAnswer<GcpResourcesResponse>
 	}>
-	workloadFilter?: string
+	/** The workloads filter's chip clicked, and its place among the chips. */
+	workloadFilter?: Readonly<{ value: string; index: number }>
 	removed?: ReadonlyArray<RemovedConnector>
 	disconnect?: Readonly<{
 		connector?: number
@@ -111,7 +112,7 @@ export const GCP_STATES: ReadonlyArray<readonly [string, GcpCase]> = [
 			},
 		},
 	],
-	["band-filtered", { ...healthy, workloadFilter: "cloudRun" }],
+	["band-filtered", { ...healthy, workloadFilter: { value: "cloudRun", index: 1 } }],
 	["logs-only", { status: ok(GCP_LOGS_ONLY), band: { logVolume: ok(GCP_LOG_VOLUME) } }],
 	["nothing-seen", fresh],
 	["failing", { status: ok(GCP_FAILING), band: BAND }],

@@ -127,7 +127,14 @@ export const gcpFoldkitModelOf = (c: GcpCase): Model => {
 		gcpCard: {
 			...card,
 			removed: c.removed ?? [],
-			workloadFilter: { ...card.workloadFilter, values: [c.workloadFilter ?? "all"] },
+			workloadFilter:
+				c.workloadFilter === undefined
+					? card.workloadFilter
+					: {
+							...card.workloadFilter,
+							values: [c.workloadFilter.value],
+							highlightedIndex: c.workloadFilter.index,
+						},
 			...(target !== undefined && {
 				disconnectId: target.id,
 				disconnectDialog: FoldkitDialog.init("gcp-disconnect", quiet ? "alert-dialog" : "dialog", {
