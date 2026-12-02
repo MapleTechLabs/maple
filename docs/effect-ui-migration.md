@@ -98,39 +98,38 @@ Known gaps against the Foldkit pages: the timeline's hover tooltip that followed
 (the kit Timeline keeps hover inside; the dashboard has none either); a page's draft search box no
 longer follows a hash change made elsewhere (props do not reach `update`), as on `/sessions`.
 
-### Local root swap (planned, not started)
+### Local root swap (done 2026-12-02, `eui/z1-local`)
 
-What the root does today (`main.ts`, `update.ts`, `update-page.ts`, `view.ts`, `subscription.ts`,
-`shell/*`, `server/*`, about 1.5k lines of Foldkit): routing (`route.ts`: hash to `AppRoute`, the
-`visited` list for Back, replace vs push), the frame (sidebar and mobile sheet with the ⌘B
-shortcut, lockup, nav, the connect popover with install tabs and copy buttons, toasts, the tooltip
-host, theme from `prefers-color-scheme`), the server probe loop (`ProbeServer`, `WaitBeforeProbe`,
-the 401 redirect to `/login`), connection screens (disconnected, rejected), the stale-data notice,
-the shared signal presence read (`FetchSignalPresence`, reused inside `staleTime`) and the page slot,
-which now only holds the island. The lanes (`data/lanes.ts`) and the root Filters drawer are dead:
-every page owns its reads and its drawer.
+`apps/local-ui` has no Foldkit left: `src/entry.ts` mounts `root/LocalRoot.ts` with `BrowserHost.mount`
+and nothing in the app imports `foldkit` (the views kit still does, transitively).
 
-How it becomes Effect UI, one lane, in this order:
+- **Frame** (`root/frame/*`): sidebar and mobile sheet, lockup, nav, ingest pill, Connect popover
+  (the native `ConnectGuide`), connection screens, stale notice, built on the shared kit. Held to 12
+  Foldkit frame baselines (`root/__parity__`); one intended difference: no toast regions (nothing in
+  Local toasts).
+- **App tooltip**: `packages/views/src/kit/AppTooltip.ts`, the delegated `data-tooltip` host as an
+  Effect UI component (the Foldkit `ui/tooltip-host` reading is shared; it only gained exports). The
+  dashboard root can mount the same one.
+- **Routing**: the root owns the hash (`hashchange`, `location.hash` push, `location.replace`
+  replace) and the `visited` list for Back. Not `BrowserRouter`: Local's pages write free-form search
+  params, and the Router treats an href to the same route with only undeclared params changed as no
+  navigation.
+- **Requests**: `native/requests.ts` replaces the island's Outbox and Inbox. Pages run the same
+  `Navigate`, `RememberRange`, `GoBack`, `RequestPresence`, `RefetchedInPlace` Commands; their layers
+  offer to `RootRequests` (a queue the root subscribes to). Try again publishes to every page's
+  `onRefreshRequested` (`root-refresh`).
+- **Reads**: signal presence is a root query (`ReadSignalPresence`, reused for its stale time, its
+  `version` bumped by a refresh in place) handed to pages in `NativeContext.presence`. The server probe
+  stays a Command loop in the root (its retry, backoff and 401 redirect need the previous state).
+- **Stale notice**: the root cannot see into page queries, so it says only "Can't reach Maple Local."
+  over the kept views once the server had answered in this document; a server never reached shows
+  the disconnected screen.
+- **Deleted**: the island, registry, `PageOutMessage`, the Foldkit root, shell and page kit,
+  `LocalQueryCache` and the saved-results cache (a reload no longer opens on saved answers; a trace's
+  Logs-tab row reads its log again), and `foldkit` / `@foldkit/vite-plugin` from the package.
 
-1. **Root component** on `BrowserHost.mount` with an Effect UI `Route` over `AppRoute` and
-   `BrowserRouter` in hash mode (the G1 spike's shape): the route picks the page component, keyed by
-   `pageKeyOf(route)` so a route change mounts the next page as the island key does now.
-2. **Services instead of the Outbox.** `Navigate`, `RememberRange`, `GoBack`, `RequestPresence` and
-   `RefetchedInPlace` keep their names and args; their layers move from the island's `Outbox` to the
-   root's providers (router, remembered range in localStorage, the presence query's invalidation).
-   Pages do not change. `Inbox` becomes a root-owned `PubSub` the stale notice publishes to.
-3. **Root reads as queries:** the server probe as a `Query.StreamService` (poll with backoff, the
-   401 redirect as a Command), signal presence as a query the pages read directly instead of
-   `NativeContext.presence` (drop it from the props then), the clock as a stream.
-4. **Frame on the kit:** `Sidebar`, `Popover`, `Tabs`, `Toast`/`ToastView` and `TooltipTrigger`
-   exist in `packages/views/src/kit`; the connection screens, stale notice, lockup and nav are small
-   view functions. Baselines first from the Foldkit `view.ts` per frame state (connected, mobile
-   sheet open, disconnected, rejected, stale), held with `componentHtml` like the pages.
-5. **Delete** the island (`native/island.ts`, `outbox.ts`, `pages.ts`), `page/registry.ts`,
-   `page/contract.ts`'s `PageOutMessage`, `update-page.ts`, `data/lanes.ts`, `data/cached.ts` and
-   `LocalQueryCache` once `TraceSourceLocal`/`LogSourceLocal` read without it, `page/kit/*`, and
-   Foldkit from `apps/local-ui/package.json` (`@foldkit/vite-plugin` too). `root/*.test.ts`
-   (`update-page.test.ts`, `shell/*.test.ts`) become Story tests on the root.
+Left: `NativeContext.presence` could become the query read directly by each page; a shared
+`TraceListSource` for `/traces`.
 
 Order, smallest first: island, logs, query, sessions, session-detail, errors, metrics,
 metric-detail, services, service-detail, traces, trace-detail, service-map. Each page: Foldkit
