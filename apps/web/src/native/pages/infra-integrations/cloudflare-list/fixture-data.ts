@@ -4,7 +4,7 @@ import {
 	type CloudflareConnectedAccountStatus,
 	CloudflareIntegrationStatus,
 } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import type {
 	PlatformResources,
 	Status,
@@ -67,7 +67,7 @@ export const ZONE_BUCKETS: ReadonlyArray<ZoneBucket> = Arr.flatMap(
 	([serviceName, values]) =>
 		Arr.map(values, (requests, index) => ({
 			serviceName,
-			zoneName: serviceName.replace("cloudflare/", ""),
+			zoneName: Str.replace("cloudflare/", "")(serviceName),
 			bucket: new Date(NOW - (12 - index) * 60 * MIN).toISOString(),
 			requests,
 			errors5xx: 0,
