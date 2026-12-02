@@ -122,6 +122,12 @@ describe("agent session span cursor, landing and popover", () => {
 		expect(landed(lists, landing, true).focusedSpanId).toBe("tool")
 	})
 
+	it("the waterfall's span keys and the view keys listen on separate document Subscriptions", () => {
+		const s = loaded({ view: "trace" })
+		expect(new Set(s.subscriptions).size).toBe(s.subscriptions.length)
+		expect(s.subscriptions.filter((key) => key.includes('"keydown"'))).toHaveLength(2)
+	})
+
 	it("the transcript lands on a span's block by its row", () => {
 		const s = loaded({ view: "transcript" })
 		const rows = transcriptRows(s.model, DATA)

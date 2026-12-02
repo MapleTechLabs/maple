@@ -584,18 +584,23 @@ export const makeSessionPage = () =>
 								Msg.SpentLanding({ view, spanId: landing.spanId, index: landing.index }),
 							),
 					),
-				// The waterfall's keyboard cursor: suspended while a dialog owns the keyboard.
+				// The waterfall's keyboard span cursor: suspended while a dialog owns the keyboard. It listens in the
+				// capture phase: one document listener per event and phase, and the view keys hold the bubble one.
 				isWaterfall &&
-					HtmlSubscription.onDocument("keydown", ({ key, editable, meta, ctrl, alt, shift }) => {
-						const spanKey = SPAN_KEYS.get(key)
-						if (spanKey === undefined || meta || ctrl || alt || editable || isDialogOpen())
-							return undefined
-						if ((spanKey === "Next" || spanKey === "Previous") && shift) return undefined
-						// A keydown lands on the focused element: Enter on a control is the control's.
-						if (spanKey === "Open" && isInteractiveTarget(document.activeElement))
-							return undefined
-						return Msg.PressedSpanKey({ key: spanKey })
-					}),
+					HtmlSubscription.onDocument(
+						"keydown",
+						({ key, editable, meta, ctrl, alt, shift }) => {
+							const spanKey = SPAN_KEYS.get(key)
+							if (spanKey === undefined || meta || ctrl || alt || editable || isDialogOpen())
+								return undefined
+							if ((spanKey === "Next" || spanKey === "Previous") && shift) return undefined
+							// A keydown lands on the focused element: Enter on a control is the control's.
+							if (spanKey === "Open" && isInteractiveTarget(document.activeElement))
+								return undefined
+							return Msg.PressedSpanKey({ key: spanKey })
+						},
+						{ capture: true },
+					),
 				reportBreadcrumbs([
 					{
 						label: "Agent sessions",
