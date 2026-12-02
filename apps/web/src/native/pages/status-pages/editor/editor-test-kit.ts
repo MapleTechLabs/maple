@@ -52,6 +52,8 @@ export type Fixture = Readonly<{
 	componentsFail?: boolean
 	config?: StatusPageConfig
 	configFail?: boolean
+	/** The config read not answered yet. */
+	configPending?: boolean
 	customDomain?: V2StatusPageCustomDomain
 	/** The org key not derived yet. */
 	withoutKey?: boolean
@@ -93,7 +95,8 @@ export const entered = (fixture: Fixture = {}) => {
 	else s.loaded("monitors", EDITOR_MONITORS)
 	s.loaded("customDomain", fixture.customDomain ?? customDomain())
 	if (isAdvanced(fixture)) {
-		if (fixture.configFail === true)
+		if (fixture.configPending === true) s.keepPending("config")
+		else if (fixture.configFail === true)
 			s.loadFailed("config", toLoadFailure(new Error("config unavailable")))
 		else s.loaded("config", fixture.config ?? statusPageConfig(page, components))
 	}
@@ -169,7 +172,7 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 		}
 		if (fixture.componentsFail !== true) given.components = components
 		if (fixture.monitorsFail !== true) given.monitors = EDITOR_MONITORS
-		if (isAdvanced(fixture) && fixture.configFail !== true)
+		if (isAdvanced(fixture) && fixture.configFail !== true && fixture.configPending !== true)
 			given.config = fixture.config ?? statusPageConfig(page, components)
 		s.given(model, given)
 		if (fixture.componentsFail === true)
@@ -178,6 +181,7 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 			s.loadFailed("monitors", toLoadFailure(new Error("monitors unavailable")))
 		if (isAdvanced(fixture) && fixture.configFail === true)
 			s.loadFailed("config", toLoadFailure(new Error("config unavailable")))
+		if (isAdvanced(fixture) && fixture.configPending === true) s.keepPending("config")
 		return s
 	})
 
