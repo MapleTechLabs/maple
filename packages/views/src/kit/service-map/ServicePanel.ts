@@ -262,11 +262,7 @@ const cloudflareSection = <M>(h: Html.H<M>, cloudflare: NonNullable<ReturnType<t
 			),
 		)
 
-const edgeSection = <M>(
-	h: Html.H<M>,
-	title: string,
-	rows: ReadonlyArray<ReturnType<typeof EdgeRow<M>>>,
-) =>
+const edgeSection = <M>(h: Html.H<M>, title: string, rows: ReadonlyArray<ReturnType<typeof EdgeRow<M>>>) =>
 	rows.length === 0
 		? []
 		: [
