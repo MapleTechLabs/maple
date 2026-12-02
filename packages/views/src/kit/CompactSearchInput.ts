@@ -2,7 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { COMPACT_SEARCH_CLEAR, COMPACT_SEARCH_FRAME, COMPACT_SEARCH_INPUT } from "../ui/compact-search-input"
+import {
+	COMPACT_SEARCH_CLEAR,
+	COMPACT_SEARCH_FRAME,
+	COMPACT_SEARCH_INPUT,
+} from "../ui/compact-search-input.helpers"
 import { Icon } from "./Icon"
 
 // `CompactSearchInput` (Effect UI): a 24px mono filter field (magnifier, search input, clear

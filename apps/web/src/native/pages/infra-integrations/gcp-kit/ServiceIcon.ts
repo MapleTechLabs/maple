@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 
 const SERVICE_ICON = {

@@ -18,8 +18,8 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@m
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { Typography } from "@maple/views/kit/Typography"
-import type { FieldIds, FieldState } from "@maple/views/ui/field"
-import { typographyClass } from "@maple/views/ui/typography"
+import type { FieldIds, FieldState } from "@maple/views/ui/field.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import type { SourceSignal } from "@maple/primitives"
 import { Array as Arr } from "effect"
 import {

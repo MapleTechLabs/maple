@@ -11,7 +11,7 @@ import {
 	nextTabIndex,
 	TabKey,
 	watchIndicator,
-} from "../ui/tabs"
+} from "../ui/tabs.helpers"
 import {
 	tabsIndicatorDefaultStyles,
 	tabsIndicatorStyles,
@@ -30,7 +30,7 @@ import { tooltipTrigger } from "./TooltipTrigger"
 // `Tabs` is headless: it owns the focused tab, the activation direction and the measured
 // indicator; the parent owns `selected` and hears `Selected`. `TabsView` draws Base UI's markup.
 
-export { type IndicatorRect, TabKey } from "../ui/tabs"
+export { type IndicatorRect, TabKey } from "../ui/tabs.helpers"
 
 export const TabsProps = Schema.Struct({
 	/** The id seed, so element ids follow Base UI's format (`base-ui-_r_<n>_`). */

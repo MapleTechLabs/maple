@@ -4,7 +4,7 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { ApplyWorldOpsRequest, WorldDocument, WorldOp } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { SourceGraphSchema } from "@maple/views/service-map/map/graph"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"

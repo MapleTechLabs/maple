@@ -26,8 +26,8 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { gridClass } from "@maple/views/ui/grid"
-import { typographyClass } from "@maple/views/ui/typography"
+import { gridClass } from "@maple/views/ui/grid.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import {
 	type GcpChart,

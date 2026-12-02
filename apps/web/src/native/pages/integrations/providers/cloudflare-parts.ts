@@ -20,7 +20,7 @@ import { Spinner } from "@maple/views/kit/Spinner"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import {
 	accountErrorOf,

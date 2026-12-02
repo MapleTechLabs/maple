@@ -13,7 +13,7 @@ import {
 import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
-import { NIL_VALUE } from "@maple/views/ui/values"
+import { NIL_VALUE } from "@maple/views/ui/values.helpers"
 import { callsPerSecond } from "./derive"
 import { knownStatusMix, serverShare, type StatusMix } from "./derive-api"
 import { ServiceDetailMessage as Message } from "./messages"

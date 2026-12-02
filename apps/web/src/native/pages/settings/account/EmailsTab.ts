@@ -22,7 +22,7 @@ import {
 	TruncatedTableCell,
 } from "@maple/views/kit/Table"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import {
 	ClerkActionError,

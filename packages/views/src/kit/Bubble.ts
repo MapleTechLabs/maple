@@ -2,13 +2,13 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { BubbleVariant } from "../ui/bubble"
+import type { VariantProps } from "@maple/ui/lib/variants"
 import { bubbleContentStyles, bubbleGroupStyles, bubbleVariants } from "../ui/bubble.styles"
 
-// `Bubble` (Effect UI): a chat bubble, its content and its group, as `../ui/bubble`. Each returns
+// `Bubble` (Effect UI): a chat bubble, its content and its group, as the chat thread. Each returns
 // its builder: the caller adds the children.
 
-export type { BubbleVariant } from "../ui/bubble"
+export type BubbleVariant = NonNullable<VariantProps<typeof bubbleVariants>["variant"]>
 
 export const BubbleGroup = <M>(h: Html.H<M>, className?: string) =>
 	h.div.attrs({ "data-slot": "bubble-group", class: cn(bubbleGroupStyles, className) })

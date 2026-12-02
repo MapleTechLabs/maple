@@ -8,7 +8,7 @@ import { CopyButton } from "@maple/views/kit/CopyButton"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { HoverCard, HoverCardPortal } from "@maple/views/kit/HoverCard"
 import type { IconName } from "@maple/views/kit/Icon"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { docsUrl } from "../../model/kit/docs"
 import {
 	type ContextItem,
@@ -25,7 +25,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<IssueMessage>

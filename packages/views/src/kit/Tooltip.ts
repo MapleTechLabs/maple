@@ -13,9 +13,9 @@ import {
 	popupId,
 	portalId,
 	triggerId,
-} from "../ui/overlay/popup-state"
+} from "../ui/overlay/popup-state.helpers"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { OPEN_DELAY } from "../ui/tooltip"
+import { OPEN_DELAY } from "../ui/tooltip.helpers"
 import { tooltipPopupStyles, tooltipPositionerStyles, tooltipViewportStyles } from "../ui/tooltip.styles"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {

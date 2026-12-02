@@ -13,7 +13,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@map
 import { ManifestGlyph } from "@maple/views/kit/ManifestGlyph"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { chatEntry, chatManifestOf } from "../../../model/integrations/catalog"

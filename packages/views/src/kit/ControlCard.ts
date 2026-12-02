@@ -4,8 +4,8 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
-import { labelIdOf } from "../ui/choice"
-import { type ControlCardTone, controlCardClass } from "../ui/control-card"
+import { labelIdOf } from "../ui/choice.helpers"
+import { type ControlCardTone, controlCardClass } from "../ui/control-card.helpers"
 import { labelStyles } from "../ui/label.styles"
 import { Checkbox, type CheckboxOptions } from "./Checkbox"
 import { Radio, type RadioGroupConfig } from "./RadioGroup"
@@ -14,7 +14,7 @@ import { Radio, type RadioGroupConfig } from "./RadioGroup"
 // control's label. `RadioCard` and `CheckboxCard` draw the control first (with `mt-0.5`); a bare
 // `ControlCard` takes the control as its first child.
 
-export type { ControlCardTone } from "../ui/control-card"
+export type { ControlCardTone } from "../ui/control-card.helpers"
 
 export type ControlCardOptions = Readonly<{
 	/** The control's input id: the card is its `-label`. */

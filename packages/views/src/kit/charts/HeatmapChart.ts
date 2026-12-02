@@ -13,7 +13,7 @@ import {
 } from "../../charts/heatmap-chart"
 import { FOOTNOTE_BLOCK_H } from "../../charts/heatmap-layout"
 import { formatScalar } from "../../charts/heatmap-model"
-import { chartFrameClass } from "../../ui/chart-frame"
+import { chartFrameClass } from "../../ui/chart-frame.helpers"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Swatch } from "../Swatch"

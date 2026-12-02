@@ -8,26 +8,13 @@ import {
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { icon } from "./icon"
 import { Array as Arr } from "effect"
-
-// `NativeSelect`: the browser's own select in the kit's frame, for long or plain option lists.
-
-export type NativeSelectOption = Readonly<{ value: string; label: string }>
-export type NativeSelectEntry =
-	| Readonly<{ _tag: "Option"; option: NativeSelectOption }>
-	| Readonly<{ _tag: "Group"; label: string; options: ReadonlyArray<NativeSelectOption> }>
-
-export const nativeOption = (value: string, label: string): NativeSelectEntry => ({
-	_tag: "Option",
-	option: { value, label },
-})
-export const nativeOptGroup = (
-	label: string,
-	options: ReadonlyArray<NativeSelectOption>,
-): NativeSelectEntry => ({
-	_tag: "Group",
-	label,
-	options,
-})
+import { type NativeSelectEntry, type NativeSelectOption } from "./native-select.helpers"
+export {
+	nativeOption,
+	type NativeSelectEntry,
+	type NativeSelectOption,
+	nativeOptGroup,
+} from "./native-select.helpers"
 
 const optionView = <M>(h: HtmlBuilder<M>, option: NativeSelectOption, selected: string | undefined): Html =>
 	h.option(

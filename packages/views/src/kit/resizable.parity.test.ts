@@ -2,7 +2,7 @@
 import { baselineHtml } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
 import { effectUiHtml, firstDifference } from "../parity/render"
-import { init, Message, update } from "../ui/resizable"
+import { init, Message, update } from "../ui/resizable.helpers"
 import { Resizable } from "./Resizable"
 
 const states = [

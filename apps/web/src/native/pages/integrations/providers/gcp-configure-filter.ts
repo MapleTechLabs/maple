@@ -20,7 +20,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { GCP_LOG_RUNTIMES, gcpLogFilterChoice } from "../../../model/infra-integrations/gcp/connector-state"
 import {

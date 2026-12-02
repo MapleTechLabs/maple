@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitTooltip from "../ui/tooltip"
+import * as FoldkitTooltip from "../ui/tooltip.helpers"
 import {
 	CheckTooltipFocusVisible,
 	MountTooltip,

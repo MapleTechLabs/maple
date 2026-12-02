@@ -3,9 +3,9 @@
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { AppRoute, hrefOf } from "../../../../route"
-import { type BadgeOptions } from "@maple/views/ui/display"
-import { emptyFrameClass } from "@maple/views/ui/empty"
-import { type IconName } from "@maple/views/ui/icon"
+import { type BadgeBaseOptions } from "@maple/views/ui/display.helpers"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { NARROW_TWO_COLUMNS, WIDE_COLUMN } from "../sources"
 import { Placeholder } from "../Parts"
@@ -25,7 +25,7 @@ import {
 } from "./derive"
 import type { Exposure } from "./derive"
 import { TelemetryMessage as Message } from "./messages"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import {
 	ATTACK_STAGE_LABELS,
@@ -307,7 +307,7 @@ const SCANNER_KIND_LOOK = {
 	survey: { variant: "info", icon: "RadarIcon" },
 } as const satisfies Record<
 	ScannerKind,
-	{ readonly variant: NonNullable<BadgeOptions["variant"]>; readonly icon: IconName }
+	{ readonly variant: NonNullable<BadgeBaseOptions["variant"]>; readonly icon: IconName }
 >
 
 /** A named tool as a badge in its kind's tone and icon; an unnamed client as a quiet one. */

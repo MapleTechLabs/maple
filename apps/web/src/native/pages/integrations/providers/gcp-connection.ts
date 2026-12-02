@@ -20,8 +20,8 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import {
 	GCP_SCOPE_NAMES,

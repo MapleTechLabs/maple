@@ -12,7 +12,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { eyebrowVariants } from "@maple/views/ui/eyebrow"
+import { eyebrowVariants } from "@maple/views/ui/eyebrow.helpers"
 import { Array as Arr, String as Str } from "effect"
 import { ONBOARDING_INTENTS } from "../../../model/onboarding/onboarding-intent"
 import {

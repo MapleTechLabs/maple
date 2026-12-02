@@ -7,6 +7,8 @@ import { BareInput } from "@maple/views/kit/BareInput"
 import { Checkbox } from "@maple/views/kit/Checkbox"
 import { ChoiceCard } from "@maple/views/kit/ChoiceCard"
 import { ColorPicker } from "@maple/views/kit/ColorPicker"
+import { Combobox } from "@maple/views/kit/Combobox"
+import { ComboboxView } from "@maple/views/kit/ComboboxView"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import {
 	Field,
@@ -30,6 +32,7 @@ import {
 import { Label } from "@maple/views/kit/Label"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import * as OtpField from "@maple/views/kit/OtpField"
 import { Radio, RadioGroup } from "@maple/views/kit/RadioGroup"
 import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
@@ -67,6 +70,7 @@ const Model = Schema.Struct({
 	color: Schema.String,
 	search: Schema.String,
 	plan: Schema.String,
+	otp: OtpField.Model,
 })
 type Model = typeof Model.Type
 
@@ -78,6 +82,7 @@ const Message = UiSchema.TaggedEnum({
 	PickedColor: { color: Schema.String },
 	TypedSearch: { value: Schema.String },
 	PickedPlan: { value: Schema.String },
+	EditedOtp: { edit: OtpField.OtpEdit },
 	Noop: {},
 })
 type Message = typeof Message.Type
@@ -230,9 +235,24 @@ const NativeSelects = (h: H) =>
 		]),
 	])
 
-// The kit Combobox does not settle its first render outside a page (the mount never commits), so it
-// is shown where pages use it: the command palette, `/lab/time-range` and the funnel steps.
+const SERVICES = ["api", "checkout", "ingest", "worker"]
+
 const Pickers = (h: H) => [
+	KitRow(h, "combobox", [
+		Combobox(h, {
+			props: { id: "kit-combobox", mode: "single", items: SERVICES, selected: ["api"] },
+			view: (combobox) => {
+				const { field, rest } = ComboboxView(h, combobox, {
+					items: SERVICES,
+					placeholder: "Service",
+					ariaLabel: "Service",
+					emptyText: "No service",
+					showTrigger: true,
+				})
+				return h.div.children(field, ...rest)
+			},
+		}),
+	]),
 	KitRow(h, "select", [
 		Select(h, {
 			props: { id: "kit-select", value: "staging", entries: ENVIRONMENTS },
@@ -241,6 +261,29 @@ const Pickers = (h: H) => [
 		}),
 	]),
 ]
+
+const OTP_SLOTS = [0, 1, 2, 3, 4, 5]
+
+/** Six slots split three and three, as the sign-in and account code fields draw them. */
+const Otp = (h: H, model: Model) => {
+	const config = { model: model.otp, onEdit: (edit: OtpField.OtpEdit) => Message.EditedOtp({ edit }) }
+	return KitRow(h, undefined, [
+		h.div.children(
+			...OtpField.OtpField(h, config, [
+				...Arr.map(OTP_SLOTS.slice(0, 3), (slot) =>
+					OtpField.OtpFieldInput(h, config, slot).attr("aria-label", `Digit ${slot + 1} of 6`),
+				),
+				OtpField.OtpFieldSeparator(h),
+				...Arr.map(OTP_SLOTS.slice(3), (slot) =>
+					OtpField.OtpFieldInput(h, config, slot).attr("aria-label", `Digit ${slot + 1} of 6`),
+				),
+			]),
+		),
+		h.span
+			.class("font-mono text-xs text-muted-foreground")
+			.children(OtpField.valueOf(model.otp) || "empty"),
+	])
+}
 
 const ColorPickers = (h: H, model: Model) =>
 	KitRow(h, undefined, [
@@ -329,6 +372,7 @@ export const KitForms = Html.component({ name: "KitFormsLab", model: Model, mess
 		color: DEFAULT_THRESHOLD_COLOR,
 		search: "",
 		plan: "Startup",
+		otp: OtpField.init({ id: "kit-otp", length: OTP_SLOTS.length }),
 	}),
 	update: {
 		Toggled: ($, { key }) => ({ ...$.model, checks: { ...$.model.checks, [key]: !isOn($.model, key) } }),
@@ -338,6 +382,14 @@ export const KitForms = Html.component({ name: "KitFormsLab", model: Model, mess
 		PickedColor: ($, { color }) => ({ ...$.model, color }),
 		TypedSearch: ($, { value }) => ({ ...$.model, search: value }),
 		PickedPlan: ($, { value }) => ({ ...$.model, plan: value }),
+		EditedOtp: ($, { edit }) => {
+			const step = OtpField.applyOtpEdit($.model.otp, edit)
+			const next = $.evolve({ otp: step.model })
+			return Option.match(step.focus, {
+				onNone: () => next,
+				onSome: (index) => next.run(OtpField.focusOtpSlot($.model.otp.id, index, Message.Noop())),
+			})
+		},
 		Noop: ($) => $.model,
 	},
 	view: (h, model) =>
@@ -354,7 +406,8 @@ export const KitForms = Html.component({ name: "KitFormsLab", model: Model, mess
 				KitSection(h, "Field", [Fields(h)]),
 				KitSection(h, "Checkbox, radio group, switch", Choices(h, model)),
 				KitSection(h, "Native select", [NativeSelects(h)]),
-				KitSection(h, "Select", Pickers(h)),
+				KitSection(h, "Select and combobox", Pickers(h)),
+				KitSection(h, "One-time code", [Otp(h, model)]),
 				KitSection(h, "Color picker", [ColorPickers(h, model)]),
 				KitSection(h, "More controls", MoreControls(h, model)),
 			],

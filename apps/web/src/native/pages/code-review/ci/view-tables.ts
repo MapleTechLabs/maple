@@ -22,7 +22,7 @@ import {
 } from "@maple/views/kit/Table"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { failRate } from "../../../model/code-review/kit/ci-format"
 import { formatSpan } from "../../../model/code-review/kit/code-review-format"

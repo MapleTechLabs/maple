@@ -7,7 +7,7 @@
  */
 import { Command } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { PresetValue, TimeSearch } from "../../../model/kit/time-controls"

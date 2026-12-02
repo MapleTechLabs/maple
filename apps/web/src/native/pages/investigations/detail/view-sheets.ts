@@ -15,7 +15,7 @@ import { DialogHeader, DialogPanel, DialogPortal, DialogTitle } from "@maple/vie
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { vstackClass } from "@maple/views/ui/stack"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
 import { CONFIDENCE_TONE } from "../../../kit/InvestigationMarks"

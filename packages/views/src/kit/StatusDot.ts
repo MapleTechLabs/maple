@@ -2,13 +2,13 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { StatusDotOptions as FoldkitStatusDotOptions } from "../ui/status-dot"
+import type { StatusDotBaseOptions } from "../ui/status-dot.helpers"
 import { statusDotVariants } from "../ui/status-dot.styles"
 
 // `StatusDot` (Effect UI): a small static status dot in one of the kit's tones, decorative beside a
 // label, as `../ui/status-dot` draws it.
 
-export type StatusDotOptions = Omit<FoldkitStatusDotOptions, "attributes">
+export type StatusDotOptions = StatusDotBaseOptions
 
 /** A decorative dot; chain `.attrs({ "aria-hidden": "false", "aria-label": ... })` for a meaningful one. */
 export const StatusDot = <M>(h: Html.H<M>, options: StatusDotOptions = {}) =>

@@ -4,7 +4,7 @@
 import { Command } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { SkeletonList } from "@maple/views/kit/Skeleton"

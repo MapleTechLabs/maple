@@ -4,7 +4,7 @@
 // view state, picking, and Customize's world load and saves.
 import { ApplyWorldOpsResponse, WorldConflictError, type WorldEntityRecord } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import * as ToggleGroup from "@maple/views/ui/toggle-group"
+import * as ToggleGroup from "@maple/views/ui/toggle-group.helpers"
 import { Array as Arr, Option, Result } from "effect"
 import { describe, expect, test } from "vitest"
 import { Applied, Conflicted, Rejected } from "../../model/service-map/factory/edits"

@@ -8,7 +8,7 @@
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { buildSourceGraph, type SourceGraph } from "@maple/views/service-map/map/graph"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import {

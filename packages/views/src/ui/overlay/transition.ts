@@ -1,5 +1,7 @@
 import * as Animation from "@foldkit/ui/animation"
 import type { Attribute, HtmlBuilder } from "foldkit/html"
+import { SR_ONLY_STYLE } from "./transition.helpers"
+export { SR_ONLY_STYLE } from "./transition.helpers"
 
 /**
  * Base UI's transition status on a Foldkit Animation: `data-starting-style` on the first frame of
@@ -21,20 +23,6 @@ export const stateAttributes = <Message>(
 	...(animation.transitionState === "EnterStart" ? [h.DataAttribute("starting-style", "")] : []),
 	...(isLeaving(animation) ? [h.DataAttribute("ending-style", "")] : []),
 ]
-
-export const SR_ONLY_STYLE = {
-	clipPath: "inset(50%)",
-	overflow: "hidden",
-	whiteSpace: "nowrap",
-	border: "0px",
-	padding: "0px",
-	width: "1px",
-	height: "1px",
-	margin: "-1px",
-	position: "fixed",
-	top: "0px",
-	left: "0px",
-}
 
 /** Base UI's `FocusGuard`: a visually hidden tabbable span that wraps focus at a popup's edges. */
 export const focusGuard = <Message>(

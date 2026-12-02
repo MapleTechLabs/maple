@@ -13,7 +13,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
 import {

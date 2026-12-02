@@ -7,7 +7,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { inlineCodeClassName } from "@maple/views/ui/inline-code"
+import { inlineCodeClassName } from "@maple/views/ui/inline-code.helpers"
 import { Array as Arr } from "effect"
 
 // `AffectedChips` (Effect UI), as `page/kit/affected-chips`.

@@ -12,7 +12,7 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { TIME_RANGES } from "../../lib/time"
 

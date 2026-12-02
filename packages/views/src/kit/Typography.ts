@@ -1,14 +1,19 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
-import { typographyClass, type TypographyOptions as FoldkitTypographyOptions } from "../ui/typography"
+import { typographyClass, type TypographyBaseOptions } from "../ui/typography.helpers"
 
 // `Typography` (Effect UI): a run of text on the type scale, the classes of `../ui/typography`.
 // It returns the element's builder: the caller adds attributes, handlers and children.
 
-export type { TypographyHoverTone, TypographySize, TypographyTone, TypographyWeight } from "../ui/typography"
+export type {
+	TypographyHoverTone,
+	TypographySize,
+	TypographyTone,
+	TypographyWeight,
+} from "../ui/typography.helpers"
 
-export type TypographyOptions = Omit<FoldkitTypographyOptions<never>, "attributes">
+export type TypographyOptions = TypographyBaseOptions
 
 const element = <M>(h: Html.H<M>, as: NonNullable<TypographyOptions["as"]>) => {
 	switch (as) {

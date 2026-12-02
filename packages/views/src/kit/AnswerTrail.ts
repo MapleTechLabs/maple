@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail"
+import type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail.helpers"
 import { Icon } from "./Icon"
 import { Pressable } from "./Pressable"
 
@@ -11,7 +11,7 @@ import { Pressable } from "./Pressable"
 // shows its answer as a receipt chip, the current step is underlined in primary. The one place a
 // flow marks `aria-current="step"`.
 
-export type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail"
+export type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail.helpers"
 
 const CHIP =
 	"inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card py-0.5 pr-2 pl-1.5 text-foreground"

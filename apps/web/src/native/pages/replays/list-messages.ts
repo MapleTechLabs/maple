@@ -3,7 +3,7 @@
 /** `/replays`' messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "@effect/ui"
 import { SessionTag } from "@maple/domain/query-engine"
-import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { RangeHistogramEvent } from "@maple/views/kit/filters/RangeHistogram"
 import { Duration, Effect, Schema } from "effect"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { cn } from "@maple/ui/lib/utils"
-import { cardButtonClass } from "@maple/views/ui/card-button"
+import { cardButtonClass } from "@maple/views/ui/card-button.helpers"
 import { alertsHref, createHref } from "../../../model/kit/alert-links"
 import {
 	ALERT_TEMPLATES,

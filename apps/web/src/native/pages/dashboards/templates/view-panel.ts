@@ -26,7 +26,7 @@ import {
 } from "./data"
 import { MAX_PREVIEW_WIDGETS, type Queries } from "./def"
 import { TemplatesMessage } from "./messages"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

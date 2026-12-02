@@ -3,7 +3,7 @@
 /** `/alerts` (the Inbox) and `/alerts/<section>`: the incident-first alerts hub. */
 import { Component, Subscription } from "@effect/ui"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
-import { popupId } from "@maple/views/ui/overlay/popup-state"
+import { popupId } from "@maple/views/ui/overlay/popup-state.helpers"
 import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"
 import { pollTicks } from "../../../../data/poll"
 import { listKeys } from "../../../model/kit/list-keys"

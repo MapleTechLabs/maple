@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { externalUrl, pullRequestUrl } from "../../../model/code-review/kit/ci-format"

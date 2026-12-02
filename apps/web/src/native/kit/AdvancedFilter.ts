@@ -11,7 +11,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Panel } from "@maple/views/kit/Panel"
 import { HStack } from "@maple/views/kit/Stack"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 
 // The pieces around a list page's advanced filter dialog (Effect UI), as `page/kit/advanced-filter`.

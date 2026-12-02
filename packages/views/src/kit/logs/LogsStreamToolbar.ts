@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { triggerId } from "../../ui/overlay/popup-state"
+import { triggerId } from "../../ui/overlay/popup-state.helpers"
 import type { Density } from "../../ui/logs/viewer"
 import { Button } from "../Button"
 import { Badge } from "../Display"

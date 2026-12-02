@@ -16,7 +16,7 @@ import { TableCell, TableHead, TableRow, TruncatedTableCell } from "@maple/views
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { denialReason } from "../../../model/kit/session-grants"
 import { orgRoleLabel, roleChangePrompt } from "./org-membership"

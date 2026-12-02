@@ -4,7 +4,7 @@
 import type { Html } from "@effect/ui/html"
 import type { AiEvaluatorSummary } from "@maple/domain/http"
 import { formatNumber } from "@maple/ui/lib/format"
-import { columnClass } from "@maple/views/ui/column"
+import { columnClass } from "@maple/views/ui/column.helpers"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"

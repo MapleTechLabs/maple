@@ -8,7 +8,7 @@ import {
 } from "../../model/kit/service-health-rollup"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, String as Str, Order, Record as Rec, Schema } from "effect"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { VcsProviderId } from "@maple/domain/vcs"
 import { PROVIDERS } from "../../model/kit/providers"
 import type { ServicesSearch } from "../../../route/search"

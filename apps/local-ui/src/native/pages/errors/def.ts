@@ -7,7 +7,7 @@
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"

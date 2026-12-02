@@ -8,7 +8,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { V2OnboardingAgentHandoff, V2OnboardingAgentRun } from "@maple/domain/http/v2"
 import { OnboardingHandoffArm } from "@maple/domain/onboarding-agent-run"
 import { openPendingClipboardWrite, writeClipboard } from "@maple/ui/lib/clipboard"
-import { afterCopyStatusHold, CopyStatus } from "@maple/views/ui/copy-button"
+import { afterCopyStatusHold, CopyStatus } from "@maple/views/ui/copy-button.helpers"
 import { Effect, Option, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import {

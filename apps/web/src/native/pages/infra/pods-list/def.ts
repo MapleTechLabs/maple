@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
-import { SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import {
 	FilterSectionsMessage,

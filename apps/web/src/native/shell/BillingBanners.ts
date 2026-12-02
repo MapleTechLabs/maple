@@ -10,7 +10,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/k
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import {
 	getActivePlan,

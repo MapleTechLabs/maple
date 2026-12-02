@@ -8,7 +8,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import type { ZoneRow } from "../../../model/infra-integrations/cloudflare/data"
 import type { ZoneRailDns, ZoneTab } from "./derive"
 

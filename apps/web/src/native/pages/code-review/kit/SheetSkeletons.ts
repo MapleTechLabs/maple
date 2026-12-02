@@ -7,7 +7,7 @@ import { DialogHeader, DialogPanel, DialogTitle } from "@maple/views/kit/DialogV
 import { Panel } from "@maple/views/kit/Panel"
 import { SkeletonSlowNoteBelow } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { vstackClass } from "@maple/views/ui/stack"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Record as Rec } from "effect"
 import { SHEET_STAT_LABELS } from "../sheet/def"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"

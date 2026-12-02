@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { OutlinedBox } from "../../../kit/ConnectFlowParts"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { catalogEntry } from "../../../model/integrations/catalog"
 import {

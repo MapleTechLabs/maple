@@ -46,7 +46,7 @@ import {
 	readLogsViewPreferences,
 	saveLogsViewPreferences,
 } from "../../ui/logs/viewer"
-import { vstackClass } from "../../ui/stack"
+import { vstackClass } from "../../ui/stack.helpers"
 import { type LogAttributeKey, LogPattern, type LogPatterns, type LogsSearchPage } from "../log-source"
 import { ReadLogAttributeKeys, ReadLogPatterns, ReadLogSourceFeatures, SearchLogs } from "../queries"
 import { FETCH_THRESHOLD, MAX_RETAINED_LOGS } from "./derive"

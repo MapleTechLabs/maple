@@ -14,65 +14,9 @@ import { label } from "../label"
 import { Message as SectionsMessage, type Model as SectionsModel, sectionOf } from "./filter-sections"
 import { searchInput } from "../search-input"
 import { tooltipTrigger } from "../tooltip-host"
-import { Array as Arr, Order, String as Str } from "effect"
-
-// A filter rail section of checkbox values, searchable when long. Alt+click on a label toggles the
-// exclusion: `OnClick` carries no modifiers, so the root's `altClickExclude` Subscription reads it
-// and presses the row's Exclude action (`data-alt-exclude`).
-
-export type FilterOption = Readonly<{ name: string; count: number }>
-
-/** Matches rendered while searching; past this the answer is a longer search term. */
-const MAX_SEARCH_RESULTS = 50
-
-export const visibleFilterOptions = (input: {
-	readonly options: ReadonlyArray<FilterOption>
-	readonly selected: ReadonlyArray<string>
-	readonly excluded: ReadonlyArray<string>
-	readonly search: string
-	readonly isShowingAll: boolean
-	readonly maxVisible: number
-	/** What a row shows; the search matches it as well as the value. */
-	readonly labelOf?: (name: string) => string
-}) => {
-	const chosen = new Set([...input.selected, ...input.excluded])
-	const present = new Set(Arr.map(input.options, (option) => option.name))
-	const missing = Arr.map(
-		Arr.filter([...chosen], (name) => !present.has(name)),
-		(name) => ({ name, count: 0 }),
-	)
-	const ordered =
-		chosen.size === 0
-			? input.options
-			: Arr.sort(
-					[...input.options, ...missing],
-					Order.flip(
-						Order.mapInput(Order.Number, (option: { readonly name: string }) =>
-							Number(chosen.has(option.name)),
-						),
-					),
-				)
-	if (input.search === "") {
-		return {
-			visible: input.isShowingAll ? ordered : ordered.slice(0, input.maxVisible),
-			hasMore: Math.max(0, ordered.length - input.maxVisible),
-			overflowingMatches: 0,
-		}
-	}
-	const needle = Str.toLowerCase(input.search)
-	const matches = Arr.filter(
-		ordered,
-		(option) =>
-			Str.includes(needle)(Str.toLowerCase(option.name)) ||
-			(input.labelOf !== undefined &&
-				Str.includes(needle)(Str.toLowerCase(input.labelOf(option.name)))),
-	)
-	return {
-		visible: matches.slice(0, MAX_SEARCH_RESULTS),
-		hasMore: 0,
-		overflowingMatches: Math.max(0, matches.length - MAX_SEARCH_RESULTS),
-	}
-}
+import { Array as Arr, String as Str } from "effect"
+import { visibleFilterOptions, type FilterOption } from "./filter-section.helpers"
+export { visibleFilterOptions, type FilterOption } from "./filter-section.helpers"
 
 export type FilterSectionConfig<M> = Readonly<{
 	title: string

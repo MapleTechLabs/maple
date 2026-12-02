@@ -10,7 +10,7 @@
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { type ExplorerInput, facetsArgs, listArgs } from "@maple/views/logs/explorer/input"
 import { RetryLogFacets } from "@maple/views/logs/explorer/LogsRail"
 import { RetryLogPatterns } from "@maple/views/logs/explorer/LogsStreamArea"

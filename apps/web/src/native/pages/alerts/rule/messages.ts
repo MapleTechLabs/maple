@@ -6,7 +6,7 @@ import { V2AlertSilence, V2InvestigationCreateParams } from "@maple/domain/http/
 import { Command, UiSchema } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Clock, Effect, Schema } from "effect"
 import { setRuleEnabled } from "../../../model/alerts/shared/commands"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

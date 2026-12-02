@@ -5,13 +5,13 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import {
-	type ContributionDay as FoldkitContributionDay,
+	type BaseContributionDay,
 	contributionCellClass,
 	contributionLayout,
 	GAP_PX,
 	LEVEL_COLOR,
 	WEEKDAYS,
-} from "../ui/contribution-calendar"
+} from "../ui/contribution-calendar.helpers"
 import type { HoverCardParts } from "./HoverCard"
 import { HStack, VStack } from "./Stack"
 import { styleText } from "./style-text"
@@ -21,9 +21,9 @@ import { Typography } from "./Typography"
 // `ContributionCalendar` (Effect UI): a year of daily activity as a heatmap grid, one cell per
 // day and a column per week, as `../ui/contribution-calendar` draws it.
 
-export { type ContributionLevel, contributionLevel } from "../ui/contribution-calendar"
+export { type ContributionLevel, contributionLevel } from "../ui/contribution-calendar.helpers"
 
-export type ContributionDay = Omit<FoldkitContributionDay, "attributes"> &
+export type ContributionDay = BaseContributionDay &
 	Readonly<{
 		/** The caller's own trigger on the cell (a hover card); the cell then has no native tooltip. */
 		attrs?: TriggerAttributes | undefined

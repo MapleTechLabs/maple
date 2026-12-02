@@ -16,7 +16,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@maple/views/kit/Table"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Record as Rec } from "effect"
 import {
 	BusyPage,

@@ -13,7 +13,7 @@ import {
 	Orientation,
 	panelId,
 	resizeDrags,
-} from "../ui/resizable"
+} from "../ui/resizable.helpers"
 import {
 	resizableHandleGripStyles,
 	resizableHandleStyles,
@@ -26,7 +26,7 @@ import { styleText } from "./style-text"
 // `../ui/resizable` draws them. The owner keeps the group's `Model` (`init`) and folds each
 // `Message` with `update`: a drag moves the boundary by the dragged percent, arrows by 5.
 
-export { init, Message, Model, panelId, resize, update } from "../ui/resizable"
+export { init, Message, Model, panelId, resize, update } from "../ui/resizable.helpers"
 
 /** Pointer drags on the group's own handles, reported as `StartedDrag`, `Dragged` and `EndedDrag`. */
 export const TrackResizeDrag = Mount.makeStream(

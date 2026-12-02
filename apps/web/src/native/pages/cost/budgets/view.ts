@@ -12,7 +12,7 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
 import {

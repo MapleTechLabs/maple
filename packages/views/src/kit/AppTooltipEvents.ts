@@ -15,7 +15,7 @@ import {
 	removedTriggerIds,
 	Shown,
 	shownOf,
-} from "../ui/tooltip-host"
+} from "../ui/tooltip-host.helpers"
 
 export const AppTooltipMessage = UiSchema.TaggedEnum({
 	EnteredTrigger: { triggerId: Schema.String, shown: Shown },

@@ -1,44 +1,21 @@
 import { cn } from "@maple/ui/lib/utils"
 import { fieldDescriptionStyles, fieldErrorStyles, fieldLabelStyles, fieldStyles } from "./field.styles"
-import { eyebrowVariants } from "./eyebrow.styles"
 import { Schema, Array as Arr } from "effect"
 import type { Update } from "foldkit"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "@maple/views/data/struct"
-import { type FieldState, fieldStateAttributes, input as inputControl } from "./input"
-
-// `Field`: a form control with its label, description and error, and the Base UI field state they share.
-
-export type { FieldState } from "./input"
-
-/**
- * An uncontrolled Base UI field's state (`defaultValue`): what it holds, whether it has focus
- * and whether it was ever blurred. `stateOf` derives the `data-*` state every part mirrors.
- */
-
-export const Model = Schema.Struct({
-	initialValue: Schema.String,
-	value: Schema.String,
-	isFocused: Schema.Boolean,
-	isTouched: Schema.Boolean,
-})
-export type Model = typeof Model.Type
-
-export const init = (value = ""): Model => ({
-	initialValue: value,
-	value,
-	isFocused: false,
-	isTouched: false,
-})
-
-export const stateOf = (model: Model, isInvalid: boolean): FieldState => ({
-	isInvalid,
-	isDirty: model.value !== model.initialValue,
-	isFilled: model.value !== "",
-	isFocused: model.isFocused,
-	isTouched: model.isTouched,
-})
+import { fieldStateAttributes, input as inputControl } from "./input"
+import { type FieldState, Model, describedBy, type FieldIds, EYEBROW_LABEL } from "./field.helpers"
+export {
+	stateOf,
+	type FieldState,
+	Model,
+	init,
+	describedBy,
+	type FieldIds,
+	EYEBROW_LABEL,
+} from "./field.helpers"
 
 export const Message = /* @__PURE__ */ defineMessageUnion({
 	ChangedValue: { value: Schema.String },
@@ -88,12 +65,6 @@ export const field = <Message>(
 		children,
 	)
 
-/** Base UI `useId`s of a field's parts; `description` only when a `FieldDescription` renders. */
-export type FieldIds = Readonly<{ control: string; label: string; error: string; description?: string }>
-
-// The eyebrow look on a field label (a dense editor rail).
-export const EYEBROW_LABEL = cn(eyebrowVariants({ variant: "label" }), "sm:text-xs sm:leading-normal")
-
 /** Base UI `Field.Label`, wired to the control by id. */
 export const fieldLabel = <Message>(
 	h: HtmlBuilder<Message>,
@@ -129,12 +100,6 @@ export const fieldGroupLabel = <Message>(
 		],
 		typeof text === "string" ? [text] : text,
 	)
-
-/** The ids Base UI lists in the control's `aria-describedby`: the description, then a shown error. */
-export const describedBy = (ids: FieldIds, state: FieldState): ReadonlyArray<string> => [
-	...(ids.description === undefined ? [] : [ids.description]),
-	...(state.isInvalid ? [ids.error] : []),
-]
 
 /** An input inside a Base UI field: the control wrapper and the labelled native input. */
 export const input = <Message>(

@@ -7,7 +7,7 @@ import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/securit
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
-import { SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { SeverityBucket } from "../kit/findings"
 import { startRun } from "../kit/api"
 import { MapleAiClient } from "../../../../platform/api-clients"

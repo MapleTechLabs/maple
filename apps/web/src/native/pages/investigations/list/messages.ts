@@ -3,7 +3,7 @@
 /** The investigations list's messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { Clock, Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { InvestigationsTag, ListInvestigationsPage } from "../../../queries/investigations"

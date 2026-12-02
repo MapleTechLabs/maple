@@ -1,5 +1,5 @@
 import type { CostProvider } from "@maple/domain/cost"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { Schema } from "effect"
 import { PROVIDERS } from "../../../model/kit/providers"
 

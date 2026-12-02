@@ -14,29 +14,15 @@ import {
 	copyLabelLayerStyles,
 	copyLabelStyles,
 } from "./copy-button.styles"
-import { Duration, Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "@maple/views/data/struct"
 import { button } from "./button"
 import { icon, type IconName } from "./icon"
-
-/**
- * Copy writes the clipboard, holds `copied`/`error` for the timeout,
- * then falls back to `idle`. A newer copy bumps `generation` so an older reset is dropped.
- * TODO(toast): also toast on copy.
- */
-
-export const CopyStatus = Schema.Literals(["idle", "copied", "error"])
-export type CopyStatus = typeof CopyStatus.Type
-
-/** How long a finished copy holds its `copied`/`error` status before it reads idle again. */
-const COPY_STATUS_HOLD = Duration.millis(2000)
-
-/** `message` once a finished copy's status hold is over: every copy's reset command answers it. */
-export const afterCopyStatusHold = <A>(message: A): Effect.Effect<A> =>
-	Effect.as(Effect.sleep(COPY_STATUS_HOLD), message)
+import { afterCopyStatusHold, CopyStatus } from "./copy-button.helpers"
+export { afterCopyStatusHold, CopyStatus } from "./copy-button.helpers"
 
 export const Model = Schema.Struct({ status: CopyStatus, generation: Schema.Finite })
 export type Model = typeof Model.Type

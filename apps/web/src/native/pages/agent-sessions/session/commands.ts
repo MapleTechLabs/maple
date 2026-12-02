@@ -3,7 +3,7 @@
 /** The session page's clipboard and download Commands: payload copies, code blocks and the span panel's copies. */
 import { Command } from "@effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { afterCopyStatusHold } from "@maple/views/ui/copy-button"
+import { afterCopyStatusHold } from "@maple/views/ui/copy-button.helpers"
 import { Effect, Schema } from "effect"
 import { saveFile } from "../../../model/kit/save-file"
 import { SessionMessage as Msg } from "./messages"

@@ -6,6 +6,8 @@ import { warmAvatarTone } from "./avatar-tone"
 import { avatarFallback } from "./display"
 import { hstack, vstack } from "./stack"
 import { typography } from "./typography"
+import { type PersonCardPerson } from "./person-avatar.helpers"
+export { type PersonCardPerson } from "./person-avatar.helpers"
 
 // `PersonAvatar` and `PersonLabel`: a member of the org as a warm initials tile (or their own
 // image), alone or beside their name.
@@ -53,13 +55,6 @@ export const personLabel = <M>(
 					]),
 				]),
 	])
-
-/** Who a person card shows: name, their image and a muted line under it (email or username). */
-export type PersonCardPerson = Readonly<{
-	name: string
-	imageUrl?: string | undefined
-	detail?: string | undefined
-}>
 
 /** The app tooltip's person card: a larger avatar beside the name and detail. */
 export const personCard = <M>(h: HtmlBuilder<M>, person: PersonCardPerson): Html =>

@@ -22,8 +22,8 @@ import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "@maple/vie
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
-import { vstackClass } from "@maple/views/ui/stack"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, String as Str } from "effect"
 import {
 	GCP_SCOPE_NAMES,

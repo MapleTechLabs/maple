@@ -1,8 +1,6 @@
 {
 	"empty-copy": {},
-	"kit-class-layout-only": {
-		"apps/web/src/crash/view.ts": 2
-	},
+	"kit-class-layout-only": {},
 	"no-arbitrary-spacing": {},
 	"no-arbitrary-text-size": {},
 	"no-arbitrary-z": {},

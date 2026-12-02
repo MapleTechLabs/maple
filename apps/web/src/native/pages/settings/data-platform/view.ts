@@ -35,7 +35,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {

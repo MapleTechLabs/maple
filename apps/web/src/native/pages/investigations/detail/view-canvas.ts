@@ -33,8 +33,8 @@ import { Mount, UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import { clickStream, NODE_LINK_ATTRIBUTE, nodeLinkClick } from "../clicks"
 import { CONTROL_GUTTER, fitScale, graphOf, HEADING_GUTTER } from "./graph"
-import { hstackClass } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
@@ -191,27 +191,25 @@ const spineNode = <M>(
 		...(data.live === true ? [liveBar(h, false)] : []),
 		...(data.status
 			? [
-					h.p
-						.class("flex items-baseline gap-1 text-4xs leading-3")
-						.children(
-							h.span
-								.class(
-									cn(
-										"shrink-0 font-medium tracking-caption",
-										TONE_TEXT[data.statusTone ?? "crit"],
-									),
-								)
-								.children(data.status),
-							data.detail
-								? [
-										Typography(h, {
-											tone: "muted",
-											truncate: true,
-											className: "min-w-0 flex-1",
-										}).children(data.detail),
-									]
-								: [],
-						),
+					h.p.class("flex items-baseline gap-1 text-4xs leading-3").children(
+						h.span
+							.class(
+								cn(
+									"shrink-0 font-medium tracking-caption",
+									TONE_TEXT[data.statusTone ?? "crit"],
+								),
+							)
+							.children(data.status),
+						data.detail
+							? [
+									Typography(h, {
+										tone: "muted",
+										truncate: true,
+										className: "min-w-0 flex-1",
+									}).children(data.detail),
+								]
+							: [],
+					),
 				]
 			: []),
 		...(data.note

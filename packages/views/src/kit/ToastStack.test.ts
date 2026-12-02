@@ -1,7 +1,7 @@
 // The toast stack's state machine for an Effect UI owner: a toast enters, its timer closes it, a
 // hover holds every timer at what is left and the leave restarts it, and the exit removes it.
 import { describe, expect, it } from "vitest"
-import { init, Message } from "../ui/toast"
+import { init, Message } from "../ui/toast.helpers"
 import { addToast, updateToasts } from "./ToastStack"
 
 const added = () => addToast(init("toasts"), { title: "Saved", description: "", timeoutMs: 4000 })

@@ -5,6 +5,8 @@ import type { Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
+import { indicatorPath } from "./checkbox.helpers"
+export { indicatorPath } from "./checkbox.helpers"
 
 /**
  * `Checkbox`: a checked, unchecked or indeterminate box; the checked state lives in the owner's Model.
@@ -39,9 +41,6 @@ export type CheckboxViewConfig<ParentMessage> = Readonly<{
 
 /** The id Base UI gives a wrapping `<Label>`, which names the checkbox through `aria-labelledby`. */
 export const labelId = labelIdOf
-
-export const indicatorPath = (isIndeterminate: boolean) =>
-	isIndeterminate ? "M5.252 12h13.496" : "M5.252 12.7 10.2 18.63 18.748 5.37"
 
 const indicator = <M>(h: HtmlBuilder<M>, stateAttribute: string, isIndeterminate: boolean): Html =>
 	h.span(

@@ -6,7 +6,7 @@ import { FieldErrorText } from "@maple/views/kit/Field"
 import { Input } from "@maple/views/kit/Input"
 import { Label } from "@maple/views/kit/Label"
 import { VStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Option } from "effect"
 import type { ScheduleFormMessage as Msg } from "./messages"
 

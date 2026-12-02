@@ -3,7 +3,7 @@
 /** The containers list's component definition: props, Model, messages and the reads. */
 import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import {
 	FilterSectionsMessage,
 	FilterSectionsModel,

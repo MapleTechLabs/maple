@@ -4,7 +4,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { NativeSelectEntry, NativeSelectOption } from "../ui/native-select"
+import type { NativeSelectEntry, NativeSelectOption } from "../ui/native-select.helpers"
 import {
 	nativeSelectIconStyles,
 	nativeSelectLeadingStyles,
@@ -22,7 +22,7 @@ export {
 	nativeOption,
 	type NativeSelectEntry,
 	type NativeSelectOption,
-} from "../ui/native-select"
+} from "../ui/native-select.helpers"
 
 export type NativeSelectOptions<M> = Readonly<{
 	size?: "sm" | "default" | undefined

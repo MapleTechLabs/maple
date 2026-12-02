@@ -4,13 +4,13 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { EYEBROW_HINT, type EyebrowOptions as FoldkitEyebrowOptions } from "../ui/eyebrow"
+import { EYEBROW_HINT, type EyebrowBaseOptions } from "../ui/eyebrow.helpers"
 import { eyebrowSizeStyles, eyebrowToneStyles, eyebrowVariants } from "../ui/eyebrow.styles"
 import { Icon } from "./Icon"
 
 // `Eyebrow` (Effect UI): the small label that titles a group, as `../ui/eyebrow` draws it.
 
-export type EyebrowOptions = Omit<FoldkitEyebrowOptions<never>, "attributes">
+export type EyebrowOptions = EyebrowBaseOptions
 
 /** Keeps a trailing "(hint)" out of an uppercase transform; for any uppercased label. */
 export const WithHint = <M>(

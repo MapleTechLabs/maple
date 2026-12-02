@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { ChartEmpty } from "@maple/views/kit/ChartState"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
-import { vstackClass } from "@maple/views/ui/stack"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { CHART_HEIGHT } from "../model/kit/chart-card"
 
 // The card a chart sits in (Effect UI), as `page/kit/chart-card`: an optional header (title,

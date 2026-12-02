@@ -3,7 +3,7 @@
 /** The Cloud page's setup states and notices (Effect UI), as the Foldkit page drew them. */
 import { CLOUD_FINDING_SOURCE_SPECS, type CloudFindingSource } from "@maple/domain/cloud-security"
 import { Array as Arr } from "effect"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { AppRoute, hrefOf } from "../../../../route"
 import { type ServiceNotice, type Setup, sourceTitle } from "./derive"
 import type { View } from "@effect/ui"

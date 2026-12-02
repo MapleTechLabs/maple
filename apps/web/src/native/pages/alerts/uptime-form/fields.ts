@@ -17,8 +17,8 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import {
 	ASSERTION_OPS,

@@ -13,7 +13,7 @@ import {
 	listId,
 	Mode,
 	pressesKeepFocus,
-} from "../ui/combobox"
+} from "../ui/combobox.helpers"
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { isRovingKey, nextIndex } from "../ui/overlay/roving"
@@ -38,7 +38,7 @@ import {
 // draw it as the Foldkit kit does are in `./ComboboxView`, `./Autocomplete` and `./ComboboxPicker`.
 // The caller owns the selection: a pick is `ChangedValue` or `ChangedSelection`.
 
-export { filterItems, inputId, itemId, listId, Mode } from "../ui/combobox"
+export { filterItems, inputId, itemId, listId, Mode } from "../ui/combobox.helpers"
 
 export const ComboboxProps = Schema.Struct({
 	/** The element ids' stem (`<id>-input`, `<id>-list`, `<id>-input-<n>`). */
@@ -351,7 +351,9 @@ const initialModel = (props: ComboboxProps): ComboboxModel => ({
 	side: "bottom",
 	align: "start",
 	inputValue:
-		props.mode === "single" ? (props.selectedLabel ?? props.selected[0] ?? "") : (props.initialInput ?? ""),
+		props.mode === "single"
+			? (props.selectedLabel ?? props.selected[0] ?? "")
+			: (props.initialInput ?? ""),
 	highlighted: props.autoHighlight === true ? 0 : null,
 })
 

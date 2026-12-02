@@ -5,7 +5,7 @@ import { FieldDescription, FieldError, FieldInput, FieldLabel, type FieldIds } f
 import { Label } from "@maple/views/kit/Label"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import type { FieldState } from "@maple/views/ui/input"
+import type { FieldState } from "@maple/views/ui/input.helpers"
 import { Array as Arr, Option } from "effect"
 import type { MatcherField, TypedMatchers } from "../model/alerts/shared/matcher-fields"
 

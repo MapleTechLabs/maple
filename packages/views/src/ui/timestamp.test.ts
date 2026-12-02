@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
-import { timestampDistance, timestampZoneRows } from "./timestamp"
+import { timestampDistance, timestampZoneRows } from "./timestamp.helpers"
 
 const NOON_UTC = Date.UTC(2026, 10, 4, 12, 26, 0)
 

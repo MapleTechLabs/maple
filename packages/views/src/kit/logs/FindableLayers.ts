@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Order } from "effect"
-import type { FindableSide, Found } from "../../lib/findable"
+import type { FindableSide, Found } from "../../lib/findable.helpers"
 import { styleText } from "../style-text"
 
 // Find in page for a virtualized list (Effect UI), as `../../lib/findable`'s `findableLayers`:

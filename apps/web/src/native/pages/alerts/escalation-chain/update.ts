@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The escalation chain editor's update: each message's edit of the form, the save and the delete. */
-import { triggerId } from "@maple/views/ui/overlay/popup-state"
+import { triggerId } from "@maple/views/ui/overlay/popup-state.helpers"
 import { Array as Arr, Option } from "effect"
 import {
 	CHAIN_IN_USE_CODE,

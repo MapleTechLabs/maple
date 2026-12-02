@@ -3,8 +3,14 @@
 import type { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { descriptionId, popupId, titleId } from "../ui/dialog"
-import { contentStyles, partsOf, type SheetScrim, type SheetSide, type TitledKind } from "../ui/dialog-view"
+import { descriptionId, popupId, titleId } from "../ui/dialog.helpers"
+import {
+	contentStyles,
+	partsOf,
+	type SheetScrim,
+	type SheetSide,
+	type TitledKind,
+} from "../ui/dialog-view.helpers"
 import type { SheetSize } from "../ui/sheet.styles"
 import { Button } from "./Button"
 import type { Dialog } from "./Dialog"
@@ -17,7 +23,7 @@ import { styleText } from "./style-text"
 // The dialog and sheet DOM (Effect UI), as `../ui/dialog-view`: the portal, scrim and popup drawn
 // from a `Dialog`'s parts, plus the header, title, description, panel and footer parts.
 
-export type { SheetScrim, SheetSide, TitledKind } from "../ui/dialog-view"
+export type { SheetScrim, SheetSide, TitledKind } from "../ui/dialog-view.helpers"
 
 export type DialogParts = Component.Headless.Parts<typeof Dialog>
 

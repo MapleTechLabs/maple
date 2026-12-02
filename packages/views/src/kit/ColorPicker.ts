@@ -16,7 +16,7 @@ import {
 	TRIGGER,
 	triggerIdOf,
 	WHITE,
-} from "../ui/color-picker"
+} from "../ui/color-picker.helpers"
 import { Input } from "./Input"
 import { styleText } from "./style-text"
 

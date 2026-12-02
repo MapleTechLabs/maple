@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { rowSelectedClass } from "../ui/list-row.styles"
-import type { SortDirection, TableSize, TableVariant } from "../ui/table"
+import type { SortDirection, TableSize, TableVariant } from "../ui/table.helpers"
 import {
 	tableBodyStyles,
 	tableCellStyles,
@@ -38,7 +38,7 @@ export {
 	type SortDirection,
 	type TableSize,
 	type TableVariant,
-} from "../ui/table"
+} from "../ui/table.helpers"
 
 export type TableOptions = Readonly<{
 	variant?: TableVariant | undefined

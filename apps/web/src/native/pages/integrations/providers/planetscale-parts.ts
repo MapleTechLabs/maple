@@ -7,7 +7,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { HStack } from "@maple/views/kit/Stack"
 import { Strip } from "@maple/views/kit/Rule"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { WATCH_LIMIT_MS } from "../../../model/infra-integrations/planetscale/integration/planetscale"
 import {

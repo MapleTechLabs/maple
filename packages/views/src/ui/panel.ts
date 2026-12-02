@@ -16,11 +16,12 @@ import {
 } from "./panel.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { typographyClass } from "./typography"
+import { type PanelTone } from "./panel.helpers"
+export { type PanelTone } from "./panel.helpers"
 
 // The flat bordered section frame.
 
 type Children = ReadonlyArray<Html | string>
-export type PanelTone = keyof typeof panelToneStyles
 
 export const panel = <M>(
 	h: HtmlBuilder<M>,

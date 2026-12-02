@@ -12,7 +12,7 @@ import {
 import type { TimeSearch } from "../../model/kit/time-controls"
 import { PageDocsLink } from "../../kit/SignalEmptyState"
 import { CodeBlock } from "../../kit/CodeBlock"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, String as Str } from "effect"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

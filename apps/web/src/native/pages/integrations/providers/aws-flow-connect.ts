@@ -17,8 +17,8 @@ import { Input } from "@maple/views/kit/Input"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
-import { vstackClass } from "@maple/views/ui/stack"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Option } from "effect"
 import {
 	AWS_OPT_IN_MODULES,

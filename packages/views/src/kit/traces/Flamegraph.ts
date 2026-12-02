@@ -19,7 +19,7 @@ import {
 } from "../../traces/flamegraph-layout"
 import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
 import { XmarkIcon } from "../../ui/control-icons"
-import { stripClass } from "../../ui/rule"
+import { stripClass } from "../../ui/rule.helpers"
 import { Button } from "../Button"
 import { Kbd } from "../Display"
 import { EmptyMessage } from "../Empty"

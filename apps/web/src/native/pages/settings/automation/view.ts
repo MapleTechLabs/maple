@@ -28,7 +28,7 @@ import { Skeleton, SkeletonBlock, SkeletonList, SkeletonSlowNote } from "@maple/
 import { HStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { routingTabHref } from "../../../model/alerts/shared/escalation-chains"

@@ -17,7 +17,7 @@ import {
 	rowMountObserver,
 	sameRows,
 	virtualizerStream,
-} from "@maple/views/lib/virtualizer"
+} from "@maple/views/lib/virtualizer.helpers"
 import { Button } from "@maple/views/kit/Button"
 import { ExcludedEmptyHint } from "@maple/views/kit/filters/ExcludedEmptyHint"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
@@ -42,7 +42,7 @@ import { ServicePills, TraceStatusBadge } from "@maple/views/kit/TraceBadges"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { LatencyValue } from "@maple/views/kit/Values"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Virtualizer } from "@tanstack/virtual-core"
 import { Array as Arr, Effect, Queue, Schema, Stream, String as Str } from "effect"
 import { ListRelativeTime } from "../../kit/RelativeTime"

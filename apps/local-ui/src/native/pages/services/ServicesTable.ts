@@ -18,7 +18,7 @@ import {
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr } from "effect"
 import { hrefFor } from "../../../route"
 import { LinkRow, RowLink } from "../../kit/RowLink"

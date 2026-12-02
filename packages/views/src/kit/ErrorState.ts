@@ -13,7 +13,7 @@ import {
 	failureSentence,
 	networkAutoRetryProbes,
 	RETRY_SOON_ENDING,
-} from "../ui/error-state"
+} from "../ui/error-state.helpers"
 import { Button } from "./Button"
 import { EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./Empty"
 import { Icon } from "./Icon"
@@ -21,7 +21,7 @@ import { Icon } from "./Icon"
 // The error state (Effect UI): a failure's glyph, sentence and retry, drawn as `../ui/error-state`.
 // `onRetry` is the message the Try again button sends; a retryable failure also probes on its own.
 
-export { autoRetryMessage, failureKind, failureSentence, type FailureKind } from "../ui/error-state"
+export { autoRetryMessage, failureKind, failureSentence, type FailureKind } from "../ui/error-state.helpers"
 
 export type ErrorStateOptions<M> = Readonly<{
 	failure: LoadFailure

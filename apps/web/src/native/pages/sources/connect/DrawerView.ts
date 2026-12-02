@@ -6,7 +6,7 @@
  * dialog's name) and trail, its panel the current step. The host draws the sheet around both.
  */
 import type { Html } from "@effect/ui/html"
-import { titleId } from "@maple/views/ui/dialog"
+import { titleId } from "@maple/views/ui/dialog.helpers"
 import { DialogHeader, DialogPanel } from "@maple/views/kit/DialogView"
 import { VStack } from "@maple/views/kit/Stack"
 import type { ConnectProps, ConnectQueries } from "./def"

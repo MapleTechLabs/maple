@@ -3,7 +3,7 @@
 import { Html } from "@effect/ui/html"
 import { LogsStream, type LogsStreamProps } from "@maple/views/kit/logs/LogsStream"
 import { logTimeFormat, toLogRowView, type LogRowLinks } from "@maple/views/ui/logs/log-row-view"
-import { COMPACT_ROW_HEIGHT } from "@maple/views/ui/logs/log-row"
+import { COMPACT_ROW_HEIGHT } from "@maple/views/ui/logs/log-row.helpers"
 import { Array as Arr, Option, Schema } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { LOGS_STREAM_ROWS } from "./live-logs-stream-data"

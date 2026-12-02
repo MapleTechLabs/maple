@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { miniBarsLayout, miniBarsRatio } from "./mini-bars"
+import { miniBarsLayout, miniBarsRatio } from "./mini-bars.helpers"
 
 describe("miniBars layout", () => {
 	test("a week of hourly buckets fits the box: the gap shrinks to half a slot", () => {

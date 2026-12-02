@@ -1,0 +1,76 @@
+import { Effect, Queue, Stream } from "effect"
+
+// The framework-free part of `./select`: what Effect UI code takes from it.
+
+export const listId = (id: string): string => `${id}-list`
+export const itemId = (id: string, index: number): string => `${id}-item-${index}`
+
+export const htmlOrNull = (element: Element | null): HTMLElement | null =>
+	element instanceof HTMLElement ? element : null
+
+const SCROLL_EDGE_TOLERANCE_PX = 1
+
+/** `handleScrollArrowVisibility`: an arrow per direction the list can still scroll. */
+export type ScrollArrows = Readonly<{ up: boolean; down: boolean }>
+
+export const scrollArrowsOf = (scroller: HTMLElement | null): ScrollArrows => {
+	if (scroller === null) return { up: false, down: false }
+	const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+	const top = Math.min(Math.max(scroller.scrollTop, 0), max)
+	return { up: top > SCROLL_EDGE_TOLERANCE_PX, down: max - top > SCROLL_EDGE_TOLERANCE_PX }
+}
+
+/** The list's scroll events, as arrow visibility; resting on an arrow scrolls an item per 40 ms. */
+export const listScrolls = (root: Element, id: string) =>
+	Stream.callback<ScrollArrows>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const scroller = htmlOrNull(document.getElementById(listId(id)))
+				const timer = { handle: 0 }
+				const stop = () => {
+					window.clearInterval(timer.handle)
+					timer.handle = 0
+				}
+				const onScroll = () => Queue.offerUnsafe(queue, scrollArrowsOf(scroller))
+				const onMouseMove = (event: Event) => {
+					const arrow =
+						event.target instanceof Element ? event.target.closest("[data-direction]") : null
+					if (arrow === null || scroller === null || timer.handle !== 0) return
+					const step = arrow.getAttribute("data-direction") === "up" ? -1 : 1
+					timer.handle = window.setInterval(() => {
+						const item = scroller.querySelector<HTMLElement>("[role=option]")
+						const before = scroller.scrollTop
+						scroller.scrollTop = before + step * (item?.offsetHeight ?? 32)
+						if (scroller.scrollTop === before) stop()
+					}, 40)
+				}
+				const onMouseOut = (event: Event) => {
+					const from =
+						event.target instanceof Element ? event.target.closest("[data-direction]") : null
+					const to =
+						event instanceof MouseEvent && event.relatedTarget instanceof Element
+							? event.relatedTarget
+							: null
+					if (from !== null && (to === null || !from.contains(to))) stop()
+				}
+				scroller?.addEventListener("scroll", onScroll, { passive: true })
+				root.addEventListener("mousemove", onMouseMove)
+				root.addEventListener("mouseout", onMouseOut)
+				return { scroller, onScroll, onMouseMove, onMouseOut, stop }
+			}),
+			({ scroller, onScroll, onMouseMove, onMouseOut, stop }) =>
+				Effect.sync(() => {
+					stop()
+					scroller?.removeEventListener("scroll", onScroll)
+					root.removeEventListener("mousemove", onMouseMove)
+					root.removeEventListener("mouseout", onMouseOut)
+				}),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	)
+
+/** `InternalBackdrop`'s cutout: the backdrop catches outside presses everywhere but the trigger. */
+export const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | null) => {
+	if (!(backdrop instanceof HTMLElement) || trigger === null) return
+	const { left, top, right, bottom } = trigger.getBoundingClientRect()
+	backdrop.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`
+}

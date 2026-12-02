@@ -17,7 +17,7 @@ import {
 	formatNumber,
 	formatPercent,
 } from "@maple/ui/lib/format"
-import { columnClass } from "@maple/views/ui/column"
+import { columnClass } from "@maple/views/ui/column.helpers"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"

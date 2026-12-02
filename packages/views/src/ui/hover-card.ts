@@ -17,6 +17,8 @@ import {
 } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isMounted, stateAttributes } from "./overlay/transition"
+import { OPEN_DELAY, type InitOptions } from "./hover-card.helpers"
+export { OPEN_DELAY, type InitOptions } from "./hover-card.helpers"
 
 /**
  * Base UI `PreviewCard` (`@maple/ui/hover-card`): opens after the pointer rests on the trigger
@@ -38,23 +40,9 @@ export const Model = Schema.Struct({
 	isInteractive: Schema.Boolean,
 })
 export type Model = typeof Model.Type
-
-export const OPEN_DELAY = Duration.millis(600)
 const CLOSE_DELAY = Duration.millis(300)
 /** Long enough to cross the gap to a neighbouring trigger without the card closing. */
 const READOUT_CLOSE_DELAY = Duration.millis(80)
-
-export type InitOptions = Readonly<{
-	isOpen?: boolean
-	/** How long the pointer rests on the trigger before the card opens. */
-	openDelayMs?: number
-	side?: Side
-	align?: Align
-	sideOffset?: number
-	alignOffset?: number
-	/** `false` for a readout nobody reaches into, so it never covers the triggers around it. */
-	interactive?: boolean
-}>
 
 export const init = (id: string, options: InitOptions = {}): Model => {
 	const side = options.side ?? "bottom"

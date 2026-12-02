@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
@@ -14,8 +14,8 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Swatch } from "@maple/views/kit/Swatch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { columnClass } from "@maple/views/ui/column"
-import { typographyClass } from "@maple/views/ui/typography"
+import { columnClass } from "@maple/views/ui/column.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { formatClock } from "../../model/kit/timezone-zones"

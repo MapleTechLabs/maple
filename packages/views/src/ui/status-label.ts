@@ -1,20 +1,15 @@
-import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
+import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { statusDot } from "./status-dot"
 import { typography } from "./typography"
+import { type StatusLabelBaseOptions } from "./status-label.helpers"
+export { type StatusLabelBaseOptions } from "./status-label.helpers"
 
-// `StatusLabel`: a state as a tone dot and its word in the tone's ink, for a status in a row or header.
-
-export type StatusLabelOptions<Message = never> = Readonly<{
-	tone: Tone
-	/** Medium weight, for a state that wants a look now (firing, error). */
-	strong?: boolean
-	/** `2xs` beside a dense row's other chips. */
-	size?: "xs" | "2xs"
-	className?: string | undefined
-	attributes?: ReadonlyArray<Attribute<Message>>
-}>
+export type StatusLabelOptions<Message = never> = StatusLabelBaseOptions &
+	Readonly<{
+		attributes?: ReadonlyArray<Attribute<Message>>
+	}>
 
 /** A tone dot, then the label in that tone's ink. */
 export const statusLabel = <Message>(

@@ -6,13 +6,13 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Duration, Effect, Option, Queue, Schema, Stream } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
-import { FindableMatch, Found, foundAfterWindow, foundOf } from "../../lib/findable"
-import { CopyState } from "../../ui/attributes/attributes-panel"
-import { afterCopyStatusHold, type CopyStatus } from "../../ui/copy-button"
-import { buildLogJsonPayload } from "../../ui/logs/log-row-expanded"
+import { FindableMatch, Found, foundAfterWindow, foundOf } from "../../lib/findable.helpers"
+import { CopyState } from "../../ui/attributes/attributes-panel.helpers"
+import { afterCopyStatusHold, type CopyStatus } from "../../ui/copy-button.helpers"
+import { buildLogJsonPayload } from "../../ui/logs/log-row-expanded.helpers"
 import { LogRowView } from "../../ui/logs/log-row-view"
-import { NavigationKey, VirtualRow } from "../../ui/logs/logs-stream-message"
-import { pinnedColumnParts } from "../../ui/logs/logs-stream-view"
+import { NavigationKey, VirtualRow } from "../../ui/logs/stream-layout"
+import { pinnedColumnParts } from "../../ui/logs/stream-layout"
 import { Density } from "../../ui/logs/viewer"
 import { AttributeSource } from "../attributes/AttributesPanelMessage"
 import { Eyebrow } from "../Eyebrow"
@@ -37,7 +37,7 @@ import {
 // card and find in page. The rows come in as props; a change of `rowsKey` (new data) collapses
 // every row, a change of `latestKey` jumps back to the newest rows.
 
-export { pinnedColumnParts } from "../../ui/logs/logs-stream-view"
+export { pinnedColumnParts } from "../../ui/logs/stream-layout"
 
 const ChipRef = Schema.Struct({ index: Schema.Number, key: Schema.String })
 type ChipRef = typeof ChipRef.Type

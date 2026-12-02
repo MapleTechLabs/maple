@@ -4,7 +4,7 @@
 import type { Html } from "@effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { String as Str } from "effect"
 
 /** The icon for a browser name. */

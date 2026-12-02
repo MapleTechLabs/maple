@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { AlertOptions as FoldkitAlertOptions } from "../ui/alert"
+import type { AlertOptions as FoldkitAlertOptions } from "../ui/alert.helpers"
 import {
 	alertActionStyles,
 	alertDescriptionStyles,

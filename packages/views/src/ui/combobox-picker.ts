@@ -7,6 +7,8 @@ import { chipsInput, inputAttributes, listPopup } from "./combobox-view"
 import { icon } from "./icon"
 import { isMounted } from "./overlay/transition"
 import { tooltipTrigger } from "./tooltip-host"
+import { triggerIdOf } from "./combobox-picker.helpers"
+export { triggerIdOf } from "./combobox-picker.helpers"
 
 /**
  * `ComboboxPicker`: a button showing the current pick that opens a searchable list, the search
@@ -34,8 +36,6 @@ export type ComboboxPickerInputs = Readonly<{
 	/** Places the trigger and, while open, the list portal. */
 	toView: (parts: ReadonlyArray<Html>) => Html
 }>
-
-export const triggerIdOf = (id: string): string => `${id}-trigger`
 
 export const comboboxPicker = /* @__PURE__ */ Submodel.defineView<Model, Message, ComboboxPickerInputs>(
 	(model, inputs, h) => {

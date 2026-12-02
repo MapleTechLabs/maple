@@ -5,7 +5,7 @@ import { HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitHoverCard from "../ui/hover-card"
+import * as FoldkitHoverCard from "../ui/hover-card.helpers"
 import {
 	HoverCard,
 	HoverCardMessage,

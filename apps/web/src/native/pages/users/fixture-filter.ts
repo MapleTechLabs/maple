@@ -1,4 +1,4 @@
-import type { FilterOption } from "@maple/views/ui/filters/filter-section"
+import type { FilterOption } from "@maple/views/ui/filters/filter-section.helpers"
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
 import type { UserDetail, UserRow } from "./data"
 import type { UsersFacets, UsersFilters, UsersSummary } from "./ListView"

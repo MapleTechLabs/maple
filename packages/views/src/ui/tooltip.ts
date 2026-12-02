@@ -26,6 +26,8 @@ import {
 } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isMounted, stateAttributes } from "./overlay/transition"
+import { OPEN_DELAY, type InitOptions } from "./tooltip.helpers"
+export { OPEN_DELAY, type InitOptions } from "./tooltip.helpers"
 
 /**
  * Base UI `Tooltip` (`@maple/ui/tooltip`): opens after the pointer rests on a trigger (600 ms),
@@ -46,16 +48,6 @@ export const Model = Schema.Struct({
 	isPressingTrigger: Schema.Boolean,
 })
 export type Model = typeof Model.Type
-
-export const OPEN_DELAY = Duration.millis(600)
-
-export type InitOptions = Readonly<{
-	isOpen?: boolean
-	side?: Side
-	align?: Align
-	sideOffset?: number
-	openDelayMs?: number
-}>
 
 /** `<TooltipPopup>`'s defaults: above the trigger, centred, 4px away. */
 export const init = (id: string, options: InitOptions = {}): Model => {

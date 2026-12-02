@@ -5,7 +5,7 @@ import { GatedLinkButton } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
-import { nativeOption } from "@maple/views/ui/native-select"
+import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import {
 	displayStatus,

@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { ACCENT_CARD_PADDING, ACCENT_CARD_RULE } from "../ui/accent-card"
+import { ACCENT_CARD_PADDING, ACCENT_CARD_RULE } from "../ui/accent-card.helpers"
 
 // `AccentCard` (Effect UI): a card-filled box led by a 2px rule in a tone, for a quoted or
 // previewed message, as `../ui/accent-card`.

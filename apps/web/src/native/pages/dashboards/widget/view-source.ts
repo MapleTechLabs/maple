@@ -12,21 +12,12 @@ import { SqlEditor } from "@maple/views/kit/SqlEditor"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Tooltip, TooltipPortal } from "@maple/views/kit/Tooltip"
 import { Typography } from "@maple/views/kit/Typography"
-import type { FieldState } from "@maple/views/ui/field"
-import { stripClass } from "@maple/views/ui/rule"
+import type { FieldState } from "@maple/views/ui/field.helpers"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { tokenizePromql } from "@maple/views/lib/promql-highlight"
 import { Array as Arr, Option, String as Str } from "effect"
-import {
-	isRunnablePromql,
-	promqlSuggestionsOf,
-	type PromqlState,
-} from "./promql"
-import {
-	isRunnableSql,
-	type RawSqlState,
-	rawSqlErrorOf,
-	rawSqlIssueOf,
-} from "./raw-sql"
+import { isRunnablePromql, promqlSuggestionsOf, type PromqlState } from "./promql"
+import { isRunnableSql, type RawSqlState, rawSqlErrorOf, rawSqlIssueOf } from "./raw-sql"
 import { SQL_MACRO_HINTS, SqlPanelHeader } from "../../../kit/SqlPanelHeader"
 import { isPromqlSource } from "./data"
 import type { EditorH, EditorR, EditorView } from "./editor"

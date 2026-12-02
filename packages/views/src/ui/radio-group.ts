@@ -6,6 +6,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { modifyFields } from "@maple/views/data/struct"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
+import { type RadioItem } from "./radio-group.helpers"
+export { type RadioItem } from "./radio-group.helpers"
 
 /**
  * `RadioGroup`: one choice from a short visible list, the checked radio its tab stop. Arrow keys
@@ -42,8 +44,6 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
 		}),
 		CompletedFocusRadio: () => ({ model }),
 	})
-
-export type RadioItem = Readonly<{ value: string; id: string; inputId: string; isDisabled?: boolean }>
 
 export type RadioGroupViewConfig<ParentMessage> = Readonly<{
 	model: Model

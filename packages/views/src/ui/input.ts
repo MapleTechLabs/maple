@@ -1,24 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
-import {
-	inputControlChromeStyles,
-	inputControlLayoutStyles,
-	inputLgStyles,
-	inputSearchStyles,
-	inputSmStyles,
-	inputStyles,
-} from "./input.styles"
+import { inputControlChromeStyles, inputControlLayoutStyles } from "./input.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-
-// `Input`: the single-line text input, in the kit's sizes, carrying its field's state as data attributes.
-
-/** Base UI's field state, which it mirrors as data attributes on every field part. */
-export type FieldState = Readonly<{
-	isInvalid: boolean
-	isDirty: boolean
-	isFilled: boolean
-	isFocused: boolean
-	isTouched: boolean
-}>
+import { inputControlClassName, type InputSize, type FieldState } from "./input.helpers"
+export { inputControlClassName, type InputSize, type FieldState } from "./input.helpers"
 
 export const fieldStateAttributes = <Message>(
 	h: HtmlBuilder<Message>,
@@ -30,18 +14,6 @@ export const fieldStateAttributes = <Message>(
 	...(state.isInvalid ? [h.DataAttribute("invalid", "")] : []),
 	...(state.isTouched ? [h.DataAttribute("touched", "")] : []),
 ]
-
-export type InputSize = "sm" | "default" | "lg"
-
-/** The inner `<input>` classes, shared with Combobox and Autocomplete. */
-export const inputControlClassName = (size: InputSize, type?: string, controlClassName?: string): string =>
-	cn(
-		inputStyles,
-		size === "sm" && inputSmStyles,
-		size === "lg" && inputLgStyles,
-		type === "search" && inputSearchStyles,
-		controlClassName,
-	)
 
 export type InputOptions<Message> = Readonly<{
 	/** Base UI's `useId` (`base-ui-_r_N_`), or the field control id. */

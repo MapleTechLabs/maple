@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { DependencyScanRepository } from "@maple/domain/http"
 import { AppRoute, hrefOf } from "../../../../route"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import type { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
 import { scanButton } from "./view-repositories"

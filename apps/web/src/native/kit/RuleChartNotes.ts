@@ -13,7 +13,7 @@ import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import { Badge } from "@maple/views/kit/Display"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { String as Str } from "effect"
 
 // What the rule chart says under its plot (Effect UI), as `page/alerts/shared/rule-chart`: the

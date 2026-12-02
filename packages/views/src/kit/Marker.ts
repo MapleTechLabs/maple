@@ -2,13 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { MarkerVariant } from "../ui/marker"
 import { markerContentStyles, markerIconStyles, markerVariants } from "../ui/marker.styles"
 
-// `Marker` (Effect UI): an inline event marker in a timeline or thread, as `../ui/marker`.
+// `Marker` (Effect UI): an inline event marker in a timeline or thread.
 // Each returns its root builder: the caller adds the children.
 
-export type { MarkerVariant } from "../ui/marker"
+export type MarkerVariant = "default" | "separator" | "border"
 
 export type MarkerOptions = Readonly<{
 	variant?: MarkerVariant | undefined

@@ -41,10 +41,10 @@ import { Typography } from "../../kit/Typography"
 import { styleText } from "../../kit/style-text"
 import { ROW_LINE_CHARS } from "../../lib/display-text"
 import { encodeLogKey } from "../../lib/log-key"
-import { logMessageOf } from "../../ui/logs/log-message"
+import { logMessageOf } from "../../ui/logs/log-message.helpers"
 import { type LogRecord, severityLabel } from "../../ui/logs/log-row-view"
-import { stripClass } from "../../ui/rule"
-import { typographyClass } from "../../ui/typography"
+import { stripClass } from "../../ui/rule.helpers"
+import { typographyClass } from "../../ui/typography.helpers"
 import { buildLogJsonPayload } from "../log-sheet/derive"
 import {
 	contextKey,

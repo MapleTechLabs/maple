@@ -11,7 +11,7 @@ import {
 import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Duration, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SEARCH_DEBOUNCE_MS } from "../kit/search"

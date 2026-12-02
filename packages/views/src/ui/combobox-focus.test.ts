@@ -1,6 +1,6 @@
 import { Effect, Fiber, Stream } from "effect"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
-import { focusLeaves } from "./combobox"
+import { focusLeaves } from "./combobox.helpers"
 
 /** An element stand-in: `closest` answers whether it sits in the field (the anchor). */
 class FakeElement extends EventTarget {
@@ -30,8 +30,8 @@ const closesFor = (inList: FakeElement, targets: ReadonlyArray<FakeElement>) =>
 			const seen: Array<string> = []
 			const root = { contains: (node: unknown) => node === inList }
 			const fiber = yield* Effect.forkChild(
-				Stream.runForEach(focusLeaves(root, "[data-field]"), (message) =>
-					Effect.sync(() => seen.push(message._tag)),
+				Stream.runForEach(focusLeaves(root, "[data-field]"), () =>
+					Effect.sync(() => seen.push("PressedOutside")),
 				),
 			)
 			yield* Effect.sleep(10)

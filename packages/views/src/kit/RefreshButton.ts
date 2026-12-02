@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { RefreshButtonOptions as FoldkitRefreshButtonOptions } from "../ui/refresh-button"
+import type { RefreshButtonOptions as FoldkitRefreshButtonOptions } from "../ui/refresh-button.helpers"
 import { refreshButtonIconPendingStyles, refreshButtonIconStyles } from "../ui/refresh-button.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"

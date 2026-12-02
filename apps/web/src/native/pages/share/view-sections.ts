@@ -12,7 +12,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr } from "effect"
 import { ShareMessage } from "./def"
 

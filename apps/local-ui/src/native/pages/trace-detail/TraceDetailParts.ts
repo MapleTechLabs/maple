@@ -17,7 +17,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { computeServiceShares, type ServiceShare } from "@maple/views/traces/service-shares"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import { isErrorSpan } from "@maple/views/traces/trace-errors"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { EmptyNotice } from "../../kit/Placeholders"
 

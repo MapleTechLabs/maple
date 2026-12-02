@@ -4,7 +4,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { type DeltaOptions as FoldkitDeltaOptions, relativeChange } from "../ui/delta"
+import { type DeltaBaseOptions, relativeChange } from "../ui/delta.helpers"
 import {
 	deltaBadStyles,
 	deltaEmptyStyles,
@@ -16,10 +16,9 @@ import {
 
 // `Delta` (Effect UI): the change against a previous window, an arrow and a percent, as `../ui/delta`.
 
-export { relativeChange } from "../ui/delta"
+export { relativeChange } from "../ui/delta.helpers"
 
-export type DeltaOptions<M> = Omit<FoldkitDeltaOptions, "suffix"> &
-	Readonly<{ suffix?: View.Content<M> | string | undefined }>
+export type DeltaOptions<M> = DeltaBaseOptions & Readonly<{ suffix?: View.Content<M> | string | undefined }>
 
 /** The change, toned good or bad (`invert` for metrics where down is good); a dash without a baseline. */
 export const Delta = <M>(h: Html.H<M>, options: DeltaOptions<M>) => {

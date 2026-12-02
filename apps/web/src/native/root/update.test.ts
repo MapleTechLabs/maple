@@ -3,7 +3,7 @@
 // The native root's update, as the Foldkit root's `update.test.ts` and `view.scene.test.ts` held the
 // Foldkit root: session and redirects, page entry, page reports, toasts and the page guard.
 import { OrgId } from "@maple/domain"
-import * as Toast from "@maple/views/ui/toast"
+import * as Toast from "@maple/views/ui/toast.helpers"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { describe, expect, test, vi } from "vitest"
 

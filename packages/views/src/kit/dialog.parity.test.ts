@@ -2,7 +2,7 @@
 import { baselineDifference } from "../parity/baseline"
 import type { Html } from "@effect/ui/html"
 import { describe, expect, it } from "vitest"
-import * as FoldkitDialog from "../ui/dialog"
+import * as FoldkitDialog from "../ui/dialog.helpers"
 import { Dialog, type DialogProps } from "./Dialog"
 import {
 	DialogDescription,

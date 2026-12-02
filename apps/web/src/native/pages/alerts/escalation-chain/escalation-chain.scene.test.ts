@@ -3,7 +3,7 @@
 import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { triggerId } from "@maple/views/ui/overlay/popup-state"
+import { triggerId } from "@maple/views/ui/overlay/popup-state.helpers"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { chainDestinationUuid } from "../../../model/alerts/shared/escalation-test-fixtures"

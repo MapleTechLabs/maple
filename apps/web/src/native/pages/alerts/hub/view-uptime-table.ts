@@ -6,7 +6,7 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr } from "effect"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
 import { monitorHref } from "../../../model/kit/uptime/commands"
 import {
 	displayStatus,
@@ -33,7 +33,7 @@ import {
 	NO_NAMESPACE,
 	type ServiceNamespaces,
 } from "./uptime-groups"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import type { View } from "@effect/ui"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"

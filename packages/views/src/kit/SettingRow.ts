@@ -3,7 +3,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { SettingRowIds } from "../ui/setting-row"
+import type { SettingRowIds } from "../ui/setting-row.helpers"
 import {
 	settingRowControlStyles,
 	settingRowDescriptionStyles,
@@ -23,7 +23,7 @@ import {
 // UI `Field`, its state (`data-filled`, `data-disabled`) mirrored onto the root, label and
 // description. Ids are the caller's. The builder comes back: children follow the header.
 
-export type { SettingRowIds } from "../ui/setting-row"
+export type { SettingRowIds } from "../ui/setting-row.helpers"
 
 export type SettingRowOptions<M> = Readonly<{
 	ids: SettingRowIds

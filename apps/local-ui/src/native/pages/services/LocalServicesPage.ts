@@ -16,7 +16,7 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
-import type { FilterOption } from "@maple/views/ui/filters/filter-section"
+import type { FilterOption } from "@maple/views/ui/filters/filter-section.helpers"
 import { Array as Arr, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../../lib/time"

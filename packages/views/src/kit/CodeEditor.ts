@@ -3,13 +3,13 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
-import { type CodeSuggestion, type CodeToken, markedTokens } from "../ui/code-editor"
+import { type CodeSuggestion, type CodeToken, markedTokens } from "../ui/code-editor.helpers"
 
 // `CodeEditor` (Effect UI): a textarea whose text is drawn, syntax-highlighted, by a `<pre>` laid
 // under it, with an optional suggestion list, as `../ui/code-editor`. The owner keeps the value,
 // the tokens and the completion; key handlers get Effect UI's key payload (key, modifiers, caret).
 
-export type { CodeSuggestion, CodeToken } from "../ui/code-editor"
+export type { CodeSuggestion, CodeToken } from "../ui/code-editor.helpers"
 
 /** The open completion list: the caret it hangs under, its items and the highlighted one. */
 export type CodeCompletion<M> = Readonly<{
