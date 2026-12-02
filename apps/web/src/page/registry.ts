@@ -81,7 +81,7 @@ import * as InfraPlanetscale from "../native/pages/infra-integrations/planetscal
 import * as InfraRailway from "../native/pages/infra-integrations/railway-list"
 import * as InfraRailwayService from "../native/pages/infra-integrations/railway-service"
 import * as InfraVercel from "../native/pages/infra-integrations/vercel-list"
-import * as InfraVercelProject from "./infra-integrations/vercel/project"
+import * as InfraVercelProject from "../native/pages/infra-integrations/vercel-project"
 import * as InfraSupabase from "../native/pages/infra-integrations/supabase-list"
 import * as InfraSupabaseProject from "../native/pages/infra-integrations/supabase-project"
 import * as Integrations from "../native/pages/integrations"
