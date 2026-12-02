@@ -5,13 +5,18 @@
  * through `ReadCache` under the key the Foldkit tabs built, so a tab change (another island) reuses
  * what the last tab read, as the Foldkit page's retained answers did.
  */
-import { CodeReviewAnalytics, CodeReviewAnalyticsQuery } from "@maple/domain/http"
+import {
+	CodeReviewAnalytics,
+	CodeReviewAnalyticsQuery,
+	CodeReviewTeam,
+	CodeReviewTeamQuery,
+} from "@maple/domain/http"
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { getAnalytics } from "../../page/code-review/kit/api"
+import { getAnalytics, getTeam } from "../../page/code-review/kit/api"
 import { cachedRead } from "./define"
 
 /** Every Code Review read; Try again invalidates it. */
@@ -74,4 +79,27 @@ export class GetCodeReviewAnalytics extends Query.Service<GetCodeReviewAnalytics
 	},
 ) {
 	static readonly layer = this.toLayer(analyticsRead.fetcher)
+}
+
+const TeamArgs = { orgId: Schema.String, query: CodeReviewTeamQuery }
+type TeamArgs = Readonly<{ orgId: string; query: CodeReviewTeamQuery }>
+
+export const teamRead = cachedRead({
+	operation: "codeReview.team",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewTeam,
+	orgId: ({ orgId }: TeamArgs) => orgId,
+	input: ({ query }: TeamArgs) => ({ query }),
+	load: ({ query }: TeamArgs) => getTeam(query),
+})
+
+/** `codeReview.team`: the Team tab's scorecard, totals and activity calendar. */
+export class GetCodeReviewTeam extends Query.Service<GetCodeReviewTeam>()("maple/GetCodeReviewTeam", {
+	args: TeamArgs,
+	success: CodeReviewTeam,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CodeReviewTag],
+}) {
+	static readonly layer = this.toLayer(teamRead.fetcher)
 }

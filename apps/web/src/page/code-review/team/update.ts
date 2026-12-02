@@ -19,7 +19,7 @@ import {
 } from "../kit/frame-update"
 import { cachedStep, remember } from "../kit/page-steps"
 import type { Retained } from "../kit/retained"
-import { DEFAULT_SORT, sortOf } from "./derive"
+import { DEFAULT_SORT, sortOf } from "../../../native/pages/code-review/team/derive"
 import { FetchTeam, Message, type Model } from "./model"
 import type { PresetValue } from "../../kit/time-controls"
 

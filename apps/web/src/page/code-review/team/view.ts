@@ -63,15 +63,15 @@ import {
 	sortOf,
 	teamMedian,
 	type TeamScores,
-} from "./derive"
-import { teamScores } from "./score"
+} from "../../../native/pages/code-review/team/derive"
+import { teamScores } from "../../../native/pages/code-review/team/score"
 import { Message, type Model } from "./model"
 import { DEFAULT_PRESET } from "./update"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import * as HoverCard from "@maple/views/ui/hover-card"
 import { contributionCalendar, contributionLevel } from "@maple/views/ui/contribution-calendar"
-import { type ActivityCount, type ActivityDay, activityByDay, daysOf, totalOf } from "./activity"
+import { type ActivityCount, type ActivityDay, activityByDay, daysOf, totalOf } from "../../../native/pages/code-review/team/activity"
 import { ACTIVITY_CARD_ID } from "./update"
 import { Array as Arr, Record as Rec, Schema, String as Str, Order } from "effect"
 

@@ -12,6 +12,7 @@ import {
 	LEVEL_COLOR,
 	WEEKDAYS,
 } from "../ui/contribution-calendar"
+import type { HoverCardParts } from "./HoverCard"
 import { HStack, VStack } from "./Stack"
 import { styleText } from "./style-text"
 import { type TriggerAttributes, tooltipTrigger } from "./TooltipTrigger"
@@ -37,7 +38,15 @@ export type ContributionCalendarOptions<M> = Readonly<{
 	/** A fixed square size in px for a short range; without it the weeks stretch to the full width. */
 	cellSize?: number | undefined
 	className?: string | undefined
+	/**
+	 * Makes each cell a trigger of the caller's hover card (`hoverCard.trigger`), under an id per
+	 * day; such a cell has no native tooltip.
+	 */
+	cellTrigger?: CellTrigger | undefined
 }>
+
+type CellTarget = Parameters<HoverCardParts["trigger"]>[0]
+export type CellTrigger = <B extends CellTarget>(builder: B, day: string) => B
 
 const at = (column: number, row: number) =>
 	styleText({ "grid-column-start": String(column + 2), "grid-row-start": String(row + 2) })
@@ -54,7 +63,7 @@ export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalen
 			...(entry.tooltip !== undefined
 				? // Days sit 4px apart: the open tooltip moves from day to day instead of closing.
 					tooltipTrigger(entry.tooltip.content, { ...entry.tooltip, isGrouped: true })
-				: entry.attrs === undefined
+				: entry.attrs === undefined && options.cellTrigger === undefined
 					? { title: entry.label }
 					: {}),
 			"data-level": String(entry.level),
@@ -67,12 +76,14 @@ export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalen
 			}),
 			...entry.attrs,
 		}
-		return entry.href === undefined
-			? h.div.key(entry.day).attr("role", "gridcell").attrs(attributes)
-			: h.a
-					.key(entry.day)
-					.attr("role", "gridcell")
-					.attrs({ ...attributes, href: entry.href })
+		const trigger = options.cellTrigger
+		if (entry.href === undefined) {
+			const div = h.div.key(entry.day).attr("role", "gridcell")
+			return trigger === undefined ? div.attrs(attributes) : trigger(div, entry.day).attrs(attributes)
+		}
+		const link = h.a.key(entry.day).attr("role", "gridcell")
+		const linked = { ...attributes, href: entry.href }
+		return trigger === undefined ? link.attrs(linked) : trigger(link, entry.day).attrs(linked)
 	}
 	return VStack(h, {
 		gap: "3",

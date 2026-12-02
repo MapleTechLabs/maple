@@ -1,5 +1,5 @@
 import type { CodeReviewTeamMember } from "@maple/domain/http"
-import type { CodeReviewTeamSearch, CodeReviewTeamSort } from "../../../route/search"
+import type { CodeReviewTeamSearch, CodeReviewTeamSort } from "../../../../route/search"
 import type { Score } from "./score"
 import { Array as Arr, String as Str, Order } from "effect"
 import { medianOf } from "@maple/ui/lib/number"
