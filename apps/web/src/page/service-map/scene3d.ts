@@ -1,6 +1,6 @@
 import { WORLD_OPS_MAX, WorldDocument, WorldEntity, WorldOp } from "@maple/domain/http"
-import { Effect, Option, Queue, Result, Schema, Stream, Array as Arr } from "effect"
-import { Command, Mount, type Update } from "foldkit"
+import { Option, Result, Schema, Array as Arr } from "effect"
+import { Command, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
@@ -387,61 +387,3 @@ export const attach = (
 			handle.stop()
 		}
 	})
-
-/** The canvas and its scene for the element's lifetime. WebGL failing becomes `FailedScene`. */
-export const MountScene = Mount.defineStream("MountServiceMapScene", {
-	messages: [Message.PickedNode, Message.FailedScene, Message.EditedWorld],
-	execute: ({ element }) =>
-		!(element instanceof HTMLCanvasElement)
-			? Stream.empty
-			: Stream.callback<SceneMessage>((queue) =>
-					Effect.acquireRelease(
-						Effect.tryPromise({
-							try: () => import("./three/scene"),
-							catch: (cause) =>
-								new SceneStartError({ message: "The 3D scene chunk did not load", cause }),
-						}).pipe(
-							Effect.flatMap(({ startScene }) =>
-								Effect.try({
-									try: () =>
-										attach(element, startScene, (message) => {
-											Queue.offerUnsafe(queue, message)
-										}),
-									catch: (cause) =>
-										new SceneStartError({ message: "The 3D scene did not start", cause }),
-								}),
-							),
-							Effect.catch(() =>
-								Effect.sync(() => {
-									Queue.offerUnsafe(queue, Message.FailedScene())
-									return Option.none<() => void>()
-								}),
-							),
-						),
-						(stop) => Effect.sync(() => Option.map(stop, (release) => release())),
-					).pipe(Effect.flatMap(() => Effect.never)),
-				),
-})
-
-/** The `<html>` theme class for the palette, now and on every flip. */
-export const WatchTheme = Mount.defineStream("WatchServiceMapSceneTheme", {
-	messages: [Message.ResolvedTheme],
-	execute: () =>
-		Stream.callback<ReturnType<typeof Message.ResolvedTheme>>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() => {
-					const root = document.documentElement
-					const emit = () =>
-						Queue.offerUnsafe(
-							queue,
-							Message.ResolvedTheme({ isDark: root.classList.contains("dark") }),
-						)
-					emit()
-					const observer = new MutationObserver(emit)
-					observer.observe(root, { attributes: true, attributeFilter: ["class"] })
-					return observer
-				}),
-				(observer) => Effect.sync(() => observer.disconnect()),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
-})

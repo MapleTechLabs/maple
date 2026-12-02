@@ -1,14 +1,14 @@
 import { ServiceDbQuerySummaryResponse } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import type { ServiceMapSearch } from "../../../route/search"
-import type { MapBundle } from "../../../page/service-map/model"
+import type { MapBundle } from "./data"
 import { MAP_NAMESPACES_BUNDLE } from "../../../lab/service-map-namespaces-fixture"
 import { MAP_RUNTIMES_BUNDLE, MAP_RUNTIMES_ENVIRONMENTS } from "../../../lab/service-map-runtimes-fixture"
 
 // The service map's states, shared by the Foldkit baselines and the native page's parity, story
 // and lab fixtures. Times are explicit UTC.
 
-export type Bundle = MapBundle["value"]
+export type Bundle = MapBundle
 
 /** 2026-10-24T15:00:00Z. */
 export const MAP_NOW = 1_792_854_000_000

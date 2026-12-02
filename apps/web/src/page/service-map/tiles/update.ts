@@ -1,7 +1,7 @@
-import { Array as Arr, Effect, Option, Order, Queue, Record as Rec, Schema, Stream } from "effect"
-import { Mount, type Update } from "foldkit"
+import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
+import type { Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
-import { SceneStartError, Topology } from "../scene3d"
+import { Topology } from "../scene3d"
 import type { Topology3D } from "../three/types"
 import { autoLayout, dealOrder, linksOf, type Placements, placeTile, prospect } from "./board"
 import { Clock, clockOf, hourFor, LIGHT_MODES, LightMode } from "./daylight"
@@ -384,69 +384,3 @@ export const attach = (
 		}
 	})
 }
-
-/** The canvas and its scene for the element's lifetime. WebGL failing becomes `FailedScene`. */
-export const MountScene = Mount.defineStream("MountServiceMapTiles", {
-	messages: [
-		Message.PickedNode,
-		Message.PickedUpTile,
-		Message.PlacedTile,
-		Message.HoveredCell,
-		Message.CancelledHold,
-		Message.PokedLink,
-		Message.FailedScene,
-	],
-	execute: ({ element }) =>
-		!(element instanceof HTMLCanvasElement)
-			? Stream.empty
-			: Stream.callback<SceneMessage>((queue) =>
-					Effect.acquireRelease(
-						Effect.tryPromise({
-							try: (): Promise<StartScene> =>
-								import("./scene").then((loaded) => loaded.startScene),
-							catch: (cause) =>
-								new SceneStartError({
-									message: "The landscape scene chunk did not load",
-									cause,
-								}),
-						}).pipe(
-							Effect.flatMap((startScene) =>
-								Effect.try({
-									try: () =>
-										attach(element, startScene, (message) => {
-											Queue.offerUnsafe(queue, message)
-										}),
-									catch: (cause) =>
-										new SceneStartError({
-											message: "The landscape scene did not start",
-											cause,
-										}),
-								}),
-							),
-							Effect.catch(() =>
-								Effect.sync(() => {
-									Queue.offerUnsafe(queue, Message.FailedScene())
-									return Option.none<() => void>()
-								}),
-							),
-						),
-						(stop) => Effect.sync(() => Option.map(stop, (release) => release())),
-					).pipe(Effect.flatMap(() => Effect.never)),
-				),
-})
-
-/** The viewer's clock on mount and again every minute, so a map left open goes from day to night. */
-export const WatchClock = Mount.defineStream("WatchServiceMapTilesClock", {
-	messages: [Message.TickedClock],
-	execute: () =>
-		Stream.callback<ReturnType<typeof Message.TickedClock>>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() => {
-					const tick = () => Queue.offerUnsafe(queue, Message.TickedClock({ clock: readClock() }))
-					tick()
-					return window.setInterval(tick, 60_000)
-				}),
-				(timer) => Effect.sync(() => window.clearInterval(timer)),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
-})
