@@ -4,10 +4,24 @@
 import { Array as Arr, type Option } from "effect"
 import { defineNativePage, type NativePage } from "./island"
 import { LocalLogsPage } from "./pages/logs/LocalLogsPage"
+import { LocalQueryPage } from "./pages/query/LocalQueryPage"
+import { LocalSessionsPage } from "./pages/sessions/LocalSessionsPage"
+import { LocalSessionDetailPage } from "./pages/session-detail/LocalSessionDetailPage"
+import { LocalErrorsPage } from "./pages/errors/LocalErrorsPage"
 
 export const NativeLogsPage = defineNativePage("logs", LocalLogsPage)
+export const NativeQueryPage = defineNativePage("query", LocalQueryPage)
+export const NativeSessionsPage = defineNativePage("sessions", LocalSessionsPage)
+export const NativeSessionDetailPage = defineNativePage("session-detail", LocalSessionDetailPage)
+export const NativeErrorsPage = defineNativePage("errors", LocalErrorsPage)
 
-const NATIVE_PAGES: ReadonlyArray<NativePage> = [NativeLogsPage]
+const NATIVE_PAGES: ReadonlyArray<NativePage> = [
+	NativeLogsPage,
+	NativeQueryPage,
+	NativeSessionsPage,
+	NativeSessionDetailPage,
+	NativeErrorsPage,
+]
 
 /** The native page registered under `id`. */
 export const nativePageOf = (id: string): Option.Option<NativePage> =>

@@ -75,12 +75,19 @@ Per page, shared in `packages/views` or Local's own port:
 | sessions, session-detail, query                          | none in the dashboard (agent sessions is another lane's) | Local port.                                                                                                                                                                                                                                                                                       |
 
 Status (2026-12-02): the island (`src/native/island.ts`, `outbox.ts`, `context.ts`, `pages.ts`), the
-native kit (`src/native/kit`: page shell with its own Filters drawer, toolbar, signal empty state with
-the connect guide) and `/logs` are done. The logs page is held to its 8 Foldkit baselines (`empty`
-updated: the shared stream area's `gap-4`), its scene tests are Story tests, and the Foldkit page is
-deleted. Known gaps: the stale-data notice's Try again re-probes but does not refetch a native page
-(no inbox yet); the Foldkit logs explorer in `packages/views/src/logs/explorer` (`explorer.ts`,
-`update.ts`, `view*.ts`) has no app caller left and can go with its tests.
+native kit (`src/native/kit`: page shell with its own Filters drawer, toolbar with stats and search,
+placeholders, signal empty state with the connect guide) and the shared window query
+(`src/native/data/window.ts`) are done. Native and registered, each held to its Foldkit baselines
+with its scene tests ported and its Foldkit page deleted: `/logs` (7/8 exact, `empty` gains the
+shared `gap-4`), `/query` (7/7), `/sessions` (7/7), `/sessions/<id>` (7/7), `/errors` (11/11).
+The island element is keyed by its island key, so moving between two native pages mounts the new
+one; the stale-data notice's Try again reaches a native page through its `Inbox`
+(`onRefreshRequested`). The Foldkit logs explorer in `packages/views/src/logs` is deleted; its
+HTML is kept as the explorer pieces' baselines (`logs/explorer/__parity__`). Native pages read
+through Effect UI queries, not `LocalQueryCache`, so returning to a page refetches instead of
+opening on the cached answer, and Refresh spins for `RELOAD_SPIN` rather than until the reads
+settle. Left: metrics, metric-detail, services, service-detail, traces, trace-detail, service-map
+(then the Foldkit map views in `packages/views/src/service-map`).
 
 Order, smallest first: island, logs, query, sessions, session-detail, errors, metrics,
 metric-detail, services, service-detail, traces, trace-detail, service-map. Each page: Foldkit

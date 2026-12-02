@@ -26,7 +26,14 @@ import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../.
 import { PageShell } from "../../kit/PageShell"
 import { LocalSignalEmptyState } from "../../kit/SignalEmptyState"
 import { RefreshButton, TimeRangeSelect, Toolbar, ToolbarStats } from "../../kit/Toolbar"
-import { localRequestsLayer, Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
+import {
+	localRequestsLayer,
+	Navigate,
+	onRefreshRequested,
+	RefetchedInPlace,
+	RememberRange,
+	RequestPresence,
+} from "../../outbox"
 import {
 	clearedHash,
 	CompleteLocalLogsReloadSpin,
@@ -213,6 +220,8 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 		ClosedFilters: ($) => $.evolve({ isFilterDrawerOpen: false }),
 		SettledEmpty: ($) => $.run(RequestPresence.make({})),
 	},
+	// The stale-data notice's Try again refetches as Refresh does.
+	subscriptions: () => [onRefreshRequested(LocalLogsMessage.ClickedRefresh())],
 	view: (h, model) => LocalLogsView(h, model, h.props, h.queries),
 })
 
