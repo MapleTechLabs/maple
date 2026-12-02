@@ -7,11 +7,8 @@ import { isIsland, STATE_ATTRIBUTE } from "./island"
 /** Effect UI's render bookkeeping. A static island never hydrates, so it ships without it. */
 const MARKER = /<!--[^>]*-->/g
 
-/** Strips the markers until none is left, so removing one can never join the rest into another. */
-const withoutMarkers = (html: string): string => {
-	const stripped = html.replace(MARKER, "")
-	return stripped === html ? html : withoutMarkers(stripped)
-}
+/** Strips the markers, then any comment delimiter left over, so no `<!--` can survive. */
+const withoutMarkers = (html: string): string => html.replace(MARKER, "").replace(/<!--|-->/g, "")
 
 let renders = 0
 
