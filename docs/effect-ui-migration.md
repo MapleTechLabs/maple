@@ -760,6 +760,63 @@ baselines from the Foldkit shell (`__parity__/`) with its scene tests ported. No
   parity tests render the Foldkit views as baselines; `ReadCache`; `page/integrations` modules the native connect page
   still imports through `derive.ts`; `foldkit` itself.
 
+### Z3: removing Foldkit (survey 2026-12-02, branch `eui/z3-a` from `eui/phase4` at `0144afa167`)
+
+**Survey.** 927 files import `foldkit` or `@foldkit/*` (packages/effect-sdk's customer adapter `@maple/effect-sdk/foldkit`
+is not counted and stays, see Risks). Reachability is a module graph over every tracked source file, roots: the app
+(`apps/web` `entry.ts`, `boot.ts`, the Workers, `vite.config.ts`; `apps/local-ui`; every `apps/landing` page and
+component; `packages/email`), the 189 lab entries (`lab/boot.ts` loads them by glob), and the 1,241 tests of those
+packages. A file's group is the most live root that reaches it at runtime; a test goes with the module it tests (the
+least live Foldkit module it imports), and a native test that renders a Foldkit half goes in (c).
+
+| Group                                                                    | Files | of them tests |   Lines |
+| ------------------------------------------------------------------------ | ----: | ------------: | ------: |
+| (a) dead: no root reaches it, or only its own Foldkit test               |    17 |             6 |   1,791 |
+| (b) Foldkit-only labs: reached by lab entries, not by the app            |   199 |            20 |  32,876 |
+| (c) parity baseline sources: a native test renders the Foldkit half live |    88 |            54 |  17,575 |
+| (d) live: the app, local-ui, landing or email reaches it at runtime      |   623 |            38 | 129,877 |
+
+- (a): `page/kit/{time-frame,page-time}`, `page/infra/kit/{fleet-band,meta-line}`,
+  `page/infra-integrations/kit/{filter-chip-rail,scope-chip,slot}`, `page/alerts/shared/{chain-delete-confirm,silence-view}`,
+  `page/dashboards/kit/markdown` (+ scene test), `lab/local-commands`, `views/lib/lazy-move.browser.test`. Three tests
+  of live modules (`route.test`, `audit-entry-link.test`, `service-runtimes.test`) only borrow `foldkit/url`
+  `fromString`; they move to `new URL` in (d). `foldkit-message-references.test` goes with the patch.
+- (b): 42 lab entries are Foldkit programs (`defineLab`, or a Foldkit frame: `shell-lab`, `static-shell-lab`,
+  `app-shell`, `shell-frame`, `shell-states-lab`). Below them: `src/shell` (23 files, 6.0k lines), lab programs
+  (`lab/kit`, `query-builder-lab`, `worst-case-lab`, `gcp-connect-lab`, `logs-lab`, `timeline-lab`, ..., 9.5k),
+  `views/traces` Foldkit waterfall, timeline, span panel (4.6k), `views/service-map` 3D and tiles (2.7k),
+  17 `views/ui` pieces (2.3k), `page/kit` (1.3k).
+- (c): the Foldkit halves of native parity tests (`it("...: the Foldkit baseline")` beside the Effect UI case, both
+  matching the same committed `__parity__/*.html`), and Foldkit views only those tests reach: `page/alerts/destination/*`
+  and `silence-dialog/*` (3.8k), `views/traces/{flamegraph,flamegraph-view,span-tooltip}`, `views/ui/filters/*`,
+  `detail-rail`, `logs-stream-toolbar`, `sql-editor`, `message-scroller`, and smaller pieces.
+- (d): the native app still runs Foldkit modules: 389 of them are imported directly by Effect UI code. What it takes
+  from Foldkit: `AsyncData` (179 files), Foldkit `Html`/`HtmlBuilder` views and their pure helpers in the same files
+  (325 files; 249 files, 36k lines, use Foldkit only as types), `Command` (91), `defineMessageUnion` (83), `Mount` (33),
+  `Submodel` (32), `Dom` (19), `@foldkit/ui/animation` (11), `foldkit/route` (route parser), `foldkit/navigation`,
+  `foldkit/calendar`, `@foldkit/markdown`. The most imported: `views/ui/typography` (229 native importers),
+  `ui/stack` (104), `charts/chart` (76), `ui/rule` (49), `data/timing` (43), `charts/chart-spec` (42),
+  `page/kit/session-grants` (41). By area: `native/pages` 101 files (32.9k), `views/ui` 150 (23.2k),
+  `page/infra-integrations` 74 (17.5k), `page/kit` 94 (14.9k), `page/integrations` 39 (8.5k), `views/charts` 25 (5.5k).
+- Type-only imports keep 20 more files reachable for the compiler than at runtime (`lab/define`, `page/kit/nav-shell`,
+  `shell/{connect-panel-view,onboarding-checklist-view,view-topbar}`, `views/charts/{fixed-metric-chart,plot-box-chart}`,
+  `views/ui/{breadcrumb,bubble,detail-rail,http-span-label,marker,tone-bars,trace,trace-badges}`, three filters,
+  `logs-stream-toolbar`, `traces/waterfall/row`): a cut moves those types before deleting.
+
+**Plan.** Each cut keeps every build and test green; lanes after Z3a run in parallel where their paths do not meet.
+
+| Lane | Cut                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Z3a  | Survey; delete (a); drop the Foldkit halves of native parity tests (their baselines are already committed), then the Foldkit views and Foldkit scene tests only they reached; drop Foldkit lab entries a native entry already covers                                                                                                                                                                  |
+| Z3b  | The remaining Foldkit lab entries onto `nativeShellLab` or dropped; then the lab frames (`shell-lab`, `static-shell-lab`, `app-shell`, `shell-frame`, `shell-states-lab`, `define.ts`'s Foldkit runtime) and `src/shell` (keep the pure readers native code imports: `shell/oncall`, `palette/update` `shownFor`, `model`/`message` types the root reuses, moved to `native/root/shell`)              |
+| Z3c  | Data: `AsyncData` becomes a Maple module (`@maple/views/data/async-data`, same shape and helpers) by import swap; `defineMessageUnion`/`defineTaggedUnion` to `Schema.TaggedUnion`; `foldkit/struct` `modifyFields` to a local helper; `foldkit/url` to `URL`                                                                                                                                         |
+| Z3d  | Charts and maps: native pages keep the Foldkit chart Model and fold it with `update` (`views/charts/*`, `service-map/*`, `logs/*`, `traces/*`): move those models to plain state + Effects with the kit chart components, then delete the Foldkit chart views                                                                                                                                         |
+| Z3e  | `views/ui`: split each frontier file (`typography`, `stack`, `rule`, `empty`, `column`, `table`, `copy-button`, `overlay/popup-state`, ...) into its class/token helpers (framework free) and the Foldkit view; native imports the helpers; the Foldkit views and the `@foldkit/ui` overlay helpers (animation, `waitForAnimation`, command/mount definitions, the ~11 KB the landing still loads) go |
+| Z3f  | `page/*` modules native code imports (`page/kit` 60 frontier files, `page/integrations` 29 via `derive.ts`, `page/infra-integrations` 38, `page/alerts`, `page/sources/kit/shared`, `page/onboarding`): move the pure parts under `native/` (or `data/`), delete the rest; `ReadCache` reads straight through `Query`; `route/*` on its own parser (no `foldkit/route`)                               |
+| Z3g  | Removal: `foldkit`, `@foldkit/ui`, `@foldkit/markdown`, `@foldkit/vite-plugin` deps, `patches/foldkit@0.171.0.patch` (+ its guard test), `lint:foldkit`, the Foldkit forms in `scripts/oxlint-plugins` and the codemod, the devtools MCP relay, `views/parity/render` `foldkitHtml`; CLAUDE.md, `apps/web/CLAUDE.md`, `docs/foldkit-decisions`                                                        |
+
+Z3c to Z3f are sized by (d): 623 files, 130k lines. Re-run the survey after each lane to find what became dead.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
