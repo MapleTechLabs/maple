@@ -10,8 +10,7 @@ import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Array as Arr } from "effect"
 import { denialReason, denialTooltip, type Grants } from "../model/kit/session-grants"
 
-// `GatedControl`, `GatedSwitch` and `GatedLinkButton` (Effect UI), as `page/kit/session-grants`'
-// `gatedControl` and `page/kit/gated-controls`' `gatedSwitch` and `gatedLinkButton`.
+// `GatedControl`, `GatedSwitch`, `GatedLinkButton` and `GatedMenuEntries`: controls behind a permission.
 
 /**
  * A control behind `permission`: enabled when the viewer holds it, else drawn disabled with the
@@ -50,8 +49,7 @@ export const GatedButton = <M>(
 	})
 
 /**
- * A `SwitchControl`'s parts behind `permission`, as `page/kit/gated-controls`' `gatedSwitch`: for a
- * viewer without it the track (drawn disabled by the caller) carries the denial, and the hidden
+ * A `SwitchControl`'s parts behind `permission`: for a viewer without it the track (drawn disabled by the caller) carries the denial, and the hidden
  * input stays outside the hover target.
  */
 export const GatedSwitch = <M>(
@@ -106,8 +104,8 @@ export const GatedLinkButton = <M>(
 	)
 
 /**
- * Menu entries behind `permission`, as `page/kit/gated-controls`' `gatedEntries`: for a viewer
- * without it every item but the read-only ones is disabled and says why.
+ * Menu entries behind `permission`: for a viewer without it every item but the read-only ones is
+ * disabled and says why.
  */
 export const GatedMenuEntries = <M>(
 	model: Grants,
