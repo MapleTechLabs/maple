@@ -5,7 +5,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { createOrganization, switchToOrganization } from "../../shell/clerk-org-switcher"
+import { createOrganization, switchToOrganization } from "../root/shell/org-switcher"
 
 export const OrgSwitcherMessage = UiSchema.TaggedEnum({
 	PickedMenuItem: { value: Schema.String },

@@ -6,7 +6,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { triggerId } from "@maple/views/ui/dialog"
 import { filterRailTitle } from "@maple/views/ui/page-rails"
 import { Option, String as Str } from "effect"
-import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../../shell/model"
+import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../root/shell/state"
 
 // The top bar's rail triggers below `lg` (Effect UI), as `shell/view-page-sheets`: an outline icon
 // button per rail the page draws. Native pages draw the sheets themselves (`DashboardPage`'s

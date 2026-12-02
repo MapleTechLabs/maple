@@ -4,9 +4,9 @@
  */
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
-import { readDashboardFavorites } from "../../../shell/favorites"
-import { NavSurface } from "../../../shell/nav"
-import { detectPlatform, Platform } from "../../../shell/palette/shortcuts"
+import { readDashboardFavorites } from "./favorites"
+import { NavSurface } from "./nav"
+import { detectPlatform, Platform } from "./shortcuts"
 
 /** `maple.global-namespace.<orgId>`. */
 export const NAMESPACE_STORAGE_PREFIX = "maple.global-namespace."

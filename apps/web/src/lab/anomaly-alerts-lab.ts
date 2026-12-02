@@ -1,41 +1,17 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Effect, Schema, Array as Arr, Record as Rec } from "effect"
-import type { Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { Schema, Array as Arr, Record as Rec } from "effect"
 import type { HealthIncident as Incident } from "../page/kit/service-health"
 import { UiSchema } from "@effect/ui"
 import { Html as EffectHtml } from "@effect/ui/html"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeLabPage } from "../native/lab"
 import { AlertFiringHero, heroSummaryOf } from "../native/pages/overview/Hero"
-import type { Resources } from "../platform/resources"
 
 // `/lab/anomaly-alerts`: the Overview's alert banner with open anomalies. The Inbox's Anomalies view is
 // `/lab/alerts-hub?item=inbox-anomalies|inbox-anomalies-resolved|inbox-anomalies-service|rules-anomaly`,
 // an anomaly rule's incident `/lab/incident`, its rule page `/lab/alert-rule?item=anomaly`, anomaly
 // rules in the editor `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`.
-
-export const Flags = Schema.Struct({})
-export type Flags = typeof Flags.Type
-
-export const flags: Effect.Effect<Flags> = Effect.succeed({})
-
-export const Model = Schema.Struct({})
-export type Model = typeof Model.Type
-
-export const Message = defineMessageUnion({ Noop: {} })
-export type Message = typeof Message.Type
-
-type Return = Update.Return<Model, Message, Resources>
-
-export const init = (): Return => ({ model: {} })
-
-export const update = (model: Model): Return => ({ model })
-
-export const breadcrumbs = () => [{ label: "Anomaly alerts" }]
 
 // Rule ids are real UUIDs so each name links to its rule page.
 const RULE_IDS = {
@@ -91,7 +67,7 @@ const BANNER_CASES: ReadonlyArray<readonly [string, ReadonlyArray<Incident>]> = 
 ]
 
 /** The Overview's alert strip (Effect UI), one captioned case under another. */
-const OverviewBanners = EffectHtml.component({
+export const OverviewBanners = EffectHtml.component({
 	name: "OverviewBannersLab",
 	model: Schema.Struct({}),
 	message: UiSchema.TaggedEnum({ Noop: {} }),
@@ -108,7 +84,3 @@ const OverviewBanners = EffectHtml.component({
 			),
 		),
 })
-
-const overviewBanners = nativeLabPage("overview-banners", OverviewBanners, {})
-
-export const view = (_model: Model, h: HtmlBuilder<Message>): Html => overviewBanners(h)

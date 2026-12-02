@@ -27,8 +27,8 @@ import {
 	type NavSurface,
 	navPreview,
 	partitionSubItems,
-} from "../../shell/nav"
-import { GROUP_LABEL } from "../../shell/view-sidebar"
+} from "../root/shell/nav"
+import { GROUP_LABEL } from "../root/shell/nav"
 import { NavBadge } from "../kit/NavBadge"
 import type { RailTip } from "./OnCallPill"
 

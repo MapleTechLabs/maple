@@ -884,6 +884,44 @@ code. Repo files importing Foldkit: 686 on `eui/phase4` to 647; the lane is +3.0
   to 296.5, blog/fix-your-posthog-bill 415.9 to 415.3, compare/dash0 306.5 to 306.0, customers 425.2 to 424.5. All under
   the Z2 table.
 
+**Z3b status (2026-12-02, `eui/z3b-labs`):** no lab entry runs a Foldkit program except the five chart benches;
+`src/shell` and the Foldkit lab frames are gone. `bun scripts/foldkit-survey.ts [--list] [--group dead|labs|parity|live]
+[--json]` is the survey (the Z3a groups, roots and test rule); after this lane and the Z3c and Z3d merges: 496
+Foldkit files, dead 61 (9.3k lines), labs 11 (1.8k, the chart benches), parity 12 (1.7k), live 412 (74.5k).
+
+- Mounts: `lab/native-lab.ts` (`nativeLab`: one component on the page, the boot splash removed, a failed mount
+  logged; `labShellPage`: a component as a page of `nativeShellLab` on the lab's `NotFound` route).
+  `nativeShellLab` takes `stateBar: false` for a lab with one state.
+- On native mounts: the ten Effect UI labs (`sign-in`, `onboarding`, `onboarding-screens`, `empty-states`, `loaders`,
+  `promql-hints`, `nodes`, `verdict`, `service-map-3d`, `service-map-tiles`), `anomaly-alerts`,
+  `bench/agent-transcript` and `/lab` itself.
+- Ported to native components: `shell` (native shell around the on-call pill states), `ios-app-prompt` (native shell
+  with a signed-in user), `trial-banners` (`BillingBanners`), `onboarding-checklist` (pill and panel per
+  `checklist-fixtures` state), `time-range` (native `TimeRangePicker`), `gcp-connect` (the seeded native card in every
+  `gcp-states` state, dialog and wizard included), `kit/buttons`, `kit/forms`, `kit/display`, `kit/content` (Effect UI
+  kit galleries; forms leaves out the Combobox, whose first render never commits in a bare or lab mount, and the OTP
+  field, still on a Foldkit model; content leaves out message, scroll area, calendar and code).
+- Dropped as covered: `timeline`, `flow` (`/lab/trace` timeline, waterfall, flow, span-selected), `logs` and
+  `bench/logs` (`/lab/logs-list`), `widgets` and `charts` (`/lab/dashboard-widget` draws every widget and chart kind,
+  `/lab/dashboard-view`), `gcp` (`/lab/gcp-connect?item=configure-choose-filter|configure-choose-filter-set`),
+  `query-builder`, `condition-builder` (the widget editor's query panel in `/lab/dashboard-widget`), `worst-case`
+  (`?data=worst` on every native lab), `kit/navigation` (the sidebar in every native shell lab, resizable panels in
+  `/lab/trace`, the navigation menu in the landing nav), `kit/overlays` (dialogs, sheets, menus, palette and toasts in
+  the page labs). Dropped with no native twin: `data-probe` (the S6 spike), `crash` (the Foldkit runtime's crash
+  page), and a native overlay gallery. `bench/service-map` stays as Z3d's Effect UI port.
+- Frames gone: `shell-lab`, `static-shell-lab`, `app-shell`, `shell-frame`, `shell-states-lab` (+ scene test),
+  `native/lab.ts`; `define.ts` is the `LabEntry` type. The chart benches (`bench/infra`, `overview`, `service-detail`,
+  `service-detail-markers`, `tanstack`) keep their Foldkit runtime in `lab/bench/chart-bench.ts` and go with the
+  Foldkit chart Model (Z3d).
+- `src/shell` deleted (56 files, 11.1k lines). Moved to `native/root/shell`: `nav` (+ `GROUP_LABEL`), `oncall`,
+  `palette-entries`, `palette` (`PALETTE_ID`, `shownFor`), `shortcuts`, `source-link`, `namespace-search`,
+  `org-switcher` (values, switch and create writes), `dashboards-shape`, `favorites`, `alerts-inbox`, the sheet ids in
+  `state`; the nav, source-link and stale-build tests moved with them. The native shell parity tests already read
+  frozen baselines; their fixtures now come from the native `ShellState` and its readers.
+- After merging Z3d: `views/service-map/foldkit` (8 files) lost its last importers with the flow labs and is deleted.
+  `views/traces/foldkit` waits on `kit/traces/timeline.parity.test.ts` (Foldkit timeline `update` for fixtures);
+  `views/charts/foldkit` on the chart benches and the live infra correlation and Cloudflare boards.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |

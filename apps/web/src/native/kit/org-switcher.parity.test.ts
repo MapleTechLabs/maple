@@ -6,7 +6,7 @@ import { Html } from "@effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Foldkit from "../../shell/clerk-org-switcher"
+import { currentRegion } from "../../platform/region"
 import { ORGS } from "./org-switcher-fixtures"
 import { CreateOrganization, OrgSwitcherMessage, SwitchOrganization } from "./org-switcher-messages"
 import { OrgSwitcherModel } from "./org-switcher-view"
@@ -35,7 +35,7 @@ const PROPS: OrgSwitcherProps = { id: ID, memberships: ORGS, activeOrgId: ORGS[0
 const nativeModel = (state: State): OrgSwitcherModel => ({
 	isCreateOpen: state.isCreateOpen,
 	name: state.typed,
-	region: Foldkit.init(ID).region,
+	region: currentRegion,
 	isCreating: state.isCreating,
 	errorMessage: state.error,
 	namespaceQuery: "",

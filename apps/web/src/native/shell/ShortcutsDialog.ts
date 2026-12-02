@@ -20,7 +20,7 @@ import {
 	SHORTCUT_GROUPS,
 	SHORTCUTS,
 	type ShortcutDef,
-} from "../../shell/palette/shortcuts"
+} from "../root/shell/shortcuts"
 
 // The keyboard shortcuts dialog (Effect UI), as `shell/palette/shortcuts-view`: every shortcut by group, with
 // the keys this platform shows. The root holds `open` and hears the close.

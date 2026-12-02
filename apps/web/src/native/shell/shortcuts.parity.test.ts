@@ -6,7 +6,7 @@ import { Html } from "@effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { Platform } from "../../shell/palette/shortcuts"
+import { Platform } from "../root/shell/shortcuts"
 import { ShortcutsDialog } from "./ShortcutsDialog"
 
 const PLATFORMS: ReadonlyArray<Platform> = ["mac", "windows"]

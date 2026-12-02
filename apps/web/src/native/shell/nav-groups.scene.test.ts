@@ -7,7 +7,7 @@ import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { shellNavGroups } from "../../shell/view-nav"
+import { shellNavGroups } from "../root/shell/state"
 import { NavGroups } from "./NavGroups"
 import { NO_TIP } from "./OnCallPill"
 

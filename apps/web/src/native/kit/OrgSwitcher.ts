@@ -22,7 +22,7 @@ import { SidebarMenu, SidebarMenuItem, SidebarMenuTriggerButton } from "@maple/v
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema, String as Str } from "effect"
-import { CREATE_VALUE, ORG_PREFIX, createdTargetOf, switchTargetOf } from "../../shell/clerk-org-switcher"
+import { CREATE_VALUE, ORG_PREFIX, createdTargetOf, switchTargetOf } from "../root/shell/org-switcher"
 import { ClerkOrganization } from "../../platform/clerk"
 import { currentRegion } from "../../platform/region"
 import {

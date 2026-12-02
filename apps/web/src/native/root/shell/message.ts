@@ -6,8 +6,8 @@ import { V2Source } from "@maple/domain/http/v2"
 import { PopupPosition } from "@maple/views/ui/anchor"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../../../data/infra-surfaces"
-import { PinnedDashboardRow } from "../../../shell/dashboards-shape"
-import { OnCallSnapshot } from "../../../shell/oncall"
+import { PinnedDashboardRow } from "./dashboards-shape"
+import { OnCallSnapshot } from "./oncall"
 import { Menu } from "../../shell/menu"
 
 export const Integration = Schema.Literals(INTEGRATION_IDS)

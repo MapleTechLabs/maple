@@ -58,7 +58,8 @@ const PageLoading = (h: H) =>
 			...Arr.makeBy(6, () => Skeleton(h, { className: "h-10" })),
 		)
 
-const NotFound = (h: H) =>
+/** The body for a path no page owns. */
+export const NotFound = <M>(h: Html.H<M>) =>
 	DashboardPage(h, { title: "Page not found", gap: "sm" }, [
 		ResourceNotFound(h, {
 			title: "The link may be out of date",

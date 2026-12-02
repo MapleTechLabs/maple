@@ -1,7 +1,6 @@
-import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { nativeLabPage } from "../../native/lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import { createOrgFixturePage } from "../../native/pages/onboarding/create-org/fixtures"
 import {
 	type QuickStartFixture,
@@ -9,7 +8,7 @@ import {
 } from "../../native/pages/onboarding/quick-start/fixtures"
 import type { QuickStartProps } from "../../native/pages/onboarding/quick-start/model"
 import { DEFAULT_QUICK_START_STATE, STEP_IDS, type StepId } from "../../page/onboarding/quick-start-state"
-import { defineLabWithFlags } from "../define"
+import { labMount, nativeLab } from "../native-lab"
 import { LabAgentState } from "../onboarding-agent-fixture"
 import { fixtureNativeContext } from "../../native/context"
 
@@ -66,30 +65,26 @@ type Flags = typeof Flags.Type
 const buildPage = (flags: Flags) => {
 	switch (flags.step) {
 		case "org":
-			return nativeLabPage("onboarding-org", createOrgFixturePage("none", true), {
+			return labMount("onboarding-org", createOrgFixturePage("none", true), {
 				email: "david@acme.dev",
 				fullName: "David Smith",
 				memberships: [],
 				showRegions: true,
 			})
 		case "region":
-			return nativeLabPage(
-				"onboarding-region",
-				quickStartFixturePage(fixtureOf("plan", "none", false)),
-				{
-					...PROPS,
-					needsRegion: true,
-					hasPlan: false,
-				},
-			)
+			return labMount("onboarding-region", quickStartFixturePage(fixtureOf("plan", "none", false)), {
+				...PROPS,
+				needsRegion: true,
+				hasPlan: false,
+			})
 		case "plan":
-			return nativeLabPage("onboarding-plan", quickStartFixturePage(fixtureOf("plan", "none", false)), {
+			return labMount("onboarding-plan", quickStartFixturePage(fixtureOf("plan", "none", false)), {
 				...PROPS,
 				hasPlan: false,
 				isPlanActive: false,
 			})
 		default:
-			return nativeLabPage(
+			return labMount(
 				`onboarding-${flags.step}`,
 				quickStartFixturePage(fixtureOf(flags.step, flags.agent, flags.isArriving)),
 				PROPS,
@@ -97,34 +92,15 @@ const buildPage = (flags: Flags) => {
 	}
 }
 
-/** Built once per lab visit: a new page each render would remount it. */
-const pages = new Map<string, ReturnType<typeof buildPage>>()
-const pageOf = (flags: Flags) => {
-	const key = `${flags.step}:${flags.agent}:${flags.isArriving}`
-	const known = pages.get(key)
-	if (known !== undefined) return known
-	const page = buildPage(flags)
-	pages.set(key, page)
-	return page
-}
-
-const Message = defineMessageUnion({ Ignored: {} })
-type Message = typeof Message.Type
-
-const option = <A>(schema: Schema.Codec<A>, name: string, fallback: A): A => {
-	const decoded = Schema.decodeUnknownOption(schema)(new URLSearchParams(window.location.search).get(name))
+const option = <A>(search: URLSearchParams, schema: Schema.Codec<A>, name: string, fallback: A): A => {
+	const decoded = Schema.decodeUnknownOption(schema)(search.get(name))
 	return decoded._tag === "Some" ? decoded.value : fallback
 }
 
-export const lab = defineLabWithFlags("Onboarding", {
-	Model: Flags,
-	Flags,
-	flags: Effect.sync(() => ({
-		step: option<LabStep>(Step, "step", "org"),
-		agent: option(LabAgentState, "agent", "none"),
-		isArriving: new URLSearchParams(window.location.search).get("data") === "arriving",
-	})),
-	init: (flags: Flags) => ({ model: flags }),
-	update: (model: Flags, _message: Message) => ({ model }),
-	view: (model: Flags, h: HtmlBuilder<Message>): Html => pageOf(model)(h),
-})
+export const lab = nativeLab("Onboarding", (search) =>
+	buildPage({
+		step: option<LabStep>(search, Step, "step", "org"),
+		agent: option(search, LabAgentState, "agent", "none"),
+		isArriving: search.get("data") === "arriving",
+	}),
+)

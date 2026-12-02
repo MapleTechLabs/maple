@@ -24,17 +24,17 @@ import { ServiceDot } from "@maple/views/kit/Values"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { NavAudience } from "../../shell/nav"
+import { NavAudience } from "../root/shell/nav"
 import {
 	type Glyph,
 	groupEntries,
 	PaletteAction,
 	type PaletteEntry,
 	paletteEntries,
-} from "../../shell/palette/entries"
-import { PALETTE_ID } from "../../shell/palette/model"
-import { type Context, shownFor } from "../../shell/palette/update"
-import { PinnedDashboardRow } from "../../shell/dashboards-shape"
+} from "../root/shell/palette-entries"
+import { PALETTE_ID } from "../root/shell/palette"
+import { type Context, shownFor } from "../root/shell/palette"
+import { PinnedDashboardRow } from "../root/shell/dashboards-shape"
 import { cachedRead } from "../queries/define"
 
 // The command palette (Effect UI), as `shell/palette`: a command dialog over an inline autocomplete of the

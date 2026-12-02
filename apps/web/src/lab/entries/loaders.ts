@@ -4,16 +4,11 @@ import { UiSchema } from "@effect/ui"
 import { Html as EffectHtml } from "@effect/ui/html"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Array as Arr, Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { nativeLabPage } from "../../native/lab"
 import { DotLoader } from "../../native/pages/investigations/conversation/view-dot-loader"
 import { StatusMarker } from "../../native/pages/investigations/conversation/view-transcript"
-import { defineLab } from "../define"
+import { labMount, nativeLab } from "../native-lab"
 
 // `/lab/loaders`: the chat's loader (Effect UI) on the lines it sits on.
-
-const Model = Schema.Struct({})
-type Model = typeof Model.Type
 
 const Heading = <M>(h: EffectHtml.H<M>, text: string) =>
 	Eyebrow(h, { variant: "label", as: "h2", className: "mb-2" }, [text])
@@ -90,11 +85,4 @@ const Loaders = EffectHtml.component({
 		),
 })
 
-const loaders = nativeLabPage("loaders", Loaders, {})
-
-export const lab = defineLab("Chat loaders", {
-	Model,
-	init: () => ({ model: {} }),
-	update: (model: Model, _message: never) => ({ model }),
-	view: (_model: Model, h: HtmlBuilder<never>): Html => loaders(h),
-})
+export const lab = nativeLab("Chat loaders", () => labMount("loaders", Loaders, {}))

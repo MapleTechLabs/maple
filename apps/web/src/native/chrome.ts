@@ -9,7 +9,7 @@
 import { Subscription } from "@effect/ui"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import type { BreadcrumbEntry } from "./breadcrumb"
-import type { PageSourceRef } from "../shell/source-link"
+import type { PageSourceRef } from "./root/shell/source-link"
 import { Inbox, type IslandEvent, type IslandReport, Outbox, type PageRails } from "./outbox"
 
 /** Reports once when the Subscription starts; its key decides when it starts again. */

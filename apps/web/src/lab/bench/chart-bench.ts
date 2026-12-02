@@ -1,15 +1,36 @@
 import { ChartEnvMessages, ChartEnvFields } from "@maple/views/charts/chart-env"
 import { Clock, Effect, Schema } from "effect"
-import { Command, type Update } from "foldkit"
+import { Command, Runtime, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import { defineLabWithFlags, type LabEntry } from "../define"
+import type { LabEntry } from "../define"
+import { ResourcesLive } from "../../platform/resources"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
 import { LoadChartRuntime } from "@maple/views/charts/foldkit/chart-runtime"
 import type { Resources } from "../../platform/resources"
 import * as HoverCard from "@maple/views/ui/hover-card"
 import { initMarkerCard } from "../../page/kit/service-metrics/marker-card"
+
+/** The chart benches' Foldkit program on the lab page; goes with the Foldkit chart Model (Z3d). */
+const defineLabWithFlags = <BenchModel, BenchMessage extends { _tag: string }, Flags>(
+	title: string,
+	program: Omit<
+		Runtime.ElementConfigWithFlags<BenchModel, BenchMessage, Flags, Resources>,
+		"container" | "resources"
+	>,
+): LabEntry => ({
+	title,
+	start: (container) => {
+		Runtime.run(
+			Runtime.makeElement<BenchModel, BenchMessage, Flags, Resources>({
+				...program,
+				container,
+				resources: ResourcesLive,
+			}),
+		)
+	},
+})
 
 // The chart benches' shared state: a canvas chart per id,
 // the chart runtime, the resolved theme, one linked cursor across them, and the span a drag zoomed to.

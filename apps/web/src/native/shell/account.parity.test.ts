@@ -7,10 +7,15 @@ import { initialsFrom } from "@maple/ui/lib/initials"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { isSameMenu } from "../../shell/menus"
-import { Menu } from "../../shell/message"
-import { init, type Model, type ShellClerk, shellAudience } from "../../shell/model"
-import { pinnedNamespaceOf, userImageOf, userNameOf } from "../../shell/view-sidebar"
+import { isSameMenu } from "./menu"
+import { Menu } from "./menu"
+import {
+	initShell as init,
+	type ShellState as Model,
+	type ShellClerk,
+	shellAudience,
+} from "../root/shell/state"
+import { pinnedNamespaceOf, userImageOf, userNameOf } from "../root/shell/state"
 import { clerkUser } from "./menus-fixtures"
 import { NO_TIP, plainTip, type RailTip } from "./OnCallPill"
 import { SearchRow, SelfHostedOrgSwitcher, ShellSidebarFooter, ShellSidebarHeader } from "./ShellAccount"

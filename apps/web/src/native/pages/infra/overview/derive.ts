@@ -9,7 +9,7 @@ import {
 	type PresenceProbe,
 	resolveInfraSurfaces,
 } from "../../../../data/infra-surfaces"
-import type { NavSurface } from "../../../../shell/nav"
+import type { NavSurface } from "../../../root/shell/nav"
 import type { NativeInfraSurfaces } from "../../../context"
 import { failureOf, valueOf } from "../kit/results"
 import type { SourceState } from "./Findings"

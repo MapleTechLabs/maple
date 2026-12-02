@@ -1,12 +1,24 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
+import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option } from "effect"
 import type { NativePageEntry } from "../native/root/pages"
 import type { AppRoute } from "../route"
 import type { ShellClerk } from "../native/root/shell/state"
 import type { LabEntry } from "./define"
 import { type LabData, type ShellLabState, shellLabHref } from "./lab-state"
+
+/** A signed-in analyst with nothing else read yet: all the shell needs to pick their sidebar. */
+export const ANALYST_CLERK: ShellClerk = {
+	maybeUserId: Option.none(),
+	maybeUser: Option.none(),
+	maybeOrganization: Option.none(),
+	memberships: [],
+	customer: undefined,
+	customerReadAtMs: 0,
+	maybeGrants: Option.some(Policy.grantsOf(["org:analyst"])),
+}
 
 /** What the lab needs of a page definition: its native entry (`defineNativePage`). */
 export interface NativeShellLabPage {
@@ -67,6 +79,8 @@ export const nativeShellLab = <const Item extends string>(
 		page: (item: Item, data: LabData) => NativeShellLabPage
 		/** The signed-in viewer the shell and page draw for (an analyst); the lab's default without. */
 		clerk?: ShellClerk | undefined
+		/** `false` hides the Demo data / Worst case bar (a lab with one state and no fixture switch). */
+		stateBar?: boolean | undefined
 	}>,
 ): LabEntry => ({
 	title,
@@ -84,7 +98,7 @@ export const nativeShellLab = <const Item extends string>(
 				route: typeof options.route === "function" ? options.route(item) : options.route,
 				orgId: options.orgId,
 				clerk: options.clerk ?? null,
-				stateBar: (h) => StateBar(h, state),
+				stateBar: options.stateBar === false ? undefined : (h) => StateBar(h, state),
 			})
 		})
 	},

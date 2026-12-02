@@ -16,7 +16,7 @@ import { Radio, RadioGroup, type RadioGroupConfig, labelId } from "@maple/views/
 import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/ui/avatar-tone"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { CREATE_VALUE, ORG_PREFIX } from "../../shell/clerk-org-switcher"
+import { CREATE_VALUE, ORG_PREFIX } from "../root/shell/org-switcher"
 import type { ClerkOrganization } from "../../platform/clerk"
 import { currentRegion, hasMultipleRegions } from "../../platform/region"
 import { OrgSwitcherMessage } from "./org-switcher-messages"

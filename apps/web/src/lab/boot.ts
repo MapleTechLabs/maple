@@ -31,5 +31,9 @@ export const startLab = (path: string, container: HTMLElement): Promise<void> =>
 		container.textContent = `Unknown lab page: ${path}. Known: ${Arr.join(Rec.keys(entries), ", ")}`
 		return Promise.resolve()
 	}
-	return load().then((module) => module.lab.start(container))
+	return load().then((module) => {
+		module.lab.start(container)
+		// The app's boot splash: a Foldkit lab replaced the container, a native one mounts beside it.
+		container.querySelectorAll(":scope > .maple-bootshell").forEach((splash) => splash.remove())
+	})
 }

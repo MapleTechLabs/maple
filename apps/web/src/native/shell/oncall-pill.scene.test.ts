@@ -8,7 +8,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { type OnCallShift, OnCallSnapshot, onCallStatusOf } from "../../shell/oncall"
+import { type OnCallShift, OnCallSnapshot, onCallStatusOf } from "../root/shell/oncall"
 import { NO_TIP, OnCallPill } from "./OnCallPill"
 
 /** Mon 16 Nov 2026, 08:00 UTC: 09:00 CET for a Berlin viewer. */

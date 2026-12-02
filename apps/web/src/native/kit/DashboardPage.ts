@@ -38,7 +38,7 @@ import {
 	type PageWidth,
 	UNPINNED_BODY,
 } from "../../page/kit/dashboard-page"
-import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../../shell/model"
+import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../root/shell/state"
 import type { NativePageEnvelope } from "../context"
 
 // The dashboard page below the shell's top bar (Effect UI), as `page/kit/dashboard-page` draws it:

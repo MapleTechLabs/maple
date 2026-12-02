@@ -1,7 +1,7 @@
 import { OrganizationProviderError, UnauthorizedError } from "@maple/domain/http"
 import { Cause } from "effect"
 import { describe, expect, test } from "vitest"
-import { OrganizationCreateError } from "../../shell/clerk-org-switcher"
+import { OrganizationCreateError } from "../../native/root/shell/org-switcher"
 import { createFailureMessage, SIGN_IN_EXPIRED_MESSAGE } from "./create-org"
 
 const failedWith = (error: unknown, message: string) =>

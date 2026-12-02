@@ -12,7 +12,7 @@ import {
 	DASHBOARD_FAVORITES_EVENT,
 	DASHBOARD_FAVORITES_KEY,
 	readDashboardFavorites,
-} from "../../../../shell/favorites"
+} from "../../../root/shell/favorites"
 import { Scope } from "./data"
 
 /** How many source panels an import turned into working widgets. */
