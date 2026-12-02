@@ -17,6 +17,7 @@ import { cloudflareCardLayers } from "../providers/cloudflare-model"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountGcpCard } from "../providers/gcp"
+import { gcpHeaderSlots } from "../providers/gcp-header"
 import { gcpCardLayers } from "../providers/gcp-queries"
 import { mountGithubCard } from "../providers/github"
 import { githubCardLayers } from "../providers/github-model"
@@ -122,7 +123,9 @@ export const providerHeaderSlots = <M>(
 ): HeaderSlots<M, ProviderHeaderServices> =>
 	integration === "vercel"
 		? vercelHeaderSlots(h, { ...inputs, status: successOf(inputs.statuses.vercel.data) ?? null })
-		: {}
+		: integration === "gcp"
+			? gcpHeaderSlots(h, { nowMs: inputs.nowMs, status: successOf(inputs.statuses.gcp.data) ?? null })
+			: {}
 
 /** A provider's own header actions while connected (Reconnect, Disconnect), by module id. */
 export const PROVIDER_HEADER_ACTIONS = {

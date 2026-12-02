@@ -188,3 +188,12 @@ export const GCP_STATES: ReadonlyArray<readonly [string, GcpCase]> = [
 	["configure-apply-prompt-failed", apply(fresh, { method: "terraform", prompt: false })],
 	["configure-several-folder", { status: ok(GCP_SEVERAL), configure: { stage: "choose", connector: 2 } }],
 ]
+
+/** The header's status line per connection mix: one healthy, failing, waiting, nothing seen, three mixed. */
+export const GCP_HEADER_STATES: ReadonlyArray<readonly [string, V2GcpIntegration]> = [
+	["healthy", GCP_HEALTHY],
+	["failing", GCP_FAILING],
+	["waiting", GCP_WAITING],
+	["nothing-seen", GCP_NOTHING_SEEN],
+	["several", GCP_SEVERAL],
+]
