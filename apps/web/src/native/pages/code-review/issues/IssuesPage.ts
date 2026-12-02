@@ -7,7 +7,7 @@ import {
 	PrReviewSeverity,
 	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component, Subscription } from "@effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
@@ -16,14 +16,14 @@ import { ListFooter } from "@maple/views/kit/ListFooter"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/ui/empty"
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	CATEGORY_LABELS,
 	FINDING_STATUS_LABELS,
 	SEVERITY_LABELS,
 } from "../../../../page/code-review/kit/code-review-format"
-import { draftQuery } from "../../../../page/code-review/kit/search"
+import { draftQuery, syncedDraft } from "../../../../page/code-review/kit/search"
 import * as TimeRangePickerFoldkit from "../../../../page/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
@@ -61,7 +61,6 @@ import {
 	PAGE,
 	type Queries,
 	type Search,
-	shownDraft,
 	WaitIssuesSearchDebounce,
 } from "./def"
 import { FindingsList } from "./view-list"
@@ -220,16 +219,18 @@ const update: Update = {
 		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 	ChangedSearchDraft: ($, { value }) => {
 		const searchGeneration = $.model.searchGeneration + 1
-		return $.evolve({ searchDraft: value, draftQ: $.props.search.q ?? null, searchGeneration }).run(
+		return $.evolve({ searchDraft: value, searchGeneration }).run(
 			WaitIssuesSearchDebounce.make({ generation: searchGeneration }),
 		)
 	},
 	ElapsedSearchDebounce: ($, { generation }) => {
-		const draft = shownDraft($.model, $.props.search.q)
+		const draft = $.model.searchDraft
 		return generation === $.model.searchGeneration && draftQuery(draft) !== $.props.search.q
 			? navigate($, { q: draftQuery(draft) })
 			: $.model
 	},
+	ChangedUrlQuery: ($, { q }) =>
+		$.evolve({ searchDraft: syncedDraft($.model.searchDraft, q === "" ? undefined : q) }),
 	DismissedReview: ($) => navigate($, { review: undefined }),
 	SelectedReview: ($, { reviewId }) => navigate($, { review: reviewId }),
 }
@@ -238,7 +239,12 @@ const update: Update = {
 export const issuesImpl: Impl = {
 	init: ($) => $.set(entryModel($.props.search)),
 	update,
-	subscriptions: () => [reportBreadcrumbs(breadcrumbsOf("issues"))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf("issues")),
+		Subscription.make("issues-url-q", $.props.search.q ?? "", (q) =>
+			Stream.make(Msg.ChangedUrlQuery({ q })),
+		),
+	],
 	view: (h, model) => {
 		const { search, context } = h.props
 		const { queries } = h
@@ -288,7 +294,7 @@ export const issuesImpl: Impl = {
 				filters: [
 					SearchBox(h, {
 						id: "code-review-issues-search",
-						value: shownDraft(model, search.q),
+						value: model.searchDraft,
 						placeholder: "Search issues…",
 						onInput: (value) => Msg.ChangedSearchDraft({ value }),
 					}),

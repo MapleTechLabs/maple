@@ -8,7 +8,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { RELOAD_SPIN } from "@maple/views/data/timing"
 import { Duration, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { SEARCH_DEBOUNCE_MS, syncedDraft } from "../../../../page/code-review/kit/search"
+import { SEARCH_DEBOUNCE_MS } from "../../../../page/code-review/kit/search"
 import type { PresetValue } from "../../../../page/kit/time-controls"
 import { CodeReviewIssuesSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
@@ -49,6 +49,8 @@ export const IssuesMessage = UiSchema.TaggedEnum({
 	CompletedReloadSpin: { version: Schema.Number },
 	ChangedSearchDraft: { value: Schema.String },
 	ElapsedSearchDebounce: { generation: Schema.Number },
+	/** The URL's `q` changed (or the page entered): the draft follows it unless it already means it. */
+	ChangedUrlQuery: { q: Schema.String },
 	DismissedReview: {},
 	SelectedReview: { reviewId: PrReviewId },
 })
@@ -77,8 +79,6 @@ export const IssuesModel = Schema.Struct({
 	limit: Schema.Number,
 	/** The search box's input and its debounce generation. */
 	searchDraft: Schema.String,
-	/** The URL's `q` the draft was last synced with; a new `q` resyncs it (`shownDraft`). */
-	draftQ: Schema.NullOr(Schema.String),
 	searchGeneration: Schema.Number,
 	/** Reload's count: the window re-reads up to now on each. */
 	refreshVersion: Schema.Number,
@@ -89,15 +89,10 @@ export type IssuesModel = typeof IssuesModel.Type
 export const entryModel = (search: Search): IssuesModel => ({
 	limit: PAGE,
 	searchDraft: search.q ?? "",
-	draftQ: search.q ?? null,
 	searchGeneration: 0,
 	refreshVersion: 0,
 	isReloading: false,
 })
-
-/** The search box's text: the draft, or after the URL's `q` changed under it, `syncedDraft`. */
-export const shownDraft = (model: IssuesModel, q: string | undefined): string =>
-	model.draftQ === (q ?? null) ? model.searchDraft : syncedDraft(model.searchDraft, q)
 
 const epochOf = (window: AsyncResult.AsyncResult<CodeReviewWindow>) =>
 	AsyncResult.isSuccess(window)
