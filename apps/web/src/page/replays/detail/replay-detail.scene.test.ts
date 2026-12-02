@@ -16,11 +16,11 @@ import {
 	isFigureFullscreen,
 	WatchPlayerKeys,
 } from "./command"
-import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs } from "./loader"
+import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs } from "../../../native/pages/replays/detail/loader"
 import { Message } from "./message"
-import type { EventRow, Manifest, Model, ReplayDetail } from "./model"
+import type { EventRow, Manifest, Model, ReplayDetail } from "../../../native/pages/replays/detail/model"
 import { init, update } from "./update"
-import { playerStatus } from "./derive"
+import { playerStatus } from "../../../native/pages/replays/detail/derive"
 import { view as pageView } from "./view"
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")

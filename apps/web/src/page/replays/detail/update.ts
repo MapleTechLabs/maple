@@ -4,8 +4,8 @@ import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import { type PageContext, type PageReturn, pickCommands } from "../../contract"
-import { combineRangeMetas, deriveMeta } from "../kit/replay-meta"
-import { rangeKey, replayRangeInput } from "../kit/replay-range"
+import { combineRangeMetas, deriveMeta } from "../../../native/pages/replays/recording/replay-meta"
+import { rangeKey, replayRangeInput } from "../../../native/pages/replays/recording/replay-range"
 import {
 	FetchDetail,
 	FetchManifest,
@@ -17,7 +17,7 @@ import {
 	ResolveClock,
 	ToggleFullscreen,
 } from "./command"
-import { detailOf, manifestTotalMs, playerStatus, realOffsetOf, traceWindowOf, windowOf } from "./derive"
+import { detailOf, manifestTotalMs, playerStatus, realOffsetOf, traceWindowOf, windowOf } from "../../../native/pages/replays/detail/derive"
 import {
 	advance,
 	cacheRange,
@@ -28,10 +28,10 @@ import {
 	retryAt,
 	skipFailed,
 	subscribedRange,
-} from "./loader"
+} from "../../../native/pages/replays/detail/loader"
 import { Message } from "./message"
-import type { Model, Playback, Player } from "./model"
-import { controlValue, type TransportAction } from "../kit/replay-engine-mount"
+import type { Model, Playback, Player } from "../../../native/pages/replays/detail/model"
+import { controlValue, type TransportAction } from "../../../native/pages/replays/recording/replay-engine-mount"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 type Return = PageReturn<Model, Message>

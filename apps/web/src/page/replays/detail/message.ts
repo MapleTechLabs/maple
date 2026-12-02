@@ -11,7 +11,7 @@ import {
 	ReplayDetail,
 	SpanRow,
 	TraceSummary,
-} from "./model"
+} from "../../../native/pages/replays/detail/model"
 
 const result = <A extends Schema.Top>(schema: A) => ({
 	key: Schema.String,

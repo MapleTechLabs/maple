@@ -1,5 +1,5 @@
-import { normalizeEvents } from "../kit/replay-events"
-import { deriveRangeMeta, firstEventMs } from "../kit/replay-meta"
+import { normalizeEvents } from "../recording/replay-events"
+import { deriveRangeMeta, firstEventMs } from "../recording/replay-meta"
 import { Option, Array as Arr, Record as Rec, Order } from "effect"
 import { AsyncData } from "foldkit"
 import {
@@ -15,7 +15,7 @@ import {
 	rangeKey,
 	rangesCovering,
 	type ReplayRange,
-} from "../kit/replay-range"
+} from "../recording/replay-range"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Loader, LoadedRange, Manifest, Model, RangeRows } from "./model"
 

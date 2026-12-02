@@ -14,9 +14,9 @@ import { Command, Mount } from "foldkit"
 import { IdleTtl } from "../../../data/idle-ttl"
 import { settleTo } from "@maple/views/data/load-failure"
 import { readThrough } from "../../../data/read-cache"
-import { REPLAY_EVENTS, runReplayEngine } from "../kit/replay-engine-mount"
+import { REPLAY_EVENTS, runReplayEngine } from "../../../native/pages/replays/recording/replay-engine-mount"
 import { Message } from "./message"
-import { EventRow, Manifest, ReplayDetail } from "./model"
+import { EventRow, Manifest, ReplayDetail } from "../../../native/pages/replays/detail/model"
 
 // The detail page's reads, each carrying its request key back, and the player Mounts.
 

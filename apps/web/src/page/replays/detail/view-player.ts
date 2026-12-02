@@ -22,11 +22,11 @@ import {
 	IDLE_ATTRIBUTE,
 	SPEED_ATTRIBUTE,
 	TOTAL_ATTRIBUTE,
-} from "../kit/replay-engine-mount"
-import { MARKER_STYLES } from "../kit/replay-meta"
-import { replayFormat } from "../kit/replay-window"
+} from "../../../native/pages/replays/recording/replay-engine-mount"
+import { MARKER_STYLES } from "../../../native/pages/replays/recording/replay-meta"
+import { replayFormat } from "../../../native/pages/replays/recording/replay-window"
 import { FeedEvents, MountEngine } from "./command"
-import type { PlayerStatus } from "./derive"
+import type { PlayerStatus } from "../../../native/pages/replays/detail/derive"
 import {
 	hasMoreChunks,
 	isBuffering,
@@ -35,9 +35,9 @@ import {
 	seedEvents,
 	seedShiftMs,
 	trailingRanges,
-} from "./loader"
+} from "../../../native/pages/replays/detail/loader"
 import { Message } from "./message"
-import type { Model, Playback, ReplayDetail } from "./model"
+import type { Model, Playback, ReplayDetail } from "../../../native/pages/replays/detail/model"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"

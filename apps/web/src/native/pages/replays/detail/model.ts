@@ -2,9 +2,9 @@ import { Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { ReplaySearch } from "../../../route/search"
+import { ReplaySearch } from "../../../../route/search"
 import * as CopyButton from "@maple/views/ui/copy-button"
-import { RangeMeta, ReplayMeta } from "../kit/replay-meta"
+import { RangeMeta, ReplayMeta } from "../recording/replay-meta"
 
 // The replay detail page.
 

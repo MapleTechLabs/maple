@@ -1,6 +1,6 @@
 import { definePage } from "../../contract"
 import { Message } from "./message"
-import { Model } from "./model"
+import { Model } from "../../../native/pages/replays/detail/model"
 import { contextChanged, init, preload, routeChanged, update } from "./update"
 import { breadcrumbs, view } from "./view"
 
