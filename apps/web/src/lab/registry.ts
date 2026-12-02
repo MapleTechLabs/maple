@@ -198,10 +198,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/cloudflare",
-		title: "Cloudflare",
+		path: "/lab/cloudflare-zone",
+		title: "Cloudflare zone",
 		description:
-			"The Cloudflare zone page, whole, over a copy of production data. The list and the Worker page are on /lab/cloudflare-list and /lab/cloudflare-worker.",
+			"One Cloudflare zone (Effect UI) inside the real shell over a copy of production data, one state per `?item=`: traffic with its breakdown, DNS and security tabs, filters and a path search, a custom range, loading, failed detail, DNS and breakdown reads, and charts still loading.",
 		kind: "lab",
 		session: "none",
 	},
@@ -577,7 +577,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/gcp-infra",
 		title: "Google Cloud infrastructure",
 		description:
-			"The Google Cloud list (services, Pub/Sub, Cloud SQL) over fixtures that reproduce the Paper artboards: three projects, problems first.",
+			"The Google Cloud list (Effect UI) inside the real shell over fixtures that reproduce the Paper artboards, one state per `?item=`: three projects, problems first, every view, filters, the resource inventory, each connection state, loading and failed reads.",
 		kind: "lab",
 		session: "none",
 	},
@@ -585,7 +585,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/gcp-workload",
 		title: "Google Cloud workload",
 		description:
-			"The Google Cloud workload page, whole, over fixture series: a Cloud Run 5xx burst at peak instances and a Cloud SQL instance.",
+			"One Google Cloud workload (Effect UI) inside the real shell over fixture series, one state per `?item=`: a Cloud Run 5xx burst at peak instances (traced and not), a Cloud SQL instance with its statements and the query peek, failed and empty reads, charts loading and a custom range.",
 		kind: "lab",
 		session: "none",
 	},

@@ -1,14 +1,12 @@
-import * as Animation from "@foldkit/ui/animation"
 import { OrgId } from "@maple/domain"
 import { Option, Schema } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { fromString as urlFromString } from "foldkit/url"
-import { click, Command, expect as expectView, given, Mount, role, scene, text } from "foldkit/scene"
+import { expect as expectView, given, Mount, role, scene, text } from "foldkit/scene"
 import { describe, expect, test, vi } from "vitest"
 
 // The shell's favorites listener targets `window` at import; the scene never touches it.
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
-import { Message as AppMessage, type Message } from "./message"
+import type { Message } from "./message"
 import { ClerkPhase, type Model, Session } from "./model"
 import { initCustomer } from "./page/onboarding/plan-gate"
 import * as Preload from "./page/preload"
@@ -18,9 +16,6 @@ import * as Shell from "./shell"
 import { MeasureSidebarOverflow } from "./shell/mounts"
 import { Message as ShellMessage } from "./shell/message"
 import * as Toast from "@maple/views/ui/toast"
-import * as Popover from "@maple/views/ui/popover"
-import { Message as TimePickerMessage, MountUtcOffset } from "./page/kit/time-range-picker"
-import { ResolveThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
 import { settle, update } from "./update"
 import { titleOf, view } from "./view"
 import * as TooltipHost from "@maple/views/ui/tooltip-host"
@@ -52,9 +47,6 @@ const signedIn = (): Model => ({
 
 const tracesPage = (): Model => settle(signedIn()).model
 
-/** A page still drawn by Foldkit, whose own state the memoized view must keep showing. */
-const foldkitPage = (): Model => settle({ ...signedIn(), route: AppRoute.InfraGcp({ search: {} }) }).model
-
 describe("root view", () => {
 	test("a shell route whose page is not up yet shows a page skeleton, never its route tag", () => {
 		scene(
@@ -69,50 +61,6 @@ describe("root view", () => {
 		)
 	})
 
-	test("the memoized page still shows its own state: the time range picker opens", () => {
-		scene(
-			{ update, view: body },
-			given(foldkitPage()),
-			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
-			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
-			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			expectView(role("button", { name: "Custom range…" })).not.toExist(),
-			click(role("button", { name: /^Last / })),
-			Command.resolve(
-				Animation.WaitForPaint,
-				Animation.Message.CompletedWaitForPaint({ generation: 1 }),
-			),
-			Command.resolve(
-				Animation.WaitForAnimationSettled,
-				Animation.Message.EndedAnimation({ generation: 1 }),
-			),
-			Mount.resolve(Popover.MountPopover, Popover.Message.CompletedMountPopover()),
-			Mount.resolve(
-				MountUtcOffset,
-				TimePickerMessage.ResolvedUtcOffset({ timeZone: "UTC", label: "UTC" }),
-			),
-			expectView(role("button", { name: "Custom range…" })).toExist(),
-		)
-	})
-})
-
-describe("navigation", () => {
-	test("a link draws the page entered at once, before its reads land", () => {
-		// The Cloudflare zone page is still a Foldkit page; the root swap lane drops this hole.
-		const url = Option.getOrThrow(urlFromString("http://localhost/infra/cloudflare/example.com"))
-		const toZone = update(foldkitPage(), AppMessage.ChangedUrl({ url }))
-		scene(
-			{ update, view: body },
-			given(toZone.model),
-			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
-			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
-			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			expectView(role("heading", { name: "example.com" })).toExist(),
-			expectView(role("heading", { name: "Google Cloud" })).not.toExist(),
-		)
-	})
 })
 
 describe("tab title", () => {

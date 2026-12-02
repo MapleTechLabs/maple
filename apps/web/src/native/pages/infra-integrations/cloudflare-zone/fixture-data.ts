@@ -3,6 +3,7 @@ import { CloudflareAnalyticsZoneStatus, CloudflareInfraZoneFacetsResponse } from
 import { Array as Arr } from "effect"
 import type {
 	Status,
+	TopTraffic,
 	ZoneBreakdown,
 	ZoneDetail,
 	ZoneDns,
@@ -101,6 +102,8 @@ export type ZoneAnswers = Readonly<{
 	facets?: Answer<ZoneFacets>
 	zones?: Answer<ReadonlyArray<ZoneRow>>
 	breakdown?: Answer<ZoneBreakdown>
+	/** The live long-tail lookup, once asked for. */
+	liveTraffic?: Answer<TopTraffic>
 	/** False holds the chart library unloaded. */
 	charts?: boolean
 }>
