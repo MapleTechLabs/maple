@@ -20,7 +20,7 @@ const ROWS = [
 		key: "b",
 		name: "Web",
 		group: "Core",
-		status: "degraded_performance",
+		status: "degraded",
 		source: "Monitor: web",
 		isOpen: true,
 	},

@@ -67,7 +67,10 @@ const frame = <M>(h: Html.H<M>, options: FieldFrame<M>, control: View.Content<M>
 export const LabelledField = <M>(h: Html.H<M>, options: FieldFrame<M>, control: View.Content<M>) =>
 	frame(h, options, control)
 
-const invalidAttrs = (id: string, error: string | null | undefined) => {
+const invalidAttrs = (
+	id: string,
+	error: string | null | undefined,
+): Readonly<{ "aria-invalid": "true" | undefined; "aria-describedby": string | undefined }> => {
 	const isInvalid = (error ?? null) !== null
 	return {
 		"aria-invalid": isInvalid ? "true" : undefined,
