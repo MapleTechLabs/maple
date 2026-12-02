@@ -1,8 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Each `/org-required` state's HTML is held to the baseline the Foldkit form draws inside the onboarding
-// container (`__parity__/<state>.html`). This file runs with one region; the region cards are in
-// `create-org-regions.parity.test.ts`.
+// container (`__parity__/<state>.html`), with one region and with two.
 import { foldkitHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { Submodel } from "foldkit"
@@ -18,7 +17,7 @@ export const foldkit = (state: State) =>
 			slotId: "onboarding:OrgRequired",
 			model: state.model,
 			view: Submodel.defineView<Foldkit.Model, Foldkit.Message>((model, inner) =>
-				FoldkitView.view(inner, model, state.email, state.memberships),
+				FoldkitView.view(inner, model, state.email, state.memberships, state.showRegions),
 			),
 			toParentMessage: Onboarding.toCreateOrg,
 		}),

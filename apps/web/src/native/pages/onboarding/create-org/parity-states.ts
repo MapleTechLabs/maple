@@ -45,6 +45,8 @@ export interface State {
 	readonly model: Foldkit.Model
 	readonly email: string | null
 	readonly memberships: ReadonlyArray<ClerkOrganization>
+	/** A deployment with more than one region: the region cards and the preview's flag show. */
+	readonly showRegions: boolean
 }
 
 const base = (region: MapleRegion): Foldkit.Model => ({
@@ -58,14 +60,16 @@ const state = (
 	model: Partial<Foldkit.Model>,
 	extra: Partial<Pick<State, "email" | "memberships">> = {},
 	region: MapleRegion = "us",
+	showRegions = false,
 ): State => ({
+	showRegions,
 	name,
 	model: { ...base(region), ...model },
 	email: extra.email === undefined ? EMAIL : extra.email,
 	memberships: extra.memberships ?? [],
 })
 
-/** Every state the form branches on, with one region (the region field hidden). */
+/** Every state the form branches on, with one region (no region field) and with two. */
 export const STATES: ReadonlyArray<State> = [
 	state("loading-invitations", { invitations: null }),
 	state("idle", {}),
@@ -89,12 +93,9 @@ export const STATES: ReadonlyArray<State> = [
 		{ invitations: [INVITATION], phase: Foldkit.Phase.Opening({ id: "org_redirect" }) },
 		{ memberships: [MEMBER] },
 	),
-]
-
-/** The same form on a deployment with more than one region: the region cards show. */
-export const REGION_STATES: ReadonlyArray<State> = [
-	state("regions-us", {}),
-	state("regions-eu", {}, {}, "eu"),
+	// A deployment with more than one region: the region cards show.
+	state("regions-us", {}, {}, "us", true),
+	state("regions-eu", {}, {}, "eu", true),
 	state(
 		"regions-created",
 		{
@@ -103,5 +104,6 @@ export const REGION_STATES: ReadonlyArray<State> = [
 		},
 		{},
 		"eu",
+		true,
 	),
 ]
