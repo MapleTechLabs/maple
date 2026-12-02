@@ -1,7 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { AiCreditUsageResponse } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Component } from "@effect/ui"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { Effect, Layer, Schema } from "effect"
+import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+import { Outbox } from "../../../outbox"
+import { ReadAiCreditUsage } from "../../../queries/ai-credits"
+import { AiCreditsPageNoDeps, RetryAiCreditUsage } from "./AiCreditsPage"
 
 const REPO = "00000000-0000-4000-8000-000000000001"
 const OTHER_REPO = "00000000-0000-4000-8000-000000000002"
@@ -84,3 +90,26 @@ export const noReviewFixture = () => aiCreditUsageFixture({ codeReview: null })
 
 /** Nothing spent and no reviews. */
 export const emptyFixture = () => aiCreditUsageFixture({ bySource: [], byModel: [], codeReview: null })
+
+type FixtureUsage = Effect.Effect<AiCreditUsageResponse, LoadFailure> | null
+
+/** The page's read and retry; the usage answers with `usage`, or never (a page still loading). */
+const fixtureData = (usage: FixtureUsage) =>
+	Layer.mergeAll(
+		ReadAiCreditUsage.toLayer(() => usage ?? Effect.never),
+		RetryAiCreditUsage.toLayer(() => Effect.void),
+	)
+
+/** The page's props in `orgId` at UTC on a desktop viewport. */
+export const aiCreditsFixtureProps = (orgId: string) => ({
+	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
+	media: DESKTOP_MEDIA,
+})
+
+/** Every service the page needs. */
+export const aiCreditsFixtureLayer = (usage: FixtureUsage) =>
+	Layer.mergeAll(fixtureData(usage), Outbox.silent)
+
+/** The page on fixture data, for the shell lab. */
+export const aiCreditsFixturePage = (usage: FixtureUsage) =>
+	AiCreditsPageNoDeps.pipe(Component.provide(fixtureData(usage)))

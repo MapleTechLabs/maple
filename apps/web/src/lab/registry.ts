@@ -241,7 +241,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/ai-credits",
 		title: "AI credits",
 		description:
-			"The AI credits page under Settings › Billing: spend by feature and model, and code review by repository and pull request (`?state=` code-review, chat, empty, loading, error).",
+			"The AI credits page under Settings › Billing: spend by feature and model, and code review by repository and pull request (`?item=` code-review, chat, empty, loading, error).",
 		kind: "lab",
 		session: "none",
 	},
