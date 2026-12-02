@@ -1,9 +1,7 @@
 {
 	"empty-copy": {},
 	"kit-class-layout-only": {
-		"apps/web/src/crash/view.ts": 2,
-		"packages/views/src/traces/foldkit/depth-controls.ts": 1,
-		"packages/views/src/traces/foldkit/span-panel/error-section.ts": 1
+		"apps/web/src/crash/view.ts": 2
 	},
 	"no-arbitrary-spacing": {},
 	"no-arbitrary-text-size": {},
