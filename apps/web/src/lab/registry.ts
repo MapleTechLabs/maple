@@ -113,7 +113,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/role-editor",
 		title: "Role editor",
 		description:
-			"A role's editor: a custom role with unsaved changes compared with Member, the built-in Engineer role read-only, and a role nobody holds (`?state=`).",
+			"A role's editor (Effect UI) inside the real shell: a custom role with unsaved changes compared with Member, the built-in Engineer role read-only, a role nobody holds, a limited role and a limit just turned on (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

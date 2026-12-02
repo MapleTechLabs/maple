@@ -133,7 +133,7 @@ export type RoleEditorQueries = Readonly<{
 	list: AsyncResult.AsyncResult<RoleListResponse, LoadFailure>
 	members: AsyncResult.AsyncResult<RoleMembersResponse, LoadFailure>
 	namespaces: AsyncResult.AsyncResult<ReadonlyArray<string>, LoadFailure>
-	grants: AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null, never>
+	grants: AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null>
 }>
 
 /** The viewer's grants: none until the session answers, and none kept when it could not be read. */

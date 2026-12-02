@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Pieces the Roles tab and its create dialog draw, as `page/settings/roles/view-parts`. */
+/** Pieces the Roles tab, its create dialog and the role editor draw. */
 import type { RoleMemberResponse } from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
