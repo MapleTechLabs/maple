@@ -179,10 +179,6 @@ export type Scene = Effect.Success<ReturnType<typeof given>>
 export const isOn = (s: Scene, name: string): boolean =>
 	Arr.some(s.queryInfo, (query) => query.name === name && query.args !== undefined)
 
-/** A read's args now; undefined while it is off. */
-export const argsOf = (s: Scene, name: string): unknown =>
-	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (query) => query.name === name))?.args
-
 /** Answers a window read that is on; one that is off stays so. */
 const answer = <A>(
 	isReadOn: boolean,
