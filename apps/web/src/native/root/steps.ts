@@ -21,7 +21,7 @@ import {
 	navigateUrl,
 	parked,
 	readTimeRange,
-	RunBridged,
+	issueParked,
 	run,
 	scopeReadsTo,
 	waitCustomerGrace,
@@ -57,7 +57,8 @@ export const sequence =
 const bridged = <A>(
 	commands: ReadonlyArray<{ readonly name: string; readonly effect: RootCommandEffect<A> }> | undefined,
 	toMessage: (message: A) => RootMessage,
-): ReadonlyArray<RootCommand> => Arr.map(parked.parkAll(commands, toMessage), (id) => RunBridged.make({ id }))
+): ReadonlyArray<RootCommand> =>
+	Arr.map(commands ?? [], (command) => issueParked(parked.park(command, toMessage), command.name))
 
 type RootCommandEffect<A> = Parameters<typeof parked.park<A>>[0]["effect"]
 

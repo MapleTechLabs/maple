@@ -166,6 +166,24 @@ export class RunBridged extends Command.Service<RunBridged>()("root/RunBridged",
 	)
 }
 
+/** Each issued Command's name, for tests and devtools (every one is `RunBridged`). */
+const names = new WeakMap<RootCommandIssued, string>()
+
+/** The parked Effect under `id`, issued as a Command named `name`. */
+export const issueParked = (id: string, name: string) => {
+	const command = RunBridged.make({ id })
+	names.set(command, name)
+	return command
+}
+
 /** An Effect as a Command the root runs. */
 export const run = (name: string, effect: RootEffect) =>
-	RunBridged.make({ id: parked.park({ name, effect }, (message: RootMessage) => message) })
+	issueParked(
+		parked.park({ name, effect }, (message: RootMessage) => message),
+		name,
+	)
+
+/** The name a root Command was issued under. */
+export const commandNameOf = (command: RootCommandIssued): string => names.get(command) ?? "unknown"
+
+type RootCommandIssued = ReturnType<typeof RunBridged.make>
