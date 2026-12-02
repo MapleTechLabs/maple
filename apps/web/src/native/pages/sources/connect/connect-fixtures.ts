@@ -25,6 +25,8 @@ import { railwayFlowSpec } from "../../integrations/providers/railway-flow"
 import { initRailwayCard } from "../../integrations/providers/railway-model"
 import { cloudflareFlowSpec } from "../../integrations/providers/cloudflare-flow"
 import { initCloudflareCard } from "../../integrations/providers/cloudflare-model"
+import { githubFlowSpec } from "../../integrations/providers/github-flow"
+import { initGithubCard } from "../../integrations/providers/github-model"
 import type { ProviderCardProps } from "../../integrations/detail/provider-card"
 import { type StatusResults, statusesOf } from "../../integrations/statuses"
 import { RetrySources } from "../list-messages"
@@ -132,6 +134,12 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 		answer !== undefined && "ok" in answer ? answer.ok : null
 	if (c.integration === undefined) return null
 	if (c.integration === "railway") return railwayFlowSpec(ok(statuses.railway), initRailwayCard())
+	if (c.integration === "github")
+		return githubFlowSpec({
+			props: { ...FLOW_CARD_PROPS, integration: "github" },
+			model: initGithubCard(),
+			status: ok(statuses.github),
+		})
 	if (c.integration === "cloudflare")
 		return cloudflareFlowSpec({
 			props: FLOW_CARD_PROPS,
