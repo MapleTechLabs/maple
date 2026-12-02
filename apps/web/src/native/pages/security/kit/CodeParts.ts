@@ -73,7 +73,11 @@ export const RepositoryName = <M>(h: Html.H<M>, fullName: string, className?: st
 		)
 }
 
-export const MetaItem = <M>(h: Html.H<M>, name: IconName | null, children: View.Children<M>) =>
+export const MetaItem = <M>(
+	h: Html.H<M>,
+	name: IconName | null,
+	children: ReadonlyArray<View.Content<M> | string>,
+) =>
 	HStack(h, { gap: "1.5", align: "center", shrink: true, inline: true, as: "span" }).children(
 		...(name === null ? [] : [Icon(h, name, { size: 14, className: "text-muted-foreground" })]),
 		...children,
