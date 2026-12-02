@@ -48,15 +48,15 @@ export type SecurityLayoutOptions<M, RA = never> = SecurityRailFlags &
 		/** The code audit's tab; its tab strip shows only on `code`. */
 		codeTab?: CodeTab | undefined
 		actions?: View.Content<M, RA> | undefined
-		/** Dialogs the page owns, drawn after the content. */
-		overlay?: ReadonlyArray<View.Content<M>> | undefined
+		/** Dialogs the page owns, drawn after the content (stateful dialog components included). */
+		overlay?: View.Children<M> | undefined
 		/** Audits run on Maple AI: on `code`, a notice above the content asks for a card first. */
 		aiCardGate?: AiCardGate | null | undefined
 		/** Below `lg` the rail draws as a sheet (`railSheetsOf`). */
 		rails: RailSheets<M>
 	}>
 
-export const SecurityLayout = <M, const C extends ReadonlyArray<View.Content<M>>, RA = never>(
+export const SecurityLayout = <M, const C extends View.Children<M>, RA = never>(
 	h: Html.H<M>,
 	options: SecurityLayoutOptions<M, RA>,
 	children: C,

@@ -8,11 +8,8 @@ import * as Findings from "../../../lab/security-lab/findings-states"
 import * as RepoScan from "../../../lab/security-lab/repo-scan-states"
 import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
-import { view as findingView } from "../../../page/security/finding/view"
 import { view as findingsView } from "../../../page/security/findings/view"
 import { view as repoScanView } from "../../../page/security/repo-scan/view"
-import { view as runView } from "../../../page/security/run/view"
-import { view as tabsView } from "../../../page/security/tabs/view"
 import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
@@ -28,12 +25,6 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, P
 	const built = build(scenario, SECURITY_NOW_MS)
 	const inputs = { context }
 	switch (built._tag) {
-		case "Tabs":
-			return ["tabs", drawView(tabsView, built.step.model, inputs)]
-		case "Run":
-			return ["run", drawView(runView, built.step.model, inputs)]
-		case "Finding":
-			return ["finding", drawView(findingView, built.step.model, inputs)]
 		case "Telemetry":
 			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
 		case "Dependencies":
