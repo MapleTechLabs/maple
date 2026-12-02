@@ -160,6 +160,7 @@
 				"apps/web/src/page/kit/**",
 				"apps/web/src/native/kit/**",
 				"apps/local-ui/src/page/kit/**",
+				"apps/local-ui/src/native/kit/**",
 				"apps/web/src/lab/**",
 				"**/*.test.ts"
 			],
