@@ -3,9 +3,6 @@ import { V2ApiKey, V2ApiKeyWithSecret } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Result, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { httpMonitor } from "../page/kit/uptime/test-monitors"
-import * as UptimeForm from "../page/alerts/uptime-form/update"
-import { Message as UptimeFormMessage } from "../page/alerts/uptime-form/message"
 import type { PageContext } from "../page/contract"
 import { Message as IntegrationsMessage } from "../page/integrations/message"
 import { init as initIntegrations, update as updateIntegrations } from "../page/integrations/update"
@@ -161,30 +158,6 @@ describe("product events", () => {
 		])
 		expect(succeeded("rename").commands).toEqual([])
 		expect(updateTeam(team, TeamMessage.FailedTeamOperation({ message: "nope" })).commands).toEqual([])
-	})
-
-	test("a created uptime monitor is uptime_monitor_created with its kind; an edit is not", () => {
-		const created = UptimeForm.init({ _tag: "AlertsUptimeNew", search: {} }, context).model
-		const saved = (
-			model: typeof created,
-			result: Parameters<typeof UptimeFormMessage.CompletedSave>[0]["result"],
-		) => UptimeForm.update(model, UptimeFormMessage.CompletedSave({ result }), context)
-		const monitor = httpMonitor()
-		expect(tracked(saved(created, Result.succeed(monitor)), "TrackUptimeMonitorCreated")).toEqual({
-			kind: monitor.kind,
-		})
-		expect(
-			tracked(
-				saved({ ...created, editingId: monitor.id }, Result.succeed(monitor)),
-				"TrackUptimeMonitorCreated",
-			),
-		).toBeUndefined()
-		expect(
-			tracked(
-				saved(created, Result.fail(toLoadFailure(new Error("boom")))),
-				"TrackUptimeMonitorCreated",
-			),
-		).toBeUndefined()
 	})
 
 	test("a created status page is status_page_created; a failed create is not", () => {

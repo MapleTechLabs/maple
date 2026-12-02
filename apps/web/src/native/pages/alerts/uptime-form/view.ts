@@ -15,7 +15,7 @@ import { failureMessage, type LoadFailure } from "@maple/views/data/load-failure
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { String as Str, Array as Arr, Option } from "effect"
-import { AppRoute, hrefOf } from "../../../../route"
+import { BILLING_HREF } from "../../../../page/kit/billing/ai-card-gate"
 import type { MonitorCostNotice } from "../../../../page/kit/billing/uptime-allowance"
 import { LIMIT_REACHED_CODE } from "../../../../page/kit/uptime/commands"
 import { formatMs } from "../../../../page/kit/uptime/derive"
@@ -29,8 +29,6 @@ import { FormSection } from "../../../kit/FormSection"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import type { H } from "./fields"
 import { UptimeFormMessage as Msg } from "./messages"
-
-const BILLING_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" } }))
 
 const KINDS: ReadonlyArray<{ kind: MonitorKind; label: string; icon: IconName; description: string }> = [
 	{
