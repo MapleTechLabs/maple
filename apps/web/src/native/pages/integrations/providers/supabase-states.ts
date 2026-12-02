@@ -1,6 +1,7 @@
 /** Supabase's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import * as Policy from "@maple/domain/policy"
 import { SupabaseIntegrationStatus } from "@maple/domain/http"
+import { SupabaseProjectRef } from "@maple/primitives"
 import { Schema } from "effect"
 import { SupabaseProjectRow } from "../../../../page/infra-integrations/supabase/model"
 import { FAILURE, MEMBER } from "../detail/piece-states"
@@ -43,7 +44,7 @@ const project = (
 	lastSeenAt: INTEGRATIONS_NOW - 3_600_000,
 })
 
-export const STOREFRONT_REF = "abcdefghijklmnopqrst"
+export const STOREFRONT_REF = Schema.decodeSync(SupabaseProjectRef)("abcdefghijklmnopqrst")
 
 const PROJECTS = [
 	project(STOREFRONT_REF, "storefront", { logsEnabled: true, logsLastPolledAt: INTEGRATIONS_NOW - 60_000 }),

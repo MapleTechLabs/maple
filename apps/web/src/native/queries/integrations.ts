@@ -35,7 +35,9 @@ import { CLOUDFLARE_STATUS_READ } from "../../page/infra-integrations/cloudflare
 import { GCP_STATUS_READ } from "../../page/infra-integrations/gcp/integration/gcp"
 import { PLANETSCALE_STATUS_READ } from "../../page/infra-integrations/planetscale/integration/planetscale"
 import { RAILWAY } from "../../page/infra-integrations/railway/integration/railway-provider"
+import { loadSupabaseProjects } from "../../page/infra-integrations/supabase/data"
 import { SUPABASE } from "../../page/infra-integrations/supabase/integration/supabase-provider"
+import { SupabaseProjectRow } from "../../page/infra-integrations/supabase/model"
 import { VERCEL_STATUS_READ } from "../../page/infra-integrations/vercel/integration/vercel"
 import { CHAT_STATUS_READ } from "../../page/integrations/chat"
 import { FLEET_STATUS_READ } from "../../page/integrations/fleet/fleet"
@@ -220,6 +222,21 @@ export class SearchConsoleSites extends Query.Service<SearchConsoleSites>()(
 			const client = yield* MapleInternalApiClient
 			return () => Effect.mapError(client.integrations.searchConsoleSites(), toLoadFailure)
 		}),
+	)
+}
+
+/**
+ * The last hour's Supabase metrics rows, for each project's health and "Last data" on its card:
+ * keyed by the window, so the card's minute clock moves it on. Shown only for a connected org.
+ */
+export class SupabaseMetrics extends Query.Service<SupabaseMetrics>()("maple/IntegrationsSupabaseMetrics", {
+	args: { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String },
+	success: Schema.Array(SupabaseProjectRow),
+	error: LoadFailure,
+	staleTime: "1 minute",
+}) {
+	static readonly layer = this.toLayer(({ startTime, endTime }) =>
+		Effect.flatMap(loadSupabaseProjects({ startTime, endTime }), Effect.fromResult),
 	)
 }
 

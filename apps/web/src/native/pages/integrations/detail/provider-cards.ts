@@ -12,6 +12,7 @@ import { mountChatCard } from "../providers/chat"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
+import { mountSupabaseCard, supabaseCardLayers } from "../providers/supabase"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
 import {
 	mountSearchConsoleCard,
@@ -28,6 +29,7 @@ export const PROVIDER_CARDS = {
 	linear: mountLinearCard,
 	fleet: mountFleetCard,
 	"google-search-console": mountSearchConsoleCard,
+	supabase: mountSupabaseCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -40,6 +42,7 @@ export const providerCardLayers = [
 	RetrySearchConsoleSites.layer,
 	...chatCardLayers,
 	...railwayCardLayers,
+	...supabaseCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
