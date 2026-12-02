@@ -676,6 +676,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/integrations-hub",
+		title: "Integrations hub",
+		description:
+			"The `/integrations` hub (Effect UI) inside the real shell: Linear, Prometheus and a data source connected, nothing connected, a member and the data sources flag off, a capability filter, a failing source under Needs attention, a failed status read, loading and partly loaded (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/agent-tools",
 		title: "Agent tools",
 		description:
