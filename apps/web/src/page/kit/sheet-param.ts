@@ -1,5 +1,4 @@
 import { Effect, Option, Schema } from "effect"
-import { back, replaceUrl } from "foldkit/navigation"
 
 /**
  * A side sheet held in the URL as `?sheet=<id>`. Opening pushes an entry this tab marks as its own,
@@ -47,5 +46,9 @@ export const pushSheetUrl = (href: string, id: string): Effect.Effect<void> =>
 export const dismissSheetUrl = (href: string, id: string): Effect.Effect<void> =>
 	Effect.suspend(() => {
 		const dismissal = dismissalOf(window.history.state, href, id)
-		return dismissal._tag === "Back" ? back() : replaceUrl(dismissal.url)
+		if (dismissal._tag === "Back") return Effect.sync(() => window.history.back())
+		return Effect.sync(() => {
+			window.history.replaceState({}, "", dismissal.url)
+			window.dispatchEvent(new CustomEvent("foldkit:urlchange"))
+		})
 	})

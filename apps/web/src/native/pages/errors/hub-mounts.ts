@@ -4,7 +4,7 @@
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { Mount } from "@effect/ui"
 import { Effect, Option, Queue, Stream } from "effect"
-import { Dom } from "foldkit"
+import { eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 import { HubMessage } from "./hub-messages"
 
 /**
@@ -66,7 +66,7 @@ const isInteractive = (target: EventTarget | null): boolean =>
 	target.closest("button, a, [role='button'], [role='menuitem'], [role='option']") !== null
 
 /** The list's keys, from anywhere on the page, while no dialog is open and no field has focus. */
-export const listKeys: Stream.Stream<HubMessage> = Dom.streamFromEventFilterMapPreventDefault({
+export const listKeys: Stream.Stream<HubMessage> = eventsFilterMapPreventDefault({
 	target: () => document,
 	type: "keydown",
 	filterMapEvent: (event) => {

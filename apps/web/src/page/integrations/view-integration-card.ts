@@ -7,7 +7,7 @@ import { button } from "@maple/views/ui/button"
 import { errorState } from "@maple/views/ui/error-state"
 import { itemActions, itemContent, mediaCard } from "@maple/views/ui/item"
 import { skeletonBlock } from "@maple/views/ui/skeleton"
-import { type IntegrationBrand, integrationIconPlate } from "../kit/integration-empty"
+import { type GlyphBrand, integrationIconPlate } from "../kit/integration-empty"
 import { Message, type StatusName } from "./message"
 import type { Model } from "./model"
 import { disconnectDialog, type SharedDisconnect } from "./view-disconnect"
@@ -21,7 +21,7 @@ type H = HtmlBuilder<Message>
 export type ConnectedIntegrationCardOptions = Readonly<{
 	/** Names the shared disconnect dialog the card renders; `null` when the card brings its own. */
 	integration: SharedDisconnect | null
-	brand: IntegrationBrand
+	brand: GlyphBrand
 	title: string
 	/** Extra classes on the title (a mono account id, a long workspace name). */
 	titleClassName?: string

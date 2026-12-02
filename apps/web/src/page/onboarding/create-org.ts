@@ -143,24 +143,27 @@ export const MountDitherField = Mount.define("MountOnboardingDitherField", {
 
 type Result = Update.Return<Model, Message, Resources>
 
-export const init = (maybeUser: Option.Option<ClerkUser>): Result => {
+/** The form before anything is typed: the name suggested from the user's email or name. */
+export const initialModel = (maybeUser: Option.Option<ClerkUser>): Model => {
 	const suggestion = suggestOrganizationName(
 		Option.getOrNull(Option.flatMapNullishOr(maybeUser, (user) => user.email)),
 		Option.getOrNull(Option.flatMapNullishOr(maybeUser, (user) => user.fullName)),
 	)
-	return {
-		model: Model.make({
-			name: suggestion.name,
-			suggestedFrom: suggestion.domain,
-			region: currentRegion,
-			phase: Phase.Idle(),
-			errorMessage: null,
-			invitations: null,
-			invitationsError: null,
-		}),
-		commands: [LoadInvitations()],
-	}
+	return Model.make({
+		name: suggestion.name,
+		suggestedFrom: suggestion.domain,
+		region: currentRegion,
+		phase: Phase.Idle(),
+		errorMessage: null,
+		invitations: null,
+		invitationsError: null,
+	})
 }
+
+export const init = (maybeUser: Option.Option<ClerkUser>): Result => ({
+	model: initialModel(maybeUser),
+	commands: [LoadInvitations()],
+})
 
 /** A write or a page leave is out: every other action waits for it. */
 export const isBusy = (phase: Phase): boolean =>

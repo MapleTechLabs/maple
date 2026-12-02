@@ -69,7 +69,8 @@ export type PreviewNote<M = never> = Readonly<{
 	action?: Readonly<{ label: string; onClick: M; isDisabled?: boolean }>
 }>
 
-export type CoveragePreviewOptions<M> = Readonly<{
+/** The preview's data and messages, framework free. */
+export type CoveragePreviewData<M> = Readonly<{
 	/** Prefixes the gap bars' ids, unique on the page. */
 	scope: string
 	title: string
@@ -95,9 +96,13 @@ export type CoveragePreviewOptions<M> = Readonly<{
 	notes?: ReadonlyArray<PreviewNote<M>>
 	/** A line under the header. The axis names the zone, so this does not. */
 	note?: string | undefined
-	/** Drawn in place of the summary and timeline while their data loads; the header stays. */
-	placeholder?: Html | undefined
 }>
+
+export type CoveragePreviewOptions<M> = CoveragePreviewData<M> &
+	Readonly<{
+		/** Drawn in place of the summary and timeline while their data loads; the header stays. */
+		placeholder?: Html | undefined
+	}>
 
 const rangeText = (startMs: number, endMs: number, timeZone: string) =>
 	`${formatShiftEdge(startMs, timeZone)} to ${formatShiftEdge(endMs, timeZone)}`

@@ -1,7 +1,8 @@
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { LIST_ROW_SELECTOR } from "@maple/views/ui/row-focus"
 import { Array as Arr, Effect, Option, type Stream } from "effect"
-import { Command, Dom, Render } from "foldkit"
+import { Command, Render } from "foldkit"
+import { eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 import type { CallableTaggedStruct } from "@maple/views/data/tagged-union"
 
 // Keyboard row navigation for a list page: the document key stream (J, K, the arrows, Enter and Escape), the focus step and the scroll that keeps the focused row in view.
@@ -39,7 +40,7 @@ export const listKeys = <M>(options: ListKeyOptions<M>): Stream.Stream<M> => {
 	// A page stops this stream while its own select is open and starts it again as the select closes:
 	// the Escape that closed it is still on its way up to the document, and is not the list's.
 	const startedAt = performance.now()
-	return Dom.streamFromEventFilterMapPreventDefault({
+	return eventsFilterMapPreventDefault({
 		target: () => document,
 		type: "keydown",
 		filterMapEvent: (event) => {

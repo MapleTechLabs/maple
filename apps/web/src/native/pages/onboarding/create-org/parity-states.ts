@@ -50,7 +50,7 @@ export interface State {
 }
 
 const base = (region: MapleRegion): Foldkit.Model => ({
-	...Foldkit.init(USER).model,
+	...Foldkit.initialModel(USER),
 	region,
 	invitations: [],
 })

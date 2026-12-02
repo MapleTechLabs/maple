@@ -5,7 +5,7 @@ import {
 } from "./query-builder/where-clause-autocomplete"
 import type { QueryBuilderDataSource } from "@maple/query-model"
 import { Effect, Option, Schema, Stream, String as Str } from "effect"
-import { Dom } from "foldkit"
+import { eventsFilterMap } from "@maple/views/lib/dom-events"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // The where clause autocomplete and its suggestion list, shared by every where editor
@@ -50,7 +50,7 @@ export const caretEvents = (element: Element): Stream.Stream<CaretMessage> => {
 	const moved = (keyUp: string | null) =>
 		CaretMessage.MovedCaret({ cursor: caretOf(element), anchor: anchorOf(element), keyUp })
 	const on = (type: "input" | "click" | "select") =>
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({
 			target: element,
 			type,
 			filterMapEvent: () => Option.some(moved(null)),
@@ -59,12 +59,12 @@ export const caretEvents = (element: Element): Stream.Stream<CaretMessage> => {
 		on("input"),
 		on("click"),
 		on("select"),
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({
 			target: element,
 			type: "keyup",
 			filterMapEvent: (event) => Option.some(moved(event.key)),
 		}),
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({
 			target: element,
 			type: "focus",
 			filterMapEvent: () =>
@@ -72,13 +72,13 @@ export const caretEvents = (element: Element): Stream.Stream<CaretMessage> => {
 					CaretMessage.FocusedEditor({ cursor: caretOf(element), anchor: anchorOf(element) }),
 				),
 		}),
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({
 			target: element,
 			type: "blur",
 			filterMapEvent: () => Option.some(CaretMessage.BlurredEditor()),
 		}),
 		// Escape on an open list closes only the list, not a dialog or sheet around the editor.
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({
 			target: element,
 			type: "keydown",
 			filterMapEvent: (event): Option.Option<CaretMessage> => {
@@ -93,7 +93,7 @@ export const caretEvents = (element: Element): Stream.Stream<CaretMessage> => {
 
 /** Mousedown on the list is prevented: picking a suggestion keeps the focus. */
 const keepFocusEvents = <M>(element: Element): Stream.Stream<M> =>
-	Dom.streamFromEventFilterMap({
+	eventsFilterMap({
 		target: element,
 		type: "mousedown",
 		filterMapEvent: (event): Option.Option<M> => {
@@ -114,15 +114,15 @@ const anchorEvents = (textareaId: string): Stream.Stream<CaretMessage> => {
 			: Option.none()
 	}
 	const streams: ReadonlyArray<Stream.Stream<CaretMessage>> = [
-		Dom.streamFromEventFilterMap({ target: window, type: "resize", filterMapEvent: measured }),
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({ target: window, type: "resize", filterMapEvent: measured }),
+		eventsFilterMap({
 			target: window,
 			type: "scroll",
 			filterMapEvent: measured,
 			options: { capture: true },
 		}),
 		// A dialog's open animation scales the textarea: measure again once it settles.
-		Dom.streamFromEventFilterMap({
+		eventsFilterMap({
 			target: window,
 			type: "transitionend",
 			filterMapEvent: measured,

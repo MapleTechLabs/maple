@@ -1,6 +1,5 @@
 import { WORLD_OPS_MAX, WorldDocument, WorldEntity, WorldOp } from "@maple/domain/http"
 import { Option, Result, Schema, Array as Arr } from "effect"
-import { Command, type Update } from "foldkit"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
@@ -236,11 +235,8 @@ export const reenter = (previous: Model): Model =>
 
 const decodePerspective = Schema.decodeUnknownOption(Perspective)
 
-export const update = (
-	model: Model,
-	message: Message,
-): Update.ReturnWithOutMessage<Model, Message, OutMessage> =>
-	Message.match<Update.ReturnWithOutMessage<Model, Message, OutMessage>>(message, {
+export const update = (model: Model, message: Message): Step =>
+	Message.match<Step>(message, {
 		// The newly pressed value, if it is a perspective; a release changes nothing.
 		GotPerspectiveMessage: ({ message: inner }) => {
 			const step = ToggleGroup.update(model.perspectiveGroup, inner)
@@ -258,9 +254,6 @@ export const update = (
 					// Cascade is never customized: leaving Atlas ends Customize.
 					isEditing: model.isEditing && perspective === "atlas",
 				},
-				commands: Command.mapMessages(step.commands ?? [], (message) =>
-					Message.GotPerspectiveMessage({ message }),
-				),
 			}
 		},
 		ClickedTraffic: ({ isFlowing }) => ({ model: { ...model, traffic: !isFlowing } }),
@@ -324,7 +317,8 @@ export const update = (
 					}),
 	})
 
-type Step = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+/** A step: the next model and, when the page must act, what for. Focus moves are the page's. */
+export type Step = Readonly<{ model: Model; outMessage?: OutMessage }>
 
 /** Sends what is on screen but not yet stored, one batch at a time. */
 const flush = (model: Model): Step => {

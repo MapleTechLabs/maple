@@ -2,7 +2,7 @@ import { baselineDifference } from "@maple/views/parity/baseline"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { type CoveragePreviewOptions, type PreviewShift } from "../../page/alerts/shared/coverage-preview"
+import { type CoveragePreviewData, type PreviewShift } from "../../page/alerts/shared/coverage-preview"
 import { memberId, ONCALL_NOW } from "../../page/alerts/shared/oncall-test-fixtures"
 import { CoveragePreview } from "./CoveragePreview"
 
@@ -17,7 +17,7 @@ const shift = (user: number, startH: number, endH: number, isOverride = false): 
 })
 const gap = (startH: number, endH: number) => ({ startMs: FROM + startH * HOUR, endMs: FROM + endH * HOUR })
 
-const base: Omit<CoveragePreviewOptions<string>, "placeholder"> = {
+const base: CoveragePreviewData<string> = {
 	scope: "parity",
 	title: "Coverage preview",
 	timeZone: "Europe/Berlin",

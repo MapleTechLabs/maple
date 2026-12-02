@@ -1,7 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { icon } from "@maple/views/ui/icon"
 import { manifestGlyph } from "@maple/views/ui/manifest-glyph"
-import { type IntegrationBrand, integrationIconPlate } from "../kit/integration-empty"
+import { type GlyphBrand, integrationIconPlate } from "../kit/integration-empty"
 import type { CatalogEntry } from "./catalog"
 
 export const entryGlyph = <M>(
@@ -14,7 +14,7 @@ export const entryGlyph = <M>(
 		? icon(h, entry.icon.name, { size, className: options.className })
 		: manifestGlyph(h, entry.icon.icon, size ?? 24, options)
 
-export const entryBrand = <M>(h: HtmlBuilder<M>, entry: CatalogEntry): IntegrationBrand => {
+export const entryBrand = <M>(h: HtmlBuilder<M>, entry: CatalogEntry): GlyphBrand => {
 	const entryIcon = entry.icon
 	const iconClass = entry.iconClassName !== undefined && { iconClassName: entry.iconClassName }
 	return entryIcon._tag === "Named"

@@ -1,5 +1,4 @@
 import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect"
-import type { Update } from "foldkit"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { Topology } from "../scene3d"
 import type { Topology3D } from "../three/types"
@@ -93,7 +92,7 @@ export const litClockOf = (model: Pick<Model, "light">, clock: Clock): Clock => 
 	hour: hourFor(model.light, clock),
 })
 
-type Return = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+type Return = Readonly<{ model: Model; outMessage?: OutMessage }>
 
 const toRecord = (cells: Placements): Record<string, Cell> => Rec.fromEntries(cells)
 export const placementsOf = (model: Pick<Model, "cells">): Placements => new Map(Rec.toEntries(model.cells))

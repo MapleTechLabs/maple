@@ -18,15 +18,20 @@ export type IntegrationBrand = Readonly<{
 	accent: string
 	/** Monochrome marks: the glyph tints by class and the wash goes neutral. */
 	iconClassName?: string
-	/** A mark outside the generated set (a chat connector manifest's paths), drawn at `size`. */
-	glyph?: (size: number) => Html
-	/** The backer plates' mark when `glyph` is set (its monochrome twin). */
-	backerGlyph?: (size: number) => Html
 }>
+
+/** A brand whose mark may come from outside the generated set (a chat connector manifest). */
+export type GlyphBrand = IntegrationBrand &
+	Readonly<{
+		/** A mark outside the generated set (a chat connector manifest's paths), drawn at `size`. */
+		glyph?: (size: number) => Html
+		/** The backer plates' mark when `glyph` is set (its monochrome twin). */
+		backerGlyph?: (size: number) => Html
+	}>
 
 export const integrationIconPlate = <M>(
 	h: HtmlBuilder<M>,
-	brand: IntegrationBrand,
+	brand: GlyphBrand,
 	options: Readonly<{ size?: number; plateClassName?: string; overlay?: Html }> = {},
 ): Html =>
 	h.span(
@@ -103,7 +108,7 @@ const BACKER =
 	"absolute bottom-0.5 flex size-11 items-center justify-center rounded-xl-inset border border-border-subtle bg-muted text-foreground-subtle opacity-80"
 
 /** Two dim backer plates fanned behind the brand plate. */
-export const integrationEmptyMedia = <M>(h: HtmlBuilder<M>, brand: IntegrationBrand): Html => {
+export const integrationEmptyMedia = <M>(h: HtmlBuilder<M>, brand: GlyphBrand): Html => {
 	const backerIcon = brand.backerIcon ?? brand.icon
 	return hstack(
 		h,
@@ -162,7 +167,7 @@ export const integrationEmpty = <M>(
 ): Html => h.div([h.Class(cn(vstackClass({ gap: "4" }), className))], children)
 
 export type IntegrationConnectCtaOptions = Readonly<{
-	brand: IntegrationBrand
+	brand: GlyphBrand
 	features: ReadonlyArray<IntegrationFeature>
 	hint: string
 	/** "Connect Railway". */

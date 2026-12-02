@@ -4,9 +4,14 @@ import { baselineDifference } from "@maple/views/parity/baseline"
 import { Badge } from "@maple/views/kit/Display"
 import { describe, expect, it } from "vitest"
 import { type NavShellSection } from "./NavShell"
-import { type SettingsSectionOptions } from "../../page/kit/settings-section"
 import { NavShell } from "./NavShell"
-import { AdminOnlyNote, SectionNote, SettingsSection, SettingsSections } from "./SettingsSection"
+import {
+	AdminOnlyNote,
+	SectionNote,
+	SettingsSection,
+	type SettingsSectionOptions,
+	SettingsSections,
+} from "./SettingsSection"
 
 const SECTIONS: ReadonlyArray<NavShellSection<"general" | "members">> = [
 	{
@@ -46,7 +51,7 @@ describe("settings kit parity", () => {
 
 	it("settings section across its options", async () => {
 		const cases: ReadonlyArray<
-			Omit<SettingsSectionOptions, "description" | "actions" | "badge" | "footer">
+			Omit<SettingsSectionOptions<never>, "description" | "actions" | "badge" | "footer">
 		> = [
 			{ id: "a", title: "Plain" },
 			{ id: "b", title: "Lead", isLead: true },

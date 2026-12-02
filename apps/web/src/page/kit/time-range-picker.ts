@@ -7,7 +7,8 @@ import { badgeVariants } from "@maple/views/ui/badge.styles"
 import { kbdStyles } from "@maple/views/ui/kbd.styles"
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { Clock, Effect, Option, Schema, type Stream, Array as Arr, String as Str } from "effect"
-import { Command, Dom, Mount, Submodel, type Update } from "foldkit"
+import { Command, Mount, Submodel, type Update } from "foldkit"
+import { eventsFilterMap } from "@maple/views/lib/dom-events"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { button } from "@maple/views/ui/button"
@@ -555,7 +556,7 @@ export const isOpenKey = (event: KeyPress): boolean =>
  * closed. Emits nothing itself.
  */
 export const openOnHotkey = <A>(): Stream.Stream<A> =>
-	Dom.streamFromEventFilterMap({
+	eventsFilterMap({
 		target: () => document,
 		type: "keydown",
 		filterMapEvent: (event): Option.Option<A> => {
