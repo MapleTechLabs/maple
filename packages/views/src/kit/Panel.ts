@@ -44,6 +44,8 @@ export type PanelOptions = Readonly<{
 	text?: "mono" | "xs" | "xs-muted" | undefined
 	/** Inside a link card (`group`): the sunken fill while the card is hovered. */
 	isGroupHovered?: boolean | undefined
+	/** A collapsed card that opens on press: the stronger fill under the pointer. */
+	isHoverRaised?: boolean | undefined
 }>
 
 const TEXT_STYLES = { mono: "font-mono", xs: "text-xs", "xs-muted": "text-xs text-muted-foreground" } as const
@@ -75,6 +77,7 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					: null,
 			options.className,
 			options.isGroupHovered === true && "group-hover:bg-surface-sunken",
+			options.isHoverRaised === true && "hover:bg-surface-strong active:bg-surface-strong",
 			options.text === undefined ? null : TEXT_STYLES[options.text],
 			options.raised === true && "shadow-raised",
 			options.joined === undefined ? null : JOINED_STYLES[options.joined],

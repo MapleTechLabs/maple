@@ -22,6 +22,8 @@ const HELD = new Set([
 	"trace",
 	"trace-span",
 	"flow",
+	"transcript",
+	"transcript-tool",
 ])
 
 /**

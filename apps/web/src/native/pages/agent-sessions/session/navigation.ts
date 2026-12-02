@@ -6,6 +6,7 @@ import { Array as Arr, Option } from "effect"
 import { emptyWindow } from "../../../../page/agent-sessions/kit/virtualize"
 import type { ListsState, ScrollRequest } from "./messages"
 import type { WaterfallRow } from "./waterfall-rows"
+import type { TranscriptRow } from "@maple/agent-sessions"
 
 export type SpanKey = "Next" | "Previous" | "Open" | "Escape"
 
@@ -51,6 +52,21 @@ export const waterfallLanding = (
 		Option.map(
 			Arr.findFirst(spanRows(rows), (row) => row.spanId === landingId),
 			(row) => ({ spanId: landingId, index: row.index, align: "center" as const, reveal: true }),
+		),
+	)
+}
+
+/** Where an unspent `?span=` lands in the transcript: its block, centred. */
+export const transcriptLanding = (
+	lists: ListsState,
+	rows: ReadonlyArray<TranscriptRow>,
+	landingId: string | undefined,
+): Landing | undefined => {
+	if (lists.landed || landingId === undefined) return undefined
+	return Option.getOrUndefined(
+		Option.map(
+			Arr.findFirstIndex(rows, (row) => "span" in row && row.span.spanId === landingId),
+			(index) => ({ spanId: landingId, index, align: "center" as const, reveal: false }),
 		),
 	)
 }

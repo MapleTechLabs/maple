@@ -38,7 +38,12 @@ const preparedOf = (model: SessionModel, data: SessionData): PreparedTranscript 
 		hit.showThinking === showThinking
 	)
 		return hit.prepared
-	const prepared = prepareTranscript({ turns: data.turns, toolResults: data.toolResults, query, showThinking })
+	const prepared = prepareTranscript({
+		turns: data.turns,
+		toolResults: data.toolResults,
+		query,
+		showThinking,
+	})
 	preparedBySession.set(data.turns, { toolResults: data.toolResults, query, showThinking, prepared })
 	return prepared
 }
@@ -64,10 +69,13 @@ export const continuedKeys = (rows: ReadonlyArray<TranscriptRow>): ReadonlySet<s
 		(speaker, row) => {
 			if (row.kind === "assistant") {
 				const model = spanModel(row.span)
-				if (speaker !== undefined && speaker.depth === row.depth && speaker.model === model) keys.add(row.key)
+				if (speaker !== undefined && speaker.depth === row.depth && speaker.model === model)
+					keys.add(row.key)
 				return row.failed || model === undefined ? undefined : { depth: row.depth, model }
 			}
-			return row.kind === "tool" || row.kind === "thinking" || row.kind === "structure" ? speaker : undefined
+			return row.kind === "tool" || row.kind === "thinking" || row.kind === "structure"
+				? speaker
+				: undefined
 		},
 	)
 	return keys

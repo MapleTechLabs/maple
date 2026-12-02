@@ -19,7 +19,8 @@ export const AVATAR_SLOT = "flex w-6 shrink-0 justify-center"
 export const BODY = "min-w-0 max-w-[900px] grow pl-3"
 export const SPEAKER = "shrink-0 font-semibold text-ui text-foreground"
 export const CLOCK = typographyClass({ size: "2xs", tone: "muted", mono: true, className: "shrink-0" })
-export const ON_HOVER = "opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+export const ON_HOVER =
+	"opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100"
 export const LABEL = typographyClass({ size: "xs", weight: "medium", className: "shrink-0" })
 export const META = "min-w-0 truncate font-mono text-2xs text-muted-foreground"
 const INDENT = "flex w-6 shrink-0 justify-center"
@@ -27,7 +28,8 @@ const MAX_INDENT_DEPTH = 6
 export const COLUMN = "mx-auto w-full max-w-[1052px]"
 
 /** `14:21:58` in the reader's timezone. */
-export const clockOf = (epochMs: number, timeZone: string): string => formatClockInTimezone(epochMs, { timeZone })
+export const clockOf = (epochMs: number, timeZone: string): string =>
+	formatClockInTimezone(epochMs, { timeZone })
 
 /** A block's clock, with the timezone card on hover. */
 export const Clock = (h: H, epochMs: number, timeZone: string, nowMs: number) =>
@@ -62,14 +64,16 @@ export type RowOptions = Readonly<{
 export const Row = (h: H, options: RowOptions, children: View.Children<Msg>) => {
 	const isHang = options.isHang ?? false
 	const isFlush = options.isFlush ?? false
-	return h.div.class(cn("group/row flex px-2", options.className)).children(
-		...IndentLanes(h, isHang ? options.depth - 1 : options.depth),
-		!isFlush &&
-			h.span
-				.class(cn(AVATAR_SLOT, isHang && "self-stretch"))
-				.children(options.avatar === undefined ? [] : [options.avatar]),
-		h.div.class(isFlush ? "min-w-0 max-w-[924px] grow" : BODY).children(children),
-	)
+	return h.div
+		.class(cn("group/row flex px-2", options.className))
+		.children(
+			...IndentLanes(h, isHang ? options.depth - 1 : options.depth),
+			!isFlush &&
+				h.span
+					.class(cn(AVATAR_SLOT, isHang && "self-stretch"))
+					.children(options.avatar === undefined ? [] : [options.avatar]),
+			h.div.class(isFlush ? "min-w-0 max-w-[924px] grow" : BODY).children(children),
+		)
 }
 
 /** A dashed aside with a question mark. */
@@ -86,7 +90,10 @@ export const InlineNote = (h: H, children: View.Children<Msg>, className?: strin
 				size: 14,
 				className: typographyClass({ tone: "muted", className: "mt-0.5 shrink-0" }),
 			}),
-			Typography(h, { size: "xs", tone: "muted", as: "p", className: "min-w-0 leading-relaxed" }).children(
-				children,
-			),
+			Typography(h, {
+				size: "xs",
+				tone: "muted",
+				as: "p",
+				className: "min-w-0 leading-relaxed",
+			}).children(children),
 		)

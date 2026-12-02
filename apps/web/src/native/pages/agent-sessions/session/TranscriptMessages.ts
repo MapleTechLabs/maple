@@ -60,7 +60,8 @@ export const RowViewSwitch = (h: H, host: BodyHost, rowKey: string, text: string
 	})
 }
 
-const turnOrdinal = (turn: SessionTurn): string => `${turn.anchorKind === "trace" ? "Segment" : "Turn"} ${turn.index}`
+const turnOrdinal = (turn: SessionTurn): string =>
+	`${turn.anchorKind === "trace" ? "Segment" : "Turn"} ${turn.index}`
 
 const summariseTurn = (chapter: Extract<TranscriptRow, { kind: "turn" }>): string =>
 	Arr.join(
@@ -87,7 +88,11 @@ export const TurnChapter = (
 		),
 		" · ",
 	)
-	return Heading(h, { level: 3, variant: "subsection", className: "mt-7 flex items-center px-2 pb-1" }).children(
+	return Heading(h, {
+		level: 3,
+		variant: "subsection",
+		className: "mt-7 flex items-center px-2 pb-1",
+	}).children(
 		...IndentLanes(h, chapter.depth),
 		Pressable(h, {
 			// The chapter's own spans set their type; the weight they inherit stays normal.
@@ -104,10 +109,15 @@ export const TurnChapter = (
 					? Icon(h, "ChevronRightIcon", { size: 12, className: "shrink-0 text-muted-foreground" })
 					: Icon(h, "ChevronDownIcon", {
 							size: 12,
-							className: "shrink-0 text-muted-foreground opacity-0 group-hover/turn:opacity-100",
+							className:
+								"shrink-0 text-muted-foreground opacity-0 group-hover/turn:opacity-100",
 						}),
 				h.span
-					.class(cn("shrink-0 font-medium text-muted-foreground text-xs group-hover/turn:text-foreground"))
+					.class(
+						cn(
+							"shrink-0 font-medium text-muted-foreground text-xs group-hover/turn:text-foreground",
+						),
+					)
 					.children(turnOrdinal(turn)),
 				turn.failed && FailedBadge(h),
 				...(isCollapsed
@@ -116,7 +126,9 @@ export const TurnChapter = (
 								.class(cn("min-w-0 shrink truncate text-ui text-foreground"))
 								.children(
 									turn.label ??
-										Typography(h, { tone: "muted", className: "italic" }).children("no prompt captured"),
+										Typography(h, { tone: "muted", className: "italic" }).children(
+											"no prompt captured",
+										),
 								),
 							h.span.class(cn(META, "grow basis-0")).children(summariseTurn(chapter)),
 						]
@@ -139,7 +151,9 @@ export const EmptyTurnRow = (h: H, chapter: Extract<TranscriptRow, { kind: "empt
 	Row(h, { depth: chapter.depth, className: "pt-2", isFlush: true }, [
 		HStack(h, { gap: "2.5", align: "center", className: "text-muted-foreground" }).children(
 			Icon(h, "DotsIcon", { size: 14, className: "shrink-0" }),
-			Typography(h, { size: "xs", weight: "semibold", className: "shrink-0" }).children(turnOrdinal(chapter.turn)),
+			Typography(h, { size: "xs", weight: "semibold", className: "shrink-0" }).children(
+				turnOrdinal(chapter.turn),
+			),
 			Typography(h, { size: "xs", truncate: true, className: "min-w-0" }).children(
 				"no agent activity (HTTP/DB work only, see Traces)",
 			),
@@ -157,14 +171,19 @@ const HistoryToggle = (h: H, host: BodyHost, user: UserRow) => {
 			"aria-expanded": isShown ? "true" : "false",
 			"data-base-ui-tooltip-trigger": "",
 			"data-slot": "tooltip-trigger",
-			...tooltipTrigger(`${countLabel(user.earlierCount, "earlier message")} re-sent with this one, shown once`),
+			...tooltipTrigger(
+				`${countLabel(user.earlierCount, "earlier message")} re-sent with this one, shown once`,
+			),
 		})
 		.on("click", Msg.ToggledRow({ key: historyKey }))
 		.children(isShown ? "hide history" : `+${user.earlierCount} re-sent`)
 }
 
 const History = (h: H, host: BodyHost, user: UserRow) =>
-	VStack(h, { gap: "3", className: "rounded-md border border-border-subtle bg-surface-faint p-3" }).children(
+	VStack(h, {
+		gap: "3",
+		className: "rounded-md border border-border-subtle bg-surface-faint p-3",
+	}).children(
 		Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
 			"The whole history this call re-sent, as captured.",
 		),
@@ -175,7 +194,9 @@ const History = (h: H, host: BodyHost, user: UserRow) =>
 					h.span.class(cn(LABEL, "text-muted-foreground")).children(message.role),
 					ClampedBody(h, host, {
 						text: Arr.join(
-							Arr.map(message.parts, (part) => (part.kind === "text" ? part.text : `[${part.kind}]`)),
+							Arr.map(message.parts, (part) =>
+								part.kind === "text" ? part.text : `[${part.kind}]`,
+							),
 							"\n",
 						),
 						textKey: `${user.key}:history-${index}`,
@@ -196,7 +217,11 @@ export const UserBlock = (h: H, host: BodyHost, user: UserRow, timeZone: string,
 				Avatar(h, "UserIcon", "bg-foreground text-background"),
 			),
 			h.div
-				.class(cn("mr-8 ml-auto w-fit max-w-[85%] rounded-lg rounded-tr-sm bg-surface-sunken px-3.5 py-2.5"))
+				.class(
+					cn(
+						"mr-8 ml-auto w-fit max-w-[85%] rounded-lg rounded-tr-sm bg-surface-sunken px-3.5 py-2.5",
+					),
+				)
 				.children(MessageBodyView(h, host, { text: user.text, rowKey: user.key })),
 			disclosed(host.openRows, `${user.key}:history`, false) && History(h, host, user),
 		),
@@ -224,20 +249,34 @@ export const SystemBlock = (h: H, host: BodyHost, system: Extract<TranscriptRow,
 			.on("click", Msg.ToggledRow({ key: system.key }))
 			.children(
 				Chevron(h, isOpen, "shrink-0 text-muted-foreground"),
-				Typography(h, { size: "xs", weight: "medium", className: "shrink-0" }).children("System prompt"),
+				Typography(h, { size: "xs", weight: "medium", className: "shrink-0" }).children(
+					"System prompt",
+				),
 				!isOpen &&
 					h.span
 						.class(cn("min-w-0 grow truncate text-foreground-subtle text-xs"))
 						.children(firstLine(system.text)),
 				h.span.class("grow"),
 				// Every prompt row says its call coverage, so two variants in a turn read side by side.
-				h.span.class(cn(META, "shrink-0")).children(systemCoverage(system.callCount, system.turnCallCount)),
+				h.span
+					.class(cn(META, "shrink-0"))
+					.children(systemCoverage(system.callCount, system.turnCallCount)),
 			),
 		isOpen &&
-			HStack(h, { gap: "1.5", align: "start", className: "mt-1 rounded-lg bg-surface-sunken px-3.5 py-2.5" }).children(
+			HStack(h, {
+				gap: "1.5",
+				align: "start",
+				className: "mt-1 rounded-lg bg-surface-sunken px-3.5 py-2.5",
+			}).children(
 				h.div
 					.class("min-w-0 grow")
-					.children(MessageBodyView(h, host, { text: system.text, rowKey: system.key, proseClassName: "text-sm" })),
+					.children(
+						MessageBodyView(h, host, {
+							text: system.text,
+							rowKey: system.key,
+							proseClassName: "text-sm",
+						}),
+					),
 				RowViewSwitch(h, host, system.key, system.text, "self-start"),
 				PayloadCopyButton(h, host, {
 					key: system.key,
@@ -262,7 +301,8 @@ export const ThinkingBlock = (
 		Pressable(h, {
 			isDisabled: text === undefined,
 			// Nothing to expand reads as a plain line, not a dimmed control.
-			className: "flex w-full items-center gap-2 py-0.5 text-left disabled:cursor-default disabled:opacity-100",
+			className:
+				"flex w-full items-center gap-2 py-0.5 text-left disabled:cursor-default disabled:opacity-100",
 		})
 			.attrs({ "aria-expanded": isOpen ? "true" : "false", title: clockOf(thinking.startMs, timeZone) })
 			.on("click", Msg.ToggledRow({ key: thinking.key }))

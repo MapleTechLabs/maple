@@ -67,6 +67,7 @@ import { flowLanesOf } from "./Flow"
 import { MAX_ZOOM, MIN_ZOOM } from "./flow-layout"
 import { activeTab, popoverKeyOf, popoverSpanOf } from "./SpanPopover"
 import { popoverMarkdown } from "./SpanPopoverMessages"
+import { transcriptMarkdown, transcriptRows } from "./transcript-rows"
 import { freshSpanPanel } from "./messages"
 import { spanMessages } from "@maple/agent-sessions"
 
@@ -129,6 +130,9 @@ const popoverOf = (props: SessionProps, model: SessionModel, queries: FirstQueri
 
 /** Every markdown body on the page now, for the parse queries. */
 const markdownTexts = (props: SessionProps, model: SessionModel, queries: FirstQueries) => {
+	const data = dataOf(queries, model)
+	if (data !== undefined && viewOf(props.search.view) === "transcript")
+		return transcriptMarkdown(model.openRows, transcriptRows(model, data))
 	const open = popoverOf(props, model, queries)
 	return open === undefined || open.tab !== "messages"
 		? []

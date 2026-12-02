@@ -8,7 +8,9 @@ import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectLookup } from "../../../../page/agent-sessions/kit/detected-models"
 import type { SessionMessage as Msg, SessionView } from "./messages"
-import { landed, listsOf, waterfallLanding } from "./navigation"
+import { landed, listsOf, transcriptLanding, waterfallLanding } from "./navigation"
+import { Transcript } from "./Transcript"
+import { transcriptRows } from "./transcript-rows"
 import { Flow } from "./Flow"
 import { Overview } from "./Overview"
 import { Waterfall } from "./Waterfall"
@@ -94,6 +96,18 @@ export const ViewPanel = (h: Html.H<Msg>, ctx: SessionCtx, view: SessionView) =>
 				}),
 				Popover(h, ctx, view),
 			]
+		case "transcript":
+			return [
+				Transcript(h, {
+					model: ctx.model,
+					lists: drawnLists(ctx, view),
+					data: ctx.data,
+					host: bodyHostOf(ctx),
+					openSpanId: ctx.props.search.span,
+					timeZone: ctx.props.context.timeZone,
+					nowMs: AsyncResult.isSuccess(ctx.queries.clock) ? ctx.queries.clock.value.nowMs : 0,
+				}),
+			]
 		case "flow":
 			return [
 				Flow(h, { model: ctx.model, data: ctx.data, openSpanId: ctx.props.search.span }),
@@ -113,6 +127,8 @@ export const landingOf = (ctx: Omit<SessionCtx, "queries">, view: SessionView) =
 			waterfallRowsOf(ctx.model, ctx.data),
 			ctx.model.revealedSpanId ?? ctx.props.search.span,
 		)
+	if (view === "transcript")
+		return transcriptLanding(lists, transcriptRows(ctx.model, ctx.data), ctx.props.search.span)
 	return undefined
 }
 
