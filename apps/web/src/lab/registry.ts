@@ -54,6 +54,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-k8s-node",
+		title: "Infra Kubernetes node",
+		description:
+			"One Kubernetes node (Effect UI) inside the real shell: loaded, without kubelet or runtime, no data, the summary, pods or series failing, pods loading, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-containers",
 		title: "Infra containers",
 		description:
