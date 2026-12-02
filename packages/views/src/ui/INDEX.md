@@ -220,7 +220,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/native/model/kit/chart-zoom.ts` `zoomSearchPatch`: A span dragged across a chart as the URL's absolute window: whole seconds, at least a minute, no preset.
 - `apps/web/src/native/model/kit/clipboard.ts` `copiedTitle`, `copyFailedTitle`, `copyToast`: A finished copy's toast title, sentence case: `message` reads "Message copied".
 - `apps/web/src/native/model/kit/collection-load.ts` `collectionLoadFailed`: Whether a collection a page is still waiting on failed to load.
-- `apps/web/src/native/model/kit/commit-card.ts` `isResolvableSha`, `firstLine`, `commitDetailKey`, `commitDetailsKey`, `readCommitDetail`, `readCommitDetails`, `loadCommitDetail`: The commit SHA hover card: its state machine (arm, lookup, settle), the body it renders once the lookup settles, and the lookup itself.
+- `apps/web/src/native/model/kit/commit-card.ts` `isResolvableSha`, `firstLine`, `commitDetailsKey`, `readCommitDetail`, `readCommitDetails`, `loadCommitDetail`: The commit SHA hover card: its state machine (arm, lookup, settle), the body it renders once the lookup settles, and the lookup itself.
 - `apps/web/src/native/model/kit/connect-flow.ts` `connectionTabItem`: The rail's last item on every source: where its settings live once the flow is done.
 - `apps/web/src/native/model/kit/custom-range.ts` `readToday`, `addToRange`, `appliedRange`, `shownMonth`: The custom range picker: a two-month range calendar and two time inputs in the selected zone's wall clock.
 - `apps/web/src/native/model/kit/data-table.ts` `headSort`: A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
@@ -230,7 +230,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/native/model/kit/gated-controls.ts` `gatedEntries`: Controls behind a permission, drawn disabled with who can use them for a viewer without it: menu items, switches, link buttons, and any control when the view only has the verdict.
 - `apps/web/src/native/model/kit/guided-setup.ts` `keyFor`, `setupBlocks`, `serverKey`, `isSetupTab`, `setupAgentPrompt`: The SDK setup guide: the stack picker, then the Install / Instrument / coding-agent tabs filled in with the org's ingest keys.
 - `apps/web/src/native/model/kit/health-gap-notice.ts` `healthGapOf`, `healthGapCopy`, `healthGapText`: A notice that service health is partial because firing alerts or baseline anomalies failed to load.
-- `apps/web/src/native/model/kit/infra-correlation/command.ts` `seriesReadOf`, `operationOf`: The four `*InfraTimeseries` reads the panel's charts make, through the read cache under the atom key (`requestKey(org, "<function>", { data })`), so a reopened panel reuses them.
+- `apps/web/src/native/model/kit/infra-correlation/command.ts` `seriesReadOf`, `operationOf`: The four `*InfraTimeseries` reads the panel's charts make, one query entry per request, so a reopened panel reuses them.
 - `apps/web/src/native/model/kit/infra-correlation/correlations.ts` `getActiveInfraCorrelations`: Declarative trace/log -> infrastructure correlation config.
 - `apps/web/src/native/model/kit/infra-correlation/update.ts` `chartIdOf`, `requestsOf`: Charts bucket at a minute: host and kubelet metrics are sampled coarsely.
 - `apps/web/src/native/model/kit/infra-correlation/view.ts` `correlationHref`: The matching infra detail route, per kind.

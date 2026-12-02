@@ -5,7 +5,6 @@ import { Command, type Query, UiSchema } from "@effect/ui"
 import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Option, Schema } from "effect"
-import { load } from "foldkit/navigation"
 import { trackProduct } from "../../../../data/analytics"
 import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../model/onboarding/onboarding-stack"
 import {
@@ -170,7 +169,9 @@ export class FollowChosenRegion extends Command.Service<FollowChosenRegion>()(
 					Effect.ignore,
 					Effect.as(QuickStartMessage.CompletedReloadOrganization()),
 				)
-			: load(`${regionAppUrl(region)}/quick-start`).pipe(Effect.as(QuickStartMessage.Completed())),
+			: Effect.sync(() => window.location.assign(`${regionAppUrl(region)}/quick-start`)).pipe(
+					Effect.as(QuickStartMessage.Completed()),
+				),
 	)
 }
 

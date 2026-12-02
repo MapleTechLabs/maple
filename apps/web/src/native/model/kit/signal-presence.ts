@@ -1,3 +1,4 @@
+// Signal presence: which telemetry signals the org has sent.
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Query } from "@effect/ui"
@@ -6,8 +7,6 @@ import { LoadFailure, settled, toLoadFailure } from "@maple/views/data/load-fail
 import { readQuery } from "../../queries/define"
 import { type SignalPresence, SignalPresences, UNKNOWN_PRESENCE } from "@maple/views/data/signal-presence"
 import { MapleApiV2Client } from "../../../platform/api-clients"
-
-// Signal presence: which telemetry signals the org has sent.
 
 /** `GET /v2/telemetry_signals`, by signal kind. */
 const fetchSignalPresences = Effect.gen(function* () {
