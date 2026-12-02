@@ -7,7 +7,7 @@ import { dotLoader } from "../../../../page/investigations/conversation/kit/dot-
 import { codeBlock } from "../../../../page/investigations/conversation/kit/view-code"
 import { composer, failureNotice } from "../../../../page/investigations/conversation/kit/view-composer"
 import { highlight, highlightKey } from "./code-highlight"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, pair } from "./parity-pairs"
 import { CodeBlock } from "./view-code"
 import { Composer, type ComposerOptions, FailureNotice } from "./view-composer"
 import { DotLoader } from "./view-dot-loader"
@@ -24,7 +24,7 @@ describe("chat kit parity", () => {
 	it("draws the dot loader, labelled and not", async () => {
 		const options = [{}, { label: "Thinking", color: "red", className: "size-4" }] as const
 		expect(
-			await differences(
+			await held("dot-loader", 
 				Arr.map(options, (option) =>
 					pair(
 						(h) => dotLoader(h, option),
@@ -37,7 +37,7 @@ describe("chat kit parity", () => {
 
 	it("draws a code block, plain and highlighted", async () => {
 		expect(
-			await differences(
+			await held("code-block", 
 				Arr.map([false, true], (highlighted) =>
 					pair(
 						(h) => codeBlock(h, codeHost(highlighted), CODE, "ts"),
@@ -88,6 +88,6 @@ describe("chat kit parity", () => {
 					(h) => FailureNotice(h, options),
 				),
 		)
-		expect(await differences([...composers, ...notices])).toEqual(nulls(6))
+		expect(await held("composer", [...composers, ...notices])).toEqual(nulls(6))
 	})
 })

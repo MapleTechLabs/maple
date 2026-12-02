@@ -6,7 +6,7 @@ import { Mount } from "foldkit"
 import { describe, expect, it } from "vitest"
 import { MountRunningClock, toolStandalone } from "../../../../page/investigations/conversation/kit/view-tool"
 import { taskCard, taskSheetId } from "../../../../page/investigations/conversation/kit/view-task"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, pair } from "./parity-pairs"
 import type { TaskPart, ToolPart } from "./ui-message"
 import { TaskCard } from "./view-task"
 import { ToolStandalone } from "./view-tool"
@@ -76,7 +76,7 @@ const nativeCard = (part: TaskPart, isOpen: boolean) => (h: Parameters<typeof Ta
 describe("task card parity", () => {
 	it.each([false, true])("draws each run's line and sheet (open %s)", async (isOpen) => {
 		expect(
-			await differences(
+			await held(`task-${isOpen}`, 
 				Arr.map(TASKS, (part) => pair(foldkitCard(part, isOpen), nativeCard(part, isOpen))),
 			),
 		).toEqual(nulls(TASKS.length))

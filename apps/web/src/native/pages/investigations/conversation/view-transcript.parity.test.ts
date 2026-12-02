@@ -12,7 +12,7 @@ import { MountTurnMinimap as FoldkitMinimap } from "../../../../page/investigati
 import { MountRunningClock as FoldkitClock } from "../../../../page/investigations/conversation/kit/view-tool"
 import { transcript } from "../../../../page/investigations/conversation/kit/view-transcript"
 import { FIXTURE_ANSWER, FIXTURE_THREAD, THREAD_START_MS } from "./fixture-thread"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, pair } from "./parity-pairs"
 import { initMinimap, type MinimapState } from "./turn-minimap"
 import type { UIMessage } from "./ui-message"
 import { Transcript } from "./view-transcript"
@@ -81,7 +81,7 @@ const shared = (variant: Variant) => ({
 describe("transcript parity", () => {
 	it("draws a thread in each state", async () => {
 		expect(
-			await differences(
+			await held("transcript", 
 				Arr.map(VARIANTS, (variant) =>
 					pair(
 						(h) =>

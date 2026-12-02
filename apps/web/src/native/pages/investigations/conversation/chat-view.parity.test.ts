@@ -10,7 +10,7 @@ import type { ChatModel } from "./chat-model"
 import { chatInitModel } from "./chat-update"
 import { ChatView, EmptyNotice } from "./chat-view"
 import { FIXTURE_THREAD, THREAD_START_MS } from "./fixture-thread"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, pair } from "./parity-pairs"
 
 /** The fields both Models share, set on each side's entry Model. */
 type Shared = Partial<
@@ -53,7 +53,7 @@ const NOW = THREAD_START_MS + 60_000
 describe("chat view parity", () => {
 	it("draws the thread, its notices and composer in each state", async () => {
 		expect(
-			await differences(
+			await held("chat-view", 
 				Arr.map(CASES, ({ shared, gate, canReply, fallback }) =>
 					pair(
 						(h) =>

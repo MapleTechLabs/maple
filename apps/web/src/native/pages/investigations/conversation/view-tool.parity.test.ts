@@ -7,7 +7,7 @@ import {
 	MountRunningClock as FoldkitRunningClock,
 	toolNodes,
 } from "../../../../page/investigations/conversation/kit/view-tool"
-import { differences, pair } from "./parity-pairs"
+import { held, pair } from "./parity-pairs"
 import type { ToolPart } from "./ui-message"
 import { ToolNodes } from "./view-tool"
 
@@ -56,7 +56,7 @@ const CASES: ReadonlyArray<ReadonlyArray<ToolPart>> = [
 describe("tool row parity", () => {
 	it.each([true, false])("draws single calls and groups (clock %s)", async (withClock) => {
 		expect(
-			await differences(
+			await held(`tool-rows-${withClock}`, 
 				Arr.map(CASES, (parts) =>
 					pair(
 						(h) => h.div([], toolNodes(h, parts, "k", foldkitHost(withClock))),

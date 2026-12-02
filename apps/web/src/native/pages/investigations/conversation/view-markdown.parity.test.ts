@@ -7,7 +7,7 @@ import { chatMarkdownOverrides } from "../../../../page/investigations/conversat
 import { messageResponse } from "../../../../page/kit/message-response"
 import { MessageResponse } from "../../../kit/MessageResponse"
 import { highlight, highlightKey } from "./code-highlight"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, pair } from "./parity-pairs"
 import { ChatMarkdownOverrides } from "./view-markdown"
 
 const NOW = Date.parse("2026-10-01T12:00:00.000Z")
@@ -67,7 +67,7 @@ describe("chat markdown parity", () => {
 
 	it.each([false, true])("draws tables, chart fences and code (runtime ready %s)", async (ready) => {
 		expect(
-			await differences([
+			await held(`markdown-${ready}`, [
 				pair(
 					(h) =>
 						messageResponse(

@@ -11,7 +11,7 @@ import { init, update } from "../../../../page/investigations/detail/update"
 import { provenanceCanvas, provenanceLoading } from "../../../../page/investigations/detail/view-canvas"
 import { verdictCard } from "../../../../page/investigations/detail/view-verdict"
 import { AppRoute } from "../../../../route"
-import { differences, nulls, pair } from "../conversation/parity-pairs"
+import { held, nulls, pair } from "../conversation/parity-pairs"
 import { ProvenanceCanvas, ProvenanceLoading } from "./view-canvas"
 import { VerdictCard } from "./view-verdict"
 
@@ -40,7 +40,7 @@ const syncedModel = (investigation: (typeof VERDICT_LAB_CASES)[number]["investig
 describe("provenance canvas parity", () => {
 	it("draws every verdict case's chain", async () => {
 		expect(
-			await differences(
+			await held("canvas", 
 				Arr.map(VERDICT_LAB_CASES, ({ investigation }) => {
 					const model = syncedModel(investigation)
 					return pair(
@@ -61,7 +61,7 @@ describe("provenance canvas parity", () => {
 
 	it("draws the loading ghost", async () => {
 		expect(
-			await differences([
+			await held("canvas-loading", [
 				pair(
 					(h: HtmlBuilder<Message>) => provenanceLoading(h),
 					(h) => ProvenanceLoading(h),
@@ -72,7 +72,7 @@ describe("provenance canvas parity", () => {
 
 	it("draws every verdict case's verdict card", async () => {
 		expect(
-			await differences(
+			await held("verdict", 
 				Arr.map(VERDICT_LAB_CASES, ({ investigation }) =>
 					pair(
 						(h) => verdictCard(h, investigation, NOW),

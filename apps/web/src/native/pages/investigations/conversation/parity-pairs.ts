@@ -36,6 +36,33 @@ export const pair = <M>(
 	effectUi: Parameters<typeof effectUiHtml>[0],
 ): Pair => ({ want: () => foldkitHtml(foldkit), got: () => effectUiHtml(effectUi) })
 
+// The Foldkit views' HTML, normalised as compared, stored once per case (`__parity__/kit/<name>-<i>.html`).
+const BASELINES: Record<string, string> = import.meta.glob("./__parity__/kit/*.html", {
+	query: "?raw",
+	import: "default",
+	eager: true,
+})
+
+/**
+ * Each pair's Effect UI HTML held to its stored Foldkit baseline: `null` where they match. With
+ * `WRITE_KIT_BASELINES=1` the Foldkit side is written as the baseline first.
+ */
+export const held = (name: string, pairs: ReadonlyArray<Pair>): Promise<ReadonlyArray<string | null>> =>
+	Promise.all(
+		Arr.map(pairs, async ({ want, got }, index) => {
+			const file = `./__parity__/kit/${name}-${index}.html`
+			if (process.env["WRITE_KIT_BASELINES"] === "1") {
+				const { mkdir, writeFile } = await import("node:fs/promises")
+				const target = new URL(file, import.meta.url)
+				await mkdir(new URL("./__parity__/kit/", import.meta.url), { recursive: true })
+				await writeFile(target, sortedClasses(withoutGlyphSize(await want())))
+				return null
+			}
+			const baseline = BASELINES[file]
+			return baseline === undefined ? `no baseline ${file}` : firstDifference(baseline, sortedClasses(await got()))
+		}),
+	)
+
 /** Each pair's Foldkit and Effect UI HTML compared: `null` where they match. */
 export const differences = (pairs: ReadonlyArray<Pair>): Promise<ReadonlyArray<string | null>> =>
 	Promise.all(
