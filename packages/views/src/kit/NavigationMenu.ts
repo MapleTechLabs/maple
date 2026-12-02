@@ -24,7 +24,7 @@ import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { SR_ONLY_STYLE } from "../ui/overlay/transition"
-import { IconTree } from "./Icon"
+import { IconTree } from "./IconTree"
 import { type Content, FocusGuard } from "./MenuView"
 import {
 	closing,

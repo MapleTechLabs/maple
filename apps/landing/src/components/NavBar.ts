@@ -8,7 +8,7 @@ import { ContextMenu, ContextMenuEvents } from "@maple/views/kit/ContextMenu"
 import { type ContextMenuEntry, ContextMenuView } from "@maple/views/kit/ContextMenuView"
 import { Dialog, titleId } from "@maple/views/kit/Dialog"
 import { DialogHeader, DialogPortal } from "@maple/views/kit/DialogView"
-import { IconTree } from "@maple/views/kit/Icon"
+import { IconTree } from "@maple/views/kit/IconTree"
 import {
 	NavigationMenu,
 	type NavigationMenuItem,
@@ -749,15 +749,13 @@ const logo = (h: H, locale: string) =>
 					item === null ? { _tag: "Separator" } : { _tag: "Item", label: item.label },
 				),
 				triggerContent: [
-					h.a
-						.attrs({ href: localized(locale, "/"), class: "flex items-center gap-2.5" })
-						.children(
-							IconTree(h, MapleMark, "MapleMark", {
-								size: 26,
-								className: "text-primary shrink-0",
-							}),
-							h.span.class("text-fg font-medium text-sm").children("Maple"),
-						),
+					h.a.attrs({ href: localized(locale, "/"), class: "flex items-center gap-2.5" }).children(
+						IconTree(h, MapleMark, "MapleMark", {
+							size: 26,
+							className: "text-primary shrink-0",
+						}),
+						h.span.class("text-fg font-medium text-sm").children("Maple"),
+					),
 				],
 			}),
 	})

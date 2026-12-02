@@ -28,7 +28,7 @@ import { Button } from "../Button"
 import { CompactSearchInput } from "../CompactSearchInput"
 import { Kbd } from "../Display"
 import { EmptyMessage } from "../Empty"
-import { IconTree } from "../Icon"
+import { IconTree } from "../IconTree"
 import { SegmentedSelect } from "../SegmentedSelect"
 import { HStack, VStack } from "../Stack"
 import {
