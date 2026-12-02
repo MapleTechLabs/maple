@@ -1,6 +1,6 @@
 /** The Issues tab's states, as answers both page versions are drawn from. */
 import { type CodeReviewFindingsResponse, CodeReviewFindingsResponse as Findings } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewIssuesSearch } from "../../../../route/search"
 import { type Answer, failure } from "../analytics/states"
 import { CHECKOUT, NOW, PAYMENTS } from "../fixture-data"
@@ -14,7 +14,7 @@ const STATUSES = ["open", "resolved", "dismissed"] as const
 
 const finding = (index: number) => ({
 	id: `finding-${index}`,
-	reviewId: index === 0 ? REVIEW : `00000c02-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+	reviewId: index === 0 ? REVIEW : `00000c02-0000-4000-8000-0000000001${Str.padStart(2, "0")(String(index))}`,
 	repositoryId: index % 2 === 0 ? PAYMENTS : CHECKOUT,
 	repositoryFullName: index % 2 === 0 ? "acme-shop/payments" : "acme-shop/checkout",
 	number: 7 + index,
