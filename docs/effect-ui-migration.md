@@ -849,6 +849,43 @@ Z3c to Z3f are sized by (d): 623 files, 130k lines. Re-run the survey after each
   `gcp-connect`, `charts`, `widgets`, `worst-case`, `logs`, `crash`, `data-probe`, the kit galleries (`kit/*`) and the
   three Foldkit benches. Native entries also import constants from Foldkit lab files (`ANALYST_CLERK` in `shell-frame`).
 
+**Z3b status (2026-12-02, `eui/z3b-labs`):** no lab entry runs a Foldkit program except the five chart benches;
+`src/shell` and the Foldkit lab frames are gone. `bun scripts/foldkit-survey.ts [--list] [--group dead|labs|parity|live]
+[--json]` is the survey (the Z3a groups, roots and test rule); after this lane and the Z3c merge: 542 Foldkit files,
+dead 53 (9.7k lines), labs 10 (1.8k), parity 12 (1.7k), live 467 (88k).
+
+- Mounts: `lab/native-lab.ts` (`nativeLab`: one component on the page, the boot splash removed, a failed mount
+  logged; `labShellPage`: a component as a page of `nativeShellLab` on the lab's `NotFound` route).
+  `nativeShellLab` takes `stateBar: false` for a lab with one state.
+- On native mounts: the ten Effect UI labs (`sign-in`, `onboarding`, `onboarding-screens`, `empty-states`, `loaders`,
+  `promql-hints`, `nodes`, `verdict`, `service-map-3d`, `service-map-tiles`), `anomaly-alerts`,
+  `bench/agent-transcript` and `/lab` itself.
+- Ported to native components: `shell` (native shell around the on-call pill states), `ios-app-prompt` (native shell
+  with a signed-in user), `trial-banners` (`BillingBanners`), `onboarding-checklist` (pill and panel per
+  `checklist-fixtures` state), `time-range` (native `TimeRangePicker`), `gcp-connect` (the seeded native card in every
+  `gcp-states` state, dialog and wizard included), `kit/buttons`, `kit/forms`, `kit/display`, `kit/content` (Effect UI
+  kit galleries; forms leaves out the Combobox, whose first render never commits in a bare or lab mount, and the OTP
+  field, still on a Foldkit model; content leaves out message, scroll area, calendar and code).
+- Dropped as covered: `timeline`, `flow` (`/lab/trace` timeline, waterfall, flow, span-selected), `logs` and
+  `bench/logs` (`/lab/logs-list`), `widgets` and `charts` (`/lab/dashboard-widget` draws every widget and chart kind,
+  `/lab/dashboard-view`), `gcp` (`/lab/gcp-connect?item=configure-choose-filter|configure-choose-filter-set`),
+  `query-builder`, `condition-builder` (the widget editor's query panel in `/lab/dashboard-widget`), `worst-case`
+  (`?data=worst` on every native lab), `kit/navigation` (the sidebar in every native shell lab, resizable panels in
+  `/lab/trace`, the navigation menu in the landing nav), `kit/overlays` (dialogs, sheets, menus, palette and toasts in
+  the page labs). Dropped with no native twin: `data-probe` (the S6 spike), `crash` (the Foldkit runtime's crash
+  page), `bench/service-map` (a Foldkit map bench; a native map bench is a follow-up), and a native overlay gallery.
+- Frames gone: `shell-lab`, `static-shell-lab`, `app-shell`, `shell-frame`, `shell-states-lab` (+ scene test),
+  `native/lab.ts`; `define.ts` is the `LabEntry` type. The chart benches (`bench/infra`, `overview`, `service-detail`,
+  `service-detail-markers`, `tanstack`) keep their Foldkit runtime in `lab/bench/chart-bench.ts` and go with the
+  Foldkit chart Model (Z3d).
+- `src/shell` deleted (56 files, 11.1k lines). Moved to `native/root/shell`: `nav` (+ `GROUP_LABEL`), `oncall`,
+  `palette-entries`, `palette` (`PALETTE_ID`, `shownFor`), `shortcuts`, `source-link`, `namespace-search`,
+  `org-switcher` (values, switch and create writes), `dashboards-shape`, `favorites`, `alerts-inbox`, the sheet ids in
+  `state`; the nav, source-link and stale-build tests moved with them. The native shell parity tests already read
+  frozen baselines; their fixtures now come from the native `ShellState` and its readers.
+- Newly dead for other lanes (survey `--group dead`): the Foldkit trace views (`views/traces/{span-panel,timeline,
+  waterfall}`), `views/service-map/{map,trace-flow,xyflow}`, 16 `views/ui` pieces, `page/kit/query-builder/view`.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
