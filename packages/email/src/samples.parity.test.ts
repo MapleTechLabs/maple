@@ -14,7 +14,7 @@ import { renderWebAnalyticsDigest } from "./web-analytics-digest"
 import { renderWeeklyDigest } from "./weekly-digest"
 
 /**
- * Every sample email as sent, held to the markup the Foldkit-rendered templates produced. A change
+ * Every sample email as sent, held to the markup the templates produced when Foldkit rendered them. A change
  * to the template renderer must leave these byte for byte, or update one with a reason.
  */
 const variants = [

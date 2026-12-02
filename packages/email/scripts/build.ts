@@ -3,7 +3,7 @@
  * Compiles the templates under `templates/` into the checked-in modules under
  * `src/generated/`.
  *
- * Foldkit renders each view to markup and every Tailwind class is flattened
+ * Effect UI renders each view to markup and every Tailwind class is flattened
  * into an inline `style` (`inline-tailwind.ts`). None of that can run on
  * Cloudflare Workers, so it happens here, once, at build time, and the result
  * is emitted as plain strings. At runtime `src/template.ts` only splices them.
@@ -40,7 +40,7 @@ const TIGHT_JOINS: ReadonlyArray<string> = [
 ]
 
 async function renderPage(template: Template): Promise<string> {
-	const body = await renderUnit({ context: "flow", view: template.page })
+	const body = await renderUnit(template.page)
 	return inlineTailwind(documentShell(body))
 }
 
