@@ -1,13 +1,13 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
 import { Clock, Effect, Schema } from "effect"
-import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import * as AgentSession from "../../page/agent-sessions/session/model"
-import * as AgentSessionMessage from "../../page/agent-sessions/session/message"
-import { dividerBlock } from "../../page/agent-sessions/session/transcript-lanes"
-import { init as initSession } from "../../page/agent-sessions/session/update"
-import { loadIndicator } from "../../page/agent-sessions/session/view-load"
+import { Html as EffectHtml } from "@effect/ui/html"
+import { LoadIndicator } from "../../native/pages/agent-sessions/session/Frames"
+import { SessionMessage } from "../../native/pages/agent-sessions/session/messages"
+import { DividerBlock } from "../../native/pages/agent-sessions/session/TranscriptLanes"
 import { notFoundContent } from "../../page/chrome"
 import type { PageContext } from "../../page/contract"
 import { nativeLabPage } from "../../native/lab"
@@ -45,8 +45,6 @@ const context: PageContext = {
 	timeZone: "UTC",
 }
 
-const ignore = () => Message.Ignored()
-
 const FAILED_PROGRESS = {
 	phase: "failed",
 	agentSpansComplete: false,
@@ -54,21 +52,34 @@ const FAILED_PROGRESS = {
 	loadedAgentSpans: 340,
 } as const
 
-const sessionView = Submodel.defineView<AgentSession.Model, AgentSessionMessage.Message>((model, h) =>
-	h.div(
-		[h.Class("flex flex-col gap-10")],
-		[
-			h.div([h.Class("flex justify-end border-b pb-4")], [loadIndicator(h, model, FAILED_PROGRESS)]),
-			dividerBlock(
+/** The session's load indicator and transcript divider once the rest of a large session failed. */
+const SessionRestFailed = EffectHtml.component({
+	name: "LabSessionRestFailed",
+	model: Schema.Struct({}),
+	message: SessionMessage,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) =>
+		h.div.class("flex flex-col gap-10").children(
+			h.div.class("flex justify-end border-b pb-4").children(
+				LoadIndicator(h, {
+					progress: FAILED_PROGRESS,
+					totals: undefined,
+					onRetry: SessionMessage.ClickedRetryLoad(),
+				}),
+			),
+			DividerBlock(
 				h,
 				{ kind: "divider", key: "divider:more", depth: 0, dividerKind: "more", startMs: undefined },
 				FAILED_PROGRESS,
 				"UTC",
-				model.nowMs,
+				0,
 			),
-		],
-	),
-)
+		),
+})
+
+const sessionRestFailed = nativeLabPage("session-rest-failed", SessionRestFailed, {})
 
 /** The recommendation page with its list never answering. */
 const recommendationsLoading = nativeLabPage("recommendations-loading", recommendationFixturePage(null), {
@@ -80,12 +91,7 @@ const recommendationsLoading = nativeLabPage("recommendations-loading", recommen
 const itemView = (model: Model, h: HtmlBuilder<Message>): Html => {
 	switch (model.item) {
 		case "session-rest-failed":
-			return h.submodel({
-				slotId: "lab-session",
-				model: initSession({ sessionId: "lab-session", search: {} }, context).model,
-				view: sessionView,
-				toParentMessage: ignore,
-			})
+			return sessionRestFailed(h)
 		case "recommendations-loading":
 			return recommendationsLoading(h)
 		case "not-found":

@@ -32,10 +32,13 @@ const firstPage = (answers: SessionAnswers): Effect.Effect<SpansPage, typeof fai
 }
 
 /** The session's own reads for a state. */
-export const sessionData = (answers: SessionAnswers) =>
+export const sessionData = (answers: SessionAnswers) => sessionReads(firstPage(answers), answers)
+
+/** The session's reads over any first page: a lab's own spans (the transcript bench's large session). */
+export const sessionReads = (first: Effect.Effect<SpansPage, typeof failure>, answers: SessionAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveAgentSessionClock.toLayer(() => Effect.succeed({ nowMs: SESSION_NOW, locale: "en-US" })),
-		GetAgentSessionFirstPage.toLayer(() => firstPage(answers)),
+		GetAgentSessionFirstPage.toLayer(() => first),
 		GetAgentSessionMorePage.toLayer(() => Effect.never),
 		GetAgentSessionTotals.toLayer(() => Effect.never),
 		GetAgentSessionScores.toLayer(() =>
@@ -58,3 +61,10 @@ export const sessionFixtureLayer = (answers: SessionAnswers) =>
 /** The session's reads with the real app requests, for the shell lab's island. */
 export const sessionIslandLayers = (answers: SessionAnswers) =>
 	[sessionData(answers), ...agentIslandLayers({ detect: detectAnswer })] as const
+
+/** The page over a lab's own spans, app requests dropped. */
+export const sessionSpansFixtureLayer = (spans: SpansPage["data"]) =>
+	Layer.mergeAll(
+		sessionReads(Effect.succeed({ data: spans, nextCursor: null })),
+		agentFixtureLayer({ detect: detectAnswer }),
+	)

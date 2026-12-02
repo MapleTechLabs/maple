@@ -15,7 +15,6 @@ import type {
 	PageStep,
 	PageViewInputs,
 } from "./contract"
-import * as AgentSession from "./agent-sessions/session"
 import * as AgentSessionsNative from "../native/pages/agent-sessions"
 import * as McpNative from "../native/pages/mcp"
 import * as AlertEditor from "../native/pages/alerts/rule-editor"
@@ -211,7 +210,7 @@ export const pages = [
 	McpNative.sessionsPage,
 	McpNative.sessionPage,
 	AgentSessionsNative.toolPage,
-	AgentSession.page,
+	AgentSessionsNative.sessionPage,
 	Integrations.page,
 	Recommendation.page,
 	AnomalyDetail.page,
