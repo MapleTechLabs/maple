@@ -1,12 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../../parity/baseline"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { type BucketTooltip, bucketTooltipBody } from "../../charts/bucket-tooltip"
-import type { Message } from "../../charts/chart"
+import { type BucketTooltip } from "../../charts/bucket-tooltip"
 import type { ChartHostName, ChartRenderer } from "../../charts/chart-mounts"
 import { ChartSpec } from "../../charts/chart-spec"
-import { plotFrame } from "../../charts/plot-frame"
-import { effectUiHtml, firstDifference, foldkitHtml } from "../../parity/render"
+import { effectUiHtml, firstDifference } from "../../parity/render"
 import { BucketTooltipBody } from "./BucketTooltip"
 import { PlotFrame } from "./PlotFrame"
 
@@ -61,18 +60,7 @@ describe("plot frame parity", () => {
 	it("each renderer, host, legend placement, overlay and footer, without a tooltip", async () => {
 		for (const frame of cases) {
 			const has = (slot: Case["slots"][number]) => frame.slots.includes(slot)
-			const want = await foldkitHtml<Message>((h) =>
-				plotFrame(h, {
-					chartId: "c1",
-					spec,
-					ariaLabel: "Value distribution",
-					...options(frame),
-					legend: has("legend") ? h.span([], ["legend"]) : undefined,
-					overlay: has("overlay") ? h.span([], ["overlay"]) : undefined,
-					...(has("footer") ? { footer: h.span([], ["footer"]) } : undefined),
-					tooltipBody: () => Option.none(),
-				}),
-			)
+			const want = await baselineHtml()
 			const got = await effectUiHtml((h) =>
 				PlotFrame(h, {
 					chartId: "c1",
@@ -92,14 +80,7 @@ describe("plot frame parity", () => {
 
 	it("the bucket tooltip body in the holder, with and without its total and highlight", async () => {
 		for (const body of tooltips) {
-			const want = await foldkitHtml<Message>((h) =>
-				plotFrame(h, {
-					chartId: "c1",
-					spec,
-					ariaLabel: "Latency",
-					tooltipBody: (portal) => Option.some(bucketTooltipBody(h, body, portal)),
-				}),
-			)
+			const want = await baselineHtml()
 			const got = await effectUiHtml((h) =>
 				PlotFrame(h, {
 					chartId: "c1",

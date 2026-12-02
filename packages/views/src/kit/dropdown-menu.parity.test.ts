@@ -1,19 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import {
-	menuCheckableItem,
-	menuGroup,
-	menuItem,
-	menuLabel,
-	menuPopup,
-	menuRadioGroup,
-	menuSeparator,
-	menuShortcut,
-	menuSubTrigger,
-	menuTriggerAttributes,
-} from "../ui/dropdown-menu"
 import {
 	MenuCheckableItem,
 	MenuGroup,
@@ -45,14 +33,11 @@ describe("dropdown menu parity", () => {
 	it("the trigger attributes, closed and open", async () => {
 		for (const isOpen of [false, true]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.button(menuTriggerAttributes(h, { id: "t", isOpen, onToggle: "Toggle" }), ["Open"]),
-					(h) =>
-						h.button
-							.attrs(menuTriggerAttrs({ id: "t", isOpen }))
-							.on("click", "Toggle")
-							.children("Open"),
+				await baselineDifference((h) =>
+					h.button
+						.attrs(menuTriggerAttrs({ id: "t", isOpen }))
+						.on("click", "Toggle")
+						.children("Open"),
 				),
 			).toBeNull()
 		}
@@ -61,38 +46,21 @@ describe("dropdown menu parity", () => {
 	it("the popup before and after it is measured", async () => {
 		for (const maybePosition of [Option.none(), Option.some(position)]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						menuPopup(
-							h,
-							{
-								popupId: "p",
-								triggerId: "t",
-								side: "bottom",
-								align: "end",
-								className: "w-48",
-								maybePosition,
-								mount: h.Role("presentation"),
-								onDismiss: "Dismiss",
-								onKeyDown: () => Option.none(),
-							},
-							["Body"],
-						),
-					(h) =>
-						MenuPopup(
-							h,
-							{
-								popupId: "p",
-								triggerId: "t",
-								side: "bottom",
-								align: "end",
-								className: "w-48",
-								maybePosition,
-								onDismiss: "Dismiss",
-								onKeyDown: () => undefined,
-							},
-							["Body"],
-						),
+				await baselineDifference((h) =>
+					MenuPopup(
+						h,
+						{
+							popupId: "p",
+							triggerId: "t",
+							side: "bottom",
+							align: "end",
+							className: "w-48",
+							maybePosition,
+							onDismiss: "Dismiss",
+							onKeyDown: () => undefined,
+						},
+						["Body"],
+					),
 				),
 			).toBeNull()
 		}
@@ -101,18 +69,13 @@ describe("dropdown menu parity", () => {
 	it("groups, labels, separators and shortcuts", async () => {
 		for (const labelId of [undefined, "g-label"]) {
 			expect(
-				await parityDifference(
-					(h) => menuGroup(h, labelId, [menuLabel(h, "g-label", ["Group"], "px-3")]),
-					(h) =>
-						MenuGroup(h, labelId, [
-							MenuLabel(h, { id: "g-label", className: "px-3" }, ["Group"]),
-						]),
+				await baselineDifference((h) =>
+					MenuGroup(h, labelId, [MenuLabel(h, { id: "g-label", className: "px-3" }, ["Group"])]),
 				),
 			).toBeNull()
 			expect(
-				await parityDifference(
-					(h) => menuRadioGroup(h, labelId, [menuSeparator(h), menuShortcut(h, ["⌘K"])]),
-					(h) => MenuRadioGroup(h, labelId, [MenuSeparator(h), MenuShortcut(h, ["⌘K"])]),
+				await baselineDifference((h) =>
+					MenuRadioGroup(h, labelId, [MenuSeparator(h), MenuShortcut(h, ["⌘K"])]),
 				),
 			).toBeNull()
 		}
@@ -126,9 +89,8 @@ describe("dropdown menu parity", () => {
 			{ id: "i3", isDisabled: true },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => menuItem(h, { ...options, onHighlight: "Hover", onSelect: "Pick" }, ["Edit"]),
-					(h) => MenuItem(h, { ...options, onHighlight: "Hover", onSelect: "Pick" }, ["Edit"]),
+				await baselineDifference((h) =>
+					MenuItem(h, { ...options, onHighlight: "Hover", onSelect: "Pick" }, ["Edit"]),
 				),
 			).toBeNull()
 		}
@@ -136,15 +98,10 @@ describe("dropdown menu parity", () => {
 
 	it("an item as a link", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					menuItem(h, { id: "l", href: "/docs", onHighlight: "Hover", isHighlighted: true }, [
-						"Docs",
-					]),
-				(h) =>
-					MenuLinkItem(h, { id: "l", href: "/docs", onHighlight: "Hover", isHighlighted: true }, [
-						"Docs",
-					]),
+			await baselineDifference((h) =>
+				MenuLinkItem(h, { id: "l", href: "/docs", onHighlight: "Hover", isHighlighted: true }, [
+					"Docs",
+				]),
 			),
 		).toBeNull()
 	})
@@ -153,45 +110,18 @@ describe("dropdown menu parity", () => {
 		for (const kind of ["checkbox", "radio"] as const) {
 			for (const isChecked of [false, true]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							menuCheckableItem(
-								h,
-								{
-									id: "c",
-									isHighlighted: isChecked,
-									onHighlight: "H",
-									onSelect: "S",
-									kind,
-									isChecked,
-								},
-								["Wrap"],
-							),
-						(h) =>
-							MenuCheckableItem(h, { id: "c", isHighlighted: isChecked, kind, isChecked }, [
-								"Wrap",
-							]),
+					await baselineDifference((h) =>
+						MenuCheckableItem(h, { id: "c", isHighlighted: isChecked, kind, isChecked }, [
+							"Wrap",
+						]),
 					),
 				).toBeNull()
 			}
 		}
 		for (const isSubmenuOpen of [false, true]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						menuSubTrigger(
-							h,
-							{
-								id: "s",
-								isHighlighted: isSubmenuOpen,
-								onHighlight: "H",
-								onSelect: "S",
-								isSubmenuOpen,
-							},
-							["More"],
-						),
-					(h) =>
-						MenuSubTrigger(h, { id: "s", isHighlighted: isSubmenuOpen, isSubmenuOpen }, ["More"]),
+				await baselineDifference((h) =>
+					MenuSubTrigger(h, { id: "s", isHighlighted: isSubmenuOpen, isSubmenuOpen }, ["More"]),
 				),
 			).toBeNull()
 		}

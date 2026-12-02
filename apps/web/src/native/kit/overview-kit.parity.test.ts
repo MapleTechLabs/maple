@@ -1,26 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { parityDifference, effectUiHtml } from "@maple/views/parity/render"
-import * as CopyButton from "@maple/views/ui/copy-button"
-import * as Tabs from "@maple/views/ui/tabs"
-import { hstack } from "@maple/views/ui/stack"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Effect, pipe, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import type { FixedMetricSeries } from "@maple/views/charts/fixed-metric-series"
-import { severityBadge } from "../../page/alerts/shared/badges"
-import { budgetBar } from "../../page/alerts/shared/slo-view"
-import { codeBlock } from "../../page/kit/code-block"
-import {
-	connectInstructions,
-	frameworkPicker,
-	NO_KEYS,
-	PACKAGE_TAB_VALUES,
-	SETUP_TAB_VALUES,
-} from "../../page/kit/guided-setup"
-import { healthGapNotice } from "../../page/kit/health-gap-notice"
-import { severityIcon } from "../../page/kit/issue-severity"
+import { NO_KEYS, PACKAGE_TAB_VALUES, SETUP_TAB_VALUES } from "../../page/kit/guided-setup"
 import { sdkSnippets } from "../../page/kit/sdk-snippets"
 import {
 	downMonitor,
@@ -28,8 +15,6 @@ import {
 	httpMonitor,
 	pausedMonitor,
 } from "../../page/kit/uptime/test-monitors"
-import { uptimeStatusChip, uptimeStatusSquare } from "../../page/kit/uptime/view"
-import { widgetShell } from "../../page/kit/widget-shell"
 import {
 	AlertSeverityBadge,
 	BudgetBar,
@@ -67,46 +52,28 @@ describe("alert, SLO, error and uptime marks parity", () => {
 	it("alert severities", async () => {
 		for (const severity of ["warning", "critical"] as const) {
 			expect(
-				await parityDifference(
-					(h) => severityBadge(h, severity, "w-18 justify-center"),
-					(h) => AlertSeverityBadge(h, severity, "w-18 justify-center"),
-				),
+				await baselineDifference((h) => AlertSeverityBadge(h, severity, "w-18 justify-center")),
 			).toBeNull()
 		}
 	})
 
 	it("budget bars, spent, partly spent and without data", async () => {
 		for (const budget of [null, 0.82, 0.12, -0.3]) {
-			expect(
-				await parityDifference(
-					(h) => budgetBar(h, budget),
-					(h) => BudgetBar(h, budget),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => BudgetBar(h, budget))).toBeNull()
 		}
 	})
 
 	it("error severities, unset included", async () => {
 		for (const severity of [null, "low", "medium", "high", "critical"] as const) {
-			expect(
-				await parityDifference(
-					(h) => severityIcon(h, severity, 16),
-					(h) => IssueSeverityIcon(h, severity, 16),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => IssueSeverityIcon(h, severity, 16))).toBeNull()
 		}
 	})
 
 	it("uptime chips and squares", async () => {
 		for (const monitor of [httpMonitor(), downMonitor(), pausedMonitor(), heartbeatMonitor()]) {
 			expect(
-				await parityDifference(
-					(h) => hstack(h, {}, [uptimeStatusSquare(h, monitor), uptimeStatusChip(h, monitor, NOW)]),
-					(h) =>
-						HStack(h, {}).children(
-							UptimeStatusSquare(h, monitor),
-							UptimeStatusChip(h, monitor, NOW),
-						),
+				await baselineDifference((h) =>
+					HStack(h, {}).children(UptimeStatusSquare(h, monitor), UptimeStatusChip(h, monitor, NOW)),
 				),
 			).toBeNull()
 		}
@@ -116,12 +83,7 @@ describe("alert, SLO, error and uptime marks parity", () => {
 describe("health gap notice parity", () => {
 	it("each gap", async () => {
 		for (const gap of ["alerts", "anomalies", "both"] as const) {
-			expect(
-				await parityDifference(
-					(h) => healthGapNotice(h, gap),
-					(h) => HealthGapNotice(h, gap),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => HealthGapNotice(h, gap))).toBeNull()
 		}
 	})
 })
@@ -174,25 +136,15 @@ describe("widget shell parity", () => {
 				footer: item.footer,
 			}
 			expect(
-				await parityDifference(
-					(h) =>
-						widgetShell(
-							h,
-							{
-								...options,
-								headerValue: value === undefined ? undefined : h.span([], [value]),
-							},
-							h.div([], ["chart"]),
-						),
-					(h) =>
-						WidgetShell(
-							h,
-							{
-								...options,
-								headerValue: value === undefined ? undefined : h.span.children(value),
-							},
-							h.div.children("chart"),
-						),
+				await baselineDifference((h) =>
+					WidgetShell(
+						h,
+						{
+							...options,
+							headerValue: value === undefined ? undefined : h.span.children(value),
+						},
+						h.div.children("chart"),
+					),
 				),
 			).toBeNull()
 		}
@@ -224,11 +176,9 @@ describe("code block parity", () => {
 		]
 		for (const item of cases) {
 			const { copy, ...options } = item
-			const foldkitCopy = copy ? CopyButton.init() : undefined
 			expect(
-				await parityDifference(
-					(h) => codeBlock(h, { ...options, copy: foldkitCopy, toCopyMessage: () => null }),
-					(h) => CodeBlock(h, { ...options, copyKey: copy ? "code" : undefined }),
+				await baselineDifference((h) =>
+					CodeBlock(h, { ...options, copyKey: copy ? "code" : undefined }),
 				),
 			).toBeNull()
 		}
@@ -257,9 +207,8 @@ describe("guided setup parity", () => {
 		for (const compact of [true, false]) {
 			for (const selected of ["nodejs", "python"]) {
 				expect(
-					await parityDifference(
-						(h) => frameworkPicker(h, { selected, compact, onSelect: () => null }),
-						(h) => FrameworkPicker(h, { selected, compact, onSelect: () => null }),
+					await baselineDifference((h) =>
+						FrameworkPicker(h, { selected, compact, onSelect: () => null }),
 					),
 				).toBeNull()
 			}
@@ -278,45 +227,18 @@ describe("guided setup parity", () => {
 					for (const variant of ["boxed", "flush"] as const) {
 						const packageTab = PACKAGE_TAB_VALUES[1] ?? "npm"
 						expect(
-							await parityDifference(
-								(h) =>
-									h.div(
-										[],
-										[
-											connectInstructions(h, {
-												slot: "overview-setup",
-												framework: snippet.language,
-												keys,
-												setupTabs: Tabs.init({
-													idBase: 40,
-													values: SETUP_TAB_VALUES,
-													selected: setupTab,
-												}),
-												packageTabs: Tabs.init({
-													idBase: 50,
-													values: PACKAGE_TAB_VALUES,
-													selected: packageTab,
-												}),
-												snippetCopies: {},
-												toSetupTabs: () => null,
-												toPackageTabs: () => null,
-												toSnippetCopy: () => null,
-												variant,
-											}),
-										],
-									),
-								(h) =>
-									h.div.children(
-										ConnectInstructions(h, {
-											framework: snippet.language,
-											keys,
-											setupTab,
-											packageTab,
-											onSetupTab: () => null,
-											onPackageTab: () => null,
-											variant,
-										}),
-									),
+							await baselineDifference((h) =>
+								h.div.children(
+									ConnectInstructions(h, {
+										framework: snippet.language,
+										keys,
+										setupTab,
+										packageTab,
+										onSetupTab: () => null,
+										onPackageTab: () => null,
+										variant,
+									}),
+								),
 							),
 						).toBeNull()
 					}

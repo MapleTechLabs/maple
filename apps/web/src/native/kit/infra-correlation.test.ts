@@ -1,12 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { parityDifference } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { getActiveInfraCorrelations } from "../../page/kit/infra-correlation/correlations"
-import { correlationHeader, noCorrelation } from "../../page/kit/infra-correlation/view"
 import { InfraCorrelationEmpty, InfraCorrelationHeader, InfraCorrelationSection } from "./InfraCorrelation"
 
 const POD = {
@@ -28,29 +27,19 @@ describe("infra correlation parity", () => {
 			expect.arrayContaining(["pod", "node", "container", "host"]),
 		)
 		for (const correlation of all) {
-			expect(
-				await parityDifference(
-					(h) => correlationHeader(h, correlation),
-					(h) => InfraCorrelationHeader(h, correlation),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => InfraCorrelationHeader(h, correlation))).toBeNull()
 		}
 	})
 
 	it("the empty state", async () => {
-		expect(await parityDifference(noCorrelation, InfraCorrelationEmpty)).toBeNull()
+		expect(await baselineDifference(InfraCorrelationEmpty)).toBeNull()
 	})
 
 	it("a section is its header above the charts it is handed", async () => {
 		for (const correlation of correlationsOf(POD)) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.section(
-							[h.Class("space-y-2")],
-							[correlationHeader(h, correlation), h.div([], ["charts"])],
-						),
-					(h) => InfraCorrelationSection(h, correlation, h.div.children("charts")),
+				await baselineDifference((h) =>
+					InfraCorrelationSection(h, correlation, h.div.children("charts")),
 				),
 			).toBeNull()
 		}

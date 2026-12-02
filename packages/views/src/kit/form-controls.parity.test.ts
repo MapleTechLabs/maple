@@ -1,27 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import { bareInput } from "../ui/bare-input"
-import { compactSearchInput } from "../ui/compact-search-input"
-import * as FoldkitCopyButton from "../ui/copy-button"
-import { choiceCard } from "../ui/choice-card"
-import { copyableField } from "../ui/copyable-field"
-import * as FoldkitField from "../ui/field"
-import { fileInput } from "../ui/file-input"
-import { icon } from "../ui/icon"
-import { inlineRenameInput } from "../ui/inline-rename-input"
-import { input } from "../ui/input"
-import {
-	inputGroup,
-	inputGroupAddon,
-	inputGroupButton,
-	inputGroupInput,
-	inputGroupText,
-} from "../ui/input-group"
-import { label } from "../ui/label"
-import { nativeOptGroup, nativeOption, nativeSelect } from "../ui/native-select"
-import { searchInput } from "../ui/search-input"
-import { textarea } from "../ui/textarea"
+import { nativeOptGroup, nativeOption } from "../ui/native-select"
 import { BareInput } from "./BareInput"
 import { ChoiceCard } from "./ChoiceCard"
 import { CompactSearchInput } from "./CompactSearchInput"
@@ -58,10 +38,7 @@ describe("text input parity", () => {
 			{ id: "d", type: "email", fieldState: STATE },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => input(h, { ...options, attributes: [h.Value("v"), h.Placeholder("Name")] }),
-					(h) => Input(h, options).value("v").attr("placeholder", "Name"),
-				),
+				await baselineDifference((h) => Input(h, options).value("v").attr("placeholder", "Name")),
 			).toBeNull()
 		}
 	})
@@ -73,85 +50,45 @@ describe("text input parity", () => {
 			{ id: "t3", size: "lg", isUnstyled: true, isDisabled: true },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => textarea(h, { ...options, defaultValue: "notes", attributes: [h.Rows(3)] }),
-					(h) => Textarea(h, options).value("notes").attr("rows", "3"),
-				),
+				await baselineDifference((h) => Textarea(h, options).value("notes").attr("rows", "3")),
 			).toBeNull()
 		}
 	})
 
 	it("label, bare input, inline rename input and file input", async () => {
 		expect(
-			await parityDifference(
-				(h) => label(h, { className: "gap-3", attributes: [h.Id("l")] }, ["Name"]),
-				(h) => Label(h, { className: "gap-3" }).id("l").children("Name"),
-			),
+			await baselineDifference((h) => Label(h, { className: "gap-3" }).id("l").children("Name")),
 		).toBeNull()
+		expect(await baselineDifference((h) => Label(h).children("Plain"))).toBeNull()
 		expect(
-			await parityDifference(
-				(h) => label(h, {}, ["Plain"]),
-				(h) => Label(h).children("Plain"),
-			),
+			await baselineDifference((h) => BareInput(h, { id: "tag", className: "flex-1" }).value("x")),
 		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => bareInput(h, { id: "tag", className: "flex-1", attributes: [h.Value("x")] }),
-				(h) => BareInput(h, { id: "tag", className: "flex-1" }).value("x"),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => bareInput(h, {}),
-				(h) => BareInput(h),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => BareInput(h))).toBeNull()
 		for (const options of [{}, { isPageTitle: true, className: "w-full" }] as const) {
-			expect(
-				await parityDifference(
-					(h) => inlineRenameInput(h, { ...options, attributes: [h.Value("Board")] }),
-					(h) => InlineRenameInput(h, options).value("Board"),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => InlineRenameInput(h, options).value("Board"))).toBeNull()
 		}
 		for (const options of [
 			{ id: "f", label: "Import" },
 			{ id: "g", label: "Logo", accept: "image/*", className: "peer" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => fileInput(h, { ...options, onChange: () => "Picked" }),
-					(h) => FileInput(h, { ...options, onChange: () => "Picked" }),
-				),
+				await baselineDifference((h) => FileInput(h, { ...options, onChange: () => "Picked" })),
 			).toBeNull()
 		}
 	})
 
 	it("input group parts", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					inputGroup(h, { className: "w-60" }, [
-						inputGroupAddon(h, {}, [icon(h, "MagnifierIcon")]),
-						inputGroupInput(h, { id: "q", size: "sm", controlClassName: "font-mono" }),
-						inputGroupAddon(h, { align: "inline-end", className: "gap-1" }, [
-							inputGroupText(h, { className: "tabular-nums" }, ["3"]),
-							inputGroupButton(h, { variant: "outline" }, ["Go"]),
-						]),
-						inputGroupAddon(h, { align: "block-end" }, [inputGroupText(h, {}, ["Hint"])]),
-					]),
-				(h) =>
-					InputGroup(h, { className: "w-60" }).children(
-						InputGroupAddon(h).children(Icon(h, "MagnifierIcon")),
-						InputGroupInput(h, { id: "q", size: "sm", controlClassName: "font-mono" }),
-						InputGroupAddon(h, { align: "inline-end", className: "gap-1" }).children(
-							InputGroupText(h, { className: "tabular-nums" }).children("3"),
-							InputGroupButton(h, { variant: "outline" }, ["Go"]),
-						),
-						InputGroupAddon(h, { align: "block-end" }).children(
-							InputGroupText(h).children("Hint"),
-						),
+			await baselineDifference((h) =>
+				InputGroup(h, { className: "w-60" }).children(
+					InputGroupAddon(h).children(Icon(h, "MagnifierIcon")),
+					InputGroupInput(h, { id: "q", size: "sm", controlClassName: "font-mono" }),
+					InputGroupAddon(h, { align: "inline-end", className: "gap-1" }).children(
+						InputGroupText(h, { className: "tabular-nums" }).children("3"),
+						InputGroupButton(h, { variant: "outline" }, ["Go"]),
 					),
+					InputGroupAddon(h, { align: "block-end" }).children(InputGroupText(h).children("Hint")),
+				),
 			),
 		).toBeNull()
 	})
@@ -168,30 +105,13 @@ describe("field parity", () => {
 	] as const) {
 		it(`every part, ${name}`, async () => {
 			expect(
-				await parityDifference(
-					(h) =>
-						FoldkitField.field(h, { state, className: "w-full" }, [
-							FoldkitField.fieldLabel(h, { ids, state, isEyebrow: true }, "Name"),
-							FoldkitField.input(h, {
-								ids,
-								state,
-								attributes: [h.Value("ab")],
-								className: "max-w-sm",
-							}),
-							FoldkitField.fieldDescription(h, { ids, state }, "Shown on invoices."),
-							FoldkitField.fieldError(
-								h,
-								{ ids, state, attributes: [h.Role("alert")] },
-								"Too short",
-							),
-						]),
-					(h) =>
-						Field(h, { state, className: "w-full" }).children(
-							FieldLabel(h, { ids, state, isEyebrow: true }).children("Name"),
-							FieldInput(h, { ids, state, className: "max-w-sm" }).value("ab"),
-							FieldDescription(h, { ids, state }).children("Shown on invoices."),
-							FieldError(h, { ids, state }).attr("role", "alert").children("Too short"),
-						),
+				await baselineDifference((h) =>
+					Field(h, { state, className: "w-full" }).children(
+						FieldLabel(h, { ids, state, isEyebrow: true }).children("Name"),
+						FieldInput(h, { ids, state, className: "max-w-sm" }).value("ab"),
+						FieldDescription(h, { ids, state }).children("Shown on invoices."),
+						FieldError(h, { ids, state }).attr("role", "alert").children("Too short"),
+					),
 				),
 			).toBeNull()
 		})
@@ -201,30 +121,14 @@ describe("field parity", () => {
 		const bare = { control: "c", label: "l", error: "e" }
 		const state = stateOf(init(), true)
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						[
-							FoldkitField.input(h, { ids: bare, state, attributes: [], isDisabled: true }),
-							FoldkitField.fieldDescription(
-								h,
-								{ ids: bare, state, className: "mt-1" },
-								"No id",
-							),
-							FoldkitField.fieldGroupLabel(h, { isEyebrow: true }, "Tags"),
-							FoldkitField.fieldGroupLabel(h, {}, "Rows"),
-							FoldkitField.fieldErrorText(h, { className: "mt-2" }, "Fix the rules"),
-						],
-					),
-				(h) =>
-					h.div.children(
-						FieldInput(h, { ids: bare, state, isDisabled: true }),
-						FieldDescription(h, { ids: bare, state, className: "mt-1" }).children("No id"),
-						FieldGroupLabel(h, { isEyebrow: true }).children("Tags"),
-						FieldGroupLabel(h).children("Rows"),
-						FieldErrorText(h, { className: "mt-2" }).children("Fix the rules"),
-					),
+			await baselineDifference((h) =>
+				h.div.children(
+					FieldInput(h, { ids: bare, state, isDisabled: true }),
+					FieldDescription(h, { ids: bare, state, className: "mt-1" }).children("No id"),
+					FieldGroupLabel(h, { isEyebrow: true }).children("Tags"),
+					FieldGroupLabel(h).children("Rows"),
+					FieldErrorText(h, { className: "mt-2" }).children("Fix the rules"),
+				),
 			),
 		).toBeNull()
 	})
@@ -244,30 +148,20 @@ describe("search input parity", () => {
 			{ id: "s", value: "", clearLabel: "Clear", className: "w-72" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => searchInput(h, { ...options, onInput: () => "Typed", onClear: "Cleared" }),
-					(h) => SearchInput(h, { ...options, onInput: () => "Typed", onClear: "Cleared" }),
+				await baselineDifference((h) =>
+					SearchInput(h, { ...options, onInput: () => "Typed", onClear: "Cleared" }),
 				),
 			).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) =>
-					searchInput(h, {
-						id: "s",
-						value: "x",
-						onInput: () => "Typed",
-						onClear: "Cleared",
-						trailing: [h.span([], ["3 of 9"])],
-					}),
-				(h) =>
-					SearchInput(h, {
-						id: "s",
-						value: "x",
-						onInput: () => "Typed",
-						onClear: "Cleared",
-						trailing: [h.span.children("3 of 9")],
-					}),
+			await baselineDifference((h) =>
+				SearchInput(h, {
+					id: "s",
+					value: "x",
+					onInput: () => "Typed",
+					onClear: "Cleared",
+					trailing: [h.span.children("3 of 9")],
+				}),
 			),
 		).toBeNull()
 	})
@@ -284,21 +178,13 @@ describe("search input parity", () => {
 			},
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) =>
-						compactSearchInput(h, {
-							...options,
-							onInput: () => "Typed",
-							onClear: "Cleared",
-							onEnter: "Go",
-						}),
-					(h) =>
-						CompactSearchInput(h, {
-							...options,
-							onInput: () => "Typed",
-							onClear: "Cleared",
-							onEnter: "Go",
-						}),
+				await baselineDifference((h) =>
+					CompactSearchInput(h, {
+						...options,
+						onInput: () => "Typed",
+						onClear: "Cleared",
+						onEnter: "Go",
+					}),
 				),
 			).toBeNull()
 		}
@@ -320,16 +206,14 @@ describe("native select parity", () => {
 			{ value: "p95", size: "sm", isDisabled: true },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => nativeSelect(h, { ...options, attributes: [h.AriaLabel("Percentile")] }, entries),
-					(h) => NativeSelect(h, options, entries).attr("aria-label", "Percentile"),
+				await baselineDifference((h) =>
+					NativeSelect(h, options, entries).attr("aria-label", "Percentile"),
 				),
 			).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) => nativeSelect(h, { value: "p50", leading: h.span([h.Class("size-2")], []) }, entries),
-				(h) => NativeSelect(h, { value: "p50", leading: h.span.class("size-2") }, entries),
+			await baselineDifference((h) =>
+				NativeSelect(h, { value: "p50", leading: h.span.class("size-2") }, entries),
 			),
 		).toBeNull()
 	})
@@ -343,10 +227,7 @@ describe("choice card parity", () => {
 			{ type: "radio", isChecked: false, isDisabled: true, label: "Enterprise" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => choiceCard(h, { ...options, onChange: "Picked" }, ["Card"]),
-					(h) => ChoiceCard(h, { ...options, onChange: "Picked" }, ["Card"]),
-				),
+				await baselineDifference((h) => ChoiceCard(h, { ...options, onChange: "Picked" }, ["Card"])),
 			).toBeNull()
 		}
 	})
@@ -366,17 +247,7 @@ describe("copyable field parity", () => {
 			},
 			{ id: "k3", value: key, label: "Ingest key", masked: { isVisible: true, onToggle: "Toggled" } },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) =>
-						copyableField(h, {
-							...options,
-							copy: FoldkitCopyButton.init(),
-							toCopyMessage: (message) => message,
-						}),
-					(h) => CopyableField(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => CopyableField(h, options))).toBeNull()
 		}
 	})
 })

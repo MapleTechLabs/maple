@@ -1,16 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../../parity/baseline"
 import { Array as Arr, String as Str } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../../parity/render"
-import { attributesSection } from "../../traces/span-panel/attributes"
-import { copyableValue, selectableValue } from "../../traces/span-panel/copy"
-import { errorSection } from "../../traces/span-panel/error-section"
-import { spanEventsSection } from "../../traces/span-panel/events"
-import type { Message } from "../../traces/span-panel/message"
 import { idleRead, type PanelState } from "../../traces/span-panel/model"
-import { init } from "../../traces/span-panel/update"
-import { FIXTURE_START, spanNode } from "../../fixtures/trace-fixture"
 import type { SpanEventData } from "../../traces/trace-source"
 import {
 	AttributesSection,
@@ -22,8 +14,6 @@ import {
 	type SpanPanelViewState,
 } from "./SpanPanelParts"
 
-type H = HtmlBuilder<Message>
-
 const stateOf = (overrides: Partial<SpanPanelViewState> = {}): PanelState => ({
 	detail: idleRead(),
 	logs: idleRead(),
@@ -32,9 +22,6 @@ const stateOf = (overrides: Partial<SpanPanelViewState> = {}): PanelState => ({
 	isErrorExpanded: false,
 	...overrides,
 })
-
-/** A whole panel Model, for the parts that read one. */
-const PANEL = init({ span: spanNode("s", 0), traceStartTime: FIXTURE_START, totalDurationMs: 10 }).model
 
 const EVENTS: SpanPanelViewEvents<string> = {
 	clickedCopy: (id) => `copy:${id}`,
@@ -68,23 +55,17 @@ describe("span panel parts parity", () => {
 		for (const state of states) {
 			for (const isFilterable of [true, false]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							attributesSection(h as H, state, "span", ATTRIBUTES, "Span attributes", {
-								isFilterable,
-							}),
-						(h) =>
-							AttributesSection(h, state, EVENTS, "span", ATTRIBUTES, "Span attributes", {
-								isFilterable,
-							}),
+					await baselineDifference((h) =>
+						AttributesSection(h, state, EVENTS, "span", ATTRIBUTES, "Span attributes", {
+							isFilterable,
+						}),
 					),
 				).toBeNull()
 			}
 		}
 		expect(
-			await parityDifference(
-				(h) => attributesSection(h as H, stateOf(), "resource", {}, "Resource attributes"),
-				(h) => AttributesSection(h, stateOf(), EVENTS, "resource", {}, "Resource attributes"),
+			await baselineDifference((h) =>
+				AttributesSection(h, stateOf(), EVENTS, "resource", {}, "Resource attributes"),
 			),
 		).toBeNull()
 	})
@@ -112,13 +93,10 @@ describe("span panel parts parity", () => {
 		]
 		for (const state of [stateOf(), stateOf({ openIds: ["event:2:stack"] })]) {
 			expect(
-				await parityDifference(
-					(h) => spanEventsSection(h as H, { ...PANEL, ...state }, events) ?? h.div([], []),
-					(h) => {
-						const section = SpanEventsSection(h, state, EVENTS, events)
-						return section === false ? h.div : section
-					},
-				),
+				await baselineDifference((h) => {
+					const section = SpanEventsSection(h, state, EVENTS, events)
+					return section === false ? h.div : section
+				}),
 			).toBeNull()
 		}
 	})
@@ -140,12 +118,7 @@ describe("span panel parts parity", () => {
 			[{ message: '{"code":"E_TIMEOUT","retry":true}', prompt, badge: "TimeoutError" }, stateOf()],
 		] as const
 		for (const [input, state] of cases) {
-			expect(
-				await parityDifference(
-					(h) => errorSection(h as H, state, input),
-					(h) => SpanErrorSection(h, state, EVENTS, input),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => SpanErrorSection(h, state, EVENTS, input))).toBeNull()
 		}
 	})
 
@@ -153,16 +126,10 @@ describe("span panel parts parity", () => {
 		for (const status of ["idle", "copied", "error"] as const) {
 			const state = stateOf({ copies: { v: { status, generation: 1 } } })
 			const options = { id: "v", value: "span-id", label: "span ID", className: "min-w-0" }
+			expect(await baselineDifference((h) => CopyableValue(h, state, EVENTS, options))).toBeNull()
 			expect(
-				await parityDifference(
-					(h) => copyableValue(h as H, state, options),
-					(h) => CopyableValue(h, state, EVENTS, options),
-				),
-			).toBeNull()
-			expect(
-				await parityDifference(
-					(h) => selectableValue(h as H, state, { ...options, textClassName: "flex-1" }),
-					(h) => SelectableValue(h, state, EVENTS, { ...options, textClassName: "flex-1" }),
+				await baselineDifference((h) =>
+					SelectableValue(h, state, EVENTS, { ...options, textClassName: "flex-1" }),
 				),
 			).toBeNull()
 		}

@@ -1,10 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
 import * as FoldkitTooltip from "../ui/tooltip"
 import {
 	CheckTooltipFocusVisible,
@@ -39,74 +39,32 @@ describe("tooltip parity", () => {
 		]
 		for (const { init, options = {} } of cases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.submodel({
-							slotId: "tooltip",
-							model: FoldkitTooltip.init(ID, init),
-							view: FoldkitTooltip.view,
-							toParentMessage: (message) => message,
-							viewInputs: {
-								...options,
-								toView: ({ trigger, portal }) =>
-									h.main(
-										[],
-										[
-											h.button([...trigger()], ["Hover target"]),
-											...(portal === null ? [] : [portal]),
-										],
-									),
-								toContent: () => [LABEL],
-							},
-						}),
-					(h) =>
-						Tooltip(h, {
-							props: propsOf(init),
-							view: (tooltip) =>
-								h.main.children(
-									tooltip.trigger(h.button).children("Hover target"),
-									TooltipPortal(h, tooltip, options)?.children(LABEL),
-								),
-						}),
+				await baselineDifference((h) =>
+					Tooltip(h, {
+						props: propsOf(init),
+						view: (tooltip) =>
+							h.main.children(
+								tooltip.trigger(h.button).children("Hover target"),
+								TooltipPortal(h, tooltip, options)?.children(LABEL),
+							),
+					}),
 				),
 			).toBeNull()
 		}
 	})
 
 	it("one tooltip over several triggers marks only the one it is anchored to", async () => {
-		const ids = [`${ID}-trigger`, "rail-traces"]
 		expect(
-			await parityDifference(
-				(h) =>
-					h.submodel({
-						slotId: "tooltip",
-						model: FoldkitTooltip.init(ID, { isOpen: true }),
-						view: FoldkitTooltip.view,
-						toParentMessage: (message) => message,
-						viewInputs: {
-							triggerIds: ids,
-							toView: ({ trigger, portal }) =>
-								h.nav(
-									[],
-									[
-										h.a([...trigger(`${ID}-trigger`)], ["Logs"]),
-										h.a([...trigger("rail-traces")], ["Traces"]),
-										...(portal === null ? [] : [portal]),
-									],
-								),
-							toContent: (id) => [id],
-						},
-					}),
-				(h) =>
-					Tooltip(h, {
-						props: { id: ID, initialOpen: true },
-						view: (tooltip) =>
-							h.nav.children(
-								tooltip.trigger(h.a).children("Logs"),
-								tooltip.trigger(h.a, "rail-traces").children("Traces"),
-								TooltipPortal(h, tooltip)?.children(tooltip.triggerId),
-							),
-					}),
+			await baselineDifference((h) =>
+				Tooltip(h, {
+					props: { id: ID, initialOpen: true },
+					view: (tooltip) =>
+						h.nav.children(
+							tooltip.trigger(h.a).children("Logs"),
+							tooltip.trigger(h.a, "rail-traces").children("Traces"),
+							TooltipPortal(h, tooltip)?.children(tooltip.triggerId),
+						),
+				}),
 			),
 		).toBeNull()
 	})

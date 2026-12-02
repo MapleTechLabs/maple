@@ -4,11 +4,11 @@
 // (`page/errors/kit/pickers`, `quick-pick`) drew before they were removed (`__parity__/triage-*.html`);
 // the severity dot to its live Foldkit original, the investigation chip to the HTML its original drew
 // (`__parity__/triage-investigation-*.html`).
+import { baselineDifference } from "@maple/views/parity/baseline"
 import type { IssueSeverity, WorkflowState } from "@maple/domain/http"
-import { componentHtml, effectUiHtml, parityDifference } from "@maple/views/parity/render"
+import { componentHtml, effectUiHtml } from "@maple/views/parity/render"
 import { Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import { severityDot } from "../../page/kit/issue-severity"
 import {
 	InvestigationChip,
 	SeverityDot,
@@ -34,12 +34,7 @@ describe("issue triage kit parity", () => {
 		await expect(await effectUiHtml((h) => SeverityReadout(h, severity))).toMatchFileSnapshot(
 			`__parity__/triage-severity-readout-${name}.html`,
 		)
-		expect(
-			await parityDifference(
-				(h) => severityDot(h, severity, "ml-1"),
-				(h) => SeverityDot(h, severity, "ml-1"),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => SeverityDot(h, severity, "ml-1"))).toBeNull()
 	})
 
 	it.each(STATES)("state %s: picker trigger and readout", async (state) => {

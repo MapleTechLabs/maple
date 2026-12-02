@@ -1,28 +1,17 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import * as Chart from "@maple/views/charts/chart"
-import { parityDifference, effectUiHtml } from "@maple/views/parity/render"
-import * as HoverCard from "@maple/views/ui/hover-card"
+import { effectUiHtml } from "@maple/views/parity/render"
 
 import { Array as Arr, String as Str, pipe } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
-import { severityBadge } from "../../page/kit/issue-severity"
-import { metricsGridOf } from "../../page/kit/service-metrics/grid"
-import { markerCardBody } from "../../page/kit/service-metrics/marker-card"
 import { buildCommitMarkers, type MarkerCommit } from "../../page/kit/service-metrics/marker-layout"
 import { markerLayout } from "../../page/kit/service-metrics/markers"
-import { markersOverlay } from "../../page/kit/service-metrics/markers-view"
 import type { CommitData } from "../../page/kit/service-metrics/points"
 import { downMonitor, httpMonitor, pausedMonitor, recentChecks } from "../../page/kit/uptime/test-monitors"
-import { recentChecksStrip, uptimePanelBody, uptimeStatusChip } from "../../page/kit/uptime/view"
 import { SeverityBadge } from "./IssueSeverity"
-import { cn } from "@maple/ui/lib/utils"
-import { button } from "@maple/views/ui/button"
-import { codeBlock } from "../../page/kit/code-block"
-import { dataTableEmpty } from "../../page/kit/data-table"
-import { statRailLoading } from "../../page/kit/stat-rail"
-import { underlineTabClass, underlineTabLabel, underlineTabStrip } from "../../page/kit/underline-tabs"
 import { CodeBlock } from "./CodeBlock"
 import { DataTableEmpty } from "./DataTableEmpty"
 import { UnderlineTabNav } from "./LinkTabStrip"
@@ -31,7 +20,6 @@ import { SheetDetailHeader } from "./SheetDetailHeader"
 import { StatRailLoading } from "./StatRail"
 import { MarkerCardBody, MarkersOverlay, ServiceMetricsGrid } from "./ServiceMetricsGrid"
 import { RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "./UptimeParts"
-import { MountLinkedZoom } from "@maple/views/charts/linked-cursor"
 
 const baselineSeen = new Map<string, number>()
 /** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
@@ -118,26 +106,13 @@ describe("service metrics grid parity", () => {
 	] as const)("%s", async (_, state) => {
 		const markers = buildCommitMarkers(releases(2), BUCKETS)
 		expect(
-			await parityDifference(
-				(h) =>
-					metricsGridOf(
-						h,
-						{
-							charts: {},
-							rows: ROWS,
-							markers,
-							toChartMessage: ignore,
-							linkedCursorMount: MountLinkedZoom({ timeZone: "UTC" }),
-						},
-						state,
-					),
-				(h) =>
-					ServiceMetricsGrid(
-						h,
-						{ charts: {}, rows: ROWS, markers, onChart: ignore, onLinkedCursor: ignore },
-						state,
-						"UTC",
-					),
+			await baselineDifference((h) =>
+				ServiceMetricsGrid(
+					h,
+					{ charts: {}, rows: ROWS, markers, onChart: ignore, onLinkedCursor: ignore },
+					state,
+					"UTC",
+				),
 			),
 		).toBeNull()
 	})
@@ -160,12 +135,8 @@ describe("commit markers parity", () => {
 	] as const)("%s, without a card", async (_, count, toneOf) => {
 		const layout = markerLayout(buildCommitMarkers(releases(count), BUCKETS), PLOT)
 		expect(
-			await parityDifference(
-				(h) => h.div([], [markersOverlay(h, layout, PLOT, undefined, "all", undefined, toneOf)]),
-				(h) =>
-					h.div.children(
-						MarkersOverlay(h, { layout, plot: PLOT, scope: "markers-latency", toneOf }),
-					),
+			await baselineDifference((h) =>
+				h.div.children(MarkersOverlay(h, { layout, plot: PLOT, scope: "markers-latency", toneOf })),
 			),
 		).toBeNull()
 	})
@@ -177,34 +148,15 @@ describe("commit markers parity", () => {
 		const layout = markerLayout(buildCommitMarkers(releases(count), BUCKETS), PLOT)
 		const scope = "markers-latency"
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						[
-							markersOverlay(h, layout, PLOT, undefined, "all", {
-								scope,
-								model: HoverCard.init(`${scope}-marker-card`, {
-									openDelayMs: 300,
-									side: "bottom",
-									align: "center",
-									sideOffset: 6,
-								}),
-								toParent: () => null,
-								commits: COMMITS,
-								clock: CLOCK,
-							}),
-						],
-					),
-				(h) =>
-					h.div.children(
-						MarkersOverlay(h, {
-							layout,
-							plot: PLOT,
-							scope,
-							card: { commits: COMMITS, clock: CLOCK },
-						}),
-					),
+			await baselineDifference((h) =>
+				h.div.children(
+					MarkersOverlay(h, {
+						layout,
+						plot: PLOT,
+						scope,
+						card: { commits: COMMITS, clock: CLOCK },
+					}),
+				),
 			),
 		).toBeNull()
 	})
@@ -218,22 +170,8 @@ describe("commit markers parity", () => {
 			count: 10,
 		}))
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						markerCardBody(
-							h,
-							{
-								model: HoverCard.init("card"),
-								toParent: () => null,
-								commits: COMMITS,
-								clock: CLOCK,
-							},
-							commits,
-						),
-					),
-				(h) => h.div.children(MarkerCardBody(h, { commits: COMMITS, clock: CLOCK }, commits)),
+			await baselineDifference((h) =>
+				h.div.children(MarkerCardBody(h, { commits: COMMITS, clock: CLOCK }, commits)),
 			),
 		).toBeNull()
 	})
@@ -245,12 +183,7 @@ describe("uptime parts parity", () => {
 		["down", downMonitor()],
 		["paused", pausedMonitor()],
 	] as const)("the %s status chip", async (_, monitor) => {
-		expect(
-			await parityDifference(
-				(h) => uptimeStatusChip(h, monitor, NOW),
-				(h) => UptimeStatusChip(h, monitor, NOW),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => UptimeStatusChip(h, monitor, NOW))).toBeNull()
 	})
 
 	it.each([
@@ -258,31 +191,18 @@ describe("uptime parts parity", () => {
 		["partly failing", { recent: recentChecks(12, (index) => index % 5 === 0), slots: 20 }],
 		["muted, over the slots", { recent: recentChecks(50), slots: 40, isMuted: true, className: "mt-1" }],
 	] as const)("the %s checks strip", async (_, options) => {
-		expect(
-			await parityDifference(
-				(h) => recentChecksStrip(h, options),
-				(h) => RecentChecksStrip(h, options),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => RecentChecksStrip(h, options))).toBeNull()
 	})
 
 	it("the panel body", async () => {
-		expect(
-			await parityDifference(
-				(h) => uptimePanelBody(h, [h.span([], ["row"])]),
-				(h) => UptimePanelBody(h).children(h.span("row")),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => UptimePanelBody(h).children(h.span("row")))).toBeNull()
 	})
 })
 
 describe("issue severity badge parity", () => {
 	it.each([null, "critical", "high", "medium", "low"] as const)("%s", async (severity) => {
 		expect(
-			await parityDifference(
-				(h) => severityBadge(h, severity, "w-[60px] justify-center"),
-				(h) => SeverityBadge(h, severity, "w-[60px] justify-center"),
-			),
+			await baselineDifference((h) => SeverityBadge(h, severity, "w-[60px] justify-center")),
 		).toBeNull()
 	})
 })
@@ -293,10 +213,7 @@ describe("service page kit parity", () => {
 		["with a description and Clear", { description: "Try another filter", onClear: "clear" }],
 	] as const)("the data table empty row: %s", async (_, options) => {
 		expect(
-			await parityDifference(
-				(h) => dataTableEmpty(h, ["No endpoints match these filters"], options),
-				(h) => DataTableEmpty(h, ["No endpoints match these filters"], options),
-			),
+			await baselineDifference((h) => DataTableEmpty(h, ["No endpoints match these filters"], options)),
 		).toBeNull()
 	})
 
@@ -319,38 +236,18 @@ describe("service page kit parity", () => {
 		const code =
 			'import { Maple } from "@maple-dev/effect-sdk/server"\n\nMaple.layer({ profiling: true })'
 		expect(
-			await parityDifference(
-				(h) => codeBlock(h, { code, fileName: "telemetry.ts", lang: "ts", className: "w-full" }),
-				(h) => CodeBlock(h, { code, fileName: "telemetry.ts", lang: "ts", className: "w-full" }),
+			await baselineDifference((h) =>
+				CodeBlock(h, { code, fileName: "telemetry.ts", lang: "ts", className: "w-full" }),
 			),
 		).toBeNull()
 	})
 
 	it("a loading stat rail", async () => {
-		expect(
-			await parityDifference(
-				(h) => statRailLoading(h, 5, 5, "w-full overflow-hidden"),
-				(h) => StatRailLoading(h, 5, 5, "w-full overflow-hidden"),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => StatRailLoading(h, 5, 5, "w-full overflow-hidden"))).toBeNull()
 	})
 
 	it("the dashed more-chips button", async () => {
-		expect(
-			await parityDifference(
-				(h) =>
-					button(
-						h,
-						{
-							variant: "dashed",
-							size: "xs",
-							className: "h-auto py-0.5 text-xs font-normal sm:h-auto",
-						},
-						["+3 more"],
-					),
-				(h) => MoreChipsButton(h, 3),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => MoreChipsButton(h, 3))).toBeNull()
 	})
 
 	it("an underlined tab nav of route links", async () => {
@@ -359,32 +256,12 @@ describe("service page kit parity", () => {
 			{ key: "api", href: "/services/a?tab=api", label: "API", isCurrent: true, isLinkActive: true },
 		]
 		expect(
-			await parityDifference(
-				(h) =>
-					underlineTabStrip(
-						h,
-						{ label: "Service sections", navigation: true },
-						Arr.map(tabs, (tab) =>
-							h.a(
-								[
-									h.Key(tab.key),
-									...(tab.isCurrent ? [h.AriaCurrent("page")] : []),
-									h.Class(
-										cn(underlineTabClass(tab.isCurrent), tab.isLinkActive && "active"),
-									),
-									...(tab.isLinkActive ? [h.DataAttribute("status", "active")] : []),
-									h.Href(tab.href),
-								],
-								[underlineTabLabel(h, tab.label)],
-							),
-						),
-					),
-				(h) =>
-					UnderlineTabNav(
-						h,
-						"Service sections",
-						Arr.map(tabs, (tab) => ({ ...tab, onClick: "tab" })),
-					),
+			await baselineDifference((h) =>
+				UnderlineTabNav(
+					h,
+					"Service sections",
+					Arr.map(tabs, (tab) => ({ ...tab, onClick: "tab" })),
+				),
 			),
 		).toBeNull()
 	})

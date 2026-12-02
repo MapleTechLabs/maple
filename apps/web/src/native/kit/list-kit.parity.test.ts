@@ -1,24 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
-import {
-	componentHtml,
-	effectUiHtml,
-	firstDifference,
-	foldkitHtml,
-	parityDifference,
-} from "@maple/views/parity/render"
-import * as FoldkitCopyButton from "@maple/views/ui/copy-button"
+import { baselineDifference, baselineHtml } from "@maple/views/parity/baseline"
+import { componentHtml, effectUiHtml, firstDifference } from "@maple/views/parity/render"
 import { Array as Arr, Layer, pipe, String as Str } from "effect"
 import * as Dates from "foldkit/calendar"
 import { describe, expect, it } from "vitest"
-import { init as customRangeInit } from "../../page/kit/custom-range"
-import { view as customRangeView } from "../../page/kit/custom-range-view"
-import { agentPromptButton } from "../../page/kit/guided-setup"
-import { workflowRingIcon } from "../../page/kit/issue-workflow"
-import { listToolbar, toolbarStat } from "../../page/kit/list-toolbar"
-import { statRail, statRailItem, statRailItemSkeleton } from "../../page/kit/stat-rail"
-import { timeControls } from "../../page/kit/time-controls"
-import * as FoldkitPicker from "../../page/kit/time-range-picker"
-import { linkTabStrip } from "../../page/kit/underline-tabs"
 import { AgentPromptButton } from "./AgentPromptButton"
 import { CustomRange } from "./CustomRange"
 import { ListToolbar, ToolbarStat } from "./ListToolbar"
@@ -82,43 +67,24 @@ describe("stat rail parity", () => {
 			{ className: "mt-2" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) =>
-						statRail(h, rail, [
-							...Arr.map(tiles, (tile) => statRailItem(h, tile)),
-							statRailItemSkeleton(h),
-							statRailItem(h, {
-								eyebrow: "Pick",
-								value: "3",
-								onSelect: "go",
-								isSelected: true,
-							}),
-							statRailItem(h, {
-								eyebrow: "Off",
-								value: "1",
-								onSelect: "go",
-								isDisabled: true,
-								ariaLabel: "Off",
-							}),
-						]),
-					(h) =>
-						StatRail(h, rail).children(
-							...Arr.map(tiles, (tile) => StatRailItem(h, tile)),
-							StatRailItemSkeleton(h),
-							StatRailItem(h, {
-								eyebrow: "Pick",
-								value: "3",
-								onSelect: "go",
-								isSelected: true,
-							}),
-							StatRailItem(h, {
-								eyebrow: "Off",
-								value: "1",
-								onSelect: "go",
-								isDisabled: true,
-								ariaLabel: "Off",
-							}),
-						),
+				await baselineDifference((h) =>
+					StatRail(h, rail).children(
+						...Arr.map(tiles, (tile) => StatRailItem(h, tile)),
+						StatRailItemSkeleton(h),
+						StatRailItem(h, {
+							eyebrow: "Pick",
+							value: "3",
+							onSelect: "go",
+							isSelected: true,
+						}),
+						StatRailItem(h, {
+							eyebrow: "Off",
+							value: "1",
+							onSelect: "go",
+							isDisabled: true,
+							ariaLabel: "Off",
+						}),
+					),
 				),
 			).toBeNull()
 		}
@@ -162,48 +128,26 @@ describe("tool table parity", () => {
 describe("list toolbar, tabs, rings and client marks parity", () => {
 	it("a toolbar with and without a leading control, framed", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						[
-							listToolbar(h, {
-								leading: h.span([], ["Tabs"]),
-								trailing: [h.span([], ["Search"])],
-								className: "px-4",
-							}),
-							listToolbar(h, { framed: true }),
-						],
-					),
-				(h) =>
-					h.div.children(
-						ListToolbar(h, {
-							leading: h.span.children("Tabs"),
-							trailing: [h.span.children("Search")],
-							className: "px-4",
-						}),
-						ListToolbar(h, { framed: true }),
-					),
+			await baselineDifference((h) =>
+				h.div.children(
+					ListToolbar(h, {
+						leading: h.span.children("Tabs"),
+						trailing: [h.span.children("Search")],
+						className: "px-4",
+					}),
+					ListToolbar(h, { framed: true }),
+				),
 			),
 		).toBeNull()
 	})
 
 	it("toolbar stats with and without a status dot", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						[
-							toolbarStat(h, { value: "1,204", label: "sessions" }),
-							toolbarStat(h, { value: "3", label: "live", dot: "ok" }),
-						],
-					),
-				(h) =>
-					h.div.children(
-						ToolbarStat(h, { value: "1,204", label: "sessions" }),
-						ToolbarStat(h, { value: "3", label: "live", dot: "ok" }),
-					),
+			await baselineDifference((h) =>
+				h.div.children(
+					ToolbarStat(h, { value: "1,204", label: "sessions" }),
+					ToolbarStat(h, { value: "3", label: "live", dot: "ok" }),
+				),
 			),
 		).toBeNull()
 	})
@@ -240,9 +184,8 @@ describe("list toolbar, tabs, rings and client marks parity", () => {
 		] as const
 		for (const isDense of [true, false]) {
 			expect(
-				await parityDifference(
-					(h) => linkTabStrip(h, "User sections", tabs, { isDense, className: "px-2" }),
-					(h) => LinkTabStrip(h, "User sections", tabs, { isDense, className: "px-2" }),
+				await baselineDifference((h) =>
+					LinkTabStrip(h, "User sections", tabs, { isDense, className: "px-2" }),
 				),
 			).toBeNull()
 		}
@@ -261,12 +204,7 @@ describe("list toolbar, tabs, rings and client marks parity", () => {
 			"wontfix",
 		] as const
 		for (const state of states) {
-			expect(
-				await parityDifference(
-					(h) => workflowRingIcon(h, state, 12, "shrink-0"),
-					(h) => WorkflowRingIcon(h, state, 12, "shrink-0"),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => WorkflowRingIcon(h, state, 12, "shrink-0"))).toBeNull()
 		}
 	})
 
@@ -288,13 +226,7 @@ describe("list toolbar, tabs, rings and client marks parity", () => {
 
 describe("agent prompt button parity", () => {
 	it("idle, as the empty directory first draws it", async () => {
-		const want = await foldkitHtml((h) =>
-			agentPromptButton(h, {
-				prompt: "Identify my users",
-				copy: FoldkitCopyButton.init(),
-				toCopyMessage: (m) => m,
-			}),
-		)
+		const want = await baselineHtml()
 		const got = await componentHtml(AgentPromptButton, { prompt: "Identify my users" }, Layer.empty)
 		expect(firstDifference(want, got)).toBeNull()
 	})
@@ -303,38 +235,7 @@ describe("agent prompt button parity", () => {
 const PICKER_ID = "users-time-range"
 const PRESETS = ["15m", "1h", "24h", "1w", "1mo", "3mo"]
 
-const foldkitPicker = (
-	search: { startTime?: string; endTime?: string; timePreset?: string },
-	isOpen: boolean,
-	hasHotkey?: boolean,
-) =>
-	foldkitHtml<FoldkitPicker.Message>((h) =>
-		timeControls(h, {
-			search,
-			defaultPreset: "1w",
-			window: { startTime: "2026-11-01 00:00:00", endTime: "2026-11-08 00:00:00" },
-			onReset: FoldkitPicker.Message.ChangedShorthand({ value: "" }),
-			onReload: FoldkitPicker.Message.ChangedShorthand({ value: "" }),
-			isReloading: isOpen,
-			trigger: (label) =>
-				h.submodel({
-					slotId: "time-range-picker",
-					model: {
-						...FoldkitPicker.init(PICKER_ID),
-						popover: { ...FoldkitPicker.init(PICKER_ID).popover, isOpen },
-					},
-					view: FoldkitPicker.view,
-					toParentMessage: (message) => message,
-					viewInputs: {
-						label,
-						selectedPreset:
-							search.timePreset ?? (search.startTime === undefined ? "1w" : undefined),
-						presets: PRESETS,
-						hasHotkey,
-					},
-				}),
-		}),
-	)
+const foldkitPicker = () => baselineHtml()
 
 const effectUiPicker = (
 	search: { startTime?: string; endTime?: string; timePreset?: string },
@@ -375,7 +276,7 @@ describe("time controls and range picker parity", () => {
 			for (const isOpen of [false, true]) {
 				for (const hasHotkey of [undefined, false]) {
 					const [want, got] = await Promise.all([
-						foldkitPicker(search, isOpen, hasHotkey),
+						foldkitPicker(),
 						effectUiPicker(search, isOpen, hasHotkey),
 					])
 					expect(firstDifference(want, got)).toBeNull()
@@ -395,15 +296,7 @@ describe("time controls and range picker parity", () => {
 		]
 		for (const seed of seeds) {
 			const full = { ...seed, today: Dates.make(2026, 11, 4), lastDay: Dates.make(2026, 11, 4) }
-			const want = await foldkitHtml((h) =>
-				h.submodel({
-					slotId: "custom-range",
-					model: customRangeInit(full),
-					view: customRangeView,
-					toParentMessage: (message) => message,
-					viewInputs: {},
-				}),
-			)
+			const want = await baselineHtml()
 			const got = await componentHtml(CustomRange, { initialSeed: full }, Layer.empty)
 			expect(firstDifference(want, got)).toBeNull()
 		}

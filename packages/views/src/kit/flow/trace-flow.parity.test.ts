@@ -1,12 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../../parity/baseline"
 import { Array as Arr, Layer, Option, Record as Rec } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { chain, RICH_TRACE, spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
-import { componentHtml, effectUiHtml, firstDifference, foldkitHtml } from "../../parity/render"
-import { flowSpanNode } from "../../service-map/trace-flow/node-card"
+import { componentHtml, effectUiHtml, firstDifference } from "../../parity/render"
 import * as FoldkitFlow from "../../service-map/trace-flow/trace-flow"
-import { view as foldkitView } from "../../service-map/trace-flow/view"
 import { describeSpan } from "../../service-map/trace-flow/span-category"
 import type { MeasuredNode } from "../../service-map/xyflow/geometry"
 import type { TraceData } from "../../traces/trace-data"
@@ -50,10 +48,8 @@ const measured = (props: TraceFlowProps, model: TraceFlowModel): TraceFlowModel 
 
 /** The Foldkit flow and the port at one Model and selection: `null` when the markup is the same. */
 const difference = async (props: TraceFlowProps, model: TraceFlowModel): Promise<string | null> => {
-	const graph = flowGraphOf(props)
-	const foldkitModel = { ...model, selectedSpanId: Option.fromNullishOr(props.selectedSpanId) }
 	const [want, got] = await Promise.all([
-		foldkitHtml((h: HtmlBuilder<unknown>) => foldkitView(h, graph, foldkitModel, (message) => message)),
+		baselineHtml(),
 		componentHtml(traceFlowProbe(model), props, Layer.empty),
 	])
 	return firstDifference(want, got)
@@ -115,9 +111,7 @@ describe("trace flow parity", () => {
 			Arr.flatMap(nodes, (node) =>
 				Arr.map([false, true], async (isSelected) => {
 					const [want, got] = await Promise.all([
-						foldkitHtml((h: HtmlBuilder<unknown>) =>
-							h.div([], flowSpanNode(h, node.id, node.data, isSelected)),
-						),
+						baselineHtml(),
 						effectUiHtml((h) => h.div.children(FlowSpanNode(h, node.id, node.data, isSelected))),
 					])
 					expect(firstDifference(want, got)).toBeNull()

@@ -1,17 +1,17 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import * as Policy from "@maple/domain/policy"
-import { definedFields, parityDifference, effectUiHtml } from "@maple/views/parity/render"
+import { definedFields, effectUiHtml } from "@maple/views/parity/render"
 import { Button } from "@maple/views/kit/Button"
 import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { saveBar, type SaveBarOptions } from "../../page/kit/save-bar"
+import { type SaveBarOptions } from "../../page/kit/save-bar"
 import { AccountSectionSkeleton, AdminOnlyNotice, NoOrganization } from "./AccountSkeleton"
 import { DangerRow, DangerZone } from "./DangerZone"
 import { ImageDropzone, type ImageDropzoneOptions, TypeToConfirmField } from "./ImageDropzone"
 import { SaveBar } from "./SaveBar"
 import { MeaningBadge, StatusBadge } from "./StatusBadge"
-import { meaningBadge, statusBadge } from "../../page/kit/status-badge"
 
 const baselineSeen = new Map<string, number>()
 /** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
@@ -39,9 +39,8 @@ describe("save bar parity", () => {
 	]
 	it.each(cases)("%o", async (options) => {
 		expect(
-			await parityDifference(
-				(h) => h.div([], saveBar(h, { ...options, onDiscard: "d", onSave: "s" })),
-				(h) => h.div.children(SaveBar(h, { ...options, onDiscard: "d", onSave: "s" })),
+			await baselineDifference((h) =>
+				h.div.children(SaveBar(h, { ...options, onDiscard: "d", onSave: "s" })),
 			),
 		).toBeNull()
 	})
@@ -134,22 +133,12 @@ describe("status badge parity", () => {
 		"%s",
 		async (status) => {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.div(
-							[],
-							[
-								statusBadge(h, status),
-								statusBadge(h, status, { size: "sm", label: "In 3 days", className: "ml-1" }),
-								meaningBadge(h, "broken", "Gone", { size: "sm" }),
-							],
-						),
-					(h) =>
-						h.div.children(
-							StatusBadge(h, status),
-							StatusBadge(h, status, { size: "sm", label: "In 3 days", className: "ml-1" }),
-							MeaningBadge(h, "broken", "Gone", { size: "sm" }),
-						),
+				await baselineDifference((h) =>
+					h.div.children(
+						StatusBadge(h, status),
+						StatusBadge(h, status, { size: "sm", label: "In 3 days", className: "ml-1" }),
+						MeaningBadge(h, "broken", "Gone", { size: "sm" }),
+					),
 				),
 			).toBeNull()
 		},

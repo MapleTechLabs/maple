@@ -1,10 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../parity/baseline"
 import { Layer } from "effect"
 import * as Dates from "foldkit/calendar"
 import { describe, expect, it } from "vitest"
-import { componentHtml, firstDifference, foldkitHtml, definedFields } from "../parity/render"
-import { init, type Message } from "../ui/calendar"
-import { view } from "../ui/calendar-view"
+import { componentHtml, firstDifference } from "../parity/render"
 import { Calendar } from "./Calendar"
 
 const today = Dates.make(2026, 10, 17)
@@ -17,9 +16,7 @@ describe("calendar parity", () => {
 			{ today, month: Dates.make(2027, 2, 3), className: "rounded-lg border" },
 			{ today, selected: Dates.make(2026, 8, 31), month: Dates.make(2026, 9, 1) },
 		]) {
-			const want = await foldkitHtml<Message>((h) =>
-				view(init(config), definedFields({ className: config.className }), h),
-			)
+			const want = await baselineHtml()
 			const got = await componentHtml(
 				Calendar,
 				{

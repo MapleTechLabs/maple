@@ -1,14 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import { confirmDialog } from "../ui/confirm-dialog"
-import * as FoldkitDialog from "../ui/dialog"
-import { formDialog, formDialogForm } from "../ui/form-dialog"
-import { icon } from "../ui/icon"
-import { layer } from "../ui/layer"
-import { scrollArea } from "../ui/scroll-area"
-import { leftSheet, sidePanelSheet, type SidePanelSheetOptions } from "../ui/sheet"
-import { sidePanelFrame } from "../ui/side-panel"
 import { ConfirmDialog } from "./ConfirmDialog"
 import { FormDialog, FormDialogForm } from "./FormDialog"
 import { Icon } from "./Icon"
@@ -60,33 +52,17 @@ const confirmCases: ReadonlyArray<ConfirmCase> = [
 	},
 ]
 
-/** What a Foldkit side panel footer is handed: the close button's attributes. */
-type SheetFooterClose = Parameters<NonNullable<SidePanelSheetOptions<unknown>["footer"]>>[0]
-
 describe("confirm dialog parity", () => {
 	it("closed draws nothing; open draws each option", async () => {
 		for (const isOpen of [false, true]) {
 			for (const { hasCustomIcon, ...c } of confirmCases) {
 				expect(
-					await parityDifference(
-						(h) => {
-							const options = {
-								...c,
-								slotId: ID,
-								model: FoldkitDialog.init(ID, "alert-dialog", { isOpen }),
-								toParentMessage: (message: unknown) => message,
-							}
-							return hasCustomIcon === true
-								? confirmDialog(h, { ...options, icon: icon(h, "BoltIcon") })
-								: confirmDialog(h, options)
-						},
-						(h) => {
-							const options = { ...c, id: ID, open: isOpen, onClose: "Closed" }
-							return hasCustomIcon === true
-								? ConfirmDialog(h, { ...options, icon: Icon(h, "BoltIcon") })
-								: ConfirmDialog(h, options)
-						},
-					),
+					await baselineDifference((h) => {
+						const options = { ...c, id: ID, open: isOpen, onClose: "Closed" }
+						return hasCustomIcon === true
+							? ConfirmDialog(h, { ...options, icon: Icon(h, "BoltIcon") })
+							: ConfirmDialog(h, options)
+					}),
 				).toBeNull()
 			}
 		}
@@ -131,25 +107,15 @@ describe("form dialog parity", () => {
 		for (const c of formCases) {
 			for (const hasFields of [false, true]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							formDialog(h, {
-								...c,
-								slotId: ID,
-								model: FoldkitDialog.init(ID, "dialog", { isOpen: true }),
-								toParentMessage: (message) => message,
-								fields: hasFields ? [h.input([h.Name("name")])] : [],
-								footerStart: hasFields ? h.span([], ["Hint"]) : undefined,
-							}),
-						(h) =>
-							FormDialog(h, {
-								...c,
-								id: ID,
-								open: true,
-								onClose: "Closed",
-								fields: hasFields ? [h.input.attr("name", "name")] : [],
-								footerStart: hasFields ? h.span.children("Hint") : undefined,
-							}),
+					await baselineDifference((h) =>
+						FormDialog(h, {
+							...c,
+							id: ID,
+							open: true,
+							onClose: "Closed",
+							fields: hasFields ? [h.input.attr("name", "name")] : [],
+							footerStart: hasFields ? h.span.children("Hint") : undefined,
+						}),
 					),
 				).toBeNull()
 			}
@@ -159,10 +125,7 @@ describe("form dialog parity", () => {
 	it("the bare form, with and without a submit", async () => {
 		for (const onSubmit of [undefined, "Submitted"]) {
 			expect(
-				await parityDifference(
-					(h) => formDialogForm(h, onSubmit, [h.p([], ["Body"])]),
-					(h) => FormDialogForm(h, onSubmit).children(h.p.children("Body")),
-				),
+				await baselineDifference((h) => FormDialogForm(h, onSubmit).children(h.p.children("Body"))),
 			).toBeNull()
 		}
 	})
@@ -183,13 +146,8 @@ describe("sheet parity", () => {
 			},
 		]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						leftSheet(h, { ...options, popupAttributes: [h.DataAttribute("mobile", "true")] }, [
-							h.nav([], ["Links"]),
-						]),
-					(h) =>
-						LeftSheet(h, options).attr("data-mobile", "true").children(h.nav.children("Links")),
+				await baselineDifference((h) =>
+					LeftSheet(h, options).attr("data-mobile", "true").children(h.nav.children("Links")),
 				),
 			).toBeNull()
 		}
@@ -208,46 +166,23 @@ describe("sheet parity", () => {
 				{ size: "wide" as const, hasFooter: true, onSubmit: undefined, description: undefined },
 			]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							sidePanelSheet(h, {
-								sheet: FoldkitDialog.init(ID, "sheet", { isOpen }),
-								title: "Edit rule",
-								...(variant.description === undefined
-									? undefined
-									: { description: variant.description }),
-								...(variant.size === undefined ? undefined : { size: variant.size }),
-								body: [h.p([], ["Body"])],
-								...(variant.hasFooter
-									? {
-											footer: (close: SheetFooterClose) => [
-												h.button([...close], ["Cancel"]),
-												h.button([h.Type("submit")], ["Save"]),
-											],
-										}
-									: undefined),
-								...(variant.onSubmit === undefined
-									? undefined
-									: { onSubmit: variant.onSubmit }),
-								toParentMessage: (message) => message,
-							}),
-						(h) =>
-							SidePanelSheet(h, {
-								id: ID,
-								open: isOpen,
-								onClose: "Closed",
-								title: "Edit rule",
-								description: variant.description,
-								size: variant.size,
-								body: [h.p.children("Body")],
-								footer: variant.hasFooter
-									? (dialog) => [
-											dialog.close(h.button).children("Cancel"),
-											h.button.attr("type", "submit").children("Save"),
-										]
-									: undefined,
-								onSubmit: variant.onSubmit,
-							}),
+					await baselineDifference((h) =>
+						SidePanelSheet(h, {
+							id: ID,
+							open: isOpen,
+							onClose: "Closed",
+							title: "Edit rule",
+							description: variant.description,
+							size: variant.size,
+							body: [h.p.children("Body")],
+							footer: variant.hasFooter
+								? (dialog) => [
+										dialog.close(h.button).children("Cancel"),
+										h.button.attr("type", "submit").children("Save"),
+									]
+								: undefined,
+							onSubmit: variant.onSubmit,
+						}),
 					),
 				).toBeNull()
 			}
@@ -265,12 +200,8 @@ describe("scroll area, layer and side panel frame parity", () => {
 		]
 		for (const options of cases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						scrollArea(h, { ...options, viewportAttributes: [h.DataAttribute("probe", "")] }, [
-							h.p([], ["Rows"]),
-						]),
-					(h) => ScrollArea(h, options).attr("data-probe", "").children(h.p.children("Rows")),
+				await baselineDifference((h) =>
+					ScrollArea(h, options).attr("data-probe", "").children(h.p.children("Rows")),
 				),
 			).toBeNull()
 		}
@@ -279,20 +210,12 @@ describe("scroll area, layer and side panel frame parity", () => {
 	it("the layer clipped or not, with a class", async () => {
 		for (const options of [{}, { clip: true, className: "z-10" }]) {
 			expect(
-				await parityDifference(
-					(h) => layer(h, options, [h.span([], ["Glow"])]),
-					(h) => Layer(h, options).children(h.span.children("Glow")),
-				),
+				await baselineDifference((h) => Layer(h, options).children(h.span.children("Glow"))),
 			).toBeNull()
 		}
 	})
 
 	it("the side panel frame", async () => {
-		expect(
-			await parityDifference(
-				(h) => sidePanelFrame(h, [h.p([], ["Span"])]),
-				(h) => SidePanelFrame(h).children(h.p.children("Span")),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => SidePanelFrame(h).children(h.p.children("Span")))).toBeNull()
 	})
 })

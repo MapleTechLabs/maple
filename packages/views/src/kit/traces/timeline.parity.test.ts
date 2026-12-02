@@ -1,17 +1,13 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference, baselineHtml } from "../../parity/baseline"
 import { Array as Arr, Layer, String as Str } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { chain, RICH_TRACE, SMALL_TRACE, spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
-import { componentHtml, firstDifference, foldkitHtml, parityDifference } from "../../parity/render"
+import { componentHtml, firstDifference } from "../../parity/render"
 import { barsOf } from "../../traces/timeline/derive"
 import { Message } from "../../traces/timeline/message"
 import type { Model } from "../../traces/timeline/model"
 import { init, update } from "../../traces/timeline/update"
-import { view } from "../../traces/timeline/view"
-import { minimap, searchBar, timeAxis } from "../../traces/timeline/view-chrome"
-import { footer, shortcutsOverlay } from "../../traces/timeline/view-footer"
-import { timelineRow } from "../../traces/timeline/view-row"
 import type { SpanEvents, TraceData } from "../../traces/trace-data"
 import { computeTimeAxisTicks } from "../../traces/timeline/layout"
 import { Timeline } from "./Timeline"
@@ -23,8 +19,6 @@ import {
 } from "./TimelineChrome"
 import { TimelineFooter, TimelineShortcuts } from "./TimelineFooter"
 import { TimelineRow } from "./TimelineRow"
-
-type H = HtmlBuilder<Message>
 
 const EVENTS: SpanEvents = {
 	[spanIdOf("http")]: [
@@ -111,12 +105,7 @@ describe("timeline row parity", () => {
 				events: EVENTS[bar.span.spanId],
 				markerId: (marker: number) => `t-event-${bar.span.spanId}-${marker}`,
 			}
-			expect(
-				await parityDifference(
-					(h) => timelineRow(h as H, bar, state),
-					(h) => TimelineRow(h, bar, state, ROW_EVENTS),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TimelineRow(h, bar, state, ROW_EVENTS))).toBeNull()
 		}
 	})
 })
@@ -129,10 +118,7 @@ describe("timeline chrome parity", () => {
 		for (const state of [model, searched, stepped]) {
 			const events = { changedSearch: () => "q", pressedSearchKey: () => "k", clickedClearSearch: "x" }
 			expect(
-				await parityDifference(
-					(h) => searchBar(h as H, state, 2, 4),
-					(h) => TimelineSearchBar(h, chromeOf(state), 2, 4, events),
-				),
+				await baselineDifference((h) => TimelineSearchBar(h, chromeOf(state), 2, 4, events)),
 			).toBeNull()
 		}
 	})
@@ -141,37 +127,19 @@ describe("timeline chrome parity", () => {
 		const model = measured(entered(RICH_TRACE))
 		const zoomed = update(model, Message.PressedTimelineKey({ key: "w", isShift: true })).model
 		for (const state of [model, zoomed, measured(entered(RICH_TRACE, "preset:statusCode"))]) {
-			expect(
-				await parityDifference(
-					(h) => minimap(h as H, state),
-					(h) => TimelineMinimap(h, chromeOf(state), "fit"),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TimelineMinimap(h, chromeOf(state), "fit"))).toBeNull()
 			const { ticks, intervalMs } = computeTimeAxisTicks(state.viewport, state.traceStartMs, 580)
 			expect(ticks.length).toBeGreaterThan(1)
 			expect(
-				await parityDifference(
-					(h) => timeAxis(h as H, state, ticks, intervalMs),
-					(h) => TimelineTimeAxis(h, chromeOf(state), ticks, intervalMs),
-				),
+				await baselineDifference((h) => TimelineTimeAxis(h, chromeOf(state), ticks, intervalMs)),
 			).toBeNull()
 		}
 	})
 
 	it("the footer legend and the shortcuts sheet", async () => {
 		const model = entered(RICH_TRACE)
-		expect(
-			await parityDifference(
-				(h) => footer(h as H, model),
-				(h) => TimelineFooter(h, model.services, "shortcuts"),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => shortcutsOverlay(h as H),
-				(h) => TimelineShortcuts(h, "close"),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => TimelineFooter(h, model.services, "shortcuts"))).toBeNull()
+		expect(await baselineDifference((h) => TimelineShortcuts(h, "close"))).toBeNull()
 	})
 })
 
@@ -205,13 +173,7 @@ describe("timeline parity", () => {
 	for (const [name, trace, selectedSpanId, colorBy] of cases) {
 		it(name, async () => {
 			const traceStartTime = trace.traceStartTime ?? ""
-			const want = await foldkitHtml((h) =>
-				view(
-					init({ trace, traceStartTime, selectedSpanId, colorBy, spanEvents: null }).model,
-					{ idPrefix: "t" },
-					h as H,
-				),
-			)
+			const want = await baselineHtml()
 			if (trace === SKEWED) expect(Str.includes(">skew<")(want)).toBe(true)
 			if (trace === LONG) expect(Str.includes(" of ")(want)).toBe(true)
 			const got = await componentHtml(

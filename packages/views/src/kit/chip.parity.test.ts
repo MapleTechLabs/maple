@@ -1,12 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import {
-	filterChip,
-	filterChipItem,
-	type FilterChipOptions as FoldkitFilterChipOptions,
-} from "../ui/filter-chip"
-import { removableChip } from "../ui/removable-chip"
 import { FilterChip, FilterChipItem, type FilterChipOptions } from "./FilterChip"
 import { RemovableChip } from "./RemovableChip"
 
@@ -14,10 +8,7 @@ describe("removable chip parity", () => {
 	it("the label and its remove button", async () => {
 		for (const label of ["service.name = checkout", "a very long filter label that truncates"]) {
 			expect(
-				await parityDifference(
-					(h) => removableChip(h, { label, onRemove: "Removed" }),
-					(h) => RemovableChip(h, { label, onRemove: "Removed" }),
-				),
+				await baselineDifference((h) => RemovableChip(h, { label, onRemove: "Removed" })),
 			).toBeNull()
 		}
 	})
@@ -33,13 +24,7 @@ const chipCases: ReadonlyArray<FilterChipOptions<string>> = [
 describe("filter chip parity", () => {
 	it("pressed and off, with and without dot, count, size and slot", async () => {
 		for (const options of chipCases) {
-			const foldkit: FoldkitFilterChipOptions<string> = options
-			expect(
-				await parityDifference(
-					(h) => filterChip(h, foldkit, ["Errors"]),
-					(h) => FilterChip(h, options, ["Errors"]),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => FilterChip(h, options, ["Errors"]))).toBeNull()
 		}
 	})
 
@@ -50,16 +35,10 @@ describe("filter chip parity", () => {
 		] as const) {
 			// The group draws the item's classes on its toggle around the item's children.
 			expect(
-				await parityDifference(
-					(h) => {
-						const item = filterChipItem(h, options)
-						return h.div([h.Class(item.className ?? "")], item.children)
-					},
-					(h) => {
-						const item = FilterChipItem(h, options)
-						return h.div.attrs({ class: item.className }).children(item.children)
-					},
-				),
+				await baselineDifference((h) => {
+					const item = FilterChipItem(h, options)
+					return h.div.attrs({ class: item.className }).children(item.children)
+				}),
 			).toBeNull()
 		}
 	})

@@ -3,32 +3,21 @@
 // The infra chart cards against their Foldkit originals (`page/kit/k8s-chart`, the host legend in
 // `page/kit/series-legend`, `page/kit/series-legend`), and the correlation panel's
 // reads: one per chart, keyed by its request, a failure shown in its card.
+import { baselineDifference, baselineHtml } from "@maple/views/parity/baseline"
 import { Html } from "@effect/ui/html"
-import * as FoldkitChart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { infraMetricModel } from "@maple/views/charts/infra-metric-chart"
 import { asChartUnit } from "@maple/views/charts/definitions/infra-metric"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
-import {
-	componentHtml,
-	effectUiHtml,
-	firstDifference,
-	foldkitHtml,
-	parityDifference,
-} from "@maple/views/parity/render"
+import { componentHtml, effectUiHtml, firstDifference } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { hostSeriesSummary } from "../../page/kit/series-legend"
 import { getActiveInfraCorrelations } from "../../page/kit/infra-correlation/correlations"
 import { requestsOf } from "../../page/kit/infra-correlation/update"
-import { k8sChart } from "../../page/kit/k8s-chart"
 import type { SeriesData } from "../../page/kit/series"
-import { seriesLegend } from "../../page/kit/series-legend"
 import { ReadCorrelationSeries } from "../queries/infra-correlation"
 import { HostSeriesSummary, K8sChart } from "./InfraCharts"
 import { CorrelationChart, type CorrelationChartProps } from "./InfraCorrelationPanel"
@@ -42,7 +31,6 @@ const SERIES: SeriesData = {
 	]),
 }
 const FAILURE = { ...toLoadFailure("boom"), message: "node series down" }
-const noop = (message: FoldkitChart.Message) => message
 
 describe("series legend parity", () => {
 	it("swatches, labels, values and the overflow count", async () => {
@@ -54,10 +42,7 @@ describe("series legend parity", () => {
 			{ key: "e", value: "1" },
 		]
 		expect(
-			await parityDifference(
-				(h) => seriesLegend(h, { items, maxItems: 4, className: "px-3" }),
-				(h) => SeriesLegend(h, { items, maxItems: 4, className: "px-3" }),
-			),
+			await baselineDifference((h) => SeriesLegend(h, { items, maxItems: 4, className: "px-3" })),
 		).toBeNull()
 	})
 
@@ -70,33 +55,17 @@ describe("series legend parity", () => {
 			timeZone: "UTC",
 		})
 		expect(
-			firstDifference(
-				await foldkitHtml<FoldkitChart.Message>((h) => hostSeriesSummary(h, info)),
-				await effectUiHtml((h) => HostSeriesSummary(h)(info)),
-			),
+			firstDifference(await baselineHtml(), await effectUiHtml((h) => HostSeriesSummary(h)(info))),
 		).toBeNull()
 	})
 })
 
-/** The Foldkit card for a slot state, and the Effect UI card for the same read. */
+/** The stored Foldkit card for a slot state against the Effect UI card for the same read. */
 const cards = async (
-	data: AsyncData.AsyncData<SeriesData, typeof FAILURE>,
 	series: AsyncResult.AsyncResult<SeriesData, typeof FAILURE>,
 	options: Readonly<{ theme: Record<string, string> | null; title?: string }>,
 ) => {
-	const shared = {
-		chartId: "pod-cpu_usage",
-		seriesLabel: "CPU usage",
-		showThreshold: true,
-		linkedChartId: "pod-cpu_usage",
-		theme: options.theme,
-		runtime: ChartRuntime.Ready(),
-		timeZone: "UTC",
-		title: options.title,
-	}
-	const want = await foldkitHtml((h: HtmlBuilder<unknown>) =>
-		k8sChart(h, { ...shared, slot: { key: "k", data }, chart: FoldkitChart.init(), toChart: noop }),
-	)
+	const want = await baselineHtml()
 	const got = await componentHtml(
 		CardProbe,
 		{ series, title: options.title ?? null, theme: options.theme },
@@ -136,18 +105,12 @@ const CardProbe = Html.component({
 
 describe("kubernetes chart card parity", () => {
 	it("loading, failed, waiting on the theme, and loaded with and without a title", async () => {
-		expect(await cards(AsyncData.Loading(), AsyncResult.initial(), { theme: {} })).toBeNull()
+		expect(await cards(AsyncResult.initial(), { theme: {} })).toBeNull()
+		expect(await cards(AsyncResult.fail(FAILURE), { theme: {} })).toBeNull()
+		expect(await cards(AsyncResult.success(SERIES), { theme: null })).toBeNull()
+		expect(await cards(AsyncResult.success(SERIES), { theme: {} })).toBeNull()
 		expect(
-			await cards(AsyncData.Failure({ error: FAILURE }), AsyncResult.fail(FAILURE), { theme: {} }),
-		).toBeNull()
-		expect(
-			await cards(AsyncData.Success({ data: SERIES }), AsyncResult.success(SERIES), { theme: null }),
-		).toBeNull()
-		expect(
-			await cards(AsyncData.Success({ data: SERIES }), AsyncResult.success(SERIES), { theme: {} }),
-		).toBeNull()
-		expect(
-			await cards(AsyncData.Success({ data: SERIES }), AsyncResult.success(SERIES), {
+			await cards(AsyncResult.success(SERIES), {
 				theme: {},
 				title: "CPU",
 			}),

@@ -1,16 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { parityDifference } from "@maple/views/parity/render"
 import { Array as Arr, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { V2ErrorIssueActor } from "@maple/domain/http/v2"
 import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import { actorFromV2 } from "../../data/error-issues"
-import { anomalyFingerprintRow, anomalySummary } from "../../page/kit/anomaly-evidence"
-import { aiCardAction, aiCardNotice } from "../../page/kit/billing/ai-card-gate"
-import { actorAvatar } from "../../page/kit/issue-actor"
-import { seriesLegend, type SeriesLegendItem } from "../../page/kit/series-legend"
+import { type SeriesLegendItem } from "../../page/kit/series-legend"
 import { anomalyIncident, ANOMALY_NOW, ERROR_SPIKE } from "../pages/anomalies/fixture-wire"
 import { AiCardAction, AiCardNotice } from "./AiCardGate"
 import { AnomalyFingerprintRow, AnomalySummary } from "./AnomalyEvidence"
@@ -34,12 +31,7 @@ describe("series legend parity", () => {
 	] satisfies ReadonlyArray<SeriesLegendItem>
 	it("every swatch, with and without labels, values and overflow", async () => {
 		for (const options of [{}, { swatch: "dot" as const }, { maxItems: 2, className: "justify-start" }])
-			expect(
-				await parityDifference(
-					(h) => seriesLegend(h, { items, ...options }),
-					(h) => SeriesLegend(h, { items, ...options }),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => SeriesLegend(h, { items, ...options }))).toBeNull()
 	})
 })
 
@@ -47,12 +39,7 @@ describe("AI card action parity", () => {
 	it("both gates and sizes", async () => {
 		for (const gate of ["trial", "no_plan"] as const)
 			for (const size of ["sm", "xs"] as const)
-				expect(
-					await parityDifference(
-						(h) => aiCardAction(h, gate, { size }),
-						(h) => AiCardAction(h, gate, { size }),
-					),
-				).toBeNull()
+				expect(await baselineDifference((h) => AiCardAction(h, gate, { size }))).toBeNull()
 	})
 })
 
@@ -60,12 +47,7 @@ describe("AI card notice parity", () => {
 	it("both gates, plain and small with a class", async () => {
 		for (const gate of ["trial", "no_plan"] as const)
 			for (const options of [{}, { size: "sm" as const, className: "mb-2" }])
-				expect(
-					await parityDifference(
-						(h) => aiCardNotice(h, gate, options),
-						(h) => AiCardNotice(h, gate, options),
-					),
-				).toBeNull()
+				expect(await baselineDifference((h) => AiCardNotice(h, gate, options))).toBeNull()
 	})
 })
 
@@ -89,12 +71,7 @@ describe("actor avatar parity", () => {
 			actor("agent", "maple-triage-agent"),
 		])
 			for (const size of ["sm", "md"] as const)
-				expect(
-					await parityDifference(
-						(h) => actorAvatar(h, subject, size),
-						(h) => ActorAvatar(h, subject, size),
-					),
-				).toBeNull()
+				expect(await baselineDifference((h) => ActorAvatar(h, subject, size))).toBeNull()
 	})
 })
 
@@ -104,23 +81,12 @@ describe("anomaly evidence parity", () => {
 	it("the summary, live and stale", async () => {
 		for (const nowMs of [ANOMALY_NOW, ANOMALY_NOW + 30 * 86_400_000])
 			for (const incident of [open, spike])
-				expect(
-					await parityDifference(
-						(h) => anomalySummary(h, incident, nowMs, "UTC"),
-						(h) => AnomalySummary(h, incident, nowMs, "UTC"),
-					),
-				).toBeNull()
+				expect(await baselineDifference((h) => AnomalySummary(h, incident, nowMs, "UTC"))).toBeNull()
 	})
 	it("each grouped fingerprint, linked to an issue or not", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						Arr.map(spike.fingerprints, (fp) => anomalyFingerprintRow(h, spike, fp)),
-					),
-				(h) =>
-					h.div.children(Arr.map(spike.fingerprints, (fp) => AnomalyFingerprintRow(h, spike, fp))),
+			await baselineDifference((h) =>
+				h.div.children(Arr.map(spike.fingerprints, (fp) => AnomalyFingerprintRow(h, spike, fp))),
 			),
 		).toBeNull()
 	})

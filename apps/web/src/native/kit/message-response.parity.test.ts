@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "@maple/views/parity/baseline"
 import { parseMarkdown } from "@foldkit/markdown/vite"
-import { effectUiHtml, firstDifference, foldkitHtml } from "@maple/views/parity/render"
+import { effectUiHtml, firstDifference } from "@maple/views/parity/render"
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { messageResponse } from "../../page/kit/message-response"
 import { MessageResponse } from "./MessageResponse"
 
 const RICH = Arr.join(
@@ -34,11 +34,8 @@ const actions = {
 // vocabulary lacks: the port drops it.
 const withoutGlyphSize = (html: string) => Str.replaceAll(' size="14"', "")(html)
 
-const same = async (
-	foldkit: Parameters<typeof foldkitHtml>[0],
-	effectUi: Parameters<typeof effectUiHtml>[0],
-): Promise<string | null> => {
-	const [want, got] = await Promise.all([foldkitHtml(foldkit), effectUiHtml(effectUi)])
+const same = async (effectUi: Parameters<typeof effectUiHtml>[0]): Promise<string | null> => {
+	const [want, got] = await Promise.all([baselineHtml(), effectUiHtml(effectUi)])
 	return firstDifference(withoutGlyphSize(want), got)
 }
 
@@ -46,22 +43,14 @@ describe("message response parity", () => {
 	const document = parseMarkdown(RICH)
 
 	it("draws every markdown node as Streamdown does", async () => {
-		expect(
-			await same(
-				(h) => messageResponse(h, document, RICH, "text-sm"),
-				(h) => MessageResponse(h, document, RICH, "text-sm"),
-			),
-		).toBeNull()
+		expect(await same((h) => MessageResponse(h, document, RICH, "text-sm"))).toBeNull()
 	})
 
 	it("draws the code actions, and the check once a block was copied", async () => {
 		const cases = [{ ...actions }, { ...actions, copiedCode: "const x = 1\n\nconsole.log(x)" }]
 		const differences = await Promise.all(
 			Arr.map(cases, (codeActions) =>
-				same(
-					(h) => messageResponse(h, document, RICH, undefined, codeActions),
-					(h) => MessageResponse(h, document, RICH, undefined, codeActions),
-				),
+				same((h) => MessageResponse(h, document, RICH, undefined, codeActions)),
 			),
 		)
 		expect(differences).toEqual([null, null])
@@ -69,11 +58,6 @@ describe("message response parity", () => {
 
 	it("draws an unparsed text as its paragraphs", async () => {
 		const text = "first line\nfolds in\n\n\nsecond paragraph"
-		expect(
-			await same(
-				(h) => messageResponse(h, null, text),
-				(h) => MessageResponse(h, null, text),
-			),
-		).toBeNull()
+		expect(await same((h) => MessageResponse(h, null, text))).toBeNull()
 	})
 })

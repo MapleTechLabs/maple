@@ -1,13 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { AlertRulePreviewResponse, IsoDateTimeString } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
-import { parityDifference } from "@maple/views/parity/render"
 import { rowToAlertIncidentDocument, rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { incidentChecksOf, summaryChecksOf } from "../../page/alerts/shared/check-summary"
-import { ruleChart, type RuleChartInputs as FoldkitInputs } from "../../page/alerts/shared/rule-chart"
+import { type RuleChartInputs as FoldkitInputs } from "../../page/alerts/shared/rule-chart"
 import { incidentRow, NOW, ruleRow } from "../../page/kit/alert-test-rows"
 import { incidentChecks, incidentPreview } from "../pages/alerts/incident/fixture-wire"
 import { RuleChart } from "./RuleChart"
@@ -74,9 +74,8 @@ describe("rule chart parity", () => {
 	it.each(CASES)("%s", async (_name, inputs) => {
 		const chart = Chart.init()
 		expect(
-			await parityDifference(
-				(h) => ruleChart(h, { ...inputs, chart, toChartMessage: (message) => message }),
-				(h) => RuleChart(h, { ...inputs, model: chart, onMessage: (message) => message }),
+			await baselineDifference((h) =>
+				RuleChart(h, { ...inputs, model: chart, onMessage: (message) => message }),
 			),
 		).toBeNull()
 	})
@@ -85,21 +84,13 @@ describe("rule chart parity", () => {
 		const chart = Chart.init()
 		const inputs = { ...BASE, checks, selectedBucket: 3 }
 		expect(
-			await parityDifference(
-				(h) =>
-					ruleChart(h, {
-						...inputs,
-						chart,
-						toChartMessage: (message) => message,
-						onSelectBucket: () => Chart.Message.CompletedMountChart(),
-					}),
-				(h) =>
-					RuleChart(h, {
-						...inputs,
-						model: chart,
-						onMessage: (message) => message,
-						onSelectBucket: () => Chart.Message.CompletedMountChart(),
-					}),
+			await baselineDifference((h) =>
+				RuleChart(h, {
+					...inputs,
+					model: chart,
+					onMessage: (message) => message,
+					onSelectBucket: () => Chart.Message.CompletedMountChart(),
+				}),
 			),
 		).toBeNull()
 	})

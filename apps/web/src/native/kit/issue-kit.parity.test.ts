@@ -4,17 +4,14 @@
 // badge, disclosure strip, rail field and anomaly row against the live originals; the priority bars
 // and header state chip to the HTML their originals drew before they were removed (`__parity__/issue-*.html`),
 // with the urgent priority square reading the `--priority-urgent` token where the original wrote the colour.
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { ActorDocument, type IssueSeverity } from "@maple/domain/http"
-import { detailRailField } from "@maple/views/ui/detail-rail"
 import { DetailRailField } from "@maple/views/kit/DetailRail"
-import { effectUiHtml, parityDifference } from "@maple/views/parity/render"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Schema, pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import type { SignalState } from "../../page/errors/kit/error-signal"
-import { anomalyRow } from "../../page/kit/anomaly-row"
-import { actorChip } from "../../page/kit/issue-actor"
-import { severityBadge } from "../../page/kit/issue-severity"
 import { anomalyIncident, ERROR_SPIKE, RESOLVED } from "../pages/anomalies/fixture-wire"
 import { AnomalyRow } from "./AnomalyRow"
 import { DisclosureStrip, MonospaceBlock } from "./DisclosureStrip"
@@ -62,27 +59,12 @@ const CLAMPED = [
 
 describe("error issue kit parity", () => {
 	it("actor chip, with an actor and without", async () => {
-		expect(
-			await parityDifference(
-				(h) => actorChip(h, AGENT, "min-w-0"),
-				(h) => ActorChip(h, AGENT, "min-w-0"),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => actorChip(h, null),
-				(h) => ActorChip(h, null),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => ActorChip(h, AGENT, "min-w-0"))).toBeNull()
+		expect(await baselineDifference((h) => ActorChip(h, null))).toBeNull()
 	})
 
 	it.each(SEVERITIES)("severity badge %s", async (severity) => {
-		expect(
-			await parityDifference(
-				(h) => severityBadge(h, severity, "w-18"),
-				(h) => IssueSeverityBadge(h, severity, "w-18"),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => IssueSeverityBadge(h, severity, "w-18"))).toBeNull()
 	})
 
 	it.each(CLAMPED)("priority %s clamps to %s", (value, level) => {
@@ -115,12 +97,7 @@ describe("error issue kit parity", () => {
 		["with a hint and title", { label: "Environment", hint: "in this window", title: "prod · 4" }],
 		["bare", { label: "Service" }],
 	] as const)("rail field %s", async (_name, options) => {
-		expect(
-			await parityDifference(
-				(h) => detailRailField(h, options, ["value"]),
-				(h) => DetailRailField(h, options).children("value"),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => DetailRailField(h, options).children("value"))).toBeNull()
 	})
 
 	it.each([
@@ -131,12 +108,7 @@ describe("error issue kit parity", () => {
 	] as const)("anomaly row %s", async (_name, overrides, variant) => {
 		const incident = anomalyIncidentFromV2(anomalyIncident(overrides))
 		const options = { incident, nowMs: NOW, timeZone: "UTC", variant }
-		expect(
-			await parityDifference(
-				(h) => anomalyRow(h, options),
-				(h) => AnomalyRow(h, options),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => AnomalyRow(h, options))).toBeNull()
 	})
 
 	it.each([

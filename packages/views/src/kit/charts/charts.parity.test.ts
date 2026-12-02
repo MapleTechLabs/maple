@@ -1,30 +1,22 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../../parity/baseline"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option } from "effect"
-import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import * as Chart from "../../charts/chart"
 import { ChartTooltip } from "../../charts/chart-spec"
-import * as FoldkitHbar from "../../charts/hbar-chart"
-import * as FoldkitHeatmap from "../../charts/heatmap-chart"
-import { heatmapLegend } from "../../charts/heatmap-legend"
-import * as FoldkitHistogram from "../../charts/histogram-chart"
 import * as FoldkitInfra from "../../charts/infra-metric-chart"
-import { linkedCursorOverlay } from "../../charts/linked-cursor"
-import * as FoldkitPie from "../../charts/pie-chart"
-import * as FoldkitPlotBox from "../../charts/plot-box-chart"
-import { legendColumn, legendRow, type PlotLegendState, statsLegend } from "../../charts/plot-legend"
+import { type PlotLegendState } from "../../charts/plot-legend"
 import {
 	hbarSampleData,
 	heatmapSampleData,
 	histogramSampleData,
 	pieSampleData,
 } from "../../charts/series/sample-data"
-import * as FoldkitSparkline from "../../charts/sparkline"
 import { seriesDefinitionsOf } from "../../charts/timeseries"
-import { type TimeseriesLegendInputs, timeseriesLegend } from "../../charts/timeseries-legend"
-import { effectUiHtml, firstDifference, foldkitHtml } from "../../parity/render"
+import { type TimeseriesLegendInputs } from "../../charts/timeseries-legend"
+import { effectUiHtml, firstDifference } from "../../parity/render"
 import { HbarChart } from "./HbarChart"
 import { HeatmapChart } from "./HeatmapChart"
 import { HeatmapLegend } from "./HeatmapLegend"
@@ -41,11 +33,10 @@ type M = Chart.Message
 
 /** The Foldkit view and its port, rendered with the chart's messages as the owner's. */
 const difference = async (
-	foldkit: (h: HtmlBuilder<M>) => FoldkitHtml,
 	effectUi: (h: Html.H<unknown>, onMessage: (message: M) => M) => View.Content<unknown> | null,
 ): Promise<string | null> => {
 	const [want, got] = await Promise.all([
-		foldkitHtml<M>(foldkit),
+		baselineHtml(),
 		effectUiHtml((h) => effectUi(h, (message) => message) ?? h.span),
 	])
 	return firstDifference(want, got)
@@ -76,21 +67,12 @@ describe("plot legend parity", () => {
 	it("row, column and stats legend in each hover and pin state", async () => {
 		for (const state of states) {
 			expect(
-				await difference(
-					(h) => legendRow(h, state, "justify-center"),
-					(h, onMessage) => LegendRow(h, state, onMessage, "justify-center"),
-				),
+				await difference((h, onMessage) => LegendRow(h, state, onMessage, "justify-center")),
 			).toBeNull()
+			expect(await difference((h, onMessage) => LegendColumn(h, state, onMessage))).toBeNull()
 			expect(
-				await difference(
-					(h) => legendColumn(h, state),
-					(h, onMessage) => LegendColumn(h, state, onMessage),
-				),
-			).toBeNull()
-			expect(
-				await difference(
-					(h) => h.div([], Option.toArray(statsLegend(h, state))),
-					(h, onMessage) => h.div.children(Option.getOrUndefined(StatsLegend(h, state, onMessage))),
+				await difference((h, onMessage) =>
+					h.div.children(Option.getOrUndefined(StatsLegend(h, state, onMessage))),
 				),
 			).toBeNull()
 		}
@@ -139,9 +121,8 @@ describe("timeseries legend parity", () => {
 	it("compact and stats, below and beside, with a hidden series, and hidden", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => h.div([], [timeseriesLegend(h, model, inputs)]),
-					(h, onMessage) => h.div.children(TimeseriesLegend(h, model, inputs, onMessage)),
+				await difference((h, onMessage) =>
+					h.div.children(TimeseriesLegend(h, model, inputs, onMessage)),
 				),
 			).toBeNull()
 		}
@@ -163,12 +144,7 @@ describe("heatmap legend parity", () => {
 				insetLeft: 40,
 				insetRight: 8,
 			} as const
-			expect(
-				await difference(
-					(h) => heatmapLegend(h, legend),
-					(h) => HeatmapLegend(h, legend),
-				),
-			).toBeNull()
+			expect(await difference((h) => HeatmapLegend(h, legend))).toBeNull()
 		}
 	})
 })
@@ -196,10 +172,7 @@ describe("histogram parity", () => {
 	it("prebucketed and raw rows, each tooltip, and no data", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitHistogram.view(model, inputs, h),
-					(h, onMessage) => HistogramChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => HistogramChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -220,10 +193,7 @@ describe("hbar parity", () => {
 	it("unmeasured, measured with a hovered row, cut with the more strip, and no data", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitHbar.view(model, inputs, h),
-					(h, onMessage) => HbarChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => HbarChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -267,10 +237,7 @@ describe("pie parity", () => {
 	it("chips, side table, donut total, tooltip, pinned slice and no data", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitPie.view(model, inputs, h),
-					(h, onMessage) => PieChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => PieChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -327,10 +294,7 @@ describe("heatmap parity", () => {
 	it("labels, scales, a hovered cell, empty-column footnote, time columns and the empty grid", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitHeatmap.view(model, inputs, h),
-					(h, onMessage) => HeatmapChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => HeatmapChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -371,58 +335,34 @@ describe("infra metric parity", () => {
 		] as const
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitInfra.view(model, inputs, h),
-					(h, onMessage) => InfraMetricChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => InfraMetricChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 		expect(
-			await difference(
-				(h) =>
-					FoldkitInfra.view(
-						Chart.init(),
-						{ chartId: "i2", spec, header: h.p([], ["CPU"]), overlay: h.span([], ["deploy"]) },
-						h,
-					),
-				(h, onMessage) =>
-					InfraMetricChart(h, {
-						model: Chart.init(),
-						onMessage,
-						chartId: "i2",
-						spec,
-						header: h.p.children("CPU"),
-						overlay: h.span.children("deploy"),
-					}),
+			await difference((h, onMessage) =>
+				InfraMetricChart(h, {
+					model: Chart.init(),
+					onMessage,
+					chartId: "i2",
+					spec,
+					header: h.p.children("CPU"),
+					overlay: h.span.children("deploy"),
+				}),
 			),
 		).toBeNull()
 	})
 
 	it("rows with a titled header that reads the series info", async () => {
 		expect(
-			await difference(
-				(h) =>
-					FoldkitInfra.metricView(
-						Chart.init(),
-						{
-							...options,
-							chartId: "i3",
-							linkedChartId: "cpu",
-							header: FoldkitInfra.titledHeader("CPU", (hh, info) =>
-								hh.span([], [Arr.join(info.series, ",")]),
-							),
-						},
-						h,
-					),
-				(h, onMessage) =>
-					MetricChart(h, {
-						...options,
-						model: Chart.init(),
-						onMessage,
-						chartId: "i3",
-						linkedChartId: "cpu",
-						header: TitledHeader(h, "CPU", (info) => h.span.children(Arr.join(info.series, ","))),
-					}),
+			await difference((h, onMessage) =>
+				MetricChart(h, {
+					...options,
+					model: Chart.init(),
+					onMessage,
+					chartId: "i3",
+					linkedChartId: "cpu",
+					header: TitledHeader(h, "CPU", (info) => h.span.children(Arr.join(info.series, ","))),
+				}),
 			),
 		).toBeNull()
 	})
@@ -444,10 +384,7 @@ describe("plot box, sparkline and linked cursor overlay parity", () => {
 			fold(tooltip(ChartTooltip.CategoricalBin({ name: "x", value: 1 }))),
 		]) {
 			expect(
-				await difference(
-					(h) => FoldkitPlotBox.view(model, inputs, h),
-					(h, onMessage) => PlotBoxChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => PlotBoxChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -475,21 +412,11 @@ describe("plot box, sparkline and linked cursor overlay parity", () => {
 				animatesEntrance: false,
 			},
 		] as const) {
-			expect(
-				await difference(
-					(h) => FoldkitSparkline.view(Chart.init(), inputs, h),
-					(h, onMessage) => Sparkline(h, { ...inputs, onMessage }),
-				),
-			).toBeNull()
+			expect(await difference((h, onMessage) => Sparkline(h, { ...inputs, onMessage }))).toBeNull()
 		}
 	})
 
 	it("the linked cursor overlay", async () => {
-		expect(
-			await difference(
-				(h) => linkedCursorOverlay(h, "latency"),
-				(h) => LinkedCursorOverlay(h, "latency"),
-			),
-		).toBeNull()
+		expect(await difference((h) => LinkedCursorOverlay(h, "latency"))).toBeNull()
 	})
 })

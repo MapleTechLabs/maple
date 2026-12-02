@@ -2,14 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The correlation strips against their Foldkit original (`page/infra/kit/correlation-strips`), which
 // stays while Foldkit infra-integration pages use it.
+import { baselineDifference } from "@maple/views/parity/baseline"
 import * as FoldkitChart from "@maple/views/charts/chart"
-import * as FoldkitInfraChart from "@maple/views/charts/infra-metric-chart"
-import { MountLinkedCursor } from "@maple/views/charts/linked-cursor"
-import { effectUiHtml, parityDifference } from "@maple/views/parity/render"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { correlationStrips, type StripSeries as FoldkitStrip } from "../../page/infra/kit/correlation-strips"
+import { type StripSeries as FoldkitStrip } from "../../page/infra/kit/correlation-strips"
 import { buildCommitMarkers } from "../../page/kit/service-metrics/marker-layout"
 import { markerLayout } from "../../page/kit/service-metrics/markers"
 import { CorrelationStrips, stripChartId } from "./CorrelationStrips"
@@ -81,39 +79,6 @@ type Case = Readonly<{
 
 const ignore = () => null
 
-const foldkitView = (h: HtmlBuilder<unknown>, c: Case) => {
-	const charts: Record<string, FoldkitChart.Model> = Rec.fromEntries(
-		Arr.map(STRIPS, (s) => [
-			stripChartId(s),
-			{ ...FoldkitChart.init(), plot: c.plot === true ? Option.some(PLOT) : Option.none() },
-		]),
-	)
-	const strips: ReadonlyArray<FoldkitStrip> = Arr.map(STRIPS, (s) =>
-		c.withSummary === true ? { ...s, summary: [h.span([], ["peak ", s.label])] } : s,
-	)
-	return correlationStrips(h, {
-		strips,
-		xDomain: BUCKETS,
-		isWaiting: c.isWaiting === true,
-		theme: {},
-		timeZone: "UTC",
-		mountCursor: h.OnMount(MountLinkedCursor()),
-		// No markers draws as no deploys at all.
-		deploys: {
-			markers: c.deploys === true ? DEPLOYS : [],
-			plotOf: (id) => charts[id]?.plot ?? Option.none(),
-		},
-		chart: (chartId, inputs) =>
-			h.submodel({
-				slotId: chartId,
-				model: charts[chartId] ?? FoldkitChart.init(),
-				view: FoldkitInfraChart.view,
-				toParentMessage: ignore,
-				viewInputs: { ...inputs, chartId },
-			}),
-	})
-}
-
 describe("correlation strips parity", () => {
 	it.each([
 		["last-value legends", {}],
@@ -129,24 +94,20 @@ describe("correlation strips parity", () => {
 			]),
 		)
 		expect(
-			await parityDifference(
-				(h) => foldkitView(h, c),
-				(h) =>
-					CorrelationStrips(h, {
-						strips: Arr.map(STRIPS, (s) =>
-							c.withSummary === true
-								? { ...s, summary: [h.span.children("peak ", s.label)] }
-								: s,
-						),
-						xDomain: BUCKETS,
-						isWaiting: c.isWaiting,
-						theme: {},
-						timeZone: "UTC",
-						deploys: c.deploys === true ? DEPLOYS : undefined,
-						charts,
-						onChart: ignore,
-						onLinkedCursor: ignore,
-					}),
+			await baselineDifference((h) =>
+				CorrelationStrips(h, {
+					strips: Arr.map(STRIPS, (s) =>
+						c.withSummary === true ? { ...s, summary: [h.span.children("peak ", s.label)] } : s,
+					),
+					xDomain: BUCKETS,
+					isWaiting: c.isWaiting,
+					theme: {},
+					timeZone: "UTC",
+					deploys: c.deploys === true ? DEPLOYS : undefined,
+					charts,
+					onChart: ignore,
+					onLinkedCursor: ignore,
+				}),
 			),
 		).toBeNull()
 	})

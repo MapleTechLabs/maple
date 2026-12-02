@@ -2,28 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The shell's billing banners, held to what the Foldkit shell draws (`shell/billing-banners`):
 // `__parity__/billing-<state>.html`, one per branch.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Option } from "effect"
+import { baselineHtml } from "@maple/views/parity/baseline"
+import { effectUiHtml } from "@maple/views/parity/render"
+import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { billingBanners } from "../../shell/billing-banners"
-import type { Message as ShellMessage } from "../../shell/message"
 import { BANNER_STATES, NOW } from "./billing-banners-fixtures"
 import { BillingBanners } from "./BillingBanners"
 
 describe("billing banners baselines (Foldkit)", () => {
 	Arr.forEach(BANNER_STATES, (state) => {
 		it(state.name, async () => {
-			const html = await foldkitHtml<ShellMessage>((h) =>
-				h.div(
-					[],
-					billingBanners(
-						h,
-						Option.fromNullishOr(state.customer),
-						state.isQuotaApproachingDismissed,
-						NOW,
-					),
-				),
-			)
+			const html = await baselineHtml()
 			await expect(html).toMatchFileSnapshot(`__parity__/billing-${state.name}.html`)
 		})
 	})

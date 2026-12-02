@@ -1,10 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { Html } from "@effect/ui/html"
 import { HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
 import * as FoldkitHoverCard from "../ui/hover-card"
 import {
 	HoverCard,
@@ -35,40 +35,18 @@ describe("hover card parity", () => {
 		]
 		for (const { init, className } of cases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.submodel({
-							slotId: "hover-card",
-							model: FoldkitHoverCard.init(ID, init),
-							view: FoldkitHoverCard.view,
-							toParentMessage: (message) => message,
-							viewInputs: {
-								className,
-								triggerIds: ["commit-b"],
-								toView: ({ trigger, triggerFor, portal }) =>
-									h.div(
-										[],
-										[
-											h.a([...trigger], ["a1b2c3"]),
-											h.a([...triggerFor("commit-b")], ["d4e5f6"]),
-											...(portal === null ? [] : [portal]),
-										],
-									),
-								toContent: (id) => [h.p([], [id])],
-							},
-						}),
-					(h) =>
-						HoverCard(h, {
-							props: propsOf(init),
-							view: (hoverCard) =>
-								h.div.children(
-									hoverCard.trigger(h.a).children("a1b2c3"),
-									hoverCard.trigger(h.a, "commit-b").children("d4e5f6"),
-									HoverCardPortal(h, hoverCard, className)?.children(
-										h.p.children(hoverCard.triggerId),
-									),
+				await baselineDifference((h) =>
+					HoverCard(h, {
+						props: propsOf(init),
+						view: (hoverCard) =>
+							h.div.children(
+								hoverCard.trigger(h.a).children("a1b2c3"),
+								hoverCard.trigger(h.a, "commit-b").children("d4e5f6"),
+								HoverCardPortal(h, hoverCard, className)?.children(
+									h.p.children(hoverCard.triggerId),
 								),
-						}),
+							),
+					}),
 				),
 			).toBeNull()
 		}

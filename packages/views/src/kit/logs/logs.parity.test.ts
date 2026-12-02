@@ -1,20 +1,12 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Layer, Option, Array as Arr, String as Str } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
+import { baselineDifference, baselineHtml } from "../../parity/baseline"
+import { Layer, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_LOG_LINKS, LOGS_TABLE_BENCH_ROWS } from "../../fixtures/logs-table-bench-fixture"
-import { componentHtml, firstDifference, foldkitHtml, parityDifference } from "../../parity/render"
-import * as AttributesPanel from "../../ui/attributes/attributes-panel"
-import { chipCard } from "../../ui/logs/chip-card"
-import { highlightedText } from "../../ui/logs/highlight"
-import { cappedCode, logMessageOf, logMessageView, truncationNote } from "../../ui/logs/log-message"
-import { logRow, type RowEvents as FoldkitRowEvents } from "../../ui/logs/log-row"
-import { logRowExpanded } from "../../ui/logs/log-row-expanded"
+import { componentHtml, firstDifference } from "../../parity/render"
+import { logMessageOf } from "../../ui/logs/log-message"
 import { logTimeFormat, type LogRowView, toLogRowView } from "../../ui/logs/log-row-view"
-import { init } from "../../ui/logs/logs-stream"
-import type { Message } from "../../ui/logs/logs-stream-message"
-import { view, type ViewInputs } from "../../ui/logs/logs-stream-view"
-import { severityBadge } from "../../ui/logs/severity-badge"
+import { type ViewInputs } from "../../ui/logs/logs-stream-view"
 import { ChipCardView } from "./ChipCard"
 import { HighlightedText } from "./Highlight"
 import { CappedCode, LogMessageView, TruncationNote } from "./LogMessage"
@@ -27,22 +19,6 @@ const rowOf = (index: number, pinned: ReadonlyArray<string> = []): LogRowView =>
 	const log = LOGS_TABLE_BENCH_ROWS[index]
 	if (log === undefined) throw new Error("fixture row")
 	return toLogRowView(log, pinned, logTimeFormat("UTC"), FIXTURE_LOG_LINKS)
-}
-
-const FOLDKIT_EVENTS: FoldkitRowEvents<unknown> = {
-	clickedRow: () => "row",
-	clickedExpand: () => "expand",
-	clickedCopyMessage: () => "copy",
-	clickedCopyLink: () => "link",
-	enteredChip: () => "enter",
-	leftChip: () => "leave",
-	focusedChip: () => "focus",
-	blurredChip: () => "blur",
-	clickedChip: () => "chip",
-	pressedChipEscape: () => "escape",
-	clickedDetails: () => "details",
-	clickedCopyJson: () => "json",
-	gotPanelMessage: () => "panel",
 }
 
 const EVENTS: RowEvents<unknown> = {
@@ -99,16 +75,7 @@ describe("log row parity", () => {
 	it("each row state: focus, selection, wrap, density, highlight, pinned cells, severities and links", async () => {
 		for (const [row, over] of cases) {
 			const state = { ...STATE, ...over }
-			expect(
-				await parityDifference(
-					(h) =>
-						logRow(h, FOLDKIT_EVENTS, row, 3, 111, {
-							...state,
-							panel: state.isExpanded ? AttributesPanel.init(state.panelId) : undefined,
-						}),
-					(h) => LogRow(h, EVENTS, row, 3, 111, state),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => LogRow(h, EVENTS, row, 3, 111, state))).toBeNull()
 		}
 	})
 
@@ -119,24 +86,17 @@ describe("log row parity", () => {
 		}
 		for (const highlight of [undefined, "boom"]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						logRowExpanded(h, log, highlight, AttributesPanel.init("p"), "error", true, {
+				await baselineDifference((h) =>
+					LogRowExpanded(
+						h,
+						log,
+						{ panelId: "p", highlight, jsonStatus: "error", canFilter: true },
+						{
 							clickedDetails: "details",
 							clickedCopyJson: "json",
-							toPanelMessage: () => "panel",
-						}),
-					(h) =>
-						LogRowExpanded(
-							h,
-							log,
-							{ panelId: "p", highlight, jsonStatus: "error", canFilter: true },
-							{
-								clickedDetails: "details",
-								clickedCopyJson: "json",
-								toPanelEvent: () => "filter",
-							},
-						),
+							toPanelEvent: () => "filter",
+						},
+					),
 				),
 			).toBeNull()
 		}
@@ -147,10 +107,7 @@ describe("log pieces parity", () => {
 	it("highlighted text, the severity badge and the truncation note", async () => {
 		for (const query of [undefined, "", "ab", "  AB "]) {
 			expect(
-				await parityDifference(
-					(h) => h.span([], highlightedText(h, "abcabXab", query)),
-					(h) => h.span.children(...HighlightedText(h, "abcabXab", query)),
-				),
+				await baselineDifference((h) => h.span.children(...HighlightedText(h, "abcabXab", query))),
 			).toBeNull()
 		}
 		for (const options of [
@@ -158,19 +115,9 @@ describe("log pieces parity", () => {
 			{ severity: "", severityNumber: 21, className: "ml-1" },
 			{ severity: "" },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => severityBadge(h, options),
-					(h) => SeverityBadge(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => SeverityBadge(h, options))).toBeNull()
 		}
-		expect(
-			await parityDifference(
-				(h) => truncationNote(h, 1200, 98_000),
-				(h) => TruncationNote(h, 1200, 98_000),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => TruncationNote(h, 1200, 98_000))).toBeNull()
 	})
 
 	it("the log message collapsed and expanded, JSON and text, and capped code", async () => {
@@ -184,17 +131,11 @@ describe("log pieces parity", () => {
 		for (const body of bodies) {
 			for (const isExpanded of [false, true]) {
 				expect(
-					await parityDifference(
-						(h) => logMessageView(h, logMessageOf(body), isExpanded),
-						(h) => LogMessageView(h, logMessageOf(body), isExpanded),
-					),
+					await baselineDifference((h) => LogMessageView(h, logMessageOf(body), isExpanded)),
 				).toBeNull()
 			}
 			expect(
-				await parityDifference(
-					(h) => h.div([], cappedCode(h, body, "text-xs")),
-					(h) => h.div.children(...CappedCode(h, body, "text-xs")),
-				),
+				await baselineDifference((h) => h.div.children(...CappedCode(h, body, "text-xs"))),
 			).toBeNull()
 		}
 	})
@@ -211,18 +152,15 @@ describe("chip card parity", () => {
 		] as const) {
 			const chip = view.chips[0]
 			if (chip === undefined) throw new Error("fixture chip")
-			const model = { ...init("s", [view]), visibleChip: Option.some({ index: 0, key: chip.key }) }
 			expect(
-				await parityDifference(
-					(h) => chipCard(h as HtmlBuilder<Message>, model, canFilter),
-					(h) =>
-						ChipCardView(h, 0, chip, canFilter, {
-							enteredCard: "in",
-							leftCard: "out",
-							clickedCopyKey: "key",
-							clickedCopyValue: "value",
-							clickedFilter: () => "filter",
-						}),
+				await baselineDifference((h) =>
+					ChipCardView(h, 0, chip, canFilter, {
+						enteredCard: "in",
+						leftCard: "out",
+						clickedCopyKey: "key",
+						clickedCopyValue: "value",
+						clickedFilter: () => "filter",
+					}),
 				),
 			).toBeNull()
 		}
@@ -248,9 +186,7 @@ describe("logs stream parity", () => {
 			{ ...INPUTS, wrap: true, density: "comfortable" as const, isWaiting: true, pinnedColumns: [] },
 			{ ...INPUTS, isBare: true },
 		]) {
-			const want = await foldkitHtml((h) =>
-				view(init("stream", ROWS), inputs, h as HtmlBuilder<Message>),
-			)
+			const want = await baselineHtml()
 			const got = await componentHtml(
 				LogsStream,
 				{

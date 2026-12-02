@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The sidebar's iPhone app card, held to what the Foldkit shell draws (`shell/ios-app-prompt`):
 // `__parity__/ios-prompt-<state>.html`.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
+import { baselineHtml } from "@maple/views/parity/baseline"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { iosAppPrompt, iosPromptUser } from "../../shell/ios-app-prompt"
-import type { Message as ShellMessage } from "../../shell/message"
+import { iosPromptUser } from "../../shell/ios-app-prompt"
 import { init, type ShellClerk } from "../../shell/model"
 import { IosAppPrompt } from "./IosAppPrompt"
 
@@ -46,9 +46,7 @@ const shellModel = (state: State) =>
 describe("iPhone app prompt baselines (Foldkit)", () => {
 	Arr.forEach(STATES, (state) => {
 		it(state.name, async () => {
-			const html = await foldkitHtml<ShellMessage>((h) =>
-				h.div([], iosAppPrompt(h, shellModel(state), state.clerk)),
-			)
+			const html = await baselineHtml()
 			await expect(html).toMatchFileSnapshot(`__parity__/ios-prompt-${state.name}.html`)
 		})
 	})

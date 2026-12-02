@@ -1,6 +1,5 @@
+import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import { colorPicker } from "../ui/color-picker"
 import { ColorPicker } from "./ColorPicker"
 
 describe("color picker parity", () => {
@@ -16,10 +15,7 @@ describe("color picker parity", () => {
 			},
 		]) {
 			expect(
-				await parityDifference(
-					(h) => colorPicker(h, { ...options, onInput: (hex) => hex, onMount: "Mounted" }),
-					(h) => ColorPicker(h, { ...options, onInput: (hex) => hex }),
-				),
+				await baselineDifference((h) => ColorPicker(h, { ...options, onInput: (hex) => hex })),
 			).toBeNull()
 		}
 	})

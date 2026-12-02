@@ -2,21 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The data table, chart card, metric grid, expand footer and integration empty state, each held to
 // its Foldkit original.
-import { parityDifference, effectUiHtml } from "@maple/views/parity/render"
+import { baselineDifference } from "@maple/views/parity/baseline"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { chartCard, chartCardMessage } from "../../page/kit/chart-card"
-import { columnHead, dataTable, dataTableEmpty, skeletonRows } from "../../page/kit/data-table"
-import {
-	integrationEmpty,
-	integrationEmptyCard,
-	integrationEmptyFeatures,
-	integrationEmptyFooter,
-	integrationEmptyHint,
-	integrationEmptyMedia,
-} from "../../page/kit/integration-empty"
 import { providerBrand } from "../../page/kit/providers"
-import { METRIC_TILE as FOLDKIT_TILE, metricGrid, statRailItem } from "../../page/kit/stat-rail"
 import { ChartCard, ChartCardMessage } from "./ChartCard"
 import { ColumnHead, DataTable, DataTableEmpty, SkeletonRows } from "./DataTable"
 import { ExpandTableFooter } from "./ExpandTableFooter"
@@ -65,12 +55,7 @@ describe("data table parity", () => {
 						isTable,
 						tooltip,
 					}
-					expect(
-						await parityDifference(
-							(h) => columnHead(h, options),
-							(h) => ColumnHead(h, options),
-						),
-					).toBeNull()
+					expect(await baselineDifference((h) => ColumnHead(h, options))).toBeNull()
 				}
 			}
 		}
@@ -84,9 +69,8 @@ describe("data table parity", () => {
 		]
 		for (const options of cases) {
 			expect(
-				await parityDifference(
-					(h) => dataTable(h, options, [h.span([], ["Head"])], [h.div([], ["Row"])]),
-					(h) => DataTable(h, options, [h.span.children("Head")], [h.div.children("Row")]),
+				await baselineDifference((h) =>
+					DataTable(h, options, [h.span.children("Head")], [h.div.children("Row")]),
 				),
 			).toBeNull()
 		}
@@ -95,24 +79,14 @@ describe("data table parity", () => {
 	it("the empty line, with a description and a way out", async () => {
 		const cases = [{}, { description: "Try a wider window." }, { onClear: "clear", clearLabel: "Clear" }]
 		for (const options of cases) {
-			expect(
-				await parityDifference(
-					(h) => dataTableEmpty(h, ["No rows"], options),
-					(h) => DataTableEmpty(h, ["No rows"], options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => DataTableEmpty(h, ["No rows"], options))).toBeNull()
 		}
 	})
 
 	it("skeleton rows", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						skeletonRows(h, 3, () => [h.span([], ["x"])]),
-					),
-				(h) => h.div.children(...SkeletonRows(h, 3, () => [h.span.children("x")])),
+			await baselineDifference((h) =>
+				h.div.children(...SkeletonRows(h, 3, () => [h.span.children("x")])),
 			),
 		).toBeNull()
 	})
@@ -127,29 +101,16 @@ describe("chart card, metric grid and footer parity", () => {
 		]
 		for (const options of cases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						chartCard(
-							h,
-							{
-								...options,
-								legend:
-									options.legend === undefined ? undefined : h.span([], [options.legend]),
-							},
-							[chartCardMessage(h, "Nothing")],
-						),
-					(h) =>
-						ChartCard(
-							h,
-							{
-								...options,
-								legend:
-									options.legend === undefined
-										? undefined
-										: h.span.children(options.legend),
-							},
-							[ChartCardMessage(h, "Nothing")],
-						),
+				await baselineDifference((h) =>
+					ChartCard(
+						h,
+						{
+							...options,
+							legend:
+								options.legend === undefined ? undefined : h.span.children(options.legend),
+						},
+						[ChartCardMessage(h, "Nothing")],
+					),
 				),
 			).toBeNull()
 		}
@@ -158,15 +119,10 @@ describe("chart card, metric grid and footer parity", () => {
 	it("the metric grid with its tiles", async () => {
 		for (const isBusy of [false, true]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						metricGrid(h, { isBusy }, [
-							statRailItem(h, { eyebrow: "Visitors", value: "181", ...FOLDKIT_TILE }),
-						]),
-					(h) =>
-						MetricGrid(h, { isBusy }).children(
-							StatRailItem(h, { eyebrow: "Visitors", value: "181", ...METRIC_TILE }),
-						),
+				await baselineDifference((h) =>
+					MetricGrid(h, { isBusy }).children(
+						StatRailItem(h, { eyebrow: "Visitors", value: "181", ...METRIC_TILE }),
+					),
 				),
 			).toBeNull()
 		}
@@ -189,29 +145,15 @@ describe("integration empty parity", () => {
 			{ label: "Pages", title: "Where they landed", description: "With the sessions that followed." },
 		]
 		expect(
-			await parityDifference(
-				(h) =>
-					integrationEmpty(
-						h,
-						[
-							integrationEmptyFeatures(h, features),
-							integrationEmptyCard(h, [
-								integrationEmptyMedia(h, brand),
-								integrationEmptyHint(h, ["Connect it."]),
-								integrationEmptyFooter(h, ["Read only."]),
-							]),
-						],
-						"mt-2",
+			await baselineDifference((h) =>
+				IntegrationEmpty(h, "mt-2").children(
+					IntegrationEmptyFeatures(h, features),
+					IntegrationEmptyCard(h).children(
+						IntegrationEmptyMedia(h, brand),
+						IntegrationEmptyHint(h, ["Connect it."]),
+						IntegrationEmptyFooter(h, ["Read only."]),
 					),
-				(h) =>
-					IntegrationEmpty(h, "mt-2").children(
-						IntegrationEmptyFeatures(h, features),
-						IntegrationEmptyCard(h).children(
-							IntegrationEmptyMedia(h, brand),
-							IntegrationEmptyHint(h, ["Connect it."]),
-							IntegrationEmptyFooter(h, ["Read only."]),
-						),
-					),
+				),
 			),
 		).toBeNull()
 	})

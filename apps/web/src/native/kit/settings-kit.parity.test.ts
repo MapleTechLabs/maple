@@ -1,17 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
-import { badge } from "@maple/views/ui/display"
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { Badge } from "@maple/views/kit/Display"
 import { describe, expect, it } from "vitest"
-import { navShell, type NavShellSection } from "../../page/kit/nav-shell"
-import {
-	adminOnlyNote,
-	sectionNote,
-	settingsSection,
-	settingsSections,
-	type SettingsSectionOptions,
-} from "../../page/kit/settings-section"
+import { type NavShellSection } from "../../page/kit/nav-shell"
+import { type SettingsSectionOptions } from "../../page/kit/settings-section"
 import { NavShell } from "./NavShell"
 import { AdminOnlyNote, SectionNote, SettingsSection, SettingsSections } from "./SettingsSection"
 
@@ -45,10 +38,7 @@ describe("settings kit parity", () => {
 		for (const active of ["general", "integrations", "none"]) {
 			for (const label of [undefined, "Settings"]) {
 				expect(
-					await parityDifference(
-						(h) => navShell(h, SECTIONS, active, (tab) => tab, label),
-						(h) => NavShell(h, SECTIONS, active, (tab) => tab, label),
-					),
+					await baselineDifference((h) => NavShell(h, SECTIONS, active, (tab) => tab, label)),
 				).toBeNull()
 			}
 		}
@@ -65,45 +55,26 @@ describe("settings kit parity", () => {
 		]
 		for (const options of cases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						settingsSection(
-							h,
-							{ ...options, description: ["Some words"], footer: h.p([], ["Foot"]) },
-							["Body"],
-						),
-					(h) =>
-						SettingsSection(
-							h,
-							{ ...options, description: ["Some words"], footer: h.p.children("Foot") },
-							["Body"],
-						),
+				await baselineDifference((h) =>
+					SettingsSection(
+						h,
+						{ ...options, description: ["Some words"], footer: h.p.children("Foot") },
+						["Body"],
+					),
 				),
 			).toBeNull()
 			expect(
-				await parityDifference(
-					(h) =>
-						settingsSection(
-							h,
-							{
-								...options,
-								badge: badge(h, {}, ["Soon"]),
-								actions: h.span([], ["Act"]),
-								description: [],
-							},
-							["Body"],
-						),
-					(h) =>
-						SettingsSection(
-							h,
-							{
-								...options,
-								badge: Badge(h).children("Soon"),
-								actions: h.span.children("Act"),
-								description: [],
-							},
-							["Body"],
-						),
+				await baselineDifference((h) =>
+					SettingsSection(
+						h,
+						{
+							...options,
+							badge: Badge(h).children("Soon"),
+							actions: h.span.children("Act"),
+							description: [],
+						},
+						["Body"],
+					),
 				),
 			).toBeNull()
 		}
@@ -111,19 +82,12 @@ describe("settings kit parity", () => {
 
 	it("sections stack, admin note and section note", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					settingsSections(h, [
-						h.div([], ["A"]),
-						adminOnlyNote(h, ["Admins only"], "mt-1"),
-						sectionNote(h, "None"),
-					]),
-				(h) =>
-					SettingsSections(h, [
-						h.div.children("A"),
-						AdminOnlyNote(h, ["Admins only"], "mt-1"),
-						SectionNote(h, "None"),
-					]),
+			await baselineDifference((h) =>
+				SettingsSections(h, [
+					h.div.children("A"),
+					AdminOnlyNote(h, ["Admins only"], "mt-1"),
+					SectionNote(h, "None"),
+				]),
 			),
 		).toBeNull()
 	})

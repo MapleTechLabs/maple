@@ -1,16 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { Array as Arr, Cause } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
-import {
-	type CommitDetail,
-	type CommitFailure,
-	commitAvatar,
-	commitDetailBody,
-} from "../../page/kit/commit-card"
+import { type CommitDetail, type CommitFailure } from "../../page/kit/commit-card"
 import { CommitAvatar, CommitDetailBody } from "./CommitCard"
 
 const CLOCK = { nowMs: Date.UTC(2026, 9, 1, 12), timeZone: "UTC" }
@@ -50,21 +44,13 @@ describe("commit card parity", () => {
 		await Promise.all(
 			Arr.map(cases, async ([commit, hasCopy]) =>
 				expect(
-					await parityDifference(
-						(h) =>
-							commitDetailBody(
-								h,
-								AsyncData.Success({ data: commit }),
-								CLOCK,
-								hasCopy ? (sha: string) => ({ copied: sha }) : undefined,
-							),
-						(h) =>
-							CommitDetailBody(
-								h,
-								AsyncResult.success(commit),
-								CLOCK,
-								hasCopy ? (sha: string) => ({ copied: sha }) : undefined,
-							),
+					await baselineDifference((h) =>
+						CommitDetailBody(
+							h,
+							AsyncResult.success(commit),
+							CLOCK,
+							hasCopy ? (sha: string) => ({ copied: sha }) : undefined,
+						),
 					),
 				).toBeNull(),
 			),
@@ -73,10 +59,7 @@ describe("commit card parity", () => {
 
 	it("draws the skeleton while the lookup runs", async () => {
 		expect(
-			await parityDifference(
-				(h) => commitDetailBody(h, AsyncData.Loading(), CLOCK),
-				(h) => CommitDetailBody(h, AsyncResult.initial(true), CLOCK),
-			),
+			await baselineDifference((h) => CommitDetailBody(h, AsyncResult.initial(true), CLOCK)),
 		).toBeNull()
 	})
 
@@ -89,12 +72,7 @@ describe("commit card parity", () => {
 		]
 		await Promise.all(
 			Arr.map(tags, async (tag) =>
-				expect(
-					await parityDifference(
-						(h) => commitDetailBody(h, AsyncData.Failure({ error: { tag } }), CLOCK),
-						(h) => CommitDetailBody(h, failed(tag), CLOCK),
-					),
-				).toBeNull(),
+				expect(await baselineDifference((h) => CommitDetailBody(h, failed(tag), CLOCK))).toBeNull(),
 			),
 		)
 	})
@@ -107,12 +85,7 @@ describe("commit card parity", () => {
 		] as const
 		await Promise.all(
 			Arr.map(cases, async ([url, isCompact]) =>
-				expect(
-					await parityDifference(
-						(h) => commitAvatar(h, url, "ada", isCompact),
-						(h) => CommitAvatar(h, url, "ada", isCompact),
-					),
-				).toBeNull(),
+				expect(await baselineDifference((h) => CommitAvatar(h, url, "ada", isCompact))).toBeNull(),
 			),
 		)
 	})

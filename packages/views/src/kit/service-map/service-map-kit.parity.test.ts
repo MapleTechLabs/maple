@@ -1,3 +1,4 @@
+import { baselineDifference } from "../../parity/baseline"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -6,12 +7,10 @@ import {
 	DURATION_SECONDS,
 	generateBenchGraph,
 } from "../../fixtures/service-map-bench-fixture"
-import { effectUiHtml, parityDifference } from "../../parity/render"
+import { effectUiHtml } from "../../parity/render"
 import { computeNodePositions, DEFAULT_LAYOUT_CONFIG } from "../../service-map/graph/service-map-utils"
 import { buildSourceGraph } from "../../service-map/map/graph"
-import { serviceMapLoading } from "../../service-map/map/loading"
 import * as ServiceMap from "../../service-map/map/service-map"
-import { view } from "../../service-map/map/view"
 import * as Canvas from "../../service-map/xyflow/canvas"
 import { ServiceMapLoading } from "./MapLoading"
 import { ServicePanel } from "./ServicePanel"
@@ -89,29 +88,18 @@ const MAP_STATES: ReadonlyArray<readonly [string, ServiceMap.Model]> = [
 
 describe("service map kit parity", () => {
 	it("draws the loading skeleton as the Foldkit one", async () => {
-		expect(
-			await parityDifference(
-				(h) => serviceMapLoading(h),
-				(h) => ServiceMapLoading(h),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => ServiceMapLoading(h))).toBeNull()
 	})
 
 	it.each(MAP_STATES)("draws the map %s as the Foldkit one", async (_, model) => {
 		expect(
-			await parityDifference(
-				(h) =>
-					view(h, model, (message) => message, {
-						detailPanel: (id) => h.div([h.Class("detail")], [id]),
-						emptyState: h.p([], ["empty"]),
-					}),
-				(h) =>
-					ServiceMapView(h, {
-						model,
-						onMessage: (message) => message,
-						detailPanel: (id) => h.div.class("detail").children(id),
-						emptyState: h.p("empty"),
-					}),
+			await baselineDifference((h) =>
+				ServiceMapView(h, {
+					model,
+					onMessage: (message) => message,
+					detailPanel: (id) => h.div.class("detail").children(id),
+					emptyState: h.p("empty"),
+				}),
 			),
 		).toBeNull()
 	})
@@ -132,17 +120,12 @@ describe("service map kit parity", () => {
 
 	it("draws a scene in place of the canvas as the Foldkit one", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					view(h, initial, (message) => message, {
-						renderScene: () => h.div([h.Class("scene")], []),
-					}),
-				(h) =>
-					ServiceMapView(h, {
-						model: initial,
-						onMessage: (message) => message,
-						renderScene: () => h.div.class("scene"),
-					}),
+			await baselineDifference((h) =>
+				ServiceMapView(h, {
+					model: initial,
+					onMessage: (message) => message,
+					renderScene: () => h.div.class("scene"),
+				}),
 			),
 		).toBeNull()
 	})

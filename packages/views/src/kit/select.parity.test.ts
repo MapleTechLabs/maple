@@ -1,12 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../parity/baseline"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Array as Arr, Layer, Record as Rec, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { componentHtml, effectUiHtml, firstDifference, foldkitHtml } from "../parity/render"
-import { icon } from "../ui/icon"
-import { init, type Message, type Model } from "../ui/select"
-import { type ViewInputs, view } from "../ui/select-view"
+import { componentHtml, effectUiHtml, firstDifference } from "../parity/render"
 import { Icon } from "./Icon"
 import type { PopupPhase } from "./presence"
 import {
@@ -79,30 +77,6 @@ type State = Readonly<{
 	scrollArrows?: Readonly<{ up: boolean; down: boolean }>
 }>
 
-/** The Foldkit Model in the same state: the phase as its open flag and Animation status. */
-const foldkitModel = (state: State): Model => {
-	const isOpen = state.phase === "starting" || state.phase === "open"
-	const base = init(ID, { value: state.value, selectedIndex: null, isOpen })
-	const model: Model = {
-		...base,
-		highlighted: state.highlighted ?? null,
-		isAlignedWithTrigger: state.isAlignedWithTrigger ?? true,
-		side: state.side ?? "bottom",
-		align: state.align ?? "start",
-		scrollArrows: state.scrollArrows ?? { up: false, down: false },
-		animation: {
-			...base.animation,
-			transitionState:
-				state.phase === "starting"
-					? "EnterStart"
-					: state.phase === "ending"
-						? "LeaveAnimating"
-						: "Idle",
-		},
-	}
-	return model
-}
-
 const effectUiModel = (state: State): SelectModel => ({
 	phase: state.phase,
 	generation: 1,
@@ -119,20 +93,7 @@ type Inputs = Omit<SelectViewInputs<unknown>, "renderValue" | "renderItem" | "le
 const parity = (state: State, inputs: Inputs) => {
 	const { hasLeading, rendersContent, ...rest } = inputs
 	const entries = inputs.entries ?? ENTRIES
-	const want = foldkitHtml<Message>((h) => {
-		const foldkitInputs: ViewInputs = {
-			...rest,
-			entries,
-			toView: (parts) => h.main([], parts),
-			leading: hasLeading === true ? [icon(h, "BoltIcon", { className: "size-3" })] : undefined,
-			renderValue: rendersContent === true ? (value: string) => [h.strong([], [value])] : undefined,
-			renderItem:
-				rendersContent === true
-					? (option: { label: string }) => [h.em([], [option.label]), " (env)"]
-					: undefined,
-		}
-		return view(foldkitModel(state), foldkitInputs, h)
-	})
+	const want = baselineHtml()
 	const got = effectUiHtml((h) => {
 		const select = standInParts({ id: ID, value: state.value, ...effectUiModel(state) })
 		return h.main.children(
@@ -246,13 +207,7 @@ const Host = Html.component({
 describe("select parts parity", () => {
 	it("the real component's parts, closed and opened at mount", async () => {
 		for (const initialOpen of [false, true]) {
-			const want = await foldkitHtml<Message>((h) =>
-				view(
-					init(ID, { value: "staging", selectedIndex: 1, isOpen: initialOpen }),
-					{ entries: ENTRIES, ariaLabel: "Environment", toView: (parts) => h.main([], parts) },
-					h,
-				),
-			)
+			const want = await baselineHtml()
 			expect(await componentHtml(Host, { value: "staging", initialOpen }, Layer.empty)).toBe(want)
 		}
 	})

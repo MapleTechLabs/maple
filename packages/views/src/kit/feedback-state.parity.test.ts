@@ -1,11 +1,9 @@
+import { baselineDifference } from "../parity/baseline"
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { PresenceState } from "../data/signal-presence"
-import { effectUiHtml, parityDifference, definedFields } from "../parity/render"
-import { errorSectionView } from "../ui/error-section"
-import { emptyActions, filteredEmpty, presenceLoading, signalEmptyState } from "../ui/signal-empty-state"
+import { effectUiHtml } from "../parity/render"
 import { add, init, type Model, update, Message as ToastMessage } from "../ui/toast"
-import { regions } from "../ui/toast-view"
 import { ErrorSection } from "./ErrorSection"
 import { EmptyActions, FilteredEmpty, PresenceLoading, SignalEmptyState } from "./SignalEmptyState"
 import { ToastRegions } from "./ToastView"
@@ -23,47 +21,25 @@ describe("signal empty state parity", () => {
 		for (const presence of presences) {
 			for (const extras of [false, true]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							signalEmptyState(h, {
-								signal: "traces",
-								presence,
-								nowMs: 10 * 60_000,
-								timeZone: "UTC",
-								onClearFilters: "Clear",
-								onramp: definedFields({
-									source: ["Point an SDK here."],
-									content: [h.span([], ["the on-ramp"])],
-									contentClassName: extras ? "max-w-md" : undefined,
-								}),
-								onWidenRange: extras ? "Widen" : undefined,
-								guide: extras ? h.a([h.Href("/docs")], ["Read the docs"]) : undefined,
-								detail: extras ? h.p([], ["detail"]) : undefined,
-								noun: extras ? "spans" : undefined,
-								purpose: extras ? "Own sentence." : undefined,
-								className: extras ? "py-8" : undefined,
-							}),
-						(h) =>
-							SignalEmptyState(h, {
-								signal: "traces",
-								presence,
-								nowMs: 10 * 60_000,
-								timeZone: "UTC",
-								onClearFilters: "Clear",
-								onramp: {
-									source: ["Point an SDK here."],
-									content: [h.span.children("the on-ramp")],
-									contentClassName: extras ? "max-w-md" : undefined,
-								},
-								onWidenRange: extras ? "Widen" : undefined,
-								guide: extras
-									? h.a.attr("href", "/docs").children("Read the docs")
-									: undefined,
-								detail: extras ? h.p.children("detail") : undefined,
-								noun: extras ? "spans" : undefined,
-								purpose: extras ? "Own sentence." : undefined,
-								className: extras ? "py-8" : undefined,
-							}),
+					await baselineDifference((h) =>
+						SignalEmptyState(h, {
+							signal: "traces",
+							presence,
+							nowMs: 10 * 60_000,
+							timeZone: "UTC",
+							onClearFilters: "Clear",
+							onramp: {
+								source: ["Point an SDK here."],
+								content: [h.span.children("the on-ramp")],
+								contentClassName: extras ? "max-w-md" : undefined,
+							},
+							onWidenRange: extras ? "Widen" : undefined,
+							guide: extras ? h.a.attr("href", "/docs").children("Read the docs") : undefined,
+							detail: extras ? h.p.children("detail") : undefined,
+							noun: extras ? "spans" : undefined,
+							purpose: extras ? "Own sentence." : undefined,
+							className: extras ? "py-8" : undefined,
+						}),
 					),
 				).toBeNull()
 			}
@@ -73,23 +49,14 @@ describe("signal empty state parity", () => {
 	it("every signal's copy", async () => {
 		for (const signal of ["traces", "logs", "metrics", "sessions", "product_events"] as const) {
 			expect(
-				await parityDifference(
-					(h) =>
-						signalEmptyState(h, {
-							signal,
-							presence: { status: "unknown", lastSeenMs: null },
-							nowMs: 0,
-							timeZone: "UTC",
-							onramp: { source: [], content: [] },
-						}),
-					(h) =>
-						SignalEmptyState(h, {
-							signal,
-							presence: { status: "unknown", lastSeenMs: null },
-							nowMs: 0,
-							timeZone: "UTC",
-							onramp: { source: [], content: [] },
-						}),
+				await baselineDifference((h) =>
+					SignalEmptyState(h, {
+						signal,
+						presence: { status: "unknown", lastSeenMs: null },
+						nowMs: 0,
+						timeZone: "UTC",
+						onramp: { source: [], content: [] },
+					}),
 				),
 			).toBeNull()
 		}
@@ -98,73 +65,39 @@ describe("signal empty state parity", () => {
 	it("the filtered state, through the page and on its own", async () => {
 		for (const extras of [false, true]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						signalEmptyState(h, {
-							signal: "logs",
-							presence: { status: "absent", lastSeenMs: null },
-							nowMs: 0,
-							timeZone: "UTC",
-							isFiltered: true,
-							onClearFilters: extras ? "Clear" : undefined,
-							filteredDescription: extras ? "Nothing in 24h matched." : undefined,
-							filteredActions: extras ? [h.span([], ["widen"])] : undefined,
-							onramp: { source: [], content: [] },
-						}),
-					(h) =>
-						SignalEmptyState(h, {
-							signal: "logs",
-							presence: { status: "absent", lastSeenMs: null },
-							nowMs: 0,
-							timeZone: "UTC",
-							isFiltered: true,
-							onClearFilters: extras ? "Clear" : undefined,
-							filteredDescription: extras ? "Nothing in 24h matched." : undefined,
-							filteredActions: extras ? [h.span.children("widen")] : undefined,
-							onramp: { source: [], content: [] },
-						}),
+				await baselineDifference((h) =>
+					SignalEmptyState(h, {
+						signal: "logs",
+						presence: { status: "absent", lastSeenMs: null },
+						nowMs: 0,
+						timeZone: "UTC",
+						isFiltered: true,
+						onClearFilters: extras ? "Clear" : undefined,
+						filteredDescription: extras ? "Nothing in 24h matched." : undefined,
+						filteredActions: extras ? [h.span.children("widen")] : undefined,
+						onramp: { source: [], content: [] },
+					}),
 				),
 			).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) =>
-					filteredEmpty(h, {
-						noun: "rows",
-						title: "Nothing here",
-						description: "",
-						clearLabel: "Reset",
-						onClear: "Clear",
-						icon: h.span([], ["*"]),
-						detail: null,
-					}),
-				(h) =>
-					FilteredEmpty(h, {
-						noun: "rows",
-						title: "Nothing here",
-						description: "",
-						clearLabel: "Reset",
-						onClear: "Clear",
-						icon: h.span.children("*"),
-						detail: null,
-					}),
+			await baselineDifference((h) =>
+				FilteredEmpty(h, {
+					noun: "rows",
+					title: "Nothing here",
+					description: "",
+					clearLabel: "Reset",
+					onClear: "Clear",
+					icon: h.span.children("*"),
+					detail: null,
+				}),
 			),
 		).toBeNull()
 	})
 
 	it("the loading frame and the action row", async () => {
-		expect(
-			await parityDifference(
-				(h) => presenceLoading(h, "py-4"),
-				(h) => PresenceLoading(h, "py-4"),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => emptyActions(h, [h.span([], ["a"])]),
-				(h) => EmptyActions(h).children(h.span.children("a")),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => PresenceLoading(h, "py-4"))).toBeNull()
+		expect(await baselineDifference((h) => EmptyActions(h).children(h.span.children("a")))).toBeNull()
 	})
 })
 
@@ -176,23 +109,14 @@ describe("error section parity", () => {
 		for (const message of ["Short failure", LONG, JSON_BODY, Str.repeat(400)("x")]) {
 			for (const isExpanded of [false, true]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							errorSectionView(h, {
-								message,
-								isExpanded,
-								onToggle: "Toggle",
-								bodyStatus: "idle",
-								onCopyBody: "Copy",
-							}),
-						(h) =>
-							ErrorSection(h, {
-								message,
-								isExpanded,
-								onToggle: "Toggle",
-								bodyStatus: "idle",
-								onCopyBody: "Copy",
-							}),
+					await baselineDifference((h) =>
+						ErrorSection(h, {
+							message,
+							isExpanded,
+							onToggle: "Toggle",
+							bodyStatus: "idle",
+							onCopyBody: "Copy",
+						}),
 					),
 				).toBeNull()
 			}
@@ -205,29 +129,17 @@ describe("error section parity", () => {
 			{ status: "copied", onCopy: "Prompt", tooltipId: "tip-1" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) =>
-						errorSectionView(h, {
-							message: "Fatal thing",
-							title: "Fatal",
-							badge: "TypeError",
-							isExpanded: false,
-							onToggle: "Toggle",
-							bodyStatus: "copied",
-							onCopyBody: "Copy",
-							prompt,
-						}),
-					(h) =>
-						ErrorSection(h, {
-							message: "Fatal thing",
-							title: "Fatal",
-							badge: "TypeError",
-							isExpanded: false,
-							onToggle: "Toggle",
-							bodyStatus: "copied",
-							onCopyBody: "Copy",
-							prompt,
-						}),
+				await baselineDifference((h) =>
+					ErrorSection(h, {
+						message: "Fatal thing",
+						title: "Fatal",
+						badge: "TypeError",
+						isExpanded: false,
+						onToggle: "Toggle",
+						bodyStatus: "copied",
+						onCopyBody: "Copy",
+						prompt,
+					}),
 				),
 			).toBeNull()
 		}
@@ -239,23 +151,14 @@ describe("error section parity", () => {
 			"\n",
 		)
 		expect(
-			await parityDifference(
-				(h) =>
-					errorSectionView(h, {
-						message: huge,
-						isExpanded: true,
-						onToggle: "T",
-						bodyStatus: "idle",
-						onCopyBody: "C",
-					}),
-				(h) =>
-					ErrorSection(h, {
-						message: huge,
-						isExpanded: true,
-						onToggle: "T",
-						bodyStatus: "idle",
-						onCopyBody: "C",
-					}),
+			await baselineDifference((h) =>
+				ErrorSection(h, {
+					message: huge,
+					isExpanded: true,
+					onToggle: "T",
+					bodyStatus: "idle",
+					onCopyBody: "C",
+				}),
 			),
 		).toBeNull()
 	})
@@ -291,13 +194,8 @@ describe("toast region parity", () => {
 		const held = update(stack(), ToastMessage.EnteredViewport()).model
 		for (const model of [init("toasts"), stack(), held]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.main(
-							[],
-							regions(h, model, (message) => message),
-						),
-					(h) => h.main.children(ToastRegions(h, model, (message) => message)),
+				await baselineDifference((h) =>
+					h.main.children(ToastRegions(h, model, (message) => message)),
 				),
 			).toBeNull()
 		}

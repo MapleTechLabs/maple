@@ -1,13 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr, Layer, Option } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
+import { baselineHtml } from "../../parity/baseline"
+import { Array as Arr, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { RICH_TRACE, SMALL_TRACE, spanIdOf, traceOf } from "../../fixtures/trace-fixture"
-import { componentHtml, firstDifference, foldkitHtml } from "../../parity/render"
-import * as FoldkitFlamegraph from "../../traces/flamegraph"
-import { view as foldkitView } from "../../traces/flamegraph-view"
+import { componentHtml, firstDifference } from "../../parity/render"
 import type { TraceData } from "../../traces/trace-data"
-import { flamegraphInputOf, flamegraphProbe, type FlamegraphModel, type FlamegraphProps } from "./Flamegraph"
+import { flamegraphProbe, type FlamegraphModel, type FlamegraphProps } from "./Flamegraph"
 
 const ID = "trace-flame"
 
@@ -22,22 +20,8 @@ const propsOf = (trace: TraceData, selectedSpanId: string | null = null): Flameg
 
 /** The Foldkit flamegraph and the port at one zoom and selection: `null` when the markup is the same. */
 const difference = async (props: FlamegraphProps, model: FlamegraphModel): Promise<string | null> => {
-	const foldkitModel = {
-		...FoldkitFlamegraph.init(ID),
-		focusedSpanId: Option.fromNullishOr(model.focusedSpanId),
-	}
 	const [want, got] = await Promise.all([
-		foldkitHtml((h: HtmlBuilder<unknown>) =>
-			foldkitView(
-				h,
-				foldkitModel,
-				{
-					input: flamegraphInputOf(props),
-					selectedSpanId: Option.fromNullishOr(props.selectedSpanId),
-				},
-				(message) => message,
-			),
-		),
+		baselineHtml(),
 		componentHtml(flamegraphProbe(model), props, Layer.empty),
 	])
 	return firstDifference(want, got)

@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The native silence dialog against the Foldkit one, open in each state its form draws.
+import { baselineHtml } from "@maple/views/parity/baseline"
 import { AlertRuleId } from "@maple/domain/http"
-import { componentHtml, firstDifference, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Foldkit from "../../../../page/alerts/silence-dialog/dialog"
-import { view } from "../../../../page/alerts/silence-dialog/view"
 import { NOW, ruleRow } from "../../../../page/kit/alert-test-rows"
 import { NO_CHIPS, type Scope, type ScopeSuggestions } from "./form"
 import { SaveSilence } from "./messages"
@@ -54,17 +54,6 @@ const CASES: ReadonlyArray<readonly [string, Case]> = [
 	["saving", { scope: FIXED, form: { reason: "Deploy", isSaving: true } }],
 ]
 
-const foldkitModel = (state: Case): Foldkit.Model => {
-	const opened = Foldkit.openFor(Foldkit.init(ID), { label: "", matchers: {} }, "UTC", NOW).model
-	const scope = state.scope._tag === "Fixed" ? state.scope : { ...state.scope, ...state.chips }
-	// Settled open: the entering transition has run, as a native dialog draws it.
-	const dialog = {
-		...opened.dialog,
-		animation: { ...opened.dialog.animation, transitionState: "Idle" as const },
-	}
-	return { ...opened, dialog, scope, ...state.form }
-}
-
 const nativeModel = (state: Case): SilenceDialogModel => ({
 	...SILENCE_ENTRY,
 	...state.form,
@@ -73,13 +62,7 @@ const nativeModel = (state: Case): SilenceDialogModel => ({
 
 describe("silence dialog parity", () => {
 	it.each(CASES)("%s", async (_name, state) => {
-		const want = await foldkitHtml<Foldkit.Message>((h) =>
-			view(
-				foldkitModel(state),
-				state.suggestions === undefined ? { id: ID } : { id: ID, suggestions: state.suggestions },
-				h,
-			),
-		)
+		const want = await baselineHtml()
 		const props = { id: ID, open: true, scope: state.scope, timeZone: "UTC", nowMs: NOW }
 		const got = await componentHtml(
 			SilenceDialogDef.make({ ...silenceDialogImpl, init: () => nativeModel(state) }),

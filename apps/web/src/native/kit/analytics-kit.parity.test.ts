@@ -1,12 +1,12 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { parityDifference } from "@maple/views/parity/render"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
 import type { AnalyticsFilters } from "../../page/analytics/filters"
-import { analyticsFilterRail, type Breakdowns } from "../../page/kit/analytics-filter-rail"
-import { type StepDraft, stepBuilder, stepFilterLine, type StepSuggestion } from "../../page/kit/funnel-steps"
+import { type Breakdowns } from "../../page/kit/analytics-filter-rail"
+import { type StepDraft, type StepSuggestion } from "../../page/kit/funnel-steps"
 import { BREAKDOWNS } from "../pages/product-analytics/fixture-data"
 import { AnalyticsFilterRail } from "./AnalyticsFilterRail"
 import { StepBuilder, StepFilterLine } from "./FunnelSteps"
@@ -96,12 +96,7 @@ describe("analytics filter rail parity", () => {
 		}
 		const options =
 			rail.hasTraffic === true ? { ...common, traffic: { onToggle: () => "traffic" } } : common
-		expect(
-			await parityDifference(
-				(h) => analyticsFilterRail(h, options),
-				(h) => AnalyticsFilterRail(h, options),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => AnalyticsFilterRail(h, options))).toBeNull()
 	})
 })
 
@@ -152,18 +147,8 @@ describe("funnel step builder parity", () => {
 			maxSteps: builder.maxSteps,
 		}
 		expect(
-			await parityDifference(
-				(h) =>
-					stepBuilder(h, {
-						...shared,
-						slotPrefix: "parity",
-						combos: {},
-						selects: {},
-						onCombo: () => "combo",
-						onSelect: () => "select",
-						onEdit: () => "edit",
-					}),
-				(h) => StepBuilder(h, { ...shared, resetKey: "0", onEdit: () => "edit" }),
+			await baselineDifference((h) =>
+				StepBuilder(h, { ...shared, resetKey: "0", onEdit: () => "edit" }),
 			),
 		).toBeNull()
 	})
@@ -176,49 +161,25 @@ describe("funnel step builder parity", () => {
 		const errorOf = (index: number) => (index === 1 ? "Expected a value after =" : undefined)
 		const valueOf = (step: StepDraft) => (step.kind === "event" ? (step.filterClause ?? "") : "")
 		expect(
-			await parityDifference(
-				(h) =>
-					stepBuilder(h, {
-						scope: "funnel",
-						slotPrefix: "parity",
-						steps,
-						eventNames: EVENT_NAMES,
-						pagePaths: PAGE_PATHS,
-						maxSteps: 8,
-						combos: {},
-						selects: {},
-						onCombo: () => "combo",
-						onSelect: () => "select",
-						onEdit: () => "edit",
-						eventStepExtra: (step, index) =>
-							stepFilterLine(h, {
-								id: `filter-${index}`,
-								index,
-								value: valueOf(step),
-								error: errorOf(index),
-								onInput: () => "input",
-								submit: { onEnter: "enter" },
-							}),
-					}),
-				(h) =>
-					StepBuilder(h, {
-						scope: "funnel",
-						steps,
-						eventNames: EVENT_NAMES,
-						pagePaths: PAGE_PATHS,
-						maxSteps: 8,
-						resetKey: "0",
-						onEdit: () => "edit",
-						eventStepExtra: (step, index) =>
-							StepFilterLine(h, {
-								id: `filter-${index}`,
-								index,
-								value: valueOf(step),
-								error: errorOf(index),
-								onInput: () => "input",
-								onEnter: "enter",
-							}),
-					}),
+			await baselineDifference((h) =>
+				StepBuilder(h, {
+					scope: "funnel",
+					steps,
+					eventNames: EVENT_NAMES,
+					pagePaths: PAGE_PATHS,
+					maxSteps: 8,
+					resetKey: "0",
+					onEdit: () => "edit",
+					eventStepExtra: (step, index) =>
+						StepFilterLine(h, {
+							id: `filter-${index}`,
+							index,
+							value: valueOf(step),
+							error: errorOf(index),
+							onInput: () => "input",
+							onEnter: "enter",
+						}),
+				}),
 			),
 		).toBeNull()
 	})

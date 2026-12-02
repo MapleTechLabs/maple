@@ -1,14 +1,13 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "@maple/views/parity/baseline"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { componentHtml, firstDifference, foldkitHtml } from "@maple/views/parity/render"
-import * as FoldkitMenu from "@maple/views/ui/menu"
+import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect, Layer, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { refreshControls } from "../../page/kit/refresh-controls"
 import { RefreshControls } from "./RefreshControls"
 
 const Case = Schema.Struct({
@@ -63,22 +62,7 @@ const CASES: ReadonlyArray<Case> = [
 describe("refresh controls parity", () => {
 	it("off and on, reloading, with and without a saved default, closed and open", async () => {
 		for (const state of CASES) {
-			const want = await foldkitHtml((h) =>
-				h.main(
-					[],
-					[
-						refreshControls(h, {
-							seconds: state.seconds,
-							savedDefault: state.savedDefault,
-							isReloading: state.isReloading,
-							onReload: "reload",
-							menu: FoldkitMenu.init("refresh", { isOpen: state.isOpen }),
-							toMenuMessage: (message) => message,
-						}),
-						h.p([], ["reloads 0"]),
-					],
-				),
-			)
+			const want = await baselineHtml()
 			const got = await componentHtml(Host, state, Layer.empty)
 			expect(firstDifference(want, got)).toBeNull()
 		}

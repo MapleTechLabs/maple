@@ -1,13 +1,8 @@
-import { parityDifference } from "@maple/views/parity/render"
-import { skeleton } from "@maple/views/ui/skeleton"
+import { baselineDifference } from "@maple/views/parity/baseline"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-	coveragePreview,
-	type CoveragePreviewOptions,
-	type PreviewShift,
-} from "../../page/alerts/shared/coverage-preview"
+import { type CoveragePreviewOptions, type PreviewShift } from "../../page/alerts/shared/coverage-preview"
 import { memberId, ONCALL_NOW } from "../../page/alerts/shared/oncall-test-fixtures"
 import { CoveragePreview } from "./CoveragePreview"
 
@@ -77,20 +72,13 @@ const cases: ReadonlyArray<readonly [string, typeof base]> = [
 
 describe("coverage preview parity", () => {
 	it.each(cases)("draws %s", async (_name, options) => {
-		expect(
-			await parityDifference(
-				(h) => coveragePreview(h, options),
-				(h) => CoveragePreview(h, options),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => CoveragePreview(h, options))).toBeNull()
 	})
 
 	it("draws the placeholder in place of the summary and timeline", async () => {
 		expect(
-			await parityDifference(
-				(h) => coveragePreview(h, { ...base, placeholder: skeleton(h, "h-40 w-full") }),
-				(h) =>
-					CoveragePreview(h, { ...base, placeholder: Skeleton(h, { className: "h-40 w-full" }) }),
+			await baselineDifference((h) =>
+				CoveragePreview(h, { ...base, placeholder: Skeleton(h, { className: "h-40 w-full" }) }),
 			),
 		).toBeNull()
 	})
