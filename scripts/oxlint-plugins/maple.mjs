@@ -662,6 +662,7 @@ const noThrowingLiveRowDecode = {
 
 import { designRules } from "./design-rules.mjs"
 import { consistencyRules } from "./consistency-rules.mjs"
+import { eventRules } from "./event-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
 
 export default {
@@ -670,6 +671,7 @@ export default {
 		...designRules,
 		...uiKitRules,
 		...consistencyRules,
+		...eventRules,
 		"dialog-body-padding": dialogBodyPadding,
 		"mcp-tracer-anticipated-errors": mcpTracerAnticipatedErrors,
 		"no-date-parse": noDateParse,
