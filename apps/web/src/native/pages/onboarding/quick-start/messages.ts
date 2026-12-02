@@ -15,8 +15,22 @@ import {
 	writeQuickStartState,
 } from "../../../../page/onboarding/quick-start-state"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
+import { loadTeam, runTeamOperation } from "../../../../page/onboarding/quick-start-team"
+import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
+import { SignalPresences } from "@maple/views/data/signal-presence"
+import { loadSignalPresences } from "../../../../page/kit/signal-presence"
+import { loadConnected, sendTestTrace } from "../../../../page/onboarding/quick-start-connect"
+import { LiveFindings, readLiveFindings } from "../../../../page/onboarding/quick-start-live"
 import { clerkTry, currentClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../../platform/region"
+import type { Resources } from "../../../../platform/resources"
+
+/** A request on the app's `Resources` (API clients, read cache, HTTP), captured when its layer is built. */
+const onResources = <Args, A>(run: (args: Args) => Effect.Effect<A, never, Resources>) =>
+	Effect.map(
+		Effect.context<Resources>(),
+		(context) => (args: Args) => run(args).pipe(Effect.provideContext(context)),
+	)
 
 /** The region step: the picked card, the save in flight, and the API's refusal. */
 export const RegionChoice = Schema.Struct({
@@ -52,6 +66,27 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	CompletedReloadOrganization: {},
 	/** Back from Stripe with the plan already synced, before the plan step showed. */
 	SawPlanUnwaited: {},
+	/** The connect and live steps' poll: presence and the picked providers, read again. */
+	ElapsedConnectPoll: {},
+	LoadedPresence: { result: Schema.Result(SignalPresences, LoadFailure) },
+	LoadedConnected: { connected: Schema.Record(Schema.String, Schema.Boolean) },
+	ClickedSendTestTrace: { apiKey: Schema.String },
+	SucceededSendTestTrace: {},
+	FailedSendTestTrace: { message: Schema.String },
+	PickedSetupTab: { value: Schema.String },
+	PickedPackageTab: { value: Schema.String },
+	/** The live step showed, or a signal arrived while it shows: its findings are read again. */
+	RequestedLiveFindings: {},
+	LoadedLiveFindings: { result: Schema.Result(LiveFindings, LoadFailure) },
+	/** A picked platform's Set up: its connect flow opens in the drawer. */
+	ClickedSetUp: { platform: Platform },
+	/** The team step showed: its workspace and invitations are read. */
+	RequestedTeam: {},
+	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },
+	ChangedTeammateEmail: { value: Schema.String },
+	SubmittedInvite: {},
+	SucceededInvite: { email: Schema.String },
+	FailedInvite: { message: Schema.String },
 	/** A request that answers with nothing to fold (a save, a tracked event, a page leaving). */
 	Completed: {},
 })
@@ -125,5 +160,99 @@ export class FollowChosenRegion extends Command.Service<FollowChosenRegion>()(
 					Effect.as(QuickStartMessage.CompletedReloadOrganization()),
 				)
 			: load(`${regionAppUrl(region)}/quick-start`).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** What has reached the org so far (traces, logs, metrics, sessions). */
+export class LoadConnectPresence extends Command.Service<LoadConnectPresence>()(
+	"onboarding/LoadConnectPresence",
+	{ args: { orgId: Schema.String }, success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(
+		onResources(({ orgId }) =>
+			Effect.map(loadSignalPresences(orgId), (result) => QuickStartMessage.LoadedPresence({ result })),
+		),
+	)
+}
+
+/**
+ * Each picked platform's `connected`, read fresh: its integration status where it has one, or any
+ * source of its platform. A read that fails is left out.
+ */
+export class LoadConnected extends Command.Service<LoadConnected>()("onboarding/LoadConnected", {
+	args: { orgId: Schema.String, platforms: Schema.Array(Platform) },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		onResources(({ orgId, platforms }) =>
+			Effect.map(loadConnected(orgId, platforms), ({ connected }) =>
+				QuickStartMessage.LoadedConnected({ connected }),
+			),
+		),
+	)
+}
+
+/** One server span posted with the org's key, before any app is wired up. */
+export class SendTestTrace extends Command.Service<SendTestTrace>()("onboarding/SendTestTrace", {
+	args: { apiKey: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		onResources(({ apiKey }) =>
+			Effect.map(sendTestTrace(apiKey), (sent) =>
+				sent._tag === "FailedSendTestTrace"
+					? QuickStartMessage.FailedSendTestTrace({ message: sent.message })
+					: QuickStartMessage.SucceededSendTestTrace(),
+			),
+		),
+	)
+}
+
+/** The live step's findings: the busiest service facts of the org's last 24 hours. */
+export class LoadLiveFindings extends Command.Service<LoadLiveFindings>()("onboarding/LoadLiveFindings", {
+	args: { timeZone: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		onResources(({ timeZone }) =>
+			readLiveFindings(timeZone).pipe(
+				settleTo((result) => QuickStartMessage.LoadedLiveFindings({ result })),
+			),
+		),
+	)
+}
+
+/** The org's name and, for an admin, its pending invitations. */
+export class LoadTeam extends Command.Service<LoadTeam>()("onboarding/LoadTeam", {
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.map(loadTeam, ({ name, canManage, invitations }) =>
+			QuickStartMessage.LoadedTeam({ name, canManage, invitations }),
+		),
+	)
+}
+
+/** An invitation to join the active organization as a member. */
+export class InviteTeammate extends Command.Service<InviteTeammate>()("onboarding/InviteTeammate", {
+	args: { email: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(({ email }) =>
+		Effect.map(runTeamOperation("invite", email), (result) =>
+			result._tag === "FailedTeamOperation"
+				? QuickStartMessage.FailedInvite({ message: result.message })
+				: QuickStartMessage.SucceededInvite({ email }),
+		),
+	)
+}
+
+/** A sent invitation is the `member_invited` product event; onboarding invites members only. */
+export class TrackMemberInvited extends Command.Service<TrackMemberInvited>()(
+	"onboarding/TrackMemberInvited",
+	{ success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(() =>
+		trackProduct("member_invited", { role: "org:member" }).pipe(Effect.as(QuickStartMessage.Completed())),
 	)
 }

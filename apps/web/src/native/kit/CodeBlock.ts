@@ -39,6 +39,8 @@ export type CodeBlockOptions<M = never> = Readonly<{
 	scrollLabel?: string | undefined
 	/** What the copy button copies when it differs from what shows (a masked key). */
 	copyValue?: string | undefined
+	/** A muted line under the code, not copied (a prompt's masked hand-off code). */
+	maskedLine?: string | undefined
 	/** A long file shows its first lines until opened; the caller holds `isOpen`. */
 	fold?: Readonly<{ isOpen: boolean; lines: number; onToggle: M }> | undefined
 }>
@@ -120,6 +122,10 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 					h.pre
 						.class(cn("px-3 text-xs leading-relaxed", !isWrapped && "w-max min-w-full"))
 						.children(isWrapped ? code.class("whitespace-pre-wrap wrap-break-word") : code),
+					options.maskedLine !== undefined &&
+						h.pre
+							.class("px-3 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground")
+							.children(options.maskedLine),
 				),
 			isFoldable
 				? HStack(h, { align: "center", className: "border-t border-border px-1.5 py-1" }).children(

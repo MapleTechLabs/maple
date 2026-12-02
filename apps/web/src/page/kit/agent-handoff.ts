@@ -22,7 +22,7 @@ import { agentSetupPrompt } from "./onboard-skill"
  * the run's stages are read back while the connect step polls.
  */
 
-const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
+export const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
 type AgentSurface = typeof AgentSurface.Type
 
 export const Model = Schema.Struct({
@@ -64,7 +64,7 @@ export const init = (surface: AgentSurface): Model => ({
  * write in the gesture (a `ClipboardItem` holding the pending prompt), `not_attempted` where it has
  * no `ClipboardItem`, so the prompt is written once it exists.
  */
-const ClipboardOutcome = Schema.Literals(["written", "refused", "not_attempted"])
+export const ClipboardOutcome = Schema.Literals(["written", "refused", "not_attempted"])
 type ClipboardOutcome = typeof ClipboardOutcome.Type
 
 export const Message = defineMessageUnion({
@@ -88,7 +88,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** The prompt a copy puts on the clipboard: the one builder, so the copy and "Show prompt" agree. */
-const handoffPrompt = (publicKey: string, handoff: Option.Option<V2OnboardingAgentHandoff>): string =>
+export const handoffPrompt = (publicKey: string, handoff: Option.Option<V2OnboardingAgentHandoff>): string =>
 	Option.match(handoff, {
 		onNone: () => agentSetupPrompt(ingestUrl, publicKey),
 		onSome: (minted) =>
@@ -99,7 +99,7 @@ const handoffPrompt = (publicKey: string, handoff: Option.Option<V2OnboardingAge
  * The org's arm, read on every call (the page outlives an org switch). An org Clerk has not loaded yet
  * is `control`, so it never lands in the other arm; self-hosted follows the rollout as a whole.
  */
-const readArm: Effect.Effect<OnboardingHandoffArm> = Effect.sync(() => {
+export const readArm: Effect.Effect<OnboardingHandoffArm> = Effect.sync(() => {
 	if (!isClerkAuthEnabled) return ONBOARDING_HANDOFF_ROLLOUT_PERCENT > 0 ? "handoff" : "control"
 	const orgId = window.Clerk?.organization?.id
 	return orgId === undefined ? "control" : onboardingHandoffArm(orgId)
@@ -160,7 +160,7 @@ export const LoadAgentRun = Command.define("LoadOnboardingAgentRun", {
 	execute: loadAgentRun,
 })
 
-const AgentEvent = Schema.Literals([
+export const AgentEvent = Schema.Literals([
 	"onboarding_agent_prompt_shown",
 	"onboarding_agent_prompt_copied",
 	"onboarding_agent_run_reported",

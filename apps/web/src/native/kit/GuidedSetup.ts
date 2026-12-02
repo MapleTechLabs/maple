@@ -83,7 +83,7 @@ export const FrameworkPicker = <M>(
 		: h.div.class("space-y-2").children(Eyebrow(h, { variant: "label" }, ["Pick your stack"]), chips)
 }
 
-export type ConnectInstructionsOptions<M> = Readonly<{
+export type ConnectInstructionsOptions<M, R = never> = Readonly<{
 	framework: string
 	keys: SetupKeys
 	/** The Install / Instrument / agent tab and the package manager tab shown. */
@@ -95,16 +95,20 @@ export type ConnectInstructionsOptions<M> = Readonly<{
 	variant: "boxed" | "flush"
 	/** The Instrument tab's guide; defaults to the framework's. */
 	docs?: InstructionsDocs | undefined
+	/** Base UI id bases of the setup and package manager tabs, unique per page (40 and 50 by default). */
+	idBases?: Readonly<{ setup: number; packages: number }> | undefined
+	/** The agent tab's prompt in place of the plain copy (quick start's hand-off with its run). */
+	agentPrompt?: View.Content<M, R> | undefined
 }>
 
-const PackageManagerBlock = <M>(
+const PackageManagerBlock = <M, R>(
 	h: Html.H<M>,
-	options: ConnectInstructionsOptions<M>,
+	options: ConnectInstructionsOptions<M, R>,
 	packages: ReadonlyArray<string>,
 ) =>
 	TabsView(h, {
 		key: "package-tabs",
-		idBase: 50,
+		idBase: options.idBases?.packages ?? 50,
 		values: Arr.map(PACKAGE_MANAGERS, (pm) => pm.id),
 		selected: options.packageTab,
 		onSelect: options.onPackageTab,
@@ -132,7 +136,16 @@ const MISSING_KEY =
 	"The prompt needs your ingest key, which has not loaded. Reload the page, or ask an admin for access to Ingestion settings."
 
 /** The agent tab: the prompt and its copy button, disabled until the public key is read. */
-const AgentPanel = <M>(h: Html.H<M>, keys: SetupKeys): ReadonlyArray<View.Content<M>> => {
+const AgentPanel = <M, R>(
+	h: Html.H<M>,
+	options: ConnectInstructionsOptions<M, R>,
+): ReadonlyArray<View.Content<M, R>> => {
+	const { keys } = options
+	if (options.agentPrompt !== undefined)
+		return [
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(AGENT_COPY),
+			options.agentPrompt,
+		]
 	const prompt = setupAgentPrompt(keys)
 	const look = {
 		label: "prompt",
@@ -172,7 +185,10 @@ const DocsCard = <M>(h: Html.H<M>, docs: InstructionsDocs) =>
 		)
 
 /** The setup instructions without credentials: Install / Instrument / coding-agent tabs. */
-export const ConnectInstructions = <M>(h: Html.H<M>, options: ConnectInstructionsOptions<M>) => {
+export const ConnectInstructions = <M, R = never>(
+	h: Html.H<M>,
+	options: ConnectInstructionsOptions<M, R>,
+) => {
 	const found = Arr.findFirst(sdkSnippets, (entry) => entry.language === options.framework)
 	if (Option.isNone(found)) return null
 	const snippet = found.value
@@ -180,9 +196,9 @@ export const ConnectInstructions = <M>(h: Html.H<M>, options: ConnectInstruction
 	const blocks = setupBlocks(snippet.language, options.keys)
 	const install = snippet.install
 	const docs = options.docs ?? FRAMEWORK_DOCS[snippet.language]
-	const tabs = TabsView(h, {
+	const tabs = TabsView<M, R>(h, {
 		key: "setup-tabs",
-		idBase: 40,
+		idBase: options.idBases?.setup ?? 40,
 		values: ["install", "instrument", "agent"],
 		selected: options.setupTab,
 		onSelect: options.onSetupTab,
@@ -235,7 +251,7 @@ export const ConnectInstructions = <M>(h: Html.H<M>, options: ConnectInstruction
 					),
 					DocsCard(h, docs),
 				]
-			return AgentPanel(h, options.keys)
+			return AgentPanel<M, R>(h, options)
 		},
 	})
 	return isBoxed ? Panel(h, {}).children(tabs) : h.div.children(tabs)

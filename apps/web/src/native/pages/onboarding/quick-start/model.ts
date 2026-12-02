@@ -10,6 +10,11 @@ import {
 	storageKeyOf,
 } from "../../../../page/onboarding/quick-start-state"
 import { Option } from "effect"
+import { SignalPresenceData } from "@maple/views/data/signal-presence"
+import { AsyncData } from "foldkit"
+import { TestTrace } from "../../../../page/onboarding/quick-start-connect"
+import { LiveData } from "../../../../page/onboarding/quick-start-live"
+import { Team } from "../../../../page/onboarding/quick-start-team"
 import { Offer } from "../pricing/messages"
 import { RegionChoice, SaveEntry } from "./messages"
 import type { ScreenStep } from "./Shell"
@@ -35,6 +40,33 @@ export const QuickStartProps = Schema.Struct({
 })
 export type QuickStartProps = typeof QuickStartProps.Type
 
+/** The ingest keys as the connect step reads them: still out, read, or not readable. */
+export const ConnectKeys = Schema.Union([
+	Schema.TaggedStruct("Pending", {}),
+	/** `privateKey` is null for a member: they read the public key only, which sends from servers too. */
+	Schema.TaggedStruct("Ready", { privateKey: Schema.NullOr(Schema.String), publicKey: Schema.String }),
+	Schema.TaggedStruct("Failed", {}),
+])
+
+/** The connect and live steps' state: the test trace, what is arriving, which providers are connected. */
+export const ConnectData = Schema.Struct({
+	testTrace: TestTrace,
+	presence: SignalPresenceData.schema,
+	/** Connected stays connected for the visit: a list read before a fresh create cannot untick it. */
+	connected: Schema.Record(Schema.String, Schema.Boolean),
+	setupTab: Schema.String,
+	packageTab: Schema.String,
+})
+export type ConnectData = typeof ConnectData.Type
+
+export const initialConnect: ConnectData = {
+	testTrace: { _tag: "Idle" },
+	presence: AsyncData.Idle(),
+	connected: {},
+	setupTab: "agent",
+	packageTab: "npm",
+}
+
 export const QuickStartModel = Schema.Struct({
 	/** `null` until the saved progress is read. */
 	state: Schema.NullOr(QuickStartState),
@@ -44,6 +76,11 @@ export const QuickStartModel = Schema.Struct({
 	languageQuery: Schema.String,
 	/** Back from Stripe, and the plan has not been seen yet: the plan step's cards wait on the sync. */
 	isCheckoutReturn: Schema.Boolean,
+	connect: ConnectData,
+	/** The live step's findings from the org's last 24 hours, read when it shows. */
+	live: LiveData.schema,
+	/** The team step's workspace and invitations, read when the step shows. */
+	team: Team,
 })
 export type QuickStartModel = typeof QuickStartModel.Type
 

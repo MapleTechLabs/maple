@@ -6,8 +6,13 @@
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import type { StackPlatform } from "../../../../page/onboarding/onboarding-stack"
+import type { LiveData } from "../../../../page/onboarding/quick-start-live"
 import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
+import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
+import type { ConnectData } from "./model"
 import { RegionStep } from "./RegionStep"
 import { MotionStep, type ScreenStep, Shell } from "./Shell"
 import { StackPreview, StackStep } from "./StackStep"
@@ -15,22 +20,33 @@ import { StackPreview, StackStep } from "./StackStep"
 type H = Html.H<QuickStartMessage>
 type Content<R = never> = View.Input<QuickStartMessage, R>
 
-export type ScreenInputs<R = never> = Readonly<{
+export type ScreenInputs<R = never, RA = never> = Readonly<{
 	state: QuickStartState
 	step: ScreenStep
 	region: RegionChoice
 	languageQuery: string
+	connect: ConnectData
+	keys: ConnectKeys
+	live: LiveData
 	orgName: string
 	hasPlan: boolean
+	invited: number
+	resumable: ReadonlyArray<StackPlatform>
+	setupLink: string
 	/** The root's account cluster beside the trail. */
 	account: Content
-	/** Steps drawn by their own components (plan cards, team, the connect drawer). */
+	/** Parts drawn by their own components: the plan cards, the agent hand-off, the team step and preview. */
 	planStep: Content<R>
+	agentPrompt: View.Content<QuickStartMessage, RA>
+	teamStep: Content<R>
+	teamPreview: Content
+	/** The connect drawer, over any step (an OAuth return lands on the current one). */
+	drawer: Content<R>
 }>
 
-export const QuickStartScreen = <R>(h: H, inputs: ScreenInputs<R>) => {
-	const shell = (aside: Content | null, ...children: ReadonlyArray<Content<R>>) =>
-		Shell(
+export const QuickStartScreen = <R, RA>(h: H, inputs: ScreenInputs<R, RA>) => {
+	const shell = (aside: Content | null, step: Content<R | RA>) =>
+		Shell<R | RA>(
 			h,
 			{
 				state: inputs.state,
@@ -39,19 +55,43 @@ export const QuickStartScreen = <R>(h: H, inputs: ScreenInputs<R>) => {
 				account: inputs.account,
 				aside,
 			},
-			...children,
+			MotionStep(h, inputs.step, step),
+			inputs.drawer,
 		)
 	switch (inputs.step) {
 		case "region":
-			return shell(null, MotionStep(h, "region", RegionStep(h, inputs.region)))
+			return shell(null, RegionStep(h, inputs.region))
 		case "plan":
-			return shell(null, MotionStep(h, "plan", inputs.planStep))
+			return shell(null, inputs.planStep)
 		case "stack":
 			return shell(
 				StackPreview(h, inputs.orgName, inputs.state),
-				MotionStep(h, "stack", StackStep(h, inputs.state, inputs.languageQuery, inputs.hasPlan)),
+				StackStep(h, inputs.state, inputs.languageQuery, inputs.hasPlan),
 			)
-		default:
-			return shell(null)
+		case "connect":
+			return shell(
+				ConnectPreview(h, inputs.orgName, inputs.connect, inputs.state),
+				ConnectStep(h, {
+					state: inputs.state,
+					connect: inputs.connect,
+					keys: inputs.keys,
+					agentPrompt: inputs.agentPrompt,
+					resumable: inputs.resumable,
+					setupLink: inputs.setupLink,
+				}),
+			)
+		case "live":
+			return shell(
+				null,
+				LiveStep(h, {
+					state: inputs.state,
+					connect: inputs.connect,
+					live: inputs.live,
+					orgName: inputs.orgName,
+					invited: inputs.invited,
+				}),
+			)
+		case "team":
+			return shell(inputs.teamPreview, inputs.teamStep)
 	}
 }

@@ -203,10 +203,10 @@ export const Tabs = Html.component({
 
 export type TabsVariant = "default" | "underline"
 
-type Children<M> = ReadonlyArray<View.Content<M> | string>
+type Children<M, R = never> = ReadonlyArray<View.Content<M, R> | string>
 
-/** How `TabsView` draws the strip and the panel; its functions run in the parent's view. */
-export type TabsLook<M> = Readonly<{
+/** How `TabsView` draws the strip and the panel; its functions run in the parent's view. `R`: what a panel's child components need. */
+export type TabsLook<M, R = never> = Readonly<{
 	variant?: TabsVariant | undefined
 	/** One label per value. */
 	labels: ReadonlyArray<string>
@@ -222,7 +222,7 @@ export type TabsLook<M> = Readonly<{
 	/** The tab list's accessible name. */
 	ariaLabel?: string | undefined
 	/** Panel content for a value; a value without one renders no panel. */
-	panel: (value: string) => Children<M> | undefined
+	panel: (value: string) => Children<M, R> | undefined
 	/** Which values have a panel, without building them. */
 	hasPanel?: ((value: string) => boolean) | undefined
 	/** Why the viewer may not pick a value's tab; the selected tab never locks. */
@@ -232,7 +232,12 @@ export type TabsLook<M> = Readonly<{
 export type TabsParts = Parameters<NonNullable<Parameters<typeof Tabs>[1]["view"]>>[0]
 
 /** The markup from the parts: the strip, its indicator and the selected value's panel. */
-export const TabsMarkup = <M>(h: Html.H<M>, tabs: TabsParts, props: TabsProps, look: TabsLook<M>) => {
+export const TabsMarkup = <M, R = never>(
+	h: Html.H<M>,
+	tabs: TabsParts,
+	props: TabsProps,
+	look: TabsLook<M, R>,
+) => {
 	const variant = look.variant ?? "default"
 	const content = look.panel(props.selected)
 	const hasPanel = (value: string) =>
@@ -295,8 +300,8 @@ export const TabsMarkup = <M>(h: Html.H<M>, tabs: TabsParts, props: TabsProps, l
 		)
 }
 
-export type TabsViewOptions<M> = TabsProps &
-	TabsLook<M> &
+export type TabsViewOptions<M, R = never> = TabsProps &
+	TabsLook<M, R> &
 	Readonly<{
 		/** Names this Tabs among its parent's: two on one page each need their own. */
 		key?: string | undefined
@@ -305,7 +310,7 @@ export type TabsViewOptions<M> = TabsProps &
 	}>
 
 /** The Tabs with Base UI's markup: `TabsView(h, { idBase, values, selected, labels, panel, onSelect })`. */
-export const TabsView = <M>(h: Html.H<M>, options: TabsViewOptions<M>) => {
+export const TabsView = <M, R = never>(h: Html.H<M>, options: TabsViewOptions<M, R>) => {
 	const props = { idBase: options.idBase, values: options.values, selected: options.selected }
 	const onEmit = { Selected: ({ value }: Readonly<{ value: string }>) => options.onSelect(value) }
 	const view = (tabs: TabsParts) => TabsMarkup(h, tabs, props, options)

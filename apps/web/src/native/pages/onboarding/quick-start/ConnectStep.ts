@@ -1,0 +1,316 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * The connect step (providers, the SDK guide with the agent hand-off, the test trace) and its preview
+ * of what has reached Maple so far. As `page/onboarding/quick-start-view`'s `connectStep`.
+ */
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { Button } from "@maple/views/kit/Button"
+import { CopyButton } from "@maple/views/kit/CopyButton"
+import { Badge } from "@maple/views/kit/Display"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { Heading } from "@maple/views/kit/Heading"
+import { Icon } from "@maple/views/kit/Icon"
+import { DividedList } from "@maple/views/kit/Rule"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { StatusDot } from "@maple/views/kit/StatusDot"
+import { Typography } from "@maple/views/kit/Typography"
+import { hstackClass } from "@maple/views/ui/stack"
+import { presenceOf, type TelemetrySignalKind } from "@maple/views/data/signal-presence"
+import { Array as Arr } from "effect"
+import * as GuidedSetup from "../../../../page/kit/guided-setup"
+import { TEST_TRACE_SERVICE } from "../../../../page/kit/own-services"
+import {
+	languageDocsOf,
+	STACK_LANGUAGES,
+	STACK_PLATFORMS,
+	type StackPlatform,
+} from "../../../../page/onboarding/onboarding-stack"
+import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+import { ConnectInstructions } from "../../../kit/GuidedSetup"
+import { QuickStartMessage } from "./messages"
+import type { ConnectData, ConnectKeys as ConnectKeysSchema } from "./model"
+import { STEP_BODY_CLASS, StepFooter } from "./Shell"
+
+type H = Html.H<QuickStartMessage>
+
+export type ConnectKeys = typeof ConnectKeysSchema.Type
+
+export const keysOf = (keys: ConnectKeys): GuidedSetup.SetupKeys =>
+	keys._tag === "Ready" ? keys : GuidedSetup.NO_KEYS
+
+export type ConnectInputs<R> = Readonly<{
+	state: QuickStartState
+	connect: ConnectData
+	keys: ConnectKeys
+	/** The agent tab's hand-off (its own component). */
+	agentPrompt: View.Content<QuickStartMessage, R>
+	/** Push sources made after their sheet was dismissed: their one-time token is still there. */
+	resumable: ReadonlyArray<StackPlatform>
+	/** This page's address, for the phone note's Copy link. */
+	setupLink: string
+}>
+
+const ProviderRow = <R>(h: H, inputs: ConnectInputs<R>, platform: StackPlatform) => {
+	const item = STACK_PLATFORMS[platform]
+	const isConnected = inputs.connect.connected[platform] === true
+	return HStack(h, { align: "center", as: "li", className: "gap-3.5 px-4 py-3.5" }).children(
+		HStack(h, {
+			align: "center",
+			justify: "center",
+			as: "span",
+			className: "size-9 shrink-0 rounded-md border border-border",
+		})
+			.attr("aria-hidden", "true")
+			.children(Icon(h, item.icon, { size: 18 })),
+		VStack(h, { gap: "0.5", shrink: true, grow: true }).children(
+			Typography(h, { size: "sm", weight: "medium" }).children(item.label),
+			Typography(h, { size: "xs", tone: "muted" }).children(item.description),
+		),
+		isConnected
+			? HStack(h, { gap: "3" }).children(
+					HStack(h, {
+						gap: "1.5",
+						align: "center",
+						as: "span",
+						className: "text-sm text-severity-info",
+					}).children(Icon(h, "CircleCheckIcon", { size: 14 }), "Connected"),
+					inputs.resumable.includes(platform) &&
+						Button(h, { variant: "ghost", size: "sm" }, ["Show token"])
+							.attr("aria-label", `Show the ${item.label} token`)
+							.on("click", QuickStartMessage.ClickedSetUp({ platform })),
+				)
+			: Button(h, { variant: "outline", size: "sm" }, ["Set up"])
+					.attr("aria-label", `Set up ${item.label}`)
+					.on("click", QuickStartMessage.ClickedSetUp({ platform })),
+	)
+}
+
+const TEST_TRACE_NOTE = {
+	Idle: "Not ready to touch your app? Send one request from this page and watch it arrive.",
+	Sending: "Sending…",
+	// The arrival panel is hidden on narrow screens, so this points at the next screen too.
+	Sent: `Sent as ${TEST_TRACE_SERVICE}. It takes a few minutes to show in Traces, and the next screen shows it arrive.`,
+} as const
+
+/** A bordered line of the connect step: a sentence, then its one action. */
+const NoteRow = (h: H) =>
+	HStack(h, {
+		gap: "3",
+		justify: "between",
+		wrap: true,
+		className: "rounded-md border border-border px-4 py-3",
+	})
+
+/** Below `sm` only: wiring an app up takes the machine its code is on, so the page's link goes there. */
+const ComputerNote = (h: H, setupLink: string) =>
+	// Wrapped, so the column's side padding lands outside the row's border, not inside it.
+	h.div.class("sm:hidden").children(
+		NoteRow(h).children(
+			Typography(h, { size: "xs", tone: "muted", as: "p", className: "min-w-48 flex-1" }).children(
+				"Adding Maple to your app takes the computer your code is on. Copy the link and open it there.",
+			),
+			CopyButton(h, {
+				key: "setup-link",
+				props: {
+					value: setupLink,
+					label: "link to this setup",
+					idleLabel: "Copy link",
+					idleIcon: "LinkIcon",
+					variant: "outline",
+					size: "sm",
+				},
+			}),
+		),
+	)
+
+/** "Send test trace": proves the key and endpoint before any app is wired up. */
+const TestTraceRow = (h: H, connect: ConnectData, keys: ConnectKeys) => {
+	const apiKey = GuidedSetup.serverKey(keysOf(keys))
+	const { testTrace } = connect
+	const send = Button(
+		h,
+		{
+			variant: "outline",
+			size: "sm",
+			isLoading: testTrace._tag === "Sending",
+			isDisabled: apiKey === null,
+		},
+		[testTrace._tag === "Sent" ? "Send another" : "Send test trace"],
+	)
+	return NoteRow(h).children(
+		testTrace._tag === "Failed"
+			? Typography(h, { size: "xs", tone: "error", as: "p", className: "min-w-48 flex-1" })
+					.attr("role", "alert")
+					.children(testTrace.message)
+			: Typography(h, { size: "xs", tone: "muted", as: "p", className: "min-w-48 flex-1" })
+					.attr("aria-live", "polite")
+					.children(TEST_TRACE_NOTE[testTrace._tag]),
+		apiKey === null ? send : send.on("click", QuickStartMessage.ClickedSendTestTrace({ apiKey })),
+	)
+}
+
+/** The languages picked, or every SDK there are snippets for when none was. */
+const LanguageMarks = (h: H, state: QuickStartState) =>
+	h.span.attrs({ "aria-hidden": "true", class: "flex items-center gap-1.5 max-sm:hidden" }).children(
+		...Arr.map(
+			state.stack.languages.length === 0
+				? ([
+						"FrameworkNodejsIcon",
+						"FrameworkPythonIcon",
+						"FrameworkGoIcon",
+						"OpenjdkIcon",
+						"RustIcon",
+						"GlobeIcon",
+					] as const)
+				: Arr.map(state.stack.languages, (language) => STACK_LANGUAGES[language].icon),
+			(name) =>
+				HStack(h, {
+					align: "center",
+					justify: "center",
+					as: "span",
+					className: "size-6 rounded-sm border border-border bg-card",
+				}).children(Icon(h, name, { size: 14 })),
+		),
+	)
+
+const KeysNote = (h: H, keys: ConnectKeys) =>
+	keys._tag === "Failed"
+		? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"Couldn't read your ingest key. Try again in a minute, or ask an engineer or admin to copy it from Settings, Ingestion.",
+			)
+		: keys._tag === "Ready" && keys.privateKey === null
+			? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					"This is your org's public key. It works from servers too. For production servers, an engineer or admin can give you the private key from Settings, Ingestion.",
+				)
+			: null
+
+export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
+	const { state, connect } = inputs
+	const { platforms } = state.stack
+	const docs = languageDocsOf(state.stack)
+	return h.div.class(STEP_BODY_CLASS).children(
+		VStack(h, { gap: "2.5" }).children(
+			Heading(h, { level: 1, variant: "display" }).children("Connect your stack"),
+			h.p
+				.class("text-title leading-relaxed text-muted-foreground")
+				.children(
+					"Add a few lines to your app, or hand one prompt to your coding agent. Every request then shows up in Maple.",
+				),
+		),
+		ComputerNote(h, inputs.setupLink),
+		platforms.length > 0 &&
+			VStack(h, { gap: "3", as: "section" }).children(
+				Eyebrow(h, { variant: "label", as: "h2" }, ["Providers"]),
+				DividedList(h, { as: "ul", className: "overflow-hidden bg-card" }).children(
+					...Arr.map(platforms, (platform) => ProviderRow(h, inputs, platform)),
+				),
+			),
+		VStack(h, { gap: "3", as: "section" }).children(
+			HStack(h, { gap: "3", justify: "between" }).children(
+				Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, [
+					"Your app",
+				]),
+				LanguageMarks(h, state),
+			),
+			ConnectInstructions(h, {
+				framework: state.selectedFramework ?? "nodejs",
+				keys: keysOf(inputs.keys),
+				setupTab: connect.setupTab,
+				packageTab: connect.packageTab,
+				onSetupTab: (value) => QuickStartMessage.PickedSetupTab({ value }),
+				onPackageTab: (value) => QuickStartMessage.PickedPackageTab({ value }),
+				variant: "boxed",
+				idBases: { setup: 60, packages: 70 },
+				agentPrompt: inputs.agentPrompt,
+				...(docs !== undefined && { docs }),
+			}),
+			KeysNote(h, inputs.keys),
+			TestTraceRow(h, connect, inputs.keys),
+		),
+		StepFooter(
+			h,
+			[
+				h.span
+					.class("hidden text-sm text-muted-foreground sm:inline")
+					.children("We keep listening while you move on."),
+				Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
+					"click",
+					QuickStartMessage.ClickedContinue({ step: "connect" }),
+				),
+			],
+			"stack",
+		),
+	)
+}
+
+export const SIGNALS: ReadonlyArray<
+	Readonly<{ signal: TelemetrySignalKind; label: string; waiting: string }>
+> = [
+	{ signal: "traces", label: "Traces", waiting: "Waiting for the first request" },
+	{ signal: "logs", label: "Logs", waiting: "Waiting for the first log line" },
+	{ signal: "metrics", label: "Metrics", waiting: "Waiting for the first data point" },
+	{ signal: "sessions", label: "Sessions", waiting: "Waiting for the first browser session" },
+]
+
+const StatusText = (h: H, isGood: boolean, text: string) =>
+	h.span.class(isGood ? "text-xs text-severity-info" : "text-xs text-muted-foreground").children(text)
+
+/** What has reached Maple so far, re-read every few seconds while the step shows. */
+export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, state: QuickStartState) => {
+	const rows = Arr.map(SIGNALS, (entry) => ({
+		...entry,
+		presence: presenceOf(connect.presence, entry.signal),
+	}))
+	const arriving = Arr.filter(rows, (row) => row.presence.status === "present").length
+	return VStack(h, { gap: "4" })
+		.attr("aria-live", "polite")
+		.children(
+			HStack(h, { gap: "3", align: "end", justify: "between" }).children(
+				VStack(h, { gap: "1" }).children(
+					Eyebrow(h, { variant: "label" }, [`Arriving in ${orgName}`]),
+					h.span
+						.class("font-display text-xl font-semibold")
+						.children(
+							arriving === 0
+								? "Waiting for your first data"
+								: `${arriving} of ${rows.length} signals arriving`,
+						),
+				),
+				Badge(h, { variant: "meta", size: "dense", className: "gap-1.5 px-2" }).children(
+					StatusDot(h, { tone: "ok" }),
+					"Listening",
+				),
+			),
+			DividedList(h, { as: "ul", className: "overflow-hidden bg-background" }).children(
+				...Arr.map(rows, (row) =>
+					HStack(h, { gap: "3", as: "li", className: "px-4 py-3" }).children(
+						h.span.class("flex-1 text-sm").children(row.label),
+						StatusText(
+							h,
+							row.presence.status === "present",
+							row.presence.status === "present"
+								? "Receiving"
+								: row.presence.status === "loading"
+									? "Checking"
+									: row.waiting,
+						),
+					),
+				),
+				...Arr.map(state.stack.platforms, (platform) =>
+					HStack(h, { gap: "3", as: "li", className: "px-4 py-3" }).children(
+						HStack(h, { align: "stretch", as: "span" })
+							.attr("aria-hidden", "true")
+							.children(Icon(h, STACK_PLATFORMS[platform].icon, { size: 14 })),
+						h.span.class("flex-1 text-sm").children(STACK_PLATFORMS[platform].label),
+						StatusText(
+							h,
+							connect.connected[platform] === true,
+							connect.connected[platform] === true ? "Connected" : "Not connected yet",
+						),
+					),
+				),
+			),
+		)
+}

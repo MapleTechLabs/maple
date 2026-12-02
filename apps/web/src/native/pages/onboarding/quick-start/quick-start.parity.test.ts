@@ -29,7 +29,13 @@ import {
 	TrackCheckout,
 } from "../pricing/messages"
 import { PricingCards } from "../pricing/PricingCards"
+import { LiveData } from "../../../../page/onboarding/quick-start-live"
+import { Team } from "../../../../page/onboarding/quick-start-team"
+import { AgentModel } from "./agent-messages"
+import { TeamPreview, TeamStep } from "./TeamStep"
+import { AgentPromptView } from "./AgentHandoff"
 import { QuickStartMessage, RegionChoice } from "./messages"
+import { ConnectData, ConnectKeys } from "./model"
 import { PlanStep } from "./PlanStep"
 import { QuickStartScreen } from "./QuickStartView"
 import { type State, STATES } from "./parity-states"
@@ -75,6 +81,12 @@ const ProbeProps = Schema.Struct({
 	orgName: Schema.String,
 	isCustomerLoading: Schema.Boolean,
 	offer: Offer,
+	connect: ConnectData,
+	keys: ConnectKeys,
+	agent: AgentModel,
+	live: LiveData.schema,
+	invited: Schema.Finite,
+	team: Team,
 })
 
 const Probe = Html.component({
@@ -94,6 +106,22 @@ const Probe = Html.component({
 			languageQuery: props.languageQuery,
 			orgName: props.orgName,
 			hasPlan: props.hasPlan,
+			connect: props.connect,
+			keys: props.keys,
+			live: props.live,
+			invited: props.invited,
+			resumable: [],
+			setupLink: "/quick-start",
+			agentPrompt: AgentPromptView(h, {
+				model: props.agent,
+				surface: "connect_step",
+				publicKey: props.keys._tag === "Ready" ? props.keys.publicKey : "",
+				toMessage: () => QuickStartMessage.Completed(),
+				showsProgress: true,
+			}),
+			teamStep: TeamStep(h, props.team, props.orgName),
+			teamPreview: TeamPreview(h),
+			drawer: undefined,
 			account: undefined,
 			planStep: PlanStep(
 				h,
@@ -113,6 +141,36 @@ const Probe = Html.component({
 	},
 })
 
+/** The Foldkit connect state as the native screen reads it. */
+const connectOf = ({ model }: State) => {
+	const { agent } = model.connect
+	return {
+		connect: {
+			testTrace: model.connect.testTrace,
+			presence: model.connect.presence,
+			connected: model.connect.connected,
+			setupTab: model.connect.setupTabs.selected,
+			packageTab: model.connect.packageTabs.selected,
+		},
+		keys: model.connect.keys,
+		agent: {
+			copyStatus: agent.copy.status,
+			generation: agent.copy.generation,
+			isMinting: agent.isMinting,
+			copiedPrompt: agent.copiedPrompt,
+			isCopyFailed: agent.isCopyFailed,
+			isPromptShown: agent.isPromptShown,
+			isTrackingUnavailable: agent.isTrackingUnavailable,
+			run: agent.run,
+			isRunMissing: agent.isRunMissing,
+			arm: agent.arm,
+		},
+		live: model.live,
+		invited: model.team.invited.length,
+		team: model.team,
+	}
+}
+
 /** The states whose step is ported; the rest stay held by the Foldkit screen alone until their step lands. */
 const PORTED = new Set([
 	"region",
@@ -124,6 +182,21 @@ const PORTED = new Set([
 	"stack-empty",
 	"stack-picked",
 	"stack-searching",
+	"connect-keys-pending",
+	"connect",
+	"connect-keys-failed",
+	"connect-languages-only",
+	"connect-agent-waiting",
+	"connect-agent-progress",
+	"connect-agent-completed",
+	"connect-agent-expired",
+	"live-waiting",
+	"live-findings",
+	"team",
+	"team-loading",
+	"team-self-hosted",
+	"team-invited",
+	"team-member",
 ])
 
 const native = (state: State) =>
@@ -138,6 +211,7 @@ const native = (state: State) =>
 			orgName: state.orgName,
 			isCustomerLoading: state.isCustomerLoading,
 			offer: state.offer,
+			...connectOf(state),
 		},
 		Layer.mergeAll(
 			// The catalog the state's cards hold, or a read still out.
