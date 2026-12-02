@@ -39,7 +39,10 @@ const SparkDataJson = Schema.fromJsonString(SparkData)
 const encodeSparkData = Schema.encodeSync(SparkDataJson)
 const decodeSparkData = Schema.decodeUnknownOption(SparkDataJson)
 
-const SparklineMountMessage = Schema.Union([Message.CompletedMountChart, Message.ChangedChartFocus])
+const SparklineMountMessage = Schema.Union([
+	Message.cases.CompletedMountChart,
+	Message.cases.ChangedChartFocus,
+])
 export type SparklineMountMessage = typeof SparklineMountMessage.Type
 
 /** The hovered point's index, read from the chart Model the sparkline's hover writes. */
@@ -75,7 +78,7 @@ export const hoveredPointLabel = (
 
 /** Draws the element's `data-sparkline` and follows it (a MutationObserver picks up new data). */
 export const MountSparkline = /* @__PURE__ */ Mount.defineStream("MountSparkline", {
-	messages: [Message.CompletedMountChart, Message.ChangedChartFocus],
+	messages: [Message.cases.CompletedMountChart, Message.cases.ChangedChartFocus],
 	execute: ({ element }) => sparklineStream(element),
 })
 

@@ -60,12 +60,7 @@ export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
 		GotChartMessage: ({ chartId, message: inner }) => {
 			const next = Chart.update(model.charts[chartId] ?? Chart.init(), inner)
-			return {
-				model: { ...model, charts: { ...model.charts, [chartId]: next.model } },
-				commands: Command.mapMessages(next.commands ?? [], (child) =>
-					Message.GotChartMessage({ chartId, message: child }),
-				),
-			}
+			return { model: { ...model, charts: { ...model.charts, [chartId]: next } } }
 		},
 		ResolvedThemeColors: ({ colors }) => ({ model: { ...model, themeColors: colors } }),
 		CompletedLoadChartRuntime: () => ({ model: { ...model, chartRuntime: ChartRuntime.Ready() } }),

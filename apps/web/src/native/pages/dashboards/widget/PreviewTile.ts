@@ -112,9 +112,9 @@ export const WidgetPreview = PreviewDef.make({
 		$.set({ chart: Chart.init(), sparklineChart: Chart.init(), tableSort: { key: null, dir: "desc" } }),
 	update: {
 		ChangedData: ($, { message }) => $.emit(WidgetPreviewEvents.ChangedFailure({ message })),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		GotSparklineChartMessage: ($, { message }) =>
-			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message).model }),
+			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message) }),
 		ClickedSortColumn: ($, { field, isText }) =>
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 	},

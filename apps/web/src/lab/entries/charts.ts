@@ -187,11 +187,11 @@ const ReadClock = Command.define("ReadChartsLabClock", {
 })
 
 const foldChart = Update.foldChildAt({
-	update: Chart.update,
+	update: (chart: Chart.Model, message: Chart.Message) => ({ model: Chart.update(chart, message) }),
 	readAt: (model: Model, slot: string) => Option.fromNullishOr(model.charts[slot]),
 	writeAt: (model, slot, nextChart) =>
 		modifyFields(model, { charts: (charts) => ({ ...charts, [slot]: nextChart }) }),
-	toParentMessage: (slot, message) => Message.GotChartMessage({ slot, message }),
+	toParentMessage: (slot, message: Chart.Message) => Message.GotChartMessage({ slot, message }),
 })
 
 const foldToasts = foldLabToasts<Model, Message>((message) => Message.GotToastMessage({ message }))

@@ -252,7 +252,7 @@ export const update = (model: Model, message: Msg, context: StepContext): Step =
 					...model,
 					dbCharts: {
 						...model.dbCharts,
-						[chart]: Chart.update(model.dbCharts[chart], inner).model,
+						[chart]: Chart.update(model.dbCharts[chart], inner),
 					},
 				}),
 			// An answer for another org (the user switched while it was in flight) is dropped.

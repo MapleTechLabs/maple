@@ -45,7 +45,7 @@ const host = (kind: Kind) =>
 	}).make({
 		init: () => ({ chart: Chart.init(), step: 0 }),
 		update: {
-			GotChart: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+			GotChart: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 			ClickedNext: ($) => $.evolve({ step: $.model.step + 1 }),
 		},
 		view: (h, model) => {

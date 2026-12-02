@@ -238,7 +238,7 @@ const update: Update = {
 			? $.model
 			: $.evolve({ isDetailsOpen: true, detailsKey: $.model.detailsKey + 1 }),
 	ClosedDetails: ($) => $.evolve({ isDetailsOpen: false }),
-	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	ChangedLinkOrg: ($, { value }) => {
 		const choice = Arr.findFirst(valueOf($.queries.orgChoices) ?? [], (org) => org.orgId === value)
 		return $.evolve({

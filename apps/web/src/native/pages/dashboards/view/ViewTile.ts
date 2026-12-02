@@ -293,9 +293,9 @@ export const ViewTile = ViewTileDef.make({
 			answered: { data: null, spark: null },
 		}),
 	update: {
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		GotSparklineChartMessage: ($, { message }) =>
-			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message).model }),
+			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message) }),
 		ClickedSortColumn: ($, { field, isText }) =>
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),

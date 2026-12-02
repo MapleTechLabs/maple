@@ -107,7 +107,7 @@ export const sourceDetailImpl: Impl = {
 		}).run(ReadDetailClock.make({})),
 	update: {
 		ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		PickedPause: ($, { hours }) => {
 			const id = writable($)
 			return id === null ? $ : $.evolve({ busy: "pause" }).run(PauseSource.make({ id, hours }))

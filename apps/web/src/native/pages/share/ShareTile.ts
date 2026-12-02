@@ -112,7 +112,7 @@ export const ShareTile = Html.component({
 	init: ($) => $.set({ chart: Chart.init(), tableSort: { key: null, dir: "desc" } }),
 	update: {
 		MeasuredTile: ($, { maxDataPoints }) => $.emit(ShareTileEvents.Measured({ maxDataPoints })),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		ClickedSortColumn: ($, { field, isText }) =>
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 	},

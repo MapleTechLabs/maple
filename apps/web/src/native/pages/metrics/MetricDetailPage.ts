@@ -507,10 +507,10 @@ export const metricDetailImpl = {
 					display: display === "distribution" ? "distribution" : undefined,
 				}),
 			),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		// A picked cell narrows the exemplars; picking it again, or empty space, clears it.
 		GotDistributionChartMessage: ($, { message }) => {
-			const distributionChart = Chart.update($.model.distributionChart, message).model
+			const distributionChart = Chart.update($.model.distributionChart, message)
 			if (message._tag !== "SelectedChartPoint") return $.evolve({ distributionChart })
 			const current = liveSelectedCell($.props, $.model, $.queries)
 			const window = windowOf($.queries.window)

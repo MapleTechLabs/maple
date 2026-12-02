@@ -23,6 +23,7 @@ import * as PieChart from "./pie-chart"
 
 // The production pie as the lab renders it: side stats legend once the card is measured wide.
 const CARD_WIDTH = 670
+const foldChart = (model: Chart.Model, message: Chart.Message) => ({ model: Chart.update(model, message) })
 const view = withViewInputs(PieChart.view, {
 	chartId: "pie",
 	data: pieSampleData,
@@ -67,7 +68,7 @@ const apiGatewaySlice = ChartTooltip.PieSlice({
 describe("chart hover", () => {
 	test("plot focus on a slice grows that slice", () => {
 		scene(
-			{ update: Chart.update, view },
+			{ update: foldChart, view },
 			given(measured),
 			expectPieSpec({ activeName: null, highlighted: null }),
 			resolveMounts(Chart.Message.ChangedChartFocus({ maybeKey: Option.some("api-gateway") })),
@@ -77,7 +78,7 @@ describe("chart hover", () => {
 
 	test("hovering a legend row grows its slice, clicking pins it until clicked again", () => {
 		scene(
-			{ update: Chart.update, view },
+			{ update: foldChart, view },
 			given(measured),
 			resolveMounts(Chart.Message.CompletedMountChart()),
 			hover(legendRow("order-service")),
@@ -93,7 +94,7 @@ describe("chart hover", () => {
 
 	test("the tooltip body follows the tooltip datum and goes when the tooltip hides", () => {
 		scene(
-			{ update: Chart.update, view },
+			{ update: foldChart, view },
 			given(modifyFields(measured, { tooltip: () => Option.some(apiGatewaySlice) })),
 			expect(tooltip).toContainText("api-gateway"),
 			expect(tooltip).toContainText("4.8K"),

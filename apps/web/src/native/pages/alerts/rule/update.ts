@@ -199,7 +199,7 @@ export const ruleUpdate: Handlers = {
 	CreatedSilence: ($) =>
 		$.evolve({ silenceOpen: false }).run(toast("success", "Alerts silenced"), ReadClock.make({})),
 	FailedSilence: ($, { message }) => $.run(toast("error", "Couldn't silence alerts", message)),
-	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
 }
 

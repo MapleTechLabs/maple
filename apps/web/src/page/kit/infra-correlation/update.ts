@@ -123,7 +123,7 @@ export const update = (model: Model, message: Message): Return =>
 		GotChartMessage: ({ chartId, message: inner }) => {
 			const chart = model.charts[chartId] ?? Chart.init()
 			return {
-				model: { ...model, charts: { ...model.charts, [chartId]: Chart.update(chart, inner).model } },
+				model: { ...model, charts: { ...model.charts, [chartId]: Chart.update(chart, inner) } },
 			}
 		},
 		...chartEnvHandlers(model),

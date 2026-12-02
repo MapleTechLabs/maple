@@ -216,7 +216,7 @@ export const LocalServiceDetailPageNoDeps = LocalServiceDetailDef.make({
 				charts: Rec.set(
 					$.model.charts,
 					chartId,
-					Chart.update($.model.charts[chartId] ?? Chart.init(), message).model,
+					Chart.update($.model.charts[chartId] ?? Chart.init(), message),
 				),
 			}),
 		PickedProfileScope: ($, { scope }) => $.evolve({ profileScope: scope }),

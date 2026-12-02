@@ -62,7 +62,6 @@ export const sloUpdate: Update = {
 	FailedDeleteSlo: ($, { failure }) =>
 		$.evolve({ isDeleting: false }).run(toast("error", "Couldn't delete the SLO", failure.message)),
 	GotBudgetChartMessage: ($, { message }) =>
-		$.evolve({ budgetChart: Chart.update($.model.budgetChart, message).model }),
-	GotSliChartMessage: ($, { message }) =>
-		$.evolve({ sliChart: Chart.update($.model.sliChart, message).model }),
+		$.evolve({ budgetChart: Chart.update($.model.budgetChart, message) }),
+	GotSliChartMessage: ($, { message }) => $.evolve({ sliChart: Chart.update($.model.sliChart, message) }),
 }

@@ -15,13 +15,13 @@ export const ChartRenderer = Schema.Literals(["canvas", "svg"])
 export type ChartRenderer = typeof ChartRenderer.Type
 
 export const ChartMountMessage = Schema.Union([
-	Message.CompletedMountChart,
-	Message.FailedMountChart,
-	Message.RenderedPlot,
-	Message.ChangedChartFocus,
-	Message.SelectedChartPoint,
-	Message.ChangedChartTooltip,
-	Message.ToggledLegendSeries,
+	Message.cases.CompletedMountChart,
+	Message.cases.FailedMountChart,
+	Message.cases.RenderedPlot,
+	Message.cases.ChangedChartFocus,
+	Message.cases.SelectedChartPoint,
+	Message.cases.ChangedChartTooltip,
+	Message.cases.ToggledLegendSeries,
 ])
 export type ChartMountMessage = typeof ChartMountMessage.Type
 
@@ -86,13 +86,13 @@ export const MountChart = /* @__PURE__ */ Mount.defineStream("MountChart", {
 		host: Schema.optional(ChartHostName),
 	},
 	messages: [
-		Message.CompletedMountChart,
-		Message.FailedMountChart,
-		Message.RenderedPlot,
-		Message.ChangedChartFocus,
-		Message.SelectedChartPoint,
-		Message.ChangedChartTooltip,
-		Message.ToggledLegendSeries,
+		Message.cases.CompletedMountChart,
+		Message.cases.FailedMountChart,
+		Message.cases.RenderedPlot,
+		Message.cases.ChangedChartFocus,
+		Message.cases.SelectedChartPoint,
+		Message.cases.ChangedChartTooltip,
+		Message.cases.ToggledLegendSeries,
 	],
 	execute: ({ element, chartId, ariaLabel, renderer, reportPlot, host }) =>
 		chartHostStream(element, { chartId, ariaLabel, renderer, reportPlot, host }),
@@ -321,7 +321,7 @@ export const chartHostStream = (
  * into the body element the library's tooltip shell created in this chart's surface.
  */
 export const PortalTooltipBody = /* @__PURE__ */ Mount.define("PortalTooltipBody", {
-	messages: [Message.CompletedPortalTooltipBody],
+	messages: [Message.cases.CompletedPortalTooltipBody],
 	execute: ({ element }) =>
 		Effect.gen(function* () {
 			yield* Effect.acquireRelease(
@@ -339,15 +339,15 @@ export const PortalTooltipBody = /* @__PURE__ */ Mount.define("PortalTooltipBody
 
 /** `useContainerSize(containerRef)`: the container's rounded width, on mount and on every resize. */
 export const MeasureChartContainer = /* @__PURE__ */ Mount.defineStream("MeasureChartContainer", {
-	messages: [Message.ResizedChartContainer],
+	messages: [Message.cases.ResizedChartContainer],
 	execute: ({ element }) => measureContainerStream(element),
 })
 
 /** The container-size Mount's body, for either framework's Mount. */
 export const measureContainerStream = (
 	element: Element,
-): Stream.Stream<typeof Message.ResizedChartContainer.Type> =>
-	Stream.callback<typeof Message.ResizedChartContainer.Type>((queue) =>
+): Stream.Stream<typeof Message.cases.ResizedChartContainer.Type> =>
+	Stream.callback<typeof Message.cases.ResizedChartContainer.Type>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const last = { width: -1, height: -1 }

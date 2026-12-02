@@ -43,7 +43,7 @@ const difference = async (
 }
 
 const fold = (...messages: ReadonlyArray<M>): Chart.Model =>
-	Arr.reduce(messages, Chart.init(), (model, message) => Chart.update(model, message).model)
+	Arr.reduce(messages, Chart.init(), (model, message) => Chart.update(model, message))
 
 const sized = (width: number, height: number, ...messages: ReadonlyArray<M>) =>
 	fold(Chart.Message.ResizedChartContainer({ width, height }), ...messages)

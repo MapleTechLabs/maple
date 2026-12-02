@@ -149,7 +149,7 @@ const LiveLogsVolumeChartRoot = Html.component({
 		CompletedReadViewerTimeZone: ($, { timeZone }) => $.evolve({ timeZone: Option.some(timeZone) }),
 		GotChartMessage: ($, { message }) =>
 			$.evolve({
-				chart: Chart.update($.model.chart, message).model,
+				chart: Chart.update($.model.chart, message),
 				isChartDrawn: (isDrawn) => isDrawn || message._tag === "CompletedMountChart",
 			}),
 	},

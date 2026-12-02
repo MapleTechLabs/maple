@@ -143,7 +143,7 @@ export const CorrelationChart = Html.component({
 }).make({
 	init: () => ({ chart: Chart.init() }),
 	update: {
-		GotChart: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChart: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	},
 	view: (h, model) =>
 		CorrelationChartBody(h, h.props, h.queries.series, {
