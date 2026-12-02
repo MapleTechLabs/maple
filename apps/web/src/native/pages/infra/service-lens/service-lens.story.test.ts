@@ -60,8 +60,9 @@ describe("service lens", () => {
 					s.loaded("names", RAIL_NAMES)
 					assert.deepInclude(argsOf(s, "workloads"), { services: RAIL_NAMES })
 					s.loaded("workloads", RAIL_WORKLOADS)
-					for (const name of ["linked", "overview", "pods", "cpu"])
-						assert.isUndefined(argsOf(s, name))
+					Arr.forEach(["linked", "overview", "pods", "cpu"], (name) =>
+						assert.isUndefined(argsOf(s, name)),
+					)
 				}),
 			),
 		).resolves.toBeUndefined())
