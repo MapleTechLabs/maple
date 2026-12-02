@@ -28,9 +28,8 @@ export {
 	type AddOptions,
 } from "./toast.helpers"
 
-/** `ToastProvider` defaults: 5 s timeout, 3 visible. */
+/** `ToastProvider`'s default timeout: 5 s. */
 const DEFAULT_TIMEOUT_MS = 5000
-export const LIMIT = 3
 const rootSelector = (toastId: string) => `[aria-labelledby="${CSS.escape(titleId(toastId))}"]`
 
 /** Drops `data-starting-style` once the toast has painted, so its enter transition runs. */

@@ -1,6 +1,6 @@
 import { Array } from "effect"
 import { type IconName } from "./icon.helpers"
-import { LIMIT, type Toast, type ToastType } from "./toast"
+import { LIMIT, type Toast, type ToastType } from "./toast.helpers"
 
 // The framework-free part of `./toast-view`: what Effect UI code takes from it.
 

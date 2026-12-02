@@ -97,3 +97,6 @@ export const nextToastId = (model: Model): string => `${model.id}-${model.nextKe
 
 /** Hovering or focusing the region expands the stack and holds the timers. */
 export const isExpanded = (model: Model): boolean => model.isHovering || model.isFocused
+
+/** `ToastProvider`'s default: 3 visible. */
+export const LIMIT = 3
