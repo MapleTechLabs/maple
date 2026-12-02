@@ -152,7 +152,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/pressable.ts` `pressable`
 - `packages/views/src/ui/radio-group.ts` `radioGroup`, `labelId`, `radio` (stateful: Model, init, update): `<RadioGroup>`: the `role="radiogroup"` container.
 - `packages/views/src/ui/refresh-button.ts` `refreshButton`: A refresh button: the icon spins while pending and the button disables.
-- `packages/views/src/ui/resizable.ts` `panelId`, `handleId`, `resize`, `resizeDrags`, `view` (stateful: Model, init, update): `Resizable`: panels split by drag handles, sizes in percent of the group.
+- `packages/views/src/ui/resizable.helpers.ts` `panelId`, `handleId`, `resize`, `resizeDrags` (stateful: Model, init, update): The framework-free part of `./resizable`: what Effect UI code takes from it.
+- `packages/views/src/ui/resizable.ts` `view`
 - `packages/views/src/ui/reveal-icon.ts` `revealIcon`: `revealIcon`: a muted trailing icon (an external-link or "go" arrow) hidden until its `group` row is hovered or keyboard-focused.
 - `packages/views/src/ui/rolling-number.ts` `rollingNumber`: `RollingNumber`: a formatted number whose digits roll to their new value when it changes.
 - `packages/views/src/ui/row-actions-menu.ts` `rowActionsMenu`: A row's overflow menu of actions.

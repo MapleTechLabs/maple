@@ -7,7 +7,7 @@ import {
 import { Effect, Option, Queue, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
 import { modifyFields } from "../../data/struct"
 import { defineMessageUnion, defineTaggedUnion } from "../../data/tagged-union"
-import * as Resizable from "../../ui/resizable"
+import * as Resizable from "../../ui/resizable.helpers"
 import * as Canvas from "../xyflow/canvas"
 import { Point } from "../xyflow/geometry"
 import {

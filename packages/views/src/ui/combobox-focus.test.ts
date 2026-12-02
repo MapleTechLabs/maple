@@ -1,6 +1,6 @@
 import { Effect, Fiber, Stream } from "effect"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
-import { focusLeaves } from "./combobox"
+import { focusLeaves } from "./combobox.helpers"
 
 /** An element stand-in: `closest` answers whether it sits in the field (the anchor). */
 class FakeElement extends EventTarget {
