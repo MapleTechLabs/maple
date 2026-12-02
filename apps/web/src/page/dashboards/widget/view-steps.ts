@@ -1,4 +1,4 @@
-import { parseFunnelStepFilter } from "./funnel-filters"
+import { parseFunnelStepFilter } from "../../../native/pages/dashboards/widget/funnel-filters"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import {
 	stepBuilder as kitStepBuilder,
@@ -10,8 +10,8 @@ import { autocompleteFor, stepField, stepFilterId } from "./where-fields"
 import { Message } from "./message"
 import type { Model } from "./model"
 import type { StepScope } from "../../kit/funnel-steps"
-import { ProductEdit } from "./product-edit"
-import type { Suggestion } from "./suggestions"
+import { ProductEdit } from "../../../native/pages/dashboards/widget/product-edit"
+import type { Suggestion } from "../../../native/pages/dashboards/widget/suggestions"
 
 // The widget editor's funnel step builder: the kit's, with an attribute filter under event steps.
 

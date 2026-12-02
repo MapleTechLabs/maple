@@ -41,7 +41,7 @@ import {
 	FUNNEL_SESSION_DIMENSIONS,
 	FUNNEL_WINDOW_OPTIONS,
 } from "../../../page/dashboards/kit/funnel-definition"
-import { parseFunnelStepFilter } from "../../../page/dashboards/widget/funnel-filters"
+import { parseFunnelStepFilter } from "../dashboards/widget/funnel-filters"
 import { type StepDraft, StepBuilder, StepEdit, StepFilterLine } from "../../kit/FunnelSteps"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
 import { funnelOf, funnelParamsOf, hasStepFilter } from "./definition"

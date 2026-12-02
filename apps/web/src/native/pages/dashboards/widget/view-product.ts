@@ -21,17 +21,17 @@ import {
 	FUNNEL_WINDOW_OPTIONS,
 } from "../../../../page/dashboards/kit/funnel-definition"
 import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
-import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
-import { parseProductEventsFilterClause } from "../../../../page/dashboards/widget/funnel-filters"
-import { isProductEventsFunnel } from "../../../../page/dashboards/widget/lowering"
-import { ProductEdit } from "../../../../page/dashboards/widget/product-edit"
+import type { EditorState } from "./editor-state"
+import { parseProductEventsFilterClause } from "./funnel-filters"
+import { isProductEventsFunnel } from "./lowering"
+import { ProductEdit } from "./product-edit"
 import {
 	BREAKDOWN_ATTRIBUTE,
 	BREAKDOWN_NONE,
 	BREAKDOWN_SELECT_ID,
 	keyBySelectId,
 	windowSelectId,
-} from "../../../../page/dashboards/widget/product-selects"
+} from "./product-selects"
 import type { StepScope } from "../../../../page/kit/funnel-steps"
 import { QueryPanelBar } from "../../../kit/QueryPanelBar"
 import { QueryBadge } from "../../../kit/query-panel/QueryPanel"

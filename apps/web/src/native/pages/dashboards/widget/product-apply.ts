@@ -2,9 +2,9 @@ import {
 	DEFAULT_FUNNEL_KEY_BY,
 	DEFAULT_FUNNEL_WINDOW_SECONDS,
 	FUNNEL_SESSION_DIMENSIONS,
-} from "../kit/funnel-definition"
+} from "../../../../page/dashboards/kit/funnel-definition"
 import { FUNNEL_MAX_STEPS } from "@maple/query-model"
-import { applyAnchorEdit, applyStepEdit, type StepEdit, type StepScope } from "../../kit/funnel-steps"
+import { applyAnchorEdit, applyStepEdit, type StepEdit, type StepScope } from "../../../../page/kit/funnel-steps"
 import type { EditorState, FunnelDraft, ListColumn, PathsDraft } from "./editor-state"
 import { DEFAULT_LIST_COLUMNS } from "./lowering-list"
 import { ProductEdit } from "./product-edit"

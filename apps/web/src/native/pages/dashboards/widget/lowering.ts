@@ -17,7 +17,7 @@ import {
 	makeQueryDataSource,
 	makeStaticDataSource,
 } from "@maple/widgets/dashboard"
-import { fromPanelType, toPanelType } from "../kit/chart-registry"
+import { fromPanelType, toPanelType } from "../../../../page/dashboards/kit/chart-registry"
 import {
 	deriveDefaultWidgetTitle,
 	hasActiveGroupBy,

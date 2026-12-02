@@ -16,7 +16,7 @@ import {
 	type ProductEventsPathsWidgetParams,
 } from "@maple/query-model"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { compileFunnelStep } from "../../../page/dashboards/widget/funnel-filters"
+import { compileFunnelStep } from "../dashboards/widget/funnel-filters"
 import {
 	completedSteps,
 	DEFAULT_FUNNEL_KEY_BY,

@@ -10,7 +10,7 @@ import {
 	readMetricKeys,
 	unaskedMetrics,
 } from "../../kit/query-builder/metric-options"
-import type { EditorState } from "./editor-state"
+import type { EditorState } from "../../../native/pages/dashboards/widget/editor-state"
 import { Message } from "./message"
 import type { Model } from "./model"
 

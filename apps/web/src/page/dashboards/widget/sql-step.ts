@@ -3,7 +3,7 @@ import { Command } from "foldkit"
 import type { PageContext } from "../../contract"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { isRunnableSql, type RawSqlState } from "./raw-sql"
+import { isRunnableSql, type RawSqlState } from "../../../native/pages/dashboards/widget/raw-sql"
 import { planPreview, type Return } from "./update"
 
 export const SQL_TEXTAREA_ID = "widget-editor-sql"

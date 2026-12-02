@@ -16,18 +16,18 @@ import {
 	setPanelType,
 	updateQuery,
 	withInferredUnit,
-} from "../../../../page/dashboards/widget/edits"
-import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
-import { trackStoredSource, validationErrorOf } from "../../../../page/dashboards/widget/lowering"
-import { reseedForType } from "../../../../page/dashboards/widget/raw-sql"
-import { applyProductEdit } from "../../../../page/dashboards/widget/product-apply"
-import type { ProductEdit } from "../../../../page/dashboards/widget/product-edit"
+} from "./edits"
+import type { EditorState } from "./editor-state"
+import { trackStoredSource, validationErrorOf } from "./lowering"
+import { reseedForType } from "./raw-sql"
+import { applyProductEdit } from "./product-apply"
+import type { ProductEdit } from "./product-edit"
 import {
 	BREAKDOWN_ATTRIBUTE,
 	BREAKDOWN_SELECT_ID,
 	breakdownPicked,
 	productSelectEdit,
-} from "../../../../page/dashboards/widget/product-selects"
+} from "./product-selects"
 import { applyQueryChange, type QueryChange } from "../../../../page/kit/query-builder/change"
 import { pickedMetric } from "../../../../page/kit/query-builder/metric-options"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"

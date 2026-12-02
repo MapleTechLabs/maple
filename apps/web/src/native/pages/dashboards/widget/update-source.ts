@@ -8,17 +8,17 @@ import {
 	promqlParseErrorOf,
 	promqlSuggestionsOf,
 	type PromqlState,
-} from "../../../../page/dashboards/widget/promql"
+} from "./promql"
 import {
 	type PromqlCompletionContext,
 	promqlParseError,
-} from "../../../../page/dashboards/widget/promql-complete"
+} from "./promql-complete"
 import {
 	DISCOVERY_PAGE,
 	discoveryKey,
 	discoveryRequestsFor,
-} from "../../../../page/dashboards/widget/promql-suggest"
-import { isRunnableSql, type RawSqlState } from "../../../../page/dashboards/widget/raw-sql"
+} from "./promql-suggest"
+import { isRunnableSql, type RawSqlState } from "./raw-sql"
 import type { WidgetEditorModel } from "./def"
 import {
 	DelayPromqlParse,

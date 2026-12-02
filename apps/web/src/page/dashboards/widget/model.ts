@@ -18,12 +18,12 @@ import * as QueryPanel from "../../kit/query-builder/panel"
 import * as TimeRangePicker from "../../kit/time-range-picker"
 import { TableSort } from "../kit/tiles"
 import { WidgetFailure, WidgetGate } from "../kit/widget-data"
-import { EditorState } from "./editor-state"
-import { RawSqlState } from "./raw-sql"
-import { PromqlState } from "./promql"
+import { EditorState } from "../../../native/pages/dashboards/widget/editor-state"
+import { RawSqlState } from "../../../native/pages/dashboards/widget/raw-sql"
+import { PromqlState } from "../../../native/pages/dashboards/widget/promql"
 import { MetricKeysSchema } from "../../kit/query-builder/metrics-body"
 import { MetricPageSchema } from "../../kit/query-builder/metric-options"
-import { Suggestion } from "./suggestions"
+import { Suggestion } from "../../../native/pages/dashboards/widget/suggestions"
 
 export const Status = Schema.Literals(["Loading", "Ready", "Missing"])
 export type Status = typeof Status.Type

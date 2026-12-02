@@ -1,7 +1,7 @@
 import { Effect, Queue, Stream, Array as Arr } from "effect"
 import { Mount } from "foldkit"
 import { Message } from "./message"
-import { ProductEdit } from "./product-edit"
+import { ProductEdit } from "../../../native/pages/dashboards/widget/product-edit"
 
 type Moved = ReturnType<typeof Message.ChangedProduct>
 

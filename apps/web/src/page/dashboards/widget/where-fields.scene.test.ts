@@ -10,7 +10,7 @@ import { Message } from "./message"
 import type { Model } from "./model"
 import { update } from "./page-update"
 import { StepEdit, type StepScope } from "../../kit/funnel-steps"
-import { ProductEdit } from "./product-edit"
+import { ProductEdit } from "../../../native/pages/dashboards/widget/product-edit"
 import { init } from "./update"
 import { LIST_FILTER_ID, populationFilterId, stepFilterId } from "./where-fields"
 

@@ -25,7 +25,7 @@ import { errorMessageOf, mutateDashboard, readDocument, type WriteSync } from ".
 import { fetchWidgetData, toWidgetFailure } from "../kit/widget-data"
 import { getWidgetServerFunction } from "@maple/web-data/warehouse/widget-data-sources"
 import { fetchVariableOptions } from "../kit/variables"
-import { deriveDefaultWidgetTitle } from "../widget/drafts"
+import { deriveDefaultWidgetTitle } from "../../../native/pages/dashboards/widget/drafts"
 import { installGridFlip } from "./grid-flip"
 import { Message } from "./message"
 import { LayoutChange } from "./model"

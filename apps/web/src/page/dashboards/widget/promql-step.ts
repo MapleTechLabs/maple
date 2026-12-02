@@ -22,9 +22,9 @@ import {
 	promqlSuggestionsOf,
 	type PromqlDraft,
 	type PromqlState,
-} from "./promql"
-import { type PromqlCompletionContext, promqlParseError } from "./promql-complete"
-import { DISCOVERY_PAGE, discoveryKey, discoveryRequestsFor } from "./promql-suggest"
+} from "../../../native/pages/dashboards/widget/promql"
+import { type PromqlCompletionContext, promqlParseError } from "../../../native/pages/dashboards/widget/promql-complete"
+import { DISCOVERY_PAGE, discoveryKey, discoveryRequestsFor } from "../../../native/pages/dashboards/widget/promql-suggest"
 import { planPreview, type Return } from "./update"
 
 export const PROMQL_TEXTAREA_ID = "widget-editor-promql"

@@ -31,7 +31,7 @@ import {
 	ReadClock,
 } from "./command"
 import { planOptionRequests, planVariablesOf } from "../kit/variables"
-import type { EditorState } from "./editor-state"
+import type { EditorState } from "../../../native/pages/dashboards/widget/editor-state"
 import {
 	buildDisplay,
 	buildSqlDisplay,
@@ -40,9 +40,9 @@ import {
 	trackStoredSource,
 	validationErrorOf,
 	type Widget,
-} from "./lowering"
-import { initRawSql, isRunnableSql, type RawSqlDraft, rawSqlDataSourceOf } from "./raw-sql"
-import { initPromql, isRunnablePromql, type PromqlDraft, promqlDataSourceOf } from "./promql"
+} from "../../../native/pages/dashboards/widget/lowering"
+import { initRawSql, isRunnableSql, type RawSqlDraft, rawSqlDataSourceOf } from "../../../native/pages/dashboards/widget/raw-sql"
+import { initPromql, isRunnablePromql, type PromqlDraft, promqlDataSourceOf } from "../../../native/pages/dashboards/widget/promql"
 import { askMetricOptions } from "./metric-options"
 import { eventNamesKeyOf, requestSuggestions } from "./product-step"
 import { dataSourcePromql, dataSourceRawSql } from "@maple/widgets/dashboard"

@@ -15,13 +15,13 @@ import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
-import type { EditorState, FormulaDraft, QueryDraft } from "../../../../page/dashboards/widget/editor-state"
+import type { EditorState, FormulaDraft, QueryDraft } from "./editor-state"
 import {
 	isNote,
 	isProductEventsFunnel,
 	queryCapabilitiesOf,
 	validationErrorOf,
-} from "../../../../page/dashboards/widget/lowering"
+} from "./lowering"
 import { metricKeysOf } from "../../../../page/kit/query-builder/where-values"
 import { denialTooltip } from "../../../../page/kit/session-grants"
 import { FormulaBadge } from "../../../kit/FormulaBadge"

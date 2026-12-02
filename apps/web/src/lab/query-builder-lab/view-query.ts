@@ -3,7 +3,7 @@ import {
 	getPerformanceHints,
 	hasSlowHints,
 	slowHintsSummary,
-} from "../../page/dashboards/widget/performance-hints"
+} from "../../native/pages/dashboards/widget/performance-hints"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AsyncData } from "foldkit"
 import { Option, Array as Arr } from "effect"

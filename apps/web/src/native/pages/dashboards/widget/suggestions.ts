@@ -2,7 +2,7 @@ import { getProductEventNames } from "@maple/web-data/warehouse/product-events"
 import { getWebAnalyticsBreakdowns, getWebAnalyticsPages } from "@maple/web-data/warehouse/web-analytics"
 import { FUNNEL_POPULATION_FILTER_FIELDS, type FunnelPopulationFilterField } from "@maple/query-model"
 import { Effect, Schema, Array as Arr } from "effect"
-import type { TimeWindow } from "../../../data/time-range"
+import type { TimeWindow } from "../../../../data/time-range"
 
 /** One suggestion: an event name or page path with its count, or a facet value under its field. */
 export const Suggestion = Schema.Struct({

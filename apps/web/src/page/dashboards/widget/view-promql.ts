@@ -11,7 +11,7 @@ import { typography } from "@maple/views/ui/typography"
 import { dataStateOf } from "../kit/data-state"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { isRunnablePromql, promqlParseErrorOf, promqlSuggestionsOf, type PromqlState } from "./promql"
+import { isRunnablePromql, promqlParseErrorOf, promqlSuggestionsOf, type PromqlState } from "../../../native/pages/dashboards/widget/promql"
 import { PROMQL_TEXTAREA_ID, promqlVariablesOf } from "./promql-step"
 import { previewWidgetOf, widgetOf } from "./update"
 

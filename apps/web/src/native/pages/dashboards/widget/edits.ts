@@ -6,8 +6,8 @@ import {
 	queryLabel,
 	type QueryBuilderDataSource,
 } from "@maple/query-engine/query-builder"
-import { fromPanelType } from "../kit/chart-registry"
-import { switchDataSource } from "../../kit/query-builder/change"
+import { fromPanelType } from "../../../../page/dashboards/kit/chart-registry"
+import { switchDataSource } from "../../../../page/kit/query-builder/change"
 import { inferDefaultUnitForQueries } from "./drafts"
 import type { EditorState, QueryDraft } from "./editor-state"
 import { Array as Arr, Option } from "effect"

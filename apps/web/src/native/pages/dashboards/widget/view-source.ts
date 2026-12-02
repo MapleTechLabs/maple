@@ -20,13 +20,13 @@ import {
 	isRunnablePromql,
 	promqlSuggestionsOf,
 	type PromqlState,
-} from "../../../../page/dashboards/widget/promql"
+} from "./promql"
 import {
 	isRunnableSql,
 	type RawSqlState,
 	rawSqlErrorOf,
 	rawSqlIssueOf,
-} from "../../../../page/dashboards/widget/raw-sql"
+} from "./raw-sql"
 import { SQL_MACRO_HINTS, SqlPanelHeader } from "../../../kit/SqlPanelHeader"
 import { isPromqlSource } from "./data"
 import type { EditorH, EditorR, EditorView } from "./editor"

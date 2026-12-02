@@ -3,7 +3,7 @@
 /** The editor's update: seeding from the board, Apply, and leaving with or without the edits. */
 import { Array as Arr } from "effect"
 import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
-import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
+import type { EditorState } from "./editor-state"
 import { LeavePage, Navigate, ShowToast } from "../../../app-requests"
 import {
 	backHref,
@@ -18,7 +18,7 @@ import { widgetOf, WidgetEditorDef, type WidgetEditorModel } from "./def"
 import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { editUpdate } from "./update-edits"
 import { sourceUpdate } from "./update-source"
-import { withDefaultMetric } from "../../../../page/dashboards/widget/metric-options"
+import { withDefaultMetric } from "./metric-default"
 
 type Impl = Parameters<typeof WidgetEditorDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>

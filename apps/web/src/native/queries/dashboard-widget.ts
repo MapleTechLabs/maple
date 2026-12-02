@@ -12,7 +12,7 @@ import { fetchVariableOptions } from "../../page/dashboards/kit/variables"
 import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../../page/dashboards/kit/widget-data"
 import { metricValueOf, readMetricKeys } from "../../page/kit/query-builder/metric-options"
 import { MetricKeysSchema } from "../../page/kit/query-builder/metrics-body"
-import { fetchSuggestions, Suggestion, SUGGESTION_LOOKUPS } from "../../page/dashboards/widget/suggestions"
+import { fetchSuggestions, Suggestion, SUGGESTION_LOOKUPS } from "../pages/dashboards/widget/suggestions"
 import { warehouseRead } from "./warehouse"
 
 /** The board's row, decoded, as it changes; `null` when the org has no such board. */

@@ -5,12 +5,12 @@ import { Option, Array as Arr, Record as Rec } from "effect"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { input } from "@maple/views/ui/input"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
-import type { EditorState } from "./editor-state"
-import { validationErrorOf } from "./lowering"
+import type { EditorState } from "../../../native/pages/dashboards/widget/editor-state"
+import { validationErrorOf } from "../../../native/pages/dashboards/widget/lowering"
 import type { Message } from "./message"
 import type { Model } from "./model"
-import { ProductEdit } from "./product-edit"
-import type { Suggestion, SuggestionLookup } from "./suggestions"
+import { ProductEdit } from "../../../native/pages/dashboards/widget/product-edit"
+import type { Suggestion, SuggestionLookup } from "../../../native/pages/dashboards/widget/suggestions"
 import {
 	addOnBar,
 	breakdownRow,

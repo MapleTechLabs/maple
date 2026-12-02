@@ -25,7 +25,7 @@ import {
 } from "../../../../page/dashboards/kit/variables"
 import { planWidget, type WidgetFailure, type WidgetGate } from "../../../../page/dashboards/kit/widget-data"
 import { variableValuesFromSearch } from "../../../../route/dashboard-controls"
-import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
+import type { EditorState } from "./editor-state"
 import {
 	buildDisplay,
 	buildSqlDisplay,
@@ -34,19 +34,19 @@ import {
 	toInitialState,
 	validationErrorOf,
 	type Widget,
-} from "../../../../page/dashboards/widget/lowering"
+} from "./lowering"
 import {
 	initPromql,
 	isRunnablePromql,
 	type PromqlDraft,
 	promqlDataSourceOf,
-} from "../../../../page/dashboards/widget/promql"
+} from "./promql"
 import {
 	initRawSql,
 	isRunnableSql,
 	type RawSqlDraft,
 	rawSqlDataSourceOf,
-} from "../../../../page/dashboards/widget/raw-sql"
+} from "./raw-sql"
 import { pickDashboardControlParams } from "../../../../route/dashboard-controls"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"

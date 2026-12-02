@@ -6,13 +6,13 @@ import {
 } from "@maple/domain/http"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { input } from "@maple/views/ui/input"
-import { toSeriesFieldOptions } from "./drafts"
-import { ROW_LIMIT_MAX, statValueFieldOf } from "./lowering"
-import { SQL_VALUE_FIELD, sqlValueFieldOf } from "./raw-sql"
+import { toSeriesFieldOptions } from "../../../native/pages/dashboards/widget/drafts"
+import { ROW_LIMIT_MAX, statValueFieldOf } from "../../../native/pages/dashboards/widget/lowering"
+import { SQL_VALUE_FIELD, sqlValueFieldOf } from "../../../native/pages/dashboards/widget/raw-sql"
 import { isPromqlSource, isSqlSource, widgetOf } from "./update"
-import type { EditorState } from "./editor-state"
+import type { EditorState } from "../../../native/pages/dashboards/widget/editor-state"
 import { Message } from "./message"
-import { ProductEdit } from "./product-edit"
+import { ProductEdit } from "../../../native/pages/dashboards/widget/product-edit"
 import type { Model } from "./model"
 import {
 	checkboxRow,

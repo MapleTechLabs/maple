@@ -5,7 +5,7 @@ import {
 	FUNNEL_SESSION_DIMENSIONS,
 	FUNNEL_WINDOW_OPTIONS,
 } from "../kit/funnel-definition"
-import { parseProductEventsFilterClause } from "./funnel-filters"
+import { parseProductEventsFilterClause } from "../../../native/pages/dashboards/widget/funnel-filters"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { queryBadge } from "../../kit/query-badge"
@@ -19,14 +19,14 @@ import { autocompleteFor, populationField } from "./where-fields"
 import { Message } from "./message"
 import type { Model } from "./model"
 import type { StepScope } from "../../kit/funnel-steps"
-import { ProductEdit } from "./product-edit"
+import { ProductEdit } from "../../../native/pages/dashboards/widget/product-edit"
 import {
 	BREAKDOWN_ATTRIBUTE,
 	BREAKDOWN_NONE,
 	BREAKDOWN_SELECT_ID,
 	keyBySelectId,
 	windowSelectId,
-} from "./product-selects"
+} from "../../../native/pages/dashboards/widget/product-selects"
 import { pageSelect } from "./view-select"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"

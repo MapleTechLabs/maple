@@ -1,7 +1,7 @@
 import { FunnelKeyBy, FunnelVariant, PathsDirection, PathsInclude } from "@maple/query-model"
 import { Schema } from "effect"
 import { defineTaggedUnion } from "foldkit/schema"
-import { StepEdit, StepScope } from "../../kit/funnel-steps"
+import { StepEdit, StepScope } from "../../../../page/kit/funnel-steps"
 import { ListDataSource } from "./editor-state"
 
 /**

@@ -12,15 +12,15 @@ import * as QueryPanel from "../../kit/query-builder/panel"
 import { GenerateId } from "./command"
 import { pickedMetric } from "../../kit/query-builder/metric-options"
 import { askMetricOptions, optionsOf } from "./metric-options"
-import { removeQuery, setAggregation, setDataSource, updateQuery, withInferredUnit } from "./edits"
-import type { EditorState } from "./editor-state"
-import { applyProductEdit } from "./product-apply"
+import { removeQuery, setAggregation, setDataSource, updateQuery, withInferredUnit } from "../../../native/pages/dashboards/widget/edits"
+import type { EditorState } from "../../../native/pages/dashboards/widget/editor-state"
+import { applyProductEdit } from "../../../native/pages/dashboards/widget/product-apply"
 import {
 	BREAKDOWN_ATTRIBUTE,
 	BREAKDOWN_SELECT_ID,
 	breakdownPicked,
 	productSelectEdit,
-} from "./product-selects"
+} from "../../../native/pages/dashboards/widget/product-selects"
 import { type GeneratedIdPurpose, Message } from "./message"
 import { panelInputsOf } from "./where-inputs"
 import type { Model } from "./model"

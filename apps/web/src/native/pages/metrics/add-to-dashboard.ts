@@ -7,7 +7,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Option, Schema } from "effect"
-import { inferDisplayUnitForQuery } from "../../../page/dashboards/widget/drafts"
+import { inferDisplayUnitForQuery } from "../dashboards/widget/drafts"
 import { keepsMetricUnit } from "./detail-derive"
 
 /** One write at a time; while one is out the dialog stays open, so its answer never navigates a dismissed one. */

@@ -13,7 +13,7 @@ import {
 import { Locator } from "@effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { listDataSourceOf } from "../../../../page/dashboards/widget/lowering-list"
+import { listDataSourceOf } from "./lowering-list"
 import { canApply, editedWidget, previewWidgetOf } from "./data"
 import type { WidgetEditorModel } from "./def"
 import { WidgetEditorMessage as Msg } from "./messages"
