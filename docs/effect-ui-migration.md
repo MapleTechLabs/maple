@@ -407,17 +407,17 @@ session (plan refreshes, the customer read). The ports live in `native/pages/onb
 its Foldkit view's HTML per state and shown at `/lab/onboarding-screens`; the Foldkit screens stay until
 Z1, which mounts the component for the screen key and drops `page/onboarding`'s container.
 
-| Screen (key)                                 | Component          | The root gives it                                                            |
-| -------------------------------------------- | ------------------ | ---------------------------------------------------------------------------- |
-| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                               |
-| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                                     |
-| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                            |
-| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)                          |
-| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                                        |
-| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs            |
-| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)                   |
+| Screen (key)                                 | Component          | The root gives it                                                 |
+| -------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
+| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                    |
+| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                          |
+| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                 |
+| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
+| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
+| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
+| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
 | `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
-| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props, the `account` and drawer slots, its events                 |
+| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props, the `account` and drawer slots, its events       |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
