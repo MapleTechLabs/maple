@@ -160,11 +160,12 @@ export class ListServiceNamespaces extends Query.Service<ListServiceNamespaces>(
 	)
 }
 
+export const HubSection = Schema.Literals(["deliveries", "monitors", "slos", "chains", "schedules", "silences", "windows"])
+export type HubSection = typeof HubSection.Type
+
 /** Reads the hub's lists again after a write elsewhere (Try again on a section, a window change). */
 export class RefreshHubReads extends Command.Service<RefreshHubReads>()("alertsHub/Refresh", {
-	args: {
-		section: Schema.Literals(["deliveries", "monitors", "slos", "chains", "schedules", "silences", "windows"]),
-	},
+	args: { section: HubSection },
 	invalidates: ({ section }) => [
 		section === "deliveries"
 			? DeliveriesTag

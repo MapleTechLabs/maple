@@ -114,6 +114,10 @@ export const HubMessage = UiSchema.TaggedEnum({
 	SucceededDeleteWindow: {},
 	FailedDeleteWindow: { failure: LoadFailure },
 	ClickedClearWindowFilter: {},
+	/** Another tab or signal view is another row set: the Inbox focus starts over. */
+	ChangedSection: {},
+	/** `?sheet=` left the URL: a closed panel may open again. */
+	ClearedSheet: {},
 	/** A `?sheet=` nothing here opens, or a panel the viewer may not use: replaced away. */
 	DroppedSheet: { sheet: Schema.String },
 })
