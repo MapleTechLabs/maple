@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import { exposureRead, runtimesRead } from "../../../queries/security-telemetry"
-import { breadcrumbsOf } from "../sources"
+import { AppRoute, hrefOf } from "../../../../route"
 import { TelemetryPage, TelemetryProps } from "./TelemetryPage"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
@@ -18,7 +18,8 @@ export const telemetryPageSpec: NativePageSpec<
 		...envelope,
 		tab: route._tag === "SecurityExposure" ? "exposure" : "runtimes",
 	}),
-	breadcrumbs: (route) => breadcrumbsOf(route._tag === "SecurityExposure" ? "exposure" : "runtimes"),
+	// The trail before the page reports its tab's: the frame only, so neither tab shows the other's name.
+	breadcrumbs: [{ label: "Security", href: hrefOf(AppRoute.Security()) }],
 	// The rail's link warms the tab it opens.
 	preload: (route, envelope) => {
 		const args = { orgId: envelope.context.orgId, timeZone: envelope.context.timeZone }

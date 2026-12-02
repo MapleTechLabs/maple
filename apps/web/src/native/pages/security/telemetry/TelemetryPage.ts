@@ -27,7 +27,6 @@ export const TelemetryTab = Schema.Literals(["exposure", "runtimes"])
 export type TelemetryTab = typeof TelemetryTab.Type
 
 export const TelemetryProps = nativePageProps({ tab: TelemetryTab })
-type TelemetryProps = typeof TelemetryProps.Type
 
 const TelemetryDef = Html.component({
 	name: "SecurityTelemetryPage",
@@ -124,5 +123,3 @@ export const TelemetryPage = TelemetryPageNoDeps.pipe(
 		...appRequestsLayer,
 	]),
 )
-
-export type { TelemetryProps }

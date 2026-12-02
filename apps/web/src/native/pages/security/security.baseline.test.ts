@@ -13,7 +13,6 @@ import { view as findingsView } from "../../../page/security/findings/view"
 import { view as repoScanView } from "../../../page/security/repo-scan/view"
 import { view as runView } from "../../../page/security/run/view"
 import { view as tabsView } from "../../../page/security/tabs/view"
-import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
 /** A Foldkit page view drawn to HTML, its message type read off the view. */
@@ -34,8 +33,6 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, P
 			return ["run", drawView(runView, built.step.model, inputs)]
 		case "Finding":
 			return ["finding", drawView(findingView, built.step.model, inputs)]
-		case "Telemetry":
-			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
 		case "Dependencies":
 			return ["dependencies", drawView(dependenciesView, built.step.model, inputs)]
 	}

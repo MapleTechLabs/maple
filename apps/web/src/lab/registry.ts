@@ -1024,7 +1024,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security",
 		title: "Security Center",
 		description:
-			"Every Security Center page over fixtures: overview, empty, not enabled, Add target and its errors, findings, runs, a live, incomplete, failed and cancelled run, a finding and its triage, the admins-only states, and the telemetry tabs (exposure, exposure-empty, runtimes). Pick one with ?state=.",
+			"Every Security Center page over fixtures: overview, empty, not enabled, Add target and its errors, findings, runs, a live, incomplete, failed and cancelled run, a finding and its triage, and the admins-only states. Pick one with ?state=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1065,6 +1065,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Security devices",
 		description:
 			"Security > Devices (Effect UI) inside the real shell over Fleet fixtures: a Premium and a Free fleet, two sources, not connected, first sync, token rejected, sync error, all clear (and stale), forbidden, error and loading. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-telemetry",
+		title: "Security telemetry",
+		description:
+			"Security > Exposure and Runtimes (Effect UI) inside the real shell, over the answers their parity baselines are drawn from: a week of scanner traffic, no scanner traffic and the runtimes table (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
