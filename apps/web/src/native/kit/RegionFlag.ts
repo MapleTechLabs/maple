@@ -11,18 +11,23 @@ const W = 60
 const H = 40
 
 const REGION_FLAG_COLORS = {
-	us: { primary: "#B22234", secondary: "#3C3B6E" },
+	us: { primary: "#B22234", secondary: "#3C3B6E", white: "#FFFFFF" },
 	eu: { primary: "#003399", secondary: "#FFCC00" },
-} as const satisfies Record<MapleRegion, { primary: string; secondary: string }>
+} as const
+
+/** The flags' outline, drawn white at 14% so it shows on dark surfaces. */
+const OUTLINE = REGION_FLAG_COLORS.us.white
 
 const US_STRIPE = H / 13
 const US_CANTON_W = W * 0.4
 const US_CANTON_H = US_STRIPE * 7
-const US_STARS = Arr.flatMap(Arr.makeBy(9, (row) => row), (row) =>
-	Arr.makeBy(row % 2 === 0 ? 6 : 5, (col) => ({
-		cx: (row % 2 === 0 ? 2 : 4) * (US_CANTON_W / 24) + col * 4 * (US_CANTON_W / 24),
-		cy: (row + 1) * (US_CANTON_H / 10),
-	})),
+const US_STARS = Arr.flatMap(
+	Arr.makeBy(9, (row) => row),
+	(row) =>
+		Arr.makeBy(row % 2 === 0 ? 6 : 5, (col) => ({
+			cx: (row % 2 === 0 ? 2 : 4) * (US_CANTON_W / 24) + col * 4 * (US_CANTON_W / 24),
+			cy: (row + 1) * (US_CANTON_H / 10),
+		})),
 )
 
 const EU_OUTER = H / 18
@@ -40,9 +45,9 @@ const EU_STARS = Arr.makeBy(12, (i) => {
 })
 
 const usFlag = <M>(h: Html.H<M>) => {
-	const { primary, secondary } = REGION_FLAG_COLORS.us
+	const { primary, secondary, white } = REGION_FLAG_COLORS.us
 	return [
-		h.rect.attrs({ width: String(W), height: String(H), fill: "#FFFFFF" }),
+		h.rect.attrs({ width: String(W), height: String(H), fill: white }),
 		...Arr.makeBy(7, (i) =>
 			h.rect.attrs({
 				y: String(i * 2 * US_STRIPE),
@@ -53,7 +58,7 @@ const usFlag = <M>(h: Html.H<M>) => {
 		),
 		h.rect.attrs({ width: String(US_CANTON_W), height: String(US_CANTON_H), fill: secondary }),
 		...Arr.map(US_STARS, (star) =>
-			h.circle.attrs({ cx: String(star.cx), cy: String(star.cy), r: "0.55", fill: "#FFFFFF" }),
+			h.circle.attrs({ cx: String(star.cx), cy: String(star.cy), r: "0.55", fill: white }),
 		),
 	]
 }
@@ -96,7 +101,7 @@ export const RegionFlag = <M>(h: Html.H<M>, region: MapleRegion, className?: str
 				height: String(H - 1),
 				rx: "3.5",
 				fill: "none",
-				stroke: "#FFFFFF",
+				stroke: OUTLINE,
 				"stroke-opacity": "0.14",
 			}),
 		)

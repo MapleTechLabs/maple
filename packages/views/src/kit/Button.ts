@@ -24,6 +24,8 @@ export type ButtonOptions = VariantProps<typeof buttonVariants> &
 		weight?: "normal" | undefined
 		/** Floats over content (the chat's jump button): the page background and the raised shadow. */
 		isFloating?: boolean | undefined
+		/** A page's one call to action (onboarding's Create): a title-size semibold label. */
+		isProminent?: boolean | undefined
 	}>
 
 // Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
@@ -35,6 +37,7 @@ const buttonClasses = (
 			className?: string | undefined
 			weight?: "normal" | undefined
 			isFloating?: boolean | undefined
+			isProminent?: boolean | undefined
 		}>,
 ) =>
 	cn(
@@ -46,6 +49,7 @@ const buttonClasses = (
 		}),
 		STATE_CLASSES,
 		options.className,
+		options.isProminent === true && "text-title font-semibold",
 		options.weight === "normal" && "font-normal",
 		options.isFloating === true && "bg-background shadow-raised",
 	)

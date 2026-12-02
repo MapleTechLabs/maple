@@ -32,6 +32,27 @@ export const Phase = UiSchema.TaggedEnum({
 })
 export type Phase = typeof Phase.Type
 
+export const CreateOrgModel = Schema.Struct({
+	name: Schema.String,
+	/** The work domain the suggested name came from, for the hint under the field. */
+	suggestedFrom: Schema.NullOr(Schema.String),
+	region: MapleRegion,
+	phase: Phase,
+	errorMessage: Schema.NullOr(Schema.String),
+	/** `null` until Clerk answers; a failed read shows none. */
+	invitations: Schema.NullOr(Schema.Array(UserInvitation)),
+	/** Clerk could not list the invitations, so their absence says nothing. */
+	invitationsError: Schema.NullOr(Schema.String),
+})
+export type CreateOrgModel = typeof CreateOrgModel.Type
+
+/** A write or a page leave is out: every other action waits for it. */
+export const isBusy = (phase: Phase): boolean =>
+	phase._tag === "Created" ? phase.isOpening : phase._tag !== "Idle"
+
+/** The name and region are fixed once a create starts, and stay so for the org it made. */
+export const isOrgFixed = (phase: Phase): boolean => phase._tag === "Creating" || phase._tag === "Created"
+
 export const CreateOrgMessage = UiSchema.TaggedEnum({
 	ChangedName: { value: Schema.String },
 	PickedRegion: { region: MapleRegion },
@@ -80,7 +101,9 @@ export class CreateFirstOrganization extends Command.Service<CreateFirstOrganiza
 					Effect.provideService(MapleInternalApiClient, client),
 					Effect.map((orgId) => CreateOrgMessage.SucceededCreate({ orgId })),
 					Effect.catch((error) =>
-						Effect.succeed(CreateOrgMessage.FailedCreate({ message: createFailureMessage(error) })),
+						Effect.succeed(
+							CreateOrgMessage.FailedCreate({ message: createFailureMessage(error) }),
+						),
 					),
 				)
 		}),
@@ -120,5 +143,7 @@ export class OpenFirstOrganization extends Command.Service<OpenFirstOrganization
 export class SignOutOfClerk extends Command.Service<SignOutOfClerk>()("onboarding/SignOutOfClerk", {
 	success: CreateOrgMessage,
 }) {
-	static readonly layer = this.toLayer(() => signOutOfClerk.pipe(Effect.as(CreateOrgMessage.CompletedLeave())))
+	static readonly layer = this.toLayer(() =>
+		signOutOfClerk.pipe(Effect.as(CreateOrgMessage.CompletedLeave())),
+	)
 }

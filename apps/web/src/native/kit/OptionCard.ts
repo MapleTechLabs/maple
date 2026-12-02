@@ -14,18 +14,18 @@ import { Typography } from "@maple/views/kit/Typography"
 const DrawnCheck = <M>(h: Html.H<M>, isChecked: boolean, className: string | false | undefined) =>
 	h.span.attrs({ "aria-hidden": "true", class: choiceCheckClass(isChecked, true, className) }).children(
 		h.svg.attrs({ viewBox: "0 0 24 24", class: "size-3", fill: "none" }).children(
-			h.path
-				.attrs({
-					d: "M5.252 12.7 10.2 18.63 18.748 5.37",
-					stroke: "currentColor",
-					"stroke-width": "3",
-					"stroke-linecap": "round",
-					"stroke-linejoin": "round",
-					pathLength: "1",
-					"stroke-dashoffset": "0",
-					"stroke-dasharray": isChecked ? "1 1" : "0 1",
-				})
-				.style({ opacity: isChecked ? "1" : "0" }),
+			h.path.attrs({
+				d: "M5.252 12.7 10.2 18.63 18.748 5.37",
+				stroke: "currentColor",
+				"stroke-width": "3",
+				"stroke-linecap": "round",
+				"stroke-linejoin": "round",
+				pathLength: "1",
+				"stroke-dashoffset": "0",
+				"stroke-dasharray": isChecked ? "1 1" : "0 1",
+				// The string Foldkit's `h.Style` writes, so the drawn check matches it byte for byte.
+				style: `opacity: ${isChecked ? "1" : "0"}`,
+			}),
 		),
 	)
 
