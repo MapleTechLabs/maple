@@ -535,6 +535,29 @@ is ported. Until then labs keep running in the Foldkit shell.
 sources/integrations modules) runs only when `page/registry.ts` on `eui/phase4` lists no Foldkit page. No
 hosting of Foldkit pages inside the native root is built: it would be a reverse island used for days.
 
+**Z1 status (2026-12-02):** shell pieces in `apps/web/src/native/shell`, each held to HTML baselines from the
+Foldkit shell (`__parity__/`) with its scene tests ported. Nothing is wired to the app yet.
+
+| Piece                                 | Native                                    | Baselines |
+| ------------------------------------- | ----------------------------------------- | --------- |
+| billing banners                       | `BillingBanners` (view)                   | 14        |
+| iPhone app prompt                     | `IosAppPrompt` (view)                     | 4         |
+| support channel dialog                | `SupportChannelDialog` (component, query) | 9         |
+| on-call pill                          | `OnCallPill` (view)                       | 6         |
+| top bar (trail, trial, source, slots) | `Topbar` (view)                           | 8         |
+| rail triggers below `lg`              | `RailTriggers` (views)                    | 3         |
+| nav groups                            | `NavGroups` (view)                        | 7         |
+| pinned dashboards                     | `PinnedDashboards` (view)                 | 4         |
+
+- Views take the root's state as inputs and name the messages they send; the root (step 3) owns the state
+  the Foldkit shell's `update` holds today (fold set, open menu, dismissals) and the Commands that save it.
+- The rail's shared tooltip (`RailTip`) is stubbed with a plain tooltip trigger in the baselines; the real
+  rail tooltip ports with the frame. The on-call reads schedule (`shell/oncall`) is reused as is.
+- Left, in order: connect panel, onboarding checklist, account cluster with the org and user menus and the
+  sidebar header and footer, palette and shortcuts, the frame (desktop rail, mobile sheet, layout, menus,
+  version pill); then step 3 (the root behind `VITE_MAPLE_NATIVE_ROOT`) and step 4. On `eui/phase4` at
+  2026-12-02 five Foldkit routes remain (Cloudflare zone, GCP list and workload, Vercel list and project).
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
