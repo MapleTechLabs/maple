@@ -11,7 +11,14 @@ import { Schema } from "effect"
 import { CODE_FIELD_ID, CODE_LABEL_ID } from "../../../../page/onboarding/cli-login"
 import { apiPublicUrl } from "../../../../platform/api-base-url"
 import { currentRegion, MAPLE_REGION_LABELS, type MapleRegion } from "../../../../platform/region"
-import { AuthDescription, AuthLayout, AuthTitle } from "../../../kit/AuthLayout"
+import {
+	AuthDescription,
+	AuthLayout,
+	AuthOutcomeDetail,
+	AuthRequestBox,
+	AuthStatus,
+	AuthTitle,
+} from "../../../kit/AuthLayout"
 import { type Workspace, WorkspaceView } from "../workspace"
 import { CliLoginMessage, CliLoginState, type DeviceInfo } from "./messages"
 
@@ -69,88 +76,77 @@ const Entry = (h: H, model: CliLoginModel) => {
 }
 
 const Ready = (h: H, info: DeviceInfo, workspace: Workspace) =>
-	h.div
-		.class("space-y-4")
-		.children(
-			h.div
-				.class("space-y-1 border border-border bg-surface-sunken p-3")
-				.children(
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Requesting device"),
-					h.p
-						.attrs({
-							class: "line-clamp-2 font-medium [overflow-wrap:anywhere]",
-							title: info.deviceName,
-						})
-						.children(info.deviceName),
-					Typography(h, { size: "sm", tone: "muted", mono: true, as: "p" }).children(info.userCode),
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"Expires at ",
-						info.expiresAtLabel,
-					),
-				),
-			WorkspaceView(h, workspace),
-			Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-				"The CLI will receive a revocable credential with your current workspace role.",
+	h.div.class("space-y-4").children(
+		AuthRequestBox(h).children(
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Requesting device"),
+			h.p
+				.attrs({
+					class: "line-clamp-2 font-medium [overflow-wrap:anywhere]",
+					title: info.deviceName,
+				})
+				.children(info.deviceName),
+			Typography(h, { size: "sm", tone: "muted", mono: true, as: "p" }).children(info.userCode),
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"Expires at ",
+				info.expiresAtLabel,
 			),
-			HStack(h, { gap: "2", align: "stretch" }).children(
-				Button(h, { variant: "outline", className: "flex-1" }, ["Deny"]).on(
-					"click",
-					CliLoginMessage.ClickedDecision({ action: "deny" }),
-				),
-				Button(h, { className: "flex-1" }, ["Approve"]).on(
-					"click",
-					CliLoginMessage.ClickedDecision({ action: "approve" }),
-				),
+		),
+		WorkspaceView(h, workspace),
+		Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+			"The CLI will receive a revocable credential with your current workspace role.",
+		),
+		HStack(h, { gap: "2", align: "stretch" }).children(
+			Button(h, { variant: "outline", className: "flex-1" }, ["Deny"]).on(
+				"click",
+				CliLoginMessage.ClickedDecision({ action: "deny" }),
 			),
-		)
+			Button(h, { className: "flex-1" }, ["Approve"]).on(
+				"click",
+				CliLoginMessage.ClickedDecision({ action: "approve" }),
+			),
+		),
+	)
 
 const Outcome = (h: H, title: string, detail: string) =>
 	h.div
 		.attrs({ class: "py-6 text-center", role: "status" })
 		.children(
 			Typography(h, { weight: "medium", as: "p" }).children(title),
-			h.p.class("mt-1 text-sm text-muted-foreground").children(detail),
+			AuthOutcomeDetail(h).children(detail),
 		)
 
 /** A code from another region: approving it here cannot work, so say where it came from. */
 const OtherRegion = (h: H, region: MapleRegion) => {
 	const issuer = MAPLE_REGION_LABELS[region].short
 	const here = MAPLE_REGION_LABELS[currentRegion].short
-	return h.div
-		.attrs({ class: "space-y-4", role: "status" })
-		.children(
-			h.div
-				.class("space-y-1")
-				.children(
-					Typography(h, { weight: "medium", as: "p" }).children(
-						`This code is from the ${issuer} region`,
-					),
-					Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-						`Your terminal signed in to Maple's ${issuer} region, and this is the ${here} dashboard. `,
-						"Each region keeps its own accounts and data, so start the login again against this region:",
-					),
+	return h.div.attrs({ class: "space-y-4", role: "status" }).children(
+		h.div
+			.class("space-y-1")
+			.children(
+				Typography(h, { weight: "medium", as: "p" }).children(
+					`This code is from the ${issuer} region`,
 				),
-			h.div
-				.class("border border-border bg-surface-sunken p-3")
-				.children(
-					Typography(h, {
-						size: "sm",
-						mono: true,
-						as: "p",
-						className: "[overflow-wrap:anywhere]",
-					}).children(`maple auth login --api-url ${apiPublicUrl}`),
+				Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+					`Your terminal signed in to Maple's ${issuer} region, and this is the ${here} dashboard. `,
+					"Each region keeps its own accounts and data, so start the login again against this region:",
 				),
-		)
+			),
+		h.div.class("border border-border bg-surface-sunken p-3").children(
+			Typography(h, {
+				size: "sm",
+				mono: true,
+				as: "p",
+				className: "[overflow-wrap:anywhere]",
+			}).children(`maple auth login --api-url ${apiPublicUrl}`),
+		),
+	)
 }
 
 const StateView = (h: H, model: CliLoginModel, workspace: Workspace) =>
 	CliLoginState.match(model.state, {
 		Entry: () => Entry(h, model),
 		Failed: () => Entry(h, model),
-		Loading: () =>
-			h.p
-				.attrs({ role: "status", class: "py-8 text-center text-sm text-muted-foreground" })
-				.children("Checking authorization…"),
+		Loading: () => AuthStatus(h, "Checking authorization…"),
 		Ready: ({ info }) => Ready(h, info, workspace),
 		Approved: () =>
 			Outcome(h, "CLI access approved", "You can close this tab and return to your terminal."),

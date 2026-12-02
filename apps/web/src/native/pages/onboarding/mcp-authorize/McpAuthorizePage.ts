@@ -15,7 +15,14 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Schema } from "effect"
-import { AuthDescription, AuthLayout, AuthTitle } from "../../../kit/AuthLayout"
+import {
+	AuthDescription,
+	AuthGrantList,
+	AuthLayout,
+	AuthRequestBox,
+	AuthStatus,
+	AuthTitle,
+} from "../../../kit/AuthLayout"
 import { CreateOrganization, SwitchOrganization } from "../../../kit/org-switcher-messages"
 import { LeaveForUrl, Workspace, WorkspaceView } from "../workspace"
 import {
@@ -41,9 +48,6 @@ export type McpAuthorizeModel = typeof McpAuthorizeModel.Type
 
 type H = Html.H<McpAuthorizeMessage>
 
-const Status = (h: H, text: string) =>
-	h.p.attrs({ role: "status", class: "py-8 text-center text-sm text-muted-foreground" }).children(text)
-
 const Failure = (h: H, message: string) =>
 	h.div
 		.class("space-y-3")
@@ -62,7 +66,7 @@ const Muted = <const C extends ReadonlyArray<string>>(h: H, className: string, c
 
 const Ready = (h: H, info: AuthorizationInfo, workspace: Workspace) =>
 	h.div.class("space-y-4").children(
-		h.div.class("space-y-1 border border-border bg-surface-sunken p-3").children(
+		AuthRequestBox(h).children(
 			Muted(h, "text-xs", ["Requesting client"]),
 			h.p
 				.attrs({ class: "line-clamp-2 font-medium [overflow-wrap:anywhere]", title: info.clientName })
@@ -84,12 +88,10 @@ const Ready = (h: H, info: AuthorizationInfo, workspace: Workspace) =>
 			.class("space-y-1 text-sm text-muted-foreground")
 			.children(
 				h.p("This grants the client permission to:"),
-				h.ul
-					.class("list-disc space-y-1 pl-5")
-					.children(
-						h.li("Search and inspect telemetry through Maple MCP tools"),
-						h.li("Act with your current role in this workspace"),
-					),
+				AuthGrantList(h).children(
+					h.li("Search and inspect telemetry through Maple MCP tools"),
+					h.li("Act with your current role in this workspace"),
+				),
 			),
 		HStack(h, { gap: "2", align: "stretch" }).children(
 			Button(h, { variant: "outline", className: "flex-1" }, ["Deny"]).on(
@@ -105,8 +107,8 @@ const Ready = (h: H, info: AuthorizationInfo, workspace: Workspace) =>
 
 const StateView = (h: H, state: McpAuthorizeState, workspace: Workspace) =>
 	McpAuthorizeState.match(state, {
-		Loading: () => Status(h, "Checking authorization…"),
-		Redirecting: () => Status(h, "Returning to your MCP client…"),
+		Loading: () => AuthStatus(h, "Checking authorization…"),
+		Redirecting: () => AuthStatus(h, "Returning to your MCP client…"),
 		Failed: ({ message }) => Failure(h, message),
 		Ready: ({ info }) => Ready(h, info, workspace),
 	})

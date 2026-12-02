@@ -11,7 +11,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Field, FieldError, type FieldIds, FieldInput, type FieldState } from "@maple/views/kit/Field"
 import { Typography } from "@maple/views/kit/Typography"
 import { Schema, String as Str } from "effect"
-import { AccountFieldLabel, AccountLayout } from "../../../kit/AccountLayout"
+import { AccountFieldLabel, AccountLayout, AccountLede } from "../../../kit/AccountLayout"
 import { LeaveForUrl } from "../workspace"
 import { ClerkCard } from "./ClerkCard"
 import {
@@ -63,9 +63,9 @@ const PreviewAccessForm = (h: H, model: ClerkSignInModel) => {
 				.class("space-y-1")
 				.children(
 					Typography(h, { size: "xs", mono: true, as: "p" }).children("PR preview"),
-					h.p
-						.class("font-display text-muted-foreground text-sm leading-relaxed")
-						.children("Sign in as the shared preview reviewer with the preview access key."),
+					AccountLede(h).children(
+						"Sign in as the shared preview reviewer with the preview access key.",
+					),
 				),
 			Field(h, { className: "items-stretch", state }).children(
 				AccountFieldLabel(h, { ids: KEY_FIELD, state }).children("Access key"),

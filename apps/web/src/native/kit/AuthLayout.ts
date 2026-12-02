@@ -64,3 +64,17 @@ export const AuthDescription = <M, const C extends View.Children<M>>(
 	children: C,
 	className?: string,
 ) => h.p.class(cn("mt-2 text-sm text-muted-foreground", className)).children(children)
+
+/** The card's centred status line while it loads or hands off (`role="status"`). */
+export const AuthStatus = <M>(h: Html.H<M>, text: string) =>
+	h.p.attrs({ role: "status", class: "py-8 text-center text-sm text-muted-foreground" }).children(text)
+
+/** The sunken box that names who is asking (a device, an MCP client). */
+export const AuthRequestBox = <M>(h: Html.H<M>) =>
+	h.div.class("space-y-1 border border-border bg-surface-sunken p-3")
+
+/** A bulleted list of what a grant allows. */
+export const AuthGrantList = <M>(h: Html.H<M>) => h.ul.class("list-disc space-y-1 pl-5")
+
+/** An outcome's detail line under its title. */
+export const AuthOutcomeDetail = <M>(h: Html.H<M>) => h.p.class("mt-1 text-sm text-muted-foreground")

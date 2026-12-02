@@ -56,13 +56,17 @@ export const AccountLayout = <M>(h: Html.H<M>, children: ReadonlyArray<View.Cont
 			),
 	)
 
+/** A line of account-screen prose, as under the title. */
+export const AccountLede = <M>(h: Html.H<M>) =>
+	h.p.class("font-display text-muted-foreground text-sm leading-relaxed")
+
 /** The account screen's title and the line under it. */
 export const AccountIntro = <M>(h: Html.H<M>, options: Readonly<{ title: string; lede: string }>) =>
 	h.div
 		.class("space-y-2")
 		.children(
 			Heading(h, { level: 1, variant: "display" }).children(options.title),
-			h.p.class("font-display text-muted-foreground text-sm leading-relaxed").children(options.lede),
+			AccountLede(h).children(options.lede),
 		)
 
 /** An account form field's label: small mono type, as the secret and key fields draw it. */
