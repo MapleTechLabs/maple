@@ -18,7 +18,7 @@ import { chatCallbackOf } from "../../../page/integrations/chat-callback"
 import { hrefOfSearch } from "../../../page/integrations/update"
 import { visibleSections } from "../settings/page/nav"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
-import { reportRails } from "../../chrome"
+import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import { NavShell } from "../../kit/NavShell"
@@ -132,6 +132,18 @@ export const hubStateOf = (props: Props, queries: Queries): HubState => ({
 	grants: grantsOf(props.context.requiresSession, queries.grants),
 	hasDataSources: hasDataSourcesOf(props.context.requiresSession, queries.dataSourcesFlag),
 })
+
+/** Settings, Integrations, then the integration's name on its page, as the Foldkit page's trail. */
+export const breadcrumbsOf = (integration: string | undefined) => {
+	const entry = entryOfSearch(integration)
+	return entry === null
+		? [{ label: "Settings", href: "/settings" }, { label: "Integrations" }]
+		: [
+				{ label: "Settings", href: "/settings" },
+				{ label: "Integrations", href: "/integrations" },
+				{ label: entry.name },
+			]
+}
 
 const navigate = (url: string) => Navigate.make({ url, isReplace: false })
 
@@ -256,6 +268,7 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 	},
 	subscriptions: ($) => [
 		reportRails(SETTINGS_RAIL),
+		reportBreadcrumbs(breadcrumbsOf($.props.search.integration)),
 		Subscription.make(
 			"chat-callback",
 			chatCallbackOf($.props.search) === null ? "" : hrefOfSearch($.props.search),
