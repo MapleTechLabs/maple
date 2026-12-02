@@ -12,9 +12,16 @@ import {
 	filterSidebarHeader,
 	filterSidebarLoading,
 } from "@maple/views/ui/filters/filter-sidebar"
-import { activeFilters, type CostGroupBy, DIMENSIONS, keyLabel, unsplitDimensions } from "./derive"
-import { keyDetail, keyMark } from "./marks"
-import { type CostFacets, Message } from "./message"
+import {
+	activeFilters,
+	type CostGroupBy,
+	DIMENSIONS,
+	keyLabel,
+	unsplitDimensions,
+} from "../../native/pages/cost/shared/derive"
+import { keyDetail, keyMark } from "../../native/pages/cost/shared/marks"
+import { Message } from "./message"
+import type { CostFacets } from "../../native/pages/cost/shared/derive"
 import { sourcesOf, type Model } from "./model"
 
 type H = HtmlBuilder<Message>

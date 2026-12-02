@@ -11,10 +11,14 @@ import { typography } from "@maple/views/ui/typography"
 import { AppRoute, hrefOf } from "../../route"
 import { codeBlock } from "../kit/code-block"
 import { connectionStep, type ConnectionStepAction } from "../kit/connection-step"
-import { GCP_EXPORT_DOCS_HREF, gcpConnectorOf, gcpGrantCommands } from "./gcp-export"
+import {
+	GCP_EXPORT_DOCS_HREF,
+	gcpConnectorOf,
+	gcpGrantCommands,
+} from "../../native/pages/cost/shared/gcp-export"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { COST_PROVIDERS } from "./providers"
+import { COST_PROVIDERS } from "../../native/pages/cost/shared/providers"
 import { addTrail } from "./view-add-trail"
 import { providerMark } from "./view-add-vercel"
 

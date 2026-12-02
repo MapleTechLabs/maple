@@ -20,7 +20,7 @@ import {
 	SaveOpenRouterCostKey,
 } from "./command"
 import type { Message } from "./message"
-import type { CredentialProvider } from "./providers"
+import type { CredentialProvider } from "../../native/pages/cost/shared/providers"
 
 type Cmd = Command.Command<Message, never, Resources>
 

@@ -63,12 +63,12 @@ import { CostLinkMatch } from "@maple/domain/cost"
 import { CostServiceLinkId } from "@maple/primitives"
 import { Message as CostMessage } from "../page/cost/message"
 import { Model as CostModel, type Search } from "../page/cost/model"
-import { CredentialProvider } from "../page/cost/providers"
+import { CredentialProvider } from "../native/pages/cost/shared/providers"
 import * as Cost from "../page/cost/update"
 import { view as costView } from "../page/cost/view"
 import type { Resources } from "../platform/resources"
 import { urlToAppRoute } from "../route"
-import { perDimension } from "../page/cost/derive"
+import { perDimension } from "../native/pages/cost/shared/derive"
 import {
 	LAB_NOW_MS,
 	LAB_SOURCES,

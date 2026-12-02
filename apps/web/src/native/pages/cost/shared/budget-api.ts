@@ -6,7 +6,7 @@ import type {
 } from "@maple/domain/http"
 import { getCostSources } from "@maple/web-data/warehouse/cost"
 import { Effect } from "effect"
-import { MapleInternalApiClient } from "../../../platform/api-clients"
+import { MapleInternalApiClient } from "../../../../platform/api-clients"
 
 // The cost budgets on the api Worker. Every member reads them; a write needs `slos:manage` and
 // answers `cost_budget_forbidden` without it.

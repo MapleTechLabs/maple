@@ -12,7 +12,7 @@ import { addTrail } from "./view-add-trail"
 import { connectionStep, type ConnectionStepAction } from "../kit/connection-step"
 import { Message } from "./message"
 import { type Model, type VercelStep, vercelStepOf } from "./model"
-import { COST_PROVIDERS, type CostProviderEntry } from "./providers"
+import { COST_PROVIDERS, type CostProviderEntry } from "../../native/pages/cost/shared/providers"
 
 type H = HtmlBuilder<Message>
 

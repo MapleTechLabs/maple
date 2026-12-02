@@ -1,0 +1,287 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * `/cost`'s reads: the org's sources, the window, its totals, daily series, breakdown and the rail's
+ * facets, the service links, and what the add-source steps read of each connection.
+ */
+import { Command, Query } from "@effect/ui"
+import { CostFilters } from "@maple/domain/cost"
+import {
+	CostBreakdownResponse,
+	CostBreakdownSortBy,
+	CostServiceLinkListResponse,
+	CostSourcesResponse,
+	CostTimeseriesResponse,
+	CostTotalsResponse,
+	GcpCostStatus,
+	GithubCostInstallations,
+	PlanetScaleCostStatus,
+	VercelCostStatus,
+} from "@maple/domain/http"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import {
+	getCostBreakdown,
+	getCostSources,
+	getCostTimeseries,
+	getCostTotals,
+} from "@maple/web-data/warehouse/cost"
+import { Clock, Effect, Schema } from "effect"
+import { resolveWindow, TimeWindow } from "../../data/time-range"
+import { readRecentServiceNames } from "../../page/alerts/shared/services"
+import { MapleInternalApiClient } from "../../platform/api-clients"
+import { COST_GROUP_BYS } from "../../route/search"
+import { CostFacets, perDimension } from "../pages/cost/shared/derive"
+import { warehouseRead } from "./warehouse"
+
+/** Every read of the window's cost: Try again and a source's write ask for them again. */
+export const CostDataTag = Query.Tag("cost/data")
+export const CostSourcesTag = Query.Tag("cost/sources")
+export const CostLinksTag = Query.Tag("cost/links")
+
+/** The window the URL's range names, and the clock it was read at. Reload reads up to now. */
+export class ResolveCostWindow extends Query.Service<ResolveCostWindow>()("maple/ResolveCostWindow", {
+	args: {
+		startTime: Schema.optional(Schema.String),
+		endTime: Schema.optional(Schema.String),
+		preset: Schema.String,
+		timeZone: Schema.String,
+		refreshVersion: Schema.Number,
+	},
+	success: Schema.Struct({ window: TimeWindow, nowMs: Schema.Number }),
+	staleTime: "Infinity",
+}) {
+	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
+			window: resolveWindow(
+				{ startTime, endTime, preset, snap: refreshVersion === 0, timeZone },
+				nowMs,
+			),
+			nowMs,
+		})),
+	)
+}
+
+/** The org's cost sources: they decide between the on-ramp, the first-sync wait and the reads. */
+export class ListCostSources extends Query.Service<ListCostSources>()("maple/ListCostSources", {
+	args: { orgId: Schema.String },
+	success: CostSourcesResponse,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [CostSourcesTag],
+}) {
+	static readonly layer = this.toLayer(() => warehouseRead(getCostSources()))
+}
+
+const WindowFields = {
+	orgId: Schema.String,
+	startTime: Schema.String,
+	endTime: Schema.String,
+	filters: Schema.optional(CostFilters),
+}
+export const CostWindowArgs = Schema.Struct(WindowFields)
+export type CostWindowArgs = typeof CostWindowArgs.Type
+
+/** An unset filter stays out of the body: an `undefined` key would encode as null. */
+const windowOf = (args: CostWindowArgs) => ({
+	startTime: args.startTime,
+	endTime: args.endTime,
+	...(args.filters === undefined ? undefined : { filters: args.filters }),
+})
+
+export class GetCostTotals extends Query.Service<GetCostTotals>()("maple/GetCostTotals", {
+	args: WindowFields,
+	success: CostTotalsResponse,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CostDataTag],
+}) {
+	static readonly layer = this.toLayer((args) => warehouseRead(getCostTotals({ data: windowOf(args) })))
+}
+
+const GroupBy = Schema.Literals(COST_GROUP_BYS)
+
+export const CostTimeseriesArgs = Schema.Struct({ ...WindowFields, groupBy: GroupBy, limit: Schema.Number })
+export type CostTimeseriesArgs = typeof CostTimeseriesArgs.Type
+
+export class GetCostTimeseries extends Query.Service<GetCostTimeseries>()("maple/GetCostTimeseries", {
+	args: CostTimeseriesArgs.fields,
+	success: CostTimeseriesResponse,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CostDataTag],
+}) {
+	static readonly layer = this.toLayer((args) =>
+		warehouseRead(
+			getCostTimeseries({ data: { ...windowOf(args), groupBy: args.groupBy, limit: args.limit } }),
+		),
+	)
+}
+
+export const CostBreakdownArgs = Schema.Struct({
+	...WindowFields,
+	groupBy: GroupBy,
+	sortBy: CostBreakdownSortBy,
+	limit: Schema.Number,
+})
+export type CostBreakdownArgs = typeof CostBreakdownArgs.Type
+
+export class GetCostBreakdown extends Query.Service<GetCostBreakdown>()("maple/GetCostBreakdown", {
+	args: CostBreakdownArgs.fields,
+	success: CostBreakdownResponse,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CostDataTag],
+}) {
+	static readonly layer = this.toLayer((args) =>
+		warehouseRead(
+			getCostBreakdown({
+				data: { ...windowOf(args), groupBy: args.groupBy, sortBy: args.sortBy, limit: args.limit },
+			}),
+		),
+	)
+}
+
+/** Per dimension, the filters its own facet reads under: every other dimension's, never its own. */
+export const CostFacetsArgs = Schema.Struct({
+	orgId: Schema.String,
+	startTime: Schema.String,
+	endTime: Schema.String,
+	filters: Schema.Struct(perDimension(() => Schema.optional(CostFilters))),
+	limit: Schema.Number,
+})
+export type CostFacetsArgs = typeof CostFacetsArgs.Type
+
+/** The filter rail's values: one breakdown per dimension, read side by side. */
+export class GetCostFacets extends Query.Service<GetCostFacets>()("maple/GetCostFacets", {
+	args: CostFacetsArgs.fields,
+	success: CostFacets,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CostDataTag],
+}) {
+	static readonly layer = this.toLayer((args) =>
+		warehouseRead(
+			Effect.all(
+				perDimension((groupBy) =>
+					Effect.map(
+						getCostBreakdown({
+							data: {
+								...windowOf({ ...args, filters: args.filters[groupBy] }),
+								groupBy,
+								sortBy: "cost",
+								limit: args.limit,
+							},
+						}),
+						(response) => response.rows,
+					),
+				),
+				{ concurrency: "unbounded" },
+			),
+		),
+	)
+}
+
+/** The org's service links: a Postgres read, nothing from the warehouse. */
+export class ListCostServiceLinks extends Query.Service<ListCostServiceLinks>()(
+	"maple/ListCostServiceLinks",
+	{
+		args: { orgId: Schema.String },
+		success: CostServiceLinkListResponse,
+		error: LoadFailure,
+		staleTime: "1 minute",
+		tags: [CostLinksTag],
+	},
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.flatMap(MapleInternalApiClient, (client) => client.costServiceLinks.list()).pipe(
+			Effect.mapError(toLoadFailure),
+		),
+	)
+}
+
+/** The services traced in the last day, which the link dialog suggests. */
+export class ListRecentServiceNames extends Query.Service<ListRecentServiceNames>()(
+	"maple/ListRecentServiceNames",
+	{
+		args: { orgId: Schema.String },
+		success: Schema.Array(Schema.String),
+		error: LoadFailure,
+		staleTime: "5 minutes",
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.mapError(readRecentServiceNames, toLoadFailure))
+}
+
+// --- what the add-source steps read of a connection; `opening` reads it again each time the step opens.
+
+const StepArgs = { orgId: Schema.String, opening: Schema.Number }
+
+export class ListGithubCostInstallations extends Query.Service<ListGithubCostInstallations>()(
+	"maple/ListGithubCostInstallations",
+	{ args: StepArgs, success: GithubCostInstallations, error: LoadFailure, staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.flatMap(MapleInternalApiClient, (client) => client.githubCost.list()).pipe(
+			Effect.mapError(toLoadFailure),
+		),
+	)
+}
+
+export class ReadVercelCostStatus extends Query.Service<ReadVercelCostStatus>()(
+	"maple/ReadVercelCostStatus",
+	{ args: StepArgs, success: VercelCostStatus, error: LoadFailure, staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.flatMap(MapleInternalApiClient, (client) => client.vercelCost.status()).pipe(
+			Effect.mapError(toLoadFailure),
+		),
+	)
+}
+
+export class ReadPlanetScaleCostStatus extends Query.Service<ReadPlanetScaleCostStatus>()(
+	"maple/ReadPlanetScaleCostStatus",
+	{ args: StepArgs, success: PlanetScaleCostStatus, error: LoadFailure, staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.flatMap(MapleInternalApiClient, (client) => client.planetScaleCost.status()).pipe(
+			Effect.mapError(toLoadFailure),
+		),
+	)
+}
+
+export class ReadGcpCostStatus extends Query.Service<ReadGcpCostStatus>()("maple/ReadGcpCostStatus", {
+	args: StepArgs,
+	success: GcpCostStatus,
+	error: LoadFailure,
+	staleTime: "Infinity",
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.flatMap(MapleInternalApiClient, (client) => client.gcpCost.status()).pipe(
+			Effect.mapError(toLoadFailure),
+		),
+	)
+}
+
+// --- asking again ---------------------------------------------------------------------------------
+
+/** Try again: every read of the page asks again (a read that answered keeps its data meanwhile). */
+export class RetryCostReads extends Command.Service<RetryCostReads>()("cost/RetryReads", {
+	invalidates: () => [CostSourcesTag, CostDataTag, CostLinksTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** After a source was added or removed: the sources and the window's cost are read again. */
+export class RefreshCostAfterWrite extends Command.Service<RefreshCostAfterWrite>()(
+	"cost/RefreshAfterWrite",
+	{ invalidates: () => [CostSourcesTag, CostDataTag] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** After a link was saved or removed: the links and the cost by service are read again. */
+export class RefreshCostAfterLink extends Command.Service<RefreshCostAfterLink>()("cost/RefreshAfterLink", {
+	invalidates: () => [CostLinksTag, CostDataTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}

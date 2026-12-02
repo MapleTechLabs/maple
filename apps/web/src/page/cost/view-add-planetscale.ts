@@ -9,7 +9,7 @@ import { addTrail } from "./view-add-trail"
 import { connectionStep, type ConnectionStepAction } from "../kit/connection-step"
 import { Message } from "./message"
 import { type Model, type PlanetScaleStep, planetScaleStepOf } from "./model"
-import { COST_PROVIDERS } from "./providers"
+import { COST_PROVIDERS } from "../../native/pages/cost/shared/providers"
 import { providerMark } from "./view-add-vercel"
 
 type H = HtmlBuilder<Message>

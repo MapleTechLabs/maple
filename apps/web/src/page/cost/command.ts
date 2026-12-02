@@ -26,7 +26,7 @@ import { readSessionGrants } from "../../data/session-tenant"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { COST_GROUP_BYS } from "../../route/search"
 import { resolveWindowCommand } from "../kit/time-frame"
-import { perDimension } from "./derive"
+import { perDimension } from "../../native/pages/cost/shared/derive"
 import { Message } from "./message"
 
 // Each read answers with the key it was sent under; its input is what the key was built from.

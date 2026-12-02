@@ -8,9 +8,9 @@ import {
 import type { AlertSeverity, CostBudget, CostBudgetAlert, CostSourceSummary } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
-import { AppRoute, hrefOf } from "../../../route"
-import { COST_GROUP_BYS, type CostBudgetNewSearch } from "../../../route/search"
-import { DIMENSIONS, formatDay, formatMoney, keyLabel } from "../derive"
+import { AppRoute, hrefOf } from "../../../../route"
+import { COST_GROUP_BYS, type CostBudgetNewSearch } from "../../../../route/search"
+import { DIMENSIONS, formatDay, formatMoney, keyLabel } from "./derive"
 
 // A budget in words: what it covers, how much per period, where it stands and when it alerts. The
 // list, the editor and the incident page all say it the same way.

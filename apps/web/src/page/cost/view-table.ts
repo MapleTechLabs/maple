@@ -50,8 +50,8 @@ import {
 	seriesLabels,
 	sortOf,
 	type CostGroupBy,
-} from "./derive"
-import { keyDetail, keyMark } from "./marks"
+} from "../../native/pages/cost/shared/derive"
+import { keyDetail, keyMark } from "../../native/pages/cost/shared/marks"
 import { Message } from "./message"
 import { canManageSources, sourcesOf, type Model } from "./model"
 

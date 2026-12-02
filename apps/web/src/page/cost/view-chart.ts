@@ -19,8 +19,8 @@ import {
 	groupByOf,
 	isEmptySeries,
 	seriesLabels,
-} from "./derive"
-import { keyMark } from "./marks"
+} from "../../native/pages/cost/shared/derive"
+import { keyMark } from "../../native/pages/cost/shared/marks"
 import { Message } from "./message"
 import { sourcesOf, type Model } from "./model"
 

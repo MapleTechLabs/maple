@@ -6,6 +6,7 @@ import {
 } from "@maple/domain/cost"
 import {
 	type CostBreakdownSortBy,
+	CostBreakdownRow,
 	type CostSourceSummary,
 	type CostTimeseriesResponse,
 } from "@maple/domain/http"
@@ -13,10 +14,12 @@ import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-engin
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
-import { COST_GROUP_BYS } from "../../route/search"
-import type { Search } from "./model"
+import { COST_GROUP_BYS, type CostSearch } from "../../../../route/search"
 import { accountLabel } from "./marks"
 import { COST_PROVIDERS } from "./providers"
+
+/** The Cost page's search, as the route decodes it. */
+export type Search = typeof CostSearch.Type
 
 // What the cost page reads off its URL and its answers: the grouping, the filters, money and days.
 
@@ -389,3 +392,7 @@ export const requestsCost = (provider: CostProvider, requests: number): string |
 	const { requestUsd } = COST_PROVIDERS[provider]
 	return requestUsd === null ? null : `USD ${(requests * requestUsd).toFixed(2)}`
 }
+
+/** The filter rail's values: each dimension's keys by cost, under every filter but its own. */
+export const CostFacets = Schema.Struct(perDimension(() => Schema.Array(CostBreakdownRow)))
+export type CostFacets = typeof CostFacets.Type

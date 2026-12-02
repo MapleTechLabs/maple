@@ -3,7 +3,7 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { afterAll, describe, expect, test } from "vitest"
 import { AddPlanetScaleCostSource, FetchPlanetScaleCostStatus, RemovePlanetScaleCostSource } from "./command"
 import { CREDENTIAL_SOURCES } from "./credential-sources"
-import { CredentialProvider } from "./providers"
+import { CredentialProvider } from "../../native/pages/cost/shared/providers"
 
 // The web tracer puts every Command's args on its span as `maple.foldkit.arg.<key>`. Its default
 // policy, which the app runs on, exports an argument whose name ends in `Id` and redacts the rest.

@@ -8,7 +8,7 @@ import { typography } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { DIMENSIONS, keyLabel } from "./derive"
+import { DIMENSIONS, keyLabel } from "../../native/pages/cost/shared/derive"
 import { Message } from "./message"
 import { canManageSources, sourcesOf, type Model } from "./model"
 

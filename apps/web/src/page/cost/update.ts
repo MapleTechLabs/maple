@@ -70,13 +70,17 @@ import {
 	sortOf,
 	withoutFilter,
 	withoutFilters,
-} from "./derive"
+} from "../../native/pages/cost/shared/derive"
 import { CREDENTIAL_SOURCES } from "./credential-sources"
-import { gcpConnectorOf } from "./gcp-export"
+import { gcpConnectorOf } from "../../native/pages/cost/shared/gcp-export"
 import * as LinkDialog from "./link-dialog"
 import { Message } from "./message"
 import { type AddStep, type Model, planetScaleStepOf, type Search, vercelStepOf } from "./model"
-import { COST_PROVIDERS, type CredentialProvider, isCredentialProvider } from "./providers"
+import {
+	COST_PROVIDERS,
+	type CredentialProvider,
+	isCredentialProvider,
+} from "../../native/pages/cost/shared/providers"
 
 type Return = PageReturn<Model, Message>
 type Cmd = Command.Command<Message, never, Resources>

@@ -3,7 +3,7 @@
 /** The Budgets page's update: retry, edit, the switch and delete. */
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr } from "effect"
-import { budgetFormHref } from "../../../../page/cost/kit/budget-format"
+import { budgetFormHref } from "../shared/budget-format"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { RefreshCostBudgets } from "../../../queries/cost"
 import { budgetById, type BudgetsDef, grantsOf, valueOf } from "./def"

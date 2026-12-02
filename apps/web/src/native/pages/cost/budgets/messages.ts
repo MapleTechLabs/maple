@@ -5,7 +5,7 @@ import { AlertRuleId, CostBudgetListResponse } from "@maple/domain/http"
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
-import { deleteBudget, updateBudget } from "../../../../page/cost/kit/budget-api"
+import { deleteBudget, updateBudget } from "../shared/budget-api"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ListCostBudgets } from "../../../queries/cost"
 

@@ -26,11 +26,11 @@ import * as Field from "@maple/views/ui/field"
 import * as FilterSections from "@maple/views/ui/filters/filter-sections"
 import { TimeWindow } from "../../data/time-range"
 import { CostSearch } from "../../route/search"
-import { CostFacets } from "./message"
+import { CostFacets } from "../../native/pages/cost/shared/derive"
 import * as FeatureRequest from "../kit/feature-request"
 import * as TimeRangePicker from "../kit/time-range-picker"
 import * as LinkDialog from "./link-dialog"
-import { CredentialProvider } from "./providers"
+import { CredentialProvider } from "../../native/pages/cost/shared/providers"
 
 export type Search = typeof CostSearch.Type
 

@@ -7,8 +7,8 @@ import {
 } from "@maple/domain/http"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { COST_GROUP_BYS, type CostBudgetNewSearch } from "../../../../route/search"
-import { type CostGroupBy, perDimension } from "../../../../page/cost/derive"
-import { BUDGET_DIMENSIONS } from "../../../../page/cost/kit/budget-format"
+import { type CostGroupBy, perDimension } from "../shared/derive"
+import { BUDGET_DIMENSIONS } from "../shared/budget-format"
 import { type AlertForm, emptyForm, type Form, perScope, SEVERITIES } from "./form"
 import type { BudgetFormOptions as FormOptions } from "../../../queries/cost"
 
