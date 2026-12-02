@@ -2,14 +2,11 @@
 // still render. Each native page's parity test holds its states to these files.
 import { foldkitHtml } from "@maple/views/parity/render"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Findings from "../../../lab/security-lab/findings-states"
-import * as RepoScan from "../../../lab/security-lab/repo-scan-states"
 import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
 import { view as findingsView } from "../../../page/security/findings/view"
-import { view as repoScanView } from "../../../page/security/repo-scan/view"
 import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
@@ -44,17 +41,6 @@ describe("security baselines", () => {
 		const { model } = Findings.labInit({ nowMs: SECURITY_NOW_MS, state })
 		await expect(await drawView(findingsView, model, { context })).toMatchFileSnapshot(
 			file("findings", state),
-		)
-	})
-
-	const repoStates = Arr.flatMap(["secret", "misconfiguration"] as const, (kind) =>
-		Arr.map(RepoScan.STATES, (state) => [kind, state] as const),
-	)
-	it.each(repoStates)("draws repo scan %s %s", async (kind, state) => {
-		const { model } = RepoScan.labInit({ nowMs: SECURITY_NOW_MS, state, kind })
-		const pageContext = { ...context, hasSecurityPosture: model.isEnabled }
-		await expect(await drawView(repoScanView, model, { context: pageContext })).toMatchFileSnapshot(
-			file("repo-scan", `${kind}-${state}`),
 		)
 	})
 })

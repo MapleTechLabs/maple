@@ -55,8 +55,7 @@ import * as SecurityCloud from "../native/pages/security/cloud"
 import * as SecurityDevices from "../native/pages/security/devices"
 import * as SecurityFindings from "./security/findings"
 import * as SecurityCompliance from "../native/pages/security/compliance"
-import * as SecurityIac from "./security/repo-scan/iac"
-import * as SecuritySecrets from "./security/repo-scan/secrets"
+import * as SecurityRepoScan from "../native/pages/security/repo-scan"
 import * as ErrorsHub from "../native/pages/errors"
 import * as ErrorIssue from "../native/pages/error-issue"
 import * as InfraContainer from "../native/pages/infra/container-detail"
@@ -194,8 +193,8 @@ export const pages = [
 	SecurityFindings.page,
 	SecurityCompliance.page,
 	SecurityDependencies.page,
-	SecuritySecrets.page,
-	SecurityIac.page,
+	SecurityRepoScan.secretsPage,
+	SecurityRepoScan.iacPage,
 	SecurityAuditLog.page,
 	SecurityDetections.page,
 	SecurityDetectionNew.page,

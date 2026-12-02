@@ -1160,7 +1160,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-repo-scan",
 		title: "Security repository scans",
 		description:
-			"Security > Secrets and Infrastructure as code over fixtures: populated, all clean, never scanned and a failed scan, not connected, not enabled, forbidden, error and loading. Pick the page with ?kind=secret|misconfiguration and one with ?state=.",
+			"Security > Secrets and Infrastructure as code (Effect UI) over fixtures: populated, all clean, partial history, no sandbox, never scanned and a failed scan, not connected, not enabled, forbidden, error and loading. Pick one with ?item=<secret|misconfiguration>-<state>.",
 		kind: "lab",
 		session: "none",
 	},
