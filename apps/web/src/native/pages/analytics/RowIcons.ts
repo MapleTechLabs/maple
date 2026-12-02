@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
 import { cn } from "@maple/ui/lib/utils"
-import { browserIconFor, deviceIconFor } from "../../../page/replays/kit/sessions-parts"
+import { browserIconFor, deviceIconFor } from "../../kit/SessionMarks"
 import { isHostLike } from "../../../page/kit/analytics-filter-rail"
 import { Favicon } from "../../kit/AnalyticsFilterRail"
 import { AnalyticsMessage as Message, type FilterKey } from "./messages"

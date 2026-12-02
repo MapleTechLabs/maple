@@ -1,12 +1,13 @@
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { badge } from "@maple/views/ui/display"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** Browser, OS and device marks for session rows and rails, and a live session's pill. */
+import type { Html } from "@effect/ui/html"
+import { Badge } from "@maple/views/kit/Display"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import type { IconName } from "@maple/views/ui/icon"
-import { statusDot } from "@maple/views/ui/status-dot"
 import { String as Str } from "effect"
 
-// Browser, OS and device marks for session rows and rails, and the replay header's live pill.
-
-// The icon for a browser, OS or device name.
+/** The icon for a browser name. */
 export const browserIconFor = (name: string): IconName => {
 	const n = Str.toLowerCase(name)
 	if (Str.includes("edg")(n)) return "EdgeIcon"
@@ -17,7 +18,7 @@ export const browserIconFor = (name: string): IconName => {
 	return "GlobeIcon"
 }
 
-// The icon for an OS name, or undefined when there is no mark for it.
+/** The icon for an OS name, or undefined when there is no mark for it. */
 export const osIconFor = (name: string): IconName | undefined => {
 	const n = Str.toLowerCase(name)
 	if (/\b(?:mac|macos|ios|ipados|darwin)\b/.test(n)) return "AppleIcon"
@@ -27,6 +28,7 @@ export const osIconFor = (name: string): IconName | undefined => {
 	return undefined
 }
 
+/** The icon for a device type. */
 export const deviceIconFor = (type: string): IconName => {
 	const t = Str.toLowerCase(type)
 	if (t === "mobile" || t === "phone") return "MobileIcon"
@@ -34,15 +36,12 @@ export const deviceIconFor = (type: string): IconName => {
 	return "MonitorIcon"
 }
 
-export const livePill = <M>(h: HtmlBuilder<M>, isCompact: boolean): Html =>
-	badge(
-		h,
-		{
-			variant: "ok",
-			pill: true,
-			size: isCompact ? "xs" : "default",
-			caps: isCompact,
-			className: isCompact ? undefined : "gap-1.5",
-		},
-		[statusDot(h, { tone: "ok" }), isCompact ? "LIVE" : "Live"],
-	)
+/** A live session's pill: compact in a row, spelled out in the detail header. */
+export const LivePill = <M>(h: Html.H<M>, isCompact: boolean) =>
+	Badge(h, {
+		variant: "ok",
+		pill: true,
+		size: isCompact ? "xs" : "default",
+		caps: isCompact,
+		className: isCompact ? undefined : "gap-1.5",
+	}).children(StatusDot(h, { tone: "ok" }), isCompact ? "LIVE" : "Live")

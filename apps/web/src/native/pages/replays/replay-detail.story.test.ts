@@ -1,36 +1,60 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// What the replay detail page asks for, how its loader and player move, and what its rail draws,
+// ported from the Foldkit page's scene tests.
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Locator, Story } from "@effect/ui/testing"
 import { OrgId } from "@maple/domain"
-import { Result, Schema, Array as Arr, Record as Rec, Option } from "effect"
-import { expect as expectView, given, Mount, role, scene, text, withViewInputs } from "foldkit/scene"
-import type { HtmlBuilder } from "foldkit/html"
-import { Lazy } from "foldkit/test"
-import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import type { PageContext } from "../../contract"
 import {
-	FetchDetail,
-	FetchManifest,
-	FetchRange,
-	FetchTraceSummaries,
-	FetchTranscript,
-	MountEngine,
-	isFigureFullscreen,
-	WatchPlayerKeys,
-} from "./command"
-import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs } from "./loader"
-import { Message } from "./message"
-import type { EventRow, Manifest, Model, ReplayDetail } from "./model"
-import { init, update } from "./update"
-import { playerStatus } from "./derive"
-import { view as pageView } from "./view"
+	Array as Arr,
+	Effect,
+	Option,
+	Record as Rec,
+	Result,
+	Schema,
+	type Scope,
+	String as Str,
+} from "effect"
+import { describe, expect, test } from "vitest"
+import {
+	FetchReplayDetail,
+	FetchReplayManifest,
+	FetchReplayRange,
+	FetchReplayTraceSpans,
+	FetchReplayTraceSummaries,
+	FetchReplayTranscript,
+	ResolveReplayClock,
+} from "./detail/commands"
+import { playerStatus } from "./detail/derive"
+import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs } from "./detail/loader"
+import { ReplayDetailMessage as Message } from "./detail/messages"
+import type { EventRow, Manifest, Model, ReplayDetail } from "./detail/model"
+import { isFigureFullscreen, MountReplayEngine, WatchReplayPlayerKeys } from "./detail/mounts"
+import { ReplayDetailPageNoDeps, replayDetailProbe } from "./detail/ReplayDetailPage"
+import { init, update } from "./detail/update"
+import { replayDetailFixtureProps } from "./fixtures"
+
+const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+const text = (value: string) => Locator.text(value, { exact: true })
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")
-const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
+const context = { orgId }
 const SESSION = "a11ce5e55100c0ffee00000000000001"
+const CLOCK = ResolveReplayClock.make({}).name
 
 const pageUpdate = (model: Model, message: Message) => update(model, message, context)
-const view = withViewInputs(pageView, { context })()
 const names = (commands: ReadonlyArray<{ readonly name: string }> | undefined) =>
 	Arr.map(commands ?? [], ({ name }) => name)
+
+/** The page drawn on a fixed Model, its engine and key watcher mounted. */
+const drawn = (model: Model) =>
+	Effect.gen(function* () {
+		const s = yield* HtmlScene.make(replayDetailProbe(model), replayDetailFixtureProps(SESSION))
+		s.mounted(WatchReplayPlayerKeys, Message.ChangedFullscreen({ isFullscreen: false }))
+		s.mounted(MountReplayEngine, Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 }))
+		return s
+	})
 
 const session: ReplayDetail = {
 	sessionId: SESSION,
@@ -146,19 +170,14 @@ const seeded = (): Model => {
 	).model
 }
 
-const mounted = [
-	Mount.resolve(WatchPlayerKeys, Message.ChangedFullscreen({ isFullscreen: false })),
-	Mount.resolve(MountEngine, Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })),
-] as const
-
 describe("replay detail", () => {
 	test("entry asks for the session, its manifest and its transcript", () => {
 		expect(names(entered().commands)).toEqual(
 			expect.arrayContaining([
-				"ResolveReplayClock",
-				FetchDetail.name,
-				FetchManifest.name,
-				FetchTranscript.name,
+				CLOCK,
+				FetchReplayDetail.key,
+				FetchReplayManifest.key,
+				FetchReplayTranscript.key,
 			]),
 		)
 	})
@@ -183,7 +202,9 @@ describe("replay detail", () => {
 			start,
 			(model, message) => pageUpdate(model, message).model,
 		)
-		expect(names(pageUpdate(failed, Message.ClickedRetryDetail()).commands)).toEqual([FetchDetail.name])
+		expect(names(pageUpdate(failed, Message.ClickedRetryDetail()).commands)).toEqual([
+			FetchReplayDetail.key,
+		])
 	})
 
 	test("a loaded session subscribes to 0–0, then the planned opening range, and its traces", () => {
@@ -193,7 +214,7 @@ describe("replay detail", () => {
 			Message.CompletedFetchDetail({ key: start.detail.key ?? "", result: Result.succeed(session) }),
 		)
 		expect(names(detailed.commands)).toEqual(
-			expect.arrayContaining([FetchRange.name, FetchTraceSummaries.name]),
+			expect.arrayContaining([FetchReplayRange.key, FetchReplayTraceSummaries.key]),
 		)
 		const planned = pageUpdate(
 			detailed.model,
@@ -202,7 +223,7 @@ describe("replay detail", () => {
 				result: Result.succeed(manifest),
 			}),
 		)
-		expect(names(planned.commands)).toEqual([FetchRange.name])
+		expect(names(planned.commands)).toEqual([FetchReplayRange.key])
 		expect(planned.model.loader.queue).toEqual([{ fromChunkSeq: 0, toChunkSeq: 1 }])
 	})
 
@@ -215,7 +236,7 @@ describe("replay detail", () => {
 		)
 		const summaries = Arr.findFirst(
 			detailed.commands ?? [],
-			(command) => command.name === FetchTraceSummaries.name,
+			(command) => command.name === FetchReplayTraceSummaries.key,
 		)
 		expect(Option.getOrUndefined(summaries)?.args).toMatchObject({
 			windowStart: "2026-10-01 11:03:00",
@@ -245,43 +266,39 @@ describe("replay detail", () => {
 		expect(pageUpdate(finished, Message.ClickedPlay()).model.player.control).toBe("3|replay|")
 	})
 
-	test("the rail filters events by kind and switches to the session tab", () => {
-		scene(
-			{ update: pageUpdate, view },
-			given(seeded()),
-			...mounted,
-			expectView(text("add_to_cart")).toExist(),
-			expectView(text("Saved Chats")).toExist(),
-			expectView(role("button", { name: "Errors (1)" })).toExist(),
-		)
-		const filtered = pageUpdate(seeded(), Message.PickedEventFilter({ filter: "error" })).model
-		scene(
-			{ update: pageUpdate, view },
-			given(filtered),
-			...mounted,
-			expectView(text("add_to_cart")).not.toExist(),
-			expectView(text("PaymentError: declined")).toExist(),
-		)
-		scene(
-			{ update: pageUpdate, view },
-			given(pageUpdate(seeded(), Message.PickedRailTab({ tab: "session" })).model),
-			...mounted,
-			expectView(text("Maria Garcia")).toExist(),
-			expectView(text("on the page")).toExist(),
-		)
-	})
+	test("the rail filters events by kind and switches to the session tab", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const all = yield* drawn(seeded())
+					all.expect(text("add_to_cart")).toExist()
+					all.expect(text("Saved Chats")).toExist()
+					all.expect(HtmlLocator.role("button", { name: "Errors (1)" })).toExist()
+					const errors = yield* drawn(
+						pageUpdate(seeded(), Message.PickedEventFilter({ filter: "error" })).model,
+					)
+					errors.expect(text("add_to_cart")).toBeAbsent()
+					errors.expect(text("PaymentError: declined")).toExist()
+					const tab = yield* drawn(
+						pageUpdate(seeded(), Message.PickedRailTab({ tab: "session" })).model,
+					)
+					tab.expect(text("Maria Garcia")).toExist()
+					tab.expect(text("on the page")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 
 	test("a trace whose spans failed asks again when it is reopened; loaded spans are kept", () => {
 		const traceId = "0af7651916cd43dd8448eb211c80319c"
 		const toggle = Message.ToggledTraceSpans({ traceId, startTime: "2026-10-01 12:00:00" })
 		const opened = pageUpdate(loaded(), toggle)
-		expect(names(opened.commands)).toEqual(["FetchReplayTraceSpans"])
+		expect(names(opened.commands)).toEqual([FetchReplayTraceSpans.key])
 		const failed = pageUpdate(
 			opened.model,
 			Message.CompletedFetchSpans({ traceId, result: Result.fail(toLoadFailure(new Error("down"))) }),
 		).model
 		const reopened = pageUpdate(pageUpdate(failed, toggle).model, toggle)
-		expect(names(reopened.commands)).toEqual(["FetchReplayTraceSpans"])
+		expect(names(reopened.commands)).toEqual([FetchReplayTraceSpans.key])
 		const succeeded = pageUpdate(
 			reopened.model,
 			Message.CompletedFetchSpans({ traceId, result: Result.succeed([]) }),
@@ -461,9 +478,9 @@ describe("replay detail", () => {
 			{ seconds: 120, bytes: 4_000_000, isCheckpoint: false },
 		])
 		const seeded = answerWith(openWith(manifest), chunkRows(0, 0))
-		expect(names(seeded.commands)).toEqual([FetchRange.name])
+		expect(names(seeded.commands)).toEqual([FetchReplayRange.key])
 		const second = answerWith(seeded.model, chunkRows(1, 60))
-		expect(names(second.commands)).toEqual([FetchRange.name])
+		expect(names(second.commands)).toEqual([FetchReplayRange.key])
 		const done = answerWith(second.model, chunkRows(2, 120)).model
 		expect(Arr.map(done.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([0, 1, 2])
 		expect(done.loader.queue).toEqual([])
@@ -584,7 +601,7 @@ describe("replay detail", () => {
 			}),
 		)
 		expect(failed.model.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
-		expect(names(failed.commands)).toEqual([FetchRange.name])
+		expect(names(failed.commands)).toEqual([FetchReplayRange.key])
 		const rest = answerWith(failed.model, chunkRows(2, 120)).model
 		expect(playerStatus(rest, session).status).toBe("ready")
 
@@ -609,7 +626,7 @@ describe("replay detail", () => {
 		).model
 		expect(playerStatus(atEdge, session).status).toBe("error")
 		const retried = pageUpdate(atEdge, Message.ClickedRetryPlayer())
-		expect(names(retried.commands)).toContain(FetchRange.name)
+		expect(names(retried.commands)).toContain(FetchReplayRange.key)
 		expect(playerStatus(retried.model, session).status).not.toBe("error")
 	})
 
@@ -634,32 +651,136 @@ describe("replay detail", () => {
 		expect(names(ticked.commands)).toEqual([])
 		expect(ticked.model.loader.range.data._tag).toBe("Failure")
 		const retried = pageUpdate(ticked.model, Message.ClickedRetryPlayer())
-		expect(names(retried.commands)).toContain(FetchRange.name)
+		expect(names(retried.commands)).toContain(FetchReplayRange.key)
 	})
 
 	test("the range cache keeps the newest answers and evicts the oldest", () => {
 		const cache = Arr.reduce(
-			Array.from({ length: RANGE_CACHE_LIMIT + 3 }, (_, i) => `range-${i}`),
+			Arr.makeBy(RANGE_CACHE_LIMIT + 3, (i) => `range-${i}`),
 			cacheRange({}, "range-0", []),
 			(acc, key) => cacheRange(acc, key, []),
 		)
 		expect(Rec.keys(cache)).toHaveLength(RANGE_CACHE_LIMIT)
 		expect(Rec.keys(cache)[0]).toBe("range-3")
-		expect(Rec.keys(cacheRange(cache, "range-3", [])).at(-1)).toBe("range-3")
+		expect(Arr.last(Rec.keys(cacheRange(cache, "range-3", [])))).toEqual(Option.some("range-3"))
 	})
 })
 
-describe("replay detail playback", () => {
-	test("an engine tick reuses every memoized section, so only the playhead is rebuilt", () => {
-		const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
-		const playing = pageUpdate(ready, Message.ClickedPlay()).model
-		const ticked = pageUpdate(playing, Message.TickedEngine({ seedVersion: 1, currentMs: 1500 })).model
-		expect(ticked.player.currentMs).not.toBe(playing.player.currentMs)
-		// The first render draws the frame before the tick, the second the tick itself.
-		const frames = [playing, ticked].values()
-		Lazy.expectAllReused({
-			view: (model: Model, h: HtmlBuilder<Message>) => view(frames.next().value ?? model, h),
-			model: ticked,
-		})
-	})
+/** The key a pending read of `name` was asked under. */
+const keyOf = (s: Story.Steps<typeof ReplayDetailPageNoDeps>, name: string): string => {
+	const args = Option.getOrUndefined(Arr.findFirst(s.pending, (pending) => pending.command.name === name))
+		?.command.args
+	return typeof args === "object" && args !== null && "key" in args ? String(args.key) : ""
+}
+
+/** Settles every read still out with a message `update` ignores, so the test ends with nothing running. */
+const settleAll = (s: Story.Steps<typeof ReplayDetailPageNoDeps>) =>
+	Arr.forEach(s.pending, (pending) =>
+		Arr.forEach(READS, (read) => {
+			if (pending.command.name === read.key) s.resolve(read, Message.FedTrailingEvents())
+		}),
+	)
+const READS = [
+	FetchReplayDetail,
+	FetchReplayManifest,
+	FetchReplayTranscript,
+	FetchReplayRange,
+	FetchReplayTraceSummaries,
+] as const
+
+describe("replay detail component", () => {
+	test("entry reads the clock, the session, its manifest and transcript; the session answering asks for the trace bars and range", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(ReplayDetailPageNoDeps, replayDetailFixtureProps(SESSION))
+					s.expectExact(
+						ResolveReplayClock,
+						FetchReplayDetail,
+						FetchReplayManifest,
+						FetchReplayTranscript,
+					)
+					s.resolve(ResolveReplayClock, Message.CompletedResolveClock({ nowMs: 0 }))
+					s.keepPending(FetchReplayManifest).keepPending(FetchReplayTranscript)
+					s.resolve(
+						FetchReplayDetail,
+						Message.CompletedFetchDetail({
+							key: keyOf(s, FetchReplayDetail.key),
+							result: Result.succeed({
+								...session,
+								traceIds: ["0af7651916cd43dd8448eb211c80319c"],
+							}),
+						}),
+					)
+					s.expectExact(
+						FetchReplayManifest,
+						FetchReplayTranscript,
+						FetchReplayRange,
+						FetchReplayTraceSummaries,
+					)
+					settleAll(s)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	test("a new `t` reads the entry again under its window; the same `t` asks for nothing", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(ReplayDetailPageNoDeps, replayDetailFixtureProps(SESSION))
+					s.resolve(ResolveReplayClock, Message.CompletedResolveClock({ nowMs: 0 }))
+					s.keepPending(FetchReplayDetail)
+						.keepPending(FetchReplayManifest)
+						.keepPending(FetchReplayTranscript)
+					const windowsOf = () =>
+						Arr.map(
+							Arr.filter(
+								s.pending,
+								(pending) => pending.command.name === FetchReplayDetail.key,
+							),
+							(pending) => JSON.stringify(pending.command.args),
+						)
+					const t = { t: "2026-10-01 11:18:00" }
+					const keepEntry = () =>
+						s
+							.keepPending(FetchReplayDetail)
+							.keepPending(FetchReplayManifest)
+							.keepPending(FetchReplayTranscript)
+					keepEntry().props(replayDetailFixtureProps(SESSION, t))
+					keepEntry().subscription(
+						`replay-route:${JSON.stringify(t.t)}`,
+						Message.ReadRoute({ search: t }),
+					)
+					expect(Arr.some(windowsOf(), Str.includes(`"windowStart":"2026-10-01 10:18:00"`))).toBe(
+						true,
+					)
+					const asked = windowsOf().length
+					// The same `t` again changes no key, so nothing more is read.
+					keepEntry().send(Message.ReadRoute({ search: t }))
+					expect(windowsOf()).toHaveLength(asked)
+					settleAll(s)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	test("the failure card's Try again reads the session again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(ReplayDetailPageNoDeps, replayDetailFixtureProps(SESSION))
+					s.resolve(ResolveReplayClock, Message.CompletedResolveClock({ nowMs: 0 }))
+					s.keepPending(FetchReplayManifest).keepPending(FetchReplayTranscript)
+					s.resolve(
+						FetchReplayDetail,
+						Message.CompletedFetchDetail({
+							key: keyOf(s, FetchReplayDetail.key),
+							result: Result.fail(toLoadFailure(new Error("down"))),
+						}),
+					)
+					s.send(Message.ClickedRetryDetail())
+					s.expectExact(FetchReplayManifest, FetchReplayTranscript, FetchReplayDetail)
+					settleAll(s)
+				}),
+			),
+		).resolves.toBeUndefined())
 })

@@ -101,7 +101,6 @@ import * as CostBudgets from "./cost/budgets"
 import * as Overview from "../native/pages/overview"
 import * as Recommendation from "../native/pages/recommendations"
 import * as ServiceMap from "./service-map"
-import * as ReplayDetail from "./replays/detail"
 import * as Replays from "../native/pages/replays"
 import * as Users from "../native/pages/users"
 import * as ServicesList from "../native/pages/services"
@@ -222,7 +221,7 @@ export const pages = [
 	SourceDetail.page,
 	Account.page,
 	Replays.listPage,
-	ReplayDetail.page,
+	Replays.detailPage,
 	Users.listPage,
 	Users.detailPage,
 	Share.page,

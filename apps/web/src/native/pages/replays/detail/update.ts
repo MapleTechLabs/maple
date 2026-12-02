@@ -1,22 +1,27 @@
-import { Option, Result, Array as Arr } from "effect"
-import { AsyncData, Command } from "foldkit"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/replays/$sessionId`'s update: the entry reads, the recording loader and the player, on the page's Model. */
+import { nonZeroOr } from "@maple/ui/lib/number"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
-import * as CopyButton from "@maple/views/ui/copy-button"
-import { type PageContext, type PageReturn, pickCommands } from "../../contract"
-import { combineRangeMetas, deriveMeta } from "../kit/replay-meta"
-import { rangeKey, replayRangeInput } from "../kit/replay-range"
+import { Array as Arr, Option, Result } from "effect"
+import { AsyncData } from "foldkit"
+import type { PageContext } from "../../../../page/contract"
+import { controlValue, type TransportAction } from "../recording/replay-engine-mount"
+import { combineRangeMetas, deriveMeta } from "../recording/replay-meta"
+import { rangeKey, replayRangeInput } from "../recording/replay-range"
 import {
-	FetchDetail,
-	FetchManifest,
-	FetchRange,
-	FetchSpans,
-	FetchTraceSummaries,
-	FetchTranscript,
-	MeasureScrub,
-	ResolveClock,
-	ToggleFullscreen,
-} from "./command"
+	FetchReplayDetail,
+	FetchReplayManifest,
+	FetchReplayRange,
+	FetchReplayTraceSpans,
+	FetchReplayTraceSummaries,
+	FetchReplayTranscript,
+	MeasureReplayScrub,
+	type ReplayDetailCommand,
+	ResolveReplayClock,
+	ToggleReplayFullscreen,
+} from "./commands"
 import { detailOf, manifestTotalMs, playerStatus, realOffsetOf, traceWindowOf, windowOf } from "./derive"
 import {
 	advance,
@@ -29,16 +34,17 @@ import {
 	skipFailed,
 	subscribedRange,
 } from "./loader"
-import { Message } from "./message"
+import { ReplayDetailMessage as Message } from "./messages"
 import type { Model, Playback, Player } from "./model"
-import { controlValue, type TransportAction } from "../kit/replay-engine-mount"
-import { nonZeroOr } from "@maple/ui/lib/number"
 
-type Return = PageReturn<Model, Message>
+/** What an update step returns: the next Model and the Commands it asks for. */
+export type Return = Readonly<{ model: Model; commands?: ReadonlyArray<ReplayDetailCommand> }>
+type Context = Pick<PageContext, "orgId">
 type Route = { readonly sessionId: string; readonly search: Model["search"] }
 
 const PAUSED: Playback = { _tag: "Paused" }
 const PLAYING: Playback = { _tag: "Playing" }
+const FINISHED: Playback = { _tag: "Finished" }
 
 const initialPlayer: Player = {
 	playback: PAUSED,
@@ -54,7 +60,7 @@ const initialPlayer: Player = {
 const sessionInput = (model: Model) => ({ sessionId: model.sessionId, ...windowOf(model) })
 
 /** The route loader's reads: the session row, the manifest and the transcript. */
-const requestEntry = (model: Model, context: PageContext, mode: Keyed.RequestMode): Return => {
+const requestEntry = (model: Model, context: Context, mode: Keyed.RequestMode): Return => {
 	const data = sessionInput(model)
 	const slots = [
 		["detail", requestKey(context.orgId, "getReplay", { data })],
@@ -73,20 +79,20 @@ const requestEntry = (model: Model, context: PageContext, mode: Keyed.RequestMod
 		},
 		commands: [
 			...(Option.isSome(detail)
-				? [FetchDetail({ key: slots[0][1], ...data, refresh: mode === "Refresh" })]
+				? [FetchReplayDetail.make({ key: slots[0][1], ...data, refresh: mode === "Refresh" })]
 				: []),
 			...(Option.isSome(manifest)
-				? [FetchManifest({ key: slots[1][1], ...data, refresh: mode === "Refresh" })]
+				? [FetchReplayManifest.make({ key: slots[1][1], ...data, refresh: mode === "Refresh" })]
 				: []),
 			...(Option.isSome(transcript)
-				? [FetchTranscript({ key: slots[2][1], ...data, refresh: mode === "Refresh" })]
+				? [FetchReplayTranscript.make({ key: slots[2][1], ...data, refresh: mode === "Refresh" })]
 				: []),
 		],
 	}
 }
 
 /** The studio's own reads once the session is known: the events subscription and the trace bars. */
-const requestStudio = (model: Model, context: PageContext): Return => {
+const requestStudio = (model: Model, context: Context): Return => {
 	const session = detailOf(model)
 	if (session === undefined) return { model }
 	const window = traceWindowOf(model, session)
@@ -102,7 +108,7 @@ const requestStudio = (model: Model, context: PageContext): Return => {
 	const prefetch =
 		isFirstMount && rangeKey(subscribedRange(model)) !== rangeKey(opening)
 			? [
-					FetchRange({
+					FetchReplayRange.make({
 						key: rangeRequestKey(model, context, opening),
 						sessionId: model.sessionId,
 						...opening,
@@ -116,7 +122,13 @@ const requestStudio = (model: Model, context: PageContext): Return => {
 			...prefetch,
 			...(ranged.commands ?? []),
 			...(Option.isSome(summaries)
-				? [FetchTraceSummaries({ key: summariesKey, traceIds: session.traceIds, ...window })]
+				? [
+						FetchReplayTraceSummaries.make({
+							key: summariesKey,
+							traceIds: session.traceIds,
+							...window,
+						}),
+					]
 				: []),
 		],
 	}
@@ -124,7 +136,7 @@ const requestStudio = (model: Model, context: PageContext): Return => {
 
 const rangeRequestKey = (
 	model: Model,
-	context: PageContext,
+	context: Context,
 	range: { fromChunkSeq: number; toChunkSeq: number },
 ) =>
 	requestKey(context.orgId, "getReplayEvents", {
@@ -132,7 +144,7 @@ const rangeRequestKey = (
 	})
 
 /** The single events subscription: answer from the cache or fetch, then commit what it can. */
-const syncRange = (model: Model, context: PageContext, mode: Keyed.RequestMode = "Load"): Return => {
+const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Load"): Return => {
 	const range = subscribedRange(model)
 	const key = rangeRequestKey(model, context, range)
 	const cached = model.loader.rangeCache[key]
@@ -153,7 +165,9 @@ const syncRange = (model: Model, context: PageContext, mode: Keyed.RequestMode =
 		onNone: () => ({ model }),
 		onSome: (slot) => ({
 			model: { ...model, loader: { ...model.loader, range: slot } },
-			commands: [FetchRange({ key, sessionId: model.sessionId, ...range, ...windowOf(model) })],
+			commands: [
+				FetchReplayRange.make({ key, sessionId: model.sessionId, ...range, ...windowOf(model) }),
+			],
 		}),
 	})
 }
@@ -207,7 +221,7 @@ const isPlayingThrough = (playback: Playback): boolean =>
 	playback._tag === "Playing" || (playback._tag === "Buffering" && playback.resumeAfter)
 
 /** Rebuild outside the loaded span, else drive the engine. */
-const seekTo = (model: Model, context: PageContext, offsetMs: number): Return => {
+const seekTo = (model: Model, context: Context, offsetMs: number): Return => {
 	if (!isReady(model)) return { model }
 	const { player } = model
 	const clamped = Math.max(0, Math.min(offsetMs, player.totalMs))
@@ -235,7 +249,7 @@ const seekTo = (model: Model, context: PageContext, offsetMs: number): Return =>
 	})
 }
 
-export const init = (route: Route, context: PageContext): Return => {
+export const init = (route: Route, context: Context): Return => {
 	const model: Model = {
 		sessionId: route.sessionId,
 		search: route.search,
@@ -252,29 +266,21 @@ export const init = (route: Route, context: PageContext): Return => {
 		openEventIndex: null,
 		expandedTraces: [],
 		spans: {},
-		copies: {},
 	}
 	const entry = requestEntry(model, context, "Load")
-	return { model: entry.model, commands: [ResolveClock(), ...(entry.commands ?? [])] }
+	return { model: entry.model, commands: [ResolveReplayClock.make({}), ...(entry.commands ?? [])] }
 }
 
-/** The route loader warms the session row, manifest and transcript for the `t` window. */
-export const preload = (route: Route, context: PageContext) =>
-	pickCommands(init(route, context), [FetchDetail.name, FetchManifest.name, FetchTranscript.name])
+/** A new URL: `t` changes the partition window, and with it every key. */
+export const routeChanged = (model: Model, search: Model["search"], context: Context): Return =>
+	search.t === model.search.t ? { model } : requestEntry({ ...model, search }, context, "Load")
 
-/** `t` changes the partition window, and with it every key. */
-export const routeChanged = (model: Model, route: Route, context: PageContext): Return =>
-	route.search.t === model.search.t
-		? { model }
-		: requestEntry({ ...model, search: route.search }, context, "Load")
-
-export const contextChanged = (model: Model): Return => ({ model })
-
-const accept = (context: PageContext, next: Model): Return =>
+const accept = (context: Context, next: Model): Return =>
 	detailOf(next) === undefined ? { model: next } : requestStudio(next, context)
 
-export const update = (model: Model, message: Message, context: PageContext): Return =>
-	Message.match<Return>(message, {
+export const update = (model: Model, message: Message, context: Context): Return =>
+	Message.match(message, {
+		ReadRoute: ({ search }) => routeChanged(model, search, context),
 		CompletedResolveClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
 		CompletedFetchDetail: ({ key, result }) =>
 			accept(context, { ...model, detail: Keyed.accept(model.detail, key, result) }),
@@ -367,11 +373,11 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		FinishedEngine: ({ seedVersion }) =>
 			seedVersion !== model.loader.seedVersion
 				? { model }
-				: { model: { ...model, player: { ...model.player, playback: { _tag: "Finished" } } } },
+				: { model: { ...model, player: { ...model.player, playback: FINISHED } } },
 		ClickedPlay: () => ({ model: togglePlay(model) }),
 		PressedScrubber: ({ surface, clientX }) => ({
 			model,
-			commands: [MeasureScrub({ surface, clientX })],
+			commands: [MeasureReplayScrub.make({ surface, clientX })],
 		}),
 		MeasuredScrub: ({ ratio }) => seekTo(model, context, ratio * model.player.totalMs),
 		RequestedSeek: ({ offsetMs }) => seekTo(model, context, offsetMs),
@@ -384,7 +390,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 		ToggledSkipIdle: () => ({
 			model: { ...model, player: { ...model.player, isSkippingIdle: !model.player.isSkippingIdle } },
 		}),
-		ClickedFullscreen: () => ({ model, commands: [ToggleFullscreen()] }),
+		ClickedFullscreen: () => ({ model, commands: [ToggleReplayFullscreen.make({})] }),
 		ChangedFullscreen: ({ isFullscreen }) => ({
 			model: { ...model, player: { ...model.player, isFullscreen } },
 		}),
@@ -422,16 +428,7 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 					expandedTraces,
 					spans: needsSpans ? { ...model.spans, [traceId]: AsyncData.Loading() } : model.spans,
 				},
-				commands: needsSpans ? [FetchSpans({ traceId, timestamp: startTime })] : [],
-			}
-		},
-		GotCopyMessage: ({ key, message: inner }) => {
-			const next = CopyButton.update(model.copies[key] ?? CopyButton.init(), inner)
-			return {
-				model: { ...model, copies: { ...model.copies, [key]: next.model } },
-				commands: Command.mapMessages(next.commands ?? [], (m) =>
-					Message.GotCopyMessage({ key, message: m }),
-				),
+				commands: needsSpans ? [FetchReplayTraceSpans.make({ traceId, timestamp: startTime })] : [],
 			}
 		},
 	})

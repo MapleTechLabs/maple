@@ -16,6 +16,8 @@ export type HeadingOptions = Readonly<{
 	/** In the prose face, for a heading over a sentence of explanation. */
 	prose?: boolean | undefined
 	className?: string | undefined
+	/** Tight line height, for a heading in a dense header bar. */
+	leading?: "tight" | undefined
 }>
 
 const element = <M>(h: Html.H<M>, level: HeadingOptions["level"]) => {
@@ -37,6 +39,7 @@ export const Heading = <M>(h: Html.H<M>, options: HeadingOptions) =>
 			HEADING_VARIANT[options.variant],
 			options.prose === true && "font-prose",
 			options.className,
+			options.leading === "tight" && "leading-tight",
 		),
 		"data-slot": "heading",
 		id: options.id,

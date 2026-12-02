@@ -1,7 +1,10 @@
-import { Schema } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/replays/$sessionId`'s messages. */
+import { UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import * as CopyButton from "@maple/views/ui/copy-button"
+import { Schema } from "effect"
+import { ReplaySearch } from "../../../../route/search"
 import {
 	EventFilter,
 	EventRow,
@@ -18,14 +21,19 @@ const result = <A extends Schema.Top>(schema: A) => ({
 	result: Schema.Result(schema, LoadFailure),
 })
 
-export const Message = defineMessageUnion({
+export const ReplayDetailMessage = UiSchema.TaggedEnum({
+	/** The URL's search now: a new `t` changes the partition window, and with it every key. */
+	ReadRoute: { search: ReplaySearch },
 	CompletedResolveClock: { nowMs: Schema.Number },
 	CompletedFetchDetail: result(Schema.NullOr(ReplayDetail)),
 	CompletedFetchManifest: result(Manifest),
 	CompletedFetchTranscript: result(Schema.Array(EventRow)),
 	CompletedFetchTraceSummaries: result(Schema.Array(TraceSummary)),
 	CompletedFetchRange: result(RangeRows),
-	CompletedFetchSpans: { traceId: Schema.String, result: Schema.Result(Schema.Array(SpanRow), LoadFailure) },
+	CompletedFetchSpans: {
+		traceId: Schema.String,
+		result: Schema.Result(Schema.Array(SpanRow), LoadFailure),
+	},
 	/** The engine Mount built its engine (`engine.totalTimeMs`). */
 	ReadiedEngine: { seedVersion: Schema.Number, totalMs: Schema.Number },
 	/** The engine clock while playing, or after a jump over an idle gap. */
@@ -58,6 +66,5 @@ export const Message = defineMessageUnion({
 	PickedEventFilter: { filter: EventFilter },
 	ClickedEvent: { index: Schema.Number, timestamp: Schema.String },
 	ToggledTraceSpans: { traceId: Schema.String, startTime: Schema.String },
-	GotCopyMessage: { key: Schema.String, message: CopyButton.Message },
 })
-export type Message = typeof Message.Type
+export type ReplayDetailMessage = typeof ReplayDetailMessage.Type

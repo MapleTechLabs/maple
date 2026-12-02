@@ -33,7 +33,7 @@ import {
 } from "../../page/analytics/filters"
 import { countryLabel, languageLabel, referrerLabel, utmLabel } from "../../page/analytics/labels"
 import { type Breakdowns, isHostLike } from "../../page/kit/analytics-filter-rail"
-import { browserIconFor, deviceIconFor } from "../../page/replays/kit/sessions-parts"
+import { browserIconFor, deviceIconFor } from "./SessionMarks"
 
 // The session-dimension filter rail (Effect UI), as `page/kit/analytics-filter-rail`: its options
 // from `getWebAnalyticsBreakdowns`, every filter one value in the page's URL.

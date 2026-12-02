@@ -1,6 +1,6 @@
 // The replays pages' fixture data: a day of a shop's sessions, and one session's recording.
 import type { SessionRow } from "./session-row"
-import type { EventRow, Manifest, ReplayDetail } from "../../../page/replays/detail/model"
+import type { EventRow, Manifest, ReplayDetail } from "./detail/model"
 import type { ReplaysFacets } from "../../queries/replays-list"
 
 export const LIST_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }

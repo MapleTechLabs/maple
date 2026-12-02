@@ -2,11 +2,10 @@ import { Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { ReplaySearch } from "../../../route/search"
-import * as CopyButton from "@maple/views/ui/copy-button"
-import { RangeMeta, ReplayMeta } from "../kit/replay-meta"
+import { ReplaySearch } from "../../../../route/search"
+import { RangeMeta, ReplayMeta } from "../recording/replay-meta"
 
-// The replay detail page.
+// The replay detail page's Model: the recording loader and player state, folded by `update.ts`.
 
 /** The session row the studio renders. */
 export const ReplayDetail = Schema.Struct({
@@ -204,7 +203,5 @@ export const Model = Schema.Struct({
 	openEventIndex: Schema.NullOr(Schema.Number),
 	expandedTraces: Schema.Array(Schema.String),
 	spans: Schema.Record(Schema.String, SpansData.schema),
-	/** Copy buttons' status, by what they copy. */
-	copies: Schema.Record(Schema.String, CopyButton.Model),
 })
 export type Model = typeof Model.Type
