@@ -74,12 +74,16 @@ export const hubSubscriptions: Impl["subscriptions"] = ($) => {
 					})
 				: Stream.empty,
 		),
-		Subscription.make("alerts-hub-section", `${tab}|${search.signal ?? ""}`, () => Stream.make(Msg.ChangedSection())),
+		Subscription.make("alerts-hub-section", `${tab}|${search.signal ?? ""}`, () =>
+			Stream.make(Msg.ChangedSection()),
+		),
 		Subscription.make("alerts-hub-dropped-sheet", dropped, (id) =>
 			id === "" ? Stream.empty : Stream.make(Msg.DroppedSheet({ sheet: id })),
 		),
-		Subscription.make("alerts-hub-cleared-sheet", sheet === undefined && $.model.isSilenceDismissed, (isCleared) =>
-			isCleared ? Stream.make(Msg.ClearedSheet()) : Stream.empty,
+		Subscription.make(
+			"alerts-hub-cleared-sheet",
+			sheet === undefined && $.model.isSilenceDismissed,
+			(isCleared) => (isCleared ? Stream.make(Msg.ClearedSheet()) : Stream.empty),
 		),
 	]
 }

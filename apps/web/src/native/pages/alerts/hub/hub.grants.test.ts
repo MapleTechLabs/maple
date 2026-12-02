@@ -24,9 +24,9 @@ const ROW_MENU: ReadonlyArray<MenuEntry<string>> = [
 
 describe("alerts hub grants", () => {
 	it("a row menu keeps every item for a viewer who holds the permission", () => {
-		expect(GatedMenuEntries({ grants: Policy.grantsOf(["org:engineer"]) }, "alerts:manage", ROW_MENU)).toEqual(
-			ROW_MENU,
-		)
+		expect(
+			GatedMenuEntries({ grants: Policy.grantsOf(["org:engineer"]) }, "alerts:manage", ROW_MENU),
+		).toEqual(ROW_MENU)
 	})
 
 	it("a row menu disables its changes for a viewer without the permission, saying why, and keeps the read-only ones", () => {

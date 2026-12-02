@@ -8,7 +8,14 @@ import { MaintenanceDialogMessage as Msg, SaveMaintenanceWindow } from "./messag
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const NOW = Date.UTC(2026, 10, 6, 13, 20)
-const PROPS = { id: "test-window", open: true, window: null, nowMs: NOW, timeZone: "Europe/Berlin", rules: [] }
+const PROPS = {
+	id: "test-window",
+	open: true,
+	window: null,
+	nowMs: NOW,
+	timeZone: "Europe/Berlin",
+	rules: [],
+}
 
 describe("maintenance window dialog", () => {
 	it("an incomplete form saves nothing and shows its errors", async () => {

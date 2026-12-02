@@ -1,7 +1,11 @@
 import type { V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { endedWindow, runningWindow, weeklyWindow } from "../../../../page/alerts/shared/maintenance-test-fixtures"
+import {
+	endedWindow,
+	runningWindow,
+	weeklyWindow,
+} from "../../../../page/alerts/shared/maintenance-test-fixtures"
 import {
 	daysError,
 	durationError,
@@ -51,7 +55,9 @@ describe("once validation", () => {
 	it("needs the end after the start, within 30 days and, for a new schedule, ahead of now", () => {
 		const at = (startsAt: string, endsAt: string, requiresFuture = true) =>
 			endsAtError({ startsAt, endsAt, timeZone: BERLIN, nowMs: NOW }, requiresFuture)
-		expect(at("2026-11-07T22:00", "2026-11-07T21:00")).toEqual(Option.some("End the window after it starts"))
+		expect(at("2026-11-07T22:00", "2026-11-07T21:00")).toEqual(
+			Option.some("End the window after it starts"),
+		)
 		expect(at("2026-11-07T22:00", "2026-12-10T22:00")).toEqual(
 			Option.some("A one-off window can last at most 30 days"),
 		)
@@ -116,7 +122,11 @@ describe("payload", () => {
 		expect(Option.getOrNull(requestOf(form))).toMatchObject({
 			payload: {
 				reason: "Rack swap",
-				schedule: { type: "once", starts_at: "2026-11-07T21:00:00.000Z", ends_at: "2026-11-08T00:00:00.000Z" },
+				schedule: {
+					type: "once",
+					starts_at: "2026-11-07T21:00:00.000Z",
+					ends_at: "2026-11-08T00:00:00.000Z",
+				},
 				exclude_from_baselines: false,
 			},
 		})
@@ -129,7 +139,11 @@ describe("payload", () => {
 		expect(form.startsAt).toBe("2026-11-06T14:00")
 		expect(Option.getOrNull(requestOf(form))).toMatchObject({
 			payload: {
-				schedule: { type: "once", starts_at: "2026-11-06T14:00:00.000Z", ends_at: "2026-11-06T16:00:00.000Z" },
+				schedule: {
+					type: "once",
+					starts_at: "2026-11-06T14:00:00.000Z",
+					ends_at: "2026-11-06T16:00:00.000Z",
+				},
 			},
 		})
 	})
@@ -145,7 +159,11 @@ describe("payload", () => {
 	it("renames an ended one-off window whose API-written times carry seconds", () => {
 		const withSeconds: V2AlertMaintenanceWindow = {
 			...endedWindow,
-			schedule: { type: "once", starts_at: "2026-10-01T09:15:42.517Z", ends_at: "2026-10-01T11:15:42.517Z" },
+			schedule: {
+				type: "once",
+				starts_at: "2026-10-01T09:15:42.517Z",
+				ends_at: "2026-10-01T11:15:42.517Z",
+			},
 		}
 		const form = { ...editForm(withSeconds, NOW, "UTC"), name: "Rack move" }
 		expect(requestOf(form)).toEqual(
@@ -156,11 +174,17 @@ describe("payload", () => {
 	it("keeps a one-off window's instants when the zone changes", () => {
 		const ended: V2AlertMaintenanceWindow = {
 			...endedWindow,
-			schedule: { type: "once", starts_at: "2026-10-01T09:00:00.000Z", ends_at: "2026-10-01T11:00:00.000Z" },
+			schedule: {
+				type: "once",
+				starts_at: "2026-10-01T09:00:00.000Z",
+				ends_at: "2026-10-01T11:00:00.000Z",
+			},
 		}
 		const form = inZone({ ...editForm(ended, NOW, BERLIN), name: "Rack move" }, "UTC")
 		expect([form.startsAt, form.endsAt]).toEqual(["2026-10-01T09:00", "2026-10-01T11:00"])
-		expect(requestOf(form)).toEqual(Option.some({ _tag: "Update", id: ended.id, payload: { name: "Rack move" } }))
+		expect(requestOf(form)).toEqual(
+			Option.some({ _tag: "Update", id: ended.id, payload: { name: "Rack move" } }),
+		)
 	})
 
 	it("sends only the reason when only the reason changed", () => {
@@ -176,7 +200,11 @@ describe("payload", () => {
 		const ahead = { ...editing, startsAt: "2026-11-10T22:00", endsAt: "2026-11-11T01:00" }
 		expect(Option.getOrNull(requestOf(ahead))).toMatchObject({
 			payload: {
-				schedule: { type: "once", starts_at: "2026-11-10T22:00:00.000Z", ends_at: "2026-11-11T01:00:00.000Z" },
+				schedule: {
+					type: "once",
+					starts_at: "2026-11-10T22:00:00.000Z",
+					ends_at: "2026-11-11T01:00:00.000Z",
+				},
 			},
 		})
 	})

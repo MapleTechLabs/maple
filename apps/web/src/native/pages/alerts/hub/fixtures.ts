@@ -66,11 +66,15 @@ export const hubFixtureData = (answers: HubAnswers) =>
 	Layer.mergeAll(
 		AlertRuleRows.toLayer(() => live(answers.rules, answers.isSyncFailed === true)),
 		AlertIncidentRows.toLayer(() => live(answers.incidents, answers.isSyncFailed === true)),
-		AlertRuleStateRows.toLayer(() => (answers.states === undefined ? Stream.never : Stream.make(answers.states))),
+		AlertRuleStateRows.toLayer(() =>
+			answers.states === undefined ? Stream.never : Stream.make(answers.states),
+		),
 		AlertDestinationRows.toLayer(() =>
 			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),
 		),
-		ReadSessionGrants.toLayer(() => (answers.grants === undefined ? Effect.never : Effect.succeed(answers.grants))),
+		ReadSessionGrants.toLayer(() =>
+			answers.grants === undefined ? Effect.never : Effect.succeed(answers.grants),
+		),
 		ListHubDeliveries.toLayer(() => read(answers.deliveries)),
 		ListRoutingDeliveries.toLayer(() => read(answers.routingDeliveries)),
 		ListMonitors.toLayer(() => read(answers.monitors)),
@@ -80,7 +84,9 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		ListHubSchedules.toLayer(() =>
 			Effect.map(read(answers.schedules), (schedules) => ({ schedules, readAtMs: NOW })),
 		),
-		ListOrgMembers.toLayer(() => (answers.members === undefined ? Effect.never : Effect.succeed(answers.members))),
+		ListOrgMembers.toLayer(() =>
+			answers.members === undefined ? Effect.never : Effect.succeed(answers.members),
+		),
 		ListHubSilences.toLayer(() => read(answers.silences)),
 		ListMaintenanceWindows.toLayer(() => read(answers.windows)),
 	)
@@ -120,7 +126,7 @@ export const hubFixtureLayer = (answers: HubAnswers) =>
 
 /** The page's props at UTC on a desktop viewport; the section and filters as `answers.at` names them. */
 export const hubFixtureProps = (orgId: string, answers: HubAnswers): HubProps => {
-	const route = hubAt({ ...answers.at, ...(answers.open === "silence" ? { sheet: "silence" } : {}) })
+	const route = hubAt(answers.open === "silence" ? { ...answers.at, sheet: "silence" } : answers.at)
 	const context = fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: true })
 	return {
 		tab: route._tag === "AlertsSection" ? route.section : "inbox",
@@ -145,17 +151,26 @@ const openedOf = (answers: HubAnswers): Partial<HubModel> => {
 			return { destinationDialog: { form: defaultDestinationForm(), editingId: null } }
 		case "edit-destination":
 			return Option.match(
-				Option.flatMap(Option.fromNullishOr(answers.destinations?.[0]), rowToAlertDestinationDocument),
+				Option.flatMap(
+					Option.fromNullishOr(answers.destinations?.[0]),
+					rowToAlertDestinationDocument,
+				),
 				{
 					onNone: () => ({}),
 					onSome: (destination) => ({
-						destinationDialog: { form: destinationToFormState(destination), editingId: destination.id },
+						destinationDialog: {
+							form: destinationToFormState(destination),
+							editingId: destination.id,
+						},
 					}),
 				},
 			)
 		case "delete-destination":
 			return Option.match(
-				Option.flatMap(Option.fromNullishOr(answers.destinations?.[0]), rowToAlertDestinationDocument),
+				Option.flatMap(
+					Option.fromNullishOr(answers.destinations?.[0]),
+					rowToAlertDestinationDocument,
+				),
 				{ onNone: () => ({}), onSome: (destination) => ({ confirmDeleteId: destination.id }) },
 			)
 		case "delete-monitor":

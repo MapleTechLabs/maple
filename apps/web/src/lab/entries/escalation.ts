@@ -16,4 +16,3 @@ export const lab = hubNativeLab("Escalation chains", {
 		["delete-chain-in-use", stateOf("dialog-delete-chain-in-use")],
 	],
 })
-

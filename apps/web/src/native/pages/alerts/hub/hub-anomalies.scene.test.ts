@@ -26,7 +26,13 @@ const OPEN_CHECKOUT = anomalyIncidentRow({
 	service: "checkout",
 	environment: "production",
 })
-const OPEN_SEARCH = anomalyIncidentRow({ n: 2, ruleN: 7, severity: "warning", service: "search", environment: "production" })
+const OPEN_SEARCH = anomalyIncidentRow({
+	n: 2,
+	ruleN: 7,
+	severity: "warning",
+	service: "search",
+	environment: "production",
+})
 const RESOLVED_CHECKOUT = anomalyIncidentRow({
 	n: 3,
 	ruleN: 8,
@@ -68,7 +74,9 @@ describe("alerts hub: anomalies", () => {
 					s.expect(text("Payment p95 latency")).toExist()
 					s.click(button(/^Anomalies/)).expectExact(nav("/alerts?signal=anomaly"))
 					s.resolve(Navigate, Component.noop)
-					const on = yield* given(answers({ signal: "anomaly", serviceName: "checkout", anomalyStatus: "all" }))
+					const on = yield* given(
+						answers({ signal: "anomaly", serviceName: "checkout", anomalyStatus: "all" }),
+					)
 					on.click(button(/^Anomalies/)).expectExact(nav("/alerts"))
 					on.resolve(Navigate, Component.noop)
 				}),
@@ -99,13 +107,17 @@ describe("alerts hub: anomalies", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* given(answers({ signal: "anomaly", serviceName: "checkout", anomalyStatus: "resolved" }))
+					const s = yield* given(
+						answers({ signal: "anomaly", serviceName: "checkout", anomalyStatus: "resolved" }),
+					)
 					s.expect(link("Anomaly on checkout (staging)")).toExist()
 					s.expect(link("Anomaly on checkout (production)")).toBeAbsent()
 					// The hub holds 30 days of incidents, and the heading says so.
 					s.expect(text("Resolved in the last 30 days")).toExist()
 					s.expect(link("Anomaly on search (production)")).toBeAbsent()
-					s.click(button("Remove checkout")).expectExact(nav("/alerts?signal=anomaly&anomalyStatus=resolved"))
+					s.click(button("Remove checkout")).expectExact(
+						nav("/alerts?signal=anomaly&anomalyStatus=resolved"),
+					)
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
@@ -116,7 +128,9 @@ describe("alerts hub: anomalies", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* given(answers({ signal: "anomaly" }, [incidentRow({ rule_name: "Payment p95 latency" })]))
+					const s = yield* given(
+						answers({ signal: "anomaly" }, [incidentRow({ rule_name: "Payment p95 latency" })]),
+					)
 					s.expect(text("No anomalies")).toExist()
 					s.expect(text(/^Maple watches error rate, latency, throughput/)).toExist()
 				}),
@@ -145,7 +159,9 @@ describe("alerts hub: anomalies", () => {
 					const open = yield* given(answers({ signal: "anomaly" }, [RESOLVED_CHECKOUT]))
 					open.expect(text("No anomalies")).toExist()
 					open.expect(text(/^No rule fired/)).toBeAbsent()
-					const all = yield* given(answers({ signal: "anomaly", anomalyStatus: "all" }, [RESOLVED_CHECKOUT]))
+					const all = yield* given(
+						answers({ signal: "anomaly", anomalyStatus: "all" }, [RESOLVED_CHECKOUT]),
+					)
 					all.expect(link("Anomaly on checkout (staging)")).toExist()
 					all.expect(text(/^No rule fired/)).toBeAbsent()
 				}),
@@ -194,7 +210,12 @@ describe("alerts hub: anomalies", () => {
 					const blind = yield* withScoped([
 						defaultAnomalyRuleRow(),
 						scopedAnomalyRuleRow(8),
-						{ ...scopedAnomalyRuleRow(9), name: "Search anomalies", thresholds_json: null, destination_ids_json: [] },
+						{
+							...scopedAnomalyRuleRow(9),
+							name: "Search anomalies",
+							thresholds_json: null,
+							destination_ids_json: [],
+						},
 					])
 					blind.expect(text("Unrouted")).toExist()
 					blind.expect(text("Search anomalies")).toExist()

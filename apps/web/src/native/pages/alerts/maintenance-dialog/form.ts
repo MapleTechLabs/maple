@@ -298,7 +298,8 @@ export const editForm = (window: V2AlertMaintenanceWindow, nowMs: number, timeZo
 		endsAt: schedule.type === "once" ? localInputOf(toEpochMs(schedule.ends_at), zone) : "",
 		days: schedule.type === "weekly" ? schedule.days : [],
 		startTime: schedule.type === "weekly" ? schedule.start_time : DEFAULT_START_TIME,
-		durationMinutes: schedule.type === "weekly" ? String(schedule.duration_minutes) : DEFAULT_DURATION_MINUTES,
+		durationMinutes:
+			schedule.type === "weekly" ? String(schedule.duration_minutes) : DEFAULT_DURATION_MINUTES,
 		timeZone: zone,
 		excludeFromBaselines: window.exclude_from_baselines,
 		enabled: window.enabled,

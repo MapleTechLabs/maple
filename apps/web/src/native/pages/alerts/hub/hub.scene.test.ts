@@ -50,13 +50,17 @@ describe("alerts hub", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const enabled = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> }) =>
+					const enabled = (s: {
+						readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }>
+					}) =>
 						Arr.map(
 							Arr.filter(s.queryInfo, (info) => info.args !== undefined),
 							(info) => info.name,
 						)
 					const inbox = yield* given(ROWS)
-					expect(enabled(inbox)).toEqual(expect.arrayContaining(["deliveries", "grants", "schedules", "members"]))
+					expect(enabled(inbox)).toEqual(
+						expect.arrayContaining(["deliveries", "grants", "schedules", "members"]),
+					)
 					expect(enabled(inbox)).not.toContain("routingDeliveries")
 					expect(enabled(inbox)).not.toContain("monitors")
 					const routing = yield* given({ ...ROWS, at: { tab: "routing" } })
@@ -102,7 +106,14 @@ describe("alerts hub", () => {
 						s.expect(link("New rule")).toHaveAttribute("href", "/alerts/create")
 						s.expect(button("More rule types")).toExist()
 					}
-					for (const tab of ["uptime", "slos", "silences", "maintenance", "on-call", "routing"] as const) {
+					for (const tab of [
+						"uptime",
+						"slos",
+						"silences",
+						"maintenance",
+						"on-call",
+						"routing",
+					] as const) {
 						const s = yield* given({ ...ROWS, at: { tab } })
 						s.expect(link("New rule")).toBeAbsent()
 						s.expect(button("More rule types")).toBeAbsent()
@@ -115,7 +126,9 @@ describe("alerts hub", () => {
 					const member = yield* given({ ...ROWS, at: { tab: "silences" }, grants: MEMBER })
 					member.expect(button("New silence")).toBeDisabled()
 					member
-						.expect(HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message }))
+						.expect(
+							HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message }),
+						)
 						.toExist()
 					member.expect(link("New rule")).toBeAbsent()
 				}),
@@ -206,7 +219,11 @@ describe("alerts hub", () => {
 					// and only an acknowledgement that landed is the product event.
 					s.resolve(
 						AcknowledgeIncident,
-						Msg.SucceededAcknowledge({ incidentId: INCIDENT, acknowledged: true, incident: answered }),
+						Msg.SucceededAcknowledge({
+							incidentId: INCIDENT,
+							acknowledged: true,
+							incident: answered,
+						}),
 					).expectExact(TrackAcknowledged)
 					s.resolve(TrackAcknowledged, Component.noop)
 					s.expect(text(/1 acknowledged/)).toExist()
@@ -317,10 +334,16 @@ describe("alerts hub", () => {
 						ToggleRule.make({ ruleId: RULE_2, isEnabled: false }),
 					)
 					s.keepPending(ToggleRule)
-					s.send(Msg.ClickedToggleRule({ ruleId: RULE_2, isEnabled: false })).expectExact(ToggleRule)
+					s.send(Msg.ClickedToggleRule({ ruleId: RULE_2, isEnabled: false })).expectExact(
+						ToggleRule,
+					)
 					s.resolve(ToggleRule, Msg.CompletedToggleRule({ isFailed: true }))
 					expect(s.model.hasToggleFailed).toBe(true)
-					const failed = yield* given({ ...ROWS, at: { tab: "rules" }, model: { hasToggleFailed: true } })
+					const failed = yield* given({
+						...ROWS,
+						at: { tab: "rules" },
+						model: { hasToggleFailed: true },
+					})
 					failed.expect(text("Couldn't update the rule. Try again.")).toExist()
 				}),
 			),

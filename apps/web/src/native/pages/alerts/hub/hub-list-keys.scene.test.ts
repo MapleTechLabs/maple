@@ -91,7 +91,10 @@ describe("alerts inbox keys", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* given({ ...answers({}, [WARNING, CRITICAL]), model: { focusedIncidentId: incidentId(2) } })
+					const s = yield* given({
+						...answers({}, [WARNING, CRITICAL]),
+						model: { focusedIncidentId: incidentId(2) },
+					})
 					s.expect(focusedOn("Checkout p95 latency")).toExist()
 					s.subscription(LIST_KEYS, Msg.PressedListKey({ key: "k" }))
 					s.resolve(ScrollFocusedIncident, Component.noop)

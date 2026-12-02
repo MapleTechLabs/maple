@@ -105,7 +105,6 @@ export type HubState = Readonly<
 	}
 >
 
-
 const scheduleRead = (result: HubQueries["schedules"]): Read<ReadonlyArray<V2OnCallSchedule>> => {
 	const read = readOf(result)
 	return read._tag === "Loaded" ? { _tag: "Loaded", value: read.value.schedules } : read

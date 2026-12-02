@@ -14,7 +14,11 @@ import {
 	chainUuid,
 	populatedChains,
 } from "../../../../page/alerts/shared/escalation-test-fixtures"
-import { memberId, membersWithAnalysts, oncallMembers } from "../../../../page/alerts/shared/oncall-test-fixtures"
+import {
+	memberId,
+	membersWithAnalysts,
+	oncallMembers,
+} from "../../../../page/alerts/shared/oncall-test-fixtures"
 import type { OrgMember } from "../../../../page/alerts/shared/org-members"
 import { ruleId, ruleRow } from "../../../../page/kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
@@ -46,8 +50,8 @@ const onRouting = (
 		destinations: chainDestinations,
 		rules: extra.isRulesPending === true ? undefined : RULES,
 		chains: { ok: chains },
-		...(extra.members === undefined ? {} : { members: extra.members }),
-		...(extra.model === undefined ? {} : { model: extra.model }),
+		members: extra.members,
+		model: extra.model,
 	})
 
 const IN_USE = {
@@ -81,7 +85,9 @@ describe("alerts hub, escalation chains", () => {
 					const s = yield* onRouting(ENGINEER, CHAINS)
 					s.expect(text("Checkout on-call")).toExist()
 					s.expect(
-						text("Slack #alerts-api, then PagerDuty Checkout after 10m, then Email on-call after 15m; repeats twice"),
+						text(
+							"Slack #alerts-api, then PagerDuty Checkout after 10m, then Email on-call after 15m; repeats twice",
+						),
 					).toExist()
 					s.expect(text("Used by 2 rules")).toExist()
 					s.expect(text("Not used by any rule")).toExist()
@@ -106,11 +112,15 @@ describe("alerts hub, escalation chains", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const analysts = yield* onRouting(ENGINEER, [...CHAINS, people], { members: membersWithAnalysts })
+					const analysts = yield* onRouting(ENGINEER, [...CHAINS, people], {
+						members: membersWithAnalysts,
+					})
 					analysts.expect(text("Data platform")).toExist()
 					// Mei Chen is on both steps and counted once.
 					analysts.expect(text(/^Pages 2 people who can't/u)).toExist()
-					const everyone = yield* onRouting(ENGINEER, [...CHAINS, people], { members: oncallMembers })
+					const everyone = yield* onRouting(ENGINEER, [...CHAINS, people], {
+						members: oncallMembers,
+					})
 					everyone.expect(text("Data platform")).toExist()
 					everyone.expect(text(warning)).toBeAbsent()
 					// Until the members load, nobody is guessed at.
@@ -138,7 +148,11 @@ describe("alerts hub, escalation chains", () => {
 				Effect.gen(function* () {
 					const empty = yield* onRouting(MEMBER, [])
 					empty.expect(button("Create chain")).toBeDisabled()
-					empty.expect(HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message })).toExist()
+					empty
+						.expect(
+							HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
+						)
+						.toExist()
 					// The row menus' locked Edit and Delete are held in hub.grants.test.ts.
 				}),
 			),
@@ -149,8 +163,15 @@ describe("alerts hub, escalation chains", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* story({ ...LOADED, at: { tab: "routing" }, rules: RULES, chains: { ok: CHAINS } })
-					s.send(Msg.PickedRowAction({ menuId: chainMenuId(CHAIN_1), value: "edit" })).expectExact(Navigate)
+					const s = yield* story({
+						...LOADED,
+						at: { tab: "routing" },
+						rules: RULES,
+						chains: { ok: CHAINS },
+					})
+					s.send(Msg.PickedRowAction({ menuId: chainMenuId(CHAIN_1), value: "edit" })).expectExact(
+						Navigate,
+					)
 					expect(s.pending[0]?.command.args).toMatchObject({
 						url: expect.stringMatching(/^\/alerts\/escalation-chains\/esc_/u),
 					})
@@ -191,24 +212,46 @@ describe("alerts hub, escalation chains", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* story({ ...LOADED, at: { tab: "routing" }, rules: RULES, chains: { ok: CHAINS } })
+					const s = yield* story({
+						...LOADED,
+						at: { tab: "routing" },
+						rules: RULES,
+						chains: { ok: CHAINS },
+					})
 					s.send(Msg.PickedRowAction({ menuId: chainMenuId(CHAIN_1), value: "delete" }))
-					s.send(Msg.ClickedConfirmDeleteChain()).expectExact(DeleteChain.make({ chainId: CHAIN_1 }))
+					s.send(Msg.ClickedConfirmDeleteChain()).expectExact(
+						DeleteChain.make({ chainId: CHAIN_1 }),
+					)
 					s.resolve(DeleteChain, Msg.FailedDeleteChain({ chainId: CHAIN_1, failure: IN_USE }))
 					expect(s.model.confirmDeleteChainId).toBe(CHAIN_1)
 					expect(s.model.isDeleteChainInUse).toBe(true)
 					const refused = { confirmDeleteChainId: CHAIN_1, isDeleteChainInUse: true }
 					const named = yield* onRouting(ENGINEER, CHAINS, { model: refused })
 					named
-						.expect(text("Still used by Checkout errors, Checkout p95. Remove it from their severity tiers first."))
+						.expect(
+							text(
+								"Still used by Checkout errors, Checkout p95. Remove it from their severity tiers first.",
+							),
+						)
 						.toExist()
 					// The delete invalidates the chains, so the message names a rule attached since the tab opened.
-					const reread = yield* onRouting(ENGINEER, populatedChains([ruleId(3)]), { model: refused })
-					reread.expect(text("Still used by Rule 3. Remove it from its severity tiers first.")).toExist()
+					const reread = yield* onRouting(ENGINEER, populatedChains([ruleId(3)]), {
+						model: refused,
+					})
+					reread
+						.expect(text("Still used by Rule 3. Remove it from its severity tiers first."))
+						.toExist()
 					// Before the rules list has loaded the rules cannot be named, only counted.
-					const unloaded = yield* onRouting(ENGINEER, CHAINS, { model: refused, isRulesPending: true })
+					const unloaded = yield* onRouting(ENGINEER, CHAINS, {
+						model: refused,
+						isRulesPending: true,
+					})
 					unloaded
-						.expect(text("Alert rules still start this chain. Remove it from their severity tiers first."))
+						.expect(
+							text(
+								"Alert rules still start this chain. Remove it from their severity tiers first.",
+							),
+						)
 						.toExist()
 				}),
 			),

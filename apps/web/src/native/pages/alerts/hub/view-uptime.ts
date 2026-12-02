@@ -191,7 +191,9 @@ const rowMenu = (h: H, model: Model, monitor: UptimeMonitor) => {
 		label: `Actions for ${monitor.name}`,
 		className: ROW_LINK_LIFT,
 		onEmit: (event) =>
-			event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
+			event._tag === "SelectedItem"
+				? Message.PickedRowAction({ menuId, value: event.value })
+				: undefined,
 	})
 }
 
@@ -332,7 +334,8 @@ const loaded = (
 	pinnedNamespace: string | null,
 ) => {
 	if (all.length === 0) return uptimeEmptyState(h, model, model.props.search.serviceName)
-	const namespaces = model.namespaces._tag === "Loaded" ? Option.some(model.namespaces.value) : Option.none()
+	const namespaces =
+		model.namespaces._tag === "Loaded" ? Option.some(model.namespaces.value) : Option.none()
 	const monitors = scoped(all, namespaces, pinnedNamespace)
 	if (monitors.length === 0)
 		return FilteredEmpty(h, {
@@ -387,4 +390,3 @@ const loadingState = (h: H) =>
 		Skeleton(h, { className: "h-9 w-2/3" }),
 		Skeleton(h, { className: "h-64 w-full" }),
 	)
-

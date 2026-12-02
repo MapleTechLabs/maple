@@ -17,7 +17,8 @@ export const hubPageSpec: NativePageSpec<"Alerts" | "AlertsSection", HubProps> =
 }
 
 /** `/alerts`' legacy `tab` redirects to its section's own path; it is no hub filter. */
-const withoutLegacyTab = <S extends { readonly tab?: string | undefined }>({ tab: _legacy, ...search }: S) => search
+const withoutLegacyTab = <S extends { readonly tab?: string | undefined }>({ tab: _legacy, ...search }: S) =>
+	search
 
 /** `/alerts` and `/alerts/<section>`. */
 export const page = defineNativePage("AlertsHub", HubPage, hubPageSpec)

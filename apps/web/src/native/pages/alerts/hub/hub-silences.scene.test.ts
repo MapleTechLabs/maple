@@ -103,7 +103,9 @@ describe("alerts hub, Silences tab", () => {
 					const s = yield* onSilences(ENGINEER, [
 						{
 							...silence({ startMin: -10, endMin: 50, reason: "Maintenance: Nightly DB" }),
-							maintenance_window_id: Schema.decodeSync(AlertMaintenanceWindowPublicId)("mw_23WPYrFnzjC78LcewZBWTvw"),
+							maintenance_window_id: Schema.decodeSync(AlertMaintenanceWindowPublicId)(
+								"mw_23WPYrFnzjC78LcewZBWTvw",
+							),
 						},
 					])
 					s.expect(text("Maintenance: Nightly DB")).toExist()
@@ -119,15 +121,26 @@ describe("alerts hub, Silences tab", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(answersOn(ENGINEER, [silence({ startMin: -10, endMin: 50 })]))
-					s.send(Msg.ClickedEndSilence({ silenceId: SILENCE_ID })).expectExact(EndSilence.make({ silenceId: SILENCE_ID }))
+					s.send(Msg.ClickedEndSilence({ silenceId: SILENCE_ID })).expectExact(
+						EndSilence.make({ silenceId: SILENCE_ID }),
+					)
 					s.keepPending(EndSilence)
 					s.send(Msg.ClickedEndSilence({ silenceId: SILENCE_ID })).expectExact(EndSilence)
-					s.resolve(EndSilence, Msg.SucceededEndSilence({ silence: silence({ startMin: -10, endMin: 0, status: "ended" }) }))
+					s.resolve(
+						EndSilence,
+						Msg.SucceededEndSilence({
+							silence: silence({ startMin: -10, endMin: 0, status: "ended" }),
+						}),
+					)
 					s.resolve(ShowToast, Component.noop)
 					const member = yield* onSilences(MEMBER, [silence({ startMin: -10, endMin: 50 })])
 					member.expect(button("End now")).toBeDisabled()
 					member.expect(button("New silence")).toBeDisabled()
-					member.expect(HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message })).toExist()
+					member
+						.expect(
+							HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message }),
+						)
+						.toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -140,11 +153,15 @@ describe("alerts hub, Silences tab", () => {
 				Effect.gen(function* () {
 					const s = yield* story(answersOn(ENGINEER, [silence({ startMin: 60, endMin: 120 })]))
 					s.send(
-						Msg.SucceededEndSilence({ silence: silence({ startMin: 0, endMin: 0, status: "ended" }) }),
+						Msg.SucceededEndSilence({
+							silence: silence({ startMin: 0, endMin: 0, status: "ended" }),
+						}),
 					).expectExact(toast("Silence cancelled"))
 					s.resolve(ShowToast, Component.noop)
 					s.send(
-						Msg.SucceededEndSilence({ silence: silence({ startMin: -30, endMin: 0, status: "ended" }) }),
+						Msg.SucceededEndSilence({
+							silence: silence({ startMin: -30, endMin: 0, status: "ended" }),
+						}),
 					).expectExact(toast("Silence ended"))
 					s.resolve(ShowToast, Component.noop)
 				}),
@@ -183,7 +200,9 @@ describe("alerts hub, silence side panel", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given(answersOn(ENGINEER, []))
-					s.click(button("New silence")).expectExact(PushHubSheet.make({ href: SILENCES_URL, id: "silence" }))
+					s.click(button("New silence")).expectExact(
+						PushHubSheet.make({ href: SILENCES_URL, id: "silence" }),
+					)
 					s.resolve(PushHubSheet, Component.noop)
 					// Not yet: the panel follows the URL.
 					s.expect(panel).toBeAbsent()
@@ -199,12 +218,18 @@ describe("alerts hub, silence side panel", () => {
 				Effect.gen(function* () {
 					// The panel is a child the scene does not draw: it is there when its Closed reaches the hub.
 					const open = yield* given(linked)
-					open.childEmit(SilenceDialogNoDeps, PANEL_KEY, SilenceDialogEvents.Closed()).expectExact(DismissHubSheet)
+					open.childEmit(SilenceDialogNoDeps, PANEL_KEY, SilenceDialogEvents.Closed()).expectExact(
+						DismissHubSheet,
+					)
 					open.resolve(DismissHubSheet, Component.noop)
 					const early = yield* given({ ...linked, model: { nowMs: null } })
-					expect(() => early.childEmit(SilenceDialogNoDeps, PANEL_KEY, SilenceDialogEvents.Closed())).toThrow()
+					expect(() =>
+						early.childEmit(SilenceDialogNoDeps, PANEL_KEY, SilenceDialogEvents.Closed()),
+					).toThrow()
 					const member = yield* given({ ...linked, grants: MEMBER })
-					expect(() => member.childEmit(SilenceDialogNoDeps, PANEL_KEY, SilenceDialogEvents.Closed())).toThrow()
+					expect(() =>
+						member.childEmit(SilenceDialogNoDeps, PANEL_KEY, SilenceDialogEvents.Closed()),
+					).toThrow()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -215,11 +240,18 @@ describe("alerts hub, silence side panel", () => {
 			silenceSuggestionsOf(
 				[
 					ruleRow(1, { service_names_json: ["checkout"], tags_json: ["db"] }),
-					ruleRow(2, { service_names_json: ["payments", "checkout"], environments_json: ["staging"] }),
+					ruleRow(2, {
+						service_names_json: ["payments", "checkout"],
+						environments_json: ["staging"],
+					}),
 				],
 				null,
 			),
-		).toEqual({ services: ["checkout", "payments"], environments: ["production", "staging"], tags: ["db"] })
+		).toEqual({
+			services: ["checkout", "payments"],
+			environments: ["production", "staging"],
+			tags: ["db"],
+		})
 	})
 
 	it("a member's link loses its `?sheet=` once the grants say so, replaced away", async () => {
@@ -228,8 +260,13 @@ describe("alerts hub, silence side panel", () => {
 				Effect.gen(function* () {
 					const s = yield* given(answersOn(MEMBER, [], { tab: "silences", sheet: "silence" }))
 					s.expect(panel).toBeAbsent()
-					s.subscription('alerts-hub-dropped-sheet:"silence"', Msg.DroppedSheet({ sheet: "silence" }))
-					s.expectExact(DismissHubSheet.make({ href: `${SILENCES_URL}?sheet=silence`, id: "silence" }))
+					s.subscription(
+						'alerts-hub-dropped-sheet:"silence"',
+						Msg.DroppedSheet({ sheet: "silence" }),
+					)
+					s.expectExact(
+						DismissHubSheet.make({ href: `${SILENCES_URL}?sheet=silence`, id: "silence" }),
+					)
 					s.resolve(DismissHubSheet, Component.noop)
 				}),
 			),
@@ -242,20 +279,27 @@ describe("alerts hub, silence side panel", () => {
 				const s = yield* given(answersOn(ENGINEER, [], at))
 				s.expect(panel).toBeAbsent()
 				const sheet = at.sheet ?? ""
-				s.subscription(`alerts-hub-dropped-sheet:${JSON.stringify(sheet)}`, Msg.DroppedSheet({ sheet }))
+				s.subscription(
+					`alerts-hub-dropped-sheet:${JSON.stringify(sheet)}`,
+					Msg.DroppedSheet({ sheet }),
+				)
 				return s
 			})
 		await expect(
 			run(
 				Effect.gen(function* () {
 					const rules = yield* dropped({ tab: "rules", sheet: "silence" })
-					rules.expectExact(DismissHubSheet.make({ href: "/alerts/rules?sheet=silence", id: "silence" }))
+					rules.expectExact(
+						DismissHubSheet.make({ href: "/alerts/rules?sheet=silence", id: "silence" }),
+					)
 					rules.resolve(DismissHubSheet, Component.noop)
 					const inbox = yield* dropped({ sheet: "silence" })
 					inbox.expectExact(DismissHubSheet.make({ href: "/alerts?sheet=silence", id: "silence" }))
 					inbox.resolve(DismissHubSheet, Component.noop)
 					const bogus = yield* dropped({ tab: "silences", sheet: "bogus" })
-					bogus.expectExact(DismissHubSheet.make({ href: `${SILENCES_URL}?sheet=bogus`, id: "bogus" }))
+					bogus.expectExact(
+						DismissHubSheet.make({ href: `${SILENCES_URL}?sheet=bogus`, id: "bogus" }),
+					)
 					bogus.resolve(DismissHubSheet, Component.noop)
 				}),
 			),

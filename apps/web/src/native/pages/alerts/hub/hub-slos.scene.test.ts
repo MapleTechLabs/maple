@@ -4,7 +4,7 @@ import type * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { sloHref } from "../../../../page/alerts/shared/slo-commands"
 import {
@@ -33,19 +33,22 @@ const HEALTHY_AND_BURNING: ReadonlyArray<SloListRow> = [
 
 const onSlos = (
 	rows: ReadonlyArray<SloListRow>,
-	options: Readonly<{ grants?: ReadonlyArray<Policy.Permission>; incidents?: ReadonlyArray<AlertIncidentRow> }> = {},
+	options: Readonly<{
+		grants?: ReadonlyArray<Policy.Permission>
+		incidents?: ReadonlyArray<AlertIncidentRow>
+	}> = {},
 ) =>
 	given({
 		at: { tab: "slos" },
 		grants: options.grants ?? ENGINEER,
 		slos: { ok: rows },
-		...(options.incidents === undefined ? {} : { incidents: options.incidents }),
+		incidents: options.incidents,
 	})
 
 describe("alerts hub, SLOs tab", () => {
 	it("the SLOs and their statuses are read only while the tab is open", async () => {
 		const reads = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> }) =>
-			s.queryInfo.some((info) => info.name === "slos" && info.args !== undefined)
+			Arr.some(s.queryInfo, (info) => info.name === "slos" && info.args !== undefined)
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -81,7 +84,10 @@ describe("alerts hub, SLOs tab", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* onSlos(HEALTHY_AND_BURNING)
-					s.expect(inside(table, link("Checkout API"))).toHaveAttribute("href", sloHref(checkoutSlo().id))
+					s.expect(inside(table, link("Checkout API"))).toHaveAttribute(
+						"href",
+						sloHref(checkoutSlo().id),
+					)
 					s.expect(inside(table, text("checkout · production"))).toExist()
 					s.expect(inside(table, text("Availability"))).toExist()
 					s.expect(inside(table, text("99.9% over 30 days"))).toExist()
@@ -105,7 +111,10 @@ describe("alerts hub, SLOs tab", () => {
 				Effect.gen(function* () {
 					const s = yield* onSlos([
 						...HEALTHY_AND_BURNING,
-						{ slo: checkoutSlo({ id: sloUuid(3), name: "Payments" }), status: sloStatus("exhausted") },
+						{
+							slo: checkoutSlo({ id: sloUuid(3), name: "Payments" }),
+							status: sloStatus("exhausted"),
+						},
 					])
 					s.expect(text(/^3\s*SLOs$/u)).toExist()
 					s.expect(text(/^1\s*burning$/u)).toExist()
@@ -139,7 +148,13 @@ describe("alerts hub, SLOs tab", () => {
 			run(
 				Effect.gen(function* () {
 					const open = yield* onSlos(HEALTHY_AND_BURNING, {
-						incidents: [incidentRow({ rule_id: SLO_RULE_UUID, signal_type: "slo_burn_rate", status: "open" })],
+						incidents: [
+							incidentRow({
+								rule_id: SLO_RULE_UUID,
+								signal_type: "slo_burn_rate",
+								status: "open",
+							}),
+						],
 					})
 					open.expect(inside(table, text("Incident open"))).toExist()
 					open.expect(inside(table, text("Alerting off"))).toExist()
@@ -187,10 +202,18 @@ describe("alerts hub, SLOs tab", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* onSlos([...HEALTHY_AND_BURNING, { slo: silent, status: sloStatus("no-data", { sloId: silent.id }) }])
+					const s = yield* onSlos([
+						...HEALTHY_AND_BURNING,
+						{ slo: silent, status: sloStatus("no-data", { sloId: silent.id }) },
+					])
 					s.expect(inside(table, text("No data"))).toExist()
 					s.expect(
-						inside(table, HtmlLocator.role("img", { name: /Environments are free text: prod does not match/u })),
+						inside(
+							table,
+							HtmlLocator.role("img", {
+								name: /Environments are free text: prod does not match/u,
+							}),
+						),
 					).toExist()
 					s.expect(inside(table, text("100%"))).toBeAbsent()
 					s.expect(inside(table, meter("100% of the error budget left"))).toBeAbsent()
@@ -239,7 +262,11 @@ describe("alerts hub, SLOs tab", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* given({ at: { tab: "slos" }, grants: ENGINEER, slos: { failed: "boom" } })
+					const s = yield* given({
+						at: { tab: "slos" },
+						grants: ENGINEER,
+						slos: { failed: "boom" },
+					})
 					s.expect(text("Couldn't load SLOs")).toExist()
 					s.click(button("Try again")).expectExact(RefreshHubReads.make({ section: "slos" }))
 					s.resolve(RefreshHubReads, Component.noop)
@@ -260,9 +287,9 @@ describe("alerts hub, SLOs tab", () => {
 					member.expect(link("New SLO")).toBeAbsent()
 					member.expect(link("New rule")).toBeAbsent()
 					const inbox = yield* story({ grants: ENGINEER })
-					inbox.send(Msg.PickedNewRule({ value: "slo" })).expectExact(
-						Navigate.make({ url: "/alerts/slos/new", isReplace: false }),
-					)
+					inbox
+						.send(Msg.PickedNewRule({ value: "slo" }))
+						.expectExact(Navigate.make({ url: "/alerts/slos/new", isReplace: false }))
 					inbox.resolve(Navigate, Component.noop)
 				}),
 			),

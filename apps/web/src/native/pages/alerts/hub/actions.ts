@@ -68,7 +68,10 @@ const monitorPick = (s: HubState, id: string, value: string): RowPick =>
 					? s.model.togglingMonitorIds.includes(monitor.id)
 						? none
 						: run(
-								{ ...s.model, togglingMonitorIds: [...s.model.togglingMonitorIds, monitor.id] },
+								{
+									...s.model,
+									togglingMonitorIds: [...s.model.togglingMonitorIds, monitor.id],
+								},
 								ToggleMonitor.make({ monitorId: monitor.id, enabled: !monitor.enabled }),
 							)
 					: value === "edit"
@@ -101,7 +104,11 @@ const schedulePick = (s: HubState, id: string, value: string): RowPick =>
 			onNone: () => none,
 			onSome: (schedule) =>
 				value === "delete"
-					? withModel({ ...s.model, confirmDeleteScheduleId: schedule.id, deleteScheduleError: null })
+					? withModel({
+							...s.model,
+							confirmDeleteScheduleId: schedule.id,
+							deleteScheduleError: null,
+						})
 					: run(s.model, navigateTo(editScheduleHref(schedule.id))),
 		},
 	)
@@ -154,7 +161,10 @@ const destinationPick = (s: HubState, id: string, value: string): RowPick =>
 					? withModel({ ...s.model, confirmDeleteId: destination.id })
 					: withModel({
 							...s.model,
-							destinationDialog: { form: destinationToFormState(destination), editingId: destination.id },
+							destinationDialog: {
+								form: destinationToFormState(destination),
+								editingId: destination.id,
+							},
 							openings: s.model.openings + 1,
 						}),
 		},

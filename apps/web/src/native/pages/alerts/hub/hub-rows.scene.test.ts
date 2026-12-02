@@ -11,9 +11,16 @@ import {
 import { publicError } from "@maple/domain/http/v2"
 import { Component } from "@effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { destinationRow, incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
+import {
+	destinationRow,
+	incidentRow,
+	NOW,
+	ruleId,
+	ruleRow,
+	stateRow,
+} from "../../../../page/kit/alert-test-rows"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { RefreshHubReads } from "../../../queries/alerts-hub"
 import { destinationMenuId, ruleMenuId } from "./def"
@@ -39,7 +46,10 @@ describe("alerts hub rows", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given({ ...ROWS, at: { tab: "rules" } })
-					s.expect(link("Payment p95 latency")).toHaveAttribute("href", `/alerts/rules/${ruleId(2)}`)
+					s.expect(link("Payment p95 latency")).toHaveAttribute(
+						"href",
+						`/alerts/rules/${ruleId(2)}`,
+					)
 					s.expect(button("Actions for Payment p95 latency")).toExist()
 				}),
 			),
@@ -72,7 +82,10 @@ describe("alerts hub rows", () => {
 					const s = yield* given({
 						...ROWS,
 						incidents: [],
-						rules: [ruleRow(1, { destination_ids_json: [] }), ruleRow(2, { name: "Payment p95 latency" })],
+						rules: [
+							ruleRow(1, { destination_ids_json: [] }),
+							ruleRow(2, { name: "Payment p95 latency" }),
+						],
 					})
 					s.expect(heading(/^Nothing firing/)).toExist()
 					s.expect(button(/^Anomalies/)).toBeAbsent()
@@ -124,7 +137,9 @@ describe("alerts hub rows", () => {
 							outcome: { message: "Test notification sent", success: true },
 							failure: null,
 						}),
-					).expectExact(ShowToast.make({ type: "success", title: "Test notification sent", description: "" }))
+					).expectExact(
+						ShowToast.make({ type: "success", title: "Test notification sent", description: "" }),
+					)
 					expect(s.model.testingDestinationIds).toEqual([])
 					s.resolve(ShowToast, Component.noop)
 				}),
@@ -146,7 +161,10 @@ describe("alerts hub rows", () => {
 				rejected(new AlertDeliveryRejectedError({ message: "x", providerStatus: 405 })),
 				"The alert provider rejected the request (HTTP 405)",
 			],
-			[failed(new AlertDeliveryError({ message: "x", providerStatus: 502 })), "The alert provider failed (HTTP 502)"],
+			[
+				failed(new AlertDeliveryError({ message: "x", providerStatus: 502 })),
+				"The alert provider failed (HTTP 502)",
+			],
 			[
 				authFailed(new AlertDeliveryAuthError({ message: "x", providerStatus: 401 })),
 				"The destination rejected Maple's credentials. Reconnect it in settings. (HTTP 401)",
@@ -155,7 +173,10 @@ describe("alerts hub rows", () => {
 				targetMissing(new AlertDeliveryTargetMissingError({ message: "x", providerStatus: 404 })),
 				"The destination no longer exists or is not reachable. Update it in settings. (HTTP 404)",
 			],
-			[rejected(new AlertDeliveryRejectedError({ message: "x" })), "The alert provider rejected the request."],
+			[
+				rejected(new AlertDeliveryRejectedError({ message: "x" })),
+				"The alert provider rejected the request.",
+			],
 		]
 		await expect(
 			run(
@@ -163,8 +184,18 @@ describe("alerts hub rows", () => {
 					for (const [failure, description] of cases) {
 						const s = yield* story({ ...ROWS, at: { tab: "routing" } })
 						s.send(
-							Msg.CompletedTestDestination({ destinationId: DESTINATION, outcome: null, failure }),
-						).expectExact(ShowToast.make({ type: "error", title: "Couldn't send test notification", description }))
+							Msg.CompletedTestDestination({
+								destinationId: DESTINATION,
+								outcome: null,
+								failure,
+							}),
+						).expectExact(
+							ShowToast.make({
+								type: "error",
+								title: "Couldn't send test notification",
+								description,
+							}),
+						)
 						s.resolve(ShowToast, Component.noop)
 					}
 				}),
@@ -183,7 +214,11 @@ describe("alerts hub rows", () => {
 							destinationRow({
 								type: "chat",
 								name: "Eng alerts",
-								config_json: { summary: "#alerts", channelLabel: null, chatConnector: "slack" },
+								config_json: {
+									summary: "#alerts",
+									channelLabel: null,
+									chatConnector: "slack",
+								},
 							}),
 						],
 						chains: { ok: [] },
@@ -197,7 +232,7 @@ describe("alerts hub rows", () => {
 
 	it("a rule listed under several tags has a menu per tag, and each acts on that rule", async () => {
 		const tags = ["team:payments", "tier:p1"]
-		expect(new Set(tags.map((tag) => ruleMenuId(RULE_2, tag))).size).toBe(2)
+		expect(new Set(Arr.map(tags, (tag) => ruleMenuId(RULE_2, tag))).size).toBe(2)
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -206,9 +241,9 @@ describe("alerts hub rows", () => {
 						at: { tab: "rules" },
 						rules: [ruleRow(2, { tags_json: tags })],
 					})
-					s.send(Msg.PickedRowAction({ menuId: ruleMenuId(RULE_2, "tier:p1"), value: "open" })).expectExact(
-						Navigate.make({ url: `/alerts/rules/${ruleId(2)}`, isReplace: false }),
-					)
+					s.send(
+						Msg.PickedRowAction({ menuId: ruleMenuId(RULE_2, "tier:p1"), value: "open" }),
+					).expectExact(Navigate.make({ url: `/alerts/rules/${ruleId(2)}`, isReplace: false }))
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
@@ -225,7 +260,10 @@ describe("alerts hub rows", () => {
 					s.send(Msg.ClickedConfirmDeleteDestination()).expectExact(
 						DeleteDestination.make({ destinationId: DESTINATION }),
 					)
-					s.resolve(DeleteDestination, Msg.SucceededDeleteDestination({ destinationId: DESTINATION })).expectExact(
+					s.resolve(
+						DeleteDestination,
+						Msg.SucceededDeleteDestination({ destinationId: DESTINATION }),
+					).expectExact(
 						ShowToast.make({ type: "success", title: "Destination deleted", description: "" }),
 					)
 					expect(s.model.confirmDeleteId).toBeNull()

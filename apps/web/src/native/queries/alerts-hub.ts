@@ -160,7 +160,15 @@ export class ListServiceNamespaces extends Query.Service<ListServiceNamespaces>(
 	)
 }
 
-export const HubSection = Schema.Literals(["deliveries", "monitors", "slos", "chains", "schedules", "silences", "windows"])
+export const HubSection = Schema.Literals([
+	"deliveries",
+	"monitors",
+	"slos",
+	"chains",
+	"schedules",
+	"silences",
+	"windows",
+])
 export type HubSection = typeof HubSection.Type
 
 /** Reads the hub's lists again after a write elsewhere (Try again on a section, a window change). */

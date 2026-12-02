@@ -284,7 +284,9 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 						entries: GatedMenuEntries(model, "alerts:manage", entries),
 						label: `Actions for ${destination.name}`,
 						onEmit: (event) =>
-							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
+							event._tag === "SelectedItem"
+								? Message.PickedRowAction({ menuId, value: event.value })
+								: undefined,
 					}),
 				),
 			),
@@ -333,7 +335,10 @@ const deliveryLog = (h: H, model: Model, inputs: RoutingInputs) =>
 	model.routingDeliveries._tag === "Loading"
 		? logSkeleton(h)
 		: model.routingDeliveries._tag === "Failed"
-			? ErrorState(h, { failure: model.routingDeliveries.failure, title: "Couldn't load delivery history" })
+			? ErrorState(h, {
+					failure: model.routingDeliveries.failure,
+					title: "Couldn't load delivery history",
+				})
 			: logTable(h, model, inputs, model.routingDeliveries.value)
 
 const logSkeleton = (h: H) =>

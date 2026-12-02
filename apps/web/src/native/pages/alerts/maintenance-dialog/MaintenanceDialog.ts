@@ -75,7 +75,10 @@ export const maintenanceDialogImpl: Parameters<typeof MaintenanceDialogDef.make>
 					)
 				: $.model,
 		ClickedRemoveRule: ($, { ruleId }) =>
-			edited($.model, (form) => ({ ...form, ruleIds: Arr.filter(form.ruleIds, (id) => id !== ruleId) })),
+			edited($.model, (form) => ({
+				...form,
+				ruleIds: Arr.filter(form.ruleIds, (id) => id !== ruleId),
+			})),
 		ChangedKind: ($, { kind }) => edited($.model, (form) => ({ ...form, kind })),
 		ChangedStartsAt: ($, { value }) => edited($.model, (form) => ({ ...form, startsAt: value })),
 		ChangedEndsAt: ($, { value }) => edited($.model, (form) => ({ ...form, endsAt: value })),
@@ -153,7 +156,9 @@ export const maintenanceDialogImpl: Parameters<typeof MaintenanceDialogDef.make>
 					: [
 							Alert(h, { variant: "crit", size: "sm" }).children(
 								Icon(h, "CircleXmarkIcon"),
-								AlertTitle(h).children(isEditing ? "Couldn't save window" : "Couldn't create window"),
+								AlertTitle(h).children(
+									isEditing ? "Couldn't save window" : "Couldn't create window",
+								),
 								AlertDescription(h).children(model.saveError),
 							),
 						]),

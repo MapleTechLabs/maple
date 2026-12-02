@@ -8,6 +8,7 @@ import type {
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
+import { Array as Arr, Option } from "effect"
 import type {
 	AlertDestinationRow,
 	AlertIncidentRow,
@@ -283,4 +284,10 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 
 /** The answers of one named state; a lab entry picks its items from them. */
 export const stateOf = (name: string): HubAnswers =>
-	HUB_STATES.find(([state]) => state === name)?.[1] ?? LOADED
+	Option.getOrElse(
+		Option.map(
+			Arr.findFirst(HUB_STATES, ([state]) => state === name),
+			([, answers]) => answers,
+		),
+		() => LOADED,
+	)

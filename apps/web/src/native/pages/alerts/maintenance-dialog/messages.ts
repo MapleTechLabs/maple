@@ -57,11 +57,14 @@ export const MaintenanceDialogEvents = UiSchema.TaggedEnum({
 export type MaintenanceDialogEvents = typeof MaintenanceDialogEvents.Type
 
 /** Creates the window, or sends the fields an edit changed; its occurrences are silences too. */
-export class SaveMaintenanceWindow extends Command.Service<SaveMaintenanceWindow>()("maintenanceDialog/Save", {
-	args: { request: SaveRequest },
-	success: MaintenanceDialogMessage,
-	invalidates: () => [MaintenanceWindowsTag, SilencesTag],
-}) {
+export class SaveMaintenanceWindow extends Command.Service<SaveMaintenanceWindow>()(
+	"maintenanceDialog/Save",
+	{
+		args: { request: SaveRequest },
+		success: MaintenanceDialogMessage,
+		invalidates: () => [MaintenanceWindowsTag, SilencesTag],
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			Effect.service(MapleApiV2Client),
@@ -71,7 +74,8 @@ export class SaveMaintenanceWindow extends Command.Service<SaveMaintenanceWindow
 						Effect.provideService(MapleApiV2Client, client),
 						Effect.match({
 							onSuccess: () => MaintenanceDialogMessage.SucceededSave(),
-							onFailure: (failure) => MaintenanceDialogMessage.FailedSave({ message: failure.message }),
+							onFailure: (failure) =>
+								MaintenanceDialogMessage.FailedSave({ message: failure.message }),
 						}),
 					),
 		),

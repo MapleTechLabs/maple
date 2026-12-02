@@ -24,7 +24,10 @@ import {
 	updateDestination,
 } from "../../../../page/alerts/shared/commands"
 import { deleteEscalationChain } from "../../../../page/alerts/shared/escalation-chains"
-import { deleteMaintenanceWindow, updateMaintenanceWindow } from "../../../../page/alerts/shared/maintenance-windows"
+import {
+	deleteMaintenanceWindow,
+	updateMaintenanceWindow,
+} from "../../../../page/alerts/shared/maintenance-windows"
 import { deleteOnCallSchedule } from "../../../../page/alerts/shared/oncall-schedules"
 import { endSilence } from "../../../../page/alerts/shared/silences"
 import { deleteMonitor, setMonitorEnabled } from "../../../../page/kit/uptime/commands"
@@ -53,8 +56,9 @@ const viaClient =
 			}),
 		)
 
-const clientLayer = <Args>(write: (client: typeof MapleApiV2Client.Service) => (args: Args) => Effect.Effect<Msg>) =>
-	Effect.map(Effect.service(MapleApiV2Client), write)
+const clientLayer = <Args>(
+	write: (client: typeof MapleApiV2Client.Service) => (args: Args) => Effect.Effect<Msg>,
+) => Effect.map(Effect.service(MapleApiV2Client), write)
 
 export class ToggleRule extends Command.Service<ToggleRule>()("alertsHub/ToggleRule", {
 	args: { ruleId: AlertRuleId, isEnabled: Schema.Boolean },
@@ -142,7 +146,8 @@ export class DeleteDestination extends Command.Service<DeleteDestination>()("ale
 	static readonly layer = this.toLayer(
 		clientLayer(
 			viaClient(
-				({ destinationId }: { destinationId: AlertDestinationId }) => deleteDestination(destinationId),
+				({ destinationId }: { destinationId: AlertDestinationId }) =>
+					deleteDestination(destinationId),
 				(_, { destinationId }) => Msg.SucceededDeleteDestination({ destinationId }),
 				(failure, { destinationId }) => Msg.FailedDeleteDestination({ destinationId, failure }),
 			),

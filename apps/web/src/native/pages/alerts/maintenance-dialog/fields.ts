@@ -120,7 +120,11 @@ const weeklyFields = (h: H, s: FieldsState): ReadonlyArray<View.Content<Msg>> =>
 		Typography(h, { size: "xs", weight: "medium" }).children("Days"),
 		MultiSegmentedSelect(h, {
 			ariaLabel: "Days",
-			options: Arr.map(WEEKDAYS, (day) => ({ value: day.value, label: day.label, ariaLabel: day.label })),
+			options: Arr.map(WEEKDAYS, (day) => ({
+				value: day.value,
+				label: day.label,
+				ariaLabel: day.label,
+			})),
 			value: s.form.days,
 			onToggle: (day) => Msg.ToggledDay({ day }),
 			size: "sm",
@@ -193,8 +197,15 @@ const zoneField = (h: H, s: FieldsState) => {
 		Label(h, { className: "text-xs" }).attr("for", `${pickerId}-input`).children("Time zone"),
 		Combobox(h, {
 			key: pickerId,
-			props: { id: pickerId, mode: "single", items, selected: [s.form.timeZone], highlightsSelected: true },
-			onEmit: (event) => (event._tag === "ChangedValue" ? Msg.PickedZone({ value: event.value }) : undefined),
+			props: {
+				id: pickerId,
+				mode: "single",
+				items,
+				selected: [s.form.timeZone],
+				highlightsSelected: true,
+			},
+			onEmit: (event) =>
+				event._tag === "ChangedValue" ? Msg.PickedZone({ value: event.value }) : undefined,
 			view: (combobox) => {
 				const parts = ComboboxView(h, combobox, {
 					items,

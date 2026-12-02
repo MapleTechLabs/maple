@@ -3,7 +3,10 @@
 import type * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { anomalyIncidentRow, scopedAnomalyRuleRow } from "../../../../page/alerts/shared/anomaly-test-fixtures"
+import {
+	anomalyIncidentRow,
+	scopedAnomalyRuleRow,
+} from "../../../../page/alerts/shared/anomaly-test-fixtures"
 import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../../page/kit/alert-test-rows"
 import { button, given, link, run, text } from "./scene"
 import { ANALYST, LOADED, MEMBER } from "./states"
@@ -29,7 +32,13 @@ const loaded = (grants: ReadonlyArray<Policy.Permission>, at: HubAt = {}, audien
 		incidents: [
 			incidentRow({ rule_name: "Payment p95 latency" }),
 			ACKNOWLEDGED,
-			anomalyIncidentRow({ n: 1, ruleN: 8, severity: "critical", service: "checkout", environment: "production" }),
+			anomalyIncidentRow({
+				n: 1,
+				ruleN: 8,
+				severity: "critical",
+				service: "checkout",
+				environment: "production",
+			}),
 		],
 	})
 

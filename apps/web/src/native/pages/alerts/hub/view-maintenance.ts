@@ -82,7 +82,9 @@ const rowMenu = (h: H, model: Model, window: V2AlertMaintenanceWindow) => {
 		entries: GatedMenuEntries(model, "alerts:manage", entries),
 		label: `Actions for ${window.name}`,
 		onEmit: (event) =>
-			event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
+			event._tag === "SelectedItem"
+				? Message.PickedRowAction({ menuId, value: event.value })
+				: undefined,
 	})
 }
 

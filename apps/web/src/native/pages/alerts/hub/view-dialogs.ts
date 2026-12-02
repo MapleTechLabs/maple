@@ -165,7 +165,9 @@ export const HubDialogs = (h: H, s: HubState) => {
 					rules: s.rules === null ? null : Arr.map(s.rules, ({ id, name }) => ({ id, name })),
 				},
 				onEmit: (event) =>
-					event._tag === "Closed" ? Msg.ClosedWindowDialog() : Msg.SavedWindow({ isNew: event.isNew }),
+					event._tag === "Closed"
+						? Msg.ClosedWindowDialog()
+						: Msg.SavedWindow({ isNew: event.isNew }),
 			}),
 	]
 }

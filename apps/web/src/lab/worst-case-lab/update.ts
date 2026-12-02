@@ -23,7 +23,6 @@ export const worstCaseFlags: Effect.Effect<Flags> = Effect.all({
 	),
 })
 
-
 /** Replace the URL's `data` search with the mode. */
 export const ReplaceModeUrl = Command.define("ReplaceModeUrl", {
 	args: { mode: Schema.Literals(["demo", "worst"]) },
@@ -77,7 +76,6 @@ export const init = (flags: Flags): Return => {
 		commands,
 	}
 }
-
 
 const toggled = (list: ReadonlyArray<string>, key: string): ReadonlyArray<string> =>
 	list.includes(key) ? Arr.filter(list, (entry) => entry !== key) : [...list, key]

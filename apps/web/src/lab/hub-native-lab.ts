@@ -14,28 +14,21 @@ import { nativeShellLab } from "./native-shell-lab"
 
 const LONG = " for the EU payments cluster, weekdays, weekends and the long holiday freeze"
 
+const stretched = <A>(rows: ReadonlyArray<A> | undefined, stretch: (row: A) => A) =>
+	rows === undefined ? undefined : Arr.map(rows, stretch)
+
 /** The answers with every rule, destination and incident name stretched past the row. */
 const worstOf = (answers: HubAnswers): HubAnswers => ({
 	...answers,
-	...(answers.rules === undefined
-		? {}
-		: { rules: Arr.map(answers.rules, (rule) => ({ ...rule, name: `${rule.name}${LONG}` })) }),
-	...(answers.incidents === undefined
-		? {}
-		: {
-				incidents: Arr.map(answers.incidents, (incident) => ({
-					...incident,
-					rule_name: `${incident.rule_name}${LONG}`,
-				})),
-			}),
-	...(answers.destinations === undefined
-		? {}
-		: {
-				destinations: Arr.map(answers.destinations, (destination) => ({
-					...destination,
-					name: `${destination.name}${LONG}`,
-				})),
-			}),
+	rules: stretched(answers.rules, (rule) => ({ ...rule, name: `${rule.name}${LONG}` })),
+	incidents: stretched(answers.incidents, (incident) => ({
+		...incident,
+		rule_name: `${incident.rule_name}${LONG}`,
+	})),
+	destinations: stretched(answers.destinations, (destination) => ({
+		...destination,
+		name: `${destination.name}${LONG}`,
+	})),
 })
 
 export const hubNativeLab = <const Item extends string>(
@@ -71,7 +64,7 @@ export const hubNativeLab = <const Item extends string>(
 						context: {
 							...envelope.context,
 							requiresSession: true,
-							...(answers.audience === undefined ? {} : { audience: answers.audience }),
+							audience: answers.audience ?? envelope.context.audience,
 						},
 					}
 				},

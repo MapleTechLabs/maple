@@ -3,7 +3,13 @@ import { describe, expect, test } from "vitest"
 import { incidentRow, NOW, ruleRow } from "../../../../page/kit/alert-test-rows"
 import { overviewOf } from "./derive"
 
-const inputs = { rules: [ruleRow(1), ruleRow(2)], states: [], incidents: [incidentRow()], deliveries: [], nowMs: NOW }
+const inputs = {
+	rules: [ruleRow(1), ruleRow(2)],
+	states: [],
+	incidents: [incidentRow()],
+	deliveries: [],
+	nowMs: NOW,
+}
 
 describe("overviewOf", () => {
 	test("the same synced rows reuse the derived overview", () => {

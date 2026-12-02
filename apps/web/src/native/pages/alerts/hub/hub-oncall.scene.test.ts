@@ -109,7 +109,9 @@ describe("alerts hub, on-call schedules", () => {
 					const s = yield* onTab("on-call", ENGINEER, SCHEDULES)
 					s.expect(inside(row("Weekend coverage"), text("3 gaps in the next 14 days"))).toExist()
 					s.expect(inside(row("Weekend coverage"), text(/left the org/u))).toBeAbsent()
-					s.expect(inside(row("Platform secondary"), text("A former member left the org"))).toExist()
+					s.expect(
+						inside(row("Platform secondary"), text("A former member left the org")),
+					).toExist()
 					s.expect(inside(row("Platform secondary"), text(/gaps? in the next/u))).toBeAbsent()
 					s.expect(inside(row("Checkout primary"), text(/gaps? in the next/u))).toBeAbsent()
 					s.expect(inside(row("Checkout primary"), text(/left the org/u))).toBeAbsent()
@@ -122,7 +124,9 @@ describe("alerts hub, on-call schedules", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const one = yield* onTab("on-call", ENGINEER, [checkoutSchedule(ONCALL_NOW, [memberId(0)])])
+					const one = yield* onTab("on-call", ENGINEER, [
+						checkoutSchedule(ONCALL_NOW, [memberId(0)]),
+					])
 					one.expect(text("Ben Brook left the org")).toExist()
 					const two = yield* onTab("on-call", ENGINEER, [
 						checkoutSchedule(ONCALL_NOW, [memberId(0), formerMemberId]),
@@ -135,7 +139,9 @@ describe("alerts hub, on-call schedules", () => {
 	})
 
 	it("a single gap ahead reads in the singular", async () => {
-		const weekends = Option.getOrThrow(Arr.findFirst(SCHEDULES, (schedule) => schedule.name === "Weekend coverage"))
+		const weekends = Option.getOrThrow(
+			Arr.findFirst(SCHEDULES, (schedule) => schedule.name === "Weekend coverage"),
+		)
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -156,7 +162,9 @@ describe("alerts hub, on-call schedules", () => {
 					s.expect(text("Checkout primary")).toExist()
 					s.expect(link("New schedule")).toBeAbsent()
 					s.expect(button("New schedule")).toBeDisabled()
-					s.expect(HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message })).toExist()
+					s.expect(
+						HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
+					).toExist()
 					// The row menu stays, its items disabled with the same reason (hub.grants.test.ts).
 					s.expect(button("Actions for Checkout primary")).toExist()
 				}),
@@ -170,7 +178,9 @@ describe("alerts hub, on-call schedules", () => {
 				Effect.gen(function* () {
 					const s = yield* onTab("on-call", ONCALL_ONLY, SCHEDULES)
 					s.expect(link("New schedule")).toExist()
-					s.expect(HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message })).toBeAbsent()
+					s.expect(
+						HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
+					).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -264,7 +274,9 @@ describe("alerts hub, on-call schedules", () => {
 						answersOn(
 							"on-call",
 							ENGINEER,
-							Arr.map(SCHEDULES, (schedule) => (schedule.id === SCHEDULE_1 ? { ...schedule, name } : schedule)),
+							Arr.map(SCHEDULES, (schedule) =>
+								schedule.id === SCHEDULE_1 ? { ...schedule, name } : schedule,
+							),
 						),
 					)
 					asked.send(Msg.PickedRowAction({ menuId: scheduleMenuId(SCHEDULE_1), value: "delete" }))
@@ -273,12 +285,19 @@ describe("alerts hub, on-call schedules", () => {
 						...answersOn(
 							"on-call",
 							ENGINEER,
-							Arr.map(SCHEDULES, (schedule) => (schedule.id === SCHEDULE_1 ? { ...schedule, name } : schedule)),
+							Arr.map(SCHEDULES, (schedule) =>
+								schedule.id === SCHEDULE_1 ? { ...schedule, name } : schedule,
+							),
 						),
 						model: { nowMs: ONCALL_NOW, confirmDeleteScheduleId: SCHEDULE_1 },
 					})
 					s.expect(HtmlLocator.role("alertdialog", { name: `Delete ${name}?` })).toExist()
-					s.expect(inside(HtmlLocator.role("alertdialog"), HtmlLocator.role("heading", { name: `Delete ${name}?` }))).toExist()
+					s.expect(
+						inside(
+							HtmlLocator.role("alertdialog"),
+							HtmlLocator.role("heading", { name: `Delete ${name}?` }),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -290,7 +309,9 @@ describe("alerts hub, on-call schedules", () => {
 				Effect.gen(function* () {
 					const s = yield* story(answersOn("on-call", ENGINEER, SCHEDULES))
 					s.send(Msg.PickedRowAction({ menuId: scheduleMenuId(SCHEDULE_1), value: "delete" }))
-					s.send(Msg.ClickedConfirmDeleteSchedule()).expectExact(DeleteSchedule.make({ scheduleId: SCHEDULE_1 }))
+					s.send(Msg.ClickedConfirmDeleteSchedule()).expectExact(
+						DeleteSchedule.make({ scheduleId: SCHEDULE_1 }),
+					)
 					s.resolve(
 						DeleteSchedule,
 						Msg.FailedDeleteSchedule({
@@ -306,7 +327,9 @@ describe("alerts hub, on-call schedules", () => {
 							},
 						}),
 					)
-					expect(s.model.deleteScheduleError).toBe("Still paged by Checkout on-call. Remove it from those chains first.")
+					expect(s.model.deleteScheduleError).toBe(
+						"Still paged by Checkout on-call. Remove it from those chains first.",
+					)
 				}),
 			),
 		).resolves.toBeUndefined()

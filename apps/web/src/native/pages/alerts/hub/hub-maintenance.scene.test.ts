@@ -46,7 +46,7 @@ const answersOn = (
 	grants: options.grants ?? ENGINEER,
 	rules: [ruleRow(1, { name: "Checkout error rate" })],
 	windows: { ok: options.windows },
-	...(options.silences === undefined ? {} : { silences: { ok: options.silences } }),
+	silences: options.silences === undefined ? undefined : { ok: options.silences },
 })
 
 const onMaintenance = (windows: ReadonlyArray<V2AlertMaintenanceWindow>, grants = ENGINEER) =>
@@ -66,7 +66,9 @@ describe("alerts hub, Maintenance tab", () => {
 				Effect.gen(function* () {
 					const maintenance = yield* onMaintenance([])
 					expect(enabledQueries(maintenance)).toContain("windows")
-					const silences = yield* given(answersOn({ tab: "silences" }, { windows: [], silences: [] }))
+					const silences = yield* given(
+						answersOn({ tab: "silences" }, { windows: [], silences: [] }),
+					)
 					expect(enabledQueries(silences)).toContain("windows")
 					const rules = yield* given({ ...LOADED, at: { tab: "rules" } })
 					expect(enabledQueries(rules)).not.toContain("windows")
@@ -82,7 +84,9 @@ describe("alerts hub, Maintenance tab", () => {
 					const s = yield* onMaintenance(populatedWindows)
 					s.expect(text("Nightly database backup")).toExist()
 					s.expect(text(/^Weekly, Mon and Thu at .+ for 2h \(Europe\/Berlin\)$/u)).toExist()
-					s.expect(text(/^service checkout · service payments · env production · Next Oct 5, /u)).toExist()
+					s.expect(
+						text(/^service checkout · service payments · env production · Next Oct 5, /u),
+					).toExist()
 					s.expect(text("Checkout v3 migration")).toExist()
 					s.expect(text("Running")).toExist()
 					s.expect(text(/^rule Checkout error rate · env production · Running until /u)).toExist()
@@ -119,8 +123,17 @@ describe("alerts hub, Maintenance tab", () => {
 					s.keepPending(ToggleWindow)
 					// One flip at a time.
 					s.send(Msg.ClickedToggleWindow({ windowId: weeklyWindow.id })).expectExact(ToggleWindow)
-					s.resolve(ToggleWindow, Msg.SucceededToggleWindow({ window: { ...weeklyWindow, enabled: false } }))
-					s.expectExact(ShowToast.make({ type: "success", title: "Maintenance window disabled", description: "" }))
+					s.resolve(
+						ToggleWindow,
+						Msg.SucceededToggleWindow({ window: { ...weeklyWindow, enabled: false } }),
+					)
+					s.expectExact(
+						ShowToast.make({
+							type: "success",
+							title: "Maintenance window disabled",
+							description: "",
+						}),
+					)
 					s.resolve(ShowToast, Component.noop)
 				}),
 			),
@@ -155,7 +168,11 @@ describe("alerts hub, Maintenance tab", () => {
 					s.expect(button("New window")).toBeAbsent()
 					const member = yield* onMaintenance([], MEMBER)
 					member.expect(button("Create window")).toBeDisabled()
-					member.expect(HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message })).toExist()
+					member
+						.expect(
+							HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message }),
+						)
+						.toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -166,13 +183,23 @@ describe("alerts hub, Maintenance tab", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(answersOn({ tab: "maintenance" }, { windows: [endedWindow] }))
-					s.send(Msg.PickedRowAction({ menuId: windowMenuId(endedWindow.id), value: "delete" })).expectNone()
+					s.send(
+						Msg.PickedRowAction({ menuId: windowMenuId(endedWindow.id), value: "delete" }),
+					).expectNone()
 					expect(s.model.confirmDeleteWindowId).toBe(endedWindow.id)
-					s.send(Msg.ClickedConfirmDeleteWindow()).expectExact(DeleteWindow.make({ windowId: endedWindow.id }))
+					s.send(Msg.ClickedConfirmDeleteWindow()).expectExact(
+						DeleteWindow.make({ windowId: endedWindow.id }),
+					)
 					s.keepPending(DeleteWindow)
 					s.send(Msg.ClickedConfirmDeleteWindow()).expectExact(DeleteWindow)
 					s.resolve(DeleteWindow, Msg.SucceededDeleteWindow())
-					s.expectExact(ShowToast.make({ type: "success", title: "Maintenance window deleted", description: "" }))
+					s.expectExact(
+						ShowToast.make({
+							type: "success",
+							title: "Maintenance window deleted",
+							description: "",
+						}),
+					)
 					expect(s.model.confirmDeleteWindowId).toBeNull()
 					s.resolve(ShowToast, Component.noop)
 				}),
@@ -230,7 +257,10 @@ describe("alerts hub, Silences tab with maintenance windows", () => {
 					s.resolve(Navigate, Component.noop)
 					// The route without the param reads every silence and drops the chip.
 					const all = yield* given(
-						answersOn({ tab: "silences" }, { windows: populatedWindows, silences: silencesWithWindows }),
+						answersOn(
+							{ tab: "silences" },
+							{ windows: populatedWindows, silences: silencesWithWindows },
+						),
 					)
 					expect(Arr.findFirst(all.queryInfo, (info) => info.name === "silences")).toMatchObject({
 						value: { args: { windowId: null } },
@@ -250,7 +280,10 @@ describe("alerts hub, Silences tab with maintenance windows", () => {
 					const s = yield* given(
 						answersOn(
 							{ tab: "silences" },
-							{ windows: populatedWindows, silences: [...silencesWithWindows, scheduledWindowSilence] },
+							{
+								windows: populatedWindows,
+								silences: [...silencesWithWindows, scheduledWindowSilence],
+							},
 						),
 					)
 					s.expect(text("Managed by Checkout v3 migration")).toExist()

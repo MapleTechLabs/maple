@@ -371,7 +371,9 @@ const ruleRow = (h: H, row: RowInputs) => {
 				entries: row.menuEntries,
 				label: `Actions for ${rule.name}`,
 				onEmit: (event) =>
-					event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
+					event._tag === "SelectedItem"
+						? Message.PickedRowAction({ menuId, value: event.value })
+						: undefined,
 			}),
 		),
 	])

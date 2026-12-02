@@ -145,7 +145,9 @@ const scheduleRow = (h: H, model: Model, schedule: V2OnCallSchedule, nowMs: numb
 						entries: GatedMenuEntries(model, "oncall:manage", entries),
 						label: `Actions for ${schedule.name}`,
 						onEmit: (event) =>
-							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
+							event._tag === "SelectedItem"
+								? Message.PickedRowAction({ menuId, value: event.value })
+								: undefined,
 					}),
 					// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 				),

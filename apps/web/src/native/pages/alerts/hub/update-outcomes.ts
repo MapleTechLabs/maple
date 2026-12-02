@@ -87,7 +87,8 @@ export const outcomeUpdate: Outcomes = {
 			),
 		),
 	UpdatedDestination: ($) => $.model,
-	FailedUpdateDestination: ($, { failure }) => $.run(toast("error", "Couldn't update destination", failure.message)),
+	FailedUpdateDestination: ($, { failure }) =>
+		$.run(toast("error", "Couldn't update destination", failure.message)),
 	ClickedTestDestination: ($, { destinationId }) =>
 		$.model.testingDestinationIds.includes(destinationId)
 			? $.model
@@ -104,7 +105,8 @@ export const outcomeUpdate: Outcomes = {
 						failure === null ? "" : testSendFailureMessage(failure),
 					),
 		),
-	CreatedDestination: ($) => $.evolve({ destinationDialog: null }).run(toast("success", "Destination created")),
+	CreatedDestination: ($) =>
+		$.evolve({ destinationDialog: null }).run(toast("success", "Destination created")),
 	ToastedFromDialog: ($, { type, title, description }) => $.run(toast(type, title, description)),
 	ClickedConfirmDeleteDestination: ($) => {
 		const id = $.model.confirmDeleteId
@@ -115,9 +117,10 @@ export const outcomeUpdate: Outcomes = {
 				)
 	},
 	SucceededDeleteDestination: ($, { destinationId }) =>
-		$.evolve({ deletingDestinationIds: (ids) => withoutId(ids, destinationId), confirmDeleteId: null }).run(
-			toast("success", "Destination deleted"),
-		),
+		$.evolve({
+			deletingDestinationIds: (ids) => withoutId(ids, destinationId),
+			confirmDeleteId: null,
+		}).run(toast("success", "Destination deleted")),
 	FailedDeleteDestination: ($, { destinationId, failure }) =>
 		$.evolve({ deletingDestinationIds: (ids) => withoutId(ids, destinationId) }).run(
 			toast("error", "Couldn't delete destination", failure.message),
@@ -137,9 +140,13 @@ export const outcomeUpdate: Outcomes = {
 			: $.evolve({ deletingMonitorId: id }).run(DeleteMonitor.make({ monitorId: id }))
 	},
 	SucceededDeleteMonitor: ($) =>
-		$.evolve({ deletingMonitorId: null, confirmDeleteMonitorId: null }).run(toast("success", "Monitor deleted")),
+		$.evolve({ deletingMonitorId: null, confirmDeleteMonitorId: null }).run(
+			toast("success", "Monitor deleted"),
+		),
 	FailedDeleteMonitor: ($, { failure }) =>
-		$.evolve({ deletingMonitorId: null }).run(toast("error", "Couldn't delete the monitor", failure.message)),
+		$.evolve({ deletingMonitorId: null }).run(
+			toast("error", "Couldn't delete the monitor", failure.message),
+		),
 	ClickedConfirmDeleteChain: ($) => {
 		const id = $.model.confirmDeleteChainId
 		return id === null || $.model.deletingChainId !== null
@@ -192,7 +199,9 @@ export const outcomeUpdate: Outcomes = {
 	ClickedEndSilence: ($, { silenceId }) =>
 		$.model.endingSilenceIds.includes(silenceId)
 			? $.model
-			: $.evolve({ endingSilenceIds: (ids) => [...ids, silenceId] }).run(EndSilence.make({ silenceId })),
+			: $.evolve({ endingSilenceIds: (ids) => [...ids, silenceId] }).run(
+					EndSilence.make({ silenceId }),
+				),
 	// A scheduled silence comes back cancelled: its window collapses to one instant.
 	SucceededEndSilence: ($, { silence }) =>
 		$.evolve({ endingSilenceIds: (ids) => withoutId(ids, silence.id) }).run(

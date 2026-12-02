@@ -192,7 +192,8 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	{
 		path: "/lab/slos",
 		title: "SLOs",
-		description: "The SLOs section (Effect UI) populated, empty, loading and failed (`?item=`); the SLO page is `/lab/slo`.",
+		description:
+			"The SLOs section (Effect UI) populated, empty, loading and failed (`?item=`); the SLO page is `/lab/slo`.",
 		kind: "lab",
 		session: "none",
 	},

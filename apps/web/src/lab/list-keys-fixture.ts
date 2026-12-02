@@ -90,4 +90,3 @@ export const dashboardsFixture = (context: PageContext) => {
 		DashboardsMessage.UpdatedDashboards({ orgId: context.orgId, dashboards: DASHBOARDS }),
 	])
 }
-

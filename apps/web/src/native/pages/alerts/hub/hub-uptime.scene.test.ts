@@ -70,7 +70,10 @@ describe("alerts hub, Uptime tab", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given(
-						onUptime([httpMonitor(), httpMonitor({ id: monitorId(5), name: "api.acme.dev/checkout/health" })]),
+						onUptime([
+							httpMonitor(),
+							httpMonitor({ id: monitorId(5), name: "api.acme.dev/checkout/health" }),
+						]),
 					)
 					s.expect(text("HTTP · api.acme.dev/checkout/health")).toExist()
 					// The second row's subline is the type alone; there is no Type column to match instead.
@@ -90,7 +93,9 @@ describe("alerts hub, Uptime tab", () => {
 			run(
 				Effect.gen(function* () {
 					expect(reads(yield* given({ grants: ENGINEER }))).not.toContain("monitors")
-					expect(reads(yield* given(onUptime([])))).toEqual(expect.arrayContaining(["monitors", "namespaces"]))
+					expect(reads(yield* given(onUptime([])))).toEqual(
+						expect.arrayContaining(["monitors", "namespaces"]),
+					)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -117,7 +122,9 @@ describe("alerts hub, Uptime tab", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* given(onUptime(GROUPED, { namespaces: { ok: NAMESPACES }, pinnedNamespace: "billing" }))
+					const s = yield* given(
+						onUptime(GROUPED, { namespaces: { ok: NAMESPACES }, pinnedNamespace: "billing" }),
+					)
 					s.expect(link("payments-api")).toExist()
 					s.expect(link("checkout-api")).toBeAbsent()
 					s.expect(link("cron-heartbeat")).toBeAbsent()
@@ -227,7 +234,13 @@ describe("alerts hub, Uptime tab", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given(
-						onUptime(THREE, { model: { uptimeQuery: "nothing-matches", uptimeStatus: "down", uptimeKind: "tcp" } }),
+						onUptime(THREE, {
+							model: {
+								uptimeQuery: "nothing-matches",
+								uptimeStatus: "down",
+								uptimeKind: "tcp",
+							},
+						}),
 					)
 					s.click(button("Clear filters"))
 					s.expect(link("payments-api")).toExist()
@@ -244,12 +257,17 @@ describe("alerts hub, Uptime tab", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(onUptime(THREE))
-					s.send(Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" })).expectExact(
-						ToggleMonitor.make({ monitorId: target.id, enabled: false }),
-					)
+					s.send(
+						Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" }),
+					).expectExact(ToggleMonitor.make({ monitorId: target.id, enabled: false }))
 					s.keepPending(ToggleMonitor)
-					s.send(Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" })).expectExact(ToggleMonitor)
-					s.resolve(ToggleMonitor, Msg.SucceededToggleMonitor({ monitor: { ...target, enabled: false } })).expectExact(
+					s.send(
+						Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" }),
+					).expectExact(ToggleMonitor)
+					s.resolve(
+						ToggleMonitor,
+						Msg.SucceededToggleMonitor({ monitor: { ...target, enabled: false } }),
+					).expectExact(
 						ShowToast.make({ type: "success", title: "Monitor paused", description: "" }),
 					)
 					s.resolve(ShowToast, Component.noop)
@@ -266,7 +284,9 @@ describe("alerts hub, Uptime tab", () => {
 					const s = yield* story(onUptime(THREE))
 					s.send(Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "delete" }))
 					expect(s.model.confirmDeleteMonitorId).toBe(target.id)
-					s.send(Msg.ClickedConfirmDeleteMonitor()).expectExact(DeleteMonitor.make({ monitorId: target.id }))
+					s.send(Msg.ClickedConfirmDeleteMonitor()).expectExact(
+						DeleteMonitor.make({ monitorId: target.id }),
+					)
 					s.keepPending(DeleteMonitor)
 					// A second confirm while the first is in flight sends nothing.
 					s.send(Msg.ClickedConfirmDeleteMonitor()).expectExact(DeleteMonitor)
@@ -288,8 +308,12 @@ describe("alerts hub, Uptime tab", () => {
 					s.expect(link("New monitor")).toHaveAttribute("href", "/alerts/uptime/new")
 					s.expect(link("New rule")).toBeAbsent()
 					s.expect(button("More rule types")).toBeAbsent()
-					const scoped = yield* given(onUptime(THREE, { at: { tab: "uptime", serviceName: "checkout-api" } }))
-					scoped.expect(link("New monitor")).toHaveAttribute("href", "/alerts/uptime/new?serviceName=checkout-api")
+					const scoped = yield* given(
+						onUptime(THREE, { at: { tab: "uptime", serviceName: "checkout-api" } }),
+					)
+					scoped
+						.expect(link("New monitor"))
+						.toHaveAttribute("href", "/alerts/uptime/new?serviceName=checkout-api")
 					// The empty state offers the first check itself, so the header stays empty.
 					const empty = yield* given(onUptime([]))
 					empty.expect(text("No uptime checks yet")).toExist()
@@ -310,9 +334,9 @@ describe("alerts hub, Uptime tab", () => {
 					s.expect(link("New rule")).toHaveAttribute("href", "/alerts/create")
 					s.expect(button("More rule types")).toExist()
 					const picked = yield* story({ ...onUptime(THREE), at: {} })
-					picked.send(Msg.PickedNewRule({ value: "uptime" })).expectExact(
-						Navigate.make({ url: "/alerts/uptime/new", isReplace: false }),
-					)
+					picked
+						.send(Msg.PickedNewRule({ value: "uptime" }))
+						.expectExact(Navigate.make({ url: "/alerts/uptime/new", isReplace: false }))
 					picked.resolve(Navigate, Component.noop)
 				}),
 			),

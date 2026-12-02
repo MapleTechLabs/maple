@@ -130,7 +130,9 @@ export const chainRow = (
 						entries: GatedMenuEntries(model, "oncall:manage", entries),
 						label: `Actions for ${chain.name}`,
 						onEmit: (event) =>
-							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
+							event._tag === "SelectedItem"
+								? Message.PickedRowAction({ menuId, value: event.value })
+								: undefined,
 					}),
 				),
 			),
@@ -174,7 +176,10 @@ const chainsBody = (h: H, model: Model) => {
 	return model.chains._tag === "Loading"
 		? h.div
 				.class("space-y-3")
-				.children(Skeleton(h, { className: "h-16 w-full" }), Skeleton(h, { className: "h-16 w-full" }))
+				.children(
+					Skeleton(h, { className: "h-16 w-full" }),
+					Skeleton(h, { className: "h-16 w-full" }),
+				)
 		: model.chains._tag === "Failed"
 			? ErrorState(h, {
 					failure: model.chains.failure,
@@ -223,9 +228,10 @@ export const deleteChainDialog = (h: H, model: Model) => {
 		() => "escalation chain",
 	)
 	const confirm = chainDeleteConfirm(h, chain, model.rules)
-	const error = model.model.isDeleteChainInUse && model.model.confirmDeleteChainId !== null
-		? chainInUseMessage(model.rules, listOf(model.chains), model.model.confirmDeleteChainId)
-		: model.model.deleteChainError
+	const error =
+		model.model.isDeleteChainInUse && model.model.confirmDeleteChainId !== null
+			? chainInUseMessage(model.rules, listOf(model.chains), model.model.confirmDeleteChainId)
+			: model.model.deleteChainError
 	const children = [
 		...(confirm.ruleList === null ? [] : [confirm.ruleList]),
 		...(error === null

@@ -4,7 +4,7 @@
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Result, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import { NOW, ORG } from "../../../../page/kit/alert-test-rows"
 import type { HubModel } from "./def"
 import { hubFixtureProps, hubSeed } from "./fixtures"
@@ -36,13 +36,13 @@ export const inside = Locator.inside
 export type Given = HubAnswers &
 	Readonly<{
 		/** Model fields over the seed the answers imply. */
-		model?: Partial<HubModel>
+		model?: Partial<HubModel> | undefined
 		/** Self-hosted: no session to read, every permission held. */
-		isSelfHosted?: boolean
+		isSelfHosted?: boolean | undefined
 		/** The org-wide namespace pin. */
-		pinnedNamespace?: string
+		pinnedNamespace?: string | undefined
 		/** When the schedules were read; the clock's own by default. */
-		schedulesReadAtMs?: number
+		schedulesReadAtMs?: number | undefined
 	}>
 
 type Name =
@@ -99,7 +99,7 @@ const seedOf = (s: Seeded, options: Given) => {
 				? { _tag: "Unavailable" as const }
 				: undefined
 	const schedules = valueOf(options.schedules)
-	const values: Partial<Record<Name, unknown>> = {
+	const values = {
 		rules: live(options.rules),
 		incidents: live(options.incidents),
 		states: options.states,
@@ -118,8 +118,14 @@ const seedOf = (s: Seeded, options: Given) => {
 		members: options.members,
 		silences: valueOf(options.silences),
 		windows: valueOf(options.windows),
-	}
-	const failed: Partial<Record<Name, Answer<unknown>>> = {
+	} satisfies Record<Name, unknown>
+	const failed = {
+		rules: undefined,
+		incidents: undefined,
+		states: undefined,
+		destinations: undefined,
+		grants: undefined,
+		members: undefined,
 		deliveries: options.deliveries,
 		routingDeliveries: options.routingDeliveries,
 		monitors: options.monitors,
@@ -129,21 +135,20 @@ const seedOf = (s: Seeded, options: Given) => {
 		schedules: options.schedules,
 		silences: options.silences,
 		windows: options.windows,
-	}
+	} satisfies Record<Name, Answer<unknown>>
+	const failedOf = (name: Name): Answer<unknown> => failed[name]
 	const enabled = (name: string) =>
 		Arr.some(s.queryInfo, (info) => info.name === name && info.args !== undefined)
-	const given = Object.fromEntries(
-		Arr.filter(Object.entries(values), ([name, value]) => value !== undefined && enabled(name)),
-	)
+	const given = Rec.filter(values, (value, name) => value !== undefined && enabled(name))
 	const rest = Arr.filter(NAMES, (name) => enabled(name) && !(name in given))
 	return {
 		model: { ...hubSeed(options), ...options.model },
 		given,
 		failures: Arr.filterMap(rest, (name) => {
-			const failure = failureOf(failed[name])
+			const failure = failureOf(failedOf(name))
 			return failure === null ? Result.failVoid : Result.succeed([name, failure] as const)
 		}),
-		pending: Arr.filter(rest, (name) => failureOf(failed[name]) === null),
+		pending: Arr.filter(rest, (name) => failureOf(failedOf(name)) === null),
 	}
 }
 
@@ -151,8 +156,8 @@ const propsOf = (options: Given) => {
 	const props = hubFixtureProps(ORG, options)
 	const context = {
 		...props.context,
-		...(options.isSelfHosted === true ? { requiresSession: false } : {}),
-		...(options.pinnedNamespace === undefined ? {} : { pinnedNamespace: options.pinnedNamespace }),
+		requiresSession: options.isSelfHosted !== true,
+		pinnedNamespace: options.pinnedNamespace ?? props.context.pinnedNamespace,
 	}
 	return { ...props, context }
 }
@@ -177,7 +182,10 @@ export const given = (options: Given) =>
 export const story = (options: Given) =>
 	Effect.gen(function* () {
 		const s = yield* Story.make(HubPageNoDeps, propsOf(options))
-		s.expectExact(ReadHubClock).resolve(ReadHubClock, Msg.TickedClock({ nowMs: options.model?.nowMs ?? NOW }))
+		s.expectExact(ReadHubClock).resolve(
+			ReadHubClock,
+			Msg.TickedClock({ nowMs: options.model?.nowMs ?? NOW }),
+		)
 		const seed = seedOf(s, options)
 		s.given(seed.model, seed.given)
 		Arr.forEach(seed.failures, ([name, failure]) => {

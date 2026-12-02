@@ -11,7 +11,12 @@ import {
 	EscalationChainId,
 	OnCallScheduleId,
 } from "@maple/domain/http"
-import { V2AlertIncident, V2AlertMaintenanceWindow, V2AlertSilence, V2UptimeMonitor } from "@maple/domain/http/v2"
+import {
+	V2AlertIncident,
+	V2AlertMaintenanceWindow,
+	V2AlertSilence,
+	V2UptimeMonitor,
+} from "@maple/domain/http/v2"
 import { UptimeMonitorKind } from "@maple/primitives"
 import { UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -53,7 +58,11 @@ export const HubMessage = UiSchema.TaggedEnum({
 	ClickedToggleRule: { ruleId: AlertRuleId, isEnabled: Schema.Boolean },
 	CompletedToggleRule: { isFailed: Schema.Boolean },
 	ClickedAcknowledgeIncident: { incidentId: AlertIncidentId, acknowledged: Schema.Boolean },
-	SucceededAcknowledge: { incidentId: AlertIncidentId, acknowledged: Schema.Boolean, incident: V2AlertIncident },
+	SucceededAcknowledge: {
+		incidentId: AlertIncidentId,
+		acknowledged: Schema.Boolean,
+		incident: V2AlertIncident,
+	},
 	FailedAcknowledge: { incidentId: AlertIncidentId, acknowledged: Schema.Boolean, failure: LoadFailure },
 	/** The header's "New rule" chevron picked a kind. */
 	PickedNewRule: { value: Schema.String },
@@ -71,7 +80,11 @@ export const HubMessage = UiSchema.TaggedEnum({
 	ClickedNewDestination: {},
 	ClosedDestinationDialog: {},
 	CreatedDestination: {},
-	ToastedFromDialog: { type: Schema.Literals(["success", "error"]), title: Schema.String, description: Schema.String },
+	ToastedFromDialog: {
+		type: Schema.Literals(["success", "error"]),
+		title: Schema.String,
+		description: Schema.String,
+	},
 	FailedLoadProviderLogo: { type: Schema.String },
 	ClosedDeleteDialog: {},
 	ClickedConfirmDeleteDestination: {},

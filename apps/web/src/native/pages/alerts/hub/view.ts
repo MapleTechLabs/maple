@@ -75,7 +75,9 @@ const newRuleItem = (
 			Icon(h, iconName, { className: "mt-0.5 self-start" }),
 			VStack(h, { gap: "0.5", shrink: true, as: "span" }).children(
 				Typography(h, { size: "sm" }).children(label),
-				Typography(h, { size: "xs", tone: "muted", className: "whitespace-normal" }).children(description),
+				Typography(h, { size: "xs", tone: "muted", className: "whitespace-normal" }).children(
+					description,
+				),
 			),
 		],
 	}
@@ -101,7 +103,8 @@ const NewRuleButton = (h: H, s: HubState) =>
 		Menu(h, {
 			key: NEW_RULE_MENU_ID,
 			props: { id: NEW_RULE_MENU_ID, align: "end" },
-			onEmit: (event) => (event._tag === "SelectedItem" ? Msg.PickedNewRule({ value: event.value }) : undefined),
+			onEmit: (event) =>
+				event._tag === "SelectedItem" ? Msg.PickedNewRule({ value: event.value }) : undefined,
 			view: (menu) =>
 				MenuView(h, menu, {
 					entries: [
@@ -141,15 +144,19 @@ const NewRuleButton = (h: H, s: HubState) =>
 					],
 					className: "w-80",
 					toView: ({ trigger, withTrigger }) =>
-						h.div.class("contents").children(
-							...withTrigger(
-								trigger(
-									Button(h, { size: "sm", className: cn(splitButtonClass("tail"), "px-2") }, [
-										Icon(h, "ChevronDownIcon", { className: "size-3.5" }),
-									]),
-								).attr("aria-label", "More rule types"),
+						h.div
+							.class("contents")
+							.children(
+								...withTrigger(
+									trigger(
+										Button(
+											h,
+											{ size: "sm", className: cn(splitButtonClass("tail"), "px-2") },
+											[Icon(h, "ChevronDownIcon", { className: "size-3.5" })],
+										),
+									).attr("aria-label", "More rule types"),
+								),
 							),
-						),
 				}),
 		}),
 	)
@@ -212,12 +219,14 @@ const headerActions = (h: H, s: HubState): View.Content<Msg> | undefined => {
 
 export const HubView = (h: H, s: HubState) => {
 	const tab = s.props.tab
-	return h.div.class("contents").children(
-		DashboardPage(
-			h,
-			{ title: TAB_LABEL[tab], description: TAB_DESCRIPTION[tab], actions: headerActions(h, s) },
-			[HubBody(h, s)],
-		),
-		...HubDialogs(h, s),
-	)
+	return h.div
+		.class("contents")
+		.children(
+			DashboardPage(
+				h,
+				{ title: TAB_LABEL[tab], description: TAB_DESCRIPTION[tab], actions: headerActions(h, s) },
+				[HubBody(h, s)],
+			),
+			...HubDialogs(h, s),
+		)
 }

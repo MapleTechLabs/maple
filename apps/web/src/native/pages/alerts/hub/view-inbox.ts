@@ -368,7 +368,13 @@ const fireLaneRow = <M>(h: Html.H<M>, lane: FireLane) =>
 							),
 						)
 						.key(bar.id)
-						.attr("style", styleText({ left: `${bar.start * 100}%`, width: `${(bar.end - bar.start) * 100}%` })),
+						.attr(
+							"style",
+							styleText({
+								left: `${bar.start * 100}%`,
+								width: `${(bar.end - bar.start) * 100}%`,
+							}),
+						),
 				),
 			),
 		)
@@ -515,7 +521,10 @@ const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number) => {
 						? [
 								h.span
 									.class(barFillClass(HEADROOM_FILL[tone]))
-									.attr("style", styleText({ width: `${Math.max(closeness * 100, 1.5)}%` })),
+									.attr(
+										"style",
+										styleText({ width: `${Math.max(closeness * 100, 1.5)}%` }),
+									),
 							]
 						: [],
 					h.span

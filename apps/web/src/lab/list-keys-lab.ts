@@ -156,5 +156,5 @@ export const subscriptions = Subscription.aggregate<Model, Message, Resources>()
 	Subscription.lift({ dashboardsKeys: dashboardsSubscriptions.listKeys })<Model, Message>({
 		read: (model) => shown(model, "dashboards", model.dashboards),
 		toParentMessage: toDashboards,
-	})
+	}),
 )

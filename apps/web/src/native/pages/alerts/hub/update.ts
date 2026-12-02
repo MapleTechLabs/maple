@@ -65,12 +65,16 @@ export const hubUpdate: HubUpdate = {
 		const id = action._tag === "Open" ? ids[action.index] : undefined
 		return id === undefined ? $.model : $.run(navigateTo(incidentHref(id)))
 	},
-	ChangedSection: ($) => ($.model.focusedIncidentId === null ? $.model : $.evolve({ focusedIncidentId: null })),
+	ChangedSection: ($) =>
+		$.model.focusedIncidentId === null ? $.model : $.evolve({ focusedIncidentId: null }),
 	ChangedRulesQuery: ($, { value }) => $.evolve({ rulesQuery: value }),
 	ClickedStatusFilter: ($, { bucket }) =>
 		$.run(
 			navigate(
-				{ ...$.props.search, status: resolveStatus($.props.search.status) === bucket ? undefined : bucket },
+				{
+					...$.props.search,
+					status: resolveStatus($.props.search.status) === bucket ? undefined : bucket,
+				},
 				$.props.tab,
 			),
 		),
@@ -81,14 +85,25 @@ export const hubUpdate: HubUpdate = {
 		$.run(
 			signal === null
 				? navigate(
-						{ ...$.props.search, signal: undefined, anomalyStatus: undefined, serviceName: undefined },
+						{
+							...$.props.search,
+							signal: undefined,
+							anomalyStatus: undefined,
+							serviceName: undefined,
+						},
 						$.props.tab,
 					)
 				: navigate({ ...$.props.search, signal, anomalyStatus: undefined }, "inbox"),
 		),
 	ClickedIncidentStatus: ($, { status }) =>
-		$.run(navigate({ ...$.props.search, anomalyStatus: status === "open" ? undefined : status }, $.props.tab)),
-	ClickedClearInboxService: ($) => $.run(navigate({ ...$.props.search, serviceName: undefined }, $.props.tab)),
+		$.run(
+			navigate(
+				{ ...$.props.search, anomalyStatus: status === "open" ? undefined : status },
+				$.props.tab,
+			),
+		),
+	ClickedClearInboxService: ($) =>
+		$.run(navigate({ ...$.props.search, serviceName: undefined }, $.props.tab)),
 	ClickedShowAllRules: ($) => $.evolve({ isShowingAllRules: true }),
 	ClickedAcknowledgeIncident: ($, { incidentId, acknowledged }) =>
 		$.model.acknowledgingIncidentIds.includes(incidentId)
@@ -138,7 +153,9 @@ export const hubUpdate: HubUpdate = {
 		const destinationId = model.confirmDeleteId
 		return $.evolve({
 			confirmDeleteId:
-				destinationId !== null && model.deletingDestinationIds.includes(destinationId) ? destinationId : null,
+				destinationId !== null && model.deletingDestinationIds.includes(destinationId)
+					? destinationId
+					: null,
 			confirmDeleteMonitorId: model.deletingMonitorId === null ? null : model.confirmDeleteMonitorId,
 			confirmDeleteChainId: model.deletingChainId === null ? null : model.confirmDeleteChainId,
 			deleteChainError: model.deletingChainId === null ? null : model.deleteChainError,
@@ -166,12 +183,16 @@ export const hubUpdate: HubUpdate = {
 				),
 	// The panel closed itself (Cancel, Escape, a save): its `?sheet=` goes now.
 	ClosedSilenceDialog: ($) =>
-		$.evolve({ isSilenceDismissed: true }).run(DismissHubSheet.make({ href: hubHref($), id: SILENCE_SHEET })),
+		$.evolve({ isSilenceDismissed: true }).run(
+			DismissHubSheet.make({ href: hubHref($), id: SILENCE_SHEET }),
+		),
 	ClearedSheet: ($) => $.evolve({ isSilenceDismissed: false }),
 	DroppedSheet: ($, { sheet }) => $.run(DismissHubSheet.make({ href: hubHref($), id: sheet })),
 	// Defaults are read off the clock: wait for it rather than open on 1970.
 	ClickedNewWindow: ($) =>
-		$.model.nowMs === null ? $.model : $.evolve({ windowDialog: { window: null }, openings: (n) => n + 1 }),
+		$.model.nowMs === null
+			? $.model
+			: $.evolve({ windowDialog: { window: null }, openings: (n) => n + 1 }),
 	ClosedWindowDialog: ($) => $.evolve({ windowDialog: null }),
 	ClickedClearWindowFilter: ($) => $.run(navigate({ ...$.props.search, window: undefined }, $.props.tab)),
 	...outcomeUpdate,
