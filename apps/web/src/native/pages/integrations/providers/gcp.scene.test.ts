@@ -7,6 +7,7 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
+import { ProviderCardEvents } from "../detail/provider-card"
 import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { TrackIntegration } from "../detail/detail-commands"
@@ -74,6 +75,7 @@ describe("Google Cloud card: removal", () => {
 							"integrations/TrackIntegration",
 						]),
 					)
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(WriteGcpRemoved, Component.noop)
 					s.resolve(TrackIntegration, Component.noop)
 				}),

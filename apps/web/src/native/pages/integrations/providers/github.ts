@@ -321,5 +321,5 @@ export const GithubCard = GithubCardDef.make(githubCardImpl)
 export const mountGithubCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => GithubCard(h, { key: "github-card", props, onEmit: onEvent })

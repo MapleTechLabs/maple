@@ -533,5 +533,5 @@ export const SearchConsoleCard = SearchConsoleCardDef.make(searchConsoleCardImpl
 export const mountSearchConsoleCard = <M>(
 	h: Html.H<M>,
 	props: Props,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => SearchConsoleCard(h, { key: "search-console-card", props, onEmit: onEvent })

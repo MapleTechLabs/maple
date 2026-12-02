@@ -212,5 +212,5 @@ export const PlanetscaleCard = PlanetscaleCardDef.make(planetscaleCardImpl)
 export const mountPlanetscaleCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => PlanetscaleCard(h, { key: "planetscale-card", props, onEmit: onEvent })

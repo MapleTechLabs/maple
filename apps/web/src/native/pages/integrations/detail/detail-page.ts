@@ -152,8 +152,8 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 	]
 }
 
-/** A card's event as the page's message. */
-export const cardMessage = (event: ProviderCardEvent): PageMsg =>
+/** A card's event as the page's message; the source page's own asks mean nothing here. */
+export const cardMessage = (event: ProviderCardEvent): PageMsg | undefined =>
 	ProviderCardEvents.match(event, {
 		ClickedConnect: () => Msg.ClickedConnect(),
 		ClickedInstallApp: () => Msg.ClickedOpenGithubInstallPage(),
@@ -163,6 +163,9 @@ export const cardMessage = (event: ProviderCardEvent): PageMsg =>
 		ConfirmedDisconnect: () => Msg.ConfirmedDisconnect(),
 		ClickedRetryStatus: ({ name }) => Msg.ClickedRetryStatus({ name }),
 		RequestedToast: ({ type, title, description }) => Msg.RequestedToast({ type, title, description }),
+		WroteSource: () => undefined,
+		RemovedFocus: () => undefined,
+		OpenedRemoval: () => undefined,
 	})
 
 export type DetailInputs = Readonly<{

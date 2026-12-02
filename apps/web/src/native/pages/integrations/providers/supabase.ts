@@ -213,7 +213,7 @@ export const SupabaseCard = SupabaseCardDef.make(supabaseCardImpl)
 export const mountSupabaseCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => SupabaseCard(h, { key: "supabase-card", props, onEmit: onEvent })
 
 /** Every layer Supabase's card needs beyond the hub's. */

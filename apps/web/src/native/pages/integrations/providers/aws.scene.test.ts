@@ -6,6 +6,7 @@ import type { V2AwsConnection } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES } from "@maple/primitives"
 import { AwsMetricStream } from "@maple/domain/aws"
 import { Array as Arr, Effect, Schema } from "effect"
+import { ProviderCardEvents } from "../detail/provider-card"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { FAILURE } from "../detail/piece-states"
@@ -173,6 +174,7 @@ describe("AWS card: checks", () => {
 							description: "Maple can read account 123456789012.",
 						},
 					])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(RetryStatuses, Component.noop)
 					s.resolve(ShowToast, Component.noop)
 				}),
@@ -221,6 +223,7 @@ describe("AWS card: checks", () => {
 					s.resolve(CheckAwsConnection, { connection: verified(other), nowMs: INTEGRATIONS_NOW })
 					expect(s.model.setupId).toBe(PENDING.id)
 					expect(argsOf(s)).toEqual([{ names: ["aws"] }])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(RetryStatuses, Component.noop)
 				}),
 			),
@@ -272,6 +275,7 @@ describe("AWS card: checks", () => {
 						{ names: ["aws"] },
 						{ type: "success", title: "Connection works", description: "" },
 					])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(RetryStatuses, Component.noop)
 					s.resolve(ShowToast, Component.noop)
 				}),

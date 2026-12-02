@@ -42,6 +42,10 @@ export const ProviderCardProps = Schema.Struct({
 	connectAttempt: Schema.optionalKey(Schema.Number),
 	/** The attempt whose popup closed (0 when none): a change is a closed popup. */
 	closedAttempt: Schema.optionalKey(Schema.Number),
+	/** The record a source page stands for (`/sources/$id`): the card shows only that one. */
+	focusId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** The source page's Delete: the card opens its own removal for `focusId` (it answers `OpenedRemoval`). */
+	requestsRemoval: Schema.optionalKey(Schema.Boolean),
 })
 export type ProviderCardProps = typeof ProviderCardProps.Type
 
@@ -64,6 +68,12 @@ export const ProviderCardEvents = UiSchema.TaggedEnum({
 		title: Schema.String,
 		description: Schema.String,
 	},
+	/** A write that changes what a source shows (a toggle, an edit, a check): a source page reads it again. */
+	WroteSource: {},
+	/** The focused record was removed: a source page standing for it is gone. */
+	RemovedFocus: {},
+	/** The removal `requestsRemoval` asked for is open. */
+	OpenedRemoval: {},
 })
 export type ProviderCardEvent = typeof ProviderCardEvents.Type
 
@@ -85,7 +95,7 @@ export const disconnectStateOf = <M>(
 export type ProviderCardMount<R> = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => View.Content<M, R>
 
 /** What a provider's header actions read: the page's statuses, the connect start and the shared disconnect. */

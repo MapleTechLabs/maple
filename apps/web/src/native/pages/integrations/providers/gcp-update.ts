@@ -77,10 +77,25 @@ export const gcpUpdate: Impl["update"] = {
 				disconnect: disconnect === null ? null : { ...disconnect, isPending: false },
 			}).run(toast("error", disconnectSpec("gcp").error, error ?? ""))
 		const removed = entry === null ? $.model.removed : [...$.model.removed, { ...entry, cleanupScript }]
-		return $.evolve({ disconnect: null, removed }).run(
-			writeRemoved($, removed),
-			TrackIntegration.make({ event: "integration_disconnected", provider: "gcp" }),
-		)
+		return $.evolve({ disconnect: null, removed })
+			.run(
+				writeRemoved($, removed),
+				TrackIntegration.make({ event: "integration_disconnected", provider: "gcp" }),
+			)
+			.emit(
+				entry !== null && entry.id === ($.props.focusId ?? null)
+					? ProviderCardEvents.RemovedFocus()
+					: ProviderCardEvents.WroteSource(),
+			)
+	},
+	// The source page's Delete: its own connector's removal, while it is still connected.
+	RequestedRemoval: ($) => {
+		const focusId = $.props.focusId ?? null
+		const opened = $.emit(ProviderCardEvents.OpenedRemoval())
+		const connector = focusId === null ? undefined : findConnector(connectorsOf($.queries), focusId)
+		return connector === undefined || $.model.disconnect?.isPending === true
+			? opened
+			: opened.evolve({ disconnect: { id: connector.id, isScriptShown: false, isPending: false } })
 	},
 	ClickedScriptToggle: ($) =>
 		$.model.disconnect === null

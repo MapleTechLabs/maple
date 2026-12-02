@@ -322,5 +322,5 @@ export const CloudflareCard = CloudflareCardDef.make(cloudflareCardImpl)
 export const mountCloudflareCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => CloudflareCard(h, { key: "cloudflare-card", props, onEmit: onEvent })

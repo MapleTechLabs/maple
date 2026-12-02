@@ -193,7 +193,12 @@ const update: Impl["update"] = {
 			connection.verified_at !== null
 		// Only the open setup's own connection closes it: a background check may verify another.
 		const isOpen = $.model.setupId === id
-		const reread = settled.run(rereadStatus)
+		// A check rewrites a source's health; a background one only matters once it verifies.
+		const checked = settled.run(rereadStatus)
+		const reread =
+			connection?.verified_at != null || !quiet
+				? checked.emit(ProviderCardEvents.WroteSource())
+				: checked
 		if (justVerified && (isOpen || !quiet))
 			return (isOpen ? reread.evolve({ setupId: null, setupWaiting: false }) : reread).run(
 				toast("success", "AWS connected", `Maple can read account ${connection.account_id}.`),
@@ -218,6 +223,22 @@ const update: Impl["update"] = {
 						})}.`,
 					),
 				),
+	// The source page's Delete: its own connection's removal, if it is still connected.
+	RequestedRemoval: ($) => {
+		const focusId = $.props.focusId ?? null
+		const found =
+			focusId === null
+				? Option.none()
+				: Arr.findFirst(statusOf($.queries)?.connections ?? [], (entry) => entry.id === focusId)
+		const opened = $.emit(ProviderCardEvents.OpenedRemoval())
+		return Option.match(found, {
+			onNone: () => opened,
+			onSome: ({ id }) =>
+				$.model.disconnect?.isPending === true
+					? opened
+					: opened.evolve({ disconnect: { id, isOpen: true, isPending: false } }),
+		})
+	},
 	ClickedDisconnect: ($, { id }) =>
 		$.model.disconnect?.isPending === true
 			? $
@@ -276,6 +297,11 @@ const update: Impl["update"] = {
 				),
 				rereadStatus,
 				TrackIntegration.make({ event: "integration_disconnected", provider: "aws" }),
+			)
+			.emit(
+				id === ($.props.focusId ?? null)
+					? ProviderCardEvents.RemovedFocus()
+					: ProviderCardEvents.WroteSource(),
 			)
 	},
 	DismissedRemoved: ($, { connectionId }) => {
@@ -437,6 +463,12 @@ export const awsCardImpl: Impl = {
 			Subscription.make("aws-setup-verified", verifiedId, (id) =>
 				id === null ? Stream.empty : Stream.make(Msg.SetupVerified({ id })),
 			),
+			// Once the status has loaded, so the removal can name the connection.
+			Subscription.make(
+				"aws-requested-removal",
+				$.props.requestsRemoval === true && status !== undefined,
+				(requested) => (requested ? Stream.make(Msg.RequestedRemoval()) : Stream.empty),
+			),
 		]
 	},
 	view: (h, model) =>
@@ -445,6 +477,7 @@ export const awsCardImpl: Impl = {
 			ingestOf: (connection) => ingestSlotOf(h.queries.ingests, connection),
 			clock: { nowMs: model.clockMs ?? h.props.nowMs, timeZone: h.props.timeZone },
 			lockReason: manageLockOf(h.props),
+			focusId: h.props.focusId ?? null,
 		}),
 }
 
@@ -453,5 +486,5 @@ export const AwsCard = AwsCardDef.make(awsCardImpl)
 export const mountAwsCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => AwsCard(h, { key: "aws-card", props, onEmit: onEvent })
