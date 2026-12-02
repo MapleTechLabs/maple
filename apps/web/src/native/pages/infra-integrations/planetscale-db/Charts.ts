@@ -79,7 +79,9 @@ export const BranchScope = <M>(
 				text: FALLBACK_EXPLANATION[options.surface === "chart" ? "chart" : "insights"],
 			},
 		}).children(
-			options.surface === "chart" ? "showing all branches" : `showing ${options.resolved ?? "the default branch"}`,
+			options.surface === "chart"
+				? "showing all branches"
+				: `showing ${options.resolved ?? "the default branch"}`,
 		),
 	)
 }
@@ -117,7 +119,11 @@ const MetricCard = <M>(
 		h,
 		{
 			title: METRIC_LABELS[metric],
-			scope: BranchScope(h, { selected: options.selected, surface: "chart", idPrefix: `ps-chart-${metric}` }),
+			scope: BranchScope(h, {
+				selected: options.selected,
+				surface: "chart",
+				idPrefix: `ps-chart-${metric}`,
+			}),
 			className: cn(refreshingClass(isWaiting)),
 		},
 		[
@@ -171,7 +177,9 @@ export const ChartsSection = <M>(h: Html.H<M>, options: ChartsOptions<M>) => {
 			? LoadingCharts(h)
 			: ChartGrid(
 					h,
-					Arr.map([LEAD, ...GRID], (metric) => MetricCard(h, options, metric, buckets, theme, isWaiting)),
+					Arr.map([LEAD, ...GRID], (metric) =>
+						MetricCard(h, options, metric, buckets, theme, isWaiting),
+					),
 				)
 	const failed = (failure: LoadFailure) =>
 		ErrorState(h, { failure, title: "Couldn't load database metrics", onRetry: options.onRetry })

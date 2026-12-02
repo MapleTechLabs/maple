@@ -150,7 +150,9 @@ export class ListPlanetscaleEvents extends Query.Service<ListPlanetscaleEvents>(
 	},
 ) {
 	static readonly layer = this.toLayer(({ input }) =>
-		warehouseRead(Effect.map(getPlanetScaleEvents({ data: { ...input } }), (response) => response.events)),
+		warehouseRead(
+			Effect.map(getPlanetScaleEvents({ data: { ...input } }), (response) => response.events),
+		),
 	)
 }
 

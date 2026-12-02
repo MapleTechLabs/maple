@@ -53,12 +53,18 @@ const ActivityRow = <M>(h: Html.H<M>, event: EventEntry, clock: Clock, onBranch:
 					.on("click", onBranch(event.branchName))
 					.children(event.branchName),
 			event.actorLogin !== null &&
-				h.span.class("hidden shrink-0 text-2xs text-muted-foreground sm:inline").children(event.actorLogin),
+				h.span
+					.class("hidden shrink-0 text-2xs text-muted-foreground sm:inline")
+					.children(event.actorLogin),
 			event.url !== null &&
 				h.a
 					.attrs({
 						"aria-label": "Open in PlanetScale",
-						class: typographyClass({ tone: "muted", hoverTone: "foreground", className: "shrink-0" }),
+						class: typographyClass({
+							tone: "muted",
+							hoverTone: "foreground",
+							className: "shrink-0",
+						}),
 						href: event.url,
 						rel: "noreferrer",
 						target: "_blank",
@@ -96,7 +102,9 @@ export const ActivitySection = <M>(
 					"Couldn't load the deploy timeline for this window",
 				)
 			: loaded.length === 0
-				? h.p.class("py-3 text-xs text-muted-foreground").children("No deploys or branch events in this window")
+				? h.p
+						.class("py-3 text-xs text-muted-foreground")
+						.children("No deploys or branch events in this window")
 				: h.ul
 						.attrs({
 							class: cn("flex flex-col", refreshingClass(isWaiting)),
@@ -106,7 +114,9 @@ export const ActivitySection = <M>(
 	return h.section.class("space-y-2").children(
 		SectionHeading(h, {
 			title: "Activity",
-			actions: Typography(h, { size: "2xs", tone: "muted", mono: true }).children(String(loaded.length)),
+			actions: Typography(h, { size: "2xs", tone: "muted", mono: true }).children(
+				String(loaded.length),
+			),
 		}),
 		body,
 	)
@@ -163,13 +173,24 @@ const InsightsList = <M>(h: Html.H<M>, response: QueryInsights, database: string
 						Typography(h, { numeric: true }).children(formatNumber(row.queryCount), " calls"),
 						Typography(h, { numeric: true }).children(
 							"p50 ",
-							LatencyValue(h, { ms: row.p50LatencyMillis, scale: "p50", className: "text-3xs" }),
+							LatencyValue(h, {
+								ms: row.p50LatencyMillis,
+								scale: "p50",
+								className: "text-3xs",
+							}),
 						),
 						Typography(h, { numeric: true }).children(
 							"p99 ",
-							LatencyValue(h, { ms: row.p99LatencyMillis, scale: "p99", className: "text-3xs" }),
+							LatencyValue(h, {
+								ms: row.p99LatencyMillis,
+								scale: "p99",
+								className: "text-3xs",
+							}),
 						),
-						Typography(h, { numeric: true }).children(formatNumber(row.rowsReadPerQuery), " rows read/query"),
+						Typography(h, { numeric: true }).children(
+							formatNumber(row.rowsReadPerQuery),
+							" rows read/query",
+						),
 						row.statementType !== null &&
 							row.statementType !== "" &&
 							h.span.class("uppercase").children(row.statementType),

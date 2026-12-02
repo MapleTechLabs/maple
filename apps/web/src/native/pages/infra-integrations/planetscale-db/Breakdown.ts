@@ -162,7 +162,12 @@ const Cells = <M>(h: Html.H<M>, row: Row, spec: MeasureSpec, isSelected: boolean
 		!row.isOther && row.state !== "ready" && MetaChip(h, Str.toLowerCase(BRANCH_STATE_LABEL[row.state])),
 	),
 	h.div
-		.class(cn("w-32 text-right text-xs tabular-nums text-foreground-soft", row.hasValue && spec.className?.(row.value)))
+		.class(
+			cn(
+				"w-32 text-right text-xs tabular-nums text-foreground-soft",
+				row.hasValue && spec.className?.(row.value),
+			),
+		)
 		.children(row.hasValue ? spec.format(row.value) : EMPTY_VALUE),
 ]
 

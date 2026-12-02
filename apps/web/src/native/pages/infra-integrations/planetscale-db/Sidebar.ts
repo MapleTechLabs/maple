@@ -81,7 +81,8 @@ export const PlanetscaleSidebar = <M>(h: Html.H<M>, inputs: SidebarInputs<M>) =>
 				sections: inputs.sections,
 				toSectionsMessage: inputs.toSectionsMessage,
 				onToggle: (name) => inputs.onToggle("branchStates", name),
-				getOptionLabel: (name) => (isLabelled(BRANCH_STATE_LABEL, name) ? BRANCH_STATE_LABEL[name] : name),
+				getOptionLabel: (name) =>
+					isLabelled(BRANCH_STATE_LABEL, name) ? BRANCH_STATE_LABEL[name] : name,
 			}),
 			FilterSection(h, {
 				title: FILTER_SECTION_LABEL.branchRoles,
@@ -90,7 +91,8 @@ export const PlanetscaleSidebar = <M>(h: Html.H<M>, inputs: SidebarInputs<M>) =>
 				sections: inputs.sections,
 				toSectionsMessage: inputs.toSectionsMessage,
 				onToggle: (name) => inputs.onToggle("branchRoles", name),
-				getOptionLabel: (name) => (isLabelled(BRANCH_ROLE_LABEL, name) ? BRANCH_ROLE_LABEL[name] : name),
+				getOptionLabel: (name) =>
+					isLabelled(BRANCH_ROLE_LABEL, name) ? BRANCH_ROLE_LABEL[name] : name,
 			}),
 		]),
 	)

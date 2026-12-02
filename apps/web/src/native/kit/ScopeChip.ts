@@ -24,7 +24,12 @@ export const ScopeChip = <M>(h: Html.H<M>, options: ScopeChipOptions) => {
 	const explanation = options.explanation
 	return explanation === undefined
 		? Badge(h, { variant: "meta", size: "xs", mono: true, className: chipClass })
-		: Badge(h, { variant: "meta", size: "xs", mono: true, className: cn(chipClass, "cursor-default") }).attrs({
+		: Badge(h, {
+				variant: "meta",
+				size: "xs",
+				mono: true,
+				className: cn(chipClass, "cursor-default"),
+			}).attrs({
 				...tooltipTrigger(explanation.text),
 				"data-base-ui-tooltip-trigger": "",
 				"data-slot": "tooltip-trigger",
