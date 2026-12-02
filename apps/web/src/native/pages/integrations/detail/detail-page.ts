@@ -23,7 +23,7 @@ import {
 } from "./detail-commands"
 import { ConnectButton, IntegrationHeader } from "./IntegrationHeader"
 import { ProviderCardEvents, type ProviderCardEvent } from "./provider-card"
-import { mountProviderCard, providerHeaderSlots } from "./provider-cards"
+import { headerActionsOf, mountProviderCard, providerHeaderSlots } from "./provider-cards"
 
 type PageMsg = IntegrationsHubMessage
 type PageStream = Stream.Stream<PageMsg, never, ConnectWindow>
@@ -176,20 +176,47 @@ export type DetailInputs = Readonly<{
 }>
 
 /** The integration's header, its Connect button among the header's controls. */
-export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) =>
-	IntegrationHeader(
+export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) => {
+	const slots = providerHeaderSlots(h, inputs.entry.id, inputs)
+	return IntegrationHeader(
 		h,
 		{ entry: inputs.entry, statuses: inputs.statuses, nowMs: inputs.nowMs, timeZone: inputs.timeZone },
 		{
-			...providerHeaderSlots(h, inputs.entry.id, inputs),
+			...slots,
 			connect: ConnectButton(h, {
 				integration: inputs.entry.id,
 				grants: inputs.grants,
 				isStarting: inputs.state.connect.isStarting,
 				onConnect: Msg.ClickedConnect(),
 			}),
+			actions: Option.match(
+				headerActionsOf(h, inputs.entry.id, {
+					statuses: inputs.statuses,
+					isStarting: inputs.state.connect.isStarting,
+					onConnect: Msg.ClickedConnect(),
+					onDisconnect: Msg.ClickedDisconnect(),
+					disconnect: {
+						...inputs.state.disconnect,
+						onClose: Msg.ClosedDisconnect(),
+						onConfirm: Msg.ConfirmedDisconnect(),
+					},
+				}),
+				// A provider with its own header slots (Vercel's Sync now) keeps its actions.
+				{ onNone: () => slots.actions, onSome: (actions) => [actions] },
+			),
 		},
 	)
+}
+
+/** The page's popup attempt for `integration`, and the attempt whose popup closed. */
+export const attemptOf = (state: DetailState, integration: string) => {
+	const active = state.connect.active
+	const isOwn = active !== null && active.provider === integration
+	return {
+		connectAttempt: isOwn ? active.attempt : 0,
+		closedAttempt: isOwn && state.connect.isClosed ? active.attempt : 0,
+	}
+}
 
 /** The integration's own card under the header; nothing while its provider is not ported. */
 export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
@@ -208,6 +235,7 @@ export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
 				disconnect: inputs.state.disconnect,
 				connectedVersion: inputs.state.connected[inputs.entry.id] ?? 0,
 				picker: inputs.state.picker,
+				...attemptOf(inputs.state, inputs.entry.id),
 			},
 			cardMessage,
 		),

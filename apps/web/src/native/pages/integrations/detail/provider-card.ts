@@ -11,6 +11,7 @@ import { GithubInstallationSelection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import { StatusName } from "../../../../page/integrations/message"
+import type { Statuses } from "../../../../page/integrations/model"
 import type { DisconnectState } from "./IntegrationCard"
 
 export const ProviderCardProps = Schema.Struct({
@@ -37,6 +38,10 @@ export const ProviderCardProps = Schema.Struct({
 			selecting: Schema.NullOr(Schema.String),
 		}),
 	),
+	/** The page's popup attempt for this card's provider (0 when none): a new one is a connect start. */
+	connectAttempt: Schema.optionalKey(Schema.Number),
+	/** The attempt whose popup closed (0 when none): a change is a closed popup. */
+	closedAttempt: Schema.optionalKey(Schema.Number),
 })
 export type ProviderCardProps = typeof ProviderCardProps.Type
 
@@ -82,3 +87,12 @@ export type ProviderCardMount<R> = <M>(
 	props: ProviderCardProps,
 	onEvent: (event: ProviderCardEvent) => M,
 ) => View.Content<M, R>
+
+/** What a provider's header actions read: the page's statuses, the connect start and the shared disconnect. */
+export type HeaderActionsInputs<M> = Readonly<{
+	statuses: Statuses
+	isStarting: boolean
+	onConnect: M
+	onDisconnect: M
+	disconnect: DisconnectState<M>
+}>

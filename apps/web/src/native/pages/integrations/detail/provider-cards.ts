@@ -9,6 +9,9 @@ import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
 import { mountChatCard } from "../providers/chat"
+import { mountCloudflareCard } from "../providers/cloudflare"
+import { CloudflareHeaderActions } from "../providers/cloudflare-header"
+import { cloudflareCardLayers } from "../providers/cloudflare-model"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountGithubCard } from "../providers/github"
@@ -36,7 +39,7 @@ import type * as Policy from "@maple/domain/policy"
 import type { ShowToast } from "../../../app-requests"
 import type { RetryStatuses } from "../hub-messages"
 import type { HeaderSlots } from "./IntegrationHeader"
-import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
+import type { HeaderActionsInputs, ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
 export const PROVIDER_CARDS = {
 	chat: mountChatCard,
@@ -50,6 +53,7 @@ export const PROVIDER_CARDS = {
 	planetscale: mountPlanetscaleCard,
 	vercel: mountVercelCard,
 	github: mountGithubCard,
+	cloudflare: mountCloudflareCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -68,6 +72,7 @@ export const providerCardLayers = [
 	...vercelCardLayers,
 	SyncVercel.layer,
 	...githubCardLayers,
+	...cloudflareCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
@@ -110,3 +115,20 @@ export const providerHeaderSlots = <M>(
 	integration === "vercel"
 		? vercelHeaderSlots(h, { ...inputs, status: successOf(inputs.statuses.vercel.data) ?? null })
 		: {}
+
+/** A provider's own header actions while connected (Reconnect, Disconnect), by module id. */
+export const PROVIDER_HEADER_ACTIONS = {
+	cloudflare: <M>(h: Html.H<M>, inputs: HeaderActionsInputs<M>) =>
+		CloudflareHeaderActions(h, { ...inputs, status: inputs.statuses.cloudflare }),
+}
+
+/** The integration's header actions, or `None` when its provider has none. */
+export const headerActionsOf = <M>(
+	h: Html.H<M>,
+	integration: IntegrationId,
+	inputs: HeaderActionsInputs<M>,
+) =>
+	Option.map(
+		Arr.findFirst(Rec.toEntries(PROVIDER_HEADER_ACTIONS), ([id]) => id === moduleIdOf(integration)),
+		([, actions]) => actions(h, inputs),
+	)
