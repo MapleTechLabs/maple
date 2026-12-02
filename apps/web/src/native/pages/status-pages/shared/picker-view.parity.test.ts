@@ -1,9 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
+import { expectHeld } from "./held"
 import { Array as Arr } from "effect"
-import { describe, expect, it } from "vitest"
-import { pickerView } from "../../../../page/status-pages/shared/picker-view"
+import { describe, it } from "vitest"
 import { BUILDER_MONITORS } from "../builder-states"
 import { emptyPicker, type Picker, PickerMessage, seedPicker, updatePicker } from "./picker"
 import { PickerView } from "./PickerView"
@@ -47,11 +46,6 @@ describe("status page picker view parity", () => {
 			toMessage: (message: PickerMessage) => message,
 			...extra,
 		}
-		expect(
-			await parityDifference(
-				(h) => pickerView(h, options),
-				(h) => PickerView(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => PickerView(h, options))
 	})
 })

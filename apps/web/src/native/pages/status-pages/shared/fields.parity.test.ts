@@ -1,14 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
-import { describe, expect, it } from "vitest"
-import {
-	buttonField,
-	labelledField,
-	selectField,
-	textareaField,
-	textField,
-} from "../../../../page/status-pages/shared/fields"
+import { expectHeld } from "./held"
+import { describe, it } from "vitest"
 import { ButtonField, LabelledField, SelectField, TextareaField, TextField } from "./Fields"
 
 const onInput = (value: string) => value
@@ -21,27 +14,10 @@ describe("status page fields parity", () => {
 			{ id: "slug", label: "Address", value: "A!", error: "Use lower case.", isMono: true },
 			{ id: "d", label: "Domain", value: "x", isDisabled: true, isLabelHidden: true, onBlur: "blur" },
 		]
-		for (const options of cases)
-			expect(
-				await parityDifference(
-					(h) => textField(h, { ...options, onInput }),
-					(h) => TextField(h, { ...options, onInput }),
-				),
-			).toBeNull()
-		expect(
-			await parityDifference(
-				(h) =>
-					textField(h, {
-						id: "t",
-						label: "Domain",
-						value: "",
-						onInput,
-						trailing: h.span([], ["Save"]),
-					}),
-				(h) =>
-					TextField(h, { id: "t", label: "Domain", value: "", onInput, trailing: h.span("Save") }),
-			),
-		).toBeNull()
+		for (const options of cases) await expectHeld((h) => TextField(h, { ...options, onInput }))
+		await expectHeld((h) =>
+			TextField(h, { id: "t", label: "Domain", value: "", onInput, trailing: h.span("Save") }),
+		)
 	})
 
 	it("a textarea, a select and a labelled control", async () => {
@@ -52,12 +28,7 @@ describe("status page fields parity", () => {
 			placeholder: "Say",
 			controlClassName: "min-h-30",
 		}
-		expect(
-			await parityDifference(
-				(h) => textareaField(h, { ...textarea, onInput }),
-				(h) => TextareaField(h, { ...textarea, onInput }),
-			),
-		).toBeNull()
+		await expectHeld((h) => TextareaField(h, { ...textarea, onInput }))
 		const select = {
 			id: "status",
 			label: "Status",
@@ -69,41 +40,20 @@ describe("status page fields parity", () => {
 			],
 		}
 		for (const isDisabled of [false, true])
-			expect(
-				await parityDifference(
-					(h) => selectField(h, { ...select, isDisabled, onInput }),
-					(h) => SelectField(h, { ...select, isDisabled, onInput }),
-				),
-			).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => labelledField(h, { id: "g", label: "Group", error: "Bad" }, h.div([], ["x"])),
-				(h) => LabelledField(h, { id: "g", label: "Group", error: "Bad" }, h.div("x")),
-			),
-		).toBeNull()
+			await expectHeld((h) => SelectField(h, { ...select, isDisabled, onInput }))
+		await expectHeld((h) => LabelledField(h, { id: "g", label: "Group", error: "Bad" }, h.div("x")))
 	})
 
 	it("a button field, empty and picked", async () => {
 		for (const value of ["", "Payments"])
-			expect(
-				await parityDifference(
-					(h) =>
-						buttonField(h, {
-							id: "g",
-							label: "Group",
-							value,
-							placeholder: "No group",
-							onClick: "c",
-						}),
-					(h) =>
-						ButtonField(h, {
-							id: "g",
-							label: "Group",
-							value,
-							placeholder: "No group",
-							onClick: "c",
-						}),
-				),
-			).toBeNull()
+			await expectHeld((h) =>
+				ButtonField(h, {
+					id: "g",
+					label: "Group",
+					value,
+					placeholder: "No group",
+					onClick: "c",
+				}),
+			)
 	})
 })

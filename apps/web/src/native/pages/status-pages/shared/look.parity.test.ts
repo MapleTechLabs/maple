@@ -1,8 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
-import { describe, expect, it } from "vitest"
-import { presetCards } from "../../../../page/status-pages/shared/look"
+import { expectHeld } from "./held"
+import { describe, it } from "vitest"
 import { PresetCards } from "./Look"
 
 describe("status page look parity", () => {
@@ -12,11 +11,6 @@ describe("status page look parity", () => {
 			["midnight", false],
 			["paper", true],
 		] as const)
-			expect(
-				await parityDifference(
-					(h) => presetCards(h, { selected, isDisabled, onPick: (preset) => preset }),
-					(h) => PresetCards(h, { selected, isDisabled, onPick: (preset) => preset }),
-				),
-			).toBeNull()
+			await expectHeld((h) => PresetCards(h, { selected, isDisabled, onPick: (preset) => preset }))
 	})
 })

@@ -1,14 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type * as Policy from "@maple/domain/policy"
-import { parityDifference } from "@maple/views/parity/render"
+import { expectHeld } from "./held"
 import { Array as Arr } from "effect"
-import { describe, expect, it } from "vitest"
-import {
-	componentFields,
-	componentList,
-	removeButton,
-} from "../../../../page/status-pages/shared/component-list"
+import { describe, it } from "vitest"
 import { emptyComponentForm } from "../../../../page/status-pages/shared/form"
 import { BUILDER_MONITORS } from "../builder-states"
 import { ENGINEER, MEMBER } from "../list-states"
@@ -53,23 +48,12 @@ describe("status page component list parity", () => {
 			[MEMBER, true, false],
 		]
 		for (const [grants, grouped, busy] of cases)
-			expect(
-				await parityDifference(
-					(h) =>
-						componentList(h, {
-							...listOptions(grants, busy),
-							rows: Arr.map(rowsOf(grouped), (row) => ({
-								...row,
-								body: [h.span([], ["Fields"])],
-							})),
-						}),
-					(h) =>
-						ComponentList(h, {
-							...listOptions(grants, busy),
-							rows: Arr.map(rowsOf(grouped), (row) => ({ ...row, body: [h.span("Fields")] })),
-						}),
-				),
-			).toBeNull()
+			await expectHeld((h) =>
+				ComponentList(h, {
+					...listOptions(grants, busy),
+					rows: Arr.map(rowsOf(grouped), (row) => ({ ...row, body: [h.span("Fields")] })),
+				}),
+			)
 	})
 
 	it("a component's fields, with and without a monitor, and read only", async () => {
@@ -88,18 +72,10 @@ describe("status page component list parity", () => {
 				onField: (field: string, value: string) => `${field}=${value}`,
 				onToggleUptime: "uptime",
 			}
-			expect(
-				await parityDifference(
-					(h) => h.div([], componentFields(h, { ...options, group: h.span([], ["Group"]) })),
-					(h) => h.div.children(ComponentFields(h, { ...options, group: h.span("Group") })),
-				),
-			).toBeNull()
+			await expectHeld((h) =>
+				h.div.children(ComponentFields(h, { ...options, group: h.span("Group") })),
+			)
 		}
-		expect(
-			await parityDifference(
-				(h) => removeButton(h, { isDisabled: false, onClick: "remove" }),
-				(h) => RemoveButton(h, { isDisabled: false, onClick: "remove" }),
-			),
-		).toBeNull()
+		await expectHeld((h) => RemoveButton(h, { isDisabled: false, onClick: "remove" }))
 	})
 })
