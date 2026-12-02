@@ -17,7 +17,7 @@ import { LiveProductFunnel } from "../components/live/LiveProductFunnel"
 import { LiveProductPaths } from "../components/live/LiveProductPaths"
 import { LiveTraceWaterfall } from "../components/live/LiveTraceWaterfall"
 import { LiveWebAnalytics } from "../components/live/LiveWebAnalytics"
-import { foldkitIslandHtml } from "./parity"
+import { foldkitIslandHtml, islandHtml } from "./parity"
 
 /**
  * Every island's server markup, per props an `.astro` file passes, held to what the Foldkit island
@@ -44,7 +44,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 	{
 		name: "live-cost-sources",
 		html: () =>
-			foldkitIslandHtml(LiveCostSources, {
+			islandHtml(LiveCostSources, {
 				availableLabel: "Available",
 				plannedLabel: "Planned",
 				docsLabel: "Docs",

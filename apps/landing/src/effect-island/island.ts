@@ -1,7 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html, HtmlHydrate } from "@effect/ui/html"
-import { Predicate, type Schema } from "effect"
+import type { View } from "@effect/ui"
+import { Html, type HtmlHydrate } from "@effect/ui/html"
+import { Predicate, Schema } from "effect"
 
 /** A root component as `HtmlHydrate.hydrateEffect` takes it: HTML, needing no service. */
 export type IslandComponent<Name extends string, Props, Model, Msg, Events> = Parameters<
@@ -34,6 +35,27 @@ const ISLAND_KIND = "maple.effect-island"
 export const makeIsland = <Name extends string, Props, Model, Msg, Events>(
 	config: IslandConfig<Name, Props, Model, Msg, Events>,
 ): Island => ({ kind: ISLAND_KIND, use: (f) => f(config) })
+
+/**
+ * An island with nothing to click: its props are all it draws. Use it without a `client:*` directive,
+ * and it ships as markup only.
+ */
+export const makeStaticIsland = <Name extends string, Props>(
+	config: Readonly<{
+		name: Name
+		Props: Schema.Codec<Props, unknown>
+		view: (props: Props, h: Html.H<never>) => View.Content<never>
+	}>,
+): Island =>
+	makeIsland({
+		Props: config.Props,
+		component: Html.component({
+			name: config.name,
+			props: config.Props,
+			model: Schema.Struct({}),
+			message: Schema.Never,
+		}).make({ init: () => ({}), update: ($) => $.model, view: (h) => config.view(h.props, h) }),
+	})
 
 export const isIsland = (value: unknown): value is Island =>
 	Predicate.hasProperty(value, "kind") && value.kind === ISLAND_KIND && Predicate.hasProperty(value, "use")
