@@ -989,6 +989,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-detections",
+		title: "Security detections",
+		description:
+			"Security > Detections (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: five detections, none yet (the templates), an engineer's refusal and a failed read (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-devices",
 		title: "Security devices",
 		description:
@@ -1008,7 +1016,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-compliance",
 		title: "Security compliance",
 		description:
-			"Security > Compliance over fixtures: SOC 2 readiness with failing, passing, no-evidence and outside-Maple controls, a partial read (Cloud unavailable), nothing connected, not enabled, forbidden, error and loading. Pick one with ?state=.",
+			"Security > Compliance (Effect UI) over fixtures: SOC 2 readiness with failing, passing, no-evidence and outside-Maple controls, a partial read (Cloud unavailable), CIS AWS with earlier versions only, nothing connected, not enabled, forbidden, error and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
