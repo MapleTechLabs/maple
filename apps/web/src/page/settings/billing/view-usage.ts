@@ -14,7 +14,7 @@ import {
 	usageMeter,
 } from "./spend"
 import { formatCount, formatCredits, formatUsage, formatUsageAgainst } from "../../kit/billing/usage"
-import { aiCreditsHref } from "../ai-credits/hrefs"
+import { AppRoute, hrefOf } from "../../../route"
 import { textLink } from "@maple/views/ui/text-link"
 import { Option, Schema, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
@@ -193,7 +193,7 @@ const aiCreditsLink = (h: H, feature: FeatureSpend): ReadonlyArray<Html> =>
 	feature.featureId === AI_CREDITS_FEATURE_ID
 		? [
 				typography(h, { size: "2xs" }, [
-					textLink(h, { href: aiCreditsHref(), tone: "primary" }, ["Details"]),
+					textLink(h, { href: hrefOf(AppRoute.BillingAiCredits()), tone: "primary" }, ["Details"]),
 				]),
 			]
 		: []

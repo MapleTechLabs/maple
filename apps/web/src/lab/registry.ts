@@ -249,7 +249,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/ai-credits",
 		title: "AI credits",
 		description:
-			"The AI credits page under Settings › Billing: spend by feature and model, and code review by repository and pull request (`?state=` code-review, chat, empty, loading, error).",
+			"The AI credits page under Settings › Billing: spend by feature and model, and code review by repository and pull request (`?item=` code-review, chat, empty, loading, error).",
 		kind: "lab",
 		session: "none",
 	},
@@ -434,6 +434,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Overview",
 		description:
 			"The engineers' Overview (Effect UI) inside the real shell, one state at a time (`?item=`): loaded, all clear, many rules firing, alerts unavailable, sampled, the setup card waiting and celebrating, failures, never received and loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/mcp",
+		title: "MCP",
+		description:
+			"The MCP page (Effect UI) beside the settings nav, one state at a time (`?item=`): loaded, loading, failed, empty, the revoke confirm, the create-key dialog and a created key in the snippets.",
 		kind: "lab",
 		session: "none",
 	},
