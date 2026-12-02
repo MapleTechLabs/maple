@@ -62,7 +62,7 @@ export const status = (
 	overrides: Readonly<Record<string, unknown>> = {},
 	projects: ReadonlyArray<ReturnType<typeof project>> = PROJECTS,
 ) =>
-	Schema.decodeUnknownSync(SupabaseIntegrationStatus)({
+	Schema.decodeSync(SupabaseIntegrationStatus)({
 		configured: true,
 		connected: true,
 		organization: { id: "o1", slug: "acme", name: "Acme" },
@@ -129,7 +129,7 @@ export const insights = (projectRef: string, checked = true) =>
 	})
 
 export const issues = (count: number) =>
-	Schema.decodeUnknownSync(SupabaseLogIssuesResponse)({
+	Schema.decodeSync(SupabaseLogIssuesResponse)({
 		issues: Array.from({ length: count }, (_, index) => ({
 			projectRef: index % 2 === 0 ? "storefrontaaaaaaaaaa" : "newprojectaaaaaaaaaa",
 			source: index % 3 === 0 ? "postgres_logs" : "edge_logs",
@@ -198,7 +198,7 @@ export const SUPABASE_STATES: ReadonlyArray<readonly [string, SupabaseAnswers]> 
 			issues: ok(issues(0)),
 			insights: {
 				insights: [
-					Schema.decodeUnknownSync(SupabaseProjectInsights)({
+					Schema.decodeSync(SupabaseProjectInsights)({
 						...insights("storefrontaaaaaaaaaa", false),
 						advisorsCheckedAt: NOW,
 					}),
