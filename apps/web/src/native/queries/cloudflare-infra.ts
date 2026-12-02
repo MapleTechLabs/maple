@@ -10,14 +10,18 @@ import { Command, Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {
 	getCloudflarePlatformResources,
+	getCloudflareWorkerDetail,
 	getCloudflareWorkers,
 	getCloudflareZones,
 	getCloudflareZoneTimeseries,
 } from "@maple/web-data/warehouse/cloudflare-infra"
-import { Effect, Schema } from "effect"
+import { getReleases } from "@maple/web-data/warehouse/releases"
+import { Array as Arr, Effect, Schema } from "effect"
 import {
 	PlatformResources,
+	Release,
 	Usage,
+	WorkerDetail,
 	WorkerRow,
 	ZoneBucket,
 	ZoneRow,
@@ -118,6 +122,67 @@ export class ReadCloudflarePlatform extends Query.Service<ReadCloudflarePlatform
 			Effect.map(
 				getCloudflarePlatformResources({ data: { startTime, endTime } }),
 				(response): PlatformResources => response,
+			),
+		),
+	)
+}
+
+/** One Worker's outcomes, latencies and Durable Object calls; Try again retries it alone. */
+export const CloudflareDetailTag = Query.Tag("infra/cloudflare/detail")
+
+export class RetryCloudflareDetail extends Command.Service<RetryCloudflareDetail>()(
+	"infra/cloudflare/RetryDetail",
+	{ invalidates: () => [CloudflareDetailTag] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class ReadCloudflareWorkerDetail extends Query.Service<ReadCloudflareWorkerDetail>()(
+	"maple/ReadCloudflareWorkerDetail",
+	{
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [CloudflareInfraTag, CloudflareDetailTag],
+		args: {
+			...WindowArgs,
+			serviceName: Schema.String,
+			bucketSeconds: Schema.Number,
+			accountId: Schema.optional(Schema.String),
+		},
+		success: WorkerDetail,
+	},
+) {
+	static readonly layer = this.toLayer(({ serviceName, startTime, endTime, bucketSeconds, accountId }) =>
+		warehouseRead(
+			Effect.map(
+				getCloudflareWorkerDetail({
+					data: { serviceName, startTime, endTime, bucketSeconds, accountId },
+				}),
+				(detail): WorkerDetail => detail,
+			),
+		),
+	)
+}
+
+/** The versions a service's spans carry in the window: the deploy markers and the traced counts. */
+export class ReadCloudflareReleases extends Query.Service<ReadCloudflareReleases>()(
+	"maple/ReadCloudflareReleases",
+	{
+		...READ,
+		args: { ...WindowArgs, services: Schema.Array(Schema.String) },
+		success: Schema.Array(Release),
+	},
+) {
+	static readonly layer = this.toLayer(({ startTime, endTime, services }) =>
+		warehouseRead(
+			Effect.map(getReleases({ data: { startTime, endTime, services: [...services] } }), (result) =>
+				Arr.map(result.releases, (release): Release => ({
+					serviceName: release.serviceName,
+					commitSha: release.commitSha,
+					firstSeen: release.firstSeen,
+					spanCount: release.spanCount,
+					errorCount: release.errorCount,
+				})),
 			),
 		),
 	)
