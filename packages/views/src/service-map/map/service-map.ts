@@ -125,6 +125,8 @@ export const Message = defineMessageUnion({
 	PickedTrafficThreshold: { value: Schema.String },
 	PickedColorMode: { value: Schema.String },
 	PickedFocusDepth: { value: Schema.String },
+	/** The Effect UI legend's "+N more" popover asks to open or close; its owner keeps `open`. */
+	ChangedLegendOpen: { isOpen: Schema.Boolean },
 	GotFocusComboboxMessage: { message: Combobox.Message },
 	GotTrafficSelectMessage: { message: Select.Message },
 	GotColorSelectMessage: { message: Select.Message },
@@ -680,6 +682,7 @@ const step = (model: Model, message: Message): Return =>
 				model,
 				Option.map(model.focus, (focus) => ({ ...focus, hops: Number(value) === 2 ? 2 : 1 })),
 			),
+		ChangedLegendOpen: ({ isOpen }) => ({ model: { ...model, legend: { ...model.legend, isOpen } } }),
 		GotFocusComboboxMessage: ({ message: inner }) => {
 			const next = Combobox.update(model.toolbar.focusCombobox, inner)
 			const withCombobox = { ...model, toolbar: { ...model.toolbar, focusCombobox: next.model } }
