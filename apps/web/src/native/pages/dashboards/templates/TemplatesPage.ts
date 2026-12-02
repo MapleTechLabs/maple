@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards/templates`: the catalogue, and the selection's live preview. Below `lg` the panel is a right sheet. */
+import type { DashboardDocument } from "@maple/domain/http"
 import type { V2DashboardTemplatePreview } from "@maple/domain/http/v2"
 import { resolveTimeRangeWindow } from "@maple/query-engine"
 import { Component, Subscription, type View } from "@effect/ui"
@@ -87,7 +88,7 @@ const chartRuntimeOf = (queries: Queries): ChartRuntime =>
 export const planPreviewGates = (
 	options: Readonly<{ orgId: string; timeZone: string; nowMs: number }>,
 	preview: V2DashboardTemplatePreview,
-	widgets: ReturnType<typeof previewWidgetsOf>,
+	widgets: ReadonlyArray<DashboardDocument["widgets"][number]>,
 ): PanelInputs["gates"] => {
 	const window = resolveTimeRangeWindow(preview.timeRange, {
 		timeZone: options.timeZone,
