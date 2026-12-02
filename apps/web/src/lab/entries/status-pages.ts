@@ -1,16 +1,12 @@
 import { OrgId } from "@maple/domain"
 import { StatusPagePublicId, V2StatusPage, V2StatusPageComponent } from "@maple/domain/http/v2"
 import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
-import { AsyncData, Command, Subscription, type Update } from "foldkit"
+import { Command, Subscription, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import type { PageContext } from "../../page/contract"
 import { selectField, textField } from "../../page/status-pages/shared/fields"
 import { PRESETS, presetCards } from "../../page/status-pages/shared/look"
-import { Message as ListMessage } from "../../page/status-pages/list/message"
-import { Model as ListModel } from "../../page/status-pages/list/model"
-import { init as listInit, update as listUpdate } from "../../page/status-pages/list/update"
-import { view as listView } from "../../page/status-pages/list/view"
 import {
 	FocusEditorElement,
 	RemovePassword,
@@ -30,12 +26,6 @@ import { componentsOf, listedComponentsOf, pageOf } from "../../page/status-page
 import { subscriptions as editorSubscriptions } from "../../page/status-pages/editor/subscription"
 import { init as editorInit, update as editorUpdate } from "../../page/status-pages/editor/update"
 import { view as editorView } from "../../page/status-pages/editor/view"
-import { Message as ViewerMessage } from "../../page/status-pages/viewer/message"
-import { Model as ViewerModel } from "../../page/status-pages/viewer/model"
-import { init as viewerInit, update as viewerUpdate } from "../../page/status-pages/viewer/update"
-import { view as viewerView } from "../../page/status-pages/viewer/view"
-import { StatusPageVisibility } from "@maple/domain"
-import { makeSnapshot } from "@maple/status-page/fixtures"
 import { componentPayload } from "../../page/status-pages/shared/form"
 import * as Combobox from "@maple/views/ui/combobox"
 import { groupPickerValue } from "../../page/status-pages/shared/group-picker"
@@ -51,19 +41,18 @@ import { downMonitor, httpMonitor, monitorId } from "../../page/kit/uptime/test-
 import type { Resources } from "../../platform/resources"
 import { keepLocal } from "../local-commands"
 import { defineShellLab } from "../shell-lab"
-import { LAB_NOW_MS, LAB_ORG, LAB_ORG_KEY, LAB_PAGES } from "../status-pages-fixture"
-import type { StatusPageSummary } from "../../page/status-pages/shared/derive"
+import { LAB_NOW_MS, LAB_ORG, LAB_ORG_KEY } from "../status-pages-fixture"
 import { labGrants, LabRole, readLabRole } from "../viewer-role"
 
-// `/lab/status-pages`: the status pages list, the look picker and the form fields over fixture
-// pages, the list with no page yet, a page's editor open on an incident, on Settings > Monitors
-// with grouped components to drag (`monitors-group` with the Group dropdown open), on the Incidents
-// or Maintenance tab with nothing posted (`incidents-empty`, `maintenance-empty`), the full-screen
-// preview "Open page" opens, as a public, password or internal page (`preview&visibility=public|
-// password|internal`), or the new page builder (`new`, `new-empty`, `new-add`, `new-group`,
-// `new-domain`) and its choice of method (`new-choose`) or agent setup (`new-agent`), as the viewer `?role=` names: an analyst reads the incident and gets no control
-// that posts, edits or deletes one. The editor runs for real with no API: a reorder, a component's
-// Save and an Access save land at once, every other read and write is dropped.
+// `/lab/status-pages`: the look picker and the form fields (`parts`), a page's editor open on an
+// incident, on Settings > Monitors with grouped components to drag (`monitors-group` with the Group
+// dropdown open), on the Incidents or Maintenance tab with nothing posted (`incidents-empty`,
+// `maintenance-empty`), or the new page builder (`new`, `new-empty`, `new-add`, `new-group`,
+// `new-domain`) and its choice of method (`new-choose`) or agent setup (`new-agent`), as the viewer
+// `?role=` names: an analyst reads the incident and gets no control that posts, edits or deletes one.
+// The editor runs for real with no API: a reorder, a component's Save and an Access save land at
+// once, every other read and write is dropped. The list is `/lab/status-pages-list` and the
+// full-screen preview `/lab/status-page-view` (Effect UI).
 
 const context: PageContext = {
 	orgId: Schema.decodeSync(OrgId)(LAB_ORG),
@@ -72,14 +61,12 @@ const context: PageContext = {
 }
 
 const PAGES = [
-	"list",
-	"empty",
+	"parts",
 	"editor",
 	"monitors",
 	"monitors-group",
 	"incidents-empty",
 	"maintenance-empty",
-	"preview",
 	"new",
 	"new-empty",
 	"new-add",
@@ -90,30 +77,25 @@ const PAGES = [
 ] as const
 const LabPage = Schema.Literals(PAGES)
 type LabPage = typeof LabPage.Type
-/** The list over the fixture pages, or over none for its empty state. */
-const isListPage = (page: LabPage): boolean => page === "list" || page === "empty"
+/** The look picker and the form fields on their own (the list is `/lab/status-pages-list`). */
+const isPartsPage = (page: LabPage): boolean => page === "parts"
 /** The new page builder, in one of its states. */
 const isBuilderPage = (page: LabPage): boolean => Str.startsWith("new")(page)
 const decodePage = Schema.decodeUnknownOption(LabPage)
 
 const Model = Schema.Struct({
 	page: LabPage,
-	list: ListModel,
 	editor: EditorModel,
-	viewer: ViewerModel,
 	builder: BuilderModel,
 })
 type Model = typeof Model.Type
 const Message = defineMessageUnion({
-	GotListMessage: { message: ListMessage },
 	GotEditorMessage: { message: EditorMessage },
 	GotBuilderMessage: { message: BuilderMessage },
-	GotViewerMessage: { message: ViewerMessage },
 	Ignored: {},
 })
 type Message = typeof Message.Type
-const Flags = Schema.Struct({ page: LabPage, role: LabRole, visibility: StatusPageVisibility })
-const decodeVisibility = Schema.decodeUnknownOption(StatusPageVisibility)
+const Flags = Schema.Struct({ page: LabPage, role: LabRole })
 type Flags = typeof Flags.Type
 type EditorPage = "editor" | "monitors" | "incidents-empty" | "maintenance-empty"
 
@@ -141,40 +123,6 @@ const editorSearch = (page: EditorPage) => {
 		case "maintenance-empty":
 			return { view: "maintenance" }
 	}
-}
-
-const listModel = (role: LabRole, pages: ReadonlyArray<StatusPageSummary>): ListModel => {
-	const step = (model: ListModel, message: ListMessage) => listUpdate(model, message, context).model
-	const entered = Arr.reduce(
-		[
-			ListMessage.ReadClock({ nowMs: LAB_NOW_MS }),
-			ListMessage.ComputedOrgKey({ orgKey: LAB_ORG_KEY }),
-			ListMessage.CompletedFetchSession({ orgId: LAB_ORG, grants: labGrants(role) }),
-		],
-		listInit({ _tag: "StatusPages" }, context).model,
-		step,
-	)
-	return step(
-		entered,
-		ListMessage.CompletedFetchPages({ key: entered.pages.key ?? "", result: Result.succeed(pages) }),
-	)
-}
-
-/** The full-screen preview over the fixture snapshot, read back as the page's `visibility`. */
-const viewerModel = (visibility: StatusPageVisibility): ViewerModel => {
-	const entered = viewerInit(
-		{ _tag: "StatusPageView", pageId: Schema.encodeSync(StatusPagePublicId)(statusPage().id) },
-		context,
-	).model
-	const snapshot = makeSnapshot()
-	return viewerUpdate(
-		entered,
-		ViewerMessage.CompletedFetchView({
-			key: entered.snapshot.key ?? "",
-			result: Result.succeed({ ...snapshot, page: { ...snapshot.page, visibility } }),
-		}),
-		context,
-	).model
 }
 
 /** Settings > Monitors: three groups, the ungrouped last, one component driven by a down monitor. */
@@ -421,48 +369,6 @@ const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		// The preview's switches only redraw it; its one read (Try again) is dropped.
-		GotViewerMessage: ({ message: child }) => ({
-			model: { ...model, viewer: viewerUpdate(model.viewer, child, context).model },
-		}),
-		// The row menu and delete dialog run for real; a confirmed delete drops the page from the fixture.
-		GotListMessage: ({ message: child }) => {
-			const next = listUpdate(model.list, child, context)
-			const deleting = model.list.deletingPageId
-			const deleted =
-				deleting !== null &&
-				Arr.some(next.commands ?? [], (command) => command.name === "DeleteListedStatusPage")
-			if (!deleted)
-				return {
-					model: { ...model, list: next.model },
-					commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-						Message.GotListMessage({ message: inner }),
-					),
-				}
-			const done = listUpdate(
-				next.model,
-				ListMessage.CompletedDelete({ result: Result.succeed(undefined) }),
-				context,
-			)
-			const remaining = Arr.filter(
-				AsyncData.getOrElse(model.list.pages.data, () => LAB_PAGES),
-				(row) => row.page.id !== deleting,
-			)
-			const reread = listUpdate(
-				done.model,
-				ListMessage.CompletedFetchPages({
-					key: done.model.pages.key ?? "",
-					result: Result.succeed(remaining),
-				}),
-				context,
-			)
-			return {
-				model: { ...model, list: reread.model },
-				commands: Command.mapMessages(keepLocal(done.commands), (inner) =>
-					Message.GotListMessage({ message: inner }),
-				),
-			}
-		},
 		Ignored: () => ({ model }),
 	})
 
@@ -495,35 +401,20 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 				viewInputs: { context },
 				toParentMessage: (message) => Message.GotBuilderMessage({ message }),
 			})
-		: model.page === "preview"
+		: !isPartsPage(model.page)
 			? h.submodel({
-					slotId: "status-pages-lab-viewer",
-					model: model.viewer,
-					view: viewerView,
+					slotId: "status-pages-lab-editor",
+					model: model.editor,
+					view: editorView,
 					viewInputs: { context },
-					toParentMessage: (message) => Message.GotViewerMessage({ message }),
+					toParentMessage: (message) => Message.GotEditorMessage({ message }),
 				})
-			: !isListPage(model.page)
-				? h.submodel({
-						slotId: "status-pages-lab-editor",
-						model: model.editor,
-						view: editorView,
-						viewInputs: { context },
-						toParentMessage: (message) => Message.GotEditorMessage({ message }),
-					})
-				: listPage(model, h)
+			: partsPage(h)
 
-const listPage = (model: Model, h: HtmlBuilder<Message>): Html =>
+const partsPage = (h: HtmlBuilder<Message>): Html =>
 	h.div(
 		[h.Class("flex flex-col gap-8 pb-8")],
 		[
-			h.submodel({
-				slotId: "status-pages-lab-list",
-				model: model.list,
-				view: listView,
-				viewInputs: { context },
-				toParentMessage: (message) => Message.GotListMessage({ message }),
-			}),
 			h.div(
 				[
 					h.Id("status-pages-lab-parts"),
@@ -576,13 +467,9 @@ export const lab = defineShellLab("Status pages", {
 	flags: Effect.map(readLabRole, (role): Flags => ({
 		page: Option.getOrElse(
 			decodePage(new URLSearchParams(globalThis.location.search).get("page")),
-			(): LabPage => "list",
+			(): LabPage => "editor",
 		),
 		role,
-		visibility: Option.getOrElse(
-			decodeVisibility(new URLSearchParams(globalThis.location.search).get("visibility")),
-			(): StatusPageVisibility => "public",
-		),
 	})),
 	init: (flags: Flags) => {
 		const builder = builderModel(flags.role, flags.page)
@@ -621,9 +508,7 @@ export const lab = defineShellLab("Status pages", {
 		return {
 			model: {
 				page: flags.page,
-				list: listModel(flags.role, flags.page === "empty" ? [] : LAB_PAGES),
 				editor: opened.model,
-				viewer: viewerModel(flags.visibility),
 				builder: builder.model,
 			},
 			commands: [

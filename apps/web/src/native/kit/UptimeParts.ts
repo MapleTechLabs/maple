@@ -5,6 +5,7 @@ import { medianOf } from "@maple/ui/lib/number"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { PanelBody } from "@maple/views/kit/Panel"
+import { classifyDay, type StatusPageDayBar } from "@maple/domain/status-page"
 import { Array as Arr } from "effect"
 import {
 	checkHealth,
@@ -14,7 +15,7 @@ import {
 	statusLabel,
 	type UptimeMonitor,
 } from "../../page/kit/uptime/derive"
-import { CHECK_HEALTH_FILL } from "../../page/kit/uptime/view"
+import { CHECK_HEALTH_FILL, DAY_FILL, dayTitle } from "../../page/kit/uptime/view"
 
 // The uptime marks a service's Uptime card draws (Effect UI), as `page/kit/uptime/view`: the status
 // chip, the recent-checks strip and the panel body's inset.
@@ -78,3 +79,27 @@ export const RecentChecksStrip = <M>(
 
 /** `PanelBody` with the inset the uptime panels' rows use. */
 export const UptimePanelBody = <M>(h: Html.H<M>) => PanelBody(h, "px-4 py-3")
+
+/** One bar per UTC day, oldest first, coloured by `classifyDay`: a status page component's daily uptime. */
+export const UptimeDaysStrip = <M>(
+	h: Html.H<M>,
+	options: Readonly<{
+		days: ReadonlyArray<StatusPageDayBar>
+		label: string
+		className?: string | undefined
+	}>,
+) =>
+	h.div
+		.attrs({
+			role: "img",
+			"aria-label": options.label,
+			class: cn("flex h-5 items-stretch gap-px", options.className),
+		})
+		.children(
+			Arr.map(options.days, (day) =>
+				h.span.key(day.day).attrs({
+					title: dayTitle(day),
+					class: cn("min-w-0 flex-1 rounded-2xs", DAY_FILL[classifyDay(day)]),
+				}),
+			),
+		)

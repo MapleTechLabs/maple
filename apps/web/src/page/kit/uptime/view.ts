@@ -110,7 +110,7 @@ export const uptimePanelBody = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Ht
 	panelBody(h, children, "px-4 py-3")
 
 /** Fill per day by `classifyDay` from the checks only: unlike the public page, incidents are not marked here. */
-const DAY_FILL = {
+export const DAY_FILL = {
 	ok: TONE_FILL.ok,
 	maintenance: TONE_FILL.done,
 	degraded: TONE_FILL.warn,
@@ -118,7 +118,7 @@ const DAY_FILL = {
 	none: "bg-muted",
 } satisfies Record<StatusPageDayState, string>
 
-const dayTitle = (day: StatusPageDayBar): string => {
+export const dayTitle = (day: StatusPageDayBar): string => {
 	const uptime = formatDaysUptime([day])
 	return uptime === null ? `${day.day}: no checks` : `${day.day}: ${uptime} uptime`
 }
