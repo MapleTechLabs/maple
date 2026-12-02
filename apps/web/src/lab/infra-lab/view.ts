@@ -2,16 +2,12 @@ import { buildInfraLabFixture, type InfraLabFixture } from "../infra-fixture"
 import * as BarChart from "@maple/views/charts/bar-chart"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
-import { RailwayIntegrationStatus } from "@maple/domain/http"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { pageHero } from "../../page/infra/kit/page-parts"
 import type { Finding } from "../../page/infra/overview/model"
 import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
 import { sourceRow } from "../../page/infra/overview/view-sources"
-import type * as RailwayList from "../../page/infra-integrations/railway/list/message"
-import type { Model as RailwayModel } from "../../page/infra-integrations/railway/list/model"
-import { servicesList } from "../../page/infra-integrations/railway/list/view"
 import * as VercelList from "../../page/infra-integrations/vercel/list/model"
 import { overviewOf } from "../../page/infra-integrations/vercel/list/derive"
 import { listBody } from "../../page/infra-integrations/vercel/list/view"
@@ -93,47 +89,6 @@ const overview = (h: H, fixture: InfraLabFixture): Html => {
 		),
 	])
 }
-
-type RailwayInputs = Readonly<{ fixture: InfraLabFixture; nowMs: number; timeZone: string }>
-
-/** The Railway page's list body: the fleet band, the inert search and the service table. */
-const railwayView = Submodel.defineView<RailwayModel, RailwayList.Message, RailwayInputs>(
-	(railway, inputs, h) =>
-		servicesList(
-			h,
-			railway,
-			new RailwayIntegrationStatus({
-				connected: true,
-				workspaceNames: null,
-				connectedByUserId: null,
-				connectedAt: null,
-				authFailed: false,
-				lastSyncedAt: null,
-				lastError: null,
-				environments: inputs.fixture.railwayEnvironments,
-			}),
-			inputs.fixture.railway,
-			{ nowMs: inputs.nowMs, timeZone: inputs.timeZone },
-			false,
-			false,
-		),
-)
-
-const railway = (h: H, model: Model, fixture: InfraLabFixture): Html =>
-	frame(h, "/infra/railway", [
-		pageHero(h, {
-			title: "Railway",
-			description:
-				"CPU, memory, network and disk for every Railway service, polled from Railway's metrics API.",
-		}),
-		h.submodel({
-			slotId: "lab-railway",
-			model: model.railway,
-			view: railwayView,
-			viewInputs: { fixture, nowMs: model.nowMs, timeZone: model.timeZone },
-			toParentMessage: (message: RailwayList.Message) => Message.GotRailwayMessage({ message }),
-		}),
-	])
 
 type VercelInputs = Readonly<{ timeZone: string }>
 
@@ -276,6 +231,6 @@ export const view = (model: Model, h: H): Html => {
 			h.Class("mx-auto max-w-7xl space-y-16 p-8"),
 			h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS })),
 		],
-		[overview(h, fixture), railway(h, model, fixture), ...vercel(h, model)],
+		[overview(h, fixture), ...vercel(h, model)],
 	)
 }

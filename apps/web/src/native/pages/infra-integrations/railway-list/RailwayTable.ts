@@ -10,14 +10,8 @@ import type { TooltipParts } from "@maple/views/kit/Tooltip"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import {
-	formatVcpu,
-	groupedRows,
-	type RailwayRowView,
-	type RailwaySync,
-	rowKey,
-} from "../../../../page/infra-integrations/railway/list/derive"
-import type { SortKey } from "../../../../page/infra-integrations/railway/list/model"
+import { formatVcpu, groupedRows, type RailwayRowView, type RailwaySync, rowKey } from "./derive"
+import type { SortKey } from "./derive"
 import type { RailwayServiceRow } from "../../../../page/infra-integrations/railway/model"
 import type { Sort } from "../../../../page/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"

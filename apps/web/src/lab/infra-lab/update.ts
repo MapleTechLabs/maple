@@ -6,9 +6,6 @@ import { defineMessageUnion } from "foldkit/message"
 import { ChartRuntime, LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { PageContext } from "../../page/contract"
-import * as RailwayList from "../../page/infra-integrations/railway/list/message"
-import { Model as RailwayModel } from "../../page/infra-integrations/railway/list/model"
-import * as RailwayUpdate from "../../page/infra-integrations/railway/list/update"
 import * as VercelList from "../../page/infra-integrations/vercel/list/model"
 import * as VercelListUpdate from "../../page/infra-integrations/vercel/list/update"
 import * as VercelProject from "../../page/infra-integrations/vercel/project/model"
@@ -33,7 +30,7 @@ import {
 	VERCEL_WEB_ANALYTICS,
 } from "../vercel-infra-fixtures"
 
-// `/lab/infra`: the infra overview, Railway list and the Vercel pages
+// `/lab/infra`: the infra overview and the Vercel pages
 // over fixture rows. Each list's own Model hosts its table's sort, tooltips and charts.
 
 const LAB_CONTEXT: PageContext = {
@@ -46,7 +43,6 @@ export const Model = Schema.Struct({
 	/** `const NOW = Date.now()` at module load: the fixture is built from it. */
 	nowMs: Schema.Number,
 	timeZone: Schema.String,
-	railway: RailwayModel,
 	/** The Vercel overview and one project's page, their reads answered. */
 	vercelOverview: VercelList.Model,
 	vercelProject: VercelProject.Model,
@@ -54,7 +50,6 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	GotRailwayMessage: { message: RailwayList.Message },
 	GotVercelListMessage: { message: VercelList.Message },
 	/** A retry in the Vercel sections frame: the fixtures have nothing to ask again. */
 	ClickedVercelSectionRetry: {},
@@ -119,7 +114,6 @@ const vercelProject = (flags: Flags): VercelProject.Model => ({
 export const init = (flags: Flags): Return => ({
 	model: {
 		...flags,
-		railway: RailwayUpdate.init({ search: {} }, LAB_CONTEXT).model,
 		vercelOverview: vercelList(flags),
 		vercelProject: vercelProject(flags),
 	},
@@ -173,15 +167,4 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedVercelSectionRetry: () => ({ model }),
 		SettledChartRuntime: ({ runtime }) => ({ model: vercelPatch(model, { chartRuntime: runtime }) }),
 		ResolvedThemeColors: ({ colors }) => ({ model: vercelPatch(model, { themeColors: colors }) }),
-		// Only the table's sort and tooltips; the Railway search box here is inert.
-		GotRailwayMessage: ({ message: inner }) => {
-			if (inner._tag !== "ClickedSort" && inner._tag !== "GotRowTooltipMessage") return { model }
-			const next = RailwayUpdate.update(model.railway, inner, LAB_CONTEXT)
-			return {
-				model: { ...model, railway: next.model },
-				commands: Command.mapMessages(next.commands ?? [], (child) =>
-					Message.GotRailwayMessage({ message: child }),
-				),
-			}
-		},
 	})

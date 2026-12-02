@@ -33,7 +33,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/infra",
 		title: "Infrastructure",
 		description:
-			"The infra overview, Railway list and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+			"The infra overview and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-railway",
+		title: "Infra Railway",
+		description:
+			"The Railway list (Effect UI) inside the real shell over fixture services: loaded, searched, filtered empty, a custom range, the token rejected, a sync failing or pending, uniform limits, empty and syncing, not connected, loading and failing (`?item=`); `data=worst` lists long names.",
 		kind: "lab",
 		session: "none",
 	},

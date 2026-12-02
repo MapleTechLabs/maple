@@ -1,15 +1,25 @@
+/** The Railway list's rows: the search, the grouped and sorted view rows, and their formats. */
 import {
 	fleetSync,
 	groupRailwayServices,
 	hasConfiguredLimits,
 	type RailwayServiceGroup,
 	type RailwaySync,
-} from "../list-model"
+} from "../../../../page/infra-integrations/railway/list-model"
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
-import { sortRowsByField, type Sort } from "../../../kit/table-sort"
-import type { RailwayServiceRow } from "../model"
-import type { SortKey } from "./model"
-import { Array as Arr, String as Str } from "effect"
+import { sortRowsByField, type Sort } from "../../../../page/kit/table-sort"
+import type { RailwayServiceRow } from "../../../../page/infra-integrations/railway/model"
+import { Array as Arr, Schema, String as Str } from "effect"
+
+export const SortKey = Schema.Literals([
+	"displayName",
+	"cpuMax",
+	"memoryMax",
+	"peakOfLimit",
+	"replicas",
+	"lastSeen",
+])
+export type SortKey = typeof SortKey.Type
 
 export { fleetSync, hasConfiguredLimits, type RailwayServiceGroup, type RailwaySync }
 

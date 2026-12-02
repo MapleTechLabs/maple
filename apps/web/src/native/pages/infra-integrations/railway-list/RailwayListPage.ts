@@ -15,13 +15,7 @@ import type { RailwayIntegrationStatus } from "@maple/domain/http"
 import { Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
-import {
-	filterServices,
-	formatVcpu,
-	hasConfiguredLimits,
-	unsyncedEnvironments,
-} from "../../../../page/infra-integrations/railway/list/derive"
-import { SortKey } from "../../../../page/infra-integrations/railway/list/model"
+import { filterServices, formatVcpu, hasConfiguredLimits, SortKey, unsyncedEnvironments } from "./derive"
 import type { RailwayServiceRow } from "../../../../page/infra-integrations/railway/model"
 import { countLabel } from "../../../../page/infra/kit/page-parts"
 import { providerBrand } from "../../../../page/kit/providers"
