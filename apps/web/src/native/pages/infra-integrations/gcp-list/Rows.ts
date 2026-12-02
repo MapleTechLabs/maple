@@ -14,7 +14,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/ui/column"
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { rowHealth, type RowRules } from "../../../../page/infra-integrations/gcp/list-model"
 import { gcpWorkloadId, gcpWorkloadSearch } from "../../../../page/infra-integrations/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -114,7 +114,7 @@ export const spark = (
 ) =>
 	values === undefined || values.length < 2 || ctx.theme === null || !ctx.isChartReady
 		? h.div.class("h-5 min-w-0 flex-1")
-		: values.every((value) => value === 0)
+		: Arr.every(values, (value) => value === 0)
 			? // All zeros is no traffic, not a flat line of data: a muted dash keeps the slot.
 				HStack(h, { align: "center", shrink: true, grow: true, className: "h-5" }).children(
 					h.span.attrs({ class: "h-px w-3 bg-foreground-subtle", "aria-hidden": "true" }),

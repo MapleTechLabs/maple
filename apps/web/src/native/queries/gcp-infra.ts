@@ -92,6 +92,9 @@ export class ReadGcpSparks extends Query.Service<ReadGcpSparks>()("maple/ReadGcp
 	)
 }
 
+/** The inventory endpoint's filters; each is optional. */
+type ResourcesFilter = { assetType?: string; projectId?: string; name?: string }
+
 /** The inventory, filtered by type, project or name; an empty filter is no filter. */
 export class ReadGcpResources extends Query.Service<ReadGcpResources>()("maple/ReadGcpResources", {
 	...READ,
@@ -107,17 +110,14 @@ export class ReadGcpResources extends Query.Service<ReadGcpResources>()("maple/R
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const client = yield* MapleInternalApiClient
-			return ({ assetType, projectId, name }) =>
-				Effect.mapError(
-					client.integrations.gcpResources({
-						query: {
-							...(assetType === undefined ? {} : { assetType }),
-							...(projectId === undefined ? {} : { projectId }),
-							...(name === undefined ? {} : { name }),
-						},
-					}),
-					toLoadFailure,
-				)
+			return ({ assetType, projectId, name }) => {
+				// An absent filter stays out of the query string.
+				const query: ResourcesFilter = {}
+				if (assetType !== undefined) query.assetType = assetType
+				if (projectId !== undefined) query.projectId = projectId
+				if (name !== undefined) query.name = name
+				return Effect.mapError(client.integrations.gcpResources({ query }), toLoadFailure)
+			}
 		}),
 	)
 }

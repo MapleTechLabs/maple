@@ -2,7 +2,7 @@
 import { GcpResourcesResponse } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2GcpIntegration } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import type { FleetRead, GcpStatus, Resources, SparkRead } from "../../../../page/infra-integrations/gcp/data"
 import type { InfraGcpSearch } from "../../../../route/search"
 import { CLOUD_SQL_INSTANCES, END, FLEET, SPARKLINE_READS, START } from "../../../../lab/gcp-infra-fixture"
@@ -13,7 +13,7 @@ export { type Answer, FAILURE, orgId }
 export type GcpSearch = typeof InfraGcpSearch.Type
 
 /** The fixture's window ends now. */
-export const NOW = Date.parse(`${END.replace(" ", "T")}Z`)
+export const NOW = new Date(`${Str.replace(" ", "T")(END)}Z`).getTime()
 export const WINDOW = { startTime: START, endTime: END }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -57,12 +57,15 @@ export const SPARK_READS: ReadonlyArray<SparkRead> = SPARKLINE_READS
 
 const SQL_INSTANCE = "sqladmin.googleapis.com/Instance"
 
+/** `acme-prod:orders-db` is in `acme-prod`. */
+const projectOf = (id: string) => Str.split(":")(id)[0]
+
 /** The Cloud SQL inventory the view reads its tiers and limits from. */
 export const CLOUD_SQL_INVENTORY: Resources = new GcpResourcesResponse({
 	resources: Arr.map(CLOUD_SQL_INSTANCES, ({ id, name, ...details }) => ({
-		name: `//cloudsql.googleapis.com/projects/${id.split(":")[0] ?? ""}/instances/${name}`,
+		name: `//cloudsql.googleapis.com/projects/${projectOf(id)}/instances/${name}`,
 		assetType: SQL_INSTANCE,
-		projectId: id.split(":")[0] ?? "",
+		projectId: projectOf(id),
 		location: "us-central1",
 		displayName: null,
 		state: "RUNNABLE",
