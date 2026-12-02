@@ -21,7 +21,17 @@ import { AppRoute, hrefOf } from "../../../../route"
 import { RetryDependencies } from "../../../queries/security-dependencies"
 import { DependenciesPageNoDeps } from "./DependenciesPage"
 import { reasonErrorOf } from "./derive"
-import { ADVISORIES, ENGINEER, link, matching, NOW, props, run, scene, text } from "./story-helpers"
+import {
+	ADVISORIES,
+	ENGINEER,
+	link,
+	matching,
+	NOW,
+	props,
+	expectRun,
+	expectScene,
+	text,
+} from "./story-helpers"
 
 type Repository = DependencyScanRepository
 
@@ -59,7 +69,7 @@ const scansWith = (
 
 describe("security dependencies tab", () => {
 	it("entering reads the repositories and the findings", () =>
-		run(
+		expectRun(
 			Effect.gen(function* () {
 				const s = yield* Story.make(DependenciesPageNoDeps, props())
 				s.loaded("clock", NOW)
@@ -72,7 +82,7 @@ describe("security dependencies tab", () => {
 		))
 
 	it("while loading, the tab strip shows and the content is busy", () =>
-		run(
+		expectRun(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(DependenciesPageNoDeps, props())
 				s.loaded("clock", NOW)
@@ -85,7 +95,7 @@ describe("security dependencies tab", () => {
 		))
 
 	it("a failed read shows the error with a retry that reads again", () =>
-		run(
+		expectRun(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(DependenciesPageNoDeps, props())
 				s.loaded("clock", NOW)
@@ -102,7 +112,7 @@ describe("security dependencies tab", () => {
 		))
 
 	it("with no connected repository, the tab is the GitHub on-ramp", () =>
-		scene({ repositories: noRepositories, findings: noFindings }, (s) => {
+		expectScene({ repositories: noRepositories, findings: noFindings }, (s) => {
 			s.expect(text("Connect a repository to scan its dependencies")).toExist()
 			s.expect(link("Connect GitHub")).toHaveAttribute(
 				"href",
@@ -112,21 +122,21 @@ describe("security dependencies tab", () => {
 		}))
 
 	it("connected but never scanned says the first scan is coming and offers Scan now", () =>
-		scene({ repositories: neverScannedOf(NOW), findings: noFindings }, (s) => {
+		expectScene({ repositories: neverScannedOf(NOW), findings: noFindings }, (s) => {
 			s.expect(text("First scan is on its way")).toExist()
 			s.expect(text("Not scanned yet")).toExist()
 			s.expect(text("Vulnerable packages")).toBeAbsent()
 		}))
 
 	it("before any scan, the URL's tab still decides the view", () =>
-		scene({ repositories: neverScannedOf(NOW), findings: noFindings, search: ADVISORIES }, (s) => {
+		expectScene({ repositories: neverScannedOf(NOW), findings: noFindings, search: ADVISORIES }, (s) => {
 			s.expect(text("First scan is on its way")).toExist()
 			s.expect(link(/^Advisories/)).toHaveAttribute("aria-current", "page")
 			s.expect(HtmlLocator.role("table", { name: "Repositories" })).toBeAbsent()
 		}))
 
 	it("names the busiest service running each finding, and says when one is not deployed", () =>
-		scene({ search: ADVISORIES }, (s) => {
+		expectScene({ search: ADVISORIES }, (s) => {
 			s.expect(text("api-gateway +1")).toExist()
 			s.expect(text("2.6M spans/day")).toExist()
 			s.expect(text("payments-worker")).toExist()
@@ -135,14 +145,17 @@ describe("security dependencies tab", () => {
 		}))
 
 	it("says a running commit is not scanned yet, not absent and not scanning, before any scan of it", () =>
-		scene({ repositories: runningScan(null), findings: notInProduction, search: ADVISORIES }, (s) => {
-			s.expect(text("Not scanned yet")).toExist()
-			s.expect(text("Scanning")).toBeAbsent()
-			s.expect(text("api-gateway +1")).toBeAbsent()
-		}))
+		expectScene(
+			{ repositories: runningScan(null), findings: notInProduction, search: ADVISORIES },
+			(s) => {
+				s.expect(text("Not scanned yet")).toExist()
+				s.expect(text("Scanning")).toBeAbsent()
+				s.expect(text("api-gateway +1")).toBeAbsent()
+			},
+		))
 
 	it("says a finding is being scanned, not absent, while a running commit's scan runs", () =>
-		scene(
+		expectScene(
 			{ repositories: runningScan("running"), findings: notInProduction, search: ADVISORIES },
 			(s) => {
 				s.expect(text("Scanning")).toExist()
@@ -151,19 +164,22 @@ describe("security dependencies tab", () => {
 		))
 
 	it("says a running commit's scan failed instead of claiming it is still scanning", () =>
-		scene({ repositories: runningScan("failed"), findings: notInProduction, search: ADVISORIES }, (s) => {
-			s.expect(text("Scan failed")).toExist()
-			s.expect(text("Scanning")).toBeAbsent()
-		}))
+		expectScene(
+			{ repositories: runningScan("failed"), findings: notInProduction, search: ADVISORIES },
+			(s) => {
+				s.expect(text("Scan failed")).toExist()
+				s.expect(text("Scanning")).toBeAbsent()
+			},
+		))
 
 	it("does not call a repository clean when its only scan failed", () =>
-		scene(
+		expectScene(
 			{ repositories: scansWith((scan) => ({ ...scan, status: "failed" })), findings: noFindings },
 			(s) => s.expect(text("No known vulnerable packages")).toBeAbsent(),
 		))
 
 	it("does not call a repository clean when its scan could not read a lockfile", () =>
-		scene(
+		expectScene(
 			{
 				repositories: scansWith((scan) => ({
 					...scan,
@@ -176,7 +192,7 @@ describe("security dependencies tab", () => {
 		))
 
 	it("does not call a repository clean when its scan left advisories unread", () =>
-		scene(
+		expectScene(
 			{
 				repositories: scansWith((scan) => ({
 					...scan,
@@ -190,7 +206,7 @@ describe("security dependencies tab", () => {
 		))
 
 	it("says Unknown, not Not running, when more commits ran than were read", () =>
-		scene(
+		expectScene(
 			{
 				findings: {
 					...findingsOf(NOW),
@@ -211,7 +227,7 @@ describe("security dependencies tab", () => {
 	})
 
 	it("explains why findings cannot be tied to production when no service reports its commit", () =>
-		scene(
+		expectScene(
 			{
 				findings: {
 					...notInProduction,
@@ -233,7 +249,7 @@ describe("security dependencies tab", () => {
 			lockfiles: Arr.map(scan.lockfiles, (lockfile) => ({ ...lockfile, status: "parsed" })),
 		}))
 		const settled = Arr.filter(findingsOf(NOW).findings, (finding) => finding.status !== "open")
-		return scene(
+		return expectScene(
 			{ repositories: allParsed, findings: { ...findingsOf(NOW), findings: settled } },
 			(s) => {
 				s.expect(text("No known vulnerable packages")).toExist()

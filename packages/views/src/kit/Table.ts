@@ -107,10 +107,17 @@ export const TableHead = <M>(
 	className?: string,
 	/** `xs`: a compact head for a dense table (the chat's). */
 	size?: "xs",
+	/** The head of a column pinned to the start while the table scrolls sideways, on the card colour. */
+	isStickyStart?: boolean,
 ) =>
 	h.th
 		.attrs({
-			class: cn(tableHeadStyles, className, size === "xs" && "text-xs"),
+			class: cn(
+				tableHeadStyles,
+				className,
+				isStickyStart === true && "sticky left-0 z-10 bg-card",
+				size === "xs" && "text-xs",
+			),
 			"data-slot": "table-head",
 		})
 		.children(Arr.flatMap(children, (child) => WithHint(h, child)))

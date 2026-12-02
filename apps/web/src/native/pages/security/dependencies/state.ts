@@ -18,8 +18,8 @@ type Result<A> = AsyncResult.AsyncResult<A, LoadFailure>
 
 /** What the page reads; the grants only where a session decides them. */
 export type Reads = Readonly<{
-	clock: AsyncResult.AsyncResult<number, never>
-	grants: AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null, never>
+	clock: AsyncResult.AsyncResult<number>
+	grants: AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null>
 	repositories: Result<{ readonly repositories: ViewState["repositories"] }>
 	findings: Result<{
 		readonly findings: ViewState["findings"]

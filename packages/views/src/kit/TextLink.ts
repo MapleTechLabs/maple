@@ -20,7 +20,11 @@ export type TextLinkLook = Readonly<{
 	accent?: "debug" | undefined
 	/** Underlined in the accent colour, for a link inside prose (a markdown note, a list cell). */
 	isUnderlined?: boolean | undefined
+	/** A compact target that fills on hover, as a matrix cell's mark: no underline, a sunken square. */
+	isFilledOnHover?: boolean | undefined
 }>
+
+const FILLED_ON_HOVER = "rounded-sm hover:bg-surface-sunken active:bg-surface-sunken"
 
 const UNDERLINED = "inline underline decoration-primary-a3 hover:decoration-primary active:decoration-primary"
 
@@ -31,6 +35,7 @@ const classOf = (options: TextLinkLook) =>
 		cn(
 			options.isUnderlined === true && UNDERLINED,
 			options.className,
+			options.isFilledOnHover === true && FILLED_ON_HOVER,
 			options.accent === "debug" && "text-severity-debug",
 			options.weight === "semibold" && "font-semibold",
 		),

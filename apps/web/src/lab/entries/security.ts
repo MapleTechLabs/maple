@@ -2,9 +2,6 @@ import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
 import { Command } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import * as DependenciesPage from "../../page/security/dependencies/model"
-import * as DependenciesUpdate from "../../page/security/dependencies/update"
-import { view as dependenciesView } from "../../page/security/dependencies/view"
 import * as FindingPage from "../../page/security/finding/model"
 import * as FindingUpdate from "../../page/security/finding/update"
 import { breadcrumbsOf as findingCrumbs, view as findingView } from "../../page/security/finding/view"
@@ -26,7 +23,6 @@ const Model = Schema.Struct({
 	tabs: Schema.NullOr(TabsPage.Model),
 	run: Schema.NullOr(RunPage.Model),
 	finding: Schema.NullOr(FindingPage.Model),
-	dependencies: Schema.NullOr(DependenciesPage.Model),
 })
 type Model = typeof Model.Type
 
@@ -34,7 +30,6 @@ const Message = defineMessageUnion({
 	GotTabsMessage: { message: TabsPage.Message },
 	GotRunMessage: { message: RunPage.Message },
 	GotFindingMessage: { message: FindingPage.Message },
-	GotDependenciesMessage: { message: DependenciesPage.Message },
 })
 type Message = typeof Message.Type
 
@@ -59,7 +54,6 @@ const init = (input: typeof Flags.Type) => {
 		tabs: null,
 		run: null,
 		finding: null,
-		dependencies: null,
 	}
 	switch (built._tag) {
 		case "Tabs":
@@ -81,13 +75,6 @@ const init = (input: typeof Flags.Type) => {
 				model: { ...empty, finding: built.step.model },
 				commands: Command.mapMessages(built.step.commands, (message) =>
 					Message.GotFindingMessage({ message }),
-				),
-			}
-		case "Dependencies":
-			return {
-				model: { ...empty, dependencies: built.step.model },
-				commands: Command.mapMessages(built.step.commands, (message) =>
-					Message.GotDependenciesMessage({ message }),
 				),
 			}
 	}
@@ -125,16 +112,6 @@ const update = (model: Model, message: Message) =>
 				),
 			}
 		},
-		GotDependenciesMessage: ({ message: inner }) => {
-			if (model.dependencies === null) return { model }
-			const next = DependenciesUpdate.update(model.dependencies, inner, context)
-			return {
-				model: { ...model, dependencies: next.model },
-				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
-					Message.GotDependenciesMessage({ message: child }),
-				),
-			}
-		},
 	})
 
 const view = (model: Model, h: HtmlBuilder<Message>): Html =>
@@ -162,15 +139,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 						viewInputs: { context },
 						toParentMessage: (message) => Message.GotFindingMessage({ message }),
 					})
-				: model.dependencies !== null
-					? h.submodel({
-							slotId: "security-lab-dependencies",
-							model: model.dependencies,
-							view: dependenciesView,
-							viewInputs: { context },
-							toParentMessage: (message) => Message.GotDependenciesMessage({ message }),
-						})
-					: h.empty
+				: h.empty
 
 export const lab = defineShellLab("Security Center", {
 	Model,
@@ -188,7 +157,5 @@ export const lab = defineShellLab("Security Center", {
 				? runCrumbs(model.run)
 				: model.finding !== null
 					? findingCrumbs(model.finding)
-					: model.dependencies !== null
-						? tabsCrumbs("dependencies")
-						: [],
+					: [],
 })

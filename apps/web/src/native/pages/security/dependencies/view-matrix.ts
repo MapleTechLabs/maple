@@ -80,8 +80,8 @@ const cell = (h: H, row: PackageRow, repository: DependencyScanRepository, reach
 			: TextLink(h, {
 					href: dependenciesHref(repository.id),
 					tone: "muted",
-					className:
-						"size-6 justify-center rounded-sm hover:bg-surface-sunken active:bg-surface-sunken",
+					className: "size-6 justify-center",
+					isFilledOnHover: true,
 				})
 					.attrs({
 						"aria-label": cellLabel(row, repository, step),
@@ -196,7 +196,7 @@ const matrixTable = (h: H, model: Model, digest: Digest, reachKnown: boolean) =>
 	return Table(h, { variant: "bare", ariaLabel: "Vulnerable packages by repository" }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
-				TableHead(h, ["Package"], "sticky left-0 z-10 bg-card"),
+				TableHead(h, ["Package"], undefined, undefined, true),
 				TableHead(h, ["Fix to"], "w-24 text-right"),
 				TableHead(h, ["Repos"], "w-16 text-right").attr(
 					"title",

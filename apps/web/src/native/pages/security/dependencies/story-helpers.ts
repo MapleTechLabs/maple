@@ -26,7 +26,7 @@ export const props = (search: SecurityDependenciesSearch = {}) => ({
 	search,
 })
 
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) =>
+export const expectRun = <E>(steps: Effect.Effect<void, E, Scope.Scope>) =>
 	expect(Effect.runPromise(Effect.scoped(steps))).resolves.toBeUndefined()
 
 export const text = (value: string) => Locator.text(value)
@@ -66,8 +66,8 @@ export const loaded = (answers: Answers = {}) =>
 export type Scene = Effect.Success<ReturnType<typeof loaded>>
 
 /** A loaded page, then `steps` on it. */
-export const scene = (answers: Answers, steps: (s: Scene) => unknown) =>
-	run(
+export const expectScene = (answers: Answers, steps: (s: Scene) => void) =>
+	expectRun(
 		Effect.map(loaded(answers), (s) => {
 			steps(s)
 		}),

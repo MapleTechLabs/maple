@@ -19,7 +19,17 @@ import { AppRoute, hrefOf } from "../../../../route"
 import type { SecurityDependenciesSearch } from "../../../../route/search"
 import { Navigate } from "../../../app-requests"
 import { DependenciesMessage as Msg } from "./messages"
-import { ADVISORIES, link, matching, navigated, NOW, run, scene, story, text } from "./story-helpers"
+import {
+	ADVISORIES,
+	link,
+	matching,
+	navigated,
+	NOW,
+	expectRun,
+	expectScene,
+	story,
+	text,
+} from "./story-helpers"
 
 const href = (search: SecurityDependenciesSearch) => hrefOf(AppRoute.SecurityDependencies({ search }))
 const matrix = HtmlLocator.role("table", { name: "Vulnerable packages by repository" })
@@ -28,7 +38,7 @@ const inMatrix = (locator: Locator.Locator) => Locator.inside(matrix, locator)
 
 describe("security dependencies: every repository", () => {
 	it("every repository reads as a matrix: a package per row, a dot where it is open, worst first", () =>
-		scene({}, (s) => {
+		expectScene({}, (s) => {
 			// Both axios advisories are one dot, linked to the repository's upgrade plan.
 			s.expect(inMatrix(link(/^axios in acme\/payments-api, Critical, 2 advisories/))).toHaveAttribute(
 				"href",
@@ -45,11 +55,11 @@ describe("security dependencies: every repository", () => {
 		}))
 
 	it("every repository says how many scans could not read everything, and the Repositories tab says why", async () => {
-		await scene({}, (s) => {
+		await expectScene({}, (s) => {
 			s.expect(text("2 repositories could not be read in full.")).toExist()
 			s.expect(link("See which")).toHaveAttribute("href", href({ view: "repositories" }))
 		})
-		await scene({ search: { view: "repositories" } }, (s) => {
+		await expectScene({ search: { view: "repositories" } }, (s) => {
 			s.expect(
 				Locator.inside(repositoriesTable, text("Line 212: expected a [[package]] table.")),
 			).toExist()
@@ -63,12 +73,12 @@ describe("security dependencies: every repository", () => {
 	})
 
 	it("a repository's pane names its lockfile problems", () =>
-		scene({ search: { repo: PAYMENTS_ID } }, (s) =>
+		expectScene({ search: { repo: PAYMENTS_ID } }, (s) =>
 			s.expect(text("Line 212: expected a [[package]] table.")).toExist(),
 		))
 
 	it("the advisories tab lists open findings worst first, linked to OSV", () =>
-		scene({ search: ADVISORIES }, (s) => {
+		expectScene({ search: ADVISORIES }, (s) => {
 			s.expect(link("CVE-2025-27152")).toHaveAttribute(
 				"href",
 				"https://osv.dev/vulnerability/GHSA-jr5f-v2jv-69x6",
@@ -81,18 +91,18 @@ describe("security dependencies: every repository", () => {
 		}))
 
 	it("the status filter shows dismissed and fixed findings, and All shows every one", async () => {
-		await run(
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* story({ search: ADVISORIES })
 				s.send(Msg.PickedStatus({ value: "dismissed" }))
 				expect(s.model.statusFilter).toBe("dismissed")
 			}),
 		)
-		await scene({ search: ADVISORIES, seed: { statusFilter: "dismissed" } }, (dismissed) => {
+		await expectScene({ search: ADVISORIES, seed: { statusFilter: "dismissed" } }, (dismissed) => {
 			dismissed.expect(text("lodash.template")).toExist()
 			dismissed.expect(text("axios")).toBeAbsent()
 		})
-		await scene({ search: ADVISORIES, seed: { statusFilter: "all" } }, (all) => {
+		await expectScene({ search: ADVISORIES, seed: { statusFilter: "all" } }, (all) => {
 			all.expect(text("lodash.template")).toExist()
 			all.expect(text("jsonwebtoken")).toExist()
 			all.expect(text("axios")).toExist()
@@ -100,7 +110,7 @@ describe("security dependencies: every repository", () => {
 	})
 
 	it("picking a repository in the switcher opens it", () =>
-		run(
+		expectRun(
 			Effect.gen(function* () {
 				const s = yield* story()
 				s.send(Msg.PickedScope({ label: "acme/payments-api" })).expectExact(Navigate)
@@ -109,7 +119,7 @@ describe("security dependencies: every repository", () => {
 		))
 
 	it("the switcher keeps the advisories tab, and leaves the repositories tab for the upgrade plan", () =>
-		run(
+		expectRun(
 			Effect.gen(function* () {
 				const advisories = yield* story({ search: ADVISORIES })
 				advisories.send(Msg.PickedScope({ label: "acme/payments-api" })).expectExact(Navigate)
@@ -151,7 +161,7 @@ describe("security dependencies: every repository", () => {
 			repositories: { repositories: [...repositoriesOf(NOW).repositories, ...extra] },
 			findings: { ...findings, findings: [...findings.findings, ...extraFindings] },
 		}
-		return scene(answers, (s) => {
+		return expectScene(answers, (s) => {
 			// 11 affected repositories: 5 columns, and axios counted in all 9 that have it.
 			s.expect(inMatrix(HtmlLocator.role("columnheader", { name: "Repos" }))).toExist()
 			s.expect(inMatrix(text("9"))).toExist()
@@ -180,7 +190,7 @@ const withAxiosCopies = (f: (axios: DependencyFindingView) => Partial<Dependency
 
 describe("security dependencies: one repository", () => {
 	it("a focused repository shows its upgrade plan and only its findings", () =>
-		scene({ search: PAYMENTS }, (s) => {
+		expectScene({ search: PAYMENTS }, (s) => {
 			s.expect(text("3 upgrades clear 4 of 4 open advisories.")).toExist()
 			// The bump goes to the higher of the two fixed versions and clears both.
 			s.expect(inPlan(text("1.12.0"))).toExist()
@@ -191,7 +201,7 @@ describe("security dependencies: one repository", () => {
 		}))
 
 	it("the plan bumps to the highest fix any lockfile needs for one advisory", () =>
-		scene(
+		expectScene(
 			{
 				// The critical axios advisory again, in a lockfile whose line is fixed later.
 				findings: withAxiosCopies(() => ({
@@ -208,7 +218,7 @@ describe("security dependencies: one repository", () => {
 		))
 
 	it("the plan counts an advisory once however many lockfiles carry it", () =>
-		scene(
+		expectScene(
 			{
 				// The critical axios advisory again, locked in a second lockfile.
 				findings: withAxiosCopies(() => ({
@@ -224,7 +234,7 @@ describe("security dependencies: one repository", () => {
 		))
 
 	it("the plan says Unknown, not Not running, when production could not be read", () =>
-		scene(
+		expectScene(
 			{
 				findings: {
 					...findingsOf(NOW),
@@ -239,7 +249,7 @@ describe("security dependencies: one repository", () => {
 		))
 
 	it("a repository with nothing to bump to says no fix exists yet", () =>
-		scene({ search: { repo: REPOSITORY_IDS.web } }, (s) =>
+		expectScene({ search: { repo: REPOSITORY_IDS.web } }, (s) =>
 			s.expect(text("None of 1 open advisory has a fixed version yet.")).toExist(),
 		))
 })

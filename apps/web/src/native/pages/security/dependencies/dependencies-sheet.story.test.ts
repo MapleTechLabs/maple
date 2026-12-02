@@ -14,7 +14,17 @@ import { FINDING_IDS, findingsOf, PAYMENTS_ID } from "../../../../lab/security-d
 import { ShowToast } from "../../../app-requests"
 import { TriageDependencyFinding } from "../../../queries/security-dependencies"
 import { DependenciesMessage as Msg } from "./messages"
-import { argsOf, button, matching, NOW, run, scene, story, text } from "./story-helpers"
+import {
+	argsOf,
+	button,
+	expectRun,
+	expectScene,
+	matching,
+	NOW,
+	type Scene,
+	story,
+	text,
+} from "./story-helpers"
 
 const forbiddenFailure = toLoadFailure(
 	new DependencyScanForbiddenError({ message: "Only org admins can triage findings" }),
@@ -30,12 +40,13 @@ const axiosRow = Locator.make("axios finding row", (root) =>
 /** The axios finding's sheet open at entry. */
 const OPEN = { selectedId: FINDING_IDS.axios, isSheetOpen: true }
 const reason = HtmlLocator.role("textbox", { name: "Reason" })
-const typeReason = (s: { fire: (l: Locator.Locator, e: string, p: unknown) => unknown }, value: string) =>
+const typeReason = (s: Scene, value: string) => {
 	s.fire(reason, "input", { value })
+}
 
 describe("security dependencies: a finding's sheet", () => {
 	it("a row opens the finding's sheet with the advisory and where the package is locked", () =>
-		scene({ search: { view: "advisories" } }, (s) => {
+		expectScene({ search: { view: "advisories" } }, (s) => {
 			s.click(Locator.inside(axiosRow, button(/^axios/)))
 			s.expect(HtmlLocator.role("dialog")).toExist()
 			s.expect(matching(/ignore baseURL/)).toExist()
@@ -45,7 +56,7 @@ describe("security dependencies: a finding's sheet", () => {
 		}))
 
 	it("an upgrade opens to the advisories it clears, and each opens its finding", () =>
-		scene({ search: { repo: PAYMENTS_ID } }, (s) => {
+		expectScene({ search: { repo: PAYMENTS_ID } }, (s) => {
 			const plan = HtmlLocator.role("table", { name: "Upgrade plan for acme/payments-api" })
 			s.click(Locator.inside(plan, button(/^axios/)))
 			s.expect(Locator.inside(plan, button(/CVE-2025-58754/))).toExist()
@@ -56,11 +67,11 @@ describe("security dependencies: a finding's sheet", () => {
 
 	it("one repository's advisories name the lockfile, not the repository on every row", async () => {
 		const table = HtmlLocator.role("table", { name: "Vulnerable packages" })
-		await scene({ search: { repo: PAYMENTS_ID, view: "advisories" } }, (s) => {
+		await expectScene({ search: { repo: PAYMENTS_ID, view: "advisories" } }, (s) => {
 			s.expect(Locator.inside(table, HtmlLocator.role("columnheader", { name: "Lockfile" }))).toExist()
 			s.expect(Locator.inside(table, text("payments-api"))).toBeAbsent()
 		})
-		await scene({ search: { view: "advisories" } }, (s) =>
+		await expectScene({ search: { view: "advisories" } }, (s) =>
 			s.expect(Locator.inside(table, HtmlLocator.role("columnheader", { name: "Location" }))).toExist(),
 		)
 	})
@@ -68,7 +79,7 @@ describe("security dependencies: a finding's sheet", () => {
 	it("the sheet does not date Last seen by the finding's last triage", () => {
 		const triagedAt = NOW - 3 * 60 * 1000
 		const findings = findingsOf(NOW)
-		return scene(
+		return expectScene(
 			{
 				findings: {
 					...findings,
@@ -86,7 +97,7 @@ describe("security dependencies: a finding's sheet", () => {
 	})
 
 	it("Dismiss needs a reason, then writes the status with it", () =>
-		scene({ seed: OPEN }, (s) => {
+		expectScene({ seed: OPEN }, (s) => {
 			s.click(button("Dismiss"))
 			expect(s.pending).toEqual([])
 			s.expect(text("Add a reason. It is shown on the finding with your name.")).toExist()
@@ -109,7 +120,7 @@ describe("security dependencies: a finding's sheet", () => {
 
 	it("a reason at the cap with a trailing space is written without a length error", () => {
 		const capped = Str.repeat(500)("x")
-		return scene({ seed: OPEN }, (s) => {
+		return expectScene({ seed: OPEN }, (s) => {
 			typeReason(s, `${capped} `)
 			s.click(button("Dismiss")).expectExact(TriageDependencyFinding)
 			expect(argsOf(s)).toEqual({ findingId: FINDING_IDS.axios, status: "dismissed", reason: capped })
@@ -120,7 +131,7 @@ describe("security dependencies: a finding's sheet", () => {
 	})
 
 	it("a dismissed finding is reopened without a reason", () =>
-		scene(
+		expectScene(
 			{ seed: { statusFilter: "dismissed", selectedId: FINDING_IDS.lodash, isSheetOpen: true } },
 			(s) => {
 				s.expect(text("Only used by the docs build, never with user input.")).toExist()
@@ -132,7 +143,7 @@ describe("security dependencies: a finding's sheet", () => {
 		))
 
 	it("a saved triage says what changed and clears the reason", () =>
-		run(
+		expectRun(
 			Effect.gen(function* () {
 				const finding = Arr.getUnsafe(findingsOf(NOW).findings, 0)
 				const s = yield* story({ seed: OPEN })

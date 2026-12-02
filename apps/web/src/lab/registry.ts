@@ -1077,6 +1077,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-dependencies",
+		title: "Security dependencies",
+		description:
+			"Security > Dependencies (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: the matrix, a finding's sheet, one repository, the advisories and repositories tabs, 300 repositories, clean, never scanned, no GitHub, a failed read and loading (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-findings",
 		title: "Security findings",
 		description:

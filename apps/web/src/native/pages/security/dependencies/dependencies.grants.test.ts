@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { describe, it } from "vitest"
 import { FINDING_IDS } from "../../../../lab/security-dependencies-fixture"
-import { button, scene, text } from "./story-helpers"
+import { button, expectScene, text } from "./story-helpers"
 
 const OPEN = { selectedId: FINDING_IDS.axios, isSheetOpen: true }
 const reason = HtmlLocator.role("textbox", { name: "Reason" })
@@ -14,7 +14,7 @@ const locked = HtmlLocator.role("group", { name: Policy.denialFor("security:mana
 
 describe("security dependencies grants", () => {
 	it("an engineer triages: the reason is offered and the actions are live", () =>
-		scene({ seed: OPEN }, (s) => {
+		expectScene({ seed: OPEN }, (s) => {
 			s.expect(reason).toExist()
 			s.expect(button("Dismiss")).toBeDisabled(false)
 			s.expect(button("Accept risk")).toBeDisabled(false)
@@ -22,7 +22,7 @@ describe("security dependencies grants", () => {
 		}))
 
 	it("a member sees the finding with its triage actions locked", () =>
-		scene({ seed: OPEN, canEdit: false }, (s) => {
+		expectScene({ seed: OPEN, canEdit: false }, (s) => {
 			s.expect(text("Last seen")).toExist()
 			s.expect(button("Dismiss")).toBeDisabled()
 			s.expect(button("Accept risk")).toBeDisabled()
