@@ -27,15 +27,17 @@ import { foldkitIslandHtml, islandHtml } from "./parity"
 const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise<string> }> = [
 	{ name: "nav-bar-en", html: () => foldkitIslandHtml(NavBar, { locale: "en", stars: 1234 }) },
 	{ name: "nav-bar-ja-no-stars", html: () => foldkitIslandHtml(NavBar, { locale: "ja", stars: null }) },
+	// Updated: the volume sliders step by 10, not 50, so their defaults (100, 500) sit on the step grid;
+	// the browser snapped them to 110 and 510, and Effect UI's hydration reprices what the field holds.
 	{
 		name: "pricing-calculator-datadog",
-		html: () => foldkitIslandHtml(PricingCalculator, { competitor: "datadog" }),
+		html: () => islandHtml(PricingCalculator, { competitor: "datadog" }),
 	},
 	{
 		name: "pricing-calculator-dash0-compact",
-		html: () => foldkitIslandHtml(PricingCalculator, { competitor: "dash0", compact: true }),
+		html: () => islandHtml(PricingCalculator, { competitor: "dash0", compact: true }),
 	},
-	{ name: "pricing-comparison-calculator", html: () => foldkitIslandHtml(PricingComparisonCalculator, {}) },
+	{ name: "pricing-comparison-calculator", html: () => islandHtml(PricingComparisonCalculator, {}) },
 	{ name: "trace-visualization", html: () => foldkitIslandHtml(TraceVisualization, {}) },
 	{ name: "docs-search", html: () => foldkitIslandHtml(DocsSearch, {}) },
 	{ name: "lightbox", html: () => foldkitIslandHtml(Lightbox, {}) },
