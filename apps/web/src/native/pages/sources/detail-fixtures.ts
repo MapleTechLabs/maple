@@ -36,7 +36,7 @@ const answer = <A, E>(value: Readonly<{ ok: A }> | Readonly<{ failed: E }> | und
 	value === undefined ? Effect.never : "ok" in value ? Effect.succeed(value.ok) : Effect.fail(value.failed)
 
 /** The page's reads as `answers` has them; every write never answers, so a test drives them itself. */
-export const detailFixtureData = (answers: DetailAnswers) => {
+export const detailFixtureData = (answers: DetailAnswers, charts: "none" | "real" = "none") => {
 	const statuses = answers.statuses ?? {}
 	const list = listAnswerOf(answers)
 	return Layer.mergeAll(
@@ -47,9 +47,9 @@ export const detailFixtureData = (answers: DetailAnswers) => {
 		SourceUsage.toLayer(() => answer(answers.usage)),
 		ReadRetentionPolicy.toLayer(() => answer(answers.retention)),
 		RetryRetention.toLayer(() => Effect.void),
-		// The chart host never loads here, so the usage chart draws its frame alone (as the baselines).
-		LoadChartRuntime.toLayer(() => Effect.never),
-		ReadThemeColors.toLayer(() => Stream.never),
+		// In tests the chart host never loads, so the usage chart draws its frame alone (as the baselines).
+		charts === "real" ? LoadChartRuntime.layer : LoadChartRuntime.toLayer(() => Effect.never),
+		charts === "real" ? ReadThemeColors.layer : ReadThemeColors.toLayer(() => Stream.never),
 		PauseSource.toLayer(() => Effect.never),
 		ResumeSourceDetail.toLayer(() => Effect.never),
 		RollSourceToken.toLayer(() => Effect.never),
@@ -119,4 +119,6 @@ export const seededDetailPage = (answers: DetailAnswers) => {
 
 /** The page on fixture data with the real app requests, for the shell lab, which mounts it as an island. */
 export const detailIslandFixturePage = (answers: DetailAnswers) =>
-	seededDetailPage(answers).pipe(Component.provide([detailFixtureData(answers), ...appRequestsLayer]))
+	seededDetailPage(answers).pipe(
+		Component.provide([detailFixtureData(answers, "real"), ...appRequestsLayer]),
+	)
