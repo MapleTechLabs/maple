@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The view's toolbar, title, widget-menu and write-result steps. */
-import { DashboardRefreshIntervalSeconds, type TimeRange } from "@maple/domain/http"
+import { DashboardRefreshIntervalSeconds, type DashboardDocument, type TimeRange } from "@maple/domain/http"
 import { IsoDateTimeString } from "@maple/domain"
 import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
 import { behindToastContent } from "../../../../page/dashboards/kit/store"
@@ -24,11 +24,14 @@ import {
 	SaveBoardRefreshInterval,
 	SaveBoardTags,
 	SaveBoardTimeRange,
+	SaveBoardVariables,
 } from "./writes"
 import { EditBoardSections, ExportBoard } from "./writes-more"
 import { openEmbed, openShare } from "./update-share"
 import { openHistory } from "./update-history"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
+
+type Variable = NonNullable<DashboardDocument["variables"]>[number]
 
 type Impl = Parameters<typeof ViewDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
@@ -100,6 +103,12 @@ const pickRefresh = ($: $, refreshIntervalSeconds: DashboardRefreshIntervalSecon
 	return $.run(...save, navigate(boardHref($, search), true))
 }
 
+/** The variables manager opens on the saved variables, a fresh session per opening. */
+export const openVariables = ($: $) =>
+	documentOf($.model, $.queries) === null
+		? $.model
+		: $.evolve({ isVariablesOpen: true, variablesOpening: $.model.variablesOpening + 1 })
+
 /** "More dashboard actions": layout and groups here; dialogs and history open in their own steps. */
 const moreAction = ($: $, value: string) => {
 	const isEditing = gateOf($).isEditing
@@ -114,6 +123,8 @@ const moreAction = ($: $, value: string) => {
 			return isEditing && documentOf($.model, $.queries) !== null
 				? $.evolve({ isTagEditorOpen: true, tagEditorOpening: $.model.tagEditorOpening + 1 })
 				: $.model
+		case "variables":
+			return isEditing ? openVariables($) : $.model
 		case "history":
 			return openHistory($)
 		case "share":
@@ -253,6 +264,10 @@ export const writeUpdate = {
 		return gateOf($).isEditing ? closed.run(SaveBoardTags.make({ ...targetOf($), tags })) : closed
 	},
 	ClosedTagEditor: ($: $) => $.evolve({ isTagEditorOpen: false }),
+	// One write for the whole session; not gated on a failed write: a success clears the banner.
+	SavedVariables: ($: $, { variables }: { readonly variables: ReadonlyArray<Variable> }) =>
+		$.evolve({ isVariablesOpen: false }).run(SaveBoardVariables.make({ ...targetOf($), variables })),
+	ClosedVariablesManager: ($: $) => $.evolve({ isVariablesOpen: false }),
 	ToggledImportReport: ($: $) => $.evolve({ isImportReportOpen: !$.model.isImportReportOpen }),
 	ClickedDismissImportReport: ($: $) =>
 		gateOf($).isWriteBlocked

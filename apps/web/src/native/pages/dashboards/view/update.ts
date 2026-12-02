@@ -12,7 +12,7 @@ import { historyUpdate } from "./update-history"
 import { sectionUpdate } from "./update-sections"
 import { shareUpdate } from "./update-share"
 import { variableUpdate } from "./update-variables"
-import { pickerUpdate, writeUpdate } from "./update-writes"
+import { openVariables, pickerUpdate, writeUpdate } from "./update-writes"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
@@ -98,7 +98,6 @@ export const update: Impl["update"] = {
 	...shareUpdate,
 	...pickerUpdate,
 	...historyUpdate,
-	// The variables manager arrives with its slice.
-	ClickedManageVariables: ($) => $.model,
+	ClickedManageVariables: ($) => openVariables($),
 	...gridUpdate,
 }

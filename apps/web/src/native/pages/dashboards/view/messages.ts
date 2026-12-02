@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
+import { DashboardVariableSchema } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
@@ -71,6 +72,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ConfirmedDeleteTab: { action: Schema.Literals(["move", "delete"]) },
 	SavedTags: { tags: Schema.Array(Schema.String) },
 	ClosedTagEditor: {},
+	SavedVariables: { variables: Schema.Array(DashboardVariableSchema) },
+	ClosedVariablesManager: {},
 	ReadShareOrigin: { origin: Schema.String },
 	ClosedShareDialog: {},
 	ChangedShares: {},

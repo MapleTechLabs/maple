@@ -103,6 +103,9 @@ export const ViewModel = Schema.Struct({
 	/** The tag editor; each opening keys a fresh editor. */
 	isTagEditorOpen: Schema.Boolean,
 	tagEditorOpening: Schema.Number,
+	/** The variables manager; each opening keys a fresh session of drafts. */
+	isVariablesOpen: Schema.Boolean,
+	variablesOpening: Schema.Number,
 	/** The share dialog: links are built on the page origin, read when it opens. */
 	isShareOpen: Schema.Boolean,
 	shareOrigin: Schema.String,
@@ -168,6 +171,8 @@ export const entryModel: ViewModel = {
 	isTabDialogOpen: false,
 	isTagEditorOpen: false,
 	tagEditorOpening: 0,
+	isVariablesOpen: false,
+	variablesOpening: 0,
 	isShareOpen: false,
 	shareOrigin: "",
 	pendingAccess: null,

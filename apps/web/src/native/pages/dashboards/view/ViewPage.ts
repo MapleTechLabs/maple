@@ -59,6 +59,8 @@ import {
 	ViewSkeleton,
 } from "./view-body"
 import { TagEditor, TagEditorEvents } from "../kit/TagEditor"
+import { VariablesManagerEvents } from "../kit/variables-manager/def"
+import { VariablesManager } from "../kit/variables-manager/VariablesManager"
 import { type CanvasContext, DashboardCanvas, DashboardGrid } from "./view-grid"
 import type { CanvasGrid } from "./grid"
 import { SectionDialogs, SectionView } from "./view-sections"
@@ -378,6 +380,20 @@ const view: Impl["view"] = (h, model) => {
 					TagEditorEvents.match(event, {
 						Saved: ({ tags }) => ViewMessage.SavedTags({ tags }),
 						Closed: () => ViewMessage.ClosedTagEditor(),
+					}),
+			}),
+		document !== null &&
+			VariablesManager(h, {
+				key: `dashboard-variables-manager-${model.variablesOpening}`,
+				props: {
+					id: "dashboard-variables-dialog",
+					open: model.isVariablesOpen,
+					variables: document.variables ?? [],
+				},
+				onEmit: (event) =>
+					VariablesManagerEvents.match(event, {
+						SavedVariables: ({ variables }) => ViewMessage.SavedVariables({ variables }),
+						RequestedClose: () => ViewMessage.ClosedVariablesManager(),
 					}),
 			}),
 		document !== null &&
