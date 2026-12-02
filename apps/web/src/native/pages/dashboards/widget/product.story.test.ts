@@ -87,6 +87,7 @@ describe("list, funnel and paths panels", () => {
 					.expectExact(GenerateListQueryId)
 				s.resolve(GenerateListQueryId, Msg.GeneratedListQueryId({ id: "q-fresh" }))
 				s.expectExact(SaveDashboardWidget)
+				expect(JSON.stringify(s.pending[0]?.command.args)).toContain('"q-fresh"')
 				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: "offline" }))
 				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)
 			}),
