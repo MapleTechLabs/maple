@@ -187,7 +187,7 @@ export const targetChip = (
 }
 
 /** The picker with nothing to offer: where a destination is made (in its own tab, keeping the draft). */
-const NothingToAdd = (h: H, v: ChainView) =>
+const NothingToAdd = <M>(h: Html.H<M>, v: ChainView) =>
 	h.div
 		.class("px-2 py-1.5")
 		.children(
@@ -201,22 +201,22 @@ const NothingToAdd = (h: H, v: ChainView) =>
 			),
 		)
 
-const loadingEntry = (label: string): MenuEntry<Msg> => ({ _tag: "Label", label })
+const loadingEntry = <M>(label: string): MenuEntry<M> => ({ _tag: "Label", label })
 
 /** What the picker adds to a person whose role cannot respond, so the choice is informed. */
-const CANNOT_RESPOND_ITEM: Pick<MenuItemEntry<Msg>, "meta" | "metaTone" | "tooltip"> = {
+const CANNOT_RESPOND_ITEM: Pick<MenuItemEntry<never>, "meta" | "metaTone" | "tooltip"> = {
 	meta: "Can't respond",
 	metaTone: "warning",
 	tooltip: { content: [CANNOT_RESPOND_REASON] },
 }
 
 /** The target picker: destinations, people and schedules not yet on the step, by kind. */
-export const addEntries = (h: H, v: ChainView, step: StepDraft): ReadonlyArray<MenuEntry<Msg>> => {
+export const addEntries = <M>(h: Html.H<M>, v: ChainView, step: StepDraft): ReadonlyArray<MenuEntry<M>> => {
 	const picked = new Set(Arr.map(step.targets, targetKey))
 	const group = (
 		groupLabel: string,
-		items: ReadonlyArray<Omit<MenuItemEntry<Msg>, "_tag">>,
-	): ReadonlyArray<MenuEntry<Msg>> => {
+		items: ReadonlyArray<Omit<MenuItemEntry<M>, "_tag">>,
+	): ReadonlyArray<MenuEntry<M>> => {
 		const open = Arr.filter(items, (item) => !picked.has(item.value))
 		return open.length === 0
 			? []
@@ -224,19 +224,19 @@ export const addEntries = (h: H, v: ChainView, step: StepDraft): ReadonlyArray<M
 					{
 						_tag: "Group",
 						label: groupLabel,
-						entries: Arr.map(open, (item): MenuEntry<Msg> => ({ _tag: "Item", ...item })),
+						entries: Arr.map(open, (item): MenuEntry<M> => ({ _tag: "Item", ...item })),
 					},
 				]
 	}
-	const entries: ReadonlyArray<MenuEntry<Msg>> = [
+	const entries: ReadonlyArray<MenuEntry<M>> = [
 		...(v.destinations === null
-			? [loadingEntry("Loading destinations")]
+			? [loadingEntry<M>("Loading destinations")]
 			: group(
 					"Destinations",
 					Arr.map(v.destinations, (row) => ({ value: `destination:${row.id}`, label: row.name })),
 				)),
 		...(v.members === null
-			? [loadingEntry(v.isMembersFailed ? "People could not be loaded" : "Loading people")]
+			? [loadingEntry<M>(v.isMembersFailed ? "People could not be loaded" : "Loading people")]
 			: group(
 					"People",
 					Arr.map(v.members, (member) => ({
@@ -246,7 +246,7 @@ export const addEntries = (h: H, v: ChainView, step: StepDraft): ReadonlyArray<M
 					})),
 				)),
 		...(v.schedules === null
-			? [loadingEntry(v.isSchedulesFailed ? "Schedules could not be loaded" : "Loading schedules")]
+			? [loadingEntry<M>(v.isSchedulesFailed ? "Schedules could not be loaded" : "Loading schedules")]
 			: group(
 					"Whoever is on call on",
 					Arr.map(v.schedules, (schedule) => ({
