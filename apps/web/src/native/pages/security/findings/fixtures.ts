@@ -61,12 +61,19 @@ export const FINDINGS_LINEAR: SecurityFindingLinearResponse = {
 }
 
 const now = SECURITY_NOW_MS
-const answered = (page: SecurityFindingsListResponse, search: SecurityAllFindingsSearch = {}): FindingsFixture => ({
+const answered = (
+	page: SecurityFindingsListResponse,
+	search: SecurityAllFindingsSearch = {},
+): FindingsFixture => ({
 	search,
 	list: Effect.succeed(page),
 	seed: {},
 })
-const failed = (failure: LoadFailure): FindingsFixture => ({ search: {}, list: Effect.fail(failure), seed: {} })
+const failed = (failure: LoadFailure): FindingsFixture => ({
+	search: {},
+	list: Effect.fail(failure),
+	seed: {},
+})
 
 /** Each state the page draws, as the lab and the baselines name it. */
 export const FINDINGS_STATES: ReadonlyArray<readonly [string, FindingsFixture]> = [
@@ -117,7 +124,10 @@ export const findingsFixturePage = (fixture: FindingsFixture) => seededFindingsP
 export const findingsIslandFixturePage = (fixture: FindingsFixture) =>
 	findingsFixturePage(fixture).pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))
 
-export const findingsFixtureProps = <E extends NativePageEnvelope>(envelope: E, fixture: FindingsFixture) => ({
+export const findingsFixtureProps = <E extends NativePageEnvelope>(
+	envelope: E,
+	fixture: FindingsFixture,
+) => ({
 	...envelope,
 	search: fixture.search,
 })

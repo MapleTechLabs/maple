@@ -183,7 +183,9 @@ const update: Impl["update"] = {
 	},
 	ClosedPolicy: ($) => ($.model.isSavingPolicy ? $.model : $.evolve({ isPolicyOpen: false })),
 	ChangedPolicyDays: ($, { severity, value }) =>
-		$.model.policyDraft === null ? $.model : $.evolve({ policyDraft: { ...$.model.policyDraft, [severity]: value } }),
+		$.model.policyDraft === null
+			? $.model
+			: $.evolve({ policyDraft: { ...$.model.policyDraft, [severity]: value } }),
 	ToggledOverdueDestination: ($, { destinationId }) => {
 		const draft = $.model.policyDraft
 		if (draft === null) return $.model
@@ -207,12 +209,18 @@ const update: Impl["update"] = {
 	// Policy dates move on every row: the save reads the list and the policy again.
 	SucceededSavePolicy: ($) => $.evolve({ isSavingPolicy: false, isPolicyOpen: false, policyDraft: null }),
 	FailedSavePolicy: ($, { failure }) =>
-		$.evolve({ isSavingPolicy: false }).run(toast("error", "Couldn't save the due dates", failure.message)),
+		$.evolve({ isSavingPolicy: false }).run(
+			toast("error", "Couldn't save the due dates", failure.message),
+		),
 	ClickedCreateIssue: ($, { source, findingKey, title }) => {
 		const linear = valueOrNull($.queries.linear)
 		if (linear === null || !linear.connected) return $.model
 		const teamId = $.model.lastTeamId ?? linear.defaultTeamId ?? linear.teams[0]?.id ?? ""
-		return $.evolve({ isTicketOpen: true, ticketTarget: { source, findingKey, title }, ticketTeamId: teamId })
+		return $.evolve({
+			isTicketOpen: true,
+			ticketTarget: { source, findingKey, title },
+			ticketTeamId: teamId,
+		})
 	},
 	ClosedTicket: ($) => ($.model.isCreatingTicket ? $.model : $.evolve({ isTicketOpen: false })),
 	ChangedTicketTeam: ($, { teamId }) => $.evolve({ ticketTeamId: teamId }),
@@ -222,7 +230,11 @@ const update: Impl["update"] = {
 		const key = rowKey(target.source, target.findingKey)
 		return $.evolve({ isCreatingTicket: true }).run(
 			CreateFindingIssue.make({
-				request: { source: target.source, findingKey: target.findingKey, teamId: $.model.ticketTeamId },
+				request: {
+					source: target.source,
+					findingKey: target.findingKey,
+					teamId: $.model.ticketTeamId,
+				},
 			}).pipe(
 				Command.match({
 					onSuccess: (ticket) => Msg.SucceededCreateTicket({ rowKey: key, ticket }),
@@ -241,7 +253,9 @@ const update: Impl["update"] = {
 			lastTeamId: $.model.ticketTeamId,
 		}).run(toast("success", `Created ${ticket.identifier}`)),
 	FailedCreateTicket: ($, { failure }) =>
-		$.evolve({ isCreatingTicket: false }).run(toast("error", "Couldn't create the Linear issue", failure.message)),
+		$.evolve({ isCreatingTicket: false }).run(
+			toast("error", "Couldn't create the Linear issue", failure.message),
+		),
 	ClickedUnlinkIssue: ($, { source, findingKey }) => {
 		if ($.model.unlinkingKey !== null) return $.model
 		const key = rowKey(source, findingKey)
@@ -259,7 +273,9 @@ const update: Impl["update"] = {
 			toast("success", "Unlinked the Linear issue"),
 		),
 	FailedUnlinkTicket: ($, { failure }) =>
-		$.evolve({ unlinkingKey: null }).run(toast("error", "Couldn't unlink the Linear issue", failure.message)),
+		$.evolve({ unlinkingKey: null }).run(
+			toast("error", "Couldn't unlink the Linear issue", failure.message),
+		),
 	ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 }
 
@@ -273,7 +289,11 @@ const view: Impl["view"] = (h, model) => {
 	const frame = <const C extends View.Children<Msg>>(children: C) =>
 		SecurityLayout(
 			h,
-			{ ...securityRailFlags(props.context), source: "findings", rails: railSheetsOf(props, Msg.ClosedRailSheet()) },
+			{
+				...securityRailFlags(props.context),
+				source: "findings",
+				rails: railSheetsOf(props, Msg.ClosedRailSheet()),
+			},
 			children,
 		)
 	const screen = screenOf(queries.list)

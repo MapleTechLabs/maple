@@ -1,7 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** All findings' screens and list body (Effect UI), as `page/security/findings/view`. */
-import type { SecurityFindingEntry, SecurityFindingSourceSummary, SecurityFindingsListResponse } from "@maple/domain/http"
+import type {
+	SecurityFindingEntry,
+	SecurityFindingSourceSummary,
+	SecurityFindingsListResponse,
+} from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
@@ -98,12 +102,7 @@ const UnreadNotice = (h: H, source: SecurityFindingSourceSummary) =>
 		AlertDescription(h).children(`${source.summary} Its findings are missing from this list.`),
 	)
 
-export const LoadedBody = (
-	h: H,
-	view: FindingsView,
-	page: SecurityFindingsListResponse,
-	list: ListState,
-) => {
+export const LoadedBody = (h: H, view: FindingsView, page: SecurityFindingsListResponse, list: ListState) => {
 	const notSetUp = notSetUpOf(page.sources)
 	return [
 		...Arr.map(unreadOf(page.sources), (source) => UnreadNotice(h, source)),

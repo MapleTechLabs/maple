@@ -123,17 +123,22 @@ export class RetryFindings extends Command.Service<RetryFindings>()("securityFin
 }
 
 /** Sets a row's owner or due date; the row shows what was saved until the list reads it back. */
-export class SetFindingTracking extends Command.Service<SetFindingTracking>()("securityFindings/SetTracking", {
-	args: { request: SecurityFindingTrackingRequest },
-	success: SecurityFindingTrackingResponse,
-	error: LoadFailure,
-}) {
+export class SetFindingTracking extends Command.Service<SetFindingTracking>()(
+	"securityFindings/SetTracking",
+	{
+		args: { request: SecurityFindingTrackingRequest },
+		success: SecurityFindingTrackingResponse,
+		error: LoadFailure,
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
 			(client) =>
 				({ request }) =>
-					client.securityFindings.setTracking({ payload: request }).pipe(Effect.mapError(toLoadFailure)),
+					client.securityFindings
+						.setTracking({ payload: request })
+						.pipe(Effect.mapError(toLoadFailure)),
 		),
 	)
 }
@@ -150,17 +155,22 @@ export class SaveFindingPolicy extends Command.Service<SaveFindingPolicy>()("sec
 			MapleInternalApiClient,
 			(client) =>
 				({ policy }) =>
-					client.securityFindings.updatePolicy({ payload: policy }).pipe(Effect.mapError(toLoadFailure)),
+					client.securityFindings
+						.updatePolicy({ payload: policy })
+						.pipe(Effect.mapError(toLoadFailure)),
 		),
 	)
 }
 
 /** Files a Linear issue for one finding. */
-export class CreateFindingIssue extends Command.Service<CreateFindingIssue>()("securityFindings/CreateIssue", {
-	args: { request: SecurityFindingLinearIssueRequest },
-	success: SecurityFindingTicket,
-	error: LoadFailure,
-}) {
+export class CreateFindingIssue extends Command.Service<CreateFindingIssue>()(
+	"securityFindings/CreateIssue",
+	{
+		args: { request: SecurityFindingLinearIssueRequest },
+		success: SecurityFindingTicket,
+		error: LoadFailure,
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
@@ -174,17 +184,22 @@ export class CreateFindingIssue extends Command.Service<CreateFindingIssue>()("s
 }
 
 /** Unlinks a finding's issue. */
-export class UnlinkFindingIssue extends Command.Service<UnlinkFindingIssue>()("securityFindings/UnlinkIssue", {
-	args: { request: SecurityFindingTicketUnlinkRequest },
-	success: SecurityFindingTicketUnlinkResponse,
-	error: LoadFailure,
-}) {
+export class UnlinkFindingIssue extends Command.Service<UnlinkFindingIssue>()(
+	"securityFindings/UnlinkIssue",
+	{
+		args: { request: SecurityFindingTicketUnlinkRequest },
+		success: SecurityFindingTicketUnlinkResponse,
+		error: LoadFailure,
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
 			(client) =>
 				({ request }) =>
-					client.securityFindings.unlinkTicket({ payload: request }).pipe(Effect.mapError(toLoadFailure)),
+					client.securityFindings
+						.unlinkTicket({ payload: request })
+						.pipe(Effect.mapError(toLoadFailure)),
 		),
 	)
 }

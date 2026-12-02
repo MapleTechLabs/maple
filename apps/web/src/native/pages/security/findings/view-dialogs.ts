@@ -1,7 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** All findings' due-date policy and Linear issue dialogs (Effect UI), as `page/security/findings/view`. */
-import { type AlertDestinationDocument, SECURITY_DUE_DAYS_MAX, type SecurityFindingLinearResponse } from "@maple/domain/http"
+import {
+	type AlertDestinationDocument,
+	SECURITY_DUE_DAYS_MAX,
+	type SecurityFindingLinearResponse,
+} from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { Field, type FieldState, FieldLabel } from "@maple/views/kit/Field"
 import { FormDialog } from "@maple/views/kit/FormDialog"

@@ -128,7 +128,10 @@ export const Toolbar = (h: H, view: FindingsView, sources: ReadonlyArray<Securit
 			"Due dates",
 		]).on("click", Msg.ClickedEditPolicy()),
 		isFiltered(search)
-			? Button(h, { variant: "ghost", size: "sm" }, ["Clear filters"]).on("click", Msg.ClickedClearFilters())
+			? Button(h, { variant: "ghost", size: "sm" }, ["Clear filters"]).on(
+					"click",
+					Msg.ClickedClearFilters(),
+				)
 			: null,
 	)
 }
@@ -170,11 +173,15 @@ const OwnerCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage
 	const members = view.owners ?? []
 	// An owner who left the org stays visible until someone reassigns the finding.
 	const isFormer = current !== "" && !Arr.some(members, (owner) => owner.userId === current)
-	return NativeSelect(h, { size: "sm", className: "w-32", value: current, isDisabled: isSaving(view, entry) }, [
-		nativeOption("", "Unassigned"),
-		...(isFormer ? [nativeOption(current, ownerLabel(current, members))] : []),
-		...Arr.map(members, (owner) => nativeOption(owner.userId, owner.name ?? owner.email)),
-	])
+	return NativeSelect(
+		h,
+		{ size: "sm", className: "w-32", value: current, isDisabled: isSaving(view, entry) },
+		[
+			nativeOption("", "Unassigned"),
+			...(isFormer ? [nativeOption(current, ownerLabel(current, members))] : []),
+			...Arr.map(members, (owner) => nativeOption(owner.userId, owner.name ?? owner.email)),
+		],
+	)
 		.attr("aria-label", `Owner of ${entry.title}`)
 		.on("change", ({ value }) =>
 			Msg.ChangedOwner({ source: entry.source, findingKey: entry.findingKey, value }),
@@ -220,13 +227,20 @@ const TicketCell = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 				Typography(h, { size: "2xs", tone: "muted", truncate: true }).children(
 					ticket.state ?? "Linear issue",
 				),
-				Button(h, {
-					variant: "ghost",
-					size: "2xs",
-					isLoading: view.model.unlinkingKey === rowKeyOf(entry),
-				}, ["Unlink"])
+				Button(
+					h,
+					{
+						variant: "ghost",
+						size: "2xs",
+						isLoading: view.model.unlinkingKey === rowKeyOf(entry),
+					},
+					["Unlink"],
+				)
 					.attr("aria-label", `Unlink ${ticket.identifier} from ${entry.title}`)
-					.on("click", Msg.ClickedUnlinkIssue({ source: entry.source, findingKey: entry.findingKey })),
+					.on(
+						"click",
+						Msg.ClickedUnlinkIssue({ source: entry.source, findingKey: entry.findingKey }),
+					),
 			),
 		)
 	const linear = view.linear
@@ -240,7 +254,11 @@ const TicketCell = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 		.attr("aria-label", `Create a Linear issue for ${entry.title}`)
 		.on(
 			"click",
-			Msg.ClickedCreateIssue({ source: entry.source, findingKey: entry.findingKey, title: entry.title }),
+			Msg.ClickedCreateIssue({
+				source: entry.source,
+				findingKey: entry.findingKey,
+				title: entry.title,
+			}),
 		)
 }
 
@@ -254,9 +272,11 @@ const FindingRow = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 			TableCell(h, "max-w-44 sm:max-w-96").children(
 				VStack(h, { shrink: true }).children(
 					Typography(h, { weight: "medium", truncate: true, as: "div" }).children(
-						TextLink(h, { href: linkHref(entry), tone: "inherit", className: "block truncate" }).children(
-							entry.title,
-						),
+						TextLink(h, {
+							href: linkHref(entry),
+							tone: "inherit",
+							className: "block truncate",
+						}).children(entry.title),
 					),
 					TruncatedText(h, { text: entry.detail, tooltip: "overflow", className: small }),
 					// Without the Source and Resource columns, both ride under the title; a phone also

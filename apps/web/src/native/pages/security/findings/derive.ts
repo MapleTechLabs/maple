@@ -137,7 +137,8 @@ export const linkHref = (entry: SecurityFindingEntry): string => {
 }
 
 /** A finding's key on the page: keys are unique per source. */
-export const rowKeyOf = (entry: SecurityFindingEntry): string => `${entry.source}:${entry.findingKey}`
+export const rowKeyOf = (entry: Pick<SecurityFindingEntry, "source" | "findingKey">): string =>
+	`${entry.source}:${entry.findingKey}`
 
 export type Screen =
 	| Readonly<{ _tag: "Loading" }>
@@ -204,7 +205,7 @@ export const sourceNames = (sources: ReadonlyArray<SecurityFindingSourceSummary>
 
 /** A row's issue: the list's, under this page's own creates and unlinks. */
 export const rowTicketOf = (
-	entry: SecurityFindingEntry,
+	entry: Pick<SecurityFindingEntry, "source" | "findingKey" | "ticket">,
 	model: Pick<FindingsModel, "tickets">,
 ): SecurityFindingEntry["ticket"] => {
 	const local = model.tickets[rowKeyOf(entry)]
