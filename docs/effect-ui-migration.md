@@ -731,6 +731,35 @@ baselines from the Foldkit shell (`__parity__/`) with its scene tests ported. No
 - Not done: the signed-in browser comparison against a running stack, link-intent preloads, page revive
   (`h.keepAlive`), the Effect UI telemetry adapter has no replay or web vitals, and step 4 (switch and deletions).
 
+**Z1 status (2026-12-02, `eui/z1d-root`):** the native root is the app; `entry.ts` mounts it with no flag.
+
+- Shell and toasts: the shell's state, messages, reads, writes and streams are native (`native/root/shell/*`, a pure
+  `updateShell` whose work is plain Effects); the toast stack is `kit/ToastStack` (pure, its waits as Effects). The root
+  runs both through its one `RunRootWork` Command; the Foldkit command bridge is gone. The shell's menus are
+  `native/shell/menu.ts`. `shell/shell.scene.test.ts` and `page-sheets.scene.test.ts` are ported to
+  `native/root/shell.scene.test.ts` (root `update` + native `ShellView`) and `native/root/shell/update.test.ts`.
+- Gaps closed: `/quick-start`'s `account` slot (`native/root/AccountCluster.ts`, a `Header` layout on `OrgSwitcher`);
+  link-intent preloads (`native/root/preload.ts`, each entry's `preload`, released after 30 s); page revive (up to four
+  revivable pages parked with their chrome, kept with `h.keepAlive`, `Revived` on return); the Effect UI adapter opens
+  `pageload <Route>` / `navigate <Route>` spans (same names and `url.path` / `maple.pageload.*` attributes as the
+  Foldkit adapter; web vitals link to the pageload) and the root sends replay and web vitals with the Foldkit settings.
+- Browser check (signed in, 1440 and 390, against a local stack whose API could not read Tinybird, so pages showed
+  their unavailable states on both roots): Overview, Logs, Traces, Services, Dashboards, Alerts, Settings, Infra,
+  Security, Agent sessions pixel-identical to the Foldkit root (left: skeleton shimmer frames); palette, back/forward,
+  org switcher, user menu, shortcuts dialog, mobile sheet, `/quick-start` and `/select-plan` behave the same. Fixed on
+  the way: `index.html`'s boot splash stayed over the app's edges; a palette pick left the palette's backdrop up. Not
+  exercised in the browser for want of data: a page toast and the unsaved-changes guard (covered by the root's tests).
+- Deleted: the Foldkit root, `page/contract.ts` (types and `PageRequest`, ex-`PageOutMessage`, in
+  `native/page-context.ts`), `page/registry.ts` (pages in `native/root/registry.ts`), `page/preload.ts`, the island
+  bridge (`live-islands`, the Foldkit half of `defineNativePage`), `page/sign-in`, the Foldkit onboarding screens and
+  container, the Foldkit quick start and drawer, `page/sources/new/*`, `page/integrations/{embed,view,view-hub,view-flow}`.
+  Parity tests whose Foldkit half went now hold the native screens to the stored baselines; quick start's states are
+  frozen in `__parity__/states.json`.
+- Left for Z3: the Foldkit shell (`src/shell`) stays because about 20 lab entries draw Foldkit content in Foldkit lab
+  frames (`lab/shell-lab`, `static-shell-lab`, `app-shell`, `shell-frame`, `shell-states-lab`) and the native shell's
+  parity tests render the Foldkit views as baselines; `ReadCache`; `page/integrations` modules the native connect page
+  still imports through `derive.ts`; `foldkit` itself.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |

@@ -37,11 +37,9 @@ All lanes branch from and merge back into `eui/phase4`. Never push to main, neve
    next to the baseline update. Never loosen `packages/views/src/parity/render.ts`.
 4. **Port the tests.** Every Foldkit scene or update test becomes a Story or HtmlScene test with the same
    assertions (requests issued, toasts, permissions, keyboard). Keep every permission check with a grants test.
-5. **Register and delete.** Point `apps/web/src/page/registry.ts` (your lines only) at the native page, move the
-   area's lab entries onto `nativeShellLab`, then delete the Foldkit page files. Move shared helpers other areas
-   still import to where the native code needs them. Register a route only when it is fully ported.
-   Every registered page needs a sample URL in `apps/web/src/view.lazy.test.ts` (`SAMPLE_PATHS`): add one for
-   each page you register, and one for a Foldkit page that lost its only sample. Run that test before reporting.
+5. **Register and delete.** Add the page's `.native` entry to `apps/web/src/native/root/registry.ts` (your lines
+   only), move the area's lab entries onto `nativeShellLab`, then delete the Foldkit files. Move shared helpers other
+   areas still import to where the native code needs them.
 6. **See it.** Run the web dev server alone (`cd apps/web && PORT=<free> bun run dev -- --port <free>
    --strictPort`), open the lab entries in headless Chromium (playwright-core under
    `node_modules/.bun/playwright-core@*/`, browser in `~/Library/Caches/ms-playwright/chromium_headless_shell-*`)
