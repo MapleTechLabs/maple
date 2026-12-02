@@ -60,7 +60,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/display.ts` `kbd`, `kbdGroup`, `badgeClass`, `badge`, `separator`, `subtleSeparator`, `avatarFallback`: Small display pieces: keyboard keys, badges, separators and avatars.
 - `packages/views/src/ui/dither-field.ts` `fieldAt`, `ditherLevel`, `startDitherField`: The onboarding backdrop: square pixels lit in the primary colour through an 8x8 ordered dither, spreading from the bottom-left corner.
 - `packages/views/src/ui/docs-link.ts` `docsLink`: A docs link under an empty state: muted text and an external-link glyph, opening in a new tab.
-- `packages/views/src/ui/drag-grip.ts` `dragGrip`: `DragGrip`: the handle at the start of a reorderable row.
 - `packages/views/src/ui/dropdown-menu.ts` `menuTriggerAttributes`, `positionerStyle`, `backdropStyle`, `menuPopup`, `menuGroup`, `menuLabel`, `menuItem`, `menuSeparator`, `menuShortcut`, `menuCheckableItem`, `menuRadioGroup`, `menuSubTrigger`: The dropdown menu's popup, groups, items and triggers over Base UI's Menu DOM.
 - `packages/views/src/ui/empty.ts` `empty`, `emptyHeader`, `emptyTitle`, `emptyDescription`, `emptyContent`, `emptyMedia`, `emptyMessage`, `emptyFrameClass`: The Empty state: a centred media, title, description and content stack.
 - `packages/views/src/ui/error-count-pill.ts` `errorCountPill`: `ErrorCountPill`: a failure count as a toned pill, led by a dot or its kind's glyph.
@@ -68,15 +67,12 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/error-state.ts` `failureKind`, `networkAutoRetryProbes`, `failureSentence`, `autoRetryMessage`, `errorState`: The error state: a failure's glyph, sentence and retry.
 - `packages/views/src/ui/eyebrow.ts` `withHint`, `eyebrow`: `Eyebrow`: the small label over a group, column or stat, sentence case by default, or an uppercase `mono` machine tag.
 - `packages/views/src/ui/field.ts` `stateOf`, `controlAttributes`, `field`, `fieldLabel`, `fieldGroupLabel`, `describedBy`, `input`, `fieldDescription`, `fieldError`, `fieldErrorText` (stateful: Model, init, update): `Field`: a form control with its label, description and error, and the Base UI field state they share.
-- `packages/views/src/ui/file-input.ts` `fileInput`: `FileInput`: a hidden `<input type="file">` that a visible button opens by id; it reports the picked files.
 - `packages/views/src/ui/filter-chip.ts` `filterChip`, `filterChipItem`: `FilterChip`: an on/off filter toggle with an optional tone dot and trailing count, alone or as a ToggleGroup item.
 - `packages/views/src/ui/filters/active-filter-chips.ts` `activeFilterChips`: The filters in effect as removable chips.
-- `packages/views/src/ui/filters/excluded-empty-hint.ts` `excludedEmptyHint`: `ExcludedEmptyHint`: why an empty list under an exclusion is empty, and the way out.
 - `packages/views/src/ui/filters/facet-lists.ts` `toggledValue`, `onlyValue`, `excludedValue`, `editFacet`, `facetChipsOf`, `facetChips`: The include/exclude arithmetic of a tri-state facet filter, as applied to a page's URL search: an empty list leaves the URL, and a value is never both included and excluded.
 - `packages/views/src/ui/filters/filter-section.ts` `visibleFilterOptions`, `filterDescriptionMark`, `filterSection`, `singleCheckboxFilter`: A filter rail section of checkbox values, searchable when long.
 - `packages/views/src/ui/filters/filter-sections.ts` `sectionOf` (stateful: Model, init, update): The UI state of a filter rail's `FilterSection`s: open/closed (remembered across pages like `useSectionCollapse`), "Show N more" and the search text.
 - `packages/views/src/ui/filters/filter-sidebar.ts` `filterSidebarFrame`, `filterSidebarHeader`, `filterSidebarGroupLabel`, `filterSidebarDivider`, `filterSidebarBody`, `filterSidebarLoading`, `filterSidebarEmpty`, `filterSidebarError`: The filter rail: its frame, header, groups, body, loading and error states.
-- `packages/views/src/ui/filters/pinned-namespace-notice.ts` `pinnedNamespaceNotice`: Replaces a rail's Namespace section while the org-global pin is on.
 - `packages/views/src/ui/filters/range-distribution.ts` `toLogBuckets`, `percentilePresets`: A range filter's histogram buckets and its p50/p95 presets, from the warehouse's counts.
 - `packages/views/src/ui/filters/range-filter-section.ts` `rangeFilterSection`: A collapsible min/max range filter with presets.
 - `packages/views/src/ui/filters/range-format.ts` `parseRange`, `formatCount`, `formatUsd`, `formatSeconds`, `formatValue`, `formatCompact`, `formatRange`: Parsing and formatting of a range filter's bounds.
@@ -99,7 +95,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/item.ts` `itemGroup`, `item`, `itemMedia`, `itemContent`, `itemTitle`, `itemActions`, `itemDescription`, `mediaCard`: The Item row (media, title, description, actions) and its group.
 - `packages/views/src/ui/key-value.ts` `keyValueList`, `keyValue`: A list of label and value pairs in one of four layouts.
 - `packages/views/src/ui/label.ts` `label`: A form label.
-- `packages/views/src/ui/lane-link.ts` `laneLink`: `LaneLink`: a link row that draws its own layout but carries `listRow`'s selection lane (left bar and tint), for bespoke rail and table rows that navigate.
 - `packages/views/src/ui/layer.ts` `layerClass`, `layer`: The layer's classes, shared with the Effect UI port (`../kit/Layer`).
 - `packages/views/src/ui/list-footer.ts` `countText`, `listFooter`, `loadingMoreRow`: A list's footer: the count, a load-more button and the loading-more row.
 - `packages/views/src/ui/list-row.ts` `listRow`: `ListRow`: the standard list row (icon, title, meta, trailing), a link with `href`, with the selection lane.
@@ -120,7 +115,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/marker.ts` `marker`, `markerIcon`, `markerContent`: An inline event marker in a timeline or thread.
 - `packages/views/src/ui/menu-view.ts` `view`: A dropdown menu's entries and its popup: items, checkable items, groups, labels and submenus.
 - `packages/views/src/ui/menu.ts` `itemId`, `subItemId`, `subPopupId`, `subPortalId`, `itemTooltipId`, `itemTooltipTriggerId` (stateful: Model, init, update): Base UI `Menu` (`@maple/ui/dropdown-menu`): the trigger toggles it; arrows move the highlight, Enter or a click picks an item, a checkbox or radio item stays open, a submenu ope...
-- `packages/views/src/ui/message-scroller.ts` `messageScroller`, `messageScrollerViewport`, `messageScrollerContent`, `messageScrollerItem`, `messageScrollerButton`: `MessageScroller`: a chat thread's scroll frame (root, viewport, content, keyed items) and its "Scroll to end" button; the host's Mount owns the autoscroll and shows the button.
 - `packages/views/src/ui/message.ts` `messageGroup`, `message`, `messageAvatar`, `messageContent`, `messageFooter`, `messageHeader`: One chat message (avatar, header, bubbles).
 - `packages/views/src/ui/meter.ts` `widthPercent`, `meter`, `segmentStyle`, `segmentedBar`, `backdropBar`, `barFillClass`, `rampFill`, `levelMeter`: Horizontal bars for a share of a whole: a single `meter`, a `segmentedBar` of parts, a `backdropBar` behind a row, and a stepped `levelMeter`.
 - `packages/views/src/ui/metric-type.ts` `metricTypeLabel`, `metricTypeBadgeConfig`, `metricTypeBadge`: A metric type's label, badge and colour, wherever a metric is listed.
@@ -149,7 +143,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/qr-code.ts` `qrCode`: `QrCode`: a value as a QR code, one `<path>` in `currentColor` so it takes the theme's foreground; `label` is its accessible name and `className` its size.
 - `packages/views/src/ui/radio-group.ts` `radioGroup`, `labelId`, `radio` (stateful: Model, init, update): `RadioGroup`: one choice from a short visible list, the checked radio its tab stop.
 - `packages/views/src/ui/refresh-button.ts` `refreshButton`: `RefreshButton`: a refresh button whose icon spins and which disables while the reload is pending.
-- `packages/views/src/ui/removable-chip.ts` `removableChip`: `RemovableChip`: an active filter as a small mono chip, its label then an x that removes it (the infra filter rails).
 - `packages/views/src/ui/resizable.ts` `panelId`, `handleId`, `resize`, `resizeDrags`, `view` (stateful: Model, init, update): `Resizable`: panels split by drag handles, sizes in percent of the group.
 - `packages/views/src/ui/reveal-icon.ts` `revealIcon`: `revealIcon`: a muted trailing icon (an external-link or "go" arrow) hidden until its `group` row is hovered or keyboard-focused.
 - `packages/views/src/ui/rolling-number.ts` `rollingNumber`: `RollingNumber`: a formatted number whose digits roll to their new value when it changes.
@@ -175,7 +168,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/spaced.ts` `spacedClass`, `spaced`: `Spaced`: a block whose children stack with `space-y-*` margins (not a flex column), usually a row's text column that fills the free width and lets its lines truncate.
 - `packages/views/src/ui/spinner.ts` `spinner`: The loader glyph, spinning, as a status.
 - `packages/views/src/ui/split-button.ts` `splitButtonClass`: `SplitButton`'s two halves: the classes that join an action button and its chevron menu trigger into one control.
-- `packages/views/src/ui/sql-editor.ts` `sqlEditor`: `SqlEditor`: a SQL textarea whose text is drawn, syntax-highlighted, by a `<pre>` laid under it.
 - `packages/views/src/ui/stack-frames.ts` `stackFrameRows`, `isStackRowOpen`, `framePosition`, `stackFrameList`: A symbolicated stack trace as a frame list: library runs fold, in-app frames open on their code.
 - `packages/views/src/ui/stack.ts` `hstackClass`, `vstackClass`, `hstack`, `vstack`: `HStack` and `VStack`: a flex row (items centred by default) or column with its gap on the spacing scale, instead of a hand-written `flex items-center gap-2` string.
 - `packages/views/src/ui/stat-figure.ts` `statFigure`: A headline number with a muted unit.
