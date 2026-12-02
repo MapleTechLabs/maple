@@ -77,10 +77,10 @@ export type SidebarDesktopOptions = Readonly<{
 }>
 
 /** `<Sidebar collapsible="icon">` above `md`: the gap that reserves width and the fixed container. */
-export const SidebarDesktop = <M>(
+export const SidebarDesktop = <M, R = never>(
 	h: Html.H<M>,
 	options: SidebarDesktopOptions,
-	children: View.Children<M, never>,
+	children: View.Children<M, R>,
 ) =>
 	h.div
 		.attrs({
@@ -121,10 +121,10 @@ export const SidebarDesktop = <M>(
 const slot = (name: string) => ({ "data-sidebar": name, "data-slot": `sidebar-${name}` })
 
 /** `<Sidebar>` below `md`: a left sheet (`data-mobile`) with the sr-only "Sidebar" header. */
-export const SidebarMobile = <M>(
+export const SidebarMobile = <M, R = never>(
 	h: Html.H<M>,
 	options: Readonly<{ id: string; onDismiss: M }>,
-	children: View.Children<M, never>,
+	children: View.Children<M, R>,
 ) =>
 	LeftSheet(h, {
 		id: options.id,
@@ -146,7 +146,7 @@ export const SidebarMobile = <M>(
  * `<SidebarContent>`: a fading `ScrollArea` around the scrolling nav. The viewport's builder comes
  * back, for its measuring Mount; its fade runs taller than a row so a cut row reads as "more below".
  */
-export const SidebarContent = <M>(h: Html.H<M>, children: View.Children<M, never>) =>
+export const SidebarContent = <M, R = never>(h: Html.H<M>, children: View.Children<M, R>) =>
 	ScrollArea(h, {
 		className: cn(
 			sidebarContentScrollAreaStyles,

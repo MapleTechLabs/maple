@@ -28,7 +28,7 @@ import type { BreadcrumbEntry } from "../../shell/view-topbar"
 // on the right the trial chip, the onboarding checklist, Connect, the page's rail triggers, its
 // source and its own actions. The checklist, Connect and the triggers are the parent's slots.
 
-export interface TopbarInputs<M> {
+export interface TopbarInputs<M, R = never> {
 	readonly isSidebarOpen: boolean
 	readonly onToggleSidebar: M
 	readonly breadcrumbs: ReadonlyArray<BreadcrumbEntry>
@@ -37,12 +37,12 @@ export interface TopbarInputs<M> {
 	/** Where the page's data comes from (`shell/source-link`). */
 	readonly sourceLink: SourceLink | null
 	/** Clerk only: the onboarding checklist pill. */
-	readonly checklist: View.Content<M> | null
+	readonly checklist: View.Content<M, R> | null
 	/** The ingest endpoint, keys and MCP popover; `null` where the page draws its own. */
-	readonly connect: View.Content<M> | null
+	readonly connect: View.Content<M, R> | null
 	/** Below `lg`, one per rail the page renders. */
-	readonly railTriggers: ReadonlyArray<View.Content<M>>
-	readonly pageActions: View.Content<M> | null
+	readonly railTriggers: ReadonlyArray<View.Content<M, R>>
+	readonly pageActions: View.Content<M, R> | null
 }
 
 const CRUMB_LABEL = "block max-w-[40ch] truncate"
@@ -81,7 +81,7 @@ export const SourceLinkButton = <M>(h: Html.H<M>, link: SourceLink) =>
 const isTitleOnly = (breadcrumbs: ReadonlyArray<BreadcrumbEntry>): boolean =>
 	breadcrumbs.length === 1 && breadcrumbs[0]?.isPageHeading === true
 
-export const Topbar = <M>(h: Html.H<M>, inputs: TopbarInputs<M>) => {
+export const Topbar = <M, R = never>(h: Html.H<M>, inputs: TopbarInputs<M, R>) => {
 	const { breadcrumbs } = inputs
 	const titleOnly = isTitleOnly(breadcrumbs)
 	return HStack(h, {

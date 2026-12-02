@@ -8,11 +8,16 @@ import {
 	pageHeaderActionsStyles,
 	pageHeaderStyles,
 	pageHeaderTextStyles,
+	pageLayoutStyles,
 	pageTitleStyles,
 	pageTitleWrapStyles,
 } from "../ui/page-layout.styles"
 
 // A page's header (Effect UI): title, description and header actions, as `../ui/page-layout`.
+
+/** `PageLayout.Root`: the inset's column of top bar, banners and page body. */
+export const PageLayoutRoot = <M>(h: Html.H<M>, className?: string) =>
+	h.div.attrs({ "data-slot": "page-layout", class: cn(pageLayoutStyles, className) })
 
 export type PageTitleOptions = Readonly<{
 	/** The native tooltip when the title truncates. */
